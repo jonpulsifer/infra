@@ -252,7 +252,7 @@ export function AppRow({
   grid?: boolean;
   app: AppListItem;
   onNavigate: (path: string) => void;
-  deletion: AppDeletionControls;
+  deletion: AppDeletionControls | null;
 }) {
   const status = appStatusWord(app);
   return (
@@ -285,7 +285,9 @@ export function AppRow({
         />
       </button>
       <RowEnd>
-        <DeleteAppButton appId={app.id} name={app.name} deletion={deletion} />
+        {deletion && (
+          <DeleteAppButton appId={app.id} name={app.name} deletion={deletion} />
+        )}
       </RowEnd>
     </li>
   );
@@ -666,7 +668,7 @@ export function AppList({
                           grid={grid}
                           app={row.app}
                           onNavigate={onNavigate}
-                          deletion={deletion}
+                          deletion={isAdmin ? deletion : null}
                         />
                       ) : (
                         <SiteRow

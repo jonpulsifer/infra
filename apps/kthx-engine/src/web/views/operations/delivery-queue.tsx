@@ -81,14 +81,14 @@ export function DeliveryQueue({
           type="search"
           aria-label={`Filter ${noun}`}
           placeholder={`Filter ${noun} by app, commit or #…`}
-          className="min-w-40 flex-1 sm:max-w-sm"
+          className="min-w-40 flex-1 max-sm:basis-full sm:max-w-sm"
           value={filter}
           onChange={(event) => setFilter(event.currentTarget.value)}
         />
         <Button
           type="button"
           variant="outline"
-          className="sm:ml-auto"
+          className="max-sm:mr-auto sm:ml-auto"
           onClick={() => setShowHistory(!showHistory)}
         >
           <History aria-hidden="true" />

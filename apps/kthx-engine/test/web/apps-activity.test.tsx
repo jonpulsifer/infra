@@ -183,6 +183,22 @@ describe('the Activity aside', () => {
     expect(markup).not.toContain('<ol');
   });
 
+  test('members can open apps in both layouts without creation or deletion actions', () => {
+    for (const grid of [true, false]) {
+      const html = renderToStaticMarkup(
+        <AppList
+          view={APP_ROWS}
+          deletion={idleDeletion}
+          onNavigate={() => undefined}
+          grid={grid}
+          isAdmin={false}
+        />,
+      );
+      expect(html).toContain('hub, app');
+      expect(html).not.toContain('Delete hub');
+      expect(html).not.toContain('New App');
+    }
+  });
   test('grid and list combine status and text filters without losing site pagination', () => {
     for (const grid of [true, false]) {
       const html = renderToStaticMarkup(
