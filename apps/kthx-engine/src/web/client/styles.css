@@ -451,3 +451,21 @@
     mask-image: linear-gradient(transparent, black 22%);
   }
 }
+
+@layer components {
+  .syntax-code .token:is(.comment, .prolog, .doctype) {
+    @apply text-muted-foreground;
+  }
+  .syntax-code .token:is(.keyword, .tag, .selector, .important) {
+    @apply text-violet-700 dark:text-violet-300;
+  }
+  .syntax-code .token:is(.string, .attr-value, .inserted, .regex) {
+    @apply text-emerald-700 dark:text-emerald-300;
+  }
+  .syntax-code .token:is(.number, .boolean, .constant, .deleted) {
+    @apply text-rose-700 dark:text-rose-300;
+  }
+  .syntax-code .token:is(.function, .class-name, .property, .attr-name) {
+    @apply text-sky-700 dark:text-sky-300;
+  }
+}

@@ -683,6 +683,11 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     await selectTab(host, 'Code');
     expect(host.textContent).toContain('index.html');
     expect(host.textContent).toContain('<h1>Chore Tracker</h1>');
+    expect(
+      findNodes(host, (n) =>
+        (n.getAttribute('class') ?? '').split(' ').includes('token'),
+      ).length,
+    ).toBeGreaterThan(0);
 
     await selectTab(host, 'Database');
     expect(host.textContent).toContain('tasks');

@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -16,6 +17,7 @@ import {
   CodeBlockTitle as BaseCodeBlockTitle,
 } from '../code-block.tsx';
 import { cn } from '../utils.ts';
+import { highlightCode } from './syntax.tsx';
 
 const CodeBlockContext = createContext<{ code: string }>({ code: '' });
 
@@ -31,6 +33,10 @@ export function CodeBlock({
   language?: string;
   showLineNumbers?: boolean;
 }) {
+  const content = useMemo(
+    () => (showLineNumbers ? code : highlightCode(code, language)),
+    [code, language, showLineNumbers],
+  );
   return (
     <CodeBlockContext.Provider value={{ code }}>
       <BaseCodeBlock
@@ -39,8 +45,11 @@ export function CodeBlock({
         {...props}
       >
         {children}
-        <BaseCodeBlockContent lineNumbers={showLineNumbers} className="text-xs">
-          {code}
+        <BaseCodeBlockContent
+          lineNumbers={showLineNumbers}
+          className="syntax-code text-xs"
+        >
+          {content}
         </BaseCodeBlockContent>
       </BaseCodeBlock>
     </CodeBlockContext.Provider>
