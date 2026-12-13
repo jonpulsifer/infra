@@ -18,12 +18,18 @@ export const OWNER_KEY = 'kthx-owner';
 export const DEPLOYED_KEY = 'kthx-deployed';
 export const VISIBILITY_KEY = 'kthx-visibility';
 
-export type SiteVisibility = 'public' | 'unlisted' | 'household';
+export type SiteVisibility = 'public' | 'unlisted' | 'household' | 'private';
 
 export function parseVisibility(raw: string | undefined): SiteVisibility {
   const value = raw?.trim().toLowerCase();
-  if (value === 'unlisted' || value === 'household') return value;
+  if (value === 'unlisted' || value === 'household' || value === 'private') {
+    return value;
+  }
   return 'public';
+}
+
+export function isPrivateStorage(visibility: SiteVisibility): boolean {
+  return visibility === 'household' || visibility === 'private';
 }
 
 export const FILE_CACHE_CONTROL = 'no-cache';

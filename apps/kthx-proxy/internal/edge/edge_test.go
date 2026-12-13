@@ -259,3 +259,76 @@ func TestEdgeAPIProxyAndHouseholdGate(t *testing.T) {
 		t.Fatalf("expected X-Frame-Options stripped, got %q", rec.Header().Get("X-Frame-Options"))
 	}
 }
+
+func mintLoginCookieValue(key, site, id, name, login string, exp int64) string {
+	rawPayload, _ := json.Marshal(map[string]any{
+		"s":  site,
+		"id": id,
+		"n":  name,
+		"l":  login,
+		"e":  exp,
+	})
+	payload := base64.RawURLEncoding.EncodeToString(rawPayload)
+	mac := hmac.New(sha256.New, []byte(key))
+	mac.Write([]byte("hh:" + payload))
+	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return payload + "." + sig
+}
+
+func TestEdgePrivateVisibilityAndHeaderStripping(t *testing.T) {
+	store := newFakeStore()
+	store.put("bkt", "secret/.kthx", "{}", "application/json", "1", map[string]string{
+		"kthx-visibility": "private",
+	})
+
+	var sawSpoofed string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawSpoofed = r.Header.Get("X-Kthx-Owner-Login") + "|" + r.Header.Get("X-Kthx-Proxy-Auth")
+		if strings.HasPrefix(r.URL.Path, "/_internal/private-site/secret/") {
+			_, _ = io.WriteString(w, "acl:"+r.URL.Path)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer upstream.Close()
+	upURL, _ := url.Parse(upstream.URL)
+
+	now := time.Unix(1_700_000_000, 0)
+	h := NewHandler(Config{
+		Zone:         "kthx.dev",
+		SitesBucket:  "bkt",
+		KthxUpstream: upURL,
+		Store:        store,
+		MeKey:        "new-key",
+		Now:          func() time.Time { return now },
+	})
+
+	legacyReq := httptest.NewRequest(http.MethodGet, "http://secret.kthx.dev/", nil)
+	legacyReq.AddCookie(&http.Cookie{Name: HouseholdCookieName, Value: mintCookieValue("new-key", "secret", "u1", "Jon", now.Unix()+60)})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, legacyReq)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when cookie lacks login claim, got %d", rec.Code)
+	}
+
+	loginReq := httptest.NewRequest(http.MethodGet, "http://secret.kthx.dev/app/", nil)
+	loginReq.Header.Set("X-Kthx-Owner-Login", "attacker@evil.test")
+	loginReq.Header.Set("X-Kthx-Proxy-Auth", "Bearer forged")
+	loginReq.AddCookie(&http.Cookie{Name: HouseholdCookieName, Value: mintLoginCookieValue("new-key", "secret", "u1", "Jon", "alice@example.test", now.Unix()+60)})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, loginReq)
+	if rec.Code != http.StatusOK || rec.Body.String() != "acl:/_internal/private-site/secret/app/" {
+		t.Fatalf("unexpected private site response: %d %q", rec.Code, rec.Body.String())
+	}
+	if sawSpoofed != "|" {
+		t.Fatalf("expected spoofed X-Kthx-* headers stripped, got %q", sawSpoofed)
+	}
+
+	bearerReq := httptest.NewRequest(http.MethodGet, "http://secret.kthx.dev/", nil)
+	bearerReq.Header.Set("Authorization", "Bearer kthx_st_token123")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, bearerReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected bearer token pass through to upstream, got %d", rec.Code)
+	}
+}

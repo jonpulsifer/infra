@@ -162,8 +162,26 @@ func TestStripsSpoofedHeadersAndInjectsVerifiedRoles(t *testing.T) {
 	}
 	if kthxHeaders.Get("X-Kthx-Proxy-Auth") != "Bearer kthx-tok" ||
 		kthxHeaders.Get("X-Kthx-Owner-Login") != "bob@example.test" ||
+		kthxHeaders.Get("X-Kthx-Person-Login") != "bob@example.test" ||
+		kthxHeaders.Get("X-Kthx-Principal-Kind") != "human" ||
 		kthxHeaders.Get("X-Kthx-Role") != "member" {
 		t.Fatalf("unexpected kthx headers: %+v", kthxHeaders)
+	}
+
+	req4, _ := http.NewRequest(http.MethodGet, proxy.URL+"/api/kthx-grants?subject=coder-agent@kthx.dev", nil)
+	req4.Host = "kthx.tailnet.test"
+	req4.Header.Set("Tailscale-User-Login", "alice@example.test")
+	req4.Header.Set("X-Kthx-Principal-Kind", "agent")
+	resp4, err := http.DefaultClient.Do(req4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp4.Body.Close()
+	if kthxPath != "/api/internal/grants" {
+		t.Fatalf("kthxPath = %q, want /api/internal/grants", kthxPath)
+	}
+	if kthxHeaders.Get("X-Kthx-Principal-Kind") != "human" {
+		t.Fatalf("expected X-Kthx-Principal-Kind human, got %q", kthxHeaders.Get("X-Kthx-Principal-Kind"))
 	}
 }
 

@@ -54,6 +54,8 @@ var strippedInboundHeaders = []string{
 	"X-Kthx-Person-Name",
 	"X-Kthx-Person-Login",
 	"X-Kthx-Role",
+	"X-Kthx-Principal-Kind",
+	"X-Kthx-Created-By",
 }
 
 type Handler struct {
@@ -197,7 +199,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.mateProxy.ServeHTTP(w, req)
 		return
 
-	case requestPath == "/api/kthx-sites" || strings.HasPrefix(requestPath, "/api/kthx-sites/"):
+	case requestPath == "/api/kthx-sites" || strings.HasPrefix(requestPath, "/api/kthx-sites/") || requestPath == "/api/kthx-grants":
 		if h.kthxProxy == nil {
 			writeJSONError(w, http.StatusServiceUnavailable, "kthx upstream not configured")
 			return
@@ -220,7 +222,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusBadGateway, "proxy credential unavailable")
 			return
 		}
-		if requestPath == "/api/kthx-sites" {
+		if requestPath == "/api/kthx-grants" {
+			req.URL.Path = "/api/internal/grants"
+		} else if requestPath == "/api/kthx-sites" {
 			req.URL.Path = "/api/internal/sites"
 		} else {
 			req.URL.Path = "/api/internal/sites/" + strings.TrimPrefix(requestPath, "/api/kthx-sites/")
@@ -230,7 +234,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		req.Header.Set("X-Kthx-Owner-Login", resolved.login)
 		req.Header.Set("X-Kthx-Person-Id", resolved.person.ID)
 		req.Header.Set("X-Kthx-Person-Name", resolved.person.Name)
+		req.Header.Set("X-Kthx-Person-Login", resolved.login)
 		req.Header.Set("X-Kthx-Role", resolved.role)
+		req.Header.Set("X-Kthx-Principal-Kind", "human")
 		h.kthxProxy.ServeHTTP(w, req)
 		return
 
