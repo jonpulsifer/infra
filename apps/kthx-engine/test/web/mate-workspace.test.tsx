@@ -11,6 +11,7 @@ import {
 } from '../../src/web/views/mate/lib/attachments.ts';
 import { Drafts } from '../../src/web/views/mate/lib/drafts.ts';
 import {
+  asMessage,
   emptyView,
   isRunning,
   mergeMessages,
@@ -128,6 +129,36 @@ describe('mate event stream reducer', () => {
       busy: true,
     });
     expect(parseEvent('live', 'not-json')).toBeNull();
+  });
+
+  test('keeps failure summaries in live tools and saved turns', () => {
+    const tool = { id: 't1', title: 'bash', state: 'error' } as const;
+    const known = { ...tool, diagnostic: 'Process exited with code 2.' };
+    const successful = { ...tool, id: 't2', state: 'complete' } as const;
+    const unknown = { ...tool, id: 't3' };
+    const malformed = { ...tool, id: 't4' };
+    const blank = { ...tool, id: 't5' };
+    const tools = [
+      known,
+      { ...successful, diagnostic: 'Not a failure' },
+      unknown,
+      { ...malformed, diagnostic: { message: 'not a string' } },
+      { ...blank, diagnostic: '  ' },
+    ];
+    const message = { id: 'm1', role: 'assistant', tools, outcome: 'done' };
+    const saved = asMessage(message);
+    if (!saved) throw new Error('Expected a saved turn');
+    expect(saved.tools).toEqual([known, successful, unknown, malformed, blank]);
+    expect(parseEvent('final', JSON.stringify(message))).toEqual({
+      type: 'final',
+      message: saved,
+    });
+    let view = emptyView();
+    for (const input of tools) {
+      const event = parseEvent('tool', JSON.stringify(input));
+      if (event) view = reduce(view, event);
+    }
+    expect(view.turn?.tools).toEqual(saved.tools);
   });
 });
 

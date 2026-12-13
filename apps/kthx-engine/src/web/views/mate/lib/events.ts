@@ -206,7 +206,13 @@ function asTool(value: unknown): ToolCall | null {
   if (!v || typeof v.id !== 'string') return null;
   const state =
     v.state === 'complete' || v.state === 'error' ? v.state : 'in_progress';
-  return { id: v.id, title: text(v.title) || 'tool', state };
+  const diagnostic = state === 'error' ? text(v.diagnostic).trim() : '';
+  return {
+    id: v.id,
+    title: text(v.title) || 'tool',
+    state,
+    ...(diagnostic ? { diagnostic } : {}),
+  };
 }
 
 export function asMessage(value: unknown): Message | null {
