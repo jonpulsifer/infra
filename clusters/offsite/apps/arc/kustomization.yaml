@@ -12,7 +12,7 @@ patches:
     patch: |-
       - op: add
         path: /spec/values/maxRunners
-        value: 20
+        value: 4
       # Jobs run on hotrod, the sandbox node (clusters/offsite/talos/talos.tf).
       - op: add
         path: /spec/values/template/spec/nodeSelector
