@@ -746,11 +746,14 @@ function MateWorkspace({
       <X aria-hidden="true" className="size-3.5" />
     </button>
   );
-  const restartNotice =
-    flash === 'Crew is restarting' &&
+  const serviceNotice =
+    (flash === 'Crew is restarting' ||
+      flash?.includes("Crew can't reach its memory")) &&
     !(current && mobile && mobilePane === 'workbench') ? (
       <Checkpoint role="alert" className="text-destructive">
-        <RefreshCw aria-hidden="true" className="size-4" />
+        {flash === 'Crew is restarting' && (
+          <RefreshCw aria-hidden="true" className="size-4" />
+        )}
         <span className="text-sm font-medium">{flash}</span>
         {dismissFlash}
       </Checkpoint>
@@ -1038,7 +1041,7 @@ function MateWorkspace({
           </div>
         )}
 
-        {flash && !restartNotice && (
+        {flash && !serviceNotice && (
           <Alert
             variant="destructive"
             className="flex shrink-0 items-center justify-between gap-2 rounded-none border-x-0 border-t-0 px-4 py-2"
@@ -1214,7 +1217,7 @@ function MateWorkspace({
                       </div>
                     ) : null}
                   </div>
-                  {restartNotice}
+                  {serviceNotice}
                   <Composer
                     variant="hero"
                     drafts={drafts}
@@ -1324,9 +1327,9 @@ function MateWorkspace({
                       setMobilePane('workbench');
                     }}
                   />
-                  {restartNotice && (
-                    <ConversationItem messageId="crew-restart">
-                      {restartNotice}
+                  {serviceNotice && (
+                    <ConversationItem messageId="crew-service-notice">
+                      {serviceNotice}
                     </ConversationItem>
                   )}
                 </ConversationContent>
