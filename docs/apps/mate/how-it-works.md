@@ -45,7 +45,7 @@ When `MATE_SESSION_RETENTION_DAYS` is set above 0, retention deletes the closed 
 
 `apps/mate/src/automations.ts` reads enabled schedules from `mate_automations`. It checks that the creator is still a Crew admin and the selected profile fits their grants. Each local date has one slot in `mate_automation_slots`. The slot keeps its thread ID across retries, and `Threads.start` refuses a second start once the thread row exists. Manual runs use a separate ID and do not consume the scheduled slot.
 
-A saved automation's thread row names the automation and the profile. The row runs in job mode without changing the profile's grants or model, and a normal chat with the same profile keeps its existing mode.
+A saved automation's thread row names the automation and the profile. The row runs in job mode without changing the profile's grants. The run’s thread pins the automation’s model override. Without an available override, the run uses the profile’s default. A normal chat with the same profile keeps its existing mode and model selection.
 
 ## Alert responder
 

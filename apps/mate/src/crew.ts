@@ -568,6 +568,7 @@ export class Crew {
       db.sql && channels.web && admin
         ? new Automations({
             store: new PostgresAutomationStore(db.sql),
+            models: pickerWebModels,
             profiles: agents.profiles,
             threads,
             admin: (id) => {

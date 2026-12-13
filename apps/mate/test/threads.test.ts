@@ -413,7 +413,11 @@ describe('trusted starts', () => {
       profile: 'investigator',
       asker: OWNER,
       text: 'Summarize the notes.',
-      automation: { id: 'schedule', title: 'Notes' },
+      automation: {
+        id: 'schedule',
+        title: 'Notes',
+        model: 'opencode-go/gpt-6-luna',
+      },
     };
     expect(await threads.start(start)).toBe(true);
     await clock.advance(5_000);
@@ -424,6 +428,7 @@ describe('trusted starts', () => {
     expect(await store.get(threadKey(ref))).toMatchObject({
       profile: 'investigator',
       automationId: 'schedule',
+      model: 'opencode-go/gpt-6-luna',
       person: OWNER,
       topic: { title: 'Notes' },
       turns: 1,

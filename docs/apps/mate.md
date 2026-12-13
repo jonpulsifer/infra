@@ -26,7 +26,7 @@ Open **All sessions** in the sidebar to search the web sessions, automation, and
 
 ## Schedule a session
 
-Open **Automations → New Automation** as a Crew admin. Give the automation a name and prompt, choose an agent within your grants, and set a daily or weekly time and time zone. Each run opens a private web session under your account and uses the automation lane. On **Automations**, edit a saved schedule to pause or resume it, use **Run now** to start a separate session, or open a recent run.
+Open **Automations → New Automation** as a Crew admin. Give the automation a name and prompt, choose an agent within your grants, and set a daily or weekly time and time zone. Optionally choose a **Model** to override the agent’s default for both scheduled and manual runs. Each run opens a private web session under your account and uses the automation lane. On **Automations**, edit a saved schedule to pause or resume it, use **Run now** to start a separate session, or open a recent run.
 
 Crew checks due schedules every minute and catches up later on the same local day, not on later days. If you save a schedule after its time, it starts at the next occurrence. Crew has no built-in schedules.
 

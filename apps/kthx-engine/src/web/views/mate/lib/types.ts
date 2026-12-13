@@ -2,6 +2,7 @@ export type AutomationInput = {
   title: string;
   prompt: string;
   profile: string;
+  model?: string | null;
   enabled: boolean;
   schedule: { time: string; timezone: string; weekday: number | null };
 };
@@ -11,6 +12,7 @@ export type ScheduledAutomation = AutomationInput & { id: string };
 export type AutomationCatalogue = {
   automations: ScheduledAutomation[];
   profiles: string[];
+  models?: string[];
 };
 
 export type ThreadState = 'idle' | 'queued' | 'running' | 'closed';

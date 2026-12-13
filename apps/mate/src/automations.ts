@@ -43,6 +43,7 @@ export const AutomationInput = z.strictObject({
   title: z.string().trim().min(1).max(60),
   prompt: z.string().trim().min(1).max(32_000),
   profile: z.string().min(1).max(31),
+  model: z.string().min(1).max(200).nullable().optional(),
   enabled: z.boolean(),
   schedule: z.strictObject({
     time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
@@ -162,6 +163,7 @@ export class PostgresAutomationStore implements AutomationStore {
 export interface AutomationDeps {
   readonly store: AutomationStore;
   readonly profiles?: ReadonlyMap<string, Profile>;
+  readonly models?: readonly string[];
   readonly threads: Pick<Threads, 'start'>;
   readonly admin: (id: string) => PersonEntry | undefined;
   readonly clock: Clock;
@@ -188,6 +190,7 @@ export class Automations {
     return {
       automations: await this.deps.store.list(person.id),
       profiles: this.profiles(person),
+      models: this.deps.models ?? [],
     };
   }
 
@@ -198,6 +201,9 @@ export class Automations {
   ): Promise<Automation> {
     if (!this.profiles(person).includes(input.profile)) {
       throw new AdminError(403, 'This agent is outside your grants.');
+    }
+    if (input.model && !this.deps.models?.includes(input.model)) {
+      throw new AdminError(400, 'This model is not available.');
     }
     const saved = await this.deps.store.save(
       person.id,
@@ -266,9 +272,23 @@ export class Automations {
   }
 
   private async dispatch(automation: Automation, threadId: string) {
+    const model = this.deps.models?.find((model) => model === automation.model);
+    if (automation.model && !model) {
+      this.deps.log.warn(
+        'automation model unavailable; using profile default',
+        {
+          automation: automation.id,
+          model: automation.model,
+        },
+      );
+    }
     const started = await this.deps.threads.start({
       ref: webRef(threadId),
-      automation: { id: automation.id, title: automation.title },
+      automation: {
+        id: automation.id,
+        title: automation.title,
+        ...(model ? { model } : {}),
+      },
       profile: automation.profile,
       asker: automation.owner,
       text: automation.prompt,

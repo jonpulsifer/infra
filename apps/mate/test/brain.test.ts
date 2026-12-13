@@ -469,6 +469,27 @@ describe('opening a thread', () => {
     expect(model.options.map((option) => option.model)).toEqual(['faux-old']);
   });
 
+  test('an automation uses its pinned model instead of the profile default', async () => {
+    const model = faux('faux-new');
+    model.script(fauxAssistantMessage('done'));
+    const built = build(model, { webModels: ['faux/faux-old'] });
+    const ref: ThreadRef = { ...thread(), channel: 'web' };
+    await built.store.open(ref, 'operator', 'u1', {
+      id: 'schedule',
+      title: 'Notes',
+      model: 'faux/faux-old',
+    });
+    const { session } = await opened(built, ref);
+    const result = await built.brain.prompt(
+      session,
+      'summarize',
+      new Recorder(),
+      ASKER,
+    );
+    expect(result.stopReason).toBe('end_turn');
+    expect(model.options.map((option) => option.model)).toEqual(['faux-old']);
+  });
+
   test('a web reply changes only its own turn model', async () => {
     const model = faux('faux-new');
     model.script(fauxAssistantMessage('one'), fauxAssistantMessage('two'));
