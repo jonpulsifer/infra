@@ -428,7 +428,10 @@ export function Screen({
         onNavigate={onNavigate}
       />
     ) : (
-      <DeploysScreen />
+      <DeploysScreen
+        onNavigate={onNavigate}
+        isAdmin={isAdminPrincipal(principal)}
+      />
     );
   }
   if (path.startsWith('/builds')) {
@@ -441,7 +444,10 @@ export function Screen({
         onNavigate={onNavigate}
       />
     ) : (
-      <BuildsScreen onNavigate={onNavigate} />
+      <BuildsScreen
+        onNavigate={onNavigate}
+        isAdmin={isAdminPrincipal(principal)}
+      />
     );
   }
   const site = siteNameOf(path);

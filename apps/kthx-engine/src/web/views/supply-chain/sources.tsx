@@ -1,5 +1,6 @@
 import { AlertTriangle, PackageOpen } from 'lucide-react';
 import type { OutputOf } from '../../client.ts';
+import { AppIcon } from '../../components/identity.tsx';
 import {
   DefinitionGrid,
   ExplorerPageHeader,
@@ -41,12 +42,15 @@ const COLUMNS: readonly Column<SourceListItem>[] = [
     sortable: true,
     sortValue: (source) => `${source.app}/${source.component}`,
     cell: (source) => (
-      <div className="min-w-0">
-        <div className="truncate font-semibold text-foreground">
-          {source.app}
-        </div>
-        <div className="truncate font-mono text-xs text-muted-foreground">
-          {source.component}
+      <div className="flex items-center gap-2">
+        <AppIcon name={source.app} />
+        <div className="min-w-0">
+          <div className="truncate font-semibold text-foreground">
+            {source.app}
+          </div>
+          <div className="truncate font-mono text-xs text-muted-foreground">
+            {source.component}
+          </div>
         </div>
       </div>
     ),
@@ -133,7 +137,7 @@ export function SourceLedger({
   readonly onNavigate: (path: string) => void;
 }) {
   return (
-    <Page width="wide" className="gap-5">
+    <Page width="wide">
       <ExplorerPageHeader
         eyebrow="Supply chain / Sources"
         title="Sources"

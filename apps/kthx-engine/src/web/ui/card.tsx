@@ -6,7 +6,7 @@ export function Card({ className, ...props }: ComponentProps<'div'>) {
     <div
       data-slot="card"
       className={cn(
-        'flex flex-col gap-4 rounded-xl border bg-card py-4 text-card-foreground shadow-xs',
+        'flex flex-col gap-3 rounded-xl border bg-card py-3 text-card-foreground shadow-xs',
         className,
       )}
       {...props}
@@ -81,7 +81,7 @@ export function Eyebrow({ className, ...props }: ComponentProps<'p'>) {
   return (
     <p
       className={cn(
-        'text-xs font-medium uppercase tracking-wider text-muted-foreground',
+        'text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground',
         className,
       )}
       {...props}

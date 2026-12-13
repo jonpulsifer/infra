@@ -7,6 +7,7 @@ import {
 import { command } from '../../client.ts';
 import type { ExplorerTone } from '../../components/object-explorer.tsx';
 import { useRead } from '../../poll.ts';
+import { DeployScreen } from '../apps/deploy-detail.tsx';
 import { LedgerSkeleton, ScreenFailure } from '../screen.tsx';
 import {
   DeliveryQueue,
@@ -79,7 +80,13 @@ function deployGroups(recent: readonly DeployLedgerItem[]) {
   ];
 }
 
-export function DeploysScreen() {
+export function DeploysScreen({
+  onNavigate,
+  isAdmin = false,
+}: {
+  readonly onNavigate?: (path: string) => void;
+  readonly isAdmin?: boolean;
+}) {
   const read = useRead([['listAllDeploys', {}]], 15_000);
   const listed = read.type === 'success' ? read.value[0] : null;
   const recent = listed?.deploys ?? [];
@@ -109,8 +116,20 @@ export function DeploysScreen() {
   }
   return (
     <DeliveryQueue
+      {...(onNavigate
+        ? {
+            inspect: (id: number) => (
+              <DeployScreen
+                key={id}
+                deployId={String(id)}
+                isAdmin={isAdmin}
+                onNavigate={onNavigate}
+              />
+            ),
+          }
+        : {})}
       title="Deploys"
-      description="Follow recent rollouts, investigate failures, and open live releases."
+      description="Current releases and recent attempts by target."
       noun="deploys"
       groups={deployGroups(recent)}
       history={history.rows.map(deployRow)}

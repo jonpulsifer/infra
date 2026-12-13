@@ -2,6 +2,7 @@ import type { BuildListItem } from '../../../commands/views.ts';
 import { command } from '../../client.ts';
 import type { ExplorerTone } from '../../components/object-explorer.tsx';
 import { useRead } from '../../poll.ts';
+import { BuildScreen } from '../apps/deploy-detail.tsx';
 import {
   DeliveryQueue,
   type DeliveryRow,
@@ -80,7 +81,9 @@ function buildGroups(recent: readonly BuildListItem[]) {
 
 export function BuildsScreen({
   onNavigate,
+  isAdmin = false,
 }: {
+  readonly isAdmin?: boolean;
   readonly onNavigate: (path: string) => void;
 }) {
   const read = useRead([['listBuilds', {}]], 15_000);
@@ -109,8 +112,16 @@ export function BuildsScreen({
   }
   return (
     <DeliveryQueue
+      inspect={(id) => (
+        <BuildScreen
+          key={id}
+          buildId={String(id)}
+          isAdmin={isAdmin}
+          onNavigate={onNavigate}
+        />
+      )}
       title="Builds"
-      description="Check recent build failures and progress, or review an artifact before deploying it."
+      description="Recent builds and artifacts awaiting deployment."
       noun="builds"
       navigation={<SupplyChainTabs current="builds" onNavigate={onNavigate} />}
       groups={buildGroups(recent)}

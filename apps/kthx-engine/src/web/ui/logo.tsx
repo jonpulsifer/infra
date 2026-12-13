@@ -23,3 +23,17 @@ export function Logo({
     />
   );
 }
+
+export const ADAPTER_LOGO: Record<string, LogoName> = {
+  kubernetes: 'kubernetes',
+  cloudrun: 'google-cloud',
+  static: 'google-cloud',
+  vercel: 'vercel',
+  'cloudflare-pages': 'cloudflare',
+  'cloudflare-workers': 'cloudflare-workers',
+  'cloud-run-functions': 'google-cloud',
+};
+export function TargetIcon({ adapter }: { readonly adapter: string }) {
+  const logo = ADAPTER_LOGO[adapter];
+  return logo ? <Logo name={logo} className="size-4" /> : null;
+}

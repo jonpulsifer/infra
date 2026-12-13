@@ -38,13 +38,13 @@ export function ExplorerPageHeader({
   readonly actions?: ReactNode;
 }) {
   return (
-    <header className="flex flex-wrap items-end gap-4">
+    <header className="flex flex-wrap items-center gap-3">
       <div>
         <Eyebrow>{eyebrow}</Eyebrow>
-        <h1 className="mt-1 text-2xl font-semibold tracking-display">
+        <h1 className="text-2xl sm:text-[28px] font-semibold tracking-display">
           {title}
         </h1>
-        <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
+        <p className="mt-1 max-w-2xl text-[13px] leading-5 text-muted-foreground">
           {description}
         </p>
       </div>
