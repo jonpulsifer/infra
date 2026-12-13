@@ -1,12 +1,15 @@
+import { Portal as DropdownMenuPortal } from '@radix-ui/react-dropdown-menu';
 import {
   Bot,
   Boxes,
   CalendarClock,
+  ChevronRight,
   Code,
   Database,
   Hammer,
+  Layers,
   LayoutDashboard,
-  List,
+  ListFilter,
   LogOut,
   type LucideIcon,
   MessageSquarePlus,
@@ -30,11 +33,19 @@ import { isAdminPrincipal } from '../role.ts';
 import { Avatar, AvatarFallback } from '../ui/avatar.tsx';
 import { Button } from '../ui/button.tsx';
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '../ui/collapsible.tsx';
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.tsx';
 import {
@@ -96,6 +107,7 @@ export const WORKSPACE: readonly (RailDestination & {
   },
   {
     key: 'apps',
+    platform: true,
     label: 'Apps',
     icon: Boxes,
     path: '/apps',
@@ -110,6 +122,7 @@ export const WORKSPACE: readonly (RailDestination & {
   },
   {
     key: 'deploys',
+    platform: true,
     label: 'Deploys',
     icon: Rocket,
     path: '/deploys',
@@ -163,7 +176,23 @@ export const FOOTER_SETTINGS: RailDestination = {
   roots: ['/settings'],
 };
 
-const RAIL_SESSIONS_CAP = 5;
+function followLink(navigate: (path: string) => void) {
+  return (event: React.MouseEvent<HTMLElement>) => {
+    const href = event.currentTarget.getAttribute('href');
+    if (!href) return;
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    event.preventDefault();
+    navigate(href);
+  };
+}
 
 function under(path: string, root: string): boolean {
   if (root === '/') return path === '/';
@@ -268,9 +297,17 @@ function AccountMenu({
           )}
           {(themeControl || version) && <DropdownMenuSeparator />}
           {isAdminPrincipal(principal) && (
-            <DropdownMenuItem onSelect={() => onNavigate('/settings/identity')}>
-              <Settings aria-hidden="true" />
-              Agent tokens
+            <DropdownMenuItem asChild>
+              <a
+                href="/settings/identity"
+                onClick={followLink((path) => {
+                  setOpen(false);
+                  onNavigate(path);
+                })}
+              >
+                <Settings aria-hidden="true" />
+                Agent tokens
+              </a>
             </DropdownMenuItem>
           )}
           <DropdownMenuItem variant="destructive" onSelect={onSignOut}>
@@ -353,8 +390,12 @@ function AppSidebarContents({
   const collapsed = state === 'collapsed' && !inMobileSheet;
   const [searchModifier] = useState(metaKeyGlyph);
 
+  const [filter, setFilter] = useState<string | null>(null);
+  const [platformOpen, setPlatformOpen] = useState(false);
+  const query = collapsed ? '' : filter?.trim().toLowerCase();
   const navigateAndClose = (destination: string) => {
     setOpenMobile(false);
+    setPlatformOpen(false);
     onNavigate(destination);
   };
 
@@ -366,7 +407,17 @@ function AppSidebarContents({
         thread.state === 'running' ||
         thread.state === 'queued',
     )
-    .slice(0, RAIL_SESSIONS_CAP);
+    .filter(
+      (thread) =>
+        !query ||
+        [
+          thread.title || 'Untitled session',
+          thread.summary,
+          thread.spaceId,
+          thread.state,
+          thread.profile,
+        ].some((value) => value?.toLowerCase().includes(query)),
+    );
 
   const sessionEntries = visibleSessions.map((session) => ({
     key: `mate:${session.id}`,
@@ -382,6 +433,55 @@ function AppSidebarContents({
     FOOTER_SETTINGS,
   ]);
   const appsMeta = appsSummary(apps);
+  const platform = WORKSPACE.filter((item) => item.platform);
+  const platformActive = [...platform, ...DEVELOPER].some(
+    (item) => item.key === winner,
+  );
+  const platformTrigger = (
+    <SidebarMenuButton
+      aria-label="Platform"
+      title="Platform"
+      isActive={platformActive}
+      className="group"
+      icon={<Layers className="size-4" />}
+      badge={
+        <>
+          <AppsSummaryDot apps={apps} />
+          {appsMeta.badge && (
+            <SidebarMenuBadge>{appsMeta.badge}</SidebarMenuBadge>
+          )}
+          <ChevronRight className="size-4 group-data-[state=open]:rotate-90" />
+        </>
+      }
+    >
+      Platform
+    </SidebarMenuButton>
+  );
+  function platformLink({
+    key,
+    label,
+    icon: Icon,
+    path: destination,
+  }: RailDestination) {
+    const link = (
+      <a
+        href={destination}
+        onClick={followLink(navigateAndClose)}
+        aria-current={winner === key ? 'page' : undefined}
+        className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-sidebar-accent aria-[current=page]:font-semibold"
+      >
+        <Icon className="size-4" />
+        {label}
+      </a>
+    );
+    return inMobileSheet ? (
+      <SidebarMenuItem key={key}>{link}</SidebarMenuItem>
+    ) : (
+      <DropdownMenuItem key={key} asChild>
+        {link}
+      </DropdownMenuItem>
+    );
+  }
 
   return (
     <>
@@ -392,10 +492,10 @@ function AppSidebarContents({
             collapsed && 'flex-col gap-1.5',
           )}
         >
-          <button
-            type="button"
+          <a
             aria-label={`${PRODUCT_NAME} home`}
-            onClick={() => navigateAndClose('/mate')}
+            href="/mate"
+            onClick={followLink(navigateAndClose)}
             className={cn(
               'flex h-8 items-center rounded-md px-2 text-left transition-colors hover:bg-sidebar-accent/70',
               collapsed ? 'justify-center px-0' : 'min-w-0 flex-1',
@@ -408,7 +508,20 @@ function AppSidebarContents({
                 className="ml-2 truncate font-display text-xl font-bold text-sidebar-foreground"
               />
             )}
-          </button>
+          </a>
+          <Button
+            variant="ghost"
+            size="icon"
+            title={`Search (${searchModifier} K)`}
+            aria-label="Search"
+            aria-keyshortcuts="Meta+K Control+K"
+            onClick={() => {
+              setOpenMobile(false);
+              onSearch();
+            }}
+          >
+            <Search className="size-4" />
+          </Button>
           {!inMobileSheet && <SidebarTrigger />}
         </div>
         <SidebarMenu>
@@ -417,7 +530,8 @@ function AppSidebarContents({
               isActive={winner === 'mate:new'}
               tooltip="New chat"
               aria-label="New chat"
-              onClick={() => navigateAndClose('/mate')}
+              href="/mate"
+              onClick={followLink(navigateAndClose)}
               icon={<MessageSquarePlus aria-hidden="true" className="size-4" />}
               className={cn(
                 'border',
@@ -429,79 +543,13 @@ function AppSidebarContents({
               New chat
             </SidebarMenuButton>
           </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              tooltip="Search"
-              aria-label="Search"
-              aria-keyshortcuts="Meta+K Control+K"
-              onClick={() => {
-                setOpenMobile(false);
-                onSearch();
-              }}
-              icon={<Search aria-hidden="true" className="size-4" />}
-              badge={<span aria-hidden="true">{searchModifier} K</span>}
-            >
-              Search
-            </SidebarMenuButton>
-          </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
 
       <SidebarContent>
-        {(['workspace', 'platform'] as const).map((group) => (
-          <SidebarGroup key={group}>
-            <SidebarGroupLabel
-              id={`rail-group-${group}`}
-              className="[&>h2]:font-semibold [&>h2]:text-sidebar-foreground"
-            >
-              {group === 'workspace' ? 'Workspace' : 'Platform'}
-            </SidebarGroupLabel>
-            <SidebarGroupContent aria-labelledby={`rail-group-${group}`}>
-              <SidebarMenu>
-                {WORKSPACE.filter(
-                  ({ platform = false }) => platform === (group === 'platform'),
-                )
-                  .filter(({ key }) => key !== 'agents' || canManageAgents)
-                  .map(({ key, label, icon: Icon, path: destination }) => {
-                    const detail = key === 'apps' ? appsMeta.detail : undefined;
-                    const fullName = detail ? `${label}, ${detail}` : label;
-                    return (
-                      <SidebarMenuItem key={key}>
-                        <SidebarMenuButton
-                          isActive={winner === key}
-                          tooltip={fullName}
-                          aria-label={fullName}
-                          onClick={() => navigateAndClose(destination)}
-                          icon={
-                            key === 'apps' ? (
-                              <AppsSummaryDot apps={apps} />
-                            ) : (
-                              <Icon aria-hidden="true" className="size-4" />
-                            )
-                          }
-                          badge={
-                            key === 'apps' && appsMeta.badge ? (
-                              <SidebarMenuBadge>
-                                {appsMeta.badge}
-                              </SidebarMenuBadge>
-                            ) : null
-                          }
-                        >
-                          {label}
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    );
-                  })}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        ))}
-
-        <SidebarSeparator />
-
-        <SidebarGroup>
+        <SidebarGroup className="shrink-0">
           <SidebarGroupLabel
-            id="rail-group-sessions"
+            id="rail-group-crew"
             trailing={
               usage || usageLabel ? (
                 <span
@@ -514,21 +562,27 @@ function AppSidebarContents({
               ) : null
             }
           >
-            Sessions
+            Crew
           </SidebarGroupLabel>
-          <SidebarGroupContent aria-labelledby="rail-group-sessions">
+          <SidebarGroupContent aria-labelledby="rail-group-crew">
             <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  isActive={winner === 'mate:sessions'}
-                  tooltip="All sessions"
-                  aria-label="All sessions"
-                  icon={<List aria-hidden="true" className="size-4" />}
-                  onClick={() => navigateAndClose('/mate/sessions')}
-                >
-                  All sessions
-                </SidebarMenuButton>
-              </SidebarMenuItem>
+              {WORKSPACE.filter(
+                (item) =>
+                  !item.platform && (item.key !== 'agents' || canManageAgents),
+              ).map(({ key, label, path: destination, icon: Icon }) => (
+                <SidebarMenuItem key={key}>
+                  <SidebarMenuButton
+                    isActive={winner === key}
+                    tooltip={label}
+                    aria-label={label}
+                    href={destination}
+                    onClick={followLink(navigateAndClose)}
+                    icon={<Icon className="size-4" />}
+                  >
+                    {label}
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
               {canManageAutomations && (
                 <SidebarMenuItem>
                   <SidebarMenuButton
@@ -538,97 +592,167 @@ function AppSidebarContents({
                     icon={
                       <CalendarClock aria-hidden="true" className="size-4" />
                     }
-                    onClick={() => navigateAndClose('/mate/automations')}
+                    href="/mate/automations"
+                    onClick={followLink(navigateAndClose)}
                   >
                     Automations
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               )}
-              {sessionsLoading ? (
-                Array.from({ length: 3 }, (_, index) => (
-                  <SidebarMenuItem key={index}>
-                    <SidebarMenuSkeleton className="h-7" />
-                  </SidebarMenuItem>
-                ))
-              ) : (
-                <>
-                  {visibleSessions.map((session) => {
-                    const label = session.title || 'Untitled session';
-                    const detail = sessionDetail(session);
-                    const pull = session.pullLinks?.[0];
-                    const pullCount = session.pullLinks?.length ?? 0;
-                    return (
-                      <SidebarMenuItem key={session.id}>
-                        <SidebarMenuButton
-                          isActive={winner === `mate:${session.id}`}
-                          tooltip={label}
-                          className="h-7 text-xs"
-                          aria-label={`${label}, ${detail}${session.spaceId ? `, #${session.spaceId}` : ''}${pullCount ? `, ${pullCount} linked pull requests` : ''}`}
-                          onClick={() =>
-                            navigateAndClose(
-                              `/mate/${encodeURIComponent(session.id)}`,
-                            )
-                          }
-                          icon={<SessionDot thread={session} />}
-                          badge={
-                            pull ? (
-                              <SidebarMenuBadge>
-                                <PullMark state={session.pullStates?.[pull]} />{' '}
-                                #{pull.split('/').pop()}
-                                {pullCount > 1 && ` +${pullCount - 1}`}
-                              </SidebarMenuBadge>
-                            ) : session.spaceId ? (
-                              <SidebarMenuBadge className="max-w-16 truncate">
-                                #{session.spaceId}
-                              </SidebarMenuBadge>
-                            ) : null
-                          }
-                        >
-                          {label}
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    );
-                  })}
-                </>
-              )}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        <SidebarSeparator />
-
-        <SidebarGroup>
-          <SidebarGroupLabel id="rail-group-developer">
-            Developer
-          </SidebarGroupLabel>
-          <SidebarGroupContent aria-labelledby="rail-group-developer">
-            <SidebarMenu>
-              {DEVELOPER.map(
-                ({ key, label, icon: Icon, path: destination }) => (
-                  <SidebarMenuItem key={key}>
-                    <SidebarMenuButton
-                      isActive={winner === key}
-                      tooltip={label}
-                      aria-label={label}
-                      onClick={() => navigateAndClose(destination)}
-                      icon={<Icon aria-hidden="true" className="size-4" />}
+              <SidebarMenuItem>
+                {inMobileSheet ? (
+                  <Collapsible>
+                    <CollapsibleTrigger asChild>
+                      {platformTrigger}
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <SidebarMenu className="pl-5">
+                        {platform.map(platformLink)}
+                        {DEVELOPER.map(platformLink)}
+                      </SidebarMenu>
+                    </CollapsibleContent>
+                  </Collapsible>
+                ) : (
+                  <DropdownMenu
+                    open={platformOpen}
+                    onOpenChange={setPlatformOpen}
+                  >
+                    <DropdownMenuTrigger asChild>
+                      {platformTrigger}
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      side="right"
+                      align="start"
+                      className="max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto"
                     >
-                      {label}
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ),
-              )}
+                      {platform.map(platformLink)}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuSub>
+                        <DropdownMenuSubTrigger>
+                          Developer
+                        </DropdownMenuSubTrigger>
+                        <DropdownMenuPortal>
+                          <DropdownMenuSubContent>
+                            {DEVELOPER.map(platformLink)}
+                          </DropdownMenuSubContent>
+                        </DropdownMenuPortal>
+                      </DropdownMenuSub>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
-        {!collapsed && (
-          <div
-            aria-hidden="true"
-            className="rail-reef mt-auto hidden min-h-24 w-full shrink-0 dark:block dark:h-[min(17dvh,11rem)]"
-          />
-        )}
+        <SidebarSeparator />
+        <SidebarGroup className="min-h-fit flex-1">
+          <SidebarGroupLabel
+            id="rail-group-sessions"
+            trailing={
+              !collapsed && (
+                <button
+                  type="button"
+                  aria-label="Filter sessions"
+                  aria-expanded={filter !== null}
+                  className="rounded p-1 hover:bg-sidebar-accent"
+                  onClick={() => setFilter(filter === null ? '' : null)}
+                >
+                  <ListFilter className="size-4" />
+                </button>
+              )
+            }
+          >
+            <a
+              href="/mate/sessions"
+              onClick={followLink(navigateAndClose)}
+              aria-label="All sessions"
+              aria-current={winner === 'mate:sessions' ? 'page' : undefined}
+              className="hover:underline aria-[current=page]:text-foreground"
+            >
+              Sessions
+            </a>
+          </SidebarGroupLabel>
+          <SidebarGroupContent
+            className="flex-1"
+            aria-labelledby="rail-group-sessions"
+          >
+            {!collapsed && filter !== null && (
+              <input
+                type="search"
+                aria-label="Search sessions"
+                placeholder="Filter sessions"
+                value={filter}
+                onChange={(event) => setFilter(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') setFilter(null);
+                }}
+                className="mb-1 h-8 w-full rounded-md border border-sidebar-border bg-transparent px-2 text-sm"
+              />
+            )}
+            <div className="relative min-h-16 flex-1">
+              <SidebarMenu className="absolute inset-0 overflow-y-auto">
+                {query && !sessionsLoading && !visibleSessions.length && (
+                  <SidebarMenuItem className="p-2 text-xs text-muted-foreground">
+                    No matching sessions
+                  </SidebarMenuItem>
+                )}
+                {sessionsLoading ? (
+                  Array.from({ length: 3 }, (_, index) => (
+                    <SidebarMenuItem key={index}>
+                      <SidebarMenuSkeleton className="h-7" />
+                    </SidebarMenuItem>
+                  ))
+                ) : (
+                  <>
+                    {visibleSessions.map((session) => {
+                      const label = session.title || 'Untitled session';
+                      const detail = sessionDetail(session);
+                      const pull = session.pullLinks?.[0];
+                      const pullCount = session.pullLinks?.length ?? 0;
+                      return (
+                        <SidebarMenuItem key={session.id}>
+                          <SidebarMenuButton
+                            isActive={winner === `mate:${session.id}`}
+                            tooltip={label}
+                            className="h-7 text-xs"
+                            aria-label={`${label}, ${detail}${session.spaceId ? `, #${session.spaceId}` : ''}${pullCount ? `, ${pullCount} linked pull requests` : ''}`}
+                            href={`/mate/${encodeURIComponent(session.id)}`}
+                            onClick={followLink(navigateAndClose)}
+                            icon={<SessionDot thread={session} />}
+                            badge={
+                              pull ? (
+                                <SidebarMenuBadge>
+                                  <PullMark
+                                    state={session.pullStates?.[pull]}
+                                  />{' '}
+                                  #{pull.split('/').pop()}
+                                  {pullCount > 1 && ` +${pullCount - 1}`}
+                                </SidebarMenuBadge>
+                              ) : session.spaceId ? (
+                                <SidebarMenuBadge className="max-w-16 truncate">
+                                  #{session.spaceId}
+                                </SidebarMenuBadge>
+                              ) : null
+                            }
+                          >
+                            {label}
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      );
+                    })}
+                  </>
+                )}
+              </SidebarMenu>
+            </div>
+          </SidebarGroupContent>
+        </SidebarGroup>
       </SidebarContent>
-
+      {!collapsed && (
+        <div
+          aria-hidden="true"
+          className="rail-reef hidden w-full shrink-0 dark:block dark:h-[min(15dvh,10rem)]"
+        />
+      )}
       <SidebarFooter className={cn(!collapsed && 'flex-row items-center')}>
         <AccountMenu
           principal={principal}
@@ -641,13 +765,12 @@ function AppSidebarContents({
           isActive={winner === FOOTER_SETTINGS.key}
           tooltip={FOOTER_SETTINGS.label}
           aria-label={FOOTER_SETTINGS.label}
-          onClick={() =>
-            navigateAndClose(
-              isAdminPrincipal(principal)
-                ? FOOTER_SETTINGS.path
-                : '/settings/mate',
-            )
+          href={
+            isAdminPrincipal(principal)
+              ? FOOTER_SETTINGS.path
+              : '/settings/mate'
           }
+          onClick={followLink(navigateAndClose)}
           icon={<Settings aria-hidden="true" className="size-4" />}
           badge={usage?.fallback ? <UsageDot usage={usage} /> : null}
           className="size-8 shrink-0 justify-center gap-1 p-0"

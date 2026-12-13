@@ -36,7 +36,7 @@ describe('the object-first shell', () => {
       </AppShell>,
     );
 
-    for (const label of ['Overview', 'Apps', 'Builds', 'Deploys', 'Settings']) {
+    for (const label of ['Overview', 'Platform', 'Builds', 'Settings']) {
       expect(markup).toContain(label);
     }
     expect(markup).toContain(`${WORDMARK} /`);
