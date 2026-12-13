@@ -97,6 +97,10 @@ export const api = {
       body: { text },
     }),
 
+  sitePrincipals: () =>
+    call<{ items: { value: string; label: string; meta: string }[] }>(
+      '/api/mate/admin/site-principals',
+    ),
   agents: () => call<AgentCatalogue>('/api/mate/admin/agents'),
   githubRepositories: (refresh = false) =>
     call<{

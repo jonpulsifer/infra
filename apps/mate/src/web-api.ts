@@ -650,6 +650,41 @@ export class WebApi {
     if (method !== 'GET' && this.stopped) {
       return failed(503, 'Crew is restarting');
     }
+    if (pathname === '/api/admin/site-principals' && method === 'GET') {
+      if (!admin.canManageAgents?.(person))
+        return failed(403, 'Operator admin required');
+      const schedules = await this.deps.automations?.list(person);
+      return Response.json(
+        {
+          items: [
+            ...this.deps.people.list().flatMap((p) =>
+              p.logins.map((value) => ({
+                value,
+                label: p.name,
+                meta: 'Person',
+              })),
+            ),
+            ...(admin.agents?.().agents ?? []).map((a) => ({
+              value: a.identityEmail,
+              label: a.id,
+              meta: 'Agent',
+            })),
+            ...(schedules?.automations ?? []).flatMap((a) =>
+              a.identityEmail
+                ? [
+                    {
+                      value: a.identityEmail,
+                      label: a.title,
+                      meta: 'Automation',
+                    },
+                  ]
+                : [],
+            ),
+          ],
+        },
+        { headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
     if (pathname === '/api/admin/overview' && method === 'GET') {
       return json(await admin.overview());
     }

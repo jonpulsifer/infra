@@ -193,7 +193,10 @@ export type AnyCommandDescriptor = CommandDescriptor<any, any>;
 
 export const commandRegistry = {
   mintAgentToken: { input: mintAgentTokenInput, handler: mintAgentToken },
-  listAgentTokens: { input: listAgentTokensInput, handler: listAgentTokens },
+  listAgentTokens: {
+    input: listAgentTokensInput,
+    handler: listAgentTokens((): readonly string[] => commandNames),
+  },
   revokeAgentToken: {
     input: revokeAgentTokenInput,
     handler: revokeAgentToken,

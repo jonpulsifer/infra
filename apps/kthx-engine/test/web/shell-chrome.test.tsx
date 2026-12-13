@@ -23,6 +23,7 @@ import { resetSessionsStore } from '../../src/web/views/mate/lib/sessions-store.
 import type { Thread } from '../../src/web/views/mate/lib/types.ts';
 import { APP_LIST, TARGET_LIST } from '../fixtures/scenarios.ts';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
+import { chooseMenuOption } from '../harness/picker.ts';
 
 const OPERATOR = { id: 'operator', displayName: 'Ada Operator' };
 const MEMBER = {
@@ -780,7 +781,7 @@ test('creates an automation with the chosen profile, model, prompt, and local sc
       );
     });
     expect(host.textContent).toContain('New Automation');
-    const [profile, model, repeat] = findNodes(
+    const [model, repeat] = findNodes(
       host,
       (node) => node.tagName === 'SELECT',
     );
@@ -790,13 +791,17 @@ test('creates an automation with the chosen profile, model, prompt, and local sc
         findNodes(host, (node) => node.tagName === 'TEXTAREA')[0]!,
         'Summarize the notes.',
       );
-      change(profile!, 'investigator');
       expect(model?.textContent).toContain('Use agent default');
       change(model!, 'opencode-go/gpt-6-luna');
       change(repeat!, '1');
       change(byId('automation-time'), '09:30');
       change(byId('automation-zone'), 'America/Halifax');
     });
+    const agentPicker = findNodes(
+      host,
+      (node) => node.getAttribute('aria-label') === 'Agent',
+    )[0]!;
+    await chooseMenuOption(agentPicker, dom.document.body, 'investigator');
     const form = findNodes(host, (node) => node.tagName === 'FORM')[0]!;
     await act(async () => {
       (reactProps(form).onSubmit as (event: unknown) => void)({

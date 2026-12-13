@@ -5,6 +5,7 @@ import { AgentsTab } from '../../src/web/views/mate/agents.tsx';
 import { AutomationEditor } from '../../src/web/views/mate/automation-editor.tsx';
 import type { ScheduledAutomation } from '../../src/web/views/mate/lib/types.ts';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
+import { chooseMenuOption } from '../harness/picker.ts';
 
 function nodes(node: FakeNode): FakeNode[] {
   return [node, ...node.childNodes.flatMap(nodes)];
@@ -18,7 +19,10 @@ function props(node: FakeNode) {
   };
 }
 
-async function edit(editor: ReactNode, change: (root: FakeNode) => void) {
+async function edit(
+  editor: ReactNode,
+  change: (root: FakeNode, body: FakeNode) => void | Promise<void>,
+) {
   const dom = installDomShim();
   const container = dom.document.createElement('div');
   const root = createRoot(container as unknown as Element);
@@ -47,12 +51,25 @@ async function edit(editor: ReactNode, change: (root: FakeNode) => void) {
   };
   const writes: unknown[] = [];
   try {
-    globalThis.fetch = (async (_input, init) => {
+    globalThis.fetch = (async (input, init) => {
+      if (String(input).endsWith('/listAppRows'))
+        return Response.json({
+          ok: true,
+          value: {
+            rows: [
+              { kind: 'app', app: { name: 'one' } },
+              { kind: 'app', app: { name: 'two' } },
+              { kind: 'site', site: { name: 'notes' } },
+            ],
+            sites: { state: 'ok' },
+            next: null,
+          },
+        });
       if (init?.method === 'PUT') writes.push(JSON.parse(String(init.body)));
       return Response.json(catalogue);
     }) as typeof fetch;
     await act(async () => root.render(editor));
-    change(container);
+    await change(container, dom.document.body);
     await act(async () => {
       props(nodes(container).find((n) => n.tagName === 'FORM')!).onSubmit({
         preventDefault() {},
@@ -114,18 +131,13 @@ test('editing a schedule preserves custom presets, all repositories, site limits
   });
 });
 
-test('app and site lists keep commas while typing and normalize only on save', async () => {
-  const result = await edit(<AgentsTab />, (root) => {
-    for (const suffix of ['-apps', '-sites']) {
-      const field = nodes(root).find((n) =>
-        n.getAttribute('id')?.endsWith(suffix),
-      )!;
-      for (const text of ['one', ',', ' two']) {
-        const value = props(field).value + text;
-        act(() => props(field).onChange({ target: { value } }));
-        expect(props(field).value).toBe(value);
-      }
-    }
+test('live app and site picks save names without changing the command scope', async () => {
+  const result = await edit(<AgentsTab />, async (root, body) => {
+    const picker = (label: string) =>
+      nodes(root).find((n) => n.getAttribute('aria-label') === label)!;
+    await chooseMenuOption(picker('Add apps'), body, 'one');
+    await chooseMenuOption(picker('Add apps'), body, 'two');
+    await chooseMenuOption(picker('Add sites'), body, 'notes');
   });
   expect(result).toMatchObject({
     enginePolicy: {
@@ -133,6 +145,6 @@ test('app and site lists keep commas while typing and normalize only on save', a
       allowedCommands: ['listApps'],
       allowedApps: ['one', 'two'],
     },
-    siteAccess: { maxRole: 'viewer', allowedSites: ['one', 'two'] },
+    siteAccess: { maxRole: 'viewer', allowedSites: ['notes'] },
   });
 });
