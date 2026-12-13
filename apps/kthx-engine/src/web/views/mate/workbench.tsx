@@ -834,6 +834,11 @@ export function ArtifactWorkbench({
           <div className="flex min-w-0 flex-1 flex-col overflow-auto bg-muted text-foreground">
             {currentFile ? (
               <CodeBlock
+                filename={
+                  currentFile.encoding === 'base64'
+                    ? undefined
+                    : currentFile.path
+                }
                 code={
                   currentFile.encoding === 'base64'
                     ? `[binary base64 asset, ${formatBytes(currentFile.size)}]`
