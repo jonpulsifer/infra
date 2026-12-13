@@ -1,6 +1,7 @@
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { type SiteView, siteStatusWord } from '../../../commands/views.ts';
 import { DefinitionGrid } from '../../components/object-explorer.tsx';
+import { ReleaseFlow } from '../../components/release-flow.tsx';
 import { SiteDot } from '../../components/status.tsx';
 import { useRead } from '../../poll.ts';
 import { Badge } from '../../ui/badge.tsx';
@@ -99,9 +100,10 @@ export function SiteDetail({
 }) {
   const href = appHref(site.url);
   const status = siteStatusWord(site);
+  const release = site.releases.find(({ n }) => n === site.release);
 
   return (
-    <Page width="reading">
+    <Page width="reading" className="[overflow-wrap:anywhere]">
       <PageHeader
         eyebrow="site"
         title={<span className="font-mono">{site.name}</span>}
@@ -164,6 +166,40 @@ export function SiteDetail({
             )}
           </>
         }
+      />
+
+      <ReleaseFlow
+        steps={[
+          { label: 'Source', value: 'Static files' },
+          {
+            label: 'Artifact',
+            value: release
+              ? `Bundle · ${release.digest.slice(0, 19)}`
+              : site.release === null
+                ? 'No bundle uploaded'
+                : 'Published bundle',
+          },
+          {
+            label: 'Deploy',
+            value:
+              site.release === null
+                ? 'Not deployed'
+                : `Quick site · release ${site.release}`,
+          },
+        ]}
+        ingress={{
+          addresses:
+            href === null
+              ? []
+              : [
+                  {
+                    label: href,
+                    href: site.release === null ? undefined : href,
+                  },
+                ],
+          detail:
+            site.release === null ? 'No live release' : 'Quick site address',
+        }}
       />
 
       <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">

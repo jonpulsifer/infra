@@ -315,7 +315,11 @@ export function Topology({
                       ingress
                     </span>
                   </span>
-                  <span className="text-sm font-semibold">Internet</span>
+                  <span className="text-sm font-semibold">
+                    {components.some(({ reach }) => reach === 'public')
+                      ? 'Network'
+                      : 'Private network'}
+                  </span>
                 </Node>
               );
             }

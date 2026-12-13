@@ -30,6 +30,7 @@ import {
 } from '../../components/delete-app.tsx';
 import { DiagnosisPanel, DriftPanel } from '../../components/diagnosis.tsx';
 import { EmptyState, LogPane } from '../../components/log-pane.tsx';
+import { ReleaseFlow } from '../../components/release-flow.tsx';
 import { PhasePill } from '../../components/status.tsx';
 import { Topology } from '../../components/topology.tsx';
 import { useRead } from '../../poll.ts';
@@ -228,7 +229,7 @@ export function Workspace({
   const [current, setCurrent] = useState<WorkspaceTab>(tab);
 
   return (
-    <Page width="reading">
+    <Page width="reading" className="@container [overflow-wrap:anywhere]">
       <PageHeader
         eyebrow={selected ? `${selected.kind} · ${selected.name}` : 'app'}
         title={view.app}
@@ -290,6 +291,8 @@ export function Workspace({
         }
       />
 
+      {selected ? <AppReleaseFlow view={view} component={selected} /> : null}
+
       <Hero
         view={view}
         {...(selected === undefined ? {} : { component: selected })}
@@ -347,7 +350,7 @@ export function Workspace({
               )}
             </Topology>
           )}
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 [&>*]:min-w-0 @3xl:grid-cols-2">
             <Activity entries={view.activity} onNavigate={onNavigate} />
             <Runtime
               view={view}
@@ -430,6 +433,69 @@ const TABS = [
   { id: 'config', label: 'Config' },
 ] as const satisfies readonly { id: WorkspaceTab; label: string }[];
 
+function AppReleaseFlow({
+  view,
+  component,
+}: {
+  view: WorkspaceView;
+  component: ComponentView;
+}) {
+  const domain = view.domain?.components.find(
+    (item) => item.componentId === component.id,
+  );
+  const exposed = component.reach !== 'none' && domain?.serves !== false;
+  const addresses = new Map<string, boolean>();
+  if (exposed) {
+    for (const host of domain?.hostnames ?? [])
+      addresses.set(normaliseUrl(host), false);
+    if (view.url) addresses.set(normaliseUrl(view.url), view.urlLive);
+  }
+  const build = view.releaseBuildId;
+  const deploy = view.latestDeployId;
+  return (
+    <ReleaseFlow
+      steps={[
+        {
+          label: 'Source',
+          value: view.archiveSourced
+            ? 'Uploaded archive'
+            : (view.source?.branch ?? 'Repository'),
+          href: view.source?.url,
+        },
+        {
+          label: view.archiveSourced ? 'Build / import' : 'Build',
+          value: build === undefined ? 'No build recorded' : `Build #${build}`,
+          href: build === undefined ? undefined : `/builds/${build}`,
+        },
+        {
+          label: 'Artifact',
+          value:
+            component.artifact === 'none'
+              ? 'No artifact recorded'
+              : component.artifact,
+        },
+        {
+          label: 'Deploy',
+          value:
+            deploy === undefined
+              ? 'Not deployed'
+              : `Deploy #${deploy}${component.target ? ` · ${component.target}` : ''}`,
+          href: deploy === undefined ? undefined : `/deploys/${deploy}`,
+        },
+      ]}
+      ingress={{
+        addresses: Array.from(addresses, ([label, live]) => ({
+          label,
+          href: live ? label : undefined,
+        })),
+        detail: exposed
+          ? `${component.reach === 'private' ? 'Private network' : 'Public network'}${component.auth === 'proxy' ? ' · proxy authentication' : ''}${addresses.size === 0 ? ' · no address yet' : ''}`
+          : 'No network ingress',
+      }}
+    />
+  );
+}
+
 function heroHeadline(view: WorkspaceView, component?: ComponentView): string {
   const subject = component?.name ?? 'Your App';
   if (view.faulty) return `${subject} is faulty`;
@@ -472,102 +538,108 @@ function Hero({
     (view.lock === undefined && onSetLock);
 
   return (
-    <Card className="flex flex-wrap items-start gap-6 px-5 py-5">
+    <Card className="gap-5 px-5 py-5 [overflow-wrap:anywhere]">
       {view.lock ? (
         <LockBanner
           lock={view.lock}
           {...(onSetLock === undefined ? {} : { onSetLock })}
         />
       ) : null}
-      <div className="flex flex-col gap-2">
-        <PhasePill phase={view.phase} faulty={view.faulty} />
-        <p className="text-xl font-semibold tracking-tight">
-          {heroHeadline(view, component)}
-        </p>
-        {view.url === '' ? null : (
-          <a
-            href={normaliseUrl(view.url)}
-            className={cn(
-              'font-mono text-[15px]',
-              view.urlLive
-                ? 'border-b border-current text-accent-foreground'
-                : 'pointer-events-none text-muted-foreground',
-            )}
-          >
-            {view.url}
-          </a>
-        )}
-        {releasePath && onNavigate ? (
-          <button
-            type="button"
-            onClick={() => onNavigate(releasePath)}
-            className="self-start text-xs text-muted-foreground hover:text-foreground"
-          >
-            {view.release} →
-          </button>
-        ) : (
-          <Eyebrow>{view.release}</Eyebrow>
-        )}
-        {view.commit || view.at ? (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            {view.commit ? (
-              <Ref
-                value={view.commit}
-                kind="commit"
-                headline={view.commitMessage}
-                {...commitUrl(view.commit)}
-              />
-            ) : null}
-            {view.at ? (
-              <Timestamp at={view.at} when={view.when} className="font-mono" />
-            ) : null}
-          </div>
-        ) : null}
-        {view.source?.pending ? (
-          <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-            <span className="font-mono">{view.source.branch}</span> is at{' '}
-            <Ref
-              value={view.source.pending.commit}
-              kind="commit"
-              {...commitUrl(view.source.pending.commit)}
-            />
-            , live is{' '}
-            {view.commit ? (
-              <Ref
-                value={view.commit}
-                kind="commit"
-                {...commitUrl(view.commit)}
-              />
-            ) : (
-              'nothing'
-            )}
-            {' — '}
-            {view.lock
-              ? 'held by the lock'
-              : view.source.pending.dispatched
-                ? 'a deploy is coming'
-                : 'press Rebuild to ship it'}
+      <div className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4">
+        <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-2">
+          <PhasePill phase={view.phase} faulty={view.faulty} />
+          <p className="text-xl font-semibold tracking-tight">
+            {heroHeadline(view, component)}
           </p>
-        ) : null}
-      </div>
+          {view.url === '' ? null : (
+            <a
+              href={normaliseUrl(view.url)}
+              className={cn(
+                'font-mono text-[15px]',
+                view.urlLive
+                  ? 'border-b border-current text-accent-foreground'
+                  : 'pointer-events-none text-muted-foreground',
+              )}
+            >
+              {view.url}
+            </a>
+          )}
+          {releasePath && onNavigate ? (
+            <button
+              type="button"
+              onClick={() => onNavigate(releasePath)}
+              className="self-start text-xs text-muted-foreground hover:text-foreground"
+            >
+              {view.release} →
+            </button>
+          ) : (
+            <Eyebrow>{view.release}</Eyebrow>
+          )}
+          {view.commit || view.at ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              {view.commit ? (
+                <Ref
+                  value={view.commit}
+                  kind="commit"
+                  headline={view.commitMessage}
+                  {...commitUrl(view.commit)}
+                />
+              ) : null}
+              {view.at ? (
+                <Timestamp
+                  at={view.at}
+                  when={view.when}
+                  className="font-mono"
+                />
+              ) : null}
+            </div>
+          ) : null}
+          {view.source?.pending ? (
+            <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+              <span className="font-mono">{view.source.branch}</span> is at{' '}
+              <Ref
+                value={view.source.pending.commit}
+                kind="commit"
+                {...commitUrl(view.source.pending.commit)}
+              />
+              , live is{' '}
+              {view.commit ? (
+                <Ref
+                  value={view.commit}
+                  kind="commit"
+                  {...commitUrl(view.commit)}
+                />
+              ) : (
+                'nothing'
+              )}
+              {' — '}
+              {view.lock
+                ? 'held by the lock'
+                : view.source.pending.dispatched
+                  ? 'a deploy is coming'
+                  : 'press Rebuild to ship it'}
+            </p>
+          ) : null}
+        </div>
 
-      <div className="ml-auto flex flex-col items-end gap-1 text-right">
-        <Eyebrow>Placement</Eyebrow>
-        <p className="font-semibold">{view.target}</p>
-        <p className="font-mono text-xs text-muted-foreground">
-          on {view.vessel}
-        </p>
-        <Prerequisites
-          met={view.prerequisitesMet}
-          unmet={view.unmetPrerequisites ?? []}
-          {...(view.targetId && onNavigate
-            ? { onOpenTarget: () => onNavigate('/targets') }
-            : {})}
-        />
+        <div className="flex min-w-0 flex-col gap-1">
+          <Eyebrow>Placement</Eyebrow>
+          <p className="font-semibold">{view.target}</p>
+          <p className="font-mono text-xs text-muted-foreground">
+            on {view.vessel}
+          </p>
+          <Prerequisites
+            met={view.prerequisitesMet}
+            unmet={view.unmetPrerequisites ?? []}
+            {...(view.targetId && onNavigate
+              ? { onOpenTarget: () => onNavigate('/targets') }
+              : {})}
+          />
+        </div>
       </div>
 
       {policy ? (
-        <div className="-mx-5 -mb-5 mt-1 flex basis-full flex-wrap items-center gap-3 border-t border-border px-5 py-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3 border-t border-border pt-3">
           <Eyebrow>Deploy policy</Eyebrow>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {view.autoDeploy !== null && onSetAutoDeploy ? (
@@ -2243,7 +2315,7 @@ function Activity({
 }) {
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex-wrap">
         <div>
           <Eyebrow>Recent checkpoints</Eyebrow>
           <h2 className="text-base font-semibold tracking-tight">
@@ -2251,7 +2323,7 @@ function Activity({
           </h2>
         </div>
         {onNavigate ? (
-          <div className="ml-auto flex gap-2">
+          <div className="ml-auto flex flex-wrap gap-2">
             <Button
               variant="outline"
               size="sm"

@@ -14,6 +14,18 @@ const words = (markup: string) =>
     .replace(/\s+/g, ' ');
 
 describe('the site workspace', () => {
+  test('the top flow shows the published bundle and its actual ingress URL, without a build', () => {
+    const markup = render();
+    const flow = markup.slice(
+      markup.indexOf('aria-label="Release flow"'),
+      markup.indexOf('Read from kthx'),
+    );
+    const text = words(flow);
+    expect(text).toContain('Source Static files Artifact Bundle');
+    expect(text).toContain('Deploy Quick site · release 7');
+    expect(text).not.toContain('Build');
+    expect(flow).toContain('href="https://acme.sites.example"');
+  });
   test('the header names the site and opens it in a new tab', () => {
     const markup = render();
     expect(words(markup)).toContain(' site ');

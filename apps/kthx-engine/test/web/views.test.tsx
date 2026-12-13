@@ -478,6 +478,25 @@ describe('the compact App history', () => {
 });
 
 describe('the App workspace', () => {
+  test('the release flow links the build behind the deploy, not a newer build', () => {
+    const markup = workspace({
+      ...WORKSPACE_SCENARIOS.service,
+      latestBuildId: 100,
+      releaseBuildId: 99,
+      latestDeployId: 42,
+    });
+    expect(markup).toContain('href="/builds/99"');
+    expect(markup).not.toContain('href="/builds/100"');
+    expect(markup).toContain('href="/deploys/42"');
+    expect(markup).toContain('Private network · proxy authentication');
+    expect(markup.indexOf('aria-label="Release flow"')).toBeLessThan(
+      markup.indexOf('web is live'),
+    );
+  });
+
+  test('a job has no network ingress', () => {
+    expect(workspace(WORKSPACE_SCENARIOS.job)).toContain('No network ingress');
+  });
   test('every activity entry leads to the attempt it came from', () => {
     const view = WORKSPACE_SCENARIOS.service;
     const markup = renderToStaticMarkup(
