@@ -274,7 +274,7 @@ function SiteFiles({
   );
 }
 
-function SiteDatabase({ site, version }: InspectorProps) {
+export function SiteDatabase({ site, version }: InspectorProps) {
   const [choice, choose] = useState<string | null>(null);
   const list = useInspection(() => api.siteDbQuery(site, {}), [site, version]);
   const collections = collectionsFrom(list.value);
@@ -292,7 +292,7 @@ function SiteDatabase({ site, version }: InspectorProps) {
   if (list.error) return <Failure message={list.error} retry={list.refresh} />;
   return (
     <>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-2 flex max-h-40 shrink-0 flex-wrap items-center justify-between gap-2 overflow-y-auto">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {collections.length === 0 ? (
             <span className="font-mono text-xs text-muted-foreground">

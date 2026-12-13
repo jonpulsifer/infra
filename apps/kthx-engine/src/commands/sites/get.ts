@@ -35,6 +35,7 @@ export function siteListItem(
     name: site.name,
     url: site.url,
     ...(context.principal.kind === 'human' ? { owner: site.owner } : {}),
+    provisioned: site.provisioned,
     release: site.serving,
     held: site.held,
     createdAt: site.created,
@@ -50,7 +51,6 @@ export function siteListItem(
 function siteView(site: KthxSiteDetail, context: CommandContext): SiteView {
   return {
     ...siteListItem(site, context),
-    provisioned: site.provisioned,
     releases: site.releases,
     usage: site.usage,
     quotas: site.quotas,

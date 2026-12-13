@@ -915,6 +915,7 @@ export const APP_ROWS: AppRowsView = {
       key: 'site:acme',
       site: {
         name: 'acme',
+        provisioned: true,
         url: 'https://acme.sites.example',
         owner: 'ada@example.org',
         release: 7,
@@ -929,6 +930,7 @@ export const APP_ROWS: AppRowsView = {
       key: 'site:pinned-demo',
       site: {
         name: 'pinned-demo',
+        provisioned: true,
         url: 'https://pinned-demo.sites.example',
         owner: null,
         release: 3,
@@ -943,6 +945,7 @@ export const APP_ROWS: AppRowsView = {
       key: 'site:blank',
       site: {
         name: 'blank',
+        provisioned: false,
         url: 'https://blank.sites.example',
         owner: null,
         release: null,

@@ -343,7 +343,7 @@ export function SiteRow({
   );
 }
 
-function SitesFooter({
+export function SitesFooter({
   view,
   loadingMore,
   loadError,
@@ -706,6 +706,41 @@ export function AppList({
   );
 }
 
+export function useSitePaging(
+  listed: AppRowsView | undefined,
+  append: (page: AppRowsView) => void,
+) {
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const loadMore = async () => {
+    if (!listed?.next) return;
+    setLoadingMore(true);
+    setLoadError(null);
+    try {
+      const result = await command('listAppRows', { after: listed.next });
+      if (!result.ok) {
+        setLoadError(result.failure.message);
+        return;
+      }
+      const page = result.value;
+      if (page.sites.state === 'unreadable') {
+        setLoadError(`kthx sites could not be read: ${page.sites.reason}`);
+        return;
+      }
+      append(page);
+    } catch (cause) {
+      setLoadError(
+        cause instanceof Error ? cause.message : 'Loading more sites failed',
+      );
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  return { loadingMore, loadError, onLoadMore: () => void loadMore() };
+}
+
 export function AppsScreen({
   onNavigate,
   isAdmin = true,
@@ -716,8 +751,6 @@ export function AppsScreen({
   const [grid, setGrid] = useState(false);
   const [lane, setLane] = useState<Lane>('all');
   const [filter, setFilter] = useState('');
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const box = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -759,32 +792,10 @@ export function AppsScreen({
     notify({ tone: 'success', title: `Deleted ${name}` });
   });
 
-  const loadMore = async () => {
-    if (read.type !== 'success') return;
-    const [listed] = read.value;
-    if (listed.next === null) return;
-    setLoadingMore(true);
-    setLoadError(null);
-    try {
-      const result = await command('listAppRows', { after: listed.next });
-      if (!result.ok) {
-        setLoadError(result.failure.message);
-        return;
-      }
-      const page = result.value;
-      if (page.sites.state === 'unreadable') {
-        setLoadError(`kthx sites could not be read: ${page.sites.reason}`);
-        return;
-      }
-      read.update(([current]) => [appendAppRows(current, page)]);
-    } catch (cause) {
-      setLoadError(
-        cause instanceof Error ? cause.message : 'Loading more sites failed',
-      );
-    } finally {
-      setLoadingMore(false);
-    }
-  };
+  const paging = useSitePaging(
+    read.type === 'success' ? read.value[0] : undefined,
+    (page) => read.update(([current]) => [appendAppRows(current, page)]),
+  );
 
   if (read.type === 'loading') return <LedgerSkeleton width="wide" />;
   if (read.type === 'error') {
@@ -810,9 +821,7 @@ export function AppsScreen({
         filter={filter}
         onFilter={setFilter}
         filterRef={box}
-        loadingMore={loadingMore}
-        loadError={loadError}
-        onLoadMore={() => void loadMore()}
+        {...paging}
         aside={<AppsActivity onNavigate={onNavigate} />}
         isAdmin={isAdmin}
       />
