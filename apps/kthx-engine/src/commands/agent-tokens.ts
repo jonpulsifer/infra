@@ -59,14 +59,13 @@ export interface AgentTokenListItem {
   readonly lastUsedAgent: string | null;
 }
 
-export const listAgentTokens =
-  (
-    names: () => readonly string[],
-  ): Command<
-    ListAgentTokensInput,
-    { tokens: readonly AgentTokenListItem[]; commands: readonly string[] }
-  > =>
-  async (_input, context) => {
+export const listAgentTokens = (
+  names: () => readonly string[],
+): Command<
+  ListAgentTokensInput,
+  { tokens: readonly AgentTokenListItem[]; commands: readonly string[] }
+> =>
+  async function listAgentTokens(_input, context) {
     const now = context.clock.now();
     const rows = await agentTokenRows(context, context.principal.id);
     return ok({

@@ -201,13 +201,18 @@ function ScheduleForm({
                 placeholder="What should Crew do each time?"
               />
             </label>
-            <SettingSelect
-              label="Agent"
-              value={profiles.includes(profile) ? profile : null}
-              options={profiles.map((value) => ({ value, title: value }))}
-              disabled={busy}
-              onChange={setProfile}
-            />
+            <div className={FIELD}>
+              Agent
+              <OptionSelector
+                fullWidth
+                label="Agent"
+                placeholder="Choose an agent…"
+                value={profiles.includes(profile) ? profile : ''}
+                options={profiles.map((value) => ({ value, label: value }))}
+                disabled={busy}
+                onValueChange={setProfile}
+              />
+            </div>
             {models && (
               <label className={FIELD} htmlFor="automation-model">
                 Model
