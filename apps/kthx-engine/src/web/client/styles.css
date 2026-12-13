@@ -502,8 +502,15 @@
 }
 
 @layer components {
+  .rail-session-fade {
+    padding-bottom: 4rem;
+    scroll-padding-bottom: 4rem;
+    mask-image: linear-gradient(black calc(100% - min(4rem, 45%)), transparent);
+  }
+
   .rail-reef {
-    background: url("./reef.png") center bottom / contain no-repeat;
+    background: url("./reef.png") center bottom / 100% auto no-repeat;
+    opacity: 0.65;
     image-rendering: pixelated;
     mask-image: linear-gradient(transparent, black 22%);
   }
