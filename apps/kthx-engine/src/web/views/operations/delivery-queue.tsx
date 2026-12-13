@@ -191,9 +191,7 @@ function QueueSection({ label, rows }: DeliveryGroup) {
 export function useDeliveryHistory<T extends { readonly id: number }>(
   recent: readonly T[],
   firstCursor: number | null,
-  readPage: (
-    before: number,
-  ) => Promise<{
+  readPage: (before: number) => Promise<{
     readonly rows: readonly T[];
     readonly nextBefore: number | null;
   }>,
