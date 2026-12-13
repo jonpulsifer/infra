@@ -170,6 +170,12 @@ export class PostgresAutomationStore implements AutomationStore {
     return rows.map((row) => view(row, this.identityDomain));
   }
 
+  async referencesAgent(agent: string): Promise<boolean> {
+    const rows = await this
+      .sql`SELECT 1 FROM mate_automations WHERE definition->>'profile' = ${agent} LIMIT 1`;
+    return rows.length > 0;
+  }
+
   async save(
     owner: string,
     input: AutomationInput,

@@ -74,6 +74,16 @@ test('saved agents compose capabilities without changing existing grants', () =>
   ).toBe(false);
 });
 
+test('retired agents stay retired when definitions load after a restart', () => {
+  const registry = new AgentRegistry([], null);
+  const definitions = { notes: empty };
+  registry.load(definitions, ['notes', 'investigator']);
+  expect(registry.profiles.has('notes')).toBe(false);
+  expect(registry.profiles.has('investigator')).toBe(false);
+  expect(registry.profiles.has('operator')).toBe(true);
+  expect(registry.validate('notes-agent', empty)).toMatch(/retired/);
+});
+
 test('setup runs once before the first tool and edits replace the claim', async () => {
   const agents = new AgentRegistry([], null);
   const definition = { ...empty, setup: "printf 'one\\n' >> .setup-log" };

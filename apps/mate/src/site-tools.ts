@@ -419,6 +419,7 @@ export interface KthxSitesClient {
     caller: CallerIdentity,
     site: string,
     owner: string,
+    expectedOwner?: string,
   ): Promise<{
     name: string;
     url: string;
@@ -566,10 +567,10 @@ export function createHttpKthxSitesClient(
         method: 'PATCH',
         body: { visibility },
       }),
-    setOwner: (caller, site, owner) =>
+    setOwner: (caller, site, owner, expectedOwner) =>
       requestJson(caller, `/api/internal/sites/${encodeURIComponent(site)}`, {
         method: 'PATCH',
-        body: { owner },
+        body: { owner, expectedOwner },
       }),
     deleteSite: async (caller, site) => {
       await requestJson(

@@ -764,6 +764,12 @@ async function updateSite(
       : parseVisibilityInput(read.json.visibility);
   if (nextVisibility === null) return refuse('MALFORMED_REQUEST', ctx.id);
 
+  if (read.json.expectedOwner !== undefined) {
+    const expected = parseOwnerInput(read.json.expectedOwner);
+    if (expected === null || expected === 'INVALID')
+      return refuse('MALFORMED_REQUEST', ctx.id);
+    if (expected !== marker.owner) return refuse('PRECONDITION_FAILED', ctx.id);
+  }
   const askedOwner = parseOwnerInput(read.json.owner);
   if (askedOwner === 'INVALID') return refuse('MALFORMED_REQUEST', ctx.id);
   if (askedOwner !== null && !isActingAdmin(request, ctx, login)) {

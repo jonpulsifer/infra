@@ -13,6 +13,7 @@ export interface CrewSettings {
   readonly titleModel: string | null;
   readonly voiceAssistantModel: string | null;
   readonly realtimeVoiceModel: RealtimeModel | null;
+  readonly retiredAgentIds: readonly string[];
   readonly voiceTranscripts: boolean;
   readonly voicePrompt: string;
   readonly dreamMemory: string;
@@ -69,6 +70,7 @@ const SCHEMAS: { [K in SettingKey]: z.ZodType<CrewSettings[K]> } = {
   titleModel: ModelOverrideSchema,
   voiceAssistantModel: ModelOverrideSchema,
   realtimeVoiceModel: RealtimeOverrideSchema,
+  retiredAgentIds: z.array(z.string().regex(/^[a-z][a-z0-9-]{0,30}$/)),
   voiceTranscripts: z.boolean(),
   voicePrompt: VoicePromptSchema,
   dreamMemory: DreamMemorySchema,
@@ -181,6 +183,7 @@ export class RuntimeSettings {
     defaults: Omit<
       CrewSettings,
       | 'agentDefinitions'
+      | 'retiredAgentIds'
       | 'titleModel'
       | 'voiceAssistantModel'
       | 'realtimeVoiceModel'
@@ -189,6 +192,7 @@ export class RuntimeSettings {
   ) {
     this.current = {
       agentDefinitions: {},
+      retiredAgentIds: [],
       titleModel: null,
       voiceAssistantModel: null,
       realtimeVoiceModel: null,

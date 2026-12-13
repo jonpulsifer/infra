@@ -332,6 +332,7 @@ export class Threads {
   private readonly refused = new Map<string, string>();
   private readonly metrics: Instruments;
   private readonly profiles: ReadonlyMap<string, Profile>;
+  private readonly retiringAgents = new Set<string>();
   private readonly byDefault: Profile;
   private hydrating = 0;
   private storeUp = false;
@@ -358,6 +359,23 @@ export class Threads {
 
   stateOf(key: string): ThreadState | undefined {
     return this.threads.get(key)?.state;
+  }
+
+  busyAgent(id: string): boolean {
+    return [...this.threads.values()].some(
+      (thread) =>
+        holdsSlot(thread) &&
+        (thread.profile.id === id || thread.pending[0]?.asked === id),
+    );
+  }
+
+  async withAgentPaused<T>(id: string, action: () => Promise<T>): Promise<T> {
+    this.retiringAgents.add(id);
+    try {
+      return await action();
+    } finally {
+      this.retiringAgents.delete(id);
+    }
   }
 
   get waitingIds(): readonly string[] {
@@ -399,6 +417,7 @@ export class Threads {
       for (const row of rows) {
         const channel = this.channels.get(row.ref.channel);
         if (!channel) continue;
+        if (this.retiringAgents.has(row.profile)) continue;
         const declared = this.profiles.get(row.profile);
         if (!declared) {
           log.error('a thread names a profile this Crew does not declare', {
@@ -464,7 +483,11 @@ export class Threads {
       throw new Error('a start has no authorized destination or owner');
     }
     const declared = this.profiles.get(id);
-    if (!declared || (!automation && declared.mode === 'interactive')) {
+    if (
+      !declared ||
+      this.retiringAgents.has(id) ||
+      (!automation && declared.mode === 'interactive')
+    ) {
       throw new Error(`a start runs an automation or job profile, not ${id}`);
     }
     const profile = runProfile(declared, automation?.id);
@@ -1146,7 +1169,7 @@ export class Threads {
         return await this.refuseProfile(thread, keeps(id, asked));
       }
       const declared = this.profiles.get(id);
-      if (!declared) {
+      if (!declared || this.retiringAgents.has(id)) {
         return await this.refuseProfile(thread, `${PROFILE_GONE} ${id}`);
       }
       const profile = runProfile(declared, stored?.automationId);
@@ -1162,6 +1185,7 @@ export class Threads {
         this.pumpWaiting();
         return await this.pump(thread);
       }
+      thread.profile = profile;
       const row = await store.open(
         thread.ref,
         profile.id,
@@ -1173,7 +1197,6 @@ export class Threads {
           .catch((error) => this.storeFailed(thread, 'rows', error));
         return;
       }
-      thread.profile = profile;
       thread.row = row;
       thread.turns = row.turns;
       if (asked && asked !== DEFAULT_PROFILE && row.turns === 0) {
@@ -1337,10 +1360,13 @@ export class Threads {
       ? resolvePrincipalLimits(personEntry, limits)
       : null;
     const refusal =
-      prompt.asked && prompt.asked !== thread.profile.id
-        ? keeps(thread.profile.id, prompt.asked)
-        : (this.beyond(thread.channel, prompt.authorId, thread.profile) ??
-          this.budgetRefusal(thread, personEntry, effective, limits));
+      !this.profiles.has(thread.profile.id) ||
+      this.retiringAgents.has(thread.profile.id)
+        ? `${PROFILE_GONE} ${thread.profile.id}`
+        : prompt.asked && prompt.asked !== thread.profile.id
+          ? keeps(thread.profile.id, prompt.asked)
+          : (this.beyond(thread.channel, prompt.authorId, thread.profile) ??
+            this.budgetRefusal(thread, personEntry, effective, limits));
     if (refusal) {
       this.mark(thread, [prompt.message], 'failed');
       this.drop(thread);

@@ -341,7 +341,11 @@ export class Crew {
     );
     const profiles = new Map<string, BrainProfile>();
     const syncAgents = () => {
-      agents.load(settings.get().agentDefinitions);
+      const current = settings.get();
+      agents.load(current.agentDefinitions, current.retiredAgentIds);
+      for (const id of profiles.keys()) {
+        if (!agents.profiles.has(id)) profiles.delete(id);
+      }
       const changed = new Map(
         [...agents.profiles].filter(
           ([id, profile]) => profiles.get(id)?.profile !== profile,
@@ -613,12 +617,22 @@ export class Crew {
             ]),
           ];
     const slackOwner = [...(config.slack?.allowedUserIds ?? [])][0] ?? '';
+    const automationStore = db.sql
+      ? new PostgresAutomationStore(db.sql, config.identityDomain)
+      : null;
     const admin = channels.web
       ? createAdminControl({
           config,
           people: channels.web.people,
           settings,
           agents,
+          agentRemoval: {
+            sites: kthxSites,
+            busy: (id) => threads.busyAgent(id),
+            scheduled: (id) =>
+              automationStore?.referencesAgent(id) ?? Promise.resolve(false),
+            pause: (id, action) => threads.withAgentPaused(id, action),
+          },
           rows: threadStore,
           clock,
           chatgpt: chatgpt?.account ?? null,
@@ -650,9 +664,9 @@ export class Crew {
         })
       : undefined;
     const automations =
-      db.sql && channels.web && admin
+      automationStore && channels.web && admin
         ? new Automations({
-            store: new PostgresAutomationStore(db.sql, config.identityDomain),
+            store: automationStore,
             models: pickerWebModels,
             profiles: agents.profiles,
             identityDomain: config.identityDomain,
