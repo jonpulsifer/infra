@@ -200,44 +200,54 @@ function AgentActivity({
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent>
-          <Trace>
-            {entries.map((entry) =>
-              entry.kind === 'update' ? (
-                <TraceLine key={`step:${entry.index}`}>
-                  <TraceIcon>
-                    <CircleDot />
-                  </TraceIcon>
-                  <TraceTitle className="whitespace-normal text-foreground [overflow-wrap:anywhere]">
-                    {entry.text}
-                  </TraceTitle>
-                </TraceLine>
-              ) : (
-                <ToolActivity
-                  key={`tool:${entry.calls[0]?.id}`}
-                  action={entry.action}
-                  calls={entry.calls}
-                  live={live}
-                />
-              ),
-            )}
-            {models.length > 0 && (
-              <TraceCollapsible>
-                <TraceCollapsibleTrigger>
-                  <TraceLine>
-                    <TraceIcon>
-                      <Brain />
-                    </TraceIcon>
-                    <TraceTitle>Model details</TraceTitle>
-                  </TraceLine>
-                </TraceCollapsibleTrigger>
-                <TraceCollapsibleContent className="font-mono text-xs">
-                  {models.join(' → ')}
-                </TraceCollapsibleContent>
-              </TraceCollapsible>
-            )}
-          </Trace>
+          <ActivityDetails entries={entries} models={models} live={live} />
         </TraceCollapsibleContent>
       </TraceCollapsible>
+    </Trace>
+  );
+}
+
+export function ActivityDetails({
+  entries,
+  models,
+  live,
+}: ReturnType<typeof turnActivity> & { live: boolean }) {
+  return (
+    <Trace>
+      {entries.map((entry) =>
+        entry.kind === 'update' ? (
+          <TraceLine key={`step:${entry.index}`}>
+            <TraceIcon>
+              <CircleDot />
+            </TraceIcon>
+            <TraceTitle className="whitespace-normal text-foreground [overflow-wrap:anywhere]">
+              {entry.text}
+            </TraceTitle>
+          </TraceLine>
+        ) : (
+          <ToolActivity
+            key={`tool:${entry.calls[0]?.id}`}
+            action={entry.action}
+            calls={entry.calls}
+            live={live}
+          />
+        ),
+      )}
+      {models.length > 0 && (
+        <TraceCollapsible>
+          <TraceCollapsibleTrigger>
+            <TraceLine>
+              <TraceIcon>
+                <Brain />
+              </TraceIcon>
+              <TraceTitle>Model details</TraceTitle>
+            </TraceLine>
+          </TraceCollapsibleTrigger>
+          <TraceCollapsibleContent className="font-mono text-xs">
+            {models.join(' → ')}
+          </TraceCollapsibleContent>
+        </TraceCollapsible>
+      )}
     </Trace>
   );
 }
@@ -364,26 +374,32 @@ function CopyTextAction({ text }: { readonly text: string }) {
   );
 }
 
-function MessageImage({
+export function MessageImage({
   message,
   threadId,
+  thumbnail = false,
 }: {
   readonly message: Message;
   readonly threadId: string | null;
+  readonly thumbnail?: boolean;
 }) {
   if (!message.imageName) return null;
   return (
-    <div className="flex flex-col gap-1.5">
+    <span className="flex flex-col gap-1.5">
       {threadId && (
         <img
           src={`/api/mate/threads/${encodeURIComponent(threadId)}/images/${encodeURIComponent(message.id)}`}
           alt={message.imageName}
           loading="lazy"
-          className="max-h-72 max-w-full rounded-md object-contain"
+          className={
+            thumbnail
+              ? 'h-20 max-w-full rounded-md object-contain object-left'
+              : 'max-h-72 max-w-full rounded-md object-contain'
+          }
         />
       )}
-      <Badge tone="accent">{message.imageName}</Badge>
-    </div>
+      {!thumbnail && <Badge tone="accent">{message.imageName}</Badge>}
+    </span>
   );
 }
 
@@ -587,7 +603,16 @@ function NoticeRow({ message }: { readonly message: Message }) {
   );
 }
 
-function failureNotice(
+export function messageExcerpt(text: string, limit: number) {
+  const excerpt = text
+    .slice(0, limit)
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1');
+  return text.length > limit ? `${excerpt}…` : excerpt;
+}
+
+export function failureNotice(
   previous: Message | undefined,
   next: Message | undefined,
 ) {

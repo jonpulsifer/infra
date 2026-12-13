@@ -3,9 +3,15 @@ import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MateScreen } from '../../src/web/views/mate/index.tsx';
-import { parseEvent } from '../../src/web/views/mate/lib/events.ts';
-import type { Artifact, Me } from '../../src/web/views/mate/lib/types.ts';
+import { emptyView, parseEvent } from '../../src/web/views/mate/lib/events.ts';
+import type {
+  Artifact,
+  Me,
+  Message,
+} from '../../src/web/views/mate/lib/types.ts';
 import { MessageList } from '../../src/web/views/mate/messages.tsx';
+import { SessionContext } from '../../src/web/views/mate/session-context.tsx';
+import { SessionTimeline } from '../../src/web/views/mate/session-timeline.tsx';
 import {
   ARTIFACT_IFRAME_ALLOW,
   ARTIFACT_IFRAME_SANDBOX,
@@ -88,7 +94,8 @@ function TestWorkbench({
       onSelectSite={() => undefined}
       tab={tab}
       onSelectTab={setTab}
-      info={null}
+      context={null}
+      timeline={null}
       threadId="t1"
       me={ME}
       onUpdateArtifact={() => undefined}
@@ -174,6 +181,33 @@ describe('artifact workbench contracts and inline cards', () => {
   });
 });
 
+const request: Message = {
+  id: 'ask',
+  text: 'Start here',
+  author: 'alice',
+  role: 'user',
+  createdAt: '2026-12-08T00:00:00Z',
+  tools: [],
+  steps: [],
+  outcome: null,
+};
+const reply: Message = {
+  ...request,
+  id: 'answer',
+  role: 'assistant',
+  text: 'Checking',
+  outcome: 'failed',
+  tools: [
+    { id: 'sandbox', title: 'Provision', state: 'complete' },
+    { id: 't', title: '$ bun test', state: 'error', failure: 'failed' },
+  ],
+};
+async function click(host: FakeNode, match: (n: FakeNode) => boolean) {
+  const button = findNodes(host, (n) => n.tagName === 'BUTTON' && match(n))[0];
+  expect(button).toBeDefined();
+  await act(async () => (reactProps(button!).onClick as () => void)());
+}
+
 describe('ArtifactWorkbench and live SSE integration', () => {
   let dom: DomShim;
   const origFetch = globalThis.fetch;
@@ -200,7 +234,132 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     dom.restore();
   });
 
-  test('opens Info without a site and keeps the preview across tab switches and artifact revisions', async () => {
+  test('renders linked Markdown, one reference per URL and only live HTTPS metrics', async () => {
+    const url = 'https://github.com/example/demo/pull/3';
+    const metrics = 'https://grafana.example/d/worker';
+    const host = dom.document.createElement('div');
+    const root = createRoot(host as unknown as Element);
+    const jumps: string[] = [];
+    const view = emptyView();
+    view.messages = [
+      {
+        ...request,
+        id: 'old',
+        text: 'https://chores.kthx.dev/ https://docs.kthx.dev/',
+      },
+      { ...request, text: 'Build it.' },
+      {
+        ...reply,
+        text: `[PR #3](${url}) uses \`main\`.`,
+      },
+      { ...request, id: 'note', kind: 'note', text: 'https://docs.kthx.dev/' },
+    ];
+    const render = (workerMetricsUrl: string) =>
+      root.render(
+        <SessionContext
+          thread={{
+            id: 'demo',
+            title: 'Test',
+            profile: 'operator',
+            updatedAt: request.createdAt,
+            state: 'idle',
+            sandbox: 'crew-demo',
+            workerMetricsUrl,
+            pullLinks: [url, 'javascript:alert(1)'],
+            pullStates: { [url]: 'merged' },
+          }}
+          view={view}
+          artifacts={[ARTIFACT_V1]}
+          onPreview={(site) => jumps.push(site)}
+          onJump={(id) => jumps.push(id)}
+        />,
+      );
+    await act(async () => render('http://insecure.example'));
+    const links = () =>
+      findNodes(host, (n) => n.tagName === 'A').map((n) =>
+        n.getAttribute('href'),
+      );
+    expect(links().sort()).toEqual([url, url, 'https://docs.kthx.dev/'].sort());
+    expect(host.textContent).not.toContain('[PR #3]');
+    expect(host.textContent).toContain('Build it.');
+    expect(host.textContent).toContain('1 to check');
+    expect(host.textContent).toContain('1 call');
+    expect(host.textContent).not.toContain('2 calls');
+    expect(findNodes(host, (n) => n.tagName === 'CODE')[0]?.textContent).toBe(
+      'main',
+    );
+    await act(async () => render(metrics));
+    expect(links()).toContain(metrics);
+    await click(
+      host,
+      (n) => n.getAttribute('aria-label') === 'Jump to latest request',
+    );
+    await click(host, (n) => n.textContent.includes('Chore Board'));
+    expect(jumps).toEqual(['ask', 'chores']);
+    await act(async () => root.unmount());
+  });
+
+  test('filters the timeline by issue, image, request and tool, jumping to the chat row that owns the notice', async () => {
+    const host = dom.document.createElement('div');
+    const root = createRoot(host as unknown as Element);
+    const jumps: string[] = [];
+    const messages: Message[] = [
+      request,
+      reply,
+      {
+        ...request,
+        id: 'error',
+        role: 'notice',
+        text: '⚠️ the agent hit an error: timeout',
+      },
+      {
+        ...request,
+        id: 'note',
+        kind: 'note',
+        text: 'Postscript',
+        imageName: 'example.png',
+      },
+    ];
+    await act(async () =>
+      root.render(
+        <SessionTimeline
+          messages={messages}
+          threadId="demo"
+          hasEarlier
+          loadEarlier={async () => {
+            throw new Error('offline');
+          }}
+          onJump={(id) => jumps.push(id)}
+        />,
+      ),
+    );
+    expect(host.textContent).toContain('3 of 3 loaded');
+    await click(host, (n) => n.textContent === 'Issues');
+    expect(host.textContent).toContain('1 of 3 loaded');
+    await click(host, (n) => n.textContent.includes('timeout'));
+    await click(host, (n) => n.textContent === 'Images');
+    expect(
+      findNodes(host, (n) => n.tagName === 'IMG')[0]?.getAttribute('src'),
+    ).toBe('/api/mate/threads/demo/images/note');
+    await click(host, (n) => n.textContent === 'Requests');
+    expect(host.textContent).not.toContain('Postscript');
+    await click(host, (n) => n.textContent.includes('Start here'));
+    await click(host, (n) => n.textContent === 'All');
+    const input = findNodes(host, (n) => n.tagName === 'INPUT')[0]!;
+    await act(async () =>
+      (reactProps(input).onChange as (e: unknown) => void)({
+        target: { value: 'BUN TEST' },
+      }),
+    );
+    expect(host.textContent).toContain('1 of 3 loaded');
+    await click(host, (n) => n.textContent.includes('$ bun test'));
+    expect(jumps).toEqual(['answer', 'ask', 'answer']);
+    await click(host, (n) => n.textContent === 'Load earlier messages');
+    expect(host.textContent).toContain('Could not load earlier messages.');
+    await act(async () => root.unmount());
+  });
+
+  test('opens Context without a site and keeps the preview across tab switches and artifact revisions', async () => {
     const sources: { emit: (type: string, data: unknown) => void }[] = [];
 
     class FakeEventSource {
@@ -285,7 +444,10 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     )[0];
     expect(toggle).toBeDefined();
     await act(async () => (reactProps(toggle!).onClick as () => void)());
-    expect(workbenchTabs(host).map((n) => n.textContent)).toEqual(['Info']);
+    expect(workbenchTabs(host).map((n) => n.textContent)).toEqual([
+      'Context',
+      'Timeline',
+    ]);
     expect(workbenchTabs(host)[0]?.getAttribute('aria-selected')).toBe('true');
     expect(host.textContent).toContain('Session summary');
     expect(findNodes(host, (n) => n.tagName === 'IFRAME')).toHaveLength(0);
@@ -303,14 +465,16 @@ describe('ArtifactWorkbench and live SSE integration', () => {
 
     const iframe1 = findNodes(host, (n) => n.tagName === 'IFRAME')[0];
     expect(workbenchTabs(host).map((n) => n.textContent)).toEqual([
+      'Context',
+      'Timeline',
       'Preview',
-      'Info',
+      'Site',
       'Code',
       'Database',
       'Uploads',
       'Console',
     ]);
-    expect(workbenchTabs(host)[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(workbenchTabs(host)[2]?.getAttribute('aria-selected')).toBe('true');
     expect(host.textContent).not.toContain('Session summary');
     expect(host.textContent).not.toContain('Pin to Home Ops');
     expect(iframe1).toBeDefined();
@@ -320,7 +484,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       'allow-top-navigation',
     );
 
-    await selectTab(host, 'Info');
+    await selectTab(host, 'Context');
     expect(host.textContent).toContain('Session summary');
     expect(host.textContent).toContain('2 files');
     expect(host.textContent).toContain('+14');
@@ -353,10 +517,18 @@ describe('ArtifactWorkbench and live SSE integration', () => {
         deleted: true,
       });
     });
-    expect(workbenchTabs(host).map((n) => n.textContent)).toEqual(['Info']);
+    expect(workbenchTabs(host).map((n) => n.textContent)).toEqual([
+      'Context',
+      'Timeline',
+    ]);
     expect(host.textContent).toContain('Session summary');
     expect(findNodes(host, (n) => n.tagName === 'IFRAME')).toHaveLength(0);
 
+    await selectTab(host, 'Timeline');
+    await act(async () => {
+      sources[0]?.emit('artifact', ARTIFACT_V1);
+    });
+    expect(workbenchTabs(host)[1]?.getAttribute('aria-selected')).toBe('true');
     await act(async () => root.unmount());
   });
 
@@ -424,7 +596,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
         <TestWorkbench onSendPrompt={(text) => sentPrompts.push(text)} />,
       ),
     );
-    await selectTab(host, 'Info');
+    await selectTab(host, 'Site');
 
     const visibilityTrigger = findNodes(
       host,
@@ -555,7 +727,8 @@ describe('ArtifactWorkbench and live SSE integration', () => {
           onSelectSite={() => undefined}
           tab="preview"
           onSelectTab={() => undefined}
-          info={null}
+          context={null}
+          timeline={null}
           threadId="t1"
           me={ME}
           onUpdateArtifact={() => undefined}
