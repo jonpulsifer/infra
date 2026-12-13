@@ -1,4 +1,6 @@
 import {
+  type CredRequest,
+  type CredResponse,
   HandsError as ExecutorError,
   encode,
   execError,
@@ -89,6 +91,9 @@ export class ExecutorClient {
   private nextId = 1;
   private ended: ExecutorError | null = null;
   private pinger: Handle | null = null;
+  private hostRequestHandler:
+    | ((req: CredRequest) => Promise<CredResponse>)
+    | null = null;
 
   private constructor(
     private readonly exec: ExecStream,
@@ -238,6 +243,12 @@ export class ExecutorClient {
     });
   }
 
+  setHostRequestHandler(
+    handler: ((req: CredRequest) => Promise<CredResponse>) | null,
+  ): void {
+    this.hostRequestHandler = handler;
+  }
+
   private write(line: string): void {
     this.writer.write(this.encoder.encode(line)).catch((error) => {
       this.end(
@@ -278,9 +289,11 @@ export class ExecutorClient {
 
   private onLine(line: string): void {
     let message: {
-      id?: number;
+      type?: string;
+      req?: string;
       method?: string;
-      params?: { id?: number; update?: ShellOutputUpdate };
+      params?: unknown;
+      id?: number;
       result?: unknown;
       error?: WireError;
     };
@@ -290,8 +303,37 @@ export class ExecutorClient {
       this.opts.log.warn('executor sent a line that is not JSON', this.fields);
       return;
     }
+    if (
+      message.type === 'host.request' &&
+      message.method === 'cred.request' &&
+      typeof message.req === 'string'
+    ) {
+      const reqId = message.req;
+      const req = (message.params ?? {}) as CredRequest;
+      const handler = this.hostRequestHandler;
+      const run = handler
+        ? handler(req).catch(
+            (error: unknown): CredResponse => ({
+              ok: false,
+              error: plain(error),
+            }),
+          )
+        : Promise.resolve<CredResponse>({
+            ok: false,
+            error: 'credential broker not attached for this turn',
+          });
+      void run.then((result) => {
+        if (!this.ended) {
+          this.write(encode({ type: 'host.response', req: reqId, result }));
+        }
+      });
+      return;
+    }
     if (message.method === 'exec.update') {
-      this.onUpdate(message.params?.id, message.params?.update);
+      const updateParams = message.params as
+        | { id?: number; update?: ShellOutputUpdate }
+        | undefined;
+      this.onUpdate(updateParams?.id, updateParams?.update);
       return;
     }
     const pending =

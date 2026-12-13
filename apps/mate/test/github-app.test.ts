@@ -104,6 +104,29 @@ class FakeGitHub {
     if (path === '/repos/jonpulsifer/infra/pulls/1' && method === 'GET') {
       return Response.json({ number: 1 });
     }
+    if (path === '/app/installations' && method === 'GET') {
+      return Response.json([{ id: 42, app_slug: this.slug }]);
+    }
+    if (path === '/installation/repositories' && method === 'GET') {
+      return Response.json({
+        repositories: [
+          {
+            full_name: 'jonpulsifer/infra',
+            name: 'infra',
+            private: true,
+            default_branch: 'main',
+            owner: { login: 'jonpulsifer' },
+          },
+          {
+            full_name: 'jonpulsifer/wishlist',
+            name: 'wishlist',
+            private: false,
+            default_branch: 'main',
+            owner: { login: 'jonpulsifer' },
+          },
+        ],
+      });
+    }
     if (
       method === 'GET' &&
       path === `/users/${encodeURIComponent(`${this.slug}[bot]`)}`
@@ -457,6 +480,31 @@ test('custom repository scopes never fall back to the deployment token', async (
         },
       },
     ]);
+  } finally {
+    github.stop();
+  }
+});
+
+test('listRepositories discovers repos across installations and scopedToken scopes single repos', async () => {
+  const { app, github } = build();
+  try {
+    const repos = await app.listRepositories();
+    expect(repos.map((r) => r.fullName)).toEqual([
+      'jonpulsifer/infra',
+      'jonpulsifer/wishlist',
+    ]);
+    const tok = await app.scopedToken('jonpulsifer/wishlist', {
+      contents: 'read',
+      metadata: 'read',
+    });
+    expect(tok.token).toBe('ghs_token_2');
+    const calls = github
+      .of('/app/installations/42/access_tokens')
+      .map(({ body }) => JSON.parse(body));
+    expect(calls[1]).toEqual({
+      repositories: ['wishlist'],
+      permissions: { contents: 'read', metadata: 'read' },
+    });
   } finally {
     github.stop();
   }

@@ -394,12 +394,18 @@ export function rig(
   opts: {
     config?: Partial<SandboxConfig>;
     deps?: Partial<KubeExecutorDeps>;
+    credBroker?: boolean;
   } = {},
 ): Rig {
   const workspace = tempDir('workspace');
   const home = tempDir('home');
   const fake = new FakeKube({
-    executor: { workspace, home, stateRoot: tempDir('state') },
+    executor: {
+      workspace,
+      home,
+      stateRoot: tempDir('state'),
+      ...(opts.credBroker === undefined ? {} : { credBroker: opts.credBroker }),
+    },
   });
   fakes.push(fake);
   const kube = new Kube(fake.config());

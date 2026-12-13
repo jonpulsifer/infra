@@ -77,6 +77,8 @@ export interface McpBridgeOptions {
   readonly prefix: string;
   readonly url: string;
   readonly token?: string;
+  readonly proxyTokenFile?: string | null;
+  readonly discoveryHeaders?: Record<string, string>;
   readonly log: Log;
   readonly clock?: Clock;
   readonly metrics?: McpInstruments;

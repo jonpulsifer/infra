@@ -21,8 +21,9 @@ import {
 } from './channel.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { Config } from './config.ts';
+import { resolveTurnIdentity } from './identity.ts';
 import type { PersonalInstructions } from './instructions.ts';
-import type { TeardownReason } from './lease.ts';
+import type { TeardownReason, TurnIdentityContext } from './lease.ts';
 import {
   type EffectivePrincipalLimits,
   effectiveProfileTurnsPerDay,
@@ -128,6 +129,7 @@ interface Thread {
   profile: Profile;
   state: ThreadState;
   row: ThreadRow | null;
+  automationOrigin?: AutomationOrigin;
   session: BrainSession | null;
   pending: Prompt[];
   turns: number;
@@ -203,6 +205,55 @@ export interface ThreadsDeps {
     authorId: string,
   ) => PersonEntry | undefined;
   limits?: () => SessionLimitsSettings;
+  identityDomain?: string;
+}
+
+function buildThreadTurnContext(
+  thread: {
+    readonly profile: Profile;
+    readonly row?: ThreadRow | null;
+    readonly automationOrigin?: AutomationOrigin;
+  },
+  humanLogin: string | null,
+  humanName: string | null,
+  domain: string | undefined,
+): TurnIdentityContext {
+  const automation = thread.automationOrigin;
+  const resolvedAutomation = automation
+    ? { id: automation.id, slug: automation.slug, name: automation.title }
+    : thread.row?.automationId
+      ? {
+          id: thread.row.automationId,
+          slug: thread.row.automationSlug,
+          name: thread.row.topic?.title ?? thread.row.automationId,
+        }
+      : null;
+  const identity = resolveTurnIdentity({
+    domain,
+    agentId: thread.profile.id,
+    agentName: thread.profile.id,
+    automation: resolvedAutomation,
+    humanLogin,
+    humanName,
+  });
+  return {
+    identity,
+    ...(automation?.githubPolicy
+      ? { githubPolicy: automation.githubPolicy }
+      : thread.profile.githubPolicy
+        ? { githubPolicy: thread.profile.githubPolicy }
+        : {}),
+    ...(automation?.siteAccess
+      ? { siteAccess: automation.siteAccess }
+      : thread.profile.siteAccess
+        ? { siteAccess: thread.profile.siteAccess }
+        : {}),
+    ...(automation?.enginePolicy
+      ? { enginePolicy: automation.enginePolicy }
+      : thread.profile.enginePolicy
+        ? { enginePolicy: thread.profile.enginePolicy }
+        : {}),
+  };
 }
 
 export const STOP_WORD = 'stop';
@@ -419,6 +470,7 @@ export class Threads {
     }
     if (await this.deps.store.get(thread.key)) return false;
     thread.profile = profile;
+    if (automation) thread.automationOrigin = automation;
     const row = await this.deps.store.open(
       ref,
       profile.id,
@@ -1230,6 +1282,12 @@ export class Threads {
       const running = brain.resume({ ...session }, reply, {
         asker: mark.asker,
         message: mark.message,
+        turnContext: buildThreadTurnContext(
+          thread,
+          this.authorEntry(thread, mark.asker)?.logins[0] ?? null,
+          thread.channel.person?.(mark.asker)?.name ?? null,
+          this.deps.identityDomain,
+        ),
       });
       if (thread.stopRequested) void brain.cancel(session);
       result = await running;
@@ -1369,6 +1427,12 @@ export class Threads {
       result = await brain.prompt(session, text, reply, {
         asker: prompt.authorId,
         message: prompt.message,
+        turnContext: buildThreadTurnContext(
+          thread,
+          personEntry?.logins[0] ?? null,
+          person?.name ?? null,
+          this.deps.identityDomain,
+        ),
         ...(prompt.model ? { model: prompt.model } : {}),
         ...(prompt.image ? { image: prompt.image } : {}),
       });

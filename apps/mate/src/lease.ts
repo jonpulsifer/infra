@@ -3,11 +3,19 @@ import type { RepositoryAccess } from './agents.ts';
 import type { ThreadRef } from './channel.ts';
 import type { Clock } from './clock.ts';
 import type { SandboxConfig } from './config.ts';
+import type { DiscoveredRepo } from './github-app.ts';
+import type {
+  EngineAccessPolicy,
+  GithubPolicy,
+  SiteAccessPolicy,
+} from './github-policy.ts';
+import type { ResolvedTurnIdentity } from './identity.ts';
 import type { Kube } from './kube.ts';
 import type { Log } from './log.ts';
 import type { Lane, Profile } from './profiles.ts';
 import type { SandboxImage } from './sandbox-image.ts';
 import type { SandboxShape } from './sandbox-shape.ts';
+import type { KthxSitesClient } from './site-tools.ts';
 import type { Skill } from './skills.ts';
 import type { SandboxMeter } from './turn-meter.ts';
 
@@ -61,9 +69,17 @@ export interface ThreadExecutorHooks {
   onSandboxGone(reason: SandboxGoneReason): void;
 }
 
+export interface TurnIdentityContext {
+  readonly identity: ResolvedTurnIdentity;
+  readonly githubPolicy?: GithubPolicy;
+  readonly siteAccess?: SiteAccessPolicy;
+  readonly enginePolicy?: EngineAccessPolicy;
+}
+
 export interface TurnLeaseOptions {
   onEvent(event: LeaseEvent): void;
   signal: AbortSignal;
+  turnContext?: TurnIdentityContext;
 }
 
 export interface TurnLeaseSummary {
@@ -108,6 +124,13 @@ export interface TokenSource {
     names: readonly string[],
     access: RepositoryAccess,
   ): Promise<{ token: string }>;
+  scopedToken?(
+    repo: string,
+    permissions: Readonly<Record<string, string>>,
+  ): Promise<{ token: string; expiresAt: number }>;
+  listRepositories?(opts?: {
+    readonly refresh?: boolean;
+  }): Promise<readonly DiscoveredRepo[]>;
   revoke(token: string): Promise<void>;
 }
 
@@ -123,6 +146,10 @@ export interface KubeExecutorDeps {
   clock?: Clock;
   metrics?: ExecutorInstruments;
   githubApp?: TokenSource | null;
+  kthxSites?: KthxSitesClient | null;
+  kthxApiUrl?: string | null;
+  credentialTtlMs?: number;
+  githubAllowedRepos?: readonly string[];
   clusterCa?: string | null;
   sshKey?: string | null;
   talosconfig?: string | null;

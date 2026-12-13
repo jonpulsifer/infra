@@ -13,6 +13,9 @@ import {
 import type { Clock } from './clock.ts';
 import { systemClock } from './clock.ts';
 import type { Config } from './config.ts';
+import type { DiscoveredRepo } from './github-app.ts';
+import { normalizeRepoName } from './github-policy.ts';
+import type { TokenSource } from './lease.ts';
 import {
   cleanPrincipalOverrides,
   cleanProfileOverrides,
@@ -136,6 +139,11 @@ export interface AdminControl {
   canManageAgents?(person: PersonEntry): boolean;
   agents?(): AgentCatalogue;
   saveAgent?(id: string, definition: AgentDefinition): Promise<AgentCatalogue>;
+  githubRepositories?(options?: { readonly refresh?: boolean }): Promise<{
+    readonly repositories: readonly DiscoveredRepo[];
+    readonly ceiling: readonly string[];
+    readonly configured: boolean;
+  }>;
   startCodexLogin(): Promise<ChatgptSnapshot>;
   cancelCodexLogin(): Promise<ChatgptSnapshot>;
   logoutCodex(): Promise<ChatgptSnapshot>;
@@ -171,6 +179,7 @@ export interface AdminControlDeps {
   readonly keyReadable: () => Promise<boolean>;
   readonly slackConnected: () => boolean;
   readonly githubConfigured: boolean;
+  readonly githubApp?: TokenSource | null;
   readonly voiceStatus: () => {
     readonly bridgeConnected: boolean;
     readonly inCall: boolean;
@@ -353,6 +362,14 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                   503,
                   'Crew cannot save agents while its memory is unreachable',
                 );
+              if (deps.githubApp?.listRepositories) {
+                try {
+                  const discovered = await deps.githubApp.listRepositories();
+                  registry.setDiscoveredRepositories(
+                    discovered.map((r) => r.fullName),
+                  );
+                } catch {}
+              }
               const error = registry.validate(id, definition);
               if (error) throw new AdminError(400, error);
               const next = await deps.settings.set('agentDefinitions', {
@@ -364,6 +381,50 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             });
             agentWrites = write.catch(() => {});
             return write;
+          },
+          async githubRepositories(options) {
+            const ceiling = deps.config.githubAllowedRepos ?? [];
+            let repositories: DiscoveredRepo[] = [];
+            if (deps.githubApp?.listRepositories) {
+              try {
+                const discovered =
+                  await deps.githubApp.listRepositories(options);
+                repositories = discovered.filter(
+                  (repo) =>
+                    ceiling.length === 0 || ceiling.includes(repo.fullName),
+                );
+                registry.setDiscoveredRepositories(
+                  repositories.map((r) => r.fullName),
+                );
+              } catch {
+                repositories = [];
+              }
+            }
+            if (repositories.length === 0 && deps.config.githubApp) {
+              const owner = deps.config.githubApp.owner;
+              for (const name of [
+                deps.config.githubApp.repo,
+                ...deps.config.githubApp.extraRepos,
+              ]) {
+                const fullName =
+                  normalizeRepoName(`${owner}/${name}`) ?? `${owner}/${name}`;
+                if (ceiling.length === 0 || ceiling.includes(fullName)) {
+                  repositories.push({
+                    fullName,
+                    owner,
+                    name,
+                    installationId: 0,
+                    private: true,
+                    defaultBranch: 'main',
+                  });
+                }
+              }
+            }
+            return {
+              repositories,
+              ceiling,
+              configured: deps.githubConfigured,
+            };
           },
         }
       : {}),

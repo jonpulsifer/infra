@@ -114,6 +114,7 @@ describe('a turn', () => {
   test('with no tool call asks nothing of the cluster', async () => {
     const app = new FakeApp();
     const r = rig({
+      credBroker: false,
       config: { kubeServiceAccount: 'mate-sandbox-admin', github: true },
       deps: { githubApp: app },
     });
@@ -843,6 +844,7 @@ describe('the end of a turn', () => {
   test('abandon revokes the token and closes the link, and nothing reconnects after it', async () => {
     const app = new FakeApp();
     const r = rig({
+      credBroker: false,
       config: { kubeServiceAccount: 'mate-sandbox-admin', github: true },
       deps: { githubApp: app },
     });
@@ -891,6 +893,7 @@ describe('the end of a turn', () => {
   test('finish and abandon do the work once, whichever comes first', async () => {
     const app = new FakeApp();
     const r = rig({
+      credBroker: false,
       config: { github: true },
       deps: { githubApp: app },
     });

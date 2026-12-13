@@ -722,6 +722,16 @@ export class WebApi {
         );
       }
     }
+    if (pathname === '/api/admin/github/repositories' && method === 'GET') {
+      if (!admin.canManageAgents?.(person)) {
+        return failed(403, 'this action requires an operator admin');
+      }
+      if (!admin.githubRepositories) {
+        return failed(503, 'GitHub repository discovery is unavailable');
+      }
+      const refresh = new URL(request.url).searchParams.get('refresh') === '1';
+      return json(await admin.githubRepositories({ refresh }));
+    }
     const automationPath =
       /^\/api\/admin\/automations(?:\/([a-f0-9-]{36})(\/run)?)?$/.exec(
         pathname,

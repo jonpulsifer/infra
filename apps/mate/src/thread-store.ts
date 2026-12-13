@@ -6,6 +6,11 @@ import type {
   ThreadRef,
   ToolCall,
 } from './channel.ts';
+import type {
+  EngineAccessPolicy,
+  GithubPolicy,
+  SiteAccessPolicy,
+} from './github-policy.ts';
 import type { SandboxGoneReason } from './lease.ts';
 import type { ThreadTopic } from './thread-topic.ts';
 
@@ -45,8 +50,12 @@ export interface TurnMark {
 
 export type AutomationOrigin = {
   readonly id: string;
+  readonly slug?: string;
   readonly title: string;
   readonly model?: string;
+  readonly githubPolicy?: GithubPolicy;
+  readonly siteAccess?: SiteAccessPolicy;
+  readonly enginePolicy?: EngineAccessPolicy;
 };
 
 export interface ThreadRow {
@@ -61,6 +70,7 @@ export interface ThreadRow {
   readonly turn: TurnMark | null;
   readonly profile: string;
   readonly automationId?: string;
+  readonly automationSlug?: string;
   readonly topic?: ThreadTopic;
   readonly model: string | null;
   readonly effort?: ModelThinkingLevel;

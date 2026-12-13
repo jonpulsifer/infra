@@ -1,4 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { Context } from '@earendil-works/chord/context';
 import { validateToolArguments } from '@earendil-works/pi-ai';
 import type { ToolExecutionResult } from '@earendil-works/pi-durable';
@@ -50,6 +52,15 @@ interface Connection {
 }
 
 type Failure = 'answered' | 'unclear' | 'down';
+
+const mcpTurnHeaders = new AsyncLocalStorage<Record<string, string>>();
+
+export function withMcpHeaders<T>(
+  headers: Record<string, string>,
+  run: () => Promise<T>,
+): Promise<T> {
+  return mcpTurnHeaders.run(headers, run);
+}
 
 export function createMcpBridge(options: McpBridgeOptions): McpBridge {
   return new ServerBridge(options);
@@ -121,7 +132,8 @@ class ServerBridge implements McpBridge {
   }
 
   private async attempt(): Promise<void> {
-    const { name, url, token, log, metrics } = this.options;
+    const { name, url, token, proxyTokenFile, discoveryHeaders, log, metrics } =
+      this.options;
     const client = new Client({ name: 'mate', version: '1' });
     try {
       await client.connect(
@@ -129,6 +141,30 @@ class ServerBridge implements McpBridge {
           requestInit: token
             ? { headers: { Authorization: `Bearer ${token}` } }
             : {},
+          fetch: async (input, init) => {
+            const headers = new Headers(init?.headers);
+            if (proxyTokenFile) {
+              try {
+                const jwt = readFileSync(proxyTokenFile, 'utf8').trim();
+                if (jwt) headers.set('X-Kthx-Proxy-Auth', `Bearer ${jwt}`);
+              } catch (error) {
+                log.warn('kthx-engine proxy token could not be read', {
+                  file: proxyTokenFile,
+                  error: redact(plain(error)),
+                });
+              }
+            }
+            const extra = mcpTurnHeaders.getStore();
+            const applied =
+              extra ?? (proxyTokenFile ? discoveryHeaders : undefined);
+            if (applied) {
+              for (const [k, v] of Object.entries(applied)) {
+                headers.set(k, v);
+              }
+            }
+            if (!proxyTokenFile && !extra) return fetch(input, init);
+            return fetch(input, { ...init, headers });
+          },
         }),
         { timeout: MCP_CONNECT_TIMEOUT_MS },
       );

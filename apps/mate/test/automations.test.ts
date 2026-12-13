@@ -8,6 +8,7 @@ import {
 } from '../src/automations.ts';
 import { silentLog } from '../src/log.ts';
 import type { PersonEntry } from '../src/people.ts';
+import { PROFILES } from '../src/profiles.ts';
 import type { Start } from '../src/threads.ts';
 import { FakeClock } from './support.ts';
 
@@ -138,4 +139,76 @@ test('a due automation runs as its owner, retries with the same session, and sto
   owner = undefined;
   await setup().runDue();
   expect(starts).toHaveLength(2);
+});
+
+test('automations resolve deterministic slug identity and reject githubPolicy widening', async () => {
+  const baseProfile = PROFILES.get('operator')!;
+  const profiles = new Map(PROFILES);
+  profiles.set('scoped', {
+    ...baseProfile,
+    id: 'scoped',
+    githubPolicy: {
+      mode: 'selected',
+      repos: [{ repo: 'jonpulsifer/infra', preset: 'read' }],
+    },
+  });
+  const savedRows: Automation[] = [];
+  const store: AutomationStore = {
+    list: async () => savedRows,
+    save: async (ownerId, input, updatedAt, id) => {
+      const item: Automation = {
+        ...input,
+        id: id ?? crypto.randomUUID(),
+        slug: input.slug ?? 'weekly-check',
+        identityEmail: `automation-${input.slug ?? 'weekly-check'}-agent@kthx.dev`,
+        owner: ownerId,
+        updatedAt,
+      };
+      savedRows.push(item);
+      return item;
+    },
+    claim: async () => null,
+    dispatched: async () => {},
+  };
+  const manager = new Automations({
+    store,
+    profiles,
+    models: [MODEL],
+    clock: new FakeClock(Date.parse('2026-12-14T13:00:00Z')),
+    log: silentLog,
+    admin: () => OWNER,
+    threads: { start: async () => true },
+  });
+
+  await expect(
+    manager.save(OWNER, {
+      title: 'Widened',
+      slug: 'widened',
+      prompt: 'Try write',
+      profile: 'scoped',
+      model: MODEL,
+      enabled: true,
+      schedule: { time: '09:00', timezone: 'UTC', weekday: null },
+      githubPolicy: {
+        mode: 'selected',
+        repos: [{ repo: 'jonpulsifer/infra', preset: 'maintain' }],
+      },
+    }),
+  ).rejects.toThrow(/exceed the selected agent/);
+
+  const saved = await manager.save(OWNER, {
+    title: 'Narrowed',
+    slug: 'weekly-check',
+    prompt: 'Check status',
+    profile: 'scoped',
+    model: MODEL,
+    enabled: true,
+    schedule: { time: '09:00', timezone: 'UTC', weekday: null },
+    githubPolicy: {
+      mode: 'selected',
+      repos: [{ repo: 'jonpulsifer/infra', preset: 'read' }],
+    },
+  });
+  expect(saved.slug).toBe('weekly-check');
+  expect(saved.identityEmail).toBe('automation-weekly-check-agent@kthx.dev');
 });

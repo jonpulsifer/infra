@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { AgentRegistry } from '../src/agents.ts';
 import {
   type AutomationInput,
   Automations,
@@ -277,6 +278,18 @@ describe('web admin API', () => {
     });
     await keeper.check();
     let voiceTranscripts = false;
+    const githubApp = {
+      listRepositories: async () => [
+        {
+          fullName: 'jonpulsifer/infra',
+          owner: 'jonpulsifer',
+          name: 'infra',
+          installationId: 42,
+          private: true,
+          defaultBranch: 'main',
+        },
+      ],
+    } as never;
     const admin = createAdminControl({
       config,
       people,
@@ -284,6 +297,8 @@ describe('web admin API', () => {
       rows: new MemoryThreadStore(clock),
       clock,
       chatgpt: account,
+      agents: new AgentRegistry([], null),
+      githubApp,
       opencodeModels: [FALLBACK, 'opencode-go/gpt-6-luna'],
       storeUp: () => storeUp,
       keyReadable: async () => true,
@@ -864,5 +879,29 @@ describe('web admin API', () => {
       body: { voiceTranscripts: true },
     });
     expect(res.status).toBe(503);
+  });
+
+  test('lists discovered GitHub repositories only for operator admins', async () => {
+    const { call } = await mount();
+    expect(
+      (await call('/api/admin/github/repositories', { login: OTHER_OP }))
+        .status,
+    ).toBe(403);
+    const res = await call('/api/admin/github/repositories');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ceiling: [],
+      configured: true,
+      repositories: [
+        {
+          fullName: 'jonpulsifer/infra',
+          owner: 'jonpulsifer',
+          name: 'infra',
+          installationId: 42,
+          private: true,
+          defaultBranch: 'main',
+        },
+      ],
+    });
   });
 });

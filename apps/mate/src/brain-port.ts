@@ -1,6 +1,6 @@
 import type { ImageContent } from '@earendil-works/pi-ai';
 import type { MessageRef, ThreadRef } from './channel.ts';
-import type { TeardownReason } from './lease.ts';
+import type { TeardownReason, TurnIdentityContext } from './lease.ts';
 import type { PromptResult, PromptSink } from './sandbox.ts';
 import type { ThreadRow } from './thread-store.ts';
 
@@ -21,6 +21,7 @@ export interface TurnContext {
   readonly message: MessageRef;
   readonly model?: string;
   readonly image?: ImageContent;
+  readonly turnContext?: TurnIdentityContext;
 }
 
 export class BrainUnavailable extends Error {

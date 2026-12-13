@@ -221,3 +221,55 @@ test('a failed setup keeps tools off the partial workspace', async () => {
     turn.end();
   }
 });
+
+test('agents resolve @kthx.dev identity emails and persist githubPolicy, siteAccess, and enginePolicy', () => {
+  const agents = new AgentRegistry([], null, [], 'kthx.dev', [
+    'jonpulsifer/infra',
+  ]);
+  agents.load({
+    triage: {
+      ...empty,
+      githubPolicy: {
+        mode: 'selected',
+        repos: [{ repo: 'jonpulsifer/infra', preset: 'triage' }],
+      },
+      siteAccess: {
+        allowedSites: ['status-page'],
+        maxRole: 'editor',
+      },
+      enginePolicy: {
+        role: 'viewer',
+        allowedApps: ['wiki'],
+      },
+    },
+  });
+  const triage = agents.profiles.get('triage')!;
+  expect(triage.githubPolicy).toEqual({
+    mode: 'selected',
+    repos: [{ repo: 'jonpulsifer/infra', preset: 'triage' }],
+  });
+  expect(triage.siteAccess).toEqual({
+    allowedSites: ['status-page'],
+    maxRole: 'editor',
+  });
+  expect(triage.enginePolicy).toEqual({
+    role: 'viewer',
+    allowedApps: ['wiki'],
+  });
+  const catalogue = agents.catalogue();
+  expect(catalogue.agents.find((a) => a.id === 'triage')?.identityEmail).toBe(
+    'triage-agent@kthx.dev',
+  );
+  expect(catalogue.agents.find((a) => a.id === 'operator')?.identityEmail).toBe(
+    'operator-agent@kthx.dev',
+  );
+  expect(
+    agents.validate('triage', {
+      ...empty,
+      githubPolicy: {
+        mode: 'selected',
+        repos: [{ repo: 'jonpulsifer/forbidden', preset: 'read' }],
+      },
+    }),
+  ).toMatch(/outside/);
+});
