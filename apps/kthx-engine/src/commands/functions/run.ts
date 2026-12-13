@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { PreviewResult } from '../../functions/contract.ts';
 import { runPreview } from '../../functions/preview.ts';
-import { type Command, ok } from '../types.ts';
+import { type Command, failed, ok } from '../types.ts';
 
 export const runFunctionInput = z
   .object({
@@ -24,6 +24,12 @@ export const runFunction: Command<RunFunctionInput, PreviewResult> = async (
   input,
   context,
 ) => {
+  if (context.principal.kind === 'agent') {
+    return failed(
+      'FORBIDDEN',
+      'agent previews require an isolated runner; this preview runs inside the engine',
+    );
+  }
   const name = input.name;
   const row =
     name === undefined
