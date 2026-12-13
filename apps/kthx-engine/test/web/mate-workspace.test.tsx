@@ -692,6 +692,64 @@ test('loads uploaded pictures from their thread and leaves Markdown pictures as 
   expect(markup).not.toContain('example.com');
 });
 
+test('Inky follows the stream from queue through tools and stops on final', () => {
+  let view = emptyView(true);
+  const render = (queued = false) =>
+    renderToStaticMarkup(
+      <MessageList queued={queued} view={view} threadId="t" emptyLabel="" />,
+    );
+  expect(render(true)).toContain('Queued · waiting to start');
+  expect(render()).toContain('Calling Inky');
+  view = reduce(view, { type: 'working' });
+  expect(render()).toContain('Inky’s on it');
+  expect(render()).toContain('ink-wave');
+  for (const status of ['thinking…', 'Working...', 'Thinking…']) {
+    view = reduce(view, { type: 'live', text: '', status });
+    expect(render()).toContain('Connecting the dots');
+    expect(render()).not.toContain(status);
+  }
+  view = reduce(view, { type: 'live', text: '', status: 'Retrying in 5s' });
+  expect(render()).toContain('Retrying in 5s');
+  const title = '$ gh pr checks 42';
+  view = reduce(view, {
+    type: 'tool',
+    tool: { id: 'a', title, state: 'complete' },
+  });
+  view = reduce(view, {
+    type: 'tool',
+    tool: { id: 'b', title, state: 'in_progress' },
+  });
+  view = reduce(view, { type: 'live', text: '', status: `${title}…` });
+  const active = render();
+  expect(active).toContain('1 done');
+  expect(active).toContain('1 running');
+  expect(active).toContain('Check CI');
+  expect(active.split(title)).toHaveLength(2);
+  expect(active).not.toContain('Connecting the dots');
+  view = reduce(view, {
+    type: 'tool',
+    tool: { id: 'b', title, state: 'complete' },
+  });
+  expect(render()).not.toContain(title);
+  view = reduce(view, { type: 'live', text: 'All green', status: null });
+  const streaming = render();
+  expect(streaming).toContain('All green');
+  expect(streaming).toContain('Writing reply');
+  expect(streaming).not.toContain('Connecting the dots');
+  expect(streaming).not.toContain('Copy response');
+  const final = asMessage({
+    id: 'done',
+    role: 'assistant',
+    text: '',
+    outcome: 'stopped',
+  });
+  if (!final) throw new Error('Invalid fixture');
+  view = reduce(view, { type: 'final', message: final });
+  const history = render();
+  expect(history).toContain('Stopped');
+  expect(history).not.toMatch(/ink-wave|ink-swim|Thinking…|Working…/i);
+});
+
 test('shows actions and progress in order with readable live outcomes', () => {
   const view = emptyView();
   const render = (inspect: boolean) =>

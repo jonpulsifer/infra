@@ -36,7 +36,6 @@ import {
   MessageResponse,
   MessageToolbar,
 } from '../../ui/ai-elements/message.tsx';
-import { Shimmer } from '../../ui/ai-elements/shimmer.tsx';
 import {
   Source,
   Sources,
@@ -54,8 +53,6 @@ import {
   ItemDescription,
   ItemTitle,
 } from '../../ui/item.tsx';
-import { Marker, MarkerContent, MarkerIcon } from '../../ui/marker.tsx';
-import { Spinner } from '../../ui/spinner.tsx';
 import {
   Trace,
   TraceCollapsible,
@@ -66,6 +63,7 @@ import {
   TraceLine,
   TraceTitle,
 } from '../../ui/trace.tsx';
+import { cn } from '../../ui/utils.ts';
 import {
   checkpointText,
   idleCheckpoint,
@@ -83,6 +81,58 @@ import {
   SandboxCheckpoint,
   type Worker,
 } from './turn-header.tsx';
+
+function InkWave() {
+  return (
+    <span className="ink-wave" aria-hidden="true">
+      <i />
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
+function TurnPulse({ label }: { label: string }) {
+  return (
+    <div
+      role="status"
+      className="flex min-h-6 items-center gap-2 text-sm text-primary [overflow-wrap:anywhere]"
+    >
+      <InkWave />
+      {label || <span className="sr-only">Writing reply</span>}
+    </div>
+  );
+}
+
+function TurnProgress({ status, text, steps, tools }: LiveTurn) {
+  if (status && !/^(working|thinking)(…|\.\.\.)?$/i.test(status)) {
+    const mirrors = tools.filter((tool) => status === `${tool.title}…`);
+    if (!mirrors.length) return <TurnPulse label={status} />;
+    const running = mirrors.find((tool) => tool.state === 'in_progress');
+    if (!running || running.id === 'sandbox') return null;
+    return (
+      <div
+        role="status"
+        className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]"
+      >
+        {running.title}
+      </div>
+    );
+  }
+  if (tools.some((tool) => tool.state === 'in_progress')) return null;
+  if (text) return <TurnPulse label="" />;
+  return (
+    <TurnPulse
+      label={
+        steps.length || tools.length || status
+          ? 'Connecting the dots'
+          : 'Inky’s on it'
+      }
+    />
+  );
+}
 
 function ToolActivity({
   action,
@@ -107,13 +157,13 @@ function ToolActivity({
             ? undefined
             : 'error'
       }
-      className="flex-wrap"
+      className={cn('flex-wrap', live && 'motion-safe:animate-rise')}
     >
       <TraceIcon>
         {status === 'Running' ? (
-          <Spinner />
+          <InkWave />
         ) : status === 'Done' ? (
-          <Check />
+          <Check className="text-status-live" />
         ) : (
           <CircleAlert />
         )}
@@ -187,7 +237,8 @@ function AgentActivity({
             <TraceTitle>Agent activity</TraceTitle>
             {(
               [
-                ['Running', 'running', 'warning'],
+                ['Done', 'done', 'success'],
+                ['Running', 'running', 'accent'],
                 ['Failed', 'failed', 'destructive'],
                 ['Interrupted — effects unknown', 'interrupted', 'destructive'],
                 ['Outcome unknown', 'unknown', 'warning'],
@@ -223,7 +274,10 @@ export function ActivityDetails({
     <Trace>
       {entries.map((entry) =>
         entry.kind === 'update' ? (
-          <TraceLine key={`step:${entry.index}`}>
+          <TraceLine
+            key={`step:${entry.index}`}
+            className={live ? 'motion-safe:animate-rise' : undefined}
+          >
             <TraceIcon>
               <CircleDot />
             </TraceIcon>
@@ -448,37 +502,40 @@ function AssistantTurn({
   worker,
   inspect,
   onRetry,
-  tools,
-  text,
-  steps,
-  status,
-  outcome,
+  turn,
+  text = turn.text,
   artifacts,
   onOpenArtifact,
 }: {
-  readonly tools: readonly ToolCall[];
+  readonly turn: LiveTurn | Message;
   readonly onRetry?: () => void;
   readonly worker?: Worker;
   readonly inspect: boolean;
-  readonly text: string;
-  readonly steps: readonly string[];
-  readonly status: string | null;
-  readonly outcome: Outcome | null;
+  readonly text?: string;
   readonly artifacts?: readonly Artifact[];
   readonly onOpenArtifact?: (site: string) => void;
 }) {
+  const { steps, tools } = turn;
+  const live = 'status' in turn;
+  const outcome = live ? null : turn.outcome;
   const sandbox = tools.find((tool) => tool.id === 'sandbox');
-  const live = status !== null;
   const actions = tools.filter((tool) => tool.id !== 'sandbox');
   const { entries, models } = turnActivity(actions, steps, text, live);
-  const repeatsSandbox =
-    sandbox &&
-    (status === `${sandbox.title}…` ||
-      (sandbox.state === 'in_progress' && status === 'Working…'));
   return (
-    <AIMessage from="assistant" className="relative max-w-3xl flex-col sm:pl-9">
+    <AIMessage
+      from="assistant"
+      className={cn(
+        'relative max-w-3xl flex-col sm:pl-9',
+        live && !models.length && 'pl-9',
+      )}
+    >
       {!models.length && (
-        <Octopus className="absolute left-0 top-0 hidden size-6 sm:block" />
+        <Octopus
+          className={cn(
+            'absolute left-0 top-0 size-6',
+            live ? 'ink-swim' : 'hidden sm:block',
+          )}
+        />
       )}
       {(models.length > 0 || sandbox) && (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -505,15 +562,11 @@ function AssistantTurn({
             </ConfirmationActions>
           )}
         </Confirmation>
-      ) : (
+      ) : text ? (
         <MessageContent from="assistant">
-          {text ? (
-            <MessageResponse>{text}</MessageResponse>
-          ) : status ? null : (
-            <Shimmer className="font-mono text-xs">Thinking…</Shimmer>
-          )}
+          <MessageResponse>{text}</MessageResponse>
         </MessageContent>
-      )}
+      ) : null}
       {text && (
         <ReferenceChips
           text={text}
@@ -521,15 +574,8 @@ function AssistantTurn({
           onOpenArtifact={onOpenArtifact}
         />
       )}
-      {status && !repeatsSandbox && (
-        <Marker role="status" className="mt-1 text-xs">
-          <MarkerIcon>
-            <Spinner />
-          </MarkerIcon>
-          <MarkerContent className="shimmer font-mono">{status}</MarkerContent>
-        </Marker>
-      )}
-      {text && !status ? (
+      {live && <TurnProgress {...turn} />}
+      {text && !live ? (
         <MessageToolbar>
           <MessageActions>
             <CopyTextAction text={text} />
@@ -543,7 +589,13 @@ function AssistantTurn({
           </summary>
           <pre className="overflow-auto whitespace-pre-wrap break-all">
             {JSON.stringify(
-              { status, outcome, text, steps, 'agent.toolcall': tools },
+              {
+                status: live ? turn.status : null,
+                outcome,
+                text,
+                steps,
+                'agent.toolcall': tools,
+              },
               null,
               2,
             )}
@@ -732,15 +784,12 @@ export function MessageList({
             <AssistantTurn
               worker={latestSandbox === message ? view : undefined}
               inspect={inspect}
-              tools={message.tools}
+              turn={message}
               text={
                 failureNotice(message, next)
                   ? [message.text, next?.text].filter(Boolean).join('\n\n')
                   : message.text
               }
-              steps={message.steps}
-              status={null}
-              outcome={message.outcome}
               onRetry={
                 !turn && !awaiting && !queued && message === rows.at(-1)
                   ? onRetry
@@ -762,11 +811,7 @@ export function MessageList({
           <AssistantTurn
             worker={view}
             inspect={inspect}
-            tools={turn.tools}
-            text={turn.text}
-            steps={turn.steps}
-            status={turn.status ?? 'Working…'}
-            outcome={null}
+            turn={turn}
             artifacts={artifacts}
             onOpenArtifact={onOpenArtifact}
           />
@@ -774,14 +819,9 @@ export function MessageList({
       )}
       {!turn && awaiting && (
         <ConversationItem messageId="awaiting">
-          <Marker role="status" className="text-xs">
-            <MarkerIcon>
-              <Spinner />
-            </MarkerIcon>
-            <MarkerContent className="shimmer font-mono">
-              {queued ? 'Queued · waiting to start' : 'Waiting for mate…'}
-            </MarkerContent>
-          </Marker>
+          <TurnPulse
+            label={queued ? 'Queued · waiting to start' : 'Calling Inky'}
+          />
         </ConversationItem>
       )}
       {notice && (
