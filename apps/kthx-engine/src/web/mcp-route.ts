@@ -84,7 +84,12 @@ async function handle(request: Request, deps: McpRouteDeps): Promise<Response> {
         serverInfo: { name: MACHINE_NAME, version: '1' },
       });
     case 'tools/list':
-      return reply({ tools: TOOLS });
+      return reply({
+        tools:
+          principal.kind === 'agent'
+            ? TOOLS.filter((tool) => tool.name !== 'runFunction')
+            : TOOLS,
+      });
     case 'tools/call': {
       const name = rpc.params?.name ?? '';
       const result = await dispatch(

@@ -114,6 +114,23 @@ describe('an agent token cannot widen its own standing', () => {
     context: (principal) => ({ ...context, principal }),
   };
 
+  test('the engine preview is neither advertised nor callable by agents', async () => {
+    const { result: listing } = await call(agent, 'tools/list');
+    expect(
+      listing.tools.map((tool: { name: string }) => tool.name),
+    ).not.toContain('runFunction');
+    const { result } = await call(agent, 'tools/call', {
+      name: 'runFunction',
+      arguments: {
+        name: 'existing-function',
+        source: 'export default {}',
+        request: {},
+      },
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0].text).code).toBe('FORBIDDEN');
+  });
+
   test('mintAgentToken is refused as a tool result, before anything is written', async () => {
     const response = await handler(agent)(
       rpc('tools/call', { name: 'mintAgentToken', arguments: {} }),
