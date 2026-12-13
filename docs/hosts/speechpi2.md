@@ -17,8 +17,9 @@ speechpi2 is a Raspberry Pi on folly's [Anchor network](../platform/network.md#n
 
 ## What it runs
 
-- `speech.service` runs `/usr/local/bin/speechd`, a Python program that uses the AIY button, speech synthesis and audio APIs. The program and unit are outside git.
-- `dnsmasq` listens on the host. Its clients are unverified.
+- `speech.service` runs `/usr/local/bin/speechd` as `pi`. It waits for the AIY button, then synthesizes speech or plays audio. The program and unit are outside git.
+- `dnsmasq.service` listens for DNS on TCP port 53. Its clients are unverified.
+- `aiy_io_permission.service` runs. The `aiy-bt-prov-server`, `aiy-cwc-server` and `aiy_mcu_updater` units fail.
 
 ## Reach
 
@@ -26,4 +27,4 @@ Reach it at `speechpi2.lolwtf.ca` as `pi`. `terraform/network/unifi/folly/client
 
 ## Quirks
 
-- Preserve the card and the custom service before replacing Raspbian. Test the button and audio on the replacement card.
+- Preserve the card and `speech.service` before replacing Raspbian. Test the button and audio on the replacement card.
