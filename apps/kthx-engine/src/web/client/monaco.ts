@@ -101,108 +101,71 @@ function loadScript(): Promise<void> {
   });
 }
 
-function isDarkTheme(): boolean {
-  const attr = document.documentElement.dataset.theme;
-  if (attr === 'light') return false;
-  if (attr === 'dark') return true;
-  return matchMedia('(prefers-color-scheme: dark)').matches;
-}
-
-const LIGHT_DARK =
-  /light-dark\(\s*(#[0-9a-f]{3,8})\s*,\s*(#[0-9a-f]{3,8})\s*\)/i;
-
-function toHex6(value: string): string {
-  const trimmed = value.trim();
-  if (trimmed.startsWith('#')) {
-    let digits = trimmed.slice(1);
-    if (digits.length === 3 || digits.length === 4) {
-      digits = digits
-        .split('')
-        .map((c) => c + c)
-        .join('');
-    }
-    return `#${digits.slice(0, 6)}`;
-  }
-  const rgb = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i.exec(trimmed);
-  if (rgb) {
-    const [, r, g, b] = rgb;
-    return `#${[r, g, b]
-      .map((n) => Math.round(Number(n)).toString(16).padStart(2, '0'))
-      .join('')}`;
-  }
-  return trimmed;
-}
-
-function resolveToken(raw: string, dark: boolean): string {
-  const trimmed = raw.trim();
-  const literal = LIGHT_DARK.exec(trimmed);
-  const light = literal?.[1];
-  const darkHex = literal?.[2];
-  if (light !== undefined && darkHex !== undefined) {
-    return toHex6(dark ? darkHex : light);
-  }
-  const ctx = document.createElement('canvas').getContext('2d');
-  if (ctx === null) return toHex6(trimmed);
-  ctx.fillStyle = trimmed;
-  return toHex6(ctx.fillStyle);
-}
-
-function bare(hex: string): string {
-  return hex.startsWith('#') ? hex.slice(1) : hex;
-}
-
-function readTokens(dark: boolean) {
+function readTokens(ctx: CanvasRenderingContext2D) {
   const style = getComputedStyle(document.documentElement);
-  const get = (name: string) =>
-    resolveToken(style.getPropertyValue(name), dark);
+  const hex = (byte: number) => byte.toString(16).padStart(2, '0');
+  const get = (name: string) => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = '#000000';
+    ctx.fillStyle = style.getPropertyValue(name).trim();
+    ctx.fillRect(0, 0, 1, 1);
+    const rgba = ctx.getImageData(0, 0, 1, 1).data;
+    return `#${Array.from(rgba.slice(0, rgba[3] === 255 ? 3 : 4), hex).join('')}`;
+  };
   return {
-    surface: get('--surface'),
-    surface2: get('--surface-2'),
-    ink: get('--ink'),
-    ink2: get('--ink-2'),
-    ink3: get('--ink-3'),
-    line: get('--line'),
-    lineSoft: get('--line-soft'),
-    accent: get('--accent'),
-    accentSoft: get('--accent-soft'),
-    good: get('--good'),
-    warn: get('--warn'),
+    surface: get('--background'),
+    surface2: get('--secondary'),
+    ink: get('--foreground'),
+    muted: get('--muted-foreground'),
+    line: get('--border'),
+    ring: get('--ring'),
+    accent: get('--brand'),
+    accentSoft: get('--sidebar-accent'),
+    good: get('--status-live'),
+    warn: get('--status-building'),
   };
 }
 
 function applyTheme(ns: MonacoNamespace): void {
-  const dark = isDarkTheme();
-  const t = readTokens(dark);
+  const dark = document.documentElement.classList.contains('dark');
+  const ctx = document.createElement('canvas').getContext('2d', {
+    willReadFrequently: true,
+  });
+  if (ctx === null) {
+    ns.editor.setTheme(dark ? 'vs-dark' : 'vs');
+    return;
+  }
+  const t = readTokens(ctx);
   ns.editor.defineTheme('kthx', {
     base: dark ? 'vs-dark' : 'vs',
     inherit: true,
     colors: {
       'editor.background': t.surface,
       'editor.foreground': t.ink,
-      'editorLineNumber.foreground': t.ink3,
-      'editorLineNumber.activeForeground': t.ink2,
+      'editorLineNumber.foreground': t.muted,
+      'editorLineNumber.activeForeground': t.ink,
       'editorCursor.foreground': t.accent,
       'editor.selectionBackground': t.accentSoft,
       'editor.lineHighlightBackground': t.surface2,
-      'editorIndentGuide.background1': t.lineSoft,
+      'editorIndentGuide.background1': t.line,
       'editorWidget.background': t.surface,
       'editorWidget.border': t.line,
       'editorSuggestWidget.background': t.surface,
       'editorSuggestWidget.selectedBackground': t.accentSoft,
       'editorHoverWidget.background': t.surface,
       'editorGutter.background': t.surface,
-      'scrollbarSlider.background': `${t.line}80`,
+      'scrollbarSlider.background': `${t.ring}80`,
       focusBorder: t.accent,
       'editorBracketMatch.border': t.accent,
     },
     rules: [
-      { token: 'comment', foreground: bare(t.ink3), fontStyle: 'italic' },
-      { token: 'keyword', foreground: bare(t.accent) },
-      { token: 'string', foreground: bare(t.good) },
-      { token: 'number', foreground: bare(t.warn) },
-      { token: 'type', foreground: bare(t.accent) },
-      { token: 'identifier', foreground: bare(t.ink) },
-      { token: 'delimiter', foreground: bare(t.ink2) },
+      { token: 'comment', foreground: t.muted.slice(1), fontStyle: 'italic' },
+      { token: 'keyword', foreground: t.accent.slice(1) },
+      { token: 'string', foreground: t.good.slice(1) },
+      { token: 'number', foreground: t.warn.slice(1) },
+      { token: 'type', foreground: t.accent.slice(1) },
+      { token: 'identifier', foreground: t.ink.slice(1) },
+      { token: 'delimiter', foreground: t.ink.slice(1) },
     ],
   });
   ns.editor.setTheme('kthx');
@@ -213,7 +176,6 @@ function installDefaultOptions(ns: MonacoNamespace): void {
     getComputedStyle(document.body).getPropertyValue('--font-mono').trim() ||
     'ui-monospace, SFMono-Regular, Menlo, monospace';
   const defaults: Record<string, unknown> = {
-    theme: 'kthx',
     fontFamily,
     fontSize: 13,
     lineHeight: 20,
@@ -251,11 +213,8 @@ function configure(ns: MonacoNamespace): void {
   applyTheme(ns);
   new MutationObserver(() => applyTheme(ns)).observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ['data-theme'],
+    attributeFilter: ['class'],
   });
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () =>
-    applyTheme(ns),
-  );
 }
 
 let loading: Promise<MonacoNamespace> | null = null;
