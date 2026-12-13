@@ -7,6 +7,7 @@ import {
   Ledger,
   startTime,
 } from './groups.ts';
+import { previewRequest } from './preview.ts';
 import {
   type ExecParams,
   encode,
@@ -378,11 +379,14 @@ export class Daemon {
       this.files.readLine(requiredInteger(p, 'reader'), signal),
     'reader.close': (p) => this.files.closeReader(requiredInteger(p, 'reader')),
     exec: (p, signal, id) => this.exec(p, signal, id),
+    previewRequest,
     stats: () => readUsage(this.options.usage),
     cleanup: async () => {
       await this.files.closeAll();
       for (const call of this.calls.values()) {
-        if (call.method === 'exec') call.controller.abort();
+        if (call.method === 'exec' || call.method === 'previewRequest') {
+          call.controller.abort();
+        }
       }
       return null;
     },

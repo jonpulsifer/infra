@@ -235,6 +235,20 @@ export interface Methods {
   'reader.readLine': { params: { reader: number }; result: TextLine | null };
   'reader.close': { params: { reader: number }; result: null };
   exec: { params: ExecParams; result: ShellExecResult };
+  previewRequest: {
+    params: {
+      path: string;
+      method: string;
+      body?: string;
+      contentType?: string;
+    };
+    result: {
+      status: number;
+      contentType: string | null;
+      body: string;
+      truncated: boolean;
+    };
+  };
   cleanup: { params: NoParams; result: null };
   stats: { params: NoParams; result: Usage };
 }
