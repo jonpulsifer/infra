@@ -1280,7 +1280,13 @@ export class WebApi {
     const { profile, refusal } = this.choose(person, askedProfile);
     const id = crypto.randomUUID();
     const ref = webRef(id);
-    const model = body.model ?? this.defaultModelOf(person) ?? undefined;
+    const profileModel = this.deps.modelFor?.(profile);
+    const model =
+      body.model ??
+      this.defaultModelOf(person) ??
+      (profileModel && this.deps.models?.includes(profileModel)
+        ? profileModel
+        : undefined);
     if (body.model && !(this.deps.models ?? []).includes(body.model)) {
       throw new Refusal(400, 'this model is not available');
     }

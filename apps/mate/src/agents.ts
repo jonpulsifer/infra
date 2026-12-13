@@ -29,6 +29,7 @@ const Selection = z
   .refine(distinct)
   .nullable();
 export const AgentDefinitionSchema = z.strictObject({
+  defaultModel: z.string().min(1).max(200).nullable().optional(),
   prompt: z.string().trim().max(16_000),
   tools: Selection,
   skills: Selection,
@@ -108,6 +109,7 @@ export interface AgentCatalogue {
   }[];
   readonly skills: readonly string[];
   readonly repositories: readonly string[];
+  readonly models: readonly string[];
   readonly customTools: readonly string[];
 }
 
@@ -119,6 +121,7 @@ export class AgentRegistry {
   constructor(
     private readonly skills: readonly string[],
     github: GithubAppConfig | null,
+    private readonly models: readonly string[] = [],
   ) {
     this.repositories = github
       ? [github.repo, ...github.extraRepos].map((repo) =>
@@ -134,6 +137,8 @@ export class AgentRegistry {
     if (base && (value.repositories.length || value.setup)) {
       return 'built-in workspaces are managed by the deployment; create a custom agent instead';
     }
+    if (value.defaultModel && !this.models.includes(value.defaultModel))
+      return 'this model is not available';
     const tool = value.tools?.find(
       (name) => !toolsFor(base ?? CUSTOM).includes(name),
     );
@@ -193,6 +198,9 @@ export class AgentRegistry {
           recall: template.tools.recall && enabled.has(RECALL_THREAD_TOOL),
         },
         siteTools: template.grants.kthxSites && enabled.has(SITE_GROUP),
+        defaultModel: this.models.find(
+          (model) => model === definition.defaultModel,
+        ),
         prompt: definition.prompt,
         skills,
         workspace,
@@ -213,6 +221,7 @@ export class AgentRegistry {
       })),
       skills: this.skills,
       repositories: this.repositories,
+      models: this.models,
       customTools: toolsFor(CUSTOM),
     };
   }

@@ -61,7 +61,7 @@ Start a web call from an existing web thread to continue with its recent convers
 
 ## Agents
 
-Open **Workspace → Agents** or **Settings → Chat → Agents** as an operator admin. Add a prompt and select tools and skills for a built-in agent, or create a custom agent with its own checkout and setup script. The built-in agents keep their existing permissions and workspaces.
+Open **Workspace → Agents** or **Settings → Chat → Agents** as an operator admin. Add a prompt and select tools and skills for a built-in agent, or create a custom agent with its own checkout and setup script. The built-in agents keep their existing permissions and workspaces. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
 
 A custom agent clones its selected GitHub repositories into `/workspace/owner/repository`. Read access blocks upstream writes and leaves the local checkout writable. Crew lists repositories from its GitHub App configuration. The setup script runs once per worker after checkout; it can use the agent’s scoped GitHub credentials. Keep secrets out of the editor.
 

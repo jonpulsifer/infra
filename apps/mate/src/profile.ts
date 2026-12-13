@@ -145,7 +145,7 @@ export function brainProfiles(
         throw new ConfigError(`profile ${profile.id} has no system prompt`);
       }
       const usesChat = profile.id === 'operator' || profile.id === 'default';
-      const model = chat
+      const inherited = chat
         ? usesChat
           ? chat
           : process
@@ -157,6 +157,15 @@ export function brainProfiles(
               profile.model.thinking,
             )
           : process;
+      const model = profile.defaultModel
+        ? profileModel(
+            setup,
+            `profile ${profile.id}`,
+            profile.defaultModel,
+            inherited.thinking,
+            true,
+          )
+        : inherited;
       return [
         profile.id,
         {

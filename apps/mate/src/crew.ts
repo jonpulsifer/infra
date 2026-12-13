@@ -308,9 +308,16 @@ export class Crew {
       },
       log,
     });
+    const availableWebModels = webModels(setup, brainConfig.chatModel);
+    const pickerWebModels = pickerModels(
+      setup,
+      brainConfig.chatModel,
+      brainConfig.fallbackModel,
+    );
     const agents = new AgentRegistry(
       [...promptSource.skills.keys()].sort(),
       githubApp ? config.githubApp : null,
+      pickerWebModels,
     );
     const profiles = new Map<string, BrainProfile>();
     const syncAgents = () => {
@@ -345,12 +352,6 @@ export class Crew {
       agentsLoaded = true;
       return loaded;
     });
-    const availableWebModels = webModels(setup, brainConfig.chatModel);
-    const pickerWebModels = pickerModels(
-      setup,
-      brainConfig.chatModel,
-      brainConfig.fallbackModel,
-    );
     const mcp = this.openMcp();
     const { layout, ...executorTuning } = tuning?.executor ?? {};
     const executor = new KubeExecutor(

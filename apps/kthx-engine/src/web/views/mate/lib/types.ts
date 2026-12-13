@@ -159,6 +159,7 @@ export type UploadImage = { name: string; mimeType: string; data: string };
 export type Attachment = { name: string; type: string; text: string };
 
 export type AgentDefinition = {
+  defaultModel?: string | null;
   prompt: string;
   tools: string[] | null;
   skills: string[] | null;
@@ -176,6 +177,7 @@ export type AgentCatalogue = {
   }[];
   skills: string[];
   repositories: string[];
+  models?: string[];
   customTools: string[];
 };
 

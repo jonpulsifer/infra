@@ -572,6 +572,44 @@ describe('brainProfiles', () => {
     }
   });
 
+  test('saved model overrides the chat lane without changing other profiles', () => {
+    const made = setup();
+    const model = 'opencode-go/minimax-m3';
+    const chat = 'opencode-go/deepseek-v4.1-flash';
+    const registry = new AgentRegistry([], null, [model]);
+    const defaults = registry
+      .catalogue()
+      .agents.find(({ id }) => id === 'operator')!.definition;
+    const resolved = () =>
+      brainProfiles(
+        made,
+        prompts(registry.profiles.values()),
+        60_000,
+        registry.profiles,
+        chat,
+      );
+    expect(
+      registry.validate('operator', { ...defaults, defaultModel: model }),
+    ).toBeNull();
+    expect(
+      registry.validate('operator', {
+        ...defaults,
+        defaultModel: 'unlisted/model',
+      }),
+    ).toBe('this model is not available');
+    registry.load({
+      operator: { ...defaults, defaultModel: model },
+      notes: { ...defaults, defaultModel: model },
+    });
+    expect(resolved().get('operator')?.model.id).toBe('minimax-m3');
+    expect(resolved().get('notes')?.model.id).toBe('minimax-m3');
+    expect(resolved().get('default')?.model.id).toBe('deepseek-v4.1-flash');
+    registry.load({ operator: { ...defaults, defaultModel: null } });
+    expect(resolved().get('operator')?.model.id).toBe('deepseek-v4.1-flash');
+    registry.load({ operator: { ...defaults, defaultModel: 'retired/model' } });
+    expect(resolved().get('operator')?.model.id).toBe('deepseek-v4.1-flash');
+  });
+
   test("resolves the process model and each profile's prompt and turn timeout", () => {
     const made = setup();
     const profiles = brainProfiles(made, prompts(PROFILES.values()), 2_700_000);

@@ -169,11 +169,13 @@ export function profileModel(
   name: string,
   wanted: string,
   thinking: ThinkingLevel,
+  clamp = false,
 ): { model: Model<Api>; thinking: ThinkingLevel } {
   const model =
     wanted === spec(setup.model)
       ? setup.model
       : lookup(setup.direct, name, wanted);
+  if (clamp) thinking = clampThinkingLevel(model, thinking);
   supported(name, model, thinking);
   return { model, thinking };
 }
