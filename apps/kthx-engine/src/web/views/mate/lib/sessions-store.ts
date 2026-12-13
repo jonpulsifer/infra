@@ -69,6 +69,15 @@ export function upsertMateThread(thread: Thread): void {
   }));
 }
 
+export function updateMateThreadArchive(id: string, archived: boolean): void {
+  setState((prev) => ({
+    ...prev,
+    threads: prev.threads.map((thread) =>
+      thread.id === id ? { ...thread, archived } : thread,
+    ),
+  }));
+}
+
 export function resetSessionsStore(): void {
   state = INITIAL_STATE;
   emit();

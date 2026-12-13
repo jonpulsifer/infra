@@ -33,8 +33,10 @@ function pullLabel(url: string): string {
 export function SessionsScreen({ onNavigate }: Navigate) {
   const { threads, web, external } = useSessionSnapshot();
   const [query, setQuery] = useState('');
+  const [archived, setArchived] = useState(false);
   const term = query.trim().toLowerCase();
   const matches = threads
+    .filter((thread) => Boolean(thread.archived) === archived)
     .filter((thread) =>
       [
         sessionTitle(thread),
@@ -66,6 +68,13 @@ export function SessionsScreen({ onNavigate }: Navigate) {
         />
       ) : (
         <>
+          <Button
+            variant="outline"
+            aria-pressed={archived}
+            onClick={() => setArchived(!archived)}
+          >
+            Archived sessions
+          </Button>
           <Input
             type="search"
             aria-label="Search sessions"
@@ -91,7 +100,13 @@ export function SessionsScreen({ onNavigate }: Navigate) {
             />
           ) : !loading && failed.length === 0 ? (
             <EmptyState
-              title={term ? 'No matching sessions' : 'No sessions yet'}
+              title={
+                term
+                  ? 'No matching sessions'
+                  : archived
+                    ? 'No archived sessions'
+                    : 'No sessions yet'
+              }
             />
           ) : null}
         </>

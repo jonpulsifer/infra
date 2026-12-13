@@ -570,7 +570,17 @@ test('finds attached pull requests in All sessions and opens Automations from th
       case '/api/mate/me':
         return Response.json({ person: { id: 'member', admin } });
       case '/api/mate/threads?scope=web':
-        return Response.json({ threads: [web] });
+        return Response.json({
+          threads: [
+            web,
+            {
+              ...web,
+              id: 'archived',
+              title: 'Archived rollout',
+              archived: true,
+            },
+          ],
+        });
       case '/api/mate/threads?scope=external':
         return Response.json({ threads: [slack] });
       case '/api/mate/admin/automations':
@@ -611,6 +621,16 @@ test('finds attached pull requests in All sessions and opens Automations from th
     expect(find('All sessions')?.getAttribute('aria-current')).toBe('page');
     expect(host.textContent).toContain('Old automation');
     expect(host.textContent).toContain('Slack · operator · Running');
+    expect(host.textContent).not.toContain('Archived rollout');
+    const archiveToggle = findNodes(
+      host,
+      (node) =>
+        node.tagName === 'BUTTON' && node.textContent === 'Archived sessions',
+    )[0]!;
+    await act(async () => click(archiveToggle));
+    expect(find('Crew sessions')?.textContent).toContain('Archived rollout');
+    expect(find('Crew sessions')?.textContent).not.toContain('Old automation');
+    await act(async () => click(archiveToggle));
     const search = find('Search sessions');
     expect(search).toBeDefined();
     await act(async () => {
