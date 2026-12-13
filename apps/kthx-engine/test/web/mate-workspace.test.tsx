@@ -24,6 +24,7 @@ import {
   messageReferences,
 } from '../../src/web/views/mate/lib/references.ts';
 import { MessageList } from '../../src/web/views/mate/messages.tsx';
+import { WorkerDetails } from '../../src/web/views/mate/turn-header.tsx';
 import {
   encodeS16le,
   Framer,
@@ -762,7 +763,6 @@ test('shows actions and progress in order with readable live outcomes', () => {
     'Check CI',
     'Run a command',
     'Search',
-    'Model details',
   ]);
   for (const status of [
     'Done',
@@ -774,7 +774,7 @@ test('shows actions and progress in order with readable live outcomes', () => {
     expect(normal).toContain(`>${status}</span>`);
   }
   expect(normal).toMatch(
-    /aria-label="Infrastructure".*Waiting for the sandbox.*Agent activity/s,
+    /aria-description="test".*aria-label="Infrastructure".*Waiting for the sandbox.*Agent activity/s,
   );
   expect(normal).toContain('1 running');
   expect(normal).not.toContain('2 running');
@@ -871,7 +871,132 @@ test('combines a failed turn and its diagnostic into one retry confirmation', ()
   expect(markup).toContain('>Retry<');
 });
 
-test('streams Discord sessions over SSE with sandbox badge, allows stop, and preserves traces on merge', async () => {
+test('shows the last actual model and its route above a reply without an empty activity section', () => {
+  const message = asMessage({
+    id: 'm',
+    role: 'assistant',
+    text: 'All clear.',
+    outcome: 'done',
+    steps: ['Model: openai-codex/first', 'Model: opencode-go/second'],
+  });
+  if (!message) throw new Error('Expected a saved turn');
+  const markup = renderToStaticMarkup(
+    <MessageList
+      threadId="models"
+      emptyLabel=""
+      view={{ ...emptyView(), messages: [message] }}
+    />,
+  );
+  expect(markup).toContain(
+    'aria-description="openai-codex/first → opencode-go/second"',
+  );
+  expect(markup).toMatch(/>second<.*All clear/s);
+  expect(markup).not.toContain('Agent activity');
+  expect(markup).not.toContain('Model: ');
+});
+
+test('shows sandbox and session timeouts with a timestamp and no invented history', () => {
+  const at = '2026-12-13T07:05:00.000Z';
+  const render = (text: string) => {
+    const message = asMessage({ id: 'n', role: 'notice', text, createdAt: at });
+    if (!message) throw new Error('Expected a notice');
+    return renderToStaticMarkup(
+      <MessageList
+        threadId="one"
+        view={{ ...emptyView(), messages: [message] }}
+        emptyLabel=""
+      />,
+    );
+  };
+  const released = render('💤 Sandbox released after 17 min idle');
+  expect(released).toContain('Sandbox released');
+  expect(released).toContain('17 min idle');
+  expect(released).toContain(at);
+  expect(released).not.toContain('Infrastructure');
+  const legacy = render('💤 closed for now — reply to pick this back up');
+  expect(legacy).toContain('Session paused');
+  expect(legacy).not.toContain('min idle');
+  expect(legacy).not.toContain('Sandbox released');
+  expect(legacy).not.toContain('closed for now');
+});
+
+test('only the newest saved sandbox checkpoint offers the current worker', () => {
+  const saved = asMessage({
+    id: '1',
+    role: 'assistant',
+    outcome: 'done',
+    text: 'Ready.',
+    tools: [{ id: 'sandbox', state: 'complete', title: '🖥️ worker ready' }],
+  });
+  if (!saved) throw new Error('Expected a saved turn');
+  const render = (sandbox: string | null) =>
+    renderToStaticMarkup(
+      <MessageList
+        threadId="one"
+        emptyLabel=""
+        view={{
+          ...emptyView(),
+          sandbox,
+          messages: [saved, { ...saved, id: '2' }],
+        }}
+      />,
+    );
+  const markup = render('crew-current');
+  expect(markup.match(/Sandbox ready/g)).toHaveLength(2);
+  expect(markup.split('data-message-id="2"')[0]).not.toContain('crew-current');
+  expect(markup).toContain('aria-description="crew-current"');
+  expect(markup).not.toContain('sandbox-spooling');
+  expect(markup).not.toContain('animate-sandbox-ready');
+  expect(render(null)).not.toContain('aria-haspopup="dialog"');
+});
+
+test('a failed sandbox keeps its diagnostic instead of offering a ready worker', () => {
+  const markup = renderToStaticMarkup(
+    <MessageList
+      threadId="one"
+      emptyLabel=""
+      view={{
+        ...emptyView(),
+        sandbox: 'crew-old',
+        turn: {
+          text: '',
+          steps: [],
+          status: null,
+          tools: [
+            {
+              id: 'sandbox',
+              title: '⚠️ connection timed out',
+              state: 'error',
+              failure: 'failed',
+            },
+          ],
+        },
+      }}
+    />,
+  );
+  expect(markup).toContain('connection timed out · Failed');
+  expect(markup).not.toContain('sandbox-spooling');
+  expect(markup).not.toContain('crew-old');
+});
+
+test('sandbox details expose copy actions and only link to HTTPS metrics', () => {
+  const render = (url: string) =>
+    renderToStaticMarkup(
+      <WorkerDetails expanded sandbox="sb-discord-2" workerMetricsUrl={url} />,
+    );
+  const url = 'https://grafana.example/d/pod?var-pod=worker-2';
+  const markup = render(url);
+  expect(markup).toContain('sb-discord-2');
+  expect(markup).toContain('worker-2</span>');
+  expect(markup).toContain('Copy worker name');
+  expect(markup).toContain('Copy pod name');
+  expect(markup).toContain(
+    `href="${url}" target="_blank" rel="noopener noreferrer"`,
+  );
+  expect(render('http://insecure.example')).not.toContain('Grafana');
+});
+
+test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, and preserves traces on merge', async () => {
   const dom = installDomShim();
   const origFetch = globalThis.fetch;
   const origEventSource = globalThis.EventSource;
@@ -959,17 +1084,41 @@ test('streams Discord sessions over SSE with sandbox badge, allows stop, and pre
       '/api/mate/threads/discord%3A1509024937422356777/events',
     );
     expect(host.textContent).toContain('Discord');
-    expect(host.textContent).toContain('sb-discord-1');
-    const metricsLink = (node: typeof host): typeof host | null => {
-      if (node.getAttribute?.('title') === 'Open pod metrics in Grafana')
+    expect(host.textContent).not.toContain('sb-discord-1');
+    expect(host.textContent).toContain('Sandbox attached');
+    const checkpoint = (node: typeof host): typeof host | null => {
+      if (
+        node.getAttribute?.('aria-haspopup') === 'dialog' &&
+        node.textContent.includes('Sandbox')
+      )
         return node;
       for (const child of node.childNodes) {
-        const match = metricsLink(child as typeof host);
+        const match = checkpoint(child as typeof host);
         if (match) return match;
       }
       return null;
     };
-    expect(metricsLink(host)).toBeNull();
+    expect(checkpoint(host)?.getAttribute('aria-description')).toBe(
+      'sb-discord-1',
+    );
+    const title = '⏳ booting a worker and cloning the repo';
+    await act(async () => {
+      sourceInstance?.emit('state', {
+        busy: true,
+        sandbox: null,
+        workerMetricsUrl: null,
+      });
+      sourceInstance?.emit('working', {});
+      sourceInstance?.emit('tool', {
+        id: 'sandbox',
+        title,
+        state: 'in_progress',
+      });
+      sourceInstance?.emit('live', { text: '', status: `${title}…` });
+    });
+    expect(host.textContent).toContain('Booting sandbox · Cloning repo');
+    expect(host.textContent).not.toContain(title);
+    expect(checkpoint(host)).toBeNull();
     const workerMetricsUrl =
       'https://grafana.example/d/pod?var-namespace=mate&var-pod=worker-2';
 
@@ -979,7 +1128,11 @@ test('streams Discord sessions over SSE with sandbox badge, allows stop, and pre
         sandbox: 'sb-discord-2',
         workerMetricsUrl,
       });
-      sourceInstance?.emit('working', {});
+      sourceInstance?.emit('tool', {
+        id: 'sandbox',
+        title: '🖥️ worker ready',
+        state: 'complete',
+      });
       sourceInstance?.emit('tool', {
         id: 't1',
         title: '$ kubectl get pods',
@@ -991,10 +1144,11 @@ test('streams Discord sessions over SSE with sandbox badge, allows stop, and pre
       });
     });
 
-    expect(host.textContent).toContain('sb-discord-2');
-    const link = metricsLink(host);
-    expect(link?.textContent).toBe('sb-discord-2');
-    expect(link?.getAttribute('href')).toBe(workerMetricsUrl);
+    expect(host.textContent).not.toContain('sb-discord-2');
+    expect(checkpoint(host)?.textContent).toBe('Sandbox ready');
+    expect(checkpoint(host)?.getAttribute('aria-description')).toBe(
+      'sb-discord-2',
+    );
     expect(host.textContent).toContain('Checking pods');
     expect(host.textContent).toContain('kubectl get pods');
 

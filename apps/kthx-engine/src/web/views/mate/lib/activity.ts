@@ -105,7 +105,24 @@ export function turnActivity(
   return { entries, models };
 }
 
+export function idleCheckpoint(text: string) {
+  const idle =
+    /^💤 (Sandbox released|Session paused) after (\d+) min idle$/.exec(text);
+  if (idle)
+    return {
+      released: idle[1] === 'Sandbox released',
+      minutes: idle[2] ?? null,
+    };
+  if (text === '💤 closed for now — reply to pick this back up')
+    return { released: false, minutes: null };
+  if (/^💤 (worker|sandbox) closed — reply to pick this back up$/.test(text))
+    return { released: true, minutes: null };
+  return null;
+}
+
 export function lifecycleSection(text: string) {
+  const idle = idleCheckpoint(text);
+  if (idle) return idle.released ? 'Sandbox' : 'Session';
   if (text.startsWith('⏰ ')) return 'Wake timer';
   if (
     /^(?:🔄 mate restarted|💤 (?:sandbox|closed|gave up waiting)|⏳ waiting for a free|⚠️ (?:the sandbox|couldn't start a sandbox|mate can't reach its memory))/.test(
@@ -117,6 +134,9 @@ export function lifecycleSection(text: string) {
 }
 
 export function checkpointText(text: string) {
+  const idle = idleCheckpoint(text);
+  if (idle && !idle.minutes)
+    return idle.released ? 'Sandbox released' : 'Session paused';
   return text.replace(/^\p{Extended_Pictographic}\uFE0F? /u, '');
 }
 

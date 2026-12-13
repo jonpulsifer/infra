@@ -13,6 +13,8 @@ export const GAVE_UP_WAITING =
 export const STORE_DOWN =
   "⚠️ Crew can't reach its memory right now — try again in a minute";
 export const THREAD_CLOSED = '💤 closed for now — reply to pick this back up';
+export const SANDBOX_RELEASED = '💤 Sandbox released';
+export const SESSION_PAUSED = '💤 Session paused';
 export const HARNESS_FAILED = '⚠️ the agent hit an error';
 export const UNDELIVERED = "⚠️ couldn't deliver the reply";
 export const THREAD_SPENT = '🛑 this thread has used its';
@@ -86,6 +88,8 @@ const PREFIXES: readonly string[] = [
   GAVE_UP_WAITING,
   STORE_DOWN,
   THREAD_CLOSED,
+  SANDBOX_RELEASED,
+  SESSION_PAUSED,
   HARNESS_FAILED,
   UNDELIVERED,
   THREAD_SPENT,

@@ -711,6 +711,27 @@ describe('threads', () => {
     ]);
   });
 
+  test('the quiet notice only reports a sandbox release after confirmation', async () => {
+    const r = await rig();
+    const released = await opened(r, 'release');
+    const held = await opened(r, 'still held');
+    for (const { id } of [released, held])
+      r.streams.setSandbox(threadKey(webRef(id)), `sb-${id}`);
+    const release = r.brain.release.bind(r.brain);
+    r.brain.release = async (ref, reason) => {
+      await release(ref, reason);
+      if (ref.thread === released.id)
+        r.streams.setSandbox(threadKey(ref), null);
+    };
+    await clock.advance(30 * 60_000 + 1);
+    expect((await messagesOf(r, released.id)).at(-1)?.text).toBe(
+      '💤 Sandbox released after 30 min idle',
+    );
+    expect((await messagesOf(r, held.id)).at(-1)?.text).toBe(
+      '💤 Session paused after 30 min idle',
+    );
+  });
+
   test('a reply reopens a quiet web thread without changing its model', async () => {
     const model = 'opencode-go/gpt-6-luna';
     const r = await rig({
@@ -727,6 +748,9 @@ describe('threads', () => {
     const { thread } = await created.json();
     await settle();
     await clock.advance(30 * 60_000 + 1);
+    expect((await messagesOf(r, thread.id)).at(-1)?.text).toBe(
+      '💤 Session paused after 30 min idle',
+    );
     expect((await r.rows.list({ channel: 'web' }))[0]?.effort).toBe('high');
     const list = async () =>
       (await (await r.call('/api/threads')).json()).threads;
