@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { AppListItem } from '../../src/commands/views.ts';
 import { Screen, titleOf } from '../../src/web/app.tsx';
-import { PRODUCT_NAME, WORDMARK } from '../../src/web/brand.ts';
+import { WORDMARK } from '../../src/web/brand.ts';
 import { crumbsFor } from '../../src/web/components/breadcrumbs.tsx';
 import {
   filterPalette,
@@ -110,9 +110,15 @@ describe('the shell names where it goes', () => {
     expect(markup).not.toContain('Primary navigation (compact)');
   });
 
-  test('the operator is a control, not a title attribute', async () => {
+  test('Settings is beside the account, with theme and version in its menu', async () => {
     const markup = shell('/');
-    expect(markup).toContain('aria-label="Account: Ada Operator"');
+    const footer = markup
+      .split('data-slot="sidebar-footer"')[1]
+      ?.split('</aside>')[0];
+    expect(footer).toMatch(
+      /aria-label="Account: Ada Operator".*aria-label="Settings"/s,
+    );
+    expect(footer).not.toContain('>theme<');
 
     const dom = installDomShim();
     const host = dom.document.createElement('div');
@@ -125,6 +131,7 @@ describe('the shell names where it goes', () => {
           <AppShell
             path="/"
             principal={OPERATOR}
+            version="sha256:57fa33c28109"
             apps={[]}
             sessions={[]}
             mateUsage={null}
@@ -144,6 +151,9 @@ describe('the shell names where it goes', () => {
         (n) => n.getAttribute('aria-label') === 'Account: Ada Operator',
       )[0];
       expect(trigger).toBeDefined();
+      expect(dom.document.body.textContent).not.toContain(
+        'sha256:57fa33c28109',
+      );
 
       await act(async () => {
         const props = reactProps(trigger!);
@@ -156,6 +166,8 @@ describe('the shell names where it goes', () => {
       });
 
       const content = dom.document.body.textContent;
+      expect(content).toContain('theme');
+      expect(content).toContain('sha256:57fa33c28109');
       expect(content).toContain('Agent tokens');
       expect(content).toContain('Sign out');
       expect(navigated).toEqual([]);
@@ -369,35 +381,6 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     });
     expect(markup).toContain('380 turns today (unlimited)');
     expect(markup).not.toContain('text-status-failed');
-  });
-});
-
-describe('the footer says what is running', () => {
-  test('the version the deployment states, verbatim', () => {
-    const markup = renderToStaticMarkup(
-      <AppShell
-        path="/"
-        principal={OPERATOR}
-        version="sha256:57fa33c28109"
-        onNavigate={() => undefined}
-        onSignOut={() => undefined}
-        themeControl={<span>theme</span>}
-      >
-        <p>screen</p>
-      </AppShell>,
-    );
-
-    const footer = markup
-      .split('data-slot="sidebar-footer"')[1]
-      ?.split('</aside>')[0];
-    expect(footer).toContain(
-      `title="${PRODUCT_NAME} sha256:57fa33c28109">sha256:57fa33c28109</span>`,
-    );
-    expect(markup).not.toContain('<footer');
-  });
-
-  test('and nothing where the deployment states none', () => {
-    expect(shell('/')).not.toContain(`title="${PRODUCT_NAME} sha256:`);
   });
 });
 
