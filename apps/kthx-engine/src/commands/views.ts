@@ -323,6 +323,7 @@ export interface WorkspaceView extends CommitHeadlineView {
   readonly vesselId?: string;
   readonly latestDeployId?: number;
   readonly latestBuildId?: number;
+  readonly releaseBuildId?: number;
   readonly target: string;
   readonly vessel: string;
   readonly prerequisitesMet: boolean;

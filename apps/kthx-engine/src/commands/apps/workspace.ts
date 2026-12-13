@@ -420,6 +420,7 @@ export const getAppWorkspace: Command<
     vesselId: workspaceTarget?.vessel.id,
     latestDeployId: latestDeploy?.id,
     latestBuildId: selected?.builds[0]?.id,
+    releaseBuildId: (latestDeploy?.build ?? newestBuild)?.id,
     target: workspaceTarget?.adapter ?? 'none',
     vessel: workspaceTarget?.vessel.name ?? 'none',
     prerequisitesMet: workspaceTarget
