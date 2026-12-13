@@ -3,6 +3,7 @@ import type { GcpDiscovery } from '../adapters/cloud-discovery.ts';
 import type { CloudflareAccounts } from '../adapters/cloudflare.ts';
 import type { DatastoreAdapter } from '../adapters/datastore/contract.ts';
 import type { DeployAdapter } from '../adapters/deploy/contract.ts';
+import type { NodeUsage } from '../adapters/deploy/kubernetes/usage.ts';
 import type { DnsPublisher } from '../adapters/dns/contract.ts';
 import type { KthxClient } from '../adapters/kthx.ts';
 import type { SecretStore } from '../adapters/store/contract.ts';
@@ -48,6 +49,10 @@ export interface AdapterRegistry {
   deploy(adapter: TargetAdapter): DeployAdapter | null;
   build(route: string): BuildAdapter | null;
   store(adapter: StoreAdapter): SecretStore | null;
+  clusterUsage?(
+    apiServer: string,
+    now: Date,
+  ): Promise<readonly NodeUsage[] | null>;
   datastore?(adapter: TargetAdapter): DatastoreAdapter | null;
   repository(): RepositoryHost | null;
   source?(): RepositorySourceStager | null;

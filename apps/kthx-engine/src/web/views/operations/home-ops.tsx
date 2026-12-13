@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import { usePoll } from '../../poll.ts';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
-import { Eyebrow } from '../../ui/card.tsx';
 import { isAutomationThread } from '../mate/lib/admin.ts';
 import { api } from '../mate/lib/api.ts';
 import { askMateHref } from '../mate/lib/links.ts';
@@ -214,17 +213,27 @@ export function HomeOpsSection({
     .slice(0, 6);
 
   return (
-    <div className="flex flex-col gap-6">
-      <section aria-label="Pinned quick sites" className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-baseline gap-3">
-            <h2 className="text-lg font-semibold tracking-tight">
-              Home Ops Widgets
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Quick sites pinned from Crew for the household.
-            </p>
-          </div>
+    <section aria-label="Home Ops" className="flex min-w-0 flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Home Ops</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => onNavigate('/mate/automations')}
+            >
+              Automations
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => onNavigate('/mate?space=ops&profile=operator')}
+          >
+            <Hash aria-hidden="true" />
+            Ask Crew in #ops
+          </Button>
           <Button
             type="button"
             size="sm"
@@ -242,33 +251,14 @@ export function HomeOpsSection({
             }
           >
             <Sparkles aria-hidden="true" className="size-3.5" />
-            New widget in Crew
+            New widget
           </Button>
         </div>
-
-        {pinError ? (
-          <p role="alert">Pinned widgets could not be loaded.</p>
-        ) : pinned.length === 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border bg-card/50 px-4 py-5">
-            <div className="flex flex-col gap-1">
-              <Eyebrow>No pinned widgets yet</Eyebrow>
-              <p className="text-sm text-muted-foreground">
-                Ask Crew to build a household dashboard, chore board, or ops
-                view and pin it here.
-              </p>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                onNavigate('/mate?space=household&profile=builder')
-              }
-            >
-              Open Crew
-            </Button>
-          </div>
-        ) : (
+      </div>
+      {pinError ? (
+        <p role="alert">Pinned widgets could not be loaded.</p>
+      ) : (
+        pinned.length > 0 && (
           <div className="grid gap-4 md:grid-cols-2">
             {pinned.map((artifact) => (
               <PinnedWidgetCard
@@ -288,46 +278,12 @@ export function HomeOpsSection({
               />
             ))}
           </div>
-        )}
-      </section>
-
-      <section aria-label="Agentic Ops" className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-baseline gap-3">
-            <h2 className="text-lg font-semibold tracking-tight">
-              Agentic Ops
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Recent scheduled runs and active conversations.
-            </p>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => onNavigate('/mate?space=ops&profile=operator')}
-          >
-            <Hash aria-hidden="true" className="size-3.5" />
-            Ask Crew in #ops
-          </Button>
-        </div>
-
-        {isAdmin && (
-          <Button
-            variant="outline"
-            className="self-start"
-            onClick={() => onNavigate('/mate/automations')}
-          >
-            Automations
-          </Button>
-        )}
-        {opsError ? (
-          <p role="alert">Crew activity could not be loaded.</p>
-        ) : opsFeed.length === 0 ? (
-          <div className="rounded-lg border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
-            No active conversations or scheduled runs yet.
-          </div>
-        ) : (
+        )
+      )}
+      {opsError ? (
+        <p role="alert">Crew activity could not be loaded.</p>
+      ) : (
+        opsFeed.length > 0 && (
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {opsFeed.map((thread) => (
               <button
@@ -336,7 +292,7 @@ export function HomeOpsSection({
                 onClick={() =>
                   onNavigate(`/mate/${encodeURIComponent(thread.id)}`)
                 }
-                className="flex flex-col gap-1 rounded-lg border border-border bg-card p-3 text-left transition-colors hover:border-primary"
+                className="flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-card p-3 text-left transition-colors hover:border-primary"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
@@ -368,8 +324,8 @@ export function HomeOpsSection({
               </button>
             ))}
           </div>
-        )}
-      </section>
-    </div>
+        )
+      )}
+    </section>
   );
 }

@@ -1,7 +1,15 @@
-import { Radio } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import {
+  ArrowUpRight,
+  Bot,
+  Database,
+  ExternalLink,
+  Globe,
+  Plus,
+} from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
 import {
   type AppListItem,
+  appStatusWord,
   type BuildListItem,
   type DeployLedgerItem,
   type TargetListItem,
@@ -16,9 +24,6 @@ import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Eyebrow } from '../../ui/card.tsx';
 import { Ref } from '../../ui/copy.tsx';
-import { type Column, DataTable } from '../../ui/data-table.tsx';
-import { EmptyState } from '../../ui/empty-state.tsx';
-import { Metric, type MetricTone } from '../../ui/metric.tsx';
 import { Page } from '../../ui/page.tsx';
 import { Skeleton, SkeletonRows } from '../../ui/skeleton.tsx';
 import { Tabs } from '../../ui/tabs.tsx';
@@ -27,15 +32,22 @@ import { appHref } from '../apps/list.tsx';
 import type { Artifact, Thread } from '../mate/lib/types.ts';
 import { ScreenFailure } from '../screen.tsx';
 import { activityEntries } from './activity.ts';
+import { ClusterUsage } from './cluster-usage.tsx';
 import { deployTone, deployWord } from './deploys.tsx';
 import { HomeOpsSection } from './home-ops.tsx';
 
 type Lane = 'all' | 'attention' | 'inflight' | 'builds' | 'deploys';
 
-function appTone(phase: AppListItem['phase']): MetricTone {
-  if (phase === 'FAILED') return 'destructive';
-  if (phase === 'LIVE') return 'success';
-  return 'warning';
+function appFault(app: AppListItem) {
+  return app.faulty || app.phase === 'FAILED';
+}
+
+function healthy(target: TargetListItem) {
+  return (
+    target.configured &&
+    target.status === 'connected' &&
+    target.health === 'healthy'
+  );
 }
 
 function pageCount(loaded: number, hasMore: boolean): string {
@@ -52,44 +64,39 @@ export function verdict(counts: {
   attentionTargets: number;
   liveApps: number;
 }): { headline: string; lede: string } {
-  if (counts.apps === 0) {
-    return {
-      headline: 'Nothing is running yet.',
-      lede: 'Create an App and kthx will build it, place it on a Target, and put an address in front of it.',
-    };
-  }
-  if (counts.failedApps > 0) {
+  const { apps, liveApps, failedApps, attentionTargets, runningBuilds } =
+    counts;
+  if (!apps)
+    return { headline: 'No apps yet.', lede: 'Create an App to get started.' };
+  const live = `${liveApps} of ${apps} ${apps === 1 ? 'app' : 'apps'} live.`;
+  if (failedApps)
     return {
       headline:
-        counts.failedApps === 1
-          ? 'One App needs you.'
-          : `${counts.failedApps} Apps need you.`,
-      lede: `${counts.liveApps} of ${counts.apps} are serving. A Component's newest release did not come up — the one before it is still what answers.`,
+        failedApps === 1
+          ? 'One app needs attention.'
+          : `${failedApps} apps need attention.`,
+      lede: `${live} Review the flagged apps below.`,
     };
-  }
-  if (counts.attentionTargets > 0) {
+  if (attentionTargets)
     return {
-      headline: 'Everything is serving.',
-      lede: `All ${counts.apps} Apps are up, but ${counts.attentionTargets} ${counts.attentionTargets === 1 ? 'Target needs' : 'Targets need'} attention — a placement that cannot be made is a Deploy that will fail when it is.`,
+      headline: live,
+      lede: `${attentionTargets} ${attentionTargets === 1 ? 'target needs' : 'targets need'} attention.`,
     };
+  if (counts.inFlightApps || runningBuilds) {
+    const changes = [];
+    if (counts.inFlightApps)
+      changes.push(
+        `${counts.inFlightApps} ${counts.inFlightApps === 1 ? 'app' : 'apps'} pending`,
+      );
+    if (runningBuilds)
+      changes.push(
+        `${runningBuilds} ${runningBuilds === 1 ? 'build' : 'builds'} in progress`,
+      );
+    return { headline: live, lede: `${changes.join(' · ')}.` };
   }
-  const moving = counts.inFlightApps + counts.runningBuilds;
-  if (moving > 0) {
-    return {
-      headline: 'All serving. Something shipping.',
-      lede: `${counts.liveApps} of ${counts.apps} Apps are up, and ${moving} ${moving === 1 ? 'thing is' : 'things are'} moving right now.`,
-    };
-  }
-  if (counts.failedDeploys > 0 || counts.failedBuilds > 0) {
-    return {
-      headline: 'Everything is serving.',
-      lede: `All ${counts.apps} Apps are up. There are failures further back in the ledger — nothing that is failing is what answers a request.`,
-    };
-  }
-  return {
-    headline: 'Everything is serving.',
-    lede: `All ${counts.apps} Apps are up, nothing is in flight, and every Target is healthy.`,
-  };
+  if (counts.failedDeploys || counts.failedBuilds)
+    return { headline: live, lede: 'Recent activity includes failures.' };
+  return { headline: live, lede: 'No recent build or deploy failures.' };
 }
 
 export function Overview({
@@ -119,17 +126,22 @@ export function Overview({
   readonly pinnedArtifacts?: readonly Artifact[];
   readonly opsThreads?: readonly Thread[];
 }) {
+  const activity = useRef<HTMLElement>(null);
+  function showActivity(filter: Lane) {
+    setLane(filter);
+    activity.current?.focus({ preventScroll: true });
+    activity.current?.scrollIntoView({ block: 'start' });
+  }
   const [lane, setLane] = useState<Lane>('all');
 
-  const liveApps = apps.filter((app) => app.phase === 'LIVE').length;
-  const failedApps = apps.filter((app) => app.phase === 'FAILED').length;
+  const liveApps = apps.filter(
+    (app) => !appFault(app) && app.phase === 'LIVE',
+  ).length;
+  const failedApps = apps.filter(appFault).length;
   const inFlightApps = apps.length - liveApps - failedApps;
 
-  const inFlightDeploys = deploys.filter(
-    (deploy) => deploy.phase !== 'LIVE' && deploy.phase !== 'FAILED',
-  ).length;
   const failedDeploys = deploys.filter(
-    (deploy) => deploy.phase === 'FAILED',
+    (deploy) => deploy.faulty || deploy.phase === 'FAILED',
   ).length;
 
   const runningBuilds = builds.filter(
@@ -138,23 +150,8 @@ export function Overview({
   const failedBuilds = builds.filter(
     (build) => build.status === 'FAILED',
   ).length;
-  const waitingBuilds = builds.filter(
-    (build) => build.dispatchWaitingOn !== null,
-  ).length;
-
-  const healthyTargets = targets.filter(
-    (target) =>
-      target.configured &&
-      target.status === 'connected' &&
-      target.health === 'healthy',
-  ).length;
-  const attentionTargets = targets.length - healthyTargets;
-
+  const attentionTargets = targets.filter((t) => !healthy(t)).length;
   const serving = deploys.filter((deploy) => deploy.current);
-  const appById = useMemo(
-    () => new Map(apps.map((app) => [app.id, app])),
-    [apps],
-  );
 
   const entries = useMemo(
     () => activityEntries(builds, deploys),
@@ -189,136 +186,92 @@ export function Overview({
     liveApps,
   });
 
+  const clusters = isAdmin
+    ? targets.filter(
+        (t) =>
+          t.adapter === 'kubernetes' &&
+          t.status === 'connected' &&
+          t.configured,
+      )
+    : [];
   return (
-    <Page>
-      <section
-        aria-label="The state of this installation"
-        className="rounded-lg border border-border bg-card px-6 py-8 sm:px-9 sm:py-11"
-      >
-        <div className="flex flex-col gap-5">
-          <div className="flex flex-col gap-3">
-            <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-              {apps.length} Apps · {targets.length} Targets
-            </p>
-            <h1 className="max-w-[18ch] text-balance text-3xl sm:text-4xl font-semibold tracking-display">
-              {headline}
-            </h1>
-            <p className="max-w-[62ch] text-sm leading-relaxed text-muted-foreground">
-              {lede}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {isAdmin ? (
-              <Button onClick={() => onNavigate('/apps/new')}>
-                Create App
-              </Button>
-            ) : null}
-            <Button
-              variant={isAdmin ? 'outline' : 'default'}
-              onClick={() => onNavigate('/mate')}
-            >
-              Open Crew
-            </Button>
-            <Button variant="outline" onClick={() => onNavigate('/deploys')}>
-              Deploy ledger
-            </Button>
-            {isAdmin ? (
-              <Button
-                variant="outline"
-                onClick={() => onNavigate('/settings/connections')}
+    <Page className="gap-5 px-4 py-5 sm:px-5">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-display">
+            {headline}
+          </h1>
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+            {!apps.length && !isAdmin ? 'No deployments to show.' : lede}
+            {attentionCount > 0 && (
+              <button
+                type="button"
+                className="font-medium text-amber-700 underline-offset-2 hover:underline dark:text-amber-400"
+                onClick={() => showActivity('attention')}
               >
-                Connect Target
-              </Button>
-            ) : null}
+                Review activity ({attentionCount})
+              </button>
+            )}
+            {inFlightCount > 0 && (
+              <button
+                type="button"
+                className="font-medium text-foreground underline-offset-2 hover:underline"
+                onClick={() => showActivity('inflight')}
+              >
+                In flight ({inFlightCount})
+              </button>
+            )}
           </div>
         </div>
-      </section>
+        <div className="flex flex-wrap items-center gap-2">
+          {quickSites !== undefined && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onNavigate('/apps')}
+            >
+              <Globe aria-hidden="true" />
+              Quick sites · {quickSites ?? 'Unavailable'}
+            </Button>
+          )}
+          {datastoreCount !== undefined && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onNavigate('/datastores')}
+            >
+              <Database aria-hidden="true" />
+              Datastores · {datastoreCount}
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => onNavigate('/mate')}>
+            <Bot aria-hidden="true" />
+            Open Crew
+          </Button>
+          {isAdmin && (
+            <Button onClick={() => onNavigate('/apps/new')}>
+              <Plus aria-hidden="true" />
+              Create App
+            </Button>
+          )}
+        </div>
+      </header>
 
-      <HomeOpsSection
-        onNavigate={onNavigate}
-        isAdmin={isAdmin}
-        pinnedArtifacts={pinnedArtifacts}
-        opsThreads={opsThreads}
-      />
-
-      <Serving
-        serving={serving}
-        appById={appById}
-        onNavigate={onNavigate}
-        isAdmin={isAdmin}
-        hasApps={apps.length > 0}
-      />
-
-      <section
-        aria-label="Counts"
-        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
-      >
-        <Metric
-          label="Apps"
-          value={apps.length}
-          tone={failedApps > 0 ? 'destructive' : 'idle'}
-          onClick={() => onNavigate('/apps')}
-          footnote={`${liveApps} live · ${inFlightApps} in flight · ${failedApps} failed`}
-        />
-        <Metric
-          label="Deploys"
-          value={pageCount(deploys.length, deploysHasMore)}
-          tone={failedDeploys > 0 ? 'destructive' : 'idle'}
-          onClick={() => setLane('deploys')}
-          footnote={
-            <>
-              {inFlightDeploys} in flight · {failedDeploys} failed
-              {deploysHasMore
-                ? ` — the newest ${deploys.length} loaded, not a fleet total`
-                : ''}
-            </>
-          }
-        />
-        <Metric
-          label="Builds"
-          value={pageCount(builds.length, buildsHasMore)}
-          tone={
-            failedBuilds > 0
-              ? 'destructive'
-              : waitingBuilds > 0
-                ? 'warning'
-                : 'idle'
-          }
-          onClick={() => setLane('builds')}
-          footnote={
-            <>
-              {runningBuilds} running · {waitingBuilds} waiting · {failedBuilds}{' '}
-              failed
-              {buildsHasMore
-                ? ` — the newest ${builds.length} loaded, not a fleet total`
-                : ''}
-            </>
-          }
-        />
-        {datastoreCount !== undefined && (
-          <Metric
-            label="Datastores"
-            value={datastoreCount}
-            onClick={() => onNavigate('/datastores')}
-          />
-        )}
-        {quickSites !== undefined && (
-          <Metric
-            label="Quick Sites"
-            value={quickSites ?? 'Unavailable'}
-            onClick={() => onNavigate('/apps')}
-          />
-        )}
-        <Metric
-          label="Targets"
-          value={targets.length}
-          tone={attentionTargets > 0 ? 'warning' : 'success'}
-          onClick={
-            isAdmin ? () => onNavigate('/settings/connections') : undefined
-          }
-          footnote={`${healthyTargets} healthy · ${attentionTargets} need attention`}
-        />
-      </section>
+      {clusters.length > 0 && (
+        <section
+          aria-label="Cluster usage"
+          className="grid items-start gap-4 lg:grid-cols-2"
+        >
+          {clusters.map((target) => (
+            <ClusterUsage
+              key={target.id}
+              targetId={target.id}
+              name={target.vessel}
+              onNavigate={onNavigate}
+            />
+          ))}
+        </section>
+      )}
 
       <StandingState
         isAdmin={isAdmin}
@@ -327,12 +280,96 @@ export function Overview({
         onNavigate={onNavigate}
       />
 
-      <section aria-label="Activity" className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-baseline gap-3">
-          <h2 className="text-lg font-semibold tracking-tight">Activity</h2>
-          <p className="text-xs text-muted-foreground">
-            Builds and Deploys, newest first.
+      <HomeOpsSection
+        onNavigate={onNavigate}
+        isAdmin={isAdmin}
+        pinnedArtifacts={pinnedArtifacts}
+        opsThreads={opsThreads}
+      />
+
+      <section aria-label="Serving" className="min-w-0">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Recent releases</h2>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onNavigate('/deploys')}
+          >
+            Deploy ledger <ArrowUpRight aria-hidden="true" />
+          </Button>
+        </div>
+        {serving.length ? (
+          <div className="divide-y rounded-xl border bg-card">
+            {serving.map((deploy) => (
+              <div
+                key={deploy.id}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-2 text-sm lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]"
+              >
+                <button
+                  type="button"
+                  className="min-w-0 text-left hover:underline"
+                  onClick={() => onNavigate(`/deploys/${deploy.id}`)}
+                >
+                  <span className="block truncate font-medium">
+                    {deploy.app} / {deploy.component}
+                  </span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {deploy.target} · Build #{deploy.buildId}
+                  </span>
+                </button>
+                <Ref
+                  className="col-span-2 row-start-2 lg:col-span-1 lg:row-start-auto"
+                  value={deploy.commit}
+                  kind="commit"
+                  headline={deploy.commitMessage}
+                />
+                <div className="flex flex-col items-end gap-1 sm:flex-row sm:gap-3">
+                  <Badge tone={deployTone(deploy.phase, deploy.faulty)}>
+                    {deployWord(deploy.phase, deploy.faulty)}
+                  </Badge>
+                  <Timestamp
+                    at={deploy.at}
+                    when={deploy.when}
+                    className="text-xs text-muted-foreground"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No current releases in the latest deploys.
           </p>
+        )}
+      </section>
+
+      <section
+        ref={activity}
+        tabIndex={-1}
+        aria-label="Activity"
+        className="flex min-w-0 scroll-mt-4 flex-col gap-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Activity</h2>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onNavigate('/builds')}
+            >
+              Builds · {pageCount(builds.length, buildsHasMore)}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onNavigate('/deploys')}
+            >
+              Deploys · {pageCount(deploys.length, deploysHasMore)}
+            </Button>
+            {(buildsHasMore || deploysHasMore) && (
+              <span>Latest page, not a fleet total</span>
+            )}
+          </div>
         </div>
         <Tabs
           variant="pill"
@@ -351,21 +388,11 @@ export function Overview({
           items={feed}
           filterPlaceholder="Filter activity…"
           empty={
-            <EmptyState
-              tone="success"
-              title="Nothing has happened yet."
-              action={
-                isAdmin ? (
-                  <Button onClick={() => onNavigate('/apps/new')}>
-                    Create App
-                  </Button>
-                ) : (
-                  <Button onClick={() => onNavigate('/mate')}>Open Crew</Button>
-                )
-              }
-            >
-              A Build or a Deploy is what writes the first line here.
-            </EmptyState>
+            <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+              {entries.length
+                ? 'No matching activity on this page.'
+                : 'No builds or deploys yet.'}
+            </p>
           }
           renderInspector={(item) => {
             const entry = byId.get(item.id);
@@ -417,143 +444,6 @@ export function Overview({
   );
 }
 
-function Serving({
-  serving,
-  appById,
-  hasApps,
-  isAdmin,
-  onNavigate,
-}: {
-  readonly serving: readonly DeployLedgerItem[];
-  readonly appById: ReadonlyMap<string, AppListItem>;
-  readonly isAdmin: boolean;
-  readonly hasApps: boolean;
-  readonly onNavigate: (path: string) => void;
-}) {
-  const columns: readonly Column<DeployLedgerItem>[] = [
-    {
-      id: 'app',
-      header: 'App / component',
-      sortable: true,
-      sortValue: (deploy) => `${deploy.app}/${deploy.component}`,
-      cell: (deploy) => (
-        <span className="truncate font-semibold">
-          {deploy.app} <span className="text-muted-foreground">/</span>{' '}
-          {deploy.component}
-        </span>
-      ),
-    },
-    {
-      id: 'target',
-      header: 'Target',
-      sortable: true,
-      sortValue: (deploy) => deploy.target,
-      cell: (deploy) => deploy.target,
-    },
-    {
-      id: 'url',
-      header: 'Address',
-      cell: (deploy) => {
-        const app = appById.get(deploy.appId);
-        const href = app?.urlLive ? appHref(app.url) : null;
-        if (href) {
-          return (
-            <a
-              href={href}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="truncate font-mono text-sm text-primary underline-offset-2 hover:underline"
-            >
-              {app?.url}
-            </a>
-          );
-        }
-        return (
-          <span className="truncate text-muted-foreground">
-            {app?.url ? 'not serving this release' : 'no address allocated yet'}
-          </span>
-        );
-      },
-    },
-    {
-      id: 'release',
-      header: 'Release',
-      cell: (deploy) => (
-        <span className="inline-flex items-center gap-2">
-          <span className="font-mono text-muted-foreground">
-            #{deploy.buildId}
-          </span>
-          <Ref
-            value={deploy.commit}
-            kind="commit"
-            headline={deploy.commitMessage}
-          />
-        </span>
-      ),
-    },
-    {
-      id: 'phase',
-      header: 'Phase',
-      sortable: true,
-      sortValue: (deploy) => deploy.phase,
-      cell: (deploy) => (
-        <Badge tone={deployTone(deploy.phase, deploy.faulty, deploy.current)}>
-          {deployWord(deploy.phase, deploy.faulty, deploy.current)}
-        </Badge>
-      ),
-    },
-    {
-      id: 'since',
-      header: 'Since',
-      align: 'end',
-      sortable: true,
-      sortValue: (deploy) => deploy.at,
-      cell: (deploy) => (
-        <Timestamp
-          at={deploy.at}
-          when={deploy.when}
-          className="font-mono text-muted-foreground"
-        />
-      ),
-    },
-  ];
-
-  return (
-    <section aria-label="Serving" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-baseline gap-3">
-        <h2 className="text-lg font-semibold tracking-tight">Serving</h2>
-        <p className="text-xs text-muted-foreground">
-          The release each Component is meant to be running.
-        </p>
-      </div>
-      <DataTable
-        columns={columns}
-        rows={serving}
-        rowKey={(deploy) => `serving:${deploy.id}`}
-        caption="Current releases"
-        onRowSelect={(deploy) => onNavigate(`/deploys/${deploy.id}`)}
-        empty={
-          <EmptyState
-            icon={<Radio />}
-            title="Nothing is serving yet."
-            action={
-              isAdmin && (
-                <Button onClick={() => onNavigate('/apps/new')}>
-                  Create App
-                </Button>
-              )
-            }
-          >
-            {hasApps
-              ? 'Every App here is still waiting on its first release to reach a Target.'
-              : 'An App with a Component deployed to a Target is what fills this.'}
-          </EmptyState>
-        }
-      />
-    </section>
-  );
-}
-
 function StandingState({
   isAdmin,
   apps,
@@ -565,131 +455,151 @@ function StandingState({
   readonly targets: readonly TargetListItem[];
   readonly onNavigate: (path: string) => void;
 }) {
-  const appColumns: readonly Column<AppListItem>[] = [
-    {
-      id: 'name',
-      header: 'App',
-      sortable: true,
-      sortValue: (app) => app.name,
-      cell: (app) => <span className="truncate font-semibold">{app.name}</span>,
-    },
-    {
-      id: 'target',
-      header: 'Placed on',
-      sortable: true,
-      sortValue: (app) => targetName(app.vessel, app.target),
-      cell: (app) => (
-        <span className="truncate">{targetName(app.vessel, app.target)}</span>
-      ),
-    },
-    {
-      id: 'phase',
-      header: 'Phase',
-      align: 'end',
-      sortable: true,
-      sortValue: (app) => app.phase,
-      cell: (app) => (
-        <Badge tone={appTone(app.phase)}>{app.phase.toLowerCase()}</Badge>
-      ),
-    },
-  ];
-
-  const targetColumns: readonly Column<TargetListItem>[] = [
-    {
-      id: 'name',
-      header: 'Target',
-      sortable: true,
-      sortValue: (target) => targetName(target.vessel, target.adapter),
-      cell: (target) => (
-        <span className="truncate font-semibold">
-          {targetName(target.vessel, target.adapter)}
-        </span>
-      ),
-    },
-    {
-      id: 'state',
-      header: 'Connection',
-      sortable: true,
-      sortValue: (target) => (target.configured ? target.status : 'setup'),
-      cell: (target) =>
-        target.configured ? (
-          target.status
-        ) : (
-          <span className="text-amber-600 dark:text-amber-400">
-            never connected
-          </span>
-        ),
-    },
-    {
-      id: 'health',
-      header: 'Health',
-      align: 'end',
-      sortable: true,
-      sortValue: (target) => target.health,
-      cell: (target) =>
-        target.health === 'healthy' && target.configured ? (
-          <Badge tone="success">healthy</Badge>
-        ) : (
-          <Badge tone="warning" className="max-w-[18rem] truncate">
-            {target.prerequisiteFailures?.[0] ?? 'needs attention'}
-          </Badge>
-        ),
-    },
-  ];
-
+  const rank = (app: AppListItem) =>
+    appFault(app) ? 0 : app.phase === 'LIVE' ? 2 : 1;
+  const ordered = [...apps].sort((a, b) => rank(a) - rank(b));
+  const connections = [...targets].sort(
+    (a, b) => Number(healthy(a)) - Number(healthy(b)),
+  );
   return (
-    <section aria-label="Standing state" className="grid gap-4 lg:grid-cols-2">
-      <div className="flex min-w-0 flex-col gap-3">
-        <div className="flex items-baseline gap-3">
-          <h2 className="text-lg font-semibold tracking-tight">Apps</h2>
-          <button
-            type="button"
-            onClick={() => onNavigate('/apps')}
-            className="text-xs text-muted-foreground hover:text-foreground"
-          >
-            All Apps
-          </button>
+    <section
+      aria-label="Standing state"
+      className="grid items-start gap-4 lg:grid-cols-2"
+    >
+      <div className="min-w-0 rounded-xl border bg-card">
+        <div className="flex items-center justify-between gap-2 border-b px-4 py-2.5">
+          <h2 className="font-semibold">Apps</h2>
+          <Button size="sm" variant="ghost" onClick={() => onNavigate('/apps')}>
+            All Apps <ArrowUpRight aria-hidden="true" />
+          </Button>
         </div>
-        <DataTable
-          columns={appColumns}
-          rows={apps}
-          rowKey={(app) => `app:${app.id}`}
-          caption="Apps and the Target each is placed on"
-          onRowSelect={(app) => onNavigate(`/apps/${app.id}`)}
-          empty={
-            <EmptyState title="No App exists yet.">
-              Creating one is the first act of this product.
-            </EmptyState>
-          }
-        />
+        <ul className="max-h-96 divide-y overflow-y-auto">
+          {ordered.map((app) => {
+            const href =
+              app.urlLive && !appFault(app) ? appHref(app.url) : null;
+            return (
+              <li
+                key={app.id}
+                className="flex items-center gap-3 px-4 hover:bg-muted/50"
+              >
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center justify-between gap-3 py-2.5 text-left text-sm"
+                  onClick={() => onNavigate(`/apps/${app.id}`)}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">
+                      {app.name}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {targetName(app.vessel, app.target)}
+                      {(app.componentCount ?? 0) > 1
+                        ? ` · ${app.componentCount} components`
+                        : ''}
+                    </span>
+                  </span>
+                  <Badge
+                    tone={
+                      appFault(app)
+                        ? 'destructive'
+                        : app.phase === 'LIVE'
+                          ? 'success'
+                          : 'warning'
+                    }
+                  >
+                    {appStatusWord(app)}
+                  </Badge>
+                </button>
+                {href && (
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Visit ${app.name}`}
+                    title={href}
+                    className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <ExternalLink aria-hidden="true" className="size-4" />
+                  </a>
+                )}
+              </li>
+            );
+          })}
+          {!apps.length && (
+            <li className="p-4 text-sm text-muted-foreground">No apps yet.</li>
+          )}
+        </ul>
       </div>
-      <div className="flex min-w-0 flex-col gap-3">
-        <div className="flex items-baseline gap-3">
-          <h2 className="text-lg font-semibold tracking-tight">Targets</h2>
+      <div className="min-w-0 rounded-xl border bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
+          <h2 className="font-semibold">
+            Targets{' '}
+            <span className="ml-1 text-xs font-normal text-muted-foreground">
+              {targets.filter(healthy).length}/{targets.length} healthy
+            </span>
+          </h2>
           {isAdmin && (
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="ghost"
               onClick={() => onNavigate('/settings/connections')}
-              className="text-xs text-muted-foreground hover:text-foreground"
             >
-              Connections
-            </button>
+              {targets.length ? 'Connections' : 'Connect Target'}{' '}
+              <ArrowUpRight aria-hidden="true" />
+            </Button>
           )}
         </div>
-        <DataTable
-          columns={targetColumns}
-          rows={targets}
-          rowKey={(target) => `target:${target.id}`}
-          caption="Targets and their standing checklist"
-          onRowSelect={
-            isAdmin ? () => onNavigate('/settings/connections') : undefined
-          }
-          empty={
-            <EmptyState title="No Target is declared.">
-              A Target is the boundary and surface an App is placed on.
-            </EmptyState>
-          }
-        />
+        <ul className="max-h-96 divide-y overflow-y-auto">
+          {connections.map((target) => {
+            const status = !target.configured
+              ? 'Setup needed'
+              : target.status !== 'connected'
+                ? 'Disconnected'
+                : healthy(target)
+                  ? 'Healthy'
+                  : 'Needs attention';
+            const content = (
+              <>
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">
+                    {target.vessel || target.adapter}
+                  </span>
+                  <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                    {target.adapter}
+                    {!healthy(target) && target.prerequisiteFailures?.[0]
+                      ? ` · ${target.prerequisiteFailures[0]}`
+                      : ''}
+                  </span>
+                </span>
+                <Badge tone={healthy(target) ? 'success' : 'warning'}>
+                  {status}
+                </Badge>
+              </>
+            );
+            const row =
+              'flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-sm';
+            return (
+              <li key={target.id}>
+                {isAdmin ? (
+                  <button
+                    type="button"
+                    className={`${row} hover:bg-muted/50`}
+                    onClick={() => onNavigate('/settings/connections')}
+                  >
+                    {content}
+                  </button>
+                ) : (
+                  <div className={row}>{content}</div>
+                )}
+              </li>
+            );
+          })}
+          {!targets.length && (
+            <li className="p-4 text-sm text-muted-foreground">
+              No targets connected.
+            </li>
+          )}
+        </ul>
       </div>
     </section>
   );
@@ -702,11 +612,9 @@ function OverviewSkeleton() {
         <Skeleton className="h-3 w-24" />
         <Skeleton className="h-7 w-56" />
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Skeleton className="h-24" />
-        <Skeleton className="h-24" />
-        <Skeleton className="h-24" />
-        <Skeleton className="h-24" />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Skeleton className="h-52" />
+        <Skeleton className="h-52" />
       </div>
       <SkeletonRows rows={8} />
     </Page>

@@ -172,6 +172,7 @@ import {
   openPrerequisiteRemediation,
   openPrerequisiteRemediationInput,
 } from './targets/remediate.ts';
+import { getClusterUsage, getClusterUsageInput } from './targets/usage.ts';
 import {
   type Command,
   type CommandContext,
@@ -221,6 +222,7 @@ export const commandRegistry = {
     handler: getDeveloperSurfaces,
   },
   listDeploys: { input: listDeploysInput, handler: listDeploys },
+  getClusterUsage: { input: getClusterUsageInput, handler: getClusterUsage },
   listTargets: { input: listTargetsInput, handler: listTargets },
   listPullStates: { input: listPullStatesInput, handler: listPullStates },
   listRepositories: {
