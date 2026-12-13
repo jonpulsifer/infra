@@ -1,4 +1,14 @@
-import { Check, CircleDashed, Loader2, X } from 'lucide-react';
+import {
+  AudioLines,
+  Check,
+  CircleCheck,
+  CircleDashed,
+  Clock3,
+  Loader2,
+  MessageCircle,
+  MessageCircleMore,
+  X,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Blame } from '../../adapters/deploy/contract.ts';
 import {
@@ -121,7 +131,7 @@ export function sessionDotTone(
 
 export function sessionStatusWord(
   thread: Pick<Thread, 'state' | 'updatedAt' | 'callPeers' | 'turns'>,
-): string {
+) {
   if (thread.state === 'running') return 'Running';
   if (thread.state === 'queued') return 'Queued';
   if ((thread.callPeers?.length ?? 0) > 0) return 'On call';
@@ -135,6 +145,33 @@ const SESSION_DOT_TONE: Record<SessionDotTone, string> = {
   quiet: 'text-status-idle',
   closed: 'text-status-idle',
 };
+
+export function SessionIcon({ thread }: { readonly thread: Thread }) {
+  const status = sessionStatusWord(thread);
+  const Icon = {
+    Running: Loader2,
+    Queued: Clock3,
+    'On call': AudioLines,
+    Closed: CircleCheck,
+    Active: MessageCircleMore,
+    Idle: MessageCircle,
+  }[status];
+  return (
+    <span
+      title={status}
+      aria-hidden="true"
+      className={cn('inline-flex', SESSION_DOT_TONE[sessionDotTone(thread)])}
+    >
+      <Icon
+        className={cn(
+          'size-3.5',
+          status === 'Running' && 'motion-safe:animate-spin',
+          status === 'On call' && 'motion-safe:animate-pulse',
+        )}
+      />
+    </span>
+  );
+}
 
 export function SessionDot({
   thread,
@@ -203,7 +240,7 @@ export function appsSummary(apps: readonly AppListItem[] | undefined): {
   if (!apps || apps.length === 0) {
     return {
       tone: 'idle',
-      badge: apps ? '0' : null,
+      badge: null,
       detail: apps ? 'No apps deployed' : 'Loading apps',
     };
   }
@@ -219,46 +256,54 @@ export function appsSummary(apps: readonly AppListItem[] | undefined): {
   if (failed > 0) {
     return {
       tone: 'failed',
-      badge: `${failed} err`,
+      badge: `${failed} failed`,
       detail: `${failed} failed of ${apps.length}`,
     };
   }
   if (inFlight > 0) {
     return {
       tone: 'building',
-      badge: `${inFlight}`,
+      badge: `${inFlight} deploying`,
       detail: `${inFlight} deploying of ${apps.length}`,
     };
   }
   if (live > 0) {
     return {
       tone: 'live',
-      badge: `${apps.length}`,
+      badge:
+        live === apps.length
+          ? `${live} ${live === 1 ? 'app' : 'apps'} live`
+          : `${live}/${apps.length} live`,
       detail: `${live} of ${apps.length} live`,
     };
   }
   return {
     tone: 'idle',
-    badge: `${apps.length}`,
+    badge: `${apps.length} pending`,
     detail: `${apps.length} pending`,
   };
 }
 
-export function AppsSummaryDot({
-  apps,
-  className,
+export function AppsSummaryBadge({
+  summary,
 }: {
-  readonly apps: readonly AppListItem[] | undefined;
-  readonly className?: string;
+  readonly summary: ReturnType<typeof appsSummary>;
 }) {
-  const { tone } = appsSummary(apps);
+  if (!summary.badge) return null;
   return (
-    <Dot
-      aria-hidden="true"
-      pulse={tone === 'building'}
-      hollow={tone === 'idle'}
-      className={cn(APP_DOT_TONE[tone], className)}
-    />
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1 rounded-full bg-current/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums',
+        APP_DOT_TONE[summary.tone],
+      )}
+    >
+      <Dot
+        aria-hidden="true"
+        pulse={summary.tone === 'building'}
+        hollow={summary.tone === 'idle'}
+      />
+      {summary.badge}
+    </span>
   );
 }
 

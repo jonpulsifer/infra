@@ -322,6 +322,13 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     app({ id: 'a3', name: 'wiki', phase: 'FAILED', deployId: 3 }),
   ];
 
+  test('distinguishes live apps from pending and deploying apps', () => {
+    expect(shell('/', [rows[0]!])).toContain('1 app live');
+    expect(shell('/', rows.slice(0, 2))).toContain('1 deploying');
+    expect(
+      shell('/', [rows[0]!, app({ id: 'new', name: 'new', phase: 'PENDING' })]),
+    ).toContain('1/2 live');
+  });
   test('renders session lights, compact PR counts, usage light, and summarized Apps status', () => {
     const markup = shell('/mate/s-run', rows, OPERATOR, sessions, {
       turnsToday: 12,
@@ -338,7 +345,9 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     expect(markup).toContain('text-status-live');
     expect(markup).toContain('text-status-idle');
     expect(markup).toContain('text-status-failed');
-    expect(markup).toContain('1 err');
+    expect(markup).toContain('1 failed');
+    for (const status of ['Running', 'Active', 'Idle'])
+      expect(markup).toContain(`title="${status}"`);
     expect(markup).not.toContain('data-slot="tooltip-content"');
     expect(markup).not.toContain('max-h-[70dvh]');
   });
