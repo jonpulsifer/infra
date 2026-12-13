@@ -25,18 +25,20 @@ function PrincipalPicker({
   value,
   onChange,
   disabled,
-  grants,
+  excluded,
+  label = 'Person, agent or automation',
 }: {
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
-  grants: readonly SiteGrant[];
+  excluded: readonly string[];
+  label?: string;
 }) {
   const { data, error } = useChoices(api.sitePrincipals);
   const [manual, setManual] = useState(false);
   const options =
     data?.items
-      .filter((item) => !grants.some((g) => g.subject === item.value))
+      .filter((item) => !excluded.includes(item.value))
       .map((item) => ({
         ...item,
         label: `${item.meta} · ${item.label}`,
@@ -44,12 +46,12 @@ function PrincipalPicker({
       })) ?? [];
   return (
     <div className="grid min-w-[14rem] flex-1 gap-1 text-xs font-medium">
-      Person, agent or automation
+      {label}
       {manual || error ? (
         <Input
           type="email"
           required
-          aria-label="Principal email or agent identity"
+          aria-label={`${label} login`}
           disabled={disabled}
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -58,7 +60,7 @@ function PrincipalPicker({
         <OptionSelector
           searchable
           fullWidth
-          label="Person, agent or automation"
+          label={label}
           placeholder={
             !data
               ? 'Loading…'
@@ -105,6 +107,7 @@ export function SiteGrantsView({
   onSubjectInputChange,
   onRoleInputChange,
   onAddGrant,
+  onTransferOwner,
   onChangeRole,
   onRemoveGrant,
 }: {
@@ -120,10 +123,19 @@ export function SiteGrantsView({
   readonly roleInput?: SiteGrantRole;
   readonly onSubjectInputChange?: (value: string) => void;
   readonly onRoleInputChange?: (role: SiteGrantRole) => void;
+  readonly onTransferOwner?: (owner: string) => Promise<boolean>;
   readonly onAddGrant?: (subject: string, role: SiteGrantRole) => void;
   readonly onChangeRole?: (subject: string, role: SiteGrantRole) => void;
   readonly onRemoveGrant?: (subject: string) => void;
 }) {
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [nextOwner, setNextOwner] = useState('');
+  const newLogin = nextOwner.trim().toLowerCase();
+  const canTransfer = /^[^\s@]+@[^\s@]+$/.test(newLogin) && newLogin !== owner;
+  const closeTransfer = () => {
+    setTransferOpen(false);
+    setNextOwner('');
+  };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = subjectInput.trim().toLowerCase();
@@ -222,7 +234,7 @@ export function SiteGrantsView({
             className="flex flex-wrap items-center gap-2 pt-2"
           >
             <PrincipalPicker
-              grants={grants ?? []}
+              excluded={grants?.map((g) => g.subject) ?? []}
               value={subjectInput}
               disabled={busy}
               onChange={(v) => onSubjectInputChange?.(v)}
@@ -251,6 +263,60 @@ export function SiteGrantsView({
             </Button>
           </form>
         ) : null}
+        {canEdit && onTransferOwner ? (
+          <div className="space-y-2 border-t border-border pt-3">
+            {transferOpen ? (
+              <form
+                className="space-y-2"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  if (!busy && canTransfer && (await onTransferOwner(newLogin)))
+                    closeTransfer();
+                }}
+              >
+                <PrincipalPicker
+                  label="New owner"
+                  value={nextOwner}
+                  onChange={setNextOwner}
+                  disabled={busy}
+                  excluded={owner ? [owner] : []}
+                />
+                <p className="text-xs text-muted-foreground">
+                  The new owner gets admin access. The previous owner keeps any
+                  explicit grants.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={busy || !canTransfer}
+                  >
+                    Transfer ownership
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    onClick={closeTransfer}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => setTransferOpen(true)}
+              >
+                Change owner
+              </Button>
+            )}
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );
@@ -260,10 +326,12 @@ export function SiteGrants({
   siteName,
   isAdmin = true,
   onVisibility,
+  onOwnerChange,
   refresh = 0,
 }: {
   readonly siteName: string;
   readonly isAdmin?: boolean;
+  readonly onOwnerChange?: () => void;
   readonly onVisibility?: (value: string | null) => void;
   readonly refresh?: number;
 }) {
@@ -306,6 +374,25 @@ export function SiteGrants({
   useEffect(() => {
     void reload();
   }, [reload, refresh]);
+
+  const transferOwner = async (owner: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.transferSiteOwner(siteName, owner);
+      setOwner(result.owner);
+      onOwnerChange?.();
+      await reload();
+      return true;
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not change site owner.',
+      );
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const addGrant = async (subject: string, role: SiteGrantRole) => {
     setBusy(true);
@@ -356,6 +443,7 @@ export function SiteGrants({
 
   return (
     <SiteGrantsView
+      key={siteName}
       siteName={siteName}
       owner={owner}
       visibility={visibility}
@@ -368,6 +456,7 @@ export function SiteGrants({
       roleInput={roleInput}
       onSubjectInputChange={setSubjectInput}
       onRoleInputChange={setRoleInput}
+      onTransferOwner={isAdmin ? transferOwner : undefined}
       onAddGrant={(subject, role) => void addGrant(subject, role)}
       onChangeRole={(subject, role) => void changeRole(subject, role)}
       onRemoveGrant={(subject) => void removeGrant(subject)}
