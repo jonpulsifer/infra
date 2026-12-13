@@ -530,6 +530,7 @@ export function SiteDetail({
                 siteName={site.name}
                 isAdmin={isAdmin}
                 onVisibility={setVisibility}
+                onOwnerChange={onReload}
               />
             </WorkbenchPanel>
           </>

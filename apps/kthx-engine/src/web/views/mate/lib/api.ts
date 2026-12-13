@@ -439,6 +439,11 @@ export const api = {
       items: SiteGrant[];
     }>(`/api/kthx-sites/${encodeURIComponent(site)}/grants`),
 
+  transferSiteOwner: (site: string, owner: string) =>
+    call<{ owner: string }>(`/api/kthx-sites/${encodeURIComponent(site)}`, {
+      method: 'PATCH',
+      body: { owner },
+    }),
   putSiteGrant: (
     site: string,
     body: { subject: string; role: SiteGrantRole },
