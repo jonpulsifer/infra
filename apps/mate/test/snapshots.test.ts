@@ -33,8 +33,10 @@ import {
   sandboxName,
 } from '../src/sandboxes.ts';
 import {
+  ArchiveTooLargeError,
   captureWorkspaceArchive,
   detectArchiveCodec,
+  EXCLUDED_CACHE_PATHS,
   EXCLUDED_CREDENTIAL_PATHS,
   inspectGitState,
   restoreWorkspaceArchive,
@@ -58,6 +60,7 @@ import {
   RecordingExecutorInstruments,
   SANDBOX_CONFIG,
   SANDBOX_IMAGE,
+  SCHEDULED_OPERATOR,
   tempDir,
 } from './executor-support.ts';
 import { FakeKube } from './fakeapi.ts';
@@ -158,9 +161,9 @@ function makeFakeWorkspaceExec(
       const useZstd =
         codecOverride === 'zstd' ||
         (codecOverride !== 'gzip' && Boolean(Bun.which('zstd')));
-      const excludes = EXCLUDED_CREDENTIAL_PATHS.filter(
-        (p) => !p.includes('*'),
-      ).map((p) => `--exclude=${p}`);
+      const excludes = [...EXCLUDED_CREDENTIAL_PATHS, ...EXCLUDED_CACHE_PATHS]
+        .filter((p) => !p.includes('*'))
+        .map((p) => `--exclude=${p}`);
       const tarArgs = [
         'tar',
         '-C',
@@ -443,8 +446,130 @@ describe('snapshot archive round-trip & credential exclusion', () => {
           pod: 'pod-1',
           maxBytes: 10,
         }),
-      ).rejects.toThrow('exceeded limit');
+      ).rejects.toBeInstanceOf(ArchiveTooLargeError);
 
+      fake.stop();
+    } finally {
+      rmSync(podRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('excludes regenerable caches while preserving agent state and workspace source', async () => {
+    const podRoot = mkdtempSync(join(tmpdir(), 'mate-cache-exclude-'));
+    try {
+      mkdirSync(join(podRoot, 'home', 'agent', '.cache', '.bun'), {
+        recursive: true,
+      });
+      mkdirSync(join(podRoot, 'home', 'agent', '.bun', 'install', 'cache'), {
+        recursive: true,
+      });
+      mkdirSync(join(podRoot, 'home', 'agent', '.local', 'state'), {
+        recursive: true,
+      });
+      mkdirSync(join(podRoot, 'workspace', 'node_modules', '.bun'), {
+        recursive: true,
+      });
+      mkdirSync(
+        join(podRoot, 'workspace', 'apps', 'web', 'node_modules', 'pkg'),
+        { recursive: true },
+      );
+      mkdirSync(join(podRoot, 'workspace', '.terraform', 'providers'), {
+        recursive: true,
+      });
+      mkdirSync(join(podRoot, 'workspace', '.turbo', 'cache'), {
+        recursive: true,
+      });
+      mkdirSync(join(podRoot, 'workspace', 'src'), { recursive: true });
+
+      writeFileSync(
+        join(podRoot, 'home', 'agent', '.cache', '.bun', 'blob'),
+        'x'.repeat(2048),
+      );
+      writeFileSync(
+        join(podRoot, 'home', 'agent', '.bun', 'install', 'cache', 'blob'),
+        'x'.repeat(2048),
+      );
+      writeFileSync(
+        join(podRoot, 'home', 'agent', '.local', 'state', 'history.json'),
+        '{"ok":true}\n',
+      );
+      writeFileSync(
+        join(podRoot, 'workspace', 'node_modules', '.bun', 'dep.js'),
+        'x'.repeat(2048),
+      );
+      writeFileSync(
+        join(
+          podRoot,
+          'workspace',
+          'apps',
+          'web',
+          'node_modules',
+          'pkg',
+          'a.js',
+        ),
+        'x'.repeat(2048),
+      );
+      writeFileSync(
+        join(podRoot, 'workspace', '.terraform', 'providers', 'tf'),
+        'x'.repeat(2048),
+      );
+      writeFileSync(
+        join(podRoot, 'workspace', '.turbo', 'cache', 'turbo'),
+        'x'.repeat(2048),
+      );
+      writeFileSync(
+        join(podRoot, 'workspace', 'src', 'main.ts'),
+        'export {}\n',
+      );
+
+      const scripts: string[] = [];
+      const fake = new FakeKube();
+      fake.execHandler = makeFakeWorkspaceExec(podRoot, scripts, 'gzip');
+      const kube = new Kube(fake.config());
+
+      const captured = await captureWorkspaceArchive({
+        kube,
+        pod: 'pod-1',
+        maxBytes: 1024 * 1024,
+      });
+      expect(scripts[0]).toContain("--exclude='home/agent/.cache'");
+      expect(scripts[0]).toContain("--exclude='home/agent/.bun/install/cache'");
+      expect(scripts[0]).toContain("--exclude='node_modules'");
+      expect(scripts[0]).toContain("--exclude='.terraform'");
+      expect(scripts[0]).toContain("--exclude='.turbo'");
+
+      rmSync(join(podRoot, 'home', 'agent'), { recursive: true, force: true });
+      rmSync(join(podRoot, 'workspace'), { recursive: true, force: true });
+      await restoreWorkspaceArchive({
+        kube,
+        pod: 'pod-1',
+        bytes: captured.bytes,
+        expectedSha256: captured.sha256,
+        codec: captured.codec,
+      });
+
+      expect(
+        existsSync(
+          join(podRoot, 'home', 'agent', '.local', 'state', 'history.json'),
+        ),
+      ).toBe(true);
+      expect(existsSync(join(podRoot, 'workspace', 'src', 'main.ts'))).toBe(
+        true,
+      );
+      expect(existsSync(join(podRoot, 'home', 'agent', '.cache', '.bun'))).toBe(
+        false,
+      );
+      expect(
+        existsSync(join(podRoot, 'home', 'agent', '.bun', 'install', 'cache')),
+      ).toBe(false);
+      expect(existsSync(join(podRoot, 'workspace', 'node_modules'))).toBe(
+        false,
+      );
+      expect(
+        existsSync(join(podRoot, 'workspace', 'apps', 'web', 'node_modules')),
+      ).toBe(false);
+      expect(existsSync(join(podRoot, 'workspace', '.terraform'))).toBe(false);
+      expect(existsSync(join(podRoot, 'workspace', '.turbo'))).toBe(false);
       fake.stop();
     } finally {
       rmSync(podRoot, { recursive: true, force: true });
@@ -766,6 +891,153 @@ describe('workerTemplate PVC policy and KubeExecutor two-tier lifecycle', () => 
     } finally {
       fake.stop();
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('maps oversized archive capture to SnapshotError(413) on suspend', async () => {
+    const clock = new FakeClock(2_500_000);
+    const root = tempDir('snap-oversize');
+    const podRoot = join(root, 'podfs');
+    mkdirSync(join(podRoot, 'workspace'), { recursive: true });
+    mkdirSync(join(podRoot, 'home', 'agent'), { recursive: true });
+    writeFileSync(
+      join(podRoot, 'workspace', 'large.txt'),
+      'hello-snapshot-payload',
+    );
+
+    const fake = new FakeKube();
+    fake.execHandler = makeFakeWorkspaceExec(podRoot, [], 'gzip');
+    const snapshots = new MemorySnapshotStore();
+    const objects = new MemorySnapshotObjectStore();
+    const threads = new MemoryThreadStore(clock);
+
+    const exec = new KubeExecutor(
+      {
+        kube: new Kube(fake.config()),
+        config: {
+          ...SANDBOX_CONFIG,
+          snapshots: {
+            storageClass: null,
+            homeSize: '2Gi',
+            workspaceSize: '10Gi',
+            suspendTimeoutMinutes: 15,
+            maxSuspendMinutes: 60,
+            retentionDays: 1,
+            maxSnapshotsPerThread: 2,
+            maxArchiveBytes: 8,
+            s3: null,
+          },
+        },
+        image: async () => SANDBOX_IMAGE,
+        guildId: GUILD,
+        log: new RecordingLog(),
+        clock,
+        snapshots,
+        objects,
+        threadStore: threads,
+      },
+      { workspace: WORKSPACE, home: AGENT_HOME, expectHome: null },
+    );
+
+    try {
+      await threads.open(WEB_THREAD, OPERATOR.id, 'jo');
+      exec.thread(WEB_THREAD, new Hooks(), OPERATOR);
+      await (
+        exec as unknown as {
+          acquire(
+            r: ThreadRef,
+            p: typeof OPERATOR,
+            s: (st: MintStep) => void,
+          ): Promise<unknown>;
+        }
+      ).acquire(WEB_THREAD, OPERATOR, () => {});
+
+      const err = await exec.suspend(WEB_THREAD).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(SnapshotError);
+      expect((err as SnapshotError).status).toBe(413);
+      expect((err as SnapshotError).message).toContain('exceeded limit');
+    } finally {
+      fake.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('automation runProfile preserves shared interactive PVC template and releases without suspending', async () => {
+    const clock = new FakeClock(3_000_000);
+    const fake = new FakeKube();
+    const threads = new MemoryThreadStore(clock);
+
+    const exec = new KubeExecutor(
+      {
+        kube: new Kube(fake.config()),
+        config: {
+          ...SANDBOX_CONFIG,
+          spares: 1,
+          snapshots: {
+            storageClass: 'local-path',
+            homeSize: '2Gi',
+            workspaceSize: '10Gi',
+            suspendTimeoutMinutes: 15,
+            maxSuspendMinutes: 60,
+            retentionDays: 30,
+            maxSnapshotsPerThread: 2,
+            maxArchiveBytes: 10 * 1024 * 1024,
+            s3: null,
+          },
+        },
+        image: async () => SANDBOX_IMAGE,
+        guildId: GUILD,
+        log: new RecordingLog(),
+        clock,
+        threadStore: threads,
+      },
+      { workspace: WORKSPACE, home: AGENT_HOME, expectHome: null },
+    );
+
+    try {
+      await exec.ensureSpares();
+      const tplName = [...fake.templates.keys()].find((name) =>
+        name.endsWith('-operator'),
+      );
+      expect(tplName).toBeDefined();
+      const before = fake.templates.get(tplName!) as {
+        metadata?: { annotations?: Record<string, string> };
+        spec?: { volumeClaimTemplates?: unknown[] };
+      };
+      expect(before.metadata?.annotations?.['lolwtf.ca/volumes']).toBe(
+        'local-path:2Gi:10Gi',
+      );
+      expect(before.spec?.volumeClaimTemplates).toHaveLength(2);
+
+      await threads.open(WEB_THREAD, OPERATOR.id, 'jo');
+      const hooks = new Hooks();
+      exec.thread(WEB_THREAD, hooks, SCHEDULED_OPERATOR);
+      await (
+        exec as unknown as {
+          acquire(
+            r: ThreadRef,
+            p: typeof SCHEDULED_OPERATOR,
+            s: (st: MintStep) => void,
+          ): Promise<unknown>;
+        }
+      ).acquire(WEB_THREAD, SCHEDULED_OPERATOR, () => {});
+
+      const after = fake.templates.get(tplName!) as {
+        metadata?: { annotations?: Record<string, string> };
+        spec?: { volumeClaimTemplates?: unknown[] };
+      };
+      expect(after.metadata?.annotations?.['lolwtf.ca/volumes']).toBe(
+        'local-path:2Gi:10Gi',
+      );
+      expect(after.spec?.volumeClaimTemplates).toHaveLength(2);
+
+      (exec as unknown as { threads: Map<string, unknown> }).threads.delete(
+        threadKey(WEB_THREAD),
+      );
+      await exec.release(WEB_THREAD, 'quiet');
+      expect(fake.claims.has(sandboxName(WEB_THREAD))).toBe(false);
+    } finally {
+      fake.stop();
     }
   });
 });

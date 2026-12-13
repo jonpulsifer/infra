@@ -782,11 +782,17 @@ export class WebApi {
       }
       return failed(404, 'no such route');
     } catch (error) {
-      if (
-        error instanceof Refusal ||
-        error instanceof AdminError ||
-        error instanceof SnapshotError
-      ) {
+      if (error instanceof SnapshotError) {
+        if (error.status >= 500) {
+          this.deps.log.warn('a snapshot request failed', {
+            person: who.id,
+            status: error.status,
+            error: error.message,
+          });
+        }
+        return failed(error.status, error.message);
+      }
+      if (error instanceof Refusal || error instanceof AdminError) {
         return failed(error.status, error.message);
       }
       this.deps.log.warn('a web request failed', {

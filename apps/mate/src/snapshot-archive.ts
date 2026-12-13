@@ -36,6 +36,26 @@ export const EXCLUDED_CREDENTIAL_PATHS: readonly string[] = [
   `${HOME_REL}/.cache/chromium*`,
 ];
 
+export const EXCLUDED_CACHE_PATHS: readonly string[] = [
+  `${HOME_REL}/.cache`,
+  `${HOME_REL}/.bun/install/cache`,
+  `${HOME_REL}/.npm`,
+  `${HOME_REL}/.cargo/registry`,
+  `${HOME_REL}/.cargo/git`,
+  'node_modules',
+  '.terraform',
+  '.turbo',
+  '__pycache__',
+  '.venv',
+];
+
+export class ArchiveTooLargeError extends Error {
+  constructor(readonly maxBytes: number) {
+    super(`snapshot archive exceeded limit of ${maxBytes} bytes`);
+    this.name = 'ArchiveTooLargeError';
+  }
+}
+
 export interface GitWorkspaceState {
   readonly gitBranch: string | null;
   readonly gitSha: string | null;
@@ -73,9 +93,9 @@ function shellQuote(arg: string): string {
 }
 
 function buildCaptureScript(): string {
-  const excludes = EXCLUDED_CREDENTIAL_PATHS.map(
-    (entry) => `--exclude=${shellQuote(entry)}`,
-  ).join(' ');
+  const excludes = [...EXCLUDED_CREDENTIAL_PATHS, ...EXCLUDED_CACHE_PATHS]
+    .map((entry) => `--exclude=${shellQuote(entry)}`)
+    .join(' ');
   const targets = `${shellQuote(HOME_REL)} ${shellQuote(WORKSPACE_REL)}`;
   return [
     'set -eu',
@@ -219,9 +239,7 @@ export async function captureWorkspaceArchive(opts: {
         sizeBytes += value.byteLength;
         if (sizeBytes > opts.maxBytes) {
           stream.close();
-          throw new Error(
-            `snapshot archive exceeded limit of ${opts.maxBytes} bytes`,
-          );
+          throw new ArchiveTooLargeError(opts.maxBytes);
         }
         hasher.update(value);
         writer.write(value);

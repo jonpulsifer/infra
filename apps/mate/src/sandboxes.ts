@@ -62,6 +62,7 @@ import {
   workerTemplate,
 } from './sandbox-shape.ts';
 import {
+  ArchiveTooLargeError,
   captureWorkspaceArchive,
   inspectGitState,
   restoreWorkspaceArchive,
@@ -95,7 +96,7 @@ const DEFAULT_SNAPSHOT_CONFIG: SnapshotConfig = {
 
 export class SnapshotError extends Error {
   constructor(
-    readonly status: 400 | 404 | 409 | 503,
+    readonly status: 400 | 404 | 409 | 413 | 502 | 503,
     message: string,
   ) {
     super(message);
@@ -205,10 +206,12 @@ function operatingModeOf(sandbox: Sandbox): 'Running' | 'Suspended' {
 }
 
 function claimProfile(claim: Claim): Profile {
-  return (
+  const base =
     PROFILES.get(claim.metadata.labels?.[PROFILE_LABEL] ?? '') ??
-    defaultProfile()
-  );
+    defaultProfile();
+  return claim.metadata.labels?.[LANE_LABEL] === 'automation'
+    ? { ...base, mode: 'job' }
+    : base;
 }
 
 type Pod = KubeObject<Record<string, unknown>, { phase?: string }>;
@@ -1045,33 +1048,35 @@ export class KubeExecutor implements Executor {
     image: string,
     shape: SandboxShape,
   ): Promise<void> {
-    const name = this.templateName(profile);
+    const canonical = PROFILES.get(profile.id) ?? profile;
+    const name = this.templateName(canonical);
     const desired = workerTemplate({
       name,
       namespace: this.namespace,
-      labels: workerLabels(this.deps.guildId, profile),
+      labels: workerLabels(this.deps.guildId, canonical),
       config: this.deps.config,
       image,
-      profile,
+      profile: canonical,
       shape,
     });
     await this.apply('sandboxtemplates', name, desired);
   }
 
   private async syncPool(profile: Profile): Promise<void> {
-    const name = this.poolName(profile);
-    const replicas = profile.sandbox.spares ? this.deps.config.spares : 0;
+    const canonical = PROFILES.get(profile.id) ?? profile;
+    const name = this.poolName(canonical);
+    const replicas = canonical.sandbox.spares ? this.deps.config.spares : 0;
     const desired = {
       apiVersion: EXTENSIONS_API,
       kind: 'SandboxWarmPool',
       metadata: {
         name,
         namespace: this.namespace,
-        labels: workerLabels(this.deps.guildId, profile),
+        labels: workerLabels(this.deps.guildId, canonical),
       },
       spec: {
         replicas,
-        sandboxTemplateRef: { name: this.templateName(profile) },
+        sandboxTemplateRef: { name: this.templateName(canonical) },
         updateStrategy: { type: 'Recreate' },
       },
     };
@@ -1925,7 +1930,11 @@ export class KubeExecutor implements Executor {
       return record;
     } catch (error) {
       metrics?.snapshotOp?.('capture', 'error');
-      throw error;
+      if (error instanceof SnapshotError) throw error;
+      if (error instanceof ArchiveTooLargeError) {
+        throw new SnapshotError(413, error.message);
+      }
+      throw new SnapshotError(502, `snapshot capture failed: ${plain(error)}`);
     }
   }
 
