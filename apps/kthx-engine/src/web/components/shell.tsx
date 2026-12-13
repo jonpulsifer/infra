@@ -23,7 +23,13 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { Principal } from '../../commands/types.ts';
 import { type AppListItem, isInFlight } from '../../commands/views.ts';
 import { PRODUCT_NAME } from '../brand.ts';
@@ -42,6 +48,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -320,6 +328,8 @@ function AccountMenu({
   );
 }
 
+const SESSION_BATCH = 24;
+
 function sessionPriority(thread: Thread): number {
   if (thread.state === 'running' || thread.state === 'queued') return 0;
   if ((thread.callPeers?.length ?? 0) > 0) return 1;
@@ -390,34 +400,48 @@ function AppSidebarContents({
   const collapsed = state === 'collapsed' && !inMobileSheet;
   const [searchModifier] = useState(metaKeyGlyph);
 
-  const [filter, setFilter] = useState<string | null>(null);
+  const [archiveFilter, setArchiveFilter] = useState('active');
+  const [archiveMenuOpen, setArchiveMenuOpen] = useState(false);
+  const [sessionLimit, setSessionLimit] = useState(SESSION_BATCH);
+  const sessionScroll = useRef<HTMLUListElement>(null);
+  const sessionEnd = useRef<HTMLLIElement>(null);
   const [platformOpen, setPlatformOpen] = useState(false);
-  const query = collapsed ? '' : filter?.trim().toLowerCase();
   const navigateAndClose = (destination: string) => {
     setOpenMobile(false);
     setPlatformOpen(false);
     onNavigate(destination);
   };
 
-  const visibleSessions = allSessions
-    .filter((thread) => !thread.archived)
-    .filter(
-      (thread) =>
-        !isAutomationThread(thread) ||
-        thread.state === 'running' ||
-        thread.state === 'queued',
-    )
-    .filter(
-      (thread) =>
-        !query ||
-        [
-          thread.title || 'Untitled session',
-          thread.summary,
-          thread.spaceId,
-          thread.state,
-          thread.profile,
-        ].some((value) => value?.toLowerCase().includes(query)),
+  const matchingSessions = useMemo(
+    () =>
+      allSessions.filter(
+        (thread) =>
+          Boolean(thread.archived) === (archiveFilter === 'archived') &&
+          (!isAutomationThread(thread) ||
+            thread.state === 'running' ||
+            thread.state === 'queued'),
+      ),
+    [allSessions, archiveFilter],
+  );
+  const visibleSessions = matchingSessions.slice(0, sessionLimit);
+  const hasMoreSessions =
+    !sessionsLoading && matchingSessions.length > sessionLimit;
+  useEffect(() => {
+    const root = sessionScroll.current;
+    const end = sessionEnd.current;
+    if (!hasMoreSessions || !root || !end) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          observer.disconnect();
+          setSessionLimit(sessionLimit + SESSION_BATCH);
+        }
+      },
+      { root, rootMargin: '0px 0px 112px' },
     );
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [hasMoreSessions, sessionLimit, archiveFilter]);
 
   const sessionEntries = visibleSessions.map((session) => ({
     key: `mate:${session.id}`,
@@ -546,7 +570,13 @@ function AppSidebarContents({
         </SidebarMenu>
       </SidebarHeader>
 
-      <SidebarContent>
+      <SidebarContent className="relative isolate [scrollbar-width:none]">
+        {!collapsed && (
+          <div
+            aria-hidden="true"
+            className="rail-reef pointer-events-none absolute inset-x-0 bottom-0 -z-10 hidden h-[min(30dvh,16rem)] dark:block"
+          />
+        )}
         <SidebarGroup className="shrink-0">
           <SidebarGroupLabel
             id="rail-group-crew"
@@ -650,15 +680,45 @@ function AppSidebarContents({
             id="rail-group-sessions"
             trailing={
               !collapsed && (
-                <button
-                  type="button"
-                  aria-label="Filter sessions"
-                  aria-expanded={filter !== null}
-                  className="rounded p-1 hover:bg-sidebar-accent"
-                  onClick={() => setFilter(filter === null ? '' : null)}
+                <DropdownMenu
+                  modal={false}
+                  open={archiveMenuOpen}
+                  onOpenChange={setArchiveMenuOpen}
                 >
-                  <ListFilter className="size-4" />
-                </button>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Filter sessions"
+                      className="rounded p-1 hover:bg-sidebar-accent"
+                    >
+                      <ListFilter className="size-4" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  {archiveMenuOpen && (
+                    <DropdownMenuContent
+                      side={inMobileSheet ? 'bottom' : 'right'}
+                      align={inMobileSheet ? 'end' : 'start'}
+                    >
+                      <DropdownMenuRadioGroup
+                        value={archiveFilter}
+                        onValueChange={(value) => {
+                          if (value === archiveFilter) return;
+                          setArchiveFilter(value);
+                          setSessionLimit(SESSION_BATCH);
+                          if (sessionScroll.current)
+                            sessionScroll.current.scrollTop = 0;
+                        }}
+                      >
+                        <DropdownMenuRadioItem value="active">
+                          Unarchived
+                        </DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="archived">
+                          Archived
+                        </DropdownMenuRadioItem>
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuContent>
+                  )}
+                </DropdownMenu>
               )
             }
           >
@@ -676,24 +736,19 @@ function AppSidebarContents({
             className="flex-1"
             aria-labelledby="rail-group-sessions"
           >
-            {!collapsed && filter !== null && (
-              <input
-                type="search"
-                aria-label="Search sessions"
-                placeholder="Filter sessions"
-                value={filter}
-                onChange={(event) => setFilter(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') setFilter(null);
-                }}
-                className="mb-1 h-8 w-full rounded-md border border-sidebar-border bg-transparent px-2 text-sm"
-              />
-            )}
             <div className="relative min-h-16 flex-1">
-              <SidebarMenu className="absolute inset-0 overflow-y-auto">
-                {query && !sessionsLoading && !visibleSessions.length && (
+              <SidebarMenu
+                ref={sessionScroll}
+                className={cn(
+                  'absolute inset-0 overflow-y-auto [scrollbar-width:none]',
+                  !collapsed && 'rail-session-fade',
+                )}
+              >
+                {!sessionsLoading && !visibleSessions.length && (
                   <SidebarMenuItem className="p-2 text-xs text-muted-foreground">
-                    No matching sessions
+                    {archiveFilter === 'archived'
+                      ? 'No archived sessions'
+                      : 'No unarchived sessions'}
                   </SidebarMenuItem>
                 )}
                 {sessionsLoading ? (
@@ -714,45 +769,51 @@ function AppSidebarContents({
                           <SidebarMenuButton
                             isActive={winner === `mate:${session.id}`}
                             tooltip={label}
-                            className="h-7 text-xs"
+                            className={cn(
+                              'h-7 text-xs',
+                              pull && !collapsed && 'h-auto min-h-7 py-1',
+                            )}
                             aria-label={`${label}, ${detail}${session.spaceId ? `, #${session.spaceId}` : ''}${pullCount ? `, ${pullCount} linked pull requests` : ''}`}
                             href={`/mate/${encodeURIComponent(session.id)}`}
                             onClick={followLink(navigateAndClose)}
                             icon={<SessionDot thread={session} />}
                             badge={
-                              pull ? (
-                                <SidebarMenuBadge>
-                                  <PullMark
-                                    state={session.pullStates?.[pull]}
-                                  />{' '}
-                                  #{pull.split('/').pop()}
-                                  {pullCount > 1 && ` +${pullCount - 1}`}
-                                </SidebarMenuBadge>
-                              ) : session.spaceId ? (
+                              !pull && session.spaceId ? (
                                 <SidebarMenuBadge className="max-w-16 truncate">
                                   #{session.spaceId}
                                 </SidebarMenuBadge>
                               ) : null
                             }
                           >
-                            {label}
+                            <span className="block truncate">{label}</span>
+                            {pull && (
+                              <span
+                                aria-hidden="true"
+                                className="flex items-center gap-1 truncate font-mono text-[10px] font-normal text-muted-foreground/80 [&>span]:opacity-60"
+                              >
+                                <PullMark state={session.pullStates?.[pull]} />#
+                                {pull.split('/').pop()}
+                                {pullCount > 1 && ` +${pullCount - 1}`}
+                              </span>
+                            )}
                           </SidebarMenuButton>
                         </SidebarMenuItem>
                       );
                     })}
                   </>
                 )}
+                {hasMoreSessions && (
+                  <li
+                    ref={sessionEnd}
+                    aria-hidden="true"
+                    className="h-px shrink-0"
+                  />
+                )}
               </SidebarMenu>
             </div>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      {!collapsed && (
-        <div
-          aria-hidden="true"
-          className="rail-reef hidden w-full shrink-0 dark:block dark:h-[min(15dvh,10rem)]"
-        />
-      )}
       <SidebarFooter className={cn(!collapsed && 'flex-row items-center')}>
         <AccountMenu
           principal={principal}

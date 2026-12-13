@@ -338,8 +338,8 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     expect(markup).not.toContain('max-h-[70dvh]');
   });
 
-  test('lists all eligible sessions and gives the full list its own destination', () => {
-    const many: Thread[] = Array.from({ length: 10 }, (_, index) => ({
+  test('renders the newest batch and gives the full list its own destination', () => {
+    const many: Thread[] = Array.from({ length: 30 }, (_, index) => ({
       id: `id-${index}`,
       title: `session-${index}`,
       profile: 'operator',
@@ -349,9 +349,9 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     const markup = shell('/mate', undefined, OPERATOR, many);
 
     expect(markup).toContain('session-9');
-    expect(markup).toContain('session-0');
-    expect(markup).toContain('session-5');
-    expect(markup).toContain('session-4');
+    expect(markup).not.toContain('session-0');
+    expect(markup).not.toContain('session-5');
+    expect(markup).toContain('session-6');
     expect(markup).toContain('aria-label="All sessions"');
     expect(markup).not.toContain('aria-label="Search sessions"');
     expect(markup).toMatch(
@@ -787,6 +787,15 @@ test('creates an automation with the chosen profile, model, prompt, and local sc
 describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the same sidebar', () => {
   test('toggles desktop sidebar and opens mobile sheet on narrow viewports', async () => {
     let mobile = false;
+    let reachEnd: (() => void) | undefined;
+    const originalObserver = globalThis.IntersectionObserver;
+    globalThis.IntersectionObserver = class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        reachEnd = () => callback([{ isIntersecting: true }]);
+      }
+      observe() {}
+      disconnect() {}
+    } as unknown as typeof IntersectionObserver;
     const dom = installDomShim({
       matchMedia: () => ({ matches: mobile }),
     });
@@ -808,6 +817,26 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
                 state: 'running',
                 updatedAt: new Date().toISOString(),
               },
+              {
+                id: 's-2',
+                title: 'Archived rollout',
+                profile: 'operator',
+                state: 'idle',
+                archived: true,
+                updatedAt: new Date().toISOString(),
+              },
+              ...Array.from(
+                { length: 25 },
+                (_, index): Thread => ({
+                  id: `older-${index}`,
+                  title: `Older session ${index}`,
+                  profile: 'operator',
+                  state: 'idle',
+                  updatedAt: new Date(
+                    Date.UTC(2026, 0, index + 1),
+                  ).toISOString(),
+                }),
+              ),
             ]}
             mateUsage={{ turnsToday: 3, dailyTurns: 400, fallback: false }}
             onNavigate={() => undefined}
@@ -828,26 +857,53 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
         )[0];
 
       expect(aside()?.getAttribute('data-state')).toBe('expanded');
+      const oldestSession = () =>
+        findNodes(
+          host,
+          (node) => node.getAttribute('href') === '/mate/older-0',
+        )[0];
+      expect(oldestSession()).toBeUndefined();
+      expect(reachEnd).toBeDefined();
+      await act(async () => reachEnd?.());
+      expect(oldestSession()).toBeDefined();
 
       const filter = findNodes(
         host,
         (n) => n.getAttribute('aria-label') === 'Filter sessions',
       )[0]!;
-      await act(async () => {
-        (reactProps(filter).onClick as () => void)();
-      });
-      const input = findNodes(
-        host,
-        (n) => n.getAttribute('aria-label') === 'Search sessions',
-      )[0]!;
-      const search = (value: string) =>
-        (reactProps(input).onChange as (event: unknown) => void)({
-          currentTarget: { value },
+      expect(aside()?.textContent).not.toContain('Archived rollout');
+      const openFilter = () => {
+        (reactProps(filter).onPointerDown as (event: unknown) => void)({
+          button: 0,
+          ctrlKey: false,
+          pointerType: 'mouse',
+          preventDefault() {},
         });
-      await act(async () => search('zzz'));
-      expect(aside()?.textContent).toContain('No matching sessions');
-      await act(async () => search('TRIAGE'));
+      };
+      const selectArchive = async (label: string) => {
+        await act(async () => openFilter());
+        const options = findNodes(
+          dom.document.body,
+          (node) => node.getAttribute('role') === 'menuitemradio',
+        );
+        expect(options.map((node) => node.textContent)).toEqual([
+          'Unarchived',
+          'Archived',
+        ]);
+        const option = options.find((node) => node.textContent === label)!;
+        await act(async () => {
+          (reactProps(option).onClick as (event: unknown) => void)({
+            currentTarget: option,
+            preventDefault() {},
+          });
+        });
+      };
+      await selectArchive('Archived');
+      expect(aside()?.textContent).toContain('Archived rollout');
+      expect(aside()?.textContent).not.toContain('Deploy triage');
+      await selectArchive('Unarchived');
       expect(aside()?.textContent).toContain('Deploy triage');
+      expect(oldestSession()).toBeUndefined();
       const header = findNodes(
         host,
         (n) => n.getAttribute('data-slot') === 'sidebar-header',
@@ -880,6 +936,7 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
       expect(mobileDrawer?.textContent).toContain('Platform');
     } finally {
       await act(async () => root.unmount());
+      globalThis.IntersectionObserver = originalObserver;
       dom.restore();
     }
   });
