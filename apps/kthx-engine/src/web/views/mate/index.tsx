@@ -266,6 +266,18 @@ function MateWorkspace({
   const [actionsOpen, setActionsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [sendKind, setSendKind] = useState<'prompt' | 'note'>('prompt');
+  const [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia?.('(max-width: 767px)');
+    if (!query) return;
+    const sync = () => {
+      setMobile(query.matches);
+      if (query.matches) setSendKind('prompt');
+    };
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, []);
   const typingTimerRef = useRef<number | null>(null);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const callRef = useRef<Call | null>(null);
@@ -305,7 +317,7 @@ function MateWorkspace({
   const canDrive = current?.source
     ? current.canDrive === true
     : current?.canDrive !== false;
-  const readOnly = Boolean(current?.source) && !canDrive;
+  const readOnly = (mobile || Boolean(current?.source)) && !canDrive;
   const isSharedThread =
     (current?.visibility ?? 'private') !== 'private' ||
     (current?.memberCount ?? 0) > 0;
@@ -1217,8 +1229,9 @@ function MateWorkspace({
                   className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-secondary/60 px-4 py-2 text-xs text-muted-foreground sm:px-6"
                 >
                   <span>
-                    Read-only on operator turns — post a note for the room or
-                    Fork as Builder to drive your own copy
+                    Read-only on operator turns —{' '}
+                    {!mobile && 'post a note for the room or '}Fork as Builder
+                    to drive your own copy
                   </span>
                   <Button
                     type="button"
@@ -1243,7 +1256,10 @@ function MateWorkspace({
                 </div>
               )}
 
-              <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
+              <div
+                hidden={mobile && !canDrive && !current.source}
+                className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5"
+              >
                 <Composer
                   drafts={drafts}
                   draftKey={draftKey}
@@ -1254,7 +1270,9 @@ function MateWorkspace({
                   disabled={readOnly}
                   sendKind={effectiveSendKind}
                   canDrive={canDrive}
-                  onSendKindChange={!current.source ? setSendKind : undefined}
+                  onSendKindChange={
+                    !mobile && !current.source ? setSendKind : undefined
+                  }
                   modelPicker={
                     !current.source &&
                     canDrive &&
