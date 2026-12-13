@@ -1,9 +1,9 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
+  Activity,
   ArrowRightLeft,
   ArrowUpRight,
   Brain,
-  ChartNoAxesCombined,
   ChevronDown,
   CircleAlert,
   MoonStar,
@@ -64,7 +64,7 @@ export function WorkerDetails({
           className={expanded ? 'col-span-2 mt-1' : undefined}
         >
           <a href={metrics} target="_blank" rel="noopener noreferrer">
-            <ChartNoAxesCombined aria-hidden="true" /> Grafana{' '}
+            <Activity aria-hidden="true" /> Grafana{' '}
             <ArrowUpRight aria-hidden="true" />
           </a>
         </Button>
@@ -235,7 +235,12 @@ export function ModelByline({
       className="max-w-full gap-2 py-1 text-xs text-muted-foreground hover:bg-primary/10 aria-expanded:bg-primary/10 sm:-ml-9"
       trigger={
         <>
-          <Octopus className="size-6 motion-safe:transition-transform motion-safe:group-hover/detail:-rotate-12 motion-safe:group-aria-expanded/detail:-rotate-12" />
+          <Octopus
+            className={cn(
+              'size-6 motion-safe:transition-transform motion-safe:group-hover/detail:-rotate-12 motion-safe:group-aria-expanded/detail:-rotate-12',
+              live && 'ink-swim',
+            )}
+          />
           <span
             key={current}
             className={cn(

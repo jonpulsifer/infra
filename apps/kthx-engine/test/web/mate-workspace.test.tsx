@@ -692,6 +692,65 @@ test('loads uploaded pictures from their thread and leaves Markdown pictures as 
   expect(markup).not.toContain('example.com');
 });
 
+test('Inky follows the stream from queue through tools and stops on final', () => {
+  let view = emptyView(true);
+  const render = (queued = false) =>
+    renderToStaticMarkup(
+      <MessageList queued={queued} view={view} threadId="t" emptyLabel="" />,
+    );
+  expect(render(true)).toContain('Queued · waiting to start');
+  expect(render()).toContain('Calling Inky');
+  view = reduce(view, { type: 'working' });
+  expect(render()).toContain('Inky’s on it');
+  expect(render()).toContain('ink-wave');
+  for (const status of ['thinking…', 'Working...', 'Thinking…']) {
+    view = reduce(view, { type: 'live', text: '', status });
+    expect(render()).toContain('Connecting the dots');
+    expect(render()).not.toContain(status);
+  }
+  view = reduce(view, { type: 'live', text: '', status: 'Retrying in 5s' });
+  expect(render()).toContain('Retrying in 5s');
+  const title = '$ gh pr checks 42';
+  view = reduce(view, {
+    type: 'tool',
+    tool: { id: 'a', title, state: 'complete' },
+  });
+  view = reduce(view, {
+    type: 'tool',
+    tool: { id: 'b', title, state: 'in_progress' },
+  });
+  view = reduce(view, { type: 'live', text: '', status: `${title}…` });
+  const active = render();
+  expect(active).toContain('1 done');
+  expect(active).toContain('1 running');
+  expect(active).toContain('Checking CI');
+  expect(active).not.toContain(title);
+  expect(active).toContain('aria-expanded="false"');
+  expect(active).not.toContain('Connecting the dots');
+  view = reduce(view, {
+    type: 'tool',
+    tool: { id: 'b', title, state: 'complete' },
+  });
+  expect(render()).not.toContain(title);
+  view = reduce(view, { type: 'live', text: 'All green', status: null });
+  const streaming = render();
+  expect(streaming).toContain('All green');
+  expect(streaming).toContain('Writing reply');
+  expect(streaming).not.toContain('Connecting the dots');
+  expect(streaming).not.toContain('Copy response');
+  const final = asMessage({
+    id: 'done',
+    role: 'assistant',
+    text: '',
+    outcome: 'stopped',
+  });
+  if (!final) throw new Error('Invalid fixture');
+  view = reduce(view, { type: 'final', message: final });
+  const history = render();
+  expect(history).toContain('Stopped');
+  expect(history).not.toMatch(/ink-wave|ink-swim|Thinking…|Working…/i);
+});
+
 test('shows actions and progress in order with readable live outcomes', () => {
   const view = emptyView();
   const render = (inspect: boolean) =>
@@ -755,7 +814,7 @@ test('shows actions and progress in order with readable live outcomes', () => {
     ...normal.matchAll(/data-slot="trace-title"[^>]*>([^<]+)</g),
   ].map((match) => match[1]);
   expect(titles).toEqual([
-    'Agent activity',
+    'Checking CI',
     'Gather context',
     'Found the title trigger.',
     'Edit files',
@@ -774,7 +833,7 @@ test('shows actions and progress in order with readable live outcomes', () => {
     expect(normal).toContain(`>${status}</span>`);
   }
   expect(normal).toMatch(
-    /aria-description="test".*aria-label="Infrastructure".*Waiting for the sandbox.*Agent activity/s,
+    /aria-description="test".*aria-label="Infrastructure".*Waiting for the sandbox.*Checking CI/s,
   );
   expect(normal).toContain('1 running');
   expect(normal).not.toContain('2 running');
@@ -782,6 +841,49 @@ test('shows actions and progress in order with readable live outcomes', () => {
   expect(normal).not.toContain('Check its effects before retrying.');
   expect(render(true)).toContain('Check its effects before retrying.');
   expect(normal).not.toContain('agent.toolcall');
+});
+
+test('summarizes a run in steps and keeps grouped commands and edits expandable', () => {
+  const tools = Array.from({ length: 15 }, (_, i) => ({
+    id: String(i),
+    title: i < 12 ? '$ echo hello' : 'edit app.ts',
+    state: 'complete' as const,
+  }));
+  const render = () =>
+    renderToStaticMarkup(
+      <MessageList
+        view={{
+          ...emptyView(),
+          turn: { text: '', steps: [], status: null, tools },
+        }}
+        threadId="t1"
+        emptyLabel=""
+      />,
+    );
+  const compact = render();
+  expect(compact).toContain('15 actions in 2 steps');
+  expect(compact).not.toContain('Run a command');
+  expect(compact).not.toContain('echo hello');
+  const issue = {
+    id: 'error',
+    title: 'read file',
+    state: 'error',
+    failure: 'failed',
+  } as const;
+  const expanded = renderToStaticMarkup(
+    <MessageList
+      view={{
+        ...emptyView(),
+        turn: { text: '', steps: [], status: null, tools: [...tools, issue] },
+      }}
+      threadId="t1"
+      emptyLabel=""
+    />,
+  );
+  expect(expanded).toContain('Ran 12 commands');
+  expect(expanded).toContain('Made 3 edits');
+  expect(expanded).toContain('1 failed');
+  expect(expanded).not.toContain('echo hello');
 });
 
 test('groups adjacent routine calls in history without hiding unfinished work', () => {
@@ -1150,6 +1252,32 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
       'sb-discord-2',
     );
     expect(host.textContent).toContain('Checking pods');
+    expect(host.textContent).toContain('Checking live state');
+    expect(host.textContent).not.toContain('kubectl get pods');
+    const toggle = async (label: string) => {
+      function find(node: typeof host): typeof host | undefined {
+        if (
+          node.getAttribute?.('data-slot') === 'trace-collapsible-trigger' &&
+          node.textContent.includes(label)
+        )
+          return node;
+        for (const child of node.childNodes) {
+          const found = find(child);
+          if (found) return found;
+        }
+      }
+      const button = find(host);
+      if (!button) throw Error(label);
+      const prop = Object.keys(button).find((k) =>
+        k.startsWith('__reactProps$'),
+      )!;
+      const props = (
+        button as unknown as Record<string, { onClick: (e: Event) => void }>
+      )[prop]!;
+      await act(async () => props.onClick(new Event('click')));
+    };
+    await toggle('Checking live state');
+    await toggle('Inspect live state');
     expect(host.textContent).toContain('kubectl get pods');
 
     const findByAria = (
