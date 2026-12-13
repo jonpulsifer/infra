@@ -1,4 +1,4 @@
-import * as Popover from '@radix-ui/react-popover';
+import * as Dialog from '@radix-ui/react-dialog';
 import {
   ArrowRightLeft,
   ArrowUpRight,
@@ -9,7 +9,7 @@ import {
   MoonStar,
   Server,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Octopus } from '../../components/identity.tsx';
 import { Checkpoint } from '../../ui/ai-elements/checkpoint.tsx';
 import { Dot } from '../../ui/badge.tsx';
@@ -88,6 +88,7 @@ function TurnPopover({
   children: ReactNode;
   className?: string;
 }) {
+  const anchor = `--turn-${useId()}`;
   const [open, setOpen] = useState(false);
   const hoverOnly = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -102,14 +103,16 @@ function TurnPopover({
     if (hoverOnly.current) event.preventDefault();
   }
   return (
-    <Popover.Root
+    <Dialog.Root
+      modal={false}
       open={open}
       onOpenChange={(next) => {
         if (next) hoverOnly.current = false;
         setOpen(next);
       }}
     >
-      <Popover.Trigger
+      <Dialog.Trigger
+        style={{ anchorName: anchor }}
         aria-description={description}
         className={cn(
           'group/detail inline-flex min-w-0 items-center gap-1 rounded-full outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:text-foreground',
@@ -132,27 +135,25 @@ function TurnPopover({
       >
         {trigger}
         <ChevronDown aria-hidden="true" className="mr-2 size-3 shrink-0" />
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          aria-label={title}
-          side="top"
-          sideOffset={6}
-          collisionPadding={12}
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Content
+          aria-describedby={undefined}
+          style={{ positionAnchor: anchor }}
           onPointerEnter={() => clearTimeout(timer.current)}
           onPointerLeave={leave}
           onOpenAutoFocus={preserveFocus}
           onCloseAutoFocus={preserveFocus}
-          className="z-50 w-fit max-w-[calc(100vw-1.5rem)] rounded-xl border bg-popover p-3 text-popover-foreground shadow-xl motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95"
+          className="turn-detail fixed z-50 w-fit max-w-[calc(100vw-1.5rem)] rounded-xl border bg-popover p-3 text-popover-foreground shadow-xl motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95"
         >
-          <div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+          <Dialog.Title className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             {icon}
             {title}
-          </div>
+          </Dialog.Title>
           {children}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 
