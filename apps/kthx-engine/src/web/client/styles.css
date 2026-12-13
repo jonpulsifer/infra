@@ -503,15 +503,34 @@
 
 @layer components {
   .rail-session-fade {
-    padding-bottom: 4rem;
-    scroll-padding-bottom: 4rem;
-    mask-image: linear-gradient(black calc(100% - min(4rem, 45%)), transparent);
+    --session-fade: 4rem;
+    padding-bottom: var(--session-fade);
+    scroll-padding-bottom: var(--session-fade);
+    mask-image: linear-gradient(
+      black calc(100% - min(var(--session-fade), 45%)),
+      transparent
+    );
+  }
+
+  .dark .rail-session-fade {
+    --session-fade: min(18dvh, 9rem);
+  }
+
+  .rail-session-fade:is(:hover, :focus-within) {
+    mask-image: none;
   }
 
   .rail-reef {
     background: url("./reef.png") center bottom / 100% auto no-repeat;
-    opacity: 0.65;
+    opacity: 0.3;
     image-rendering: pixelated;
-    mask-image: linear-gradient(transparent, black 22%);
+    mask-image: linear-gradient(transparent, black 65%);
+  }
+
+  [data-slot="sidebar-content"]:has(
+      .rail-session-fade:is(:hover, :focus-within)
+    )
+    > .rail-reef {
+    opacity: 0.12;
   }
 }
