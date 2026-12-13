@@ -378,6 +378,10 @@ function MateWorkspace({
   const turnModel = runningModel(view);
   const liveSandbox =
     view.sandbox !== undefined ? view.sandbox : (current?.sandbox ?? null);
+  const workerMetricsUrl =
+    view.workerMetricsUrl !== undefined
+      ? view.workerMetricsUrl
+      : current?.workerMetricsUrl;
   const newestFirst = useMemo(
     () => [...view.messages].reverse(),
     [view.messages],
@@ -675,7 +679,19 @@ function MateWorkspace({
               {liveSandbox && (
                 <Badge tone={running ? 'warning' : 'idle'}>
                   <Server aria-hidden="true" className="size-3" />
-                  {liveSandbox}
+                  {workerMetricsUrl?.startsWith('https://') ? (
+                    <a
+                      href={workerMetricsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Open pod metrics in Grafana"
+                      className="underline underline-offset-2"
+                    >
+                      {liveSandbox}
+                    </a>
+                  ) : (
+                    liveSandbox
+                  )}
                 </Badge>
               )}
               {current.visibility === 'space' && current.spaceId && (

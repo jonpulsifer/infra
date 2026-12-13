@@ -92,6 +92,7 @@ export type Thread = {
   automationId?: string;
   model?: string | null;
   sandbox?: string | null;
+  workerMetricsUrl?: string | null;
   state: ThreadState;
   turns?: number;
   updatedAt: string;

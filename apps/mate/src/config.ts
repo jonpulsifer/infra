@@ -57,6 +57,7 @@ export interface LeetifyConfig {
 
 export interface WebConfig {
   readonly bookmarkUrl?: string;
+  readonly workerDashboardUrl?: string;
   readonly port: number;
   readonly peopleFile: string | null;
   readonly trustedProxies: readonly string[];
@@ -755,8 +756,10 @@ function leetify(env: Env): LeetifyConfig | null {
 export function readWebConfig(env: Env): WebConfig {
   const issuer = httpUrl(env, 'MATE_PROXY_ISSUER');
   const bookmarkUrl = httpUrl(env, 'MATE_BOOKMARK_URL');
+  const workerDashboardUrl = httpUrl(env, 'MATE_WORKER_DASHBOARD_URL');
   return {
     ...(bookmarkUrl ? { bookmarkUrl } : {}),
+    ...(workerDashboardUrl ? { workerDashboardUrl } : {}),
     port: integer(env, 'MATE_WEB_PORT', 8081),
     peopleFile: env.MATE_PEOPLE_FILE?.trim() || null,
     trustedProxies: (env.MATE_WEB_TRUSTED_PROXIES ?? '')

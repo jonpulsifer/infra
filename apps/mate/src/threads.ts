@@ -883,8 +883,10 @@ export class Threads {
       ) {
         const busyNow =
           state === 'opening' || state === 'waiting' || state === 'turn';
-        const sandbox =
-          streams.sandboxOf(thread.key) ?? thread.row?.sandbox ?? null;
+        const sandbox = streams.sandboxOf(
+          thread.key,
+          thread.row?.sandbox ?? null,
+        );
         streams.emitState(thread.key, busyNow, sandbox ?? undefined);
       }
     }
@@ -1487,8 +1489,10 @@ export class Threads {
               tools: toolList,
               steps,
               outcome,
-              sandbox:
-                streams.sandboxOf(thread.key) ?? thread.row?.sandbox ?? null,
+              sandbox: streams.sandboxOf(
+                thread.key,
+                thread.row?.sandbox ?? null,
+              ),
             })
             .catch((error) =>
               this.deps.log.warn('a turn trace could not be saved', {

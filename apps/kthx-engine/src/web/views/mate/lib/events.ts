@@ -23,7 +23,12 @@ export const EVENT_TYPES = [
 export type ThreadEvent =
   | { type: 'message'; message: Message }
   | { type: 'working' }
-  | { type: 'state'; busy: boolean; sandbox?: string | null }
+  | {
+      type: 'state';
+      busy: boolean;
+      sandbox?: string | null;
+      workerMetricsUrl?: string | null;
+    }
   | { type: 'live'; text: string; status: string | null }
   | { type: 'tool'; tool: ToolCall }
   | { type: 'step'; text: string }
@@ -47,6 +52,7 @@ export type ThreadView = {
   notice: string | null;
   stale: boolean;
   sandbox?: string | null;
+  workerMetricsUrl?: string | null;
 };
 
 export const emptyView = (awaiting = false): ThreadView => ({
@@ -129,12 +135,18 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
             ...view,
             awaiting: view.turn === null,
             ...(event.sandbox !== undefined ? { sandbox: event.sandbox } : {}),
+            ...(event.workerMetricsUrl !== undefined
+              ? { workerMetricsUrl: event.workerMetricsUrl }
+              : {}),
           }
         : {
             ...view,
             turn: null,
             awaiting: false,
             ...(event.sandbox !== undefined ? { sandbox: event.sandbox } : {}),
+            ...(event.workerMetricsUrl !== undefined
+              ? { workerMetricsUrl: event.workerMetricsUrl }
+              : {}),
           };
     case 'working':
       return { ...view, turn: blankTurn(), awaiting: false };
@@ -273,6 +285,10 @@ export function parseEvent(type: string, data: string): ThreadEvent | null {
             busy: v.busy,
             ...(v.sandbox === null || typeof v.sandbox === 'string'
               ? { sandbox: v.sandbox }
+              : {}),
+            ...(v.workerMetricsUrl === null ||
+            typeof v.workerMetricsUrl === 'string'
+              ? { workerMetricsUrl: v.workerMetricsUrl }
               : {}),
           }
         : null;

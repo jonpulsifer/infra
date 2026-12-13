@@ -166,6 +166,7 @@ export type ThreadView = {
   automationId?: string;
   model?: string | null;
   sandbox?: string | null;
+  workerMetricsUrl?: string | null;
   state: 'idle' | 'queued' | 'running' | 'closed';
   turns?: number;
   updatedAt: string;
@@ -1171,7 +1172,7 @@ export class WebApi {
   ): ThreadView {
     const callPeers = this.deps.webCalls?.peersFor(row.ref.thread) ?? [];
     const streams = this.deps.streams ?? this.deps.channel.streams;
-    const sandbox = streams.sandboxOf(row.key) ?? row.sandbox ?? null;
+    const sandbox = streams.sandboxOf(row.key, row.sandbox ?? null);
     return {
       id: row.ref.thread,
       title:
@@ -1185,7 +1186,9 @@ export class WebApi {
       profile: row.profile,
       ...(row.automationId ? { automationId: row.automationId } : {}),
       model: row.model ?? this.deps.modelFor?.(row.profile) ?? null,
-      ...(sandbox ? { sandbox } : {}),
+      ...(sandbox
+        ? { sandbox, workerMetricsUrl: streams.workerMetricsOf(row.key) }
+        : {}),
       state: viewState(this.deps.threads.stateOf(row.key), row),
       turns: row.turns,
       updatedAt: new Date(row.updatedAt).toISOString(),
@@ -2056,9 +2059,13 @@ export class WebApi {
           }
         }
         const isBusy = busy(this.deps.threads, row.key);
-        const sandbox = streams.sandboxOf(row.key) ?? row.sandbox ?? null;
+        const sandbox = streams.sandboxOf(row.key, row.sandbox ?? null);
         const stateData = sandbox
-          ? { busy: isBusy, sandbox }
+          ? {
+              busy: isBusy,
+              sandbox,
+              workerMetricsUrl: streams.workerMetricsOf(row.key),
+            }
           : { busy: isBusy };
         write(`event: state\ndata: ${JSON.stringify(stateData)}\n\n`);
         if (header === null) {

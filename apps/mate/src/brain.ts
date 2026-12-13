@@ -150,7 +150,7 @@ export interface PiBrainDeps {
   personLogin?: (person: string) => string | undefined;
   onArtifact?: (ref: ThreadRef, payload: ArtifactEventPayload) => void;
   onImage?: (ref: ThreadRef, image: WebImage) => Promise<void>;
-  onSandbox?: (key: string, name: string | null) => void;
+  onSandbox?: (key: string, name: string | null, pod?: string) => void;
   log: Log;
   clock?: Clock;
   metrics?: Instruments;
@@ -1511,14 +1511,14 @@ export class PiBrain implements Brain {
 
   private hooks(key: string): ThreadExecutorHooks {
     return {
-      onSandbox: (name) => {
+      onSandbox: (name, pod) => {
         const tb = this.threads.get(key);
         if (tb) {
           tb.workspaceReset = null;
           tb.row = { ...tb.row, sandbox: name, workspaceReset: null };
         }
         this.write(key, { sandbox: name, workspaceReset: null });
-        this.deps.onSandbox?.(key, name);
+        this.deps.onSandbox?.(key, name, pod);
       },
       onSandboxGone: (reason) => {
         const tb = this.threads.get(key);
