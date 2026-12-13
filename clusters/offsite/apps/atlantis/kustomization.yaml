@@ -15,6 +15,7 @@ configMapGenerator:
     files:
       - policies/only-me.rego
       - policies/appliers.rego
+      - policies/talos-installers.rego
   - name: plan-hook
     files:
       - plan-hook.sh

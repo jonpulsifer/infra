@@ -104,6 +104,8 @@ Use this runbook to change the OpenTofu code in `terraform/`, `clusters/<site>/b
    atlantis apply
    ```
 
+   For Talos, Atlantis checks that a new installer in the saved plan resolves before it applies that project. This tests registry access from Atlantis, not from each node. If folly's installer is missing, follow [Build the signed Talos images](build-the-signed-talos-images.md#run-the-build).
+
    Result: A `Ran Apply for` comment, then `Automatically merging because all plans have been successfully applied.`
 
 7. Make sure that the pull request merged.
