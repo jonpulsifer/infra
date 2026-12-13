@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import {
   isGithubPolicyWithin,
+  narrowEnginePolicy,
   narrowGithubPolicy,
+  narrowSitePolicy,
   permissionsForEntry,
   resolveRepoTokenRequest,
 } from '../src/github-policy.ts';
@@ -114,4 +116,30 @@ describe('github per-repo policy & automation narrowing', () => {
       error: 'Repository jonpulsifer/infra is outside the deployment allowlist',
     });
   });
+});
+
+test('a role override cannot drop an agent scope or make a disjoint scope unrestricted', () => {
+  const agent = {
+    role: 'viewer' as const,
+    allowedApps: ['one', 'two'],
+    allowedCommands: ['listApps'],
+  };
+  expect(
+    narrowEnginePolicy(agent, { role: 'admin', allowedApps: ['two', 'three'] }),
+  ).toEqual({ ...agent, allowedApps: ['two'] });
+  expect(
+    narrowEnginePolicy(agent, {
+      role: 'viewer',
+      allowedCommands: ['deployApp'],
+    }).role,
+  ).toBe('none');
+  expect(
+    narrowEnginePolicy(agent, { role: 'admin', allowedApps: ['other'] }).role,
+  ).toBe('none');
+  expect(
+    narrowSitePolicy(
+      { maxRole: 'viewer', allowedSites: ['notes'] },
+      { maxRole: 'admin', allowedSites: ['tasks'] },
+    ),
+  ).toEqual({ maxRole: 'viewer', allowedSites: [] });
 });

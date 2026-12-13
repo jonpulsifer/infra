@@ -21,6 +21,11 @@ import {
 } from './channel.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { Config } from './config.ts';
+import {
+  narrowEnginePolicy,
+  narrowGithubPolicy,
+  narrowSitePolicy,
+} from './github-policy.ts';
 import { resolveTurnIdentity } from './identity.ts';
 import type { PersonalInstructions } from './instructions.ts';
 import type { TeardownReason, TurnIdentityContext } from './lease.ts';
@@ -218,7 +223,8 @@ function buildThreadTurnContext(
   humanName: string | null,
   domain: string | undefined,
 ): TurnIdentityContext {
-  const automation = thread.automationOrigin;
+  const automation = thread.automationOrigin ?? thread.row?.automationOrigin;
+  const { profile } = thread;
   const resolvedAutomation = automation
     ? { id: automation.id, slug: automation.slug, name: automation.title }
     : thread.row?.automationId
@@ -236,23 +242,25 @@ function buildThreadTurnContext(
     humanLogin,
     humanName,
   });
+  const githubPolicy = profile.githubPolicy
+    ? narrowGithubPolicy(profile.githubPolicy, automation?.githubPolicy)
+    : automation?.githubPolicy;
+  const siteAccess = automation?.siteAccess
+    ? narrowSitePolicy(profile.siteAccess ?? {}, automation.siteAccess)
+    : profile.siteAccess;
+  const enginePolicy = automation?.enginePolicy
+    ? narrowEnginePolicy(
+        profile.enginePolicy ?? {
+          role: profile.id === 'operator' ? 'admin' : 'viewer',
+        },
+        automation.enginePolicy,
+      )
+    : profile.enginePolicy;
   return {
     identity,
-    ...(automation?.githubPolicy
-      ? { githubPolicy: automation.githubPolicy }
-      : thread.profile.githubPolicy
-        ? { githubPolicy: thread.profile.githubPolicy }
-        : {}),
-    ...(automation?.siteAccess
-      ? { siteAccess: automation.siteAccess }
-      : thread.profile.siteAccess
-        ? { siteAccess: thread.profile.siteAccess }
-        : {}),
-    ...(automation?.enginePolicy
-      ? { enginePolicy: automation.enginePolicy }
-      : thread.profile.enginePolicy
-        ? { enginePolicy: thread.profile.enginePolicy }
-        : {}),
+    ...(githubPolicy ? { githubPolicy } : {}),
+    ...(siteAccess ? { siteAccess } : {}),
+    ...(enginePolicy ? { enginePolicy } : {}),
   };
 }
 

@@ -72,6 +72,7 @@ export interface ThreadRow {
   readonly profile: string;
   readonly automationId?: string;
   readonly automationSlug?: string;
+  readonly automationOrigin?: AutomationOrigin;
   readonly topic?: ThreadTopic;
   readonly model: string | null;
   readonly effort?: ModelThinkingLevel;

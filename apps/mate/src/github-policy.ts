@@ -118,6 +118,45 @@ export function defaultEngineAccessPolicy(): EngineAccessPolicy {
   return { role: 'none', allowedApps: null, allowedCommands: null };
 }
 
+function intersect(parent?: string[] | null, requested?: string[] | null) {
+  if (!parent) return requested ?? null;
+  return requested
+    ? requested.filter((value) => parent.includes(value))
+    : parent;
+}
+
+export function narrowEnginePolicy(
+  parent: EngineAccessPolicy,
+  requested: EngineAccessPolicy,
+): EngineAccessPolicy {
+  const roles = EngineRoleSchema.options;
+  const allowedApps = intersect(parent.allowedApps, requested.allowedApps);
+  const allowedCommands = intersect(
+    parent.allowedCommands,
+    requested.allowedCommands,
+  );
+  if (allowedApps?.length === 0 || allowedCommands?.length === 0)
+    return defaultEngineAccessPolicy();
+  const role =
+    roles.indexOf(parent.role) < roles.indexOf(requested.role)
+      ? parent.role
+      : requested.role;
+  return { role, allowedApps, allowedCommands };
+}
+
+export function narrowSitePolicy(
+  parent: SiteAccessPolicy,
+  requested: SiteAccessPolicy,
+): SiteAccessPolicy {
+  const roles = SiteRoleSchema.options;
+  const max = parent.maxRole ?? 'admin';
+  const role = requested.maxRole ?? max;
+  return {
+    allowedSites: intersect(parent.allowedSites, requested.allowedSites),
+    maxRole: roles.indexOf(role) < roles.indexOf(max) ? role : max,
+  };
+}
+
 export function permissionsForEntry(
   entry: GithubRepoPolicyEntry,
 ): Record<string, PermissionLevel> {

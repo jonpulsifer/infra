@@ -406,7 +406,8 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
   ],
   [
     28,
-    `ALTER TABLE mate_threads ADD COLUMN IF NOT EXISTS automation_slug TEXT;
+    `ALTER TABLE mate_threads ADD COLUMN IF NOT EXISTS automation_slug TEXT,
+      ADD COLUMN IF NOT EXISTS automation_origin JSONB;
     ALTER TABLE mate_automations
       ADD COLUMN IF NOT EXISTS slug TEXT,
       ADD COLUMN IF NOT EXISTS github_policy JSONB,
@@ -459,6 +460,7 @@ interface Row {
   topic: ThreadTopic | null;
   automation_id: string | null;
   automation_slug?: string | null;
+  automation_origin?: AutomationOrigin | null;
   person: string | null;
   visibility?: string | null;
   space_id?: string | null;
@@ -517,6 +519,9 @@ function toRow(row: Row): ThreadRow {
     ...(row.effort ? { effort: row.effort } : {}),
     ...(row.topic ? { topic: row.topic } : {}),
     ...(row.automation_id ? { automationId: row.automation_id } : {}),
+    ...(row.automation_origin
+      ? { automationOrigin: row.automation_origin }
+      : {}),
     ...(row.automation_slug ? { automationSlug: row.automation_slug } : {}),
     person: row.person,
     visibility: asVisibility(row.visibility),
@@ -577,9 +582,9 @@ export class PostgresThreadStore implements ThreadStore {
       : null;
     const [row]: Row[] = await this.sql`
       INSERT INTO mate_threads (key, surface, channel_id, thread_id, state,
-        session_id, profile, person, automation_id, automation_slug, topic, model, created_at, updated_at)
+        session_id, profile, person, automation_id, automation_slug, automation_origin, topic, model, created_at, updated_at)
       VALUES (${key}, ${ref.channel}, ${ref.chat}, ${ref.thread}, 'open',
-        ${key}, ${profile}, ${person}, ${automation?.id ?? null}, ${automation?.slug ?? null}, ${topic}::text::jsonb, ${automation?.model ?? null}, ${now}, ${now})
+        ${key}, ${profile}, ${person}, ${automation?.id ?? null}, ${automation?.slug ?? null}, ${automation ? JSON.stringify(automation) : null}::text::jsonb, ${topic}::text::jsonb, ${automation?.model ?? null}, ${now}, ${now})
       ON CONFLICT (key) DO UPDATE SET state = 'open', updated_at = ${now}
       RETURNING *
     `;
@@ -748,6 +753,7 @@ export class MemoryThreadStore implements ThreadStore {
           ...(automation
             ? {
                 automationId: automation.id,
+                automationOrigin: automation,
                 ...(automation.slug ? { automationSlug: automation.slug } : {}),
                 topic: { title: automation.title, summary: '' },
               }
