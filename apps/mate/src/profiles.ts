@@ -81,6 +81,7 @@ export interface Profile {
   readonly siteTools?: boolean;
   readonly workspace?: AgentWorkspace;
   readonly githubPolicy?: GithubPolicy;
+  readonly githubPolicyIsDefault?: boolean;
   readonly siteAccess?: SiteAccessPolicy;
   readonly enginePolicy?: EngineAccessPolicy;
   readonly mode: Mode;

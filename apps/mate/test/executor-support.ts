@@ -31,6 +31,7 @@ import type {
   ThreadExecutor,
   ThreadExecutorHooks,
   TokenSource,
+  TurnIdentityContext,
   TurnSandboxSource,
 } from '../src/lease.ts';
 import {
@@ -342,12 +343,16 @@ export interface Turn {
   end(): void;
 }
 
-export function begin(thread: ThreadExecutor): Turn {
+export function begin(
+  thread: ThreadExecutor,
+  turnContext?: TurnIdentityContext,
+): Turn {
   const events: LeaseEvent[] = [];
   const controller = new AbortController();
   const lease = thread.beginTurn({
     onEvent: (event) => events.push(event),
     signal: controller.signal,
+    ...(turnContext ? { turnContext } : {}),
   }) as TurnLeaseImpl;
   return {
     lease,
