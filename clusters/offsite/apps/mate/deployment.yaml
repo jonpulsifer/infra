@@ -109,6 +109,30 @@ spec:
               value: git://mate-git-mirror.mate.svc.cluster.local/infra.git
             - name: MATE_SPARES
               value: "1"
+            - name: MATE_SANDBOX_STORAGE_CLASS
+              value: local-path
+            - name: MATE_SANDBOX_HOME_SIZE
+              value: 2Gi
+            - name: MATE_SANDBOX_WORKSPACE_SIZE
+              value: 10Gi
+            - name: MATE_SNAPSHOT_S3_ENDPOINT
+              value: ${GARAGE_S3_ENDPOINT}
+            - name: MATE_SNAPSHOT_S3_BUCKET
+              value: crew-snapshots
+            - name: MATE_SNAPSHOT_S3_REGION
+              value: garage
+            - name: MATE_SNAPSHOT_S3_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: mate-snapshots-s3
+                  key: MATE_SNAPSHOT_S3_ACCESS_KEY_ID
+                  optional: true
+            - name: MATE_SNAPSHOT_S3_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: mate-snapshots-s3
+                  key: MATE_SNAPSHOT_S3_SECRET_ACCESS_KEY
+                  optional: true
             - name: MATE_PORT
               value: "8080"
             - name: MATE_WEB_PORT

@@ -20,6 +20,7 @@ rows=$(jq -r --argjson velero "$covered" --rawfile excl "$EXCLUSIONS" '
   | "\(.metadata.namespace)/\(.metadata.name)" as $k
   | [$k,
      (if .metadata.labels["cnpg.io/cluster"] then "cnpg"
+      elif .metadata.labels["lolwtf.ca/ephemeral-pvc"] == "true" then "sandbox"
       elif ($velero | index($k)) then "velero"
       elif $skip[$k] then "excluded: \($skip[$k])"
       else "UNCOVERED" end)]

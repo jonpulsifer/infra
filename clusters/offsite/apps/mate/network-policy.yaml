@@ -170,3 +170,10 @@ spec:
         - ports:
             - port: "8080"
               protocol: TCP
+    - toEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "3900"
+              protocol: TCP

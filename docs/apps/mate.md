@@ -155,7 +155,7 @@ Crew is one Bun process, and its ingress admits only the node it runs on and Ale
 
 It keeps each thread's session in the Postgres database `mate-db`, the [session store](mate/how-it-works.md#session-store), with a nightly dump. The first tool call of a turn leases the thread's `Sandbox`, which the agent-sandbox controller runs on [hotrod](../hosts/hotrod.md), the sandbox node, and writes the short-lived GitHub and cluster tokens and the `rowbutt` SSH key that its profile grants into it.
 
-A turn that only talks creates no sandbox. If Crew restarts mid-turn, it resumes the turn in a new message. [How Crew works](mate/how-it-works.md) has the details.
+A turn that only talks creates no sandbox. If Crew restarts mid-turn, it resumes the turn in a new message. Interactive sandboxes preserve `/home/agent` and `/workspace` across idle windows and slot preemption through a two-tier snapshot system: `agent-sandbox` `Suspended` mode keeps NVMe PVCs attached on [hotrod](../hosts/hotrod.md) with zero running pod compute, and Crew writes scrubbed compressed tar archives to Garage S3 (`crew-snapshots` on [oldschool](../hosts/oldschool.md)) on deep idle, manual checkpoint, or `emptyDir` fallback. [How Crew works](mate/how-it-works.md) has the details.
 
 ## Evals
 
