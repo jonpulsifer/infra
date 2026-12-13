@@ -59,6 +59,8 @@ import {
   RESTARTED,
   RESUMING,
   RUNS_AS,
+  SANDBOX_RELEASED,
+  SESSION_PAUSED,
   STORE_DOWN,
   THREAD_CLOSED,
   THREAD_SPENT,
@@ -1827,7 +1829,10 @@ export class Threads {
     reason: TeardownReason,
     close: { line: string | null; archive: boolean },
   ): Promise<void> {
-    const { brain, log } = this.deps;
+    const { brain, log, streams, config } = this.deps;
+    const webIdle = reason === 'quiet' && thread.ref.channel === 'web';
+    const sandbox =
+      webIdle && streams?.sandboxOf(thread.key, thread.row?.sandbox);
     this.to(thread, 'releasing');
     this.disarmQuiet(thread);
     await brain.release(thread.ref, reason);
@@ -1835,7 +1840,15 @@ export class Threads {
     thread.session = null;
     thread.replay = false;
     this.to(thread, 'closed');
-    if (close.line) await this.tell(thread, close.line);
+    if (webIdle) {
+      const released =
+        sandbox && streams?.sandboxOf(thread.key, sandbox) === null;
+      const notice = released ? SANDBOX_RELEASED : SESSION_PAUSED;
+      await this.tell(
+        thread,
+        `${notice} after ${config.quietMs / 60_000} min idle`,
+      );
+    } else if (close.line) await this.tell(thread, close.line);
     if (close.archive && thread.pending.length === 0) {
       await thread.channel.archive?.(thread.ref).catch((error) =>
         log.warn('archive failed', {
