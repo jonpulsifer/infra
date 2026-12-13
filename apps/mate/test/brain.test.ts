@@ -1277,6 +1277,7 @@ describe('a restart mid-turn', () => {
       id: 'c-bash',
       title: '$ sleep 30',
       state: 'error',
+      failure: 'interrupted',
       diagnostic:
         'The tool was interrupted and may have partially run. Check its effects before retrying.',
     });

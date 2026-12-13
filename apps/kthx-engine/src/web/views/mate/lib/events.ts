@@ -206,7 +206,21 @@ function asTool(value: unknown): ToolCall | null {
   if (!v || typeof v.id !== 'string') return null;
   const state =
     v.state === 'complete' || v.state === 'error' ? v.state : 'in_progress';
-  return { id: v.id, title: text(v.title) || 'tool', state };
+  const diagnostic = state === 'error' ? text(v.diagnostic).trim() : '';
+  const { failure, afterSteps } = v;
+  return {
+    id: v.id,
+    title: text(v.title) || 'tool',
+    state,
+    ...(diagnostic && { diagnostic }),
+    ...(state === 'error' &&
+      (failure === 'failed' ||
+        failure === 'interrupted' ||
+        failure === 'unknown') && { failure }),
+    ...(typeof afterSteps === 'number' &&
+      Number.isSafeInteger(afterSteps) &&
+      afterSteps >= 0 && { afterSteps }),
+  };
 }
 
 export function asMessage(value: unknown): Message | null {

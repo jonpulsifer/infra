@@ -1,45 +1,109 @@
 import type { ToolCall } from './types.ts';
 
-function phase(title: string): string {
-  const command = title
+function action(tool: ToolCall): string {
+  if (tool.id === 'sandbox') return checkpointText(tool.title);
+  if (tool.title === 'wake') return 'Request a follow-up';
+  const command = tool.title
     .replace(/^\$\s*(?:cd \/workspace\s*&&\s*)?/, '')
     .replace(/^sleep\s+[\d.]+\s*&&\s*/, '');
-  if (/^(?:gh pr (?:merge|create)|git (?:add|commit|push))\b/.test(command))
-    return 'Ship the change';
+  if (tool.title.startsWith('$ ') && /[;&|`<>]|\$\(|…$/.test(command))
+    return 'Run a command';
+  if (/^gh (?:run (?:list|view|watch)|pr checks)\b/.test(command))
+    return 'Check CI';
+  if (/^gh run rerun\b/.test(command)) return 'Rerun CI';
+  if (/^gh pr create\b/.test(command)) return 'Open a pull request';
+  if (/^gh pr merge\b/.test(command)) return 'Merge a pull request';
+  if (/^git add\b/.test(command)) return 'Stage changes';
+  if (/^git commit\b/.test(command)) return 'Commit changes';
+  if (/^git push\b/.test(command)) return 'Push changes';
   if (/^(?:flux reconcile|kubectl rollout restart)\b/.test(command))
-    return 'Roll out the change';
+    return 'Roll out changes';
   if (
-    /^(?:gh (?:run|pr checks)|(?:bun|mise) (?:run|test)|git diff)\b/.test(
+    /^(?:bun (?:test|run (?:typecheck|lint|test))|mise run (?:format:check|lint|ts:check|docs:check)|git diff)\b/.test(
       command,
     )
   )
-    return 'Check the work';
-  if (/^(?:flux get|kubectl|talosctl)\b/.test(command))
+    return 'Verify changes';
+  if (
+    /^(?:flux get|kubectl (?:get|describe|logs|rollout status)|talosctl (?:get|logs|health|version))\b/.test(
+      command,
+    )
+  )
     return 'Inspect live state';
-  if (/^(?:write|edit)\b/.test(command)) return 'Make changes';
+  if (/^(?:write|edit)\b/.test(command)) return 'Edit files';
   if (/^(?:rg|grep|git grep|find|fd|search)\b/.test(command)) return 'Search';
   if (/^(?:read|ls|git (?:show|status|log|fetch))\b/.test(command))
     return 'Gather context';
   if (/^(?:git (?:switch|checkout|pull|branch))\b/.test(command))
     return 'Manage the checkout';
-  return 'Run tools';
+  if (tool.title.startsWith('kthx: ')) return tool.title.replaceAll('_', ' ');
+  if (tool.title.startsWith('$ ')) return 'Run a command';
+  return tool.title;
 }
 
-export function turnActivity(tools: readonly ToolCall[]) {
-  const infrastructure: ToolCall[] = [];
-  const wakes: ToolCall[] = [];
-  const phases: { label: string; calls: ToolCall[] }[] = [];
+export function toolStatus(tool: ToolCall, live: boolean) {
+  if (tool.state === 'complete') return 'Done';
+  if (tool.state === 'in_progress') return live ? 'Running' : 'Outcome unknown';
+  if (
+    tool.failure === 'interrupted' ||
+    (!tool.failure &&
+      tool.diagnostic?.startsWith(
+        'The tool was interrupted and may have partially run.',
+      ))
+  )
+    return 'Interrupted — effects unknown';
+  if (tool.failure === 'failed' || (!tool.failure && tool.diagnostic))
+    return 'Failed';
+  return 'Outcome unknown';
+}
+
+type ActivityEntry =
+  | { kind: 'update'; index: number; text: string }
+  | { kind: 'tool'; action: string; calls: ToolCall[] };
+
+export function turnActivity(
+  tools: readonly ToolCall[],
+  steps: readonly string[],
+  reply: string,
+  live: boolean,
+) {
+  const entries: ActivityEntry[] = [];
+  const models: string[] = [];
+  const seen = new Set<string>();
+  const byStep = new Map<number, ToolCall[]>();
+  const answer = reply.trimStart();
   for (const tool of tools) {
-    if (tool.id === 'sandbox') infrastructure.push(tool);
-    else if (tool.title === 'wake') wakes.push(tool);
-    else {
-      const label = phase(tool.title);
-      const last = phases.at(-1);
-      if (last?.label === label) last.calls.push(tool);
-      else phases.push({ label, calls: [tool] });
+    const at = Math.min(tool.afterSteps ?? steps.length, steps.length);
+    const bucket = byStep.get(at);
+    if (bucket) bucket.push(tool);
+    else byStep.set(at, [tool]);
+  }
+  for (let index = 0; index <= steps.length; index++) {
+    for (const tool of byStep.get(index) ?? []) {
+      const label = action(tool);
+      const previous = entries.at(-1);
+      if (
+        !live &&
+        tool.state === 'complete' &&
+        (label === 'Search' || label === 'Gather context') &&
+        previous?.kind === 'tool' &&
+        previous.action === label &&
+        previous.calls[0]?.state === 'complete'
+      ) {
+        previous.calls.push(tool);
+      } else {
+        entries.push({ kind: 'tool', action: label, calls: [tool] });
+      }
+    }
+    const step = steps[index]?.trim();
+    if (!step) continue;
+    if (step.startsWith('Model: ')) models.push(step.slice('Model: '.length));
+    else if (!seen.has(step) && !answer.startsWith(step)) {
+      seen.add(step);
+      entries.push({ kind: 'update', index, text: step });
     }
   }
-  return { infrastructure, wakes, phases };
+  return { entries, models };
 }
 
 export function lifecycleSection(text: string) {

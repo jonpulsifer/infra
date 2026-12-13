@@ -971,7 +971,7 @@ describe('the event stream', () => {
     const thread = await opened(r, 'warm up');
     const res = await r.call(`/api/threads/${thread.id}/events`);
     expect(res.headers.get('content-type')).toBe('text/event-stream');
-    const reading = readEvents(res, 8);
+    const reading = readEvents(res, 9);
     const canvas = r.channel.canvas(webRef(thread.id));
     const call = {
       id: 't1',
@@ -984,6 +984,8 @@ describe('the event stream', () => {
     await canvas.tool?.(call);
     await canvas.step?.('looked at the nodes');
     await canvas.tool?.({ ...call, state: 'complete' });
+    const followUp = { id: 't2', title: 'wake', state: 'complete' } as const;
+    await canvas.tool?.(followUp);
     await canvas.live('all good', null);
     await canvas.final('all good', 'done');
     const [state, ...events] = await reading;
@@ -994,19 +996,26 @@ describe('the event stream', () => {
       'tool',
       'step',
       'tool',
+      'tool',
       'live',
       'final',
     ]);
     const ids = events.map((e) => e.id ?? 0);
     expect(ids).toEqual(ids.map((_, n) => (ids[0] ?? 0) + n));
-    expect(events[6]?.data).toMatchObject({
+    const tools = [
+      { ...call, state: 'complete' as const, afterSteps: 0 },
+      { ...followUp, afterSteps: 1 },
+    ];
+    expect(events[2]?.data).toEqual({ ...call, afterSteps: 0 });
+    expect(events[4]?.data).toEqual(tools[0]);
+    expect(events.at(-1)?.data).toMatchObject({
       role: 'assistant',
       text: 'all good',
       outcome: 'done',
-      tools: [{ ...call, state: 'complete' }],
+      tools,
       steps: ['looked at the nodes'],
     });
-    expect((await messagesOf(r, thread.id)).at(-1)?.text).toBe('all good');
+    expect((await messagesOf(r, thread.id)).at(-1)?.tools).toEqual(tools);
   });
 
   test('Last-Event-ID resumes from the ring, and an id it no longer holds gets a reset', async () => {
@@ -1479,14 +1488,14 @@ describe('platform threads', () => {
       role: 'assistant',
       text: 'all clear',
       outcome: 'done',
-      tools: [{ id: 't1', title: '$ ls', state: 'complete' }],
+      tools: [{ id: 't1', title: '$ ls', state: 'complete', afterSteps: 0 }],
     });
     expect(discord.canvases.get(ref.thread)?.answer).toBe('all clear');
 
     const paged = await messagesOf(r, encodeURIComponent(key));
     expect(paged[0]).toMatchObject({
       id: botMsgId,
-      tools: [{ id: 't1', title: '$ ls', state: 'complete' }],
+      tools: [{ id: 't1', title: '$ ls', state: 'complete', afterSteps: 0 }],
       outcome: 'done',
     });
   });
@@ -1521,7 +1530,7 @@ describe('platform threads', () => {
       {
         id: null,
         event: 'tool',
-        data: { id: 'c1', title: '$ ls', state: 'in_progress' },
+        data: { id: 'c1', title: '$ ls', state: 'in_progress', afterSteps: 0 },
       },
       {
         id: null,

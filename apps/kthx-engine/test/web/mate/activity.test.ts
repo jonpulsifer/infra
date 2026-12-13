@@ -6,28 +6,43 @@ import {
 } from '../../../src/web/views/mate/lib/activity.ts';
 import type { ToolCall } from '../../../src/web/views/mate/lib/types.ts';
 
-test('groups consecutive work without losing chronological order or failures', () => {
+test('replays metadata in order without assuming the position of old tool calls', () => {
   const tools = [
-    { id: 'sandbox', title: 'Sandbox ready', state: 'complete' },
+    { id: 'sandbox', title: 'Sandbox ready', state: 'complete', afterSteps: 0 },
     {
       id: '1',
       title: '$ cd /workspace && kubectl get pods',
       state: 'complete',
+      afterSteps: 2,
     },
-    { id: '2', title: '$ flux get helmrelease', state: 'error' },
-    { id: '3', title: 'edit release.yaml', state: 'complete' },
-    { id: '4', title: '$ kubectl get pods', state: 'in_progress' },
-    { id: '5', title: 'wake', state: 'complete' },
+    { id: '2', title: 'wake', state: 'complete' },
   ] as const satisfies readonly ToolCall[];
-  expect(turnActivity(tools)).toEqual({
-    infrastructure: [tools[0]],
-    wakes: [tools[5]],
-    phases: [
-      { label: 'Inspect live state', calls: tools.slice(1, 3) },
-      { label: 'Make changes', calls: [tools[3]] },
-      { label: 'Inspect live state', calls: [tools[4]] },
+  const steps = ['Model: test', 'Ready for the check.', 'The result is clear.'];
+  expect(
+    turnActivity(tools, steps, 'The result is clear. All done.', false),
+  ).toEqual({
+    entries: [
+      { kind: 'tool', action: 'Sandbox ready', calls: [tools[0]] },
+      { kind: 'update', index: 1, text: 'Ready for the check.' },
+      { kind: 'tool', action: 'Inspect live state', calls: [tools[1]] },
+      { kind: 'tool', action: 'Request a follow-up', calls: [tools[2]] },
     ],
+    models: ['test'],
   });
+});
+
+test('does not describe arbitrary shell commands as read-only checks', () => {
+  const tools: ToolCall[] = [
+    { id: 'a', title: '$ gh run watch 42', state: 'in_progress' },
+    { id: 'b', title: '$ gh run rerun 42', state: 'complete' },
+    { id: 'c', title: '$ gh run watch 42 && git push', state: 'complete' },
+    { id: 'd', title: '$ kubectl delete pod test', state: 'complete' },
+  ];
+  expect(
+    turnActivity(tools, [], '', true).entries.map(
+      (entry) => entry.kind === 'tool' && entry.action,
+    ),
+  ).toEqual(['Check CI', 'Rerun CI', 'Run a command', 'Run a command']);
 });
 
 test('only lifecycle notices get a dedicated heading', () => {

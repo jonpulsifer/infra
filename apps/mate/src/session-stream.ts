@@ -218,10 +218,15 @@ export class SessionStreams {
     this.bus(key).emit('live', { text, status });
   }
 
-  tool(key: string, call: ToolCall): void {
+  tool(key: string, call: ToolCall): ToolCall {
     const snap = this.ensureSnapshot(key);
-    snap.tools.set(call.id, call);
-    this.bus(key).emit('tool', call);
+    const ordered = {
+      ...call,
+      afterSteps: snap.tools.get(call.id)?.afterSteps ?? snap.steps.length,
+    };
+    snap.tools.set(call.id, ordered);
+    this.bus(key).emit('tool', ordered);
+    return ordered;
   }
 
   step(key: string, text: string): void {

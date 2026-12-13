@@ -1,5 +1,5 @@
 import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
-import type { EntryRecord } from '@earendil-works/pi-durable';
+import { type EntryRecord, ToolResultEntry } from '@earendil-works/pi-durable';
 
 type MessageChange =
   | {
@@ -129,11 +129,15 @@ export class SandboxCard {
         this.close(SANDBOX_READY, 'complete');
         return;
       case 'failed':
-        this.show(oneLine(redact(`${MINT_FAILED}: ${event.error}`)), 'error');
+        this.show(
+          oneLine(redact(`${MINT_FAILED}: ${event.error}`)),
+          'error',
+          'failed',
+        );
         this.stop();
         return;
       case 'lost':
-        this.show(SANDBOX_LOST, 'error');
+        this.show(SANDBOX_LOST, 'error', 'interrupted');
         this.stop();
         return;
     }
@@ -161,9 +165,18 @@ export class SandboxCard {
     this.stop();
   }
 
-  private show(title: string, state: ToolCall['state']): void {
+  private show(
+    title: string,
+    state: ToolCall['state'],
+    failure?: ToolCall['failure'],
+  ): void {
     this.shown = state === 'in_progress';
-    this.draw({ id: SANDBOX_CARD_ID, title, state });
+    this.draw({
+      id: SANDBOX_CARD_ID,
+      title,
+      state,
+      ...(failure && { failure }),
+    });
   }
 
   private stop(): void {
@@ -307,18 +320,25 @@ export class TurnTranslator {
         );
         const isError =
           event.result?.isError ??
-          (result?.role !== 'toolResult' || result.isError);
-        this.metrics.toolEnded(event.toolName, isError);
+          (result?.role === 'toolResult' ? result.isError : undefined);
+        const detail =
+          isError === undefined
+            ? { failure: 'unknown' as const }
+            : isError
+              ? toolFailure(
+                  result?.role === 'toolResult' ? result.content : [],
+                  event.entry,
+                )
+              : {};
+        this.metrics.toolEnded(event.toolName, isError !== false);
         this.tool({
           id: event.toolCallId,
           title:
             known?.title ??
             this.seeded.get(event.toolCallId) ??
             toolTitle(event.toolName, undefined),
-          state: isError ? 'error' : 'complete',
-          ...(isError && result?.role === 'toolResult'
-            ? { diagnostic: toolFailureDiagnostic(result.content) }
-            : {}),
+          state: isError === false ? 'complete' : 'error',
+          ...detail,
         });
         return;
       }
@@ -427,7 +447,12 @@ export class TurnTranslator {
   private tool(call: ToolCall): void {
     const known = this.tools.get(call.id);
     this.tools.set(call.id, call);
-    if (known?.title !== call.title || known.state !== call.state) {
+    if (
+      known?.title !== call.title ||
+      known.state !== call.state ||
+      known.failure !== call.failure ||
+      known.diagnostic !== call.diagnostic
+    ) {
       this.send({ kind: 'tool', call });
     }
     this.refresh();
@@ -457,22 +482,39 @@ export class TurnTranslator {
   }
 }
 
-function toolFailureDiagnostic(
+function toolFailure(
   content: readonly { type: string; text?: string }[],
-): string {
-  const text = content.map((block) => block.text ?? '').join('\n');
-  if (text.includes('was interrupted and may have partially run')) {
-    return 'The tool was interrupted and may have partially run. Check its effects before retrying.';
+  entry?: EntryRecord,
+): Required<Pick<ToolCall, 'failure' | 'diagnostic'>> {
+  if (
+    ToolResultEntry.is(entry) &&
+    entry.data?.diagnostics?.some(
+      ({ code, severity }) => code === 'interrupted' && severity === 'error',
+    )
+  ) {
+    return {
+      failure: 'interrupted',
+      diagnostic:
+        'The tool was interrupted and may have partially run. Check its effects before retrying.',
+    };
   }
+  const text = content.map((block) => block.text ?? '').join('\n');
   const exit = /\bexit(?:ed with)? (?:code|status)[: ]+(\d{1,3})\b/i.exec(
     text,
   )?.[1];
-  if (exit) return `Process exited with code ${exit}.`;
+  if (exit)
+    return {
+      failure: 'failed',
+      diagnostic: `Process exited with code ${exit}.`,
+    };
   const error =
     /^(Error|TypeError|RangeError|ReferenceError|SyntaxError|TimeoutError|AbortError):/m.exec(
       text,
     )?.[1];
-  if (error)
-    return `${error}: the tool failed. Raw output is not shown in chat.`;
-  return 'The tool failed. Raw output is not shown in chat.';
+  return {
+    failure: 'failed',
+    diagnostic: error
+      ? `${error}: the tool failed. Raw output is not shown in chat.`
+      : 'The tool failed. Raw output is not shown in chat.',
+  };
 }

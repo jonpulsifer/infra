@@ -136,7 +136,9 @@ export type ToolCall = {
   id: string;
   title: string;
   state: 'in_progress' | 'complete' | 'error';
+  failure?: 'failed' | 'interrupted' | 'unknown';
   diagnostic?: string;
+  afterSteps?: number;
 };
 
 export type Outcome = 'done' | 'stopped' | 'failed';
