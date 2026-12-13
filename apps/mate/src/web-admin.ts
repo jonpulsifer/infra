@@ -1,3 +1,4 @@
+import { REALTIME_MODELS } from '@repo/mate-voice-speech';
 import type {
   AgentCatalogue,
   AgentDefinition,
@@ -73,7 +74,18 @@ export interface ProfileLimitOverview {
   readonly override: ProfileLimitOverride | null;
 }
 
+interface ModelControl {
+  readonly selected: string | null;
+  readonly choices: readonly string[];
+  readonly effective: readonly string[];
+}
+
 export interface AdminOverview {
+  readonly modelControls?: {
+    readonly titles: ModelControl;
+    readonly voice: ModelControl;
+    readonly realtime: ModelControl | null;
+  };
   readonly providers: {
     readonly codex: ChatgptSnapshot;
     readonly opencodeGo: {
@@ -188,6 +200,11 @@ export interface AdminControlDeps {
   readonly clock?: Clock;
   readonly chatgpt: ChatgptAccount | null;
   readonly opencodeModels: readonly string[];
+  readonly modelChoices?: {
+    readonly titleChoices: readonly string[];
+    readonly titleModelOrder: (selected: string | null) => readonly string[];
+    readonly voiceChoices: readonly string[];
+  };
   readonly storeUp: () => boolean;
   readonly keyReadable: () => Promise<boolean>;
   readonly slackConnected: () => boolean;
@@ -301,6 +318,16 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       ? await deps.snapshotStats().catch(() => ({ count: 0, totalBytes: 0 }))
       : { count: 0, totalBytes: 0 };
     const snapCfg = deps.config.sandbox.snapshots;
+    const choices = deps.modelChoices;
+    const voiceModel =
+      current.voiceAssistantModel &&
+      choices?.voiceChoices.includes(current.voiceAssistantModel)
+        ? current.voiceAssistantModel
+        : deps.config.voice.model;
+    const realtime = deps.config.voice.realtime;
+    const realtimeModel = realtime
+      ? (current.realtimeVoiceModel ?? realtime.model)
+      : null;
     return {
       providers: {
         codex:
@@ -312,6 +339,29 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           models: deps.opencodeModels,
         },
       },
+      ...(choices
+        ? {
+            modelControls: {
+              titles: {
+                selected: current.titleModel,
+                choices: choices.titleChoices,
+                effective: choices.titleModelOrder(current.titleModel),
+              },
+              voice: {
+                selected: current.voiceAssistantModel,
+                choices: choices.voiceChoices,
+                effective: [voiceModel],
+              },
+              realtime: realtimeModel
+                ? {
+                    selected: current.realtimeVoiceModel,
+                    choices: REALTIME_MODELS,
+                    effective: [realtimeModel],
+                  }
+                : null,
+            },
+          }
+        : {}),
       settings: {
         voiceTranscripts: current.voiceTranscripts,
         voicePrompt: current.voicePrompt || DEFAULT_VOICE_PERSONA,
@@ -371,8 +421,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         githubConfigured: deps.githubConfigured,
         mcpServers: deps.config.brain.mcpServers.map((server) => server.name),
         turnMinutes: Math.round(deps.config.sandbox.turnTimeoutMs / 60_000),
-        voiceModel:
-          deps.config.voice.realtime?.model ?? deps.config.voice.model,
+        voiceModel: realtimeModel ?? voiceModel,
       },
     };
   };
@@ -509,6 +558,25 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           503,
           'Crew cannot save settings while its memory is unreachable',
         );
+      }
+      if (
+        patch.titleModel &&
+        patch.titleModel !== 'off' &&
+        !deps.modelChoices?.titleChoices.includes(patch.titleModel)
+      ) {
+        throw new AdminError(400, 'This session title model is not available.');
+      }
+      if (
+        patch.voiceAssistantModel &&
+        !deps.modelChoices?.voiceChoices.includes(patch.voiceAssistantModel)
+      ) {
+        throw new AdminError(
+          400,
+          'This voice assistant model is not available.',
+        );
+      }
+      if (patch.realtimeVoiceModel && !deps.config.voice.realtime) {
+        throw new AdminError(400, 'Realtime voice is not configured.');
       }
       let principalLimits = patch.principalLimits;
       if (principalLimits !== undefined) {

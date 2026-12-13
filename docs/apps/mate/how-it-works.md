@@ -201,7 +201,9 @@ Under `kata-clh`, cAdvisor sees the VM, not the guest: host memory counts every 
 
 ## Model routing
 
-When `MATE_CHAT_MODEL` is set, the `operator` and `default` profiles use that OpenCode Go model. Choose `investigator` for Codex with read-only grants, or pick Codex for a new web thread without changing its profile. The specialist profiles and jobs use `MATE_MODEL` at `MATE_THINKING`. An agent’s saved default overrides this routing for that agent, but does not override a personal web default or an explicit thread model. Voice and sidebar titles have their own model and do not use the chat picker.
+When `MATE_CHAT_MODEL` is set, the `operator` and `default` profiles use that OpenCode Go model. Choose `investigator` for Codex with read-only grants, or pick Codex for a new web thread without changing its profile. The specialist profiles and jobs use `MATE_MODEL` at `MATE_THINKING`. An agent’s saved default overrides this routing for that agent, but does not override a personal web default or an explicit thread model. Voice and sidebar titles do not use the chat picker.
+
+In **Settings → Controls**, admins choose the sidebar title and summary model, use the default order Crew shows in the picker, or turn generation off without removing existing titles. The model receives up to four cleaned user excerpts. Voice has separate controls for the turn-based assistant and, when configured, the realtime assistant. The turn-based selection takes effect without a restart; the realtime selection applies on the next connection.
 The web model picker groups ChatGPT and a short list of OpenCode Go models by provider. **Make this my default** saves a preference for new web chats on your account. **Reset to profile default** follows the selected profile again. The preference does not change existing threads, calls, or jobs.
 
 In a web thread, a model choice applies to replies you send after choosing it, including queued replies. It does not interrupt a running turn or change the thread’s default. Use the thread default in the picker to go back to its pinned model, even if that model is absent from the provider list.

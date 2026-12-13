@@ -6,6 +6,7 @@ import {
   type FromMate,
   PROTOCOL_VERSION,
 } from '@repo/mate-voice-protocol';
+import type { RealtimeModel } from '@repo/mate-voice-speech';
 import {
   type Connect,
   type RealtimeEagerness,
@@ -152,6 +153,7 @@ export interface VoiceWorkDeps {
   leetify?: LeetifyClient | null;
   memory?: () => string;
   voicePrompt?: () => string;
+  realtimeVoiceModel?: () => RealtimeModel | null;
   startWebTask?(
     ownerDiscordId: string,
     task: string,
@@ -1270,7 +1272,7 @@ export class Voice {
     });
     const session = new RealtimeSession({
       api: config.api,
-      model: config.model,
+      model: this.work?.realtimeVoiceModel?.() ?? config.model,
       voiceId: this.currentVoiceId(),
       instructions: initialPrompt,
       tools: realtimeToolDefs(this.realtimeToolsFor(call)),

@@ -21,14 +21,16 @@ export function cleanTopicText(text: string): string {
 
 export function topicModel(
   models: Pick<Models, 'completeSimple'>,
-  candidates: readonly Model<Api>[],
+  candidates: readonly Model<Api>[] | (() => readonly Model<Api>[]),
 ) {
   return async (
     lines: readonly string[],
     key: string,
   ): Promise<ThreadTopic> => {
     const sessionId = `topic-${createHash('sha256').update(key).digest('hex')}`;
-    for (const model of candidates) {
+    for (const model of typeof candidates === 'function'
+      ? candidates()
+      : candidates) {
       const topic = await generateTopic(models, model, lines, sessionId).catch(
         () => null,
       );
@@ -95,16 +97,18 @@ export class ThreadTopics {
     ) => Promise<ThreadTopic>,
     private readonly log: Log,
     private readonly now: () => number = Date.now,
+    private readonly enabled: () => boolean = () => true,
   ) {}
 
   enqueue(key: string, sample: () => Promise<readonly string[]>): boolean {
+    if (!this.enabled()) return false;
     if (this.pending.has(key)) return true;
     if (this.pending.size >= MAX_PENDING || this.now() < this.retryAt)
       return false;
     this.pending.add(key);
     this.tail = this.tail
       .then(async () => {
-        if (this.now() < this.retryAt) return;
+        if (!this.enabled() || this.now() < this.retryAt) return;
         const lines = [
           ...new Set(
             (await sample())
@@ -112,8 +116,9 @@ export class ThreadTopics {
               .filter(Boolean),
           ),
         ].slice(0, 4);
-        if (lines.length === 0) return;
-        await this.rows.setTopic(key, await this.generate(lines, key));
+        if (lines.length === 0 || !this.enabled()) return;
+        const topic = await this.generate(lines, key);
+        if (this.enabled()) await this.rows.setTopic(key, topic);
       })
       .catch(() => {
         this.retryAt = this.now() + BACKOFF_MS;

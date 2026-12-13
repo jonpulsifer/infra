@@ -1,3 +1,4 @@
+import { REALTIME_MODELS, type RealtimeModel } from '@repo/mate-voice-speech';
 import type { SQL } from 'bun';
 import { z } from 'zod';
 import { type AgentDefinitions, AgentDefinitionsSchema } from './agents.ts';
@@ -9,6 +10,9 @@ import { VOICE_PROMPT_MAX } from './voice-lane.ts';
 
 export interface CrewSettings {
   readonly agentDefinitions: AgentDefinitions;
+  readonly titleModel: string | null;
+  readonly voiceAssistantModel: string | null;
+  readonly realtimeVoiceModel: RealtimeModel | null;
   readonly voiceTranscripts: boolean;
   readonly voicePrompt: string;
   readonly dreamMemory: string;
@@ -57,8 +61,14 @@ export const DEFAULT_LIMIT_SETTINGS = {
 >;
 const CapSchema = z.number().int().min(1).max(1000).nullable();
 
+const ModelOverrideSchema = z.string().min(1).max(200).nullable();
+const RealtimeOverrideSchema = z.enum(REALTIME_MODELS).nullable();
+
 const SCHEMAS: { [K in SettingKey]: z.ZodType<CrewSettings[K]> } = {
   agentDefinitions: AgentDefinitionsSchema,
+  titleModel: ModelOverrideSchema,
+  voiceAssistantModel: ModelOverrideSchema,
+  realtimeVoiceModel: RealtimeOverrideSchema,
   voiceTranscripts: z.boolean(),
   voicePrompt: VoicePromptSchema,
   dreamMemory: DreamMemorySchema,
@@ -74,6 +84,9 @@ const SCHEMAS: { [K in SettingKey]: z.ZodType<CrewSettings[K]> } = {
 };
 
 export const EditableSettingsSchema = z.strictObject({
+  titleModel: ModelOverrideSchema.optional(),
+  voiceAssistantModel: ModelOverrideSchema.optional(),
+  realtimeVoiceModel: RealtimeOverrideSchema.optional(),
   voiceTranscripts: z.boolean().optional(),
   voicePrompt: VoicePromptSchema.optional(),
   dreamMemory: DreamMemorySchema.optional(),
@@ -165,10 +178,22 @@ export class RuntimeSettings {
 
   constructor(
     private readonly store: SettingsStore,
-    defaults: Omit<CrewSettings, 'agentDefinitions'>,
+    defaults: Omit<
+      CrewSettings,
+      | 'agentDefinitions'
+      | 'titleModel'
+      | 'voiceAssistantModel'
+      | 'realtimeVoiceModel'
+    >,
     private readonly log: Log,
   ) {
-    this.current = { agentDefinitions: {}, ...defaults };
+    this.current = {
+      agentDefinitions: {},
+      titleModel: null,
+      voiceAssistantModel: null,
+      realtimeVoiceModel: null,
+      ...defaults,
+    };
   }
 
   get(): CrewSettings {

@@ -1,4 +1,5 @@
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
+import type { RealtimeModel } from '@repo/mate-voice-speech';
 import { z } from 'zod';
 import { AgentDefinitionSchema } from './agents.ts';
 import { AutomationInput, type Automations } from './automations.ts';
@@ -135,6 +136,7 @@ export interface WebCore {
   readonly leetify?: LeetifyClient | null;
   readonly memory?: () => string;
   readonly voicePrompt?: () => string;
+  realtimeVoiceModel?: () => RealtimeModel | null;
   readonly discordVoice?: () => {
     readonly inCall: boolean;
     readonly voice: string | null;
@@ -2456,6 +2458,7 @@ export function webSide(options: WebSideOptions): WebSide {
             ownerName: person.name,
             memory: entry?.profile === 'operator' ? core.memory : undefined,
             voicePrompt: core.voicePrompt,
+            realtimeVoiceModel: core.realtimeVoiceModel,
             now: () => clock.now(),
           };
         },

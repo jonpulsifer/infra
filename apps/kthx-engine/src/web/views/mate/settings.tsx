@@ -29,6 +29,7 @@ import type {
   CodexSnapshot,
   EditableAdminSettings,
   Me,
+  ModelControl,
   PrincipalLimitEntry,
   PrincipalLimitOverride,
   ProfileLimitEntry,
@@ -1741,6 +1742,53 @@ function ConnectionsTab({
   );
 }
 
+function ModelSelect({
+  label,
+  model,
+  autoLabel,
+  allowOff,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  model: ModelControl;
+  autoLabel: string;
+  allowOff?: boolean;
+  disabled: boolean;
+  onChange(value: string | null): void;
+}) {
+  return (
+    <label className="grid gap-1 text-sm">
+      {label}
+      <select
+        className="w-full max-w-md rounded-sm border border-input bg-background p-2"
+        disabled={disabled}
+        value={model.selected ?? ''}
+        onChange={(event) => onChange(event.target.value || null)}
+      >
+        <option value="">{autoLabel}</option>
+        {allowOff && <option value="off">Off</option>}
+        {model.selected &&
+          model.selected !== 'off' &&
+          !model.choices.includes(model.selected) && (
+            <option value={model.selected} disabled>
+              {model.selected} (unavailable)
+            </option>
+          )}
+        {model.choices.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <span className="font-mono text-xs text-muted-foreground">
+        {model.effective.join(' → ') ||
+          (model.selected === 'off' ? 'Off' : 'No model available')}
+      </span>
+    </label>
+  );
+}
+
 function ControlsTab({
   overview,
   onOverviewChange,
@@ -1755,6 +1803,8 @@ function ControlsTab({
   const [previewMemory, setPreviewMemory] = useState(false);
   const [voicePromptDraft, setVoicePromptDraft] = useState<string | null>(null);
 
+  const models = overview.modelControls;
+  const disableModels = busy !== null || !overview.system.storeUp;
   const savedMemory = overview.settings.dreamMemory;
   const memory = memoryDraft ?? savedMemory;
   const savedVoicePrompt = overview.settings.voicePrompt;
@@ -1868,13 +1918,36 @@ function ControlsTab({
         </CardContent>
       </Card>
 
+      {models && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Session titles</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <ModelSelect
+              label="Title and summary model"
+              model={models.titles}
+              autoLabel="Auto"
+              allowOff
+              disabled={disableModels}
+              onChange={(titleModel) => void save({ titleModel }, 'titleModel')}
+            />
+            <p className="text-xs text-muted-foreground">
+              Uses up to four cleaned user excerpts. Off stops new titles and
+              summaries without removing saved ones.
+            </p>
+          </CardContent>
+        </Card>
+      )}
       <Card>
         <CardHeader className="items-center justify-between">
           <div>
             <CardTitle>Voice</CardTitle>
-            <p className="font-mono text-xs text-muted-foreground">
-              Model: {overview.system.voiceModel}
-            </p>
+            {!models && (
+              <p className="font-mono text-xs text-muted-foreground">
+                Model: {overview.system.voiceModel}
+              </p>
+            )}
           </div>
           <label className="flex items-center gap-2 text-xs text-foreground">
             <input
@@ -1894,6 +1967,34 @@ function ControlsTab({
           </label>
         </CardHeader>
         <CardContent className="space-y-3">
+          {models?.realtime && (
+            <ModelSelect
+              label="Realtime voice assistant model"
+              model={models.realtime}
+              autoLabel="Deployment default"
+              disabled={disableModels}
+              onChange={(realtimeVoiceModel) =>
+                void save({ realtimeVoiceModel }, 'realtimeVoiceModel')
+              }
+            />
+          )}
+          {models && (
+            <>
+              <ModelSelect
+                label="Turn-based voice assistant model"
+                model={models.voice}
+                autoLabel="Deployment default"
+                disabled={disableModels}
+                onChange={(voiceAssistantModel) =>
+                  void save({ voiceAssistantModel }, 'voiceAssistantModel')
+                }
+              />
+              <p className="text-xs text-muted-foreground">
+                Realtime changes apply on the next connection. The turn-based
+                model is used when realtime voice is not active.
+              </p>
+            </>
+          )}
           <textarea
             aria-label="Realtime voice persona"
             rows={8}

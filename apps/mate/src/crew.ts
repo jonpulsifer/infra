@@ -252,31 +252,6 @@ export class Crew {
       clock,
       metrics,
     });
-    try {
-      const voice = profileModel(
-        setup,
-        'MATE_VOICE_MODEL',
-        config.voice.model,
-        config.voice.thinking,
-      );
-      const lane = modelVoiceLane({
-        models: setup.models,
-        model: voice.model,
-        thinking: voice.thinking,
-        timeoutMs: config.voice.timeoutMs,
-        fillerMs: config.voice.fillerMs,
-        log,
-      });
-      this.edges.speechEngine?.setLane(lane);
-      this.edges.voice?.setLane(lane);
-      this.edges.channels.web?.setLane(lane);
-    } catch (error) {
-      if (!(error instanceof ConfigError)) throw error;
-      log.error('the voice lane is off', { error: plain(error) });
-      this.edges.speechEngine?.setLane(null);
-      this.edges.voice?.setLane(null);
-      this.edges.channels.web?.setLane(null);
-    }
     const profileRoot = brainConfig.profileRoot ?? REPO_ROOT;
     const settings = new RuntimeSettings(
       db.sql
@@ -298,6 +273,43 @@ export class Crew {
       },
       log,
     );
+    let previousVoiceModel: string | undefined;
+    const syncVoiceModel = () => {
+      const override = settings.get().voiceAssistantModel;
+      const wanted =
+        override && voiceChoices.includes(override)
+          ? override
+          : config.voice.model;
+      if (wanted === previousVoiceModel) return;
+      previousVoiceModel = wanted;
+      try {
+        const voice = profileModel(
+          setup,
+          'MATE_VOICE_MODEL',
+          wanted,
+          config.voice.thinking,
+          wanted !== config.voice.model,
+        );
+        const lane = modelVoiceLane({
+          models: setup.models,
+          model: voice.model,
+          thinking: voice.thinking,
+          timeoutMs: config.voice.timeoutMs,
+          fillerMs: config.voice.fillerMs,
+          log,
+        });
+        this.edges.speechEngine?.setLane(lane);
+        this.edges.voice?.setLane(lane);
+        this.edges.channels.web?.setLane(lane);
+      } catch (error) {
+        if (!(error instanceof ConfigError)) throw error;
+        log.error('the voice lane is off', { error: plain(error) });
+        this.edges.speechEngine?.setLane(null);
+        this.edges.voice?.setLane(null);
+        this.edges.channels.web?.setLane(null);
+      }
+    };
+    const realtimeVoiceModel = () => settings.get().realtimeVoiceModel;
     const promptSource = await loadPromptSource({
       root: profileRoot,
       memory: () => settings.get().dreamMemory,
@@ -354,6 +366,11 @@ export class Crew {
     };
     syncAgents();
     settings.onChange(syncAgents);
+    const voiceChoices = [
+      ...new Set([config.voice.model, ...pickerWebModels]),
+    ].filter((name) => availableWebModels.includes(name));
+    syncVoiceModel();
+    settings.onChange(syncVoiceModel);
     let agentsLoaded = false;
     const settingsReady = db.ready.then(async () => {
       const loaded = await settings.load();
@@ -572,6 +589,29 @@ export class Crew {
     const opencodeModels = availableWebModels.filter((model) =>
       model.startsWith('opencode-go/'),
     );
+    const defaultTitleModels = [
+      'opencode-go/deepseek-v4.1-flash',
+      `${CHATGPT_PROVIDER}/gpt-6-luna`,
+    ].filter((name) => availableWebModels.includes(name));
+    const titleChoices = [
+      ...defaultTitleModels,
+      ...[
+        'opencode-go/gpt-6-luna',
+        'opencode-go/claude-haiku-5-5',
+        'opencode-go/hy4-flash',
+      ].filter((name) => availableWebModels.includes(name)),
+    ];
+    const titleModelOrder = (selected: string | null) =>
+      selected === 'off'
+        ? []
+        : [
+            ...new Set([
+              ...(selected && titleChoices.includes(selected)
+                ? [selected]
+                : []),
+              ...defaultTitleModels,
+            ]),
+          ];
     const slackOwner = [...(config.slack?.allowedUserIds ?? [])][0] ?? '';
     const admin = channels.web
       ? createAdminControl({
@@ -583,6 +623,7 @@ export class Crew {
           clock,
           chatgpt: chatgpt?.account ?? null,
           opencodeModels,
+          modelChoices: { titleChoices, titleModelOrder, voiceChoices },
           storeUp: () => db.up() && agentsLoaded,
           keyReadable: async () =>
             Boolean(
@@ -629,17 +670,22 @@ export class Crew {
           threadKey(discordCallRef(id)),
         )
       : new MemoryWebStore(clock);
-    const titleModels = [
-      setup.direct.getModel('opencode-go', 'deepseek-v4.1-flash'),
-      setup.direct.getModel(CHATGPT_PROVIDER, 'gpt-6-luna'),
-    ].filter((model) => model !== undefined);
-    const topics = titleModels.length
-      ? new ThreadTopics(
-          threadStore,
-          topicModel(setup.direct, titleModels),
-          log,
-        )
-      : undefined;
+    const topics = new ThreadTopics(
+      threadStore,
+      topicModel(setup.direct, () =>
+        titleModelOrder(settings.get().titleModel).flatMap((name) => {
+          const slash = name.indexOf('/');
+          const model = setup.direct.getModel(
+            name.slice(0, slash),
+            name.slice(slash + 1),
+          );
+          return model ? [model] : [];
+        }),
+      ),
+      log,
+      () => clock.now(),
+      () => titleModelOrder(settings.get().titleModel).length > 0,
+    );
     const leetify = config.leetify
       ? createFileLeetifyClient(config.leetify)
       : null;
@@ -683,6 +729,7 @@ export class Crew {
         kthxPublicZone: config.kthxSites?.publicZone ?? 'kthx.dev',
         memory: () => settings.get().dreamMemory,
         voicePrompt: () => settings.get().voicePrompt,
+        realtimeVoiceModel,
         limits: () => settings.get(),
         discordVoice: () => ({
           inCall: this.edges.voice?.status?.().inCall ?? false,
@@ -708,6 +755,7 @@ export class Crew {
       leetify,
       memory: () => settings.get().dreamMemory,
       voicePrompt: () => settings.get().voicePrompt,
+      realtimeVoiceModel,
       ...(channels.web
         ? {
             startWebTask: async (ownerDiscordId, task, onResult) => {

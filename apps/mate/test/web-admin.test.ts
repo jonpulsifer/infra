@@ -219,6 +219,10 @@ describe('web admin API', () => {
       MATE_GUILD_ID: '1509024936717455381',
       MATE_ALLOWED_USER_IDS: '308072071949320204',
       MATE_ALLOWED_CHANNEL_IDS: '1509024937422356532',
+      MATE_VOICE_REALTIME_MODEL: 'eleven_realtime_v1_max',
+      MATE_DISCORD_VOICE_ID: 'OwnerVoice00001',
+      MATE_WEB_VOICE_ID: 'OwnerVoice00001',
+      MATE_ELEVENLABS_KEY_FILE: '/nonexistent/elevenlabs-key',
       MATE_SANDBOX_IMAGE_FILE: '/var/run/mate/sandbox-image/image',
     });
     const db = { sql: database().sql, up: () => storeUp };
@@ -300,6 +304,12 @@ describe('web admin API', () => {
       agents: new AgentRegistry([], null),
       githubApp,
       opencodeModels: [FALLBACK, 'opencode-go/gpt-6-luna'],
+      modelChoices: {
+        titleChoices: ['opencode-go/gpt-6-luna'],
+        titleModelOrder: (selected) =>
+          selected === 'off' ? [] : [selected ?? 'opencode-go/gpt-6-luna'],
+        voiceChoices: [FALLBACK],
+      },
       storeUp: () => storeUp,
       keyReadable: async () => true,
       slackConnected: () => false,
@@ -670,6 +680,50 @@ describe('web admin API', () => {
     expect(await settingsStore.readAll()).toEqual({
       voiceTranscripts: true,
     });
+  });
+
+  test('admins can persist and reset model overrides, but cannot choose unknown models', async () => {
+    const { call, settingsStore } = await mount();
+    const path = '/api/admin/settings';
+    const overrides = {
+      titleModel: 'off',
+      voiceAssistantModel: FALLBACK,
+      realtimeVoiceModel: 'eleven_realtime_v1_mini',
+    } as const;
+    expect(
+      (await call(path, { method: 'PATCH', login: KID, body: overrides }))
+        .status,
+    ).toBe(403);
+    for (const key of Object.keys(overrides)) {
+      const invalid = await call(path, {
+        method: 'PATCH',
+        body: { [key]: 'unknown/model' },
+      });
+      expect(invalid.status).toBe(400);
+    }
+    expect(await settingsStore.readAll()).toEqual({});
+    const saved = await call(path, { method: 'PATCH', body: overrides });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({
+      modelControls: {
+        titles: { selected: 'off', effective: [] },
+        voice: { selected: FALLBACK, effective: [FALLBACK] },
+        realtime: {
+          selected: 'eleven_realtime_v1_mini',
+          effective: ['eleven_realtime_v1_mini'],
+        },
+      },
+    });
+    expect(await settingsStore.readAll()).toEqual(overrides);
+    const defaults = {
+      titleModel: null,
+      voiceAssistantModel: null,
+      realtimeVoiceModel: null,
+    };
+    expect((await call(path, { method: 'PATCH', body: defaults })).status).toBe(
+      200,
+    );
+    expect(await settingsStore.readAll()).toEqual(defaults);
   });
 
   test('the owner sets the sandbox shape and caps, and a bad shape is refused', async () => {

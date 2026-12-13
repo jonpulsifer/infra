@@ -403,7 +403,18 @@ export type CodexSnapshot = {
   } | null;
 };
 
+export type ModelControl = {
+  selected: string | null;
+  choices: readonly string[];
+  effective: readonly string[];
+};
+
 export type AdminOverview = {
+  modelControls?: {
+    titles: ModelControl;
+    voice: ModelControl;
+    realtime: ModelControl | null;
+  };
   providers: {
     codex: CodexSnapshot;
     opencodeGo: {
@@ -506,6 +517,9 @@ export type TurnMeterSummary = {
 };
 
 export type EditableAdminSettings = {
+  titleModel?: string | null;
+  voiceAssistantModel?: string | null;
+  realtimeVoiceModel?: string | null;
   voiceTranscripts?: boolean;
   voicePrompt?: string;
   dreamMemory?: string;

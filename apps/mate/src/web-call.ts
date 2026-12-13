@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import type { RealtimeModel } from '@repo/mate-voice-speech';
 import {
   type Connect,
   downsample48kTo24k,
@@ -92,6 +93,7 @@ export interface CallSocket {
 export type CallWork = Omit<VoiceWork, 'people'> & {
   readonly memory?: () => string;
   readonly voicePrompt?: () => string;
+  realtimeVoiceModel?: () => RealtimeModel | null;
 };
 
 export interface WebCallCounts {
@@ -481,13 +483,23 @@ export class WebCall {
     voiceId: string,
     history: readonly RealtimeHistoryItem[],
   ): RealtimeSession {
-    const { config, connect, readKey, log, person, clock, timers, options } = {
+    const {
+      config,
+      connect,
+      readKey,
+      log,
+      person,
+      clock,
+      timers,
+      work,
+      options,
+    } = {
       ...this.options,
       options: this.options,
     };
     const session = new RealtimeSession({
       api: config.api,
-      model: config.realtime!.model,
+      model: work?.realtimeVoiceModel?.() ?? config.realtime!.model,
       voiceId,
       instructions: this.buildRealtimeInstructions(),
       tools: realtimeToolDefs(this.activeTools),

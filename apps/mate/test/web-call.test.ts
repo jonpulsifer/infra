@@ -557,6 +557,7 @@ describe('a browser call on ElevenLabs Realtime', () => {
         threadState: () => 'turn',
         recall: null,
         now: () => clock.now(),
+        realtimeVoiceModel: () => 'eleven_realtime_v1_mini',
       },
       transcript: (role, text) => lines.push([role, text]),
     });
@@ -570,7 +571,7 @@ describe('a browser call on ElevenLabs Realtime', () => {
     expect(rt.sent[0]).toMatchObject({
       type: 'session.update',
       session: {
-        model: 'eleven_realtime_v1_max',
+        model: 'eleven_realtime_v1_mini',
         audio: { output: { voice: 'NOpBlnGInO9m6vDvFkFC' } },
       },
     });
