@@ -42,7 +42,7 @@ import { Composer } from './composer.tsx';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
 import { isRunning, runningModel } from './lib/events.ts';
-import { groupModels, modelName } from './lib/models.ts';
+import { groupModels } from './lib/models.ts';
 import {
   publishMateMe,
   publishMateThreads,
@@ -1164,6 +1164,29 @@ function MateWorkspace({
                   sendKind={effectiveSendKind}
                   canDrive={canDrive}
                   onSendKindChange={!current.source ? setSendKind : undefined}
+                  modelPicker={
+                    !current.source &&
+                    canDrive &&
+                    effectiveSendKind === 'prompt' &&
+                    me.models?.length ? (
+                      <ModelPicker
+                        value={replyModel || current.model || ''}
+                        groups={modelGroups}
+                        threadModel={current.model ?? ''}
+                        onPick={(value) =>
+                          setReplyChoice({
+                            thread: current.id,
+                            model: value === current.model ? '' : value,
+                          })
+                        }
+                        defaultModel={defaultModel}
+                        savingDefault={savingDefault}
+                        onSaveDefault={(next) => void saveDefaultModel(next)}
+                        activeModel={running ? turnModel : undefined}
+                        inputRef={composerInput}
+                      />
+                    ) : null
+                  }
                   onTyping={handleTyping}
                   placeholder={
                     readOnly
@@ -1180,35 +1203,6 @@ function MateWorkspace({
                   onStop={() => void handleStop()}
                   onError={showFlash}
                 />
-                {!current.source &&
-                  canDrive &&
-                  effectiveSendKind === 'prompt' &&
-                  Boolean(me.models?.length) && (
-                    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
-                      <ModelPicker
-                        value={replyModel || current.model || ''}
-                        groups={modelGroups}
-                        threadModel={current.model ?? ''}
-                        onPick={(value) =>
-                          setReplyChoice({
-                            thread: current.id,
-                            model: value === current.model ? '' : value,
-                          })
-                        }
-                        defaultModel={defaultModel}
-                        savingDefault={savingDefault}
-                        onSaveDefault={(next) => void saveDefaultModel(next)}
-                        inputRef={composerInput}
-                      />
-                      {running && (
-                        <span className="text-xs text-muted-foreground">
-                          {turnModel
-                            ? `Running on ${modelName(turnModel)} · picker sets next reply`
-                            : 'Picker sets the next reply'}
-                        </span>
-                      )}
-                    </div>
-                  )}
               </div>
             </div>
           )}

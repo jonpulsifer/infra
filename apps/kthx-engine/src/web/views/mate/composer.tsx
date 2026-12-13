@@ -40,7 +40,7 @@ export function Composer({
   prefill,
   variant = 'docked',
   rows,
-  toolbarLeft,
+  modelPicker,
   toolbarRight,
   inputRef,
   running,
@@ -60,7 +60,7 @@ export function Composer({
   readonly prefill?: string | null;
   readonly variant?: 'docked' | 'hero';
   readonly rows?: number;
-  readonly toolbarLeft?: ReactNode;
+  readonly modelPicker?: ReactNode;
   readonly toolbarRight?: ReactNode;
   readonly inputRef?: RefObject<HTMLTextAreaElement | null>;
   readonly running: boolean;
@@ -324,50 +324,50 @@ export function Composer({
               <Link2 aria-hidden="true" className="size-4" />
             </PromptInputButton>
           )}
-          {onSendKindChange && (
-            <div
-              role="group"
-              aria-label="Message mode"
-              className="relative ml-1 inline-flex items-center rounded-lg border border-border bg-muted p-0.5"
-            >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'pointer-events-none absolute left-0.5 size-8 rounded-md bg-background shadow-xs motion-safe:transition-transform',
-                  canDrive && sendKind === 'note' && 'translate-x-full',
-                )}
-              />
-              {canDrive && (
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  className="relative size-8"
-                  aria-label="Ask Crew"
-                  title="Ask Crew"
-                  aria-pressed={sendKind !== 'note'}
-                  onClick={() => onSendKindChange('prompt')}
+          {(onSendKindChange || modelPicker) && (
+            <div className="flex min-w-0 items-center gap-1">
+              {onSendKindChange && (
+                <div
+                  role="group"
+                  aria-label="Message mode"
+                  className="relative ml-1 inline-flex items-center rounded-lg border border-border bg-muted p-0.5"
                 >
-                  <Bot aria-hidden="true" />
-                </Button>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'pointer-events-none absolute left-0.5 size-8 rounded-md bg-background shadow-xs motion-safe:transition-transform',
+                      canDrive && sendKind === 'note' && 'translate-x-full',
+                    )}
+                  />
+                  {canDrive && (
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      className="relative size-8"
+                      aria-label="Ask Crew"
+                      title="Ask Crew"
+                      aria-pressed={sendKind !== 'note'}
+                      onClick={() => onSendKindChange('prompt')}
+                    >
+                      <Bot aria-hidden="true" />
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    className="relative size-8"
+                    aria-label="Post human note"
+                    title="Post human note"
+                    aria-pressed={sendKind === 'note'}
+                    onClick={() => onSendKindChange('note')}
+                  >
+                    <House aria-hidden="true" />
+                  </Button>
+                </div>
               )}
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                className="relative size-8"
-                aria-label="Post human note"
-                title="Post human note"
-                aria-pressed={sendKind === 'note'}
-                onClick={() => onSendKindChange('note')}
-              >
-                <House aria-hidden="true" />
-              </Button>
-            </div>
-          )}
-          {toolbarLeft && (
-            <div className="flex min-w-0 flex-wrap items-center gap-1 max-sm:order-first max-sm:w-full max-sm:border-b max-sm:border-border max-sm:pb-1 sm:contents">
-              {toolbarLeft}
+              {modelPicker}
             </div>
           )}
         </PromptInputTools>
