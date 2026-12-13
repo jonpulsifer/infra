@@ -27,4 +27,4 @@ Reach it at `speechpi2.lolwtf.ca` as `pi`. `terraform/network/unifi/folly/client
 
 ## Quirks
 
-- `apps/speechpi2/` holds a fallback soundboard and unit. It speaks by default. Add local WAV arguments to `ExecStart` to play clips. The running copy stays on the original card.
+- The [AIY Board API](https://github.com/homelab-ng/aiyprojects-raspbian/blob/aiyprojects/src/aiy/board.py) and [button and LED example](https://github.com/homelab-ng/aiyprojects-raspbian/blob/aiyprojects/src/examples/button_led.py) show the hardware controls. Keep the original card for the off-git soundboard and clips.
