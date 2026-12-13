@@ -16,6 +16,10 @@ Reads and writes open only regular files. Each call opens its path without block
 
 `writeFiles` writes credential files. It writes each file to a new temp file beside its path, sets its `mode` whatever the umask, syncs it, and renames it over the path, so a symlink there is replaced and not followed. Missing parents get `dirMode`, 0700 by default, and existing ones keep their mode. Empty content leaves an empty file. Files are written in order: a failure names its path, and the files before it stay written. The call is one request, so `maxRequestBytes` bounds it.
 
+## Preview
+
+`previewRequest` sends one HTTP request to the sandbox dev server on `127.0.0.1:8787`. It accepts a relative path, a method, and optional text and content type. It does not follow redirects or pass through caller headers. It returns status, content type, and up to 64 KiB of response text, with a five-second deadline. It is an internal daemon call, not a browser route.
+
 ## Develop
 
 ```bash
