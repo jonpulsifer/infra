@@ -1,4 +1,6 @@
 import {
+  Archive,
+  ArchiveRestore,
   GitFork,
   Globe,
   Hash,
@@ -47,6 +49,7 @@ import { groupModels } from './lib/models.ts';
 import {
   publishMateMe,
   publishMateThreads,
+  updateMateThreadArchive,
   upsertMateThread,
   useSessionSnapshot,
 } from './lib/sessions-store.ts';
@@ -378,6 +381,10 @@ function MateWorkspace({
   const turnModel = runningModel(view);
   const liveSandbox =
     view.sandbox !== undefined ? view.sandbox : (current?.sandbox ?? null);
+  const workerMetricsUrl =
+    view.workerMetricsUrl !== undefined
+      ? view.workerMetricsUrl
+      : current?.workerMetricsUrl;
   const newestFirst = useMemo(
     () => [...view.messages].reverse(),
     [view.messages],
@@ -532,6 +539,25 @@ function MateWorkspace({
     ],
   );
 
+  const [archiving, setArchiving] = useState(false);
+  const archiveSession = async (thread: Thread) => {
+    setArchiving(true);
+    try {
+      const updated = await api.patchThread(thread.id, {
+        archived: !thread.archived,
+      });
+      updateMateThreadArchive(thread.id, updated.archived ?? false);
+    } catch (error) {
+      showFlash(
+        error instanceof Error
+          ? error.message
+          : 'Could not update the session archive.',
+      );
+    } finally {
+      setArchiving(false);
+    }
+  };
+
   const handleFork = useCallback(async () => {
     if (!current || sending) return;
     setSending(true);
@@ -675,7 +701,19 @@ function MateWorkspace({
               {liveSandbox && (
                 <Badge tone={running ? 'warning' : 'idle'}>
                   <Server aria-hidden="true" className="size-3" />
-                  {liveSandbox}
+                  {workerMetricsUrl?.startsWith('https://') ? (
+                    <a
+                      href={workerMetricsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Open pod metrics in Grafana"
+                      className="underline underline-offset-2"
+                    >
+                      {liveSandbox}
+                    </a>
+                  ) : (
+                    liveSandbox
+                  )}
                 </Badge>
               )}
               {current.visibility === 'space' && current.spaceId && (
@@ -742,6 +780,23 @@ function MateWorkspace({
                 >
                   <Phone aria-hidden="true" className="size-3.5" />
                   Call
+                </Button>
+              )}
+
+              {!current.source && current.role === 'owner' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={archiving}
+                  onClick={() => void archiveSession(current)}
+                >
+                  {current.archived ? (
+                    <ArchiveRestore aria-hidden="true" />
+                  ) : (
+                    <Archive aria-hidden="true" />
+                  )}
+                  {current.archived ? 'Restore session' : 'Archive session'}
                 </Button>
               )}
 

@@ -442,11 +442,28 @@ function AssistantTurn({
   readonly artifacts?: readonly Artifact[];
   readonly onOpenArtifact?: (site: string) => void;
 }) {
+  const sandbox = tools.find((tool) => tool.id === 'sandbox');
+  const sandboxStatus = sandbox ? toolStatus(sandbox, status !== null) : null;
   return (
     <AIMessage from="assistant" className="relative max-w-3xl flex-col sm:pl-9">
       <Octopus className="absolute left-0 top-0 hidden size-6 sm:block" />
+      {sandbox && (
+        <section aria-label="Infrastructure" className="w-full">
+          <Checkpoint>
+            <CheckpointIcon>
+              {sandboxStatus === 'Running' ? (
+                <Spinner />
+              ) : (
+                <Server aria-hidden="true" />
+              )}
+            </CheckpointIcon>
+            <span>{checkpointText(sandbox.title)}</span>
+            {sandboxStatus !== 'Done' && <span>{sandboxStatus}</span>}
+          </Checkpoint>
+        </section>
+      )}
       <AgentActivity
-        tools={tools}
+        tools={tools.filter((tool) => tool.id !== 'sandbox')}
         steps={steps}
         text={text}
         live={status !== null}

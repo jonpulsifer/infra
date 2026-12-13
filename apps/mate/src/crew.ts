@@ -476,8 +476,17 @@ export class Crew {
         });
         streams.message(threadKey(ref), message);
       },
-      onSandbox: (key, name) => {
-        streams.setSandbox(key, name);
+      onSandbox: (key, name, pod) => {
+        const dashboard = config.web.workerDashboardUrl;
+        const url = pod && dashboard ? new URL(dashboard) : null;
+        if (url && pod) {
+          url.searchParams.set(
+            'var-namespace',
+            sandbox.namespace ?? kube.namespace,
+          );
+          url.searchParams.set('var-pod', pod);
+        }
+        streams.setSandbox(key, name, url?.href ?? null);
       },
       log,
       clock,

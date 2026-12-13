@@ -166,10 +166,12 @@ export type ThreadView = {
   automationId?: string;
   model?: string | null;
   sandbox?: string | null;
+  workerMetricsUrl?: string | null;
   state: 'idle' | 'queued' | 'running' | 'closed';
   turns?: number;
   updatedAt: string;
   source?: 'slack' | 'discord';
+  archived?: boolean;
   visibility?: ThreadVisibility;
   spaceId?: SpaceId | null;
   ownerId?: string | null;
@@ -204,6 +206,7 @@ const Create = Post.extend({
 });
 
 const ThreadPatchBody = z.strictObject({
+  archived: z.boolean().optional(),
   visibility: z.enum(['private', 'household', 'space']).optional(),
   spaceId: z.enum(['ops', 'household']).nullable().optional(),
 });
@@ -1181,7 +1184,7 @@ export class WebApi {
   ): ThreadView {
     const callPeers = this.deps.webCalls?.peersFor(row.ref.thread) ?? [];
     const streams = this.deps.streams ?? this.deps.channel.streams;
-    const sandbox = streams.sandboxOf(row.key) ?? row.sandbox ?? null;
+    const sandbox = streams.sandboxOf(row.key, row.sandbox ?? null);
     return {
       id: row.ref.thread,
       title:
@@ -1195,13 +1198,16 @@ export class WebApi {
       profile: row.profile,
       ...(row.automationId ? { automationId: row.automationId } : {}),
       model: row.model ?? this.deps.modelFor?.(row.profile) ?? null,
-      ...(sandbox ? { sandbox } : {}),
+      ...(sandbox
+        ? { sandbox, workerMetricsUrl: streams.workerMetricsOf(row.key) }
+        : {}),
       state: viewState(this.deps.threads.stateOf(row.key), row),
       turns: row.turns,
       updatedAt: new Date(row.updatedAt).toISOString(),
       ...(access?.canDrive !== undefined ? { canDrive: access.canDrive } : {}),
       ...(row.ref.channel === 'web'
         ? {
+            archived: row.archived ?? false,
             visibility: row.visibility ?? 'private',
             spaceId: row.spaceId ?? null,
             ownerId: row.person,
@@ -1660,9 +1666,11 @@ export class WebApi {
     if (this.stopped) throw new Refusal(503, 'Crew is restarting');
     const isAdmin = this.deps.admin?.isAdmin(person) ?? false;
     if (access.role !== 'owner' && !isAdmin) {
-      throw new Refusal(403, 'only the thread owner can change sharing');
+      throw new Refusal(403, 'only the thread owner can update this session');
     }
     const patch = await this.body(request, ThreadPatchBody);
+    const sharing =
+      patch.visibility !== undefined || patch.spaceId !== undefined;
     const nextVis =
       patch.visibility ??
       (patch.spaceId ? 'space' : (access.row.visibility ?? 'private'));
@@ -1670,12 +1678,12 @@ export class WebApi {
       nextVis === 'space'
         ? (patch.spaceId ?? access.row.spaceId ?? null)
         : null;
-    if (nextVis === 'space' && !nextSpace) {
+    if (sharing && nextVis === 'space' && !nextSpace) {
       throw new Refusal(400, 'spaceId is required for space visibility');
     }
     await this.deps.rows.patch(access.row.key, {
-      visibility: nextVis,
-      spaceId: nextSpace,
+      ...(sharing ? { visibility: nextVis, spaceId: nextSpace } : {}),
+      ...(patch.archived !== undefined ? { archived: patch.archived } : {}),
     });
     const updated = await this.deps.rows.get(access.row.key);
     if (!updated) throw new Refusal(404, 'no such thread');
@@ -2066,9 +2074,13 @@ export class WebApi {
           }
         }
         const isBusy = busy(this.deps.threads, row.key);
-        const sandbox = streams.sandboxOf(row.key) ?? row.sandbox ?? null;
+        const sandbox = streams.sandboxOf(row.key, row.sandbox ?? null);
         const stateData = sandbox
-          ? { busy: isBusy, sandbox }
+          ? {
+              busy: isBusy,
+              sandbox,
+              workerMetricsUrl: streams.workerMetricsOf(row.key),
+            }
           : { busy: isBusy };
         write(`event: state\ndata: ${JSON.stringify(stateData)}\n\n`);
         if (header === null) {

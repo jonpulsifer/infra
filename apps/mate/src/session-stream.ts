@@ -126,6 +126,7 @@ export interface SessionStreamsDeps {
 export class SessionStreams {
   private readonly buses = new Map<string, Held>();
   private readonly live = new Map<string, MutableSnapshot>();
+  private readonly workerMetrics = new Map<string, string>();
   private readonly sandboxes = new Map<string, string | null>();
   private readonly lastBusy = new Map<string, boolean>();
   private busyCheck: (key: string) => boolean;
@@ -172,11 +173,22 @@ export class SessionStreams {
     };
   }
 
-  sandboxOf(key: string): string | null {
-    return this.sandboxes.get(key) ?? null;
+  sandboxOf(key: string, fallback: string | null = null): string | null {
+    const name = this.sandboxes.get(key);
+    return name === undefined ? fallback : name;
   }
 
-  setSandbox(key: string, name: string | null): void {
+  workerMetricsOf(key: string): string | null {
+    return this.workerMetrics.get(key) ?? null;
+  }
+
+  setSandbox(
+    key: string,
+    name: string | null,
+    workerMetricsUrl: string | null = null,
+  ): void {
+    if (workerMetricsUrl) this.workerMetrics.set(key, workerMetricsUrl);
+    else this.workerMetrics.delete(key);
     this.sandboxes.set(key, name);
     if (this.holds(key)) {
       const busy = this.busyCheck(key);
@@ -184,6 +196,7 @@ export class SessionStreams {
       this.bus(key).emitLive('state', {
         busy,
         sandbox: name,
+        workerMetricsUrl,
       });
     }
   }

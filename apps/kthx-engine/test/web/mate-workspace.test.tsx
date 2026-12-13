@@ -691,6 +691,11 @@ test('shows actions and progress in order with readable live outcomes', () => {
                 afterSteps: 2,
               },
               {
+                id: 'sandbox',
+                title: 'Waiting for the sandbox',
+                state: 'in_progress',
+              },
+              {
                 id: '3',
                 title: '$ gh run watch 42',
                 state: 'in_progress',
@@ -742,6 +747,11 @@ test('shows actions and progress in order with readable live outcomes', () => {
   ]) {
     expect(normal).toContain(`>${status}</span>`);
   }
+  expect(normal).toMatch(
+    /aria-label="Infrastructure".*Waiting for the sandbox.*Agent activity/s,
+  );
+  expect(normal).toContain('1 running');
+  expect(normal).not.toContain('2 running');
   expect(normal).not.toContain('gh run watch 42');
   expect(normal).not.toContain('Check its effects before retrying.');
   expect(render(true)).toContain('Check its effects before retrying.');
@@ -924,9 +934,25 @@ test('streams Discord sessions over SSE with sandbox badge, allows stop, and pre
     );
     expect(host.textContent).toContain('Discord');
     expect(host.textContent).toContain('sb-discord-1');
+    const metricsLink = (node: typeof host): typeof host | null => {
+      if (node.getAttribute?.('title') === 'Open pod metrics in Grafana')
+        return node;
+      for (const child of node.childNodes) {
+        const match = metricsLink(child as typeof host);
+        if (match) return match;
+      }
+      return null;
+    };
+    expect(metricsLink(host)).toBeNull();
+    const workerMetricsUrl =
+      'https://grafana.example/d/pod?var-namespace=mate&var-pod=worker-2';
 
     await act(async () => {
-      sourceInstance?.emit('state', { busy: true, sandbox: 'sb-discord-2' });
+      sourceInstance?.emit('state', {
+        busy: true,
+        sandbox: 'sb-discord-2',
+        workerMetricsUrl,
+      });
       sourceInstance?.emit('working', {});
       sourceInstance?.emit('tool', {
         id: 't1',
@@ -940,6 +966,9 @@ test('streams Discord sessions over SSE with sandbox badge, allows stop, and pre
     });
 
     expect(host.textContent).toContain('sb-discord-2');
+    const link = metricsLink(host);
+    expect(link?.textContent).toBe('sb-discord-2');
+    expect(link?.getAttribute('href')).toBe(workerMetricsUrl);
     expect(host.textContent).toContain('Checking pods');
     expect(host.textContent).toContain('kubectl get pods');
 

@@ -651,6 +651,30 @@ describe('threads', () => {
     expect(r.metrics.webMessages).toEqual([{ person: 'jo', kind: 'thread' }]);
   });
 
+  test('an owner can archive and restore a shared web session without changing access or history', async () => {
+    const r = await rig();
+    const thread = await opened(r, 'keep this history');
+    const path = `/api/threads/${thread.id}`;
+    const patch = (body: object, login = JO) =>
+      r.call(path, { method: 'PATCH', body, login });
+    expect((await patch({ visibility: 'household' })).status).toBe(200);
+    expect((await patch({ archived: true }, KID)).status).toBe(403);
+    expect(await (await patch({ archived: true })).json()).toMatchObject({
+      thread: { archived: true, visibility: 'household', state: 'idle' },
+    });
+    expect(await (await r.call('/api/threads?scope=web')).json()).toMatchObject(
+      {
+        threads: [{ id: thread.id, archived: true }],
+      },
+    );
+    expect((await messagesOf(r, thread.id)).map((m) => m.text)).toContain(
+      'keep this history',
+    );
+    expect(await (await patch({ archived: false })).json()).toMatchObject({
+      thread: { archived: false, visibility: 'household' },
+    });
+  });
+
   test("lists a person's own threads, newest first, and never another's", async () => {
     const r = await rig();
     const first = await opened(r, 'first');
@@ -1515,7 +1539,8 @@ describe('platform threads', () => {
       },
     });
     await r.rows.open(ref, 'operator', 'jo');
-    r.streams.setSandbox(key, 'sb-live-1');
+    const workerMetricsUrl = 'https://grafana.example/d/pod?var-pod=worker-1';
+    r.streams.setSandbox(key, 'sb-live-1', workerMetricsUrl);
     r.streams.working(key);
     r.streams.tool(key, { id: 'c1', title: '$ ls', state: 'in_progress' });
     r.streams.step(key, 'Model: openai-codex/gpt-6-sol');
@@ -1525,7 +1550,11 @@ describe('platform threads', () => {
     expect(res.status).toBe(200);
     const events = await readEvents(res, 5);
     expect(events).toEqual([
-      { id: null, event: 'state', data: { busy: false, sandbox: 'sb-live-1' } },
+      {
+        id: null,
+        event: 'state',
+        data: { busy: false, sandbox: 'sb-live-1', workerMetricsUrl },
+      },
       { id: null, event: 'working', data: {} },
       {
         id: null,

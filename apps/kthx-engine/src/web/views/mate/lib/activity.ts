@@ -1,7 +1,6 @@
 import type { ToolCall } from './types.ts';
 
 function action(tool: ToolCall): string {
-  if (tool.id === 'sandbox') return checkpointText(tool.title);
   if (tool.title === 'wake') return 'Request a follow-up';
   const command = tool.title
     .replace(/^\$\s*(?:cd \/workspace\s*&&\s*)?/, '')
