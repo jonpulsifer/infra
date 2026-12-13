@@ -302,7 +302,7 @@ function Run({ view, reply }: { view: ThreadView; reply?: Message }) {
       </CollapsibleTrigger>
       <CollapsibleContent className="px-3 pb-3">
         <ActivityDetails
-          {...turnActivity(tools, turn.steps, turn.text, live)}
+          {...turnActivity(tools, turn.steps, turn.text)}
           live={live}
         />
       </CollapsibleContent>

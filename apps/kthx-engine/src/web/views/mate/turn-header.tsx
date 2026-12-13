@@ -1,9 +1,9 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
+  Activity,
   ArrowRightLeft,
   ArrowUpRight,
   Brain,
-  ChartNoAxesCombined,
   ChevronDown,
   CircleAlert,
   MoonStar,
@@ -64,7 +64,7 @@ export function WorkerDetails({
           className={expanded ? 'col-span-2 mt-1' : undefined}
         >
           <a href={metrics} target="_blank" rel="noopener noreferrer">
-            <ChartNoAxesCombined aria-hidden="true" /> Grafana{' '}
+            <Activity aria-hidden="true" /> Grafana{' '}
             <ArrowUpRight aria-hidden="true" />
           </a>
         </Button>

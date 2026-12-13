@@ -1,12 +1,11 @@
 import {
+  Activity,
   Brain,
   Check,
   CircleAlert,
-  CircleDot,
   Clock,
   Copy,
   ExternalLink,
-  ListTree,
   PanelRightOpen,
   Server,
   Sparkles,
@@ -43,7 +42,7 @@ import {
   SourcesTrigger,
 } from '../../ui/ai-elements/sources.tsx';
 import { Alert, AlertDescription } from '../../ui/alert.tsx';
-import { Badge } from '../../ui/badge.tsx';
+import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { CodeBlock, CodeBlockContent } from '../../ui/code-block.tsx';
 import {
@@ -65,7 +64,9 @@ import {
 } from '../../ui/trace.tsx';
 import { cn } from '../../ui/utils.ts';
 import {
+  activityTitle,
   checkpointText,
+  completedAction,
   idleCheckpoint,
   lifecycleSection,
   toolStatus,
@@ -108,17 +109,8 @@ function TurnPulse({ label }: { label: string }) {
 
 function TurnProgress({ status, text, steps, tools }: LiveTurn) {
   if (status && !/^(working|thinking)(…|\.\.\.)?$/i.test(status)) {
-    const mirrors = tools.filter((tool) => status === `${tool.title}…`);
-    if (!mirrors.length) return <TurnPulse label={status} />;
-    const running = mirrors.find((tool) => tool.state === 'in_progress');
-    if (!running || running.id === 'sandbox') return null;
-    return (
-      <div
-        role="status"
-        className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]"
-      >
-        {running.title}
-      </div>
+    return tools.some((tool) => status === `${tool.title}…`) ? null : (
+      <TurnPulse label={status} />
     );
   }
   if (tools.some((tool) => tool.state === 'in_progress')) return null;
@@ -147,6 +139,7 @@ function ToolActivity({
   if (!first) return null;
   const status = toolStatus(first, live);
   const grouped = calls.length > 1;
+  const summary = status === 'Done' && completedAction(action, calls.length);
   const hasDetails = grouped || first.title !== action || first.diagnostic;
   const line = (
     <TraceLine
@@ -169,12 +162,14 @@ function ToolActivity({
         )}
       </TraceIcon>
       <TraceTitle className="whitespace-normal [overflow-wrap:anywhere]">
-        {action}
+        {summary || action}
       </TraceTitle>
-      <TraceDescription>
-        {grouped ? `${calls.length} calls · ` : ''}
-        {status}
-      </TraceDescription>
+      {!summary && (
+        <TraceDescription>
+          {grouped ? `${calls.length} calls · ` : ''}
+          {status}
+        </TraceDescription>
+      )}
     </TraceLine>
   );
   if (!hasDetails) return line;
@@ -189,7 +184,7 @@ function ToolActivity({
                 <CodeBlockContent wrap>{call.title}</CodeBlockContent>
               </CodeBlock>
             ) : (
-              call.title !== action && (
+              (grouped || call.title !== action) && (
                 <p className="font-mono text-xs [overflow-wrap:anywhere]">
                   {call.title}
                 </p>
@@ -225,16 +220,24 @@ function AgentActivity({
   );
   return (
     <Trace>
-      <TraceCollapsible defaultOpen={live || needsAttention}>
+      <TraceCollapsible
+        key={String(needsAttention)}
+        defaultOpen={needsAttention}
+      >
         <TraceCollapsibleTrigger>
           <TraceLine
             status={live ? 'running' : needsAttention ? 'error' : undefined}
             className="flex-wrap"
           >
             <TraceIcon>
-              <ListTree />
+              {counts.has('Running') ? <InkWave /> : <Activity />}
             </TraceIcon>
-            <TraceTitle>Agent activity</TraceTitle>
+            <TraceTitle
+              aria-live="polite"
+              className="line-clamp-2 whitespace-normal [overflow-wrap:anywhere]"
+            >
+              {activityTitle(entries, live)}
+            </TraceTitle>
             {(
               [
                 ['Done', 'done', 'success'],
@@ -244,6 +247,13 @@ function AgentActivity({
                 ['Outcome unknown', 'unknown', 'warning'],
               ] as const
             ).map(([status, label, tone]) => {
+              if (
+                status === 'Done' &&
+                !counts.has('Running') &&
+                !needsAttention &&
+                tools.length > 1
+              )
+                return null;
               const count = counts.get(status);
               return count ? (
                 <Badge key={status} tone={tone}>
@@ -279,7 +289,7 @@ export function ActivityDetails({
             className={live ? 'motion-safe:animate-rise' : undefined}
           >
             <TraceIcon>
-              <CircleDot />
+              <Dot hollow />
             </TraceIcon>
             <TraceTitle className="whitespace-normal text-foreground [overflow-wrap:anywhere]">
               {entry.text}
@@ -520,7 +530,7 @@ function AssistantTurn({
   const outcome = live ? null : turn.outcome;
   const sandbox = tools.find((tool) => tool.id === 'sandbox');
   const actions = tools.filter((tool) => tool.id !== 'sandbox');
-  const { entries, models } = turnActivity(actions, steps, text, live);
+  const { entries, models } = turnActivity(actions, steps, text);
   return (
     <AIMessage
       from="assistant"
