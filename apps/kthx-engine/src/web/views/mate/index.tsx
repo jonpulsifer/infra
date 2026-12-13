@@ -10,6 +10,7 @@ import {
   PanelRight,
   PauseCircle,
   Phone,
+  RefreshCw,
   SlidersHorizontal,
   User,
   Users,
@@ -32,6 +33,7 @@ import { Roflcopter } from '../../components/roflcopter.tsx';
 import { SessionDot, UsageDot } from '../../components/status.tsx';
 import { Wordmark } from '../../components/wordmark.tsx';
 import { usePoll } from '../../poll.ts';
+import { Checkpoint } from '../../ui/ai-elements/checkpoint.tsx';
 import {
   Conversation,
   ConversationContent,
@@ -734,6 +736,25 @@ function MateWorkspace({
       ? `ask:${initialAsk}`
       : 'new';
 
+  const dismissFlash = (
+    <button
+      type="button"
+      aria-label="Dismiss error"
+      onClick={() => setFlash(null)}
+      className="text-destructive hover:opacity-80"
+    >
+      <X aria-hidden="true" className="size-3.5" />
+    </button>
+  );
+  const restartNotice =
+    flash === 'Crew is restarting' &&
+    !(current && mobile && mobilePane === 'workbench') ? (
+      <Checkpoint role="alert" className="text-destructive">
+        <RefreshCw aria-hidden="true" className="size-4" />
+        <span className="text-sm font-medium">{flash}</span>
+        {dismissFlash}
+      </Checkpoint>
+    ) : null;
   const firstName = me.person.name.trim().split(/\s+/)[0] || me.person.name;
   const usage = {
     turnsToday: me.turnsToday,
@@ -1017,7 +1038,7 @@ function MateWorkspace({
           </div>
         )}
 
-        {flash && (
+        {flash && !restartNotice && (
           <Alert
             variant="destructive"
             className="flex shrink-0 items-center justify-between gap-2 rounded-none border-x-0 border-t-0 px-4 py-2"
@@ -1025,14 +1046,7 @@ function MateWorkspace({
             <AlertDescription className="col-start-1 text-destructive">
               {flash}
             </AlertDescription>
-            <button
-              type="button"
-              aria-label="Dismiss error"
-              onClick={() => setFlash(null)}
-              className="text-destructive hover:opacity-80"
-            >
-              <X aria-hidden="true" className="size-3.5" />
-            </button>
+            {dismissFlash}
           </Alert>
         )}
 
@@ -1200,6 +1214,7 @@ function MateWorkspace({
                       </div>
                     ) : null}
                   </div>
+                  {restartNotice}
                   <Composer
                     variant="hero"
                     drafts={drafts}
@@ -1309,6 +1324,11 @@ function MateWorkspace({
                       setMobilePane('workbench');
                     }}
                   />
+                  {restartNotice && (
+                    <ConversationItem messageId="crew-restart">
+                      {restartNotice}
+                    </ConversationItem>
+                  )}
                 </ConversationContent>
                 <ConversationScrollButton />
               </Conversation>
