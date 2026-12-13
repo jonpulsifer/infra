@@ -358,6 +358,8 @@ describe('the app list shows a placement no deploy has reached (§18)', () => {
 
     expect(byId.get(app.id)?.target).toBe('kubernetes (awaiting first deploy)');
     expect(byId.get(app.id)?.vessel).toBe(from.vesselName);
+    expect(byId.get(app.id)?.placedVesselIds).toEqual([from.target.vesselId]);
+    expect(byId.get(bare!.id)?.placedVesselIds).toEqual([]);
 
     expect(byId.get(bare!.id)?.target).toBe('none');
     expect(byId.get(bare!.id)?.vessel).toBe('');

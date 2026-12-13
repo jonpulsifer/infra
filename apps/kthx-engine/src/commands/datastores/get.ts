@@ -46,6 +46,8 @@ export const getDatastore: Command<
       name: row.name,
       engine: row.engine,
       provenance: row.provenance,
+      requestedStorageGiB: row.requestedStorageGiB,
+      clusterLocal: row.vessel.kind === 'cluster',
       attachedTo: row.app === null ? null : row.app.name,
       target: datastoreVesselLabel(row.vessel),
       vesselId: row.vesselId,

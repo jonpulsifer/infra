@@ -588,6 +588,8 @@ describe('listDatastores', () => {
     expect(attached?.attachedTo).toBe(app.name);
     expect(attached?.appId).toBe(app.id);
     expect(attached?.vesselId).toBe(target.vesselId);
+    expect(attached?.requestedStorageGiB).toBe(10);
+    expect(attached?.clusterLocal).toBeTrue();
     expect(attached?.target).toBe(targetRowLabel(targetWithVessel!));
     expect(attached?.phase).toBe('PENDING');
     expect(attached?.provisioned).toBe(true);
@@ -598,6 +600,7 @@ describe('listDatastores', () => {
     );
     expect(unattached?.attachedTo).toBeNull();
     expect(unattached?.appId).toBeNull();
+    expect(unattached?.requestedStorageGiB).toBe(1);
   });
 
   test('never returns connection_ref, even for an external Datastore', async () => {
@@ -622,6 +625,7 @@ describe('listDatastores', () => {
     );
     expect(row).toBeDefined();
     expect(row).not.toHaveProperty('connectionRef');
+    expect(row?.requestedStorageGiB).toBeNull();
     expect(JSON.stringify(row)).not.toContain('secret://elsewhere/analytics');
   });
 
@@ -725,6 +729,7 @@ describe('getDatastore', () => {
     expect(JSON.parse(result.value.datastore.object ?? 'null')).toEqual(object);
     expect(result.value.datastore.objectError).toBeUndefined();
     expect(result.value.datastore.name).toBe('orders');
+    expect(result.value.datastore.requestedStorageGiB).toBe(10);
     expect(result.value.datastore.provisioned).toBeTrue();
     expect(result.value.datastore).not.toHaveProperty('connectionRef');
   });
@@ -747,6 +752,7 @@ describe('getDatastore', () => {
       'connect ECONNREFUSED 10.0.0.1:6443',
     );
     expect(result.value.datastore.name).toBe('orders');
+    expect(result.value.datastore.requestedStorageGiB).toBe(10);
   });
 
   test('a row with no handle is never asked about', async () => {
