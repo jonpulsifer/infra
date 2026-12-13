@@ -20,8 +20,8 @@ radiopi0 is a Raspberry Pi Zero W on folly's [Anchor network](../platform/networ
 
 ## What it runs
 
-- `cloudevents.service` runs `/usr/local/bin/cloudevents-receiver`, a Flask program that drives the LEDs on `dev.pulsifer.radio.request`. The program and unit are outside git.
-- `node_exporter.service` runs, but `clusters/folly/monitoring/local-node-exporters.yaml` has no target for it.
+- `cloudevents.service` runs `/usr/local/bin/cloudevents-receiver`. It accepts `POST /` on TCP port 3000 and drives the LEDs on `dev.pulsifer.radio.request`. The program and unit are outside git.
+- `node_exporter.service` listens on TCP port 9100. `clusters/folly/monitoring/local-node-exporters.yaml` has no target for it.
 
 ## Reach
 
