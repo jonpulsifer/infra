@@ -8,6 +8,7 @@ import {
   Headphones,
   Mic,
   PanelRight,
+  PauseCircle,
   Phone,
   SlidersHorizontal,
   User,
@@ -64,8 +65,11 @@ import type {
   DiscordVoice,
   Me,
   PresenceState,
+  SandboxState,
+  SnapshotEvent,
   SpaceId,
   Thread,
+  ThreadSnapshot,
   UploadImage,
 } from './lib/types.ts';
 import { useThreadView } from './lib/useThreadView.ts';
@@ -250,6 +254,8 @@ function MateWorkspace({
     voice: null,
   });
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [snapshots, setSnapshots] = useState<ThreadSnapshot[]>([]);
+  const [suspending, setSuspending] = useState(false);
   const [selectedSite, setSelectedSite] = useState<string | null>(initialSite);
   const [workbench, setWorkbench] = useState<WorkbenchTab | 'auto' | null>(
     null,
@@ -368,8 +374,25 @@ function MateWorkspace({
     }
   }, []);
 
+  const handleSnapshotEvent = useCallback(
+    (event: SnapshotEvent) => {
+      setSnapshots((prev) => {
+        if (event.action === 'deleted') {
+          return prev.filter((item) => item.id !== event.snapshotId);
+        }
+        return [
+          event.snapshot,
+          ...prev.filter((item) => item.id !== event.snapshot.id),
+        ];
+      });
+      void refreshThreads();
+    },
+    [refreshThreads],
+  );
+
   useEffect(() => {
     setArtifacts([]);
+    setSnapshots([]);
     setWorkbench(null);
     setMobilePane('chat');
     if (!current) {
@@ -395,10 +418,20 @@ function MateWorkspace({
       .catch(() => {
         if (!cancelled) setArtifacts([]);
       });
+    if (!current.source) {
+      void api
+        .snapshots(current.id)
+        .then((list) => {
+          if (!cancelled) setSnapshots(list);
+        })
+        .catch(() => {
+          if (!cancelled) setSnapshots([]);
+        });
+    }
     return () => {
       cancelled = true;
     };
-  }, [current?.id]);
+  }, [current?.id, current?.source]);
 
   useEffect(() => {
     setPresence({ participants: [], typing: [] });
@@ -414,6 +447,7 @@ function MateWorkspace({
     () => void refreshThreads(),
     handleArtifactEvent,
     setPresence,
+    handleSnapshotEvent,
   );
   const running = isRunning(view);
   const turnModel = runningModel(view);
@@ -424,6 +458,14 @@ function MateWorkspace({
           workerMetricsUrl: current?.workerMetricsUrl,
         }
       : { sandbox: view.sandbox, workerMetricsUrl: view.workerMetricsUrl };
+  const sandboxState: SandboxState =
+    view.sandboxState ??
+    current?.sandboxState ??
+    (worker.sandbox ? 'active' : 'none');
+  const activeSnapshotId =
+    view.activeSnapshotId !== undefined
+      ? view.activeSnapshotId
+      : (current?.activeSnapshotId ?? null);
   const navigatorRef = useRef<ReturnType<typeof useMessageScroller>>(null);
   function jumpToMessage(id: string) {
     setMobilePane('chat');
@@ -749,6 +791,12 @@ function MateWorkspace({
                   Household
                 </Badge>
               )}
+              {!current.source && sandboxState === 'suspended' && (
+                <Badge tone="warning">Suspended</Badge>
+              )}
+              {!current.source && sandboxState === 'snapshotted' && (
+                <Badge tone="accent">Snapshotted</Badge>
+              )}
               {presence.participants.length > 1 && (
                 <div
                   role="group"
@@ -860,6 +908,34 @@ function MateWorkspace({
                   {current.archived ? 'Restore session' : 'Archive session'}
                 </Button>
               )}
+
+              {!current.source &&
+                current.canDrive !== false &&
+                sandboxState === 'active' && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={running || suspending}
+                    onClick={() => {
+                      setSuspending(true);
+                      void api
+                        .suspendSandbox(current.id)
+                        .then(() => refreshThreads())
+                        .catch((err) => {
+                          setFlash(
+                            err instanceof Error
+                              ? err.message
+                              : 'Could not suspend worker.',
+                          );
+                        })
+                        .finally(() => setSuspending(false));
+                    }}
+                  >
+                    <PauseCircle aria-hidden="true" className="size-3.5" />
+                    {suspending ? 'Suspending…' : 'Suspend'}
+                  </Button>
+                )}
 
               {!current.source && (
                 <Button
@@ -1388,10 +1464,45 @@ function MateWorkspace({
                   onSelectTab={setWorkbench}
                   context={
                     <SessionContext
-                      thread={{ ...current, ...worker }}
+                      thread={{
+                        ...current,
+                        ...worker,
+                        sandboxState,
+                        activeSnapshotId,
+                      }}
                       view={view}
                       version={version}
                       artifacts={artifacts}
+                      snapshots={snapshots}
+                      onSuspend={async () => {
+                        await api.suspendSandbox(current.id);
+                        await refreshThreads();
+                      }}
+                      onCaptureSnapshot={async (label) => {
+                        const created = await api.createSnapshot(
+                          current.id,
+                          label,
+                        );
+                        setSnapshots((prev) => [
+                          created,
+                          ...prev.filter((item) => item.id !== created.id),
+                        ]);
+                      }}
+                      onRestoreSnapshot={async (snapshotId) => {
+                        const result = await api.restoreSnapshot(
+                          current.id,
+                          snapshotId,
+                        );
+                        upsertMateThread(result.thread);
+                        await refreshThreads();
+                      }}
+                      onDeleteSnapshot={async (snapshotId) => {
+                        await api.deleteSnapshot(current.id, snapshotId);
+                        setSnapshots((prev) =>
+                          prev.filter((item) => item.id !== snapshotId),
+                        );
+                        await refreshThreads();
+                      }}
                       onPreview={(site) => {
                         setSelectedSite(site);
                         setWorkbench('preview');

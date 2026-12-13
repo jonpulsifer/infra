@@ -162,12 +162,16 @@ export function activityTitle(entries: ActivityEntry[], live: boolean) {
 
 export function idleCheckpoint(text: string) {
   const idle =
-    /^💤 (Sandbox released|Session paused) after (\d+) min idle$/.exec(text);
-  if (idle)
+    /^(?:💤 (Sandbox released|Sandbox suspended|Session paused)|💾 (Sandbox snapshotted to S3)) after (\d+) min idle$/.exec(
+      text,
+    );
+  if (idle) {
+    const label = idle[1] ?? idle[2] ?? '';
     return {
-      released: idle[1] === 'Sandbox released',
-      minutes: idle[2] ?? null,
+      released: label !== 'Session paused',
+      minutes: idle[3] ?? null,
     };
+  }
   if (text === '💤 closed for now — reply to pick this back up')
     return { released: false, minutes: null };
   if (/^💤 (worker|sandbox) closed — reply to pick this back up$/.test(text))

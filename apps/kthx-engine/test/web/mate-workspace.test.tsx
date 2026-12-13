@@ -1342,6 +1342,47 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
     expect(merged[0]?.steps).toEqual(['Model: gpt-5']);
     expect(merged[0]?.outcome).toBe('done');
 
+    const parsedSnap = parseEvent(
+      'snapshot',
+      JSON.stringify({
+        action: 'created',
+        snapshot: {
+          id: 'snap-1',
+          threadKey: 'web:t-1',
+          kind: 'checkpoint',
+          trigger: 'manual',
+          label: 'saved state',
+          sandboxName: 'crew-web-t-1',
+          sizeBytes: 4096,
+          sha256: 'aa'.repeat(32),
+          codec: 'tar.zst',
+          gitBranch: 'main',
+          gitSha: '1234567890abcdef',
+          gitDirty: true,
+          shapeKey: 'shape',
+          createdAt: '2026-01-01T00:00:00Z',
+          expiresAt: '2026-01-31T00:00:00Z',
+        },
+      }),
+    );
+    expect(parsedSnap?.type).toBe('snapshot');
+    const parsedState = parseEvent(
+      'state',
+      JSON.stringify({
+        busy: false,
+        sandbox: 'crew-web-t-1',
+        sandboxState: 'suspended',
+      }),
+    );
+    expect(parsedState).toEqual({
+      type: 'state',
+      busy: false,
+      sandbox: 'crew-web-t-1',
+      sandboxState: 'suspended',
+    });
+    const reducedState = reduce(emptyView(), parsedState!);
+    expect(reducedState.sandboxState).toBe('suspended');
+
     await act(async () => {
       root.unmount();
     });

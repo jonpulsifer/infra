@@ -28,8 +28,9 @@ import { cn } from '../../ui/utils.ts';
 import { toolStatus, turnActivity } from './lib/activity.ts';
 import { isRunning, runningModel, type ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
-import type { Artifact, Message, Thread } from './lib/types.ts';
+import type { Artifact, Message, Thread, ThreadSnapshot } from './lib/types.ts';
 import { ActivityDetails, messageExcerpt } from './messages.tsx';
+import { SnapshotSection } from './snapshot-panel.tsx';
 import { WorkerDetails } from './turn-header.tsx';
 
 const heading =
@@ -315,6 +316,11 @@ export function SessionContext({
   view,
   version,
   artifacts,
+  snapshots = [],
+  onSuspend,
+  onCaptureSnapshot,
+  onRestoreSnapshot,
+  onDeleteSnapshot,
   onPreview,
   onJump,
 }: {
@@ -322,6 +328,11 @@ export function SessionContext({
   view: ThreadView;
   version?: string | null;
   artifacts: readonly Artifact[];
+  snapshots?: readonly ThreadSnapshot[];
+  onSuspend?(): Promise<void>;
+  onCaptureSnapshot?(label: string | null): Promise<void>;
+  onRestoreSnapshot?(snapshotId: string): Promise<void>;
+  onDeleteSnapshot?(snapshotId: string): Promise<void>;
   onPreview: (site: string) => void;
   onJump: (id: string) => void;
 }) {
@@ -408,6 +419,17 @@ export function SessionContext({
         messages={messages}
         onPreview={onPreview}
       />
+      {!thread.source && (
+        <SnapshotSection
+          thread={thread}
+          snapshots={snapshots}
+          disabled={isRunning(view)}
+          onSuspend={onSuspend}
+          onCapture={onCaptureSnapshot}
+          onRestore={onRestoreSnapshot}
+          onDelete={onDeleteSnapshot}
+        />
+      )}
       <section className="space-y-2">
         <h3 className={heading}>
           <Cpu aria-hidden="true" />

@@ -3,6 +3,9 @@ import type {
   ArtifactVisibility,
   Message,
   PresenceState,
+  SandboxState,
+  SnapshotEvent,
+  ThreadSnapshot,
   ToolCall,
 } from './types.ts';
 
@@ -17,6 +20,7 @@ export const EVENT_TYPES = [
   'reset',
   'state',
   'artifact',
+  'snapshot',
   'presence',
 ] as const;
 
@@ -27,6 +31,8 @@ export type ThreadEvent =
       type: 'state';
       busy: boolean;
       sandbox?: string | null;
+      sandboxState?: SandboxState;
+      activeSnapshotId?: string | null;
       workerMetricsUrl?: string | null;
     }
   | { type: 'live'; text: string; status: string | null }
@@ -36,6 +42,7 @@ export type ThreadEvent =
   | { type: 'notice'; text: string | null }
   | { type: 'reset' }
   | { type: 'artifact'; artifact: ArtifactEvent }
+  | { type: 'snapshot'; snapshot: SnapshotEvent }
   | { type: 'presence'; presence: PresenceState };
 
 export type LiveTurn = {
@@ -52,6 +59,8 @@ export type ThreadView = {
   notice: string | null;
   stale: boolean;
   sandbox?: string | null;
+  sandboxState?: SandboxState;
+  activeSnapshotId?: string | null;
   workerMetricsUrl?: string | null;
 };
 
@@ -135,6 +144,12 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
             ...view,
             awaiting: view.turn === null,
             ...(event.sandbox !== undefined ? { sandbox: event.sandbox } : {}),
+            ...(event.sandboxState !== undefined
+              ? { sandboxState: event.sandboxState }
+              : {}),
+            ...(event.activeSnapshotId !== undefined
+              ? { activeSnapshotId: event.activeSnapshotId }
+              : {}),
             ...(event.workerMetricsUrl !== undefined
               ? { workerMetricsUrl: event.workerMetricsUrl }
               : {}),
@@ -144,6 +159,12 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
             turn: null,
             awaiting: false,
             ...(event.sandbox !== undefined ? { sandbox: event.sandbox } : {}),
+            ...(event.sandboxState !== undefined
+              ? { sandboxState: event.sandboxState }
+              : {}),
+            ...(event.activeSnapshotId !== undefined
+              ? { activeSnapshotId: event.activeSnapshotId }
+              : {}),
             ...(event.workerMetricsUrl !== undefined
               ? { workerMetricsUrl: event.workerMetricsUrl }
               : {}),
@@ -182,6 +203,7 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
     case 'reset':
       return { ...view, stale: true };
     case 'artifact':
+    case 'snapshot':
     case 'presence':
       return view;
   }
@@ -286,6 +308,16 @@ export function parseEvent(type: string, data: string): ThreadEvent | null {
             ...(v.sandbox === null || typeof v.sandbox === 'string'
               ? { sandbox: v.sandbox }
               : {}),
+            ...(v.sandboxState === 'active' ||
+            v.sandboxState === 'suspended' ||
+            v.sandboxState === 'snapshotted' ||
+            v.sandboxState === 'none'
+              ? { sandboxState: v.sandboxState }
+              : {}),
+            ...(v.activeSnapshotId === null ||
+            typeof v.activeSnapshotId === 'string'
+              ? { activeSnapshotId: v.activeSnapshotId }
+              : {}),
             ...(v.workerMetricsUrl === null ||
             typeof v.workerMetricsUrl === 'string'
               ? { workerMetricsUrl: v.workerMetricsUrl }
@@ -332,6 +364,29 @@ export function parseEvent(type: string, data: string): ThreadEvent | null {
           ...(v.deleted === true ? { deleted: true } : {}),
         },
       };
+    }
+    case 'snapshot': {
+      if (v.action === 'deleted' && typeof v.snapshotId === 'string') {
+        return {
+          type: 'snapshot',
+          snapshot: { action: 'deleted', snapshotId: v.snapshotId },
+        };
+      }
+      if (
+        (v.action === 'created' || v.action === 'restored') &&
+        typeof v.snapshot === 'object' &&
+        v.snapshot !== null &&
+        typeof (v.snapshot as ThreadSnapshot).id === 'string'
+      ) {
+        return {
+          type: 'snapshot',
+          snapshot: {
+            action: v.action,
+            snapshot: v.snapshot as ThreadSnapshot,
+          },
+        };
+      }
+      return null;
     }
     case 'presence': {
       const participants = Array.isArray(v.participants)

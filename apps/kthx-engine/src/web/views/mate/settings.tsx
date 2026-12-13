@@ -35,6 +35,7 @@ import type {
   Quantiles,
   SandboxShape,
 } from './lib/types.ts';
+import { formatBytes } from './snapshot-panel.tsx';
 
 export type MateSettingsTab =
   | 'agents'
@@ -2201,6 +2202,75 @@ function SandboxesTab({
       </Card>
 
       <TurnMeterCard meter={sandboxes.meter} />
+
+      {sandboxes.snapshots && (
+        <Card>
+          <CardHeader className="flex-col gap-1">
+            <CardTitle>Snapshots & persistence</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Two-tier workspace suspension on local NVMe PVCs with cold archive
+              and checkpoint storage in Garage S3.
+            </p>
+          </CardHeader>
+          <CardContent>
+            <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  PVC storage class
+                </dt>
+                <dd className="mt-0.5 font-mono text-xs">
+                  {sandboxes.snapshots.storageClass ?? 'emptyDir (ephemeral)'}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  PVC sizes
+                </dt>
+                <dd className="mt-0.5 font-mono text-xs">
+                  {sandboxes.snapshots.homeSize} home ·{' '}
+                  {sandboxes.snapshots.workspaceSize} workspace
+                </dd>
+              </div>
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Garage S3 bucket
+                </dt>
+                <dd className="mt-0.5 font-mono text-xs">
+                  {sandboxes.snapshots.s3Configured
+                    ? (sandboxes.snapshots.s3Bucket ?? 'configured')
+                    : 'disabled'}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Max suspend
+                </dt>
+                <dd className="mt-0.5 font-mono text-xs">
+                  {sandboxes.snapshots.maxSuspendMinutes} min
+                </dd>
+              </div>
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Retention
+                </dt>
+                <dd className="mt-0.5 font-mono text-xs">
+                  {sandboxes.snapshots.retentionDays} days ·{' '}
+                  {sandboxes.snapshots.maxSnapshotsPerThread}/thread
+                </dd>
+              </div>
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Stored archives
+                </dt>
+                <dd className="mt-0.5 font-mono text-xs">
+                  {sandboxes.snapshots.count} ·{' '}
+                  {formatBytes(sandboxes.snapshots.totalBytes)}
+                </dd>
+              </div>
+            </dl>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }
