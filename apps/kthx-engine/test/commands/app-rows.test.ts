@@ -314,6 +314,7 @@ describe('the built rows are listApps, unchanged', () => {
         {
           id: appId,
           name: 'invoices',
+          placedVesselIds: [],
           vessel: 'rack',
           source: 'acme/invoices',
           kind: 'service',
