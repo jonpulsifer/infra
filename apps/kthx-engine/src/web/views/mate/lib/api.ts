@@ -211,7 +211,11 @@ export const api = {
 
   patchThread: async (
     thread: string,
-    patch: { visibility?: ThreadVisibility; spaceId?: SpaceId | null },
+    patch: {
+      visibility?: ThreadVisibility;
+      spaceId?: SpaceId | null;
+      archived?: boolean;
+    },
   ): Promise<Thread> =>
     (
       await call<{ thread: Thread }>(

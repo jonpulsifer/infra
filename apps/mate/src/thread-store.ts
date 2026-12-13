@@ -56,6 +56,7 @@ export interface ThreadRow {
   readonly sessionId: string;
   readonly quarantined: readonly string[];
   readonly sandbox: string | null;
+  readonly archived?: boolean;
   readonly workspaceReset: SandboxGoneReason | null;
   readonly turns: number;
   readonly turn: TurnMark | null;
@@ -76,6 +77,7 @@ export interface ThreadRowPatch {
   readonly sessionId?: string;
   readonly quarantined?: readonly string[];
   readonly sandbox?: string | null;
+  readonly archived?: boolean;
   readonly workspaceReset?: SandboxGoneReason | null;
   readonly turns?: number;
   readonly turn?: TurnMark | null;

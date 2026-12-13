@@ -651,6 +651,30 @@ describe('threads', () => {
     expect(r.metrics.webMessages).toEqual([{ person: 'jo', kind: 'thread' }]);
   });
 
+  test('an owner can archive and restore a shared web session without changing access or history', async () => {
+    const r = await rig();
+    const thread = await opened(r, 'keep this history');
+    const path = `/api/threads/${thread.id}`;
+    const patch = (body: object, login = JO) =>
+      r.call(path, { method: 'PATCH', body, login });
+    expect((await patch({ visibility: 'household' })).status).toBe(200);
+    expect((await patch({ archived: true }, KID)).status).toBe(403);
+    expect(await (await patch({ archived: true })).json()).toMatchObject({
+      thread: { archived: true, visibility: 'household', state: 'idle' },
+    });
+    expect(await (await r.call('/api/threads?scope=web')).json()).toMatchObject(
+      {
+        threads: [{ id: thread.id, archived: true }],
+      },
+    );
+    expect((await messagesOf(r, thread.id)).map((m) => m.text)).toContain(
+      'keep this history',
+    );
+    expect(await (await patch({ archived: false })).json()).toMatchObject({
+      thread: { archived: false, visibility: 'household' },
+    });
+  });
+
   test("lists a person's own threads, newest first, and never another's", async () => {
     const r = await rig();
     const first = await opened(r, 'first');

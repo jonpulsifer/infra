@@ -400,6 +400,10 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       PRIMARY KEY (automation, day)
     )`,
   ],
+  [
+    27,
+    'ALTER TABLE mate_threads ADD COLUMN archived BOOLEAN NOT NULL DEFAULT FALSE',
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
@@ -433,6 +437,7 @@ interface Row {
   quarantined: string;
   sandbox: string | null;
   workspace_reset: string | null;
+  archived: boolean;
   turns: number;
   turn_asker: string | null;
   turn_channel: string | null;
@@ -493,6 +498,7 @@ function toRow(row: Row): ThreadRow {
     sessionId: row.session_id,
     quarantined: JSON.parse(row.quarantined) as string[],
     sandbox: row.sandbox,
+    archived: row.archived,
     workspaceReset: row.workspace_reset as SandboxGoneReason | null,
     turns: row.turns,
     turn,
@@ -521,6 +527,7 @@ function columns(patch: ThreadRowPatch): Record<string, unknown> {
     set.workspace_reset = patch.workspaceReset;
   }
   if (patch.turns !== undefined) set.turns = patch.turns;
+  if (patch.archived !== undefined) set.archived = patch.archived;
   if (patch.visibility !== undefined) set.visibility = patch.visibility;
   if (patch.spaceId !== undefined) set.space_id = patch.spaceId;
   if (patch.turn !== undefined) {

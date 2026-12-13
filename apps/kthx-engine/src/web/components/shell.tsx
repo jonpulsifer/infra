@@ -359,6 +359,7 @@ function AppSidebarContents({
   };
 
   const visibleSessions = allSessions
+    .filter((thread) => !thread.archived)
     .filter(
       (thread) =>
         !isAutomationThread(thread) ||

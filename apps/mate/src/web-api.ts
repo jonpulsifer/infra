@@ -171,6 +171,7 @@ export type ThreadView = {
   turns?: number;
   updatedAt: string;
   source?: 'slack' | 'discord';
+  archived?: boolean;
   visibility?: ThreadVisibility;
   spaceId?: SpaceId | null;
   ownerId?: string | null;
@@ -205,6 +206,7 @@ const Create = Post.extend({
 });
 
 const ThreadPatchBody = z.strictObject({
+  archived: z.boolean().optional(),
   visibility: z.enum(['private', 'household', 'space']).optional(),
   spaceId: z.enum(['ops', 'household']).nullable().optional(),
 });
@@ -1195,6 +1197,7 @@ export class WebApi {
       ...(access?.canDrive !== undefined ? { canDrive: access.canDrive } : {}),
       ...(row.ref.channel === 'web'
         ? {
+            archived: row.archived ?? false,
             visibility: row.visibility ?? 'private',
             spaceId: row.spaceId ?? null,
             ownerId: row.person,
@@ -1653,9 +1656,11 @@ export class WebApi {
     if (this.stopped) throw new Refusal(503, 'Crew is restarting');
     const isAdmin = this.deps.admin?.isAdmin(person) ?? false;
     if (access.role !== 'owner' && !isAdmin) {
-      throw new Refusal(403, 'only the thread owner can change sharing');
+      throw new Refusal(403, 'only the thread owner can update this session');
     }
     const patch = await this.body(request, ThreadPatchBody);
+    const sharing =
+      patch.visibility !== undefined || patch.spaceId !== undefined;
     const nextVis =
       patch.visibility ??
       (patch.spaceId ? 'space' : (access.row.visibility ?? 'private'));
@@ -1663,12 +1668,12 @@ export class WebApi {
       nextVis === 'space'
         ? (patch.spaceId ?? access.row.spaceId ?? null)
         : null;
-    if (nextVis === 'space' && !nextSpace) {
+    if (sharing && nextVis === 'space' && !nextSpace) {
       throw new Refusal(400, 'spaceId is required for space visibility');
     }
     await this.deps.rows.patch(access.row.key, {
-      visibility: nextVis,
-      spaceId: nextSpace,
+      ...(sharing ? { visibility: nextVis, spaceId: nextSpace } : {}),
+      ...(patch.archived !== undefined ? { archived: patch.archived } : {}),
     });
     const updated = await this.deps.rows.get(access.row.key);
     if (!updated) throw new Refusal(404, 'no such thread');

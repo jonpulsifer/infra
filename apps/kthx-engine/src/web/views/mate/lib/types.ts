@@ -97,6 +97,7 @@ export type Thread = {
   turns?: number;
   updatedAt: string;
   source?: 'slack' | 'discord';
+  archived?: boolean;
   visibility?: ThreadVisibility;
   spaceId?: SpaceId | null;
   ownerId?: string | null;
