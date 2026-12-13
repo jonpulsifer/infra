@@ -14,6 +14,7 @@ import {
   Search,
   Server,
   Settings,
+  Sparkles,
   Terminal,
   WifiOff,
   Zap,
@@ -27,6 +28,7 @@ import { isReconnecting, onConnectionChange } from '../connection-status.ts';
 import { useRead } from '../poll.ts';
 import { isAdminPrincipal } from '../role.ts';
 import { Avatar, AvatarFallback } from '../ui/avatar.tsx';
+import { Button } from '../ui/button.tsx';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -61,6 +63,7 @@ import { useRailSessions } from '../views/mate/lib/sessions-store.ts';
 import type { Thread } from '../views/mate/lib/types.ts';
 import { Breadcrumbs } from './breadcrumbs.tsx';
 import { CommandPalette, metaKeyGlyph } from './command-palette.tsx';
+import { Octopus } from './identity.tsx';
 import { PullMark } from './pull-mark.tsx';
 import { Roflcopter } from './roflcopter.tsx';
 import {
@@ -81,7 +84,9 @@ interface RailDestination {
   readonly roots: readonly string[];
 }
 
-export const WORKSPACE: readonly RailDestination[] = [
+export const WORKSPACE: readonly (RailDestination & {
+  readonly platform?: boolean;
+})[] = [
   {
     key: 'overview',
     label: 'Overview',
@@ -112,6 +117,7 @@ export const WORKSPACE: readonly RailDestination[] = [
   },
   {
     key: 'supply-chain',
+    platform: true,
     label: 'Supply chain',
     icon: Hammer,
     path: '/builds',
@@ -119,6 +125,7 @@ export const WORKSPACE: readonly RailDestination[] = [
   },
   {
     key: 'datastores',
+    platform: true,
     label: 'Datastores',
     icon: Database,
     path: '/datastores',
@@ -126,6 +133,7 @@ export const WORKSPACE: readonly RailDestination[] = [
   },
   {
     key: 'functions',
+    platform: true,
     label: 'Functions',
     icon: Zap,
     path: '/functions',
@@ -133,6 +141,7 @@ export const WORKSPACE: readonly RailDestination[] = [
   },
   {
     key: 'targets',
+    platform: true,
     label: 'Targets',
     icon: Server,
     path: '/targets',
@@ -391,14 +400,11 @@ function AppSidebarContents({
               collapsed ? 'justify-center px-0' : 'min-w-0 flex-1',
             )}
           >
-            {collapsed ? (
-              <span className="font-mono text-sm font-bold text-sidebar-foreground">
-                k_
-              </span>
-            ) : (
+            <Octopus />
+            {!collapsed && (
               <Wordmark
                 setting="rail"
-                className="truncate text-sidebar-foreground"
+                className="ml-2 truncate font-display text-xl font-bold text-sidebar-foreground"
               />
             )}
           </button>
@@ -441,6 +447,57 @@ function AppSidebarContents({
       </SidebarHeader>
 
       <SidebarContent>
+        {(['workspace', 'platform'] as const).map((group) => (
+          <SidebarGroup key={group}>
+            <SidebarGroupLabel
+              id={`rail-group-${group}`}
+              className="[&>h2]:font-semibold [&>h2]:text-sidebar-foreground"
+            >
+              {group === 'workspace' ? 'Workspace' : 'Platform'}
+            </SidebarGroupLabel>
+            <SidebarGroupContent aria-labelledby={`rail-group-${group}`}>
+              <SidebarMenu>
+                {WORKSPACE.filter(
+                  ({ platform = false }) => platform === (group === 'platform'),
+                )
+                  .filter(({ key }) => key !== 'agents' || canManageAgents)
+                  .map(({ key, label, icon: Icon, path: destination }) => {
+                    const detail = key === 'apps' ? appsMeta.detail : undefined;
+                    const fullName = detail ? `${label}, ${detail}` : label;
+                    return (
+                      <SidebarMenuItem key={key}>
+                        <SidebarMenuButton
+                          isActive={winner === key}
+                          tooltip={fullName}
+                          aria-label={fullName}
+                          onClick={() => navigateAndClose(destination)}
+                          icon={
+                            key === 'apps' ? (
+                              <AppsSummaryDot apps={apps} />
+                            ) : (
+                              <Icon aria-hidden="true" className="size-4" />
+                            )
+                          }
+                          badge={
+                            key === 'apps' && appsMeta.badge ? (
+                              <SidebarMenuBadge>
+                                {appsMeta.badge}
+                              </SidebarMenuBadge>
+                            ) : null
+                          }
+                        >
+                          {label}
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    );
+                  })}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        ))}
+
+        <SidebarSeparator />
+
         <SidebarGroup>
           <SidebarGroupLabel
             id="rail-group-sessions"
@@ -540,51 +597,6 @@ function AppSidebarContents({
         <SidebarSeparator />
 
         <SidebarGroup>
-          <SidebarGroupLabel
-            id="rail-group-workspace"
-            className="[&>h2]:font-semibold [&>h2]:text-sidebar-foreground"
-          >
-            Workspace
-          </SidebarGroupLabel>
-          <SidebarGroupContent aria-labelledby="rail-group-workspace">
-            <SidebarMenu>
-              {WORKSPACE.filter(
-                ({ key }) => key !== 'agents' || canManageAgents,
-              ).map(({ key, label, icon: Icon, path: destination }) => {
-                const detail = key === 'apps' ? appsMeta.detail : undefined;
-                const fullName = detail ? `${label}, ${detail}` : label;
-                return (
-                  <SidebarMenuItem key={key}>
-                    <SidebarMenuButton
-                      isActive={winner === key}
-                      tooltip={fullName}
-                      aria-label={fullName}
-                      onClick={() => navigateAndClose(destination)}
-                      icon={
-                        key === 'apps' ? (
-                          <AppsSummaryDot apps={apps} />
-                        ) : (
-                          <Icon aria-hidden="true" className="size-4" />
-                        )
-                      }
-                      badge={
-                        key === 'apps' && appsMeta.badge ? (
-                          <SidebarMenuBadge>{appsMeta.badge}</SidebarMenuBadge>
-                        ) : null
-                      }
-                    >
-                      {label}
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        <SidebarSeparator />
-
-        <SidebarGroup>
           <SidebarGroupLabel id="rail-group-developer">
             Developer
           </SidebarGroupLabel>
@@ -608,6 +620,12 @@ function AppSidebarContents({
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        {!collapsed && (
+          <div
+            aria-hidden="true"
+            className="rail-reef mt-auto hidden min-h-24 w-full shrink-0 dark:block dark:h-[min(17dvh,11rem)]"
+          />
+        )}
       </SidebarContent>
 
       <SidebarFooter className={cn(!collapsed && 'flex-row items-center')}>
@@ -754,12 +772,28 @@ export function AppShell({
         <header
           className={cn(
             isChat && 'md:hidden',
-            'sticky top-0 z-30 flex h-12 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-5',
+            'sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-6',
           )}
         >
           <SidebarTrigger className="md:hidden" />
           <Roflcopter flyover />
           <Breadcrumbs path={path} onNavigate={onNavigate} />
+          {WORKSPACE.some(
+            (item) =>
+              item.path === path &&
+              item.key !== 'datastores' &&
+              item.key !== 'overview',
+          ) && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-auto border-brand/30 bg-brand/10 text-brand"
+              onClick={() => onNavigate('/mate')}
+            >
+              <Sparkles aria-hidden="true" />
+              Ask Crew
+            </Button>
+          )}
         </header>
         {reconnecting ? (
           <div

@@ -20,6 +20,7 @@ import {
   useState,
 } from 'react';
 import type { Principal } from '../../../commands/types.ts';
+import { Octopus } from '../../components/identity.tsx';
 import { PullMark } from '../../components/pull-mark.tsx';
 import { Roflcopter } from '../../components/roflcopter.tsx';
 import { SessionDot, UsageDot } from '../../components/status.tsx';
@@ -895,11 +896,14 @@ function MateWorkspace({
                 <div className="mb-4 hidden sm:block">
                   <Roflcopter hover />
                 </div>
-                <Wordmark
-                  setting="hero"
-                  word="CREW"
-                  className="text-xl sm:text-[clamp(28px,4vw,42px)]"
-                />
+                <div className="flex items-center gap-2">
+                  <Octopus className="size-7 sm:size-10" />
+                  <Wordmark
+                    setting="hero"
+                    word="CREW"
+                    className="text-xl sm:text-[clamp(28px,4vw,42px)]"
+                  />
+                </div>
                 <h1 className="mt-2 text-center text-xl sm:mt-3 font-semibold tracking-tight text-foreground sm:text-3xl">
                   Ready, {firstName}. What are we shipping?
                 </h1>

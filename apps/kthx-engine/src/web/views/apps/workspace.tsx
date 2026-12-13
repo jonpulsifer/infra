@@ -1,4 +1,13 @@
-import { ChevronRight, ExternalLink, Lock } from 'lucide-react';
+import {
+  ArrowDownWideNarrow,
+  Box,
+  ChevronRight,
+  ExternalLink,
+  Folder,
+  Globe,
+  Lock,
+  Shield,
+} from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import type {
   ActivityEntry,
@@ -29,8 +38,10 @@ import {
   useAppDeletion,
 } from '../../components/delete-app.tsx';
 import { DiagnosisPanel, DriftPanel } from '../../components/diagnosis.tsx';
+import { AppIcon } from '../../components/identity.tsx';
 import { EmptyState, LogPane } from '../../components/log-pane.tsx';
 import { ReleaseFlow } from '../../components/release-flow.tsx';
+import { SettingSelect } from '../../components/setting-select.tsx';
 import { PhasePill } from '../../components/status.tsx';
 import { Topology } from '../../components/topology.tsx';
 import { useRead } from '../../poll.ts';
@@ -47,7 +58,7 @@ import {
 import { Ref } from '../../ui/copy.tsx';
 import { Declaration } from '../../ui/declaration.tsx';
 import { Field, Input } from '../../ui/field.tsx';
-import { Logo } from '../../ui/logo.tsx';
+import { Logo, TargetIcon } from '../../ui/logo.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { Tabs } from '../../ui/tabs.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
@@ -65,7 +76,6 @@ import {
 import {
   AUTH_NOTE,
   AUTHS,
-  Choice,
   KIND_NOTE,
   KINDS,
   REACH_NOTE,
@@ -232,7 +242,12 @@ export function Workspace({
     <Page width="reading" className="@container [overflow-wrap:anywhere]">
       <PageHeader
         eyebrow={selected ? `${selected.kind} · ${selected.name}` : 'app'}
-        title={view.app}
+        title={
+          <span className="flex items-center gap-2.5">
+            <AppIcon name={view.app} />
+            {view.app}
+          </span>
+        }
         actions={
           <>
             {deletion && view.appId ? (
@@ -291,7 +306,9 @@ export function Workspace({
         }
       />
 
-      {selected ? <AppReleaseFlow view={view} component={selected} /> : null}
+      {current === 'overview' && selected ? (
+        <AppReleaseFlow view={view} component={selected} />
+      ) : null}
 
       <Hero
         view={view}
@@ -382,14 +399,19 @@ export function Workspace({
 
       {current === 'config' ? (
         <>
-          {view.appId === undefined ? null : <SourceSection app={view.appId} />}
-          {view.buildRouteOptions.length > 0 && onSetBuildRoute ? (
-            <BuildRoutePicker
-              buildRoute={view.buildRoute}
-              options={view.buildRouteOptions}
-              onSetBuildRoute={onSetBuildRoute}
-            />
-          ) : null}
+          <div className="grid items-start gap-3 empty:hidden [&>*]:min-w-0 [&>*:only-child]:col-span-full @3xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+            {view.appId === undefined ? null : (
+              <SourceSection app={view.appId} />
+            )}
+            {view.buildRouteOptions.length > 0 && onSetBuildRoute ? (
+              <BuildRoutePicker
+                key={view.buildRoute ?? ''}
+                buildRoute={view.buildRoute}
+                options={view.buildRouteOptions}
+                onSetBuildRoute={onSetBuildRoute}
+              />
+            ) : null}
+          </div>
           <Components
             components={view.components}
             archiveSourced={view.archiveSourced === true}
@@ -538,24 +560,24 @@ function Hero({
     (view.lock === undefined && onSetLock);
 
   return (
-    <Card className="gap-5 px-5 py-5 [overflow-wrap:anywhere]">
+    <Card className="gap-3 px-4 py-3 [overflow-wrap:anywhere]">
       {view.lock ? (
         <LockBanner
           lock={view.lock}
           {...(onSetLock === undefined ? {} : { onSetLock })}
         />
       ) : null}
-      <div className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4">
+      <div className="flex min-w-0 flex-wrap items-start gap-x-5 gap-y-2">
         <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-2">
           <PhasePill phase={view.phase} faulty={view.faulty} />
-          <p className="text-xl font-semibold tracking-tight">
+          <p className="text-lg font-semibold tracking-tight">
             {heroHeadline(view, component)}
           </p>
           {view.url === '' ? null : (
             <a
               href={normaliseUrl(view.url)}
               className={cn(
-                'font-mono text-[15px]',
+                'self-start font-mono text-[15px]',
                 view.urlLive
                   ? 'border-b border-current text-accent-foreground'
                   : 'pointer-events-none text-muted-foreground',
@@ -940,51 +962,44 @@ function BuildRoutePicker({
 
   return (
     <Card>
-      <SectionHeader eyebrow="Build" title="Builder" />
-      <CardContent className="flex flex-col gap-3 pt-0">
-        <div className="grid gap-2 sm:grid-cols-2">
-          <Choice
-            selected={current === null}
-            disabled={saving}
-            title="Rank order"
-            note="No preference — the installation's own arrangement decides."
-            onClick={() => choose(null)}
-          />
-          {options.map((option) => {
-            const platform = option.adapter
-              ? BUILD_ADAPTER[option.adapter]
-              : undefined;
-            return (
-              <Choice
-                key={option.name}
-                selected={current === option.name}
-                disabled={saving || !option.eligible}
-                onClick={() => choose(option.name)}
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  {platform ? (
-                    <Logo name={platform.logo} className="size-4" />
-                  ) : null}
-                  <span className="text-sm font-semibold">
-                    {platform?.label ?? option.name}
-                  </span>
-                  <Badge tone="idle" className="ml-auto">
-                    {`SLSA L${option.level}`}
-                  </Badge>
-                </div>
-                <span
-                  className={
-                    option.eligible
-                      ? 'font-mono text-xs text-muted-foreground'
-                      : 'text-xs text-destructive'
-                  }
-                >
-                  {option.eligible ? option.name : option.reason}
-                </span>
-              </Choice>
-            );
-          })}
-        </div>
+      <CardContent className="flex flex-col gap-2">
+        <SettingSelect
+          label="Builder"
+          compare
+          disabled={saving}
+          value={current === null ? 'auto' : `route:${current}`}
+          onChange={(value) =>
+            void choose(value === 'auto' ? null : value.slice(6))
+          }
+          options={[
+            {
+              value: 'auto',
+              title: 'Rank order',
+              icon: <ArrowDownWideNarrow className="size-4" />,
+              note: 'First eligible builder in rank order. Changes save immediately.',
+            },
+            ...options.map((option) => {
+              const platform = option.adapter
+                ? BUILD_ADAPTER[option.adapter]
+                : undefined;
+              return {
+                value: `route:${option.name}`,
+                title: platform?.label ?? option.name,
+                disabled: !option.eligible,
+                icon: platform ? (
+                  <Logo name={platform.logo} className="size-4" />
+                ) : null,
+                note: [
+                  option.name,
+                  `SLSA L${option.level}`,
+                  !option.eligible && option.reason,
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+              };
+            }),
+          ]}
+        />
         {refusal ? (
           <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
             {refusal}
@@ -1046,7 +1061,7 @@ function Row({
       {badge}
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{title}</p>
-        <p className="truncate text-xs text-muted-foreground">{detail}</p>
+        <p className="break-words text-xs text-muted-foreground">{detail}</p>
       </div>
     </>
   );
@@ -1054,7 +1069,7 @@ function Row({
   return (
     <div
       className={cn(
-        'flex items-center gap-3 border-b border-border py-2.5 last:border-b-0',
+        'flex items-center gap-3 border-b border-border py-1.5 last:border-b-0',
         selected && 'border-l-2 border-l-accent pl-2',
       )}
     >
@@ -1433,17 +1448,18 @@ export function NewComponentForm({
         placeholder="worker"
         hint="Lowercase DNS label — it appears in this Component's hostname and in its own registry repository."
       />
-      <div className="grid gap-2 sm:grid-cols-3">
-        {KINDS.map((option) => (
-          <Choice
-            key={option}
-            selected={kind === option}
-            title={option}
-            note={KIND_NOTE[option]}
-            onClick={() => setKind(option)}
-          />
-        ))}
-      </div>
+      <SettingSelect
+        label="Component type"
+        value={kind}
+        options={KINDS.map((value) => ({
+          value,
+          title: value,
+          icon: <Box className="size-4" />,
+          note: KIND_NOTE[value],
+        }))}
+        onChange={setKind}
+        compare
+      />
       {kind === 'job' ? (
         <Field
           name="component-schedule"
@@ -1533,31 +1549,34 @@ export function ReachEditor({
 
   return (
     <div className="flex flex-col gap-3 border-b border-border py-3 last:border-b-0">
-      <div className="grid gap-2 sm:grid-cols-3">
-        {REACHES.map((option) => (
-          <Choice
-            key={option}
-            selected={reach === option}
-            title={option}
-            note={REACH_NOTE[option]}
-            onClick={() => setReach(option)}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SettingSelect
+          label="Reach"
+          compare
+          value={reach}
+          options={REACHES.map((value) => ({
+            value,
+            title: value,
+            icon: <Globe className="size-4" />,
+            note: REACH_NOTE[value],
+          }))}
+          onChange={setReach}
+        />
+        {reach !== 'none' && (
+          <SettingSelect
+            label="Sign-in"
+            compare
+            value={auth}
+            options={AUTHS.map((value) => ({
+              value,
+              title: value,
+              icon: <Shield className="size-4" />,
+              note: AUTH_NOTE[value],
+            }))}
+            onChange={setAuth}
           />
-        ))}
+        )}
       </div>
-      {reach !== 'none' ? (
-        <div className="grid gap-2 sm:grid-cols-2">
-          {AUTHS.map((option) => (
-            <Choice
-              key={option}
-              selected={auth === option}
-              title={option}
-              note={AUTH_NOTE[option]}
-              onClick={() => setAuth(option)}
-            />
-          ))}
-        </div>
-      ) : null}
-
       {outcome?.kind === 'refused' ? (
         <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           {outcome.message}
@@ -1711,21 +1730,21 @@ export function PlacementEditor({
             No connected Target takes a {component.kind}.
           </p>
         ) : (
-          <div className="grid gap-2 sm:grid-cols-2">
-            {offered.map((target) => (
-              <Choice
-                key={target.id}
-                selected={chosen === target.id}
-                title={`${target.vessel}/${target.adapter}`}
-                note={
-                  servingIds.has(target.id)
-                    ? 'already serving this Component'
-                    : `rank ${target.rank} · ${target.health}`
-                }
-                onClick={() => setChosen(target.id)}
-              />
-            ))}
-          </div>
+          <SettingSelect
+            label="Target"
+            value={chosen}
+            onChange={setChosen}
+            disabled={saving}
+            compare
+            options={offered.map((target) => ({
+              value: target.id,
+              title: `${target.vessel}/${target.adapter}`,
+              icon: <TargetIcon adapter={target.adapter} />,
+              note: servingIds.has(target.id)
+                ? 'Already serving this component'
+                : `rank ${target.rank} · ${target.health}`,
+            }))}
+          />
         )}
       </div>
 
@@ -1839,14 +1858,16 @@ function SourceSection({ app }: { app: string }) {
 
   return (
     <Card>
-      <SectionHeader eyebrow="Where this App is built from" title="Source" />
+      <CardHeader>
+        <h2 className="text-sm font-semibold">Source</h2>
+      </CardHeader>
       <CardContent className="pt-0">
         <Row
-          badge={<Badge tone="idle">repo</Badge>}
+          badge={<Logo name="github" className="size-4" />}
           title={source.repo}
           detail={
             source.branch === null
-              ? 'no repository connected — §15 integration is off for this App'
+              ? 'No linked branch'
               : `${source.branch}${source.commit === null ? ', nothing adopted yet' : ` at ${source.commit.slice(0, 7)}`}`
           }
           trailing={
@@ -1864,11 +1885,11 @@ function SourceSection({ app }: { app: string }) {
           }
         />
         <Row
-          badge={<Badge tone="idle">folder</Badge>}
+          badge={<Folder className="size-4" />}
           title={
             source.subpath === '.' ? '. (repository root)' : source.subpath
           }
-          detail="the one directory this App is built from (§5)"
+          detail="Build directory"
         />
         <Row
           badge={
@@ -2013,34 +2034,32 @@ function ComponentDomainCard({
         </dl>
 
         {domain.serves ? (
-          <div className="grid gap-2 sm:grid-cols-3">
-            <Choice
-              selected={choice === 'none'}
-              title="No name of its own"
-              note="Only the address the Target mints."
-              onClick={() => setChoice('none')}
-            />
-            <Choice
-              selected={choice === 'apex'}
-              title="The domain itself"
-              note={
-                shownZone === ''
-                  ? 'The bare domain. Published once — moving it later is a hand edit in DNS.'
-                  : `${shownZone} — published once. Moving it later is a hand edit in DNS.`
-              }
-              onClick={() => setChoice('apex')}
-            />
-            <Choice
-              selected={choice === 'label'}
-              title="A name under it"
-              note={
-                shownZone === ''
-                  ? 'One label under the domain.'
-                  : `something.${shownZone}`
-              }
-              onClick={() => setChoice('label')}
-            />
-          </div>
+          <SettingSelect<'none' | 'apex' | 'label'>
+            label="Address"
+            value={choice}
+            onChange={setChoice}
+            options={[
+              {
+                value: 'none',
+                title: 'No name of its own',
+                note: 'Only the address the Target mints.',
+              },
+              {
+                value: 'apex',
+                title: 'The domain itself',
+                note:
+                  (shownZone || 'The bare domain') +
+                  ' — published once. Moving it later is a hand edit in DNS.',
+              },
+              {
+                value: 'label',
+                title: 'A name under it',
+                note: shownZone
+                  ? `something.${shownZone}`
+                  : 'One label under the domain.',
+              },
+            ]}
+          />
         ) : (
           <p className="text-xs text-muted-foreground">
             Only a website or an exposed service takes a name of its own.

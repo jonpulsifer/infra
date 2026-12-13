@@ -183,6 +183,35 @@ describe('the Activity aside', () => {
     expect(markup).not.toContain('<ol');
   });
 
+  test('grid and list combine status and text filters without losing site pagination', () => {
+    for (const grid of [true, false]) {
+      const html = renderToStaticMarkup(
+        <AppList
+          view={APP_ROWS}
+          deletion={idleDeletion}
+          onNavigate={() => undefined}
+          grid={grid}
+          lane="live"
+          filter="acme"
+        />,
+      );
+      expect(html).toContain('acme, site');
+      expect(html).not.toContain('hub, app');
+      expect(html).toContain('Load more sites');
+      const idle = renderToStaticMarkup(
+        <AppList
+          view={APP_ROWS}
+          deletion={idleDeletion}
+          onNavigate={() => undefined}
+          grid={grid}
+          lane="idle"
+          filter="acme"
+        />,
+      );
+      expect(idle).not.toContain('acme, site');
+      expect(idle).toContain('No loaded App matches');
+    }
+  });
   test('the list makes room for it only when it is given one', () => {
     const column = '2xl:grid-cols-[minmax(0,1fr)_20rem]';
     const without = renderToStaticMarkup(

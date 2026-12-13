@@ -195,7 +195,7 @@ export function Sidebar({
         data-collapsible={state === 'collapsed' ? 'icon' : ''}
         className={cn(
           'sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-linear md:flex',
-          state === 'collapsed' ? 'w-14' : 'w-64',
+          state === 'collapsed' ? 'w-14' : 'w-56',
           className,
         )}
       >
@@ -296,7 +296,7 @@ export function SidebarContent({ className, ...props }: ComponentProps<'nav'>) {
       data-slot="sidebar-content"
       aria-label="Primary navigation"
       className={cn(
-        'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3',
+        'flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-2',
         className,
       )}
       {...props}
@@ -350,7 +350,10 @@ export function SidebarGroupLabel({
         className,
       )}
     >
-      <h2 id={id} className="text-xs font-medium text-muted-foreground">
+      <h2
+        id={id}
+        className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground"
+      >
         {children}
       </h2>
       {trailing}
@@ -417,11 +420,11 @@ export function SidebarMenuButton({
       type="button"
       aria-current={isActive ? 'page' : undefined}
       className={cn(
-        'flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm transition-colors',
+        'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13.5px] transition-colors',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring',
         collapsed && 'justify-center px-0',
         isActive
-          ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
+          ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
           : 'text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
         className,
       )}

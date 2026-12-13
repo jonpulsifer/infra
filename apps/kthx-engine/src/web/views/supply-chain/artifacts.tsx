@@ -1,5 +1,6 @@
 import { Boxes, ShieldCheck } from 'lucide-react';
 import type { OutputOf } from '../../client.ts';
+import { AppIcon } from '../../components/identity.tsx';
 import {
   DefinitionGrid,
   ExplorerPageHeader,
@@ -35,12 +36,15 @@ const COLUMNS: readonly Column<ArtifactListItem>[] = [
     sortable: true,
     sortValue: (artifact) => `${artifact.app}/${artifact.component}`,
     cell: (artifact) => (
-      <div className="min-w-0">
-        <div className="truncate font-semibold text-foreground">
-          {artifact.app}
-        </div>
-        <div className="truncate font-mono text-xs text-muted-foreground">
-          {artifact.component}
+      <div className="flex items-center gap-2">
+        <AppIcon name={artifact.app} />
+        <div className="min-w-0">
+          <div className="truncate font-semibold text-foreground">
+            {artifact.app}
+          </div>
+          <div className="truncate font-mono text-xs text-muted-foreground">
+            {artifact.component}
+          </div>
         </div>
       </div>
     ),
@@ -137,7 +141,7 @@ export function ArtifactLedger({
   readonly onNavigate: (path: string) => void;
 }) {
   return (
-    <Page width="wide" className="gap-5">
+    <Page width="wide">
       <ExplorerPageHeader
         eyebrow="Supply chain / Artifacts"
         title="Artifacts"

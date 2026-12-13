@@ -236,7 +236,7 @@ function Hero({
   const moving = view.moving ?? isInFlight(view.phase);
 
   return (
-    <Card className="flex flex-col gap-4 px-5 py-5">
+    <Card className="flex flex-col gap-3 px-4 py-3">
       <div className="flex flex-wrap items-center gap-4">
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -494,7 +494,7 @@ function Provenance({
     <section className="flex flex-col gap-2">
       <Eyebrow>What this {view.id === null ? 'build' : 'release'} is</Eyebrow>
       <Card>
-        <CardContent className="grid gap-x-6 gap-y-3 py-3 sm:grid-cols-2">
+        <CardContent className="grid gap-x-5 gap-y-2 py-1 sm:grid-cols-2">
           {source.kind === 'repo' ? (
             <>
               <Fact label="Repository" value={source.repo} />

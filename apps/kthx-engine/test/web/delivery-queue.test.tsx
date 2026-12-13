@@ -5,6 +5,10 @@ import type {
   BuildListItem,
   DeployLedgerItem,
 } from '../../src/commands/views.ts';
+import {
+  DeliveryQueue,
+  type DeliveryRow,
+} from '../../src/web/views/operations/delivery-queue.tsx';
 import { DeploysScreen } from '../../src/web/views/operations/deploys.tsx';
 import { BuildsScreen } from '../../src/web/views/supply-chain/builds.tsx';
 import { type DomShim, type FakeNode, installDomShim } from '../harness/dom.ts';
@@ -94,6 +98,7 @@ function nodes(node: FakeNode): FakeNode[] {
 
 function reactProps(node: FakeNode): {
   onClick?(): void;
+  onKeyDown?(event: unknown): void;
   onChange?(event: unknown): void;
 } {
   const key = Object.keys(node).find((k) => k.startsWith('__reactProps$'))!;
@@ -121,9 +126,28 @@ async function mount(view: ReactNode) {
             .filter((child) => child.tagName === 'A')
             .map((link) => [link.textContent, link.getAttribute('href')]),
         })),
+    async move(key: string) {
+      const button = nodes(container).find(
+        (node) =>
+          node.tagName === 'BUTTON' &&
+          node.getAttribute('aria-keyshortcuts') &&
+          node.getAttribute('aria-pressed') === 'true',
+      );
+      if (!button) throw new Error('No selected attempt');
+      await act(async () =>
+        reactProps(button).onKeyDown?.({
+          key,
+          currentTarget: button,
+          preventDefault() {},
+        }),
+      );
+    },
     async press(label: string) {
       const button = nodes(container).find(
-        (node) => node.tagName === 'BUTTON' && node.textContent === label,
+        (node) =>
+          node.tagName === 'BUTTON' &&
+          (node.textContent === label ||
+            node.getAttribute('aria-label') === label),
       );
       if (!button) throw new Error(`No button labeled ${label}`);
       await act(async () => reactProps(button).onClick?.());
@@ -143,6 +167,52 @@ async function mount(view: ReactNode) {
 }
 
 describe('delivery queues', () => {
+  test('split inspection follows the selected ID and falls back to the first filtered row', async () => {
+    const rows: DeliveryRow[] = ['api', 'web'].map((name, id) => ({
+      id: id + 1,
+      name,
+      status: 'live',
+      context: 'Folly',
+      summary: 'release',
+      note: null,
+      tone: 'success',
+      when: 'now',
+      at: DEPLOY.at,
+      action: 'Open',
+      path: `/deploys/${id + 1}`,
+      search: '',
+    }));
+    const screen = await mount(
+      <DeliveryQueue
+        title="Deploys"
+        description="Current"
+        noun="deploys"
+        groups={[{ label: 'Live', rows }]}
+        history={rows}
+        historyControl={{
+          loading: false,
+          hasMore: false,
+          loadMore: () => {},
+          error: null,
+        }}
+        inspect={(id) => <p>Inspecting {id}</p>}
+      />,
+    );
+    expect(screen.text()).not.toContain('Inspecting');
+    await screen.press('Split view');
+    expect(screen.text()).toContain('Inspecting 1');
+    await screen.move('j');
+    expect(screen.text()).toContain('Inspecting 2');
+    await screen.move('k');
+    expect(screen.text()).toContain('Inspecting 1');
+    await screen.filter('web');
+    expect(screen.text()).toContain('Inspecting 2');
+    await screen.filter('missing');
+    expect(screen.text()).not.toContain('Inspecting');
+    await screen.press('List view');
+    await screen.filter('');
+    expect(screen.sections()[0]?.links).toHaveLength(2);
+  });
   test('Builds surfaces blockers, active work and undeployed output with direct links', async () => {
     recent = {
       nextBefore: null,

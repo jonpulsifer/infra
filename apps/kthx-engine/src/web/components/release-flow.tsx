@@ -19,7 +19,7 @@ export function ReleaseFlow({
 }) {
   return (
     <Card
-      className="@container gap-3 px-5"
+      className="@container gap-2 px-4"
       role="region"
       aria-label="Release flow"
     >
@@ -42,7 +42,7 @@ export function ReleaseFlow({
                 />
               </>
             ) : null}
-            <div className="w-full min-w-0 self-stretch rounded-md border p-2.5 [overflow-wrap:anywhere]">
+            <div className="w-full min-w-0 self-stretch rounded-lg border bg-background p-2 [overflow-wrap:anywhere]">
               <Eyebrow>{label}</Eyebrow>
               {href ? (
                 <a

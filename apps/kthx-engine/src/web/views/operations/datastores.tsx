@@ -1,4 +1,4 @@
-import { Database } from 'lucide-react';
+import { Database, Layers, Plus } from 'lucide-react';
 import { useState } from 'react';
 import type {
   AppListItem,
@@ -6,6 +6,7 @@ import type {
   DatastoreVesselOption,
 } from '../../../commands/views.ts';
 import { command } from '../../client.ts';
+import { AppIcon } from '../../components/identity.tsx';
 import {
   DefinitionGrid,
   LedgerExplorer,
@@ -52,7 +53,16 @@ const COLUMNS: readonly Column<DatastoreListItem>[] = [
     sortable: true,
     sortValue: (datastore) => datastore.name,
     cell: (datastore) => (
-      <span className="truncate font-medium">{datastore.name}</span>
+      <span className="flex items-center gap-2">
+        <span className="rounded-lg bg-brand/10 p-2 text-brand">
+          {datastore.engine === 'postgres' ? (
+            <Database aria-hidden="true" className="size-4" />
+          ) : (
+            <Layers aria-hidden="true" className="size-4 text-status-live" />
+          )}
+        </span>
+        <span className="truncate font-semibold">{datastore.name}</span>
+      </span>
     ),
   },
   {
@@ -87,7 +97,10 @@ const COLUMNS: readonly Column<DatastoreListItem>[] = [
     sortValue: (datastore) => datastore.attachedTo ?? '',
     cell: (datastore) =>
       datastore.attachedTo ? (
-        <span className="truncate">{datastore.attachedTo}</span>
+        <span className="flex items-center gap-2">
+          <AppIcon name={datastore.attachedTo} className="size-6" />
+          <span className="truncate">{datastore.attachedTo}</span>
+        </span>
       ) : (
         <span className="text-muted-foreground">unattached</span>
       ),
@@ -383,14 +396,15 @@ export function DatastoreLedger({
       <PageHeader
         eyebrow="Attached resources"
         title="Datastores"
-        description="Every Postgres and Valkey Datastore this installation holds, attached or not. Create one here in any Vessel that serves the engine."
+        description="Postgres and Valkey connections by app and vessel."
         {...(canCreate
           ? {
               actions: (
                 <Button
-                  variant="outline"
+                  variant={adding ? 'outline' : 'default'}
                   onClick={() => setAdding((current) => !current)}
                 >
+                  {!adding && <Plus aria-hidden="true" />}
                   {adding ? 'Close' : 'Create Datastore'}
                 </Button>
               ),

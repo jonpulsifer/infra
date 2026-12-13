@@ -1,4 +1,4 @@
-import { Loader2, Rocket, Search } from 'lucide-react';
+import { Box, Globe, Loader2, Rocket, Search, Shield } from 'lucide-react';
 import { type Dispatch, useEffect, useRef, useState } from 'react';
 import type { ZodType } from 'zod';
 import type {
@@ -28,6 +28,7 @@ import {
   type RepositoryChoice,
   repositoryChoices,
 } from '../../../components/repo-picker.tsx';
+import { SettingSelect } from '../../../components/setting-select.tsx';
 import { reportSessionExpired } from '../../../session-events.ts';
 import { Badge } from '../../../ui/badge.tsx';
 import { Button } from '../../../ui/button.tsx';
@@ -35,6 +36,7 @@ import { Card, Eyebrow } from '../../../ui/card.tsx';
 import { Declaration } from '../../../ui/declaration.tsx';
 import { ErrorState } from '../../../ui/error-state.tsx';
 import { Field } from '../../../ui/field.tsx';
+import { TargetIcon } from '../../../ui/logo.tsx';
 import { notify } from '../../../ui/toast.tsx';
 import { cn } from '../../../ui/utils.ts';
 import { deployDraft } from './deploy.ts';
@@ -181,7 +183,7 @@ export function CreationSkeleton({ phase }: { phase: CreationLoad }) {
   return (
     <div
       aria-busy="true"
-      className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-5 py-6"
+      className="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 py-5"
     >
       <header>
         <Eyebrow>New App</Eyebrow>
@@ -562,7 +564,7 @@ export function NewApp({
 
   if (!hasSource) {
     return (
-      <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-5 py-6">
+      <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 py-5">
         {header(
           'Import your code',
           'Say where the code comes from. Nothing is connected or written until you press Deploy.',
@@ -584,7 +586,7 @@ export function NewApp({
 
   if (detecting && scopes === null && !answeredScope(draft)) {
     return (
-      <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-5 py-6">
+      <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 py-5">
         {header(title, 'Reading the repository to work out what is in it.')}
         <Card>
           <p className="flex items-center gap-2 px-4 py-4 text-sm text-muted-foreground">
@@ -604,7 +606,7 @@ export function NewApp({
         }`;
 
   return (
-    <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-5 py-6">
+    <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 py-5">
       {header(
         title,
         draft.source.kind === 'repo'
@@ -660,21 +662,19 @@ export function NewApp({
           onToggle={toggle('type')}
           blockers={blockersIn('type')}
         >
-          <div className="grid gap-2 sm:grid-cols-3">
-            {KINDS.map((kind) => {
-              const reason = draft.detection.unavailable[kind];
-              return (
-                <Choice
-                  key={kind}
-                  selected={draft.kind === kind}
-                  disabled={reason !== undefined}
-                  title={KIND_LABEL[kind]}
-                  note={reason ?? KIND_NOTE[kind]}
-                  onClick={() => dispatch({ type: 'kind', kind })}
-                />
-              );
-            })}
-          </div>
+          <SettingSelect
+            label="Type"
+            value={draft.kind}
+            onChange={(kind) => dispatch({ type: 'kind', kind })}
+            options={KINDS.map((value) => ({
+              value,
+              title: KIND_LABEL[value],
+              icon: <Box className="size-4" />,
+              disabled: draft.detection.unavailable[value] !== undefined,
+              note: draft.detection.unavailable[value] ?? KIND_NOTE[value],
+            }))}
+            compare
+          />
         </Row>
 
         <Row
@@ -747,102 +747,68 @@ export function NewApp({
           onToggle={toggle('where')}
           blockers={blockersIn('where')}
         >
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-col gap-2">
-              <Eyebrow>
-                Who can reach it
-                {draft.reach === OPENING_REACH
-                  ? ' \u00b7 still the default'
-                  : ''}
-              </Eyebrow>
-              <div className="grid gap-2 sm:grid-cols-3">
-                {REACHES.map((reach) => (
-                  <Choice
-                    key={reach}
-                    selected={draft.reach === reach}
-                    title={REACH_LABEL[reach]}
-                    note={REACH_NOTE[reach]}
-                    onClick={() => dispatch({ type: 'reach', reach })}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {draft.reach !== 'none' && (
-              <div className="flex flex-col gap-2">
-                <Eyebrow>
-                  Sign-in
-                  {draft.auth === OPENING_AUTH
-                    ? ' \u00b7 still the default'
-                    : ''}
-                </Eyebrow>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {AUTHS.map((auth) => (
-                    <Choice
-                      key={auth}
-                      selected={draft.auth === auth}
-                      title={AUTH_LABEL[auth]}
-                      note={AUTH_NOTE[auth]}
-                      onClick={() => dispatch({ type: 'auth', auth })}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="flex flex-col gap-2">
-              <Eyebrow>Ranked by your admin</Eyebrow>
-              {targets.map((option) => (
-                <Choice
-                  key={option.targetId}
-                  selected={draft.targetId === option.targetId}
-                  disabled={!option.candidate}
-                  onClick={() =>
-                    dispatch({ type: 'target', targetId: option.targetId })
+          <div className="flex flex-col gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <SettingSelect
+                label={
+                  draft.reach === OPENING_REACH
+                    ? 'Who can reach it · still the default'
+                    : 'Who can reach it'
+                }
+                value={draft.reach}
+                onChange={(reach) => dispatch({ type: 'reach', reach })}
+                options={REACHES.map((value) => ({
+                  value,
+                  title: REACH_LABEL[value],
+                  icon: <Globe className="size-4" />,
+                  note: REACH_NOTE[value],
+                }))}
+              />
+              {draft.reach !== 'none' && (
+                <SettingSelect
+                  label={
+                    draft.auth === OPENING_AUTH
+                      ? 'Sign-in · still the default'
+                      : 'Sign-in'
                   }
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold">
-                      {option.vessel}
-                    </span>
-                    <Badge tone="idle">
-                      {ADAPTER_LABEL[option.adapter] ?? option.adapter}
-                    </Badge>
-                    {option.candidate && option.artifactType ? (
-                      <Badge tone="accent">{option.artifactType}</Badge>
-                    ) : null}
-                    <span className="ml-auto font-mono text-xs text-muted-foreground">
-                      rank {option.rank}
-                    </span>
-                  </div>
-                  {option.candidate ? (
-                    <span
-                      className={
-                        option.canonical === null
-                          ? 'text-xs text-muted-foreground'
-                          : 'font-mono text-xs text-muted-foreground'
-                      }
-                    >
-                      {option.canonical ?? 'assigns its own address'}
-                    </span>
-                  ) : (
-                    <ul className="flex flex-col gap-0.5">
-                      {option.reasons.map((reason, index) => (
-                        <li key={reason} className="text-xs text-destructive">
-                          <span className="font-mono font-semibold">
-                            {reason}
-                          </span>
-                          {option.detail[index]
-                            ? ` — ${option.detail[index]}`
-                            : ''}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </Choice>
-              ))}
+                  value={draft.auth}
+                  onChange={(auth) => dispatch({ type: 'auth', auth })}
+                  options={AUTHS.map((value) => ({
+                    value,
+                    title: AUTH_LABEL[value],
+                    icon: <Shield className="size-4" />,
+                    note: AUTH_NOTE[value],
+                  }))}
+                />
+              )}
             </div>
-
+            <SettingSelect
+              label="Target · ranked by your admin"
+              value={draft.targetId}
+              onChange={(targetId) => dispatch({ type: 'target', targetId })}
+              compare
+              options={targets.map((option) => ({
+                value: option.targetId,
+                title: `${option.vessel} / ${ADAPTER_LABEL[option.adapter] ?? option.adapter}`,
+                disabled: !option.candidate,
+                icon: <TargetIcon adapter={option.adapter} />,
+                note: [
+                  `rank ${option.rank}`,
+                  option.artifactType,
+                  option.candidate
+                    ? (option.canonical ?? 'assigns its own address')
+                    : option.reasons
+                        .map((reason, index) =>
+                          [reason, option.detail[index]]
+                            .filter(Boolean)
+                            .join(' — '),
+                        )
+                        .join('; '),
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+              }))}
+            />
             <VesselNote
               name={draft.vessel.name}
               note={draft.vessel.note}

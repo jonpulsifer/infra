@@ -22,6 +22,7 @@ import {
 } from '../../client/monaco.ts';
 import { command } from '../../client.ts';
 import { EmptyState, LogPane, Notice } from '../../components/log-pane.tsx';
+import { SettingSelect } from '../../components/setting-select.tsx';
 import { type Cadence, useRead } from '../../poll.ts';
 import { subscribeFunctionLog } from '../../stream-client.ts';
 import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
@@ -34,9 +35,9 @@ import {
 } from '../../ui/collapsible.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
 import { Field, Input, Label } from '../../ui/field.tsx';
+import { TargetIcon } from '../../ui/logo.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { notify } from '../../ui/toast.tsx';
-import { cn } from '../../ui/utils.ts';
 import { DetailSkeleton, ScreenFailure, ScreenNotFound } from '../screen.tsx';
 import { SNIPPETS } from './snippets.ts';
 
@@ -517,29 +518,16 @@ function FunctionEditor({
           placeholder="my-function"
           onChange={(event) => setName(event.currentTarget.value)}
         />
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="function-target">Target</Label>
-          <div
-            id="function-target"
-            className="inline-flex w-fit rounded-sm border border-border"
-          >
-            {FUNCTION_TARGETS.map((candidate) => (
-              <button
-                key={candidate}
-                type="button"
-                onClick={() => setTarget(candidate)}
-                className={cn(
-                  'px-3 py-1.5 text-sm first:rounded-l-sm last:rounded-r-sm',
-                  target === candidate
-                    ? 'bg-secondary text-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {TARGET_LABEL[candidate]}
-              </button>
-            ))}
-          </div>
-        </div>
+        <SettingSelect
+          label="Target"
+          value={target}
+          onChange={setTarget}
+          options={FUNCTION_TARGETS.map((value) => ({
+            value,
+            title: TARGET_LABEL[value],
+            icon: <TargetIcon adapter={value} />,
+          }))}
+        />
       </div>
 
       <EnvironmentSection
@@ -568,116 +556,123 @@ function FunctionEditor({
         </div>
       ) : null}
 
-      <div
-        ref={container}
-        className="h-[60vh] w-full overflow-hidden rounded-md border border-border"
-      />
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-3">
+          <div
+            ref={container}
+            className="h-[clamp(20rem,50vh,42rem)] w-full overflow-hidden rounded-xl border border-border"
+          />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          disabled={saving || (isNew && !name)}
-          onClick={() => void save()}
-        >
-          {saving ? 'Saving…' : 'Save'}
-        </Button>
-        <span className="text-xs text-muted-foreground">⌘S / Ctrl+S</span>
-        <Button variant="outline" onClick={() => void format()}>
-          Format
-        </Button>
-        <span className="text-xs text-muted-foreground">also on save</span>
-        <OptionSelector
-          label="Insert snippet"
-          placeholder="Insert snippet…"
-          value=""
-          options={SNIPPETS.map((snippet) => ({
-            value: snippet.id,
-            label: snippet.label,
-            meta: snippet.description,
-          }))}
-          onValueChange={(next) => {
-            if (next !== '') insertSnippet(next);
-          }}
-        />
-      </div>
-
-      <div className="flex flex-col gap-3 rounded-md border border-border p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="w-28">
-            <Label htmlFor="run-method">Method</Label>
-            <NativeSelect
-              id="run-method"
-              value={method}
-              options={METHODS}
-              onChange={(value) => setMethod(value as (typeof METHODS)[number])}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              disabled={saving || (isNew && !name)}
+              onClick={() => void save()}
+            >
+              {saving ? 'Saving…' : 'Save'}
+            </Button>
+            <span className="text-xs text-muted-foreground">⌘S / Ctrl+S</span>
+            <Button variant="outline" onClick={() => void format()}>
+              Format
+            </Button>
+            <span className="text-xs text-muted-foreground">also on save</span>
+            <OptionSelector
+              label="Insert snippet"
+              placeholder="Insert snippet…"
+              value=""
+              options={SNIPPETS.map((snippet) => ({
+                value: snippet.id,
+                label: snippet.label,
+                meta: snippet.description,
+              }))}
+              onValueChange={(next) => {
+                if (next !== '') insertSnippet(next);
+              }}
             />
           </div>
-          <div className="min-w-0 flex-1">
-            <Field
-              name="run-path"
-              label="Path"
-              value={path}
-              onChange={(event) => setPath(event.currentTarget.value)}
-            />
-          </div>
-          <Button
-            variant="outline"
-            disabled={running}
-            onClick={() => void runIt()}
-          >
-            {running ? 'Running…' : 'Run'}
-          </Button>
         </div>
-        {method !== 'GET' ? (
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="run-body">Body</Label>
-            <textarea
-              id="run-body"
-              value={body}
-              onChange={(event) => setBody(event.currentTarget.value)}
-              rows={3}
-              className="w-full rounded-sm border border-input bg-background px-3 py-2 font-mono text-sm text-foreground"
-            />
-          </div>
-        ) : null}
-
-        {result ? (
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={result.ok ? 'success' : 'destructive'}>
-                {result.status ?? 'no response'}
-              </Badge>
-              <span className="text-xs text-muted-foreground">
-                {result.durationMs}ms
-              </span>
-              {result.error ? (
-                <span className="text-xs text-destructive">{result.error}</span>
-              ) : null}
+        <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-4">
+          <h2 className="font-semibold">Test request</h2>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-28">
+              <Label htmlFor="run-method">Method</Label>
+              <NativeSelect
+                id="run-method"
+                value={method}
+                options={METHODS}
+                onChange={(value) =>
+                  setMethod(value as (typeof METHODS)[number])
+                }
+              />
             </div>
-            <Collapsible>
-              <CollapsibleTrigger className="text-left text-xs text-muted-foreground hover:text-foreground">
-                Response headers ({Object.keys(result.headers).length})
-              </CollapsibleTrigger>
-              <CollapsibleContent className="mt-1.5 font-mono text-xs text-muted-foreground">
-                {Object.entries(result.headers).map(([key, value]) => (
-                  <div key={key}>
-                    {key}: {value}
-                  </div>
-                ))}
-              </CollapsibleContent>
-            </Collapsible>
-            <pre className="overflow-x-auto rounded-sm border border-border bg-secondary/40 p-3 font-mono text-sm">
-              {result.body}
-              {result.truncated ? '\n… truncated' : ''}
-            </pre>
-            {consoleLines.length > 0 ? (
-              <LogPane lines={consoleLines} />
-            ) : (
-              <EmptyState title="No console output." />
-            )}
+            <div className="min-w-0 flex-1">
+              <Field
+                name="run-path"
+                label="Path"
+                value={path}
+                onChange={(event) => setPath(event.currentTarget.value)}
+              />
+            </div>
+            <Button
+              variant="outline"
+              disabled={running}
+              onClick={() => void runIt()}
+            >
+              {running ? 'Running…' : 'Run'}
+            </Button>
           </div>
-        ) : null}
-      </div>
+          {method !== 'GET' ? (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="run-body">Body</Label>
+              <textarea
+                id="run-body"
+                value={body}
+                onChange={(event) => setBody(event.currentTarget.value)}
+                rows={3}
+                className="w-full rounded-sm border border-input bg-background px-3 py-2 font-mono text-sm text-foreground"
+              />
+            </div>
+          ) : null}
 
+          {result ? (
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={result.ok ? 'success' : 'destructive'}>
+                  {result.status ?? 'no response'}
+                </Badge>
+                <span className="text-xs text-muted-foreground">
+                  {result.durationMs}ms
+                </span>
+                {result.error ? (
+                  <span className="text-xs text-destructive">
+                    {result.error}
+                  </span>
+                ) : null}
+              </div>
+              <Collapsible>
+                <CollapsibleTrigger className="text-left text-xs text-muted-foreground hover:text-foreground">
+                  Response headers ({Object.keys(result.headers).length})
+                </CollapsibleTrigger>
+                <CollapsibleContent className="mt-1.5 font-mono text-xs text-muted-foreground">
+                  {Object.entries(result.headers).map(([key, value]) => (
+                    <div key={key}>
+                      {key}: {value}
+                    </div>
+                  ))}
+                </CollapsibleContent>
+              </Collapsible>
+              <pre className="overflow-x-auto rounded-sm border border-border bg-secondary/40 p-3 font-mono text-sm">
+                {result.body}
+                {result.truncated ? '\n… truncated' : ''}
+              </pre>
+              {consoleLines.length > 0 ? (
+                <LogPane lines={consoleLines} />
+              ) : (
+                <EmptyState title="No console output." />
+              )}
+            </div>
+          ) : null}
+        </div>
+      </div>
       {existing !== null ? (
         <div className="flex flex-col gap-3">
           <div className="flex items-center gap-2">

@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useState } from 'react';
+import { Octopus } from '../../components/identity.tsx';
 import {
   Checkpoint,
   CheckpointIcon,
@@ -442,7 +443,8 @@ function AssistantTurn({
   readonly onOpenArtifact?: (site: string) => void;
 }) {
   return (
-    <AIMessage from="assistant" className="max-w-3xl flex-col">
+    <AIMessage from="assistant" className="relative max-w-3xl flex-col sm:pl-9">
+      <Octopus className="absolute left-0 top-0 hidden size-6 sm:block" />
       <AgentActivity
         tools={tools}
         steps={steps}

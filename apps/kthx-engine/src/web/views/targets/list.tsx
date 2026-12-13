@@ -39,21 +39,13 @@ import {
   CollapsibleTrigger,
 } from '../../ui/collapsible.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
-import { Logo } from '../../ui/logo.tsx';
+import { ADAPTER_LOGO, Logo } from '../../ui/logo.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { SectionSkeleton } from '../screen.tsx';
 import { ConnectTargetForm } from './connect.tsx';
 
 type ConnectTargetInput = InputOf<'connectTarget'>;
-
-const ADAPTER_LOGO: Record<string, LogoName> = {
-  kubernetes: 'kubernetes',
-  cloudrun: 'google-cloud',
-  static: 'google-cloud',
-  vercel: 'vercel',
-  'cloudflare-pages': 'cloudflare',
-};
 
 function kindIcon(kind: ComponentKind) {
   switch (kind) {
