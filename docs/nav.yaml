@@ -110,8 +110,8 @@ sections:
   - title: Hosts
     index: hosts/index.md
     items:
-      - group: Kubernetes nodes
-        items: [hosts/optiplex.md, hosts/riptide.md, hosts/retrofit.md, hosts/oldschool.md, hosts/hotrod.md]
+      - group: Cluster hardware
+        items: [hosts/optiplex.md, hosts/riptide.md, hosts/swell.md, hosts/undertow.md, hosts/surge.md, hosts/retrofit.md, hosts/oldschool.md, hosts/hotrod.md]
       - group: Raspberry Pis
         items:
           - hosts/spore.md
@@ -122,7 +122,9 @@ sections:
           - hosts/homepi4.md
           - hosts/weatherpi4.md
           - hosts/radiopi0.md
+          - hosts/speechpi2.md
           - hosts/blinkypi0.md
+          - hosts/eviropico.md
       - group: Windows desktops
         items: [hosts/tallboy.md, hosts/atomic.md]
       - group: Cloud

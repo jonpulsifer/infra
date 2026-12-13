@@ -12,21 +12,18 @@ specs:
   os: Windows 11 Pro (build 26200)
 ---
 
-tallboy is the owner's Windows 11 desktop on folly's [`future`](../platform/network.md#networks) network. The owner works in its NixOS WSL distro, the `wsl` image in `nix/hosts/default.nix`.
+tallboy is the owner's Windows 11 desktop on folly's [`future`](../platform/network.md#networks) network. Its NixOS WSL image is `wsl` in `nix/hosts/default.nix`.
 
 ## What it runs
 
-- `windows_exporter` on port 9182, and OhmGraphite, a hardware-sensor exporter, on port 4445. `clusters/folly/monitoring/windows-exporters.yaml` declares both as Prometheus targets on folly.
-- Vector, which pushes the Windows Event Log to VictoriaLogs
-
-See [Install a Windows desktop](../runbooks/install-a-windows-desktop.md) and [Install Windows monitoring](../runbooks/install-windows-monitoring.md).
+- `windows_exporter` and OhmGraphite, with targets in `clusters/folly/monitoring/windows-exporters.yaml`.
+- Vector, which sends the Windows Event Log to VictoriaLogs. See [Install Windows monitoring](../runbooks/install-windows-monitoring.md).
 
 ## Reach
 
-Reach it at [`tallboy.<tailnet>`](index.md#reach-a-host). `terraform/network/unifi/folly/windows-hosts.tf` reserves its address from `TALLBOY_IP` in `clusters/folly/config/anchor-topology.json`.
+Reach it at [`tallboy.<tailnet>`](index.md#reach-a-host). `terraform/network/unifi/folly/windows-hosts.tf` declares its reservation.
 
 ## Quirks
 
-- Memory Integrity (HVCI) blocks the sensor driver, so tallboy reports no CPU temperature or fan speed.
-- The per-host `Windows*` rules resolve when tallboy is off, and `TargetDown` leaves the `windows-exporter` job out.
-- While Mullvad VPN is connected with Local network sharing off, it drops inbound LAN traffic, so folly cannot scrape tallboy.
+- Windows Memory Integrity blocks the sensor driver, so there are no CPU temperature or fan readings.
+- Mullvad blocks inbound scrapes while Local network sharing is off.

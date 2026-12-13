@@ -16,25 +16,18 @@ specs:
   tpm: TPM 2.0
 ---
 
-hotrod is the sandbox node of the offsite [Kubernetes](../platform/kubernetes.md) cluster: the worker that runs the untrusted work. It runs Talos Linux, and `clusters/offsite/talos/` configures it.
+hotrod is the sandbox worker of the offsite [Kubernetes](../platform/kubernetes.md) cluster. `clusters/offsite/talos/talos.tf` declares its `lolwtf.ca/sandbox` label and taint.
 
 ## What it runs
 
-Its `lolwtf.ca/sandbox` taint, declared with its label of the same name in `clusters/offsite/talos/talos.tf`, admits only the pods that tolerate it:
-
-- [Crew](../apps/mate.md) sandboxes, the Kata microVMs. `MATE_SANDBOX_NODE_LABEL` in `clusters/offsite/apps/mate/deployment.yaml` names the label.
-- The `infra-offsite` GitHub Actions runners, pinned in `clusters/offsite/apps/arc/kustomization.yaml`.
-- The [kthx](../apps/kthx.md) engine's in-cluster build Jobs, once the route in the engine's Settings names the label in `nodeSelector` and the taint in `tolerations`. See [Built apps](../apps/kthx/built-apps.md#builds).
-- The DaemonSets that tolerate the taint: Cilium, node-exporter, Vector, Velero's node agent and iperf3.
-
-`/var/mnt/data`, its `data` volume, holds the `local-path` volumes that land on hotrod. The `i915` extension loads the GPU's driver, and no device plugin on offsite exposes it to pods.
+- [Crew](../apps/mate.md) sandboxes and GitHub Actions runners.
+- [kthx build jobs](../apps/kthx/built-apps.md#builds) whose route selects the node and tolerates its taint, and DaemonSets that tolerate the taint.
 
 ## Reach
 
-Reach it at `hotrod.lolwtf.ca` with `talosctl --context offsite --nodes hotrod.lolwtf.ca`. It runs no SSH server.
+Reach it at `hotrod.lolwtf.ca` with `talosctl --context offsite`. It runs no SSH server.
 
 ## Quirks
 
-- The NVMe holds the EPHEMERAL partition and the `data` volume; there is no second disk.
-- Memory runs single-channel: the second SODIMM slot is empty.
-- A pod that holds a `local-path` volume on hotrod and does not tolerate the taint cannot be rescheduled: the volume pins it here and the taint refuses it. No such pod remains, and the taint keeps a new one away.
+- The NVMe holds `EPHEMERAL` and the `data` volume. A local volume pins its pod to this node; the pod must tolerate the taint.
+- The driver loads, but offsite exposes no GPU resource to pods.

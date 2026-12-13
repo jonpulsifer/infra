@@ -10,14 +10,14 @@ Every Kubernetes node runs Talos Linux. `clusters/<site>/talos/` is an OpenTofu 
 | Part | Job | Where it runs |
 | --- | --- | --- |
 | Image Factory installer | Installs a node from the cluster's schematic | Every offsite node |
-| Signed installer | `ghcr.io/jonpulsifer/talos-installer-folly`, a UKI signed with the lab's Secure Boot keys | [optiplex](../../hosts/optiplex.md) and [riptide](../../hosts/riptide.md)]
-| TPM disk encryption | A fresh install makes `STATE` and `EPHEMERAL` LUKS2 volumes whose key the TPM seals to PCR 7 and to a PCR 11 policy signed by the PCR signing key. Adds the `lolwtf.ca/tpm=true` label. | The install render of riptide. optiplex's TPM is off, so `tpm_off` in `clusters/folly/talos/nodes.tf` keeps it out. No running node yet. |
+| Signed installer | `ghcr.io/jonpulsifer/talos-installer-folly`, a unified kernel image (UKI) signed with the lab’s Secure Boot keys | folly’s `worker-g5` nodes |
+| TPM disk encryption | A fresh install makes `STATE` and `EPHEMERAL` LUKS2 volumes whose key the TPM seals to PCR 7 and a signed PCR 11 policy. The node carries `lolwtf.ca/tpm=true`. | `encrypted_nodes` in `clusters/folly/talos/talos.tf` |
 | Render parity check | Renders folly's nodes with the provider and with `talosctl gen config`, and fails on any byte difference | `.github/workflows/talos-render-parity.yml` |
 | Static addresses | `static_addresses` in the module: a `LinkAliasConfig` names the node's one physical NIC `net0`, and its `LinkConfig` carries the node's address in `K8S_NODE_CIDR`, the default route through `ROUTER_IP`, and the anchors' DNS addresses as resolvers. Talos runs no DHCP on the NIC. fleetd renders the same from `node_network` in the class inputs. | Every folly node. offsite takes its addresses by DHCP. |
 
 The `ETCD` volume and the `data` user volume stay plain. Talos encrypts a volume only when it formats it, at install.
 
-optiplex and riptide boot Image Factory systemd-boot UKI installs, with Secure Boot off and plain volumes. The signed installer and the encryption take effect when each is reinstalled.
+The folly workers boot the signed UKI with Secure Boot on and encrypted `STATE` and `EPHEMERAL`. [optiplex](../../hosts/optiplex.md) boots with Secure Boot off and plain volumes. `tpm_off` in `clusters/folly/talos/nodes.tf` excludes its TPM.
 
 ## Rules
 

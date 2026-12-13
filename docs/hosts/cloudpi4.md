@@ -1,6 +1,7 @@
 ---
 title: cloudpi4
-description: A wired Raspberry Pi 4 at folly that is a test DNS resolver and an iperf3 server.
+description: A Raspberry Pi 4 at folly with a test DNS resolver and iperf3 server in its NixOS configuration.
+status: unverified
 specs:
   vendor: Raspberry Pi
   model: Raspberry Pi 4 Model B Rev 1.1 (4 GB)
@@ -23,8 +24,8 @@ cloudpi4 is a wired Raspberry Pi 4 on [the Anchor network](../platform/network.m
 
 ## Reach
 
-Reach it at `cloudpi4.lolwtf.ca` or [`cloudpi4.<tailnet>`](index.md#reach-a-host).
+The configured names are `cloudpi4.lolwtf.ca` and [`cloudpi4.<tailnet>`](index.md#reach-a-host). SSH reachability is unverified.
 
 ## Quirks
 
-- cloudpi4 has no auto-upgrade. Deploy it with [Deploy a NixOS host](../runbooks/deploy-a-nixos-host.md).
+- [Deploy it manually](../runbooks/deploy-a-nixos-host.md); the configuration disables auto-upgrade.

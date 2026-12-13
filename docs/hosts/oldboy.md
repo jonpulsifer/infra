@@ -12,7 +12,7 @@ specs:
   os: NixOS 26.05 (Yarara)
 ---
 
-oldboy is a Compute Engine VM in the `homelab-ng` GCP project. Its job is to stay up for as long as it can. `terraform/gcp/projects/homelab-ng/compute.tf` declares the instance, its disk and its image with no condition, so Atlantis applies them. No check confirms that the VM boots.
+oldboy is a Compute Engine VM in `homelab-ng` that accumulates uptime. `terraform/gcp/projects/homelab-ng/compute.tf` declares the instance and its disk. Boot is unverified.
 
 ## What it runs
 
@@ -20,7 +20,7 @@ oldboy is a Compute Engine VM in the `homelab-ng` GCP project. Its job is to sta
 
 ## Reach
 
-No DNS record or tailnet device names oldboy.
+No DNS record, external address or tailnet identity is declared. Use the Compute Engine console in `homelab-ng` to check its state and boot output.
 
 ## Quirks
 

@@ -13,15 +13,15 @@ specs:
   os: Talos Linux 1.14
   firmware: R21 Ver. 02.20.00
   tpm: TPM 2.0 (Infineon), working
-  boot: Image Factory systemd-boot UKI, Secure Boot off
-  disks: plain until the signed install, then sealed to the TPM
+  boot: Signed UKI, Secure Boot on
+  disks: STATE and EPHEMERAL sealed to the TPM; data is plain
 ---
 
 riptide is a worker node in the folly [Kubernetes](../platform/kubernetes.md) cluster with an Intel GPU for pods. It runs [Talos Linux](../platform/kubernetes/talos.md), and `clusters/folly/talos/` configures it.
 
 ## What it runs
 
-- Pods. `jellyfin` claims the Intel GPU as `gpu.intel.com/i915`. The `i915` system extension in the cluster's Image Factory schematic carries the driver.
+- Jellyfin claims the Intel GPU as `gpu.intel.com/i915`. The Talos `i915` extension provides the driver. `clusters/folly/apps/jellyfin/` declares the workload.
 
 ## Reach
 

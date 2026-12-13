@@ -13,21 +13,13 @@ specs:
   os: NixOS 26.05 (Yarara)
 ---
 
-spore is a Raspberry Pi 5 that serves x86 netboot, forge's boot image, and lab DNS and time. It is on [the Anchor network](../platform/network.md#networks), folly's network for lab hosts.
+spore is a Raspberry Pi 5 on folly's [Anchor network](../platform/network.md#networks). `nix/hosts/spore.nix` configures it.
 
 ## What it runs
 
-`nix/hosts/spore.nix` imports these modules from `nix/services/`. `clusters/folly/monitoring/spore.yaml` declares their alerts.
-
-- The `/nfs/data` filesystem, which holds Garage, the rackpi5 boot images and an export to the Lab future network (`nfs-server.nix`). No Kubernetes volume lives on it.
-- [Netboot](../platform/nixos/netboot.md) for x86 PXE and [rackpi5](rackpi5.md) (`pxe-netboot.nix`, `spore-native-boot.nix`)
-- [Tinkerbell](../platform/nixos/tinkerbell.md), which reprovisions folly's Talos nodes (`tinkerbell.nix`), with HookOS's syslog in the journal (`hookos-syslog.nix`)
-- [Kea](../platform/nixos/kea.md), the Kubernetes network's DHCP once the gateway relays it here (`kea.nix`)
-- [Lab DNS and time](../platform/network/ingress-and-dns.md#lab-dns-and-time) through `nix/profiles/anchor.nix`, which imports `coredns-sinkhole.nix` and `ntp-server.nix`
-- [Talos boot](../platform/nixos/talos-boot.md) and [fleetd](../apps/fleetd.md) on the bootstrap VLAN (`talos-boot.nix`, `fleetd.nix`), with the DevID CA on its YubiKey (`yubikey-piv.nix`)
-- folly's [backup](../platform/backups.md) Garage store, with data in `/nfs/data/garage-ha` (`garage.nix`), as a node of the [Garage cluster](../platform/backups.md#garage-cluster). The old standalone store in `/nfs/data/garage` is the rollback.
-- The [SPIRE server](../platform/identity.md) that attests Talos nodes by TPM (`spire-server.nix`)
-- [tsidp](../platform/identity.md#people-on-the-tailnet), the tailnet's OIDC provider for kubectl, as the tailnet node `idp` with state in `/var/lib/tsidp` (`tsidp.nix`)
+- [Netboot](../platform/nixos/netboot.md) for x86 and [rackpi5](rackpi5.md), plus [Tinkerbell](../platform/nixos/tinkerbell.md), [Kea](../platform/nixos/kea.md) and [fleetd](../apps/fleetd.md) for folly provisioning.
+- [Lab DNS and time](../platform/network/ingress-and-dns.md#lab-dns-and-time), the [SPIRE server](../platform/identity.md) and [tsidp](../platform/identity.md#people-on-the-tailnet).
+- A [Garage](../platform/backups.md#garage-cluster) node whose data shares `/nfs/data` with boot images and the NFS export. Kubernetes volumes use separate storage.
 
 ## Reach
 
@@ -35,4 +27,4 @@ Reach it at `spore.lolwtf.ca` or [`spore.<tailnet>`](index.md#reach-a-host).
 
 ## Quirks
 
-- `nix.gc` keeps 7 days and the system profile keeps the current generation and 3 before it, because each generation adds a boot image to the 32 GB root. The rackpi5 publisher keeps the newest 4 releases.
+- `nix/hosts/spore.nix` limits generation retention because each generation adds a boot image to its 32 GB root.

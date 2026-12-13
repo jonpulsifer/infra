@@ -61,9 +61,6 @@ On a running node, use `talosctl --nodes <addr> get disks`:
 - For NVMe, read `serial`.
 - For SATA, read the last word of `wwid`, which has the form `t10.ATA <model> <serial>`.
 
-swell has no declared disk serial because it is powered off and its disk serial is unknown.
-It cannot receive a destructive run until a pull request declares the serial.
-
 ### Add and validate an entry
 
 Add the node in a pull request. Request the plans listed under [Readers](#readers), then comment `atlantis apply`.
@@ -91,7 +88,8 @@ The root creates each device with status `planned`. It declares:
 - The serial, device type, site, role and platform.
 - The address on the interface from the device type's template, and that address as the primary IPv4.
 - A cable to the switch port.
-- The fields `class`, `bmc_type`, `install_disk`, `install_disk_serial`, `tpm_version`, `amt` and `secure_boot_expected`.- `expected_port`, which identifies the switch port.
+- The fields `class`, `bmc_type`, `install_disk`, `install_disk_serial`, `tpm_version`, `amt` and `secure_boot_expected`.
+- `expected_port`, which identifies the switch port.
 
 fleetd does not write these fields. It refuses installation when a required field is empty.
 A missing `disk_serial` produces a null `install_disk_serial`.

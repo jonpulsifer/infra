@@ -12,22 +12,22 @@ specs:
   gpu: Broadcom VideoCore IV
   storage: 32 GB microSD
   os: Raspbian 10 (buster)
-  hat: "Pimoroni pHAT BEAT (audio DAC, two 7-pixel LED bars)"
+  hat: "Pimoroni pHAT BEAT (audio DAC and RGB LED bars)"
   case: Pimoroni Pirate Radio
 ---
 
-radiopi0 is a Raspberry Pi Zero W on [the Anchor network](../platform/network.md#networks), folly's network for lab hosts. It lights its pHAT BEAT LEDs when it receives a CloudEvent. It runs Raspbian, and its NixOS config is not applied.
+radiopi0 is a Raspberry Pi Zero W on folly's [Anchor network](../platform/network.md#networks). It lights its pHAT BEAT LEDs on a CloudEvent.
 
 ## What it runs
 
-- `cloudevents-receiver`, a Flask service that drives the LEDs on a `dev.pulsifer.radio.request` CloudEvent. Its code is in `/usr/local/bin` on the host and is not in git.
-- A node exporter, which `clusters/folly/monitoring/local-node-exporters.yaml` declares as a Prometheus target on folly at `RADIOPI0_IP`
+- `cloudevents.service` runs `/usr/local/bin/cloudevents-receiver`, a Flask program that drives the LEDs on `dev.pulsifer.radio.request`. The program and unit are outside git.
+- `node_exporter.service` runs, but `clusters/folly/monitoring/local-node-exporters.yaml` has no target for it.
 
 ## Reach
 
-Reach it at `radiopi0.lolwtf.ca` as the user `pi`.
+Reach it at `radiopi0.lolwtf.ca` as `pi`.
 
 ## Quirks
 
-- `nix/hosts/radiopi0.nix` builds on [forge](forge.md) and has no LED service and no node exporter. If you apply it, folly fires `PrometheusTargetMissing`.
-- `phatbeatd`, the pHAT BEAT audio daemon, fails at boot.
+- `nix/hosts/radiopi0.nix` has neither service. Preserve the card and the receiver before replacing Raspbian.
+- The `phatbeatd` audio service fails. The LED receiver uses a separate unit.
