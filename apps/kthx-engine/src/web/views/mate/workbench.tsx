@@ -1,14 +1,22 @@
 import {
+  CodeXml,
+  Database,
   Download,
   ExternalLink,
+  Files,
   FolderOpen,
   Globe,
+  History,
   Lock,
   Monitor,
+  NotebookTabs,
+  PanelsTopLeft,
   Pin,
   PinOff,
   RefreshCw,
+  Settings2,
   Smartphone,
+  SquareTerminal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -54,12 +62,14 @@ export const ARTIFACT_IFRAME_SANDBOX =
 export const ARTIFACT_IFRAME_ALLOW = 'clipboard-write';
 
 const WORKBENCH_TABS = [
-  { id: 'preview', label: 'Preview' },
-  { id: 'info', label: 'Info' },
-  { id: 'files', label: 'Code' },
-  { id: 'db', label: 'Database' },
-  { id: 'uploads', label: 'Uploads' },
-  { id: 'console', label: 'Console' },
+  { id: 'context', label: 'Context', icon: NotebookTabs },
+  { id: 'timeline', label: 'Timeline', icon: History },
+  { id: 'preview', label: 'Preview', icon: PanelsTopLeft },
+  { id: 'site', label: 'Site', icon: Settings2 },
+  { id: 'files', label: 'Code', icon: CodeXml },
+  { id: 'db', label: 'Database', icon: Database },
+  { id: 'uploads', label: 'Uploads', icon: Files },
+  { id: 'console', label: 'Console', icon: SquareTerminal },
 ] as const;
 
 export type WorkbenchTab = (typeof WORKBENCH_TABS)[number]['id'];
@@ -197,7 +207,8 @@ export function ArtifactWorkbench({
   onSelectSite,
   tab,
   onSelectTab,
-  info,
+  context,
+  timeline,
   threadId,
   me,
   onUpdateArtifact,
@@ -210,7 +221,8 @@ export function ArtifactWorkbench({
   readonly onSelectSite: (site: string) => void;
   readonly tab: WorkbenchTab;
   readonly onSelectTab: (tab: WorkbenchTab) => void;
-  readonly info: ReactNode;
+  readonly context: ReactNode;
+  readonly timeline: ReactNode;
   readonly threadId: string;
   readonly me: Me;
   readonly onUpdateArtifact: (artifact: Artifact) => void;
@@ -469,7 +481,7 @@ export function ArtifactWorkbench({
     <TabsRoot
       role="region"
       aria-label="Workbench"
-      className="h-full min-h-0 gap-0 bg-card"
+      className="@container h-full min-h-0 gap-0 bg-card"
       value={tab}
       onValueChange={(value) => {
         const next = WORKBENCH_TABS.find(({ id }) => id === value);
@@ -481,20 +493,28 @@ export function ArtifactWorkbench({
           aria-label="Workbench views"
           className="min-w-0 flex-wrap justify-start bg-transparent p-0"
         >
-          {WORKBENCH_TABS.filter(({ id }) => active || id === 'info').map(
-            ({ id, label }) => (
-              <TabsTrigger
-                key={id}
-                value={id}
-                className="h-7 px-2 text-xs data-[state=active]:bg-accent-soft"
+          {WORKBENCH_TABS.filter(
+            ({ id }) => active || id === 'context' || id === 'timeline',
+          ).map(({ id, label, icon: Icon }) => (
+            <TabsTrigger
+              key={id}
+              value={id}
+              title={label}
+              className="h-8 px-2 text-xs data-[state=active]:bg-primary/10 data-[state=active]:text-primary"
+            >
+              <Icon aria-hidden="true" className="size-4" />
+              <span
+                className={cn(
+                  active && tab !== id && 'sr-only @3xl:not-sr-only',
+                )}
               >
                 {label}
-                {id === 'console' &&
-                  consoleErrors.length > 0 &&
-                  ` (${consoleErrors.length})`}
-              </TabsTrigger>
-            ),
-          )}
+              </span>
+              {id === 'console' &&
+                consoleErrors.length > 0 &&
+                ` (${consoleErrors.length})`}
+            </TabsTrigger>
+          ))}
         </TabsList>
         <div className="ml-auto flex min-w-0 items-center gap-1">
           {active && artifacts.length > 1 && (
@@ -601,142 +621,150 @@ export function ArtifactWorkbench({
 
       <WorkbenchPanel
         tab={tab}
-        value="info"
+        value="context"
         className="min-h-0 overflow-y-auto overscroll-contain"
       >
-        {active && meta && (
-          <>
-            <div className="flex flex-wrap items-center gap-2 p-4">
-              <h2 className="min-w-0 break-words text-sm font-semibold">
-                {active.title || active.site}
-              </h2>
-              <Badge tone="idle">v{active.version}</Badge>
-              <Badge tone={meta.tone}>
-                {active.visibility === 'household' ? (
-                  <Lock aria-hidden="true" className="size-3" />
-                ) : (
-                  <Globe aria-hidden="true" className="size-3" />
-                )}
-                {meta.reachability}
-              </Badge>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 pb-4 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <OptionSelector
-                  label="Artifact visibility"
-                  disabled={saving}
-                  value={active.visibility}
-                  options={[
-                    { value: 'household', label: 'Household' },
-                    { value: 'unlisted', label: 'Public link (Unlisted)' },
-                    { value: 'public', label: 'Public (Listed on kthx.dev)' },
-                  ]}
-                  onValueChange={(next) =>
-                    void patchSite({
-                      visibility: next as ArtifactVisibility,
-                    })
-                  }
-                />
+        {context}
+      </WorkbenchPanel>
+      <WorkbenchPanel
+        tab={tab}
+        value="timeline"
+        className="min-h-0 overflow-y-auto overscroll-contain"
+      >
+        {timeline}
+      </WorkbenchPanel>
+      {active && meta && (
+        <WorkbenchPanel
+          tab={tab}
+          value="site"
+          className="min-h-0 overflow-y-auto overscroll-contain"
+        >
+          <div className="flex flex-wrap items-center gap-2 p-4">
+            <h2 className="min-w-0 break-words text-sm font-semibold">
+              {active.title || active.site}
+            </h2>
+            <Badge tone="idle">v{active.version}</Badge>
+            <Badge tone={meta.tone}>
+              {active.visibility === 'household' ? (
+                <Lock aria-hidden="true" className="size-3" />
+              ) : (
+                <Globe aria-hidden="true" className="size-3" />
+              )}
+              {meta.reachability}
+            </Badge>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 pb-4 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <OptionSelector
+                label="Artifact visibility"
+                disabled={saving}
+                value={active.visibility}
+                options={[
+                  { value: 'household', label: 'Household' },
+                  { value: 'unlisted', label: 'Public link (Unlisted)' },
+                  { value: 'public', label: 'Public (Listed on kthx.dev)' },
+                ]}
+                onValueChange={(next) =>
+                  void patchSite({
+                    visibility: next as ArtifactVisibility,
+                  })
+                }
+              />
 
+              <Button
+                type="button"
+                size="sm"
+                variant={active.pinnedToOps ? 'default' : 'outline'}
+                disabled={saving}
+                aria-pressed={active.pinnedToOps}
+                onClick={() =>
+                  void patchSite({
+                    pinnedToOps: !active.pinnedToOps,
+                    pinnedTitle: pinLabel.trim() || active.title || active.site,
+                  })
+                }
+                className="h-7 px-2 text-xs"
+              >
+                {active.pinnedToOps ? (
+                  <Pin aria-hidden="true" className="size-3 text-primary" />
+                ) : (
+                  <PinOff aria-hidden="true" className="size-3" />
+                )}
+                {active.pinnedToOps ? 'Pinned to Home Ops' : 'Pin to Home Ops'}
+              </Button>
+
+              {active.pinnedToOps && (
+                <form
+                  className="flex items-center gap-1"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void patchSite({
+                      pinnedTitle: pinLabel.trim() || active.site,
+                    });
+                  }}
+                >
+                  <input
+                    type="text"
+                    aria-label="Ops widget title"
+                    value={pinLabel}
+                    onChange={(event) => setPinLabel(event.target.value)}
+                    className="h-7 w-32 rounded-sm border border-input bg-background px-2 text-xs text-foreground"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2"
+                  >
+                    Save
+                  </Button>
+                </form>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <CopyButton value={active.url} label="site link" />
+
+              {!confirmDelete ? (
                 <Button
                   type="button"
                   size="sm"
-                  variant={active.pinnedToOps ? 'default' : 'outline'}
+                  variant="ghost"
                   disabled={saving}
-                  aria-pressed={active.pinnedToOps}
-                  onClick={() =>
-                    void patchSite({
-                      pinnedToOps: !active.pinnedToOps,
-                      pinnedTitle:
-                        pinLabel.trim() || active.title || active.site,
-                    })
-                  }
-                  className="h-7 px-2 text-xs"
+                  aria-label="Delete artifact"
+                  onClick={() => setConfirmDelete(true)}
+                  className="h-7 px-2 text-destructive hover:bg-destructive/10"
                 >
-                  {active.pinnedToOps ? (
-                    <Pin aria-hidden="true" className="size-3 text-primary" />
-                  ) : (
-                    <PinOff aria-hidden="true" className="size-3" />
-                  )}
-                  {active.pinnedToOps
-                    ? 'Pinned to Home Ops'
-                    : 'Pin to Home Ops'}
+                  <Trash2 aria-hidden="true" className="size-3.5" />
                 </Button>
-
-                {active.pinnedToOps && (
-                  <form
-                    className="flex items-center gap-1"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void patchSite({
-                        pinnedTitle: pinLabel.trim() || active.site,
-                      });
-                    }}
+              ) : (
+                <div className="flex items-center gap-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    disabled={saving}
+                    onClick={() => void handleDelete()}
+                    className="h-7 px-2 text-xs"
                   >
-                    <input
-                      type="text"
-                      aria-label="Ops widget title"
-                      value={pinLabel}
-                      onChange={(event) => setPinLabel(event.target.value)}
-                      className="h-7 w-32 rounded-sm border border-input bg-background px-2 text-xs text-foreground"
-                    />
-                    <Button
-                      type="submit"
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 px-2"
-                    >
-                      Save
-                    </Button>
-                  </form>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <CopyButton value={active.url} label="site link" />
-
-                {!confirmDelete ? (
+                    Confirm delete
+                  </Button>
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
                     disabled={saving}
-                    aria-label="Delete artifact"
-                    onClick={() => setConfirmDelete(true)}
-                    className="h-7 px-2 text-destructive hover:bg-destructive/10"
+                    onClick={() => setConfirmDelete(false)}
+                    className="h-7 px-2 text-xs"
                   >
-                    <Trash2 aria-hidden="true" className="size-3.5" />
+                    Cancel
                   </Button>
-                ) : (
-                  <div className="flex items-center gap-1">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="destructive"
-                      disabled={saving}
-                      onClick={() => void handleDelete()}
-                      className="h-7 px-2 text-xs"
-                    >
-                      Confirm delete
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      disabled={saving}
-                      onClick={() => setConfirmDelete(false)}
-                      className="h-7 px-2 text-xs"
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
-          </>
-        )}
-        {info}
-      </WorkbenchPanel>
+          </div>
+        </WorkbenchPanel>
+      )}
 
       {active && (
         <WorkbenchPanel

@@ -15,15 +15,16 @@ import {
 } from 'lucide-react';
 import {
   type CSSProperties,
+  type Ref,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import type { Principal } from '../../../commands/types.ts';
 import { Octopus } from '../../components/identity.tsx';
-import { PullMark } from '../../components/pull-mark.tsx';
 import { Roflcopter } from '../../components/roflcopter.tsx';
 import { SessionDot, UsageDot } from '../../components/status.tsx';
 import { Wordmark } from '../../components/wordmark.tsx';
@@ -39,6 +40,7 @@ import { Alert, AlertDescription } from '../../ui/alert.tsx';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
+import { useMessageScroller } from '../../ui/message-scroller.tsx';
 import { cn } from '../../ui/utils.ts';
 import { CallPanel } from './call-panel.tsx';
 import { Composer } from './composer.tsx';
@@ -67,6 +69,8 @@ import type {
 import { useThreadView } from './lib/useThreadView.ts';
 import { MessageList } from './messages.tsx';
 import { ModelPicker } from './model-picker.tsx';
+import { SessionContext } from './session-context.tsx';
+import { SessionTimeline } from './session-timeline.tsx';
 import { ShareModal } from './share-modal.tsx';
 import { Call, type CallState } from './voice/call.ts';
 import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
@@ -83,6 +87,16 @@ type CallView = {
   readonly state: CallState;
   readonly transcript: Transcript;
 };
+
+function ConversationNavigator({
+  ref,
+}: {
+  ref: Ref<ReturnType<typeof useMessageScroller>>;
+}) {
+  const scroller = useMessageScroller();
+  useImperativeHandle(ref, () => scroller, [scroller]);
+  return null;
+}
 
 function placeholderThread(id: string): Thread {
   return {
@@ -235,7 +249,7 @@ function MateWorkspace({
   );
   const workbenchOpen = workbench !== null;
   const [mobilePane, setMobilePane] = useState<'chat' | 'workbench'>('chat');
-  const [workbenchPct, setWorkbenchPct] = useState(48);
+  const [workbenchPct, setWorkbenchPct] = useState<number | null>(null);
   const [targetSpace, setTargetSpace] = useState<SpaceId | null>(initialSpace);
   const [presence, setPresence] = useState<PresenceState>({
     participants: [],
@@ -386,16 +400,15 @@ function MateWorkspace({
     view.workerMetricsUrl !== undefined
       ? view.workerMetricsUrl
       : current?.workerMetricsUrl;
-  const newestFirst = useMemo(
-    () => [...view.messages].reverse(),
-    [view.messages],
-  );
-  const lastRequest = newestFirst.find(
-    (message) => message.role === 'user' && message.text.trim(),
-  );
-  const lastReply = newestFirst.find(
-    (message) => message.role === 'assistant' && message.text.trim(),
-  );
+  const navigatorRef = useRef<ReturnType<typeof useMessageScroller>>(null);
+  function jumpToMessage(id: string) {
+    setMobilePane('chat');
+    const navigator = navigatorRef.current;
+    requestAnimationFrame(() => {
+      if (navigator === navigatorRef.current)
+        navigator?.scrollToMessage(id, { align: 'start', scrollMargin: 20 });
+    });
+  }
 
   const selectedModel =
     model && me.models?.includes(model)
@@ -700,7 +713,11 @@ function MateWorkspace({
                 </Badge>
               )}
               {liveSandbox && (
-                <Badge tone={running ? 'warning' : 'idle'}>
+                <Badge
+                  className="max-w-[38vw] lg:max-w-[34vw]"
+                  tone={running ? 'warning' : 'idle'}
+                  title={liveSandbox}
+                >
                   <Server aria-hidden="true" className="size-3" />
                   {workerMetricsUrl?.startsWith('https://') ? (
                     <a
@@ -708,12 +725,12 @@ function MateWorkspace({
                       target="_blank"
                       rel="noopener noreferrer"
                       title="Open pod metrics in Grafana"
-                      className="underline underline-offset-2"
+                      className="truncate underline underline-offset-2"
                     >
                       {liveSandbox}
                     </a>
                   ) : (
-                    liveSandbox
+                    <span className="truncate">{liveSandbox}</span>
                   )}
                 </Badge>
               )}
@@ -1133,6 +1150,7 @@ function MateWorkspace({
               )}
             >
               <Conversation key={current.id}>
+                <ConversationNavigator ref={navigatorRef} />
                 <ConversationContent>
                   {hasEarlier && (
                     <ConversationItem messageId="load-earlier">
@@ -1294,7 +1312,16 @@ function MateWorkspace({
                 className="hidden w-1.5 shrink-0 cursor-col-resize border-l border-border bg-secondary/40 hover:bg-primary/40 lg:block"
               />
               <div
-                style={{ '--wb-width': `${workbenchPct}%` } as CSSProperties}
+                style={
+                  {
+                    '--wb-width':
+                      workbenchPct !== null
+                        ? `${workbenchPct}%`
+                        : artifacts.length
+                          ? '48%'
+                          : 'min(28rem, 48%)',
+                  } as CSSProperties
+                }
                 className={cn(
                   'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-2 motion-safe:duration-200 min-h-0 min-w-0 w-full flex-1 overflow-hidden lg:w-[var(--wb-width)] lg:flex-none',
                   mobilePane === 'chat' && 'hidden lg:block',
@@ -1305,90 +1332,40 @@ function MateWorkspace({
                   selectedSite={selectedSite}
                   onSelectSite={setSelectedSite}
                   tab={
-                    artifacts.length === 0
-                      ? 'info'
-                      : workbench === 'auto'
+                    workbench === 'auto'
+                      ? artifacts.length
                         ? 'preview'
+                        : 'context'
+                      : !artifacts.length && workbench !== 'timeline'
+                        ? 'context'
                         : workbench
                   }
                   onSelectTab={setWorkbench}
-                  info={
-                    <section className="space-y-3 p-4 text-xs">
-                      <h2 className="text-sm font-semibold">Session summary</h2>
-                      <p>
-                        {current.summary || current.title || 'Untitled session'}
-                      </p>
-                      {[
-                        ['Latest request', lastRequest?.text],
-                        ['Latest reply', lastReply?.text],
-                      ].map(([label, text]) =>
-                        text ? (
-                          <div key={label}>
-                            <h3 className="font-semibold">{label}</h3>
-                            <p className="line-clamp-4 whitespace-pre-line break-words">
-                              {text.slice(0, 600)}
-                            </p>
-                          </div>
-                        ) : null,
-                      )}
-                      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
-                        {Object.entries({
-                          Agent: current.profile,
-                          Model: current.model,
-                          Worker: liveSandbox,
-                          Source: current.source ?? 'Web',
-                          Status: current.state,
-                          Turns: current.turns,
-                          Updated:
-                            current.updatedAt &&
-                            new Date(current.updatedAt).toLocaleString(),
-                          'Engine build': version,
-                          'Session ID': current.id,
-                        })
-                          .filter(
-                            ([, value]) =>
-                              value !== undefined &&
-                              value !== null &&
-                              value !== '',
-                          )
-                          .map(([key, value]) => (
-                            <div className="contents" key={key}>
-                              <dt className="text-muted-foreground">{key}</dt>
-                              <dd className="break-all">{value}</dd>
-                            </div>
-                          ))}
-                      </dl>
-                      {current.pullLinks?.length ? (
-                        <h3 className="font-semibold">
-                          Pull requests ({current.pullLinks.length})
-                        </h3>
-                      ) : null}
-                      {current.pullLinks?.map((url) => (
-                        <a
-                          key={url}
-                          className="flex items-center gap-1 underline"
-                          href={url}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          <PullMark state={current.pullStates?.[url]} />{' '}
-                          {current.pullStates?.[url]}
-                          {url.slice(19).replace('/pull/', ' #')}
-                          {current.pullDiffs?.[url] && (
-                            <span className="text-xs tabular-nums">
-                              {current.pullDiffs[url].files} files ·{' '}
-                              <span className="text-green-500">
-                                +{current.pullDiffs[url].additions}
-                              </span>{' '}
-                              /{' '}
-                              <span className="text-red-500">
-                                −{current.pullDiffs[url].deletions}
-                              </span>
-                            </span>
-                          )}
-                        </a>
-                      ))}
-                    </section>
+                  context={
+                    <SessionContext
+                      thread={{
+                        ...current,
+                        sandbox: liveSandbox,
+                        workerMetricsUrl,
+                      }}
+                      view={view}
+                      version={version}
+                      artifacts={artifacts}
+                      onPreview={(site) => {
+                        setSelectedSite(site);
+                        setWorkbench('preview');
+                      }}
+                      onJump={jumpToMessage}
+                    />
+                  }
+                  timeline={
+                    <SessionTimeline
+                      messages={view.messages}
+                      threadId={current.id}
+                      hasEarlier={hasEarlier}
+                      loadEarlier={loadEarlier}
+                      onJump={jumpToMessage}
+                    />
                   }
                   threadId={current.id}
                   me={me}
