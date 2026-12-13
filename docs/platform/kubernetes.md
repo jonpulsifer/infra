@@ -10,12 +10,12 @@ The lab runs two Kubernetes clusters on Talos Linux nodes: `folly` at home and `
 | Part | Job | Where it runs |
 | --- | --- | --- |
 | Control plane | Runs the API server, etcd and pods | [optiplex](../hosts/optiplex.md) on folly, [retrofit](../hosts/retrofit.md) on offsite |
-| Workers | Run pods | [riptide](../hosts/riptide.md) on folly, [oldschool](../hosts/oldschool.md) on offsite |
+| Workers | Run pods | Both clusters; see [Hosts](../hosts/index.md) |
 | Bootstrap root | The OpenTofu root module that installs CoreDNS, `flux-operator` and the `FluxInstance`, the object that `flux-operator` installs Flux from | Atlantis |
 | Flux | Applies `clusters/` from the `infra` GitRepository | The `flux-system` namespace |
 | Shared controllers | CloudNativePG, External Secrets, Kyverno and others | Both clusters |
 | Storage | `local-path` volumes on each node's `data` volume | Both clusters |
-| GPU plugin | Offers riptide's GPU to pods | folly |
+| GPU plugin | Exposes Intel GPUs to pods | folly workers |
 
 ## How state reaches a cluster
 
@@ -51,7 +51,7 @@ A DaemonSet that should run on every node tolerates the taint in its chart value
 | iPXE | `ipxe-amd64-secureboot.efi` on the same release | Boots HookOS from its menu. [Talos boot](nixos/talos-boot.md#netboot-images) has the details. |
 | HookOS UKI | `hookos-amd64-secureboot-uki.efi` on the same release | Runs the Tinkerbell agent, which wipes a disk before a reinstall |
 
-A push to `main` rebuilds them when the version, the extensions, the kernel arguments, the public keys, `clusters/folly/talos/netboot.json` or the pipeline change. Nothing builds while `netboot.json` pins the all-zero agent digest, which the containers workflow's delivery replaces. The nodes still run the Image Factory installer that `terraform/modules/talos-cluster/main.tf` names. [Build the signed Talos images](../runbooks/build-the-signed-talos-images.md) is the procedure.
+A push to `main` rebuilds them when the version, the extensions, the kernel arguments, the public keys, `clusters/folly/talos/netboot.json` or the pipeline change. Nothing builds while `netboot.json` pins the all-zero agent digest, which the containers workflow's delivery replaces. [Talos Linux](kubernetes/talos.md) describes which nodes use the signed images. [Build the signed Talos images](../runbooks/build-the-signed-talos-images.md) is the procedure.
 
 ## People
 

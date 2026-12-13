@@ -1,6 +1,6 @@
 ---
 title: atomic
-description: A Windows desktop at folly on the future network that Prometheus on folly cannot scrape.
+description: A Windows desktop at folly on the future network with unverified monitoring.
 status: unverified
 specs:
   vendor: unknown
@@ -16,7 +16,7 @@ atomic is a Windows desktop on folly's [`future`](../platform/network.md#network
 
 ## What it runs
 
-atomic is set up like [tallboy](tallboy.md), with `windows_exporter` and OhmGraphite, a hardware-sensor exporter. No scrape confirms that they run. See [Install Windows monitoring](../runbooks/install-windows-monitoring.md).
+`clusters/folly/monitoring/windows-exporters.yaml` declares `windows_exporter` and OhmGraphite scrape targets. The agents' installation and reachability are unverified. See [Install Windows monitoring](../runbooks/install-windows-monitoring.md).
 
 ## Reach
 
@@ -24,5 +24,4 @@ Reach it at [`atomic.<tailnet>`](index.md#reach-a-host). `terraform/network/unif
 
 ## Quirks
 
-- `clusters/folly/monitoring/windows-exporters.yaml` declares atomic as a scrape target, and its agents do not answer while atomic is on. `WindowsDesktopUnseen` fires for it until the agents are installed. See [Install or update the agents](../runbooks/install-windows-monitoring.md#install-or-update-the-agents).
-- The per-host `Windows*` rules in the same file resolve when atomic is off.
+- `WindowsDesktopUnseen` means the Windows exporter answers no scrape in seven days. It does not distinguish an inactive desktop from an unreachable exporter.

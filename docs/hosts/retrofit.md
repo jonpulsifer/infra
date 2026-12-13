@@ -30,4 +30,4 @@ Reach it at `retrofit.lolwtf.ca` with `talosctl --context offsite`, as [Issue a 
 
 ## Quirks
 
-- When retrofit reboots, the offsite API stops.
+- When retrofit reboots, the offsite API stops. There is no remote console or power control.

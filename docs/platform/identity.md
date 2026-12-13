@@ -305,7 +305,9 @@ Any signal that the API servers' fetches, spore's own issuer check or a replaced
 
 ## Live state
 
-Only riptide has the `lolwtf.ca/tpm=true` label among the ready nodes. `clusters/folly/apps/spire-oidc/deployment.yaml` requires each provider pod on a different labelled node, so one of its two replicas remains pending until another eligible node joins. optiplex has no SPIRE identity: its node has no `/dev/tpmrm0`, so `tpm_off` in `clusters/folly/talos/nodes.tf` keeps the label off it, its EK hash is off the allow list, and fleetd does not list it. The allow list holds riptide's EK hash. The smoke Job is suspended.
+The folly workers carry `lolwtf.ca/tpm=true` and run SPIRE agents. Both discovery provider replicas run on separate labelled workers, as `clusters/folly/apps/spire-oidc/deployment.yaml` requires.
+
+optiplex has no SPIRE identity: `tpm_off` in `clusters/folly/talos/nodes.tf` excludes it. `nix/hosts/spore.nix` declares the EK allow list for the `tpm` attestor. The `tpm_devid` attestor uses the identities that fleetd issues.
 
 ## Where it lives
 

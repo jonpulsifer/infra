@@ -29,4 +29,4 @@ Reach it at `homepi4-wifi.lolwtf.ca` or [`homepi4.<tailnet>`](index.md#reach-a-h
 ## Quirks
 
 - homepi4 uses the hidden `lab` WLAN. Its wired port has no link, so `homepi4.lolwtf.ca` does not answer.
-- homepi4 has no auto-upgrade. See [Repair a kiosk](../runbooks/repair-a-kiosk.md).
+- The declared configuration disables auto-upgrade. A timer remains enabled on the running generation. See [Repair a kiosk](../runbooks/repair-a-kiosk.md).

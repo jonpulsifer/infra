@@ -19,13 +19,9 @@ rackpi5 is a stateless system in RAM with sshd. sshd accepts the SSH keys of `ja
 
 ## Reach
 
-rackpi5 runs on forge's board, so it answers at `forge.lolwtf.ca`. Its host key differs from forge's and changes on each boot. Connect with a throwaway known_hosts:
+rackpi5 answers at `forge.lolwtf.ca`. Its host key changes on each boot and differs from forge's NVMe system. Check the fingerprint and use a separate SSH host-key entry.
 
-```bash
-ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no forge.lolwtf.ca
-```
-
-The initrd sshd answers on port 2222 and accepts only jawn's keys.
+The initrd SSH service accepts only jawn's keys. Its port is in `nix/hosts/rackpi5.nix`.
 
 ## Quirks
 

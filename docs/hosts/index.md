@@ -3,27 +3,31 @@ title: Hosts
 description: Every host in the homelab, with its role, site, hardware, OS and status, and how to reach it.
 ---
 
-The hosts are the machines the homelab runs on: Kubernetes nodes, Raspberry Pis, Windows desktops and a cloud VM. They are at two sites, folly (home) and offsite (remote). See [Network](../platform/network.md). `nix/hosts/default.nix` declares every NixOS host and image. The Kubernetes nodes run Talos Linux, and `clusters/<site>/talos/` declares them.
+The homelab has Kubernetes nodes, Raspberry Pis, Windows desktops and a cloud VM. The physical hosts are at folly, the home site, and offsite, the remote site. See [Network](../platform/network.md). [Hardware inventory](../reference/inventory.md) names the files that declare the folly nodes, and [NetBox](../platform/netbox.md) holds their lifecycle state. `clusters/<site>/talos/` configures the Kubernetes nodes.
 
-NixOS hosts rebuild from `main` once a day. The Pi 4 hosts have no auto-upgrade, and no Pi Zero runs its NixOS config. See [NixOS](../platform/nixos.md) and [Deploy a NixOS host](../runbooks/deploy-a-nixos-host.md).
+`nix/hosts/default.nix` declares every NixOS host and image. The host configuration declares whether it rebuilds from `main` each day. Pi 4 configurations require a manual deploy, and no Pi Zero runs its NixOS config. See [Deploy a NixOS host](../runbooks/deploy-a-nixos-host.md). The table separates running hosts from planned hardware, boot images and systems outside git.
 
 | Host | Role | Site | Hardware | OS | Status |
 | --- | --- | --- | --- | --- | --- |
 | [optiplex](optiplex.md) | folly control plane | folly | Dell OptiPlex 3050 micro | Talos Linux | live |
 | [riptide](riptide.md) | folly worker with a GPU | folly | HP EliteDesk 800 G5 Desktop Mini | Talos Linux | live |
+| [swell](swell.md) | folly worker with a GPU | folly | HP EliteDesk 800 G5 Desktop Mini | Talos Linux | live |
+| [undertow](undertow.md) | folly worker with a GPU | folly | HP EliteDesk 800 G5 Desktop Mini | Talos Linux | live |
+| [surge](surge.md) | Debian provisioning | folly | HP EliteDesk 800 G5 Desktop Mini | Debian (declared) | planned |
 | [retrofit](retrofit.md) | offsite control plane | offsite | HP EliteDesk 800 G2 DM | Talos Linux | live |
 | [oldschool](oldschool.md) | offsite worker | offsite | HP EliteDesk 800 G3 DM | Talos Linux | live |
 | [hotrod](hotrod.md) | offsite sandbox node | offsite | HP mini, Intel Core i5-10500T | Talos Linux | live |
 | [spore](spore.md) | Garage, x86 netboot, forge's boot image, DNS and NTP | folly | Raspberry Pi 5, NVMe | NixOS | live |
-| [capsule](capsule.md) | DNS and NTP | folly | Raspberry Pi 5, NVMe | NixOS | live |
-| [forge](forge.md) | arm64 build host | folly | Raspberry Pi 5, NVMe | NixOS | live |
-| [rackpi5](rackpi5.md) | forge's HTTP boot image | folly | forge's board | NixOS | live |
-| [cloudpi4](cloudpi4.md) | Test resolver and iperf3 server | folly | Raspberry Pi 4, 4 GB | NixOS | live |
+| [capsule](capsule.md) | DNS, NTP, NetBox and SSH jump host | folly | Raspberry Pi 5, NVMe | NixOS | live |
+| [forge](forge.md) | arm64 builds and OpenBao | folly | Raspberry Pi 5, NVMe | NixOS | live |
+| [rackpi5](rackpi5.md) | forge's HTTP boot image | folly | forge's board | NixOS | boot image |
+| [cloudpi4](cloudpi4.md) | Test resolver and iperf3 server | folly | Raspberry Pi 4, 4 GB | NixOS | reachability unverified |
 | [homepi4](homepi4.md) | [Weather Hub](../apps/hub.md) kiosk | folly | Raspberry Pi 4, 7-inch touch display | NixOS | live |
 | [weatherpi4](weatherpi4.md) | [Weather Hub](../apps/hub.md) kiosk | offsite | Raspberry Pi 4 | NixOS | live |
 | [radiopi0](radiopi0.md) | LEDs driven by CloudEvents | folly | Raspberry Pi Zero W, pHAT BEAT | Raspbian 10 | off-git |
+| [speechpi2](speechpi2.md) | Button-triggered speech | folly | Raspberry Pi 2, Google AIY Voice HAT | Raspbian 9 | off-git |
 | [blinkypi0](blinkypi0.md) | LED strip | folly | Raspberry Pi Zero W, Blinkt! | Raspberry Pi OS Lite | unplugged |
-| eviropico | Environment sensor | none | Pico W or Pico 2 W and a Pimoroni sensor pack (unverified) | MicroPython | unplugged |
+| [eviropico](eviropico.md) | Environmental sensor | none | Pico-class board (model unverified) | MicroPython | unplugged |
 | [tallboy](tallboy.md) | The owner's desktop | folly | ASUS ROG Strix G16CHR | Windows 11 Pro | live |
 | [atomic](atomic.md) | Windows desktop | folly | unknown | Windows | unverified |
 | [oldboy](oldboy.md) | Cloud VM that accumulates uptime | GCE, `homelab-ng` | e2-micro | NixOS | unverified |
@@ -55,7 +59,6 @@ retrofit and oldschool power on after a power loss, from their BIOS setting. Not
 
 Each sheet states its host's divergence. These cover more than one host, or a host with no sheet:
 
-- eviropico runs Pimoroni's MicroPython firmware, and no file in git holds its code.
 - capsule and forge are on the tailnet, and `devices.tf` lists neither. forge enrols through the OAuth client in `terraform/network/tailscale/oauth_clients.tf`.
 - `devices.tf` lists desktop-g7i75ls, with `tag:offsite`. No sheet or NixOS configuration covers it.
 - The Kubernetes nodes run no Tailscale client, and `devices.tf` does not list them. Their tailnet entries stay in the admin console.
