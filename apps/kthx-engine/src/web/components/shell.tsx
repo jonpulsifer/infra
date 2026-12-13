@@ -266,15 +266,18 @@ function AccountMenu({
           type="button"
           aria-label={`Account: ${principal.displayName}`}
           className={cn(
-            'flex min-w-0 flex-1 items-center gap-2 rounded-md p-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent',
+            'flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1.5 text-left text-sm font-medium transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent',
             collapsed && 'justify-center',
           )}
         >
-          <Avatar className="size-7 rounded-md">
-            <AvatarFallback className="rounded-md font-mono text-xs font-semibold">
-              {initials(principal.displayName)}
-            </AvatarFallback>
-          </Avatar>
+          <span className="relative shrink-0">
+            <Avatar className="rounded-lg ring-1 ring-brand/25">
+              <AvatarFallback className="rounded-lg bg-brand/15 font-mono text-xs font-semibold text-brand">
+                {initials(principal.displayName)}
+              </AvatarFallback>
+            </Avatar>
+            <Octopus className="absolute -right-1 -bottom-1 size-4 rounded bg-sidebar p-0.5" />
+          </span>
           <span
             className={cn('min-w-0 flex-1 truncate', collapsed && 'hidden')}
           >
@@ -492,7 +495,7 @@ function AppSidebarContents({
         href={destination}
         onClick={followLink(navigateAndClose)}
         aria-current={winner === key ? 'page' : undefined}
-        className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-sidebar-accent aria-[current=page]:font-semibold"
+        className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus:bg-sidebar-accent focus:text-sidebar-accent-foreground aria-[current=page]:font-semibold"
       >
         <Icon className="size-4" />
         {label}
@@ -574,7 +577,7 @@ function AppSidebarContents({
         {!collapsed && (
           <div
             aria-hidden="true"
-            className="rail-reef pointer-events-none absolute inset-x-0 bottom-0 -z-10 hidden h-[min(30dvh,16rem)] dark:block"
+            className="rail-reef pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[min(30dvh,16rem)]"
           />
         )}
         <SidebarGroup className="shrink-0">
@@ -814,7 +817,9 @@ function AppSidebarContents({
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className={cn(!collapsed && 'flex-row items-center')}>
+      <SidebarFooter
+        className={cn('items-center bg-brand/5', !collapsed && 'flex-row')}
+      >
         <AccountMenu
           principal={principal}
           version={version}
@@ -822,9 +827,9 @@ function AppSidebarContents({
           onNavigate={navigateAndClose}
           onSignOut={onSignOut}
         />
-        <SidebarMenuButton
-          isActive={winner === FOOTER_SETTINGS.key}
-          tooltip={FOOTER_SETTINGS.label}
+        <a
+          aria-current={winner === FOOTER_SETTINGS.key ? 'page' : undefined}
+          title={FOOTER_SETTINGS.label}
           aria-label={FOOTER_SETTINGS.label}
           href={
             isAdminPrincipal(principal)
@@ -832,12 +837,13 @@ function AppSidebarContents({
               : '/settings/mate'
           }
           onClick={followLink(navigateAndClose)}
-          icon={<Settings aria-hidden="true" className="size-4" />}
-          badge={usage?.fallback ? <UsageDot usage={usage} /> : null}
-          className="size-8 shrink-0 justify-center gap-1 p-0"
+          className="relative grid size-8 shrink-0 place-items-center rounded-lg text-brand transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring aria-[current=page]:bg-sidebar-accent"
         >
-          <span className="sr-only">{FOOTER_SETTINGS.label}</span>
-        </SidebarMenuButton>
+          <Settings aria-hidden="true" className="size-[18px]" />
+          {usage?.fallback && (
+            <UsageDot usage={usage} className="absolute top-0 right-0" />
+          )}
+        </a>
       </SidebarFooter>
     </>
   );

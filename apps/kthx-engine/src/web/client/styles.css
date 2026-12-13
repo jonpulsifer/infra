@@ -150,8 +150,8 @@
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: color-mix(in oklch, var(--sidebar) 90%, var(--brand));
-  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-accent: #ede5ff;
+  --sidebar-accent-foreground: #522995;
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: var(--brand);
 
@@ -503,7 +503,7 @@
 
 @layer components {
   .rail-session-fade {
-    --session-fade: 4rem;
+    --session-fade: min(18dvh, 9rem);
     padding-bottom: var(--session-fade);
     scroll-padding-bottom: var(--session-fade);
     mask-image: linear-gradient(
@@ -512,25 +512,18 @@
     );
   }
 
-  .dark .rail-session-fade {
-    --session-fade: min(18dvh, 9rem);
-  }
-
-  .rail-session-fade:is(:hover, :focus-within) {
+  .rail-session-fade:focus-within {
     mask-image: none;
   }
 
   .rail-reef {
     background: url("./reef.png") center bottom / 100% auto no-repeat;
-    opacity: 0.3;
+    opacity: 0.22;
     image-rendering: pixelated;
     mask-image: linear-gradient(transparent, black 65%);
   }
 
-  [data-slot="sidebar-content"]:has(
-      .rail-session-fade:is(:hover, :focus-within)
-    )
-    > .rail-reef {
-    opacity: 0.12;
+  .dark .rail-reef {
+    opacity: 0.3;
   }
 }
