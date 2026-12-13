@@ -11,6 +11,7 @@ import {
   PanelRight,
   Phone,
   Server,
+  SlidersHorizontal,
   User,
   Users,
   X,
@@ -263,6 +264,7 @@ function MateWorkspace({
     participants: [],
     typing: [],
   });
+  const [chatOptionsOpen, setChatOptionsOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [sendKind, setSendKind] = useState<'prompt' | 'note'>('prompt');
@@ -405,6 +407,7 @@ function MateWorkspace({
     setSendKind('prompt');
     setShareOpen(false);
     setActionsOpen(false);
+    setChatOptionsOpen(false);
   }, [threadId]);
 
   const { view, hasEarlier, loadEarlier, awaiting, add } = useThreadView(
@@ -1005,8 +1008,18 @@ function MateWorkspace({
                 <h1 className="mt-2 text-center text-xl sm:mt-3 font-semibold tracking-tight text-foreground sm:text-3xl">
                   Ready, {firstName}. What are we shipping?
                 </h1>
-                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 font-mono text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5">
+                <div
+                  className={cn(
+                    'mt-2.5 flex flex-wrap items-center justify-center gap-2 font-mono text-xs text-muted-foreground',
+                    !capped && !me.fallback && 'max-sm:hidden',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5',
+                      !capped && 'max-sm:hidden',
+                    )}
+                  >
                     <UsageDot usage={usage} />
                     <span>
                       {capped
@@ -1027,7 +1040,7 @@ function MateWorkspace({
                       type="button"
                       onClick={() => setTargetSpace(null)}
                       title="Clear target space"
-                      className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2 py-0.5 text-secondary-foreground hover:opacity-80"
+                      className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2 py-0.5 text-secondary-foreground hover:opacity-80 max-sm:hidden"
                     >
                       #{targetSpace}
                       <X aria-hidden="true" className="size-3" />
@@ -1036,7 +1049,29 @@ function MateWorkspace({
                 </div>
 
                 <div className="mt-4 w-full sm:mt-6">
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 max-sm:[&_button]:min-h-9 sm:mb-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="mb-1 min-h-11 text-muted-foreground sm:hidden"
+                    aria-expanded={chatOptionsOpen}
+                    aria-controls={
+                      me.models?.length
+                        ? 'new-chat-options new-chat-model-options'
+                        : 'new-chat-options'
+                    }
+                    onClick={() => setChatOptionsOpen((open) => !open)}
+                  >
+                    <SlidersHorizontal aria-hidden="true" />
+                    Chat options · {targetSpace ? `#${targetSpace}` : 'Private'}
+                  </Button>
+                  <div
+                    id="new-chat-options"
+                    className={cn(
+                      'mb-2 flex flex-wrap items-center justify-between gap-1.5 max-sm:[&_button]:min-h-9 sm:mb-1',
+                      !chatOptionsOpen && 'max-sm:hidden',
+                    )}
+                  >
                     <div className="ml-1 flex flex-wrap items-center gap-1.5">
                       {me.profiles.length > 0 && (
                         <OptionSelector
@@ -1135,7 +1170,13 @@ function MateWorkspace({
                     onError={showFlash}
                   />
                   {(me.models?.length ?? 0) > 0 && (
-                    <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground">
+                    <div
+                      id="new-chat-model-options"
+                      className={cn(
+                        'mt-1.5 flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground',
+                        !chatOptionsOpen && 'max-sm:hidden',
+                      )}
+                    >
                       <ModelPicker
                         value={selectedModel}
                         groups={modelGroups}
