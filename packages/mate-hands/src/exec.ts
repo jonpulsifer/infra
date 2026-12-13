@@ -33,6 +33,7 @@ export interface ExecDeps {
   tmp: string;
   limits: Limits;
   groups: Groups;
+  credSocket?: string;
 }
 
 export type SendUpdate = (update: ShellOutputUpdate, force: boolean) => boolean;
@@ -195,7 +196,13 @@ export async function runExec(
       env:
         params.inheritEnv === false
           ? { ...params.env }
-          : { ...process.env, ...params.env },
+          : {
+              ...process.env,
+              ...(deps.credSocket
+                ? { MATE_HANDS_SOCKET: deps.credSocket }
+                : {}),
+              ...params.env,
+            },
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });

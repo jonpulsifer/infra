@@ -1,3 +1,6 @@
+import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { CredBrokerServer } from './cred-broker.ts';
 import { runExec } from './exec.ts';
 import { Files, type ResolvedWrite, toFileError } from './files.ts';
 import {
@@ -9,20 +12,21 @@ import {
 } from './groups.ts';
 import { previewRequest } from './preview.ts';
 import {
+  type CredRequest,
+  type CredResponse,
   type ExecParams,
   encode,
   execError,
   HANDS_VERSION,
   HandsError,
   type Hello,
+  type HostResponse,
   type Limits,
   LineSplitter,
   leadingId,
   type Method,
-  type Notification,
   PROTOCOL_VERSION,
   protocolError,
-  type Response,
   type Result,
   resolvePath,
   type ShellOutputUpdate,
@@ -48,6 +52,7 @@ export interface DaemonOptions {
   limits: Limits;
   log: Log;
   usage?: UsageSources;
+  credBroker?: boolean;
 }
 
 export interface Stdio {
@@ -97,6 +102,16 @@ export class Daemon {
   private readonly groups: Groups;
   private readonly files: Files;
   private readonly calls = new Map<number, Call>();
+  private readonly hostPending = new Map<
+    string,
+    {
+      resolve: (res: CredResponse) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
+  private credBroker: CredBrokerServer | null = null;
+  private credSocketDir: string | null = null;
+  private credSocketPath: string | null = null;
   private superseded: DaemonRecord | null = null;
   private watchdog: ReturnType<typeof setTimeout> | undefined;
   private stopping = false;
@@ -145,6 +160,18 @@ export class Daemon {
     stdin.on('end', () => void this.stop('stdin closed', EXIT.clean));
     stdin.on('error', () => void this.stop('stdin failed', EXIT.clean));
     stdout.on('error', () => void this.stop('stdout failed', EXIT.clean));
+    if (this.options.credBroker !== false) {
+      const credSocketDir = mkdtempSync(join(this.options.tmp, 'mh-cred-'));
+      chmodSync(credSocketDir, 0o700);
+      const credSocketPath = join(credSocketDir, 'cred.sock');
+      const broker = new CredBrokerServer(credSocketPath, (req) =>
+        this.sendHostRequest(req),
+      );
+      await broker.start();
+      this.credBroker = broker;
+      this.credSocketDir = credSocketDir;
+      this.credSocketPath = credSocketPath;
+    }
     this.arm();
   }
 
@@ -153,6 +180,18 @@ export class Daemon {
     this.stopping = true;
     clearTimeout(this.watchdog);
     this.options.log.info('stopping', { reason, calls: this.calls.size });
+    for (const [reqId, pending] of this.hostPending.entries()) {
+      clearTimeout(pending.timer);
+      pending.resolve({ ok: false, error: 'daemon stopping' });
+      this.hostPending.delete(reqId);
+    }
+    await this.credBroker?.close();
+    if (this.credSocketDir !== null) {
+      rmSync(this.credSocketDir, { recursive: true, force: true });
+    }
+    this.credBroker = null;
+    this.credSocketDir = null;
+    this.credSocketPath = null;
     this.groups.close();
     for (const call of this.calls.values()) call.controller.abort();
     const settled = Promise.all([...this.calls.values()].map((c) => c.done));
@@ -172,12 +211,53 @@ export class Daemon {
     );
   }
 
-  private send(message: Response | Notification): void {
+  private send(message: Parameters<typeof encode>[0]): void {
     const line = encode(message);
     this.backlog += line.length;
     this.stdio.stdout.write(line, () => {
       this.backlog -= line.length;
     });
+  }
+
+  private sendHostRequest(req: CredRequest): Promise<CredResponse> {
+    if (this.stopping) {
+      return Promise.resolve({ ok: false, error: 'daemon stopping' });
+    }
+    const reqId = crypto.randomUUID();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (this.hostPending.delete(reqId)) {
+          resolve({ ok: false, error: 'host credential timeout' });
+        }
+      }, 15_000);
+      timer.unref();
+      this.hostPending.set(reqId, { resolve, timer });
+      this.send({
+        type: 'host.request',
+        req: reqId,
+        method: 'cred.request',
+        params: req,
+      });
+    });
+  }
+
+  private onHostResponse(message: HostResponse): void {
+    const reqId = typeof message.req === 'string' ? message.req : '';
+    const pending = this.hostPending.get(reqId);
+    if (!pending) return;
+    this.hostPending.delete(reqId);
+    clearTimeout(pending.timer);
+    if (message.result) {
+      pending.resolve(message.result);
+    } else {
+      pending.resolve({
+        ok: false,
+        error:
+          typeof message.error === 'string'
+            ? message.error
+            : 'host credential request failed',
+      });
+    }
   }
 
   private sendUpdate(
@@ -207,11 +287,23 @@ export class Daemon {
   private onLine(line: string): void {
     if (this.stopping) return;
     this.arm();
-    let message: { id?: unknown; method?: unknown; params?: unknown };
+    let message: {
+      type?: unknown;
+      id?: unknown;
+      method?: unknown;
+      params?: unknown;
+      req?: unknown;
+      result?: unknown;
+      error?: unknown;
+    };
     try {
       message = JSON.parse(line);
     } catch {
       this.options.log.warn('dropped a message that is not JSON');
+      return;
+    }
+    if (message?.type === 'host.response') {
+      this.onHostResponse(message as HostResponse);
       return;
     }
     const { id, method, params } = message ?? {};
@@ -319,6 +411,7 @@ export class Daemon {
       tmp,
       watchdogMs,
       limits,
+      ...(this.credSocketPath ? { credSocket: this.credSocketPath } : {}),
     };
   }
 
@@ -329,7 +422,14 @@ export class Daemon {
     return runExec(
       asked,
       signal,
-      { cwd, shell, tmp, limits, groups: this.groups },
+      {
+        cwd,
+        shell,
+        tmp,
+        limits,
+        groups: this.groups,
+        ...(this.credSocketPath ? { credSocket: this.credSocketPath } : {}),
+      },
       (update, force) => this.sendUpdate(id, update, force),
     );
   }

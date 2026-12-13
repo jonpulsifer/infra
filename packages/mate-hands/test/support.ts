@@ -2,6 +2,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  type CredRequest,
+  type CredResponse,
   LineSplitter,
   type ShellOutputUpdate,
   type WireError,
@@ -25,6 +27,7 @@ export class Hands {
   private readonly answers = new Map<number, (answer: Answer) => void>();
   private readonly updates = new Map<number, ShellOutputUpdate[]>();
   private nextId = 1;
+  onHostRequest?: (req: CredRequest) => Promise<CredResponse> | CredResponse;
 
   constructor(options: HandsOptions = {}) {
     this.proc = Bun.spawn(
@@ -138,6 +141,18 @@ export class Hands {
 
   private onLine(line: string): void {
     const message = JSON.parse(line);
+    if (message.type === 'host.request') {
+      const reqId = message.req as string;
+      const params = message.params as CredRequest;
+      Promise.resolve(
+        this.onHostRequest
+          ? this.onHostRequest(params)
+          : { ok: false, error: 'unhandled host request' },
+      ).then((result) => {
+        this.send({ type: 'host.response', req: reqId, result });
+      });
+      return;
+    }
     if (message.method === 'exec.update') {
       const { id, update } = message.params;
       this.updates.set(id, [...this.updatesFor(id), update]);

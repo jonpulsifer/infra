@@ -184,6 +184,40 @@ export interface Hello {
   tmp: string;
   watchdogMs: number;
   limits: Limits;
+  credSocket?: string;
+}
+
+export type CredKind = 'git' | 'github' | 'kthx';
+
+export interface CredRequest {
+  kind: CredKind;
+  repo?: string;
+  host?: string;
+  site?: string;
+  role?: 'viewer' | 'editor' | 'admin';
+}
+
+export interface CredResponse {
+  ok: boolean;
+  token?: string;
+  username?: string;
+  expiresAt?: string;
+  apiUrl?: string;
+  error?: string;
+}
+
+export interface HostRequest {
+  type: 'host.request';
+  req: string;
+  method: 'cred.request';
+  params: CredRequest;
+}
+
+export interface HostResponse {
+  type: 'host.response';
+  req: string;
+  result?: CredResponse;
+  error?: string;
 }
 
 type NoParams = Record<string, never>;
@@ -278,7 +312,9 @@ export interface Notification {
   params: unknown;
 }
 
-export function encode(message: Request | Response | Notification): string {
+export function encode(
+  message: Request | Response | Notification | HostRequest | HostResponse,
+): string {
   return `${JSON.stringify(message)}\n`;
 }
 
