@@ -270,10 +270,18 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     );
     expect(byOwner.status).toBe(403);
 
+    const staleOwner = await kthx().fetch(
+      internalAsk('/api/internal/sites/handover-site', ADMIN, {
+        method: 'PATCH',
+        body: { owner: BOB, expectedOwner: ADMIN },
+        role: 'admin',
+      }),
+    );
+    expect(staleOwner.status).toBe(412);
     const asAdmin = await kthx().fetch(
       internalAsk('/api/internal/sites/handover-site', ADMIN, {
         method: 'PATCH',
-        body: { owner: BOB },
+        body: { owner: BOB, expectedOwner: ALICE },
         role: 'admin',
       }),
     );

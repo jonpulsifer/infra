@@ -67,7 +67,9 @@ A custom agent clones its selected GitHub repositories into `/workspace/owner/re
 
 Edits apply to the next turn. Changing a custom agent’s repositories, skills or setup script replaces the checkout the next time a workspace tool runs. Save local work before changing those settings.
 
-The built-in agents are declared in `apps/mate/src/profiles.ts`.
+In the agent editor, **Delete agent** checks every kthx quick site, including private ones. Reassign each owned site to another agent or person before confirming. Crew blocks deletion while it cannot verify ownership, while the agent runs a turn, or while a person or automation uses it. The agent ID stays reserved and its chats remain in history.
+
+`apps/mate/src/profiles.ts` declares the built-in agents. Crew labels profiles it needs for chat routing and system jobs **Required by Crew**; edit them in the UI without deleting them.
 
 | Agent | Mode | Started by | Cluster identity | Other access | Budget |
 | --- | --- | --- | --- | --- | --- |

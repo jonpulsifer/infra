@@ -259,3 +259,86 @@ test('create an agent from a prompt starter and schedule it without reselecting 
     dom.restore();
   }
 });
+
+test('agent deletion stays disabled until its site is reassigned', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const original = globalThis.fetch;
+  const empty = {
+    prompt: '',
+    tools: null,
+    skills: null,
+    repositories: [],
+    setup: '',
+  };
+  const catalogue = {
+    agents: [
+      {
+        id: 'helper',
+        mode: 'interactive',
+        builtIn: false,
+        tools: [],
+        definition: empty,
+      },
+    ],
+    repositories: [],
+    skills: [],
+    customTools: [],
+  };
+  const impact = {
+    owner: 'helper-agent@kthx.dev',
+    sites: ['notes'],
+    blockers: [],
+    recipients: [{ login: 'owner@example.com', label: 'Owner' }],
+  };
+  const writes: string[] = [];
+  const button = (label: string) =>
+    nodes(dom.document.body)
+      .concat(nodes(host))
+      .find((n) => n.tagName === 'BUTTON' && n.textContent === label)!;
+  const click = (label: string) =>
+    act(async () => props(button(label)).onClick());
+  try {
+    globalThis.fetch = (async (input, init) => {
+      const path = String(input);
+      if (path.endsWith('/admin/agents/helper')) {
+        if (init?.method === 'POST') {
+          writes.push('handoff');
+          expect(JSON.parse(String(init.body))).toEqual({
+            site: 'notes',
+            recipient: 'owner@example.com',
+          });
+          return Response.json({ ...impact, sites: [] });
+        }
+        if (init?.method === 'DELETE') {
+          writes.push('delete');
+          return Response.json({ ...catalogue, agents: [] });
+        }
+        return Response.json(impact);
+      }
+      return Response.json(catalogue);
+    }) as typeof fetch;
+    await act(async () => root.render(<AgentsTab />));
+    await click('Delete agent…');
+    expect(button('Delete agent').hasAttribute('disabled')).toBe(true);
+    const recipient = nodes(dom.document.body).find(
+      (n) =>
+        n.tagName === 'OPTION' &&
+        n.getAttribute('value') === 'owner@example.com',
+    )?.parentNode;
+    expect(recipient).toBeDefined();
+    act(() =>
+      props(recipient!).onChange({ target: { value: 'owner@example.com' } }),
+    );
+    await click('Reassign');
+    expect(button('Delete agent').hasAttribute('disabled')).toBe(false);
+    await click('Delete agent');
+    expect(writes).toEqual(['handoff', 'delete']);
+    expect(host.textContent).not.toContain('helper');
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = original;
+    dom.restore();
+  }
+});

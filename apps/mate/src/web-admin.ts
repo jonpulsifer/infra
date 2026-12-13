@@ -33,6 +33,7 @@ import {
   type SandboxShape,
 } from './sandbox-shape.ts';
 import type { EditableSettings, RuntimeSettings } from './settings.ts';
+import type { CallerIdentity, KthxSitesClient } from './site-tools.ts';
 import type { SnapshotStats } from './snapshot-store.ts';
 import type { ThreadStore } from './thread-store.ts';
 import { utcDay } from './threads.ts';
@@ -41,7 +42,7 @@ import { DEFAULT_VOICE_PERSONA } from './voice-lane.ts';
 
 export class AdminError extends Error {
   constructor(
-    readonly status: 400 | 403 | 404 | 503,
+    readonly status: 400 | 403 | 404 | 409 | 503,
     message: string,
   ) {
     super(message);
@@ -157,6 +158,13 @@ export interface AdminOverview {
   };
 }
 
+export interface AgentRemoval {
+  readonly owner: string;
+  readonly sites: readonly string[];
+  readonly blockers: readonly string[];
+  readonly recipients: readonly { login: string; label: string }[];
+}
+
 export interface AdminControl {
   isAdmin(person: PersonEntry): boolean;
   isSuperAdmin?(person: PersonEntry): boolean;
@@ -164,6 +172,14 @@ export interface AdminControl {
   canManageAgents?(person: PersonEntry): boolean;
   agents?(): AgentCatalogue;
   saveAgent?(id: string, definition: AgentDefinition): Promise<AgentCatalogue>;
+  inspectAgentRemoval?(id: string, person: PersonEntry): Promise<AgentRemoval>;
+  reassignAgentSite?(
+    id: string,
+    person: PersonEntry,
+    site: string,
+    recipient: string,
+  ): Promise<AgentRemoval>;
+  deleteAgent?(id: string, person: PersonEntry): Promise<AgentCatalogue>;
   githubRepositories?(options?: { readonly refresh?: boolean }): Promise<{
     readonly repositories: readonly DiscoveredRepo[];
     readonly ceiling: readonly string[];
@@ -196,6 +212,15 @@ export interface AdminControlDeps {
   readonly people: People;
   readonly settings: RuntimeSettings;
   readonly agents?: AgentRegistry;
+  readonly agentRemoval?: {
+    readonly sites: Pick<
+      KthxSitesClient,
+      'listSites' | 'revokeToken' | 'setOwner'
+    > | null;
+    readonly busy: (id: string) => boolean;
+    readonly scheduled: (id: string) => Promise<boolean>;
+    readonly pause: <T>(id: string, action: () => Promise<T>) => Promise<T>;
+  };
   readonly rows?: Pick<ThreadStore, 'personTurns'>;
   readonly clock?: Clock;
   readonly chatgpt: ChatgptAccount | null;
@@ -257,6 +282,84 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     registry !== undefined &&
     person.profile === DEFAULT_PROFILE &&
     (isDefaultSuperAdmin(person) || isAdmin(person, deps.people, owners));
+
+  const removal = deps.agentRemoval;
+  const siteAdmin = (person: PersonEntry): CallerIdentity => {
+    const login = person.logins[0];
+    if (!login)
+      throw new AdminError(
+        403,
+        'A linked login is required to verify site ownership.',
+      );
+    return { ownerLogin: login, role: 'admin', principalKind: 'human' };
+  };
+
+  const inspectAgentRemoval = async (
+    id: string,
+    person: PersonEntry,
+  ): Promise<AgentRemoval> => {
+    if (!canManageAgents(person))
+      throw new AdminError(403, 'Operator admin required.');
+    if (!deps.storeUp())
+      throw new AdminError(503, 'Crew’s settings store is unavailable.');
+    const agents = registry?.catalogue().agents ?? [];
+    const agent = agents.find((entry) => entry.id === id);
+    if (!agent) throw new AdminError(404, 'No such agent.');
+    const owner = agent.identityEmail;
+    const blockers: string[] = [];
+    if (agent.requiredFor) blockers.push(`Required for ${agent.requiredFor}.`);
+    if (deps.people.list().some((entry) => entry.profile === id))
+      blockers.push('This agent is assigned to a person.');
+    if (
+      agents.some(
+        (entry) => entry.id !== id && entry.identityEmail === owner,
+      ) ||
+      id.startsWith('automation-') ||
+      deps.people.list().some((entry) => entry.logins.includes(owner))
+    )
+      blockers.push('This identity is shared or reserved.');
+    if (blockers.length) return { owner, blockers, sites: [], recipients: [] };
+    if (!removal?.sites?.revokeToken)
+      throw new AdminError(
+        503,
+        'Crew cannot verify kthx site ownership or revoke site tokens.',
+      );
+    if (await removal.scheduled(id))
+      blockers.push('Reassign automations that use this agent first.');
+    if (removal.busy(id))
+      blockers.push('Wait for this agent’s current turn to finish.');
+    const sites: string[] = [];
+    try {
+      const caller = siteAdmin(person);
+      let cursor: string | undefined;
+      const seen = new Set<string>();
+      do {
+        const page = await removal.sites.listSites(caller, 'all', cursor);
+        for (const site of page.items)
+          if (site.owner === owner) sites.push(site.name);
+        cursor = page.next ?? undefined;
+        if (cursor && seen.has(cursor)) throw new Error('Repeated site cursor');
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+    } catch {
+      throw new AdminError(503, 'Crew cannot verify kthx site ownership.');
+    }
+    const recipients = new Map<string, { login: string; label: string }>();
+    for (const entry of deps.people.list()) {
+      for (const login of entry.logins) {
+        if (login !== owner)
+          recipients.set(login, { login, label: entry.name });
+      }
+    }
+    for (const entry of agents) {
+      if (entry.identityEmail !== owner)
+        recipients.set(entry.identityEmail, {
+          login: entry.identityEmail,
+          label: entry.id,
+        });
+    }
+    return { owner, blockers, sites, recipients: [...recipients.values()] };
+  };
 
   const overview = async (): Promise<AdminOverview> => {
     const current = deps.settings.get();
@@ -434,6 +537,81 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     ...(registry
       ? {
           agents: () => registry.catalogue(),
+          inspectAgentRemoval,
+          reassignAgentSite(
+            id: string,
+            person: PersonEntry,
+            site: string,
+            recipient: string,
+          ) {
+            const write = agentWrites.then(async () => {
+              const impact = await inspectAgentRemoval(id, person);
+              if (!impact.sites.includes(site))
+                throw new AdminError(
+                  409,
+                  'This agent no longer owns that site. Refresh the ownership check.',
+                );
+              if (!impact.recipients.some(({ login }) => login === recipient))
+                throw new AdminError(400, 'Choose an active recipient.');
+              if (!removal?.sites)
+                throw new AdminError(503, 'Site ownership is unavailable.');
+              try {
+                await removal.sites.setOwner(
+                  siteAdmin(person),
+                  site,
+                  recipient,
+                  impact.owner,
+                );
+              } catch {
+                throw new AdminError(
+                  503,
+                  'Site handoff could not be confirmed. Refresh the ownership check before retrying.',
+                );
+              }
+              return inspectAgentRemoval(id, person);
+            });
+            agentWrites = write.catch(() => {});
+            return write;
+          },
+          deleteAgent(id: string, person: PersonEntry) {
+            const write = agentWrites.then(async () => {
+              if (!removal)
+                throw new AdminError(503, 'Agent removal is unavailable.');
+              return removal.pause(id, async () => {
+                const requireEmpty = async () => {
+                  const impact = await inspectAgentRemoval(id, person);
+                  if (impact.blockers.length)
+                    throw new AdminError(409, impact.blockers.join(' '));
+                  if (impact.sites.length)
+                    throw new AdminError(
+                      409,
+                      'Reassign all owned sites before deleting this agent.',
+                    );
+                  return impact.owner;
+                };
+                const owner = await requireEmpty();
+                try {
+                  await removal.sites?.revokeToken?.(siteAdmin(person), {
+                    subject: owner,
+                  });
+                } catch {
+                  throw new AdminError(
+                    503,
+                    'Crew could not revoke this agent’s site tokens.',
+                  );
+                }
+                await requireEmpty();
+                const next = await deps.settings.set('retiredAgentIds', [
+                  ...deps.settings.get().retiredAgentIds,
+                  id,
+                ]);
+                registry.load(next.agentDefinitions, next.retiredAgentIds);
+                return registry.catalogue();
+              });
+            });
+            agentWrites = write.catch(() => {});
+            return write;
+          },
           saveAgent(id: string, definition: AgentDefinition) {
             const write = agentWrites.then(async () => {
               if (!deps.storeUp())

@@ -16,7 +16,7 @@ import { MemoryThreadStore, migrateThreads } from '../src/store.ts';
 import { Threads } from '../src/threads.ts';
 import { DEFAULT_VOICE_PERSONA } from '../src/voice-lane.ts';
 import { WebChannel, webRef } from '../src/web.ts';
-import { createAdminControl } from '../src/web-admin.ts';
+import { type AdminControlDeps, createAdminControl } from '../src/web-admin.ts';
 import { busy, LOGIN_HEADER, WebApi, type WebCore } from '../src/web-api.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
 import { withDatabase } from './db.ts';
@@ -207,6 +207,7 @@ describe('web admin API', () => {
   async function mount(
     options: {
       storeUp?: boolean;
+      agentRemoval?: AdminControlDeps['agentRemoval'];
       sandboxInventory?: WebCore['sandboxInventory'];
     } = {},
   ) {
@@ -302,6 +303,7 @@ describe('web admin API', () => {
       clock,
       chatgpt: account,
       agents: new AgentRegistry([], null),
+      agentRemoval: options.agentRemoval,
       githubApp,
       opencodeModels: [FALLBACK, 'opencode-go/gpt-6-luna'],
       modelChoices: {
@@ -415,6 +417,130 @@ describe('web admin API', () => {
       log,
     };
   }
+
+  test('checks ownership on the server, hands off sites, and reserves retired identities', async () => {
+    const subject = 'notes-agent@kthx.dev';
+    let owner = subject;
+    let unavailable = false;
+    let busy = false;
+    let scheduled = false;
+    const revoked: string[] = [];
+    const { call, settingsStore } = await mount({
+      agentRemoval: {
+        busy: () => busy,
+        scheduled: async () => scheduled,
+        pause: (_id, action) => action(),
+        sites: {
+          async listSites(caller, scope, after) {
+            expect(caller).toMatchObject({ ownerLogin: ADMIN, role: 'admin' });
+            expect(scope).toBe('all');
+            if (unavailable) throw new Error('kthx unavailable');
+            return after
+              ? {
+                  items: [
+                    {
+                      name: 'notes-site',
+                      owner,
+                      url: 'https://notes-site.kthx.dev',
+                      deployed: null,
+                      visibility: 'private',
+                    },
+                  ],
+                  next: null,
+                }
+              : { items: [], next: 'second-page' };
+          },
+          async setOwner(_caller, name, recipient, expected) {
+            expect(name).toBe('notes-site');
+            expect(expected).toBe(owner);
+            owner = recipient;
+            return {
+              name,
+              owner,
+              url: 'https://notes-site.kthx.dev',
+              visibility: 'private',
+              generation: '2',
+            };
+          },
+          async revokeToken(_caller, input) {
+            revoked.push(input.subject ?? '');
+            return { revoked: 1 };
+          },
+        },
+      },
+    });
+    const path = '/api/admin/agents/notes';
+    const definition = {
+      prompt: '',
+      tools: null,
+      skills: null,
+      repositories: [],
+      setup: '',
+    };
+    const remove = () => call(path, { method: 'DELETE' });
+    expect((await call(path, { method: 'PUT', body: definition })).status).toBe(
+      200,
+    );
+    expect((await call(path, { method: 'DELETE', login: KID })).status).toBe(
+      403,
+    );
+    expect(await (await call(path)).json()).toMatchObject({
+      owner: subject,
+      sites: ['notes-site'],
+    });
+    expect((await remove()).status).toBe(409);
+    expect(
+      (
+        await call(path, {
+          method: 'POST',
+          body: { site: 'notes-site', recipient: 'unknown@example.com' },
+        })
+      ).status,
+    ).toBe(400);
+    expect(revoked).toEqual([]);
+    const transfer = await call(path, {
+      method: 'POST',
+      body: { site: 'notes-site', recipient: ADMIN },
+    });
+    expect(transfer.status).toBe(200);
+    expect(await transfer.json()).toMatchObject({ sites: [] });
+    expect(owner).toBe(ADMIN);
+    unavailable = true;
+    expect((await remove()).status).toBe(503);
+    unavailable = false;
+    busy = true;
+    expect((await remove()).status).toBe(409);
+    expect(revoked).toEqual([]);
+    busy = false;
+    scheduled = true;
+    expect((await remove()).status).toBe(409);
+    scheduled = false;
+    expect(
+      (await call('/api/admin/agents/operator', { method: 'DELETE' })).status,
+    ).toBe(409);
+    const deleted = await remove();
+    expect(deleted.status).toBe(200);
+    expect(await deleted.json()).not.toMatchObject({
+      agents: expect.arrayContaining([
+        expect.objectContaining({ id: 'notes' }),
+      ]),
+    });
+    expect(revoked).toEqual([subject]);
+    expect(await settingsStore.readAll()).toMatchObject({
+      retiredAgentIds: ['notes'],
+    });
+    expect((await call(path, { method: 'PUT', body: definition })).status).toBe(
+      400,
+    );
+    expect(
+      (
+        await call('/api/admin/agents/notes-agent', {
+          method: 'PUT',
+          body: definition,
+        })
+      ).status,
+    ).toBe(400);
+  });
 
   test('restricts the live sandbox inventory to Crew admins', async () => {
     const sandboxes = [

@@ -10,7 +10,14 @@ import {
   SiteAccessPolicySchema,
 } from './github-policy.ts';
 import { agentEmail, DEFAULT_IDENTITY_DOMAIN } from './identity.ts';
-import { BASE_TOOLS, type Mode, PROFILES, type Profile } from './profiles.ts';
+import {
+  BASE_TOOLS,
+  DEFAULT_PROFILE,
+  DREAMER_PROFILE,
+  type Mode,
+  PROFILES,
+  type Profile,
+} from './profiles.ts';
 import { RECALL_THREAD_TOOL } from './recall.ts';
 import { WAKE_TOOL } from './wakes.ts';
 
@@ -78,6 +85,14 @@ const EMPTY: AgentDefinition = {
   repositories: [],
   setup: '',
 };
+const REQUIRED_PROFILES = new Map([
+  [DEFAULT_PROFILE, 'Crew’s default and operator profile'],
+  ['default', 'Crew’s household profile'],
+  ['builder', 'Crew’s restricted shared-chat profile'],
+  ['responder', 'Crew’s alert response profile'],
+  [DREAMER_PROFILE, 'Crew’s memory job profile'],
+]);
+
 const SITE_GROUP = 'site_*';
 const CUSTOM: Profile = {
   id: '',
@@ -117,6 +132,7 @@ export interface AgentCatalogue {
     identityEmail: string;
     mode: Mode;
     builtIn: boolean;
+    requiredFor?: string;
     definition: AgentDefinition;
     tools: readonly string[];
   }[];
@@ -129,6 +145,7 @@ export interface AgentCatalogue {
 export class AgentRegistry {
   readonly profiles = new Map(PROFILES);
   private definitions: AgentDefinitions = {};
+  private retired: readonly string[] = [];
   private repositories: string[];
 
   constructor(
@@ -204,8 +221,25 @@ export class AgentRegistry {
     const base = PROFILES.get(id);
     if (!AgentId.safeParse(id).success || id === 'custodian')
       return 'invalid agent ID';
+    const email = agentEmail(id, this.identityDomain);
+    if (
+      this.retired.some(
+        (previous) => agentEmail(previous, this.identityDomain) === email,
+      )
+    ) {
+      return 'this agent ID or its identity has been retired';
+    }
+    if (
+      !this.profiles.has(id) &&
+      (id.startsWith('automation-') ||
+        [...this.profiles.keys()].some(
+          (other) => agentEmail(other, this.identityDomain) === email,
+        ))
+    ) {
+      return 'this identity is reserved or already in use';
+    }
     if (base && (value.repositories.length || value.setup)) {
-      return 'built-in workspaces are managed by the deployment; create a custom agent instead';
+      return 'built-in agents use a Crew workspace template; use a custom agent for a different checkout or setup script';
     }
     if (value.defaultModel && !this.models.includes(value.defaultModel))
       return 'this model is not available';
@@ -233,13 +267,18 @@ export class AgentRegistry {
     return null;
   }
 
-  load(definitions: AgentDefinitions): void {
-    if (definitions === this.definitions) return;
+  load(definitions: AgentDefinitions, retired = this.retired): void {
+    if (definitions === this.definitions && retired === this.retired) return;
     const previous = this.definitions;
     this.definitions = definitions;
+    this.retired = retired;
+    for (const id of retired) {
+      if (!REQUIRED_PROFILES.has(id)) this.profiles.delete(id);
+    }
     for (const [id, definition] of Object.entries(definitions)) {
       if (
         id === 'custodian' ||
+        (retired.includes(id) && !REQUIRED_PROFILES.has(id)) ||
         (Object.hasOwn(previous, id) && previous[id] === definition)
       )
         continue;
@@ -302,6 +341,7 @@ export class AgentRegistry {
         identityEmail: agentEmail(id, this.identityDomain),
         mode,
         builtIn: PROFILES.has(id),
+        requiredFor: REQUIRED_PROFILES.get(id),
         definition: Object.hasOwn(this.definitions, id)
           ? (this.definitions[id] ?? EMPTY)
           : EMPTY,

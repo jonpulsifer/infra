@@ -244,6 +244,11 @@ const TypingBody = z.strictObject({
   typing: z.boolean(),
 });
 
+const AgentSiteHandoff = z.strictObject({
+  site: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/),
+  recipient: z.email().max(320),
+});
+
 const PauseBody = z.strictObject({
   minutes: z
     .number()
@@ -919,6 +924,16 @@ export class WebApi {
       const id = /^\/api\/admin\/agents\/([a-z][a-z0-9-]{0,30})$/.exec(
         pathname,
       )?.[1];
+      if (id && method === 'GET' && admin.inspectAgentRemoval) {
+        return json(await admin.inspectAgentRemoval(id, person));
+      }
+      if (id && method === 'POST' && admin.reassignAgentSite) {
+        const { site, recipient } = await this.body(request, AgentSiteHandoff);
+        return json(await admin.reassignAgentSite(id, person, site, recipient));
+      }
+      if (id && method === 'DELETE' && admin.deleteAgent) {
+        return json(await admin.deleteAgent(id, person));
+      }
       if (id && method === 'PUT' && admin.saveAgent) {
         return json(
           await admin.saveAgent(

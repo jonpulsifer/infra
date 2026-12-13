@@ -272,12 +272,20 @@ export type AgentDefinition = {
   enginePolicy?: EngineAccessPolicy;
 };
 
+export type AgentRemoval = {
+  owner: string;
+  sites: readonly string[];
+  blockers: readonly string[];
+  recipients: readonly { login: string; label: string }[];
+};
+
 export type AgentCatalogue = {
   agents: {
     id: string;
     identityEmail?: string;
     mode: string;
     builtIn: boolean;
+    requiredFor?: string;
     definition: AgentDefinition;
     tools: string[];
   }[];

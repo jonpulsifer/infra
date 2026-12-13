@@ -4,6 +4,7 @@ import type {
   AdminOverview,
   AgentCatalogue,
   AgentDefinition,
+  AgentRemoval,
   Artifact,
   ArtifactVisibility,
   Attachment,
@@ -118,6 +119,17 @@ export const api = {
     call<AgentCatalogue>(`/api/mate/admin/agents/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body,
+    }),
+  agentRemoval: (id: string) =>
+    call<AgentRemoval>(`/api/mate/admin/agents/${encodeURIComponent(id)}`),
+  reassignAgentSite: (id: string, site: string, recipient: string) =>
+    call<AgentRemoval>(`/api/mate/admin/agents/${encodeURIComponent(id)}`, {
+      method: 'POST',
+      body: { site, recipient },
+    }),
+  deleteAgent: (id: string) =>
+    call<AgentCatalogue>(`/api/mate/admin/agents/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
     }),
   adminOverview: () => call<AdminOverview>('/api/mate/admin/overview'),
   startCodexLogin: async (): Promise<CodexSnapshot> =>

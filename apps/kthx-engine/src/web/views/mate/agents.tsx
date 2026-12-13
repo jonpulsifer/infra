@@ -19,6 +19,13 @@ import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../../ui/dialog.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Input } from '../../ui/input.tsx';
 import { PageHeader } from '../../ui/page.tsx';
@@ -28,6 +35,7 @@ import { modelName } from './lib/models.ts';
 import type {
   AgentCatalogue,
   AgentDefinition,
+  AgentRemoval,
   DiscoveredRepository,
   GithubPreset,
   SiteGrantRole,
@@ -107,6 +115,11 @@ export function AgentsTab({ onSchedule }: ScheduleAction) {
         setSelected(id);
         setSaved(false);
       }}
+      onDelete={(next) => {
+        setSaved(false);
+        setCatalogue(next);
+        setSelected(next.agents[0]?.id ?? null);
+      }}
       onSave={(id, next) => {
         setSaved(true);
         setCatalogue(next);
@@ -116,11 +129,145 @@ export function AgentsTab({ onSchedule }: ScheduleAction) {
   );
 }
 
+function AgentRemovalDialog({
+  id,
+  onClose,
+  onDelete,
+}: {
+  id: string;
+  onClose(): void;
+  onDelete(next: AgentCatalogue): void;
+}) {
+  const [impact, setImpact] = useState<AgentRemoval | null>(null);
+  const [recipients, setRecipients] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function check(action: () => Promise<AgentRemoval>) {
+    setBusy(true);
+    setError('');
+    try {
+      setImpact(await action());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    void check(() => api.agentRemoval(id));
+  }, [id]);
+  async function remove() {
+    setBusy(true);
+    setError('');
+    try {
+      onDelete(await api.deleteAgent(id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose();
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Delete {id}?</DialogTitle>
+          <DialogDescription>
+            Reassign any sites this agent owns first. Its ID cannot be reused,
+            and existing chat history is kept.
+          </DialogDescription>
+        </DialogHeader>
+        {!impact && busy && <p role="status">Checking ownership…</p>}
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        {impact?.blockers.map((blocker) => (
+          <p key={blocker} className="text-sm">
+            {blocker}
+          </p>
+        ))}
+        {impact?.sites.map((site) => (
+          <div key={site} className="flex items-end gap-2">
+            <label className="grid min-w-0 flex-1 gap-1 text-sm">
+              Reassign {site} to
+              <select
+                disabled={busy}
+                className={inputClass}
+                value={recipients[site] ?? ''}
+                onChange={(event) =>
+                  setRecipients({ ...recipients, [site]: event.target.value })
+                }
+              >
+                <option value="">Choose new owner…</option>
+                {impact.recipients.map(({ login, label }) => (
+                  <option key={login} value={login}>
+                    {label} ({login})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button
+              type="button"
+              disabled={busy || !recipients[site]}
+              onClick={() =>
+                void check(() =>
+                  api.reassignAgentSite(id, site, recipients[site] ?? ''),
+                )
+              }
+            >
+              Reassign
+            </Button>
+          </div>
+        ))}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy}
+            onClick={onClose}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void check(() => api.agentRemoval(id))}
+          >
+            Refresh check
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={
+              busy ||
+              !impact ||
+              impact.sites.length > 0 ||
+              impact.blockers.length > 0
+            }
+            onClick={() => void remove()}
+          >
+            Delete agent
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function AgentEditor({
   catalogue,
   discovered,
   agent,
   onSave,
+  onDelete,
   onSchedule,
   saved,
   onSelect,
@@ -131,8 +278,10 @@ function AgentEditor({
   readonly discovered: readonly DiscoveredRepository[];
   readonly agent?: AgentCatalogue['agents'][number];
   readonly onSave: (id: string, next: AgentCatalogue) => void;
+  readonly onDelete: (next: AgentCatalogue) => void;
 }) {
   const [id, setId] = useState(agent?.id ?? '');
+  const [deleting, setDeleting] = useState(false);
   const agentId = useId();
   const [draft, setDraft] = useState(agent?.definition ?? NEW);
   const { data, error: loadError } = useChoices(resources);
@@ -183,6 +332,13 @@ function AgentEditor({
   }
   return (
     <>
+      {deleting && agent && (
+        <AgentRemovalDialog
+          id={agent.id}
+          onClose={() => setDeleting(false)}
+          onDelete={onDelete}
+        />
+      )}
       <PageHeader
         eyebrow="Crew"
         title="Agents"
@@ -255,6 +411,21 @@ function AgentEditor({
                 </div>
               )}
             </div>
+            {agent && !agent.requiredFor && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setDeleting(true)}
+              >
+                Delete agent…
+              </Button>
+            )}
+            {agent?.requiredFor && (
+              <Badge variant="outline" title={agent.requiredFor}>
+                Required by Crew
+              </Badge>
+            )}
             {agent && onSchedule && (
               <Button
                 variant="outline"
@@ -511,8 +682,9 @@ function Workspace({
         <legend className="text-sm font-medium">Repositories</legend>
         {builtIn ? (
           <p className="text-sm text-muted-foreground">
-            The deployment manages this built-in workspace. Create a custom
-            agent to select repositories and a setup script.
+            This agent uses a Crew workspace template. You can change its
+            prompt, model, and permissions here. Use a custom agent for a
+            different checkout or setup script.
           </p>
         ) : (
           <>
