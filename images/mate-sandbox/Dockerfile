@@ -44,7 +44,7 @@ ARG KUBECTL_VERSION=1.37.4
 # renovate: datasource=github-releases depName=kubernetes-sigs/kustomize extractVersion=^kustomize/v(?<version>.*)$
 ARG KUSTOMIZE_VERSION=5.8.3
 # renovate: datasource=github-releases depName=jdx/mise
-ARG MISE_VERSION=2026.12.5
+ARG MISE_VERSION=2026.12.6
 ARG OP_VERSION=2.39.0
 # renovate: datasource=github-releases depName=tronbyt/pixlet
 ARG PIXLET_VERSION=0.55.1
@@ -57,7 +57,7 @@ ARG SHFMT_VERSION=3.15.0
 # renovate: datasource=github-releases depName=getsops/sops
 ARG SOPS_VERSION=3.13.3
 # renovate: datasource=github-releases depName=siderolabs/talos
-ARG TALOSCTL_VERSION=1.14.7
+ARG TALOSCTL_VERSION=1.14.8
 # renovate: datasource=github-releases depName=terraform-docs/terraform-docs
 ARG TERRAFORM_DOCS_VERSION=0.25.1
 # renovate: datasource=github-releases depName=opentofu/opentofu
