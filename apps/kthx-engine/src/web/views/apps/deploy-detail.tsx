@@ -20,8 +20,8 @@ import {
 import { BUILD_ADAPTER } from '../../client/build-adapters.ts';
 import { command, type InputOf } from '../../client.ts';
 import { DiagnosisPanel, DriftPanel } from '../../components/diagnosis.tsx';
+import { EvidenceResults } from '../../components/evidence-results.tsx';
 import { LogPane, Notice } from '../../components/log-pane.tsx';
-import { EvidenceResults } from '../../components/pipeline-strip.tsx';
 import {
   type Stage as ProgressStage,
   StageProgress,

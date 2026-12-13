@@ -14,18 +14,16 @@ import type {
 import { ObjectExplorer } from '../../src/web/components/object-explorer.tsx';
 import { AppShell } from '../../src/web/components/shell.tsx';
 import { AppList } from '../../src/web/views/apps/list.tsx';
-import { DeployLedger } from '../../src/web/views/operations/deploys.tsx';
 import { Overview } from '../../src/web/views/operations/overview.tsx';
 import { SettingsLayout } from '../../src/web/views/settings/layout.tsx';
 import { ArtifactLedger } from '../../src/web/views/supply-chain/artifacts.tsx';
-import { BuildLedger } from '../../src/web/views/supply-chain/builds.tsx';
 import {
   SourceLedger,
   type SourceListItem,
 } from '../../src/web/views/supply-chain/sources.tsx';
 
 describe('the object-first shell', () => {
-  test('keeps the operational ledgers and Settings in the primary rail', () => {
+  test('keeps delivery and Settings in the primary rail', () => {
     const markup = renderToStaticMarkup(
       <AppShell
         path="/builds"
@@ -34,7 +32,7 @@ describe('the object-first shell', () => {
         onSignOut={() => undefined}
         themeControl={<span>theme</span>}
       >
-        <p>ledger</p>
+        <p>delivery</p>
       </AppShell>,
     );
 
@@ -99,7 +97,7 @@ describe('the object-first shell', () => {
   });
 });
 
-describe('the global operation ledgers', () => {
+describe('the global operations views', () => {
   const build: BuildListItem = {
     id: 1837,
     appId: 'app-morrow',
@@ -135,29 +133,6 @@ describe('the global operation ledgers', () => {
     rollbackable: false,
   };
 
-  test('keeps Build artifact facts on the Build explorer', () => {
-    const markup = renderToStaticMarkup(
-      <BuildLedger builds={[build]} onNavigate={() => undefined} />,
-    );
-    expect(markup).toContain('Build ledger');
-    expect(markup).toContain('Cloud Build');
-    expect(markup).toContain('sha256:abc');
-    expect(markup).toContain('Loading Build evidence');
-    expect(markup).toContain('Supply chain');
-    expect(markup).toContain('Artifacts');
-  });
-
-  test('keeps placement facts on the Deploy explorer', () => {
-    const markup = renderToStaticMarkup(
-      <DeployLedger deploys={[deploy]} onNavigate={() => undefined} />,
-    );
-    expect(markup).toContain('Placement ledger');
-    expect(markup).toContain('Folly');
-    expect(markup).toContain('applying');
-    expect(markup).toContain('aria-expanded="false"');
-    expect(markup).not.toContain('Loading Deploy evidence');
-  });
-
   test('a Source reads as staged bytes, not as the Build that used them', () => {
     const markup = renderToStaticMarkup(
       <SourceLedger
@@ -185,10 +160,11 @@ describe('the global operation ledgers', () => {
         onNavigate={() => undefined}
       />,
     );
-    expect(markup).toContain('Source ledger');
+    expect(markup).toContain('Recent sources');
     expect(markup).toContain('durable');
+    expect(markup).toContain('Unfetchable');
     expect(markup).toContain('supplied artifact');
-    expect(markup).toContain('no builder can fetch this');
+    expect(markup).not.toContain('Source cannot be fetched');
   });
 
   test('an Artifact reads as what is placed, including when nothing is', () => {
@@ -215,21 +191,10 @@ describe('the global operation ledgers', () => {
         onNavigate={() => undefined}
       />,
     );
-    expect(markup).toContain('Artifact ledger');
+    expect(markup).toContain('Recent artifacts');
     expect(markup).toContain('never placed');
     expect(markup).toContain('SLSA L3');
     expect(markup).toContain('ghcr.io/an-owner/morrow');
-  });
-
-  test('a ledger row is a table row with the facts it used to hide', () => {
-    const markup = renderToStaticMarkup(
-      <BuildLedger builds={[build]} onNavigate={() => undefined} />,
-    );
-    expect(markup).toContain('<table');
-    expect(markup).toContain('scope="col"');
-    for (const header of ['Runner', 'Shape', 'Artifact', 'Commit']) {
-      expect(markup).toContain(header);
-    }
   });
 
   test('the landing screen scopes a page count instead of presenting it as a total', () => {
@@ -265,27 +230,6 @@ describe('the global operation ledgers', () => {
     expect(markup).not.toContain('1+');
     expect(markup).not.toContain('not a fleet total');
   });
-
-  test('offers the next cursor page instead of truncating history', () => {
-    const builds = renderToStaticMarkup(
-      <BuildLedger
-        builds={[build]}
-        hasMore
-        onLoadMore={() => undefined}
-        onNavigate={() => undefined}
-      />,
-    );
-    const deploys = renderToStaticMarkup(
-      <DeployLedger
-        deploys={[deploy]}
-        hasMore
-        onLoadMore={() => undefined}
-        onNavigate={() => undefined}
-      />,
-    );
-    expect(builds).toContain('Load older Builds');
-    expect(deploys).toContain('Load older Deploys');
-  });
 });
 
 function* elements(node: ReactNode): Generator<ReactElement> {
@@ -310,44 +254,7 @@ describe('a ledger filter matches the headline it shows', () => {
   const HEADLINE = 'feat(web): stop the header wrapping';
   const commit = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
 
-  test('Builds, Deploys and Sources hand the headline to their explorer', () => {
-    const build: BuildListItem = {
-      id: 1837,
-      appId: 'app-morrow',
-      app: 'morrow',
-      componentId: 'component-web',
-      component: 'web',
-      commit,
-      commitMessage: HEADLINE,
-      commitAuthor: 'octocat',
-      targetShape: 'image',
-      artifactType: 'image',
-      artifactDigest: null,
-      status: 'PENDING',
-      runner: null,
-      when: 'now',
-      at: '2026-08-03T12:31:00.000Z',
-      deployId: null,
-      dispatchWaitingOn: null,
-    };
-    const deploy: DeployLedgerItem = {
-      id: 993,
-      appId: build.appId,
-      app: build.app,
-      buildId: build.id,
-      componentId: build.componentId,
-      component: build.component,
-      targetId: 'target-folly',
-      target: 'Folly',
-      phase: 'LIVE',
-      commit,
-      commitMessage: HEADLINE,
-      configVersion: null,
-      when: 'now',
-      at: '2026-08-03T12:44:00.000Z',
-      current: true,
-      rollbackable: false,
-    };
+  test('Sources hand the headline to their explorer', () => {
     const source: SourceListItem = {
       digest: `sha256:${'a'.repeat(64)}`,
       origin: 'repo',
@@ -359,25 +266,14 @@ describe('a ledger filter matches the headline it shows', () => {
       location: `gs://bucket/ephemeral/${'a'.repeat(64)}.tgz`,
       fetchable: true,
       retention: 'ephemeral',
-      app: build.app,
-      component: build.component,
+      app: 'morrow',
+      component: 'web',
       builds: 1,
-      latestBuildId: build.id,
+      latestBuildId: 1837,
       supplied: false,
       at: '2026-08-03T12:31:00.000Z',
     };
     const noop = () => undefined;
-
-    expect(
-      rowSearchOf<BuildListItem>(
-        BuildLedger({ builds: [build], onNavigate: noop }),
-      )(build),
-    ).toContain(HEADLINE);
-    expect(
-      rowSearchOf<DeployLedgerItem>(
-        DeployLedger({ deploys: [deploy], onNavigate: noop }),
-      )(deploy),
-    ).toContain(HEADLINE);
     expect(
       rowSearchOf<SourceListItem>(
         SourceLedger({ sources: [source], limit: 50, onNavigate: noop }),
