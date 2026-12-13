@@ -772,7 +772,7 @@ export function AppShell({
       <SidebarInset className={isChat ? 'min-h-0 overflow-hidden' : undefined}>
         <header
           className={cn(
-            isChat && 'md:hidden',
+            isChat && 'md:hidden [&:has(~main_[data-chat-header])]:hidden',
             'sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-6',
           )}
         >
