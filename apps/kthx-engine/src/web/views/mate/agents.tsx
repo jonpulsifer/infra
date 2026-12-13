@@ -1,5 +1,10 @@
 import { Globe, ShieldCheck } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
+import {
+  resources,
+  ScopePicker,
+  useChoices,
+} from '../../components/permission-picker.tsx';
 import { SettingSelect } from '../../components/setting-select.tsx';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -16,7 +21,7 @@ import type {
   GithubPreset,
   SiteGrantRole,
 } from './lib/types.ts';
-import { engineRoles } from './permission-options.tsx';
+import { engineRoles, githubPresets } from './permission-options.tsx';
 
 const PRESET_TO_REPO_ACCESS: Record<GithubPreset, 'read' | 'read-write'> = {
   read: 'read',
@@ -33,15 +38,6 @@ const NEW: AgentDefinition = {
   repositories: [],
   setup: '',
 };
-function scopeList(raw: string) {
-  const names = raw
-    .split(',')
-    .map((name) => name.trim())
-    .filter(Boolean);
-  if (raw.trim() && !names.length)
-    throw new Error('Enter a name or clear the field.');
-  return names.length ? [...new Set(names)] : null;
-}
 const inputClass =
   'w-full min-w-0 rounded-lg border border-input bg-background px-2.5 py-1.5 text-[13px]';
 
@@ -137,8 +133,7 @@ function AgentEditor({
   const [id, setId] = useState(agent?.id ?? '');
   const agentId = useId();
   const [draft, setDraft] = useState(agent?.definition ?? NEW);
-  const [apps, setApps] = useState<string>();
-  const [sites, setSites] = useState<string>();
+  const { data, error: loadError } = useChoices(resources);
   const engineRole =
     draft.enginePolicy?.role ?? (agent?.id === 'operator' ? 'admin' : 'viewer');
   const [busy, setBusy] = useState(false);
@@ -170,28 +165,7 @@ function AgentEditor({
     setSaved(false);
     setBusy(true);
     try {
-      const next = await api.saveAgent(id, {
-        ...draft,
-        ...(apps !== undefined
-          ? {
-              enginePolicy: {
-                ...draft.enginePolicy,
-                role: engineRole,
-                allowedApps: scopeList(apps),
-              },
-            }
-          : {}),
-        ...(sites !== undefined
-          ? {
-              siteAccess: {
-                ...draft.siteAccess,
-                allowedSites: scopeList(sites),
-              },
-            }
-          : {}),
-      });
-      setApps(undefined);
-      setSites(undefined);
+      const next = await api.saveAgent(id, draft);
       setDraft(
         next.agents.find((entry) => entry.id === id)?.definition ?? draft,
       );
@@ -318,71 +292,44 @@ function AgentEditor({
                       catalogue.repositories.includes(name) ||
                       discovered.some((repo) => repo.fullName === name);
                     return (
-                      <label
-                        className="flex flex-wrap items-center justify-between gap-2 text-sm"
+                      <SettingSelect
                         key={name}
-                      >
-                        <span className="break-all font-mono text-xs">
-                          {name}
-                        </span>
-                        <select
-                          aria-label={`GitHub access for ${name}`}
-                          className="h-8 min-w-0 max-w-full rounded-lg border border-input bg-background px-2 text-xs"
-                          value={value}
-                          onChange={(event) => {
-                            const nextPreset = event.target.value as
-                              | ''
-                              | GithubPreset;
-                            const nextPolicyRepos = [
-                              ...policyRepos.filter(
-                                (repo) => repo.repo !== name,
-                              ),
-                              ...(nextPreset
-                                ? [{ repo: name, preset: nextPreset }]
-                                : []),
-                            ];
-                            const nextLegacyRepos = [
-                              ...draft.repositories.filter(
-                                (repo) => repo.name !== name,
-                              ),
-                              ...(nextPreset
-                                ? [
-                                    {
-                                      name,
-                                      access: PRESET_TO_REPO_ACCESS[nextPreset],
-                                    },
-                                  ]
-                                : []),
-                            ];
-                            change({
-                              repositories: nextLegacyRepos,
-                              githubPolicy:
-                                nextPolicyRepos.length > 0
-                                  ? { mode: 'selected', repos: nextPolicyRepos }
-                                  : { mode: 'none', repos: [] },
-                            });
-                          }}
-                        >
-                          <option value="">No access</option>
-                          {value === 'custom' && (
-                            <option value="custom" disabled>
-                              Custom permissions
-                            </option>
-                          )}
-                          <option value="read" disabled={!assignable}>
-                            Read (code & PRs)
-                          </option>
-                          <option value="triage" disabled={!assignable}>
-                            Triage (issues & PRs write)
-                          </option>
-                          <option value="contribute" disabled={!assignable}>
-                            Contribute (branches & PRs)
-                          </option>
-                          <option value="maintain" disabled={!assignable}>
-                            Maintain (workflows & checks write)
-                          </option>
-                        </select>
-                      </label>
+                        label={`GitHub access for ${name}`}
+                        value={value}
+                        options={[
+                          { value: '' as const, title: 'No access' },
+                          ...githubPresets(assignable),
+                        ]}
+                        disabled={busy}
+                        onChange={(nextPreset) => {
+                          const nextPolicyRepos = [
+                            ...policyRepos.filter((repo) => repo.repo !== name),
+                            ...(nextPreset
+                              ? [{ repo: name, preset: nextPreset }]
+                              : []),
+                          ];
+                          const nextLegacyRepos = [
+                            ...draft.repositories.filter(
+                              (repo) => repo.name !== name,
+                            ),
+                            ...(nextPreset
+                              ? [
+                                  {
+                                    name,
+                                    access: PRESET_TO_REPO_ACCESS[nextPreset],
+                                  },
+                                ]
+                              : []),
+                          ];
+                          change({
+                            repositories: nextLegacyRepos,
+                            githubPolicy:
+                              nextPolicyRepos.length > 0
+                                ? { mode: 'selected', repos: nextPolicyRepos }
+                                : { mode: 'none', repos: [] },
+                          });
+                        }}
+                      />
                     );
                   })}
                 </>
@@ -401,23 +348,21 @@ function AgentEditor({
                   change({ enginePolicy: { ...draft.enginePolicy, role } })
                 }
               />
-              <label
-                htmlFor={`${agentId}-apps`}
-                className="grid min-w-0 gap-1.5 text-xs font-medium"
-              >
-                Allowed apps · comma-separated
-                <Input
-                  id={`${agentId}-apps`}
-                  value={
-                    apps ?? draft.enginePolicy?.allowedApps?.join(', ') ?? ''
-                  }
-                  placeholder="All apps"
-                  onChange={(event) => {
-                    setApps(event.target.value);
-                    setSaved(false);
-                  }}
-                />
-              </label>
+              <ScopePicker
+                label="apps"
+                options={data?.apps ?? []}
+                value={draft.enginePolicy?.allowedApps ?? null}
+                disabled={busy}
+                onChange={(allowedApps) =>
+                  change({
+                    enginePolicy: {
+                      ...draft.enginePolicy,
+                      role: engineRole,
+                      allowedApps,
+                    },
+                  })
+                }
+              />
               <SettingSelect<SiteGrantRole>
                 label="Site role ceiling"
                 value={draft.siteAccess?.maxRole ?? 'admin'}
@@ -435,27 +380,23 @@ function AgentEditor({
                   change({ siteAccess: { ...draft.siteAccess, maxRole } })
                 }
               />
-              <label
-                htmlFor={`${agentId}-sites`}
-                className="grid min-w-0 gap-1.5 text-xs font-medium"
-              >
-                Allowed sites · comma-separated
-                <Input
-                  id={`${agentId}-sites`}
-                  value={
-                    sites ?? draft.siteAccess?.allowedSites?.join(', ') ?? ''
-                  }
-                  placeholder={
-                    draft.siteAccess?.allowedSites?.length === 0
-                      ? 'No sites'
-                      : 'All owned & granted sites'
-                  }
-                  onChange={(event) => {
-                    setSites(event.target.value);
-                    setSaved(false);
-                  }}
-                />
-              </label>
+              <ScopePicker
+                label="sites"
+                allowNone
+                options={data?.sites ?? []}
+                value={draft.siteAccess?.allowedSites ?? null}
+                disabled={busy}
+                onChange={(allowedSites) =>
+                  change({ siteAccess: { ...draft.siteAccess, allowedSites } })
+                }
+              />
+              <p className="text-xs text-muted-foreground">
+                {loadError ||
+                  data?.error ||
+                  (!data
+                    ? 'Loading choices…'
+                    : 'Site limits only narrow access. Grant access on the site itself.')}
+              </p>
             </fieldset>
             <Picker
               name="Tools"

@@ -59,27 +59,32 @@ export interface AgentTokenListItem {
   readonly lastUsedAgent: string | null;
 }
 
-export const listAgentTokens: Command<
-  ListAgentTokensInput,
-  { tokens: readonly AgentTokenListItem[] }
-> = async (_input, context) => {
-  const now = context.clock.now();
-  const rows = await agentTokenRows(context, context.principal.id);
-  return ok({
-    tokens: rows.map((row) => ({
-      id: row.id,
-      role: row.role,
-      allowedApps: row.allowedApps,
-      allowedCommands: row.allowedCommands,
-      createdAt: row.createdAt.toISOString(),
-      expiresAt: row.expiresAt.toISOString(),
-      expired: row.expiresAt <= now,
-      lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
-      lastUsedIp: row.lastUsedIp,
-      lastUsedAgent: row.lastUsedAgent,
-    })),
-  });
-};
+export const listAgentTokens =
+  (
+    names: () => readonly string[],
+  ): Command<
+    ListAgentTokensInput,
+    { tokens: readonly AgentTokenListItem[]; commands: readonly string[] }
+  > =>
+  async (_input, context) => {
+    const now = context.clock.now();
+    const rows = await agentTokenRows(context, context.principal.id);
+    return ok({
+      commands: names(),
+      tokens: rows.map((row) => ({
+        id: row.id,
+        role: row.role,
+        allowedApps: row.allowedApps,
+        allowedCommands: row.allowedCommands,
+        createdAt: row.createdAt.toISOString(),
+        expiresAt: row.expiresAt.toISOString(),
+        expired: row.expiresAt <= now,
+        lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+        lastUsedIp: row.lastUsedIp,
+        lastUsedAgent: row.lastUsedAgent,
+      })),
+    });
+  };
 
 export const revokeAgentTokenInput = z.object({
   id: z.uuid('an agent token is revoked by its id'),

@@ -108,3 +108,36 @@ describe('site grants UI', () => {
     expect(html).toContain('Engine role');
   });
 });
+
+test('automation scopes keep unavailable apps visible and distinguish no sites from unrestricted', () => {
+  const html = renderToStaticMarkup(
+    <AutomationEditor
+      catalogue={{
+        profiles: ['operator'],
+        automations: [
+          {
+            id: 'daily',
+            profile: 'operator',
+            title: 'Daily',
+            enabled: true,
+            prompt: 'Test',
+            schedule: { time: '12:00', timezone: 'UTC', weekday: null },
+            siteAccess: { allowedSites: [] },
+            enginePolicy: { role: 'viewer', allowedApps: ['archived'] },
+            githubPolicy: {
+              mode: 'selected',
+              repos: [{ repo: 'team/legacy', preset: 'read' }],
+            },
+          },
+        ],
+      }}
+      id="daily"
+      onNavigate={() => {}}
+    />,
+  );
+  expect(html).toContain('No sites');
+  expect(html).toContain('Allow all sites in scope');
+  expect(html).toContain('Remove archived');
+  expect(html).toContain('team/legacy');
+  expect(html).not.toContain('placeholder="owner/repo"');
+});

@@ -6,6 +6,9 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useChoices } from '../../components/permission-picker.tsx';
+import { SettingSelect } from '../../components/setting-select.tsx';
+import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
@@ -13,6 +16,81 @@ import { Input } from '../../ui/input.tsx';
 import { api } from '../mate/lib/api.ts';
 import type { SiteGrant, SiteGrantRole } from '../mate/lib/types.ts';
 
+const roles = [
+  { value: 'viewer', title: 'Viewer', note: 'Read the site' },
+  { value: 'editor', title: 'Editor', note: 'Read and deploy changes' },
+  { value: 'admin', title: 'Admin', note: 'Manage access and delete the site' },
+] as const;
+function PrincipalPicker({
+  value,
+  onChange,
+  disabled,
+  grants,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+  grants: readonly SiteGrant[];
+}) {
+  const { data, error } = useChoices(api.sitePrincipals);
+  const [manual, setManual] = useState(false);
+  const options =
+    data?.items
+      .filter((item) => !grants.some((g) => g.subject === item.value))
+      .map((item) => ({
+        ...item,
+        label: `${item.meta} · ${item.label}`,
+        meta: item.value,
+      })) ?? [];
+  return (
+    <div className="grid min-w-[14rem] flex-1 gap-1 text-xs font-medium">
+      Person, agent or automation
+      {manual || error ? (
+        <Input
+          type="email"
+          required
+          aria-label="Principal email or agent identity"
+          disabled={disabled}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      ) : (
+        <OptionSelector
+          searchable
+          fullWidth
+          label="Person, agent or automation"
+          placeholder={
+            !data
+              ? 'Loading…'
+              : options.length
+                ? 'Choose identity…'
+                : 'No more identities'
+          }
+          value={options.some((o) => o.value === value) ? value : ''}
+          options={options}
+          disabled={disabled}
+          onValueChange={onChange}
+        />
+      )}
+      {value && !manual && <span className="font-mono break-all">{value}</span>}
+      {error ? (
+        <span>Directory unavailable. Enter the login instead.</span>
+      ) : (
+        <button
+          type="button"
+          className="text-left text-muted-foreground underline"
+          disabled={disabled}
+          onClick={() => {
+            onChange('');
+            setManual(!manual);
+          }}
+        >
+          {manual ? 'Choose from directory' : 'Other login'}
+        </button>
+      )}
+    </div>
+  );
+}
 export function SiteGrantsView({
   siteName,
   owner = null,
@@ -49,7 +127,7 @@ export function SiteGrantsView({
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = subjectInput.trim().toLowerCase();
-    if (!trimmed) return;
+    if (!trimmed || busy || grants?.some((g) => g.subject === trimmed)) return;
     onAddGrant?.(trimmed, roleInput);
   };
 
@@ -105,22 +183,13 @@ export function SiteGrantsView({
                 </div>
                 <div className="flex items-center gap-2">
                   {canEdit && onChangeRole ? (
-                    <select
-                      aria-label={`Role for ${grant.subject}`}
-                      className="rounded-md border border-input bg-background px-2 py-1 text-xs"
-                      disabled={busy}
+                    <SettingSelect
+                      label={`Role for ${grant.subject}`}
                       value={grant.role}
-                      onChange={(event) =>
-                        onChangeRole(
-                          grant.subject,
-                          event.target.value as SiteGrantRole,
-                        )
-                      }
-                    >
-                      <option value="viewer">viewer</option>
-                      <option value="editor">editor</option>
-                      <option value="admin">admin</option>
-                    </select>
+                      options={roles}
+                      disabled={busy}
+                      onChange={(role) => onChangeRole(grant.subject, role)}
+                    />
                   ) : (
                     <Badge tone="idle">{grant.role}</Badge>
                   )}
@@ -152,28 +221,31 @@ export function SiteGrantsView({
             onSubmit={submit}
             className="flex flex-wrap items-center gap-2 pt-2"
           >
-            <Input
-              aria-label="Principal email or agent identity"
-              placeholder="builder-agent@kthx.dev or alice@example.com"
-              className="min-w-[14rem] flex-1"
+            <PrincipalPicker
+              grants={grants ?? []}
               value={subjectInput}
               disabled={busy}
-              onChange={(event) => onSubjectInputChange?.(event.target.value)}
+              onChange={(v) => onSubjectInputChange?.(v)}
             />
-            <select
-              aria-label="Grant role"
-              className="rounded-md border border-input bg-background px-2.5 py-2 text-sm"
+            <SettingSelect
+              label="Grant role"
               value={roleInput}
+              options={roles}
               disabled={busy}
-              onChange={(event) =>
-                onRoleInputChange?.(event.target.value as SiteGrantRole)
+              onChange={(role) => onRoleInputChange?.(role)}
+            />
+            <Button
+              type="submit"
+              size="sm"
+              variant="outline"
+              disabled={
+                busy ||
+                !subjectInput.trim() ||
+                grants?.some(
+                  (g) => g.subject === subjectInput.trim().toLowerCase(),
+                )
               }
             >
-              <option value="viewer">viewer</option>
-              <option value="editor">editor</option>
-              <option value="admin">admin</option>
-            </select>
-            <Button type="submit" size="sm" variant="outline" disabled={busy}>
               <Plus aria-hidden="true" className="size-3.5" />
               Grant access
             </Button>
@@ -241,6 +313,7 @@ export function SiteGrants({
     try {
       await api.putSiteGrant(siteName, { subject, role });
       setSubjectInput('');
+      setRoleInput('viewer');
       await reload();
     } catch (err) {
       setError(

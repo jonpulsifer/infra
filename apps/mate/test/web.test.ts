@@ -1936,6 +1936,18 @@ test('an operator admin can save an agent and select it after a restart', async 
   const settingsStore = new MemorySettingsStore();
   const agents = new AgentRegistry([], null, [CODEX_MODEL]);
   const first = await rig({ agents, settingsStore });
+  const directory = '/api/admin/site-principals';
+  expect((await first.call(directory, { login: KID })).status).toBe(403);
+  const items = (await (await first.call(directory)).json()).items;
+  expect(items).toContainEqual(
+    expect.objectContaining({ value: JO, meta: 'Person' }),
+  );
+  expect(items).toContainEqual(
+    expect.objectContaining({
+      value: 'operator-agent@kthx.dev',
+      meta: 'Agent',
+    }),
+  );
   const path = '/api/admin/agents';
   const body = {
     defaultModel: CODEX_MODEL,

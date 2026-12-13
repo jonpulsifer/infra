@@ -1,5 +1,12 @@
 import { type FormEvent, useState } from 'react';
+import {
+  repositories,
+  resources,
+  ScopePicker,
+  useChoices,
+} from '../../components/permission-picker.tsx';
 import { SettingSelect } from '../../components/setting-select.tsx';
+import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent } from '../../ui/card.tsx';
@@ -14,7 +21,7 @@ import type {
   GithubPreset,
   ScheduledAutomation,
 } from './lib/types.ts';
-import { engineRoles } from './permission-options.tsx';
+import { engineRoles, githubPresets } from './permission-options.tsx';
 
 const FIELD = 'grid gap-1.5 text-sm font-medium';
 const CONTROL =
@@ -78,7 +85,11 @@ function ScheduleForm({
   const [engineRole, setEngineRole] = useState<
     '' | 'none' | 'viewer' | 'deployer' | 'admin'
   >(saved?.enginePolicy?.role ?? '');
+  const [siteAccess, setSiteAccess] = useState(saved?.siteAccess);
+  const [apps, setApps] = useState(saved?.enginePolicy?.allowedApps);
+  const { data: catalog, error: catalogError } = useChoices(resources);
   const [githubPolicy, setGithubPolicy] = useState(saved?.githubPolicy);
+  const { data: choices, error: repoError } = useChoices(repositories);
   const repos = githubPolicy?.repos ?? [];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -97,6 +108,10 @@ function ScheduleForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!profiles.includes(profile)) {
+      setError('Choose an agent.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -114,9 +129,15 @@ function ScheduleForm({
         enabled,
         schedule: { time, timezone, weekday },
         ...(githubPolicy ? { githubPolicy } : {}),
-        ...(saved?.siteAccess ? { siteAccess: saved.siteAccess } : {}),
+        ...(siteAccess ? { siteAccess } : {}),
         ...(engineRole
-          ? { enginePolicy: { ...saved?.enginePolicy, role: engineRole } }
+          ? {
+              enginePolicy: {
+                ...saved?.enginePolicy,
+                ...(apps !== undefined ? { allowedApps: apps } : {}),
+                role: engineRole,
+              },
+            }
           : {}),
       };
       await api.saveAutomation(input, saved?.id);
@@ -180,22 +201,13 @@ function ScheduleForm({
                 placeholder="What should Crew do each time?"
               />
             </label>
-            <label className={FIELD}>
-              Agent
-              <select
-                className={CONTROL}
-                required
-                value={profiles.includes(profile) ? profile : ''}
-                onChange={(event) => setProfile(event.target.value)}
-              >
-                <option value="">Choose an agent</option>
-                {profiles.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SettingSelect
+              label="Agent"
+              value={profiles.includes(profile) ? profile : null}
+              options={profiles.map((value) => ({ value, title: value }))}
+              disabled={busy}
+              onChange={setProfile}
+            />
             {models && (
               <label className={FIELD} htmlFor="automation-model">
                 Model
@@ -308,6 +320,54 @@ function ScheduleForm({
                   ]}
                   onChange={setEngineRole}
                 />
+                <SettingSelect
+                  label="Site role ceiling"
+                  disabled={busy}
+                  value={siteAccess?.maxRole ?? ''}
+                  options={
+                    [
+                      { value: '', title: 'Inherit from agent' },
+                      { value: 'viewer', title: 'Viewer' },
+                      { value: 'editor', title: 'Editor' },
+                      { value: 'admin', title: 'Admin' },
+                    ] as const
+                  }
+                  onChange={(role) =>
+                    setSiteAccess(
+                      role
+                        ? { ...siteAccess, maxRole: role }
+                        : siteAccess?.allowedSites
+                          ? { allowedSites: siteAccess.allowedSites }
+                          : undefined,
+                    )
+                  }
+                />
+                <ScopePicker
+                  label="sites"
+                  options={catalog?.sites ?? []}
+                  value={siteAccess?.allowedSites ?? null}
+                  allowNone
+                  disabled={busy}
+                  onChange={(allowedSites) =>
+                    setSiteAccess({ ...siteAccess, allowedSites })
+                  }
+                />
+                {engineRole && engineRole !== 'none' && (
+                  <ScopePicker
+                    label="apps"
+                    options={catalog?.apps ?? []}
+                    value={apps ?? null}
+                    disabled={busy}
+                    onChange={setApps}
+                  />
+                )}
+                <p className="text-xs text-muted-foreground">
+                  {catalogError ||
+                    catalog?.error ||
+                    (!catalog
+                      ? 'Loading choices…'
+                      : 'These limits cannot grant access. Add this automation in the site’s Access grants.')}
+                </p>
               </div>
               {githubPolicy?.mode === 'selected' && (
                 <>
@@ -316,59 +376,54 @@ function ScheduleForm({
                       key={index}
                       className="flex min-w-0 flex-wrap items-end gap-2"
                     >
-                      <label
-                        className="grid min-w-0 flex-1 basis-44 gap-1 text-xs font-medium"
-                        htmlFor={`automation-repo-${index}`}
-                      >
+                      <div className="grid min-w-0 flex-1 basis-44 gap-1 text-xs font-medium">
                         GitHub repository
-                        <Input
-                          required
-                          id={`automation-repo-${index}`}
+                        <OptionSelector
+                          fullWidth
+                          searchable
+                          label="GitHub repository"
+                          placeholder={
+                            repoError ||
+                            (!choices ? 'Loading…' : 'Choose repository…')
+                          }
                           value={entry.repo}
-                          placeholder="owner/repo"
-                          onChange={(event) =>
+                          options={[
+                            ...(entry.repo &&
+                            !choices?.some((c) => c.value === entry.repo)
+                              ? [{ value: entry.repo, label: entry.repo }]
+                              : []),
+                            ...(choices ?? []).filter(
+                              (c) =>
+                                !repos.some(
+                                  (r) => r !== entry && r.repo === c.value,
+                                ),
+                            ),
+                          ]}
+                          disabled={busy}
+                          onValueChange={(repo) =>
                             setGithubPolicy({
                               ...githubPolicy,
                               repos: repos.map((r) =>
-                                r === entry
-                                  ? { ...r, repo: event.target.value }
-                                  : r,
+                                r === entry ? { ...r, repo } : r,
                               ),
                             })
                           }
                         />
-                      </label>
-                      <label className="grid gap-1 text-xs font-medium">
-                        GitHub preset
-                        <select
-                          className={CONTROL}
-                          value={entry.preset}
-                          onChange={(event) =>
-                            setGithubPolicy({
-                              ...githubPolicy,
-                              repos: repos.map((r) =>
-                                r === entry
-                                  ? {
-                                      repo: r.repo,
-                                      preset: event.target
-                                        .value as GithubPreset,
-                                    }
-                                  : r,
-                              ),
-                            })
-                          }
-                        >
-                          {entry.preset === 'custom' && (
-                            <option value="custom" disabled>
-                              Custom
-                            </option>
-                          )}
-                          <option value="read">Read</option>
-                          <option value="triage">Triage</option>
-                          <option value="contribute">Contribute</option>
-                          <option value="maintain">Maintain</option>
-                        </select>
-                      </label>
+                      </div>
+                      <SettingSelect<GithubPreset>
+                        label="GitHub preset"
+                        value={entry.preset}
+                        options={githubPresets()}
+                        disabled={busy}
+                        onChange={(preset) =>
+                          setGithubPolicy({
+                            ...githubPolicy,
+                            repos: repos.map((r) =>
+                              r === entry ? { repo: r.repo, preset } : r,
+                            ),
+                          })
+                        }
+                      />
                       <Button
                         variant="ghost"
                         type="button"
