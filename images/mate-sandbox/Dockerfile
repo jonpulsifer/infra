@@ -134,9 +134,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       bind9-dnsutils \
       bsdextrautils \
       ca-certificates \
+      chromium \
       curl \
       file \
       ffmpeg \
+      fonts-liberation \
       git \
       iproute2 \
       less \
@@ -209,6 +211,14 @@ RUN set -eux; \
     ffprobe -version >/dev/null; \
     talosctl version --client >/dev/null; \
     ssh -V 2>/dev/null
+
+RUN set -eux; \
+    d="$(mktemp -d)"; \
+    timeout 30s chromium --headless --no-sandbox --disable-dev-shm-usage \
+      --user-data-dir="$d/profile" --screenshot="$d/preview.png" \
+      'data:text/html,<h1>Preview</h1>'; \
+    file -b "$d/preview.png" | grep -q '^PNG image data'; \
+    rm -rf "$d"
 
 RUN set -eux; \
     d="$(mktemp -d)"; \
