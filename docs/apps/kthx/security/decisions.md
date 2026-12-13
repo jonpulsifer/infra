@@ -85,8 +85,8 @@ These are the constraints behind [kthx ownership and security](../security.md), 
 - The attestation and the control-plane version come from the environment, and no manifest write can set them. `apps/kthx-engine/test/config/manifest.test.ts`
 - The engine refuses an agent token that saves the installation manifest, because `auth.gateway` decides who counts as a human. `apps/kthx-engine/src/commands/installation/configure.ts`
 - The engine refuses an agent token that connects a Target or probes a cluster, because the probe presents the installation's own credentials to an endpoint in the input. `apps/kthx-engine/src/commands/targets/connect.ts`
-- Enrolled users have no roles, so all are fully privileged. A command may branch on the principal's kind. `apps/kthx-engine/src/commands/types.ts`
-- The MCP route accepts agent bearer tokens only, never the session cookie or a Gateway header. It authenticates before parsing the body. `apps/kthx-engine/src/web/mcp-route.ts`
+- Enrolled humans have full access in the console, whereas agent tokens (`kthx_at_*`) and OIDC agent proxy callers on `/mcp` carry a scoped `role` (`viewer`, `deployer`, or `admin`), optional `allowedApps`, and optional `allowedCommands`. Discovery calls default to `viewer` and fail closed on command dispatch (`apps/kthx-engine/src/auth/session.ts`, `apps/kthx-engine/src/commands/registry.ts`).
+- The MCP route accepts scoped agent bearer tokens and Kubernetes ServiceAccount JWTs matching `KTHX_ENGINE_AGENT_SUBJECTS` (never the browser session cookie or console Gateway header), and authenticates before parsing the body (`apps/kthx-engine/src/auth/proxy.ts`, `apps/kthx-engine/src/web/mcp-route.ts`).
 
 ## Console and command surface
 
@@ -222,7 +222,7 @@ These are the constraints behind [kthx ownership and security](../security.md), 
 - The engine API answers on the control host only, to a token whose issuer, audience and subject match the config. Signing keys reload as a set, and the last good set stays when the issuer serves none. `apps/kthx/server/engine.ts`
 - The `/api` answer gives the zone URL the CLI builds site addresses from, because a project file must not decide where a bearer is sent. `apps/kthx/server/index.ts`
 - The CLI checks a `kthx.json` name against the server's rule, because a cloned file's name becomes a hostname and an object prefix. `apps/kthx/cli/main.ts`
-- Site ownership is a courtesy. Anyone with write access to the bucket may overwrite the marker. `apps/kthx/cli/main.ts`
+- Quick-site authorization enforces `site_grants` (`viewer`, `editor`, `admin`) and SHA-256 hashed `kthx_st_*` tokens (`apps/kthx/server/grants.ts`, `apps/kthx/server/site-tokens.ts`). Callers carrying `x-kthx-principal-kind: agent` never receive global admin bypass (`apps/kthx/server/internal-sites.ts`), and `private` visibility assets stay in the private depot prefix behind `kthx-proxy --mode=edge` ACL checks (`apps/kthx-proxy/internal/edge/edge.go`). In legacy bucket-write mode without `KTHX_API_URL`, bucket writers can still overwrite objects directly (`apps/kthx/cli/main.ts`).
 - `kthx nuke` sends no credential, and the server opens it only to a login in `KTHX_ADMIN_LOGINS` on the identity host. It answers 404 when that list is empty. `apps/kthx/cli/main.ts`
 - `kthx dev` listens on loopback only, because it sends the owner's ID token to the live site. Its target URL comes from the origin and never from the project. `apps/kthx/cli/dev.ts`
 - The visitor cookie key and the Postgres password key stay separate, and a missing or short HMAC key fails boot. `apps/kthx/server/env.ts`

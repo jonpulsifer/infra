@@ -26,7 +26,7 @@ Open **All sessions** in the sidebar to search the web sessions, automation, and
 
 ## Schedule a session
 
-Open **Automations → New Automation** as a Crew admin. Give the automation a name and prompt, choose an agent within your grants, and set a daily or weekly time and time zone. Optionally choose a **Model** to override the agent’s default for both scheduled and manual runs. Each run opens a private web session under your account and uses the automation lane. On **Automations**, edit a saved schedule to pause or resume it, use **Run now** to start a separate session, or open a recent run.
+Open **Automations → New Automation** as a Crew admin. Give the automation a slug, name and prompt, choose an agent within your grants (optionally narrowing its GitHub repository policy or `kthx-engine` role), and set a daily or weekly time and time zone. Optionally choose a **Model** to override the agent’s default for both scheduled and manual runs. Each run opens a private web session under the automation's own agent identity (`automation-<slug>-agent@kthx.dev`) in the automation lane. On **Automations**, edit a saved schedule to pause or resume it, use **Run now** to start a separate session, or open a recent run.
 
 Crew checks due schedules every minute and catches up later on the same local day, not on later days. If you save a schedule after its time, it starts at the next occurrence. Crew has no built-in schedules.
 
@@ -61,9 +61,9 @@ Start a web call from an existing web thread to continue with its recent convers
 
 ## Agents
 
-Open **Workspace → Agents** or **Settings → Chat → Agents** as an operator admin. Add a prompt and select tools and skills for a built-in agent, or create a custom agent with its own checkout and setup script. The built-in agents keep their existing permissions and workspaces. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
+Open **Workspace → Agents** or **Settings → Chat → Agents** as an operator admin. Each built-in and custom agent resolves to a dedicated identity (`<agent>-agent@kthx.dev`), shown in the editor for granting quick-site or `kthx-engine` access. Add a prompt and select tools and skills for a built-in agent, or create a custom agent with its own checkout and setup script. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
 
-A custom agent clones its selected GitHub repositories into `/workspace/owner/repository`. Read access blocks upstream writes and leaves the local checkout writable. Crew lists repositories from its GitHub App configuration. The setup script runs once per worker after checkout; it can use the agent’s scoped GitHub credentials. Keep secrets out of the editor.
+A custom agent clones its selected GitHub repositories into `/workspace/owner/repository`, choosing from repositories discovered dynamically across Crew's GitHub App installations (`MATE_GITHUB_ALLOWED_REPOS` sets an optional deployment ceiling). Per-repository presets (`read`, `triage`, `contribute`, `maintain`, or custom GitHub App permissions) scope what each agent can do per repo. When `credSocket` is active, Crew brokers short-TTL single-repo GitHub installation tokens and scoped `kthx` CLI tokens over the `mate-hands` Unix socket rather than writing persistent GitHub tokens inside the sandbox; the setup script runs once per worker after checkout using those brokered credentials. Keep secrets out of the editor.
 
 Edits apply to the next turn. Changing a custom agent’s repositories, skills or setup script replaces the checkout the next time a workspace tool runs. Save local work before changing those settings.
 
@@ -114,7 +114,7 @@ The agent runs every command without approval. The allowlist in [Use it](#use-it
 | offsite and folly clusters | `cluster-admin` on both, through the contexts `offsite` and `folly` |
 | Hosts | SSH as `rowbutt`, the host user for Crew, which has passwordless sudo on every NixOS host. It reaches both sites' nodes, and folly's Anchor network hosts through capsule. weatherpi4 and oldboy have no route from the sandbox. |
 | Internet | Every host on ports 80 and 443 |
-| [kthx](kthx.md) | Quick sites, through the `kthx` CLI on `kthx.lolwtf.ca`; a sandbox deploys as the Google service account `kthx-deployer`, through a federated ServiceAccount token. Built apps, through the `kthx_*` tools that Crew bridges from the kthx MCP server, when Secret `mate-kthx-agent` holds an agent token. |
+| [kthx](kthx.md) | Quick sites, through the `kthx` CLI on `kthx.lolwtf.ca` using on-demand tokens from `MATE_HANDS_SOCKET` against `/api/cli/sites*` (acting as `<agent>-agent@kthx.dev` or `automation-<slug>-agent@kthx.dev`, with GCP workload identity fallback when `KTHX_API_URL` is unset). Built apps, through the `kthx_*` tools that Crew bridges from the kthx MCP server, authenticated via Crew's projected `kthx-engine` ServiceAccount token (or `KTHX_AGENT_TOKEN`) and scoped to the agent's engine role and allowed apps. |
 | Weather | Canadian weather and the family Tempest stations, through the `weather_*` tools that Crew bridges from the [Weather API](weather.md) at `MATE_WEATHER_MCP_URL`. The server takes no token. |
 | Phone | Rings the owner's cell through [Switchboard](switchboard.md) with a one-line reason, and sends the mission caller, in the owner's voice, after an allow-listed family member with a word to get out of them; Switchboard fixes the numbers and caps the calls. |
 | Memory | Shared memory from `mate-db` in the system prompt, and the `recall_threads` and `recall_thread` tools over Crew's own threads in `mate-db` ([Memory and dreams](#memory-and-dreams)) |
