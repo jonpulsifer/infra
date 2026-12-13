@@ -19,7 +19,11 @@ import {
   WORKSPACE,
 } from '../../src/web/components/shell.tsx';
 import type { UsageLight } from '../../src/web/components/status.tsx';
-import { resetSessionsStore } from '../../src/web/views/mate/lib/sessions-store.ts';
+import { nextRunDay } from '../../src/web/views/mate/lib/automations.ts';
+import {
+  publishMateThreads,
+  resetSessionsStore,
+} from '../../src/web/views/mate/lib/sessions-store.ts';
 import type { Thread } from '../../src/web/views/mate/lib/types.ts';
 import { APP_LIST, TARGET_LIST } from '../fixtures/scenarios.ts';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
@@ -696,12 +700,12 @@ test('finds attached pull requests in All sessions and opens Automations from th
     );
     expect(navigated.at(-1)).toBe('/mate/old');
 
-    const automation = find('Automations')!;
-    expect(automation.tagName).toBe('A');
-    expect(automation.getAttribute('href')).toBe('/mate/automations');
-    click(automation, true);
+    const automationLink = find('Automations')!;
+    expect(automationLink.tagName).toBe('A');
+    expect(automationLink.getAttribute('href')).toBe('/mate/automations');
+    click(automationLink, true);
     expect(navigated.at(-1)).toBe('/mate/old');
-    await act(async () => click(automation));
+    await act(async () => click(automationLink));
     expect(navigated.at(-1)).toBe('/mate/automations');
     await act(async () => render('/mate/automations'));
     expect(find('Automations')?.getAttribute('aria-current')).toBe('page');
@@ -716,6 +720,38 @@ test('finds attached pull requests in All sessions and opens Automations from th
       click(findNodes(runs, (node) => node.tagName === 'BUTTON')[0]!),
     );
     expect(navigated.at(-1)).toBe('/mate/old');
+    const run = {
+      id: 'live',
+      automationId: automation.id,
+      title: 'First result',
+      profile: automation.profile,
+      updatedAt: '2026-03-01T13:00:00Z',
+      state: 'queued' as const,
+    };
+    const other = {
+      ...run,
+      id: 'other',
+      automationId: 'other',
+      title: 'Other schedule',
+    };
+    await act(async () => publishMateThreads([other, run]));
+    await act(async () => click(find('Show runs for Weekly summary')!));
+    const history = () => find('Recent automation runs')?.textContent;
+    expect(history()).toContain('First result');
+    expect(history()).not.toContain('Other schedule');
+    await act(async () => click(find('In progress')!));
+    expect(history()).toContain('Queued');
+    await act(async () =>
+      publishMateThreads([other, { ...run, state: 'running' }]),
+    );
+    expect(history()).toContain('Running');
+    await act(async () =>
+      publishMateThreads([other, { ...run, state: 'closed' }]),
+    );
+    expect(host.textContent).toContain('Nothing in progress');
+    await act(async () => click(find('Show all schedules')!));
+    expect(history()).toContain('Other schedule');
+    expect(history()).toContain('Closed');
     await act(async () => click(find('Run Weekly summary now')!));
     expect(writes.at(-1)).toBe('POST');
     expect(navigated.at(-1)).toBe('/mate/scheduled%3Aid');
@@ -739,6 +775,17 @@ test('finds attached pull requests in All sessions and opens Automations from th
     globalThis.fetch = realFetch;
     dom.restore();
   }
+});
+
+test('the schedule preview uses the selected zone’s day and skips elapsed slots', () => {
+  const now = new Date('2026-01-05T03:30:00Z');
+  const schedule = { time: '23:45', timezone: 'America/Halifax', weekday: 0 };
+  expect(nextRunDay(schedule, now)).toBe('Today');
+  expect(nextRunDay({ ...schedule, weekday: 1 }, now)).toBe('Tomorrow');
+  expect(nextRunDay({ ...schedule, weekday: null, time: '23:30' }, now)).toBe(
+    'Tomorrow',
+  );
+  expect(nextRunDay({ ...schedule, timezone: 'not-a-zone' }, now)).toBeNull();
 });
 
 test('creates an automation with the chosen profile, model, prompt, and local schedule', async () => {

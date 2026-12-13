@@ -265,6 +265,7 @@ export function titleOf(rawPath: string): string {
     return pageTitle('Edit Automation');
   if (path === '/mate/automations') return pageTitle('Automations');
   if (path === '/mate' || path.startsWith('/mate/')) return pageTitle('Chat');
+  if (path === '/settings/mate/agents') return pageTitle('Agents');
   if (path.startsWith('/settings')) return pageTitle('Settings');
   if (
     path.startsWith('/targets') ||
@@ -312,7 +313,8 @@ export function Screen({
   if (path === '/mate/automations' || path.startsWith('/mate/automations/'))
     return (
       <AutomationsScreen
-        key={path}
+        key={rawPath}
+        initialProfile={new URLSearchParams(search).get('agent') ?? ''}
         editor={
           path === '/mate/automations'
             ? undefined

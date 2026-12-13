@@ -12,6 +12,7 @@ import {
   Eyebrow,
 } from '../../ui/card.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
+import { Page } from '../../ui/page.tsx';
 import { parseGfm } from '../../ui/parse-gfm.ts';
 import { Tabs } from '../../ui/tabs.tsx';
 import { AgentsTab } from './agents.tsx';
@@ -170,6 +171,37 @@ export function MateSettingsPanel({
     [me?.person.id],
   );
 
+  if (agentsRequested) {
+    return (
+      <Page width="reading">
+        {loadError ? (
+          <ErrorState
+            title="Agents unavailable"
+            message={loadError}
+            onRetry={() => void loadMe()}
+          />
+        ) : !me ? (
+          <p role="status">Loading agents…</p>
+        ) : canManageAgents ? (
+          <AgentsTab
+            onSchedule={
+              adminAllowed
+                ? (agent) =>
+                    onNavigate(
+                      `/mate/automations/new?agent=${encodeURIComponent(agent)}`,
+                    )
+                : undefined
+            }
+          />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Only an operator admin can manage agents.
+          </p>
+        )}
+      </Page>
+    );
+  }
+
   if (loadError) {
     return (
       <section>
@@ -199,9 +231,7 @@ export function MateSettingsPanel({
 
   const tabs: { id: MateSettingsTab; label: string }[] = [
     { id: 'general', label: 'General' },
-    ...(canManageAgents || agentsRequested
-      ? [{ id: 'agents' as const, label: 'Agents' }]
-      : []),
+    ...(canManageAgents ? [{ id: 'agents' as const, label: 'Agents' }] : []),
     ...(adminAllowed
       ? [
           { id: 'limits' as const, label: 'Limits' },
@@ -242,7 +272,6 @@ export function MateSettingsPanel({
         onSelect={(id) => {
           if (id === 'agents') onNavigate('/settings/mate/agents');
           else {
-            if (agentsRequested) onNavigate('/settings/mate');
             setRequestedTab(id as MateSettingsTab);
           }
         }}
@@ -256,15 +285,6 @@ export function MateSettingsPanel({
           onManageLimits={() => setRequestedTab('limits')}
         />
       )}
-
-      {tab === 'agents' &&
-        (canManageAgents ? (
-          <AgentsTab />
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            Only an operator admin can manage agents.
-          </p>
-        ))}
 
       {tab !== 'agents' && tab !== 'general' && adminAllowed && (
         <div className="space-y-4">

@@ -7,6 +7,7 @@ import { ErrorState } from '../../ui/error-state.tsx';
 import { Input } from '../../ui/input.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
+import { AgentMark } from './crew-studio.tsx';
 import { useSessionSnapshot } from './lib/sessions-store.ts';
 import type { Thread } from './lib/types.ts';
 
@@ -117,10 +118,12 @@ export function SessionsScreen({ onNavigate }: Navigate) {
 
 export function SessionList({
   label,
+  scheduleTitles,
   threads,
   onNavigate,
 }: Navigate & {
   readonly label: string;
+  readonly scheduleTitles?: ReadonlyMap<string, string>;
   readonly threads: readonly Thread[];
 }) {
   return (
@@ -135,14 +138,36 @@ export function SessionList({
             className="flex w-full min-w-0 items-center gap-3 px-3 py-2 text-left hover:bg-muted/60 focus-visible:-outline-offset-2"
             onClick={() => onNavigate(sessionHref(thread))}
           >
-            <SessionDot thread={thread} />
+            {scheduleTitles ? (
+              <AgentMark
+                name={thread.profile}
+                live={thread.state === 'running' || thread.state === 'queued'}
+              />
+            ) : (
+              <SessionDot thread={thread} />
+            )}
             <span className="min-w-0 flex-1 text-xs">
+              {thread.automationId &&
+                scheduleTitles?.has(thread.automationId) &&
+                scheduleTitles.get(thread.automationId) !==
+                  sessionTitle(thread) && (
+                  <span className="block truncate font-medium text-primary">
+                    {scheduleTitles.get(thread.automationId)}
+                  </span>
+                )}
               <span className="block truncate font-medium">
                 {sessionTitle(thread)}
               </span>
+              {scheduleTitles && thread.summary && (
+                <span className="block truncate text-muted-foreground">
+                  {thread.summary}
+                </span>
+              )}
               <span className="block truncate text-muted-foreground">
                 {sessionSource(thread)} · {thread.profile} ·{' '}
-                {sessionStatusWord(thread)}
+                {scheduleTitles && thread.state === 'idle'
+                  ? 'Idle'
+                  : sessionStatusWord(thread)}
                 {thread.spaceId && ` · #${thread.spaceId}`}
               </span>
             </span>
