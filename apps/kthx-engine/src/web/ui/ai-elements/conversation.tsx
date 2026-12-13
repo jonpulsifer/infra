@@ -64,10 +64,10 @@ export function ConversationContent({
       data-slot="conversation-content"
       ref={ref}
       preserveScrollOnPrepend={preserveScrollOnPrepend}
-      className={cn('px-4 py-5 sm:px-6', className)}
+      className={cn('px-4 sm:px-6', className)}
       {...props}
     >
-      <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6">
+      <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 py-5">
         {children}
       </MessageScrollerContent>
     </MessageScrollerViewport>

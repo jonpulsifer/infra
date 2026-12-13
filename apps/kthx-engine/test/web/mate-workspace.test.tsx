@@ -666,7 +666,7 @@ test('puts progress ahead of collapsed tool details and keeps failure badges vis
   expect(render(true)).toContain('agent.toolcall');
 });
 
-test('anchors user turns and wraps long notices', () => {
+test('keeps loaded prompts from anchoring the transcript and wraps long notices', () => {
   const base = { author: 'mate', tools: [], steps: [], createdAt: '' };
   const markup = renderToStaticMarkup(
     <MessageList
@@ -688,8 +688,7 @@ test('anchors user turns and wraps long notices', () => {
       }}
     />,
   );
-  expect(markup).toContain('data-scroll-anchor="true"');
-  expect(markup).toContain('data-scroll-anchor="false"');
+  expect(markup).toContain('data-message-id="u" data-scroll-anchor="false"');
   expect(markup).toContain('Scheduled follow-up started');
   expect(markup).toContain('Check progress');
   expect(markup).not.toContain('⏰');
