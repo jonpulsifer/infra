@@ -684,9 +684,8 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     expect(host.textContent).toContain('index.html');
     expect(host.textContent).toContain('<h1>Chore Tracker</h1>');
     expect(
-      findNodes(host, (n) =>
-        (n.getAttribute('class') ?? '').split(' ').includes('token'),
-      ).length,
+      findNodes(host, (n) => n.getAttribute('data-filename') === 'index.html')
+        .length,
     ).toBeGreaterThan(0);
 
     await selectTab(host, 'Database');

@@ -36,7 +36,6 @@ import {
   CodeBlockTitle,
 } from '../../ui/ai-elements/code-block.tsx';
 import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
-import { languageForPath } from '../../ui/ai-elements/syntax.tsx';
 import { Terminal, TerminalContent } from '../../ui/ai-elements/terminal.tsx';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -835,10 +834,10 @@ export function ArtifactWorkbench({
           <div className="flex min-w-0 flex-1 flex-col overflow-auto bg-muted text-foreground">
             {currentFile ? (
               <CodeBlock
-                language={
+                filename={
                   currentFile.encoding === 'base64'
                     ? undefined
-                    : languageForPath(currentFile.path)
+                    : currentFile.path
                 }
                 code={
                   currentFile.encoding === 'base64'

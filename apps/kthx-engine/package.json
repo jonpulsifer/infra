@@ -62,7 +62,6 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
-    "refractor": "5.0.0",
     "remark-parse": "11.0.0",
     "shadcn": "4.24.1",
     "tailwind-merge": "3.7.3",
