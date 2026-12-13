@@ -2,6 +2,7 @@ export type AutomationInput = {
   title: string;
   prompt: string;
   profile: string;
+  model?: string | null;
   enabled: boolean;
   schedule: { time: string; timezone: string; weekday: number | null };
 };
@@ -11,6 +12,7 @@ export type ScheduledAutomation = AutomationInput & { id: string };
 export type AutomationCatalogue = {
   automations: ScheduledAutomation[];
   profiles: string[];
+  models?: string[];
 };
 
 export type ThreadState = 'idle' | 'queued' | 'running' | 'closed';
@@ -159,6 +161,7 @@ export type UploadImage = { name: string; mimeType: string; data: string };
 export type Attachment = { name: string; type: string; text: string };
 
 export type AgentDefinition = {
+  defaultModel?: string | null;
   prompt: string;
   tools: string[] | null;
   skills: string[] | null;
@@ -176,6 +179,7 @@ export type AgentCatalogue = {
   }[];
   skills: string[];
   repositories: string[];
+  models?: string[];
   customTools: string[];
 };
 

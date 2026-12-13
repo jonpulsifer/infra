@@ -679,7 +679,7 @@ test('finds attached pull requests in All sessions and opens Automations from th
   }
 });
 
-test('creates an automation with the chosen profile, prompt, and local schedule', async () => {
+test('creates an automation with the chosen profile, model, prompt, and local schedule', async () => {
   const dom = installDomShim();
   const host = dom.document.createElement('div');
   const root = createRoot(host as unknown as Element);
@@ -697,6 +697,7 @@ test('creates an automation with the chosen profile, prompt, and local schedule'
       return Response.json({
         automations: [],
         profiles: ['operator', 'investigator'],
+        models: ['opencode-go/gpt-6-luna'],
       });
     }
     return Response.json({}, { status: 404 });
@@ -718,7 +719,7 @@ test('creates an automation with the chosen profile, prompt, and local schedule'
       );
     });
     expect(host.textContent).toContain('New Automation');
-    const [profile, repeat] = findNodes(
+    const [profile, model, repeat] = findNodes(
       host,
       (node) => node.tagName === 'SELECT',
     );
@@ -729,6 +730,8 @@ test('creates an automation with the chosen profile, prompt, and local schedule'
         'Summarize the notes.',
       );
       change(profile!, 'investigator');
+      expect(model?.textContent).toContain('Use agent default');
+      change(model!, 'opencode-go/gpt-6-luna');
       change(repeat!, '1');
       change(byId('automation-time'), '09:30');
       change(byId('automation-zone'), 'America/Halifax');
@@ -744,6 +747,7 @@ test('creates an automation with the chosen profile, prompt, and local schedule'
         title: 'Weekly notes',
         prompt: 'Summarize the notes.',
         profile: 'investigator',
+        model: 'opencode-go/gpt-6-luna',
         enabled: true,
         schedule: { time: '09:30', timezone: 'America/Halifax', weekday: 1 },
       },

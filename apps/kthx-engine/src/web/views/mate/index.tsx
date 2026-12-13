@@ -476,7 +476,7 @@ function MateWorkspace({
           const created = await api.createThread({
             ...body,
             ...(profile ? { profile } : {}),
-            ...(selectedModel ? { model: selectedModel } : {}),
+            ...(model && model === selectedModel ? { model } : {}),
             ...(selectedEffort ? { effort: selectedEffort } : {}),
             ...(targetSpace
               ? { visibility: 'space' as const, spaceId: targetSpace }
@@ -517,6 +517,7 @@ function MateWorkspace({
       current,
       profile,
       selectedModel,
+      model,
       replyModel,
       selectedEffort,
       targetSpace,

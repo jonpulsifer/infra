@@ -26,7 +26,7 @@ Open **All sessions** in the sidebar to search the web sessions, automation, and
 
 ## Schedule a session
 
-Open **Automations → New Automation** as a Crew admin. Give the automation a name and prompt, choose an agent within your grants, and set a daily or weekly time and time zone. Each run opens a private web session under your account and uses the automation lane. On **Automations**, edit a saved schedule to pause or resume it, use **Run now** to start a separate session, or open a recent run.
+Open **Automations → New Automation** as a Crew admin. Give the automation a name and prompt, choose an agent within your grants, and set a daily or weekly time and time zone. Optionally choose a **Model** to override the agent’s default for both scheduled and manual runs. Each run opens a private web session under your account and uses the automation lane. On **Automations**, edit a saved schedule to pause or resume it, use **Run now** to start a separate session, or open a recent run.
 
 Crew checks due schedules every minute and catches up later on the same local day, not on later days. If you save a schedule after its time, it starts at the next occurrence. Crew has no built-in schedules.
 
@@ -61,7 +61,7 @@ Start a web call from an existing web thread to continue with its recent convers
 
 ## Agents
 
-Open **Workspace → Agents** or **Settings → Chat → Agents** as an operator admin. Add a prompt and select tools and skills for a built-in agent, or create a custom agent with its own checkout and setup script. The built-in agents keep their existing permissions and workspaces.
+Open **Workspace → Agents** or **Settings → Chat → Agents** as an operator admin. Add a prompt and select tools and skills for a built-in agent, or create a custom agent with its own checkout and setup script. The built-in agents keep their existing permissions and workspaces. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
 
 A custom agent clones its selected GitHub repositories into `/workspace/owner/repository`. Read access blocks upstream writes and leaves the local checkout writable. Crew lists repositories from its GitHub App configuration. The setup script runs once per worker after checkout; it can use the agent’s scoped GitHub credentials. Keep secrets out of the editor.
 

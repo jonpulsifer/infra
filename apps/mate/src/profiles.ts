@@ -71,6 +71,7 @@ export interface PreambleOptions {
 export interface Profile {
   readonly id: string;
   readonly prompt?: string;
+  readonly defaultModel?: string | undefined;
   readonly skills?: readonly string[] | null;
   readonly siteTools?: boolean;
   readonly workspace?: AgentWorkspace;

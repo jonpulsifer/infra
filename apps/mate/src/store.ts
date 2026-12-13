@@ -559,9 +559,9 @@ export class PostgresThreadStore implements ThreadStore {
       : null;
     const [row]: Row[] = await this.sql`
       INSERT INTO mate_threads (key, surface, channel_id, thread_id, state,
-        session_id, profile, person, automation_id, topic, created_at, updated_at)
+        session_id, profile, person, automation_id, topic, model, created_at, updated_at)
       VALUES (${key}, ${ref.channel}, ${ref.chat}, ${ref.thread}, 'open',
-        ${key}, ${profile}, ${person}, ${automation?.id ?? null}, ${topic}::text::jsonb, ${now}, ${now})
+        ${key}, ${profile}, ${person}, ${automation?.id ?? null}, ${topic}::text::jsonb, ${automation?.model ?? null}, ${now}, ${now})
       ON CONFLICT (key) DO UPDATE SET state = 'open', updated_at = ${now}
       RETURNING *
     `;
@@ -733,7 +733,7 @@ export class MemoryThreadStore implements ThreadStore {
                 topic: { title: automation.title, summary: '' },
               }
             : {}),
-          model: null,
+          model: automation?.model ?? null,
           person,
           createdAt: now,
           updatedAt: now,

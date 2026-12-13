@@ -20,12 +20,15 @@ const OWNER: PersonEntry = {
   voiceId: null,
 };
 
+const MODEL = 'opencode-go/gpt-6-luna';
+
 const JOB: Automation = {
   id: 'weekly-summary',
   owner: OWNER.id,
   title: 'Weekly summary',
   prompt: 'Summarize the notes in the workspace.',
   profile: 'investigator',
+  model: MODEL,
   enabled: true,
   schedule: { time: '09:00', timezone: 'America/Halifax', weekday: 1 },
   updatedAt: Date.parse('2026-12-12T19:00:00Z'),
@@ -60,6 +63,12 @@ describe('schedule matching', () => {
   test('validates prompts, time and timezone', () => {
     const { id: _id, owner: _owner, updatedAt: _updatedAt, ...input } = JOB;
     expect(AutomationInput.safeParse(input).success).toBe(true);
+    expect(AutomationInput.safeParse({ ...input, model: null }).success).toBe(
+      true,
+    );
+    expect(AutomationInput.safeParse({ ...input, model: '' }).success).toBe(
+      false,
+    );
     expect(AutomationInput.safeParse({ ...input, prompt: '   ' }).success).toBe(
       false,
     );
@@ -101,6 +110,7 @@ test('a due automation runs as its owner, retries with the same session, and sto
   const setup = () =>
     new Automations({
       store,
+      models: [MODEL],
       clock,
       log: silentLog,
       admin: () => owner,
@@ -119,7 +129,7 @@ test('a due automation runs as its owner, retries with the same session, and sto
   expect(starts).toHaveLength(2);
   expect(starts[0]).toEqual(starts[1]);
   expect(starts[1]).toMatchObject({
-    automation: { id: JOB.id, title: JOB.title },
+    automation: { id: JOB.id, title: JOB.title, model: MODEL },
     profile: JOB.profile,
     asker: OWNER.id,
     text: JOB.prompt,

@@ -45,7 +45,7 @@ When `MATE_SESSION_RETENTION_DAYS` is set above 0, retention deletes the closed 
 
 `apps/mate/src/automations.ts` reads enabled schedules from `mate_automations`. It checks that the creator is still a Crew admin and the selected profile fits their grants. Each local date has one slot in `mate_automation_slots`. The slot keeps its thread ID across retries, and `Threads.start` refuses a second start once the thread row exists. Manual runs use a separate ID and do not consume the scheduled slot.
 
-A saved automation's thread row names the automation and the profile. The row runs in job mode without changing the profile's grants or model, and a normal chat with the same profile keeps its existing mode.
+A saved automation's thread row names the automation and the profile. The row runs in job mode without changing the profile's grants. The run’s thread pins the automation’s model override. Without an available override, the run uses the profile’s default. A normal chat with the same profile keeps its existing mode and model selection.
 
 ## Alert responder
 
@@ -192,7 +192,7 @@ Under `kata-clh`, cAdvisor sees the VM, not the guest: host memory counts every 
 
 ## Model routing
 
-When `MATE_CHAT_MODEL` is set, the `operator` and `default` profiles use that OpenCode Go model. Choose `investigator` for Codex with read-only grants, or pick Codex for a new web thread without changing its profile. The specialist profiles and jobs use `MATE_MODEL` at `MATE_THINKING`. Voice and sidebar titles have their own model and do not use the chat picker.
+When `MATE_CHAT_MODEL` is set, the `operator` and `default` profiles use that OpenCode Go model. Choose `investigator` for Codex with read-only grants, or pick Codex for a new web thread without changing its profile. The specialist profiles and jobs use `MATE_MODEL` at `MATE_THINKING`. An agent’s saved default overrides this routing for that agent, but does not override a personal web default or an explicit thread model. Voice and sidebar titles have their own model and do not use the chat picker.
 The web model picker groups ChatGPT and a short list of OpenCode Go models by provider. **Make this my default** saves a preference for new web chats on your account. **Reset to profile default** follows the selected profile again. The preference does not change existing threads, calls, or jobs.
 
 In a web thread, a model choice applies to replies you send after choosing it, including queued replies. It does not interrupt a running turn or change the thread’s default. Use the thread default in the picker to go back to its pinned model, even if that model is absent from the provider list.

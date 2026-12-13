@@ -501,7 +501,11 @@ describe('GET /api/me', () => {
 
 describe('PUT /api/me/model', () => {
   test('saves a default model for the person and clears it on null', async () => {
-    const r = await rig({ models: ['opencode-go/gpt-6-luna', CODEX_MODEL] });
+    const profileModel = 'opencode-go/gpt-6-luna';
+    const r = await rig({
+      models: [profileModel, CODEX_MODEL],
+      modelFor: () => profileModel,
+    });
     const saved = await r.call('/api/me/model', {
       method: 'PUT',
       body: { model: CODEX_MODEL },
@@ -530,6 +534,10 @@ describe('PUT /api/me/model', () => {
     });
     expect(await cleared.json()).toEqual({ defaultModel: null });
     expect((await (await r.call('/api/me')).json()).defaultModel).toBeNull();
+    const inherited = await opened(r, 'use the profile default');
+    expect((await r.rows.get(threadKey(webRef(inherited.id))))?.model).toBe(
+      profileModel,
+    );
   });
 
   test('refuses a model the picker does not offer, and a write from outside Crew', async () => {
@@ -1864,10 +1872,11 @@ test('queues a summary from the opening prompt without a thread-list read', asyn
 
 test('an operator admin can save an agent and select it after a restart', async () => {
   const settingsStore = new MemorySettingsStore();
-  const agents = new AgentRegistry([], null);
+  const agents = new AgentRegistry([], null, [CODEX_MODEL]);
   const first = await rig({ agents, settingsStore });
   const path = '/api/admin/agents';
   const body = {
+    defaultModel: CODEX_MODEL,
     prompt: 'Review documentation',
     tools: ['read'],
     skills: [],
@@ -1884,6 +1893,10 @@ test('an operator admin can save an agent and select it after a restart', async 
   expect(
     (await save('docs', { ...body, grants: { kube: 'admin' } })).status,
   ).toBe(400);
+  expect(
+    (await save('operator', { ...body, defaultModel: 'unlisted/model' }))
+      .status,
+  ).toBe(400);
   expect((await save('docs', body)).status).toBe(200);
   expect((await (await first.call('/api/me')).json()).profiles).toContain(
     'docs',
@@ -1892,11 +1905,14 @@ test('an operator admin can save an agent and select it after a restart', async 
     (await (await first.call('/api/me', { login: KID })).json()).profiles,
   ).not.toContain('docs');
 
+  const restored = new AgentRegistry([], null, [CODEX_MODEL]);
   const second = await rig({
-    agents: new AgentRegistry([], null),
+    agents: restored,
     settingsStore,
   });
   const after = await (await second.call(path)).json();
+  expect(after.models).toEqual([CODEX_MODEL]);
+  expect(restored.profiles.get('docs')?.defaultModel).toBe(CODEX_MODEL);
   expect(
     after.agents.find((entry: { id: string }) => entry.id === 'docs')
       ?.definition,

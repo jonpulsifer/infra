@@ -43,7 +43,11 @@ export interface TurnMark {
   readonly resumes: number;
 }
 
-export type AutomationOrigin = { readonly id: string; readonly title: string };
+export type AutomationOrigin = {
+  readonly id: string;
+  readonly title: string;
+  readonly model?: string;
+};
 
 export interface ThreadRow {
   readonly key: string;

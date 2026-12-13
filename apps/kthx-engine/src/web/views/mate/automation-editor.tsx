@@ -5,6 +5,7 @@ import { ErrorState } from '../../ui/error-state.tsx';
 import { Input } from '../../ui/input.tsx';
 import { api } from './lib/api.ts';
 import { WEEKDAYS } from './lib/automations.ts';
+import { groupModels, modelName } from './lib/models.ts';
 import type {
   AutomationCatalogue,
   AutomationInput,
@@ -38,6 +39,7 @@ export function AutomationEditor({
     <ScheduleForm
       saved={saved}
       profiles={catalogue.profiles}
+      models={catalogue.models}
       onNavigate={onNavigate}
     />
   );
@@ -46,15 +48,18 @@ export function AutomationEditor({
 function ScheduleForm({
   saved,
   profiles,
+  models,
   onNavigate,
 }: {
   readonly saved?: ScheduledAutomation;
   readonly profiles: readonly string[];
+  readonly models?: readonly string[] | undefined;
   readonly onNavigate: (path: string) => void;
 }) {
   const [title, setTitle] = useState(saved?.title ?? '');
   const [prompt, setPrompt] = useState(saved?.prompt ?? '');
   const [profile, setProfile] = useState(saved?.profile ?? '');
+  const [model, setModel] = useState(saved?.model ?? '');
   const [time, setTime] = useState(saved?.schedule.time ?? '09:00');
   const [timezone, setTimezone] = useState(
     saved?.schedule.timezone ??
@@ -77,6 +82,7 @@ function ScheduleForm({
         title,
         prompt,
         profile,
+        ...(models ? { model: model || null } : {}),
         enabled,
         schedule: { time, timezone, weekday },
       };
@@ -134,6 +140,33 @@ function ScheduleForm({
                 ))}
               </select>
             </label>
+            {models && (
+              <label className={FIELD} htmlFor="automation-model">
+                Model
+                <select
+                  id="automation-model"
+                  className={CONTROL}
+                  value={model}
+                  onChange={(event) => setModel(event.target.value)}
+                >
+                  <option value="">Use agent default</option>
+                  {model && !models.includes(model) && (
+                    <option value={model} disabled>
+                      {modelName(model)} (unavailable)
+                    </option>
+                  )}
+                  {groupModels(models).map(({ label, provider, models }) => (
+                    <optgroup key={provider} label={label}>
+                      {models.map((item) => (
+                        <option key={item} value={item}>
+                          {modelName(item)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
+            )}
             <fieldset className="grid gap-3 sm:grid-cols-3">
               <legend className="mb-2 text-sm font-semibold">Schedule</legend>
               <label className={FIELD}>

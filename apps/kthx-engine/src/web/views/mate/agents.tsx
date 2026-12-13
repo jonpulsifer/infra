@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Input } from '../../ui/input.tsx';
 import { api } from './lib/api.ts';
+import { modelName } from './lib/models.ts';
 import type { AgentCatalogue, AgentDefinition } from './lib/types.ts';
 
 const NEW: AgentDefinition = {
@@ -174,6 +175,31 @@ function AgentEditor({
                 placeholder="Extra instructions for this agent"
               />
             </label>
+            {catalogue.models && (
+              <label className="block space-y-1 text-sm font-medium">
+                <span>Default model</span>
+                <select
+                  className={inputClass}
+                  value={draft.defaultModel ?? ''}
+                  onChange={(event) =>
+                    change({ defaultModel: event.target.value || null })
+                  }
+                >
+                  <option value="">Use deployment default</option>
+                  {draft.defaultModel &&
+                    !catalogue.models.includes(draft.defaultModel) && (
+                      <option value={draft.defaultModel} disabled>
+                        {modelName(draft.defaultModel)} (unavailable)
+                      </option>
+                    )}
+                  {catalogue.models.map((model) => (
+                    <option key={model} value={model}>
+                      {modelName(model)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">Repositories</legend>
               {agent?.builtIn ? (

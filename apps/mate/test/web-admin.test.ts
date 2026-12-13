@@ -333,6 +333,7 @@ describe('web admin API', () => {
       admin,
       automations: new Automations({
         store: new PostgresAutomationStore(database().sql),
+        models: [FALLBACK],
         threads,
         clock,
         log,
@@ -781,6 +782,7 @@ describe('web admin API', () => {
       title: 'Weekly summary',
       prompt: 'Summarize notes.',
       profile: 'dreamer',
+      model: FALLBACK,
       enabled: true,
       schedule: { time: '09:00', timezone: 'America/Halifax', weekday: 1 },
     } satisfies AutomationInput;
@@ -798,6 +800,12 @@ describe('web admin API', () => {
         })
       ).status,
     ).toBe(403);
+    const invalid = await call(path, {
+      method: 'POST',
+      body: { ...input, model: 'unlisted/model' },
+    });
+    expect(invalid.status).toBe(400);
+    expect((await (await call(path)).json()).models).toEqual([FALLBACK]);
     const created = await call(path, { method: 'POST', body: input });
     expect(created.status).toBe(201);
     const saved = await created.json();
@@ -829,6 +837,7 @@ describe('web admin API', () => {
         title: input.title,
         profile: input.profile,
         automationId: saved.id,
+        model: FALLBACK,
         turns: 1,
         state: 'closed',
       }),

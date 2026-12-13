@@ -283,6 +283,20 @@ for (const [kind, storeOf] of stores) {
       expect((await store.get(row.key))?.profile).toBe('investigator');
     });
 
+    test('an automation pins its model when its thread is opened', async () => {
+      const store = storeOf(new FakeClock());
+      const thread = { ...ref(), channel: 'web' as const };
+      const model = 'opencode-go/gpt-6-luna';
+      const origin = { id: 'schedule', title: 'Notes' };
+      const row = await store.open(thread, 'investigator', 'jo', {
+        ...origin,
+        model,
+      });
+      expect(row).toMatchObject({ automationId: origin.id, model });
+      const reopened = await store.open(thread, 'investigator', 'jo', origin);
+      expect(reopened.model).toBe(model);
+    });
+
     test('a daily cap grants its turns and then refuses, apart for each profile and day', async () => {
       const store = storeOf(new FakeClock());
       const profile = `p${++serial}`;
