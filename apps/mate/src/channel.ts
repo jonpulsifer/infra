@@ -98,7 +98,9 @@ export interface ToolCall {
   readonly id: string;
   readonly title: string;
   readonly state: ToolState;
+  readonly failure?: 'failed' | 'interrupted' | 'unknown';
   readonly diagnostic?: string;
+  readonly afterSteps?: number;
 }
 
 export interface Canvas {

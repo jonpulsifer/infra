@@ -133,16 +133,26 @@ describe('mate event stream reducer', () => {
 
   test('keeps failure summaries in live tools and saved turns', () => {
     const tool = { id: 't1', title: 'bash', state: 'error' } as const;
-    const known = { ...tool, diagnostic: 'Process exited with code 2.' };
+    const known = {
+      ...tool,
+      failure: 'failed' as const,
+      afterSteps: 1,
+      diagnostic: 'Process exited with code 2.',
+    };
     const successful = { ...tool, id: 't2', state: 'complete' } as const;
     const unknown = { ...tool, id: 't3' };
     const malformed = { ...tool, id: 't4' };
     const blank = { ...tool, id: 't5' };
     const tools = [
       known,
-      { ...successful, diagnostic: 'Not a failure' },
+      { ...successful, diagnostic: 'Not a failure', failure: 'failed' },
       unknown,
-      { ...malformed, diagnostic: { message: 'not a string' } },
+      {
+        ...malformed,
+        diagnostic: { message: 'not a string' },
+        failure: 'maybe',
+        afterSteps: -1,
+      },
       { ...blank, diagnostic: '  ' },
     ];
     const message = { id: 'm1', role: 'assistant', tools, outcome: 'done' };
@@ -655,53 +665,118 @@ test('loads uploaded pictures from their thread and leaves Markdown pictures as 
   expect(markup).not.toContain('example.com');
 });
 
-test('puts progress ahead of collapsed tool details and keeps failure badges visible', () => {
-  const view = reduce(
-    reduce(emptyView(), {
-      type: 'tool',
-      tool: { id: '1', title: 'read file', state: 'complete' },
-    }),
-    {
-      type: 'tool',
-      tool: {
-        id: '2',
-        title: 'edit file',
-        state: 'error',
-        diagnostic: 'File moved',
-      },
-    },
-  );
-  const withUnknown = reduce(view, {
-    type: 'tool',
-    tool: { id: '3', title: 'search files', state: 'error' },
-  });
+test('shows actions and progress in order with readable live outcomes', () => {
+  const view = emptyView();
   const render = (inspect: boolean) =>
     renderToStaticMarkup(
       <MessageList
         inspect={inspect}
-        view={reduce(withUnknown, {
-          type: 'step',
-          text: 'Found the title trigger.',
-        })}
+        view={{
+          ...view,
+          turn: {
+            text: '',
+            status: 'Working…',
+            steps: [
+              'Model: test',
+              'Found the title trigger.',
+              'Checking CI next.',
+            ],
+            tools: [
+              { id: '1', title: 'read file', state: 'complete', afterSteps: 1 },
+              {
+                id: '2',
+                title: 'edit file',
+                state: 'error',
+                failure: 'failed',
+                afterSteps: 2,
+              },
+              {
+                id: '3',
+                title: '$ gh run watch 42',
+                state: 'in_progress',
+                afterSteps: 3,
+              },
+              {
+                id: '4',
+                title: '$ sleep 30',
+                state: 'error',
+                failure: 'interrupted',
+                afterSteps: 3,
+                diagnostic: 'Check its effects before retrying.',
+              },
+              {
+                id: '5',
+                title: 'search files',
+                state: 'error',
+                failure: 'unknown',
+                afterSteps: 3,
+              },
+            ],
+          },
+        }}
         threadId="t1"
         emptyLabel=""
       />,
     );
   const normal = render(false);
-  const trigger = normal.match(
-    /<button[^>]*data-slot="trace-collapsible-trigger"[^>]*>(.*?)<\/button>/s,
-  )?.[1];
-  expect(trigger).toContain('Agent activity');
-  expect(trigger).toContain('1 error');
-  expect(trigger).toContain('1 unknown');
-  expect(normal.indexOf('Found the title trigger.')).toBeLessThan(
-    normal.indexOf('Tool details'),
-  );
-  expect(normal).not.toContain('search files');
-  expect(normal).not.toContain('File moved');
-  expect(render(true)).toContain('File moved');
+  const titles = [
+    ...normal.matchAll(/data-slot="trace-title"[^>]*>([^<]+)</g),
+  ].map((match) => match[1]);
+  expect(titles).toEqual([
+    'Agent activity',
+    'Gather context',
+    'Found the title trigger.',
+    'Edit files',
+    'Checking CI next.',
+    'Check CI',
+    'Run a command',
+    'Search',
+    'Model details',
+  ]);
+  for (const status of [
+    'Done',
+    'Failed',
+    'Running',
+    'Interrupted — effects unknown',
+    'Outcome unknown',
+  ]) {
+    expect(normal).toContain(`>${status}</span>`);
+  }
+  expect(normal).not.toContain('gh run watch 42');
+  expect(normal).not.toContain('Check its effects before retrying.');
+  expect(render(true)).toContain('Check its effects before retrying.');
   expect(normal).not.toContain('agent.toolcall');
-  expect(render(true)).toContain('agent.toolcall');
+});
+
+test('groups adjacent routine calls in history without hiding unfinished work', () => {
+  const message = asMessage({
+    id: 'a',
+    role: 'assistant',
+    text: 'Stopped.',
+    outcome: 'stopped',
+    tools: [
+      { id: '1', title: '$ rg oldest', state: 'complete', afterSteps: 0 },
+      { id: '2', title: '$ rg newest', state: 'complete', afterSteps: 0 },
+      {
+        id: '3',
+        title: '$ gh run watch 42',
+        state: 'in_progress',
+        afterSteps: 0,
+      },
+    ],
+  });
+  if (!message) throw new Error('Expected a saved turn');
+  const markup = renderToStaticMarkup(
+    <MessageList
+      view={{ ...emptyView(), messages: [message] }}
+      threadId="t1"
+      emptyLabel=""
+    />,
+  );
+  expect(markup).toContain('2 calls · Done');
+  expect(markup).toContain('>Outcome unknown</span>');
+  expect(markup).not.toContain('>Running</span>');
+  expect(markup).not.toContain('rg oldest');
 });
 
 test('keeps loaded prompts from anchoring the transcript and wraps long notices', () => {

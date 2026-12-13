@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { Api, Model } from '@earendil-works/pi-ai';
+import type { ToolCall } from '../src/channel.ts';
 import { SANDBOX_CARD_ID } from '../src/lease.ts';
 import {
   CONNECTING,
@@ -75,6 +76,7 @@ const toolEnd = (
   toolName: string,
   isError: boolean | null = false,
   text?: string,
+  code?: string,
 ) =>
   event({
     type: 'tool_execution_end',
@@ -87,6 +89,13 @@ const toolEnd = (
             id: 2,
             conversationId: 1,
             kind: 'pi.tool-result',
+            ...(code && {
+              data: {
+                diagnostics: [
+                  { severity: 'error', code, message: 'harness failure' },
+                ],
+              },
+            }),
             model: [
               {
                 role: 'toolResult',
@@ -348,11 +357,41 @@ describe('the translator', () => {
     turn.event(toolEnd('c9', 'bash', null));
     turn.event(toolEnd('c10', 'read', false));
     expect(sink.cards).toEqual([
-      { id: 'c9', title: '$ …', state: 'error' },
+      { id: 'c9', title: '$ …', state: 'error', failure: 'unknown' },
       { id: 'c10', title: 'read', state: 'complete' },
     ]);
     expect(metrics.tools).toHaveLength(2);
     expect(sink.statuses.every((line) => line === null)).toBe(true);
+  });
+
+  test('a confirmed failure can update a call whose outcome was unknown', () => {
+    turn.event(toolEnd('c9', 'bash', null));
+    turn.event(
+      event({
+        type: 'tool_execution_end',
+        toolCallId: 'c9',
+        toolName: 'bash',
+        result: { isError: true },
+      }),
+    );
+    expect(sink.cards.map((call) => call.failure)).toEqual([
+      'unknown',
+      'failed',
+    ]);
+  });
+
+  test('interrupted status comes from the harness, not output text', () => {
+    turn.event(
+      toolEnd('c1', 'bash', true, 'was interrupted and may have partially run'),
+    );
+    turn.event(toolEnd('c2', 'bash', true, 'Partial output', 'interrupted'));
+    expect(sink.cards.map((call) => call.failure)).toEqual([
+      'failed',
+      'interrupted',
+    ]);
+    expect(sink.cards[1]?.diagnostic).toBe(
+      'The tool was interrupted and may have partially run. Check its effects before retrying.',
+    );
   });
 
   test('a recovered tool end takes the title of the call seeded before the resume', () => {
@@ -375,6 +414,7 @@ describe('the translator', () => {
         title: '$ curl -H "x: [redacted]" && sleep 30',
         diagnostic: 'Process exited with code 2.',
         state: 'error',
+        failure: 'failed',
       },
       { id: 'c10', title: 'read other.txt', state: 'in_progress' },
     ]);
@@ -473,7 +513,7 @@ describe('the translator', () => {
 });
 
 describe('the sandbox card', () => {
-  let drawn: { id: string; title: string; state: string }[];
+  let drawn: ToolCall[];
   let card: SandboxCard;
 
   beforeEach(() => {
@@ -534,8 +574,14 @@ describe('the sandbox card', () => {
         id: SANDBOX_CARD_ID,
         title: `${MINT_FAILED}: ImagePullBackOff`,
         state: 'error',
+        failure: 'failed',
       },
-      { id: SANDBOX_CARD_ID, title: SANDBOX_LOST, state: 'error' },
+      {
+        id: SANDBOX_CARD_ID,
+        title: SANDBOX_LOST,
+        state: 'error',
+        failure: 'interrupted',
+      },
     ]);
   });
 

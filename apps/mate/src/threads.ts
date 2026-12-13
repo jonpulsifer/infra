@@ -1456,8 +1456,7 @@ export class Threads {
         await nativeCanvas.working?.();
       },
       tool: async (call) => {
-        tools.set(call.id, call);
-        streams.tool(thread.key, call);
+        tools.set(call.id, streams.tool(thread.key, call));
         await nativeCanvas.tool?.(call);
       },
       step: async (text) => {

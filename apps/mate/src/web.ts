@@ -272,8 +272,7 @@ class WebCanvas implements Canvas {
   }
 
   async tool(call: ToolCall): Promise<void> {
-    this.tools.set(call.id, call);
-    this.channel.streams.tool(this.key, call);
+    this.tools.set(call.id, this.channel.streams.tool(this.key, call));
   }
 
   async model(model: string): Promise<void> {
