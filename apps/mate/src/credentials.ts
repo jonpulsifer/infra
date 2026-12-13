@@ -6,6 +6,7 @@ import { type ExecutorClient, HARNESS_CONTAINER } from './executor.ts';
 import type { ExecutorTarget } from './executor-env.ts';
 import {
   emptyGithubPolicy,
+  GITHUB_PRESET_PERMISSIONS,
   type GithubPolicy,
   resolveRepoTokenRequest,
 } from './github-policy.ts';
@@ -18,7 +19,12 @@ import {
   type TurnIdentityContext,
 } from './lease.ts';
 import { type Log, plain } from './log.ts';
-import { type Grants, type Profile, turnTimeoutMs } from './profiles.ts';
+import {
+  DEFAULT_PROFILE,
+  type Grants,
+  type Profile,
+  turnTimeoutMs,
+} from './profiles.ts';
 import type { KthxSitesClient, SiteGrantRole } from './site-tools.ts';
 
 export const STAMP_TIMEOUT_MS = 15_000;
@@ -333,9 +339,24 @@ export class TurnCredentials {
       return emptyGithubPolicy();
     }
     const repo = `${checkoutSlug[1]}/${checkoutSlug[2]}`.toLowerCase();
+    const actionsWrite =
+      this.creds.deps.config.githubOperatorActionsWrite &&
+      this.profile?.id === DEFAULT_PROFILE &&
+      this.profile.mode === 'interactive';
     return {
       mode: 'selected',
-      repos: [{ repo, preset: 'contribute' }],
+      repos: [
+        actionsWrite
+          ? {
+              repo,
+              preset: 'custom',
+              permissions: {
+                ...GITHUB_PRESET_PERMISSIONS.contribute,
+                actions: 'write',
+              },
+            }
+          : { repo, preset: 'contribute' },
+      ],
     };
   }
 

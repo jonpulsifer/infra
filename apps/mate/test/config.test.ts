@@ -229,6 +229,15 @@ describe('config from the environment', () => {
     ).toThrow('MATE_CHECKOUT_MIRROR');
   });
 
+  test('opts in to operator Actions writes through the environment', () => {
+    expect(
+      readSandboxConfig({
+        ...minimal,
+        MATE_GITHUB_OPERATOR_ACTIONS_WRITE: 'true',
+      }).githubOperatorActionsWrite,
+    ).toBe(true);
+  });
+
   test('the slack surface is off unless both of its tokens are set', () => {
     expect(readConfig(minimal).slack).toBeNull();
     expect(() =>
@@ -273,6 +282,7 @@ describe('config from the environment', () => {
         spares: 0,
         vault: null,
         github: false,
+        githubOperatorActionsWrite: false,
         kubeServiceAccount: null,
         kubeReaderServiceAccount: null,
         kubeContext: 'cluster',
