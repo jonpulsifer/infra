@@ -61,9 +61,7 @@ function appDeployment(app: AppListItem): string {
 
 function siteDeployment(site: SiteListItem): string {
   if (site.release === null) return '—';
-  return site.held
-    ? `release ${site.release} · held`
-    : `release ${site.release}`;
+  return `kthx · Release #${site.release}${site.held ? ' · held' : ''}`;
 }
 
 function haystack(row: AppRowView): string {
@@ -158,7 +156,7 @@ function RowCells({
   subtitle,
   grid,
   tone,
-  adapter,
+  deploymentIcon,
   revision,
   dot,
   status,
@@ -171,7 +169,7 @@ function RowCells({
   readonly name: string;
   readonly grid: boolean;
   readonly tone: AppDotTone;
-  readonly adapter?: string;
+  readonly deploymentIcon?: ReactNode;
   readonly revision?: string | undefined;
   readonly subtitle: string | null;
   readonly dot: ReactNode;
@@ -211,7 +209,7 @@ function RowCells({
           grid ? 'col-span-2' : 'col-span-2 lg:col-span-1',
         )}
       >
-        {adapter && <TargetIcon adapter={adapter} />}
+        {deploymentIcon}
         <span className="min-w-0">
           <span className="block truncate" title={deployment}>
             {deployment}
@@ -270,7 +268,7 @@ export function AppRow({
           kind="app"
           grid={grid}
           tone={appDotTone(app)}
-          adapter={app.target}
+          deploymentIcon={<TargetIcon adapter={app.target} />}
           revision={[app.commit?.slice(0, 7), app.commitMessage]
             .filter(Boolean)
             .join(' · ')}
@@ -324,6 +322,16 @@ export function SiteRow({
           }
           dot={<SiteDot release={site.release} />}
           status={status}
+          deploymentIcon={
+            site.release !== null && (
+              <span
+                aria-hidden="true"
+                className="grid size-4 shrink-0 place-items-center rounded-sm bg-brand/10 font-mono text-xs font-bold leading-none text-brand"
+              >
+                k
+              </span>
+            )
+          }
           deployment={siteDeployment(site)}
           domain={domainOf(site.url)}
           at={site.at}

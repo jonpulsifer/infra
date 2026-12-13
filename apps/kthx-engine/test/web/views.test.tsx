@@ -1614,7 +1614,7 @@ describe('the Apps list holds both kinds', () => {
 
   test('a site row reads its release, owner and domain', () => {
     const text = list();
-    expect(text).toContain('release 7');
+    expect(text).toContain('kthx · Release #7');
     expect(text).toContain('ada@example.org');
     expect(text).toContain('acme.sites.example');
     expect(text).toContain('anonymous');
@@ -1623,7 +1623,7 @@ describe('the Apps list holds both kinds', () => {
 
   test('held is a gloss on the release, and the site is still Live', () => {
     const text = list();
-    expect(text).toContain('release 3 · held');
+    expect(text).toContain('kthx · Release #3 · held');
     expect(
       renderToStaticMarkup(
         <AppList
@@ -1648,6 +1648,7 @@ describe('the Apps list holds both kinds', () => {
     const row = markup.slice(start, markup.indexOf('</button>', start));
     expect(row).toContain('text-status-idle');
     expect(row).toContain('border border-current');
+    expect(row).not.toContain('kthx · Release');
   });
 
   test('an agent principal gets no owner line, not an anonymous one', () => {
