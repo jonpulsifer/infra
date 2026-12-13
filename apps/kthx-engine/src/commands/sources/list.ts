@@ -27,6 +27,7 @@ export interface SourceView {
   readonly location: string | null;
   readonly fetchable: boolean;
   readonly retention: SourceRetention;
+  readonly appId: string;
   readonly app: string;
   readonly component: string;
   readonly builds: number;
@@ -91,6 +92,7 @@ export const listSources: Command<ListSourcesInput, ListSourcesResult> = async (
           location: row.bundleLocation,
           fetchable: isFetchableBundleLocation(row.bundleLocation),
           retention: isRepo ? ('ephemeral' as const) : ('durable' as const),
+          appId: app.id,
           app: app.name,
           component: row.component.name,
           builds: group.builds,

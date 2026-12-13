@@ -1,6 +1,7 @@
 import { count, desc, inArray, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { deploys } from '../../db/schema.ts';
+import { buildEvidence } from '../builds/evidence.ts';
 import { type Command, ok } from '../types.ts';
 
 export const ARTIFACT_PAGE = 50;
@@ -17,6 +18,7 @@ export interface ArtifactView {
   readonly digest: string;
   readonly type: string;
   readonly refs: readonly string[];
+  readonly appId: string;
   readonly app: string;
   readonly component: string;
   readonly buildId: number;
@@ -69,14 +71,12 @@ export const listArtifacts: Command<
       digest: row.artifactDigest ?? '',
       type: row.artifactType,
       refs: row.artifactRefs ?? [],
+      appId: row.component.app.id,
       app: row.component.app.name,
       component: row.component.name,
       buildId: row.id,
-      sourceDigest: row.bundleDigest,
+      ...buildEvidence(row),
       commit: row.commit,
-      provenanceLevel: row.verifiedBuildLevel,
-      signed: row.signature !== null,
-      supplied: row.status === 'SUCCEEDED' && row.runner === null,
       deploys: placedBy.get(row.id) ?? 0,
       at: row.createdAt.toISOString(),
     })),

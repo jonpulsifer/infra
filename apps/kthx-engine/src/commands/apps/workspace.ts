@@ -29,6 +29,7 @@ import {
   targetRowLabel,
 } from '../../domain/target.ts';
 import type { VesselLocation } from '../../domain/vessel.ts';
+import { buildEvidence } from '../builds/evidence.ts';
 import { buildRouteFor } from '../builds/route.ts';
 import { configuredKeys } from '../config/set.ts';
 import { principalLabels } from '../principals.ts';
@@ -412,6 +413,7 @@ export const getAppWorkspace: Command<
               : null,
         };
 
+  const releaseBuild = latestDeploy?.build ?? newestBuild;
   const workspace: WorkspaceView = {
     app: app.name,
     appId: app.id,
@@ -420,7 +422,15 @@ export const getAppWorkspace: Command<
     vesselId: workspaceTarget?.vessel.id,
     latestDeployId: latestDeploy?.id,
     latestBuildId: selected?.builds[0]?.id,
-    releaseBuildId: (latestDeploy?.build ?? newestBuild)?.id,
+    releaseBuildId: releaseBuild?.id,
+    releaseEvidence: releaseBuild
+      ? {
+          ...buildEvidence(releaseBuild),
+          runner: releaseBuild.runner,
+          artifactDigest: releaseBuild.artifactDigest,
+          commit: releaseBuild.commit,
+        }
+      : undefined,
     target: workspaceTarget?.adapter ?? 'none',
     vessel: workspaceTarget?.vessel.name ?? 'none',
     prerequisitesMet: workspaceTarget

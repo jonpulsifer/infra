@@ -3,7 +3,6 @@ import type { OutputOf } from '../../client.ts';
 import { AppIcon } from '../../components/identity.tsx';
 import {
   DefinitionGrid,
-  ExplorerPageHeader,
   type FilterLane,
   LedgerExplorer,
 } from '../../components/object-explorer.tsx';
@@ -18,7 +17,7 @@ import { EmptyState } from '../../ui/empty-state.tsx';
 import { Page } from '../../ui/page.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { LedgerSkeleton, ScreenFailure } from '../screen.tsx';
-import { SupplyChainTabs } from './tabs.tsx';
+import { SupplyChainHeader, SupplyChainTabs } from './tabs.tsx';
 
 export type SourceListItem = OutputOf<'listSources'>['sources'][number];
 
@@ -138,11 +137,7 @@ export function SourceLedger({
 }) {
   return (
     <Page width="wide">
-      <ExplorerPageHeader
-        eyebrow="Supply chain / Sources"
-        title="Sources"
-        description="Find a staged source or uploaded bundle and open the build that used it."
-      />
+      <SupplyChainHeader onNavigate={onNavigate} />
       <SupplyChainTabs current="sources" onNavigate={onNavigate} />
 
       <LedgerExplorer
@@ -243,7 +238,7 @@ export function SourceLedger({
               ]}
             />
 
-            <div className="mt-6 flex flex-wrap gap-2">
+            <div className="mt-3 flex flex-wrap gap-2">
               <Button
                 onClick={() => onNavigate(`/builds/${source.latestBuildId}`)}
               >
@@ -251,7 +246,7 @@ export function SourceLedger({
               </Button>
               <Button
                 variant="outline"
-                onClick={() => onNavigate(`/apps/${source.app}`)}
+                onClick={() => onNavigate(`/apps/${source.appId}`)}
               >
                 Open App
               </Button>

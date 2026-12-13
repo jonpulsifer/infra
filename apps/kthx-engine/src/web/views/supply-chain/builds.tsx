@@ -1,7 +1,14 @@
 import type { BuildListItem } from '../../../commands/views.ts';
 import { command } from '../../client.ts';
+import { AppIcon } from '../../components/identity.tsx';
 import type { ExplorerTone } from '../../components/object-explorer.tsx';
+import {
+  BuilderIcon,
+  BuildProof,
+  ReleaseFlow,
+} from '../../components/release-flow.tsx';
 import { useRead } from '../../poll.ts';
+import { Badge } from '../../ui/badge.tsx';
 import { BuildScreen } from '../apps/deploy-detail.tsx';
 import {
   DeliveryQueue,
@@ -9,7 +16,8 @@ import {
   useDeliveryHistory,
 } from '../operations/delivery-queue.tsx';
 import { LedgerSkeleton, ScreenFailure } from '../screen.tsx';
-import { SupplyChainTabs } from './tabs.tsx';
+import { shortDigest } from './sources.tsx';
+import { SupplyChainHeader, SupplyChainTabs } from './tabs.tsx';
 
 export function buildTone(
   build: Pick<BuildListItem, 'status' | 'dispatchWaitingOn'>,
@@ -30,10 +38,20 @@ function buildRow(build: BuildListItem): DeliveryRow {
   return {
     id: build.id,
     name,
+    provider: (
+      <span className="flex min-w-0 items-center gap-2 text-xs">
+        <BuilderIcon runner={build.runner} />
+        <span className="truncate">
+          {build.runner ??
+            (build.evidence?.supplied ? 'Imported' : 'No runner')}
+        </span>
+      </span>
+    ),
     context: [`Build #${build.id}`, build.runner, build.targetShape]
       .filter(Boolean)
       .join(' · '),
     summary: build.commitMessage || build.commit.slice(0, 12),
+    revision: build.commit.slice(0, 7),
     note: waiting
       ? build.dispatchWaitingOn
       : build.deployId === null
@@ -45,7 +63,7 @@ function buildRow(build: BuildListItem): DeliveryRow {
     when: build.when,
     path: `/builds/${build.id}`,
     action: build.status === 'FAILED' ? 'Inspect failure' : 'Open build',
-    search: `${build.commit} ${build.artifactDigest ?? ''}`,
+    search: `${build.evidence?.sourceDigest ?? ''} ${build.commit} ${build.artifactDigest ?? ''}`,
   };
 }
 
@@ -77,6 +95,74 @@ function buildGroups(recent: readonly BuildListItem[]) {
     { label: 'In progress', rows: running },
     { label: 'Artifacts not yet deployed', rows: ready },
   ];
+}
+
+function BuildTrace({ build }: { readonly build: BuildListItem }) {
+  const {
+    id,
+    app,
+    appId,
+    component,
+    evidence,
+    runner,
+    commit,
+    artifactDigest,
+    deployId,
+  } = build;
+
+  return (
+    <ReleaseFlow
+      heading={
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <a
+            className="flex min-w-0 items-center gap-2 font-semibold hover:text-brand [overflow-wrap:anywhere]"
+            href={`#/apps/${appId}`}
+          >
+            <AppIcon name={app} className="size-6" />
+            {app} / {component}
+          </a>
+          {evidence ? (
+            <BuildProof
+              id={id}
+              runner={runner}
+              commit={commit}
+              artifactDigest={artifactDigest}
+              evidence={evidence}
+            />
+          ) : (
+            <Badge tone={buildTone(build)}>{build.status.toLowerCase()}</Badge>
+          )}
+        </div>
+      }
+      steps={[
+        {
+          label: 'Source',
+          value: evidence?.supplied
+            ? 'Uploaded output'
+            : commit.slice(0, 12) || 'No revision',
+          copy: evidence?.supplied
+            ? (evidence.sourceDigest ?? undefined)
+            : commit,
+        },
+        {
+          label: 'Build',
+          icon: <BuilderIcon runner={runner} />,
+          value: `#${id} · ${runner ?? (evidence?.supplied ? 'Imported' : build.status.toLowerCase())}`,
+          href: `#/builds/${id}`,
+        },
+        {
+          label: 'Artifact',
+          value: artifactDigest ? shortDigest(artifactDigest) : 'Not produced',
+          copy: artifactDigest ?? undefined,
+        },
+        {
+          label: 'Deploy',
+          value: deployId === null ? 'Not deployed' : `Deploy #${deployId}`,
+          href: deployId === null ? undefined : `#/deploys/${deployId}`,
+        },
+      ]}
+    />
+  );
 }
 
 export function BuildsScreen({
@@ -121,7 +207,11 @@ export function BuildsScreen({
         />
       )}
       title="Builds"
-      description="Recent builds and artifacts awaiting deployment."
+      header={<SupplyChainHeader onNavigate={onNavigate} />}
+      trace={(id) => {
+        const build = history.rows.find((row) => row.id === id);
+        return build ? <BuildTrace key={build.id} build={build} /> : null;
+      }}
       noun="builds"
       navigation={<SupplyChainTabs current="builds" onNavigate={onNavigate} />}
       groups={buildGroups(recent)}
