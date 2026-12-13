@@ -408,7 +408,7 @@ describe('the crumb carries the object', () => {
 
 describe('the palette searches what the installation has', () => {
   const catalogue: PaletteCatalogue = {
-    apps: APP_LIST,
+    apps: APP_LIST.map((app) => ({ kind: 'app', key: app.id, app })),
     builds: [],
     deploys: [],
     targets: TARGET_LIST,
@@ -457,6 +457,43 @@ describe('the palette searches what the installation has', () => {
 
     expect(first?.label).toBe('wiki');
   });
+
+  test.each(['janitor', 'janitor.kthx.dev', 'https://janitor.kthx.dev'])(
+    'finds a quick site ahead of a session for %s',
+    (query) => {
+      const items = paletteItems({
+        ...catalogue,
+        apps: [
+          ...catalogue.apps,
+          {
+            kind: 'site',
+            key: 'site:janitor',
+            site: {
+              name: 'janitor',
+              url: 'https://janitor.kthx.dev',
+              provisioned: true,
+              release: 1,
+              held: false,
+              createdAt: '',
+            },
+          },
+        ],
+        threads: [
+          {
+            id: 'janitor-session',
+            title: query,
+            profile: 'operator',
+            state: 'idle',
+            updatedAt: '',
+          },
+        ],
+      });
+      expect(filterPalette(items, query).slice(0, 2)).toMatchObject([
+        { label: 'janitor', group: 'Apps', path: '/sites/janitor' },
+        { group: 'Chat', path: '/mate/janitor-session' },
+      ]);
+    },
+  );
 
   test('the list is capped, because nobody reads the thirteenth row', () => {
     expect(filterPalette(paletteItems(catalogue), '').length).toBeLessThan(13);
