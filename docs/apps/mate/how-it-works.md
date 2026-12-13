@@ -176,10 +176,10 @@ Crew reads the worker image from ConfigMap `mate-sandbox-image` when reconciling
 
 ## Workspace snapshots
 
-Interactive worker templates (`apps/mate/src/sandbox-shape.ts`) provision `home` and `workspace` `local-path` PVCs labelled `lolwtf.ca/ephemeral-pvc: "true"` when `MATE_SANDBOX_STORAGE_CLASS` is set, while non-interactive jobs keep `emptyDir`. `scripts/backup-coverage.sh` classifies `lolwtf.ca/ephemeral-pvc=true` claims as `sandbox` rather than Velero-backed state.
+Interactive worker templates (`apps/mate/src/sandbox-shape.ts`) provision `home` (`5Gi` default via `MATE_SANDBOX_HOME_SIZE`) and `workspace` (`15Gi` default via `MATE_SANDBOX_WORKSPACE_SIZE`) `local-path` PVCs labelled `lolwtf.ca/ephemeral-pvc: "true"` when `MATE_SANDBOX_STORAGE_CLASS` is set, while non-interactive jobs keep `emptyDir`. `scripts/backup-coverage.sh` classifies `lolwtf.ca/ephemeral-pvc=true` claims as `sandbox` rather than Velero-backed state. Every worker sets `BUN_INSTALL_CACHE_DIR=/workspace/.cache/bun` so Bun hardlinks packages onto `/workspace/node_modules` within the same filesystem instead of duplicating them from `/home/agent/.cache`.
 
 1. **Tier 1 (hot suspend and resume)**: When an interactive PVC-backed thread goes idle or yields its `sandboxCap` slot, `apps/mate/src/sandboxes.ts` patches `Sandbox.spec.operatingMode` to `Suspended` and extends the claim `shutdownTime`. The pod terminates while `/home/agent` and `/workspace` remain on [hotrod](../../hosts/hotrod.md). The next turn patches `operatingMode` back to `Running` and reattaches the same PVCs without overwriting uncommitted edits.
-2. **Tier 2 (Garage S3 cold archive and manual checkpoints)**: `apps/mate/src/snapshot-archive.ts` streams `/home/agent` and `/workspace` over `pods/exec` into a `tar` compressed with `zstd` (falling back to `gzip`), omitting turn credentials (`.github-token`, `.mate-git-credentials`, `.gitconfig`, `.netrc`, `.kube`, `.talos`, `.ssh`, `.mate-hands*` sockets), Chromium caches, and regenerable package/build caches (`~/.cache`, `~/.bun/install/cache`, `~/.npm`, `~/.cargo`, `node_modules`, `.terraform`, `.turbo`, `__pycache__`, `.venv`). Archives upload to the `crew-snapshots` bucket in Garage (`apps/mate/src/snapshot-store.ts`) via `Bun.S3Client` (`virtualHostedStyle: false`), with SHA-256 digests and git metadata stored in `mate_snapshots`.
+2. **Tier 2 (Garage S3 cold archive and manual checkpoints)**: `apps/mate/src/snapshot-archive.ts` streams `/home/agent` and `/workspace` over `pods/exec` into a `tar` compressed with `zstd` (falling back to `gzip`), omitting turn credentials (`.github-token`, `.mate-git-credentials`, `.gitconfig`, `.netrc`, `.kube`, `.talos`, `.ssh`, `.mate-hands*` sockets), Chromium caches, and regenerable package/build caches (`~/.cache`, `~/.bun/install/cache`, `~/.npm`, `~/.cargo`, `/workspace/.cache`, `/workspace/apps/fml-derive-rs/target`, `node_modules`, `.terraform`, `.turbo`, `__pycache__`, `.venv`). Archives upload to the `crew-snapshots` bucket in Garage (`apps/mate/src/snapshot-store.ts`) via `Bun.S3Client` (`virtualHostedStyle: false`), with SHA-256 digests and git metadata stored in `mate_snapshots`.
 
 Tier 2 captures run automatically after `MATE_SNAPSHOT_MAX_SUSPEND_MINUTES` (default 24 hours), when `MATE_SANDBOX_STORAGE_CLASS` is unset on idle/preemption, or on manual **Save** in the web workbench (`Checkpoints`). Manual **Restore** stages a thread's `active_snapshot_id` so the next worker boot restores and checksum-verifies the archive before stamping fresh turn credentials. Retention (`MATE_SNAPSHOT_RETENTION_DAYS`, `MATE_SNAPSHOT_MAX_PER_THREAD`) and thread deletion sweep both `mate_snapshots` and S3 objects.
 
@@ -267,9 +267,12 @@ Grafana accepts the cluster identity through the query-only sidecar in `clusters
 | Crew | DNS, Discord, Slack, `api.github.com`, `opencode.ai`, `auth.openai.com`, `chatgpt.com`, `api.elevenlabs.io` and `api-public.cs-prod.leetify.com` on 443, the API server, the OTLP collector, the `mate-db` instance on 5432, the kthx engine's web pods on 3000, the weather MCP server's pods on 8080 |
 | mate-voice | DNS, Crew on 8080, `*.discord.media` on any port, `api.elevenlabs.io` on 443, and UDP 19294 to 19344 and 50000 to 65535 to the internet less the private and carrier-grade ranges |
 | Sandbox | DNS; the internet on 80 and 443; every in-cluster pod but the `mate` namespace and Alertmanager; the API server; offsite's nodes on 22; `CILIUM_NATIVE_ROUTING_CIDR`, which holds folly's hosts and API server, on 22 and 6443. `kthx.lolwtf.ca` on 443 and the kthx engine in `spindrift` pass under these rules: the control host is on the Gateway and the engine is an in-cluster pod. |
-| Read-only worker | DNS for cluster services and folly’s API server, the git mirror, and the Kubernetes APIs permitted by `sandbox-reader-network-policy.yaml` |
+| Read-only worker | DNS for cluster services and folly’s API server, the git mirror, the npm cache, the read-only Turborepo cache, the ephemeral test Postgres, and the Kubernetes APIs permitted by `sandbox-reader-network-policy.yaml` |
+| `mate-npm-cache` | DNS and `registry.npmjs.org` on 443 |
+| `mate-turbo-cache` | None (`egressDeny: all`) |
+| `mate-test-db` | None (`egressDeny: all`) |
 
-`sandbox-network-policy.yaml` declares the baseline for worker pods labelled with `lolwtf.ca/hands`. The reader policy grants access to the cluster APIs. Read-only workers use the mirror for repository checkout.
+`sandbox-network-policy.yaml` declares the baseline for worker pods labelled with `lolwtf.ca/hands`, allowing `mate-git-mirror:9418`, `mate-npm-cache:4873`, `mate-turbo-cache-ro:3001`, and `mate-test-db:5432` (`NPM_CONFIG_REGISTRY`, `TURBO_API`, `DATABASE_URL`). `mate-sandbox` additionally allows `mate-turbo-cache:3000` for Turborepo remote cache writes, while `mate-sandbox-reader` keeps `mate-turbo-cache-ro:3001` read-only. The reader policy grants access to the cluster APIs, and read-only workers use the mirror for repository checkout.
 
 The microVM isolates the kernel. Crew's ingress admits the node it runs on, for the readiness probe, Alertmanager's pods in `monitoring`, for the inactive alert responder, the bridge's pods, for the voice link, and cloudflared's pods in `cloudflare`, through which ElevenLabs Speech Engine reaches `/speech-engine`; the edge admits ElevenLabs' addresses alone and Crew verifies the JWT.
 
@@ -318,6 +321,9 @@ A `ValidatingAdmissionPolicy` in `clusters/offsite/apps/mate/fence/` denies `mat
 - `apps/mate/src/turn-meter.ts`: the turn meter and `mate_turn_meters`
 - `apps/mate/src/bench.ts`: the bench report
 - `clusters/offsite/apps/mate/git-mirror.yaml`: the git mirror
+- `clusters/offsite/apps/mate/npm-cache.yaml`: Verdaccio pull-through npm registry cache (`NPM_CONFIG_REGISTRY`)
+- `clusters/offsite/apps/mate/turbo-cache.yaml`: Turborepo remote cache (`mate-turbo-cache:3000` RW and `mate-turbo-cache-ro:3001` RO)
+- `clusters/offsite/apps/mate/test-db.yaml`: ephemeral RAM-backed Postgres 18 test instance (`mate-test-db:5432`)
 - `apps/mate/src/sandbox-image.ts`: the reader of the sandbox image file
 - `clusters/offsite/apps/mate/sandbox-image.yaml`: the sandbox image
 - `apps/mate/src/responder.ts`: the Alertmanager webhook and the `mate_alert_groups` table

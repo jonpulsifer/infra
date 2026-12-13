@@ -1058,6 +1058,8 @@ describe('profiles', () => {
       'GIT_TERMINAL_PROMPT',
       'MATE_GITHUB_TOKEN_FILE',
       'KUBECONFIG',
+      'BUN_INSTALL_CACHE_DIR',
+      'TURBO_TELEMETRY_DISABLED',
     ]);
   });
 

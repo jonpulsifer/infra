@@ -5,4 +5,7 @@ kthx-datastores/valkey-applol-cache-0-0-data	cache; the kthx engine owns the Dat
 monitoring/prometheus-prom-stack-kube-prometheus-db-prometheus-prom-stack-kube-prometheus-0	metrics history; rules and dashboards come from git
 monitoring/server-volume-victoria-logs-server-0	log history; rebuilds from new logs
 monitoring/storage-tempo-0	trace history; rebuilds from new traces
+mate/mate-git-mirror	mirror of the public infra repo on GitHub; rebuilds from origin on restart
+mate/mate-npm-cache	pull-through cache of public npm packages; rebuilds from registry.npmjs.org
+mate/mate-turbo-cache	ephemeral Turborepo build cache; 14-day TTL and rebuilds from source
 nfs-provisioner/pvc-nfs-provisioner-nfs-subdir-external-provisioner	mount handle for the NFS export; the data lives on spore

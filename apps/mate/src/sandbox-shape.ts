@@ -287,6 +287,38 @@ function switchboardEnv(
   ];
 }
 
+function cacheEnv(
+  config: SandboxConfig,
+  profile: Profile,
+): { name: string; value: string }[] {
+  const cache = config.cache;
+  const turboApi =
+    profile.sandbox.network === 'mate-sandbox'
+      ? (cache?.turboApi ?? null)
+      : (cache?.turboReadOnlyApi ?? null);
+  return [
+    { name: 'BUN_INSTALL_CACHE_DIR', value: `${WORKSPACE}/.cache/bun` },
+    { name: 'TURBO_TELEMETRY_DISABLED', value: '1' },
+    ...(cache?.npmRegistry
+      ? [{ name: 'NPM_CONFIG_REGISTRY', value: cache.npmRegistry }]
+      : []),
+    ...(turboApi
+      ? [
+          { name: 'TURBO_API', value: turboApi },
+          { name: 'TURBO_TEAM', value: cache?.turboTeam ?? 'infra' },
+          { name: 'TURBO_TOKEN', value: cache?.turboToken ?? 'crew-local' },
+        ]
+      : []),
+    ...(cache?.testDatabaseUrl
+      ? [
+          { name: 'DATABASE_URL', value: cache.testDatabaseUrl },
+          { name: 'MATE_TEST_DATABASE_URL', value: cache.testDatabaseUrl },
+          { name: 'PI_STORE_TEST_DATABASE_URL', value: cache.testDatabaseUrl },
+        ]
+      : []),
+  ];
+}
+
 export interface WorkerDeclaration {
   name: string;
   namespace: string;
@@ -480,6 +512,7 @@ export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
                 ...(kubeAccount(config, grants.kube)
                   ? [{ name: 'KUBECONFIG', value: KUBECONFIG_FILE }]
                   : []),
+                ...cacheEnv(config, profile),
               ],
               volumeMounts: [
                 { name: 'home', mountPath: AGENT_HOME },

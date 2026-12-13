@@ -70,6 +70,13 @@ spec:
               protocol: TCP
             - port: "50000"
               protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: mate-turbo-cache
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -103,4 +110,25 @@ spec:
       toPorts:
         - ports:
             - port: "9418"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: mate-npm-cache
+      toPorts:
+        - ports:
+            - port: "4873"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: mate-turbo-cache
+      toPorts:
+        - ports:
+            - port: "3001"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: mate-test-db
+      toPorts:
+        - ports:
+            - port: "5432"
               protocol: TCP

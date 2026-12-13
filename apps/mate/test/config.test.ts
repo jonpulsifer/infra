@@ -295,14 +295,22 @@ describe('config from the environment', () => {
         switchboard: null,
         snapshots: {
           storageClass: null,
-          homeSize: '2Gi',
-          workspaceSize: '10Gi',
+          homeSize: '5Gi',
+          workspaceSize: '15Gi',
           suspendTimeoutMinutes: 15,
           maxSuspendMinutes: 1440,
           retentionDays: 30,
           maxSnapshotsPerThread: 10,
           maxArchiveBytes: 256 * 1024 * 1024,
           s3: null,
+        },
+        cache: {
+          npmRegistry: null,
+          turboApi: null,
+          turboReadOnlyApi: null,
+          turboTeam: 'infra',
+          turboToken: 'crew-local',
+          testDatabaseUrl: null,
         },
       },
       brain: {
@@ -393,6 +401,44 @@ describe('config from the environment', () => {
     expect(() =>
       readSandboxConfig({ ...minimal, MATE_SANDBOX_HOME_SIZE: 'invalid' }),
     ).toThrow('MATE_SANDBOX_HOME_SIZE');
+  });
+
+  test('reads sandbox cache and test database settings and rejects invalid URLs', () => {
+    const configured = readSandboxConfig({
+      ...minimal,
+      MATE_SANDBOX_NPM_REGISTRY:
+        'http://mate-npm-cache.mate.svc.cluster.local:4873/',
+      MATE_SANDBOX_TURBO_API:
+        'http://mate-turbo-cache.mate.svc.cluster.local:3000/',
+      MATE_SANDBOX_TURBO_RO_API:
+        'http://mate-turbo-cache-ro.mate.svc.cluster.local:3001/',
+      MATE_SANDBOX_TURBO_TEAM: 'homelab',
+      MATE_SANDBOX_TURBO_TOKEN: 'tok',
+      MATE_SANDBOX_TEST_DATABASE_URL:
+        'postgres://postgres:postgres@mate-test-db.mate.svc.cluster.local:5432/spindrift',
+    });
+    expect(configured.cache).toEqual({
+      npmRegistry: 'http://mate-npm-cache.mate.svc.cluster.local:4873',
+      turboApi: 'http://mate-turbo-cache.mate.svc.cluster.local:3000',
+      turboReadOnlyApi:
+        'http://mate-turbo-cache-ro.mate.svc.cluster.local:3001',
+      turboTeam: 'homelab',
+      turboToken: 'tok',
+      testDatabaseUrl:
+        'postgres://postgres:postgres@mate-test-db.mate.svc.cluster.local:5432/spindrift',
+    });
+    expect(() =>
+      readSandboxConfig({
+        ...minimal,
+        MATE_SANDBOX_NPM_REGISTRY: 'ftp://bad.example',
+      }),
+    ).toThrow('MATE_SANDBOX_NPM_REGISTRY');
+    expect(() =>
+      readSandboxConfig({
+        ...minimal,
+        MATE_SANDBOX_TEST_DATABASE_URL: 'http://not-postgres:5432',
+      }),
+    ).toThrow('MATE_SANDBOX_TEST_DATABASE_URL');
   });
 
   test('the Anchor network is reached through capsule unless another host is named, and only a host name', () => {

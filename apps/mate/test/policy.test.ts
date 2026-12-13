@@ -310,3 +310,63 @@ describe("the operator's overrides", () => {
     expect(users).not.toContain('"rowbutt"');
   });
 });
+
+describe('sandbox cache and test database isolation', () => {
+  test('baseline reaches npm cache, RO turbo cache, and test DB; only mate-sandbox reaches RW turbo cache', async () => {
+    const all = await policies();
+    const baseline = policyNamed(all, 'mate-sandbox-baseline');
+    const sandbox = policyNamed(all, 'mate-sandbox');
+    const npmCache = policyNamed(all, 'mate-npm-cache');
+    const turboCache = policyNamed(all, 'mate-turbo-cache');
+    const testDb = policyNamed(all, 'mate-test-db');
+
+    expect(baseline.spec.egress).toContainEqual({
+      toEndpoints: [{ matchLabels: { [NAME]: 'mate-npm-cache' } }],
+      toPorts: [{ ports: [{ port: '4873', protocol: 'TCP' }] }],
+    });
+    expect(baseline.spec.egress).toContainEqual({
+      toEndpoints: [{ matchLabels: { [NAME]: 'mate-turbo-cache' } }],
+      toPorts: [{ ports: [{ port: '3001', protocol: 'TCP' }] }],
+    });
+    expect(baseline.spec.egress).toContainEqual({
+      toEndpoints: [{ matchLabels: { [NAME]: 'mate-test-db' } }],
+      toPorts: [{ ports: [{ port: '5432', protocol: 'TCP' }] }],
+    });
+    expect(baseline.spec.egress).not.toContainEqual({
+      toEndpoints: [{ matchLabels: { [NAME]: 'mate-turbo-cache' } }],
+      toPorts: [{ ports: [{ port: '3000', protocol: 'TCP' }] }],
+    });
+    expect(sandbox.spec.egress).toContainEqual({
+      toEndpoints: [{ matchLabels: { [NAME]: 'mate-turbo-cache' } }],
+      toPorts: [{ ports: [{ port: '3000', protocol: 'TCP' }] }],
+    });
+
+    expect(npmCache.spec.egress).toEqual([
+      {
+        toEndpoints: [
+          {
+            matchLabels: {
+              'io.kubernetes.pod.namespace': 'kube-system',
+              'k8s-app': 'kube-dns',
+            },
+          },
+        ],
+        toPorts: [
+          {
+            ports: [
+              { port: '53', protocol: 'UDP' },
+              { port: '53', protocol: 'TCP' },
+            ],
+            rules: { dns: [{ matchName: 'registry.npmjs.org' }] },
+          },
+        ],
+      },
+      {
+        toFQDNs: [{ matchName: 'registry.npmjs.org' }],
+        toPorts: [{ ports: [{ port: '443', protocol: 'TCP' }] }],
+      },
+    ]);
+    expect(turboCache.spec.egressDeny).toEqual([{ toEntities: ['all'] }]);
+    expect(testDb.spec.egressDeny).toEqual([{ toEntities: ['all'] }]);
+  });
+});

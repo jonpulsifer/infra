@@ -112,9 +112,17 @@ spec:
             - name: MATE_SANDBOX_STORAGE_CLASS
               value: local-path
             - name: MATE_SANDBOX_HOME_SIZE
-              value: 2Gi
+              value: 5Gi
             - name: MATE_SANDBOX_WORKSPACE_SIZE
-              value: 10Gi
+              value: 15Gi
+            - name: MATE_SANDBOX_NPM_REGISTRY
+              value: http://mate-npm-cache.mate.svc.cluster.local:4873
+            - name: MATE_SANDBOX_TURBO_API
+              value: http://mate-turbo-cache.mate.svc.cluster.local:3000
+            - name: MATE_SANDBOX_TURBO_RO_API
+              value: http://mate-turbo-cache-ro.mate.svc.cluster.local:3001
+            - name: MATE_SANDBOX_TEST_DATABASE_URL
+              value: postgres://postgres:postgres@mate-test-db.mate.svc.cluster.local:5432/spindrift
             - name: MATE_SNAPSHOT_S3_ENDPOINT
               value: ${GARAGE_S3_ENDPOINT}
             - name: MATE_SNAPSHOT_S3_BUCKET

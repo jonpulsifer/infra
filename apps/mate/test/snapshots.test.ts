@@ -56,6 +56,7 @@ import {
 import { withDatabase } from './db.ts';
 import {
   GUILD,
+  INVESTIGATOR,
   OPERATOR,
   RecordingExecutorInstruments,
   SANDBOX_CONFIG,
@@ -479,6 +480,12 @@ describe('snapshot archive round-trip & credential exclusion', () => {
       mkdirSync(join(podRoot, 'workspace', '.turbo', 'cache'), {
         recursive: true,
       });
+      mkdirSync(join(podRoot, 'workspace', '.cache', 'bun'), {
+        recursive: true,
+      });
+      mkdirSync(join(podRoot, 'workspace', 'apps', 'fml-derive-rs', 'target'), {
+        recursive: true,
+      });
       mkdirSync(join(podRoot, 'workspace', 'src'), { recursive: true });
 
       writeFileSync(
@@ -518,6 +525,21 @@ describe('snapshot archive round-trip & credential exclusion', () => {
         'x'.repeat(2048),
       );
       writeFileSync(
+        join(podRoot, 'workspace', '.cache', 'bun', 'pkg'),
+        'x'.repeat(2048),
+      );
+      writeFileSync(
+        join(
+          podRoot,
+          'workspace',
+          'apps',
+          'fml-derive-rs',
+          'target',
+          'debug.bin',
+        ),
+        'x'.repeat(2048),
+      );
+      writeFileSync(
         join(podRoot, 'workspace', 'src', 'main.ts'),
         'export {}\n',
       );
@@ -537,6 +559,10 @@ describe('snapshot archive round-trip & credential exclusion', () => {
       expect(scripts[0]).toContain("--exclude='node_modules'");
       expect(scripts[0]).toContain("--exclude='.terraform'");
       expect(scripts[0]).toContain("--exclude='.turbo'");
+      expect(scripts[0]).toContain("--exclude='workspace/.cache'");
+      expect(scripts[0]).toContain(
+        "--exclude='workspace/apps/fml-derive-rs/target'",
+      );
 
       rmSync(join(podRoot, 'home', 'agent'), { recursive: true, force: true });
       rmSync(join(podRoot, 'workspace'), { recursive: true, force: true });
@@ -570,6 +596,12 @@ describe('snapshot archive round-trip & credential exclusion', () => {
       ).toBe(false);
       expect(existsSync(join(podRoot, 'workspace', '.terraform'))).toBe(false);
       expect(existsSync(join(podRoot, 'workspace', '.turbo'))).toBe(false);
+      expect(existsSync(join(podRoot, 'workspace', '.cache'))).toBe(false);
+      expect(
+        existsSync(
+          join(podRoot, 'workspace', 'apps', 'fml-derive-rs', 'target'),
+        ),
+      ).toBe(false);
       fake.stop();
     } finally {
       rmSync(podRoot, { recursive: true, force: true });
@@ -624,6 +656,78 @@ describe('workerTemplate PVC policy and KubeExecutor two-tier lifecycle', () => 
     expect(
       (interactive.spec.podTemplate.spec.volumes as unknown[]).length,
     ).toBe(0);
+  });
+
+  test('workerTemplate injects workspace Bun cache and splits RW vs RO Turborepo APIs by sandbox network', () => {
+    const config: SandboxConfig = {
+      ...SANDBOX_CONFIG,
+      cache: {
+        npmRegistry: 'http://mate-npm-cache.mate.svc.cluster.local:4873',
+        turboApi: 'http://mate-turbo-cache.mate.svc.cluster.local:3000',
+        turboReadOnlyApi:
+          'http://mate-turbo-cache-ro.mate.svc.cluster.local:3001',
+        turboTeam: 'infra',
+        turboToken: 'crew-local',
+        testDatabaseUrl:
+          'postgres://postgres:postgres@mate-test-db.mate.svc.cluster.local:5432/spindrift',
+      },
+    };
+    const shape = {
+      runtime: 'runc',
+      cpuRequest: '250m',
+      cpuLimit: '2',
+      memoryRequest: '512Mi',
+      memoryLimit: '4Gi',
+      scratchLimit: '20Gi',
+    };
+    const envMap = (tmpl: ReturnType<typeof workerTemplate>) => {
+      const container = (
+        tmpl.spec!.podTemplate.spec.containers as {
+          env: { name: string; value?: string }[];
+        }[]
+      )[0]!;
+      return Object.fromEntries(container.env.map((e) => [e.name, e.value]));
+    };
+
+    const opEnv = envMap(
+      workerTemplate({
+        name: 'op',
+        namespace: 'mate',
+        labels: { 'app.kubernetes.io/part-of': 'mate' },
+        config,
+        image: SANDBOX_IMAGE,
+        profile: OPERATOR,
+        shape,
+      }),
+    );
+    expect(opEnv.BUN_INSTALL_CACHE_DIR).toBe('/workspace/.cache/bun');
+    expect(opEnv.NPM_CONFIG_REGISTRY).toBe(
+      'http://mate-npm-cache.mate.svc.cluster.local:4873',
+    );
+    expect(opEnv.TURBO_API).toBe(
+      'http://mate-turbo-cache.mate.svc.cluster.local:3000',
+    );
+    expect(opEnv.DATABASE_URL).toBe(
+      'postgres://postgres:postgres@mate-test-db.mate.svc.cluster.local:5432/spindrift',
+    );
+    expect(opEnv.MATE_TEST_DATABASE_URL).toBe(opEnv.DATABASE_URL);
+    expect(opEnv.PI_STORE_TEST_DATABASE_URL).toBe(opEnv.DATABASE_URL);
+
+    const invEnv = envMap(
+      workerTemplate({
+        name: 'inv',
+        namespace: 'mate',
+        labels: { 'app.kubernetes.io/part-of': 'mate' },
+        config,
+        image: SANDBOX_IMAGE,
+        profile: INVESTIGATOR,
+        shape,
+      }),
+    );
+    expect(invEnv.TURBO_API).toBe(
+      'http://mate-turbo-cache-ro.mate.svc.cluster.local:3001',
+    );
+    expect(invEnv.NPM_CONFIG_REGISTRY).toBe(opEnv.NPM_CONFIG_REGISTRY);
   });
 
   test('Tier 1 suspend on idle/preempt, resume preserves UID & skips git refresh, and Tier 1->2 archives', async () => {
