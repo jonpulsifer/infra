@@ -49,6 +49,35 @@ test('coalesces concurrent reads and saves one topic from bounded clean excerpts
   expect(seen[0]?.[1]).toHaveLength(320);
 });
 
+test('turning titles off stops queued excerpts from reaching a model', async () => {
+  let enabled = true;
+  const sampleStarted = Promise.withResolvers<void>();
+  const sample = Promise.withResolvers<string[]>();
+  const generate = { count: 0 };
+  const topics = new ThreadTopics(
+    { setTopic: async () => {} },
+    async () => {
+      generate.count++;
+      return { title: 'DNS incident', summary: 'Trace the lookup failures.' };
+    },
+    new RecordingLog(),
+    Date.now,
+    () => enabled,
+  );
+  expect(
+    topics.enqueue('web:queued', () => {
+      sampleStarted.resolve();
+      return sample.promise;
+    }),
+  ).toBe(true);
+  await sampleStarted.promise;
+  enabled = false;
+  expect(topics.enqueue('web:new', async () => ['Never read'])).toBe(false);
+  sample.resolve(['Investigate DNS']);
+  await Bun.sleep(0);
+  expect(generate.count).toBe(0);
+});
+
 test.each(['valid', 'malformed', 'unavailable'])(
   'uses Codex only if DeepSeek is not usable (%s)',
   async (primary) => {

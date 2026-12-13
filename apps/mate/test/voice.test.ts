@@ -783,6 +783,7 @@ describe('a mention', () => {
         adopt: () => {},
       },
       recall: null,
+      realtimeVoiceModel: () => 'eleven_realtime_v1_mini',
       archiveLine: async (_id, owner, role, text) => {
         archived.push([owner, role, text]);
       },
@@ -830,7 +831,7 @@ describe('a mention', () => {
     expect(rt.sent[0]).toMatchObject({
       type: 'session.update',
       session: {
-        model: 'eleven_realtime_v1_max',
+        model: 'eleven_realtime_v1_mini',
         audio: { output: { voice: 'OwnerVoice00001' } },
       },
     });
