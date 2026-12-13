@@ -63,6 +63,7 @@ export interface WebConfig {
   readonly workerDashboardUrl?: string;
   readonly port: number;
   readonly peopleFile: string | null;
+  readonly deviceVoiceTokenFile?: string | null;
   readonly trustedProxies: readonly string[];
   readonly proxyAuth?: ProxyAuthConfig | null;
 }
@@ -902,6 +903,9 @@ export function readWebConfig(env: Env): WebConfig {
     ...(workerDashboardUrl ? { workerDashboardUrl } : {}),
     port: integer(env, 'MATE_WEB_PORT', 8081),
     peopleFile: env.MATE_PEOPLE_FILE?.trim() || null,
+    ...(env.MATE_DEVICE_VOICE_TOKEN_FILE?.trim()
+      ? { deviceVoiceTokenFile: env.MATE_DEVICE_VOICE_TOKEN_FILE.trim() }
+      : {}),
     trustedProxies: (env.MATE_WEB_TRUSTED_PROXIES ?? '')
       .split(',')
       .map((entry) => entry.trim())

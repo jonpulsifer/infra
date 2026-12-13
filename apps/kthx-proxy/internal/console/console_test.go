@@ -386,6 +386,37 @@ func TestConsoleReservesInternalMateRoutes(t *testing.T) {
 	}
 }
 
+func TestVoiceDeviceRouteDoesNotForwardBrowserIdentity(t *testing.T) {
+	seen := make(chan *http.Request, 1)
+	mate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen <- r.Clone(r.Context())
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer mate.Close()
+	h := newTestHandler(t, mate, mate, mate)
+	r := httptest.NewRequest(http.MethodGet, "https://kthx.lolwtf.ca/talk/device?thread=private", nil)
+	r.Header.Set("Upgrade", "websocket")
+	r.Header.Set("Connection", "Upgrade")
+	r.Header.Set("Authorization", "Bearer device-token")
+	r.Header.Set("Cookie", "__Host-kthx_session=session")
+	r.Header.Set("X-Mate-Proxy-Auth", "forged")
+	r.Header.Set("X-Mate-Person", "owner")
+	response := httptest.NewRecorder()
+	h.ServeHTTP(response, r)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("device upstream returned %d", response.Code)
+	}
+	routed := <-seen
+	if routed.URL.Path != "/talk/device" || routed.URL.RawQuery != "" || routed.Header.Get("Authorization") != "Bearer device-token" {
+		t.Fatal("device path, query, or token not routed as expected")
+	}
+	for _, name := range []string{"Cookie", "X-Mate-Proxy-Auth", "X-Mate-Person"} {
+		if routed.Header.Get(name) != "" {
+			t.Fatalf("unexpected forwarded header: %s", name)
+		}
+	}
+}
+
 func TestControlHostAuthenticatesBrowserSessionForMateAndSites(t *testing.T) {
 	var sessionHosts []string
 	var sessionProxyAuth []string

@@ -14,6 +14,7 @@ import { threadKey } from './channel.ts';
 import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { WebConfig, WebVoiceConfig } from './config.ts';
+import { DEVICE_TALK_PATH, deviceCall } from './device-call.ts';
 import { DISCORD_WEB_REPLY_MAX } from './discord.ts';
 import { isDiscordCall } from './discord-call.ts';
 import { INSTRUCTIONS_MAX, type PersonalInstructions } from './instructions.ts';
@@ -2516,6 +2517,10 @@ export function webSide(options: WebSideOptions): WebSide {
       });
       active = handlers.calls;
       active?.setLane(lane);
+      const deviceTokenFile = config.deviceVoiceTokenFile;
+      const readDeviceToken = deviceTokenFile
+        ? () => Bun.file(deviceTokenFile).text()
+        : null;
       let server: Bun.Server<unknown> | null = null;
       return {
         get port() {
@@ -2530,28 +2535,33 @@ export function webSide(options: WebSideOptions): WebSide {
             port: config.port,
             idleTimeout: IDLE_TIMEOUT_S,
             maxRequestBodySize: BODY_MAX,
-            fetch: (request, served) =>
-              new URL(request.url).pathname === TALK_PATH
-                ? handlers.available()
-                  ? api.call(
-                      request,
-                      served,
-                      (person, thread, voice, history, mode) =>
-                        handlers.upgrade(
-                          request,
-                          served,
-                          person,
-                          thread,
-                          voice,
-                          history,
-                          mode,
-                        ),
-                    )
-                  : Response.json(
-                      { error: 'Voice calls are off.' },
-                      { status: 503 },
-                    )
-                : api.fetch(request, served),
+            fetch: (request, served) => {
+              const path = new URL(request.url).pathname;
+              if (path === DEVICE_TALK_PATH) {
+                return deviceCall(request, served, handlers, readDeviceToken);
+              }
+              if (path !== TALK_PATH) return api.fetch(request, served);
+              if (!handlers.available()) {
+                return Response.json(
+                  { error: 'Voice calls are off.' },
+                  { status: 503 },
+                );
+              }
+              return api.call(
+                request,
+                served,
+                (person, thread, voice, history, mode) =>
+                  handlers.upgrade(
+                    request,
+                    served,
+                    person,
+                    thread,
+                    voice,
+                    history,
+                    mode,
+                  ),
+              );
+            },
             websocket: handlers.websocket,
           });
           log.info('the web channel is listening', {

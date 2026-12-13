@@ -237,6 +237,8 @@ spec:
               value: http://switchboard.elevenlabs.svc.cluster.local:8080
             - name: MATE_ELEVENLABS_KEY_FILE
               value: /var/run/mate/elevenlabs/key
+            - name: MATE_DEVICE_VOICE_TOKEN_FILE
+              value: /var/run/mate/device-voice/token
             - name: MATE_WEB_VOICE_ID
               value: WxSn1mAg3IRQM6KmJoAQ
             - name: MATE_VOICES
@@ -273,6 +275,9 @@ spec:
               readOnly: true
             - name: elevenlabs
               mountPath: /var/run/mate/elevenlabs
+              readOnly: true
+            - name: device-voice
+              mountPath: /var/run/mate/device-voice
               readOnly: true
             - name: leetify
               mountPath: /var/run/mate/leetify
@@ -348,6 +353,10 @@ spec:
         - name: elevenlabs
           secret:
             secretName: mate-voice-elevenlabs
+            optional: true
+        - name: device-voice
+          secret:
+            secretName: mate-device-voice
             optional: true
         - name: leetify
           secret:
