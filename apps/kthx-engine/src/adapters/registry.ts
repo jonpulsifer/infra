@@ -49,6 +49,7 @@ import { CloudRunDeployAdapter } from './deploy/cloudrun/index.ts';
 import type { DeployAdapter } from './deploy/contract.ts';
 import { KubernetesApi, type TokenProvider } from './deploy/kubernetes/api.ts';
 import { KubernetesDeployAdapter } from './deploy/kubernetes/index.ts';
+import { clusterUsage } from './deploy/kubernetes/usage.ts';
 import { PagesDeployAdapter } from './deploy/pages/index.ts';
 import { StaticDeployAdapter } from './deploy/static/index.ts';
 import {
@@ -116,10 +117,11 @@ export interface RegistryOptions {
 export function createAdapterRegistry(
   options: RegistryOptions,
 ): AdapterRegistry {
+  const token =
+    options.token ?? installationServiceAccountToken(options.env ?? Bun.env);
   const kubernetes = new KubernetesDeployAdapter({
     chart: options.manifest.charts.app,
-    token:
-      options.token ?? installationServiceAccountToken(options.env ?? Bun.env),
+    token,
   });
 
   const dns = controlPlaneDnsPublisher(
@@ -262,6 +264,10 @@ export function createAdapterRegistry(
   return {
     deploy(adapter: TargetAdapter): DeployAdapter | null {
       return deployAdapters[adapter] ?? null;
+    },
+
+    clusterUsage(apiServer, now) {
+      return clusterUsage({ apiServer, token, fetch: options.fetch }, now);
     },
 
     datastore(adapter: TargetAdapter): DatastoreAdapter | null {

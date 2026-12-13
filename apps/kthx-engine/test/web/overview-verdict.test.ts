@@ -16,30 +16,30 @@ function counts(overrides: Partial<Parameters<typeof verdict>[0]> = {}) {
 }
 
 describe('what the banner says', () => {
-  test('a healthy installation says so, and counts nothing at the reader', () => {
+  test('a healthy installation scopes the live count to apps', () => {
     const { headline, lede } = verdict(counts());
-    expect(headline).toBe('Everything is serving.');
-    expect(lede).toContain('6 Apps are up');
+    expect(headline).toBe('6 of 6 apps live.');
+    expect(lede).toContain('No recent build or deploy failures.');
   });
 
   test('an empty installation is onboarding, not a zero', () => {
     const { headline, lede } = verdict(counts({ apps: 0, liveApps: 0 }));
-    expect(headline).toBe('Nothing is running yet.');
+    expect(headline).toBe('No apps yet.');
     expect(lede).toContain('Create an App');
   });
 
   test('one failing App is singular, several are plural', () => {
     expect(verdict(counts({ failedApps: 1, liveApps: 5 })).headline).toBe(
-      'One App needs you.',
+      'One app needs attention.',
     );
     expect(verdict(counts({ failedApps: 3, liveApps: 3 })).headline).toBe(
-      '3 Apps need you.',
+      '3 apps need attention.',
     );
   });
 
-  test('the red App says the previous release is still answering', () => {
+  test('a failed App reports the live count without assuming a previous release', () => {
     const { lede } = verdict(counts({ failedApps: 1, liveApps: 5 }));
-    expect(lede).toContain('the one before it is still what answers');
+    expect(lede).toContain('5 of 6 apps live. Review the flagged apps below.');
   });
 });
 
@@ -48,25 +48,25 @@ describe('which fact wins when several are true', () => {
     const both = verdict(
       counts({ failedApps: 1, liveApps: 4, inFlightApps: 1, runningBuilds: 2 }),
     );
-    expect(both.headline).toBe('One App needs you.');
+    expect(both.headline).toBe('One app needs attention.');
   });
 
   test('a failed App outranks an unhealthy Target', () => {
     const both = verdict(
       counts({ failedApps: 1, liveApps: 5, attentionTargets: 2 }),
     );
-    expect(both.headline).toBe('One App needs you.');
+    expect(both.headline).toBe('One app needs attention.');
   });
 
   test('an unhealthy Target is named even while everything serves', () => {
     const { headline, lede } = verdict(counts({ attentionTargets: 1 }));
-    expect(headline).toBe('Everything is serving.');
-    expect(lede).toContain('1 Target needs attention');
+    expect(headline).toBe('6 of 6 apps live.');
+    expect(lede).toContain('1 target needs attention');
   });
 
   test('and it is pluralised on its own count, not the App count', () => {
     expect(verdict(counts({ attentionTargets: 2 })).lede).toContain(
-      '2 Targets need attention',
+      '2 targets need attention',
     );
   });
 
@@ -74,13 +74,13 @@ describe('which fact wins when several are true', () => {
     const { headline, lede } = verdict(
       counts({ inFlightApps: 1, liveApps: 5, runningBuilds: 2 }),
     );
-    expect(headline).toBe('All serving. Something shipping.');
-    expect(lede).toContain('3 things are moving');
+    expect(headline).toBe('5 of 6 apps live.');
+    expect(lede).toContain('1 app pending · 2 builds in progress');
   });
 
   test('one moving thing is singular', () => {
     expect(verdict(counts({ inFlightApps: 1, liveApps: 5 })).lede).toContain(
-      '1 thing is moving',
+      '1 app pending',
     );
   });
 
@@ -88,8 +88,8 @@ describe('which fact wins when several are true', () => {
     const { headline, lede } = verdict(
       counts({ failedDeploys: 4, failedBuilds: 2 }),
     );
-    expect(headline).toBe('Everything is serving.');
-    expect(lede).toContain('nothing that is failing is what answers a request');
+    expect(headline).toBe('6 of 6 apps live.');
+    expect(lede).toContain('Recent activity includes failures.');
   });
 });
 

@@ -4,6 +4,7 @@ import type { DeployAdapter } from '../../src/adapters/deploy/contract.ts';
 import { connectTarget } from '../../src/commands/targets/connect.ts';
 import { disconnectTarget } from '../../src/commands/targets/disconnect.ts';
 import { listTargets } from '../../src/commands/targets/list.ts';
+import { getClusterUsage } from '../../src/commands/targets/usage.ts';
 import type {
   AdapterRegistry,
   Clock,
@@ -878,6 +879,31 @@ describe('reconnect re-adopts via observe', () => {
       .where(eq(deploys.targetId, target.id));
     expect(row?.orphanedAt).toBeNull();
   });
+});
+
+test('usage reads the stored API server only while the target is connected', async () => {
+  const { registry } = fakes();
+  const calls: string[] = [];
+  const ctx = context({
+    ...registry,
+    clusterUsage: async (server) => {
+      calls.push(server);
+      return null;
+    },
+  });
+  const input = clusterInput({ vessel: 'app-cluster' });
+  await connectTarget(input, ctx);
+  const targetId = (await targetRow(input.vessel))!.id;
+  expect(await getClusterUsage({ targetId }, ctx)).toEqual({
+    ok: true,
+    value: { nodes: null },
+  });
+  await disconnectTarget({ vessel: input.vessel, adapter: 'kubernetes' }, ctx);
+  expect(await getClusterUsage({ targetId }, ctx)).toMatchObject({
+    ok: false,
+    failure: { code: 'NOT_FOUND' },
+  });
+  expect(calls).toEqual([input.apiServer]);
 });
 
 describe('listTargets', () => {
