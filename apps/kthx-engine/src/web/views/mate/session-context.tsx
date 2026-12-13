@@ -1,7 +1,6 @@
 import {
   Activity,
   ArrowUpRight,
-  ChartNoAxesCombined,
   ChevronDown,
   ChevronRight,
   Cpu,
@@ -31,6 +30,7 @@ import { isRunning, runningModel, type ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
 import type { Artifact, Message, Thread } from './lib/types.ts';
 import { ActivityDetails, messageExcerpt } from './messages.tsx';
+import { WorkerDetails } from './turn-header.tsx';
 
 const heading =
   'flex items-center gap-2 text-xs font-semibold [&>svg]:size-3.5 [&>svg]:text-muted-foreground';
@@ -421,26 +421,10 @@ export function SessionContext({
                 Worker
               </dt>
               <dd className="flex min-w-0 flex-1 basis-40 items-center gap-1">
-                <span
-                  className="truncate font-mono text-[11px]"
-                  title={thread.sandbox}
-                >
-                  {thread.sandbox}
-                </span>
-                <CopyButton label="worker name" value={thread.sandbox} />
-                {thread.workerMetricsUrl?.startsWith('https://') && (
-                  <Button asChild variant="outline" size="xs">
-                    <a
-                      href={thread.workerMetricsUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      <ChartNoAxesCombined aria-hidden="true" />
-                      Grafana
-                      <ArrowUpRight aria-hidden="true" />
-                    </a>
-                  </Button>
-                )}
+                <WorkerDetails
+                  sandbox={thread.sandbox}
+                  workerMetricsUrl={thread.workerMetricsUrl}
+                />
               </dd>
             </div>
           )}

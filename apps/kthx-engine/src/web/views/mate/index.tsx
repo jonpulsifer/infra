@@ -1,7 +1,6 @@
 import {
   Archive,
   ArchiveRestore,
-  ArrowUpRight,
   Ellipsis,
   GitFork,
   Globe,
@@ -10,7 +9,6 @@ import {
   Mic,
   PanelRight,
   Phone,
-  Server,
   SlidersHorizontal,
   User,
   Users,
@@ -41,7 +39,7 @@ import {
 } from '../../ui/ai-elements/conversation.tsx';
 import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
 import { Alert, AlertDescription } from '../../ui/alert.tsx';
-import { Badge, badgeVariants, Dot } from '../../ui/badge.tsx';
+import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { useMessageScroller } from '../../ui/message-scroller.tsx';
@@ -419,12 +417,13 @@ function MateWorkspace({
   );
   const running = isRunning(view);
   const turnModel = runningModel(view);
-  const liveSandbox =
-    view.sandbox !== undefined ? view.sandbox : (current?.sandbox ?? null);
-  const workerMetricsUrl =
-    view.workerMetricsUrl !== undefined
-      ? view.workerMetricsUrl
-      : current?.workerMetricsUrl;
+  const worker =
+    view.sandbox === undefined
+      ? {
+          sandbox: current?.sandbox,
+          workerMetricsUrl: current?.workerMetricsUrl,
+        }
+      : { sandbox: view.sandbox, workerMetricsUrl: view.workerMetricsUrl };
   const navigatorRef = useRef<ReturnType<typeof useMessageScroller>>(null);
   function jumpToMessage(id: string) {
     setMobilePane('chat');
@@ -807,32 +806,6 @@ function MateWorkspace({
                 !actionsOpen && 'max-lg:hidden',
               )}
             >
-              {liveSandbox &&
-                (workerMetricsUrl?.startsWith('https://') ? (
-                  <a
-                    href={workerMetricsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title="Open pod metrics in Grafana"
-                    className={cn(
-                      badgeVariants({ tone: running ? 'warning' : 'idle' }),
-                      'max-w-[38vw] hover:border-current hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 lg:max-w-[34vw]',
-                    )}
-                  >
-                    <Server aria-hidden="true" className="shrink-0" />
-                    <span className="truncate">{liveSandbox}</span>
-                    <ArrowUpRight aria-hidden="true" className="shrink-0" />
-                  </a>
-                ) : (
-                  <Badge
-                    className="max-w-[38vw] lg:max-w-[34vw]"
-                    tone={running ? 'warning' : 'idle'}
-                    title={liveSandbox}
-                  >
-                    <Server aria-hidden="true" className="shrink-0" />
-                    <span className="truncate">{liveSandbox}</span>
-                  </Badge>
-                ))}
               {me.person.voice && !call && (me.voices?.length ?? 0) > 0 && (
                 <OptionSelector
                   label="Voice"
@@ -1249,7 +1222,7 @@ function MateWorkspace({
                     }
                     queued={current.state === 'queued'}
                     inspect={inspect}
-                    view={view}
+                    view={{ ...view, ...worker }}
                     threadId={threadId}
                     emptyLabel={current.title || 'Chat'}
                     artifacts={artifacts}
@@ -1415,11 +1388,7 @@ function MateWorkspace({
                   onSelectTab={setWorkbench}
                   context={
                     <SessionContext
-                      thread={{
-                        ...current,
-                        sandbox: liveSandbox,
-                        workerMetricsUrl,
-                      }}
+                      thread={{ ...current, ...worker }}
                       view={view}
                       version={version}
                       artifacts={artifacts}

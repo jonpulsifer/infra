@@ -1,0 +1,409 @@
+import * as Popover from '@radix-ui/react-popover';
+import {
+  ArrowRightLeft,
+  ArrowUpRight,
+  Brain,
+  ChartNoAxesCombined,
+  ChevronDown,
+  CircleAlert,
+  MoonStar,
+  Server,
+} from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Octopus } from '../../components/identity.tsx';
+import { Checkpoint } from '../../ui/ai-elements/checkpoint.tsx';
+import { Dot } from '../../ui/badge.tsx';
+import { Button } from '../../ui/button.tsx';
+import { CopyButton } from '../../ui/copy.tsx';
+import { Timestamp } from '../../ui/timestamp.tsx';
+import { cn } from '../../ui/utils.ts';
+import { checkpointText, toolStatus } from './lib/activity.ts';
+import { modelName } from './lib/models.ts';
+import type { Thread, ToolCall } from './lib/types.ts';
+
+export type Worker = Pick<Thread, 'sandbox' | 'workerMetricsUrl'>;
+
+export function WorkerDetails({
+  sandbox,
+  workerMetricsUrl,
+  expanded = false,
+}: Worker & { expanded?: boolean }) {
+  if (!sandbox) return null;
+  const metrics =
+    workerMetricsUrl?.startsWith('https://') && URL.canParse(workerMetricsUrl)
+      ? workerMetricsUrl
+      : null;
+  const pod =
+    expanded && metrics ? new URL(metrics).searchParams.get('var-pod') : null;
+  return (
+    <>
+      <span
+        className={cn(
+          'font-mono text-[11px]',
+          expanded ? 'break-all' : 'truncate',
+        )}
+        title={sandbox}
+      >
+        {sandbox}
+      </span>
+      <CopyButton label="worker name" value={sandbox} />
+      {pod && pod !== sandbox && (
+        <>
+          <span className="break-all font-mono text-[11px]">
+            <span className="text-muted-foreground">Pod · </span>
+            {pod}
+          </span>
+          <CopyButton label="pod name" value={pod} />
+        </>
+      )}
+      {metrics && (
+        <Button
+          asChild
+          variant="outline"
+          size="xs"
+          className={expanded ? 'col-span-2 mt-1' : undefined}
+        >
+          <a href={metrics} target="_blank" rel="noopener noreferrer">
+            <ChartNoAxesCombined aria-hidden="true" /> Grafana{' '}
+            <ArrowUpRight aria-hidden="true" />
+          </a>
+        </Button>
+      )}
+    </>
+  );
+}
+
+function TurnPopover({
+  title,
+  icon,
+  description,
+  trigger,
+  children,
+  className,
+}: {
+  title: string;
+  icon: ReactNode;
+  description?: string;
+  trigger: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const hoverOnly = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  function leave() {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      if (hoverOnly.current) setOpen(false);
+    }, 180);
+  }
+  function preserveFocus(event: Event) {
+    if (hoverOnly.current) event.preventDefault();
+  }
+  return (
+    <Popover.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (next) hoverOnly.current = false;
+        setOpen(next);
+      }}
+    >
+      <Popover.Trigger
+        aria-description={description}
+        className={cn(
+          'group/detail inline-flex min-w-0 items-center gap-1 rounded-full outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:text-foreground',
+          className,
+        )}
+        onPointerEnter={(event) => {
+          clearTimeout(timer.current);
+          if (!open && event.pointerType === 'mouse') {
+            hoverOnly.current = true;
+            setOpen(true);
+          }
+        }}
+        onPointerLeave={leave}
+        onClick={(event) => {
+          if (open && hoverOnly.current) {
+            event.preventDefault();
+            hoverOnly.current = false;
+          }
+        }}
+      >
+        {trigger}
+        <ChevronDown aria-hidden="true" className="mr-2 size-3 shrink-0" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          aria-label={title}
+          side="top"
+          sideOffset={6}
+          collisionPadding={12}
+          onPointerEnter={() => clearTimeout(timer.current)}
+          onPointerLeave={leave}
+          onOpenAutoFocus={preserveFocus}
+          onCloseAutoFocus={preserveFocus}
+          className="z-50 w-fit max-w-[calc(100vw-1.5rem)] rounded-xl border bg-popover p-3 text-popover-foreground shadow-xl motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95"
+        >
+          <div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            {icon}
+            {title}
+          </div>
+          {children}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+export function IdleCheckpoint({
+  released,
+  minutes,
+  at,
+}: {
+  released: boolean;
+  minutes: string | null;
+  at: string;
+}) {
+  const label = released ? 'Sandbox released' : 'Session paused';
+  const instant = new Date(at);
+  const valid = Number.isFinite(instant.getTime());
+  const icon = (
+    <MoonStar aria-hidden="true" className="size-4 shrink-0 text-primary" />
+  );
+  return (
+    <Checkpoint>
+      <TurnPopover
+        title={label}
+        icon={icon}
+        className="flex-wrap justify-center gap-x-2 py-1 pl-2 hover:bg-secondary aria-expanded:bg-secondary"
+        trigger={
+          <>
+            {icon}
+            <span className="font-medium">{label}</span>
+            {minutes && <span>· {minutes} min idle</span>}
+            {valid && (
+              <Timestamp
+                at={at}
+                className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px]"
+              />
+            )}
+          </>
+        }
+      >
+        <div className="max-w-72 space-y-2 text-xs leading-relaxed">
+          {valid && (
+            <time className="block text-muted-foreground" dateTime={at}>
+              {instant.toLocaleString(undefined, {
+                dateStyle: 'medium',
+                timeStyle: 'long',
+              })}
+            </time>
+          )}
+          <p>Reply to continue with the same chat history.</p>
+          {released && (
+            <p className="border-t pt-2">
+              <strong className="block font-medium text-status-building">
+                No workspace snapshot recorded
+              </strong>
+              The next command starts a fresh sandbox. Local changes and running
+              processes don’t carry over.
+            </p>
+          )}
+        </div>
+      </TurnPopover>
+    </Checkpoint>
+  );
+}
+
+export function ModelByline({
+  models,
+  live,
+}: {
+  models: readonly string[];
+  live: boolean;
+}) {
+  const current = models.at(-1);
+  if (!current) return null;
+  const switches = models.length - 1;
+  return (
+    <TurnPopover
+      title="Model details"
+      icon={<Brain aria-hidden="true" className="size-3.5" />}
+      description={models.join(' → ')}
+      className="max-w-full gap-2 py-1 text-xs text-muted-foreground hover:bg-primary/10 aria-expanded:bg-primary/10 sm:-ml-9"
+      trigger={
+        <>
+          <Octopus className="size-6 motion-safe:transition-transform motion-safe:group-hover/detail:-rotate-12 motion-safe:group-aria-expanded/detail:-rotate-12" />
+          <span
+            key={current}
+            className={cn(
+              'max-w-48 truncate font-mono',
+              live && 'text-primary motion-safe:animate-rise',
+            )}
+          >
+            {modelName(current)}
+          </span>
+          {switches > 0 && (
+            <span className="inline-flex items-center gap-1 text-primary">
+              <ArrowRightLeft aria-hidden="true" className="size-3" />
+              {switches}
+              <span className="sr-only">
+                {switches === 1 ? ' model switch' : ' model switches'}
+              </span>
+            </span>
+          )}
+        </>
+      }
+    >
+      <ol className="max-h-64 space-y-1.5 overflow-y-auto pt-1 text-xs">
+        {models.map((model, i) => {
+          const last = i === switches;
+          return (
+            <li key={i} className="flex items-center gap-2">
+              <Dot
+                hollow={!last}
+                pulse={last && live}
+                className={last ? 'text-primary' : 'text-muted-foreground'}
+              />
+              <code
+                className={cn(
+                  'min-w-0 [overflow-wrap:anywhere]',
+                  !last && 'text-muted-foreground',
+                )}
+              >
+                {model}
+              </code>
+              {last && (
+                <span className="ml-auto text-primary">
+                  {live ? 'Active' : 'Last'}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </TurnPopover>
+  );
+}
+
+const phases = new Map([
+  ["waking this thread's worker", 'Waking sandbox'],
+  ['grabbing a warm worker', 'Claiming warm sandbox'],
+  ['updating its checkout', 'Refreshing checkout'],
+  ['asking for a worker', 'Reserving sandbox'],
+  ['booting a worker and cloning the repo', 'Booting sandbox · Cloning repo'],
+  ['connecting to the worker', 'Connecting to sandbox'],
+]);
+
+function SandboxStack({ ready, live }: { ready: boolean; live: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className={cn(
+        'size-5 shrink-0 overflow-visible',
+        ready ? 'text-status-live' : 'text-primary',
+      )}
+      fill="currentColor"
+    >
+      <path d="M1 15.5 12 21l11-5.5V18L12 23.5 1 18Z" opacity=".45" />
+      <path d="M1 10.5 12 16l11-5.5V13L12 18.5 1 13Z" opacity=".75" />
+      <path d="M1 6.5 12 1l11 5.5V8l-11 5.5L1 8Z" />
+      {ready && (
+        <path
+          d="m8.5 7 2.5 2 4.5-4"
+          fill="none"
+          stroke="var(--background)"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          pathLength="1"
+          strokeDasharray="1"
+          className={live ? 'motion-safe:animate-draw' : undefined}
+        />
+      )}
+    </svg>
+  );
+}
+
+export function SandboxCheckpoint({
+  tool,
+  live = false,
+  worker,
+}: {
+  tool?: ToolCall;
+  live?: boolean;
+  worker?: Worker;
+}) {
+  const status = tool ? toolStatus(tool, live) : 'Done';
+  const running = status === 'Running';
+  const ready = status === 'Done';
+  const title = checkpointText(tool?.title ?? '');
+  const label = ready
+    ? tool
+      ? 'Sandbox ready'
+      : 'Sandbox attached'
+    : running
+      ? (phases.get(title) ??
+        title.replace('waiting for a free worker', 'Waiting for a sandbox'))
+      : `${title} · ${status}`;
+  const details = worker?.sandbox && (ready || running);
+  const content = (
+    <span
+      className={cn(
+        'inline-flex min-w-0 items-center gap-2 py-0.5 pl-2 font-medium [overflow-wrap:anywhere]',
+        !details && 'pr-2',
+      )}
+    >
+      {running || ready ? (
+        <SandboxStack ready={ready} live={live} />
+      ) : (
+        <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+      )}
+      <span
+        key={label}
+        className={live ? 'motion-safe:animate-rise' : undefined}
+      >
+        {label}
+      </span>
+    </span>
+  );
+  return (
+    <section aria-label="Infrastructure" className="min-w-0 flex-1 basis-64">
+      <Checkpoint
+        className={running ? 'sandbox-spooling' : undefined}
+        aria-live={live ? 'polite' : undefined}
+      >
+        <span
+          className={cn(
+            'inline-flex min-w-0 max-w-full items-center rounded-full border',
+            running
+              ? 'border-primary/30 bg-primary/10 text-primary'
+              : ready
+                ? 'border-transparent'
+                : 'border-destructive/20 bg-destructive/5 text-destructive',
+            details &&
+              'hover:border-border hover:bg-secondary has-[[aria-expanded=true]]:border-border has-[[aria-expanded=true]]:bg-secondary',
+            live && ready && 'motion-safe:animate-sandbox-ready',
+          )}
+        >
+          {details ? (
+            <TurnPopover
+              title="Current sandbox"
+              icon={<Server className="size-3.5" aria-hidden="true" />}
+              description={worker.sandbox ?? undefined}
+              trigger={content}
+            >
+              <div className="grid w-[25rem] max-w-[calc(100vw-3.25rem)] grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5">
+                <WorkerDetails {...worker} expanded />
+              </div>
+            </TurnPopover>
+          ) : (
+            content
+          )}
+        </span>
+      </Checkpoint>
+    </section>
+  );
+}

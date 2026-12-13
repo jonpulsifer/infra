@@ -68,6 +68,7 @@ import {
 } from '../../ui/trace.tsx';
 import {
   checkpointText,
+  idleCheckpoint,
   lifecycleSection,
   toolStatus,
   turnActivity,
@@ -76,6 +77,12 @@ import {
 import type { LiveTurn, ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
 import type { Artifact, Message, Outcome, ToolCall } from './lib/types.ts';
+import {
+  IdleCheckpoint,
+  ModelByline,
+  SandboxCheckpoint,
+  type Worker,
+} from './turn-header.tsx';
 
 function ToolActivity({
   action,
@@ -149,19 +156,15 @@ function ToolActivity({
 }
 
 function AgentActivity({
-  steps,
+  entries,
   tools,
-  text,
   live,
 }: {
+  readonly entries: ReturnType<typeof turnActivity>['entries'];
   readonly tools: readonly ToolCall[];
   readonly live: boolean;
-  readonly steps: readonly string[];
-  readonly text: string;
 }) {
-  if (!tools.length && !steps.length) return null;
-  const { entries, models } = turnActivity(tools, steps, text, live);
-  if (!entries.length && !models.length) return null;
+  if (!entries.length) return null;
   const counts = new Map<ReturnType<typeof toolStatus>, number>();
   for (const tool of tools) {
     const status = toolStatus(tool, live);
@@ -200,7 +203,7 @@ function AgentActivity({
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent>
-          <ActivityDetails entries={entries} models={models} live={live} />
+          <ActivityDetails entries={entries} live={live} />
         </TraceCollapsibleContent>
       </TraceCollapsible>
     </Trace>
@@ -209,9 +212,13 @@ function AgentActivity({
 
 export function ActivityDetails({
   entries,
-  models,
+  models = [],
   live,
-}: ReturnType<typeof turnActivity> & { live: boolean }) {
+}: {
+  entries: ReturnType<typeof turnActivity>['entries'];
+  models?: readonly string[];
+  live: boolean;
+}) {
   return (
     <Trace>
       {entries.map((entry) =>
@@ -438,6 +445,7 @@ function UserBubble({
 }
 
 function AssistantTurn({
+  worker,
   inspect,
   onRetry,
   tools,
@@ -450,6 +458,7 @@ function AssistantTurn({
 }: {
   readonly tools: readonly ToolCall[];
   readonly onRetry?: () => void;
+  readonly worker?: Worker;
   readonly inspect: boolean;
   readonly text: string;
   readonly steps: readonly string[];
@@ -459,31 +468,27 @@ function AssistantTurn({
   readonly onOpenArtifact?: (site: string) => void;
 }) {
   const sandbox = tools.find((tool) => tool.id === 'sandbox');
-  const sandboxStatus = sandbox ? toolStatus(sandbox, status !== null) : null;
+  const live = status !== null;
+  const actions = tools.filter((tool) => tool.id !== 'sandbox');
+  const { entries, models } = turnActivity(actions, steps, text, live);
+  const repeatsSandbox =
+    sandbox &&
+    (status === `${sandbox.title}…` ||
+      (sandbox.state === 'in_progress' && status === 'Working…'));
   return (
     <AIMessage from="assistant" className="relative max-w-3xl flex-col sm:pl-9">
-      <Octopus className="absolute left-0 top-0 hidden size-6 sm:block" />
-      {sandbox && (
-        <section aria-label="Infrastructure" className="w-full">
-          <Checkpoint>
-            <CheckpointIcon>
-              {sandboxStatus === 'Running' ? (
-                <Spinner />
-              ) : (
-                <Server aria-hidden="true" />
-              )}
-            </CheckpointIcon>
-            <span>{checkpointText(sandbox.title)}</span>
-            {sandboxStatus !== 'Done' && <span>{sandboxStatus}</span>}
-          </Checkpoint>
-        </section>
+      {!models.length && (
+        <Octopus className="absolute left-0 top-0 hidden size-6 sm:block" />
       )}
-      <AgentActivity
-        tools={tools.filter((tool) => tool.id !== 'sandbox')}
-        steps={steps}
-        text={text}
-        live={status !== null}
-      />
+      {(models.length > 0 || sandbox) && (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <ModelByline models={models} live={live} />
+          {sandbox && (
+            <SandboxCheckpoint tool={sandbox} live={live} worker={worker} />
+          )}
+        </div>
+      )}
+      <AgentActivity tools={actions} entries={entries} live={live} />
       {outcome === 'failed' ? (
         <Confirmation variant="destructive">
           <ConfirmationTitle>This turn failed</ConfirmationTitle>
@@ -516,7 +521,7 @@ function AssistantTurn({
           onOpenArtifact={onOpenArtifact}
         />
       )}
-      {status && (
+      {status && !repeatsSandbox && (
         <Marker role="status" className="mt-1 text-xs">
           <MarkerIcon>
             <Spinner />
@@ -551,6 +556,8 @@ function AssistantTurn({
 }
 
 function NoticeRow({ message }: { readonly message: Message }) {
+  const idle = idleCheckpoint(message.text);
+  if (idle) return <IdleCheckpoint {...idle} at={message.createdAt} />;
   const section = lifecycleSection(message.text);
   if (section === 'Wake timer') {
     const { summary, detail } = wakeCopy(message.text);
@@ -664,6 +671,20 @@ export function MessageList({
     );
   }
 
+  const hasSandbox = (row: LiveTurn | Message) =>
+    row.tools.some((tool) => tool.id === 'sandbox');
+  let latestSandbox: Message | LiveTurn | undefined =
+    turn && hasSandbox(turn) ? turn : undefined;
+  for (
+    let i = messages.length - 1;
+    view.sandbox && !latestSandbox && i >= 0;
+    i--
+  ) {
+    const row = messages[i];
+    if (row?.role === 'notice' && idleCheckpoint(row.text)) break;
+    if (row?.role === 'assistant' && !row.imageName && hasSandbox(row))
+      latestSandbox = row;
+  }
   const rows = messages.filter(
     (message, index) => !failureNotice(messages[index - 1], message),
   );
@@ -709,6 +730,7 @@ export function MessageList({
         return (
           <ConversationItem key={message.id} messageId={message.id}>
             <AssistantTurn
+              worker={latestSandbox === message ? view : undefined}
               inspect={inspect}
               tools={message.tools}
               text={
@@ -730,9 +752,15 @@ export function MessageList({
           </ConversationItem>
         );
       })}
+      {!latestSandbox && view.sandbox && (
+        <ConversationItem messageId="sandbox">
+          <SandboxCheckpoint worker={view} />
+        </ConversationItem>
+      )}
       {turn && (
         <ConversationItem messageId="live-turn">
           <AssistantTurn
+            worker={view}
             inspect={inspect}
             tools={turn.tools}
             text={turn.text}

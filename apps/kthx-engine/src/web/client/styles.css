@@ -108,6 +108,7 @@
     "DM Sans Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
 
   --animate-rise: rise 220ms ease-out both;
+  --animate-sandbox-ready: sandbox-ready 900ms ease-out;
   --animate-draw: draw 320ms ease-out both;
   --animate-shimmer: shimmer 1.6s linear infinite;
 
@@ -226,6 +227,65 @@
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+@keyframes sandbox-ready {
+  0%,
+  25% {
+    color: var(--status-live);
+    background: color-mix(in oklab, var(--status-live) 12%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--status-live) 35%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+
+@keyframes sandbox-lift {
+  0%,
+  65%,
+  100% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+@keyframes sandbox-signal {
+  from {
+    background-position: 125% 0;
+  }
+  to {
+    background-position: -25% 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sandbox-spooling svg path {
+    animation: sandbox-lift 1.35s ease-in-out infinite;
+  }
+  .sandbox-spooling svg path:nth-child(2) {
+    animation-delay: -120ms;
+  }
+  .sandbox-spooling svg path:nth-child(3) {
+    animation-delay: -240ms;
+  }
+  .sandbox-spooling::before,
+  .sandbox-spooling::after {
+    background-image: linear-gradient(
+      90deg,
+      transparent 38%,
+      var(--primary) 50%,
+      transparent 51%
+    );
+    background-size: 200% 100%;
+    animation: sandbox-signal 1.35s ease-in-out infinite;
+  }
+  .sandbox-spooling::after {
+    transform: scaleX(-1);
   }
 }
 
