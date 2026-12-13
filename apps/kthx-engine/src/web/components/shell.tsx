@@ -199,10 +199,14 @@ function initials(displayName: string): string {
 
 function AccountMenu({
   principal,
+  version,
+  themeControl,
   onNavigate,
   onSignOut,
 }: {
   readonly principal: Principal;
+  readonly version: string | null;
+  readonly themeControl: ReactNode;
   readonly onNavigate: (path: string) => void;
   readonly onSignOut: () => void;
 }) {
@@ -216,7 +220,7 @@ function AccountMenu({
           type="button"
           aria-label={`Account: ${principal.displayName}`}
           className={cn(
-            'flex w-full items-center gap-2 rounded-md p-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent',
+            'flex min-w-0 flex-1 items-center gap-2 rounded-md p-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent',
             collapsed && 'justify-center',
           )}
         >
@@ -241,6 +245,19 @@ function AccountMenu({
             </span>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
+          {themeControl}
+          {version && (
+            <DropdownMenuLabel className="font-normal text-muted-foreground">
+              Version
+              <span
+                className="block break-all font-mono text-xs"
+                title={`${PRODUCT_NAME} ${version}`}
+              >
+                {version}
+              </span>
+            </DropdownMenuLabel>
+          )}
+          {(themeControl || version) && <DropdownMenuSeparator />}
           {isAdminPrincipal(principal) && (
             <DropdownMenuItem onSelect={() => onNavigate('/settings/identity')}>
               <Settings aria-hidden="true" />
@@ -593,40 +610,31 @@ function AppSidebarContents({
         </SidebarGroup>
       </SidebarContent>
 
-      <SidebarFooter>
-        <div className={cn('flex items-center gap-2', collapsed && 'flex-col')}>
-          <SidebarMenuButton
-            isActive={winner === FOOTER_SETTINGS.key}
-            tooltip={FOOTER_SETTINGS.label}
-            aria-label={FOOTER_SETTINGS.label}
-            onClick={() =>
-              navigateAndClose(
-                isAdminPrincipal(principal)
-                  ? FOOTER_SETTINGS.path
-                  : '/settings/mate',
-              )
-            }
-            icon={<Settings aria-hidden="true" className="size-4" />}
-            badge={usage?.fallback ? <UsageDot usage={usage} /> : null}
-            className="size-8 justify-center p-0"
-          >
-            <span className="sr-only">{FOOTER_SETTINGS.label}</span>
-          </SidebarMenuButton>
-          {collapsed ? null : themeControl}
-          {!collapsed && version && (
-            <span
-              className="ml-auto truncate font-mono text-xs text-muted-foreground"
-              title={`${PRODUCT_NAME} ${version}`}
-            >
-              {version}
-            </span>
-          )}
-        </div>
+      <SidebarFooter className={cn(!collapsed && 'flex-row items-center')}>
         <AccountMenu
           principal={principal}
+          version={version}
+          themeControl={themeControl}
           onNavigate={navigateAndClose}
           onSignOut={onSignOut}
         />
+        <SidebarMenuButton
+          isActive={winner === FOOTER_SETTINGS.key}
+          tooltip={FOOTER_SETTINGS.label}
+          aria-label={FOOTER_SETTINGS.label}
+          onClick={() =>
+            navigateAndClose(
+              isAdminPrincipal(principal)
+                ? FOOTER_SETTINGS.path
+                : '/settings/mate',
+            )
+          }
+          icon={<Settings aria-hidden="true" className="size-4" />}
+          badge={usage?.fallback ? <UsageDot usage={usage} /> : null}
+          className="size-8 shrink-0 justify-center gap-1 p-0"
+        >
+          <span className="sr-only">{FOOTER_SETTINGS.label}</span>
+        </SidebarMenuButton>
       </SidebarFooter>
     </>
   );

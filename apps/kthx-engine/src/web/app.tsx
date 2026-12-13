@@ -9,7 +9,11 @@ import { isAdminPrincipal } from './role.ts';
 import { useRoute } from './router.ts';
 import { SESSION_EXPIRED_EVENT } from './session-events.ts';
 import { type Theme, useTheme } from './theme.ts';
-import { Button } from './ui/button.tsx';
+import {
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+} from './ui/dropdown-menu.tsx';
 import { BuildScreen, DeployScreen } from './views/apps/deploy-detail.tsx';
 import { AppsScreen } from './views/apps/list.tsx';
 import { NewAppScreen } from './views/apps/new/index.tsx';
@@ -191,6 +195,8 @@ export function SignedIn({
   onConfigured(): void;
   onSignOut(): void;
 }) {
+  const [theme, setTheme] = useTheme();
+
   if (installation.state === 'asking') return null;
 
   if (installation.state === 'unconfigured' && isAdminPrincipal(principal)) {
@@ -211,7 +217,7 @@ export function SignedIn({
       onNavigate={onNavigate}
       principal={principal}
       version={version}
-      themeControl={<ThemeToggle />}
+      themeControl={<ThemeOptions theme={theme} setTheme={setTheme} />}
       onSignOut={onSignOut}
     >
       <Screen
@@ -495,25 +501,28 @@ const THEMES = [
   { id: 'dark', icon: Moon, label: 'Dark theme' },
 ] as const satisfies readonly { id: Theme; icon: typeof Sun; label: string }[];
 
-function ThemeToggle() {
-  const [theme, setTheme] = useTheme();
-
+function ThemeOptions({
+  theme,
+  setTheme,
+}: {
+  theme: Theme;
+  setTheme: (theme: Theme) => void;
+}) {
   return (
-    <div className="inline-flex items-center rounded-lg border border-border bg-background p-0.5">
-      {THEMES.map(({ id, icon: Icon, label }) => (
-        <Button
-          key={id}
-          type="button"
-          variant={theme === id ? 'secondary' : 'ghost'}
-          size="icon-xs"
-          title={label}
-          aria-label={label}
-          aria-pressed={theme === id}
-          onClick={() => setTheme(id)}
-        >
-          <Icon aria-hidden="true" className="size-3.5" />
-        </Button>
-      ))}
-    </div>
+    <>
+      <DropdownMenuLabel>Theme</DropdownMenuLabel>
+      <DropdownMenuRadioGroup aria-label="Theme" value={theme}>
+        {THEMES.map(({ id, icon: Icon, label }) => (
+          <DropdownMenuRadioItem
+            key={id}
+            value={id}
+            onSelect={() => setTheme(id)}
+          >
+            <Icon aria-hidden="true" className="size-4" />
+            {label}
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+    </>
   );
 }
