@@ -11,6 +11,30 @@ spec:
   chartRef:
     kind: OCIRepository
     name: kthx-engine
+  postRenderers:
+    - kustomize:
+        patches:
+          - patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: kthx-engine-web
+                namespace: kthx-engine
+              spec:
+                strategy:
+                  rollingUpdate:
+                    maxSurge: 1
+                    maxUnavailable: 0
+                template:
+                  spec:
+                    topologySpreadConstraints:
+                      - maxSkew: 1
+                        topologyKey: kubernetes.io/hostname
+                        whenUnsatisfiable: ScheduleAnyway
+                        labelSelector:
+                          matchLabels:
+                            app.kubernetes.io/name: kthx-engine
+                            app.kubernetes.io/component: web
   values:
     image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:3e7bb95ae80769c73b8335217e352e942a8966b20ec857d176dccc6cd2184c5f
     hostname: kthx.${SECRET_DOMAIN}
@@ -66,6 +90,7 @@ spec:
           memory: 2Gi
           cpu: 1000m
     web:
+      replicas: 2
       resources:
         requests:
           memory: 256Mi

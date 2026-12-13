@@ -17,7 +17,7 @@ metadata:
     app.kubernetes.io/name: kthx-proxy
     app.kubernetes.io/part-of: kthx
 spec:
-  replicas: 1
+  replicas: 2
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -32,6 +32,13 @@ spec:
         app.kubernetes.io/name: kthx-proxy
         app.kubernetes.io/part-of: kthx
     spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: kthx-proxy
       serviceAccountName: kthx-proxy
       automountServiceAccountToken: false
       securityContext:
