@@ -923,8 +923,8 @@ describe('web admin API', () => {
     };
     expect(body.sandboxes.snapshots).toMatchObject({
       storageClass: null,
-      homeSize: '2Gi',
-      workspaceSize: '10Gi',
+      homeSize: '5Gi',
+      workspaceSize: '15Gi',
       s3Configured: false,
       count: 0,
       totalBytes: 0,
