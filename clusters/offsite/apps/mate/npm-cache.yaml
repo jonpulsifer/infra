@@ -110,6 +110,8 @@ spec:
           env:
             - name: HOME
               value: /tmp
+            - name: NODE_OPTIONS
+              value: --max-old-space-size=1536
           ports:
             - name: http
               containerPort: 4873
@@ -138,10 +140,10 @@ spec:
               type: RuntimeDefault
           resources:
             requests:
-              cpu: 50m
-              memory: 128Mi
+              cpu: 250m
+              memory: 256Mi
             limits:
-              memory: 512Mi
+              memory: 2Gi
       volumes:
         - name: config
           configMap:
