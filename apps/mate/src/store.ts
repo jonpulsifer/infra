@@ -9,7 +9,7 @@ import {
 } from './channel.ts';
 import { type Clock, systemClock } from './clock.ts';
 import type { BrainConfig } from './config.ts';
-import type { SandboxGoneReason } from './lease.ts';
+import type { SandboxGoneReason, SandboxState } from './lease.ts';
 import { type Log, plain } from './log.ts';
 import type { Instruments } from './metrics.ts';
 import { DEFAULT_PROFILE } from './profiles.ts';
@@ -414,6 +414,37 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       ADD COLUMN IF NOT EXISTS site_access JSONB,
       ADD COLUMN IF NOT EXISTS engine_policy JSONB`,
   ],
+  [
+    29,
+    `ALTER TABLE mate_threads
+      ADD COLUMN IF NOT EXISTS sandbox_state TEXT NOT NULL DEFAULT 'none',
+      ADD COLUMN IF NOT EXISTS active_snapshot_id TEXT NULL;
+    UPDATE mate_threads
+      SET sandbox_state = 'active'
+      WHERE sandbox IS NOT NULL AND sandbox_state = 'none';
+    CREATE TABLE IF NOT EXISTS mate_snapshots (
+      id TEXT PRIMARY KEY,
+      thread_key TEXT NOT NULL REFERENCES mate_threads(key) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      trigger TEXT NOT NULL,
+      label TEXT NULL,
+      sandbox_name TEXT NULL,
+      s3_key TEXT NOT NULL,
+      size_bytes BIGINT NOT NULL,
+      sha256 TEXT NOT NULL,
+      codec TEXT NOT NULL,
+      git_branch TEXT NULL,
+      git_sha TEXT NULL,
+      git_dirty BOOLEAN NULL,
+      shape_key TEXT NULL,
+      created_at BIGINT NOT NULL,
+      expires_at BIGINT NULL
+    );
+    CREATE INDEX IF NOT EXISTS mate_snapshots_thread_created
+      ON mate_snapshots (thread_key, created_at DESC);
+    CREATE INDEX IF NOT EXISTS mate_snapshots_expires
+      ON mate_snapshots (expires_at) WHERE expires_at IS NOT NULL`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
@@ -446,6 +477,8 @@ interface Row {
   session_id: string;
   quarantined: string;
   sandbox: string | null;
+  sandbox_state?: string | null;
+  active_snapshot_id?: string | null;
   workspace_reset: string | null;
   archived: boolean;
   turns: number;
@@ -474,6 +507,21 @@ function int(value: string | number, column: string): number {
     throw new Error(`mate_threads.${column} is not a safe integer: ${value}`);
   }
   return number;
+}
+
+function asSandboxState(
+  raw: string | null | undefined,
+  sandbox: string | null,
+): SandboxState {
+  if (
+    raw === 'active' ||
+    raw === 'suspended' ||
+    raw === 'snapshotted' ||
+    raw === 'none'
+  ) {
+    return raw;
+  }
+  return sandbox ? 'active' : 'none';
 }
 
 function asVisibility(raw: string | null | undefined): ThreadVisibility {
@@ -510,6 +558,8 @@ function toRow(row: Row): ThreadRow {
     sessionId: row.session_id,
     quarantined: JSON.parse(row.quarantined) as string[],
     sandbox: row.sandbox,
+    sandboxState: asSandboxState(row.sandbox_state, row.sandbox),
+    activeSnapshotId: row.active_snapshot_id ?? null,
     archived: row.archived,
     workspaceReset: row.workspace_reset as SandboxGoneReason | null,
     turns: row.turns,
@@ -539,6 +589,10 @@ function columns(patch: ThreadRowPatch): Record<string, unknown> {
     set.quarantined = JSON.stringify(patch.quarantined);
   }
   if (patch.sandbox !== undefined) set.sandbox = patch.sandbox;
+  if (patch.sandboxState !== undefined) set.sandbox_state = patch.sandboxState;
+  if (patch.activeSnapshotId !== undefined) {
+    set.active_snapshot_id = patch.activeSnapshotId;
+  }
   if (patch.workspaceReset !== undefined) {
     set.workspace_reset = patch.workspaceReset;
   }
@@ -746,6 +800,8 @@ export class MemoryThreadStore implements ThreadStore {
           sessionId: key,
           quarantined: [],
           sandbox: null,
+          sandboxState: 'none',
+          activeSnapshotId: null,
           workspaceReset: null,
           turns: 0,
           turn: null,
@@ -788,6 +844,8 @@ export class MemoryThreadStore implements ThreadStore {
       sessionId: key,
       quarantined: [],
       sandbox: null,
+      sandboxState: 'none',
+      activeSnapshotId: null,
       workspaceReset: null,
       turns: 0,
       turn: null,

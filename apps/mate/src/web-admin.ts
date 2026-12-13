@@ -32,6 +32,7 @@ import {
   type SandboxShape,
 } from './sandbox-shape.ts';
 import type { EditableSettings, RuntimeSettings } from './settings.ts';
+import type { SnapshotStats } from './snapshot-store.ts';
 import type { ThreadStore } from './thread-store.ts';
 import { utcDay } from './threads.ts';
 import type { TurnMeterSummary } from './turn-meter.ts';
@@ -104,6 +105,18 @@ export interface AdminOverview {
     readonly mirror: string | null;
     readonly spares: number;
     readonly meter: TurnMeterSummary | null;
+    readonly snapshots: {
+      readonly storageClass: string | null;
+      readonly homeSize: string;
+      readonly workspaceSize: string;
+      readonly s3Configured: boolean;
+      readonly s3Bucket: string | null;
+      readonly maxSuspendMinutes: number;
+      readonly retentionDays: number;
+      readonly maxSnapshotsPerThread: number;
+      readonly count: number;
+      readonly totalBytes: number;
+    };
   };
   readonly channels: {
     readonly web: {
@@ -187,6 +200,7 @@ export interface AdminControlDeps {
   };
   readonly setVoiceTranscripts: (enabled: boolean) => void;
   readonly meterSummary?: () => Promise<TurnMeterSummary | null>;
+  readonly snapshotStats?: () => Promise<SnapshotStats>;
 }
 
 function wrapCodexError(error: unknown): never {
@@ -283,6 +297,10 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     const meter = deps.meterSummary
       ? await deps.meterSummary().catch(() => null)
       : null;
+    const stats = deps.snapshotStats
+      ? await deps.snapshotStats().catch(() => ({ count: 0, totalBytes: 0 }))
+      : { count: 0, totalBytes: 0 };
+    const snapCfg = deps.config.sandbox.snapshots;
     return {
       providers: {
         codex:
@@ -317,6 +335,18 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         mirror: deps.config.sandbox.checkoutMirror,
         spares: deps.config.sandbox.spares,
         meter,
+        snapshots: {
+          storageClass: snapCfg?.storageClass ?? null,
+          homeSize: snapCfg?.homeSize ?? '2Gi',
+          workspaceSize: snapCfg?.workspaceSize ?? '10Gi',
+          s3Configured: Boolean(snapCfg?.s3),
+          s3Bucket: snapCfg?.s3?.bucket ?? null,
+          maxSuspendMinutes: snapCfg?.maxSuspendMinutes ?? 1440,
+          retentionDays: snapCfg?.retentionDays ?? 30,
+          maxSnapshotsPerThread: snapCfg?.maxSnapshotsPerThread ?? 10,
+          count: stats.count,
+          totalBytes: stats.totalBytes,
+        },
       },
       channels: {
         web: {

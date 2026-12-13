@@ -137,6 +137,26 @@ export interface NodeLabel {
   readonly value: string;
 }
 
+export interface SnapshotS3Config {
+  readonly endpoint: string;
+  readonly bucket: string;
+  readonly region: string;
+  readonly accessKeyId: string;
+  readonly secretAccessKey: string;
+}
+
+export interface SnapshotConfig {
+  readonly storageClass: string | null;
+  readonly homeSize: string;
+  readonly workspaceSize: string;
+  readonly suspendTimeoutMinutes: number;
+  readonly maxSuspendMinutes: number;
+  readonly retentionDays: number;
+  readonly maxSnapshotsPerThread: number;
+  readonly maxArchiveBytes: number;
+  readonly s3: SnapshotS3Config | null;
+}
+
 export interface SandboxConfig {
   readonly imageFile: string;
   readonly runtimeClasses: readonly string[];
@@ -156,6 +176,7 @@ export interface SandboxConfig {
   readonly labJump: string;
   readonly kthx: KthxConfig;
   readonly switchboard: SwitchboardConfig | null;
+  readonly snapshots?: SnapshotConfig;
 }
 
 export interface KthxConfig {
@@ -552,6 +573,60 @@ export function repoSlug(url: string): { owner: string; repo: string } | null {
   return owner && repo ? { owner, repo } : null;
 }
 
+const KUBE_STORAGE = /^\d+(Ki|Mi|Gi|Ti)$/;
+const DEFAULT_MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
+
+function kubeStorage(env: Env, key: string, fallback: string): string {
+  const value = text(env, key, fallback);
+  if (!KUBE_STORAGE.test(value)) {
+    throw new ConfigError(
+      `${key} must be a binary Kubernetes storage quantity such as 2Gi, got ${JSON.stringify(value)}`,
+    );
+  }
+  return value;
+}
+
+function readSnapshotS3Config(env: Env): SnapshotS3Config | null {
+  const endpoint = httpUrl(env, 'MATE_SNAPSHOT_S3_ENDPOINT');
+  const accessKeyId = env.MATE_SNAPSHOT_S3_ACCESS_KEY_ID?.trim() || null;
+  const secretAccessKey =
+    env.MATE_SNAPSHOT_S3_SECRET_ACCESS_KEY?.trim() || null;
+  if (!endpoint || !accessKeyId || !secretAccessKey) return null;
+  return {
+    endpoint: endpoint.replace(/\/+$/, ''),
+    bucket: text(env, 'MATE_SNAPSHOT_S3_BUCKET', 'crew-snapshots'),
+    region: text(env, 'MATE_SNAPSHOT_S3_REGION', 'garage'),
+    accessKeyId,
+    secretAccessKey,
+  };
+}
+
+export function readSnapshotConfig(env: Env): SnapshotConfig {
+  const storageClass = env.MATE_SANDBOX_STORAGE_CLASS?.trim() || null;
+  const maxArchiveMb = integer(
+    env,
+    'MATE_SNAPSHOT_MAX_ARCHIVE_MB',
+    DEFAULT_MAX_ARCHIVE_BYTES / (1024 * 1024),
+    1,
+  );
+  return {
+    storageClass,
+    homeSize: kubeStorage(env, 'MATE_SANDBOX_HOME_SIZE', '2Gi'),
+    workspaceSize: kubeStorage(env, 'MATE_SANDBOX_WORKSPACE_SIZE', '10Gi'),
+    suspendTimeoutMinutes: integer(env, 'MATE_SNAPSHOT_SUSPEND_MINUTES', 15, 0),
+    maxSuspendMinutes: integer(
+      env,
+      'MATE_SNAPSHOT_MAX_SUSPEND_MINUTES',
+      1440,
+      1,
+    ),
+    retentionDays: integer(env, 'MATE_SNAPSHOT_RETENTION_DAYS', 30, 1),
+    maxSnapshotsPerThread: integer(env, 'MATE_SNAPSHOT_MAX_PER_THREAD', 10, 1),
+    maxArchiveBytes: maxArchiveMb * 1024 * 1024,
+    s3: readSnapshotS3Config(env),
+  };
+}
+
 export function readSandboxConfig(env: Env): SandboxConfig {
   const turnTimeoutMs = integer(env, 'MATE_TURN_MINUTES', 45) * 60_000;
   if (turnTimeoutMs >= TTL_MS) {
@@ -598,6 +673,7 @@ export function readSandboxConfig(env: Env): SandboxConfig {
     labJump: hostName(env, 'MATE_SANDBOX_LAB_JUMP', 'capsule.lolwtf.ca'),
     kthx: kthx(env),
     switchboard: switchboard(env),
+    snapshots: readSnapshotConfig(env),
   };
 }
 

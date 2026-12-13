@@ -262,6 +262,30 @@ describe('the read-only sandbox account', () => {
     );
     expect(minting?.resourceNames).toContain(reader);
   });
+
+  test('only the mate pod may reach Garage S3 on port 3900; sandboxes never can', async () => {
+    const all = await policies();
+    const matePolicy = policyNamed(all, 'mate');
+    const mateRules = matePolicy.spec.egress as Json[];
+    const garageRule = mateRules.find((rule) =>
+      (rule.toPorts ?? []).some((to: Json) =>
+        (to.ports ?? []).some((p: Json) => p.port === '3900'),
+      ),
+    );
+    expect(garageRule).toBeDefined();
+    expect(garageRule?.toEntities).toEqual(['host', 'remote-node']);
+
+    for (const { policy } of all) {
+      if (policy.metadata.name === 'mate') continue;
+      for (const rule of (policy.spec.egress ?? []) as Json[]) {
+        for (const to of (rule.toPorts ?? []) as Json[]) {
+          for (const port of (to.ports ?? []) as Json[]) {
+            expect(port.port).not.toBe('3900');
+          }
+        }
+      }
+    }
+  });
 });
 
 describe("the operator's overrides", () => {

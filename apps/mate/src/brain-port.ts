@@ -48,6 +48,7 @@ export interface Brain {
   discard(session: BrainSession): Promise<void>;
   cancel(session: BrainSession): Promise<void>;
   release(ref: ThreadRef, reason: TeardownReason): Promise<void>;
+  releaseHarness?(ref: ThreadRef): Promise<void>;
   forget(ref: ThreadRef): Promise<void>;
   abandon(): Promise<void>;
 }

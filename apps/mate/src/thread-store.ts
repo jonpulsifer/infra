@@ -11,7 +11,7 @@ import type {
   GithubPolicy,
   SiteAccessPolicy,
 } from './github-policy.ts';
-import type { SandboxGoneReason } from './lease.ts';
+import type { SandboxGoneReason, SandboxState } from './lease.ts';
 import type { ThreadTopic } from './thread-topic.ts';
 
 export type ThreadRowState = 'open' | 'closed';
@@ -65,6 +65,8 @@ export interface ThreadRow {
   readonly sessionId: string;
   readonly quarantined: readonly string[];
   readonly sandbox: string | null;
+  readonly sandboxState?: SandboxState;
+  readonly activeSnapshotId?: string | null;
   readonly archived?: boolean;
   readonly workspaceReset: SandboxGoneReason | null;
   readonly turns: number;
@@ -88,6 +90,8 @@ export interface ThreadRowPatch {
   readonly sessionId?: string;
   readonly quarantined?: readonly string[];
   readonly sandbox?: string | null;
+  readonly sandboxState?: SandboxState;
+  readonly activeSnapshotId?: string | null;
   readonly archived?: boolean;
   readonly workspaceReset?: SandboxGoneReason | null;
   readonly turns?: number;

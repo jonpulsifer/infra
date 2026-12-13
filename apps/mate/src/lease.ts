@@ -17,6 +17,8 @@ import type { SandboxImage } from './sandbox-image.ts';
 import type { SandboxShape } from './sandbox-shape.ts';
 import type { KthxSitesClient } from './site-tools.ts';
 import type { Skill } from './skills.ts';
+import type { SnapshotObjectStore, SnapshotStore } from './snapshot-store.ts';
+import type { ThreadStore } from './thread-store.ts';
 import type { SandboxMeter } from './turn-meter.ts';
 
 export const WORKSPACE = '/workspace';
@@ -31,10 +33,14 @@ export type SandboxSource = 'fresh' | 'reused' | 'spare';
 
 export type MintStep =
   | 'reusing'
+  | 'resuming'
   | 'adopting'
+  | 'restoring'
   | 'refreshing'
   | 'creating'
   | 'booting';
+
+export type SandboxState = 'active' | 'suspended' | 'snapshotted' | 'none';
 
 export type OnMintStep = (step: MintStep) => void;
 
@@ -48,7 +54,8 @@ export type TeardownReason =
   | 'thread-deleted'
   | 'preempted'
   | 'inherited'
-  | 'finished';
+  | 'finished'
+  | 'suspended';
 
 export type SandboxGoneReason = TeardownReason | 'lost';
 
@@ -66,6 +73,7 @@ export type LeaseEvent =
 
 export interface ThreadExecutorHooks {
   onSandbox(name: string, pod?: string): void;
+  onSandboxSuspended?(name: string | null, snapshotId?: string | null): void;
   onSandboxGone(reason: SandboxGoneReason): void;
 }
 
@@ -107,6 +115,8 @@ export interface Executor {
     profile: Profile,
   ): ThreadExecutor;
   release(ref: ThreadRef, reason: TeardownReason): Promise<void>;
+  suspend?(ref: ThreadRef): Promise<'suspended' | 'snapshotted' | 'none'>;
+  deleteThreadSnapshots?(key: string): Promise<void>;
   ensureSpares(): Promise<void>;
   start(): Promise<readonly ThreadRef[]>;
   shutdown(): Promise<void>;
@@ -145,6 +155,9 @@ export interface KubeExecutorDeps {
   log: Log;
   clock?: Clock;
   metrics?: ExecutorInstruments;
+  snapshots?: SnapshotStore;
+  objects?: SnapshotObjectStore;
+  threadStore?: ThreadStore;
   githubApp?: TokenSource | null;
   kthxSites?: KthxSitesClient | null;
   kthxApiUrl?: string | null;
@@ -201,4 +214,9 @@ export interface ExecutorInstruments {
   githubTokenStamped(result: string): void;
   teardown(reason: TeardownReason): void;
   turnSandbox(source: TurnSandboxSource): void;
+  snapshotOp?(
+    op: 'capture' | 'restore' | 'delete' | 'suspend' | 'resume',
+    result: 'ok' | 'error',
+    bytes?: number,
+  ): void;
 }

@@ -59,11 +59,27 @@ export interface ExecRecord {
 
 type Daemon = Subprocess<'pipe', 'pipe', 'pipe'>;
 
+export interface ExecHandlerResult {
+  stdout?: Uint8Array | string;
+  stderr?: string;
+  ok?: boolean;
+}
+
+export type ExecHandler = (
+  command: string[],
+  stdin: Uint8Array,
+  pod: string,
+) => Promise<ExecHandlerResult> | ExecHandlerResult;
+
 interface SocketData {
   exec: ExecRecord;
   buffer: string;
   daemon: Daemon | null;
   old: boolean;
+  rawStdin: Uint8Array[];
+  rawStdinBytes: number;
+  expectedStdinBytes: number | null;
+  handled: boolean;
 }
 
 type Json = Record<string, unknown>;
@@ -182,6 +198,7 @@ export class FakeKube {
   commandFails: string | null = null;
   writeFails: string | null = null;
   tokenRequestFails: string | null = null;
+  execHandler: ExecHandler | null = null;
   readonly tokenRequests: {
     account: string;
     expirationSeconds: number;
@@ -209,6 +226,16 @@ export class FakeKube {
         open(ws) {
           if (ws.data.exec.command[0] === EXECUTOR_BINARY) {
             fake.startExecutor(ws);
+            return;
+          }
+          if (fake.execHandler) {
+            if (ws.data.expectedStdinBytes !== null) {
+              if (ws.data.expectedStdinBytes === 0) {
+                void fake.finishCustomExec(ws, new Uint8Array());
+              }
+              return;
+            }
+            void fake.finishCustomExec(ws, new Uint8Array());
             return;
           }
           const said =
@@ -715,6 +742,7 @@ export class FakeKube {
     const podTemplate = structuredClone(
       (template.spec as Json).podTemplate as Json,
     );
+    const volumeClaimTemplates = (template.spec as Json).volumeClaimTemplates;
     const sandbox: Json = {
       apiVersion: 'agents.x-k8s.io/v1beta1',
       kind: 'Sandbox',
@@ -724,7 +752,12 @@ export class FakeKube {
         labels: {},
         ownerReferences: [owner],
       },
-      spec: { podTemplate },
+      spec: {
+        podTemplate,
+        ...(volumeClaimTemplates
+          ? { volumeClaimTemplates: structuredClone(volumeClaimTemplates) }
+          : {}),
+      },
     };
     this.bump(sandbox);
     this.sandboxes.set(name, sandbox);
@@ -879,13 +912,39 @@ export class FakeKube {
         );
       }
       merge(sandbox, body);
-      this.bump(sandbox);
-      this.emit(this.sandboxWatchers, 'MODIFIED', sandbox);
-      const pod = this.pods.get(name);
-      if (pod) {
-        (pod.metadata as Json).labels = podLabels(sandbox, name);
-        this.bump(pod);
-        this.emit(this.podWatchers, 'MODIFIED', pod);
+      const mode = (sandbox.spec as Json | undefined)?.operatingMode;
+      if (mode === 'Suspended') {
+        this.killPod(name);
+        sandbox.status = {
+          ...((sandbox.status as Json | undefined) ?? {}),
+          conditions: [
+            {
+              type: 'Ready',
+              status: 'False',
+              reason: 'PodAbsent',
+              message: 'Sandbox is suspended',
+            },
+          ],
+        };
+      } else if (
+        mode === 'Running' &&
+        !this.pods.has(name) &&
+        this.readyOnCreate
+      ) {
+        this.markReady(name);
+      } else {
+        this.bump(sandbox);
+        this.emit(this.sandboxWatchers, 'MODIFIED', sandbox);
+        const pod = this.pods.get(name);
+        if (pod) {
+          (pod.metadata as Json).labels = podLabels(sandbox, name);
+          this.bump(pod);
+          this.emit(this.podWatchers, 'MODIFIED', pod);
+        }
+      }
+      if (mode === 'Suspended') {
+        this.bump(sandbox);
+        this.emit(this.sandboxWatchers, 'MODIFIED', sandbox);
       }
     }
     return Response.json(sandbox);
@@ -960,13 +1019,76 @@ export class FakeKube {
       return status(403, `pods "${pod}" is forbidden`, 'Forbidden');
     }
     this.execs.push(exec);
+    const expectedStdinBytes =
+      exec.command[3] === 'mate-restore' && exec.command[4] !== undefined
+        ? Number(exec.command[4])
+        : null;
     const upgraded = server.upgrade(request, {
-      data: { exec, buffer: '', daemon: null, old: false },
+      data: {
+        exec,
+        buffer: '',
+        daemon: null,
+        old: false,
+        rawStdin: [],
+        rawStdinBytes: 0,
+        expectedStdinBytes: Number.isFinite(expectedStdinBytes)
+          ? expectedStdinBytes
+          : null,
+        handled: false,
+      },
       headers: protocol ? { 'Sec-WebSocket-Protocol': protocol } : undefined,
     });
     return upgraded
       ? undefined
       : status(400, 'expected a websocket', 'BadRequest');
+  }
+
+  private async finishCustomExec(
+    ws: ServerWebSocket<SocketData>,
+    stdin: Uint8Array,
+  ): Promise<void> {
+    if (ws.data.handled) return;
+    ws.data.handled = true;
+    const handler = this.execHandler;
+    if (!handler) {
+      ws.send(frame(STATUS, JSON.stringify({ status: 'Success' })));
+      ws.close(1000, 'command completed');
+      return;
+    }
+    try {
+      const result = await handler(
+        ws.data.exec.command,
+        stdin,
+        ws.data.exec.pod,
+      );
+      if (result.stdout && result.stdout.length > 0) {
+        ws.send(frame(STDOUT, result.stdout));
+      }
+      if (result.stderr) {
+        ws.send(frame(STDERR, result.stderr));
+      }
+      ws.send(
+        frame(
+          STATUS,
+          JSON.stringify(
+            result.ok === false
+              ? { status: 'Failure', message: result.stderr || 'failed' }
+              : { status: 'Success' },
+          ),
+        ),
+      );
+    } catch (error) {
+      ws.send(
+        frame(
+          STATUS,
+          JSON.stringify({
+            status: 'Failure',
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        ),
+      );
+    }
+    ws.close(1000, 'command completed');
   }
 
   private onStdin(
@@ -977,6 +1099,29 @@ export class FakeKube {
       typeof message === 'string' ? encoder.encode(message) : message;
     if (bytes.length === 0 || bytes[0] !== STDIN) return;
     const payload = bytes.subarray(1);
+    if (
+      this.execHandler &&
+      ws.data.expectedStdinBytes !== null &&
+      !ws.data.handled
+    ) {
+      const chunk = new Uint8Array(payload);
+      ws.data.rawStdin.push(chunk);
+      ws.data.rawStdinBytes += chunk.byteLength;
+      if (ws.data.rawStdinBytes >= ws.data.expectedStdinBytes) {
+        const merged = new Uint8Array(ws.data.expectedStdinBytes);
+        let offset = 0;
+        for (const part of ws.data.rawStdin) {
+          const slice = part.subarray(
+            0,
+            Math.max(0, ws.data.expectedStdinBytes - offset),
+          );
+          merged.set(slice, offset);
+          offset += slice.byteLength;
+        }
+        void this.finishCustomExec(ws, merged);
+      }
+      return;
+    }
     const { daemon } = ws.data;
     if (daemon) {
       daemon.stdin.write(payload);

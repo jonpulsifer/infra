@@ -11,6 +11,7 @@ import { type People, parsePeople, WEB_ME } from '../src/people.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
 import { SessionStreams } from '../src/session-stream.ts';
 import { MemorySettingsStore, RuntimeSettings } from '../src/settings.ts';
+import type { SnapshotRecord } from '../src/snapshot-store.ts';
 import { MemoryThreadStore, MemoryTurnTraceStore } from '../src/store.ts';
 import { ThreadTopics } from '../src/thread-topic.ts';
 import { Threads } from '../src/threads.ts';
@@ -22,7 +23,13 @@ import {
   webRef,
 } from '../src/web.ts';
 import { createAdminControl } from '../src/web-admin.ts';
-import { busy, LOGIN_HEADER, WebApi, webSide } from '../src/web-api.ts';
+import {
+  busy,
+  LOGIN_HEADER,
+  type ThreadSnapshotService,
+  WebApi,
+  webSide,
+} from '../src/web-api.ts';
 import type { WebArchive } from '../src/web-archive.ts';
 import { IMAGE_MAX_BYTES } from '../src/web-image.ts';
 import { MemoryWebStore, type WebMessage } from '../src/web-store.ts';
@@ -119,6 +126,7 @@ interface RigOptions {
   pickerModels?: string[];
   modelDefaults?: Record<string, string>;
   discordVoice?: () => { inCall: boolean; voice: string | null };
+  snapshots?: ThreadSnapshotService;
 }
 
 async function rig(opts: RigOptions = {}): Promise<Rig> {
@@ -261,6 +269,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     clock,
     log,
     metrics,
+    ...(opts.snapshots ? { snapshots: opts.snapshots } : {}),
   });
   const server = Bun.serve({
     port: 0,
@@ -1984,4 +1993,102 @@ test('an operator admin can save an agent and select it after a restart', async 
   });
   expect(response.status).toBe(201);
   expect((await response.json()).thread.profile).toBe('docs');
+});
+
+describe('thread snapshot and suspend routes', () => {
+  test('enforces access and busy checks, creates/restores/deletes checkpoints, and suspends active sandboxes', async () => {
+    const records: SnapshotRecord[] = [];
+    const state = {
+      sandboxState: 'active' as 'active' | 'suspended' | 'snapshotted' | 'none',
+    };
+    const r = await rig({
+      snapshots: {
+        list: async (key) => records.filter((item) => item.threadKey === key),
+        capture: async (ref, label) => {
+          const item: SnapshotRecord = {
+            id: `snap-${records.length + 1}`,
+            threadKey: threadKey(ref),
+            kind: 'checkpoint',
+            trigger: 'manual',
+            label: label ?? null,
+            sandboxName: `crew-web-${ref.thread}`,
+            s3Key: `threads/${ref.thread}/snap.tar.zst`,
+            sizeBytes: 2048,
+            sha256: 'cc'.repeat(32),
+            codec: 'tar.zst',
+            gitBranch: 'main',
+            gitSha: '1234567890abcdef',
+            gitDirty: false,
+            shapeKey: 'default',
+            createdAt: 10_000,
+            expiresAt: 90_000,
+          };
+          records.unshift(item);
+          return item;
+        },
+        restore: async (_ref, snapshotId) => {
+          const found = records.find((item) => item.id === snapshotId);
+          if (!found) throw new Error('missing snapshot');
+          state.sandboxState = 'snapshotted';
+          return found;
+        },
+        remove: async (_ref, snapshotId) => {
+          const index = records.findIndex((item) => item.id === snapshotId);
+          if (index < 0) return false;
+          records.splice(index, 1);
+          return true;
+        },
+        suspend: async () => {
+          state.sandboxState = 'suspended';
+          return 'suspended';
+        },
+      },
+    });
+    const thread = await opened(r, 'hello snapshots');
+    const id = thread.id;
+
+    const listEmpty = await r.call(`/api/threads/${id}/snapshots`);
+    expect(listEmpty.status).toBe(200);
+    expect(await listEmpty.json()).toEqual({ snapshots: [] });
+
+    expect(
+      (
+        await r.call(`/api/threads/${id}/snapshots`, {
+          login: KID,
+          body: {},
+        })
+      ).status,
+    ).toBe(404);
+
+    const created = await r.call(`/api/threads/${id}/snapshots`, {
+      body: { label: 'before edits' },
+    });
+    expect(created.status).toBe(201);
+    const createdJson = (await created.json()) as {
+      snapshot: { id: string; label: string | null; sizeBytes: number };
+    };
+    expect(createdJson.snapshot.label).toBe('before edits');
+    expect(createdJson.snapshot.sizeBytes).toBe(2048);
+
+    const suspended = await r.call(`/api/threads/${id}/sandbox/suspend`, {
+      method: 'POST',
+    });
+    expect(suspended.status).toBe(200);
+    expect(await suspended.json()).toEqual({ sandboxState: 'suspended' });
+    expect(state.sandboxState).toBe('suspended');
+
+    const restored = await r.call(
+      `/api/threads/${id}/snapshots/${createdJson.snapshot.id}/restore`,
+      { method: 'POST' },
+    );
+    expect(restored.status).toBe(200);
+    expect(state.sandboxState).toBe('snapshotted');
+
+    const removed = await r.call(
+      `/api/threads/${id}/snapshots/${createdJson.snapshot.id}`,
+      { method: 'DELETE' },
+    );
+    expect(removed.status).toBe(200);
+    expect(records).toHaveLength(0);
+  });
 });

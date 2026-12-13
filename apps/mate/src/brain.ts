@@ -57,6 +57,7 @@ import type { PersonalInstructions } from './instructions.ts';
 import type {
   Executor,
   SandboxGoneReason,
+  SandboxState,
   TeardownReason,
   ThreadExecutor,
   ThreadExecutorHooks,
@@ -159,7 +160,13 @@ export interface PiBrainDeps {
   personLogin?: (person: string) => string | undefined;
   onArtifact?: (ref: ThreadRef, payload: ArtifactEventPayload) => void;
   onImage?: (ref: ThreadRef, image: WebImage) => Promise<void>;
-  onSandbox?: (key: string, name: string | null, pod?: string) => void;
+  onSandbox?: (
+    key: string,
+    name: string | null,
+    pod?: string,
+    state?: SandboxState,
+    activeSnapshotId?: string | null,
+  ) => void;
   log: Log;
   clock?: Clock;
   metrics?: Instruments;
@@ -691,6 +698,24 @@ export class PiBrain implements Brain {
     );
   }
 
+  async releaseHarness(ref: ThreadRef): Promise<void> {
+    const key = threadKey(ref);
+    await this.withKey(key, async () => {
+      const tb = this.threads.get(key);
+      if (!tb) return;
+      this.threads.delete(key);
+      await this.within(
+        tb.harness.close(CTX).catch(() => {}),
+        this.timeouts.harnessClose,
+      );
+    }).catch((error) =>
+      this.deps.log.warn('releaseHarness failed', {
+        key,
+        error: plain(error),
+      }),
+    );
+  }
+
   async forget(ref: ThreadRef): Promise<void> {
     const { store, sessions, log } = this.deps;
     const key = threadKey(ref);
@@ -713,6 +738,12 @@ export class PiBrain implements Brain {
           }),
         );
       }
+      await this.deps.executor.deleteThreadSnapshots?.(key).catch((error) =>
+        log.warn('thread snapshots could not be deleted', {
+          key,
+          error: plain(error),
+        }),
+      );
     }).catch((error) =>
       log.warn('forget failed', { key, error: plain(error) }),
     );
@@ -755,6 +786,9 @@ export class PiBrain implements Brain {
         for (const id of new Set([deleted.sessionId, ...deleted.quarantined])) {
           await sessions.delete(id);
         }
+        await this.deps.executor
+          .deleteThreadSnapshots?.(row.key)
+          .catch(() => {});
         log.info('retention deleted a thread', {
           key: row.key,
           sessions: 1 + deleted.quarantined.length,
@@ -1616,19 +1650,73 @@ export class PiBrain implements Brain {
         const tb = this.threads.get(key);
         if (tb) {
           tb.workspaceReset = null;
-          tb.row = { ...tb.row, sandbox: name, workspaceReset: null };
+          tb.row = {
+            ...tb.row,
+            sandbox: name,
+            sandboxState: 'active',
+            activeSnapshotId: null,
+            workspaceReset: null,
+          };
         }
-        this.write(key, { sandbox: name, workspaceReset: null });
-        this.deps.onSandbox?.(key, name, pod);
+        this.write(key, {
+          sandbox: name,
+          sandboxState: 'active',
+          activeSnapshotId: null,
+          workspaceReset: null,
+        });
+        this.deps.onSandbox?.(key, name, pod, 'active', null);
+      },
+      onSandboxSuspended: (name, snapshotId) => {
+        const sandboxState: SandboxState = name
+          ? 'suspended'
+          : snapshotId
+            ? 'snapshotted'
+            : 'none';
+        const activeSnapshotId = name ? null : (snapshotId ?? null);
+        const tb = this.threads.get(key);
+        if (tb) {
+          tb.workspaceReset = null;
+          tb.row = {
+            ...tb.row,
+            sandbox: name,
+            sandboxState,
+            activeSnapshotId,
+            workspaceReset: null,
+          };
+        }
+        this.write(key, {
+          sandbox: name,
+          sandboxState,
+          activeSnapshotId,
+          workspaceReset: null,
+        });
+        this.deps.onSandbox?.(
+          key,
+          name,
+          undefined,
+          sandboxState,
+          activeSnapshotId,
+        );
       },
       onSandboxGone: (reason) => {
         const tb = this.threads.get(key);
         if (tb) {
           tb.workspaceReset = reason;
-          tb.row = { ...tb.row, sandbox: null, workspaceReset: reason };
+          tb.row = {
+            ...tb.row,
+            sandbox: null,
+            sandboxState: 'none',
+            activeSnapshotId: null,
+            workspaceReset: reason,
+          };
         }
-        this.write(key, { sandbox: null, workspaceReset: reason });
-        this.deps.onSandbox?.(key, null);
+        this.write(key, {
+          sandbox: null,
+          sandboxState: 'none',
+          activeSnapshotId: null,
+          workspaceReset: reason,
+        });
+        this.deps.onSandbox?.(key, null, undefined, 'none', null);
       },
     };
   }

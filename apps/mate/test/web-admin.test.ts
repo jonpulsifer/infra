@@ -904,4 +904,30 @@ describe('web admin API', () => {
       ],
     });
   });
+
+  test('includes snapshot storage and persistence stats in admin overview', async () => {
+    const { call } = await mount();
+    const res = await call('/api/admin/overview');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      sandboxes: {
+        snapshots: {
+          storageClass: string | null;
+          homeSize: string;
+          workspaceSize: string;
+          s3Configured: boolean;
+          count: number;
+          totalBytes: number;
+        };
+      };
+    };
+    expect(body.sandboxes.snapshots).toMatchObject({
+      storageClass: null,
+      homeSize: '2Gi',
+      workspaceSize: '10Gi',
+      s3Configured: false,
+      count: 0,
+      totalBytes: 0,
+    });
+  });
 });

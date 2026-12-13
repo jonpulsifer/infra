@@ -3,7 +3,12 @@ import { z } from 'zod';
 import { AgentDefinitionSchema } from './agents.ts';
 import { AutomationInput, type Automations } from './automations.ts';
 import type { McpBridge } from './brain-inputs.ts';
-import type { Channel, ChannelListener, Inbound } from './channel.ts';
+import type {
+  Channel,
+  ChannelListener,
+  Inbound,
+  ThreadRef,
+} from './channel.ts';
 import { threadKey } from './channel.ts';
 import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
@@ -11,6 +16,7 @@ import type { WebConfig, WebVoiceConfig } from './config.ts';
 import { DISCORD_WEB_REPLY_MAX } from './discord.ts';
 import { isDiscordCall } from './discord-call.ts';
 import { INSTRUCTIONS_MAX, type PersonalInstructions } from './instructions.ts';
+import type { SandboxState } from './lease.ts';
 import type { LeetifyClient } from './leetify.ts';
 import {
   isDefaultSuperAdmin,
@@ -30,7 +36,7 @@ import {
   profileTag,
 } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
-import type { SandboxInventoryItem } from './sandboxes.ts';
+import { type SandboxInventoryItem, SnapshotError } from './sandboxes.ts';
 import { normalizeThreadKey, type SessionStreams } from './session-stream.ts';
 import { EditableSettingsSchema } from './settings.ts';
 import type {
@@ -40,6 +46,7 @@ import type {
   ThreadArtifact,
 } from './site-tools.ts';
 import { escapeSlack, SLACK_WEB_REPLY_MAX } from './slack.ts';
+import type { SnapshotRecord } from './snapshot-store.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import { MemoryMemberStore } from './store.ts';
 import type {
@@ -83,6 +90,14 @@ const BODY_MAX = 8 * 1024 * 1024;
 const IDLE_TIMEOUT_S = 60;
 const BINARY_TYPE =
   /^(image|audio|video|font)\/|^application\/(octet-stream|pdf|zip|gzip|x-tar|x-7z-compressed)$/;
+
+export interface ThreadSnapshotService {
+  list(threadKey: string): Promise<SnapshotRecord[]>;
+  capture(ref: ThreadRef, label?: string | null): Promise<SnapshotRecord>;
+  restore(ref: ThreadRef, snapshotId: string): Promise<SnapshotRecord>;
+  remove(ref: ThreadRef, snapshotId: string): Promise<boolean>;
+  suspend(ref: ThreadRef): Promise<'suspended' | 'snapshotted' | 'none'>;
+}
 
 export interface WebThreads {
   add(channel: Channel): Promise<void>;
@@ -131,6 +146,7 @@ export interface WebCore {
   readonly streams?: SessionStreams;
   readonly traces?: TurnTraceStore;
   readonly limits?: () => SessionLimitsSettings;
+  readonly snapshots?: ThreadSnapshotService | null;
 }
 
 export interface WebApiDeps extends WebCore {
@@ -166,6 +182,8 @@ export type ThreadView = {
   automationId?: string;
   model?: string | null;
   sandbox?: string | null;
+  sandboxState?: SandboxState;
+  activeSnapshotId?: string | null;
   workerMetricsUrl?: string | null;
   state: 'idle' | 'queued' | 'running' | 'closed';
   turns?: number;
@@ -380,7 +398,16 @@ const THREAD_MEMBERS_PATH = /^\/api\/threads\/([^/]+)\/members$/;
 const THREAD_MEMBER_PATH = /^\/api\/threads\/([^/]+)\/members\/([^/]+)$/;
 const THREAD_ARTIFACTS_PATH = /^\/api\/threads\/([^/]+)\/artifacts$/;
 const THREAD_ARTIFACT_PATH = /^\/api\/threads\/([^/]+)\/artifacts\/([^/]+)$/;
+const THREAD_SNAPSHOTS_PATH = /^\/api\/threads\/([^/]+)\/snapshots$/;
+const THREAD_SNAPSHOT_RESTORE_PATH =
+  /^\/api\/threads\/([^/]+)\/snapshots\/([^/]+)\/restore$/;
+const THREAD_SNAPSHOT_PATH = /^\/api\/threads\/([^/]+)\/snapshots\/([^/]+)$/;
+const THREAD_SANDBOX_SUSPEND_PATH =
+  /^\/api\/threads\/([^/]+)\/sandbox\/suspend$/;
 const SLACK_ARCHIVE_KEY = /^slack:[A-Z0-9]+:\d+\.\d+$/;
+const SnapshotCreateBody = z.strictObject({
+  label: z.string().trim().max(120).nullable().optional(),
+});
 
 interface ThreadAccess {
   readonly row: ThreadRow;
@@ -501,6 +528,135 @@ export class WebApi {
         return json({
           artifacts: artifacts.map((item) => this.artifactView(item)),
         });
+      }
+      const threadSnapshots = THREAD_SNAPSHOTS_PATH.exec(pathname);
+      if (threadSnapshots) {
+        const [, encoded = ''] = threadSnapshots;
+        const id = decodeSegment(encoded);
+        if (id === null) return failed(404, 'no such thread');
+        const access = await this.resolveAccess(who, id);
+        if (access.isCall) return failed(404, 'no such thread');
+        const service = this.deps.snapshots;
+        if (!service) return failed(503, 'snapshots are unavailable');
+        if (method === 'GET') {
+          const items = await service.list(access.row.key);
+          return json({
+            snapshots: items.map((item) => this.snapshotView(item)),
+          });
+        }
+        if (method === 'POST') {
+          if (!access.canDrive) {
+            return failed(403, 'viewer access cannot create snapshots');
+          }
+          if (busy(this.deps.threads, access.row.key)) {
+            return failed(409, 'cannot snapshot while a turn is running');
+          }
+          const rawText = await request.text();
+          let label: string | null = null;
+          if (rawText.trim()) {
+            let parsedRaw: unknown;
+            try {
+              parsedRaw = JSON.parse(rawText);
+            } catch {
+              return failed(400, 'the body is not JSON');
+            }
+            const parsed = SnapshotCreateBody.safeParse(parsedRaw);
+            if (!parsed.success) {
+              const issue = parsed.error.issues[0];
+              return failed(
+                400,
+                `${issue?.path.join('.') || 'the body'}: ${issue?.message ?? 'is invalid'}`,
+              );
+            }
+            label = parsed.data.label ?? null;
+          }
+          const created = await service.capture(access.row.ref, label);
+          const view = this.snapshotView(created);
+          (this.deps.streams ?? this.deps.channel.streams).snapshotEvent(
+            access.row.key,
+            { action: 'created', snapshot: view },
+          );
+          return json({ snapshot: view }, 201);
+        }
+      }
+      const threadSnapshotRestore = THREAD_SNAPSHOT_RESTORE_PATH.exec(pathname);
+      if (threadSnapshotRestore && method === 'POST') {
+        const [, encodedThread = '', encodedSnap = ''] = threadSnapshotRestore;
+        const id = decodeSegment(encodedThread);
+        const sid = decodeSegment(encodedSnap);
+        if (id === null || sid === null) {
+          return failed(404, 'no such snapshot');
+        }
+        const access = await this.resolveAccess(who, id);
+        if (access.isCall) return failed(404, 'no such snapshot');
+        if (!access.canDrive) {
+          return failed(403, 'viewer access cannot restore snapshots');
+        }
+        if (busy(this.deps.threads, access.row.key)) {
+          return failed(409, 'cannot restore while a turn is running');
+        }
+        const service = this.deps.snapshots;
+        if (!service) return failed(503, 'snapshots are unavailable');
+        const restored = await service.restore(access.row.ref, sid);
+        const view = this.snapshotView(restored);
+        (this.deps.streams ?? this.deps.channel.streams).snapshotEvent(
+          access.row.key,
+          { action: 'restored', snapshot: view },
+        );
+        const refreshed = (await this.deps.rows.get(access.row.key)) ?? {
+          ...access.row,
+          sandbox: null,
+          sandboxState: 'snapshotted' as const,
+          activeSnapshotId: restored.id,
+        };
+        return json({
+          snapshot: view,
+          thread: this.view(refreshed, '', false, {
+            role: access.role,
+            canDrive: access.canDrive,
+          }),
+        });
+      }
+      const threadSnapshot = THREAD_SNAPSHOT_PATH.exec(pathname);
+      if (threadSnapshot && method === 'DELETE') {
+        const [, encodedThread = '', encodedSnap = ''] = threadSnapshot;
+        const id = decodeSegment(encodedThread);
+        const sid = decodeSegment(encodedSnap);
+        if (id === null || sid === null) {
+          return failed(404, 'no such snapshot');
+        }
+        const access = await this.resolveAccess(who, id);
+        if (access.isCall) return failed(404, 'no such snapshot');
+        if (!access.canDrive) {
+          return failed(403, 'viewer access cannot delete snapshots');
+        }
+        const service = this.deps.snapshots;
+        if (!service) return failed(503, 'snapshots are unavailable');
+        const removed = await service.remove(access.row.ref, sid);
+        if (!removed) return failed(404, 'no such snapshot');
+        (this.deps.streams ?? this.deps.channel.streams).snapshotEvent(
+          access.row.key,
+          { action: 'deleted', snapshotId: sid },
+        );
+        return json({ ok: true });
+      }
+      const threadSuspend = THREAD_SANDBOX_SUSPEND_PATH.exec(pathname);
+      if (threadSuspend && method === 'POST') {
+        const [, encoded = ''] = threadSuspend;
+        const id = decodeSegment(encoded);
+        if (id === null) return failed(404, 'no such thread');
+        const access = await this.resolveAccess(who, id);
+        if (access.isCall) return failed(404, 'no such thread');
+        if (!access.canDrive) {
+          return failed(403, 'viewer access cannot suspend workers');
+        }
+        if (busy(this.deps.threads, access.row.key)) {
+          return failed(409, 'cannot suspend while a turn is running');
+        }
+        const service = this.deps.snapshots;
+        if (!service) return failed(503, 'snapshots are unavailable');
+        const sandboxState = await service.suspend(access.row.ref);
+        return json({ sandboxState });
       }
       const threadArtifact = THREAD_ARTIFACT_PATH.exec(pathname);
       if (threadArtifact) {
@@ -626,7 +782,11 @@ export class WebApi {
       }
       return failed(404, 'no such route');
     } catch (error) {
-      if (error instanceof Refusal || error instanceof AdminError) {
+      if (
+        error instanceof Refusal ||
+        error instanceof AdminError ||
+        error instanceof SnapshotError
+      ) {
         return failed(error.status, error.message);
       }
       this.deps.log.warn('a web request failed', {
@@ -1185,6 +1345,14 @@ export class WebApi {
     const callPeers = this.deps.webCalls?.peersFor(row.ref.thread) ?? [];
     const streams = this.deps.streams ?? this.deps.channel.streams;
     const sandbox = streams.sandboxOf(row.key, row.sandbox ?? null);
+    const sandboxState = streams.sandboxStateOf(
+      row.key,
+      row.sandboxState ?? (sandbox ? 'active' : 'none'),
+    );
+    const activeSnapshotId = streams.activeSnapshotOf(
+      row.key,
+      row.activeSnapshotId ?? null,
+    );
     return {
       id: row.ref.thread,
       title:
@@ -1201,6 +1369,8 @@ export class WebApi {
       ...(sandbox
         ? { sandbox, workerMetricsUrl: streams.workerMetricsOf(row.key) }
         : {}),
+      sandboxState,
+      ...(activeSnapshotId ? { activeSnapshotId } : {}),
       state: viewState(this.deps.threads.stateOf(row.key), row),
       turns: row.turns,
       updatedAt: new Date(row.updatedAt).toISOString(),
@@ -1882,6 +2052,28 @@ export class WebApi {
     };
   }
 
+  private snapshotView(snapshot: SnapshotRecord) {
+    return {
+      id: snapshot.id,
+      threadKey: snapshot.threadKey,
+      kind: snapshot.kind,
+      trigger: snapshot.trigger,
+      label: snapshot.label,
+      sandboxName: snapshot.sandboxName,
+      sizeBytes: snapshot.sizeBytes,
+      sha256: snapshot.sha256,
+      codec: snapshot.codec,
+      gitBranch: snapshot.gitBranch,
+      gitSha: snapshot.gitSha,
+      gitDirty: snapshot.gitDirty,
+      shapeKey: snapshot.shapeKey,
+      createdAt: new Date(snapshot.createdAt).toISOString(),
+      expiresAt: snapshot.expiresAt
+        ? new Date(snapshot.expiresAt).toISOString()
+        : null,
+    };
+  }
+
   private async patchArtifact(
     person: PersonEntry,
     row: ThreadRow,
@@ -2075,13 +2267,27 @@ export class WebApi {
         }
         const isBusy = busy(this.deps.threads, row.key);
         const sandbox = streams.sandboxOf(row.key, row.sandbox ?? null);
-        const stateData = sandbox
-          ? {
-              busy: isBusy,
-              sandbox,
-              workerMetricsUrl: streams.workerMetricsOf(row.key),
-            }
-          : { busy: isBusy };
+        const sandboxState = streams.sandboxStateOf(
+          row.key,
+          row.sandboxState ?? (sandbox ? 'active' : 'none'),
+        );
+        const activeSnapshotId = streams.activeSnapshotOf(
+          row.key,
+          row.activeSnapshotId ?? null,
+        );
+        const stateData = {
+          busy: isBusy,
+          ...(sandbox
+            ? {
+                sandbox,
+                workerMetricsUrl: streams.workerMetricsOf(row.key),
+              }
+            : {}),
+          ...(sandboxState === 'suspended' || sandboxState === 'snapshotted'
+            ? { sandboxState }
+            : {}),
+          ...(activeSnapshotId ? { activeSnapshotId } : {}),
+        };
         write(`event: state\ndata: ${JSON.stringify(stateData)}\n\n`);
         if (header === null) {
           const snap = streams.snapshot(row.key);
