@@ -391,7 +391,7 @@ export const datastores = pgTable(
     detail: text('detail'),
     connectionRef: text('connection_ref'),
     serverName: text('server_name'),
-    requestedStorageGiB: integer('requested_storage_gib'),
+    requestedStorageGiB: bigint('requested_storage_gib', { mode: 'number' }),
     permittedNamespace: text('permitted_namespace'),
     permittedAt: timestamp('permitted_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true })

@@ -13,6 +13,7 @@ import type {
   DatastoreVesselOption,
 } from '../../../commands/views.ts';
 import { DATASTORE_VARIABLE } from '../../../domain/desired-state.ts';
+import { DATASTORE_NAME_LIMIT, isLabel } from '../../../domain/naming.ts';
 import { AppIcon } from '../../components/identity.tsx';
 import { SettingSelect } from '../../components/setting-select.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -75,8 +76,14 @@ export function NewDatastore({
   const vessel = vessels.find((row) => row.vesselId === vesselId);
   const engines = vessel?.engines ?? [];
   const engine = engines.includes(chosen) ? chosen : engines[0];
+  const nameIssue =
+    name.trim() &&
+    (!isLabel(name.trim()) || name.trim().length > DATASTORE_NAME_LIMIT)
+      ? `Use up to ${DATASTORE_NAME_LIMIT} lowercase letters, digits or interior hyphens.`
+      : null;
   async function save() {
-    if (!engine || !vessel || !name.trim() || saving) return;
+    if (!engine || !vessel || !name.trim() || nameIssue !== null || saving)
+      return;
     setSaving(true);
     setError('');
     try {
@@ -143,6 +150,7 @@ export function NewDatastore({
         >
           <Field
             name="datastore-name"
+            issue={nameIssue}
             label="Name"
             value={name}
             onChange={(event) => setName(event.target.value)}
@@ -208,7 +216,10 @@ export function NewDatastore({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={!engine || !name.trim() || saving}>
+            <Button
+              type="submit"
+              disabled={!engine || !name.trim() || nameIssue !== null || saving}
+            >
               {saving ? 'Creating…' : 'Create datastore'}
             </Button>
           </DialogFooter>
@@ -439,7 +450,7 @@ export function DatastoreInspector({
         </Button>
         {actions &&
           store.appId === null &&
-          (external || store.provisioned) &&
+          (external || store.provisioned || store.phase === 'FAILED') &&
           (confirm === 'destroy' ? (
             <div className="space-y-3 rounded-xl border border-destructive/40 p-3">
               <p className="text-[13px]">

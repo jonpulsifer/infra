@@ -1,6 +1,8 @@
 import type { TargetAdapter } from '../config/manifest.schema.ts';
 import type { ComponentKind, Hostname, Reach } from './desired-state.ts';
 
+export const DATASTORE_NAME_LIMIT = 50;
+
 const LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 export function isLabel(value: string): boolean {

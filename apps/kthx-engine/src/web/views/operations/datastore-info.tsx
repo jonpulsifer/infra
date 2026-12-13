@@ -141,8 +141,14 @@ export function Attachment({
           onClick={() => onNavigate(`/apps/${store.appId}`)}
         >
           <AppIcon name={store.attachedTo ?? store.appId} className="size-6" />
-          <span className="truncate font-medium">
+          <span className="truncate text-left font-medium">
             {store.attachedTo ?? store.appId}
+            <span
+              className="block truncate text-left font-mono text-[11px] font-normal text-muted-foreground"
+              title={store.appId}
+            >
+              {store.appId.slice(0, 8)}
+            </span>
           </span>
           <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-brand">
             Open app <ArrowUpRight aria-hidden="true" className="size-3.5" />

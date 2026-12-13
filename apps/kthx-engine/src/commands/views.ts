@@ -254,8 +254,8 @@ export interface DatastoreView {
 }
 
 export interface DatastoreListItem {
-  readonly requestedStorageGiB?: number | null;
-  readonly clusterLocal?: boolean;
+  readonly requestedStorageGiB: number | null;
+  readonly clusterLocal: boolean;
   readonly id: string;
   readonly name: string;
   readonly engine: 'postgres' | 'valkey';

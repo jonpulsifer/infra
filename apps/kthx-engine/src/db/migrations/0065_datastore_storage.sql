@@ -1,1 +1,1 @@
-ALTER TABLE "datastores" ADD COLUMN "requested_storage_gib" integer;
+ALTER TABLE "datastores" ADD COLUMN "requested_storage_gib" bigint;

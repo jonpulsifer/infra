@@ -814,6 +814,8 @@ describe('the App workspace', () => {
   describe('the Datastore ledger attaches, with the App named (§11)', () => {
     const store = {
       id: 'datastore-cache',
+      requestedStorageGiB: null,
+      clusterLocal: true,
       name: 'cache',
       engine: 'valkey',
       provenance: 'managed',

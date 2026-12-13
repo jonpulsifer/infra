@@ -1,12 +1,19 @@
 import { expect, test } from 'bun:test';
+import { act, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type {
   AppListItem,
   DatastoreListItem,
 } from '../../src/commands/views.ts';
-import { attachmentOptions } from '../../src/web/views/operations/datastore-actions.tsx';
+import { Sheet } from '../../src/web/ui/sheet.tsx';
+import {
+  attachmentOptions,
+  DatastoreInspector,
+} from '../../src/web/views/operations/datastore-actions.tsx';
 import { DatastoreDetail } from '../../src/web/views/operations/datastore-detail.tsx';
 import { DatastoreLedger } from '../../src/web/views/operations/datastores.tsx';
+import { type FakeNode, installDomShim } from '../harness/dom.ts';
 
 const store: DatastoreListItem = {
   id: 'store',
@@ -120,4 +127,126 @@ test('detail distinguishes legacy and external storage and never guesses a capac
   expect(external).toContain('External');
   expect(external).toContain('REDIS_URL');
   expect(external).not.toContain('DATABASE_URL');
+});
+
+function nodes(node: FakeNode): FakeNode[] {
+  return [node, ...node.childNodes.flatMap(nodes)];
+}
+function props(node: FakeNode) {
+  const key = Object.keys(node).find((k) => k.startsWith('__reactProps$'))!;
+  return Reflect.get(node, key) as {
+    onClick(): void;
+    onChange(event: unknown): void;
+    disabled: boolean;
+  };
+}
+async function mounted(
+  view: ReactNode,
+  check: (node: FakeNode) => Promise<void>,
+) {
+  const dom = installDomShim();
+  const container = dom.document.createElement('div');
+  const root = createRoot(container as unknown as Element);
+  try {
+    await act(async () => root.render(view));
+    await check(container);
+  } finally {
+    await act(async () => root.unmount());
+    dom.restore();
+  }
+}
+function button(node: FakeNode, text: string) {
+  return nodes(node).find(
+    (n) => n.tagName === 'BUTTON' && n.textContent.includes(text),
+  )!;
+}
+function change(node: FakeNode, value: string) {
+  act(() =>
+    props(nodes(node).find((n) => n.tagName === 'INPUT')!).onChange({
+      target: { value },
+    }),
+  );
+}
+
+test('combines attachment and search filters and clears both from an empty result', async () => {
+  const ok = async () => ({ ok: true }) as const;
+  await mounted(
+    <DatastoreLedger
+      datastores={[store, attached]}
+      vessels={[]}
+      apps={apps}
+      onNavigate={() => {}}
+      onCreate={ok}
+      onAttach={ok}
+      onDetach={ok}
+      onDestroy={ok}
+    />,
+    async (node) => {
+      act(() => props(button(node, 'Available')).onClick());
+      expect(node.textContent).toContain('primary');
+      expect(node.textContent).not.toContain('orders');
+      change(node, 'BEACON');
+      expect(node.textContent).toContain('No matching datastores');
+      act(() => props(button(node, 'Clear filters')).onClick());
+      expect(node.textContent).toContain('primary');
+      expect(node.textContent).toContain('orders');
+      change(node, 'beacon');
+      expect(node.textContent).not.toContain('primary');
+      expect(node.textContent).toContain('orders');
+    },
+  );
+});
+
+function inspect(row: DatastoreListItem, calls: string[]) {
+  const reject = async (id: string) => {
+    calls.push(id);
+    return { ok: false, message: 'Request refused' } as const;
+  };
+  return (
+    <Sheet>
+      <DatastoreInspector
+        store={row}
+        stores={[row]}
+        apps={[]}
+        actions={{ onAttach: reject, onDestroy: reject, onDetach: reject }}
+        onNavigate={(path) => calls.push(path)}
+        busy={false}
+        setBusy={() => {}}
+        onDone={() => calls.push('closed')}
+      />
+    </Sheet>
+  );
+}
+test('detach requires confirmation, opens the exact app and keeps a refusal visible', async () => {
+  const calls: string[] = [];
+  await mounted(inspect(attached, calls), async (node) => {
+    act(() => props(button(node, 'Open app')).onClick());
+    expect(calls).toEqual(['/apps/local']);
+    expect(button(node, 'Destroy datastore')).toBeUndefined();
+    act(() => props(button(node, 'Detach app')).onClick());
+    expect(calls).toHaveLength(1);
+    await act(async () => props(button(node, 'Confirm detach')).onClick());
+    expect(calls).toEqual(['/apps/local', 'second']);
+    expect(node.textContent).toContain('Request refused');
+  });
+});
+test('destruction requires an exact name and cancelling clears the confirmation', async () => {
+  const calls: string[] = [];
+  await mounted(inspect(store, calls), async (node) => {
+    expect(node.textContent).toContain('No eligible apps');
+    act(() => props(button(node, 'Destroy datastore')).onClick());
+    const confirm = () => props(button(node, 'Confirm destruction'));
+    change(node, 'other');
+    expect(confirm().disabled).toBeTrue();
+    change(node, store.name);
+    expect(confirm().disabled).toBeFalse();
+    act(() => props(button(node, 'Cancel')).onClick());
+    act(() => props(button(node, 'Destroy datastore')).onClick());
+    expect(confirm().disabled).toBeTrue();
+    expect(calls).toHaveLength(0);
+    change(node, store.name);
+    await act(async () => confirm().onClick());
+    expect(calls).toEqual([store.id]);
+    expect(node.textContent).toContain('Request refused');
+  });
 });
