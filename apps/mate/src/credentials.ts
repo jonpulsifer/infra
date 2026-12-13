@@ -1,12 +1,11 @@
 import type { CredRequest, CredResponse } from '@repo/mate-hands/protocol';
 import type { AgentWorkspace } from './agents.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
-import type { SandboxConfig } from './config.ts';
+import { repoSlug, type SandboxConfig } from './config.ts';
 import { type ExecutorClient, HARNESS_CONTAINER } from './executor.ts';
 import type { ExecutorTarget } from './executor-env.ts';
 import {
   emptyGithubPolicy,
-  GITHUB_PRESET_PERMISSIONS,
   type GithubPolicy,
   resolveRepoTokenRequest,
 } from './github-policy.ts';
@@ -329,35 +328,32 @@ export class TurnCredentials {
         })),
       };
     }
-    const app = this.creds.deps.githubApp;
-    const checkoutSlug = this.creds.deps.config.checkoutRepo
-      ? /github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(
-          this.creds.deps.config.checkoutRepo.trim(),
-        )
-      : null;
-    if (!app || !this.grants.github || !checkoutSlug) {
+    const repo = this.githubCheckoutRepo();
+    if (!this.creds.deps.githubApp || !this.grants.github || !repo) {
       return emptyGithubPolicy();
     }
-    const repo = `${checkoutSlug[1]}/${checkoutSlug[2]}`.toLowerCase();
-    const actionsWrite =
-      this.creds.deps.config.githubOperatorActionsWrite &&
-      this.profile?.id === DEFAULT_PROFILE &&
-      this.profile.mode === 'interactive';
     return {
       mode: 'selected',
-      repos: [
-        actionsWrite
-          ? {
-              repo,
-              preset: 'custom',
-              permissions: {
-                ...GITHUB_PRESET_PERMISSIONS.contribute,
-                actions: 'write',
-              },
-            }
-          : { repo, preset: 'contribute' },
-      ],
+      repos: [{ repo, preset: 'contribute' }],
     };
+  }
+
+  private githubCheckoutRepo(): string | null {
+    const slug = repoSlug(this.creds.deps.config.checkoutRepo);
+    return slug ? `${slug.owner}/${slug.repo}`.toLowerCase() : null;
+  }
+
+  private operatorActionsWrite(repo: string): boolean {
+    const { profile, turnContext } = this;
+    return (
+      this.creds.deps.config.githubOperatorActionsWrite === true &&
+      profile?.id === DEFAULT_PROFILE &&
+      profile.mode === 'interactive' &&
+      (!profile.githubPolicy || profile.githubPolicyIsDefault === true) &&
+      (!turnContext?.githubPolicy ||
+        turnContext.githubPolicy === profile.githubPolicy) &&
+      repo === this.githubCheckoutRepo()
+    );
   }
 
   private async handleBrokerRequest(req: CredRequest): Promise<CredResponse> {
@@ -397,10 +393,12 @@ export class TurnCredentials {
       let token: string;
       let expiresAtMs: number | undefined;
       if (app.scopedToken) {
-        const minted = await app.scopedToken(
-          resolved.repo,
-          resolved.permissions,
-        );
+        const permissions =
+          resolved.permissions.actions === 'read' &&
+          this.operatorActionsWrite(resolved.repo)
+            ? { ...resolved.permissions, actions: 'write' }
+            : resolved.permissions;
+        const minted = await app.scopedToken(resolved.repo, permissions);
         token = minted.token;
         expiresAtMs = minted.expiresAt;
       } else if (app.repositoryToken) {

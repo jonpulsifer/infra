@@ -10,9 +10,11 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
+import { AgentDefinitionSchema, AgentRegistry } from '../src/agents.ts';
 import { parsePeer, STAMP_TIMEOUT_MS } from '../src/credentials.ts';
 import { GITHUB_PRESET_PERMISSIONS } from '../src/github-policy.ts';
-import type { Profile } from '../src/profiles.ts';
+import { resolveTurnIdentity } from '../src/identity.ts';
+import { type Profile, runProfile } from '../src/profiles.ts';
 import {
   begin,
   cleanUp,
@@ -577,14 +579,53 @@ describe('on-demand brokered credentials', () => {
     },
   };
 
+  const registry = new AgentRegistry([], {
+    appId: '1',
+    keyFile: '/app-key',
+    owner: 'jonpulsifer',
+    repo: 'infra',
+    extraRepos: ['wishlist'],
+  });
+  registry.load({
+    operator: AgentDefinitionSchema.parse({
+      prompt: 'Keep updates short.',
+      tools: null,
+      skills: null,
+      repositories: [],
+      setup: '',
+    }),
+  });
+  const savedOperator = registry.profiles.get('operator')!;
+
   test.each([
-    ['interactive operator opted in', OPERATOR, true, 'write'],
-    ['interactive operator by default', OPERATOR, false, 'read'],
-    ['scheduled operator', SCHEDULED_OPERATOR, true, 'read'],
-    ['explicit repository policy', operatorWithPolicy, true, 'read'],
+    ['interactive operator opted in', OPERATOR, true, 'write', false],
+    ['interactive operator by default', OPERATOR, false, 'read', false],
+    ['scheduled operator', SCHEDULED_OPERATOR, true, 'read', false],
+    ['explicit repository policy', operatorWithPolicy, true, 'read', false],
+    [
+      'saved operator with its default policy',
+      savedOperator,
+      true,
+      'write',
+      false,
+    ],
+    [
+      'scheduled saved operator',
+      runProfile(savedOperator, 'job'),
+      true,
+      'read',
+      false,
+    ],
+    [
+      'explicit turn policy on a saved operator',
+      savedOperator,
+      true,
+      'read',
+      true,
+    ],
   ] as const)(
     'scopes Actions permissions for %s',
-    async (_name, profile, githubOperatorActionsWrite, actions) => {
+    async (_name, profile, githubOperatorActionsWrite, actions, turnOverride) => {
       const minted: {
         repo: string;
         permissions: Readonly<Record<string, string>>;
@@ -604,7 +645,18 @@ describe('on-demand brokered credentials', () => {
         config: { github: true, githubOperatorActionsWrite },
         deps: { githubApp },
       });
-      const t = begin(r.executor.thread(THREAD, new Hooks(), profile));
+      const githubPolicy = turnOverride
+        ? operatorWithPolicy.githubPolicy
+        : profile.githubPolicy;
+      const t = begin(
+        r.executor.thread(THREAD, new Hooks(), profile),
+        githubPolicy
+          ? {
+              identity: resolveTurnIdentity({ agentId: profile.id }),
+              githubPolicy,
+            }
+          : undefined,
+      );
       expect((await t.env.exists('.', C)).ok).toBe(true);
       const socketPath = t.lease.current()?.hello.credSocket ?? '';
       const request = (repo: string) =>
@@ -617,12 +669,24 @@ describe('on-demand brokered credentials', () => {
           },
         ).exited;
       expect(await request('jonpulsifer/infra')).toBe(0);
-      expect(await request('jonpulsifer/wishlist')).not.toBe(0);
+      expect(await request('jonpulsifer/ungranted')).not.toBe(0);
+      const extra = githubPolicy?.repos.some(
+        ({ repo }) => repo === 'jonpulsifer/wishlist',
+      );
+      if (extra) expect(await request('jonpulsifer/wishlist')).toBe(0);
       expect(minted).toEqual([
         {
           repo: 'jonpulsifer/infra',
           permissions: { ...GITHUB_PRESET_PERMISSIONS.contribute, actions },
         },
+        ...(extra
+          ? [
+              {
+                repo: 'jonpulsifer/wishlist',
+                permissions: GITHUB_PRESET_PERMISSIONS.contribute,
+              },
+            ]
+          : []),
       ]);
       await t.lease.finish();
       t.end();

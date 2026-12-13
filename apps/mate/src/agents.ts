@@ -283,6 +283,10 @@ export class AgentRegistry {
         skills,
         workspace,
         githubPolicy: this.resolveGithubPolicy(id, template, definition),
+        githubPolicyIsDefault:
+          Boolean(base) &&
+          !definition.githubPolicy &&
+          !definition.repositories.length,
         ...(definition.siteAccess ? { siteAccess: definition.siteAccess } : {}),
         ...(definition.enginePolicy
           ? { enginePolicy: definition.enginePolicy }
