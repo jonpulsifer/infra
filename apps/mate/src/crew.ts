@@ -34,6 +34,7 @@ import {
   webModelEfforts,
   webModels,
 } from './model.ts';
+import { WEB_ME } from './people.ts';
 import { brainProfiles, loadMemorySeed, loadPromptSource } from './profile.ts';
 import { DEFAULT_PROFILE, DREAMER_PROFILE } from './profiles.ts';
 import { PostgresRecallSource } from './recall.ts';
@@ -417,6 +418,9 @@ export class Crew {
       ? new PostgresTurnTraceStore(db.sql, clock)
       : new MemoryTurnTraceStore(clock);
     const streams = new SessionStreams({ clock });
+    const webMessages = db.sql
+      ? new PostgresWebStore(db.sql)
+      : new MemoryWebStore();
     const kthxSites = config.kthxSites
       ? createHttpKthxSitesClient(config.kthxSites)
       : null;
@@ -450,6 +454,15 @@ export class Crew {
       artifacts,
       onArtifact: (ref, payload: ArtifactEventPayload) => {
         streams.artifact(threadKey(ref), payload);
+      },
+      onImage: async (ref, image) => {
+        const message = await webMessages.add(ref.thread, {
+          role: 'assistant',
+          author: WEB_ME,
+          text: '',
+          image,
+        });
+        streams.message(threadKey(ref), message);
       },
       onSandbox: (key, name) => {
         streams.setSandbox(key, name);
@@ -564,9 +577,6 @@ export class Crew {
             log,
           })
         : null;
-    const webMessages = db.sql
-      ? new PostgresWebStore(db.sql)
-      : new MemoryWebStore();
     const discordCalls = db.sql
       ? new PostgresWebStore(db.sql, clock, (id) =>
           threadKey(discordCallRef(id)),

@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { AgentRegistry } from '../src/agents.ts';
 import { threadKey } from '../src/channel.ts';
 import { readConfig } from '../src/config.ts';
 import { discordCallRef } from '../src/discord-call.ts';
+import { attachImageTool } from '../src/image-tool.ts';
 import { PersonalInstructions } from '../src/instructions.ts';
 import { PERSON_DAY_SPENT, PROFILE_CEILING, RUNS_AS } from '../src/notices.ts';
-import { type People, parsePeople } from '../src/people.ts';
+import { type People, parsePeople, WEB_ME } from '../src/people.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
 import { SessionStreams } from '../src/session-stream.ts';
 import { MemorySettingsStore, RuntimeSettings } from '../src/settings.ts';
@@ -22,6 +24,7 @@ import {
 import { createAdminControl } from '../src/web-admin.ts';
 import { busy, LOGIN_HEADER, WebApi, webSide } from '../src/web-api.ts';
 import type { WebArchive } from '../src/web-archive.ts';
+import { IMAGE_MAX_BYTES } from '../src/web-image.ts';
 import { MemoryWebStore, type WebMessage } from '../src/web-store.ts';
 import { FakeChannel } from './fake-channel.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
@@ -1172,6 +1175,67 @@ test('passes an image-only turn through and serves bytes only to the owning brow
   expect(Buffer.from(await bytes.arrayBuffer()).toString('base64')).toBe(
     image.data,
   );
+});
+
+test('attaches worker screenshots to the current web thread without exposing image bytes in message history', async () => {
+  const r = await rig({ script: () => [{ text: 'Preview' }] });
+  const response = await r.call('/api/threads', { body: { text: 'Preview' } });
+  const { thread } = await response.json();
+  await settle();
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/9uoAAAAASUVORK5CYII=',
+    'base64',
+  );
+  const worker = {
+    readBinaryFile: async (path: string) => ({
+      ok: true as const,
+      value: path.endsWith('large.png')
+        ? Buffer.alloc(IMAGE_MAX_BYTES + 1)
+        : path.endsWith('invalid.png')
+          ? Buffer.from('not a PNG')
+          : png,
+    }),
+  };
+  const tool = attachImageTool(
+    () => worker,
+    async (image) => {
+      await r.channel.store(thread.id, {
+        role: 'assistant',
+        author: WEB_ME,
+        text: '',
+        image,
+      });
+    },
+  );
+  for (const path of ['/tmp/invalid.png', '/tmp/large.png']) {
+    expect(
+      (await tool.execute({ path }, {} as never, BACKGROUND_CONTEXT)).isError,
+    ).toBe(true);
+  }
+  expect(
+    (
+      await tool.execute(
+        { path: '/tmp/preview.png' },
+        {} as never,
+        BACKGROUND_CONTEXT,
+      )
+    ).isError,
+  ).toBeUndefined();
+  const { messages } = await (
+    await r.call(`/api/threads/${thread.id}/messages`)
+  ).json();
+  const attachments = messages.filter(
+    (message: WebMessage) => message.imageName,
+  );
+  expect(attachments).toEqual([
+    expect.objectContaining({ role: 'assistant', imageName: 'preview.png' }),
+  ]);
+  expect(JSON.stringify(attachments)).not.toContain(png.toString('base64'));
+  const url = `/api/threads/${thread.id}/images/${attachments[0].id}`;
+  expect((await r.call(url, { login: KID })).status).toBe(404);
+  const bytes = await r.call(url);
+  expect(bytes.headers.get('cache-control')).toBe('private, no-store');
+  expect(Buffer.from(await bytes.arrayBuffer())).toEqual(png);
 });
 
 describe('platform threads', () => {
