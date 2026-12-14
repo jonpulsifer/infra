@@ -149,6 +149,7 @@ export interface AutomationStore {
     input: AutomationInput,
     updatedAt: number,
     id?: string,
+    expectedUpdate?: number,
   ): Promise<Automation | null>;
   claim(automation: Automation, day: string): Promise<string | null>;
   dispatched(id: string, day: string): Promise<void>;
@@ -181,6 +182,7 @@ export class PostgresAutomationStore implements AutomationStore {
     input: AutomationInput,
     updatedAt: number,
     id?: string,
+    expectedUpdate?: number,
   ): Promise<Automation | null> {
     const rowId = id ?? crypto.randomUUID();
     const resolvedSlug = automationSlug({
@@ -207,8 +209,8 @@ export class PostgresAutomationStore implements AutomationStore {
             github_policy = ${githubJson}::text::jsonb,
             site_access = ${siteJson}::text::jsonb,
             engine_policy = ${engineJson}::text::jsonb,
-            updated_at = ${updatedAt}
-        WHERE id = ${id} AND owner = ${owner} RETURNING *`;
+            updated_at = GREATEST(${updatedAt}::bigint, updated_at + 1)
+        WHERE id = ${id} AND owner = ${owner} AND (${expectedUpdate ?? null}::bigint IS NULL OR updated_at = ${expectedUpdate ?? null}) RETURNING *`;
     return row ? view(row, this.identityDomain) : null;
   }
 
@@ -235,6 +237,7 @@ export interface AutomationDeps {
   readonly models?: readonly string[];
   readonly identityDomain?: string;
   readonly threads: Pick<Threads, 'start'>;
+  readonly isScopedAgent?: (id: string) => boolean;
   readonly admin: (id: string) => PersonEntry | undefined;
   readonly clock: Clock;
   readonly log: Log;
@@ -276,6 +279,7 @@ export class Automations {
     person: PersonEntry,
     input: AutomationInput,
     id?: string,
+    expectedUpdate?: number,
   ): Promise<Automation> {
     if (!this.profiles(person).includes(input.profile)) {
       throw new AdminError(403, 'This agent is outside your grants.');
@@ -300,6 +304,7 @@ export class Automations {
       input,
       this.deps.clock.now(),
       id,
+      expectedUpdate,
     );
     if (!saved) throw new AdminError(404, 'No such automation.');
     return saved;
@@ -362,6 +367,15 @@ export class Automations {
   }
 
   private async dispatch(automation: Automation, threadId: string) {
+    if (
+      automation.slug?.match(/^scoped-[a-f0-9]{32}$/) &&
+      (!this.deps.isScopedAgent?.(automation.profile) ||
+        automation.githubPolicy ||
+        automation.siteAccess ||
+        automation.enginePolicy ||
+        (automation.model && !this.deps.models?.includes(automation.model)))
+    )
+      throw new AdminError(403, 'Restricted automation is no longer eligible.');
     const model = this.deps.models?.find((model) => model === automation.model);
     if (automation.model && !model) {
       this.deps.log.warn(

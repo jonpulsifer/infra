@@ -446,6 +446,8 @@ describe('web admin API', () => {
     };
     return {
       call,
+      admin,
+      people,
       settings,
       settingsStore,
       rows,
@@ -453,6 +455,77 @@ describe('web admin API', () => {
       log,
     };
   }
+
+  test('scoped agent writes persist safe defaults and reject privilege changes', async () => {
+    const { admin, people, settings } = await mount();
+    const operator = people.get('jo')!;
+    const save = admin.saveScopedAgent!;
+    expect(admin.isScopedAgent?.('operator')).toBe(false);
+    expect(admin.isScopedAgent?.('notes')).toBe(false);
+    expect(admin.isScopedAgent?.('investigator')).toBe(false);
+    const defaults = {
+      researcher: { maxTurns: 4, instructions: 'Read first' },
+    };
+    await save(operator, 'notes', {
+      displayName: 'Notes',
+      prompt: 'Summarize notes',
+      subagentDefaults: defaults,
+    });
+    expect(settings.get().agentRoster?.entries.notes).toMatchObject({
+      capabilities: {
+        grants: {
+          kube: null,
+          github: false,
+          ssh: false,
+          talos: false,
+          kthxSites: false,
+          switchboard: false,
+          vault: false,
+        },
+        tools: { mcp: [], subagents: 'readonly', worktree: false },
+      },
+      definition: {
+        prompt: 'Summarize notes',
+        subagentDefaults: defaults,
+        tools: ['read', 'subagent_*'],
+        repositories: [],
+        setup: '',
+      },
+    });
+    await save(operator, 'notes', { prompt: 'Updated notes' });
+    expect(
+      settings.get().agentRoster?.entries.notes?.definition.subagentDefaults,
+    ).toEqual(defaults);
+    const persisted = await settings.load(true);
+    expect(admin.isScopedAgent?.('notes')).toBe(true);
+    expect(persisted.agentRoster?.entries.notes?.definition.prompt).toBe(
+      'Updated notes',
+    );
+    await expect(save(people.get('kid')!, 'another', {})).rejects.toMatchObject(
+      { status: 403 },
+    );
+    await expect(save({ ...operator }, 'another', {})).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(save(operator, 'operator', {})).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(save(operator, 'investigator', {})).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      save(operator, 'notes', { setup: 'echo unsafe' } as never),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      save(operator, 'notes', {
+        repositories: [{ name: 'lab/infra', access: 'read-write' }],
+      } as never),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(save(operator, 'automation-worker', {})).rejects.toMatchObject(
+      { status: 400 },
+    );
+    expect(settings.get().agentRoster?.entries.another).toBeUndefined();
+  });
 
   test('imports the roster once, preserving overrides and retired identities', async () => {
     const { call, settings } = await mount({

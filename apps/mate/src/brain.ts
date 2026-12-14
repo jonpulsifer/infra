@@ -53,6 +53,7 @@ import {
 } from './brain-port.ts';
 import { type ThreadRef, threadKey } from './channel.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
+import { type CrewAccess, crewTools } from './crew-mcp.ts';
 import { handoffTool } from './handoff.ts';
 import {
   agentEmail,
@@ -191,6 +192,7 @@ export interface PiBrainDeps {
   kthxPublicZone?: string;
   identityDomain?: string;
   artifacts?: ArtifactStore | null;
+  crewAccess?: (person: string) => CrewAccess | undefined;
   personLogin?: (person: string) => string | undefined;
   onArtifact?: (ref: ThreadRef, payload: ArtifactEventPayload) => void;
   onImage?: (ref: ThreadRef, image: WebImage) => Promise<void>;
@@ -1752,6 +1754,18 @@ export class PiBrain implements Brain {
       name: ORCHESTRATION_EXTENSION,
       tools: [
         ...wake,
+        ...(ref.channel === 'web' &&
+        profile.profile.id === 'operator' &&
+        !row.automationId &&
+        row.person &&
+        this.deps.crewAccess
+          ? crewTools(() => {
+              const asker = this.asker(key);
+              return asker && asker === row.person
+                ? this.deps.crewAccess?.(asker)
+                : undefined;
+            }).filter((tool) => lists(profile.profile, tool.name))
+          : []),
         ...(ref.channel === 'web' &&
         profile.profile.id === 'operator' &&
         !row.automationId

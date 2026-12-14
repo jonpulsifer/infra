@@ -1,7 +1,10 @@
+import { isDeepStrictEqual } from 'node:util';
 import { REALTIME_MODELS } from '@repo/mate-voice-speech';
+import type { z } from 'zod';
 import {
   type AgentCatalogue,
   type AgentDefinition,
+  AgentDefinitionSchema,
   type AgentRegistry,
   agentEntry,
 } from './agents.ts';
@@ -159,6 +162,17 @@ export interface AdminOverview {
   };
 }
 
+export const ScopedAgentSettingsSchema = AgentDefinitionSchema.pick({
+  displayName: true,
+  defaultModel: true,
+  delegationFlow: true,
+  disabledSubagentRoles: true,
+  specialists: true,
+  subagentDefaults: true,
+  prompt: true,
+}).partial();
+export type ScopedAgentSettings = z.infer<typeof ScopedAgentSettingsSchema>;
+
 export interface AgentRemoval {
   readonly owner: string;
   readonly sites: readonly string[];
@@ -173,6 +187,12 @@ export interface AdminControl {
   canManageAgents?(person: PersonEntry): boolean;
   agents?(): AgentCatalogue;
   saveAgent?(id: string, definition: AgentDefinition): Promise<AgentCatalogue>;
+  isScopedAgent?(id: string): boolean;
+  saveScopedAgent?(
+    person: PersonEntry,
+    id: string,
+    input: ScopedAgentSettings,
+  ): Promise<AgentCatalogue>;
   inspectAgentRemoval?(id: string, person: PersonEntry): Promise<AgentRemoval>;
   reassignAgentSite?(
     id: string,
@@ -279,10 +299,17 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
   const registry = deps.agents;
   const agentProfiles = registry?.profiles ?? new Map();
   let agentWrites = Promise.resolve<unknown>(undefined);
-  const canManageAgents = (person: PersonEntry) =>
-    registry !== undefined &&
-    person.profile === registry.agentFor('operator') &&
-    (isDefaultSuperAdmin(person) || isAdmin(person, deps.people, owners));
+  const canManageAgents = (person: PersonEntry) => {
+    const registered = deps.people.get(person.id);
+    return (
+      registry !== undefined &&
+      registered === person &&
+      person.logins.length > 0 &&
+      person.logins.every((login) => deps.people.signedIn(login) === person) &&
+      person.profile === registry.agentFor('operator') &&
+      (isDefaultSuperAdmin(person) || isAdmin(person, deps.people, owners))
+    );
+  };
 
   const rosterForWrite = () => {
     const roster = deps.settings.get().agentRoster;
@@ -290,6 +317,54 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       throw new AdminError(503, 'Crew’s agent roster is unavailable.');
     }
     return roster;
+  };
+  const custom = agentEntry({
+    prompt: '',
+    tools: ['read', 'subagent_*'],
+    skills: [],
+    repositories: [],
+    setup: '',
+  });
+  const capabilities = {
+    ...custom.capabilities,
+    tools: {
+      ...custom.capabilities.tools,
+      base: ['read' as const],
+      mcp: [],
+      handoff: false,
+      subagents: 'readonly' as const,
+      worktree: false,
+    },
+    grants: {
+      kube: null,
+      github: false,
+      ssh: false,
+      talos: false,
+      kthxSites: false,
+      switchboard: false,
+      vault: false,
+    },
+  };
+  const isScopedAgent = (id: string) => {
+    const roster = rosterForWrite();
+    if (
+      Object.values(roster.roles).includes(id) ||
+      !Object.hasOwn(roster.entries, id)
+    )
+      return false;
+    const entry = roster.entries[id];
+    if (!entry || !isDeepStrictEqual(entry.capabilities, capabilities))
+      return false;
+    const d = entry.definition;
+    return (
+      !d.setup &&
+      !d.repositories.length &&
+      !d.githubPolicy &&
+      !d.siteAccess &&
+      !d.enginePolicy &&
+      isDeepStrictEqual(d.tools, ['read', 'subagent_*']) &&
+      isDeepStrictEqual(d.skills, [])
+    );
   };
   const removal = deps.agentRemoval;
   const siteAdmin = (person: PersonEntry): CallerIdentity => {
@@ -622,6 +697,67 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 registry.loadRoster(saved);
                 return registry.catalogue();
               });
+            });
+            agentWrites = write.catch(() => {});
+            return write;
+          },
+          isScopedAgent,
+          async saveScopedAgent(
+            person: PersonEntry,
+            id: string,
+            input: ScopedAgentSettings,
+          ) {
+            if (!canManageAgents(person))
+              throw new AdminError(403, 'Operator admin required.');
+            const write = agentWrites.then(async () => {
+              const roster = rosterForWrite();
+              if (
+                !canManageAgents(person) ||
+                Object.values(roster.roles).includes(id) ||
+                roster.retired.includes(id) ||
+                Object.hasOwn(Object.prototype, id) ||
+                (Object.hasOwn(roster.entries, id) && !isScopedAgent(id))
+              )
+                throw new AdminError(403, 'Restricted agents only.');
+              const existing = roster.entries[id];
+              const parsed = ScopedAgentSettingsSchema.safeParse(input);
+              if (!parsed.success)
+                throw new AdminError(400, 'Invalid scoped agent settings.');
+              const definition: AgentDefinition = {
+                prompt: '',
+                tools: ['read', 'subagent_*'],
+                skills: [],
+                repositories: [],
+                setup: '',
+                ...(existing
+                  ? {
+                      displayName: existing.definition.displayName,
+                      defaultModel: existing.definition.defaultModel,
+                      delegationFlow: existing.definition.delegationFlow,
+                      disabledSubagentRoles:
+                        existing.definition.disabledSubagentRoles,
+                      specialists: existing.definition.specialists,
+                      subagentDefaults: existing.definition.subagentDefaults,
+                      prompt: existing.definition.prompt,
+                    }
+                  : {}),
+                ...parsed.data,
+              };
+              const checked = AgentDefinitionSchema.safeParse(definition);
+              if (!checked.success)
+                throw new AdminError(400, 'Invalid agent defaults.');
+              const error = registry.validate(id, checked.data);
+              if (error) throw new AdminError(400, error);
+              const saved = {
+                ...roster,
+                entries: {
+                  ...roster.entries,
+                  [id]: { capabilities, definition: checked.data },
+                },
+              };
+              await deps.settings.set('agentRoster', saved);
+              registry.loadRoster(saved);
+              return registry.catalogue();
             });
             agentWrites = write.catch(() => {});
             return write;
