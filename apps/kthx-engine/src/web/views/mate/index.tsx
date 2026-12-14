@@ -864,7 +864,7 @@ function MateWorkspace({
                 </Badge>
               )}
               {!current.source && sandboxState === 'suspended' && (
-                <Badge tone="warning">Suspended</Badge>
+                <Badge tone="warning">Worker paused</Badge>
               )}
               {!current.source && sandboxState === 'snapshotted' && (
                 <Badge tone="accent">Snapshotted</Badge>
@@ -989,6 +989,11 @@ function MateWorkspace({
                   type="button"
                   size="sm"
                   variant="outline"
+                  title={
+                    current.archived
+                      ? 'Show in active sessions without changing the worker.'
+                      : 'Move to Archived sessions without stopping the worker.'
+                  }
                   disabled={archiving}
                   onClick={() => void archiveSession(current)}
                 >
@@ -997,7 +1002,7 @@ function MateWorkspace({
                   ) : (
                     <Archive aria-hidden="true" />
                   )}
-                  {current.archived ? 'Restore session' : 'Archive session'}
+                  {current.archived ? 'Unarchive session' : 'Archive session'}
                 </Button>
               )}
 
@@ -1008,6 +1013,7 @@ function MateWorkspace({
                     type="button"
                     size="sm"
                     variant="outline"
+                    title="Pause the worker until your next prompt. The session stays in the list."
                     disabled={running || suspending}
                     onClick={() => {
                       setSuspending(true);
@@ -1025,7 +1031,7 @@ function MateWorkspace({
                     }}
                   >
                     <PauseCircle aria-hidden="true" className="size-3.5" />
-                    {suspending ? 'Suspending…' : 'Suspend'}
+                    {suspending ? 'Pausing…' : 'Pause worker'}
                   </Button>
                 )}
 
@@ -1446,6 +1452,34 @@ function MateWorkspace({
                 hidden={mobile && !canDrive && !current.source}
                 className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5"
               >
+                {!current.source &&
+                  canDrive &&
+                  !readOnly &&
+                  !running &&
+                  sandboxState === 'suspended' && (
+                    <p
+                      className="mb-2 text-xs text-muted-foreground"
+                      role="status"
+                    >
+                      {effectiveSendKind === 'note' ? (
+                        <>
+                          Notes won’t wake the worker.{' '}
+                          <button
+                            type="button"
+                            className="underline"
+                            onClick={() => {
+                              setSendKind('prompt');
+                              composerInput.current?.focus();
+                            }}
+                          >
+                            Switch to prompt
+                          </button>
+                        </>
+                      ) : (
+                        'Send a prompt to resume the worker.'
+                      )}
+                    </p>
+                  )}
                 <Composer
                   drafts={drafts}
                   draftKey={draftKey}

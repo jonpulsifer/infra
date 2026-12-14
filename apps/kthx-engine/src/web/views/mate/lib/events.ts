@@ -146,36 +146,30 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
       return { ...view, messages, turn: null, awaiting: false };
     }
     case 'state':
-      return event.busy
-        ? {
-            ...view,
-            awaiting: view.turn === null,
-            ...(event.sandbox !== undefined ? { sandbox: event.sandbox } : {}),
-            ...(event.sandboxState !== undefined
-              ? { sandboxState: event.sandboxState }
-              : {}),
-            ...(event.activeSnapshotId !== undefined
-              ? { activeSnapshotId: event.activeSnapshotId }
-              : {}),
-            ...(event.workerMetricsUrl !== undefined
-              ? { workerMetricsUrl: event.workerMetricsUrl }
-              : {}),
-          }
-        : {
-            ...view,
-            turn: null,
-            awaiting: false,
-            ...(event.sandbox !== undefined ? { sandbox: event.sandbox } : {}),
-            ...(event.sandboxState !== undefined
-              ? { sandboxState: event.sandboxState }
-              : {}),
-            ...(event.activeSnapshotId !== undefined
-              ? { activeSnapshotId: event.activeSnapshotId }
-              : {}),
-            ...(event.workerMetricsUrl !== undefined
-              ? { workerMetricsUrl: event.workerMetricsUrl }
-              : {}),
-          };
+      return {
+        ...view,
+        ...(event.busy
+          ? { awaiting: view.turn === null }
+          : { turn: null, awaiting: false }),
+        ...(event.sandbox !== undefined
+          ? {
+              sandbox: event.sandbox,
+              sandboxState: event.sandbox
+                ? ('active' as const)
+                : ('none' as const),
+              activeSnapshotId: null,
+            }
+          : {}),
+        ...(event.sandboxState !== undefined
+          ? { sandboxState: event.sandboxState }
+          : {}),
+        ...(event.activeSnapshotId !== undefined
+          ? { activeSnapshotId: event.activeSnapshotId }
+          : {}),
+        ...(event.workerMetricsUrl !== undefined
+          ? { workerMetricsUrl: event.workerMetricsUrl }
+          : {}),
+      };
     case 'working':
       return { ...view, turn: blankTurn(), awaiting: false };
     case 'live':

@@ -41,6 +41,26 @@ import { SettingsScreen } from '../../src/web/views/settings/layout.tsx';
 import { type DomShim, installDomShim } from '../harness/dom.ts';
 
 describe('mate event stream reducer', () => {
+  test('a worker update clears suspension, but a busy update alone does not', () => {
+    const paused = reduce(emptyView(false), {
+      type: 'state',
+      busy: false,
+      sandbox: 'worker',
+      sandboxState: 'suspended',
+    });
+    const waiting = reduce(paused, { type: 'state', busy: true });
+    expect(waiting.sandboxState).toBe('suspended');
+    const awake = reduce(waiting, {
+      type: 'state',
+      busy: true,
+      sandbox: 'worker',
+    });
+    expect(awake.sandboxState).toBe('active');
+    expect(
+      reduce(awake, { type: 'state', busy: false, sandbox: null }).sandboxState,
+    ).toBe('none');
+  });
+
   test('tracks working -> live -> tool -> step -> final and resets', () => {
     let view = emptyView(false);
     expect(isRunning(view)).toBe(false);
