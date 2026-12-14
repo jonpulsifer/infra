@@ -179,7 +179,7 @@ Crew reads the worker image from ConfigMap `mate-sandbox-image` when reconciling
 Interactive worker templates (`apps/mate/src/sandbox-shape.ts`) provision `home` (`5Gi` default via `MATE_SANDBOX_HOME_SIZE`) and `workspace` (`15Gi` default via `MATE_SANDBOX_WORKSPACE_SIZE`) `local-path` PVCs labelled `lolwtf.ca/ephemeral-pvc: "true"` when `MATE_SANDBOX_STORAGE_CLASS` is set, while non-interactive jobs keep `emptyDir`. `scripts/backup-coverage.sh` classifies `lolwtf.ca/ephemeral-pvc=true` claims as `sandbox` rather than Velero-backed state. Every worker sets `BUN_INSTALL_CACHE_DIR=/workspace/.cache/bun` so Bun hardlinks packages onto `/workspace/node_modules` within the same filesystem instead of duplicating them from `/home/agent/.cache`.
 
 1. **Tier 1 (hot suspend and resume)**: When an interactive PVC-backed thread goes idle or yields its `sandboxCap` slot, `apps/mate/src/sandboxes.ts` patches `Sandbox.spec.operatingMode` to `Suspended` and extends the claim `shutdownTime`. The pod terminates while `/home/agent` and `/workspace` remain on [hotrod](../../hosts/hotrod.md). The next turn patches `operatingMode` back to `Running` and reattaches the same PVCs without overwriting uncommitted edits.
-2. **Tier 2 (Garage S3 cold archive and manual checkpoints)**: `apps/mate/src/snapshot-archive.ts` streams `/home/agent` and `/workspace` over `pods/exec` into a `tar` compressed with `zstd` (falling back to `gzip`), omitting turn credentials (`.github-token`, `.mate-git-credentials`, `.gitconfig`, `.netrc`, `.kube`, `.talos`, `.ssh`, `.mate-hands*` sockets), Chromium caches, and regenerable package/build caches (`~/.cache`, `~/.bun/install/cache`, `~/.npm`, `~/.cargo`, `/workspace/.cache`, `/workspace/apps/fml-derive-rs/target`, `node_modules`, `.terraform`, `.turbo`, `__pycache__`, `.venv`). Archives upload to the `crew-snapshots` bucket in Garage (`apps/mate/src/snapshot-store.ts`) via `Bun.S3Client` (`virtualHostedStyle: false`), with SHA-256 digests and git metadata stored in `mate_snapshots`.
+2. **Tier 2 (Garage S3 cold archive and manual checkpoints)**: `apps/mate/src/snapshot-archive.ts` streams `/home/agent` and `/workspace` over `pods/exec` into a `tar` compressed with `zstd` (falling back to `gzip`), omitting turn credentials (`.github-token`, `.mate-git-credentials`, `.gitconfig`, `.netrc`, `.kube`, `.talos`, `.ssh`, `.mate-hands*` sockets), `.mate-worktrees`, Chromium caches, and regenerable package/build caches (`~/.cache`, `~/.bun/install/cache`, `~/.npm`, `~/.cargo`, `/workspace/.cache`, `/workspace/apps/fml-derive-rs/target`, `node_modules`, `.terraform`, `.turbo`, `__pycache__`, `.venv`). Archives upload to the `crew-snapshots` bucket in Garage (`apps/mate/src/snapshot-store.ts`) via `Bun.S3Client` (`virtualHostedStyle: false`), with SHA-256 digests and git metadata stored in `mate_snapshots`.
 
 Tier 2 captures run automatically after `MATE_SNAPSHOT_MAX_SUSPEND_MINUTES` (default 24 hours), when `MATE_SANDBOX_STORAGE_CLASS` is unset on idle/preemption, or on manual **Save** in the web workbench (`Checkpoints`). Manual **Restore** stages a thread's `active_snapshot_id` so the next worker boot restores and checksum-verifies the archive before stamping fresh turn credentials. Retention (`MATE_SNAPSHOT_RETENTION_DAYS`, `MATE_SNAPSHOT_MAX_PER_THREAD`) and thread deletion sweep both `mate_snapshots` and S3 objects.
 
@@ -300,6 +300,12 @@ CronJob `mate-db-backup`, in `database-backup.yaml` beside it, writes a gzipped 
 
 A `ValidatingAdmissionPolicy` in `clusters/offsite/apps/mate/fence/` denies `mate-sandbox-admin` any `pods/exec`, `pods/attach` or `pods/portforward` into `mate`, which holds Crew's credentials and every thread's sandbox. The sandbox's network policy also excludes `mate` from its in-cluster egress. Both guard against accidents, not intent: an operator sandbox is `cluster-admin`, so it can read Crew's Secrets or delete the policy. `mate-sandbox-reader` holds no `pods/exec`, `pods/attach` or `pods/portforward` anywhere.
 
+## Subagents and handoffs
+
+`apps/mate/src/subagents.ts` and `apps/mate/src/handoff.ts` run durable child sessions and context handoffs inside `@earendil-works/pi-durable`. Foreground and parallel batches (`subagent_run`), persistent background children (`subagent_spawn`, `subagent_message`, `subagent_wait`, `subagent_manage`), structured `report_handoff` packets, and `handoff` session rollovers all store their state in the parent turn's runtime. `apps/mate/src/subagent-roles.ts` enforces role budgets and `grantsWithin` bounds so a child never exceeds the caller's profile or spawns nested subagents.
+
+Same-trust writers share the thread sandbox through managed git worktrees under `/workspace/.mate-worktrees/` (`apps/mate/src/worktrees.ts`). Children whose network scope, grants, or custom workspace cross the parent boundary launch in dedicated `emptyDir` pods via `KubeExecutor.ephemeralSandbox` outside `SandboxSlots`.
+
 ## Rules
 
 - Keep one replica with `strategy: Recreate`. Two pods on Discord both reply, two on Slack each get half the events, and both write each thread's session.
@@ -342,6 +348,7 @@ A `ValidatingAdmissionPolicy` in `clusters/offsite/apps/mate/fence/` denies `mat
 - `apps/mate/src/route.ts`: the router between ChatGPT and the fallback, and its breaker
 - `apps/mate/src/profiles.ts`: the profiles, their grants, budgets and overrides
 - `apps/mate/src/profile.ts`: the system prompt, its persona, the owner's instructions and the memory
+- `apps/mate/src/subagents.ts`, `apps/mate/src/subagent-roles.ts`, `apps/mate/src/handoff.ts`, `apps/mate/src/worktrees.ts`: durable subagent orchestration, role and grant bounds, session handoffs and managed git worktrees
 - `apps/mate/src/mcp.ts`: the kthx and weather MCP bridge
 - `apps/mate/src/leetify.ts`: the Leetify Public CS API client for voice tools
 - `packages/pi-store-postgres/`: pi's session storage on Postgres
