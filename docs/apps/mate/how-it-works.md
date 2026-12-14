@@ -25,7 +25,7 @@ The Crew image bakes these files, and the agent reads a skill from the sandbox's
 
 ## Agents
 
-`agentRoster` in `mate_settings` holds agent definitions, system-role bindings, and retired IDs. `apps/mate/src/profiles.ts` supplies the deployment capability presets and initial roster. Crew reads the legacy settings only for the one-time import when the roster is absent. `apps/mate/src/identity.ts` resolves each built-in or custom agent to `<agent>-agent@kthx.dev` and each automation to `automation-<slug>-agent@kthx.dev` (domain configurable via `MATE_IDENTITY_DOMAIN`). [Crew](../mate.md#agents) describes the editor. Custom agents use the existing operator access check and a worker that receives brokered repository-scoped GitHub credentials and no cluster, vault or SSH credentials.
+`agentRosterV2` in `mate_settings` holds agent capabilities, definitions, system-role bindings, and retired IDs. `apps/mate/src/agent-seeds.ts` supplies initial values for bootstrap and migration. Crew keeps the legacy settings for rollback and uses the saved roster for live routing. `apps/mate/src/identity.ts` resolves each agent to `<agent>-agent@kthx.dev` and each automation to `automation-<slug>-agent@kthx.dev` (domain configurable via `MATE_IDENTITY_DOMAIN`). [Crew](../mate.md#agents) describes the editor. Agents with repository workspaces use the operator access check and receive brokered repository-scoped GitHub credentials and no cluster, vault or SSH credentials.
 
 Crew discovers repositories across its GitHub App installations (`apps/mate/src/github-app.ts`), merges per-repo permission policies from `apps/mate/src/github-policy.ts`, and passes turn-scoped `mate-hands` credential-broker leases (`packages/mate-hands/src/cred-broker.ts`, `apps/mate/src/credentials.ts`). On the first workspace tool call, Crew prepares the custom checkout with `apps/mate/src/agent-workspace.ts`, copies the selected skills, and runs the setup script. A workspace fingerprint on the claim keeps the next turn from using a worker with a different checkout or setup.
 
@@ -37,7 +37,7 @@ Interactive profiles share the turn cap and the in-memory window of `MATE_MAX_TU
 
 `mate_turns_running`, `mate_queue_depth` and `mate_sandbox_waiters` carry a `lane` label, and `mate_turns_total` carries `profile` and `mode`. In the sandbox cap, an interactive waiter goes ahead of an automation one, and an automation waiter never takes an interactive thread's sandbox. A job thread releases its sandbox with reason `finished` and archives itself when its turn ends.
 
-Crew keeps built-in worker templates ready and creates custom templates on demand. The template carries the agent’s network and grants. Built-in agents with warm capacity keep workers ready for a claim.
+Crew keeps deployment workspace templates ready and creates repository workspace templates on demand. The template carries the agent’s network and grants. Agents with warm capacity keep workers ready for a claim.
 
 When `MATE_SESSION_RETENTION_DAYS` is set above 0, retention deletes the closed rows of profiles whose grants equal `operator`'s, as `sweepable` in `profiles.ts` lists them. A deleted row is born again as `operator` at the next mention in its thread, so Crew keeps every `investigator` row.
 
