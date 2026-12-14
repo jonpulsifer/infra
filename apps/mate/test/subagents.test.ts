@@ -517,6 +517,12 @@ describe('durable Pi subagents and orchestration', () => {
     expect(subsLive.every((s) => s.toolCount >= 3)).toBe(true);
     expect(subsLive.every((s) => s.turns >= 3)).toBe(true);
     expect(streamViews.length).toBeGreaterThan(0);
+    expect(
+      streamViews.some(
+        (view) =>
+          view.status === 'running' && view.costUsd > 0 && view.costEstimated,
+      ),
+    ).toBe(true);
 
     const detailLive = await brain.subagentTranscript(row, subsLive[0]!.id);
     expect(detailLive).not.toBeNull();

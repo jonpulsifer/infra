@@ -118,6 +118,7 @@ import {
   SubagentReporterTask,
   type SubagentWaiter,
   subagentTools,
+  subagentUsage,
 } from './subagents.ts';
 import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { type TurnEvent, TurnTranslator, toolTitle } from './turn.ts';
@@ -236,6 +237,7 @@ interface Turn {
 type CutOff = 'expired' | 'stopped';
 
 interface LiveSubagentState {
+  usage: ReturnType<typeof subagentUsage>;
   text: string;
   currentTool: string | null;
   toolCount: number;
@@ -2137,6 +2139,10 @@ export class PiBrain implements Brain {
         return;
       }
       tb.childWatches.set(record.id, watch);
+      const usageByMessage = new WeakMap<
+        object,
+        ReturnType<typeof subagentUsage>
+      >();
       const publishView = (view: ConversationView) => {
         const liveState = live(view);
         const partial = liveState.generation?.message;
@@ -2157,10 +2163,24 @@ export class PiBrain implements Brain {
           : null;
         let toolCount = 0;
         let turns = 0;
+        const usage = subagentUsage(undefined);
         for (const entry of view.entries) {
           const message = entry.model?.[0];
           if (message?.role !== 'assistant') continue;
           turns += 1;
+          let delta = usageByMessage.get(message);
+          if (!delta) {
+            delta = subagentUsage({
+              models: {
+                [`${message.provider}/${message.model}`]: message.usage,
+              },
+              tools: {},
+            });
+            usageByMessage.set(message, delta);
+          }
+          usage.costUsd += delta.costUsd;
+          usage.totalTokens += delta.totalTokens;
+          usage.costEstimated ||= delta.costEstimated;
           for (const block of message.content) {
             if (block.type === 'toolCall') toolCount += 1;
           }
@@ -2169,6 +2189,7 @@ export class PiBrain implements Brain {
           (slot) => slot.status !== 'done',
         ).length;
         tb.liveSubagentText.set(record.id, {
+          usage,
           text: redact(text),
           currentTool,
           toolCount,
@@ -2543,6 +2564,12 @@ function toSubagentStreamView(
   liveOverlay?: LiveSubagentState,
 ): SubagentStreamView {
   const running = record.status === 'running';
+  const usage =
+    running &&
+    liveOverlay &&
+    liveOverlay.usage.totalTokens > (record.totalTokens ?? 0)
+      ? liveOverlay.usage
+      : record;
   return {
     id: record.id,
     parentId: null,
@@ -2569,9 +2596,9 @@ function toSubagentStreamView(
     turns: running
       ? Math.max(record.turns, liveOverlay?.turns ?? 0)
       : record.turns,
-    costUsd: record.costUsd,
-    costEstimated: record.costEstimated ?? false,
-    totalTokens: record.totalTokens ?? 0,
+    costUsd: usage.costUsd,
+    costEstimated: usage.costEstimated ?? false,
+    totalTokens: usage.totalTokens ?? 0,
     createdAt: new Date(record.createdAt).toISOString(),
     updatedAt: new Date(record.updatedAt).toISOString(),
     finishedAt:

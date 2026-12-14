@@ -2110,7 +2110,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
             {
               type: 'text',
               text: formatHandoffForCoordinator(
-                record,
+                { ...record, ...subagentUsage(usage) },
                 record.status,
                 record.handoff ??
                   extractHandoffFromConversation({
