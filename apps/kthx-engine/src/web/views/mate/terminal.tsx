@@ -6,17 +6,21 @@ import {
 } from '@repo/rex-client';
 import {
   Cable,
+  ChevronRight,
+  Layers,
   Play,
   Plus,
   RefreshCw,
   SquareTerminal,
+  Terminal,
   Unplug,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { Octopus, RexMark } from '../../components/identity.tsx';
 import { Button } from '../../ui/button.tsx';
-import { Card, CardContent } from '../../ui/card.tsx';
 import { Input } from '../../ui/input.tsx';
-import { Page, PageHeader } from '../../ui/page.tsx';
+import { Page } from '../../ui/page.tsx';
+import { cn } from '../../ui/utils.ts';
 import { useSessionSnapshot } from './lib/sessions-store.ts';
 
 type Mode = 'Auto' | 'Direct' | 'Server';
@@ -40,14 +44,15 @@ function Choices<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className="flex gap-1 rounded-lg border p-0.5"
+      className="flex gap-0.5 rounded-xl border bg-muted/60 p-0.5"
     >
       {options.map((item) => (
         <Button
           key={item}
           size="sm"
           aria-pressed={item === value}
-          variant={item === value ? 'secondary' : 'ghost'}
+          variant="ghost"
+          className="text-muted-foreground aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground aria-pressed:shadow-sm"
           disabled={disabled}
           onClick={() => onChange(item)}
         >
@@ -139,7 +144,7 @@ function Console({ rex, id }: { rex: Rex; id: string }) {
         role="group"
         aria-label="Rex terminal"
         ref={element}
-        className="h-[calc(100dvh-14rem)] min-h-64 w-full min-w-0"
+        className="rex-console min-h-60 flex-1 w-full min-w-0"
       />
     </>
   );
@@ -190,6 +195,7 @@ function RexWorkspace({
     mode === 'Server' ? 'Server' : 'Direct',
   );
   const [disconnected, setDisconnected] = useState(false);
+  const [refused, setRefused] = useState(false);
   const [sessions, setSessions] = useState<Target[]>([]);
   const [blocks, setBlocks] = useState<Target[]>([]);
   const [session, setSession] = useState('');
@@ -227,18 +233,27 @@ function RexWorkspace({
         if (signal.aborted) return;
         setRoute(transport);
         const direct = transport === 'Direct';
+        const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
         const endpoint = direct
           ? `wss://${host}/api/control`
-          : target === 'Tallboy'
-            ? '/api/mate/rex/tallboy'
-            : '/api/mate/rex';
-        const client = await connectRex(
-          new WebSocket(endpoint, REX_PROTOCOL),
-          direct && mode === 'Auto' ? 4000 : 15000,
-          signal,
-          lost,
-        ).catch(() => null);
-        if (!client) continue;
+          : `${scheme}://${location.host}/api/mate/rex${target === 'Tallboy' ? '/tallboy' : ''}`;
+        let client: Rex;
+        try {
+          const socket = new WebSocket(endpoint, REX_PROTOCOL);
+          if (!direct) {
+            socket.addEventListener('close', (event) => {
+              if (event.code === 4403 && !signal.aborted) setRefused(true);
+            });
+          }
+          client = await connectRex(
+            socket,
+            direct && mode === 'Auto' ? 4000 : 15000,
+            signal,
+            lost,
+          );
+        } catch {
+          continue;
+        }
         if (signal.aborted) return;
         setRex(client);
         run(async () => setSessions(await client.sessions()));
@@ -252,120 +267,179 @@ function RexWorkspace({
       controller.abort();
     };
   }, [host, mode, target]);
-  const sessionName = sessions.find((target) => target.id === session)?.label;
-  return (
-    <Page width={active ? 'wide' : 'reading'}>
-      <PageHeader
-        eyebrow="Rex"
-        title="Terminal"
-        description={
-          active
-            ? `${target} · ${sessionName || session.slice(-8)} · ${active.slice(-8)} · ${route}`
-            : rex
-              ? `${route} · ${host} · Commands run as the Rex account.`
-              : disconnected
-                ? 'Could not reach Rex.'
-                : `Connecting · ${route}…`
-        }
-        actions={
-          active && rex ? (
-            <Button variant="outline" onClick={refresh}>
-              <Unplug />
-              Detach
-            </Button>
-          ) : (
-            <div className="flex flex-wrap gap-3">
-              {setTarget && (
-                <Choices<TargetName>
-                  label="Rex host"
-                  options={['Rex', 'Tallboy']}
-                  value={target}
-                  onChange={setTarget}
-                  disabled={busy && !!rex}
-                />
-              )}
-              <Choices<Mode>
-                label="Rex connection"
-                options={['Auto', 'Direct', 'Server']}
-                value={mode}
-                onChange={setMode}
-                disabled={busy && !!rex}
-              />
-            </div>
-          )
-        }
+  const sessionName = sessions.find((item) => item.id === session)?.label;
+  const blockName = blocks.find((item) => item.id === active)?.label;
+  const status = (
+    <span
+      role="status"
+      className="inline-flex shrink-0 items-center gap-2 text-xs text-muted-foreground"
+    >
+      <span
+        className={cn(
+          'size-2 rounded-full',
+          rex
+            ? 'bg-status-live'
+            : disconnected
+              ? 'bg-status-failed'
+              : 'bg-status-building motion-safe:animate-pulse',
+        )}
       />
-      {!rex ? (
-        <Card>
-          <CardContent className="space-y-4 py-5 text-sm">
-            <h2 className="font-semibold">{host}</h2>
-            <p>
-              Direct uses this browser’s Tailscale connection. Server connects
-              through kthx. Auto tries Direct first.
+      {rex ? 'Connected' : disconnected ? 'Disconnected' : 'Connecting'} ·{' '}
+      {route}
+    </span>
+  );
+  if (active && rex) {
+    return (
+      <div className="flex h-[calc(100dvh-3.5rem)] min-h-80 min-w-0 flex-col">
+        <header className="flex items-center gap-3 border-b bg-card px-3 py-2">
+          <RexMark className="size-6" />
+          <h1 className="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs">
+            {target}
+            <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
+            <span className="truncate">{sessionName || session.slice(-8)}</span>
+            <span className="hidden truncate text-brand sm:inline">
+              / {blockName || 'shell'} · {active.slice(-8)}
+            </span>
+          </h1>
+          <div className="hidden sm:flex">{status}</div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={refresh}
+            title="Leave the shell running in Rex"
+          >
+            <Unplug /> Detach
+          </Button>
+        </header>
+        <Console rex={rex} id={active} />
+      </div>
+    );
+  }
+  return (
+    <Page width="reading" className="gap-5">
+      <header className="flex flex-wrap items-center gap-4">
+        <div className="flex items-center gap-3">
+          <RexMark className="size-11" />
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              Rex Terminal
+            </h1>
+            {status}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2 sm:ml-auto">
+          {setTarget && (
+            <Choices<TargetName>
+              label="Rex host"
+              options={['Rex', 'Tallboy']}
+              value={target}
+              onChange={setTarget}
+              disabled={busy && !!rex}
+            />
+          )}
+          <Choices<Mode>
+            label="Rex connection"
+            options={['Auto', 'Direct', 'Server']}
+            value={mode}
+            onChange={setMode}
+            disabled={busy && !!rex}
+          />
+        </div>
+      </header>
+      <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
+        <div className="flex flex-wrap items-center gap-2 border-b bg-muted/50 px-4 py-3 text-xs text-muted-foreground">
+          <Octopus
+            className={cn('size-4', !rex && !disconnected && 'ink-swim')}
+          />
+          <code className="truncate text-foreground">{host}</code>
+          {rex && (
+            <span className="w-full sm:ml-auto sm:w-auto">
+              Commands run as the Rex account.
+            </span>
+          )}
+        </div>
+        {!rex ? (
+          <div className="mx-auto flex max-w-md flex-col items-center gap-3 px-4 py-14 text-center">
+            <Cable className="size-7 text-brand" />
+            <h2 className="font-semibold">
+              {refused
+                ? `${target} refused the kthx connection`
+                : disconnected
+                  ? `Could not reach ${target}`
+                  : `Connecting to ${target}…`}
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {refused
+                ? 'Server uses a tagged Tailscale device. Check Rex’s tailnet access settings, or try Direct from your own device.'
+                : 'Direct uses this browser’s Tailscale connection. Server connects through kthx. Auto tries Direct first.'}
             </p>
             {disconnected && (
-              <>
-                <p>
-                  Check that Rex is online and allows this console. Switching
-                  connections leaves your shells running.
-                </p>
-                <Button onClick={retry}>
-                  <Cable />
-                  Reconnect
-                </Button>
-              </>
+              <Button onClick={retry}>
+                <RefreshCw /> Reconnect
+              </Button>
             )}
-          </CardContent>
-        </Card>
-      ) : active ? (
-        <Console rex={rex} id={active} />
-      ) : (
-        <>
-          {error && <p role="alert">{error}</p>}
-          <form
-            className="flex flex-wrap gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (busy) return;
-              run(async () => {
-                const created = await rex.create(command);
-                setCommand('');
-                setSession(created.session);
-                setActive(created.id);
-              });
-            }}
-          >
-            <Input
-              className="min-w-48 flex-1 font-mono"
-              aria-label="Command in a new session"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="Optional command in a new shell"
-              disabled={busy}
-              maxLength={4096}
-              value={command}
-              onChange={(event) => setCommand(event.target.value)}
-            />
-            <Button disabled={busy} type="submit">
-              {command.trim() ? (
-                <>
-                  <Play />
-                  Run in new session
-                </>
-              ) : (
-                <>
-                  <Plus />
-                  New session
-                </>
-              )}
-            </Button>
-          </form>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Card>
-              <CardContent className="space-y-2 py-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-semibold">Sessions</h2>
+          </div>
+        ) : (
+          <>
+            <form
+              className="flex flex-wrap gap-2 border-b p-3 sm:p-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (busy) return;
+                run(async () => {
+                  const created = await rex.create(command);
+                  setCommand('');
+                  setSession(created.session);
+                  setActive(created.id);
+                });
+              }}
+            >
+              <div className="relative min-w-44 flex-1">
+                <Terminal className="absolute top-2.5 left-3 size-4 text-brand" />
+                <Input
+                  className="h-9 bg-background pl-9 font-mono dark:bg-background"
+                  aria-label="Command in a new session"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="Optional command"
+                  disabled={busy}
+                  maxLength={4096}
+                  value={command}
+                  onChange={(event) => setCommand(event.target.value)}
+                />
+              </div>
+              <Button
+                className="grow sm:grow-0"
+                size="lg"
+                disabled={busy}
+                type="submit"
+              >
+                {command.trim() ? (
+                  <>
+                    <Play /> Run in new session
+                  </>
+                ) : (
+                  <>
+                    <Plus /> New session
+                  </>
+                )}
+              </Button>
+            </form>
+            {error && (
+              <p className="px-4 pt-3 text-sm text-status-failed" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="grid sm:min-h-72 sm:grid-cols-[2fr_3fr]">
+              <section className="min-w-0 space-y-1 border-b bg-muted/30 p-3 sm:border-r sm:border-b-0">
+                <div className="flex h-8 items-center gap-2 px-2 text-sm font-semibold">
+                  <Layers className="size-4 text-brand" />
+                  <h2>Sessions</h2>
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {sessions.length}
+                  </span>
                   <Button
+                    className="ml-auto"
                     variant="ghost"
                     size="icon-sm"
                     aria-label="Refresh sessions"
@@ -376,61 +450,77 @@ function RexWorkspace({
                   </Button>
                 </div>
                 {!sessions.length && (
-                  <p className="text-sm text-muted-foreground">
-                    No sessions yet.
+                  <p className="p-2 text-sm text-muted-foreground">
+                    {busy ? 'Loading sessions…' : 'No sessions yet.'}
                   </p>
                 )}
-                {sessions.map((target) => (
+                {sessions.map((item) => (
                   <Button
-                    key={target.id}
-                    className="w-full justify-between"
-                    variant={session === target.id ? 'secondary' : 'ghost'}
+                    key={item.id}
+                    className="h-10 w-full justify-start gap-2 aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground"
+                    variant="ghost"
+                    aria-pressed={session === item.id}
                     disabled={busy}
                     onClick={() => {
                       setBlocks([]);
                       setSession('');
                       run(async () => {
-                        setBlocks(await rex.blocks(target.id));
-                        setSession(target.id);
+                        setBlocks(await rex.blocks(item.id));
+                        setSession(item.id);
                       });
                     }}
                   >
-                    <span className="truncate">
-                      {target.label || 'Session'}
-                    </span>
-                    <code>{target.id.slice(-8)}</code>
+                    <span className="truncate">{item.label || 'Session'}</span>
+                    <code className="ml-auto text-xs opacity-75">
+                      {item.id.slice(-8)}
+                    </code>
+                    <ChevronRight />
                   </Button>
                 ))}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="space-y-2 py-4">
-                <h2 className="font-semibold">Terminal blocks</h2>
+              </section>
+              <section className="min-w-0 space-y-2 p-3">
+                <h2 className="flex h-8 items-center gap-2 px-2 text-sm font-semibold">
+                  <SquareTerminal className="size-4 text-brand" />
+                  Terminal blocks
+                </h2>
                 {!blocks.length && (
-                  <p className="text-sm text-muted-foreground">
-                    {session
-                      ? 'No terminal blocks in this session.'
-                      : 'Select a session to attach to a shell.'}
-                  </p>
+                  <div className="flex flex-col items-center gap-3 px-3 py-10 text-center text-sm text-muted-foreground sm:py-14">
+                    <Octopus className={cn('size-8', busy && 'ink-swim')} />
+                    {busy
+                      ? 'Waiting for Rex…'
+                      : session
+                        ? 'No terminal blocks in this session.'
+                        : sessions.length
+                          ? 'Select a session to attach to a shell.'
+                          : 'Start a new session to open a shell.'}
+                  </div>
                 )}
-                {blocks.map((target) => (
+                {blocks.map((item) => (
                   <Button
-                    key={target.id}
-                    className="w-full justify-start"
+                    key={item.id}
+                    className="h-11 w-full justify-start gap-2 font-mono"
                     variant="outline"
                     disabled={busy}
-                    onClick={() => setActive(target.id)}
+                    onClick={() => setActive(item.id)}
                   >
-                    <SquareTerminal />
-                    <span className="truncate">{target.label || 'Shell'}</span>
-                    <code className="ml-auto">{target.id.slice(-8)}</code>
+                    <Terminal className="text-brand" />
+                    <span className="truncate">{item.label || 'Shell'}</span>
+                    <code className="ml-auto text-xs text-muted-foreground">
+                      {item.id.slice(-8)}
+                    </code>
+                    <ChevronRight />
                   </Button>
                 ))}
-              </CardContent>
-            </Card>
-          </div>
-        </>
-      )}
+              </section>
+            </div>
+          </>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {rex
+          ? 'Detach leaves the shell running in Rex.'
+          : 'Switching connections leaves your shells running.'}
+      </p>
     </Page>
   );
 }

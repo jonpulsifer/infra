@@ -213,3 +213,44 @@ test('explicit @tallboy selects only the Windows Rex device and never falls back
   await expect(approve('/rex whoami')!(signal)).rejects.toThrow('offline');
   expect(targets).toEqual([tallboy, host]);
 });
+
+test('Server distinguishes a refused Rex identity from an unreachable host without forwarding details', async () => {
+  const upstream = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: (req) =>
+      new Response('private upstream details', {
+        status: new URL(req.url).pathname === '/tallboy' ? 403 : 503,
+      }),
+  });
+  const server = fixture(
+    (name) =>
+      new WebSocket(
+        upstream.url.href.replace('http:', 'ws:') +
+          (name === tallboy ? 'tallboy' : ''),
+        REX_PROTOCOL,
+      ),
+  );
+  try {
+    for (const [suffix, code] of [
+      ['/tallboy', 4403],
+      ['', 4404],
+    ] as const) {
+      const ws = new WebSocket(
+        `${server.url.href.replace('http:', 'ws:')}api/rex${suffix}`,
+        {
+          protocols: [REX_PROTOCOL],
+          headers: { ...headers, origin: server.url.origin },
+        } as never,
+      );
+      const close = await new Promise<CloseEvent>((resolve) => {
+        ws.onclose = resolve;
+      });
+      expect(close.code).toBe(code);
+      expect(close.reason).not.toContain('private');
+    }
+  } finally {
+    await server.stop(true);
+    await upstream.stop(true);
+  }
+});

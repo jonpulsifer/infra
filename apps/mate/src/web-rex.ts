@@ -64,7 +64,16 @@ export function consoleSockets(
         )
           ws.close(1013, 'Terminal congested');
       };
-      peer.onclose = peer.onerror = () => {
+      peer.onerror = (event) => {
+        clearTimeout(timeout);
+        if (
+          event instanceof ErrorEvent &&
+          /Expected 101 status code: 403\b/.test(event.message)
+        )
+          ws.close(4403, 'Rex refused the connection');
+        else ws.close(4404, 'Rex disconnected');
+      };
+      peer.onclose = () => {
         clearTimeout(timeout);
         ws.close(4404, 'Rex disconnected');
       };

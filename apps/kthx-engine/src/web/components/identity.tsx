@@ -79,3 +79,12 @@ export function AppIcon({
     </span>
   );
 }
+
+export function RexMark({ className }: { readonly className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn('rex-mark inline-block size-9 shrink-0', className)}
+    />
+  );
+}

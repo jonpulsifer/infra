@@ -21,6 +21,7 @@ import {
 import type { UsageLight } from '../../src/web/components/status.tsx';
 import { nextRunDay } from '../../src/web/views/mate/lib/automations.ts';
 import {
+  publishMateMe,
   publishMateThreads,
   resetSessionsStore,
 } from '../../src/web/views/mate/lib/sessions-store.ts';
@@ -1122,4 +1123,74 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
       dom.restore();
     }
   });
+});
+
+test('Terminal falls back when Direct is blocked and keeps Server on the selected host', async () => {
+  const attempts: string[] = [];
+  class Socket extends EventTarget {
+    onclose?: () => void;
+    constructor(url: string) {
+      super();
+      attempts.push(url);
+      if (url.endsWith('/api/control')) throw new Error('Direct blocked');
+      queueMicrotask(() => {
+        this.dispatchEvent(new CloseEvent('close', { code: 4403 }));
+        this.onclose?.();
+      });
+    }
+    close() {}
+  }
+  const dom = installDomShim({
+    location: new URL('https://console.example/'),
+    WebSocket: Socket,
+  });
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const click = async (label: string) => {
+    const button = findNodes(
+      host,
+      (node) => node.tagName === 'BUTTON' && node.textContent === label,
+    )[0]!;
+    await act(async () => (reactProps(button).onClick as () => void)());
+    await act(async () => {
+      await Bun.sleep(5);
+    });
+  };
+  try {
+    publishMateMe({
+      person: {
+        id: 'owner',
+        name: 'Owner',
+        profile: 'operator',
+        voice: false,
+        superAdmin: true,
+      },
+      profiles: [],
+      canManageAgents: true,
+      rexHost: 'rex.example.ts.net',
+      rexTallboyHost: 'tallboy-rex.example.ts.net',
+    });
+    await act(async () =>
+      root.render(
+        <Screen path="/terminal" principal={OPERATOR} onNavigate={() => {}} />,
+      ),
+    );
+    await act(async () => {
+      await Bun.sleep(5);
+    });
+    expect(host.textContent).toContain('Rex refused the kthx connection');
+    await click('Server');
+    await click('Tallboy');
+    expect(host.textContent).toContain('Tallboy refused the kthx connection');
+    expect(attempts).toEqual([
+      'wss://rex.example.ts.net/api/control',
+      'wss://console.example/api/mate/rex',
+      'wss://console.example/api/mate/rex',
+      'wss://console.example/api/mate/rex/tallboy',
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    resetSessionsStore();
+    dom.restore();
+  }
 });

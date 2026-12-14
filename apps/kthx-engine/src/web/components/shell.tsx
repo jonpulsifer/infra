@@ -9,20 +9,18 @@ import {
   LayoutDashboard,
   ListFilter,
   LogOut,
-  type LucideIcon,
   MessageSquarePlus,
   Rocket,
   Search,
   Server,
   Settings,
   Sparkles,
-  SquareTerminal,
   Star,
   Terminal,
   WifiOff,
   Zap,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import {
   useEffect,
   useMemo,
@@ -79,7 +77,7 @@ import { useRailSessions } from '../views/mate/lib/sessions-store.ts';
 import type { Thread } from '../views/mate/lib/types.ts';
 import { Breadcrumbs } from './breadcrumbs.tsx';
 import { CommandPalette, metaKeyGlyph } from './command-palette.tsx';
-import { Octopus } from './identity.tsx';
+import { Octopus, RexMark } from './identity.tsx';
 import { PullMark } from './pull-mark.tsx';
 import { Roflcopter } from './roflcopter.tsx';
 import {
@@ -95,7 +93,7 @@ import { Wordmark } from './wordmark.tsx';
 interface RailDestination {
   readonly key: string;
   readonly label: string;
-  readonly icon: LucideIcon;
+  readonly icon: ComponentType<{ className?: string }>;
   readonly path: string;
   readonly roots: readonly string[];
 }
@@ -128,7 +126,7 @@ export const WORKSPACE: readonly (RailDestination & {
   {
     key: 'terminal',
     label: 'Terminal',
-    icon: SquareTerminal,
+    icon: RexMark,
     path: '/terminal',
     roots: ['/terminal'],
   },
