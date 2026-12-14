@@ -464,6 +464,14 @@ test('hash link selects the requested agent and scrolls to Subagents after loadi
       (n) => n.getAttribute('aria-label') === 'Coordinator flow guidance',
     )!;
     expect(props(flow).value).toBe('Guide operator');
+    globalThis.fetch = (async (_input) =>
+      Response.json({
+        agents: [{ id: 'helper' }],
+        repositories: [],
+      })) as typeof fetch;
+    await act(async () => root.render(<AgentsTab key="stale" />));
+    expect(container.textContent).toContain('is unavailable');
+    expect(scrolled).toEqual(['subagents']);
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = original;

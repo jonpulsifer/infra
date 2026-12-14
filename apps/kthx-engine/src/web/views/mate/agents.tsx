@@ -89,12 +89,17 @@ export function AgentsTab({ onSchedule }: ScheduleAction) {
     void api.agents().then(
       (value) => {
         if (!active) return;
+        if (
+          link.agent !== null &&
+          !value.agents.some(({ id }) => id === link.agent)
+        ) {
+          setError(
+            `Agent “${link.agent}” is unavailable. Open the roster to choose another agent.`,
+          );
+          return;
+        }
         setCatalogue(value);
-        setSelected(
-          value.agents.find(({ id }) => id === link.agent)?.id ??
-            value.agents[0]?.id ??
-            null,
-        );
+        setSelected(link.agent ?? value.agents[0]?.id ?? null);
         setError('');
       },
       (error: Error) => {
