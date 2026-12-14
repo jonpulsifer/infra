@@ -69,6 +69,12 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
+            io.kubernetes.pod.namespace: tailscale
+            tailscale.com/managed: "true"
+            tailscale.com/parent-resource-type: proxygroup
+            tailscale.com/parent-resource: rex-fleet
+    - toEndpoints:
+        - matchLabels:
             io.kubernetes.pod.namespace: kube-system
             k8s-app: kube-dns
       toPorts:

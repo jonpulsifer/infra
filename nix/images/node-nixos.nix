@@ -98,6 +98,8 @@ in
 
   networking.hostName = "";
 
+  homelab.fleet.rex = false;
+
   systemd.services.fleet-seed = {
     description = "Fetch the fleet seed on first boot";
     unitConfig = {

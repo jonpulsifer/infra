@@ -37,6 +37,15 @@
         has to be cross-compiled for a platform with no binary cache.
       '';
     };
+
+    rex = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Run the Rex login server over the host's Tailscale daemon. Turn off on
+        installer images and platforms that Rex does not target (armv6l).
+      '';
+    };
   };
 
   config.system.stateVersion = lib.mkDefault "26.05";

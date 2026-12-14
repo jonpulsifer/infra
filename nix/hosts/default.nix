@@ -1,27 +1,50 @@
 {
   cloudpi4 = {
     system = "aarch64-linux";
+    tags = [
+      "pi4"
+      "rex"
+    ];
     artifact = "sdImage";
   };
   homepi4 = {
     system = "aarch64-linux";
+    tags = [
+      "pi4"
+      "rex"
+    ];
     artifact = "sdImage";
   };
   weatherpi4 = {
     system = "aarch64-linux";
+    tags = [
+      "pi4"
+      "rex"
+    ];
     artifact = "sdImage";
   };
   capsule = {
     system = "aarch64-linux";
+    tags = [
+      "folly"
+      "rex"
+    ];
     artifact = "sdImage";
   };
   forge = {
     system = "aarch64-linux";
-    tags = [ "lab-host" ];
+    tags = [
+      "lab-host"
+      "rex"
+    ];
     artifact = "sdImage";
   };
   spore = {
     system = "aarch64-linux";
+    tags = [
+      "folly"
+      "rex"
+    ];
     artifact = "sdImage";
   };
 
@@ -37,7 +60,10 @@
   };
 
   oldboy = {
-    tags = [ "gcp" ];
+    tags = [
+      "gcp"
+      "rex"
+    ];
     artifact = "googleComputeImage";
   };
 

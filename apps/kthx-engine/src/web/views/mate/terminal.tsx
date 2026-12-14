@@ -22,10 +22,9 @@ import { Input } from '../../ui/input.tsx';
 import { Page } from '../../ui/page.tsx';
 import { cn } from '../../ui/utils.ts';
 import { useSessionSnapshot } from './lib/sessions-store.ts';
+import type { RexTargetView } from './lib/types.ts';
 
 type Mode = 'Auto' | 'Direct' | 'Server';
-
-type TargetName = 'Rex' | 'Tallboy';
 
 function Choices<T extends string>({
   label,
@@ -163,7 +162,7 @@ function Console({ rex, id }: { rex: Rex; id: string }) {
 
 export function TerminalScreen({ admin }: { admin: boolean }) {
   const { me, web } = useSessionSnapshot();
-  const [target, setTarget] = useState<TargetName>('Rex');
+  const [targetId, setTargetId] = useState('rex');
   const [mode, setMode] = useState<Mode>('Auto');
   const [attempt, retry] = useState(0);
   if (!me && web === 'loading') return <Page>Checking terminal access…</Page>;
@@ -171,14 +170,28 @@ export function TerminalScreen({ admin }: { admin: boolean }) {
     return (
       <Page>Terminal requires a configured Rex server and owner access.</Page>
     );
-  const host = target === 'Tallboy' ? me.rexTallboyHost : me.rexHost;
-  if (!host) return <Page>Tallboy is not configured.</Page>;
+  const targets: RexTargetView[] = me.rexTargets?.length
+    ? me.rexTargets
+    : [
+        { id: 'rex', label: 'Rex', host: me.rexHost, direct: true },
+        ...(me.rexTallboyHost
+          ? [
+              {
+                id: 'tallboy',
+                label: 'Tallboy',
+                host: me.rexTallboyHost,
+                direct: true,
+              },
+            ]
+          : []),
+      ];
+  const selected = targets.find((item) => item.id === targetId) ?? targets[0]!;
   return (
     <RexWorkspace
-      key={`${host}:${attempt}:${mode}`}
-      host={host}
-      target={target}
-      setTarget={me.rexTallboyHost ? setTarget : undefined}
+      key={`${selected.id}:${selected.host}:${attempt}:${mode}`}
+      target={selected}
+      targets={targets}
+      setTargetId={targets.length > 1 ? setTargetId : undefined}
       mode={mode}
       setMode={setMode}
       retry={() => retry(attempt + 1)}
@@ -187,23 +200,23 @@ export function TerminalScreen({ admin }: { admin: boolean }) {
 }
 
 function RexWorkspace({
-  host,
   target,
-  setTarget,
+  targets,
+  setTargetId,
   mode,
   setMode,
   retry,
 }: {
-  host: string;
-  target: TargetName;
-  setTarget?: (value: TargetName) => void;
+  target: RexTargetView;
+  targets: RexTargetView[];
+  setTargetId?: (value: string) => void;
   mode: Mode;
   setMode: (m: Mode) => void;
   retry: () => void;
 }) {
   const [rex, setRex] = useState<Rex | null>(null);
   const [route, setRoute] = useState<Mode>(
-    mode === 'Server' ? 'Server' : 'Direct',
+    mode === 'Server' || target.direct === false ? 'Server' : 'Direct',
   );
   const [disconnected, setDisconnected] = useState(false);
   const [refused, setRefused] = useState(false);
@@ -239,15 +252,23 @@ function RexWorkspace({
       setDisconnected(true);
     };
     async function connect() {
-      const routes: Mode[] = mode === 'Auto' ? ['Direct', 'Server'] : [mode];
+      const routes: Mode[] =
+        mode === 'Auto'
+          ? target.direct === false
+            ? ['Server']
+            : ['Direct', 'Server']
+          : [mode];
       for (const transport of routes) {
         if (signal.aborted) return;
         setRoute(transport);
         const direct = transport === 'Direct';
         const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+        const directHost = target.directPort
+          ? `${target.host}:${target.directPort}`
+          : target.host;
         const endpoint = direct
-          ? `wss://${host}/api/control`
-          : `${scheme}://${location.host}/api/mate/rex${target === 'Tallboy' ? '/tallboy' : ''}`;
+          ? `wss://${directHost}/api/control`
+          : `${scheme}://${location.host}/api/mate/rex${target.id === 'rex' ? '' : `/${target.id}`}`;
         let client: Rex;
         try {
           const socket = new WebSocket(endpoint, REX_PROTOCOL);
@@ -277,7 +298,7 @@ function RexWorkspace({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [host, mode, target]);
+  }, [target.id, target.host, target.directPort, target.direct, mode]);
   const sessionName = sessions.find((item) => item.id === session)?.label;
   const blockName = blocks.find((item) => item.id === active)?.label;
   const status = (
@@ -305,7 +326,7 @@ function RexWorkspace({
         <header className="flex shrink-0 items-center gap-3 border-b bg-card px-3 py-2">
           <RexMark className="size-6" />
           <h1 className="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs">
-            {target}
+            {target.label}
             <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
             <span className="truncate">{sessionName || session.slice(-8)}</span>
             <span className="hidden truncate text-brand sm:inline">
@@ -339,12 +360,15 @@ function RexWorkspace({
           </div>
         </div>
         <div className="flex flex-wrap gap-2 sm:ml-auto">
-          {setTarget && (
-            <Choices<TargetName>
+          {setTargetId && (
+            <Choices<string>
               label="Rex host"
-              options={['Rex', 'Tallboy']}
-              value={target}
-              onChange={setTarget}
+              options={targets.map((item) => item.label)}
+              value={target.label}
+              onChange={(label) => {
+                const next = targets.find((item) => item.label === label);
+                if (next) setTargetId(next.id);
+              }}
               disabled={busy && !!rex}
             />
           )}
@@ -362,7 +386,7 @@ function RexWorkspace({
           <Octopus
             className={cn('size-4', !rex && !disconnected && 'ink-swim')}
           />
-          <code className="truncate text-foreground">{host}</code>
+          <code className="truncate text-foreground">{target.host}</code>
           {rex && (
             <span className="w-full sm:ml-auto sm:w-auto">
               Commands run as the Rex account.
@@ -374,10 +398,10 @@ function RexWorkspace({
             <Cable className="size-7 text-brand" />
             <h2 className="font-semibold">
               {refused
-                ? `${target} refused the kthx connection`
+                ? `${target.label} refused the kthx connection`
                 : disconnected
-                  ? `Could not reach ${target}`
-                  : `Connecting to ${target}…`}
+                  ? `Could not reach ${target.label}`
+                  : `Connecting to ${target.label}…`}
             </h2>
             <p className="text-sm text-muted-foreground">
               {refused

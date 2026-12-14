@@ -1167,6 +1167,22 @@ test('Terminal falls back when Direct is blocked and keeps Server on the selecte
       canManageAgents: true,
       rexHost: 'rex.example.ts.net',
       rexTallboyHost: 'tallboy-rex.example.ts.net',
+      rexTargets: [
+        { id: 'rex', label: 'Rex', host: 'rex.example.ts.net', direct: true },
+        {
+          id: 'tallboy',
+          label: 'Tallboy',
+          host: 'tallboy-rex.example.ts.net',
+          direct: true,
+        },
+        {
+          id: 'spore',
+          label: 'spore',
+          host: 'spore.example.ts.net',
+          directPort: 7297,
+          direct: false,
+        },
+      ],
     });
     await act(async () =>
       root.render(
@@ -1180,11 +1196,17 @@ test('Terminal falls back when Direct is blocked and keeps Server on the selecte
     await click('Server');
     await click('Tallboy');
     expect(host.textContent).toContain('Tallboy refused the kthx connection');
+    await click('Auto');
+    await click('spore');
+    expect(host.textContent).toContain('spore refused the kthx connection');
     expect(attempts).toEqual([
       'wss://rex.example.ts.net/api/control',
       'wss://console.example/api/mate/rex',
       'wss://console.example/api/mate/rex',
       'wss://console.example/api/mate/rex/tallboy',
+      'wss://tallboy-rex.example.ts.net/api/control',
+      'wss://console.example/api/mate/rex/tallboy',
+      'wss://console.example/api/mate/rex/spore',
     ]);
   } finally {
     await act(async () => root.unmount());

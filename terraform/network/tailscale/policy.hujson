@@ -24,6 +24,18 @@
 			"dst":    ["autogroup:self"],
 			"users":  ["autogroup:nonroot", "root"],
 		},
+		{
+			"action": "accept",
+			"src":    ["autogroup:owner"],
+			"dst":    ["tag:folly", "tag:lab-host", "tag:pi4", "tag:rex", "tag:gcp"],
+			"users":  ["jawn", "rowbutt", "autogroup:nonroot"],
+		},
+		{
+			"action": "accept",
+			"src":    ["tag:ci"],
+			"dst":    ["tag:pi4"],
+			"users":  ["jawn"],
+		},
 	],
 
 	"nodeAttrs": [
@@ -53,15 +65,17 @@
 		"tag:k8s-operator": [],
 		"tag:k8s-folly":    ["tag:k8s-operator"],
 		"tag:k8s-offsite":  ["tag:k8s-operator"],
-		"tag:folly":        ["tag:k8s-operator"],
+		"tag:folly":        ["autogroup:admin", "tag:k8s-operator"],
 		"tag:offsite":      ["tag:k8s-operator"],
 		"tag:pi4":          ["autogroup:admin"],
 		"tag:lab-host":     ["autogroup:admin"],
 		"tag:ci":           ["autogroup:admin"],
 		"tag:gcp":          ["autogroup:admin"],
+		"tag:rex":          ["autogroup:admin"],
 		"tag:kthx-ingress": ["tag:k8s-operator"],
 		"tag:mate-ingress": ["tag:k8s-operator"],
 		"tag:rex-client":   ["tag:k8s-operator"],
+		"tag:crew-rex":     ["tag:k8s-operator"],
 		"tag:tallboy-rex-client": ["tag:k8s-operator"],
 		"tag:tsidp":        ["autogroup:admin"],
 	},
@@ -73,6 +87,16 @@
 			"src": ["tag:rex-client"],
 			"dst": ["rex"],
 			"ip":  ["tcp:443"],
+		},
+		{
+			"src": ["tag:rex-client"],
+			"dst": ["tag:rex"],
+			"ip":  ["tcp:7298"],
+		},
+		{
+			"src": ["tag:crew-rex"],
+			"dst": ["tag:rex"],
+			"ip":  ["tcp:7298"],
 		},
 		{
 			"src": ["tag:tallboy-rex-client"],
@@ -194,20 +218,42 @@
 	"tests": [
 		{
 			"src":    "tag:rex-client",
-			"accept": ["rex:443"],
-			"deny":   ["rex:22", "tallboy-rex:443", "tag:lab-host:443"],
+			"accept": ["rex:443", "tag:rex:7298"],
+			"deny":   ["rex:22", "tallboy-rex:443", "tag:rex:22", "tag:rex:7297", "tag:lab-host:443", "tag:lab-host:7298"],
+			"proto":  "tcp",
+		},
+		{
+			"src":    "tag:crew-rex",
+			"accept": ["tag:rex:7298"],
+			"deny":   ["rex:443", "tallboy-rex:443", "tag:rex:22", "tag:rex:443", "tag:rex:7297", "tag:lab-host:7298", "tag:pi4:22"],
 			"proto":  "tcp",
 		},
 		{
 			"src":    "tag:tallboy-rex-client",
 			"accept": ["tallboy-rex:443"],
-			"deny":   ["tallboy-rex:22", "rex:443", "tag:lab-host:443"],
+			"deny":   ["tallboy-rex:22", "rex:443", "tag:lab-host:443", "tag:rex:7298"],
 			"proto":  "tcp",
 		},
 		{
 			"src":   "tag:k8s",
-			"deny":  ["rex:443", "tallboy-rex:443"],
+			"deny":  ["rex:443", "tallboy-rex:443", "tag:rex:7298"],
 			"proto": "tcp",
+		},
+		{
+			"src":    "jonathan@pulsifer.ca",
+			"accept": ["tag:rex:7297", "tag:rex:7298", "tag:rex:22"],
+			"proto":  "tcp",
+		},
+		{
+			"src":   "tag:rex",
+			"deny":  ["tag:pi4:22", "tag:lab-host:22", "rex:443", "tallboy-rex:443"],
+			"proto": "tcp",
+		},
+		{
+			"src":    "tag:ci",
+			"accept": ["tag:pi4:22"],
+			"deny":   ["tag:rex:7298", "tag:lab-host:22"],
+			"proto":  "tcp",
 		},
 		{
 			"src":    "jonathan@pulsifer.ca",

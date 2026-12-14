@@ -407,9 +407,18 @@ export type AgentCatalogue = {
   customTools: string[];
 };
 
+export type RexTargetView = {
+  id: string;
+  label: string;
+  host: string;
+  directPort?: number;
+  direct?: boolean;
+};
+
 export type Me = {
   rexHost?: string;
   rexTallboyHost?: string;
+  rexTargets?: RexTargetView[];
   canManageAgents?: boolean;
   person: {
     id: string;

@@ -33,6 +33,8 @@
   networking.hostName = "nixos-netboot";
   networking.wireless.enable = true;
 
+  homelab.fleet.rex = false;
+
   services.openssh.settings.PermitRootLogin = lib.mkForce "no";
 
   services.getty.autologinUser = lib.mkForce config.users.users.jawn.name;

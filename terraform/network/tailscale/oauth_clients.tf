@@ -1,7 +1,7 @@
 resource "tailscale_oauth_client" "forge_enrollment" {
   description = "forge enrollment"
   scopes      = ["auth_keys"]
-  tags        = ["tag:lab-host"]
+  tags        = ["tag:lab-host", "tag:rex"]
 
   depends_on = [tailscale_acl.this]
 }

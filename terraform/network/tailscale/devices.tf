@@ -6,13 +6,17 @@ locals {
       key_expiry_disabled = true
       tags                = []
     }
+    "capsule" = {
+      key_expiry_disabled = true
+      tags                = ["tag:folly", "tag:rex"]
+    }
     "chromebook-a288" = {
       key_expiry_disabled = true
       tags                = []
     }
     "cloudpi4" = {
       key_expiry_disabled = true
-      tags                = ["tag:pi4"]
+      tags                = ["tag:pi4", "tag:rex"]
     }
     "craftbook-air" = {
       key_expiry_disabled = false
@@ -22,9 +26,17 @@ locals {
       key_expiry_disabled = true
       tags                = ["tag:offsite"]
     }
+    "forge" = {
+      key_expiry_disabled = true
+      tags                = ["tag:lab-host", "tag:rex"]
+    }
     "homepi4" = {
       key_expiry_disabled = true
-      tags                = ["tag:pi4"]
+      tags                = ["tag:pi4", "tag:rex"]
+    }
+    "spore" = {
+      key_expiry_disabled = true
+      tags                = ["tag:folly", "tag:rex"]
     }
     "tallboy" = {
       key_expiry_disabled = true
@@ -32,7 +44,7 @@ locals {
     }
     "weatherpi4" = {
       key_expiry_disabled = true
-      tags                = ["tag:pi4"]
+      tags                = ["tag:pi4", "tag:rex"]
     }
   }
 }
