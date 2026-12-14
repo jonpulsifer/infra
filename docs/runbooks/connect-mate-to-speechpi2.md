@@ -11,7 +11,7 @@ Use this runbook to make the button on [speechpi2](../hosts/speechpi2.md) start 
 ## Before you start
 
 - Verify key-only SSH and disable the factory password before provisioning the device credential.
-- Use a supported Raspberry Pi OS for unattended use. Keep the original SD card for rollback.
+- Use a supported Raspberry Pi OS for unattended use. The TLS helper works around the legacy Python TLS stack without changing the kernel, system Python, or Voice HAT drivers.
 - Make sure the AIY SDK, `python3-aiohttp`, `parec`, and `pacat` are available on the Pi. Confirm that PulseAudio lists the Voice HAT input and output.
 - Make sure Mate and the kthx proxy run images with the device call route. Mate also needs its ElevenLabs Realtime configuration.
 
@@ -19,17 +19,36 @@ Use this runbook to make the button on [speechpi2](../hosts/speechpi2.md) start 
 
 1. Create a Login item named `speechpi2 Mate voice token` in the `homelab` vault. Set its password to 43 random letters and digits. Do not use the ElevenLabs key as the token.
 2. Verify that the `mate-device-voice` ExternalSecret in the `mate` namespace is ready. External Secrets Operator copies the password to the Secret's `token` field.
-3. Install `apps/speechpi2/mate_call.py` as `/usr/local/libexec/mate-voice-pi`. Install `apps/speechpi2/mate-voice.service` under `/etc/systemd/system/`.
+3. Build the TLS helper on a machine with Go, not on the Pi.
+
+   ```bash
+   CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 \
+     go -C apps/speechpi2/tls build -trimpath -o "$PWD/mate-voice-tls" .
+   ```
+
+   Install the binary as `/usr/local/libexec/mate-voice-tls`, `apps/speechpi2/mate_call.py` as `/usr/local/libexec/mate-voice-pi`, and `apps/speechpi2/mate-voice.service` under `/etc/systemd/system/`.
+
 4. Write the same token to `/var/lib/mate-voice-pi/token` with mode `0400` and owner `pi`. Pass it over SSH on stdin; do not put it in shell arguments.
-5. Run `sudo systemctl daemon-reload`, then `sudo systemctl start mate-voice.service`.
+5. Check the connection as `pi` without using the button, LED, or microphone.
+
+   ```bash
+   /usr/local/libexec/mate-voice-pi --check \
+     --url wss://kthx.lolwtf.ca/talk/device \
+     --token-file /var/lib/mate-voice-pi/token \
+     --tls-helper /usr/local/libexec/mate-voice-tls
+   ```
+
+   Result: Mate reports ready and acknowledges hangup. No audio is sent.
+
+6. Run `sudo systemctl daemon-reload`, then `sudo systemctl start mate-voice.service`.
 
    Result: `systemctl is-active mate-voice.service` returns `active`. The unit conflicts with `speech.service`, so the two programs cannot control the button together.
 
-6. Press the button. Wait for its light, then speak. Press again to end the call. When Mate speaks, the client mutes the mic to avoid feedback.
+7. Press the button. Wait for its light, then speak. Press again to end the call. When Mate speaks, the client mutes the mic to avoid feedback.
 
    Result: The light turns on after ElevenLabs is ready. It turns off when the call ends. No audio files are written on the Pi.
 
-7. If the button, mic, speaker and hangup all work, enable `mate-voice.service` for boot and disable `speech.service`.
+8. On a supported OS, enable `mate-voice.service` for boot and disable `speech.service` only after the button, mic, speaker and hangup all work.
 
 ## If something goes wrong
 

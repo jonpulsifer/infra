@@ -1,7 +1,31 @@
 import argparse
+import asyncio
+import contextlib
+import io
+import json
 import unittest
 
-from mate_call import PlaybackGate, endpoint
+import aiohttp
+
+from mate_call import PlaybackGate, check_call, endpoint
+
+
+class CheckSocket:
+    def __init__(self, events):
+        self.events = iter(events)
+        self.sent = []
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        event = next(self.events, None)
+        if event is None:
+            raise StopAsyncIteration
+        return aiohttp.WSMessage(aiohttp.WSMsgType.TEXT, json.dumps(event), '')
+
+    async def send_json(self, event):
+        self.sent.append(event)
 
 
 class CallTest(unittest.TestCase):
@@ -22,6 +46,20 @@ class CallTest(unittest.TestCase):
         self.assertTrue(gate.muted())
         now[0] = 101.5
         self.assertFalse(gate.muted())
+
+    def test_check_waits_for_ready_then_sends_only_hangup(self):
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        ws = CheckSocket([{'type': 'ready'}, {'type': 'status'},
+                          {'type': 'ended', 'reason': 'hangup'}])
+        with contextlib.redirect_stdout(io.StringIO()):
+            loop.run_until_complete(check_call(ws))
+        self.assertEqual(ws.sent, [{'type': 'hangup'}])
+
+        refused = CheckSocket([{'type': 'ended', 'reason': 'failed'}])
+        with self.assertRaises(RuntimeError):
+            loop.run_until_complete(check_call(refused))
+        self.assertEqual(refused.sent, [])
 
     def test_hush_clears_pending_playback_but_keeps_echo_guard(self):
         now = [100.0]

@@ -6,6 +6,7 @@ import os
 import re
 import signal
 import sys
+import tempfile
 from urllib.parse import urlsplit
 
 import aiohttp
@@ -151,29 +152,70 @@ async def audio(ws, board, led):
             await speaker.close()
 
 
-async def call(url, token_file, board, led):
-    headers = {'Authorization': 'Bearer ' + read_token(token_file)}
-    async with aiohttp.ClientSession() as session:
+async def websocket(url, headers, connector, handle):
+    async with aiohttp.ClientSession(connector=connector) as session:
         ws = await asyncio.wait_for(session.ws_connect(
             url, headers=headers, heartbeat=20, max_msg_size=65536,
         ), 10)
         try:
-            await asyncio.wait_for(audio(ws, board, led), 305)
+            await handle(ws)
         finally:
             await ws.close()
 
 
-async def button_calls(url, token_file, board, led, loop):
+async def call(url, token_file, tls_helper, handle):
+    headers = {'Authorization': 'Bearer ' + read_token(token_file)}
+    if tls_helper is None:
+        await websocket(url, headers, None, handle)
+        return
+
+    target = urlsplit(url)
+    with tempfile.TemporaryDirectory(prefix='mate-voice-') as directory:
+        path = os.path.join(directory, 'relay.sock')
+        relay = await asyncio.create_subprocess_exec(
+            tls_helper, path, target.hostname, str(target.port or 443),
+            stdout=asyncio.subprocess.PIPE,
+        )
+        try:
+            if await asyncio.wait_for(relay.stdout.readline(), 10) != b'ready\n':
+                raise RuntimeError('Mate TLS helper did not connect')
+            await websocket(target._replace(scheme='ws').geturl(), headers,
+                            aiohttp.UnixConnector(path), handle)
+        finally:
+            await stop_process(relay)
+
+
+async def wait_hangup(ws):
+    async for reply in ws:
+        if event_type(reply) == 'ended':
+            if json.loads(reply.data).get('reason') == 'hangup':
+                return
+            break
+    raise RuntimeError('Mate did not acknowledge hangup')
+
+
+async def check_call(ws):
+    await asyncio.wait_for(wait_ready(ws), 15)
+    await ws.send_json({'type': 'hangup'})
+    await asyncio.wait_for(wait_hangup(ws), 5)
+    print('Mate reported ready and acknowledged hangup; no audio was sent')
+
+
+async def button_calls(url, token_file, tls_helper, board, led, loop):
     presses = asyncio.Queue(maxsize=1)
 
     def queue_press():
         if not presses.full():
             presses.put_nowait(None)
 
+    def voice(ws):
+        return asyncio.wait_for(audio(ws, board, led), 305)
+
     board.button.when_pressed = lambda: loop.call_soon_threadsafe(queue_press)
     while True:
         await presses.get()
-        active = asyncio.ensure_future(call(url, token_file, board, led))
+        print('Mate voice button pressed', file=sys.stderr, flush=True)
+        active = asyncio.ensure_future(call(url, token_file, tls_helper, voice))
         hangup = asyncio.ensure_future(presses.get())
         try:
             done, _ = await asyncio.wait((active, hangup), return_when=asyncio.FIRST_COMPLETED)
@@ -192,18 +234,31 @@ def main():
     parser = argparse.ArgumentParser(description='Call Mate with the AIY Voice HAT button.')
     parser.add_argument('--url', required=True, type=endpoint)
     parser.add_argument('--token-file', required=True)
+    parser.add_argument('--tls-helper', help='Use verified TLS over a private Unix socket')
+    parser.add_argument('--check', action='store_true', help='Check a call without GPIO or audio')
     args = parser.parse_args()
+    loop = asyncio.get_event_loop()
+    if args.check:
+        try:
+            loop.run_until_complete(call(args.url, args.token_file, args.tls_helper, check_call))
+        finally:
+            loop.close()
+        return
+
     read_token(args.token_file)
+    if args.tls_helper and not os.access(args.tls_helper, os.X_OK):
+        parser.error('the Mate voice TLS helper is not executable')
     os.environ.setdefault('PULSE_SERVER', 'unix:/run/user/{}/pulse/native'.format(os.getuid()))
     os.environ.setdefault('PULSE_SOURCE', 'alsa_input.platform-soc_sound.analog-stereo')
     os.environ.setdefault('PULSE_SINK', 'alsa_output.platform-soc_sound.analog-stereo')
 
     from aiy.board import Board, Led
 
-    loop = asyncio.get_event_loop()
     with Board() as board:
         board.led.state = Led.OFF
-        main_task = asyncio.ensure_future(button_calls(args.url, args.token_file, board, Led, loop))
+        main_task = asyncio.ensure_future(button_calls(
+            args.url, args.token_file, args.tls_helper, board, Led, loop,
+        ))
         for sig in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(sig, main_task.cancel)
         try:
