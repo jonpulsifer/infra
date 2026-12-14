@@ -1068,6 +1068,7 @@ async function resolveLaunchPlan(
   if (!SUBAGENT_ROLE_IDS.includes(args.role)) {
     return { ok: false, error: `Unknown subagent role ${args.role}` };
   }
+  const defaults = parent.profile.subagentDefaults?.[args.role];
   const roleSpec = SUBAGENT_ROLES[args.role];
   const agentBrainProfile = args.agent
     ? (deps.profiles.get(args.agent) ?? null)
@@ -1093,8 +1094,9 @@ async function resolveLaunchPlan(
     resolvedModel = resolveSubagentModel({
       roleSpec,
       requestedModel: args.model,
-      requestedThinking: args.thinking,
-      agentDefaultModel: agentBrainProfile?.profile.defaultModel ?? null,
+      requestedThinking: args.thinking ?? defaults?.thinking,
+      agentDefaultModel:
+        agentBrainProfile?.profile.defaultModel ?? defaults?.model ?? null,
       parentModel: parent.model,
       parentThinking: parent.thinking,
       setup: deps.setup,
@@ -1194,7 +1196,9 @@ async function resolveLaunchPlan(
 
   return {
     ok: true,
-    roleSpec,
+    roleSpec: defaults?.maxTurns
+      ? { ...roleSpec, defaultMaxTurns: defaults.maxTurns }
+      : roleSpec,
     parent,
     agentBrainProfile,
     model: {

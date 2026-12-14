@@ -264,6 +264,7 @@ const PROMPTS: Record<string, SystemPrompts> = {
 function createTestBrain(options: {
   repoRoot: string;
   handler: ScriptHandler;
+  subagentDefaults?: Profile['subagentDefaults'];
   instructions?: PersonalInstructions;
   onSubagent?: (key: string, view: SubagentStreamView) => void;
 }) {
@@ -276,7 +277,7 @@ function createTestBrain(options: {
     [
       'operator',
       {
-        profile: OPERATOR,
+        profile: { ...OPERATOR, subagentDefaults: options.subagentDefaults },
         prompts: PROMPTS.operator!,
         model: setup.model,
         thinking: 'medium',
@@ -537,7 +538,14 @@ describe('durable Pi subagents and orchestration', () => {
 
     const { brain, store } = createTestBrain({
       repoRoot,
-      handler: (call) => {
+      subagentDefaults: {
+        researcher: {
+          model: 'opencode-go/qwen3.8-max',
+          thinking: 'high',
+          maxTurns: 3,
+        },
+      },
+      handler: (call, _context, options) => {
         if (isRootCall(call)) {
           rootStep += 1;
           if (rootStep === 1) {
@@ -559,6 +567,7 @@ describe('durable Pi subagents and orchestration', () => {
           );
           return fauxAssistantMessage('Done.');
         }
+        expect(options?.reasoning).toBe('high');
         return fauxAssistantMessage(
           'Found 3 files in the repo.\nAll verified.',
         );
@@ -577,6 +586,7 @@ describe('durable Pi subagents and orchestration', () => {
     const subs = await brain.listSubagents(row);
     expect(subs).toHaveLength(1);
     expect(subs[0]?.status).toBe('done');
+    expect(subs[0]?.model).toBe('opencode-go/qwen3.8-max');
     expect(subs[0]?.handoff?.source).toBe('text-fallback');
     expect(subs[0]?.handoff?.summary).toBe('Found 3 files in the repo.');
     expect(subs[0]?.handoff?.rawText).toContain('All verified.');
