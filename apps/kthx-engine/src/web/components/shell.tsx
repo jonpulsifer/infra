@@ -17,6 +17,7 @@ import {
   Settings,
   Sparkles,
   SquareTerminal,
+  Star,
   Terminal,
   WifiOff,
   Zap,
@@ -339,7 +340,7 @@ const SESSION_BATCH = 24;
 function sessionPriority(thread: Thread): number {
   if (thread.state === 'running' || thread.state === 'queued') return 0;
   if ((thread.callPeers?.length ?? 0) > 0) return 1;
-  return 2;
+  return thread.favourite ? 2 : 3;
 }
 
 function sortSessions(threads: readonly Thread[]): readonly Thread[] {
@@ -424,7 +425,8 @@ function AppSidebarContents({
       allSessions.filter(
         (thread) =>
           Boolean(thread.archived) === (archiveFilter === 'archived') &&
-          (!isAutomationThread(thread) ||
+          (thread.favourite ||
+            !isAutomationThread(thread) ||
             thread.state === 'running' ||
             thread.state === 'queued'),
       ),
@@ -742,7 +744,7 @@ function AppSidebarContents({
                               'h-7 text-xs',
                               pull && !collapsed && 'h-auto min-h-7 py-1',
                             )}
-                            aria-label={`${label}, ${detail}${session.spaceId ? `, #${session.spaceId}` : ''}${pullCount ? `, ${pullCount} linked pull requests` : ''}`}
+                            aria-label={`${label}, ${detail}${session.favourite ? ', favourite' : ''}${session.spaceId ? `, #${session.spaceId}` : ''}${pullCount ? `, ${pullCount} linked pull requests` : ''}`}
                             href={`/mate/${encodeURIComponent(session.id)}`}
                             onClick={followLink(navigateAndClose)}
                             icon={<SessionIcon thread={session} />}
@@ -754,7 +756,15 @@ function AppSidebarContents({
                               ) : null
                             }
                           >
-                            <span className="block truncate">{label}</span>
+                            <span className="flex items-center gap-1">
+                              {session.favourite && (
+                                <Star
+                                  aria-hidden="true"
+                                  className="size-3 shrink-0 fill-current"
+                                />
+                              )}
+                              <span className="truncate">{label}</span>
+                            </span>
                             {pull && (
                               <span
                                 aria-hidden="true"

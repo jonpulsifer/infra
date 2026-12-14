@@ -63,17 +63,28 @@ export function publishMateThreads(threads: readonly Thread[]): void {
 }
 
 export function upsertMateThread(thread: Thread): void {
-  setState((prev) => ({
-    ...prev,
-    threads: [thread, ...prev.threads.filter((item) => item.id !== thread.id)],
-  }));
+  setState((prev) => {
+    const favourite =
+      thread.favourite ??
+      prev.threads.find((item) => item.id === thread.id)?.favourite;
+    return {
+      ...prev,
+      threads: [
+        { ...thread, favourite },
+        ...prev.threads.filter((item) => item.id !== thread.id),
+      ],
+    };
+  });
 }
 
-export function updateMateThreadArchive(id: string, archived: boolean): void {
+export function updateMateThreadPreferences(
+  id: string,
+  patch: Pick<Thread, 'archived' | 'favourite'>,
+): void {
   setState((prev) => ({
     ...prev,
     threads: prev.threads.map((thread) =>
-      thread.id === id ? { ...thread, archived } : thread,
+      thread.id === id ? { ...thread, ...patch } : thread,
     ),
   }));
 }

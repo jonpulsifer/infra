@@ -12,6 +12,7 @@ import {
   Phone,
   RefreshCw,
   SlidersHorizontal,
+  Star,
   User,
   Users,
   X,
@@ -56,7 +57,7 @@ import { groupModels } from './lib/models.ts';
 import {
   publishMateMe,
   publishMateThreads,
-  updateMateThreadArchive,
+  updateMateThreadPreferences,
   upsertMateThread,
   useSessionSnapshot,
 } from './lib/sessions-store.ts';
@@ -621,6 +622,23 @@ function MateWorkspace({
     ],
   );
 
+  const [starring, setStarring] = useState(false);
+  const toggleFavourite = async (thread: Thread) => {
+    setStarring(true);
+    try {
+      const result = await api.setThreadFavourite(thread.id, !thread.favourite);
+      updateMateThreadPreferences(thread.id, result);
+    } catch (error) {
+      showFlash(
+        error instanceof Error
+          ? error.message
+          : 'Could not update the favourite.',
+      );
+    } finally {
+      setStarring(false);
+    }
+  };
+
   const [archiving, setArchiving] = useState(false);
   const archiveSession = async (thread: Thread) => {
     setArchiving(true);
@@ -628,7 +646,9 @@ function MateWorkspace({
       const updated = await api.patchThread(thread.id, {
         archived: !thread.archived,
       });
-      updateMateThreadArchive(thread.id, updated.archived ?? false);
+      updateMateThreadPreferences(thread.id, {
+        archived: updated.archived ?? false,
+      });
     } catch (error) {
       showFlash(
         error instanceof Error
@@ -913,6 +933,26 @@ function MateWorkspace({
                 >
                   <Phone aria-hidden="true" className="size-3.5" />
                   Call
+                </Button>
+              )}
+
+              {current.favourite !== undefined && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-pressed={current.favourite}
+                  disabled={starring}
+                  onClick={() => void toggleFavourite(current)}
+                >
+                  <Star
+                    aria-hidden="true"
+                    className={cn(
+                      'size-3.5',
+                      current.favourite && 'fill-current',
+                    )}
+                  />
+                  Favourite
                 </Button>
               )}
 

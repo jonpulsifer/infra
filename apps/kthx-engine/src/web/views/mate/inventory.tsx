@@ -1,3 +1,4 @@
+import { Star } from 'lucide-react';
 import { useState } from 'react';
 import { PullMark } from '../../components/pull-mark.tsx';
 import { SessionDot, sessionStatusWord } from '../../components/status.tsx';
@@ -34,10 +35,16 @@ function pullLabel(url: string): string {
 export function SessionsScreen({ onNavigate }: Navigate) {
   const { threads, web, external } = useSessionSnapshot();
   const [query, setQuery] = useState('');
-  const [archived, setArchived] = useState(false);
+  const [filter, setFilter] = useState<'active' | 'archived' | 'favourites'>(
+    'active',
+  );
   const term = query.trim().toLowerCase();
   const matches = threads
-    .filter((thread) => Boolean(thread.archived) === archived)
+    .filter((thread) =>
+      filter === 'favourites'
+        ? thread.favourite
+        : Boolean(thread.archived) === (filter === 'archived'),
+    )
     .filter((thread) =>
       [
         sessionTitle(thread),
@@ -69,13 +76,26 @@ export function SessionsScreen({ onNavigate }: Navigate) {
         />
       ) : (
         <>
-          <Button
-            variant="outline"
-            aria-pressed={archived}
-            onClick={() => setArchived(!archived)}
-          >
-            Archived sessions
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              aria-pressed={filter === 'archived'}
+              onClick={() =>
+                setFilter(filter === 'archived' ? 'active' : 'archived')
+              }
+            >
+              Archived sessions
+            </Button>
+            <Button
+              variant="outline"
+              aria-pressed={filter === 'favourites'}
+              onClick={() =>
+                setFilter(filter === 'favourites' ? 'active' : 'favourites')
+              }
+            >
+              Favourites
+            </Button>
+          </div>
           <Input
             type="search"
             aria-label="Search sessions"
@@ -104,9 +124,11 @@ export function SessionsScreen({ onNavigate }: Navigate) {
               title={
                 term
                   ? 'No matching sessions'
-                  : archived
-                    ? 'No archived sessions'
-                    : 'No sessions yet'
+                  : filter === 'favourites'
+                    ? 'No favourite sessions'
+                    : filter === 'archived'
+                      ? 'No archived sessions'
+                      : 'No sessions yet'
               }
             />
           ) : null}
@@ -155,8 +177,14 @@ export function SessionList({
                     {scheduleTitles.get(thread.automationId)}
                   </span>
                 )}
-              <span className="block truncate font-medium">
-                {sessionTitle(thread)}
+              <span className="flex items-center gap-1 font-medium">
+                {thread.favourite && (
+                  <Star
+                    aria-label="Favourite"
+                    className="size-3 shrink-0 fill-current"
+                  />
+                )}
+                <span className="truncate">{sessionTitle(thread)}</span>
               </span>
               {scheduleTitles && thread.summary && (
                 <span className="block truncate text-muted-foreground">

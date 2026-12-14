@@ -200,6 +200,7 @@ export type ThreadView = {
   updatedAt: string;
   source?: 'slack' | 'discord';
   archived?: boolean;
+  favourite?: boolean;
   visibility?: ThreadVisibility;
   spaceId?: SpaceId | null;
   ownerId?: string | null;
@@ -407,7 +408,7 @@ export function fromCrew(request: Request): boolean {
 
 const IMAGE_PATH = /^\/api\/threads\/([0-9a-f-]{36})\/images\/(\d{1,15})$/i;
 const THREAD_PATH =
-  /^\/api\/threads\/([^/]+)\/(messages|stop|events|fork|typing)$/;
+  /^\/api\/threads\/([^/]+)\/(messages|stop|events|fork|typing|favourite)$/;
 const THREAD_SINGLE_PATH = /^\/api\/threads\/([^/]+)$/;
 const THREAD_MEMBERS_PATH = /^\/api\/threads\/([^/]+)\/members$/;
 const THREAD_MEMBER_PATH = /^\/api\/threads\/([^/]+)\/members\/([^/]+)$/;
@@ -738,6 +739,15 @@ export class WebApi {
         }
         const access = await this.resolveAccess(who, id);
         const { row } = access;
+        if (action === 'favourite' && method === 'PUT') {
+          if (this.stopped) throw new Refusal(503, 'Crew is restarting');
+          const { favourite } = await this.body(
+            request,
+            z.strictObject({ favourite: z.boolean() }),
+          );
+          await this.members.setFavourite(row.key, who.id, favourite);
+          return json({ favourite });
+        }
         if (action === 'messages' && method === 'GET') {
           return await this.page(row, new URL(request.url).searchParams);
         }
@@ -1249,7 +1259,10 @@ export class WebApi {
     return { pullStates: states, pullDiffs, pullObserved };
   }
 
-  private async listWeb(person: PersonEntry): Promise<ThreadView[]> {
+  private async listWeb(
+    person: PersonEntry,
+    favourites: ReadonlySet<string>,
+  ): Promise<ThreadView[]> {
     const [allWeb, personMemberships] = await Promise.all([
       this.deps.rows.list({ channel: 'web' }),
       this.members.listThreadsForPerson(person.id),
@@ -1279,6 +1292,7 @@ export class WebApi {
         this.deps.messages.page(row.ref.thread, { limit: 8 }),
       );
       return {
+        favourite: favourites.has(row.key),
         pullLinks: links?.get(row.ref.thread),
         ...this.pullStates(links?.get(row.ref.thread) ?? [], person),
         ...this.view(row, first, pending, {
@@ -1294,7 +1308,9 @@ export class WebApi {
     person: PersonEntry,
     scope: string | null,
   ): Promise<Response> {
-    const views = scope === 'external' ? [] : await this.listWeb(person);
+    const favourites = await this.members.favouritesForPerson(person.id);
+    const views =
+      scope === 'external' ? [] : await this.listWeb(person, favourites);
     if (scope === 'web') {
       views.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       return json({ threads: views });
@@ -1318,6 +1334,7 @@ export class WebApi {
           }),
           id: row.key,
           source: 'discord',
+          favourite: favourites.has(row.key),
         });
       }
     }
@@ -1332,7 +1349,11 @@ export class WebApi {
             !isDiscordCall(row.ref) &&
             this.profiles.get(row.profile)?.mode === 'interactive',
         )
-        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .sort(
+          (a, b) =>
+            Number(favourites.has(b.key)) - Number(favourites.has(a.key)) ||
+            b.updatedAt - a.updatedAt,
+        )
         .slice(0, 25);
       for (let offset = 0; offset < candidates.length; offset += 4) {
         const found = await Promise.all(
@@ -1364,6 +1385,7 @@ export class WebApi {
               }),
               id: row.key,
               source: row.ref.channel,
+              favourite: favourites.has(row.key),
             };
           }),
         );
