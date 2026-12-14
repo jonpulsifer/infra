@@ -14,6 +14,22 @@ export type Mode = 'interactive' | 'automation' | 'job';
 export const LANES = ['interactive', 'automation'] as const;
 export type Lane = (typeof LANES)[number];
 export type BaseTool = 'read' | 'write' | 'edit' | 'bash';
+export type SubagentAccess = false | 'readonly' | 'full';
+export const SUBAGENT_RUN_TOOL = 'subagent_run';
+export const SUBAGENT_SPAWN_TOOL = 'subagent_spawn';
+export const SUBAGENT_MESSAGE_TOOL = 'subagent_message';
+export const SUBAGENT_WAIT_TOOL = 'subagent_wait';
+export const SUBAGENT_MANAGE_TOOL = 'subagent_manage';
+export const SUBAGENT_TOOLS: readonly string[] = [
+  SUBAGENT_RUN_TOOL,
+  SUBAGENT_SPAWN_TOOL,
+  SUBAGENT_MESSAGE_TOOL,
+  SUBAGENT_WAIT_TOOL,
+  SUBAGENT_MANAGE_TOOL,
+];
+export const WORKTREE_TOOL = 'worktree';
+export const HANDOFF_TOOL = 'handoff';
+export const REPORT_HANDOFF_TOOL = 'report_handoff';
 export const NETWORKS = ['mate-sandbox', 'mate-sandbox-reader'] as const;
 export type Network = (typeof NETWORKS)[number];
 
@@ -97,6 +113,9 @@ export interface Profile {
     readonly mcp: readonly string[];
     readonly wake: boolean;
     readonly recall: boolean;
+    readonly subagents?: SubagentAccess;
+    readonly handoff?: boolean;
+    readonly worktree?: boolean;
   };
   readonly grants: Grants;
   readonly sandbox: {
@@ -200,14 +219,14 @@ export function operatorOverrides(
     authorization.filter(Boolean).join(' '),
     kube === 'admin' &&
       'Access. You are cluster-admin on offsite and folly. Use it to inspect and to force syncs. Durable changes still go through git.',
-    `Where work lives. The worker's checkout is your worktree: branch there and do not add worktrees. It is deleted when the thread goes quiet${github ? ', so push to keep work' : ''}. Put follow-ups and reports in your reply, not in \`.agent/plans/\`. \`.agent/\` is not gitignored here, so stage files by path and never commit it.`,
+    `Where work lives. The worker's checkout is the coordinator worktree: branch there and use managed worktrees under \`.mate-worktrees/\` via \`subagent_run\`/\`subagent_spawn\` and \`worktree\` rather than ad-hoc \`git worktree\` commands. It is deleted when the thread goes quiet${github ? ', so integrate and push to keep work' : ''}. Put follow-ups and reports in your reply, not in \`.agent/plans/\`. \`.agent/\` is not gitignored here, so stage files by path and never commit it.`,
     `Git. Commits are authored as ${actor} and are unsigned, so omit -S and any signing flag a skill names. The clone is shallow: \`git fetch origin main\` and rebase, and \`git fetch --deepen=200\` if no merge base appears.${github ? ' Force-push only with --force-with-lease on your own branch.' : ''}`,
     vault &&
       'Secrets. `op` reaches 1Password through Connect in this worker. Never print secret values or the token files.',
     'Tools. Tools are baked into the image and mise runs tasks offline. A missing tool is a change to the repo, not an install.',
     github &&
       "Follow-through. Credentials and processes end with the turn. To come back to a pull request, call `wake` with its number and a note of what to do, then end the turn: Crew continues the thread once the PR's GitHub Actions runs finish, or at the deadline. Use `wake` with only minutes for any other later check. Otherwise report the link and what is pending.",
-    'Delegation. You have no delegation tool and no other models. Do the work yourself; the Delegate rules and the model-preference line do not apply.',
+    'Delegation. Orchestrate durable subagents with `subagent_run` (foreground/parallel), `subagent_spawn` + `subagent_message` + `subagent_wait` + `subagent_manage` (persistent/steerable workers), `worktree` (inspect/integrate/cleanup isolated branches), and `handoff` (fresh-context rollover). Factory roles (`researcher`, `planner`, `implementer`, `verifier`, `reviewer`) and Crew agents within your grants automatically route models (`researcher`/`verifier` fast, `reviewer` cross-family) and use managed worktrees for writers or ephemeral sandboxes when crossing grant/workspace boundaries.',
     "Reporting. Keep replies short. End a piece of work with a summary: what changed, what you checked, the PR link and state, and what remains. An assignment's own report layout replaces this summary. Use a table only for a few short rows.",
   ];
   return `${AMENDS}\n\n${bullets
@@ -219,7 +238,7 @@ export function operatorOverrides(
 export function investigatorOverrides(): string {
   return `${AMENDS}
 
-- You are read-only. The owner's Git, pull request, validation and delegation rules assume write access you do not have; ignore any that survive. Your final message is the report described above (findings, evidence, the change you would make), not a SITREP of changes.`;
+- You are read-only. You may delegate read-only research, planning, or review subagents via \`subagent_run\`/\`subagent_spawn\` (\`researcher\`, \`planner\`, \`reviewer\`) and use \`handoff\` for long investigations, but you cannot create worktrees or modify files. Your final message is the report described above (findings, evidence, the change you would make), not a SITREP of changes.`;
 }
 
 export function dreamerPreamble(
@@ -311,6 +330,9 @@ const operator: Profile = {
     mcp: ['kthx_*', 'weather_*'],
     wake: true,
     recall: true,
+    subagents: 'full',
+    handoff: true,
+    worktree: true,
   },
   grants: FULL,
   sandbox: { network: 'mate-sandbox', spares: true },
@@ -324,7 +346,15 @@ const investigator: Profile = {
   ownerSections: ['Protect', 'Communicate'],
   overrides: investigatorOverrides,
   model: { spec: 'opencode-go/qwen3.8-max', thinking: 'medium' },
-  tools: { base: BASE_TOOLS, mcp: ['weather_*'], wake: false, recall: false },
+  tools: {
+    base: BASE_TOOLS,
+    mcp: ['weather_*'],
+    wake: false,
+    recall: false,
+    subagents: 'readonly',
+    handoff: true,
+    worktree: false,
+  },
   grants: READER,
   sandbox: { network: 'mate-sandbox-reader', spares: false },
   budget: { turnMinutes: 20, turnsPerThread: 10, turnsPerDay: null },
@@ -350,6 +380,12 @@ const responder: Profile = {
   id: 'responder',
   mode: 'job',
   preamble: responderPreamble,
+  tools: {
+    ...investigator.tools,
+    subagents: false,
+    handoff: false,
+    worktree: false,
+  },
   budget: { turnMinutes: 20, turnsPerThread: 10, turnsPerDay: 30 },
 };
 
@@ -379,6 +415,13 @@ export function laneOf(profile: Profile): Lane {
 export function lists(profile: Profile, name: string): boolean {
   if (name === WAKE_TOOL) return profile.tools.wake;
   if (RECALL_TOOLS.includes(name)) return profile.tools.recall;
+  if (SUBAGENT_TOOLS.includes(name)) return Boolean(profile.tools.subagents);
+  if (name === WORKTREE_TOOL) {
+    return (
+      Boolean(profile.tools.worktree) && profile.tools.subagents === 'full'
+    );
+  }
+  if (name === HANDOFF_TOOL) return Boolean(profile.tools.handoff);
   if (SITE_TOOL_SET.has(name))
     return profile.grants.kthxSites && profile.siteTools !== false;
   if ((BASE_TOOLS as readonly string[]).includes(name)) {

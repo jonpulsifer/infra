@@ -87,7 +87,7 @@ export class PostgresRecallSource implements RecallSource {
       ) t
       LEFT JOIN LATERAL (
         SELECT record FROM pi_entries
-        WHERE session_id = t.session_id ORDER BY id LIMIT ${TITLE_ENTRIES}
+        WHERE session_id = t.session_id AND conversation_id = 1 ORDER BY id LIMIT ${TITLE_ENTRIES}
       ) e ON true
       ORDER BY t.updated_at DESC, t.key
     `;
@@ -115,7 +115,7 @@ export class PostgresRecallSource implements RecallSource {
     if (!thread) return null;
     const rows: { record: string }[] = await this.sql`
       SELECT record FROM pi_entries
-      WHERE session_id = ${thread.session_id} ORDER BY id
+      WHERE session_id = ${thread.session_id} AND conversation_id = 1 ORDER BY id
     `;
     return rows.flatMap((row) => entryMessages(row.record));
   }

@@ -507,6 +507,9 @@ export class Crew {
       onArtifact: (ref, payload: ArtifactEventPayload) => {
         streams.artifact(threadKey(ref), payload);
       },
+      onSubagent: (key, view) => {
+        streams.subagent(key, view);
+      },
       onImage: async (ref, image) => {
         const message = await webMessages.add(ref.thread, {
           role: 'assistant',
@@ -730,6 +733,14 @@ export class Crew {
         members,
         streams,
         traces,
+        subagents: {
+          list: (row) => brain.listSubagents(row),
+          transcript: (row, subagentId) =>
+            brain.subagentTranscript(row, subagentId),
+          stop: (row, subagentId) => brain.stopSubagent(row, subagentId),
+          message: (row, subagentId, text, steer) =>
+            brain.messageSubagent(row, subagentId, text, steer),
+        },
         snapshots: {
           list: (key) => snapshots.listForThread(key),
           capture: async (ref, label) => {

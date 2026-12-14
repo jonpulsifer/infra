@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { AgentDefinitionSchema } from './agents.ts';
 import { AutomationInput, type Automations } from './automations.ts';
 import type { McpBridge } from './brain-inputs.ts';
+import type { SubagentDetailView } from './brain-port.ts';
 import type {
   Channel,
   ChannelListener,
@@ -42,7 +43,11 @@ import {
 import type { RecallSource } from './recall.ts';
 import { grantRex, type RexGrant } from './rex-tool.ts';
 import { type SandboxInventoryItem, SnapshotError } from './sandboxes.ts';
-import { normalizeThreadKey, type SessionStreams } from './session-stream.ts';
+import {
+  normalizeThreadKey,
+  type SessionStreams,
+  type SubagentStreamView,
+} from './session-stream.ts';
 import { EditableSettingsSchema } from './settings.ts';
 import type {
   ArtifactEventPayload,
@@ -105,6 +110,21 @@ export interface ThreadSnapshotService {
   suspend(ref: ThreadRef): Promise<'suspended' | 'snapshotted' | 'none'>;
 }
 
+export interface ThreadSubagentService {
+  list(row: ThreadRow): Promise<SubagentStreamView[]>;
+  transcript(
+    row: ThreadRow,
+    subagentId: string,
+  ): Promise<SubagentDetailView | null>;
+  stop(row: ThreadRow, subagentId: string): Promise<boolean>;
+  message(
+    row: ThreadRow,
+    subagentId: string,
+    text: string,
+    steer?: boolean,
+  ): Promise<boolean>;
+}
+
 export interface WebThreads {
   add(channel: Channel): Promise<void>;
   onMessage(message: Inbound): Promise<void>;
@@ -156,6 +176,7 @@ export interface WebCore {
   readonly traces?: TurnTraceStore;
   readonly limits?: () => SessionLimitsSettings;
   readonly snapshots?: ThreadSnapshotService | null;
+  readonly subagents?: ThreadSubagentService | null;
 }
 
 export interface WebApiDeps extends WebCore {
@@ -421,6 +442,14 @@ const THREAD_SNAPSHOT_RESTORE_PATH =
 const THREAD_SNAPSHOT_PATH = /^\/api\/threads\/([^/]+)\/snapshots\/([^/]+)$/;
 const THREAD_SANDBOX_SUSPEND_PATH =
   /^\/api\/threads\/([^/]+)\/sandbox\/suspend$/;
+const THREAD_SUBAGENTS_PATH = /^\/api\/threads\/([^/]+)\/subagents$/;
+const THREAD_SUBAGENT_PATH = /^\/api\/threads\/([^/]+)\/subagents\/([^/]+)$/;
+const THREAD_SUBAGENT_ACTION_PATH =
+  /^\/api\/threads\/([^/]+)\/subagents\/([^/]+)\/(stop|message)$/;
+const SubagentMessageBody = z.strictObject({
+  text: z.string().trim().min(1).max(TEXT_MAX),
+  steer: z.boolean().optional(),
+});
 const SLACK_ARCHIVE_KEY = /^slack:[A-Z0-9]+:\d+\.\d+$/;
 const SnapshotCreateBody = z.strictObject({
   label: z.string().trim().max(120).nullable().optional(),
@@ -545,6 +574,69 @@ export class WebApi {
         return json({
           artifacts: artifacts.map((item) => this.artifactView(item)),
         });
+      }
+      const threadSubagents = THREAD_SUBAGENTS_PATH.exec(pathname);
+      if (threadSubagents && method === 'GET') {
+        const [, encoded = ''] = threadSubagents;
+        const id = decodeSegment(encoded);
+        if (id === null) return failed(404, 'no such thread');
+        const access = await this.resolveAccess(who, id);
+        if (access.isCall) return failed(404, 'no such thread');
+        const service = this.deps.subagents;
+        if (!service) return json({ subagents: [] });
+        return json({ subagents: await service.list(access.row) });
+      }
+      const threadSubagentAction = THREAD_SUBAGENT_ACTION_PATH.exec(pathname);
+      if (threadSubagentAction && method === 'POST') {
+        const [, encodedThread = '', encodedSubagent = '', action] =
+          threadSubagentAction;
+        const id = decodeSegment(encodedThread);
+        const subagentId = decodeSegment(encodedSubagent);
+        if (id === null || subagentId === null) {
+          return failed(404, 'no such subagent');
+        }
+        const access = await this.resolveAccess(who, id);
+        if (access.isCall) return failed(404, 'no such subagent');
+        const service = this.deps.subagents;
+        if (action === 'stop') {
+          if (!access.canDrive) {
+            return failed(403, 'viewer access cannot stop subagents');
+          }
+          if (!service) return failed(503, 'subagents are unavailable');
+          const ok = await service.stop(access.row, subagentId);
+          return ok ? json({ stopped: true }) : failed(404, 'no such subagent');
+        }
+        if (action === 'message') {
+          if (!access.canDrive) {
+            return failed(403, 'viewer access cannot message subagents');
+          }
+          if (!service) return failed(503, 'subagents are unavailable');
+          const body = await this.body(request, SubagentMessageBody);
+          const ok = await service.message(
+            access.row,
+            subagentId,
+            body.text,
+            body.steer,
+          );
+          return ok
+            ? json({ sent: true }, 202)
+            : failed(404, 'no such subagent');
+        }
+      }
+      const threadSubagent = THREAD_SUBAGENT_PATH.exec(pathname);
+      if (threadSubagent && method === 'GET') {
+        const [, encodedThread = '', encodedSubagent = ''] = threadSubagent;
+        const id = decodeSegment(encodedThread);
+        const subagentId = decodeSegment(encodedSubagent);
+        if (id === null || subagentId === null) {
+          return failed(404, 'no such subagent');
+        }
+        const access = await this.resolveAccess(who, id);
+        if (access.isCall) return failed(404, 'no such subagent');
+        const service = this.deps.subagents;
+        if (!service) return failed(404, 'no such subagent');
+        const detail = await service.transcript(access.row, subagentId);
+        return detail ? json(detail) : failed(404, 'no such subagent');
       }
       const threadSnapshots = THREAD_SNAPSHOTS_PATH.exec(pathname);
       if (threadSnapshots) {
@@ -2478,6 +2570,9 @@ export class WebApi {
                 `event: notice\ndata: ${JSON.stringify({ text: snap.notice })}\n\n`,
               );
             }
+          }
+          for (const sub of streams.subagentsOf(row.key)) {
+            write(`event: subagent\ndata: ${JSON.stringify(sub)}\n\n`);
           }
         }
         unlisten = bus.listen((event) => write(frame(event)));

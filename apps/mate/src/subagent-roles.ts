@@ -1,0 +1,286 @@
+import type { Api, Model } from '@earendil-works/pi-ai';
+import {
+  clampThinkingLevel,
+  type ModelThinkingLevel as ThinkingLevel,
+} from '@earendil-works/pi-ai';
+import type { ModelSetup } from './brain-inputs.ts';
+import {
+  type BaseTool,
+  grantsWithin,
+  type Profile,
+  sameGrants,
+} from './profiles.ts';
+import { spec } from './route.ts';
+
+export type SubagentRoleId =
+  | 'researcher'
+  | 'planner'
+  | 'implementer'
+  | 'reviewer'
+  | 'verifier';
+
+export type SubagentIsolation = 'shared' | 'worktree' | 'ephemeral-sandbox';
+
+export type SubagentModelTier = 'fast' | 'strong' | 'coding' | 'cross-family';
+
+export interface SubagentRoleSpec {
+  readonly id: SubagentRoleId;
+  readonly label: string;
+  readonly defaultIsolation: SubagentIsolation;
+  readonly baseTools: readonly BaseTool[];
+  readonly allowRecall: boolean;
+  readonly defaultMaxTurns: number;
+  readonly modelTier: SubagentModelTier;
+  readonly readOnly: boolean;
+  readonly instructions: string;
+}
+
+export const SUBAGENT_ROLE_IDS: readonly SubagentRoleId[] = [
+  'researcher',
+  'planner',
+  'implementer',
+  'reviewer',
+  'verifier',
+];
+
+export const SUBAGENT_ROLES: Readonly<
+  Record<SubagentRoleId, SubagentRoleSpec>
+> = {
+  researcher: {
+    id: 'researcher',
+    label: 'Codebase Researcher',
+    defaultIsolation: 'shared',
+    baseTools: ['read', 'bash'],
+    allowRecall: true,
+    defaultMaxTurns: 20,
+    modelTier: 'fast',
+    readOnly: true,
+    instructions:
+      'You are a read-only researcher subagent. Inspect files, search symbols, read git history, or query read-only state without modifying any files or repository state. Cite exact file paths, line ranges, and verified observations. Finish by calling report_handoff with concise structured findings.',
+  },
+  planner: {
+    id: 'planner',
+    label: 'Implementation Planner',
+    defaultIsolation: 'shared',
+    baseTools: ['read', 'bash'],
+    allowRecall: true,
+    defaultMaxTurns: 20,
+    modelTier: 'strong',
+    readOnly: true,
+    instructions:
+      'You are an implementation planner subagent. Read the relevant files and produce a concrete, ordered plan naming exact file paths, edits, dependencies, risks, and validation commands. Never edit files. Finish by calling report_handoff.',
+  },
+  implementer: {
+    id: 'implementer',
+    label: 'Isolated Implementer',
+    defaultIsolation: 'worktree',
+    baseTools: ['read', 'write', 'edit', 'bash'],
+    allowRecall: false,
+    defaultMaxTurns: 35,
+    modelTier: 'coding',
+    readOnly: false,
+    instructions:
+      'You are an implementer subagent working inside your own isolated workspace or git worktree. Edit only files relevant to your assigned scope, run targeted validation, and commit your changes cleanly to your worktree branch unless instructed otherwise. Do not push or open pull requests unless explicitly instructed by the coordinator. Finish by calling report_handoff with files changed, commits, and verification output.',
+  },
+  verifier: {
+    id: 'verifier',
+    label: 'Verification Runner',
+    defaultIsolation: 'shared',
+    baseTools: ['read', 'bash'],
+    allowRecall: false,
+    defaultMaxTurns: 20,
+    modelTier: 'fast',
+    readOnly: true,
+    instructions:
+      'You are a verification subagent. Run the requested lint, typecheck, build, and test commands against the assigned working directory without editing code. Report exact commands run, exit statuses, pass/fail counts, and failure details by calling report_handoff.',
+  },
+  reviewer: {
+    id: 'reviewer',
+    label: 'Independent Reviewer',
+    defaultIsolation: 'shared',
+    baseTools: ['read', 'bash'],
+    allowRecall: false,
+    defaultMaxTurns: 20,
+    modelTier: 'cross-family',
+    readOnly: true,
+    instructions:
+      'You are an independent reviewer subagent. Review the target diff, branch, or plan for correctness, edge cases, test coverage, repo conventions, comment-ratchet compliance, and security smells. Cite exact files and lines. Never edit files. Finish by calling report_handoff.',
+  },
+};
+
+const FAST_CANDIDATES: readonly string[] = [
+  'opencode-go/deepseek-v4.1-flash',
+  'opencode-go/gpt-6-luna',
+  'opencode-go/claude-haiku-5-5',
+  'opencode-go/hy4-flash',
+];
+
+const CROSS_FAMILY_CANDIDATES: readonly string[] = [
+  'opencode-go/qwen3.8-max',
+  'opencode-go/glm-5.4',
+  'openai-codex/gpt-6-sol',
+  'opencode-go/deepseek-v4-pro',
+  'opencode-go/kimi-k3.1-pro',
+  'opencode-go/claude-haiku-5-5',
+];
+
+export function modelFamily(modelSpec: string): string {
+  const lower = modelSpec.toLowerCase();
+  const slash = lower.indexOf('/');
+  const provider = slash > 0 ? lower.slice(0, slash) : '';
+  const id = slash > 0 ? lower.slice(slash + 1) : lower;
+  if (provider === 'openai-codex' || id.startsWith('gpt-')) return 'openai';
+  if (id.startsWith('claude')) return 'anthropic';
+  if (id.startsWith('gemini')) return 'google';
+  if (id.startsWith('deepseek')) return 'deepseek';
+  if (id.startsWith('qwen')) return 'qwen';
+  if (id.startsWith('glm')) return 'glm';
+  if (id.startsWith('kimi')) return 'kimi';
+  if (id.startsWith('step')) return 'step';
+  if (id.startsWith('hy')) return 'hunyuan';
+  return provider || id;
+}
+
+function lookupModel(
+  setup: ModelSetup,
+  wanted: string,
+): Model<Api> | undefined {
+  const slash = wanted.indexOf('/');
+  if (slash <= 0) return undefined;
+  return setup.direct.getModel(wanted.slice(0, slash), wanted.slice(slash + 1));
+}
+
+export function resolveSubagentModel(options: {
+  readonly roleSpec: SubagentRoleSpec;
+  readonly requestedModel?: string | null;
+  readonly requestedThinking?: ThinkingLevel | null;
+  readonly agentDefaultModel?: string | null;
+  readonly parentModel: Model<Api>;
+  readonly parentThinking: ThinkingLevel;
+  readonly setup: ModelSetup;
+  readonly availableModels?: readonly string[];
+}): { readonly model: Model<Api>; readonly thinking: ThinkingLevel } {
+  const {
+    roleSpec,
+    requestedModel,
+    requestedThinking,
+    agentDefaultModel,
+    parentModel,
+    parentThinking,
+    setup,
+    availableModels,
+  } = options;
+  const allow = (candidate: string) =>
+    !availableModels || availableModels.includes(candidate);
+
+  if (requestedModel) {
+    const found = allow(requestedModel)
+      ? lookupModel(setup, requestedModel)
+      : undefined;
+    if (!found) {
+      throw new Error(`Model ${requestedModel} is not available for subagents`);
+    }
+    return {
+      model: found,
+      thinking: clampThinkingLevel(found, requestedThinking ?? parentThinking),
+    };
+  }
+
+  if (agentDefaultModel && allow(agentDefaultModel)) {
+    const found = lookupModel(setup, agentDefaultModel);
+    if (found) {
+      return {
+        model: found,
+        thinking: clampThinkingLevel(
+          found,
+          requestedThinking ?? parentThinking,
+        ),
+      };
+    }
+  }
+
+  const parentSpec = spec(parentModel);
+  const parentFamily = modelFamily(parentSpec);
+  const chatgptFallback = setup.router?.status().now.route === 'fallback';
+
+  let chosen: Model<Api> = parentModel;
+  let defaultThinking: ThinkingLevel = parentThinking;
+
+  if (roleSpec.modelTier === 'fast') {
+    defaultThinking = 'low';
+    for (const candidate of FAST_CANDIDATES) {
+      if (!allow(candidate)) continue;
+      const model = lookupModel(setup, candidate);
+      if (model) {
+        chosen = model;
+        break;
+      }
+    }
+  } else if (roleSpec.modelTier === 'cross-family') {
+    defaultThinking = 'medium';
+    const pool = [...CROSS_FAMILY_CANDIDATES, ...(availableModels ?? [])];
+    for (const candidate of pool) {
+      if (!allow(candidate)) continue;
+      if (chatgptFallback && candidate.startsWith('openai-codex/')) continue;
+      if (modelFamily(candidate) === parentFamily) continue;
+      const model = lookupModel(setup, candidate);
+      if (model) {
+        chosen = model;
+        break;
+      }
+    }
+  }
+
+  return {
+    model: chosen,
+    thinking: clampThinkingLevel(chosen, requestedThinking ?? defaultThinking),
+  };
+}
+
+export function needsIsolatedSandbox(
+  parent: Profile,
+  target: Profile,
+): boolean {
+  return (
+    target.sandbox.network !== parent.sandbox.network ||
+    !sameGrants(parent.grants, target.grants) ||
+    (target.workspace?.key ?? null) !== (parent.workspace?.key ?? null)
+  );
+}
+
+export function validateSubagentDelegation(options: {
+  readonly parentProfile: Profile;
+  readonly roleSpec: SubagentRoleSpec;
+  readonly agentProfile?: Profile | null;
+  readonly requestedIsolation?: SubagentIsolation | 'auto';
+}): string | null {
+  const { parentProfile, roleSpec, agentProfile, requestedIsolation } = options;
+  const access = parentProfile.tools.subagents ?? false;
+  if (!access) {
+    return `Profile ${parentProfile.id} cannot launch subagents`;
+  }
+  if (agentProfile) {
+    if (!grantsWithin(agentProfile.grants, parentProfile.grants)) {
+      return `Agent ${agentProfile.id} exceeds ${parentProfile.id} permission grants`;
+    }
+  }
+  if (access === 'readonly') {
+    if (!roleSpec.readOnly) {
+      return `Read-only profile ${parentProfile.id} cannot launch ${roleSpec.id} subagents`;
+    }
+    if (requestedIsolation === 'worktree') {
+      return `Read-only profile ${parentProfile.id} cannot create writable worktrees`;
+    }
+    if (
+      agentProfile &&
+      (agentProfile.grants.github ||
+        agentProfile.grants.kube === 'admin' ||
+        agentProfile.grants.ssh ||
+        agentProfile.grants.talos ||
+        agentProfile.grants.vault)
+    ) {
+      return `Read-only profile ${parentProfile.id} cannot delegate to privileged agent ${agentProfile.id}`;
+    }
+  }
+  return null;
+}

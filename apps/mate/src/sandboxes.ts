@@ -1,14 +1,17 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { PROTOCOL_VERSION } from '@repo/mate-hands/protocol';
+import { prepareAgentWorkspace } from './agent-workspace.ts';
 import { type ChannelName, type ThreadRef, threadKey } from './channel.ts';
 import { type Clock, systemClock } from './clock.ts';
 import type { SnapshotConfig } from './config.ts';
 import { Credentials } from './credentials.ts';
-import { HARNESS_CONTAINER } from './executor.ts';
+import { type ExecutorClient, HARNESS_CONTAINER } from './executor.ts';
 import {
   type Epochs,
+  ExecutorEnv,
   ExecutorLink,
   type ExecutorTarget,
+  LeaseFailure,
   SandboxGone,
 } from './executor-env.ts';
 import {
@@ -22,8 +25,11 @@ import {
 } from './kube.ts';
 import {
   AGENT_HOME,
+  type EphemeralSandboxHandle,
+  type EphemeralSandboxOptions,
   EXECUTOR_LABEL,
   type Executor,
+  type ExecutorDropReason,
   type KubeExecutorDeps,
   type OnMintStep,
   type SandboxSource,
@@ -111,6 +117,10 @@ export const THREAD_LABEL = 'lolwtf.ca/thread';
 export const CHANNEL_LABEL = 'lolwtf.ca/channel';
 export const SURFACE_LABEL = 'lolwtf.ca/surface';
 export const GUILD_LABEL = 'lolwtf.ca/guild';
+export const SUBAGENT_LABEL = 'lolwtf.ca/subagent';
+export const PARENT_THREAD_LABEL = 'lolwtf.ca/parent-thread';
+const DEFAULT_MAX_SUBAGENT_SANDBOXES = 2;
+const MAX_SUBAGENT_SANDBOXES_PER_PARENT = 1;
 const EXECUTOR = String(PROTOCOL_VERSION);
 const LANE_LABEL = 'lolwtf.ca/turn-lane';
 export const TURN_ANNOTATION = 'lolwtf.ca/turn-started';
@@ -247,6 +257,17 @@ export function sandboxName(thread: ThreadRef): string {
 export function sandboxNameFor(thread: ThreadRef, profile: Profile): string {
   const name = sandboxName(thread);
   return profile.sandbox.network === READER_NETWORK ? `${name}-r` : name;
+}
+
+function shortHash(value: string, length = 12): string {
+  return createHash('sha256').update(value).digest('hex').slice(0, length);
+}
+
+export function subagentSandboxName(
+  parentKey: string,
+  subagentId: string,
+): string {
+  return `crew-sub-${shortHash(`${parentKey}:${subagentId}`, 16)}`;
 }
 
 function refreshScript(): string {
@@ -456,6 +477,10 @@ export class KubeExecutor implements Executor {
   private readonly credentials: Credentials;
   private readonly clock: Clock;
   private readonly leaseDeps: LeaseDeps;
+  private readonly ephemerals = new Set<{
+    parentKey: string;
+    close(): Promise<void>;
+  }>();
   private warming: Promise<void> | null = null;
   private again = false;
 
@@ -537,6 +562,180 @@ export class KubeExecutor implements Executor {
     );
     this.threads.set(key, made);
     return made;
+  }
+
+  async ephemeralSandbox(
+    options: EphemeralSandboxOptions,
+  ): Promise<EphemeralSandboxHandle> {
+    const parentKey = threadKey(options.parentRef);
+    const maxGlobal =
+      this.deps.maxSubagentSandboxes ?? DEFAULT_MAX_SUBAGENT_SANDBOXES;
+    if (this.ephemerals.size >= maxGlobal) {
+      throw new Error(
+        `at most ${maxGlobal} ephemeral subagent sandboxes may run at once`,
+      );
+    }
+    const forParent = [...this.ephemerals].filter(
+      (item) => item.parentKey === parentKey,
+    ).length;
+    if (forParent >= MAX_SUBAGENT_SANDBOXES_PER_PARENT) {
+      throw new Error(
+        `at most ${MAX_SUBAGENT_SANDBOXES_PER_PARENT} ephemeral subagent sandbox may run per thread at once`,
+      );
+    }
+    const ephemeralProfile: Profile = {
+      ...options.profile,
+      mode: 'job',
+      sandbox: { ...options.profile.sandbox, spares: false },
+    };
+    const templateKey = ephemeralProfile.workspace
+      ? `${ephemeralProfile.id}-${ephemeralProfile.workspace.key.slice(0, 8)}`
+      : ephemeralProfile.id;
+    const templateName = `crew-${guildTag(this.deps.guildId)}-sub-${templateKey}`;
+    const claimName = subagentSandboxName(parentKey, options.subagentId);
+    const labels = {
+      ...workerLabels(this.deps.guildId, ephemeralProfile),
+      [SUBAGENT_LABEL]: shortHash(options.subagentId, 16),
+      [PARENT_THREAD_LABEL]: shortHash(parentKey, 16),
+      [LANE_LABEL]: 'automation',
+    };
+    const entry = {
+      parentKey,
+      close: async () => {},
+    };
+    this.ephemerals.add(entry);
+    let claim: ClaimRef | null = null;
+    let link: ExecutorLink | null = null;
+    let client: ExecutorClient | null = null;
+    let closed = false;
+    const creds = this.credentials.turn(ephemeralProfile, options.turnContext);
+    const cleanup = async () => {
+      if (closed) return;
+      closed = true;
+      this.ephemerals.delete(entry);
+      creds.seal();
+      link?.seal();
+      if (handle && client) {
+        await creds.retire(handle, link?.current() ?? null).catch(() => {});
+      }
+      await creds.revoke().catch(() => {});
+      await link?.close().catch(() => {});
+      if (claim) await this.unclaim(claim, false).catch(() => {});
+    };
+    entry.close = cleanup;
+    let handle: SandboxHandle | null = null;
+    try {
+      if (options.signal?.aborted) {
+        throw options.signal.reason ?? new Error('aborted');
+      }
+      options.onEvent?.({ kind: 'step', step: 'creating' });
+      const image = await this.deps.image();
+      const shape = this.shape();
+      await this.apply(
+        'sandboxtemplates',
+        templateName,
+        workerTemplate({
+          name: templateName,
+          namespace: this.namespace,
+          labels: workerLabels(this.deps.guildId, ephemeralProfile),
+          config: this.deps.config,
+          image,
+          profile: ephemeralProfile,
+          shape,
+        }),
+      );
+      await this.apply('sandboxwarmpools', templateName, {
+        apiVersion: EXTENSIONS_API,
+        kind: 'SandboxWarmPool',
+        metadata: {
+          name: templateName,
+          namespace: this.namespace,
+          labels: workerLabels(this.deps.guildId, ephemeralProfile),
+        },
+        spec: {
+          replicas: 0,
+          sandboxTemplateRef: { name: templateName },
+          updateStrategy: { type: 'Recreate' },
+        },
+      });
+      const response = await this.deps.kube.request(
+        this.extensionPath('sandboxclaims'),
+        {
+          method: 'POST',
+          body: {
+            apiVersion: EXTENSIONS_API,
+            kind: 'SandboxClaim',
+            metadata: {
+              name: claimName,
+              namespace: this.namespace,
+              labels,
+            },
+            spec: {
+              warmPoolRef: { name: templateName },
+              lifecycle: {
+                shutdownTime: this.shutdownTime(),
+                shutdownPolicy: 'Delete',
+              },
+            },
+          },
+        },
+      );
+      if (!ok(response)) throw await kubeError(response);
+      claim = claimRef((await response.json()) as Claim);
+      options.onEvent?.({ kind: 'step', step: 'booting' });
+      const sandbox = await this.waitBound(claim);
+      handle = await this.handle(claim, sandbox, 'fresh');
+      options.onEvent?.({ kind: 'connecting' });
+      link = this.link(handle);
+      client = await link.get(options.signal);
+      await creds.stamp(handle, client);
+      if (ephemeralProfile.workspace) {
+        await prepareAgentWorkspace(
+          client,
+          ephemeralProfile.workspace,
+          this.deps.skills ?? new Map(),
+          options.signal ?? new AbortController().signal,
+        );
+      }
+      options.onEvent?.({
+        kind: 'ready',
+        sandbox: handle.sandbox,
+        source: 'fresh',
+      });
+      const envId = `mate-hands:subagent:${randomUUID()}`;
+      const lease = {
+        client: async (signal?: AbortSignal) => {
+          if (closed) return new LeaseFailure('ephemeral sandbox closed');
+          try {
+            return await link!.get(signal);
+          } catch (error) {
+            return new LeaseFailure(plain(error));
+          }
+        },
+        current: () => (closed ? null : (link?.current() ?? null)),
+        drop: (dropped: ExecutorClient, reason: ExecutorDropReason) => {
+          link?.drop(dropped, reason);
+        },
+      };
+      const envFor = (cwd: string) =>
+        new ExecutorEnv({
+          id: envId,
+          cwd,
+          home: this.layout.home,
+          clock: this.clock,
+          metrics: this.deps.metrics,
+          lease: () => lease,
+        });
+      return {
+        sandboxName: handle.sandbox,
+        env: envFor(this.layout.workspace),
+        envFor,
+        close: cleanup,
+      };
+    } catch (error) {
+      await cleanup();
+      throw error;
+    }
   }
 
   async release(ref: ThreadRef, reason: TeardownReason): Promise<void> {
@@ -921,6 +1120,15 @@ export class KubeExecutor implements Executor {
     const interrupted: ThreadRef[] = [];
     for (const claim of listed) {
       const labels = claim.metadata.labels ?? {};
+      if (labels[SUBAGENT_LABEL]) {
+        void this.unclaim(claimRef(claim), false).catch((error: unknown) =>
+          log.warn('could not drop an orphaned subagent claim', {
+            claim: claim.metadata.name,
+            error: plain(error),
+          }),
+        );
+        continue;
+      }
       const thread = threadOf(labels);
       if (!thread) continue;
       if (labels[EXECUTOR_LABEL] !== EXECUTOR) {
@@ -958,7 +1166,10 @@ export class KubeExecutor implements Executor {
     const leases = [...this.threads.values()].flatMap((thread) =>
       thread.openLease ? [thread.openLease] : [],
     );
-    await Promise.all(leases.map((lease) => lease.abandon()));
+    await Promise.all([
+      ...leases.map((lease) => lease.abandon()),
+      ...[...this.ephemerals].map((item) => item.close()),
+    ]);
   }
 
   capacityChanged(): void {
