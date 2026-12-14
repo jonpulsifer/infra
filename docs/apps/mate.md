@@ -113,6 +113,8 @@ Under `operator`, the coordinator delegates subtasks with `subagent_run` (foregr
 
 Built-in factory roles (`researcher`, `planner`, `implementer`, `reviewer`, `verifier`) set default tool sets, isolation mode, and model routing (`researcher` and `verifier` prefer fast models; `reviewer` picks a different model family when available). Under `investigator` and `default`, the model uses read-only `subagent_*` roles and `handoff`, with no writable worktrees or `worktree` tool. `responder`, `dreamer`, and `builder` have subagent delegation disabled.
 
+In the agent editor, set a default model, thinking level and turn limit per role for each parent agent. Explicit tool arguments take priority. A target agent’s own model takes priority over the role model. Leave a field on Auto to use Crew’s routing and budgets.
+
 Delegation stays single-hop: child subagents end turns with `report_handoff` (or plain text as a fallback) and hold no orchestration, `wake`, or `rex` tools. When targeting a Crew agent within parent grants that differs in network, grants, or custom workspace, Crew runs the child in an isolated ephemeral pod with empty volumes.
 
 In the kthx web console, each subagent streams live status, cost, active tool, and handoff cards in the turn trace, and the **Subagents** workbench tab displays the subagent tree, transcript inspector, Stop control, and steer/follow-up composer. Discord and Slack show concise nested status and summary lines per subagent.

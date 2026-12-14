@@ -39,6 +39,8 @@ export interface SubagentStreamView {
   readonly toolCount: number;
   readonly turns: number;
   readonly costUsd: number;
+  readonly costEstimated?: boolean;
+  readonly totalTokens?: number;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly finishedAt?: string | null;

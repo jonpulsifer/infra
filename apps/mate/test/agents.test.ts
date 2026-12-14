@@ -368,3 +368,31 @@ test('custom agents can enable subagent and handoff tools and enforce worktree c
     agents.validate('investigator', { ...empty, tools: ['read', 'worktree'] }),
   ).toMatch(/not available/);
 });
+
+test('role defaults compile only for the configured parent and validate available models', () => {
+  const model = 'provider/model';
+  const agents = new AgentRegistry([], null, [model]);
+  const definition = AgentDefinitionSchema.parse({
+    ...empty,
+    subagentDefaults: {
+      implementer: { model, thinking: 'high', maxTurns: 40 },
+    },
+  });
+  expect(agents.validate('operator', definition)).toBeNull();
+  agents.loadRoster(importAgentRoster({ operator: definition }, []));
+  expect(agents.profiles.get('operator')?.subagentDefaults).toEqual(
+    definition.subagentDefaults,
+  );
+  expect(agents.profiles.get('investigator')?.subagentDefaults).toBeUndefined();
+  expect(
+    new AgentRegistry([], null).validate('operator', definition),
+  ).toContain('not available');
+  for (const subagentDefaults of [
+    { unknown: {} },
+    { planner: { maxTurns: 81 } },
+    { reviewer: { isolation: 'shared' } },
+  ])
+    expect(
+      AgentDefinitionSchema.safeParse({ ...empty, subagentDefaults }).success,
+    ).toBe(false);
+});

@@ -72,6 +72,7 @@ import {
   turnActivity,
 } from './lib/activity.ts';
 import type { LiveTurn, ThreadView } from './lib/events.ts';
+import { subagentUsageLabel } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
 import type { Artifact, Message, Outcome, ToolCall } from './lib/types.ts';
 import {
@@ -176,7 +177,8 @@ function SubagentTraceCard({
       )}
       <p className="mt-1 font-mono text-[11px] text-muted-foreground">
         turns {sub.turns ?? 0} · tools {sub.toolCount ?? 0}
-        {typeof sub.costUsd === 'number' ? ` · $${sub.costUsd.toFixed(4)}` : ''}
+        {' · '}
+        {subagentUsageLabel(sub)}
       </p>
     </div>
   );

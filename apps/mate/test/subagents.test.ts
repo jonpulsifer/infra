@@ -41,6 +41,7 @@ import { PROFILES, type Profile } from '../src/profiles.ts';
 import type { PromptSink, Update } from '../src/sandbox.ts';
 import type { SubagentStreamView } from '../src/session-stream.ts';
 import { MemoryThreadStore } from '../src/store.ts';
+import { subagentUsage } from '../src/subagents.ts';
 import { listWorktrees } from '../src/worktrees.ts';
 import { LocalExecutor } from './local-executor.ts';
 import { RecordingInstruments, RecordingLog } from './support.ts';
@@ -264,6 +265,7 @@ const PROMPTS: Record<string, SystemPrompts> = {
 function createTestBrain(options: {
   repoRoot: string;
   handler: ScriptHandler;
+  subagentDefaults?: Profile['subagentDefaults'];
   instructions?: PersonalInstructions;
   onSubagent?: (key: string, view: SubagentStreamView) => void;
 }) {
@@ -276,7 +278,7 @@ function createTestBrain(options: {
     [
       'operator',
       {
-        profile: OPERATOR,
+        profile: { ...OPERATOR, subagentDefaults: options.subagentDefaults },
         prompts: PROMPTS.operator!,
         model: setup.model,
         thinking: 'medium',
@@ -515,6 +517,12 @@ describe('durable Pi subagents and orchestration', () => {
     expect(subsLive.every((s) => s.toolCount >= 3)).toBe(true);
     expect(subsLive.every((s) => s.turns >= 3)).toBe(true);
     expect(streamViews.length).toBeGreaterThan(0);
+    expect(
+      streamViews.some(
+        (view) =>
+          view.status === 'running' && view.costUsd > 0 && view.costEstimated,
+      ),
+    ).toBe(true);
 
     const detailLive = await brain.subagentTranscript(row, subsLive[0]!.id);
     expect(detailLive).not.toBeNull();
@@ -537,7 +545,14 @@ describe('durable Pi subagents and orchestration', () => {
 
     const { brain, store } = createTestBrain({
       repoRoot,
-      handler: (call) => {
+      subagentDefaults: {
+        researcher: {
+          model: 'opencode-go/qwen3.8-max',
+          thinking: 'high',
+          maxTurns: 3,
+        },
+      },
+      handler: (call, _context, options) => {
         if (isRootCall(call)) {
           rootStep += 1;
           if (rootStep === 1) {
@@ -559,6 +574,7 @@ describe('durable Pi subagents and orchestration', () => {
           );
           return fauxAssistantMessage('Done.');
         }
+        expect(options?.reasoning).toBe('high');
         return fauxAssistantMessage(
           'Found 3 files in the repo.\nAll verified.',
         );
@@ -577,6 +593,7 @@ describe('durable Pi subagents and orchestration', () => {
     const subs = await brain.listSubagents(row);
     expect(subs).toHaveLength(1);
     expect(subs[0]?.status).toBe('done');
+    expect(subs[0]?.model).toBe('opencode-go/qwen3.8-max');
     expect(subs[0]?.handoff?.source).toBe('text-fallback');
     expect(subs[0]?.handoff?.summary).toBe('Found 3 files in the repo.');
     expect(subs[0]?.handoff?.rawText).toContain('All verified.');
@@ -1076,4 +1093,29 @@ describe('durable Pi subagents and orchestration', () => {
     expect(subs[0]?.status).toBe('aborted');
     await brain.releaseHarness(row.ref);
   }, 15_000);
+});
+
+test('Crew estimates unpriced Codex usage without mutating usage or repricing paid calls', () => {
+  const usage = {
+    input: 1000,
+    output: 100,
+    cacheRead: 100,
+    cacheWrite: 0,
+    totalTokens: 1200,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  };
+  const paid = { ...usage, cost: { ...usage.cost, total: 0.25 } };
+  const totals = subagentUsage({
+    models: {
+      'openai-codex/gpt-6-sol': usage,
+      'openai-codex/gpt-6-luna': paid,
+    },
+    tools: { lookup: paid },
+  });
+  expect(totals.costEstimated).toBe(true);
+  expect(totals.costUsd).toBeCloseTo(0.50302, 7);
+  expect(usage.cost.total).toBe(0);
+  expect(
+    subagentUsage({ models: { 'openai-codex/unknown': usage }, tools: {} }),
+  ).toEqual({ costUsd: 0, costEstimated: false, totalTokens: 1200 });
 });

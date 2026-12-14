@@ -7,6 +7,7 @@ import {
   parseEvent,
   reduce,
   refetched,
+  subagentUsageLabel,
   type ThreadEvent,
   type ThreadView,
   upsertSubagent,
@@ -209,12 +210,19 @@ describe('parseEvent', () => {
       toolCount: 2,
       turns: 1,
       costUsd: 0.012,
+      costEstimated: true,
+      totalTokens: 1200,
       createdAt: '2026-12-14T00:00:01Z',
       updatedAt: '2026-12-14T00:00:02Z',
     };
     const parsedEvent = parseEvent('subagent', JSON.stringify(rawSubagent));
     expect(parsedEvent?.type).toBe('subagent');
     const summary = asSubagent(rawSubagent);
+    expect(subagentUsageLabel(summary!)).toBe('est. $0.0120');
+    expect(subagentUsageLabel({ ...summary!, costUsd: 0 })).toBe(
+      '1,200 tokens',
+    );
+    expect(subagentUsageLabel({ costUsd: 0 })).toBe('—');
     expect(summary).toMatchObject({
       id: '1-worker',
       role: 'implementer',
@@ -233,6 +241,8 @@ describe('parseEvent', () => {
       ...summary!,
       status: 'done',
       costUsd: 0.02,
+      costEstimated: true,
+      totalTokens: 2000,
     });
     expect(updated.map((s) => s.id)).toEqual(['1-worker', '2-review']);
     expect(updated[0]?.status).toBe('done');
@@ -255,6 +265,8 @@ describe('parseEvent', () => {
           toolCount: 2,
           turns: 1,
           costUsd: 0.02,
+          costEstimated: true,
+          totalTokens: 2000,
           summary: 'All good',
         },
       }),
@@ -263,5 +275,9 @@ describe('parseEvent', () => {
     if (toolEvent?.type !== 'tool') throw new Error('expected tool event');
     expect(toolEvent.tool.subagentId).toBe('1-worker');
     expect(toolEvent.tool.subagent?.summary).toBe('All good');
+    expect(toolEvent.tool.subagent).toMatchObject({
+      costEstimated: true,
+      totalTokens: 2000,
+    });
   });
 });

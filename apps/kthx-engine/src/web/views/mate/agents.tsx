@@ -3,6 +3,7 @@ import {
   Check,
   FolderGit2,
   Globe,
+  Network,
   Plus,
   ShieldCheck,
   Wrench,
@@ -39,6 +40,8 @@ import type {
   DiscoveredRepository,
   GithubPreset,
   SiteGrantRole,
+  SubagentRole,
+  SubagentSettings,
 } from './lib/types.ts';
 import { engineRoles, githubPresets } from './permission-options.tsx';
 
@@ -515,6 +518,13 @@ function AgentEditor({
                   </label>
                 )}
                 <div>
+                  <SubagentOptions
+                    models={catalogue.models ?? []}
+                    defaults={draft.subagentDefaults}
+                    onChange={(subagentDefaults) =>
+                      change({ subagentDefaults })
+                    }
+                  />
                   <Options
                     icon={FolderGit2}
                     title="Workspace"
@@ -867,5 +877,145 @@ function Picker({
         ))}
       </div>
     </fieldset>
+  );
+}
+
+const roles = [
+  'researcher',
+  'planner',
+  'implementer',
+  'reviewer',
+  'verifier',
+] as const satisfies readonly SubagentRole[];
+const levels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
+
+function SubagentOptions({
+  models,
+  defaults = {},
+  onChange,
+}: {
+  models: string[];
+  defaults: AgentDefinition['subagentDefaults'];
+  onChange(value: AgentDefinition['subagentDefaults']): void;
+}) {
+  const prefix = useId();
+  const count = Object.keys(defaults).length;
+  function update(role: SubagentRole, patch: SubagentSettings) {
+    const next = { ...defaults };
+    const settings = { ...defaults[role], ...patch };
+    if (!settings.model) delete settings.model;
+    if (!settings.thinking) delete settings.thinking;
+    if (settings.maxTurns === undefined) delete settings.maxTurns;
+    if (Object.keys(settings).length) next[role] = settings;
+    else delete next[role];
+    onChange(Object.keys(next).length ? next : undefined);
+  }
+  return (
+    <Options
+      icon={Network}
+      title="Subagent defaults"
+      hint={count ? `${count} of ${roles.length} customized` : 'Auto'}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-48 flex-1 text-xs leading-relaxed text-muted-foreground">
+          Auto uses each role’s usual settings when this agent delegates.
+          Explicit tool arguments take priority. A named agent’s model also
+          takes priority over the role model.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!count}
+          onClick={() => onChange(undefined)}
+        >
+          Reset to Auto
+        </Button>
+      </div>
+      <div className="@container divide-y">
+        {roles.map((role) => {
+          const { model, thinking, maxTurns } = defaults[role] ?? {};
+          const name = role.charAt(0).toUpperCase() + role.slice(1);
+          return (
+            <div
+              key={role}
+              className="grid grid-cols-2 items-end gap-2 py-2 text-xs @lg:grid-cols-[6rem_minmax(0,1fr)_6rem_5rem]"
+            >
+              <span className="col-span-2 self-center font-medium @lg:col-span-1">
+                {name}
+              </span>
+              <label className="col-span-2 grid min-w-0 gap-1 @lg:col-span-1">
+                Model
+                <select
+                  aria-label={`${name} model`}
+                  className={inputClass}
+                  value={model ?? ''}
+                  onChange={(event) =>
+                    update(role, { model: event.target.value })
+                  }
+                >
+                  <option value="">Auto</option>
+                  {model && !models.includes(model) && (
+                    <option disabled value={model}>
+                      {modelName(model)} (unavailable)
+                    </option>
+                  )}
+                  {models.map((id) => (
+                    <option key={id} value={id}>
+                      {modelName(id)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid min-w-0 gap-1">
+                Thinking
+                <select
+                  aria-label={`${name} thinking`}
+                  className={inputClass}
+                  value={thinking ?? ''}
+                  onChange={(event) =>
+                    update(role, {
+                      thinking: levels.find(
+                        (level) => level === event.target.value,
+                      ),
+                    })
+                  }
+                >
+                  <option value="">Auto</option>
+                  {levels.map((level) => (
+                    <option key={level} value={level}>
+                      {level}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label
+                htmlFor={`${prefix}-${role}`}
+                className="grid min-w-0 gap-1"
+              >
+                Max turns
+                <Input
+                  id={`${prefix}-${role}`}
+                  aria-label={`${name} max turns`}
+                  type="number"
+                  min={1}
+                  max={80}
+                  step={1}
+                  placeholder="Auto"
+                  value={maxTurns ?? ''}
+                  onChange={(event) =>
+                    update(role, {
+                      maxTurns:
+                        event.target.value === ''
+                          ? undefined
+                          : Number(event.target.value),
+                    })
+                  }
+                />
+              </label>
+            </div>
+          );
+        })}
+      </div>
+    </Options>
   );
 }

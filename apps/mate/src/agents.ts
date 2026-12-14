@@ -22,6 +22,7 @@ import {
   WORKTREE_TOOL,
 } from './profiles.ts';
 import { RECALL_THREAD_TOOL } from './recall.ts';
+import { SUBAGENT_ROLE_IDS } from './subagent-roles.ts';
 import { WAKE_TOOL } from './wakes.ts';
 
 const AgentId = z
@@ -50,6 +51,18 @@ const Selection = z
 export const AgentDefinitionSchema = z.strictObject({
   displayName: z.string().trim().min(1).max(60).nullable().optional(),
   defaultModel: z.string().min(1).max(200).nullable().optional(),
+  subagentDefaults: z
+    .partialRecord(
+      z.enum(SUBAGENT_ROLE_IDS),
+      z.strictObject({
+        model: z.string().min(1).max(200).optional(),
+        thinking: z
+          .enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+          .optional(),
+        maxTurns: z.number().int().min(1).max(80).optional(),
+      }),
+    )
+    .optional(),
   prompt: z.string().trim().max(16_000),
   tools: Selection,
   skills: Selection,
@@ -349,6 +362,12 @@ export class AgentRegistry {
     }
     if (value.defaultModel && !this.models.includes(value.defaultModel))
       return 'this model is not available';
+    for (const [role, defaults] of Object.entries(
+      value.subagentDefaults ?? {},
+    )) {
+      if (defaults.model && !this.models.includes(defaults.model))
+        return `this model is not available for ${role}`;
+    }
     const tool = value.tools?.find(
       (name) =>
         !toolsFor((base ? PROFILES.get(base) : undefined) ?? CUSTOM).includes(
@@ -439,6 +458,7 @@ export class AgentRegistry {
         defaultModel: this.models.find(
           (model) => model === definition.defaultModel,
         ),
+        subagentDefaults: definition.subagentDefaults,
         prompt: definition.prompt,
         skills,
         workspace,

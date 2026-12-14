@@ -1,5 +1,5 @@
 import type { ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai';
-import type { AgentWorkspace } from './agents.ts';
+import type { AgentDefinition, AgentWorkspace } from './agents.ts';
 import { ConfigError } from './config.ts';
 import type {
   EngineAccessPolicy,
@@ -92,6 +92,7 @@ export interface PreambleOptions {
 export interface Profile {
   readonly id: string;
   readonly prompt?: string;
+  readonly subagentDefaults?: AgentDefinition['subagentDefaults'];
   readonly defaultModel?: string | undefined;
   readonly skills?: readonly string[] | null;
   readonly siteTools?: boolean;
