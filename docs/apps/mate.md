@@ -28,6 +28,8 @@ Open **All sessions** in the sidebar to search the web sessions, automation, and
 
 **Terminal** sits beside **Agents**. It requires the owner’s operator account with super admin and agent management access. Choose **Rex** for the default server, **Tallboy** for the Windows Rex server, or one of the NixOS fleet hosts (`MATE_REX_FLEET_HOSTS` in `clusters/offsite/apps/mate/deployment.yaml`). **Auto** tries the browser’s Tailscale connection first for `Rex` and `Tallboy` and connects through kthx (**Server**) for fleet `rex-login-server` hosts. Choose **Direct** or **Server** to use only that path. Neither path needs a foreground CLI.
 
+In **Settings → Mate → Rex Hosts**, edit names and platforms, choose a default, or test a server connection without opening a shell. Only destinations from the deployment appear here. Removal and disabling affect Mate, not network permissions. Use the host name from Settings for chat.
+
 Open a session and pick a terminal block, choose **New session**, or enter a command for a fresh shell. **Detach** leaves the shell in Rex. wterm renders VT snapshots with Ghostty and a bounded tail of scrollback. Use a native client for full history.
 
 In a private operator web chat, `/rex <command>` lets Crew submit that exact line once to a new shell on the default host. Use `/rex @<host> <command>` (such as `@tallboy` or `@spore`) for another configured Rex target. Check **Terminal** for the result. Crew receives no terminal output. The command remains in chat history, so keep secrets out of it.

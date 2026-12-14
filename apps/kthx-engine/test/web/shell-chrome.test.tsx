@@ -1167,6 +1167,36 @@ test('Terminal falls back when Direct is blocked and keeps Server on the selecte
       canManageAgents: true,
       rexHost: 'rex.example.ts.net',
       rexTallboyHost: 'tallboy-rex.example.ts.net',
+      rexRegistry: {
+        approved: [
+          'rex.example.ts.net',
+          'tallboy-rex.example.ts.net',
+          'spore.example.ts.net',
+        ],
+        rows: [
+          {
+            name: 'Workstation',
+            host: 'tallboy-rex.example.ts.net',
+            platform: 'Windows',
+            enabled: true,
+            isDefault: false,
+          },
+          {
+            name: 'Rex',
+            host: 'rex.example.ts.net',
+            platform: 'Linux',
+            enabled: true,
+            isDefault: true,
+          },
+          {
+            name: 'spore',
+            host: 'spore.example.ts.net',
+            platform: 'Linux',
+            enabled: true,
+            isDefault: false,
+          },
+        ],
+      },
       rexTargets: [
         { id: 'rex', label: 'Rex', host: 'rex.example.ts.net', direct: true },
         {
@@ -1194,8 +1224,10 @@ test('Terminal falls back when Direct is blocked and keeps Server on the selecte
     });
     expect(host.textContent).toContain('Rex refused the kthx connection');
     await click('Server');
-    await click('Tallboy');
-    expect(host.textContent).toContain('Tallboy refused the kthx connection');
+    await click('Workstation');
+    expect(host.textContent).toContain(
+      'Workstation refused the kthx connection',
+    );
     await click('Auto');
     await click('spore');
     expect(host.textContent).toContain('spore refused the kthx connection');

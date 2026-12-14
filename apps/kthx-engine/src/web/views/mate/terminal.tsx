@@ -162,7 +162,7 @@ function Console({ rex, id }: { rex: Rex; id: string }) {
 
 export function TerminalScreen({ admin }: { admin: boolean }) {
   const { me, web } = useSessionSnapshot();
-  const [targetId, setTargetId] = useState('rex');
+  const [targetId, setTargetId] = useState<string>();
   const [mode, setMode] = useState<Mode>('Auto');
   const [attempt, retry] = useState(0);
   if (!me && web === 'loading') return <Page>Checking terminal access…</Page>;
@@ -170,7 +170,7 @@ export function TerminalScreen({ admin }: { admin: boolean }) {
     return (
       <Page>Terminal requires a configured Rex server and owner access.</Page>
     );
-  const targets: RexTargetView[] = me.rexTargets?.length
+  const approved: RexTargetView[] = me.rexTargets?.length
     ? me.rexTargets
     : [
         { id: 'rex', label: 'Rex', host: me.rexHost, direct: true },
@@ -185,7 +185,22 @@ export function TerminalScreen({ admin }: { admin: boolean }) {
             ]
           : []),
       ];
-  const selected = targets.find((item) => item.id === targetId) ?? targets[0]!;
+  const rows = me.rexRegistry?.rows;
+  const targets = rows
+    ? rows
+        .filter((r) => r.enabled)
+        .flatMap((r) => {
+          const t = approved.find((item) => item.host === r.host);
+          return t ? [{ ...t, label: r.name }] : [];
+        })
+    : approved;
+  const selected =
+    targets.find((t) => t.id === targetId) ??
+    (rows
+      ? targets.find((t) => t.host === rows.find((r) => r.isDefault)?.host)
+      : targets[0]);
+  if (!selected)
+    return <Page>Choose a default host in Settings → Rex Hosts.</Page>;
   return (
     <RexWorkspace
       key={`${selected.id}:${selected.host}:${attempt}:${mode}`}

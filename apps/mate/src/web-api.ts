@@ -1,6 +1,6 @@
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
 import type { RealtimeModel } from '@repo/mate-voice-speech';
-import { REX_PROTOCOL } from '@repo/rex-client';
+import { connectRex, REX_PROTOCOL } from '@repo/rex-client';
 import { z } from 'zod';
 import { AgentDefinitionSchema } from './agents.ts';
 import { AutomationInput, type Automations } from './automations.ts';
@@ -35,6 +35,7 @@ import { OidcTokenVerifier, type ProxyTokenVerifier } from './oidc.ts';
 import { type People, type PersonEntry, profilesFor } from './people.ts';
 import { grantsWithin, lists, type Profile, profileTag } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
+import { RexHosts, registry } from './rex-hosts.ts';
 import { grantRex, type RexGrant } from './rex-tool.ts';
 import { type SandboxInventoryItem, SnapshotError } from './sandboxes.ts';
 import {
@@ -79,6 +80,7 @@ import {
 import { imageBytes, UploadImage, type WebImage } from './web-image.ts';
 import {
   consoleSockets,
+  dialRex,
   findRexTarget,
   REX_PATH,
   REX_TARGET_PATH,
@@ -1015,6 +1017,37 @@ export class WebApi {
     if (pathname === '/api/admin/routing/resume' && method === 'POST') {
       return json({ codex: await admin.resumeRouting() });
     }
+    if (
+      (pathname === '/api/admin/rex-hosts' && method === 'PATCH') ||
+      (pathname === '/api/admin/rex-hosts/test' && method === 'POST')
+    ) {
+      if (
+        !this.canUseRex(person) ||
+        !request.headers.has(PROXY_AUTH_HEADER) ||
+        !admin.saveRexHosts
+      )
+        return failed(403, 'Owner access required');
+      const { approved } = this.rexRegistry();
+      if (method === 'POST') {
+        const { host } = await this.body(
+          request,
+          z.strictObject({ host: z.string() }),
+        );
+        if (!approved.includes(host)) return failed(400, 'Unknown destination');
+        try {
+          const client = await connectRex(dialRex(host), 6000, request.signal);
+          client.close();
+          return json({ online: true });
+        } catch {
+          return json({ online: false });
+        }
+      }
+      const rows = await this.body(request, RexHosts);
+      if (rows.some((r) => !approved.includes(r.host)))
+        return failed(400, 'Unknown destination');
+      await admin.saveRexHosts(rows);
+      return json({ ok: true });
+    }
     if (pathname === '/api/admin/settings' && method === 'PATCH') {
       const patch = await this.body(request, EditableSettingsSchema);
       return json(await admin.updateSettings(patch));
@@ -1191,6 +1224,7 @@ export class WebApi {
                 direct: tls,
               }),
             ),
+            rexRegistry: this.rexRegistry(),
           }
         : {}),
       models: this.pickerModels,
@@ -1912,6 +1946,9 @@ export class WebApi {
     });
   }
 
+  private rexRegistry() {
+    return registry(this.deps, this.deps.admin?.rexHosts?.());
+  }
   private rexGrant(request: Request, person: PersonEntry, text: string) {
     if (
       !this.deps.rexHost ||
@@ -1919,7 +1956,11 @@ export class WebApi {
       !fromCrew(request)
     )
       return;
-    return grantRex(text, this.deps, () => this.canUseRex(person));
+    return grantRex(
+      text,
+      () => this.rexRegistry().rows,
+      () => this.canUseRex(person),
+    );
   }
 
   private canUseRex(who: PersonEntry): boolean {
@@ -1941,7 +1982,6 @@ export class WebApi {
       return failed(403, 'Console sign-in required');
     const who = await this.identify(request, server);
     if (who instanceof Response) return who;
-    const allowed = () => this.canUseRex(who);
     const url = new URL(request.url);
     if (url.search) return failed(400, 'Invalid terminal target');
     const targetMatch = REX_TARGET_PATH.exec(url.pathname);
@@ -1950,6 +1990,9 @@ export class WebApi {
     const host = targetId
       ? findRexTarget(this.deps, targetId)?.host
       : undefined;
+    const allowed = () =>
+      this.canUseRex(who) &&
+      this.rexRegistry().rows.some((r) => r.enabled && r.host === host);
     if (!host || !allowed()) return failed(403, 'Owner access required');
     if (!fromCrew(request) || request.headers.has('x-kthx-rex'))
       return failed(403, 'Invalid terminal origin');

@@ -31,6 +31,7 @@ import {
 } from './limits.ts';
 import { isAdmin, type People, type PersonEntry } from './people.ts';
 import type { Mode } from './profiles.ts';
+import type { RexRows } from './rex-hosts.ts';
 import {
   DEFAULT_SHAPE,
   runtimesFor,
@@ -212,6 +213,8 @@ export interface AdminControl {
   testCodex(): Promise<ChatgptSnapshot>;
   pauseRouting(minutes: number): Promise<ChatgptSnapshot>;
   resumeRouting(): Promise<ChatgptSnapshot>;
+  rexHosts?(): RexRows | null;
+  saveRexHosts?(rows: RexRows): Promise<void>;
   updateSettings(patch: EditableSettings): Promise<AdminOverview>;
 }
 
@@ -888,6 +891,11 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       } catch (error) {
         return wrapCodexError(error);
       }
+    },
+    rexHosts: () => deps.settings.get().rexHosts,
+    async saveRexHosts(rows) {
+      if (!deps.storeUp()) throw new AdminError(503, 'Settings unavailable');
+      await deps.settings.set('rexHosts', rows);
     },
     async updateSettings(patch: EditableSettings) {
       if (!deps.storeUp()) {
