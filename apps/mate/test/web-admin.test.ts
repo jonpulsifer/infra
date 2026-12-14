@@ -460,6 +460,9 @@ describe('web admin API', () => {
     const { admin, people, settings } = await mount();
     const operator = people.get('jo')!;
     const save = admin.saveScopedAgent!;
+    expect(admin.isScopedAgent?.('operator')).toBe(false);
+    expect(admin.isScopedAgent?.('notes')).toBe(false);
+    expect(admin.isScopedAgent?.('investigator')).toBe(false);
     const defaults = {
       researcher: { maxTurns: 4, instructions: 'Read first' },
     };
@@ -494,6 +497,7 @@ describe('web admin API', () => {
       settings.get().agentRoster?.entries.notes?.definition.subagentDefaults,
     ).toEqual(defaults);
     const persisted = await settings.load(true);
+    expect(admin.isScopedAgent?.('notes')).toBe(true);
     expect(persisted.agentRoster?.entries.notes?.definition.prompt).toBe(
       'Updated notes',
     );

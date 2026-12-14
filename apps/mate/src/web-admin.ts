@@ -162,8 +162,6 @@ export interface AdminOverview {
   };
 }
 
-// Only conversational defaults are editable through the agent-facing surface.
-// The full AgentDefinitionSchema remains exclusive to the human web admin API.
 export const ScopedAgentSettingsSchema = AgentDefinitionSchema.pick({
   displayName: true,
   defaultModel: true,
@@ -301,8 +299,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
   const registry = deps.agents;
   const agentProfiles = registry?.profiles ?? new Map();
   let agentWrites = Promise.resolve<unknown>(undefined);
-  // Agent and automation identities are not human operators. Check the
-  // canonical people directory rather than trusting a caller-supplied shape.
   const canManageAgents = (person: PersonEntry) => {
     const registered = deps.people.get(person.id);
     return (
