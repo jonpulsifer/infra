@@ -24,6 +24,7 @@ import {
   messageReferences,
 } from '../../src/web/views/mate/lib/references.ts';
 import { MessageList } from '../../src/web/views/mate/messages.tsx';
+import { SubagentPanel } from '../../src/web/views/mate/subagent-panel.tsx';
 import { WorkerDetails } from '../../src/web/views/mate/turn-header.tsx';
 import {
   encodeS16le,
@@ -1442,4 +1443,23 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
     globalThis.EventSource = origEventSource;
     dom.restore();
   }
+});
+
+test('the empty subagent panel links managers to the current coordinator settings', () => {
+  const panel = (configureProfile?: string) =>
+    renderToStaticMarkup(
+      <SubagentPanel
+        threadId="test"
+        configureProfile={configureProfile}
+        subagents={[]}
+        selectedId={null}
+        onSelect={() => {}}
+        canDrive={true}
+        onRefresh={() => {}}
+      />,
+    );
+  expect(panel('operator')).toContain(
+    '#/settings/mate/agents?agent=operator&amp;section=subagents',
+  );
+  expect(panel()).not.toContain('/settings/mate/agents');
 });

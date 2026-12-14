@@ -93,6 +93,7 @@ export interface Profile {
   readonly id: string;
   readonly displayName?: string | undefined;
   readonly prompt?: string;
+  readonly delegationFlow?: string | undefined;
   readonly subagentDefaults?: AgentDefinition['subagentDefaults'];
   readonly defaultModel?: string | undefined;
   readonly skills?: readonly string[] | null;

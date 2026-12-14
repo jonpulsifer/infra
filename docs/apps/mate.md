@@ -113,7 +113,9 @@ Under `operator`, the coordinator delegates subtasks with `subagent_run` (foregr
 
 Built-in factory roles (`researcher`, `planner`, `implementer`, `reviewer`, `verifier`) set default tool sets, isolation mode, and model routing (`researcher` and `verifier` prefer fast models; `reviewer` picks a different model family when available). Under `investigator` and `default`, the model uses read-only `subagent_*` roles and `handoff`, with no writable worktrees or `worktree` tool. `responder`, `dreamer`, and `builder` have subagent delegation disabled.
 
-In the agent editor, set a default model, thinking level and turn limit per role for each parent agent. Explicit tool arguments take priority. A target agent’s own model takes priority over the role model. Leave a field on Auto to use Crew’s routing and budgets.
+In the workbench, open **Subagents** → **Configure routing & instructions** for the current parent agent. Flow instructions guide the coordinator; they do not enforce a sequence. Role instructions supplement the built-in prompt without changing tool grants or isolation.
+
+An explicit model on a delegation wins, then the target agent’s default, then the parent’s role setting. Choose a specific model, the parent model, a fast model or a different model family. Auto uses the role’s strategy in `apps/mate/src/subagent-roles.ts`. Fast and cross-family routes fall back to the parent model. Each role also accepts a thinking level and turn limit.
 
 Delegation stays single-hop: child subagents end turns with `report_handoff` (or plain text as a fallback) and hold no orchestration, `wake`, or `rex` tools. When targeting a Crew agent within parent grants that differs in network, grants, or custom workspace, Crew runs the child in an isolated ephemeral pod with empty volumes.
 

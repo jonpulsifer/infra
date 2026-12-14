@@ -103,6 +103,9 @@ export async function loadPromptSource(options: ProfileOptions) {
         !custom && currentMemory && `${MEMORY_HEADING}\n\n${currentMemory}`,
         index,
         profile.prompt && `# Agent instructions\n\n${profile.prompt}`,
+        profile.tools.subagents &&
+          profile.delegationFlow &&
+          `# Delegation flow\n\n${profile.delegationFlow}`,
       ]
         .filter(Boolean)
         .join('\n\n');

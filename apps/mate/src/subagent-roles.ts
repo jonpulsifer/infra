@@ -152,6 +152,7 @@ function lookupModel(
 
 export function resolveSubagentModel(options: {
   readonly roleSpec: SubagentRoleSpec;
+  readonly routing?: 'parent' | 'fast' | 'cross-family' | undefined;
   readonly requestedModel?: string | null;
   readonly requestedThinking?: ThinkingLevel | null;
   readonly agentDefaultModel?: string | null;
@@ -206,7 +207,8 @@ export function resolveSubagentModel(options: {
   let chosen: Model<Api> = parentModel;
   let defaultThinking: ThinkingLevel = parentThinking;
 
-  if (roleSpec.modelTier === 'fast') {
+  const tier = options.routing ?? roleSpec.modelTier;
+  if (tier === 'fast') {
     defaultThinking = 'low';
     for (const candidate of FAST_CANDIDATES) {
       if (!allow(candidate)) continue;
@@ -216,7 +218,7 @@ export function resolveSubagentModel(options: {
         break;
       }
     }
-  } else if (roleSpec.modelTier === 'cross-family') {
+  } else if (tier === 'cross-family') {
     defaultThinking = 'medium';
     const pool = [...CROSS_FAMILY_CANDIDATES, ...(availableModels ?? [])];
     for (const candidate of pool) {

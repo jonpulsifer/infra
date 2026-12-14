@@ -685,6 +685,14 @@ test('custom prompts list only their configured skill paths, without homelab mem
   agents.loadRoster(
     importAgentRoster(
       {
+        operator: {
+          prompt: '',
+          tools: null,
+          skills: null,
+          setup: '',
+          repositories: [],
+          delegationFlow: 'Review before integration.',
+        },
         notes: {
           prompt: 'Review release notes.',
           tools: ['read'],
@@ -700,6 +708,8 @@ test('custom prompts list only their configured skill paths, without homelab mem
     { root: rootWithout('nothing'), ...OPTIONS, log: new RecordingLog() },
     agents.profiles.values(),
   );
+  expect(prompts.operator?.web).toContain('Review before integration.');
+  expect(prompts.notes?.web).not.toContain('Review before integration.');
   expect(prompts.notes?.web).toContain('Review release notes.');
   expect(prompts.notes?.web).toContain(
     '/workspace/.mate-skills/deploy/SKILL.md',
