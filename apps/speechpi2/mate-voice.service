@@ -7,7 +7,7 @@ Conflicts=speech.service
 [Service]
 User=pi
 Environment=PYTHONPATH=/opt/aiy/projects-python/src
-ExecStart=/usr/bin/python3 /usr/local/libexec/mate-voice-pi --url wss://kthx.lolwtf.ca/talk/device --token-file /var/lib/mate-voice-pi/token
+ExecStart=/usr/bin/python3 /usr/local/libexec/mate-voice-pi --url wss://kthx.lolwtf.ca/talk/device --token-file /var/lib/mate-voice-pi/token --tls-helper /usr/local/libexec/mate-voice-tls
 Restart=on-failure
 TimeoutStopSec=15
 
