@@ -2,7 +2,23 @@ import type { ImageContent } from '@earendil-works/pi-ai';
 import type { MessageRef, ThreadRef } from './channel.ts';
 import type { TeardownReason, TurnIdentityContext } from './lease.ts';
 import type { PromptResult, PromptSink } from './sandbox.ts';
+import type { SubagentStreamView } from './session-stream.ts';
 import type { ThreadRow } from './thread-store.ts';
+
+export interface SubagentTranscriptItem {
+  readonly id: string;
+  readonly role: 'user' | 'assistant' | 'tool';
+  readonly text: string;
+  readonly toolName?: string;
+  readonly toolState?: 'in_progress' | 'complete' | 'error';
+  readonly isError?: boolean;
+  readonly timestamp?: string;
+}
+
+export interface SubagentDetailView {
+  readonly subagent: SubagentStreamView;
+  readonly transcript: readonly SubagentTranscriptItem[];
+}
 
 export interface InterruptedRun {
   readonly operationId: string;
@@ -52,4 +68,16 @@ export interface Brain {
   releaseHarness?(ref: ThreadRef): Promise<void>;
   forget(ref: ThreadRef): Promise<void>;
   abandon(): Promise<void>;
+  listSubagents?(row: ThreadRow): Promise<SubagentStreamView[]>;
+  subagentTranscript?(
+    row: ThreadRow,
+    subagentId: string,
+  ): Promise<SubagentDetailView | null>;
+  stopSubagent?(row: ThreadRow, subagentId: string): Promise<boolean>;
+  messageSubagent?(
+    row: ThreadRow,
+    subagentId: string,
+    text: string,
+    steer?: boolean,
+  ): Promise<boolean>;
 }

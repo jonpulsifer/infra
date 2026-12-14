@@ -10,16 +10,20 @@ import {
   type ConversationWatch,
   createRegistry,
   DEFAULT_RETRY_POLICY,
+  type DocumentWatch,
   defineExtension,
   type EntryRecord,
   type Extension,
   Harness,
   type LiveState,
+  ProviderDoc,
   type Registry,
+  ROOT_CONVERSATION_ID,
   type SettledSubmissionRecord,
   type Storage,
   type SubmissionId,
   section,
+  type TaskId,
   type UserInput,
 } from '@earendil-works/pi-durable';
 import {
@@ -42,11 +46,14 @@ import {
   type BrainSession,
   BrainUnavailable,
   type InterruptedRun,
+  type SubagentDetailView,
+  type SubagentTranscriptItem,
   TurnAbandoned,
   type TurnContext,
 } from './brain-port.ts';
 import { type ThreadRef, threadKey } from './channel.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
+import { handoffTool } from './handoff.ts';
 import {
   agentEmail,
   automationEmail,
@@ -54,15 +61,17 @@ import {
 } from './identity.ts';
 import { attachImageTool } from './image-tool.ts';
 import type { PersonalInstructions } from './instructions.ts';
-import type {
-  Executor,
-  SandboxGoneReason,
-  SandboxState,
-  TeardownReason,
-  ThreadExecutor,
-  ThreadExecutorHooks,
-  TurnIdentityContext,
-  TurnLease,
+import {
+  type EphemeralSandboxHandle,
+  type Executor,
+  type SandboxGoneReason,
+  type SandboxState,
+  type TeardownReason,
+  type ThreadExecutor,
+  type ThreadExecutorHooks,
+  type TurnIdentityContext,
+  type TurnLease,
+  WORKSPACE,
 } from './lease.ts';
 import { type Log, plain } from './log.ts';
 import { withMcpHeaders } from './mcp.ts';
@@ -72,7 +81,13 @@ import {
   type ProviderErrorKind,
 } from './metrics.ts';
 import { profileModel, webModels } from './model.ts';
-import { lists, type Profile, runProfile, sweepable } from './profiles.ts';
+import {
+  HANDOFF_TOOL,
+  lists,
+  type Profile,
+  runProfile,
+  sweepable,
+} from './profiles.ts';
 import {
   RECALL_THREAD_TOOL,
   type RecallSource,
@@ -82,6 +97,7 @@ import { redact } from './redact.ts';
 import { rexTool } from './rex-tool.ts';
 import { fallbackError, type RouteEvent } from './route.ts';
 import type { PromptResult, PromptSink } from './sandbox.ts';
+import type { SubagentStreamView } from './session-stream.ts';
 import {
   type ArtifactEventPayload,
   type ArtifactStore,
@@ -89,8 +105,22 @@ import {
   siteToolsForThread,
 } from './site-tools.ts';
 import { type Database, isStoreUnavailable, storeError } from './store.ts';
+import { SUBAGENT_ROLES } from './subagent-roles.ts';
+import {
+  reportHandoffTool,
+  StopAnchorSignal,
+  SubagentAnchorTask,
+  SubagentDoneSignal,
+  SubagentMetaDoc,
+  type SubagentRecord,
+  SubagentRegistryDoc,
+  type SubagentRegistryState,
+  SubagentReporterTask,
+  type SubagentWaiter,
+  subagentTools,
+} from './subagents.ts';
 import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
-import { type TurnEvent, TurnTranslator } from './turn.ts';
+import { type TurnEvent, TurnTranslator, toolTitle } from './turn.ts';
 import type { TurnMeter } from './turn-meter.ts';
 import { WAKE_TOOL, type Wakes, wakeTool } from './wakes.ts';
 import type { WebImage } from './web-image.ts';
@@ -109,6 +139,8 @@ const QUARANTINE_WINDOW_MS = 3_600_000;
 const FORGET_WAIT_MS = 10_000;
 const SWEEP_BATCH = 100;
 const EXTENSION = 'mate';
+const ORCHESTRATION_EXTENSION = 'mate-orchestration';
+const STOP_KEY = 'stop';
 const CTX = BACKGROUND_CONTEXT;
 
 export const RECOVERING =
@@ -161,6 +193,8 @@ export interface PiBrainDeps {
   personLogin?: (person: string) => string | undefined;
   onArtifact?: (ref: ThreadRef, payload: ArtifactEventPayload) => void;
   onImage?: (ref: ThreadRef, image: WebImage) => Promise<void>;
+  onSubagent?: (key: string, view: SubagentStreamView) => void;
+  workspaceRoot?: string;
   onSandbox?: (
     key: string,
     name: string | null,
@@ -201,6 +235,13 @@ interface Turn {
 
 type CutOff = 'expired' | 'stopped';
 
+interface LiveSubagentState {
+  text: string;
+  currentTool: string | null;
+  toolCount: number;
+  turns: number;
+}
+
 interface ThreadBrain {
   readonly key: string;
   readonly ref: ThreadRef;
@@ -211,6 +252,14 @@ interface ThreadBrain {
   root: Conversation;
   registry: Registry;
   events: ConversationWatch;
+  rootProviderSessionId: string | null;
+  subagentRegistryWatch: DocumentWatch<SubagentRegistryState> | null;
+  attachingSubagentWatch: boolean;
+  childWatches: Map<string, ConversationWatch>;
+  attachingChildWatches: Set<string>;
+  liveSubagentText: Map<string, LiveSubagentState>;
+  ephemerals: Map<string, EphemeralSandboxHandle>;
+  pendingEphemerals: Map<string, Promise<EphemeralSandboxHandle>>;
   open: OpenRun | null;
   interrupted: InterruptedRun | null;
   resumed: boolean;
@@ -246,7 +295,18 @@ function withSession(
   models: Models,
   sessionId: string,
   preferences: () => string | null,
+  getRootProviderId: () => string | null,
+  setRootProviderId: (id: string) => void,
 ): Models {
+  const isRootRequest = (requested?: string): boolean => {
+    if (!requested) return true;
+    const known = getRootProviderId();
+    if (known === null) {
+      setRootProviderId(requested);
+      return true;
+    }
+    return requested === known;
+  };
   const personalize = (context: ModelContext): ModelContext => {
     const note = preferences();
     if (!note) return context;
@@ -270,16 +330,28 @@ function withSession(
     return { ...context, messages };
   };
   const tagged = {
-    streamSimple: ((model, context, options) =>
-      models.streamSimple(model, personalize(context), {
+    streamSimple: ((model, context, options) => {
+      const root = isRootRequest(options?.sessionId);
+      return models.streamSimple(model, root ? personalize(context) : context, {
         ...options,
-        sessionId,
-      })) satisfies Models['streamSimple'],
-    completeSimple: ((model, context, options) =>
-      models.completeSimple(model, personalize(context), {
-        ...options,
-        sessionId,
-      })) satisfies Models['completeSimple'],
+        sessionId: root
+          ? sessionId
+          : `${sessionId}:sub:${options?.sessionId ?? ''}`,
+      });
+    }) satisfies Models['streamSimple'],
+    completeSimple: ((model, context, options) => {
+      const root = isRootRequest(options?.sessionId);
+      return models.completeSimple(
+        model,
+        root ? personalize(context) : context,
+        {
+          ...options,
+          sessionId: root
+            ? sessionId
+            : `${sessionId}:sub:${options?.sessionId ?? ''}`,
+        },
+      );
+    }) satisfies Models['completeSimple'],
   };
   return new Proxy(models, {
     get(target, key) {
@@ -538,7 +610,7 @@ export class PiBrain implements Brain {
     ];
     deps.mcp?.onChange(() => {
       for (const tb of this.threads.values()) {
-        tb.registry.install(this.extension(tb.profile, tb.row));
+        this.installExtensions(tb.registry, tb.profile, tb.row);
       }
     });
     deps.setup.router?.onRoute((event) => this.routed(event));
@@ -706,6 +778,7 @@ export class PiBrain implements Brain {
       const tb = this.threads.get(key);
       if (!tb) return;
       this.threads.delete(key);
+      await this.cleanupSubagentResources(tb);
       await this.within(
         tb.harness.close(CTX).catch(() => {}),
         this.timeouts.harnessClose,
@@ -760,6 +833,7 @@ export class PiBrain implements Brain {
       running.map(async ({ tb, turn }) => {
         turn.abandoned = true;
         turn.translator.stop();
+        await this.cleanupSubagentResources(tb);
         await this.within(
           tb.harness.close(CTX).catch(() => {}),
           this.timeouts.abandonClose,
@@ -842,7 +916,12 @@ export class PiBrain implements Brain {
   private routed(event: RouteEvent): void {
     if (!event.sessionId) return;
     for (const tb of this.threads.values()) {
-      if (tb.row.sessionId !== event.sessionId) continue;
+      if (
+        tb.row.sessionId !== event.sessionId &&
+        !event.sessionId.startsWith(`${tb.row.sessionId}:sub:`)
+      ) {
+        continue;
+      }
       tb.turn?.translator.routed(event);
       return;
     }
@@ -912,6 +991,7 @@ export class PiBrain implements Brain {
     result: PromptResult | null,
   ): Promise<void> {
     turn.leaseStop.abort();
+    await this.closeEphemerals(tb);
     if (!turn.abandoned) {
       const summary = turn.lease ? await turn.lease.finish() : null;
       const failed = result?.stopReason === 'error';
@@ -1005,7 +1085,7 @@ export class PiBrain implements Brain {
       prompts: declared.prompts,
       profile: runProfile(declared.profile, tb.row.automationId),
     };
-    tb.registry.install(this.extension(tb.profile, tb.row));
+    this.installExtensions(tb.registry, tb.profile, tb.row);
   }
 
   private async configureProfile(
@@ -1078,6 +1158,36 @@ export class PiBrain implements Brain {
               firstTokenMs: turn.translator.firstTokenMs,
               costUsd: turn.translator.costUsd,
             };
+      }
+      if (settled.status === 'done' && !turn.stopped && !turn.timedOut) {
+        const drained = await this.waitForBackgroundNotifications(tb, turn);
+        if (drained === 'expired' || drained === 'stopped') {
+          if (turn.abandoned) throw new ClosedUnderTurn();
+          this.deps.log.warn(
+            'background subagents would not settle; closing its harness',
+            { key: tb.key, after: drained },
+          );
+          await this.closeBroken(tb);
+          return drained === 'expired'
+            ? errorResult(`turn ran past ${minutes} min`, turn)
+            : {
+                stopReason: 'cancelled',
+                firstTokenMs: turn.translator.firstTokenMs,
+                costUsd: turn.translator.costUsd,
+              };
+        }
+        if (turn.stopped) {
+          tb.faults = 0;
+          return {
+            stopReason: 'cancelled',
+            firstTokenMs: turn.translator.firstTokenMs,
+            costUsd: turn.translator.costUsd,
+          };
+        }
+        if (turn.timedOut) {
+          tb.faults = 0;
+          return errorResult(`turn ran past ${minutes} min`, turn);
+        }
       }
       tb.faults = 0;
       return this.outcome(turn, settled, minutes);
@@ -1179,8 +1289,9 @@ export class PiBrain implements Brain {
     if (!tb.closing) {
       tb.closed = false;
       const harness = tb.harness;
-      tb.closing = harness
-        .close(CTX)
+      tb.closing = this.cleanupSubagentResources(tb)
+        .catch(() => {})
+        .then(() => harness.close(CTX))
         .catch(() => {})
         .finally(() => {
           if (tb.harness === harness) tb.closed = true;
@@ -1190,7 +1301,7 @@ export class PiBrain implements Brain {
   }
 
   private abortRun(tb: ThreadBrain): void {
-    void tb.root.abort(CTX).catch((error) =>
+    void tb.root.abort(CTX, { background: true }).catch((error) =>
       this.deps.log.warn('the run could not be aborted', {
         key: tb.key,
         error: plain(error),
@@ -1345,25 +1456,39 @@ export class PiBrain implements Brain {
       known?.executor ??
       this.deps.executor.thread(row.ref, this.hooks(row.key), profile.profile);
     const registry = createRegistry();
-    registry.install(this.extension(profile, row));
+    this.installExtensions(registry, profile, row);
     const storage = await sessions.open(row.sessionId);
     let harness: Harness | null = null;
+    let rootProviderSessionId: string | null = null;
     try {
       const opened: Harness = await Harness.open(
         storage,
         {
-          models: withSession(setup.models, row.sessionId, () => {
-            const thread = this.threads.get(row.key);
-            return thread?.row.sessionId === row.sessionId
-              ? (thread.turn?.preferences ?? null)
-              : null;
-          }),
+          models: withSession(
+            setup.models,
+            row.sessionId,
+            () => {
+              const thread = this.threads.get(row.key);
+              return thread?.row.sessionId === row.sessionId
+                ? (thread.turn?.preferences ?? null)
+                : null;
+            },
+            () =>
+              this.threads.get(row.key)?.rootProviderSessionId ??
+              rootProviderSessionId,
+            (id) => {
+              rootProviderSessionId = id;
+              const thread = this.threads.get(row.key);
+              if (thread) thread.rootProviderSessionId = id;
+            },
+          ),
           registry,
           settings: {
             stream: { timeoutMs: PROVIDER_TIMEOUT_MS },
             ...(this.deps.retry ? { retry: this.deps.retry } : {}),
           },
-          env: () => executor.env,
+          env: (target, context) =>
+            this.resolveEnv(row, profile.profile, executor, target, context),
           now: () => this.clock.now(),
           onReport: (error) => {
             if (harness) this.reported(row.key, harness, error);
@@ -1378,7 +1503,15 @@ export class PiBrain implements Brain {
       };
       const root = await opened.root(CTX, {
         agent: { model, thinkingLevel: profile.thinking },
+        init: async (tx, id) => {
+          const providerState = await tx.doc(ProviderDoc, id);
+          rootProviderSessionId = providerState.sessionId;
+        },
       });
+      if (rootProviderSessionId === null) {
+        const providerState = await opened.snapshot(ProviderDoc, root.id, CTX);
+        rootProviderSessionId = providerState?.sessionId ?? null;
+      }
       const events = await root.watch(CTX);
       const open = openRun(events.value);
       if (!open) {
@@ -1398,6 +1531,14 @@ export class PiBrain implements Brain {
         root,
         registry,
         events,
+        rootProviderSessionId,
+        subagentRegistryWatch: null,
+        attachingSubagentWatch: false,
+        childWatches: known?.childWatches ?? new Map(),
+        attachingChildWatches: known?.attachingChildWatches ?? new Set(),
+        liveSubagentText: known?.liveSubagentText ?? new Map(),
+        ephemerals: known?.ephemerals ?? new Map(),
+        pendingEphemerals: known?.pendingEphemerals ?? new Map(),
         open,
         interrupted: open
           ? {
@@ -1423,7 +1564,8 @@ export class PiBrain implements Brain {
           };
       this.subscribe(row.key, opened, events);
       this.threads.set(row.key, tb);
-      registry.install(this.extension(profile, row));
+      this.installExtensions(registry, profile, row);
+      await this.ensureSubagentWatcher(tb);
       return this.sessionOf(tb);
     } catch (error) {
       if (harness) await harness.close(CTX).catch(() => {});
@@ -1468,7 +1610,20 @@ export class PiBrain implements Brain {
     };
   }
 
-  private extension(profile: BrainProfile, row: ThreadRow): Extension {
+  private installExtensions(
+    registry: Registry,
+    profile: BrainProfile,
+    row: ThreadRow,
+  ): void {
+    const [core, orchestration] = this.extensions(profile, row);
+    registry.install(core);
+    registry.install(orchestration);
+  }
+
+  private extensions(
+    profile: BrainProfile,
+    row: ThreadRow,
+  ): [Extension, Extension] {
     const {
       wakes,
       recall,
@@ -1532,25 +1687,13 @@ export class PiBrain implements Brain {
             onArtifact: (payload) => onArtifact?.(ref, payload),
           })
         : [];
-    return defineExtension({
+    const core = defineExtension({
       name: EXTENSION,
       tools: [
         ...this.listedTools(profile.profile, dynamicEngineHeaders),
-        ...wake,
         ...recalls,
         ...sites,
-        ...(ref.channel === 'web' &&
-        profile.profile.id === 'operator' &&
-        !row.automationId
-          ? [
-              rexTool(() => {
-                const turn = this.threads.get(key)?.turn;
-                return turn && !turn.stopped && turn.asker === row.person
-                  ? turn.rex
-                  : undefined;
-              }),
-            ]
-          : []),
+        reportHandoffTool(),
         ...(onImage && ref.channel === 'web' && lists(profile.profile, 'read')
           ? [
               attachImageTool(
@@ -1566,14 +1709,63 @@ export class PiBrain implements Brain {
       sections: [
         section(
           'mate',
-          () =>
-            name
+          async (input, context) => {
+            if (input.conversationId !== ROOT_CONVERSATION_ID) {
+              const meta = await input.read.snapshot(
+                SubagentMetaDoc,
+                input.conversationId,
+                context,
+              );
+              return (
+                meta?.instructions || SUBAGENT_ROLES.researcher.instructions
+              );
+            }
+            return name
               ? `${profile.prompts[ref.channel]}\n\n${askedBy(name)}`
-              : profile.prompts[ref.channel],
+              : profile.prompts[ref.channel];
+          },
           { tag: false },
         ),
       ],
     });
+    const orchestration = defineExtension({
+      name: ORCHESTRATION_EXTENSION,
+      tools: [
+        ...wake,
+        ...(ref.channel === 'web' &&
+        profile.profile.id === 'operator' &&
+        !row.automationId
+          ? [
+              rexTool(() => {
+                const turn = this.threads.get(key)?.turn;
+                return turn && !turn.stopped && turn.asker === row.person
+                  ? turn.rex
+                  : undefined;
+              }),
+            ]
+          : []),
+        ...(profile.profile.tools.subagents
+          ? subagentTools({
+              parentProfile: () => this.threads.get(key)?.profile ?? profile,
+              profiles: this.deps.profiles,
+              setup: this.deps.setup,
+              ...(this.deps.webModels
+                ? { availableModels: this.deps.webModels }
+                : {}),
+              workspaceRoot: this.deps.workspaceRoot ?? WORKSPACE,
+              coreExtensionName: EXTENSION,
+              releaseEphemeral: (subId) => this.releaseEphemeral(key, subId),
+              onRegistryHint: () => {
+                const current = this.threads.get(key);
+                if (current) void this.ensureSubagentWatcher(current);
+              },
+            })
+          : []),
+        ...(lists(profile.profile, HANDOFF_TOOL) ? [handoffTool()] : []),
+      ],
+      tasks: [SubagentAnchorTask, SubagentReporterTask],
+    });
+    return [core, orchestration];
   }
 
   private asker(key: string): string | null {
@@ -1760,6 +1952,7 @@ export class PiBrain implements Brain {
     const tb = this.threads.get(key);
     if (tb) {
       this.threads.delete(key);
+      await this.cleanupSubagentResources(tb);
       await this.within(
         tb.harness.close(CTX).catch(() => {}),
         this.timeouts.harnessClose,
@@ -1767,6 +1960,550 @@ export class PiBrain implements Brain {
     }
     await this.deps.executor.release(ref, reason);
     await Promise.allSettled([...(this.writes.get(key) ?? [])]);
+  }
+
+  private async resolveEnv(
+    row: ThreadRow,
+    rootProfile: Profile,
+    executor: ThreadExecutor,
+    target: {
+      readonly conversationId: import('@earendil-works/pi-durable').ConversationId;
+      readonly cwd?: string;
+      readonly read: import('@earendil-works/pi-durable').DocumentReader;
+    },
+    context: Context,
+  ) {
+    if (target.conversationId === ROOT_CONVERSATION_ID) {
+      return executor.env;
+    }
+    const meta = await target.read.snapshot(
+      SubagentMetaDoc,
+      target.conversationId,
+      context,
+    );
+    if (!meta) return executor.env;
+    if (meta.isolation === 'ephemeral-sandbox') {
+      const tb = this.threads.get(row.key);
+      if (!tb) return executor.env;
+      const existing = tb.ephemerals.get(meta.subagentId);
+      if (existing) return existing.env;
+      let pending = tb.pendingEphemerals.get(meta.subagentId);
+      if (!pending) {
+        if (!this.deps.executor.ephemeralSandbox) {
+          throw new Error(
+            'Executor does not support ephemeral sandboxes for cross-profile subagents',
+          );
+        }
+        const targetProfile =
+          this.deps.profiles.get(meta.ephemeralProfileId ?? '')?.profile ??
+          rootProfile;
+        pending = this.deps.executor
+          .ephemeralSandbox({
+            parentRef: row.ref,
+            subagentId: meta.subagentId,
+            profile: targetProfile,
+            ...(tb.turn?.turnContext
+              ? { turnContext: tb.turn.turnContext }
+              : {}),
+            ...(context.abortSignal ? { signal: context.abortSignal } : {}),
+          })
+          .then((handle) => {
+            tb.ephemerals.set(meta.subagentId, handle);
+            return handle;
+          });
+        tb.pendingEphemerals.set(meta.subagentId, pending);
+      }
+      try {
+        const handle = await pending;
+        return handle.env;
+      } finally {
+        if (tb.pendingEphemerals.get(meta.subagentId) === pending) {
+          tb.pendingEphemerals.delete(meta.subagentId);
+        }
+      }
+    }
+    const cwd = target.cwd || meta.cwd;
+    return executor.envFor ? executor.envFor(cwd) : executor.env;
+  }
+
+  private async releaseEphemeral(
+    key: string,
+    subagentId: string,
+  ): Promise<void> {
+    const tb = this.threads.get(key);
+    if (!tb) return;
+    const pending = tb.pendingEphemerals.get(subagentId);
+    if (pending) {
+      await pending.catch(() => {});
+    }
+    const handle = tb.ephemerals.get(subagentId);
+    if (!handle) return;
+    tb.ephemerals.delete(subagentId);
+    await handle.close().catch(() => {});
+  }
+
+  private async closeEphemerals(tb: ThreadBrain): Promise<void> {
+    if (tb.pendingEphemerals.size > 0) {
+      await Promise.allSettled([...tb.pendingEphemerals.values()]);
+    }
+    const handles = [...tb.ephemerals.values()];
+    tb.ephemerals.clear();
+    await Promise.allSettled(handles.map((handle) => handle.close()));
+  }
+
+  private async cleanupSubagentResources(tb: ThreadBrain): Promise<void> {
+    if (tb.subagentRegistryWatch) {
+      await tb.subagentRegistryWatch.stop().catch(() => {});
+      tb.subagentRegistryWatch = null;
+    }
+    const watches = [...tb.childWatches.values()];
+    tb.childWatches.clear();
+    tb.attachingChildWatches.clear();
+    tb.liveSubagentText.clear();
+    await Promise.allSettled(watches.map((watch) => watch.stop()));
+    await this.closeEphemerals(tb);
+  }
+
+  private async ensureSubagentWatcher(tb: ThreadBrain): Promise<void> {
+    if (
+      tb.subagentRegistryWatch ||
+      tb.attachingSubagentWatch ||
+      tb.broken ||
+      tb.closed
+    ) {
+      return;
+    }
+    tb.attachingSubagentWatch = true;
+    try {
+      const watch = await tb.harness
+        .watchDoc(SubagentRegistryDoc, CTX)
+        .catch(() => undefined);
+      if (!watch || tb.broken || tb.closed || tb.subagentRegistryWatch) {
+        if (watch) await watch.stop().catch(() => {});
+        return;
+      }
+      tb.subagentRegistryWatch = watch;
+      this.syncSubagentRegistry(tb, watch.value);
+      watch.start(async (call) => {
+        if (call.kind === 'value') {
+          this.syncSubagentRegistry(tb, call.value);
+        }
+      });
+    } finally {
+      tb.attachingSubagentWatch = false;
+    }
+  }
+
+  private syncSubagentRegistry(
+    tb: ThreadBrain,
+    reg: Readonly<SubagentRegistryState>,
+  ): void {
+    for (const record of Object.values(reg.items)) {
+      this.emitSubagentUpdate(tb, record);
+      if (record.status === 'running') {
+        if (
+          !tb.childWatches.has(record.id) &&
+          !tb.attachingChildWatches.has(record.id)
+        ) {
+          void this.watchChildConversation(tb, record);
+        }
+      } else {
+        const watch = tb.childWatches.get(record.id);
+        if (watch) {
+          tb.childWatches.delete(record.id);
+          void watch.stop().catch(() => {});
+        }
+        tb.liveSubagentText.delete(record.id);
+      }
+    }
+  }
+
+  private async watchChildConversation(
+    tb: ThreadBrain,
+    record: SubagentRecord,
+  ): Promise<void> {
+    if (tb.attachingChildWatches.has(record.id) || tb.broken || tb.closed) {
+      return;
+    }
+    tb.attachingChildWatches.add(record.id);
+    try {
+      const conv = await tb.harness
+        .conversation(record.conversationId, CTX)
+        .catch(() => undefined);
+      if (!conv || tb.broken || tb.closed) return;
+      const watch = await conv.watch(CTX).catch(() => undefined);
+      if (!watch || tb.broken || tb.closed) {
+        if (watch) await watch.stop().catch(() => {});
+        return;
+      }
+      tb.childWatches.set(record.id, watch);
+      const publishView = (view: ConversationView) => {
+        const liveState = live(view);
+        const partial = liveState.generation?.message;
+        const text = partial
+          ? partial.content
+              .filter((block) => block.type === 'text')
+              .map((block) => block.text)
+              .join('')
+          : '';
+        const runningSlot = (liveState.tools ?? []).find(
+          (slot) => slot.status !== 'done',
+        );
+        const currentTool = runningSlot
+          ? toolTitle(
+              runningSlot.name,
+              toolCall(view, runningSlot.callId)?.arguments,
+            )
+          : null;
+        let toolCount = 0;
+        let turns = 0;
+        for (const entry of view.entries) {
+          const message = entry.model?.[0];
+          if (message?.role !== 'assistant') continue;
+          turns += 1;
+          for (const block of message.content) {
+            if (block.type === 'toolCall') toolCount += 1;
+          }
+        }
+        toolCount += (liveState.tools ?? []).filter(
+          (slot) => slot.status !== 'done',
+        ).length;
+        tb.liveSubagentText.set(record.id, {
+          text: redact(text),
+          currentTool,
+          toolCount,
+          turns,
+        });
+        const latest =
+          tb.subagentRegistryWatch?.value.items[record.id] ?? record;
+        this.emitSubagentUpdate(tb, latest);
+      };
+      publishView(watch.value);
+      watch.start(async (call) => {
+        if (call.kind === 'value') publishView(call.value);
+      });
+    } finally {
+      tb.attachingChildWatches.delete(record.id);
+    }
+  }
+
+  private emitSubagentUpdate(tb: ThreadBrain, record: SubagentRecord): void {
+    const liveOverlay = tb.liveSubagentText.get(record.id);
+    const view = toSubagentStreamView(record, liveOverlay);
+    this.deps.onSubagent?.(tb.key, view);
+    if (!tb.turn?.live) return;
+    const state =
+      record.status === 'running'
+        ? 'in_progress'
+        : record.status === 'done' || record.status === 'idle'
+          ? 'complete'
+          : 'error';
+    const label = `subagent (${record.role}${record.agent ? `/${record.agent}` : ''}): ${record.title}`;
+    tb.turn.translator.subagentTool({
+      id: `subagent:${record.id}`,
+      title: label,
+      state,
+      ...(state === 'error'
+        ? {
+            failure: record.status === 'aborted' ? 'interrupted' : 'failed',
+            ...(record.error ? { diagnostic: record.error } : {}),
+          }
+        : {}),
+      subagentId: record.id,
+      subagent: {
+        id: record.id,
+        role: record.role,
+        ...(record.agent ? { agent: record.agent } : {}),
+        model: record.model,
+        isolation: record.isolation,
+        status: record.status,
+        ...(record.worktree ? { branch: record.worktree.branch } : {}),
+        currentTool: view.currentTool ?? null,
+        toolCount: view.toolCount,
+        turns: view.turns,
+        costUsd: view.costUsd,
+        summary: view.handoff?.summary ?? null,
+      },
+    });
+  }
+
+  private async waitForBackgroundNotifications(
+    tb: ThreadBrain,
+    turn: Turn,
+  ): Promise<undefined | CutOff> {
+    for (;;) {
+      const reg = await tb.harness
+        .snapshot(SubagentRegistryDoc, CTX)
+        .catch(() => undefined);
+      if (!reg) return;
+      const items = Object.values(reg.items);
+      if (items.length === 0) return;
+      const activeNotifying = items.some(
+        (item) =>
+          item.mode === 'background' &&
+          item.notifyParentOnDone &&
+          item.status === 'running',
+      );
+      if (!activeNotifying) {
+        const idleRace = await Promise.race([
+          tb.root.waitForIdle(CTX).then(() => 'idle' as const),
+          turn.cutOff,
+          turn.poisoned,
+        ]);
+        if (idleRace === 'expired' || idleRace === 'stopped') {
+          return idleRace;
+        }
+        const afterIdle = await tb.harness
+          .snapshot(SubagentRegistryDoc, CTX)
+          .catch(() => undefined);
+        const stillRunning = Object.values(afterIdle?.items ?? {}).some(
+          (item) =>
+            item.mode === 'background' &&
+            item.notifyParentOnDone &&
+            item.status === 'running',
+        );
+        if (!stillRunning) return;
+      }
+      const tick = await Promise.race([
+        this.clock.sleep(25).then(() => 'tick' as const),
+        turn.cutOff,
+        turn.poisoned,
+      ]);
+      if (tick === 'expired' || tick === 'stopped') return tick;
+    }
+  }
+
+  async listSubagents(row: ThreadRow): Promise<SubagentStreamView[]> {
+    const tb = this.threads.get(row.key);
+    if (tb && !tb.broken) {
+      const reg = await tb.harness
+        .snapshot(SubagentRegistryDoc, CTX)
+        .catch(() => undefined);
+      return Object.values(reg?.items ?? {})
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .map((record) =>
+          toSubagentStreamView(record, tb.liveSubagentText.get(record.id)),
+        );
+    }
+    const storage = await this.deps.sessions
+      .open(row.sessionId)
+      .catch(() => null);
+    if (!storage) return [];
+    let harness: Harness | null = null;
+    try {
+      harness = await Harness.open(
+        storage,
+        {
+          models: this.deps.setup.models,
+          registry: createRegistry(),
+          readOnly: true,
+        },
+        CTX,
+      );
+      const reg = await harness
+        .snapshot(SubagentRegistryDoc, CTX)
+        .catch(() => undefined);
+      return Object.values(reg?.items ?? {})
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .map((record) => toSubagentStreamView(record));
+    } catch {
+      return [];
+    } finally {
+      await harness?.close(CTX).catch(() => {});
+    }
+  }
+
+  async subagentTranscript(
+    row: ThreadRow,
+    subagentId: string,
+  ): Promise<SubagentDetailView | null> {
+    const tb = this.threads.get(row.key);
+    if (tb && !tb.broken) {
+      const reg = await tb.harness
+        .snapshot(SubagentRegistryDoc, CTX)
+        .catch(() => undefined);
+      const record = reg?.items[subagentId];
+      if (!record) return null;
+      const conv = await tb.harness
+        .conversation(record.conversationId, CTX)
+        .catch(() => undefined);
+      if (!conv) return null;
+      const page = await conv.entries(
+        { order: 'ascending' },
+        200,
+        undefined,
+        CTX,
+      );
+      const liveOverlay = tb.liveSubagentText.get(subagentId);
+      const transcript = entriesToTranscript(page.items, liveOverlay?.text);
+      return {
+        subagent: toSubagentStreamView(record, liveOverlay),
+        transcript,
+      };
+    }
+    const storage = await this.deps.sessions
+      .open(row.sessionId)
+      .catch(() => null);
+    if (!storage) return null;
+    let harness: Harness | null = null;
+    try {
+      harness = await Harness.open(
+        storage,
+        {
+          models: this.deps.setup.models,
+          registry: createRegistry(),
+          readOnly: true,
+        },
+        CTX,
+      );
+      const reg = await harness
+        .snapshot(SubagentRegistryDoc, CTX)
+        .catch(() => undefined);
+      const record = reg?.items[subagentId];
+      if (!record) return null;
+      const conv = await harness
+        .conversation(record.conversationId, CTX)
+        .catch(() => undefined);
+      if (!conv) return null;
+      const page = await conv.entries(
+        { order: 'ascending' },
+        200,
+        undefined,
+        CTX,
+      );
+      return {
+        subagent: toSubagentStreamView(record),
+        transcript: entriesToTranscript(page.items),
+      };
+    } catch {
+      return null;
+    } finally {
+      await harness?.close(CTX).catch(() => {});
+    }
+  }
+
+  async stopSubagent(row: ThreadRow, subagentId: string): Promise<boolean> {
+    const tb = this.threads.get(row.key);
+    if (!tb || tb.broken) return false;
+    const reg = await tb.harness
+      .snapshot(SubagentRegistryDoc, CTX)
+      .catch(() => undefined);
+    const record = reg?.items[subagentId];
+    if (!record) return false;
+    const child = await tb.harness
+      .conversation(record.conversationId, CTX)
+      .catch(() => undefined);
+    await child?.abort(CTX).catch(() => {});
+    const taskSignals = [record.anchorTaskId, record.reporterTaskId].filter(
+      (id): id is TaskId => id !== undefined,
+    );
+    for (const taskId of taskSignals) {
+      await tb.harness
+        .commit(
+          (tx) =>
+            tx.signal(taskId, StopAnchorSignal, STOP_KEY, {
+              reason: 'stopped',
+            }),
+          CTX,
+        )
+        .catch(() => {});
+    }
+    let waiters: SubagentWaiter[] = [];
+    let updated: SubagentRecord | null = null;
+    const now = this.clock.now();
+    await tb.harness.commit(async (tx) => {
+      const current = await tx.doc(SubagentRegistryDoc);
+      waiters = JSON.parse(
+        JSON.stringify(Object.values(current.waiters)),
+      ) as SubagentWaiter[];
+      const item = current.items[subagentId];
+      if (item) {
+        item.status = 'aborted';
+        item.currentTool = null;
+        item.updatedAt = now;
+        item.finishedAt = now;
+        delete item.activeSubmissionId;
+        updated = JSON.parse(JSON.stringify(item)) as SubagentRecord;
+      }
+    }, CTX);
+    for (const waiter of waiters) {
+      if (
+        waiter.targetIds.length > 0 &&
+        !waiter.targetIds.includes(subagentId)
+      ) {
+        continue;
+      }
+      await tb.harness
+        .commit(
+          (tx) =>
+            tx.signal(waiter.taskId, SubagentDoneSignal, waiter.key, {
+              subagentId,
+              status: 'aborted',
+            }),
+          CTX,
+        )
+        .catch(() => {});
+    }
+    await this.releaseEphemeral(tb.key, subagentId);
+    if (updated) this.emitSubagentUpdate(tb, updated);
+    return true;
+  }
+
+  async messageSubagent(
+    row: ThreadRow,
+    subagentId: string,
+    text: string,
+    steer = false,
+  ): Promise<boolean> {
+    const tb = this.threads.get(row.key);
+    if (!tb || tb.broken) return false;
+    const lookup = await tb.harness.commit(async (tx) => {
+      const reg = await tx.doc(SubagentRegistryDoc);
+      const item = reg.items[subagentId];
+      if (item?.mode !== 'background' || !item.reporterTaskId) {
+        return null;
+      }
+      if (item.status === 'aborted') return null;
+      item.reporterRunSeq += 1;
+      item.status = 'running';
+      item.updatedAt = this.clock.now();
+      return JSON.parse(JSON.stringify(item)) as SubagentRecord;
+    }, CTX);
+    if (!lookup) return false;
+    const child = await tb.harness
+      .conversation(lookup.conversationId, CTX)
+      .catch(() => undefined);
+    if (!child) return false;
+    const sub = await child.submit(
+      {
+        type: 'input',
+        content: text,
+        whenBusy: steer ? 'steer' : 'followUp',
+        notify: {
+          taskId: lookup.reporterTaskId!,
+          key: `run-${lookup.reporterRunSeq}`,
+        },
+      },
+      CTX,
+    );
+    const updated = await tb.harness.commit(async (tx) => {
+      const reg = await tx.doc(SubagentRegistryDoc);
+      const item = reg.items[subagentId];
+      if (!item) return null;
+      item.activeSubmissionId = sub.id;
+      item.updatedAt = this.clock.now();
+      return JSON.parse(JSON.stringify(item)) as SubagentRecord;
+    }, CTX);
+    if (updated) {
+      this.emitSubagentUpdate(tb, updated);
+      if (
+        !tb.childWatches.has(updated.id) &&
+        !tb.attachingChildWatches.has(updated.id)
+      ) {
+        void this.watchChildConversation(tb, updated);
+      }
+    }
+    return true;
   }
 
   private withKey<T>(key: string, work: () => Promise<T>): Promise<T> {
@@ -1797,4 +2534,127 @@ export class PiBrain implements Brain {
       if (timer) this.clock.cancel(timer);
     }
   }
+}
+
+function toSubagentStreamView(
+  record: SubagentRecord,
+  liveOverlay?: LiveSubagentState,
+): SubagentStreamView {
+  const running = record.status === 'running';
+  return {
+    id: record.id,
+    parentId: null,
+    role: record.role,
+    ...(record.agent ? { agent: record.agent } : {}),
+    title: record.title,
+    model: record.model,
+    isolation: record.isolation,
+    mode: record.mode,
+    status: record.status,
+    ...(record.worktree
+      ? {
+          branch: record.worktree.branch,
+          worktreePath: record.worktree.path,
+        }
+      : {}),
+    currentTool: running
+      ? (liveOverlay?.currentTool ?? record.currentTool ?? null)
+      : null,
+    ...(running && liveOverlay?.text ? { liveText: liveOverlay.text } : {}),
+    toolCount: running
+      ? Math.max(record.toolCount, liveOverlay?.toolCount ?? 0)
+      : record.toolCount,
+    turns: running
+      ? Math.max(record.turns, liveOverlay?.turns ?? 0)
+      : record.turns,
+    costUsd: record.costUsd,
+    createdAt: new Date(record.createdAt).toISOString(),
+    updatedAt: new Date(record.updatedAt).toISOString(),
+    finishedAt:
+      record.finishedAt !== undefined
+        ? new Date(record.finishedAt).toISOString()
+        : null,
+    handoff: record.handoff ?? null,
+    error: record.error ?? null,
+  };
+}
+
+function entriesToTranscript(
+  entries: readonly EntryRecord[],
+  liveText?: string,
+): SubagentTranscriptItem[] {
+  const items: SubagentTranscriptItem[] = [];
+  for (const entry of entries) {
+    for (const message of entry.model ?? []) {
+      const timestamp =
+        typeof message.timestamp === 'number'
+          ? new Date(message.timestamp).toISOString()
+          : undefined;
+      if (message.role === 'user') {
+        const text =
+          typeof message.content === 'string'
+            ? message.content
+            : message.content
+                .filter((b) => b.type === 'text')
+                .map((b) => b.text)
+                .join('\n');
+        if (text.trim()) {
+          items.push({
+            id: `${entry.id}:user`,
+            role: 'user',
+            text: redact(text),
+            ...(timestamp ? { timestamp } : {}),
+          });
+        }
+      } else if (message.role === 'assistant') {
+        const text = message.content
+          .filter((b) => b.type === 'text')
+          .map((b) => b.text)
+          .join('');
+        if (text.trim()) {
+          items.push({
+            id: `${entry.id}:assistant`,
+            role: 'assistant',
+            text: redact(text),
+            ...(timestamp ? { timestamp } : {}),
+          });
+        }
+        for (const block of message.content) {
+          if (block.type !== 'toolCall') continue;
+          items.push({
+            id: `${entry.id}:call:${block.id}`,
+            role: 'tool',
+            toolName: block.name,
+            text: toolTitle(block.name, block.arguments),
+            ...(timestamp ? { timestamp } : {}),
+          });
+        }
+      } else if (message.role === 'toolResult') {
+        const raw = message.content
+          .filter((b) => b.type === 'text')
+          .map((b) => b.text)
+          .join('\n');
+        const cleaned = redact(raw).trim();
+        const clipped =
+          cleaned.length > 1_200 ? `${cleaned.slice(0, 1_199)}…` : cleaned;
+        items.push({
+          id: `${entry.id}:res:${message.toolCallId}`,
+          role: 'tool',
+          toolName: message.toolName,
+          toolState: message.isError ? 'error' : 'complete',
+          isError: message.isError,
+          text: clipped,
+          ...(timestamp ? { timestamp } : {}),
+        });
+      }
+    }
+  }
+  if (liveText?.trim()) {
+    items.push({
+      id: 'live-partial',
+      role: 'assistant',
+      text: redact(liveText),
+    });
+  }
+  return items;
 }

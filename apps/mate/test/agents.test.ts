@@ -311,3 +311,60 @@ test('agents resolve @kthx.dev identity emails and persist githubPolicy, siteAcc
     }),
   ).toMatch(/outside/);
 });
+
+test('custom agents can enable subagent and handoff tools and enforce worktree constraints', () => {
+  const agents = new AgentRegistry([], null);
+  agents.loadRoster(
+    importAgentRoster(
+      {
+        orchestrator: {
+          ...empty,
+          tools: [
+            'read',
+            'write',
+            'edit',
+            'bash',
+            'subagent_*',
+            'worktree',
+            'handoff',
+          ],
+        },
+        plain: {
+          ...empty,
+          tools: ['read', 'bash', 'handoff'],
+        },
+        investigator: {
+          ...empty,
+          tools: ['read', 'bash', 'subagent_*', 'handoff'],
+        },
+        broken: {
+          ...empty,
+          tools: ['read', 'write', 'worktree'],
+        },
+      },
+      [],
+    ),
+  );
+  const orchestrator = agents.profiles.get('orchestrator')!;
+  const plain = agents.profiles.get('plain')!;
+  const ro = agents.profiles.get('investigator')!;
+  const broken = agents.profiles.get('broken')!;
+  expect(orchestrator.tools.subagents).toBe('full');
+  expect(orchestrator.tools.worktree).toBe(true);
+  expect(orchestrator.tools.handoff).toBe(true);
+  expect(lists(orchestrator, 'subagent_run')).toBe(true);
+  expect(lists(orchestrator, 'worktree')).toBe(true);
+
+  expect(plain.tools.subagents).toBe(false);
+  expect(plain.tools.worktree).toBe(false);
+  expect(plain.tools.handoff).toBe(true);
+
+  expect(ro.tools.subagents).toBe('readonly');
+  expect(ro.tools.worktree).toBe(false);
+  expect(ro.tools.handoff).toBe(true);
+
+  expect(lists(broken, 'worktree')).toBe(false);
+  expect(
+    agents.validate('investigator', { ...empty, tools: ['read', 'worktree'] }),
+  ).toMatch(/not available/);
+});

@@ -579,6 +579,37 @@ describe('the plan', () => {
     ]);
   });
 
+  test('renders subagent call details safely in Slack plan rows without pings', async () => {
+    const painter = canvas();
+    await painter.step('Delegating audit');
+    await painter.tool({
+      id: 'subagent:1-audit',
+      title: 'subagent (reviewer): check diff',
+      state: 'complete',
+      subagentId: '1-audit',
+      subagent: {
+        id: '1-audit',
+        role: 'reviewer',
+        model: 'opencode-go/qwen3.8-max',
+        isolation: 'shared',
+        status: 'done',
+        branch: 'mate/sub/1-audit',
+        currentTool: null,
+        toolCount: 3,
+        turns: 1,
+        costUsd: 0.005,
+        summary: `Ping <@${OWNER}> and <!here> verified OK`,
+      },
+    });
+    await painter.final('Done.', 'done');
+    const row = api.plan().rows[0];
+    expect(row?.details).toContain('reviewer');
+    expect(row?.details).toContain('mate/sub/1-audit');
+    expect(row?.details).toContain('verified OK');
+    expect(row?.details).not.toContain(`<@${OWNER}>`);
+    expect(row?.details).not.toContain('<!here>');
+  });
+
   test('the sandbox and commands are hidden, and the sandbox is not counted', async () => {
     const painter = canvas();
     await painter.tool(running('c1', '$ git status'));

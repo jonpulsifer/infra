@@ -327,7 +327,7 @@ export class DiscordCanvas implements Canvas {
 
   async tool(call: ToolCall): Promise<void> {
     this.timeline.set(`tool:${call.id}`, {
-      line: call.title,
+      line: call.subagent ? formatSubagentDiscordLine(call) : call.title,
       state: call.state,
     });
   }
@@ -445,6 +445,26 @@ export class DiscordCanvas implements Canvas {
       this.lastId = this.liveId;
     }
   }
+}
+
+export function formatSubagentDiscordLine(call: ToolCall): string {
+  const sub = call.subagent;
+  if (!sub) return call.title;
+  const who = sub.agent ? `${sub.role}/${sub.agent}` : sub.role;
+  const header = sub.model ? `[${who} · ${sub.model}]` : `[${who}]`;
+  const parts: string[] = [];
+  if (sub.branch) parts.push(sub.branch);
+  if (sub.status === 'running') {
+    parts.push(sub.currentTool ? tidyLine(sub.currentTool) : 'working…');
+  } else if (sub.summary) {
+    parts.push(oneLine(sub.summary, 60));
+  } else {
+    parts.push(sub.status);
+  }
+  if (sub.toolCount && sub.toolCount > 0) {
+    parts.push(`${sub.toolCount} tool${sub.toolCount === 1 ? '' : 's'}`);
+  }
+  return `${header} ${parts.join(' · ')}`;
 }
 
 export function tidyLine(line: string): string {

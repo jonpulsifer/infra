@@ -585,6 +585,22 @@ function stoppedPlan(plan: SlackBlock, title: string): SlackBlock {
   return { ...plan, title, tasks };
 }
 
+function subagentSlackDetail(call: ToolCall): string {
+  const sub = call.subagent;
+  if (!sub) return '';
+  const parts = [
+    sub.agent ? `${sub.role}/${sub.agent}` : sub.role,
+    sub.model,
+    sub.branch,
+    sub.status === 'running'
+      ? (sub.currentTool ?? 'working')
+      : (sub.summary ?? sub.status),
+  ].filter((value): value is string => Boolean(value));
+  return parts.length > 0
+    ? escapeMentions(oneLine(parts.join(' · '), 120))
+    : '';
+}
+
 class Phases {
   private rows: Row[] = [];
   private current: Row | null = null;
@@ -594,6 +610,7 @@ class Phases {
   private steps = 0;
   private readonly touched = new Map<Row, string>();
   private readonly shown = new Map<string, ToolState>();
+  private readonly subagentNotes = new Map<string, string>();
 
   step(text: string): StreamChunk[] {
     this.carried = null;
@@ -604,11 +621,18 @@ class Phases {
   tool(call: ToolCall): StreamChunk[] {
     if (call.id !== SANDBOX_CARD_ID) this.commands.add(call.id);
     const known = this.running.get(call.id);
+    const note = subagentSlackDetail(call);
+    const nextNote =
+      note && this.subagentNotes.get(call.id) !== note ? note : '';
+    if (nextNote) this.subagentNotes.set(call.id, nextNote);
     if (call.state === 'in_progress') {
       if (!known) {
         const row = this.phase();
         row.running += 1;
         this.running.set(call.id, { row });
+        if (nextNote) this.touch(row, `${nextNote}\n`);
+      } else if (nextNote && known.row) {
+        this.touch(known.row, `${nextNote}\n`);
       }
       return this.flush();
     }
@@ -616,6 +640,7 @@ class Phases {
     const row = known?.row ?? this.phase();
     if (known?.row) row.running -= 1;
     if (call.state === 'error') row.failed = true;
+    if (nextNote) this.touch(row, `${nextNote}\n`);
     this.release(row);
     return this.flush();
   }
@@ -655,6 +680,7 @@ class Phases {
     this.current = null;
     this.touched.clear();
     this.shown.clear();
+    this.subagentNotes.clear();
     for (const call of this.running.values()) call.row = null;
   }
 

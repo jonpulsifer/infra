@@ -1,0 +1,302 @@
+import { describe, expect, test } from 'bun:test';
+import { createModels, type Model } from '@earendil-works/pi-ai';
+import { fauxProvider } from '@earendil-works/pi-ai/providers/faux';
+import type { ModelSetup } from '../src/brain-inputs.ts';
+import { PROFILES, type Profile } from '../src/profiles.ts';
+import type { ModelRouter } from '../src/route.ts';
+import {
+  modelFamily,
+  needsIsolatedSandbox,
+  resolveSubagentModel,
+  SUBAGENT_ROLE_IDS,
+  SUBAGENT_ROLES,
+  validateSubagentDelegation,
+} from '../src/subagent-roles.ts';
+
+const price = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
+
+function makeModel(provider: string, id: string): Model<'openai-completions'> {
+  return {
+    id,
+    name: id,
+    api: 'openai-completions',
+    provider,
+    baseUrl: 'https://example.invalid/v1',
+    reasoning: true,
+    input: ['text'],
+    cost: price,
+    contextWindow: 128_000,
+    maxTokens: 16_384,
+    compat: {
+      supportsStore: false,
+      supportsStrictMode: true,
+      maxTokensField: 'max_tokens',
+    },
+    thinkingLevelMap: {
+      off: null,
+      minimal: null,
+      low: 'low',
+      medium: 'medium',
+      high: 'high',
+      xhigh: null,
+      max: null,
+    },
+  };
+}
+
+function makeSetup(opts: {
+  parentSpec: string;
+  specs: readonly string[];
+  chatgptFallback?: boolean;
+}): { setup: ModelSetup; parentModel: Model<'openai-completions'> } {
+  const models = createModels();
+  const byProvider = new Map<string, Model<'openai-completions'>[]>();
+  for (const spec of opts.specs) {
+    const slash = spec.indexOf('/');
+    const provider = spec.slice(0, slash);
+    const id = spec.slice(slash + 1);
+    const list = byProvider.get(provider) ?? [];
+    list.push(makeModel(provider, id));
+    byProvider.set(provider, list);
+  }
+  for (const [providerId, list] of byProvider) {
+    models.setProvider({
+      id: providerId,
+      name: providerId,
+      getModels: () => list,
+      getModel: (id: string) => list.find((m) => m.id === id),
+      streamSimple: fauxProvider({
+        api: 'faux',
+        provider: providerId,
+        models: list.map((m) => ({ id: m.id, reasoning: true, cost: price })),
+      }).provider.streamSimple,
+      completeSimple: async () => {
+        throw new Error('unused');
+      },
+    } as unknown as Parameters<typeof models.setProvider>[0]);
+  }
+  const slash = opts.parentSpec.indexOf('/');
+  const parentModel = models.getModel(
+    opts.parentSpec.slice(0, slash),
+    opts.parentSpec.slice(slash + 1),
+  ) as Model<'openai-completions'>;
+  if (!parentModel) {
+    throw new Error(`missing parent model ${opts.parentSpec}`);
+  }
+  const router: ModelSetup['router'] = opts.chatgptFallback
+    ? ({
+        status: () => ({
+          now: { route: 'fallback', reason: 'rate_limit' },
+          primary: 'openai-codex/gpt-6-sol',
+          fallback: 'opencode-go/qwen3.8-max',
+          failures: 1,
+          until: null,
+        }),
+      } as unknown as ModelRouter)
+    : null;
+  return {
+    setup: {
+      models,
+      direct: models,
+      model: parentModel,
+      thinking: 'medium',
+      router,
+    },
+    parentModel,
+  };
+}
+
+describe('subagent roles and model routing', () => {
+  test('SUBAGENT_ROLES defines expected factory role capabilities', () => {
+    expect(SUBAGENT_ROLE_IDS).toEqual([
+      'researcher',
+      'planner',
+      'implementer',
+      'reviewer',
+      'verifier',
+    ]);
+    expect(SUBAGENT_ROLES.researcher.defaultIsolation).toBe('shared');
+    expect(SUBAGENT_ROLES.researcher.readOnly).toBe(true);
+    expect(SUBAGENT_ROLES.researcher.modelTier).toBe('fast');
+    expect(SUBAGENT_ROLES.planner.readOnly).toBe(true);
+    expect(SUBAGENT_ROLES.planner.modelTier).toBe('strong');
+    expect(SUBAGENT_ROLES.implementer.defaultIsolation).toBe('worktree');
+    expect(SUBAGENT_ROLES.implementer.readOnly).toBe(false);
+    expect(SUBAGENT_ROLES.implementer.baseTools).toEqual([
+      'read',
+      'write',
+      'edit',
+      'bash',
+    ]);
+    expect(SUBAGENT_ROLES.verifier.readOnly).toBe(true);
+    expect(SUBAGENT_ROLES.verifier.modelTier).toBe('fast');
+    expect(SUBAGENT_ROLES.reviewer.readOnly).toBe(true);
+    expect(SUBAGENT_ROLES.reviewer.modelTier).toBe('cross-family');
+  });
+
+  test('modelFamily maps providers and ids accurately', () => {
+    expect(modelFamily('openai-codex/gpt-6-sol')).toBe('openai');
+    expect(modelFamily('opencode-go/qwen3.8-max')).toBe('qwen');
+    expect(modelFamily('opencode-go/claude-haiku-5-5')).toBe('anthropic');
+    expect(modelFamily('opencode-go/deepseek-v4.1-flash')).toBe('deepseek');
+    expect(modelFamily('opencode-go/glm-5.4')).toBe('glm');
+    expect(modelFamily('opencode-go/kimi-k3.1-pro')).toBe('kimi');
+  });
+
+  test('resolveSubagentModel handles overrides, agent defaults, fast tier, and cross-family routing', () => {
+    const { setup, parentModel } = makeSetup({
+      parentSpec: 'openai-codex/gpt-6-sol',
+      specs: [
+        'openai-codex/gpt-6-sol',
+        'opencode-go/deepseek-v4.1-flash',
+        'opencode-go/qwen3.8-max',
+        'opencode-go/claude-haiku-5-5',
+      ],
+    });
+
+    const explicit = resolveSubagentModel({
+      roleSpec: SUBAGENT_ROLES.researcher,
+      requestedModel: 'opencode-go/qwen3.8-max',
+      requestedThinking: 'high',
+      parentModel,
+      parentThinking: 'medium',
+      setup,
+    });
+    expect(`${explicit.model.provider}/${explicit.model.id}`).toBe(
+      'opencode-go/qwen3.8-max',
+    );
+    expect(explicit.thinking).toBe('high');
+
+    expect(() =>
+      resolveSubagentModel({
+        roleSpec: SUBAGENT_ROLES.researcher,
+        requestedModel: 'opencode-go/qwen3.8-max',
+        parentModel,
+        parentThinking: 'medium',
+        setup,
+        availableModels: ['opencode-go/deepseek-v4.1-flash'],
+      }),
+    ).toThrow(/not available/);
+
+    const fromAgent = resolveSubagentModel({
+      roleSpec: SUBAGENT_ROLES.researcher,
+      agentDefaultModel: 'opencode-go/claude-haiku-5-5',
+      parentModel,
+      parentThinking: 'medium',
+      setup,
+    });
+    expect(fromAgent.model.id).toBe('claude-haiku-5-5');
+
+    const fast = resolveSubagentModel({
+      roleSpec: SUBAGENT_ROLES.verifier,
+      parentModel,
+      parentThinking: 'high',
+      setup,
+    });
+    expect(fast.model.id).toBe('deepseek-v4.1-flash');
+    expect(fast.thinking).toBe('low');
+
+    const cross = resolveSubagentModel({
+      roleSpec: SUBAGENT_ROLES.reviewer,
+      parentModel,
+      parentThinking: 'high',
+      setup,
+    });
+    expect(cross.model.id).toBe('qwen3.8-max');
+    expect(modelFamily(`${cross.model.provider}/${cross.model.id}`)).not.toBe(
+      'openai',
+    );
+  });
+
+  test('resolveSubagentModel skips openai-codex during chatgpt fallback', () => {
+    const { setup, parentModel } = makeSetup({
+      parentSpec: 'opencode-go/qwen3.8-max',
+      specs: [
+        'opencode-go/qwen3.8-max',
+        'openai-codex/gpt-6-sol',
+        'opencode-go/claude-haiku-5-5',
+      ],
+      chatgptFallback: true,
+    });
+    const cross = resolveSubagentModel({
+      roleSpec: SUBAGENT_ROLES.reviewer,
+      parentModel,
+      parentThinking: 'medium',
+      setup,
+      availableModels: [
+        'openai-codex/gpt-6-sol',
+        'opencode-go/claude-haiku-5-5',
+      ],
+    });
+    expect(`${cross.model.provider}/${cross.model.id}`).toBe(
+      'opencode-go/claude-haiku-5-5',
+    );
+  });
+
+  test('needsIsolatedSandbox and validateSubagentDelegation enforce security boundaries', () => {
+    const operator = PROFILES.get('operator') as Profile;
+    const investigator = PROFILES.get('investigator') as Profile;
+    const responder = PROFILES.get('responder') as Profile;
+    const dreamer = PROFILES.get('dreamer') as Profile;
+    const builder = PROFILES.get('builder') as Profile;
+
+    expect(needsIsolatedSandbox(operator, operator)).toBe(false);
+    expect(needsIsolatedSandbox(operator, investigator)).toBe(true);
+    expect(
+      needsIsolatedSandbox(operator, {
+        ...operator,
+        workspace: {
+          key: 'ws-custom',
+          repositories: [],
+          setup: '',
+          skills: [],
+        },
+      }),
+    ).toBe(true);
+
+    for (const denied of [responder, dreamer, builder]) {
+      expect(
+        validateSubagentDelegation({
+          parentProfile: denied,
+          roleSpec: SUBAGENT_ROLES.researcher,
+        }),
+      ).toMatch(/cannot launch subagents/);
+    }
+
+    expect(
+      validateSubagentDelegation({
+        parentProfile: investigator,
+        roleSpec: SUBAGENT_ROLES.researcher,
+        requestedIsolation: 'shared',
+      }),
+    ).toBeNull();
+    expect(
+      validateSubagentDelegation({
+        parentProfile: investigator,
+        roleSpec: SUBAGENT_ROLES.implementer,
+      }),
+    ).toMatch(/cannot launch implementer/);
+    expect(
+      validateSubagentDelegation({
+        parentProfile: investigator,
+        roleSpec: SUBAGENT_ROLES.researcher,
+        requestedIsolation: 'worktree',
+      }),
+    ).toMatch(/writable worktrees/);
+    expect(
+      validateSubagentDelegation({
+        parentProfile: investigator,
+        roleSpec: SUBAGENT_ROLES.researcher,
+        agentProfile: operator,
+      }),
+    ).toMatch(/exceeds investigator permission grants/);
+
+    expect(
+      validateSubagentDelegation({
+        parentProfile: operator,
+        roleSpec: SUBAGENT_ROLES.implementer,
+        agentProfile: investigator,
+      }),
+    ).toBeNull();
+  });
+});

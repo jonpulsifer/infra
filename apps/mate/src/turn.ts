@@ -99,6 +99,33 @@ export function toolTitle(name: string, args: unknown): string {
     const site = field(args, 'site') ?? field(args, 'name');
     const act = name.slice('site_'.length).replaceAll('_', ' ');
     title = site ? `site: ${act} ${site}` : `site: ${act}`;
+  } else if (name === 'subagent_run' || name === 'subagent_spawn') {
+    const role = field(args, 'role') ?? 'subagent';
+    const agent = field(args, 'agent');
+    const label = field(args, 'title') ?? field(args, 'prompt');
+    const who = agent ? `${role}/${agent}` : role;
+    title = label
+      ? `subagent (${who}): ${firstLine(redact(label))}`
+      : `subagent (${who})`;
+  } else if (name === 'subagent_message') {
+    const id = field(args, 'id');
+    title = id ? `subagent message ${id}` : 'subagent message';
+  } else if (name === 'subagent_wait') {
+    const mode = field(args, 'mode') ?? 'all';
+    title = `subagent wait (${mode})`;
+  } else if (name === 'subagent_manage') {
+    const act = field(args, 'action') ?? 'manage';
+    const id = field(args, 'id');
+    title = id ? `subagent ${act} ${id}` : `subagent ${act}`;
+  } else if (name === 'worktree') {
+    const act = field(args, 'action') ?? 'list';
+    const id = field(args, 'id');
+    title = id ? `worktree ${act} ${id}` : `worktree ${act}`;
+  } else if (name === 'handoff') {
+    const goal = field(args, 'goal');
+    title = goal ? `handoff: ${firstLine(redact(goal))}` : 'handoff';
+  } else if (name === 'report_handoff') {
+    title = 'report handoff';
   }
   return oneLine(redact(title));
 }
@@ -259,6 +286,10 @@ export class TurnTranslator {
         ? `↪️ ${event.model.id} is answering — ${REASONS[event.reason]}`
         : null;
     this.refresh();
+  }
+
+  subagentTool(call: ToolCall): void {
+    this.tool(call);
   }
 
   get toolCount(): number {
@@ -453,7 +484,8 @@ export class TurnTranslator {
       known?.title !== call.title ||
       known.state !== call.state ||
       known.failure !== call.failure ||
-      known.diagnostic !== call.diagnostic
+      known.diagnostic !== call.diagnostic ||
+      JSON.stringify(known.subagent) !== JSON.stringify(call.subagent)
     ) {
       this.send({ kind: 'tool', call });
     }

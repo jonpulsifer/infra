@@ -95,6 +95,21 @@ export type Outcome = 'done' | 'stopped' | 'failed';
 
 export type ToolState = 'in_progress' | 'complete' | 'error';
 
+export interface ToolCallSubagentSummary {
+  readonly id: string;
+  readonly role: string;
+  readonly agent?: string;
+  readonly model?: string;
+  readonly isolation?: 'shared' | 'worktree' | 'ephemeral-sandbox';
+  readonly status: 'running' | 'idle' | 'done' | 'failed' | 'aborted';
+  readonly branch?: string | null;
+  readonly currentTool?: string | null;
+  readonly toolCount?: number;
+  readonly turns?: number;
+  readonly costUsd?: number;
+  readonly summary?: string | null;
+}
+
 export interface ToolCall {
   readonly id: string;
   readonly title: string;
@@ -102,6 +117,8 @@ export interface ToolCall {
   readonly failure?: 'failed' | 'interrupted' | 'unknown';
   readonly diagnostic?: string;
   readonly afterSteps?: number;
+  readonly subagentId?: string;
+  readonly subagent?: ToolCallSubagentSummary;
 }
 
 export interface Canvas {

@@ -14,9 +14,12 @@ import {
   BASE_TOOLS,
   DEFAULT_PROFILE,
   DREAMER_PROFILE,
+  HANDOFF_TOOL,
   type Mode,
   PROFILES,
   type Profile,
+  SUBAGENT_TOOLS,
+  WORKTREE_TOOL,
 } from './profiles.ts';
 import { RECALL_THREAD_TOOL } from './recall.ts';
 import { WAKE_TOOL } from './wakes.ts';
@@ -159,6 +162,7 @@ export function importAgentRoster(
 }
 
 const SITE_GROUP = 'site_*';
+const SUBAGENT_GROUP = 'subagent_*';
 const CUSTOM: Profile = {
   id: '',
   mode: 'interactive',
@@ -167,7 +171,15 @@ const CUSTOM: Profile = {
   ownerSections: ['Protect', 'Communicate'],
   overrides: () => '',
   model: null,
-  tools: { base: BASE_TOOLS, mcp: ['weather_*'], wake: false, recall: false },
+  tools: {
+    base: BASE_TOOLS,
+    mcp: ['weather_*'],
+    wake: false,
+    recall: false,
+    subagents: 'full',
+    handoff: true,
+    worktree: true,
+  },
   grants: {
     kube: null,
     github: true,
@@ -187,6 +199,9 @@ function toolsFor(profile: Profile): string[] {
     ...profile.tools.mcp,
     ...(profile.tools.wake ? [WAKE_TOOL] : []),
     ...(profile.tools.recall ? [RECALL_THREAD_TOOL] : []),
+    ...(profile.tools.subagents ? [SUBAGENT_GROUP] : []),
+    ...(profile.tools.worktree ? [WORKTREE_TOOL] : []),
+    ...(profile.tools.handoff ? [HANDOFF_TOOL] : []),
     ...(profile.grants.kthxSites ? [SITE_GROUP] : []),
   ];
 }
@@ -410,6 +425,15 @@ export class AgentRegistry {
           mcp: template.tools.mcp.filter((name) => enabled.has(name)),
           wake: template.tools.wake && enabled.has(WAKE_TOOL),
           recall: template.tools.recall && enabled.has(RECALL_THREAD_TOOL),
+          subagents:
+            template.tools.subagents &&
+            (enabled.has(SUBAGENT_GROUP) ||
+              SUBAGENT_TOOLS.some((name) => enabled.has(name)))
+              ? template.tools.subagents
+              : false,
+          worktree:
+            Boolean(template.tools.worktree) && enabled.has(WORKTREE_TOOL),
+          handoff: Boolean(template.tools.handoff) && enabled.has(HANDOFF_TOOL),
         },
         siteTools: template.grants.kthxSites && enabled.has(SITE_GROUP),
         defaultModel: this.models.find(

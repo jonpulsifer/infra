@@ -350,6 +350,17 @@ export class ThreadExecutorImpl implements ThreadExecutor {
     return lease;
   }
 
+  envFor(cwd: string): ExecutorEnv {
+    return new ExecutorEnv({
+      id: this.env.id,
+      cwd,
+      home: this.deps.home,
+      clock: this.deps.clock,
+      metrics: this.deps.metrics,
+      lease: () => this.lease,
+    });
+  }
+
   ended(lease: TurnLeaseImpl): void {
     if (this.lease === lease) this.lease = null;
   }

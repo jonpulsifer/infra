@@ -14,6 +14,7 @@ import type {
   Message,
   PresenceState,
   SnapshotEvent,
+  SubagentSummary,
 } from './types.ts';
 
 export function useThreadView(
@@ -23,6 +24,7 @@ export function useThreadView(
   onArtifact?: (event: ArtifactEvent) => void,
   onPresence?: (presence: PresenceState) => void,
   onSnapshot?: (event: SnapshotEvent) => void,
+  onSubagent?: (subagent: SubagentSummary) => void,
 ) {
   const [view, setView] = useState<ThreadView>(() => emptyView(busy));
   const [hasEarlier, setHasEarlier] = useState(false);
@@ -34,6 +36,8 @@ export function useThreadView(
   presenceRef.current = onPresence;
   const snapshotRef = useRef(onSnapshot);
   snapshotRef.current = onSnapshot;
+  const subagentRef = useRef(onSubagent);
+  subagentRef.current = onSubagent;
   const busyRef = useRef(busy);
   busyRef.current = busy;
 
@@ -79,6 +83,10 @@ export function useThreadView(
         }
         if (parsed.type === 'presence') {
           presenceRef.current?.(parsed.presence);
+          return;
+        }
+        if (parsed.type === 'subagent') {
+          subagentRef.current?.(parsed.subagent);
           return;
         }
         setView((current) => reduce(current, parsed));

@@ -1,0 +1,380 @@
+import {
+  Bot,
+  CheckCircle2,
+  GitBranch,
+  Send,
+  Shield,
+  Square,
+  Wrench,
+  XCircle,
+} from 'lucide-react';
+import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { Badge, Dot } from '../../ui/badge.tsx';
+import { Button } from '../../ui/button.tsx';
+import { cn } from '../../ui/utils.ts';
+import { api } from './lib/api.ts';
+import type {
+  SubagentDetail,
+  SubagentStatus,
+  SubagentSummary,
+} from './lib/types.ts';
+
+const STATUS_META: Record<
+  SubagentStatus,
+  {
+    readonly label: string;
+    readonly tone: 'success' | 'warning' | 'destructive' | 'idle' | 'accent';
+  }
+> = {
+  running: { label: 'Running', tone: 'accent' },
+  idle: { label: 'Idle', tone: 'success' },
+  done: { label: 'Done', tone: 'success' },
+  failed: { label: 'Failed', tone: 'destructive' },
+  aborted: { label: 'Stopped', tone: 'warning' },
+};
+
+export function SubagentPanel({
+  threadId,
+  subagents,
+  selectedId,
+  onSelect,
+  canDrive,
+  onRefresh,
+}: {
+  readonly threadId: string;
+  readonly subagents: readonly SubagentSummary[];
+  readonly selectedId: string | null;
+  readonly onSelect: (id: string) => void;
+  readonly canDrive: boolean;
+  readonly onRefresh: () => void;
+}) {
+  const selected =
+    subagents.find((item) => item.id === selectedId) ?? subagents[0] ?? null;
+  const [detail, setDetail] = useState<SubagentDetail | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [acting, setActing] = useState(false);
+  const [messageText, setMessageText] = useState('');
+  const [steer, setSteer] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadDetail = useCallback(async () => {
+    if (!selected) {
+      setDetail(null);
+      return;
+    }
+    setLoading(true);
+    try {
+      const got = await api.subagentDetail(threadId, selected.id);
+      setDetail(got);
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not load subagent detail.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [threadId, selected?.id]);
+
+  useEffect(() => {
+    void loadDetail();
+  }, [loadDetail, selected?.updatedAt, selected?.status, selected?.turns]);
+
+  if (subagents.length === 0) {
+    return (
+      <div className="p-4 text-xs text-muted-foreground">
+        No subagents have been started in this session yet.
+      </div>
+    );
+  }
+
+  const handleStop = async () => {
+    if (!selected || !canDrive || acting) return;
+    setActing(true);
+    setError(null);
+    try {
+      await api.stopSubagent(threadId, selected.id);
+      onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to stop subagent.');
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const handleSend = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selected || !canDrive || acting || !messageText.trim()) return;
+    setActing(true);
+    setError(null);
+    try {
+      await api.messageSubagent(threadId, selected.id, {
+        text: messageText.trim(),
+        steer,
+      });
+      setMessageText('');
+      onRefresh();
+      void loadDetail();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to message subagent.',
+      );
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const shown = detail?.subagent ?? selected;
+  const meta = shown ? STATUS_META[shown.status] : STATUS_META.idle;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="border-b border-border p-3">
+        <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+          <Bot aria-hidden="true" className="size-3.5" />
+          <span>Coordinator</span>
+          <span className="font-mono text-[11px]">
+            ({subagents.length} subagent{subagents.length === 1 ? '' : 's'})
+          </span>
+        </div>
+        <div className="space-y-1.5 pl-3 border-l border-border">
+          {subagents.map((item) => {
+            const itemMeta = STATUS_META[item.status];
+            const active = selected?.id === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelect(item.id)}
+                className={cn(
+                  'w-full rounded-md border px-2.5 py-2 text-left text-xs transition-colors',
+                  active
+                    ? 'border-primary/40 bg-primary/5'
+                    : 'border-border bg-background hover:bg-muted/50',
+                )}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    {item.status === 'running' && (
+                      <Dot pulse className="text-primary" />
+                    )}
+                    <span className="font-semibold text-foreground truncate">
+                      {item.role}
+                      {item.agent ? `/${item.agent}` : ''}
+                    </span>
+                    <Badge tone={itemMeta.tone}>{itemMeta.label}</Badge>
+                  </div>
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    ${item.costUsd.toFixed(4)}
+                  </span>
+                </div>
+                <p className="mt-1 truncate text-foreground">{item.title}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+                  <span>{item.model}</span>
+                  {item.branch && (
+                    <span className="inline-flex items-center gap-1">
+                      <GitBranch aria-hidden="true" className="size-3" />
+                      {item.branch}
+                    </span>
+                  )}
+                  {item.isolation === 'ephemeral-sandbox' && (
+                    <span className="inline-flex items-center gap-1">
+                      <Shield aria-hidden="true" className="size-3" />
+                      ephemeral
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {shown && (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h3 className="text-sm font-semibold text-foreground">
+                  {shown.title}
+                </h3>
+                <Badge tone={meta.tone}>{meta.label}</Badge>
+                <Badge tone="idle">{shown.mode}</Badge>
+              </div>
+              <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                {shown.id} · {shown.model} · turns {shown.turns} · tools{' '}
+                {shown.toolCount}
+                {shown.branch ? ` · ${shown.branch}` : ''}
+              </p>
+            </div>
+            {canDrive && shown.status === 'running' && (
+              <Button
+                type="button"
+                size="xs"
+                variant="destructive"
+                disabled={acting}
+                onClick={() => void handleStop()}
+              >
+                <Square aria-hidden="true" className="size-3" />
+                Stop
+              </Button>
+            )}
+          </div>
+
+          {error && (
+            <div className="border-b border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
+              {error}
+            </div>
+          )}
+
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+            {shown.handoff && (
+              <section className="rounded-md border border-border bg-secondary/40 p-2.5 text-xs">
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">Handoff</span>
+                  <Badge
+                    tone={
+                      shown.handoff.status === 'complete'
+                        ? 'success'
+                        : shown.handoff.status === 'failed'
+                          ? 'destructive'
+                          : 'warning'
+                    }
+                  >
+                    {shown.handoff.status}
+                  </Badge>
+                </div>
+                <p className="whitespace-pre-wrap text-foreground">
+                  {shown.handoff.summary}
+                </p>
+                {shown.handoff.filesChanged &&
+                  shown.handoff.filesChanged.length > 0 && (
+                    <p className="mt-1.5 font-mono text-[11px] text-muted-foreground">
+                      Files: {shown.handoff.filesChanged.join(', ')}
+                    </p>
+                  )}
+                {shown.handoff.verification &&
+                  shown.handoff.verification.length > 0 && (
+                    <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+                      Verified: {shown.handoff.verification.join(' · ')}
+                    </p>
+                  )}
+              </section>
+            )}
+
+            {shown.error && (
+              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
+                {shown.error}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="text-xs font-medium text-muted-foreground">
+                Transcript {loading ? '· refreshing…' : ''}
+              </div>
+              {(detail?.transcript.length ?? 0) === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  {shown.status === 'running'
+                    ? shown.currentTool
+                      ? `Running: ${shown.currentTool}`
+                      : 'Waiting for child output…'
+                    : 'No transcript entries recorded.'}
+                </p>
+              ) : (
+                detail?.transcript.map((item) => (
+                  <div
+                    key={item.id}
+                    className={cn(
+                      'rounded-md border px-2.5 py-2 text-xs',
+                      item.role === 'user'
+                        ? 'border-primary/20 bg-primary/5'
+                        : item.role === 'tool'
+                          ? 'border-border bg-muted/40 font-mono text-[11px]'
+                          : 'border-border bg-card',
+                    )}
+                  >
+                    <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                      {item.role === 'tool' ? (
+                        item.isError ? (
+                          <XCircle
+                            aria-hidden="true"
+                            className="size-3 text-destructive"
+                          />
+                        ) : item.toolState === 'complete' ? (
+                          <CheckCircle2
+                            aria-hidden="true"
+                            className="size-3 text-emerald-600"
+                          />
+                        ) : (
+                          <Wrench aria-hidden="true" className="size-3" />
+                        )
+                      ) : null}
+                      <span>
+                        {item.role === 'user'
+                          ? 'Prompt'
+                          : item.role === 'assistant'
+                            ? 'Subagent'
+                            : item.toolName || 'Tool'}
+                      </span>
+                    </div>
+                    <p className="whitespace-pre-wrap break-words text-foreground">
+                      {item.text}
+                    </p>
+                  </div>
+                ))
+              )}
+              {shown.status === 'running' &&
+                shown.currentTool &&
+                !(detail?.transcript ?? []).some(
+                  (entry) => entry.text === shown.currentTool,
+                ) && (
+                  <div className="rounded-md border border-border bg-muted/40 px-2.5 py-2 font-mono text-[11px] text-foreground">
+                    Running: {shown.currentTool}
+                  </div>
+                )}
+            </div>
+          </div>
+
+          {canDrive &&
+            shown.mode === 'background' &&
+            shown.status !== 'aborted' && (
+              <form
+                onSubmit={(event) => void handleSend(event)}
+                className="border-t border-border p-2.5"
+              >
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={messageText}
+                    onChange={(event) => setMessageText(event.target.value)}
+                    placeholder={
+                      shown.status === 'running'
+                        ? 'Steer or queue follow-up…'
+                        : 'Send follow-up message…'
+                    }
+                    className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                  />
+                  <label className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={steer}
+                      onChange={(event) => setSteer(event.target.checked)}
+                    />
+                    Steer
+                  </label>
+                  <Button
+                    type="submit"
+                    size="xs"
+                    disabled={acting || !messageText.trim()}
+                  >
+                    <Send aria-hidden="true" className="size-3" />
+                    Send
+                  </Button>
+                </div>
+              </form>
+            )}
+        </div>
+      )}
+    </div>
+  );
+}

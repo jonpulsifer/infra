@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  asSubagent,
   emptyView,
   isRunning,
   loaded,
@@ -8,8 +9,12 @@ import {
   refetched,
   type ThreadEvent,
   type ThreadView,
+  upsertSubagent,
 } from '../../../src/web/views/mate/lib/events.ts';
-import type { Message } from '../../../src/web/views/mate/lib/types.ts';
+import type {
+  Message,
+  SubagentSummary,
+} from '../../../src/web/views/mate/lib/types.ts';
 
 const message = (over: Partial<Message> & { id: string }): Message => ({
   role: 'user',
@@ -189,5 +194,74 @@ describe('parseEvent', () => {
         createdAt: '',
       },
     } satisfies ThreadEvent);
+  });
+
+  test('parses subagent SSE frames, preserves tool subagent summaries, and upserts sorted list', () => {
+    const rawSubagent = {
+      id: '1-worker',
+      role: 'implementer',
+      title: 'Fix auth',
+      model: 'openai-codex/gpt-6-sol',
+      isolation: 'worktree',
+      mode: 'foreground',
+      status: 'running',
+      branch: 'mate/sub/1-worker',
+      toolCount: 2,
+      turns: 1,
+      costUsd: 0.012,
+      createdAt: '2026-12-14T00:00:01Z',
+      updatedAt: '2026-12-14T00:00:02Z',
+    };
+    const parsedEvent = parseEvent('subagent', JSON.stringify(rawSubagent));
+    expect(parsedEvent?.type).toBe('subagent');
+    const summary = asSubagent(rawSubagent);
+    expect(summary).toMatchObject({
+      id: '1-worker',
+      role: 'implementer',
+      status: 'running',
+      branch: 'mate/sub/1-worker',
+    });
+
+    const first = upsertSubagent([], summary!);
+    const second = upsertSubagent(first, {
+      ...summary!,
+      id: '2-review',
+      role: 'reviewer',
+      createdAt: '2026-12-14T00:00:05Z',
+    } satisfies SubagentSummary);
+    const updated = upsertSubagent(second, {
+      ...summary!,
+      status: 'done',
+      costUsd: 0.02,
+    });
+    expect(updated.map((s) => s.id)).toEqual(['1-worker', '2-review']);
+    expect(updated[0]?.status).toBe('done');
+    expect(updated[0]?.costUsd).toBe(0.02);
+
+    const toolEvent = parseEvent(
+      'tool',
+      JSON.stringify({
+        id: 'subagent:1-worker',
+        title: 'subagent (implementer): Fix auth',
+        state: 'complete',
+        subagentId: '1-worker',
+        subagent: {
+          id: '1-worker',
+          role: 'implementer',
+          model: 'openai-codex/gpt-6-sol',
+          isolation: 'worktree',
+          status: 'done',
+          branch: 'mate/sub/1-worker',
+          toolCount: 2,
+          turns: 1,
+          costUsd: 0.02,
+          summary: 'All good',
+        },
+      }),
+    );
+    expect(toolEvent?.type).toBe('tool');
+    if (toolEvent?.type !== 'tool') throw new Error('expected tool event');
+    expect(toolEvent.tool.subagentId).toBe('1-worker');
+    expect(toolEvent.tool.subagent?.summary).toBe('All good');
   });
 });

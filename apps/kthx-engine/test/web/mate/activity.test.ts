@@ -90,3 +90,37 @@ test('groups adjacent successes only inside one step and keeps every call in ord
   expect(activityTitle(entries, true)).toBe('Checking the console');
   expect(activityTitle(entries, false)).toBe('6 actions in 5 steps');
 });
+
+test('describes subagent, worktree, and handoff tool calls clearly', () => {
+  const tools: ToolCall[] = [
+    { id: '1', title: 'subagent (researcher): scan auth', state: 'complete' },
+    {
+      id: '2',
+      title: 'subagent (reviewer): diff review',
+      state: 'complete',
+      subagent: {
+        id: '1-rev',
+        role: 'reviewer',
+        model: 'opencode-go/qwen3.8-max',
+        isolation: 'shared',
+        status: 'done',
+      },
+    },
+    { id: '3', title: 'subagent message 1-rev', state: 'complete' },
+    { id: '4', title: 'subagent wait (all)', state: 'complete' },
+    { id: '5', title: 'worktree integrate 2-fix-tests', state: 'complete' },
+    { id: '6', title: 'handoff: resume on clean context', state: 'complete' },
+  ];
+  expect(
+    turnActivity(tools, [], '').entries.flatMap((entry) =>
+      entry.kind === 'tool' ? entry.calls.map(() => entry.action) : [],
+    ),
+  ).toEqual([
+    'Delegate subagent',
+    'Subagent: reviewer',
+    'Delegate subagent',
+    'Delegate subagent',
+    'Manage worktree',
+    'Context handoff',
+  ]);
+});

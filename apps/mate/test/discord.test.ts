@@ -261,6 +261,60 @@ describe("a card's footer", () => {
     );
     expect(discordWebReply('plain discord message')).toBeNull();
   });
+
+  test('renders nested subagent call lines with role, model, branch, and summary', async () => {
+    const clock = new FakeClock();
+    const discord = new FakeDiscord();
+    const canvas = new DiscordCanvas(discord, THREAD, 'k', clock);
+    await canvas.tool?.({
+      id: 'subagent:1-alpha',
+      title: 'subagent (implementer): fix auth',
+      state: 'in_progress',
+      subagentId: '1-alpha',
+      subagent: {
+        id: '1-alpha',
+        role: 'implementer',
+        model: 'openai-codex/gpt-6-sol',
+        isolation: 'worktree',
+        status: 'running',
+        branch: 'mate/sub/1-alpha',
+        currentTool: 'edit src/auth.ts',
+        toolCount: 2,
+        turns: 1,
+        costUsd: 0.012,
+        summary: null,
+      },
+    });
+    await canvas.live('working', null);
+    const liveLines = discord.inThread(THREAD).at(-1)!.subtext.join('\n');
+    expect(liveLines).toContain('[implementer · openai-codex/gpt-6-sol]');
+    expect(liveLines).toContain('mate/sub/1-alpha');
+    expect(liveLines).toContain('edit src/auth.ts');
+
+    await canvas.tool?.({
+      id: 'subagent:1-alpha',
+      title: 'subagent (implementer): fix auth',
+      state: 'complete',
+      subagentId: '1-alpha',
+      subagent: {
+        id: '1-alpha',
+        role: 'implementer',
+        model: 'openai-codex/gpt-6-sol',
+        isolation: 'worktree',
+        status: 'done',
+        branch: 'mate/sub/1-alpha',
+        currentTool: null,
+        toolCount: 4,
+        turns: 2,
+        costUsd: 0.025,
+        summary: 'Fixed token verification',
+      },
+    });
+    await canvas.live('done work', null);
+    const doneLines = discord.inThread(THREAD).at(-1)!.subtext.join('\n');
+    expect(doneLines).toContain('Fixed token verification');
+    await canvas.final('all set', 'done');
+  });
 });
 
 describe('a whisper', () => {

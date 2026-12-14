@@ -13,6 +13,7 @@ export type WebEventName =
   | 'live'
   | 'tool'
   | 'step'
+  | 'subagent'
   | 'final'
   | 'notice'
   | 'artifact'
@@ -20,6 +21,40 @@ export type WebEventName =
   | 'presence'
   | 'state'
   | 'reset';
+
+export interface SubagentStreamView {
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly role: string;
+  readonly agent?: string;
+  readonly title: string;
+  readonly model: string;
+  readonly isolation: 'shared' | 'worktree' | 'ephemeral-sandbox';
+  readonly mode: 'foreground' | 'background';
+  readonly status: 'running' | 'idle' | 'done' | 'failed' | 'aborted';
+  readonly branch?: string | null;
+  readonly worktreePath?: string | null;
+  readonly currentTool?: string | null;
+  readonly liveText?: string;
+  readonly toolCount: number;
+  readonly turns: number;
+  readonly costUsd: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly finishedAt?: string | null;
+  readonly handoff?: {
+    readonly summary: string;
+    readonly status: 'complete' | 'partial' | 'blocked' | 'failed';
+    readonly findings?: readonly string[];
+    readonly filesChanged?: readonly string[];
+    readonly verification?: readonly string[];
+    readonly nextSteps?: readonly string[];
+    readonly artifacts?: readonly string[];
+    readonly rawText?: string;
+    readonly source: 'structured' | 'text-fallback';
+  } | null;
+  readonly error?: string | null;
+}
 
 export interface WebEvent {
   readonly id: number;
@@ -132,6 +167,10 @@ export class SessionStreams {
   private readonly sandboxes = new Map<string, string | null>();
   private readonly sandboxStates = new Map<string, SandboxState>();
   private readonly activeSnapshots = new Map<string, string | null>();
+  private readonly subagents = new Map<
+    string,
+    Map<string, SubagentStreamView>
+  >();
   private readonly lastBusy = new Map<string, boolean>();
   private busyCheck: (key: string) => boolean;
 
@@ -317,6 +356,20 @@ export class SessionStreams {
     this.bus(key).emit('snapshot', payload);
   }
 
+  subagent(key: string, view: SubagentStreamView): void {
+    let map = this.subagents.get(key);
+    if (!map) {
+      map = new Map<string, SubagentStreamView>();
+      this.subagents.set(key, map);
+    }
+    map.set(view.id, view);
+    this.bus(key).emit('subagent', view);
+  }
+
+  subagentsOf(key: string): SubagentStreamView[] {
+    return [...(this.subagents.get(key)?.values() ?? [])];
+  }
+
   clearLive(key: string): void {
     this.live.delete(key);
   }
@@ -352,6 +405,7 @@ export class SessionStreams {
       if (this.buses.get(key) === held) {
         this.buses.delete(key);
         this.lastBusy.delete(key);
+        this.subagents.delete(key);
       }
     });
   }

@@ -103,8 +103,25 @@ export interface TurnLease {
   abandon(): Promise<void>;
 }
 
+export interface EphemeralSandboxOptions {
+  readonly parentRef: ThreadRef;
+  readonly subagentId: string;
+  readonly profile: Profile;
+  readonly turnContext?: TurnIdentityContext;
+  readonly signal?: AbortSignal;
+  readonly onEvent?: (event: LeaseEvent) => void;
+}
+
+export interface EphemeralSandboxHandle {
+  readonly sandboxName: string;
+  readonly env: ExecutionEnv;
+  envFor(cwd: string): ExecutionEnv;
+  close(): Promise<void>;
+}
+
 export interface ThreadExecutor {
   readonly env: ExecutionEnv;
+  envFor?(cwd: string): ExecutionEnv;
   beginTurn(options: TurnLeaseOptions, profile?: Profile): TurnLease;
 }
 
@@ -114,6 +131,9 @@ export interface Executor {
     hooks: ThreadExecutorHooks,
     profile: Profile,
   ): ThreadExecutor;
+  ephemeralSandbox?(
+    options: EphemeralSandboxOptions,
+  ): Promise<EphemeralSandboxHandle>;
   release(ref: ThreadRef, reason: TeardownReason): Promise<void>;
   suspend?(ref: ThreadRef): Promise<'suspended' | 'snapshotted' | 'none'>;
   deleteThreadSnapshots?(key: string): Promise<void>;
@@ -169,6 +189,7 @@ export interface KubeExecutorDeps {
   ttlMs?: number;
   readyTimeoutMs?: number;
   goneTimeoutMs?: number;
+  maxSubagentSandboxes?: number;
 }
 
 export type MintResult = 'ok' | 'mint-failed' | 'connect-failed';

@@ -107,6 +107,16 @@ Under `operator` and `dreamer`, the `recall_threads` tool lists Crew's threads w
 
 The tools read `mate-db` from Crew itself; no sandbox reaches the database. A dream thread never appears in a listing. `apps/mate/src/recall.ts` owns them.
 
+## Subagents
+
+Under `operator`, the coordinator delegates subtasks with `subagent_run` (foreground and parallel batches) and `subagent_spawn`, `subagent_message`, `subagent_wait`, and `subagent_manage` (persistent background workers that stay active across turns). `worktree` inspects, integrates (`merge`, `squash`, `cherry-pick`), and cleans managed branches under `.mate-worktrees/`. `handoff` records structured state in the session store and rolls the coordinator into a fresh context window.
+
+Built-in factory roles (`researcher`, `planner`, `implementer`, `reviewer`, `verifier`) set default tool sets, isolation mode, and model routing (`researcher` and `verifier` prefer fast models; `reviewer` picks a different model family when available). Under `investigator` and `default`, the model uses read-only `subagent_*` roles and `handoff`, with no writable worktrees or `worktree` tool. `responder`, `dreamer`, and `builder` have subagent delegation disabled.
+
+Delegation stays single-hop: child subagents end turns with `report_handoff` (or plain text as a fallback) and hold no orchestration, `wake`, or `rex` tools. When targeting a Crew agent within parent grants that differs in network, grants, or custom workspace, Crew runs the child in an isolated ephemeral pod with empty volumes.
+
+In the kthx web console, each subagent streams live status, cost, active tool, and handoff cards in the turn trace, and the **Subagents** workbench tab displays the subagent tree, transcript inspector, Stop control, and steer/follow-up composer. Discord and Slack show concise nested status and summary lines per subagent.
+
 ## Wakes
 
 Under `operator`, the agent's `wake` tool continues the thread later in a new turn. A wake fires after 5 to 1,440 minutes. A wake for a pull request fires once the PR is merged or closed, or every GitHub Actions run on its head has finished, or at the deadline. Crew polls GitHub each minute with the App's token and spends no model turn while it waits.
