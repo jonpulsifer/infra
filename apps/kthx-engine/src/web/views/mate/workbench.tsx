@@ -231,13 +231,11 @@ export function ArtifactWorkbench({
           aria-label="Workbench views"
           className="min-w-0 flex-wrap justify-start bg-transparent p-0"
         >
-          {WORKBENCH_TABS.filter(
-            ({ id }) =>
-              Boolean(active) ||
-              id === 'context' ||
-              id === 'timeline' ||
-              (id === 'subagents' && subagentCount > 0),
-          ).map(({ id, label, icon: Icon }) => (
+          {WORKBENCH_TABS.filter(({ id }) => {
+            if (id === 'context' || id === 'timeline') return true;
+            if (id === 'subagents') return subagentCount > 0;
+            return Boolean(active);
+          }).map(({ id, label, icon: Icon }) => (
             <TabsTrigger
               key={id}
               value={id}
