@@ -95,8 +95,6 @@ spec:
               value: UAR78LSKC
             - name: MATE_SLACK_ALLOWED_CHANNEL_IDS
               value: CARBAMA05,C062BS4GADR,C0CKRP9DPRB
-            - name: MATE_ALERTMANAGER_TOKEN_FILE
-              value: /var/run/mate/alertmanager/token
             - name: MATE_TURN_MINUTES
               value: "45"
             - name: MATE_QUIET_MINUTES
@@ -274,9 +272,6 @@ spec:
             - name: sandbox-image
               mountPath: /var/run/mate/sandbox-image
               readOnly: true
-            - name: alertmanager
-              mountPath: /var/run/mate/alertmanager
-              readOnly: true
             - name: elevenlabs
               mountPath: /var/run/mate/elevenlabs
               readOnly: true
@@ -350,10 +345,6 @@ spec:
         - name: sandbox-image
           configMap:
             name: mate-sandbox-image
-        - name: alertmanager
-          secret:
-            secretName: mate-alertmanager
-            optional: true
         - name: elevenlabs
           secret:
             secretName: mate-voice-elevenlabs
