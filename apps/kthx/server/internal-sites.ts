@@ -605,12 +605,8 @@ async function readFiles(
 ): Promise<Response> {
   const marker = await ctx.sites.marker(name, true);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
-  if (
-    !roleSatisfies(
-      await internalSiteRole(request, ctx, marker, login),
-      'viewer',
-    )
-  ) {
+  const role = await internalSiteRole(request, ctx, marker, login);
+  if (!roleSatisfies(role, 'viewer')) {
     return refuse('FORBIDDEN', ctx.id);
   }
 
@@ -658,6 +654,7 @@ async function readFiles(
       name,
       visibility: marker.visibility,
       generation: marker.generation,
+      canWrite: roleSatisfies(role, 'editor'),
       files: items,
     },
     ctx.id,

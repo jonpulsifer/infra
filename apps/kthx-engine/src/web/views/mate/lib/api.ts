@@ -449,8 +449,18 @@ export const api = {
       name: string;
       visibility: ArtifactVisibility;
       generation: string;
+      canWrite: boolean;
       files: SiteFileItem[];
     }>(`/api/kthx-sites/${encodeURIComponent(site)}/files`),
+
+  uploadSiteFile: (
+    site: string,
+    file: Pick<SiteFileItem, 'path' | 'content' | 'encoding'>,
+  ) =>
+    call(`/api/kthx-sites/${encodeURIComponent(site)}/files`, {
+      method: 'PUT',
+      body: { files: [file] },
+    }),
 
   siteDbQuery: (
     site: string,

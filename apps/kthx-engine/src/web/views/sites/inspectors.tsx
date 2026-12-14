@@ -5,8 +5,9 @@ import {
   Files,
   FolderOpen,
   RefreshCw,
+  Upload,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   CodeBlock,
   CodeBlockActions,
@@ -74,6 +75,15 @@ function decodeBase64Bytes(raw: string): Uint8Array {
     out[i] = bin.charCodeAt(i);
   }
   return out;
+}
+
+async function encodeUpload(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const chunks: string[] = [];
+  for (let i = 0; i < bytes.length; i += 8192) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+  }
+  return btoa(chunks.join(''));
 }
 
 function downloadFile(file: SiteFileItem): void {
@@ -178,9 +188,37 @@ function SiteFiles({
     error,
     refresh,
   } = useInspection(() => api.siteFiles(site), [site, version]);
+  const picker = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const files = value?.files ?? [];
   const currentFile =
     files.find((f) => f.path === selectedFile) ?? files[0] ?? null;
+
+  async function upload(file: File) {
+    setUploadError('');
+    if (
+      files.some(({ path }) => path === file.name) &&
+      !window.confirm(`Replace ${file.name} on the live site?`)
+    ) {
+      return;
+    }
+    setUploading(true);
+    try {
+      await api.uploadSiteFile(site, {
+        path: file.name,
+        content: await encodeUpload(file),
+        encoding: 'base64',
+      });
+      setSelectedFile(file.name);
+      refresh();
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Upload failed.');
+    } finally {
+      setUploading(false);
+    }
+  }
+
   if (error) return <Failure message={error} retry={refresh} />;
   return (
     <>
@@ -199,6 +237,35 @@ function SiteFiles({
             <RefreshCw aria-hidden="true" className="size-3" />
           </button>
         </div>
+        {value?.canWrite && (
+          <div className="mb-2 px-1">
+            <input
+              type="file"
+              hidden
+              ref={picker}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file) void upload(file);
+              }}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={uploading || filesLoading}
+              onClick={() => picker.current?.click()}
+            >
+              <Upload aria-hidden="true" />
+              {uploading ? 'Uploading…' : 'Upload file'}
+            </Button>
+          </div>
+        )}
+        {uploadError && (
+          <p role="alert" className="break-words px-1 text-xs text-destructive">
+            {uploadError}
+          </p>
+        )}
         {filesLoading && files.length === 0 ? (
           <p className="px-1 text-xs text-muted-foreground">Loading…</p>
         ) : files.length === 0 ? (

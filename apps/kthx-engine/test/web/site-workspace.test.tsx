@@ -164,7 +164,8 @@ test('member tabs read real grants, defer the handoff and preserve the preview w
   const root = createRoot(host as unknown as Element);
   const original = globalThis.fetch;
   const calls: string[] = [];
-  globalThis.fetch = (async (path: string) => {
+  let uploaded: unknown;
+  globalThis.fetch = (async (path: string, init?: RequestInit) => {
     calls.push(path);
     if (path.endsWith('/grants'))
       return Response.json({
@@ -180,10 +181,25 @@ test('member tabs read real grants, defer the handoff and preserve the preview w
       });
     if (path.endsWith('/handoff'))
       return Response.json({ url: 'https://acme.sites.example/_kthx/handoff' });
+    if (path.endsWith('/files') && init?.method === 'PUT') {
+      uploaded = JSON.parse(String(init.body));
+      return Response.json({});
+    }
     if (path.endsWith('/files'))
       return Response.json({
+        canWrite: true,
         files: [
           { path: 'index.html', size: 4, content: 'demo', encoding: 'utf8' },
+          ...(uploaded
+            ? [
+                {
+                  path: 'asset.bin',
+                  size: 3,
+                  content: 'AP9/',
+                  encoding: 'base64',
+                },
+              ]
+            : []),
         ],
       });
     return new Response(null, { status: 403 });
@@ -246,6 +262,27 @@ test('member tabs read real grants, defer the handoff and preserve the preview w
       '/api/kthx-sites/acme/handoff',
       '/api/kthx-sites/acme/files',
     ]);
+
+    await select('Code');
+    expect(host.textContent).toContain('Upload file');
+    const picker = nodes(host).find((n) => n.tagName === 'INPUT')!;
+    const props = Object.keys(picker).find((k) =>
+      k.startsWith('__reactProps$'),
+    )!;
+    const asset = new File([new Uint8Array([0, 255, 127])], 'asset.bin');
+    await act(async () => {
+      Reflect.get(picker, props).onChange({
+        currentTarget: { files: [asset], value: 'asset.bin' },
+      });
+    });
+    expect(uploaded).toEqual({
+      files: [{ path: 'asset.bin', content: 'AP9/', encoding: 'base64' }],
+    });
+    const selected = nodes(host).find(
+      (n) => n.textContent === 'asset.bin' && n.tagName === 'BUTTON',
+    );
+    expect(selected?.getAttribute('aria-pressed')).toBe('true');
+    expect(host.textContent).toContain('index.html');
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = original;
