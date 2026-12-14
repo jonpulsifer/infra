@@ -49,7 +49,7 @@ ARG OP_VERSION=2.39.0
 # renovate: datasource=github-releases depName=tronbyt/pixlet
 ARG PIXLET_VERSION=0.55.1
 # renovate: datasource=github-releases depName=prometheus/prometheus
-ARG PROMETHEUS_VERSION=3.16.0
+ARG PROMETHEUS_VERSION=3.17.0
 # renovate: datasource=github-releases depName=koalaman/shellcheck
 ARG SHELLCHECK_VERSION=0.12.0
 # renovate: datasource=github-releases depName=mvdan/sh
