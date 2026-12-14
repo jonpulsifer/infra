@@ -9,8 +9,11 @@ spec:
     matchLabels:
       tailscale.com/managed: "true"
       tailscale.com/parent-resource-type: svc
-      tailscale.com/parent-resource: rex
       tailscale.com/parent-resource-ns: tailscale
+    matchExpressions:
+      - key: tailscale.com/parent-resource
+        operator: In
+        values: [rex, tallboy-rex]
   ingress:
     - fromEndpoints:
         - matchLabels:
@@ -29,6 +32,19 @@ metadata:
   annotations:
     tailscale.com/tailnet-fqdn: ${REX_FQDN}
     tailscale.com/tags: tag:rex-client
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tallboy-rex
+  namespace: tailscale
+  annotations:
+    tailscale.com/tailnet-fqdn: tallboy-${REX_FQDN}
+    tailscale.com/tags: tag:tallboy-rex-client
     kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
 spec:
   type: ExternalName

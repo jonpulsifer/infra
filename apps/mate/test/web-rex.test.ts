@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { REX_PROTOCOL } from '@repo/rex-client';
+import { readWebConfig } from '../src/config.ts';
 import { DEFAULT_SUPER_ADMIN_LOGINS } from '../src/limits.ts';
 import { parsePeople } from '../src/people.ts';
 import { grantRex } from '../src/rex-tool.ts';
@@ -7,6 +8,7 @@ import { WebApi, type WebApiDeps } from '../src/web-api.ts';
 import { consoleSockets } from '../src/web-rex.ts';
 
 const host = 'rex.example.ts.net';
+const tallboy = 'tallboy-rex.example.ts.net';
 const headers = { 'x-mate-person': 'jo', 'x-mate-proxy-auth': 'Bearer valid' };
 function fixture(dial?: (host: string) => WebSocket, allowed = () => true) {
   const people = parsePeople({
@@ -24,6 +26,7 @@ function fixture(dial?: (host: string) => WebSocket, allowed = () => true) {
   const api = new WebApi({
     people,
     rexHost: host,
+    rexTallboyHost: tallboy,
     admin: { canManageAgents: allowed },
     proxyAuth: { verify: async (token: string | null) => token === 'valid' },
   } as unknown as WebApiDeps);
@@ -40,7 +43,11 @@ test('Rex requires a verified owner on the same console origin and refuses the o
   try {
     const origin = server.url.origin;
     const status = async (extra: Record<string, string>) =>
-      (await fetch(server.url, { headers: { ...headers, ...extra } })).status;
+      (
+        await fetch(new URL('/api/rex', server.url), {
+          headers: { ...headers, ...extra },
+        })
+      ).status;
     expect(await status({ origin, 'x-mate-proxy-auth': 'invalid' })).toBe(403);
     expect(await status({ origin, 'x-mate-person': 'member' })).toBe(403);
     expect(await status({ origin, 'x-mate-person': 'second' })).toBe(403);
@@ -48,6 +55,19 @@ test('Rex requires a verified owner on the same console origin and refuses the o
     expect(await status({})).toBe(403);
     expect(await status({ origin, 'x-kthx-rex': 'host' })).toBe(403);
     expect(await status({ origin })).toBe(426);
+    for (const [path, code] of [
+      ['/api/rex/tallboy', 426],
+      ['/api/rex/other', 403],
+      ['/api/rex?host=other', 400],
+    ] as const) {
+      expect(
+        (
+          await fetch(new URL(path, server.url), {
+            headers: { ...headers, origin },
+          })
+        ).status,
+      ).toBe(code);
+    }
     expect(await status({ 'x-kthx-rex': 'host' })).toBe(403);
   } finally {
     await server.stop(true);
@@ -86,9 +106,9 @@ test('each tab gets an isolated, fixed destination connection and loses it on re
     },
     () => allowed,
   );
-  const tab = async () => {
+  const tab = async (path = 'api/rex') => {
     const ws = new WebSocket(
-      `${server.url.href.replace('http:', 'ws:')}?host=other`,
+      `${server.url.href.replace('http:', 'ws:')}${path}`,
       {
         protocols: [REX_PROTOCOL],
         headers: { ...headers, origin: server.url.origin },
@@ -106,10 +126,10 @@ test('each tab gets an isolated, fixed destination connection and loses it on re
   };
   try {
     const first = await tab();
-    const second = await tab();
+    const second = await tab('api/rex/tallboy');
     expect(first.reply).toBe('1:hello');
     expect(second.reply).toBe('2:hello');
-    expect(hosts).toEqual([host, host]);
+    expect(hosts).toEqual([host, tallboy]);
     first.ws.close();
     await first.closed;
     allowed = false;
@@ -128,7 +148,7 @@ test('web approval binds one exact /rex line and cannot be replayed, inferred or
   const grant = (text: string) =>
     grantRex(
       text,
-      host,
+      { rexHost: host },
       () => authorized,
       () => {
         calls++;
@@ -138,6 +158,8 @@ test('web approval binds one exact /rex line and cannot be replayed, inferred or
   for (const text of [
     'ls',
     'mention /rex ls',
+    '/rex @tallboy pwd',
+    '/rex @other pwd',
     '/rex  ',
     '/rex echo ok\nls',
     '[jo]: /rex ls',
@@ -152,4 +174,40 @@ test('web approval binds one exact /rex line and cannot be replayed, inferred or
   await expect(revoked!(signal)).rejects.toThrow('expired');
   expect(grant('/rex pwd')).toBeUndefined();
   expect(calls).toBe(1);
+});
+
+test('Tallboy requires the dedicated Windows Rex device on the same tailnet', () => {
+  const config = (name: string) =>
+    readWebConfig({ MATE_REX_HOST: host, MATE_REX_TALLBOY_HOST: name });
+  expect(config(tallboy).rexTallboyHost).toBe(tallboy);
+  for (const name of [
+    'tallboy.example.ts.net',
+    'tallboy-rex.other.ts.net',
+    host,
+    `${tallboy}/other`,
+  ])
+    expect(() => config(name)).toThrow('MATE_REX_TALLBOY_HOST');
+});
+
+test('explicit @tallboy selects only the Windows Rex device and never falls back', async () => {
+  const targets: string[] = [];
+  const approve = (text: string) =>
+    grantRex(
+      text,
+      { rexHost: host, rexTallboyHost: tallboy },
+      () => true,
+      (target) => {
+        targets.push(target);
+        throw Error('offline');
+      },
+    );
+  expect(approve('/rex @unknown whoami')).toBeUndefined();
+  expect(approve('/rex @tallboy')).toBeUndefined();
+  const signal = new AbortController().signal;
+  await expect(approve('/rex @tallboy whoami')!(signal)).rejects.toThrow(
+    'offline',
+  );
+  expect(targets).toEqual([tallboy]);
+  await expect(approve('/rex whoami')!(signal)).rejects.toThrow('offline');
+  expect(targets).toEqual([tallboy, host]);
 });

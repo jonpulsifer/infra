@@ -61,6 +61,7 @@ export interface LeetifyConfig {
 export interface WebConfig {
   readonly bookmarkUrl?: string;
   readonly rexHost?: string;
+  readonly rexTallboyHost?: string;
   readonly workerDashboardUrl?: string;
   readonly port: number;
   readonly peopleFile: string | null;
@@ -900,11 +901,17 @@ export function readWebConfig(env: Env): WebConfig {
   const rexHost = env.MATE_REX_HOST?.trim();
   if (rexHost && !/^rex\.[a-z0-9-]+\.ts\.net$/.test(rexHost))
     throw new ConfigError('MATE_REX_HOST must name the Rex tailnet device');
+  const rexTallboyHost = env.MATE_REX_TALLBOY_HOST?.trim();
+  if (rexTallboyHost && (!rexHost || rexTallboyHost !== `tallboy-${rexHost}`))
+    throw new ConfigError(
+      'MATE_REX_TALLBOY_HOST must name Tallboy Rex on the same tailnet',
+    );
   const bookmarkUrl = httpUrl(env, 'MATE_BOOKMARK_URL');
   const workerDashboardUrl = httpUrl(env, 'MATE_WORKER_DASHBOARD_URL');
   return {
     ...(bookmarkUrl ? { bookmarkUrl } : {}),
     ...(rexHost ? { rexHost } : {}),
+    ...(rexTallboyHost ? { rexTallboyHost } : {}),
     ...(workerDashboardUrl ? { workerDashboardUrl } : {}),
     port: integer(env, 'MATE_WEB_PORT', 8081),
     peopleFile: env.MATE_PEOPLE_FILE?.trim() || null,

@@ -66,8 +66,11 @@ spec:
             io.kubernetes.pod.namespace: tailscale
             tailscale.com/managed: "true"
             tailscale.com/parent-resource-type: svc
-            tailscale.com/parent-resource: rex
             tailscale.com/parent-resource-ns: tailscale
+          matchExpressions:
+            - key: tailscale.com/parent-resource
+              operator: In
+              values: [rex, tallboy-rex]
       toPorts:
         - ports:
             - port: "443"

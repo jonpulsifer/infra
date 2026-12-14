@@ -2,6 +2,7 @@ import { REX_PROTOCOL } from '@repo/rex-client';
 import type { TalkHandlers, TalkSocketData } from './web-call.ts';
 
 export const REX_PATH = '/api/rex';
+export const TALLBOY_PATH = '/api/rex/tallboy';
 
 export interface RexSocketData {
   kind: 'rex';
@@ -17,8 +18,9 @@ export function dialRex(host: string): WebSocket {
     headers: { host },
     tls: { serverName: host },
   };
+  const service = host.startsWith('tallboy-rex.') ? 'tallboy-rex' : 'rex';
   return new WebSocket(
-    'wss://rex.tailscale.svc.cluster.local/api/control',
+    `wss://${service}.tailscale.svc.cluster.local/api/control`,
     options as never,
   );
 }
