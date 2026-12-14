@@ -80,31 +80,34 @@ function Console({ rex, id }: { rex: Rex; id: string }) {
     async function open() {
       const { terminal } = await import('./ghostty.ts');
       if (!element.current || !live) return;
-      let previous = '';
+      let previous: string | undefined;
+      let sizeRevision = 0;
+      let resizing = false;
       let reading = false;
       let dirty = false;
       let delay = 80;
       const refresh = async () => {
-        if (!live) return;
+        if (!live || resizing) return;
         clearTimeout(timer);
         if (reading) {
           dirty = true;
           return;
         }
         reading = true;
+        const revision = sizeRevision;
         const screen = await rex.screen(id);
-        if (!live) return;
         reading = false;
-        if (screen !== previous) {
+        if (!live || resizing) return;
+        if (revision === sizeRevision && screen !== previous) {
           previous = screen;
-          term.write(`\x1bc${screen}`);
+          snapshot(screen);
           delay = 80;
         } else delay = Math.min(1000, delay * 1.5);
         timer = setTimeout(update, dirty ? 0 : document.hidden ? 3000 : delay);
         dirty = false;
       };
       const update = () => void refresh().catch(fail);
-      const { term, dispose } = await terminal(element.current, {
+      const { term, snapshot, dispose } = await terminal(element.current, {
         onData(data) {
           if (!live) return;
           if (
@@ -124,8 +127,16 @@ function Console({ rex, id }: { rex: Rex; id: string }) {
         return;
       }
       term.onResize = (cols, rows) => {
-        if (live && cols > 0 && rows > 0)
-          void rex.resize(id, cols, rows).then(update, fail);
+        if (!live || cols < 1 || rows < 1) return;
+        const revision = ++sizeRevision;
+        resizing = true;
+        previous = undefined;
+        clearTimeout(timer);
+        void rex.resize(id, cols, rows).then(() => {
+          if (revision !== sizeRevision) return;
+          resizing = false;
+          update();
+        }, fail);
       };
       term.onResize(term.cols, term.rows);
       term.focus();
@@ -144,7 +155,7 @@ function Console({ rex, id }: { rex: Rex; id: string }) {
         role="group"
         aria-label="Rex terminal"
         ref={element}
-        className="rex-console min-h-60 flex-1 w-full min-w-0"
+        className="rex-console min-h-0 w-full min-w-0 flex-1"
       />
     </>
   );
@@ -290,8 +301,8 @@ function RexWorkspace({
   );
   if (active && rex) {
     return (
-      <div className="flex h-[calc(100dvh-3.5rem)] min-h-80 min-w-0 flex-col">
-        <header className="flex items-center gap-3 border-b bg-card px-3 py-2">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex shrink-0 items-center gap-3 border-b bg-card px-3 py-2">
           <RexMark className="size-6" />
           <h1 className="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs">
             {target}
