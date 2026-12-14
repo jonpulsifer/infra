@@ -352,6 +352,15 @@ export type SubagentSettings = {
 
 export type AgentDefinition = {
   delegationFlow?: string;
+  disabledSubagentRoles?: SubagentRole[];
+  specialists?: Record<
+    string,
+    SubagentSettings & {
+      baseRole: SubagentRole;
+      description: string;
+      disabled?: boolean;
+    }
+  >;
   subagentDefaults?: Partial<Record<SubagentRole, SubagentSettings>>;
   displayName?: string | null;
   defaultModel?: string | null;
