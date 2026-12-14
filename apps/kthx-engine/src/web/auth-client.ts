@@ -1,4 +1,10 @@
 import { base64urlDecode, base64urlEncode } from '@repo/archive/bytes';
+import type {
+  AddPasskeyChallenge,
+  CredentialChangeChallenge,
+  CredentialSettings,
+  CredentialSummary,
+} from '../auth/credential-admin.ts';
 import type { EnrolmentChallenge } from '../auth/enrol.ts';
 import type { SessionState } from '../auth/gateway.ts';
 import type { AuthFailure } from '../auth/types.ts';
@@ -71,7 +77,7 @@ interface AssertionFields {
 }
 
 async function createPasskey(
-  options: EnrolmentChallenge,
+  options: EnrolmentChallenge | AddPasskeyChallenge,
 ): Promise<RegistrationFields> {
   const created = (await navigator.credentials.create({
     publicKey: {
@@ -168,4 +174,46 @@ export async function signIn(): Promise<
 
 export async function signOut(): Promise<void> {
   await postAuth('signout', {});
+}
+
+export function readCredentialSettings() {
+  return callAuth<CredentialSettings>('credentials', { method: 'GET' });
+}
+
+async function verifyCredentialChange(): Promise<
+  AuthClientResult<AssertionFields>
+> {
+  const begun = await postAuth<CredentialChangeChallenge>(
+    'credentials/verify/begin',
+    {},
+  );
+  if (!begun.ok) return begun;
+  return {
+    ok: true,
+    value: await assertPasskey(begun.value.challenge, begun.value.rpId),
+  };
+}
+
+export async function addPasskey(): Promise<
+  AuthClientResult<CredentialSummary>
+> {
+  const verified = await verifyCredentialChange();
+  if (!verified.ok) return verified;
+  const begun = await postAuth<AddPasskeyChallenge>(
+    'passkeys/add/begin',
+    verified.value,
+  );
+  if (!begun.ok) return begun;
+  return postAuth('passkeys/add/complete', await createPasskey(begun.value));
+}
+
+export async function removePasskey(
+  credentialId: string,
+): Promise<AuthClientResult<null>> {
+  const verified = await verifyCredentialChange();
+  if (!verified.ok) return verified;
+  return postAuth('passkeys/remove', {
+    credentialId,
+    assertion: verified.value,
+  });
 }

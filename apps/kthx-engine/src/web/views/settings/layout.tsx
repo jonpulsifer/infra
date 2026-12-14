@@ -5,6 +5,7 @@ import { Eyebrow } from '../../ui/card.tsx';
 import { Tabs } from '../../ui/tabs.tsx';
 import { AgentTokens } from '../auth/agent-tokens.tsx';
 import { InstallationSettings } from '../auth/installation.tsx';
+import { OperatorPasskeys } from '../auth/operator-passkeys.tsx';
 import { MateSettingsPanel } from '../mate/settings.tsx';
 import { RepositoriesScreen } from '../repos/list.tsx';
 import { TargetsScreen } from '../targets/list.tsx';
@@ -132,7 +133,10 @@ export function SettingsScreen({
           onNavigate={onNavigate}
         />
       ) : section === 'identity' && admin ? (
-        <AgentTokens />
+        <div className="space-y-8">
+          <OperatorPasskeys />
+          <AgentTokens />
+        </div>
       ) : section === 'installation' && admin ? (
         <InstallationSettings />
       ) : section === 'notifications' && admin ? (
