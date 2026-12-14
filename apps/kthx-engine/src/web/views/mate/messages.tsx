@@ -3,7 +3,6 @@ import {
   Brain,
   Check,
   CircleAlert,
-  Clock,
   Copy,
   ExternalLink,
   PanelRightOpen,
@@ -71,7 +70,6 @@ import {
   lifecycleSection,
   toolStatus,
   turnActivity,
-  wakeCopy,
 } from './lib/activity.ts';
 import type { LiveTurn, ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
@@ -80,6 +78,7 @@ import {
   IdleCheckpoint,
   ModelByline,
   SandboxCheckpoint,
+  WakeCheckpoint,
   type Worker,
 } from './turn-header.tsx';
 
@@ -705,27 +704,8 @@ function NoticeRow({ message }: { readonly message: Message }) {
   const idle = idleCheckpoint(message.text);
   if (idle) return <IdleCheckpoint {...idle} at={message.createdAt} />;
   const section = lifecycleSection(message.text);
-  if (section === 'Wake timer') {
-    const { summary, detail } = wakeCopy(message.text);
-    const label = (
-      <span className="inline-flex items-center gap-1.5">
-        <Clock aria-hidden="true" className="size-3.5 shrink-0" />
-        <span>{summary}</span>
-      </span>
-    );
-    return (
-      <Checkpoint>
-        {detail ? (
-          <details className="min-w-0 [overflow-wrap:anywhere]">
-            <summary className="cursor-pointer">{label}</summary>
-            <p className="mt-1 whitespace-pre-line text-left">{detail}</p>
-          </details>
-        ) : (
-          label
-        )}
-      </Checkpoint>
-    );
-  }
+  if (section === 'Wake timer')
+    return <WakeCheckpoint text={message.text} at={message.createdAt} />;
   if (section)
     return (
       <section aria-label={section} className="w-full">

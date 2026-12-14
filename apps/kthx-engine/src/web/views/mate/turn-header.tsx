@@ -1,11 +1,14 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   Activity,
+  AlarmClockOff,
   ArrowRightLeft,
   ArrowUpRight,
+  BellRing,
   Brain,
   ChevronDown,
   CircleAlert,
+  Hourglass,
   MoonStar,
   Server,
 } from 'lucide-react';
@@ -17,7 +20,7 @@ import { Button } from '../../ui/button.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
-import { checkpointText, toolStatus } from './lib/activity.ts';
+import { checkpointText, toolStatus, wakeCopy } from './lib/activity.ts';
 import { modelName } from './lib/models.ts';
 import type { Thread, ToolCall } from './lib/types.ts';
 
@@ -157,6 +160,65 @@ function TurnPopover({
   );
 }
 
+export function WakeCheckpoint({ text, at }: { text: string; at: string }) {
+  const { summary, detail } = wakeCopy(text);
+  const started =
+    summary.startsWith('Follow-up started') ||
+    summary === 'Scheduled follow-up started';
+  const cancelled = summary === 'Wake cancelled';
+  const Icon = cancelled ? AlarmClockOff : started ? BellRing : Hourglass;
+  const icon = (
+    <Icon
+      aria-hidden="true"
+      className={cn('size-4 shrink-0', !cancelled && 'text-primary')}
+    />
+  );
+  const label = (
+    <>
+      {icon}
+      <span className="min-w-0 text-left font-medium [overflow-wrap:anywhere]">
+        {summary}
+      </span>
+      <Timestamp
+        at={at}
+        className="shrink-0 rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px]"
+      />
+    </>
+  );
+  return (
+    <Checkpoint>
+      {detail ? (
+        <TurnPopover
+          title="Follow-up details"
+          description={detail}
+          icon={icon}
+          className="max-w-full gap-2 py-1 pl-2 hover:bg-secondary aria-expanded:bg-secondary"
+          trigger={label}
+        >
+          <div className="max-h-[50dvh] max-w-sm overflow-y-auto text-left text-xs leading-relaxed [overflow-wrap:anywhere]">
+            {detail.split('\n').map((line, i) => (
+              <p
+                key={`${i}:${line}`}
+                className={cn(
+                  'py-1',
+                  line.startsWith('Commit: ') &&
+                    'font-mono text-muted-foreground',
+                )}
+              >
+                {line}
+              </p>
+            ))}
+          </div>
+        </TurnPopover>
+      ) : (
+        <span className="inline-flex min-w-0 items-center gap-2 px-2 py-1">
+          {label}
+        </span>
+      )}
+    </Checkpoint>
+  );
+}
+
 export function IdleCheckpoint({
   released,
   minutes,
@@ -232,7 +294,7 @@ export function ModelByline({
       title="Model details"
       icon={<Brain aria-hidden="true" className="size-3.5" />}
       description={models.join(' → ')}
-      className="max-w-full gap-2 py-1 text-xs text-muted-foreground hover:bg-primary/10 aria-expanded:bg-primary/10 sm:-ml-9"
+      className="max-w-full gap-2 py-1 pl-2 text-xs text-muted-foreground hover:bg-primary/10 aria-expanded:bg-primary/10 sm:-ml-11"
       trigger={
         <>
           <Octopus
