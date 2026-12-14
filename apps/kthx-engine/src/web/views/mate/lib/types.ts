@@ -343,12 +343,15 @@ export type SubagentRole =
   | 'reviewer'
   | 'verifier';
 export type SubagentSettings = {
+  instructions?: string;
+  routing?: 'parent' | 'fast' | 'cross-family';
   model?: string;
   thinking?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
   maxTurns?: number;
 };
 
 export type AgentDefinition = {
+  delegationFlow?: string;
   subagentDefaults?: Partial<Record<SubagentRole, SubagentSettings>>;
   displayName?: string | null;
   defaultModel?: string | null;
@@ -370,6 +373,14 @@ export type AgentRemoval = {
 };
 
 export type AgentCatalogue = {
+  subagentRoles?: Array<{
+    id: SubagentRole;
+    instructions: string;
+    modelTier: 'coding' | 'strong' | 'fast' | 'cross-family';
+    defaultMaxTurns: number;
+    defaultIsolation: string;
+    readOnly: boolean;
+  }>;
   agents: {
     id: string;
     identityEmail?: string;

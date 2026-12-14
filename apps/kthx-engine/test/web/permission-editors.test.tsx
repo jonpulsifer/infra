@@ -31,6 +31,16 @@ async function edit(
   const original = globalThis.fetch;
   const catalogue = {
     models: ['fast'],
+    subagentRoles: [
+      {
+        id: 'researcher',
+        modelTier: 'fast',
+        instructions: 'Check original sources.',
+        defaultIsolation: 'shared',
+        readOnly: true,
+        defaultMaxTurns: 12,
+      },
+    ],
     agents: [
       {
         id: 'helper',
@@ -361,14 +371,29 @@ test('agent saves only customized subagent fields', async () => {
       expect(field(`${role} max turns`).getAttribute('min')).toBe('1');
       expect(field(`${role} max turns`).getAttribute('max')).toBe('80');
     }
+    expect(root.textContent).toContain('Check original sources.');
+    expect(root.textContent).toContain('Prefers a fast model');
+    set('Coordinator flow guidance', 'Plan first');
+    set('Researcher additional instructions', 'Include citations');
+    set('Researcher model', 'route:parent');
+    set('Reviewer model', 'fast');
+    set('Reviewer model', 'route:cross-family');
+    set('Planner model', 'route:fast');
+    set('Planner model', '');
     set('Researcher model', 'fast');
     set('Researcher thinking', 'off');
     set('Planner thinking', 'high');
     set('Planner thinking', '');
     set('Verifier max turns', '80');
   });
+  expect(result).toHaveProperty('delegationFlow', 'Plan first');
   expect(result).toHaveProperty('subagentDefaults', {
-    researcher: { model: 'fast', thinking: 'off' },
+    researcher: {
+      model: 'fast',
+      thinking: 'off',
+      instructions: 'Include citations',
+    },
+    reviewer: { routing: 'cross-family' },
     verifier: { maxTurns: 80 },
   });
 });
@@ -389,4 +414,59 @@ test('resetting all roles omits subagent defaults from the agent save', async ()
     expect(props(model).value).toBe('');
   });
   expect(result).not.toHaveProperty('subagentDefaults');
+});
+
+test('hash link selects the requested agent and scrolls to Subagents after loading', async () => {
+  const dom = installDomShim({
+    location: {
+      hash: '#/settings/mate/agents?agent=operator&section=subagents',
+    },
+  });
+  const container = dom.document.createElement('div');
+  const root = createRoot(container as unknown as Element);
+  const original = globalThis.fetch;
+  const scrolled: string[] = [];
+  Object.assign(dom.document, {
+    getElementById(id: string) {
+      const section = nodes(container).find((n) => n.getAttribute('id') === id);
+      return (
+        section && {
+          scrollIntoView() {
+            scrolled.push(id);
+          },
+        }
+      );
+    },
+  });
+  try {
+    globalThis.fetch = (async (_input) =>
+      Response.json({
+        agents: ['helper', 'operator'].map((id) => ({
+          id,
+          mode: 'interactive',
+          tools: [],
+          definition: {
+            prompt: '',
+            setup: '',
+            tools: null,
+            skills: null,
+            repositories: [],
+            delegationFlow: `Guide ${id}`,
+          },
+        })),
+        repositories: [],
+        skills: [],
+        customTools: [],
+      })) as typeof fetch;
+    await act(async () => root.render(<AgentsTab />));
+    expect(scrolled).toEqual(['subagents']);
+    const flow = nodes(container).find(
+      (n) => n.getAttribute('aria-label') === 'Coordinator flow guidance',
+    )!;
+    expect(props(flow).value).toBe('Guide operator');
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = original;
+    dom.restore();
+  }
 });
