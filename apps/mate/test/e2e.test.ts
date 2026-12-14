@@ -15,6 +15,11 @@ import { Crew } from '../src/crew.ts';
 import { EXECUTOR_BINARY } from '../src/executor.ts';
 import { Epochs } from '../src/executor-env.ts';
 import { HARNESS_FAILED, RESUMING, RUNS_AS } from '../src/notices.ts';
+import {
+  HANDOFF_TOOL,
+  SUBAGENT_TOOLS,
+  WORKTREE_TOOL,
+} from '../src/profiles.ts';
 import { sandboxName, sandboxNameFor } from '../src/sandboxes.ts';
 import { PostgresThreadStore } from '../src/store.ts';
 import type { ThreadRow } from '../src/thread-store.ts';
@@ -569,6 +574,12 @@ describe('Stop', () => {
 describe('profiles', () => {
   const ORIGIN = 'https://kthx.example.test';
   const BASE = ['bash', 'edit', 'read', 'write'];
+  const INVESTIGATOR_ORCHESTRATION = [HANDOFF_TOOL, ...SUBAGENT_TOOLS];
+  const OPERATOR_ORCHESTRATION = [
+    HANDOFF_TOOL,
+    ...SUBAGENT_TOOLS,
+    WORKTREE_TOOL,
+  ];
 
   function toolsHeard(messages: readonly Message[]): string[] {
     const tools = new Set<string>();
@@ -722,7 +733,9 @@ describe('profiles', () => {
       for (const file of ['.github-token', '.ssh/id_ed25519', '.ssh/config']) {
         expect(readFileSync(join(r.home, file), 'utf8')).toBe('');
       }
-      expect(heard[0]).toEqual([...BASE, 'weather_now'].sort());
+      expect(heard[0]).toEqual(
+        [...BASE, ...INVESTIGATOR_ORCHESTRATION, 'weather_now'].sort(),
+      );
 
       const fix = crew.discord.say(investigating.threadId, '+operator do it');
       await eventually(
@@ -762,6 +775,7 @@ describe('profiles', () => {
       expect(heard[1]).toEqual(
         [
           ...BASE,
+          ...OPERATOR_ORCHESTRATION,
           'kthx_deploy',
           'recall_thread',
           'recall_threads',

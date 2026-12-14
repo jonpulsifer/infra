@@ -44,7 +44,13 @@ import { type ThreadRef, threadKey } from '../src/channel.ts';
 import { systemClock } from '../src/clock.ts';
 import { silentLog } from '../src/log.ts';
 import { LIMIT_FALLBACK } from '../src/notices.ts';
-import { PROFILES, type Profile } from '../src/profiles.ts';
+import {
+  HANDOFF_TOOL,
+  PROFILES,
+  type Profile,
+  SUBAGENT_TOOLS,
+  WORKTREE_TOOL,
+} from '../src/profiles.ts';
 import type { RecallSource } from '../src/recall.ts';
 import { CHATGPT_PROVIDER, routeModels } from '../src/route.ts';
 import type { PromptSink, Update } from '../src/sandbox.ts';
@@ -1575,6 +1581,12 @@ describe('profiles', () => {
   }
 
   const BASE = ['bash', 'edit', 'read', 'write'];
+  const INVESTIGATOR_ORCHESTRATION = [HANDOFF_TOOL, ...SUBAGENT_TOOLS];
+  const OPERATOR_ORCHESTRATION = [
+    HANDOFF_TOOL,
+    ...SUBAGENT_TOOLS,
+    WORKTREE_TOOL,
+  ];
 
   test('an investigator lists the base tools and weather only, before and after the listing changes', async () => {
     const model = faux();
@@ -1583,11 +1595,15 @@ describe('profiles', () => {
     const built = build(model, { mcp });
     const { session } = await opened(built, thread(), 'investigator');
     await built.brain.prompt(session, 'look', new Recorder(), ASKER);
-    expect(asked[0]?.tools).toEqual([...BASE, 'weather_y'].sort());
+    expect(asked[0]?.tools).toEqual(
+      [...BASE, ...INVESTIGATOR_ORCHESTRATION, 'weather_y'].sort(),
+    );
 
     mcp.set([kthxTool('kthx_x'), kthxTool('kthx_z'), kthxTool('weather_w')]);
     await built.brain.prompt(session, 'again', new Recorder(), ASKER);
-    expect(asked[1]?.tools).toEqual([...BASE, 'weather_w'].sort());
+    expect(asked[1]?.tools).toEqual(
+      [...BASE, ...INVESTIGATOR_ORCHESTRATION, 'weather_w'].sort(),
+    );
   });
 
   test('an operator lists both servers', async () => {
@@ -1597,7 +1613,9 @@ describe('profiles', () => {
     const built = build(model, { mcp });
     const { session } = await opened(built);
     await built.brain.prompt(session, 'go', new Recorder(), ASKER);
-    expect(asked[0]?.tools).toEqual([...BASE, 'kthx_x', 'weather_y'].sort());
+    expect(asked[0]?.tools).toEqual(
+      [...BASE, ...OPERATOR_ORCHESTRATION, 'kthx_x', 'weather_y'].sort(),
+    );
   });
 
   test('an operator lists wake, and its call keeps a wake for the asker; an investigator lists none', async () => {
@@ -1637,7 +1655,9 @@ describe('profiles', () => {
       new Recorder(),
       ASKER,
     );
-    expect(asked[0]?.tools).toEqual(BASE);
+    expect(asked[0]?.tools).toEqual(
+      [...BASE, ...INVESTIGATOR_ORCHESTRATION].sort(),
+    );
   });
 
   test('an operator lists the recall tools when Crew has a source, and a call reads a thread through it; a dreamer lists them and nothing bridged', async () => {
@@ -1669,6 +1689,7 @@ describe('profiles', () => {
     expect(first[0]?.tools).toEqual(
       [
         ...BASE,
+        ...OPERATOR_ORCHESTRATION,
         'kthx_x',
         'weather_y',
         'recall_thread',
