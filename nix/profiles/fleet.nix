@@ -12,6 +12,7 @@
     ../system/home-manager.nix
     ../system/mise-dotfiles.nix
     ../system/nixos.nix
+    ../system/rex.nix
     ../system/ssh.nix
     ../system/tailscale.nix
     ../system/user.nix
@@ -48,7 +49,7 @@
     openFirewall = true;
     enabledCollectors = [ "systemd" ];
     extraFlags = [
-      "--collector.systemd.unit-include=(nfs-server|nfs-mountd|rpc-statd|dnsmasq|kea-dhcp4-server|nginx|spore-native-boot-rackpi5|coredns|chronyd|tailscaled|ddnsd|sshd|harmonia|docker|garage|spire-server|spire-server-entries|spire-server-fleet-entries|netbox|netbox-rq|netbox-serve|postgresql|redis-netbox|syslog|tsidp|openbao)\\.service"
+      "--collector.systemd.unit-include=(nfs-server|nfs-mountd|rpc-statd|dnsmasq|kea-dhcp4-server|nginx|spore-native-boot-rackpi5|coredns|chronyd|tailscaled|ddnsd|sshd|rex-login-server|rex-tailscale-serve|harmonia|docker|garage|spire-server|spire-server-entries|spire-server-fleet-entries|netbox|netbox-rq|netbox-serve|postgresql|redis-netbox|syslog|tsidp|openbao)\\.service"
     ];
   };
 

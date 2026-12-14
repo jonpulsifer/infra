@@ -485,4 +485,49 @@ in
         else
           throw "check 'fleet-boot-image' failed: ${lib.concatStringsSep "; " failures}"
       );
+
+  rex-fleet =
+    let
+      rexHosts = [
+        "spore"
+        "capsule"
+        "forge"
+        "homepi4"
+        "weatherpi4"
+        "cloudpi4"
+        "oldboy"
+      ];
+      nonRexHosts = [
+        "radiopi0"
+        "blinkypi0"
+        "iso"
+        "netboot"
+        "node-nixos"
+      ];
+      badRex = lib.filter (
+        name:
+        let
+          c = configs.${name};
+          login = c.services.rex.loginServer;
+          tsIfPorts = c.networking.firewall.interfaces.tailscale0.allowedTCPPorts or [ ];
+          allPorts = c.networking.firewall.allowedTCPPorts or [ ];
+        in
+        !login.enable
+        || !login.tailscaleServe.enable
+        || login.tailscaleServe.httpsPort != 7297
+        || !(lib.elem "tailnet://:7298" login.extraListen)
+        || !(lib.elem 7298 tsIfPorts)
+        || (lib.elem 7298 allPorts)
+        || !c.users.users.jawn.linger
+        || !c.users.users.rowbutt.linger
+        || !(lib.elem "--ssh" c.services.tailscale.extraSetFlags)
+      ) rexHosts;
+      badNonRex = lib.filter (name: configs.${name}.services.rex.loginServer.enable) nonRexHosts;
+      failures =
+        lib.optional (badRex != [ ]) "rex fleet misconfigured on: ${lib.concatStringsSep ", " badRex}"
+        ++ lib.optional (
+          badNonRex != [ ]
+        ) "rex login server unexpectedly enabled on: ${lib.concatStringsSep ", " badNonRex}";
+    in
+    require "rex-fleet" (failures == [ ]) (lib.concatStringsSep "; " failures);
 }

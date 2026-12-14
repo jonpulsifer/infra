@@ -7,6 +7,12 @@
   ...
 }:
 let
+  system = pkgs.stdenv.hostPlatform.system;
+  tailscalePkg =
+    if pkgs.stdenv.buildPlatform.system == system && inputs.unstable.legacyPackages ? ${system} then
+      inputs.unstable.legacyPackages.${system}.tailscale
+    else
+      pkgs.tailscale;
   tailscaleOffloadScript = pkgs.writeShellScript "tailscale-transport-layer-offloads" ''
     set -u
 
@@ -32,12 +38,9 @@ let
   '';
 in
 {
-  environment.systemPackages = lib.mkIf config.services.tailscale.enable (
-    with pkgs;
-    [
-      tailscale
-    ]
-  );
+  environment.systemPackages = lib.mkIf config.services.tailscale.enable [
+    config.services.tailscale.package
+  ];
 
   services.resolved = {
     enable = true;
@@ -50,8 +53,12 @@ in
     in
     {
       enable = true;
+      package = tailscalePkg;
       extraUpFlags = lib.optionals (tags != [ ]) [ "--advertise-tags=${tagsString}" ];
-      extraSetFlags = [ "--accept-routes=false" ];
+      extraSetFlags = [
+        "--accept-routes=false"
+        "--ssh"
+      ];
     };
 
   assertions = lib.optional (config.services.tailscale.authKeyFile != null) {

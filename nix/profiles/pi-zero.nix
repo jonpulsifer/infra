@@ -22,6 +22,7 @@
     homeManager = false;
     metrics = false;
     terminfo = false;
+    rex = false;
   };
 
   users.users.jawn.packages = lib.mkForce (
