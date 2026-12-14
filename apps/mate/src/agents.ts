@@ -83,6 +83,7 @@ const SpecialistId = AgentId.refine(
   'choose a unique specialist ID',
 );
 const Specialist = RoleSettings.safeExtend({
+  disabled: z.boolean().optional(),
   baseRole: z.enum(SUBAGENT_ROLE_IDS),
   description: z.string().trim().min(1).max(200),
 });
