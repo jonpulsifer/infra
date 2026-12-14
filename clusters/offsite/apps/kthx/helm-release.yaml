@@ -18,7 +18,7 @@ spec:
     gateway:
       name: kthx-apps
       namespace: kthx-apps
-    image: ghcr.io/jonpulsifer/kthx:latest@sha256:3ff2c8946510bfbff3426e3354ca94963482a60b9e46f8137fcb34788a8e7e44
+    image: ghcr.io/jonpulsifer/kthx:latest@sha256:2846eaac0e501433afcd80bc7990ea81684f82f26a01fc3f142c28272b7c6887
     zone: kthx.dev
     control:
       host: kthx.${SECRET_DOMAIN}
