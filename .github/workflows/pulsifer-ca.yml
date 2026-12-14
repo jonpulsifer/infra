@@ -25,7 +25,7 @@ jobs:
           submodules: true
           fetch-depth: 0
 
-      - uses: NixOS/nix-installer-action@525a109640dd0e2661aece85cabc342927c86c4e # main
+      - uses: NixOS/nix-installer-action@75af1fc5b66a9ecebda607e803467346ab50bc63 # main
         with:
           extra-conf: |
             experimental-features = nix-command flakes
