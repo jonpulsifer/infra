@@ -1,4 +1,5 @@
 import { REX_PROTOCOL } from '@repo/rex-client';
+import RexSocket from 'rex-ws';
 import type { TalkHandlers, TalkSocketData } from './web-call.ts';
 
 export const REX_PATH = '/api/rex';
@@ -8,20 +9,22 @@ export interface RexSocketData {
   kind: 'rex';
   host: string;
   allowed(): boolean;
-  peer?: WebSocket;
+  peer?: RexSocket;
   hello?: string;
 }
 
-export function dialRex(host: string): WebSocket {
-  const options: Bun.WebSocketOptions = {
-    protocols: [REX_PROTOCOL],
-    headers: { host },
-    tls: { serverName: host },
-  };
+export function dialRex(host: string): RexSocket {
   const service = host.startsWith('tallboy-rex.') ? 'tallboy-rex' : 'rex';
-  return new WebSocket(
+  const options: RexSocket.ClientOptions & { servername: string } = {
+    headers: { host },
+    servername: host,
+    maxPayload: 1048576,
+    perMessageDeflate: false,
+  };
+  return new RexSocket(
     `wss://${service}.tailscale.svc.cluster.local/api/control`,
-    options as never,
+    REX_PROTOCOL,
+    options,
   );
 }
 
@@ -64,9 +67,17 @@ export function consoleSockets(
         )
           ws.close(1013, 'Terminal congested');
       };
-      peer.onclose = peer.onerror = () => {
+      peer.once('unexpected-response', (_request, response) => {
         clearTimeout(timeout);
-        ws.close(4404, 'Rex disconnected');
+        if (response.statusCode === 403)
+          ws.close(4403, 'Rex refused the connection');
+        else ws.close(4404, 'Rex unavailable');
+        response.destroy();
+        peer.terminate();
+      });
+      peer.onerror = peer.onclose = () => {
+        clearTimeout(timeout);
+        if (ws.readyState === 1) ws.close(4404, 'Rex disconnected');
       };
     },
     message(ws, data) {
@@ -75,13 +86,13 @@ export function consoleSockets(
       if (!allowed()) return ws.close(1008, 'Terminal access expired');
       if (typeof data !== 'string') return ws.close(1003, 'Text only');
       if (
-        peer?.readyState === WebSocket.CONNECTING &&
+        peer?.readyState === RexSocket.CONNECTING &&
         ws.data.hello === undefined
       ) {
         ws.data.hello = data;
         return;
       }
-      if (peer?.readyState !== WebSocket.OPEN || peer.bufferedAmount > 262144)
+      if (peer?.readyState !== RexSocket.OPEN || peer.bufferedAmount > 262144)
         return ws.close(1013, 'Rex unavailable');
       peer.send(data);
     },

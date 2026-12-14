@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { REX_PROTOCOL } from '@repo/rex-client';
+import RexSocket from 'rex-ws';
 import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { readWebConfig } from '../src/config.ts';
 import { DEFAULT_SUPER_ADMIN_LOGINS } from '../src/limits.ts';
@@ -11,7 +12,7 @@ import { consoleSockets } from '../src/web-rex.ts';
 const host = 'rex.example.ts.net';
 const tallboy = 'tallboy-rex.example.ts.net';
 const headers = { 'x-mate-person': 'jo', 'x-mate-proxy-auth': 'Bearer valid' };
-function fixture(dial?: (host: string) => WebSocket, allowed = () => true) {
+function fixture(dial?: (host: string) => RexSocket, allowed = () => true) {
   const people = parsePeople({
     people: ['jo', 'second', 'member'].map((id) => ({
       id,
@@ -101,7 +102,7 @@ test('each tab gets an isolated, fixed destination connection and loses it on re
   const server = fixture(
     (h) => {
       hosts.push(h);
-      return new WebSocket(
+      return new RexSocket(
         upstream.url.href.replace('http:', 'ws:'),
         REX_PROTOCOL,
       );
@@ -212,4 +213,45 @@ test('explicit @tallboy selects only the Windows Rex device and never falls back
   expect(targets).toEqual([tallboy]);
   await expect(approve('/rex whoami')!(signal)).rejects.toThrow('offline');
   expect(targets).toEqual([tallboy, host]);
+});
+
+test('Server distinguishes a refused Rex identity from an unreachable host without forwarding details', async () => {
+  const upstream = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: (req) =>
+      new Response('private upstream details', {
+        status: new URL(req.url).pathname === '/tallboy' ? 403 : 503,
+      }),
+  });
+  const server = fixture(
+    (name) =>
+      new RexSocket(
+        upstream.url.href.replace('http:', 'ws:') +
+          (name === tallboy ? 'tallboy' : ''),
+        REX_PROTOCOL,
+      ),
+  );
+  try {
+    for (const [suffix, code] of [
+      ['/tallboy', 4403],
+      ['', 4404],
+    ] as const) {
+      const ws = new WebSocket(
+        `${server.url.href.replace('http:', 'ws:')}api/rex${suffix}`,
+        {
+          protocols: [REX_PROTOCOL],
+          headers: { ...headers, origin: server.url.origin },
+        } as never,
+      );
+      const close = await new Promise<CloseEvent>((resolve) => {
+        ws.onclose = resolve;
+      });
+      expect(close.code).toBe(code);
+      expect(close.reason).not.toContain('private');
+    }
+  } finally {
+    await server.stop(true);
+    await upstream.stop(true);
+  }
 });

@@ -524,3 +524,52 @@
     mask-image: linear-gradient(transparent, black 65%);
   }
 }
+
+.rex-mark {
+  background: url("./logos/rex.webp") center 35% / 130% no-repeat;
+}
+
+.rex-console.wterm {
+  --term-bg: var(--background);
+  --term-fg: var(--foreground);
+  --term-cursor: var(--brand);
+  --term-selection-bg: color-mix(in srgb, var(--brand) 32%, transparent);
+  --term-font-family: var(--font-mono);
+  --term-line-height: 1.35;
+  --term-color-0: #171521;
+  --term-color-1: #bf314d;
+  --term-color-2: #097354;
+  --term-color-3: #945a06;
+  --term-color-4: #385fc1;
+  --term-color-5: var(--brand);
+  --term-color-6: #007284;
+  --term-color-7: #dedeea;
+  --term-color-8: #686579;
+  --term-color-9: #d52952;
+  --term-color-10: #00835c;
+  --term-color-11: #a15f00;
+  --term-color-12: #315ce0;
+  --term-color-13: #a33798;
+  --term-color-14: #007e90;
+  --term-color-15: #ffffff;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.dark .rex-console.wterm {
+  --term-color-0: var(--secondary);
+  --term-color-1: var(--status-failed);
+  --term-color-2: var(--status-live);
+  --term-color-3: var(--status-building);
+  --term-color-4: #8faeff;
+  --term-color-6: var(--cool);
+  --term-color-7: var(--sidebar-foreground);
+  --term-color-8: var(--muted-foreground);
+  --term-color-9: #ff9da9;
+  --term-color-10: #88f5cc;
+  --term-color-11: #ffda8f;
+  --term-color-12: #b0ccff;
+  --term-color-13: #efa8ff;
+  --term-color-14: #8aeaf6;
+  --term-color-15: var(--foreground);
+}

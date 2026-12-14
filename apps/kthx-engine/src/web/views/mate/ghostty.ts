@@ -12,9 +12,15 @@ export async function terminal(element: HTMLElement, options: WTermOptions) {
     core.dispose();
     throw error;
   }
+  const theme = new MutationObserver(() => term.setThemeColors(null));
+  theme.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['class'],
+  });
   return {
     term,
     dispose: () => {
+      theme.disconnect();
       term.destroy();
       core.dispose();
     },
