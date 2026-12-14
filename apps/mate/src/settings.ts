@@ -35,7 +35,11 @@ export interface CrewSettings {
   readonly sandboxCap: number | null;
 }
 
-export type SettingKey = keyof CrewSettings;
+type ReadSettingKey = keyof CrewSettings;
+export type SettingKey = Exclude<
+  ReadSettingKey,
+  'agentDefinitions' | 'retiredAgentIds'
+>;
 
 const DreamMemorySchema = z.string().trim().max(16_000);
 const VoicePromptSchema = z.string().trim().max(VOICE_PROMPT_MAX);
@@ -72,7 +76,7 @@ const CapSchema = z.number().int().min(1).max(1000).nullable();
 const ModelOverrideSchema = z.string().min(1).max(200).nullable();
 const RealtimeOverrideSchema = z.enum(REALTIME_MODELS).nullable();
 
-const SCHEMAS: { [K in SettingKey]: z.ZodType<CrewSettings[K]> } = {
+const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   agentDefinitions: AgentDefinitionsSchema,
   agentRoster: AgentRosterSchema.nullable(),
   titleModel: ModelOverrideSchema,
@@ -116,11 +120,11 @@ export interface SettingsStore {
   write<K extends SettingKey>(key: K, value: CrewSettings[K]): Promise<void>;
 }
 
-function isSettingKey(key: string): key is SettingKey {
+function isSettingKey(key: string): key is ReadSettingKey {
   return Object.hasOwn(SCHEMAS, key);
 }
 
-function parseValue<K extends SettingKey>(
+function parseValue<K extends ReadSettingKey>(
   key: K,
   raw: string,
 ): { ok: true; value: CrewSettings[K] } | { ok: false } {
@@ -144,7 +148,7 @@ export class PostgresSettingsStore implements SettingsStore {
   async readAll(): Promise<Partial<CrewSettings>> {
     const rows: { key: string; value: string }[] = await this
       .sql`SELECT key, value FROM mate_settings`;
-    const result: Partial<Record<SettingKey, unknown>> = {};
+    const result: Partial<Record<ReadSettingKey, unknown>> = {};
     for (const row of rows) {
       if (!isSettingKey(row.key)) continue;
       const parsed = parseValue(row.key, row.value);
@@ -264,7 +268,9 @@ export class RuntimeSettings {
     return write;
   }
 
-  async update(patch: Partial<CrewSettings>): Promise<CrewSettings> {
+  async update(
+    patch: Partial<Pick<CrewSettings, SettingKey>>,
+  ): Promise<CrewSettings> {
     const entries = Object.entries(patch).filter(
       ([, value]) => value !== undefined,
     ) as [SettingKey, CrewSettings[SettingKey]][];

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AgentRegistry } from '../src/agents.ts';
+import { AgentRegistry, importAgentRoster } from '../src/agents.ts';
 import type { ProfilePrompts, SystemPrompts } from '../src/brain-inputs.ts';
 import { ConfigError } from '../src/config.ts';
 import { createModelSetup } from '../src/model.ts';
@@ -597,16 +597,28 @@ describe('brainProfiles', () => {
         defaultModel: 'unlisted/model',
       }),
     ).toBe('this model is not available');
-    registry.load({
-      operator: { ...defaults, defaultModel: model },
-      notes: { ...defaults, defaultModel: model },
-    });
+    registry.loadRoster(
+      importAgentRoster(
+        {
+          operator: { ...defaults, defaultModel: model },
+          notes: { ...defaults, defaultModel: model },
+        },
+        [],
+      ),
+    );
     expect(resolved().get('operator')?.model.id).toBe('minimax-m3');
     expect(resolved().get('notes')?.model.id).toBe('minimax-m3');
     expect(resolved().get('default')?.model.id).toBe('deepseek-v4.1-flash');
-    registry.load({ operator: { ...defaults, defaultModel: null } });
+    registry.loadRoster(
+      importAgentRoster({ operator: { ...defaults, defaultModel: null } }, []),
+    );
     expect(resolved().get('operator')?.model.id).toBe('deepseek-v4.1-flash');
-    registry.load({ operator: { ...defaults, defaultModel: 'retired/model' } });
+    registry.loadRoster(
+      importAgentRoster(
+        { operator: { ...defaults, defaultModel: 'retired/model' } },
+        [],
+      ),
+    );
     expect(resolved().get('operator')?.model.id).toBe('deepseek-v4.1-flash');
   });
 
@@ -664,15 +676,20 @@ describe('brainProfiles', () => {
 
 test('custom prompts list only their configured skill paths, without homelab memory', async () => {
   const agents = new AgentRegistry(['deploy'], null);
-  agents.load({
-    notes: {
-      prompt: 'Review release notes.',
-      tools: ['read'],
-      skills: ['deploy'],
-      setup: '',
-      repositories: [],
-    },
-  });
+  agents.loadRoster(
+    importAgentRoster(
+      {
+        notes: {
+          prompt: 'Review release notes.',
+          tools: ['read'],
+          skills: ['deploy'],
+          setup: '',
+          repositories: [],
+        },
+      },
+      [],
+    ),
+  );
   const prompts = await loadSystemPrompts(
     { root: rootWithout('nothing'), ...OPTIONS, log: new RecordingLog() },
     agents.profiles.values(),

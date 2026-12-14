@@ -216,7 +216,11 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     },
     log,
   );
-  if (opts.agents) opts.agents.load((await settings.load()).agentDefinitions);
+  if (opts.agents) {
+    const { agentRoster } = await settings.load(true);
+    if (!agentRoster) throw new Error('agent roster did not load');
+    opts.agents.loadRoster(agentRoster);
+  }
   const admin = opts.agents
     ? createAdminControl({
         config,

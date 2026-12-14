@@ -342,7 +342,6 @@ export class Crew {
     const syncAgents = () => {
       const current = settings.get();
       if (current.agentRoster) agents.loadRoster(current.agentRoster);
-      else agents.load(current.agentDefinitions, current.retiredAgentIds);
       for (const id of profiles.keys()) {
         if (!agents.profiles.has(id)) profiles.delete(id);
       }
