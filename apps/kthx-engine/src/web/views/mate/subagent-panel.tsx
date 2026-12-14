@@ -8,7 +8,13 @@ import {
   Wrench,
   XCircle,
 } from 'lucide-react';
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { cn } from '../../ui/utils.ts';
@@ -88,22 +94,27 @@ export function SubagentPanel({
   const [steer, setSteer] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const latestRequest = useRef(0);
   const loadDetail = useCallback(async () => {
+    const request = ++latestRequest.current;
     if (!selected) {
       setDetail(null);
+      setLoading(false);
       return;
     }
     setLoading(true);
     try {
       const got = await api.subagentDetail(threadId, selected.id);
+      if (request !== latestRequest.current) return;
       setDetail({ threadId, data: got });
       setError(null);
     } catch (err) {
+      if (request !== latestRequest.current) return;
       setError(
         err instanceof Error ? err.message : 'Could not load subagent detail.',
       );
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
   }, [threadId, selected?.id]);
 
