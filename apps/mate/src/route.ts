@@ -31,6 +31,9 @@ import { redact } from './redact.ts';
 
 export const CHATGPT_PROVIDER = 'openai-codex';
 export const CODEX_SEARCH_PROBE = 'Run the Codex web search probe.';
+const WEB_SEARCH = { type: 'web_search' };
+const WEB_SEARCH_GUIDANCE =
+  'Use web search when current public information or primary sources would help. Use only public terms in search queries: never send secrets, private URLs, repository context, logs, or personal information to web search. Cite sources you use with direct links.';
 
 function isSearchProbe(context: Context): boolean {
   const message = context.messages.at(-1);
@@ -544,8 +547,9 @@ class Router implements ModelRouter {
       return this.toFallback(out, call, context, options, simple, refused);
     }
     const heard: Heard = { response: null, model: null };
-    const searchProbe =
-      this.primary.provider === CHATGPT_PROVIDER && isSearchProbe(context);
+    const codex = this.primary.provider === CHATGPT_PROVIDER;
+    const searchProbe = codex && isSearchProbe(context);
+    const primaryContext = stripForeignThinking(context, this.primary);
     let searched = false;
     let cited = false;
     const stream = call(
@@ -561,17 +565,33 @@ class Router implements ModelRouter {
               },
             ],
           }
-        : stripForeignThinking(context, this.primary),
+        : codex
+          ? {
+              ...primaryContext,
+              systemPrompt: [primaryContext.systemPrompt, WEB_SEARCH_GUIDANCE]
+                .filter(Boolean)
+                .join('\n\n'),
+            }
+          : primaryContext,
       {
         ...options,
         ...(fallback ? { timeoutMs: PRIMARY_TIMEOUT_MS } : {}),
         ...(attempt.trial || searchProbe ? { transport: 'sse' } : {}),
+        ...(codex && !searchProbe
+          ? {
+              onPayload: async (payload: unknown, model: Model<Api>) => {
+                const body = ((await options?.onPayload?.(payload, model)) ??
+                  payload) as { tools?: unknown[] };
+                return { ...body, tools: [...(body.tools ?? []), WEB_SEARCH] };
+              },
+            }
+          : {}),
         ...(searchProbe
           ? {
               sessionId: undefined,
               onPayload: (payload: unknown) => ({
                 ...(payload as object),
-                tools: [{ type: 'web_search' }],
+                tools: [WEB_SEARCH],
                 tool_choice: 'required',
               }),
               onProviderStreamEvent: (data: unknown) => {

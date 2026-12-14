@@ -606,7 +606,11 @@ describe('a request for the primary', () => {
     expect(made.codex.calls[0]?.sessionId).toBeUndefined();
     expect(made.go.calls).toEqual([]);
     await ask(made);
-    expect(made.codex.payloads).toHaveLength(1);
+    expect(made.codex.payloads).toHaveLength(2);
+    expect(made.codex.payloads[1]).toEqual({
+      model: SOL.id,
+      tools: [{ type: 'web_search' }],
+    });
   });
 
   test('reports search and citation from provider events, not the answer text', async () => {
@@ -666,6 +670,26 @@ describe('a request for the primary', () => {
     expect(made.metrics.routes).toEqual([{ route: 'primary', reason: null }]);
     expect(made.metrics.primary).toBe(true);
     expect(made.router.status().requests).toEqual({ primary: 1, fallback: 0 });
+  });
+
+  test('adds optional search without replacing the existing Codex tools', async () => {
+    const made = await signedIn();
+    made.codex.script({ text: 'hi' });
+    const tool = { type: 'function', name: 'read' };
+    await ask(made, {
+      onPayload: () => ({ model: SOL.id, tools: [tool], tool_choice: 'auto' }),
+    });
+    expect(made.codex.payloads).toEqual([
+      {
+        model: SOL.id,
+        tools: [tool, { type: 'web_search' }],
+        tool_choice: 'auto',
+      },
+    ]);
+    expect(
+      made.codex.calls[0]?.messages.find((message) => message.role === 'system')
+        ?.content,
+    ).toContain('never send secrets');
   });
 
   test('another model passes straight through, as a step saved before the cutover resumes', async () => {
