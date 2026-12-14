@@ -41,7 +41,7 @@ spec:
                     values: [optiplex]
       containers:
         - name: tally-ocr
-          image: ghcr.io/jonpulsifer/tally-ocr:latest@sha256:c331d1a44225e97962b8aacbfe2fc05df845fb9960c901322d190341d88dc9e1
+          image: ghcr.io/jonpulsifer/tally-ocr:latest@sha256:2743b8a5eb33da8c716e78a9ea72fee9c37549c5fd7ea5650075e162e8ec7010
           imagePullPolicy: IfNotPresent
           env:
             - name: TALLY_API_URL
