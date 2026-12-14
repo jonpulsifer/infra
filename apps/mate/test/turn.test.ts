@@ -140,6 +140,34 @@ describe('a tool call has a title a human can read', () => {
     ['edit', { path: 'AGENTS.md', edits: [] }, 'edit AGENTS.md'],
     ['edit', undefined, 'edit'],
     ['kthx_list_apps', { name: 'x' }, 'kthx: list_apps'],
+    [
+      'subagent_run',
+      { role: 'implementer', title: 'fix auth' },
+      'subagent (implementer): fix auth',
+    ],
+    [
+      'subagent_spawn',
+      { role: 'researcher', title: 'scan logs' },
+      'subagent (researcher): scan logs',
+    ],
+    [
+      'subagent_message',
+      { id: '1-scan', steer: true },
+      'subagent message 1-scan',
+    ],
+    ['subagent_wait', { ids: ['1-scan', '2-test'] }, 'subagent wait (all)'],
+    [
+      'subagent_manage',
+      { action: 'stop', id: '1-scan' },
+      'subagent stop 1-scan',
+    ],
+    [
+      'worktree',
+      { action: 'integrate', id: '1-fix', strategy: 'merge' },
+      'worktree integrate 1-fix',
+    ],
+    ['handoff', { goal: 'continue cleanly' }, 'handoff: continue cleanly'],
+    ['report_handoff', { summary: 'Done' }, 'report handoff'],
     ['frobnicate', { a: 1 }, 'frobnicate'],
   ];
   for (const [name, args, title] of cases) {
@@ -509,6 +537,50 @@ describe('the translator', () => {
     turn.event(toolStart('c1', 'bash', { command: 'ls' }));
     turn.lease({ kind: 'step', step: 'creating' });
     expect(turn.toolCount).toBe(1);
+  });
+
+  test('subagentTool emits updates only when status or summary changes', () => {
+    const baseSummary = {
+      id: '1-research',
+      role: 'researcher' as const,
+      model: 'opencode-go/deepseek-v4.1-flash',
+      isolation: 'shared' as const,
+      status: 'running' as const,
+      currentTool: 'read a.ts',
+      toolCount: 1,
+      turns: 1,
+      costUsd: 0.001,
+      summary: null,
+    };
+    turn.subagentTool({
+      id: 'subagent:1-research',
+      title: 'subagent (researcher): Audit',
+      state: 'in_progress',
+      subagentId: '1-research',
+      subagent: baseSummary,
+    });
+    turn.subagentTool({
+      id: 'subagent:1-research',
+      title: 'subagent (researcher): Audit',
+      state: 'in_progress',
+      subagentId: '1-research',
+      subagent: { ...baseSummary },
+    });
+    turn.subagentTool({
+      id: 'subagent:1-research',
+      title: 'subagent (researcher): Audit',
+      state: 'complete',
+      subagentId: '1-research',
+      subagent: {
+        ...baseSummary,
+        status: 'done',
+        currentTool: null,
+        summary: 'All checks passed.',
+      },
+    });
+    expect(sink.cards).toHaveLength(2);
+    expect(sink.cards[0]?.state).toBe('in_progress');
+    expect(sink.cards[1]?.subagent?.summary).toBe('All checks passed.');
   });
 });
 

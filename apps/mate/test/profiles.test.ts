@@ -466,7 +466,15 @@ describe('responder', () => {
     expect(responder.mode).toBe('job');
     expect(responder.grants).toEqual(investigator.grants);
     expect(responder.sandbox).toEqual(investigator.sandbox);
-    expect(responder.tools).toEqual(investigator.tools);
+    expect(responder.tools).toEqual({
+      ...investigator.tools,
+      subagents: false,
+      handoff: false,
+      worktree: false,
+    });
+    expect(lists(responder, 'subagent_run')).toBe(false);
+    expect(lists(responder, 'handoff')).toBe(false);
+    expect(lists(responder, 'worktree')).toBe(false);
     expect(responder.ownerSections).toEqual(investigator.ownerSections);
     expect(responder.overrides(responder.grants)).toBe(
       investigator.overrides(investigator.grants),
@@ -543,6 +551,37 @@ describe('dreamer', () => {
     expect(lists(PROFILES.get('responder') as Profile, 'recall_thread')).toBe(
       false,
     );
+  });
+
+  test('subagent, handoff, and worktree tool listings follow profile capabilities', () => {
+    const def = PROFILES.get('default') as Profile;
+    const builder = PROFILES.get('builder') as Profile;
+    const dreamer = PROFILES.get('dreamer') as Profile;
+
+    for (const tool of [
+      'subagent_run',
+      'subagent_spawn',
+      'subagent_message',
+      'subagent_wait',
+      'subagent_manage',
+      'worktree',
+      'handoff',
+    ]) {
+      expect(lists(operator, tool)).toBe(true);
+    }
+
+    for (const ro of [investigator, def]) {
+      expect(lists(ro, 'subagent_run')).toBe(true);
+      expect(lists(ro, 'subagent_spawn')).toBe(true);
+      expect(lists(ro, 'handoff')).toBe(true);
+      expect(lists(ro, 'worktree')).toBe(false);
+    }
+
+    for (const none of [responder, dreamer, builder]) {
+      expect(lists(none, 'subagent_run')).toBe(false);
+      expect(lists(none, 'handoff')).toBe(false);
+      expect(lists(none, 'worktree')).toBe(false);
+    }
   });
 
   test('its preamble says what it is for and what the sandbox lacks', () => {

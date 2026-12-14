@@ -1,0 +1,1079 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
+import {
+  type AssistantMessage,
+  createModels,
+  createProvider,
+  type Model,
+  type SimpleStreamOptions,
+  type TranscriptContext,
+} from '@earendil-works/pi-ai';
+import {
+  createFauxCore,
+  fauxAssistantMessage,
+  fauxToolCall,
+} from '@earendil-works/pi-ai/providers/faux';
+import {
+  getCurrentSystemPrompt,
+  getCurrentTools,
+} from '@earendil-works/pi-ai/utils/transcript';
+import { MemoryStorage } from '@earendil-works/pi-durable';
+import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
+import { PiBrain, type SessionSource } from '../src/brain.ts';
+import type {
+  BrainProfile,
+  ModelSetup,
+  SystemPrompts,
+} from '../src/brain-inputs.ts';
+import type { ThreadRef } from '../src/channel.ts';
+import type { PersonalInstructions } from '../src/instructions.ts';
+import { PROFILES, type Profile } from '../src/profiles.ts';
+import type { PromptSink, Update } from '../src/sandbox.ts';
+import type { SubagentStreamView } from '../src/session-stream.ts';
+import { MemoryThreadStore } from '../src/store.ts';
+import { listWorktrees } from '../src/worktrees.ts';
+import { LocalExecutor } from './local-executor.ts';
+import { RecordingInstruments, RecordingLog } from './support.ts';
+
+const price = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
+const ASKER = { asker: 'u1', message: { chat: 'c1', id: 'm1' } };
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function git(repoRoot: string, ...args: string[]): string {
+  const res = spawnSync('git', ['-C', repoRoot, ...args], {
+    encoding: 'utf8',
+  });
+  if (res.status !== 0) {
+    throw new Error(
+      `git ${args.join(' ')} failed: ${res.stderr || res.stdout}`,
+    );
+  }
+  return res.stdout.trim();
+}
+
+function makeGitRepo(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'mate-subagents-'));
+  tempDirs.push(dir);
+  git(dir, 'init', '-b', 'main');
+  git(dir, 'config', 'user.name', 'Test User');
+  git(dir, 'config', 'user.email', 'test@example.com');
+  writeFileSync(join(dir, 'README.md'), 'repo root\n');
+  git(dir, 'add', 'README.md');
+  git(dir, 'commit', '-m', 'init');
+  return dir;
+}
+
+class Recorder implements PromptSink {
+  readonly updates: Update[] = [];
+  update(update: Update): void {
+    this.updates.push(update);
+  }
+  get text(): string {
+    return this.updates.map((u) => (u.kind === 'text' ? u.delta : '')).join('');
+  }
+  get cards() {
+    return this.updates.flatMap((u) => (u.kind === 'tool' ? [u.call] : []));
+  }
+}
+
+interface RecordedModelCall {
+  readonly model: string;
+  readonly sessionId?: string;
+  readonly systemPrompt?: string;
+  readonly toolNames: string[];
+  readonly userTexts: string[];
+  readonly toolResults: { name: string; isError: boolean; text: string }[];
+  readonly messageCount: number;
+}
+
+type ScriptHandler = (
+  call: RecordedModelCall,
+  context: TranscriptContext,
+  options: SimpleStreamOptions | undefined,
+  model: Model<string>,
+) => AssistantMessage | Promise<AssistantMessage>;
+
+function extractText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .filter((b): b is { type: 'text'; text: string } =>
+      Boolean(b && typeof b === 'object' && 'type' in b && b.type === 'text'),
+    )
+    .map((b) => b.text)
+    .join('\n');
+}
+
+function createScriptedSetup(handler: ScriptHandler): {
+  setup: ModelSetup;
+  calls: RecordedModelCall[];
+  availableModels: string[];
+} {
+  const calls: RecordedModelCall[] = [];
+  const specs = [
+    { provider: 'openai-codex', id: 'gpt-6-sol' },
+    { provider: 'opencode-go', id: 'deepseek-v4.1-flash' },
+    { provider: 'opencode-go', id: 'qwen3.8-max' },
+  ];
+  const availableModels = specs.map((s) => `${s.provider}/${s.id}`);
+  const models = createModels();
+  const byProvider = new Map<string, { id: string }[]>();
+  for (const s of specs) {
+    const arr = byProvider.get(s.provider) ?? [];
+    arr.push({ id: s.id });
+    byProvider.set(s.provider, arr);
+  }
+  for (const [providerId, providerModels] of byProvider) {
+    const base = createFauxCore({
+      api: 'faux',
+      provider: providerId,
+      models: providerModels.map((m) => ({
+        id: m.id,
+        reasoning: true,
+        cost: price,
+      })),
+    });
+    const makeStream =
+      () =>
+      (
+        model: Model<string>,
+        context: TranscriptContext,
+        options?: SimpleStreamOptions,
+      ) => {
+        const userTexts: string[] = [];
+        const toolResults: { name: string; isError: boolean; text: string }[] =
+          [];
+        for (const msg of context.messages) {
+          if (msg.role === 'user') userTexts.push(extractText(msg.content));
+          else if (msg.role === 'toolResult') {
+            toolResults.push({
+              name: msg.toolName,
+              isError: msg.isError,
+              text: extractText(msg.content),
+            });
+          }
+        }
+        const recorded: RecordedModelCall = {
+          model: `${model.provider}/${model.id}`,
+          sessionId: options?.sessionId,
+          systemPrompt: getCurrentSystemPrompt(context.messages),
+          toolNames: getCurrentTools(context.messages).map((t) => t.name),
+          userTexts,
+          toolResults,
+          messageCount: context.messages.filter((m) => m.role !== 'system')
+            .length,
+        };
+        calls.push(recorded);
+        const single = createFauxCore({
+          api: 'faux',
+          provider: providerId,
+          models: [{ id: model.id, reasoning: true, cost: price }],
+        });
+        single.setResponses([
+          (ctx, opts, _state, reqModel) =>
+            handler(recorded, ctx, opts, reqModel),
+        ]);
+        const targetModel = single.getModel(model.id) ?? model;
+        return single.streamSimple(targetModel, context, options);
+      };
+    const provider = createProvider({
+      id: providerId,
+      name: providerId,
+      auth: { apiKey: { name: 'Faux', resolve: async () => ({ auth: {} }) } },
+      models: base.models,
+      api: {
+        stream: makeStream(),
+        streamSimple: makeStream(),
+        fetchDeferred: base.fetchDeferred,
+        cancelDeferred: base.cancelDeferred,
+      },
+    });
+    models.setProvider(provider);
+  }
+
+  const primary = models.getModel('openai-codex', 'gpt-6-sol')!;
+  return {
+    setup: {
+      models,
+      direct: models,
+      model: primary,
+      thinking: 'medium',
+      router: null,
+    },
+    calls,
+    availableModels,
+  };
+}
+
+function memorySessions(): SessionSource {
+  const storages = new Map<string, MemoryStorage>();
+  return {
+    open: async (id) => {
+      let backing = storages.get(id);
+      if (!backing) {
+        backing = new MemoryStorage();
+        storages.set(id, backing);
+      }
+      return new Proxy(backing, {
+        get(target, prop, receiver) {
+          if (prop === 'close') return async () => {};
+          const val = Reflect.get(target, prop, receiver);
+          return typeof val === 'function' ? val.bind(target) : val;
+        },
+      });
+    },
+    delete: async (id) => {
+      storages.delete(id);
+    },
+  };
+}
+
+const OPERATOR = PROFILES.get('operator') as Profile;
+const INVESTIGATOR = PROFILES.get('investigator') as Profile;
+
+const PROMPTS: Record<string, SystemPrompts> = {
+  operator: {
+    discord: 'Operator prompt for Discord.',
+    slack: 'Operator prompt for Slack.',
+    web: 'Operator prompt for Web.',
+  },
+  investigator: {
+    discord: 'Investigator prompt for Discord.',
+    slack: 'Investigator prompt for Slack.',
+    web: 'Investigator prompt for Web.',
+  },
+};
+
+function createTestBrain(options: {
+  repoRoot: string;
+  handler: ScriptHandler;
+  instructions?: PersonalInstructions;
+  onSubagent?: (key: string, view: SubagentStreamView) => void;
+}) {
+  const { setup, calls, availableModels } = createScriptedSetup(
+    options.handler,
+  );
+  const store = new MemoryThreadStore();
+  const executor = new LocalExecutor({ root: options.repoRoot });
+  const profiles = new Map<string, BrainProfile>([
+    [
+      'operator',
+      {
+        profile: OPERATOR,
+        prompts: PROMPTS.operator!,
+        model: setup.model,
+        thinking: 'medium',
+        turnTimeoutMs: 60_000,
+      },
+    ],
+    [
+      'investigator',
+      {
+        profile: INVESTIGATOR,
+        prompts: PROMPTS.investigator!,
+        model: setup.direct.getModel('opencode-go', 'qwen3.8-max')!,
+        thinking: 'medium',
+        turnTimeoutMs: 60_000,
+      },
+    ],
+  ]);
+  const brain = new PiBrain({
+    db: { up: () => true },
+    store,
+    sessions: memorySessions(),
+    executor,
+    setup,
+    profiles,
+    webModels: availableModels,
+    mcp: null,
+    workspaceRoot: options.repoRoot,
+    ...(options.instructions ? { instructions: options.instructions } : {}),
+    ...(options.onSubagent ? { onSubagent: options.onSubagent } : {}),
+    log: new RecordingLog(),
+    metrics: new RecordingInstruments(),
+    retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 },
+  });
+  return { brain, store, executor, calls };
+}
+
+let refSeq = 0;
+function nextRef(): ThreadRef {
+  refSeq += 1;
+  return { channel: 'web', chat: 'web', thread: `sub-test-${refSeq}` };
+}
+
+function toolResultText(call: RecordedModelCall, name: string): string {
+  const found = [...call.toolResults].reverse().find((r) => r.name === name);
+  return found?.text ?? '';
+}
+
+function isRootCall(call: RecordedModelCall): boolean {
+  return Boolean(call.systemPrompt?.includes('Operator prompt'));
+}
+
+describe('durable Pi subagents and orchestration', () => {
+  test('parallel foreground subagent_run with isolated worktrees, report_handoff, and worktree integration', async () => {
+    const repoRoot = makeGitRepo();
+    const childWorktrees = new Map<string, string>();
+    const streamViews: SubagentStreamView[] = [];
+    let rootStep = 0;
+
+    const { brain, store, calls } = createTestBrain({
+      repoRoot,
+      onSubagent: (_key, view) => {
+        streamViews.push(view);
+      },
+      handler: (call) => {
+        if (isRootCall(call)) {
+          rootStep += 1;
+          if (rootStep === 1) {
+            return fauxAssistantMessage(
+              [
+                fauxToolCall(
+                  'subagent_run',
+                  {
+                    role: 'implementer',
+                    title: 'alpha',
+                    prompt:
+                      'Create alpha.txt on your worktree branch and commit.',
+                  },
+                  { id: 'call-sub-a' },
+                ),
+                fauxToolCall(
+                  'subagent_run',
+                  {
+                    role: 'implementer',
+                    title: 'beta',
+                    prompt:
+                      'Create beta.txt on your worktree branch and commit.',
+                  },
+                  { id: 'call-sub-b' },
+                ),
+              ],
+              { stopReason: 'toolUse' },
+            );
+          }
+          if (rootStep === 2) {
+            expect(call.toolResults).toHaveLength(2);
+            expect(call.toolResults.every((r) => !r.isError)).toBe(true);
+            return fauxAssistantMessage(
+              fauxToolCall(
+                'worktree',
+                { action: 'list' },
+                { id: 'call-wt-list' },
+              ),
+              { stopReason: 'toolUse' },
+            );
+          }
+          if (rootStep === 3) {
+            const listed = toolResultText(call, 'worktree');
+            expect(listed).toContain('mate/sub/');
+            const branches = [...listed.matchAll(/`(mate\/sub\/[^`]+)`/g)].map(
+              (m) => m[1]!,
+            );
+            expect(branches).toHaveLength(2);
+            return fauxAssistantMessage(
+              [
+                fauxToolCall(
+                  'worktree',
+                  { action: 'inspect', id: branches[0]! },
+                  { id: 'call-wt-inspect' },
+                ),
+                fauxToolCall(
+                  'worktree',
+                  { action: 'integrate', id: branches[0]!, strategy: 'merge' },
+                  { id: 'call-wt-merge-a' },
+                ),
+              ],
+              { stopReason: 'toolUse' },
+            );
+          }
+          if (rootStep === 4) {
+            const listed =
+              call.toolResults.find((r) => r.name === 'worktree')?.text ?? '';
+            const branches = [...listed.matchAll(/`(mate\/sub\/[^`]+)`/g)].map(
+              (m) => m[1]!,
+            );
+            return fauxAssistantMessage(
+              fauxToolCall(
+                'worktree',
+                { action: 'integrate', id: branches[1]!, strategy: 'merge' },
+                { id: 'call-wt-merge-b' },
+              ),
+              { stopReason: 'toolUse' },
+            );
+          }
+          if (rootStep === 5) {
+            return fauxAssistantMessage(
+              fauxToolCall(
+                'worktree',
+                { action: 'cleanup_all', delete_branch: true },
+                { id: 'call-wt-clean' },
+              ),
+              { stopReason: 'toolUse' },
+            );
+          }
+          return fauxAssistantMessage('Both worktrees merged and cleaned up.');
+        }
+
+        const promptText = call.userTexts[0] ?? '';
+        const isAlpha = promptText.includes('alpha.txt');
+        const filename = isAlpha ? 'alpha.txt' : 'beta.txt';
+        const key = call.sessionId ?? (isAlpha ? 'a' : 'b');
+
+        if (call.toolResults.length === 0) {
+          const match = call.systemPrompt?.match(
+            /isolated git worktree at `([^`]+)`/,
+          );
+          if (match?.[1]) childWorktrees.set(key, match[1]);
+          return fauxAssistantMessage(
+            fauxToolCall(
+              'write',
+              { path: filename, content: `${filename}\n` },
+              { id: `call-write-${filename}` },
+            ),
+            { stopReason: 'toolUse' },
+          );
+        }
+        if (
+          call.toolResults.some((r) => r.name === 'write') &&
+          !call.toolResults.some((r) => r.name === 'bash')
+        ) {
+          return fauxAssistantMessage(
+            fauxToolCall(
+              'bash',
+              {
+                command: `git add ${filename} && git commit -m "add ${filename}"`,
+              },
+              { id: `call-git-${filename}` },
+            ),
+            { stopReason: 'toolUse' },
+          );
+        }
+        return fauxAssistantMessage(
+          fauxToolCall(
+            'report_handoff',
+            {
+              summary: `Implemented ${filename}`,
+              status: 'complete',
+              files_changed: [filename],
+              verification: [`created and committed ${filename}`],
+            },
+            { id: `call-handoff-${filename}` },
+          ),
+          { stopReason: 'toolUse' },
+        );
+      },
+    });
+
+    const row = await store.open(nextRef(), 'operator');
+    const session = await brain.open(row);
+    const sink = new Recorder();
+    const res = await brain.prompt(
+      session,
+      'Build alpha and beta',
+      sink,
+      ASKER,
+    );
+    expect(res.stopReason).toBe('end_turn');
+    expect(sink.text).toBe('Both worktrees merged and cleaned up.');
+    expect(childWorktrees.size).toBe(2);
+    expect(readFileSync(join(repoRoot, 'alpha.txt'), 'utf8')).toBe(
+      'alpha.txt\n',
+    );
+    expect(readFileSync(join(repoRoot, 'beta.txt'), 'utf8')).toBe('beta.txt\n');
+    const remaining = await listWorktrees(
+      new NodeExecutionEnv({ cwd: repoRoot }),
+      repoRoot,
+      BACKGROUND_CONTEXT,
+    );
+    expect(remaining).toEqual([]);
+
+    const subsLive = await brain.listSubagents(row);
+    expect(subsLive).toHaveLength(2);
+    expect(subsLive.every((s) => s.status === 'done')).toBe(true);
+    expect(subsLive.every((s) => s.handoff?.source === 'structured')).toBe(
+      true,
+    );
+    expect(subsLive.every((s) => s.toolCount >= 3)).toBe(true);
+    expect(subsLive.every((s) => s.turns >= 3)).toBe(true);
+    expect(streamViews.length).toBeGreaterThan(0);
+
+    const detailLive = await brain.subagentTranscript(row, subsLive[0]!.id);
+    expect(detailLive).not.toBeNull();
+    expect(
+      detailLive!.transcript.some((item) => item.toolName === 'write'),
+    ).toBe(true);
+
+    await brain.releaseHarness(row.ref);
+    const subsClosed = await brain.listSubagents(row);
+    expect(subsClosed).toHaveLength(2);
+    expect(subsClosed.map((s) => s.id)).toEqual(subsLive.map((s) => s.id));
+    const detailClosed = await brain.subagentTranscript(row, subsLive[0]!.id);
+    expect(detailClosed?.transcript.length).toBe(detailLive?.transcript.length);
+    expect(calls.some((c) => !isRootCall(c))).toBe(true);
+  }, 15_000);
+
+  test('plain-text fallback handoff when child finishes without calling report_handoff', async () => {
+    const repoRoot = makeGitRepo();
+    let rootStep = 0;
+
+    const { brain, store } = createTestBrain({
+      repoRoot,
+      handler: (call) => {
+        if (isRootCall(call)) {
+          rootStep += 1;
+          if (rootStep === 1) {
+            return fauxAssistantMessage(
+              fauxToolCall(
+                'subagent_run',
+                {
+                  role: 'researcher',
+                  title: 'quick-check',
+                  prompt: 'Report findings as plain text.',
+                },
+                { id: 'call-sub-plain' },
+              ),
+              { stopReason: 'toolUse' },
+            );
+          }
+          expect(toolResultText(call, 'subagent_run')).toContain(
+            'Found 3 files in the repo.',
+          );
+          return fauxAssistantMessage('Done.');
+        }
+        return fauxAssistantMessage(
+          'Found 3 files in the repo.\nAll verified.',
+        );
+      },
+    });
+
+    const row = await store.open(nextRef(), 'operator');
+    const session = await brain.open(row);
+    const res = await brain.prompt(
+      session,
+      'Check repo',
+      new Recorder(),
+      ASKER,
+    );
+    expect(res.stopReason).toBe('end_turn');
+    const subs = await brain.listSubagents(row);
+    expect(subs).toHaveLength(1);
+    expect(subs[0]?.status).toBe('done');
+    expect(subs[0]?.handoff?.source).toBe('text-fallback');
+    expect(subs[0]?.handoff?.summary).toBe('Found 3 files in the repo.');
+    expect(subs[0]?.handoff?.rawText).toContain('All verified.');
+    await brain.releaseHarness(row.ref);
+  });
+
+  test('persistent background lifecycle: spawn, wait, message followUp/steer, manage stop', async () => {
+    const repoRoot = makeGitRepo();
+    let rootStep = 0;
+    let bgId = '';
+    const childTurns: string[][] = [];
+
+    const { brain, store } = createTestBrain({
+      repoRoot,
+      handler: (call) => {
+        if (isRootCall(call)) {
+          rootStep += 1;
+          if (rootStep === 1) {
+            return fauxAssistantMessage(
+              fauxToolCall(
+                'subagent_spawn',
+                {
+                  role: 'researcher',
+                  title: 'bg-worker',
+                  prompt: 'Remember secret code ORION.',
+                  notify_on_done: false,
+                },
+                { id: 'call-spawn' },
+              ),
+              { stopReason: 'toolUse' },
+            );
+          }
+          if (rootStep === 2) {
+            const spawnedText = toolResultText(call, 'subagent_spawn');
+            const m = spawnedText.match(/subagent `([^`]+)`/);
+            bgId = m?.[1] ?? '';
+            expect(bgId).not.toBe('');
+            return fauxAssistantMessage(
+              fauxToolCall(
+                'subagent_wait',
+                { ids: [bgId], mode: 'all', timeout_seconds: 30 },
+                { id: 'call-wait-1' },
+              ),
+              { stopReason: 'toolUse' },
+            );
+          }
+          if (rootStep === 3) {
+            expect(toolResultText(call, 'subagent_wait')).toContain('idle');
+            return fauxAssistantMessage(
+              fauxToolCall(
+                'subagent_message',
+                {
+                  id: bgId,
+                  message: 'What was the secret code?',
+                  wait: true,
+                  timeout_seconds: 30,
+                },
+                { id: 'call-msg-wait' },
+              ),
+              { stopReason: 'toolUse' },
+            );
+          }
+          if (rootStep === 4) {
+            expect(toolResultText(call, 'subagent_message')).toContain(
+              'Confirmed ORION',
+            );
+            return fauxAssistantMessage(
+              fauxToolCall(
+                'subagent_message',
+                {
+                  id: bgId,
+                  message: 'Async note',
+                  steer: false,
+                  wait: false,
+                },
+                { id: 'call-msg-async' },
+              ),
+              { stopReason: 'toolUse' },
+            );
+          }
+          if (rootStep === 5) {
+            return fauxAssistantMessage(
+              fauxToolCall(
+                'subagent_wait',
+                { ids: [bgId], mode: 'any', timeout_seconds: 30 },
+                { id: 'call-wait-2' },
+              ),
+              { stopReason: 'toolUse' },
+            );
+          }
+          if (rootStep === 6) {
+            return fauxAssistantMessage(
+              [
+                fauxToolCall(
+                  'subagent_manage',
+                  { action: 'list' },
+                  { id: 'call-manage-list' },
+                ),
+                fauxToolCall(
+                  'subagent_manage',
+                  { action: 'inspect', id: bgId },
+                  { id: 'call-manage-inspect' },
+                ),
+                fauxToolCall(
+                  'subagent_manage',
+                  { action: 'stop', id: bgId },
+                  { id: 'call-manage-stop' },
+                ),
+              ],
+              { stopReason: 'toolUse' },
+            );
+          }
+          if (rootStep === 7) {
+            return fauxAssistantMessage(
+              fauxToolCall(
+                'subagent_message',
+                { id: bgId, message: 'after stop' },
+                { id: 'call-msg-stopped' },
+              ),
+              { stopReason: 'toolUse' },
+            );
+          }
+          const stoppedErr = [...call.toolResults]
+            .reverse()
+            .find((r) => r.name === 'subagent_message');
+          expect(stoppedErr?.isError).toBe(true);
+          expect(stoppedErr?.text).toContain('stopped');
+          return fauxAssistantMessage('Background lifecycle verified.');
+        }
+
+        childTurns.push([...call.userTexts]);
+        const latest = call.userTexts.at(-1) ?? '';
+        if (latest.includes('ORION')) {
+          return fauxAssistantMessage(
+            fauxToolCall(
+              'report_handoff',
+              { summary: 'Stored code', status: 'complete' },
+              { id: 'call-rh-1' },
+            ),
+            { stopReason: 'toolUse' },
+          );
+        }
+        if (latest.includes('What was')) {
+          expect(call.userTexts.join('\n')).toContain('ORION');
+          return fauxAssistantMessage(
+            fauxToolCall(
+              'report_handoff',
+              {
+                summary: 'Confirmed ORION from prior turn',
+                status: 'complete',
+              },
+              { id: 'call-rh-2' },
+            ),
+            { stopReason: 'toolUse' },
+          );
+        }
+        return fauxAssistantMessage(
+          fauxToolCall(
+            'report_handoff',
+            { summary: 'Handled async note', status: 'complete' },
+            { id: 'call-rh-3' },
+          ),
+          { stopReason: 'toolUse' },
+        );
+      },
+    });
+
+    const row = await store.open(nextRef(), 'operator');
+    const session = await brain.open(row);
+    const res = await brain.prompt(
+      session,
+      'Run bg test',
+      new Recorder(),
+      ASKER,
+    );
+    expect(res.stopReason).toBe('end_turn');
+    expect(childTurns.length).toBeGreaterThanOrEqual(3);
+    const subs = await brain.listSubagents(row);
+    expect(subs[0]?.status).toBe('aborted');
+    await brain.releaseHarness(row.ref);
+  }, 15_000);
+
+  test('background notify_on_done=true delivers update before root turn finishes', async () => {
+    const repoRoot = makeGitRepo();
+    let rootStep = 0;
+    const seenUpdates: string[] = [];
+
+    const { brain, store } = createTestBrain({
+      repoRoot,
+      handler: async (call) => {
+        if (isRootCall(call)) {
+          rootStep += 1;
+          if (rootStep === 1) {
+            return fauxAssistantMessage(
+              fauxToolCall(
+                'subagent_spawn',
+                {
+                  role: 'researcher',
+                  title: 'notify-worker',
+                  prompt: 'Do slow work then handoff.',
+                  notify_on_done: true,
+                },
+                { id: 'call-spawn-notify' },
+              ),
+              { stopReason: 'toolUse' },
+            );
+          }
+          if (rootStep === 2) {
+            return fauxAssistantMessage('Launched background worker.');
+          }
+          seenUpdates.push(...call.userTexts);
+          return fauxAssistantMessage('Received subagent completion update.');
+        }
+        await Bun.sleep(60);
+        return fauxAssistantMessage(
+          fauxToolCall(
+            'report_handoff',
+            {
+              summary: 'Background notification payload ready',
+              status: 'complete',
+            },
+            { id: 'call-rh-notify' },
+          ),
+          { stopReason: 'toolUse' },
+        );
+      },
+    });
+
+    const row = await store.open(nextRef(), 'operator');
+    const session = await brain.open(row);
+    const sink = new Recorder();
+    const res = await brain.prompt(session, 'Spawn and finish', sink, ASKER);
+    expect(res.stopReason).toBe('end_turn');
+    expect(seenUpdates.some((t) => t.includes('[Subagent update:'))).toBe(true);
+    expect(
+      seenUpdates.some((t) =>
+        t.includes('Background notification payload ready'),
+      ),
+    ).toBe(true);
+    const subs = await brain.listSubagents(row);
+    expect(subs[0]?.status).toBe('idle');
+    await brain.releaseHarness(row.ref);
+  }, 15_000);
+
+  test('cross-profile delegation uses ephemeral-sandbox outside SandboxSlots and closes it cleanly', async () => {
+    const repoRoot = makeGitRepo();
+    let rootStep = 0;
+
+    const { brain, store, executor } = createTestBrain({
+      repoRoot,
+      handler: (call) => {
+        if (isRootCall(call)) {
+          rootStep += 1;
+          if (rootStep === 1) {
+            return fauxAssistantMessage(
+              fauxToolCall(
+                'subagent_run',
+                {
+                  role: 'researcher',
+                  agent: 'investigator',
+                  title: 'ro-probe',
+                  prompt: 'Run read-only check in isolated sandbox.',
+                },
+                { id: 'call-sub-ephemeral' },
+              ),
+              { stopReason: 'toolUse' },
+            );
+          }
+          expect(call.toolResults).toEqual([
+            expect.objectContaining({ isError: false }),
+          ]);
+          return fauxAssistantMessage('Ephemeral check done.');
+        }
+        if (call.toolResults.length === 0) {
+          expect(call.systemPrompt).toContain('isolated ephemeral sandbox');
+          return fauxAssistantMessage(
+            fauxToolCall('bash', { command: 'pwd' }, { id: 'call-eph-bash' }),
+            { stopReason: 'toolUse' },
+          );
+        }
+        return fauxAssistantMessage(
+          fauxToolCall(
+            'report_handoff',
+            { summary: 'Isolated check ok', status: 'complete' },
+            { id: 'call-eph-rh' },
+          ),
+          { stopReason: 'toolUse' },
+        );
+      },
+    });
+
+    const row = await store.open(nextRef(), 'operator');
+    const session = await brain.open(row);
+    const res = await brain.prompt(
+      session,
+      'Run isolated probe',
+      new Recorder(),
+      ASKER,
+    );
+    expect(res.stopReason).toBe('end_turn');
+    expect(executor.ephemerals).toHaveLength(1);
+    expect(executor.ephemerals[0]?.profile).toBe('investigator');
+    expect(executor.ephemerals[0]?.closed).toBe(true);
+    expect(executor.acquisitions).toBe(0);
+    expect(existsSync(executor.ephemerals[0]!.root)).toBe(false);
+    await brain.releaseHarness(row.ref);
+  });
+
+  test('handoff tool resets into a fresh context window preserving structured handoff state', async () => {
+    const repoRoot = makeGitRepo();
+    let rootStep = 0;
+    let postHandoffMessages = 0;
+    let postHandoffUserText = '';
+
+    const { brain, store } = createTestBrain({
+      repoRoot,
+      handler: (call) => {
+        rootStep += 1;
+        if (rootStep === 1) {
+          return fauxAssistantMessage(
+            fauxToolCall(
+              'handoff',
+              {
+                goal: 'Finish migration cleanly',
+                completed: ['Updated schema', 'Verified types'],
+                current_state: 'Ready for step 2 on feat/subagents',
+                next_steps: ['Run remaining tests'],
+                constraints: ['Do not edit main'],
+              },
+              { id: 'call-handoff-1' },
+            ),
+            { stopReason: 'toolUse' },
+          );
+        }
+        postHandoffMessages = call.messageCount;
+        postHandoffUserText = call.userTexts.join('\n');
+        return fauxAssistantMessage('Continued in fresh window.');
+      },
+    });
+
+    const row = await store.open(nextRef(), 'operator');
+    const session = await brain.open(row);
+    const sink = new Recorder();
+    const res = await brain.prompt(
+      session,
+      'Perform long task and rollover',
+      sink,
+      ASKER,
+    );
+    expect(res.stopReason).toBe('end_turn');
+    expect(postHandoffMessages).toBe(1);
+    expect(postHandoffUserText).toContain('# Context Handoff');
+    expect(postHandoffUserText).toContain('Finish migration cleanly');
+    expect(postHandoffUserText).not.toContain('Perform long task');
+    await brain.releaseHarness(row.ref);
+  });
+
+  test('enforces single-hop tools, child system prompt, and sessionId/personalization isolation', async () => {
+    const repoRoot = makeGitRepo();
+    let rootCall: RecordedModelCall | null = null;
+    let childCall: RecordedModelCall | null = null;
+    let rootStep = 0;
+
+    const instructions = {
+      context: async () => 'Personal user note: keep replies crisp.',
+    } as unknown as PersonalInstructions;
+
+    const { brain, store } = createTestBrain({
+      repoRoot,
+      instructions,
+      handler: (call) => {
+        if (isRootCall(call)) {
+          rootStep += 1;
+          rootCall = call;
+          if (rootStep === 1) {
+            return fauxAssistantMessage(
+              fauxToolCall(
+                'subagent_run',
+                { role: 'researcher', title: 'audit', prompt: 'Inspect code.' },
+                { id: 'call-audit' },
+              ),
+              { stopReason: 'toolUse' },
+            );
+          }
+          return fauxAssistantMessage('Audit done.');
+        }
+        childCall = call;
+        return fauxAssistantMessage(
+          fauxToolCall(
+            'report_handoff',
+            { summary: 'Checked', status: 'complete' },
+            { id: 'call-rh-audit' },
+          ),
+          { stopReason: 'toolUse' },
+        );
+      },
+    });
+
+    const row = await store.open(nextRef(), 'operator');
+    const session = await brain.open(row);
+    await brain.prompt(session, 'Run audit', new Recorder(), ASKER);
+
+    expect(rootCall).not.toBeNull();
+    expect(childCall).not.toBeNull();
+    expect(rootCall!.sessionId).toBe(row.sessionId);
+    expect(rootCall!.userTexts.join('\n')).toContain(
+      'Personal user note: keep replies crisp.',
+    );
+    expect(rootCall!.toolNames).toContain('subagent_run');
+    expect(rootCall!.toolNames).toContain('worktree');
+    expect(rootCall!.toolNames).toContain('handoff');
+
+    expect(childCall!.sessionId).toStartWith(`${row.sessionId}:sub:`);
+    expect(childCall!.userTexts.join('\n')).not.toContain(
+      'Personal user note: keep replies crisp.',
+    );
+    expect(childCall!.systemPrompt).not.toContain('Operator prompt');
+    expect(childCall!.systemPrompt).toContain('read-only researcher subagent');
+    expect(childCall!.toolNames).toContain('report_handoff');
+    for (const forbidden of [
+      'subagent_run',
+      'subagent_spawn',
+      'subagent_message',
+      'subagent_wait',
+      'subagent_manage',
+      'worktree',
+      'handoff',
+      'wake',
+      'rex',
+      'write',
+      'edit',
+    ]) {
+      expect(childCall!.toolNames).not.toContain(forbidden);
+    }
+    await brain.releaseHarness(row.ref);
+  });
+
+  test('brain.cancel aborts running background subagent and closes ephemeral sandbox', async () => {
+    const repoRoot = makeGitRepo();
+    let rootStep = 0;
+
+    const { brain, store, executor } = createTestBrain({
+      repoRoot,
+      handler: async (call, _ctx, opts) => {
+        if (isRootCall(call)) {
+          rootStep += 1;
+          if (rootStep === 1) {
+            return fauxAssistantMessage(
+              fauxToolCall(
+                'subagent_spawn',
+                {
+                  role: 'researcher',
+                  agent: 'investigator',
+                  title: 'slow-bg',
+                  prompt: 'Wait until aborted.',
+                  notify_on_done: true,
+                },
+                { id: 'call-spawn-abort' },
+              ),
+              { stopReason: 'toolUse' },
+            );
+          }
+          return fauxAssistantMessage('Spawned slow-bg.');
+        }
+        if (call.toolResults.length === 0) {
+          return fauxAssistantMessage(
+            fauxToolCall('bash', { command: 'pwd' }, { id: 'call-bg-bash' }),
+            { stopReason: 'toolUse' },
+          );
+        }
+        await new Promise((resolve) => {
+          opts?.signal?.addEventListener('abort', resolve, { once: true });
+        });
+        return fauxAssistantMessage('Interrupted', { stopReason: 'aborted' });
+      },
+    });
+
+    const row = await store.open(nextRef(), 'operator');
+    const session = await brain.open(row);
+    const turnPromise = brain.prompt(
+      session,
+      'Start background worker',
+      new Recorder(),
+      ASKER,
+    );
+    for (let i = 0; i < 100; i += 1) {
+      if (executor.ephemerals.length > 0) break;
+      await Bun.sleep(10);
+    }
+    await Bun.sleep(40);
+    expect(executor.ephemerals).toHaveLength(1);
+    await brain.cancel(session);
+    const res = await turnPromise;
+    expect(res.stopReason).toBe('cancelled');
+    expect(executor.ephemerals[0]?.closed).toBe(true);
+    const subs = await brain.listSubagents(row);
+    expect(subs[0]?.status).toBe('aborted');
+    await brain.releaseHarness(row.ref);
+  }, 15_000);
+});

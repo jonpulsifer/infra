@@ -9,7 +9,10 @@ import { PersonalInstructions } from '../src/instructions.ts';
 import { PERSON_DAY_SPENT, PROFILE_CEILING, RUNS_AS } from '../src/notices.ts';
 import { type People, parsePeople, WEB_ME } from '../src/people.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
-import { SessionStreams } from '../src/session-stream.ts';
+import {
+  SessionStreams,
+  type SubagentStreamView,
+} from '../src/session-stream.ts';
 import { MemorySettingsStore, RuntimeSettings } from '../src/settings.ts';
 import type { SnapshotRecord } from '../src/snapshot-store.ts';
 import { MemoryThreadStore, MemoryTurnTraceStore } from '../src/store.ts';
@@ -27,6 +30,7 @@ import {
   busy,
   LOGIN_HEADER,
   type ThreadSnapshotService,
+  type ThreadSubagentService,
   WebApi,
   webSide,
 } from '../src/web-api.ts';
@@ -127,6 +131,7 @@ interface RigOptions {
   modelDefaults?: Record<string, string>;
   discordVoice?: () => { inCall: boolean; voice: string | null };
   snapshots?: ThreadSnapshotService;
+  subagents?: ThreadSubagentService;
 }
 
 async function rig(opts: RigOptions = {}): Promise<Rig> {
@@ -274,6 +279,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     log,
     metrics,
     ...(opts.snapshots ? { snapshots: opts.snapshots } : {}),
+    ...(opts.subagents ? { subagents: opts.subagents } : {}),
   });
   const server = Bun.serve({
     port: 0,
@@ -2186,5 +2192,143 @@ describe('thread snapshot and suspend routes', () => {
     expect(await captureRes.json()).toEqual({
       error: 'snapshot archive exceeded limit of 268435456 bytes',
     });
+  });
+});
+
+describe('thread subagent routes and SSE replay', () => {
+  test('lists, inspects, stops, messages, enforces viewer 403, and replays SSE subagent events', async () => {
+    const subView: SubagentStreamView = {
+      id: '1-alpha',
+      parentId: null,
+      role: 'implementer',
+      title: 'Fix auth',
+      model: 'openai-codex/gpt-6-sol',
+      isolation: 'worktree',
+      mode: 'background',
+      status: 'running',
+      branch: 'mate/sub/1-alpha',
+      worktreePath: '/workspace/.mate-worktrees/1-alpha',
+      currentTool: 'edit src/auth.ts',
+      toolCount: 2,
+      turns: 1,
+      costUsd: 0.015,
+      createdAt: '2026-12-14T00:00:00.000Z',
+      updatedAt: '2026-12-14T00:00:05.000Z',
+      finishedAt: null,
+      handoff: null,
+      error: null,
+    };
+    const stopped: string[] = [];
+    const messaged: { id: string; text: string; steer?: boolean }[] = [];
+
+    const r = await rig({
+      subagents: {
+        list: async () => [subView],
+        transcript: async (_row, id) =>
+          id === subView.id
+            ? {
+                subagent: subView,
+                transcript: [
+                  { id: 't1', role: 'user', text: 'Fix auth bug' },
+                  { id: 't2', role: 'assistant', text: 'Working on it' },
+                ],
+              }
+            : null,
+        stop: async (_row, id) => {
+          if (id !== subView.id) return false;
+          stopped.push(id);
+          return true;
+        },
+        message: async (_row, id, text, steer) => {
+          if (id !== subView.id) return false;
+          messaged.push({ id, text, steer });
+          return true;
+        },
+      },
+    });
+    const thread = await opened(r, 'subagents api');
+    await r.call(`/api/threads/${thread.id}`, {
+      method: 'PATCH',
+      body: { visibility: 'household' },
+    });
+
+    const listRes = await r.call(`/api/threads/${thread.id}/subagents`);
+    expect(listRes.status).toBe(200);
+    expect(await listRes.json()).toEqual({ subagents: [subView] });
+
+    const detailRes = await r.call(
+      `/api/threads/${thread.id}/subagents/${subView.id}`,
+    );
+    expect(detailRes.status).toBe(200);
+    expect((await detailRes.json()).transcript).toHaveLength(2);
+
+    expect(
+      (await r.call(`/api/threads/${thread.id}/subagents/missing`)).status,
+    ).toBe(404);
+
+    expect(
+      (
+        await r.call(`/api/threads/${thread.id}/subagents/${subView.id}/stop`, {
+          method: 'POST',
+          login: KID,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await r.call(
+          `/api/threads/${thread.id}/subagents/${subView.id}/message`,
+          {
+            method: 'POST',
+            login: KID,
+            body: { text: 'steer' },
+          },
+        )
+      ).status,
+    ).toBe(403);
+
+    expect(
+      (
+        await r.call(
+          `/api/threads/${thread.id}/subagents/${subView.id}/message`,
+          {
+            method: 'POST',
+            body: { text: '   ' },
+          },
+        )
+      ).status,
+    ).toBe(400);
+
+    const msgRes = await r.call(
+      `/api/threads/${thread.id}/subagents/${subView.id}/message`,
+      {
+        method: 'POST',
+        body: { text: 'check tests too', steer: true },
+      },
+    );
+    expect(msgRes.status).toBe(202);
+    expect(messaged).toEqual([
+      { id: '1-alpha', text: 'check tests too', steer: true },
+    ]);
+
+    const stopRes = await r.call(
+      `/api/threads/${thread.id}/subagents/${subView.id}/stop`,
+      { method: 'POST' },
+    );
+    expect(stopRes.status).toBe(200);
+    expect(stopped).toEqual(['1-alpha']);
+
+    r.streams.subagent(threadKey(webRef(thread.id)), subView);
+    const abort = new AbortController();
+    const sseRes = await fetch(`${r.url}/api/threads/${thread.id}/events`, {
+      headers: { [LOGIN_HEADER]: JO },
+      signal: abort.signal,
+    });
+    expect(sseRes.status).toBe(200);
+    const reader = sseRes.body!.getReader();
+    const firstChunk = new TextDecoder().decode((await reader.read()).value);
+    abort.abort();
+    expect(firstChunk).toContain('event: subagent');
+    expect(firstChunk).toContain('1-alpha');
   });
 });

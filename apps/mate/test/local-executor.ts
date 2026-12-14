@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Context } from '@earendil-works/chord/context';
 import {
   type ExecutionEnv,
@@ -8,6 +11,8 @@ import {
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { type ThreadRef, threadKey } from '../src/channel.ts';
 import type {
+  EphemeralSandboxHandle,
+  EphemeralSandboxOptions,
   Executor,
   LeaseEvent,
   TeardownReason,
@@ -52,7 +57,16 @@ export class LocalExecutor implements Executor {
   readonly calls: { method: string; path: string | null }[] = [];
   readonly released: { key: string; reason: TeardownReason }[] = [];
   readonly profiles: { key: string; profile: string }[] = [];
+  readonly ephemerals: {
+    parentKey: string;
+    subagentId: string;
+    profile: string;
+    sandboxName: string;
+    root: string;
+    closed: boolean;
+  }[] = [];
   private readonly threads = new Map<string, LocalThreadExecutor>();
+  private ephemeralSeq = 0;
 
   constructor(readonly options: LocalExecutorOptions) {}
 
@@ -81,6 +95,70 @@ export class LocalExecutor implements Executor {
     return this.threads.get(key);
   }
 
+  async ephemeralSandbox(
+    options: EphemeralSandboxOptions,
+  ): Promise<EphemeralSandboxHandle> {
+    const seq = ++this.ephemeralSeq;
+    const sandboxName = `local-sub-${seq}`;
+    const parentKey = threadKey(options.parentRef);
+    const dir = mkdtempSync(join(tmpdir(), `mate-sub-${seq}-`));
+    this.log.push(`ephemeral:open:${options.profile.id}`);
+    const entry = {
+      parentKey,
+      subagentId: options.subagentId,
+      profile: options.profile.id,
+      sandboxName,
+      root: dir,
+      closed: false,
+    };
+    this.ephemerals.push(entry);
+    options.onEvent?.({
+      kind: 'ready',
+      sandbox: sandboxName,
+      source: 'fresh',
+    });
+    const envFor = (cwd: string): ExecutionEnv => {
+      const node = new NodeExecutionEnv({ cwd });
+      return new Proxy(node, {
+        get: (target, property, receiver) => {
+          if (property === 'id') return sandboxName;
+          const value = Reflect.get(target, property, receiver);
+          if (typeof value !== 'function' || LOCAL.has(String(property))) {
+            return typeof value === 'function' ? value.bind(target) : value;
+          }
+          const method = String(property);
+          return async (...args: unknown[]) => {
+            const path = typeof args[0] === 'string' ? args[0] : null;
+            if (entry.closed) {
+              return method === 'exec'
+                ? err(new ExecutionError('unknown', 'ephemeral sandbox closed'))
+                : err(
+                    new FileError(
+                      'unknown',
+                      'ephemeral sandbox closed',
+                      path ?? undefined,
+                    ),
+                  );
+            }
+            this.calls.push({ method, path });
+            return value.apply(target, args);
+          };
+        },
+      });
+    };
+    return {
+      sandboxName,
+      env: envFor(dir),
+      envFor,
+      close: async () => {
+        if (entry.closed) return;
+        entry.closed = true;
+        this.log.push(`ephemeral:close:${options.profile.id}`);
+        rmSync(dir, { recursive: true, force: true });
+      },
+    };
+  }
+
   async release(ref: ThreadRef, reason: TeardownReason): Promise<void> {
     const key = threadKey(ref);
     this.released.push({ key, reason });
@@ -105,13 +183,20 @@ export class LocalThreadExecutor implements ThreadExecutor {
   readonly env: ExecutionEnv;
   lease: LocalLease | null = null;
   sandbox: string | null = null;
+  private readonly envId: string;
 
   constructor(
     readonly owner: LocalExecutor,
     readonly key: string,
     public hooks: ThreadExecutorHooks,
   ) {
-    this.env = this.facade(new NodeExecutionEnv({ cwd: owner.options.root }));
+    const base = new NodeExecutionEnv({ cwd: owner.options.root });
+    this.envId = base.id;
+    this.env = this.facade(base);
+  }
+
+  envFor(cwd: string): ExecutionEnv {
+    return this.facade(new NodeExecutionEnv({ cwd }));
   }
 
   beginTurn(options: TurnLeaseOptions): TurnLease {
@@ -125,6 +210,7 @@ export class LocalThreadExecutor implements ThreadExecutor {
   private facade(node: NodeExecutionEnv): ExecutionEnv {
     return new Proxy(node, {
       get: (target, property, receiver) => {
+        if (property === 'id') return this.envId;
         const value = Reflect.get(target, property, receiver);
         if (typeof value !== 'function' || LOCAL.has(String(property))) {
           return typeof value === 'function' ? value.bind(target) : value;
