@@ -13,6 +13,7 @@ import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { cn } from '../../ui/utils.ts';
 import { api } from './lib/api.ts';
+import { subagentUsageLabel } from './lib/events.ts';
 import type {
   SubagentDetail,
   SubagentStatus,
@@ -165,7 +166,7 @@ export function SubagentPanel({
                     <Badge tone={itemMeta.tone}>{itemMeta.label}</Badge>
                   </div>
                   <span className="font-mono text-[11px] text-muted-foreground">
-                    ${item.costUsd.toFixed(4)}
+                    {subagentUsageLabel(item)}
                   </span>
                 </div>
                 <p className="mt-1 truncate text-foreground">{item.title}</p>

@@ -289,6 +289,7 @@ function asToolSubagent(value: unknown): ToolCallSubagentSummary | undefined {
       : {}),
     ...(typeof v.toolCount === 'number' ? { toolCount: v.toolCount } : {}),
     ...(typeof v.turns === 'number' ? { turns: v.turns } : {}),
+    ...usageFields(v),
     ...(typeof v.costUsd === 'number' ? { costUsd: v.costUsd } : {}),
     ...(v.summary === null || typeof v.summary === 'string'
       ? { summary: v.summary }
@@ -345,6 +346,7 @@ export function asSubagent(value: unknown): SubagentSummary | null {
     ...(typeof v.liveText === 'string' ? { liveText: v.liveText } : {}),
     toolCount: typeof v.toolCount === 'number' ? v.toolCount : 0,
     turns: typeof v.turns === 'number' ? v.turns : 0,
+    ...usageFields(v),
     costUsd: typeof v.costUsd === 'number' ? v.costUsd : 0,
     createdAt: text(v.createdAt),
     updatedAt: text(v.updatedAt),
@@ -547,4 +549,31 @@ export function parseEvent(type: string, data: string): ThreadEvent | null {
     default:
       return null;
   }
+}
+
+function usageFields(v: Record<string, unknown>) {
+  return {
+    ...(typeof v.costEstimated === 'boolean'
+      ? { costEstimated: v.costEstimated }
+      : {}),
+    ...(typeof v.totalTokens === 'number'
+      ? { totalTokens: v.totalTokens }
+      : {}),
+  };
+}
+
+export function subagentUsageLabel(
+  item: Partial<
+    Pick<SubagentSummary, 'costUsd' | 'costEstimated' | 'totalTokens'>
+  >,
+) {
+  const amount = item.costUsd;
+  if (amount && amount > 0)
+    return (
+      (item.costEstimated ? 'est. ' : '') +
+      (amount < 0.0001 ? '<$0.0001' : `$${amount.toFixed(4)}`)
+    );
+  return item.totalTokens && item.totalTokens > 0
+    ? `${item.totalTokens.toLocaleString('en-US')} tokens`
+    : '—';
 }

@@ -2,6 +2,8 @@ import { posix } from 'node:path';
 import type { Context } from '@earendil-works/chord/context';
 import type { JsonValue } from '@earendil-works/chord/json';
 import type { ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai';
+import { calculateCost } from '@earendil-works/pi-ai';
+import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex';
 import {
   AssistantEntry,
   type ConversationId,
@@ -113,6 +115,8 @@ export type SubagentRecord = {
   toolCount: number;
   currentTool?: string | null;
   costUsd: number;
+  costEstimated?: boolean;
+  totalTokens?: number;
   handoff?: SubagentHandoff;
   error?: string;
 };
@@ -194,16 +198,51 @@ function clonePlain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-export function sumUsageCost(usage: UsageState | undefined): number {
-  if (!usage) return 0;
-  let total = 0;
-  for (const item of Object.values(usage.models)) {
-    total += item.cost.total;
+const codexCatalog = new Map(
+  openaiCodexProvider()
+    .getModels()
+    .map((model) => [spec(model), model]),
+);
+
+export function subagentUsage(usage: UsageState | undefined) {
+  let costUsd = 0;
+  let totalTokens = 0;
+  let costEstimated = false;
+  for (const [key, item] of Object.entries(usage?.models ?? {})) {
+    costUsd += item.cost.total;
+    totalTokens +=
+      item.totalTokens ||
+      item.input + item.output + item.cacheRead + item.cacheWrite;
+    const model = codexCatalog.get(key);
+    if (!model || item.cost.total || item.cost.totalFromProvider) continue;
+    const baseRate = { ...model, cost: { ...model.cost, tiers: [] } };
+    const amount = calculateCost(baseRate, {
+      ...item,
+      cost: { ...item.cost },
+    }).total;
+    if (amount > 0) {
+      costUsd += amount;
+      costEstimated = true;
+    }
   }
-  for (const item of Object.values(usage.tools)) {
-    total += item.cost.total;
+  for (const item of Object.values(usage?.tools ?? {})) {
+    costUsd += item.cost.total;
+    totalTokens += item.totalTokens;
   }
-  return total;
+  return { costUsd, totalTokens, costEstimated };
+}
+
+function usageLabel(
+  record: Pick<SubagentRecord, 'costUsd' | 'costEstimated' | 'totalTokens'>,
+) {
+  if (record.costUsd > 0)
+    return (
+      (record.costEstimated ? 'est. ' : '') +
+      (record.costUsd < 0.0001 ? '<$0.0001' : `$${record.costUsd.toFixed(4)}`)
+    );
+  return record.totalTokens
+    ? `${record.totalTokens} tokens`
+    : 'usage unavailable';
 }
 
 export function countAssistantTurns(entries: readonly EntryRecord[]): number {
@@ -429,13 +468,15 @@ function formatHandoffForCoordinator(
     | 'worktree'
     | 'turns'
     | 'costUsd'
+    | 'costEstimated'
+    | 'totalTokens'
   >,
   status: SubagentStatus,
   handoff: SubagentHandoff,
   worktreeInspection?: WorktreeInspection | null,
 ): string {
   const lines = [
-    `Subagent \`${record.id}\` (${record.role}${record.agent ? `/${record.agent}` : ''}) finished with status \`${status}\` (handoff: ${handoff.status}, model: ${record.model}, turns: ${record.turns}, cost: $${record.costUsd.toFixed(4)}).`,
+    `Subagent \`${record.id}\` (${record.role}${record.agent ? `/${record.agent}` : ''}) finished with status \`${status}\` (handoff: ${handoff.status}, model: ${record.model}, turns: ${record.turns}, usage: ${usageLabel(record)}).`,
     `Summary: ${handoff.summary}`,
   ];
   if (record.worktree) {
@@ -640,7 +681,7 @@ export const SubagentReporterTask = defineTask<
       });
       const turns = countAssistantTurns(ctxView.entries);
       const toolCount = countToolCalls(ctxView.entries);
-      const costUsd = sumUsageCost(usage);
+      const totals = subagentUsage(usage);
       const now = runtime.now();
       const nextStatus: SubagentStatus =
         settled?.status === 'done'
@@ -664,7 +705,7 @@ export const SubagentReporterTask = defineTask<
             handoff,
             turns,
             toolCount,
-            costUsd,
+            ...totals,
             currentTool: null,
             updatedAt: now,
             finishedAt: now,
@@ -717,7 +758,7 @@ export const SubagentReporterTask = defineTask<
           current.handoff = handoff;
           current.turns = turns;
           current.toolCount = toolCount;
-          current.costUsd = costUsd;
+          Object.assign(current, totals);
           current.currentTool = null;
           current.updatedAt = now;
           current.finishedAt = now;
@@ -1278,7 +1319,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
           });
           const turns = countAssistantTurns(entries);
           const toolCount = countToolCalls(entries);
-          const costUsd = sumUsageCost(usage);
+          const totals = subagentUsage(usage);
           const now = api.now();
           const finalStatus: SubagentStatus = timedOut
             ? 'aborted'
@@ -1304,7 +1345,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
               item.handoff = handoff;
               item.turns = turns;
               item.toolCount = toolCount;
-              item.costUsd = costUsd;
+              Object.assign(item, totals);
               item.currentTool = null;
               item.updatedAt = now;
               item.finishedAt = now;
@@ -1331,7 +1372,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
               status: finalStatus,
               handoff,
               turns,
-              costUsd,
+              ...totals,
               ...(worktreeInspection ? { worktree: worktreeInspection } : {}),
             } as unknown as JsonValue,
           };
@@ -1722,7 +1763,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         });
         const turns = countAssistantTurns(entries);
         const toolCount = countToolCalls(entries);
-        const costUsd = sumUsageCost(usage);
+        const totals = subagentUsage(usage);
         const now = api.now();
         const nextStatus: SubagentStatus = timedOut
           ? 'aborted'
@@ -1742,7 +1783,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
             item.handoff = handoff;
             item.turns = turns;
             item.toolCount = toolCount;
-            item.costUsd = costUsd;
+            Object.assign(item, totals);
             item.currentTool = null;
             item.updatedAt = now;
             item.finishedAt = now;
@@ -1776,7 +1817,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
             status: nextStatus,
             handoff,
             turns,
-            costUsd,
+            ...totals,
           } as unknown as JsonValue,
         };
       }
@@ -2036,7 +2077,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         }
         const lines = items.map(
           (item) =>
-            `- \`${item.id}\` · ${item.role}${item.agent ? `/${item.agent}` : ''} · ${item.status} · ${item.isolation}${item.worktree ? ` (${item.worktree.branch})` : ''} · ${item.model} · turns=${item.turns} · $${item.costUsd.toFixed(4)}${item.handoff ? ` — ${item.handoff.summary}` : ''}`,
+            `- \`${item.id}\` · ${item.role}${item.agent ? `/${item.agent}` : ''} · ${item.status} · ${item.isolation}${item.worktree ? ` (${item.worktree.branch})` : ''} · ${item.model} · turns=${item.turns} · ${usageLabel(item)}${item.handoff ? ` — ${item.handoff.summary}` : ''}`,
         );
         return {
           output: [{ type: 'text', text: lines.join('\n') }],

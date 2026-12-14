@@ -2222,6 +2222,8 @@ export class PiBrain implements Brain {
         toolCount: view.toolCount,
         turns: view.turns,
         costUsd: view.costUsd,
+        costEstimated: view.costEstimated ?? false,
+        totalTokens: view.totalTokens ?? 0,
         summary: view.handoff?.summary ?? null,
       },
     });
@@ -2568,6 +2570,8 @@ function toSubagentStreamView(
       ? Math.max(record.turns, liveOverlay?.turns ?? 0)
       : record.turns,
     costUsd: record.costUsd,
+    costEstimated: record.costEstimated ?? false,
+    totalTokens: record.totalTokens ?? 0,
     createdAt: new Date(record.createdAt).toISOString(),
     updatedAt: new Date(record.updatedAt).toISOString(),
     finishedAt:

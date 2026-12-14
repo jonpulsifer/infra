@@ -262,6 +262,8 @@ export type SubagentSummary = {
   toolCount: number;
   turns: number;
   costUsd: number;
+  costEstimated?: boolean;
+  totalTokens?: number;
   createdAt: string;
   updatedAt: string;
   finishedAt?: string | null;
@@ -296,6 +298,8 @@ export type ToolCallSubagentSummary = {
   toolCount?: number;
   turns?: number;
   costUsd?: number;
+  costEstimated?: boolean;
+  totalTokens?: number;
   summary?: string | null;
 };
 

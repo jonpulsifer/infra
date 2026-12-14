@@ -41,6 +41,7 @@ import { PROFILES, type Profile } from '../src/profiles.ts';
 import type { PromptSink, Update } from '../src/sandbox.ts';
 import type { SubagentStreamView } from '../src/session-stream.ts';
 import { MemoryThreadStore } from '../src/store.ts';
+import { subagentUsage } from '../src/subagents.ts';
 import { listWorktrees } from '../src/worktrees.ts';
 import { LocalExecutor } from './local-executor.ts';
 import { RecordingInstruments, RecordingLog } from './support.ts';
@@ -1086,4 +1087,29 @@ describe('durable Pi subagents and orchestration', () => {
     expect(subs[0]?.status).toBe('aborted');
     await brain.releaseHarness(row.ref);
   }, 15_000);
+});
+
+test('Crew estimates unpriced Codex usage without mutating usage or repricing paid calls', () => {
+  const usage = {
+    input: 1000,
+    output: 100,
+    cacheRead: 100,
+    cacheWrite: 0,
+    totalTokens: 1200,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  };
+  const paid = { ...usage, cost: { ...usage.cost, total: 0.25 } };
+  const totals = subagentUsage({
+    models: {
+      'openai-codex/gpt-6-sol': usage,
+      'openai-codex/gpt-6-luna': paid,
+    },
+    tools: { lookup: paid },
+  });
+  expect(totals.costEstimated).toBe(true);
+  expect(totals.costUsd).toBeCloseTo(0.50302, 7);
+  expect(usage.cost.total).toBe(0);
+  expect(
+    subagentUsage({ models: { 'openai-codex/unknown': usage }, tools: {} }),
+  ).toEqual({ costUsd: 0, costEstimated: false, totalTokens: 1200 });
 });
