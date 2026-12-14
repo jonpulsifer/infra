@@ -37,7 +37,7 @@ The SDK at `/api/sdk.js` wraps these paths as `window.kthx`, and `https://kthx.d
 ## Limits
 
 - In legacy direct-bucket mode, anyone who may write the bucket may change any site object; sandbox agents use `KTHX_API_URL` and `MATE_HANDS_SOCKET` so sandboxes do not hold bucket write credentials.
-- The edge caches the site marker briefly. A workbench preview bypasses that cache.
+- Each new request checks the current visibility. Changing visibility invalidates site sign-in cookies and handoff links. Content already on a device and open WebSocket connections are not revoked.
 - A deploy is not atomic. HTML goes last, but a visitor can see a mix while it runs.
 - There is no rollback. The bucket keeps three noncurrent versions of each object for 30 days: [Restore a site](../../runbooks/restore-a-site.md).
 - Anyone on a site's origin can write to its backends, within rate limits.

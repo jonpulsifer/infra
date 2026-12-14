@@ -1244,11 +1244,7 @@ export async function servePrivateSite(
     ctx.config.mePreviousKey,
   );
   if (marker.visibility === 'household') {
-    const vouchedPerson =
-      proxyAllowed &&
-      request.headers.get('x-kthx-person-id')?.trim() &&
-      request.headers.get('x-kthx-person-name')?.trim();
-    if (!vouchedPerson && person === null) {
+    if (!proxyAllowed && person === null) {
       return privateAccessDeniedPage(
         'Household site',
         'Open this site from the kthx console.',

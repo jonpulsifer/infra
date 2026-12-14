@@ -370,14 +370,14 @@ async function siteApi(
     ctx.config.mePreviousKey,
   );
   const canReadPrivate =
-    marker.visibility === 'household'
+    roleSatisfies(role, 'viewer') ||
+    (marker.visibility === 'household'
       ? householdPerson !== null
-      : roleSatisfies(role, 'viewer') ||
-        (marker.visibility === 'private' &&
-          roleSatisfies(
-            await householdSiteRole(ctx, marker, householdPerson?.login),
-            'viewer',
-          ));
+      : marker.visibility === 'private' &&
+        roleSatisfies(
+          await householdSiteRole(ctx, marker, householdPerson?.login),
+          'viewer',
+        ));
 
   if (path === '/files' || path.startsWith('/files/')) {
     if (isPrivateStorage(marker.visibility) && !canReadPrivate) {
