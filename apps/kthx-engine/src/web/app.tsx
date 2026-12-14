@@ -259,7 +259,7 @@ export function splitPath(raw: string): { pathname: string; search: string } {
 }
 
 export function titleOf(rawPath: string): string {
-  const { pathname: path } = splitPath(rawPath);
+  const { pathname: path, search } = splitPath(rawPath);
   if (path === '/terminal') return pageTitle('Terminal');
   if (path === '/mate/sessions') return pageTitle('Sessions');
   if (path === '/mate/automations/new') return pageTitle('New Automation');
@@ -267,7 +267,12 @@ export function titleOf(rawPath: string): string {
     return pageTitle('Edit Automation');
   if (path === '/mate/automations') return pageTitle('Automations');
   if (path === '/mate' || path.startsWith('/mate/')) return pageTitle('Chat');
-  if (path === '/settings/mate/agents') return pageTitle('Agents');
+  if (path === '/settings/mate/agents')
+    return pageTitle(
+      new URLSearchParams(search).get('section') === 'subagents'
+        ? 'Subagents'
+        : 'Agents',
+    );
   if (path.startsWith('/settings')) return pageTitle('Settings');
   if (
     path.startsWith('/targets') ||
@@ -367,6 +372,7 @@ export function Screen({
     return (
       <SettingsScreen
         principal={principal}
+        search={search}
         path={path}
         onNavigate={onNavigate}
       />
