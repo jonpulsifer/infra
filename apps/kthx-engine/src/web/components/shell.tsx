@@ -340,14 +340,16 @@ const SESSION_BATCH = 24;
 function sessionPriority(thread: Thread): number {
   if (thread.state === 'running' || thread.state === 'queued') return 0;
   if ((thread.callPeers?.length ?? 0) > 0) return 1;
-  return thread.favourite ? 2 : 3;
+  return 2;
 }
 
 function sortSessions(threads: readonly Thread[]): readonly Thread[] {
   return [...threads].sort((left, right) => {
-    const priority = sessionPriority(left) - sessionPriority(right);
-    if (priority !== 0) return priority;
-    return Date.parse(right.updatedAt) - Date.parse(left.updatedAt);
+    return (
+      Number(Boolean(right.favourite)) - Number(Boolean(left.favourite)) ||
+      sessionPriority(left) - sessionPriority(right) ||
+      Date.parse(right.updatedAt) - Date.parse(left.updatedAt)
+    );
   });
 }
 

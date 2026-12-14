@@ -55,7 +55,11 @@ export function SessionsScreen({ onNavigate }: Navigate) {
         ...(thread.pullLinks ?? []).flatMap((url) => [url, pullLabel(url)]),
       ].some((field) => field?.toLowerCase().includes(term)),
     )
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    .sort(
+      (a, b) =>
+        Number(Boolean(b.favourite)) - Number(Boolean(a.favourite)) ||
+        b.updatedAt.localeCompare(a.updatedAt),
+    );
   const loading = web === 'loading' || external === 'loading';
   const failed = [
     web === 'failed' && 'web',
