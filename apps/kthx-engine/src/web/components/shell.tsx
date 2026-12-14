@@ -909,9 +909,13 @@ export function AppShell({
     (path === '/mate' || path.startsWith('/mate/')) &&
     path !== '/mate/sessions' &&
     !under(path, '/mate/automations');
+  const isTerminal = path === '/terminal';
+  const fixedViewport = isChat || isTerminal;
 
   return (
-    <SidebarProvider className={isChat ? 'h-dvh overflow-hidden' : undefined}>
+    <SidebarProvider
+      className={fixedViewport ? 'h-dvh overflow-hidden' : undefined}
+    >
       <Sidebar>
         <AppSidebarContents
           path={path}
@@ -938,7 +942,9 @@ export function AppShell({
         />
       </Sidebar>
 
-      <SidebarInset className={isChat ? 'min-h-0 overflow-hidden' : undefined}>
+      <SidebarInset
+        className={fixedViewport ? 'min-h-0 overflow-hidden' : undefined}
+      >
         <header
           className={cn(
             isChat && 'md:hidden [&:has(~main_[data-chat-header])]:hidden',
@@ -974,7 +980,14 @@ export function AppShell({
             <span>Disconnected, retrying…</span>
           </div>
         ) : null}
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</main>
+        <main
+          className={cn(
+            'flex min-h-0 min-w-0 flex-1 flex-col',
+            isTerminal && 'overflow-y-auto',
+          )}
+        >
+          {children}
+        </main>
       </SidebarInset>
 
       <CommandPalette

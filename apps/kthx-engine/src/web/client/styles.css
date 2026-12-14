@@ -554,6 +554,8 @@
   --term-color-15: #ffffff;
   border-radius: 0;
   box-shadow: none;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .dark .rex-console.wterm {
