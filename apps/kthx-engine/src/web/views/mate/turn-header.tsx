@@ -232,7 +232,7 @@ export function ModelByline({
       title="Model details"
       icon={<Brain aria-hidden="true" className="size-3.5" />}
       description={models.join(' → ')}
-      className="max-w-full gap-2 py-1 text-xs text-muted-foreground hover:bg-primary/10 aria-expanded:bg-primary/10 sm:-ml-9"
+      className="max-w-full gap-2 py-1 pl-2 text-xs text-muted-foreground hover:bg-primary/10 aria-expanded:bg-primary/10 sm:-ml-11"
       trigger={
         <>
           <Octopus
