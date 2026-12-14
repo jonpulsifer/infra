@@ -460,30 +460,66 @@ describe('web admin API', () => {
     const { admin, people, settings } = await mount();
     const operator = people.get('jo')!;
     const save = admin.saveScopedAgent!;
-    const defaults = { researcher: { maxTurns: 4, instructions: 'Read first' } };
+    const defaults = {
+      researcher: { maxTurns: 4, instructions: 'Read first' },
+    };
     await save(operator, 'notes', {
-      displayName: 'Notes', prompt: 'Summarize notes', subagentDefaults: defaults,
+      displayName: 'Notes',
+      prompt: 'Summarize notes',
+      subagentDefaults: defaults,
     });
     expect(settings.get().agentRoster?.entries.notes).toMatchObject({
       capabilities: {
-        grants: { kube: null, github: false, ssh: false, talos: false,
-          kthxSites: false, switchboard: false, vault: false },
+        grants: {
+          kube: null,
+          github: false,
+          ssh: false,
+          talos: false,
+          kthxSites: false,
+          switchboard: false,
+          vault: false,
+        },
         tools: { mcp: [], subagents: 'readonly', worktree: false },
       },
-      definition: { prompt: 'Summarize notes', subagentDefaults: defaults,
-        tools: ['read'], repositories: [], setup: '' },
+      definition: {
+        prompt: 'Summarize notes',
+        subagentDefaults: defaults,
+        tools: ['read', 'subagent_*'],
+        repositories: [],
+        setup: '',
+      },
     });
     await save(operator, 'notes', { prompt: 'Updated notes' });
-    expect(settings.get().agentRoster?.entries.notes?.definition.subagentDefaults).toEqual(defaults);
+    expect(
+      settings.get().agentRoster?.entries.notes?.definition.subagentDefaults,
+    ).toEqual(defaults);
     const persisted = await settings.load(true);
-    expect(persisted.agentRoster?.entries.notes?.definition.prompt).toBe('Updated notes');
-    await expect(save(people.get('kid')!, 'another', {})).rejects.toMatchObject({ status: 403 });
-    await expect(save({ ...operator }, 'another', {})).rejects.toMatchObject({ status: 403 });
-    await expect(save(operator, 'operator', {})).rejects.toMatchObject({ status: 403 });
-    await expect(save(operator, 'investigator', {})).rejects.toMatchObject({ status: 403 });
-    await expect(save(operator, 'notes', { setup: 'echo unsafe' } as never)).rejects.toMatchObject({ status: 400 });
-    await expect(save(operator, 'notes', { repositories: [{ name: 'lab/infra', access: 'read-write' }] } as never)).rejects.toMatchObject({ status: 400 });
-    await expect(save(operator, 'automation-worker', {})).rejects.toMatchObject({ status: 400 });
+    expect(persisted.agentRoster?.entries.notes?.definition.prompt).toBe(
+      'Updated notes',
+    );
+    await expect(save(people.get('kid')!, 'another', {})).rejects.toMatchObject(
+      { status: 403 },
+    );
+    await expect(save({ ...operator }, 'another', {})).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(save(operator, 'operator', {})).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(save(operator, 'investigator', {})).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      save(operator, 'notes', { setup: 'echo unsafe' } as never),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      save(operator, 'notes', {
+        repositories: [{ name: 'lab/infra', access: 'read-write' }],
+      } as never),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(save(operator, 'automation-worker', {})).rejects.toMatchObject(
+      { status: 400 },
+    );
     expect(settings.get().agentRoster?.entries.another).toBeUndefined();
   });
 

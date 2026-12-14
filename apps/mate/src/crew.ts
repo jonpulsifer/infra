@@ -524,6 +524,10 @@ export class Crew {
       wakes,
       recall,
       personName: (person) => channels.web?.people.get(person)?.name,
+      crewAccess: (id) => {
+        const person = channels.web?.people.get(id);
+        return person && admin ? { admin, person, automations } : undefined;
+      },
       personLogin: (person) => channels.web?.people.get(person)?.logins[0],
       kthxSites,
       kthxPublicZone: config.kthxSites?.publicZone ?? 'kthx.dev',
@@ -704,6 +708,7 @@ export class Crew {
             profiles: agents.profiles,
             identityDomain: config.identityDomain,
             threads,
+            isScopedAgent: (id) => admin.isScopedAgent?.(id) ?? false,
             admin: (id) => {
               const person = channels.web?.people.get(id);
               return person && admin.isAdmin(person) ? person : undefined;
