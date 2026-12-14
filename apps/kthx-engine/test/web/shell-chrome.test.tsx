@@ -373,7 +373,7 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     );
   });
 
-  test('keeps favourites ahead of other idle sessions', () => {
+  test('keeps favourites ahead of live and idle sessions', () => {
     const markup = shell(
       '/mate',
       [],
@@ -384,8 +384,8 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
       })),
     );
     expect(markup).toContain('Old archive, Idle · investigator, favourite');
-    expect(markup.indexOf('Deploy triage')).toBeLessThan(
-      markup.indexOf('Old archive'),
+    expect(markup.indexOf('Old archive')).toBeLessThan(
+      markup.indexOf('Deploy triage'),
     );
     expect(markup.indexOf('Old archive')).toBeLessThan(
       markup.indexOf('Quick site widget'),
@@ -612,6 +612,7 @@ test('finds attached pull requests in All sessions and opens Automations through
     pullLinks: [],
     id: 'slack:C123:1234567890.123456',
     title: 'Slack deploy',
+    updatedAt: '2025-02-01T00:00:00Z',
     source: 'slack',
     state: 'running',
     profile: 'operator',
@@ -640,6 +641,13 @@ test('finds attached pull requests in All sessions and opens Automations through
         return Response.json({
           threads: [
             web,
+            {
+              ...web,
+              id: 'starred',
+              title: 'Pinned investigation',
+              pullLinks: [],
+              favourite: true,
+            },
             {
               ...web,
               id: 'archived',
@@ -696,6 +704,12 @@ test('finds attached pull requests in All sessions and opens Automations through
     expect(host.textContent).toContain('Old automation');
     expect(host.textContent).toContain('Slack · operator · Running');
     expect(host.textContent).not.toContain('Archived rollout');
+    const titles = find('Crew sessions')?.textContent ?? '';
+    expect(titles).toContain('Pinned investigation');
+    expect(titles).toContain('Slack deploy');
+    expect(titles.indexOf('Pinned investigation')).toBeLessThan(
+      titles.indexOf('Slack deploy'),
+    );
     const archiveToggle = findNodes(
       host,
       (node) =>
