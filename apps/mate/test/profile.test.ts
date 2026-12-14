@@ -562,11 +562,11 @@ describe('brainProfiles', () => {
       PROFILES,
       'opencode-go/deepseek-v4.1-flash',
     );
-    for (const id of ['operator', 'default']) {
+    for (const id of ['operator']) {
       expect(profiles.get(id)?.model.id).toBe('deepseek-v4.1-flash');
       expect(profiles.get(id)?.thinking).toBe('low');
     }
-    for (const id of ['investigator', 'responder', 'dreamer']) {
+    for (const id of ['default', 'investigator', 'responder', 'dreamer']) {
       expect(profiles.get(id)?.model).toBe(made.model);
       expect(profiles.get(id)?.profile).toBe(PROFILES.get(id));
     }
@@ -603,13 +603,14 @@ describe('brainProfiles', () => {
         {
           operator: { ...defaults, defaultModel: model },
           notes: { ...defaults, defaultModel: model },
+          plain: { ...defaults, defaultModel: null },
         },
         [],
       ),
     );
     expect(resolved().get('operator')?.model.id).toBe('minimax-m3');
     expect(resolved().get('notes')?.model.id).toBe('minimax-m3');
-    expect(resolved().get('default')?.model.id).toBe('deepseek-v4.1-flash');
+    expect(resolved().get('plain')?.model).toBe(made.model);
     registry.loadRoster(
       importAgentRoster({ operator: { ...defaults, defaultModel: null } }, []),
     );

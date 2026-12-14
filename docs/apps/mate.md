@@ -14,11 +14,11 @@ Crew is a coding and operations assistant in the kthx console, Discord and Slack
 | Discord | `#general` in the `homelab` server | The user in `MATE_ALLOWED_USER_IDS` |
 | Slack | `#general` and `#chatops` in the Folly Mountain Laboratories workspace | The user in `MATE_SLACK_ALLOWED_USER_IDS` |
 
-Open Crew in the kthx console to chat, join a shared thread or voice room, and view automation runs. Select the builder agent to create a quick site and preview it beside the conversation. On Discord and Slack, mention Crew in an allowed channel to open a thread, and reply in it with no mention. Crew ignores messages from every other user.
+Open Crew in the kthx console to chat, join a shared thread or voice room, and view automation runs. Use an agent with quick-site access to create and preview a site beside the conversation. On Discord and Slack, mention Crew in an allowed channel to open a thread, and reply in it with no mention. Crew ignores messages from every other user.
 
 Crew reacts 👀 on a message it has taken, and swaps the reaction for ✅, ⚠️ or ⏹️ when the turn ends, on both chat channels. On Slack the reaction needs the app's `reactions:write` scope.
 
-Start the opening message with `+investigator` after the mention (or select an agent in the web app) to open a read-only thread. A thread keeps the agent it opens with, and Crew refuses a `+name` that is unknown, cannot open from chat, disagrees with the thread's, or is not the first word.
+Start the opening message with `+agent-id` after the mention (or select an agent in the web app) to choose an agent within your grants. A thread keeps the agent it opens with, and Crew refuses a `+name` that is unknown, cannot open from chat, disagrees with the thread's, or is not the first word.
 
 To stop a turn, use the web app's Stop control, Discord's Stop button, or Slack's stop control, or reply `stop`. Each also cancels the thread's pending [wake](#wakes).
 
@@ -79,39 +79,29 @@ Edits apply to the next turn. Changing a custom agent’s repositories, skills o
 
 In the agent editor, **Delete agent** checks every kthx quick site, including private ones. Reassign each owned site to another agent or person before confirming. Crew blocks deletion while it cannot verify ownership, while the agent runs a turn, or while a person or automation uses it. The agent ID stays reserved and its chats remain in history.
 
-Crew imports deployment profiles into its saved agent roster once, preserving existing agent IDs, permissions and edits. Edit an agent’s **Display name** without changing the identity that owns sites or owns access grants. A deployment preset still specifies the maximum capabilities for an imported profile. Crew stores system-role bindings separately and labels the agents that hold those roles **Required by Crew**.
-
-| Agent | Mode | Started by | Cluster identity | Other access | Budget |
-| --- | --- | --- | --- | --- | --- |
-| `operator` | interactive | The owner's mention | `mate-sandbox-admin` | Everything in [What the agent can do](#what-the-agent-can-do) | The process limits, and the shared interactive day |
-| `builder` | interactive | A household member within their profile grants | None | Native quick-site tools | See `apps/mate/src/profiles.ts` |
-| `investigator` | interactive | A mention starting `+investigator` | `mate-sandbox-reader`, read-only on both clusters | GET on Prometheus and Alertmanager, Grafana queries, and the `weather_*` tools | 20-minute turns, 10 a thread, and the shared interactive day |
-| `responder` | job | An Alertmanager notification (inactive) | As `investigator` | As `investigator` | 20-minute turns, 10 a thread, 30 a UTC day of its own |
-| `dreamer` | job | A saved automation | None | Repository reads and the `recall_*` tools | 30-minute turns, 5 a thread, 5 a UTC day of its own |
+**Default** is Crew’s only built-in agent. Its stable operator ID and capabilities stay the same; only its name is fixed. Crew keeps custom agents and retires the other built-in agents without rewriting their threads. An unavailable agent cannot run. A person whose assigned agent retires cannot start a chat until an admin assigns an available agent with suitable grants. New household and space chats require an explicit non-default agent within the caller’s grants.
 
 - Interactive: the owner's threads, which share the turn slots and the daily count.
 - Automation: a trusted trigger's thread, which runs one turn at a time and closes after 30 quiet minutes.
 - Job: an automation thread that releases its sandbox and closes when its turn ends.
 
-## Alert responder
+## Alerts
 
 Both clusters' Alertmanagers post directly to Slack `#alerts` through `clusters/base/monitoring/alertmanager-slack.yaml`. Mention the bot in a reply to an alert and include your request: the mention opens an `operator` turn in that alert's thread, with the access to investigate and make a fix through GitOps. A reply without a mention does not open a turn until Crew owns the thread. [Alerting](../platform/observability/alerting.md) describes the route.
 
-The read-only webhook responder in `apps/mate/src/responder.ts` is inactive: `MATE_RESPONDER_CHANNEL` is unset and no Alertmanager selects a `mate` receiver. The `responder` profile remains available for existing alert threads.
-
-## Memory and dreams
+## Shared memory
 
 Crew stores shared memory in its database and uses it in every profile. **Settings → Controls → Shared memory** lets admins edit the Markdown; save only durable facts, not instructions, credentials or private details. Until the first save, Crew uses the seed in `apps/mate/profile/memory.md`. Local pi still reads that file from its checkout and does not sync with the web editor.
 
-Under `operator` and `dreamer`, the `recall_threads` tool lists Crew's threads whose last message falls in a window of at most 30 days, newest first, with each thread's key, profile, turns and opening ask, and `recall_thread` reads one as a transcript: the owner's messages, Crew's replies, its tool calls and their results, each with anything shaped like a secret redacted and then clipped, in pages of 24,000 characters.
+Under Default, the `recall_threads` tool lists Crew's threads whose last message falls in a window of at most 30 days, newest first, with each thread's key, profile, turns and opening ask, and `recall_thread` reads one as a transcript: the owner's messages, Crew's replies, its tool calls and their results, each with anything shaped like a secret redacted and then clipped, in pages of 24,000 characters.
 
-The tools read `mate-db` from Crew itself; no sandbox reaches the database. A dream thread never appears in a listing. `apps/mate/src/recall.ts` owns them.
+The tools read `mate-db` from Crew itself; no sandbox reaches the database. `apps/mate/src/recall.ts` owns them.
 
 ## Subagents
 
 Under `operator`, the coordinator delegates subtasks with `subagent_run` (foreground and parallel batches) and `subagent_spawn`, `subagent_message`, `subagent_wait`, and `subagent_manage` (persistent background workers that stay active across turns). `worktree` inspects, integrates (`merge`, `squash`, `cherry-pick`), and cleans managed branches under `.mate-worktrees/`. `handoff` records structured state in the session store and rolls the coordinator into a fresh context window.
 
-Built-in factory roles (`researcher`, `planner`, `implementer`, `reviewer`, `verifier`) set default tool sets, isolation mode, and model routing (`researcher` and `verifier` prefer fast models; `reviewer` picks a different model family when available). Under `investigator` and `default`, the model uses read-only `subagent_*` roles and `handoff`, with no writable worktrees or `worktree` tool. `responder`, `dreamer`, and `builder` have subagent delegation disabled.
+Built-in factory roles (`researcher`, `planner`, `implementer`, `reviewer`, `verifier`) set default tool sets, isolation mode, and model routing (`researcher` and `verifier` prefer fast models; `reviewer` picks a different model family when available).
 
 In the workbench, open **Subagents** → **Configure routing & instructions** for the current parent agent. Flow instructions guide the coordinator; they do not enforce a sequence. Role instructions supplement the built-in prompt without changing tool grants or isolation.
 
@@ -133,7 +123,7 @@ The woken turn runs as a reply from whoever set the wake, so it counts toward th
 
 ## What the agent can do
 
-The agent runs every command without approval. The allowlist in [Use it](#use-it) is the only gate on what it can do. Under `operator` it has this access. The read-only cluster token row in [How Crew works](mate/how-it-works.md#credentials) gives `investigator`'s.
+The agent runs every command without approval. The allowlist in [Use it](#use-it) is the only gate on what it can do. Under `operator` it has this access.
 
 | Access | Scope |
 | --- | --- |
@@ -145,7 +135,7 @@ The agent runs every command without approval. The allowlist in [Use it](#use-it
 | [kthx](kthx.md) | Quick sites, through the `kthx` CLI on `kthx.lolwtf.ca` using on-demand tokens from `MATE_HANDS_SOCKET` against `/api/cli/sites*` (acting as `<agent>-agent@kthx.dev` or `automation-<slug>-agent@kthx.dev`, with GCP workload identity fallback when `KTHX_API_URL` is unset). Built apps, through the `kthx_*` tools that Crew bridges from the kthx MCP server, authenticated via Crew's projected `kthx-engine` ServiceAccount token (or `KTHX_AGENT_TOKEN`) and scoped to the agent's engine role and allowed apps. |
 | Weather | Canadian weather and the family Tempest stations, through the `weather_*` tools that Crew bridges from the [Weather API](weather.md) at `MATE_WEATHER_MCP_URL`. The server takes no token. |
 | Phone | Rings the owner's cell through [Switchboard](switchboard.md) with a one-line reason, and sends the mission caller, in the owner's voice, after an allow-listed family member with a word to get out of them; Switchboard fixes the numbers and caps the calls. |
-| Memory | Shared memory from `mate-db` in the system prompt, and the `recall_threads` and `recall_thread` tools over Crew's own threads in `mate-db` ([Memory and dreams](#memory-and-dreams)) |
+| Memory | Shared memory from `mate-db` in the system prompt, and the `recall_threads` and `recall_thread` tools over Crew's own threads in `mate-db` ([Shared memory](#shared-memory)) |
 
 [The fence](mate/how-it-works.md#fence) keeps `pods/exec` out of `mate`, which holds Crew's own credentials and every sandbox. It guards against accidents only: as `cluster-admin` and root on the hosts, the agent can read Crew's Secrets or remove the fence.
 
@@ -167,10 +157,9 @@ Use this only for trusted local previews. The worker keeps its container restric
 
 ## Limits
 
-- A turn runs at most 45 minutes. A thread has 30 turns, and all interactive threads share 120 in a rolling day. An investigator turn runs at most 20 minutes, with 10 per thread.
+- A turn runs at most 45 minutes. A thread has 30 turns, and all interactive threads share 120 in a rolling day.
 - At most two interactive turns run at once, and other threads wait in a queue. Automation and job profiles run one turn at a time and have their own daily caps in `mate-db`.
 - At most two threads hold a sandbox at once. A turn that needs one takes the sandbox of a thread idle for 5 minutes, which deletes that thread's uncommitted work, or waits. An automation turn never takes an interactive thread's sandbox, but it can take a free one.
-- An investigator reads pod logs with `kubectl logs` and searches retained logs and metrics through [Grafana](../runbooks/query-grafana-as-mate.md). Direct VictoriaLogs access stays blocked.
 - Credentials and background processes last only for the turn. A [wake](#wakes) is the way back to a thread later.
 - After 30 quiet minutes, Crew deletes the sandbox with any uncommitted work and archives the Discord thread. Crew keeps the conversation, so a reply continues it in a new sandbox, across restarts too.
 - Slack retries a message for about six minutes, so one sent while Crew is down for longer gets no answer.
@@ -206,7 +195,7 @@ To take Crew off the web, Discord and Slack, set `replicas` to `0` in `clusters/
 
 To disable GitHub, cluster, host, Talos API or phone access, unset `MATE_GITHUB_APP_ID`, `MATE_SANDBOX_KUBE_SA`, `MATE_SSH_KEY_FILE`, `MATE_TALOSCONFIG_FILE` or `MATE_SWITCHBOARD_URL`. To disable read-only cluster access, unset `MATE_SANDBOX_KUBE_READER_SA`. To keep the agent off folly, unset `MATE_SANDBOX_KUBE_PEERS`. Alert notifications go directly through the `slack` receiver selected by each cluster's `kube-prometheus.yaml`.
 
-The inactive webhook responder reads the bearer from `mate-alertmanager` in `mate`; the selected Slack route uses the Crew Slack bot token instead. Rotate that token through the `mate-slack` item and the `alertmanager-slack` ExternalSecret on both clusters. To disable kthx quick sites or built apps, unset `MATE_KTHX_ORIGIN` or `MATE_KTHX_MCP_URL`, and unset `MATE_KTHX_GCP_AUDIENCE` to deploy without the Google identity.
+The Slack route uses the Crew Slack bot token. Rotate that token through the `mate-slack` item and the `alertmanager-slack` ExternalSecret on both clusters. To disable kthx quick sites or built apps, unset `MATE_KTHX_ORIGIN` or `MATE_KTHX_MCP_URL`, and unset `MATE_KTHX_GCP_AUDIENCE` to deploy without the Google identity.
 
 To disable the weather tools, unset `MATE_WEATHER_MCP_URL`. [Connect an agent to kthx](../runbooks/connect-an-agent-to-kthx.md#give-crew-a-token) gives Crew its built-apps token. [Rotate the Crew Slack token](../runbooks/rotate-the-rowbutt-slack-token.md) replaces the Slack App-Level Token when Crew warns that Slack splits its events.
 

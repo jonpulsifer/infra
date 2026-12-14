@@ -458,11 +458,16 @@ describe('web admin API', () => {
       definition: { prompt: 'Keep this prompt', tools: ['read'] },
     });
     expect(imported?.entries.investigator).toBeUndefined();
-    expect(imported?.retired).toEqual(['investigator']);
-    expect(imported?.roles).toMatchObject({
-      sharedChat: 'builder',
-      alertResponse: 'responder',
-    });
+    expect(imported?.retired).toEqual(
+      expect.arrayContaining([
+        'investigator',
+        'builder',
+        'default',
+        'responder',
+        'dreamer',
+      ]),
+    );
+    expect(imported?.roles).toEqual({ operator: 'operator' });
     const definition = imported?.entries.operator?.definition;
     if (!definition) throw new Error('operator was not imported');
     const path = '/api/admin/agents/operator';
@@ -488,7 +493,7 @@ describe('web admin API', () => {
         expect.objectContaining({
           id: 'operator',
           identityEmail: 'operator-agent@kthx.dev',
-          definition: expect.objectContaining({ displayName: 'Lab operator' }),
+          definition: expect.objectContaining({ displayName: 'Default' }),
         }),
       ]),
     });
@@ -496,7 +501,7 @@ describe('web admin API', () => {
     const reloaded = await settings.load(true);
     expect(reloaded.agentRoster?.entries.operator).toMatchObject({
       capabilities: { grants: { kube: 'admin' } },
-      definition: { displayName: 'Lab operator', prompt: 'Keep this prompt' },
+      definition: { displayName: 'Default', prompt: 'Keep this prompt' },
     });
     expect(reloaded.agentRoster?.entries.investigator).toBeUndefined();
   });
@@ -515,9 +520,9 @@ describe('web admin API', () => {
     const legacy = {
       entries: {
         ...Object.fromEntries(
-          Object.entries(previous.entries).map(([id, { definition }]) => [
+          [...PROFILES.keys()].map((id) => [
             id,
-            { preset: id, definition },
+            { preset: id, definition: previous.entries.operator!.definition },
           ]),
         ),
         'lab-operator': { preset: 'operator', definition: overrides },
@@ -530,7 +535,13 @@ describe('web admin API', () => {
           },
         },
       },
-      roles: { ...previous.roles, operator: 'lab-operator' },
+      roles: {
+        operator: 'lab-operator',
+        household: 'default',
+        sharedChat: 'builder',
+        alertResponse: 'responder',
+        memory: 'dreamer',
+      },
       retired: ['old-agent'],
     };
     const legacyJson = JSON.stringify(legacy);
@@ -541,9 +552,12 @@ describe('web admin API', () => {
     const { call, settings, settingsStore } = await mount();
     expect((await call('/api/admin/agents')).status).toBe(403);
     const roster = settings.get().agentRoster!;
-    expect(roster.roles).toEqual(legacy.roles);
-    expect(roster.retired).toEqual(legacy.retired);
-    expect(roster.entries['lab-operator']?.definition).toEqual(overrides);
+    expect(roster.roles).toEqual({ operator: 'lab-operator' });
+    expect(roster.retired).toInclude('old-agent');
+    expect(roster.entries['lab-operator']?.definition).toEqual({
+      ...overrides,
+      displayName: 'Default',
+    });
     expect(roster.entries['lab-operator']?.capabilities).toEqual(
       previous.entries.operator?.capabilities,
     );
@@ -557,7 +571,11 @@ describe('web admin API', () => {
         ...roster.entries,
         'lab-operator': {
           ...roster.entries['lab-operator']!,
-          definition: { ...overrides, displayName: 'Edited after migration' },
+          definition: {
+            ...overrides,
+            displayName: 'Default',
+            prompt: 'Edited after migration',
+          },
         },
       },
     };
@@ -689,7 +707,7 @@ describe('web admin API', () => {
     });
     expect(revoked).toEqual([subject]);
     expect(await settingsStore.readAll()).toMatchObject({
-      agentRoster: { retired: ['notes'] },
+      agentRoster: { retired: expect.arrayContaining(['notes']) },
     });
     expect((await call(path, { method: 'PUT', body: definition })).status).toBe(
       400,
@@ -1142,7 +1160,7 @@ describe('web admin API', () => {
     const input = {
       title: 'Weekly summary',
       prompt: 'Summarize notes.',
-      profile: 'dreamer',
+      profile: 'operator',
       model: FALLBACK,
       enabled: true,
       schedule: { time: '09:00', timezone: 'America/Halifax', weekday: 1 },

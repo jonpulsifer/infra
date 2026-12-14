@@ -6,9 +6,11 @@ import {
   AgentDefinitionsSchema,
   type AgentRoster,
   AgentRosterSchema,
+  AgentRosterV2Schema,
   importAgentRoster,
   LegacyAgentRosterSchema,
   migrateAgentRoster,
+  migrateAgentRosterV2,
 } from './agents.ts';
 import { type Clock, systemClock } from './clock.ts';
 import type { PrincipalLimitOverride, ProfileLimitOverride } from './limits.ts';
@@ -117,7 +119,7 @@ export const EditableSettingsSchema = z.strictObject({
 
 export type EditableSettings = z.infer<typeof EditableSettingsSchema>;
 
-const ROSTER_KEY = 'agentRosterV2';
+const ROSTER_KEY = 'agentRosterV3';
 export interface SettingsStore {
   initializeAgentRoster(bootstrap: () => AgentRoster): Promise<AgentRoster>;
   readAll(): Promise<Partial<CrewSettings>>;
@@ -172,13 +174,19 @@ export class PostgresSettingsStore implements SettingsStore {
     const [existing] = await this
       .sql`SELECT value FROM mate_settings WHERE key = ${ROSTER_KEY}`;
     if (existing) return AgentRosterSchema.parse(JSON.parse(existing.value));
-    const [legacy] = await this
-      .sql`SELECT value FROM mate_settings WHERE key = 'agentRoster'`;
-    const roster = legacy
-      ? migrateAgentRoster(
-          LegacyAgentRosterSchema.parse(JSON.parse(legacy.value)),
-        )
-      : bootstrap();
+    const [v2] = await this
+      .sql`SELECT value FROM mate_settings WHERE key = 'agentRosterV2'`;
+    const [legacy] = v2
+      ? []
+      : await this
+          .sql`SELECT value FROM mate_settings WHERE key = 'agentRoster'`;
+    const roster = v2
+      ? migrateAgentRosterV2(AgentRosterV2Schema.parse(JSON.parse(v2.value)))
+      : legacy
+        ? migrateAgentRoster(
+            LegacyAgentRosterSchema.parse(JSON.parse(legacy.value)),
+          )
+        : bootstrap();
     await this.sql`
       INSERT INTO mate_settings (key, value, updated_at)
       VALUES (${ROSTER_KEY}, ${JSON.stringify(roster)}, ${this.clock.now()})

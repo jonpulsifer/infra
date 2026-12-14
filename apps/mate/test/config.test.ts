@@ -813,16 +813,7 @@ describe('config from the environment', () => {
   });
 });
 
-describe('the alert responder', () => {
-  const slack = {
-    ...minimal,
-    MATE_SLACK_BOT_TOKEN: 'xoxb',
-    MATE_SLACK_APP_TOKEN: 'xapp',
-    MATE_SLACK_TEAM_ID: 'TAR78LS82',
-    MATE_SLACK_ALLOWED_USER_IDS: 'UAR78LSKC',
-    MATE_SLACK_ALLOWED_CHANNEL_IDS: 'C062BS4GADR',
-  };
-
+describe('web and optional services', () => {
   test('leaves the web channel off without a people file, and reads its trusted peers as a list', () => {
     const off = readConfig(minimal);
     expect(off.web).toEqual({
@@ -841,25 +832,6 @@ describe('the alert responder', () => {
       peopleFile: '/var/run/mate/people/people.json',
       trustedProxies: ['10.101.0.0/20', '127.0.0.1'],
     });
-  });
-
-  test('is opt-in to an allowed Slack channel, with the webhook bearer in a file', () => {
-    const off = readConfig(minimal);
-    expect(off.responderChannel).toBeNull();
-    expect(off.alertmanagerTokenFile).toBe('/var/run/mate/alertmanager/token');
-    const on = readConfig({
-      ...slack,
-      MATE_RESPONDER_CHANNEL: 'C062BS4GADR',
-      MATE_ALERTMANAGER_TOKEN_FILE: ' /run/token ',
-    });
-    expect(on.responderChannel).toBe('C062BS4GADR');
-    expect(on.alertmanagerTokenFile).toBe('/run/token');
-    expect(() =>
-      readConfig({ ...slack, MATE_RESPONDER_CHANNEL: 'COTHER' }),
-    ).toThrow('MATE_RESPONDER_CHANNEL must be an allowed Slack channel');
-    expect(() =>
-      readConfig({ ...minimal, MATE_RESPONDER_CHANNEL: 'C062BS4GADR' }),
-    ).toThrow('allowed Slack channel');
   });
 
   test('leetify is optional and validates MATE_LEETIFY_API as https when enabled', () => {

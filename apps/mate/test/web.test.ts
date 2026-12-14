@@ -502,13 +502,8 @@ describe('GET /api/me', () => {
         admin: true,
       },
       canManageAgents: true,
-      profiles: ['operator', 'investigator', 'default', 'builder'],
-      profileNames: {
-        operator: 'Operator',
-        investigator: 'Investigator',
-        default: 'Household Assistant',
-        builder: 'Site Builder',
-      },
+      profiles: ['operator'],
+      profileNames: { operator: 'Default' },
       models: [],
       modelEfforts: {},
       defaultModel: null,
@@ -519,7 +514,7 @@ describe('GET /api/me', () => {
     const kid = await (await r.call('/api/me', { login: KID })).json();
     expect(kid).toMatchObject({
       person: { id: 'kid', profile: 'investigator', voice: false },
-      profiles: ['investigator', 'default'],
+      profiles: [],
       turnsToday: 0,
       fallback: true,
     });
@@ -659,6 +654,30 @@ describe('threads', () => {
     });
     expect(bad.status).toBe(400);
     expect(r.brain.prompts).toEqual(['hello']);
+  });
+
+  test('removed household and shared-chat defaults never select the operator', async () => {
+    const r = await rig({ agents: new AgentRegistry([], null) });
+    expect(
+      (
+        await r.call('/api/threads', {
+          login: KID,
+          body: { text: 'start a chat' },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await r.call('/api/threads', {
+          body: { text: 'start a chat', visibility: 'household' },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await r.call('/api/threads', { body: { text: 'private chat' } })).status,
+    ).toBe(201);
+    await settle();
+    expect(r.brain.prompts).toEqual(['private chat']);
   });
 
   test('a new thread queues its first message as a turn, and stores the answer', async () => {
@@ -1933,6 +1952,7 @@ describe('the web listener', () => {
       log,
       metrics: new RecordingInstruments(),
     }).open({
+      profiles: PROFILES,
       threads,
       rows,
       messages: new MemoryWebStore(clock),

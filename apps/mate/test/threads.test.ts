@@ -963,15 +963,17 @@ describe('profiles in chat', () => {
     expect(brain.prompts).toEqual([]);
   });
 
-  test('a restore closes a row naming an undeclared profile, and logs it once', async () => {
+  test('a restore leaves the row and history of a retired agent intact', async () => {
     const { threads, store } = build();
     await store.open(ref('thread-g'), 'ghost');
-    await threads.rehydrate();
     await threads.rehydrate();
     await settle();
     const said = 'a thread names a profile this Crew does not declare';
     expect(log.of(said)).toHaveLength(1);
-    expect((await store.get(key('thread-g')))?.state).toBe('closed');
+    expect((await store.get(key('thread-g')))?.state).toBe('open');
+    expect(
+      await threads.wake({ ref: ref('thread-g'), asker: OWNER, text: 'wake' }),
+    ).toBe(false);
     expect(threads.stateOf(key('thread-g'))).toBeUndefined();
   });
 });

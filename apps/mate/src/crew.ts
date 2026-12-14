@@ -39,12 +39,6 @@ import { WEB_ME } from './people.ts';
 import { brainProfiles, loadMemorySeed, loadPromptSource } from './profile.ts';
 import { validateProfiles } from './profiles.ts';
 import { PostgresRecallSource } from './recall.ts';
-import {
-  fileToken,
-  PostgresResponderLedger,
-  RESPONDER_PATH,
-  Responder,
-} from './responder.ts';
 import { fileImage } from './sandbox-image.ts';
 import { DEFAULT_SHAPE, runtimesFor, usableShape } from './sandbox-shape.ts';
 import {
@@ -170,7 +164,6 @@ interface Running {
   slack: SlackSide | null;
   web: WebListener | null;
   automations: Automations | null;
-  responder: Responder | null;
   wakes: Wakes;
   settings: RuntimeSettings;
   timers: (() => void)[];
@@ -368,7 +361,7 @@ export class Crew {
         sandbox.turnTimeoutMs,
         changed,
         brainConfig.chatModel,
-        [agents.agentFor('operator'), agents.agentFor('household')],
+        [agents.agentFor('operator')],
       )) {
         profiles.set(id, profile);
       }
@@ -482,7 +475,7 @@ export class Crew {
     const recall = db.sql
       ? new PostgresRecallSource(db.sql, () => ({
           defaultProfile: agents.agentFor('operator'),
-          exclude: [agents.agentFor('memory')],
+          exclude: [],
         }))
       : null;
     const { channels } = this.edges;
@@ -657,7 +650,6 @@ export class Crew {
               ...defaultTitleModels,
             ]),
           ];
-    const slackOwner = [...(config.slack?.allowedUserIds ?? [])][0] ?? '';
     const automationStore = db.sql
       ? new PostgresAutomationStore(db.sql, config.identityDomain)
       : null;
@@ -749,8 +741,6 @@ export class Crew {
         threads,
         profiles: agents.profiles,
         operatorAgent: () => agents.agentFor('operator'),
-        sharedChatAgent: () => agents.agentFor('sharedChat'),
-        memoryAgent: () => agents.agentFor('memory'),
         rows: threadStore,
         ...(instructions ? { instructions } : {}),
         ...(admin ? { admin } : {}),
@@ -832,6 +822,9 @@ export class Crew {
               if (!person) {
                 throw new Error('the caller has no linked web account');
               }
+              if (agents.profiles.get(person.profile)?.mode !== 'interactive') {
+                throw new Error('your assigned chat agent is unavailable');
+              }
               const id = crypto.randomUUID();
               const ref = webRef(id);
               await threadStore.create(ref, person.profile, person.id);
@@ -905,34 +898,6 @@ export class Crew {
       if (ready && !this.stopping) wakes.start();
     });
     chatgpt?.keeper.start(db.ready);
-    const { responderChannel, alertmanagerTokenFile } = config;
-    const responder =
-      responderChannel && slack && db.sql
-        ? new Responder({
-            ledger: new PostgresResponderLedger(db.sql),
-            slack: slack.api,
-            threads,
-            channel: responderChannel,
-            profile: () => agents.agentFor('alertResponse'),
-            owner: slackOwner,
-            token: fileToken(alertmanagerTokenFile, log),
-            log,
-            clock,
-          })
-        : null;
-    if (responder) {
-      this.edges.routes?.set(RESPONDER_PATH, (request) =>
-        responder.fetch(request),
-      );
-    } else if (responderChannel) {
-      log.warn('alert responder disabled: Slack or database unavailable');
-      this.edges.routes?.set(RESPONDER_PATH, () =>
-        Response.json(
-          { error: 'alert responder unavailable' },
-          { status: 503 },
-        ),
-      );
-    }
     if (slack) await slack.listener.start(threads);
     const webUp = web
       ? await web.start(threads).then(
@@ -960,7 +925,6 @@ export class Crew {
       slack,
       web: webUp,
       automations,
-      responder,
       wakes,
       settings,
       timers: [],
@@ -1036,22 +1000,12 @@ export class Crew {
     const running = await this.starting?.catch(() => null);
     if (!running) return;
     const { log, database, channels, tuning } = this.edges;
-    const {
-      threads,
-      executor,
-      chatgpt,
-      slack,
-      web,
-      automations,
-      responder,
-      wakes,
-      mcp,
-    } = running;
+    const { threads, executor, chatgpt, slack, web, automations, wakes, mcp } =
+      running;
     slack?.listener.stop();
     web?.stop();
     channels.discord.stop();
     automations?.stop();
-    responder?.stop();
     wakes.stop();
     for (const cancel of running.timers) cancel();
     await threads

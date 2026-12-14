@@ -2,13 +2,16 @@ import { afterEach, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
+import type { SQL } from 'bun';
 import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
-import type { RepositoryAccess } from '../src/agents.ts';
 import {
+  type AgentDefinition,
   AgentDefinitionSchema,
   AgentRegistry,
-  AgentRosterSchema,
+  AgentRosterV2Schema,
+  agentEntry,
   importAgentRoster,
+  type RepositoryAccess,
 } from '../src/agents.ts';
 import {
   Credentials,
@@ -18,6 +21,7 @@ import type { ExecutorClient } from '../src/executor.ts';
 import { grantsWithin, lists } from '../src/profiles.ts';
 import { WORKSPACE_LABEL } from '../src/sandbox-shape.ts';
 import { sandboxNameFor } from '../src/sandboxes.ts';
+import { PostgresSettingsStore } from '../src/settings.ts';
 import {
   begin,
   cleanUp,
@@ -69,7 +73,7 @@ test('saved agents compose capabilities without changing existing grants', () =>
   expect(notes.grants.vault).toBe(false);
   expect(
     agents.validate('investigator', { ...empty, tools: ['kthx_*'] }),
-  ).toMatch(/not available/);
+  ).toMatch(/retired/);
   expect(agents.validate('operator', { ...empty, setup: 'exit 0' })).toMatch(
     /deployment workspace/,
   );
@@ -85,37 +89,110 @@ test('saved agents compose capabilities without changing existing grants', () =>
   ).toBe(false);
 });
 
-test('persisted role bindings cannot grant more authority or cross lanes', () => {
-  const roster = importAgentRoster({}, []);
-  for (const [role, candidate] of [
-    ['household', 'operator'],
-    ['sharedChat', 'operator'],
-    ['sharedChat', 'investigator'],
-    ['alertResponse', 'operator'],
-    ['memory', 'responder'],
-    ['operator', 'dreamer'],
-  ]) {
-    expect(
-      AgentRosterSchema.safeParse({
-        ...roster,
-        roles: { ...roster.roles, [role!]: candidate },
-      }).success,
-    ).toBe(false);
-  }
-  expect(
-    AgentRosterSchema.safeParse({ ...roster, retired: ['builder'] }).success,
-  ).toBe(false);
-  const alias = {
-    ...roster,
-    entries: { ...roster.entries, 'sites-only': roster.entries.builder! },
-    roles: { ...roster.roles, sharedChat: 'sites-only' },
-  };
+test('fresh bootstrap exposes only Default and saved custom agents', () => {
   const registry = new AgentRegistry([], null);
-  registry.loadRoster(AgentRosterSchema.parse(alias));
-  expect(registry.agentFor('sharedChat')).toBe('sites-only');
-  expect(registry.profiles.get('sites-only')?.grants).toEqual(
-    PROFILES.get('builder')?.grants,
+  registry.loadRoster(importAgentRoster({ notes: empty }, []));
+  expect([...registry.profiles.keys()]).toEqual(['operator', 'notes']);
+  expect(registry.profiles.get('operator')?.displayName).toBe('Default');
+  expect(registry.validate('builder', empty)).toMatch(/retired/);
+});
+
+test('V2 migration preserves custom IDs, stable operator bindings and grants', async () => {
+  const entries = Object.fromEntries(
+    [...PROFILES].map(([id, profile]) => [
+      id,
+      {
+        capabilities: {
+          mode: profile.mode,
+          ownerSections: profile.ownerSections,
+          model: profile.model,
+          tools: profile.tools,
+          grants: profile.grants,
+          sandbox: profile.sandbox,
+          budget: profile.budget,
+          workspace: 'deployment',
+          preamble: 'infrastructure',
+          overrides: 'none',
+          defaultGithubAccess: null,
+        },
+        definition: empty,
+      },
+    ]),
   );
+  const saved: AgentDefinition = {
+    ...empty,
+    displayName: 'Saved operator',
+    prompt: 'Keep me',
+  };
+  const v2 = AgentRosterV2Schema.parse({
+    entries: {
+      ...entries,
+      investigator: agentEntry(empty),
+      'defaults-only': entries.default,
+      'lab-operator': { ...entries.operator, definition: saved },
+    },
+    roles: {
+      operator: 'lab-operator',
+      household: 'defaults-only',
+      sharedChat: 'builder',
+      alertResponse: 'responder',
+      memory: 'dreamer',
+    },
+    retired: ['old'],
+  });
+  const original = JSON.stringify(v2);
+  const values = new Map([['agentRosterV2', original]]);
+  const sql = (async (
+    [query, ...rest]: TemplateStringsArray,
+    key?: string,
+    value?: string,
+  ) => {
+    if (query?.includes('INSERT')) {
+      if (
+        key &&
+        value &&
+        (!values.has(key) || [query, ...rest].join('').includes('EXCLUDED'))
+      )
+        values.set(key, value);
+      return [];
+    }
+    if (key) return values.has(key) ? [{ value: values.get(key) }] : [];
+    return [...values].map(([key, value]) => ({ key, value }));
+  }) as unknown as SQL;
+  const bootstrap = () => {
+    throw new Error('V2 must take precedence');
+  };
+  const store = new PostgresSettingsStore(sql);
+  const migrated = await store.initializeAgentRoster(bootstrap);
+  expect(migrated.roles).toEqual({ operator: 'lab-operator' });
+  expect(migrated.entries).toEqual({
+    investigator: v2.entries.investigator!,
+    'lab-operator': {
+      capabilities: v2.entries['lab-operator']!.capabilities,
+      definition: { ...saved, displayName: 'Default' },
+    },
+  });
+  expect([...migrated.retired].sort()).toEqual([
+    'builder',
+    'default',
+    'defaults-only',
+    'dreamer',
+    'old',
+    'operator',
+    'responder',
+  ]);
+  expect(values.get('agentRosterV2')).toBe(original);
+  const edited = {
+    ...migrated,
+    entries: {
+      ...migrated.entries,
+      investigator: agentEntry({ ...empty, prompt: 'Later edit' }),
+    },
+  };
+  await store.write('agentRoster', edited);
+  const restarted = new PostgresSettingsStore(sql);
+  expect(await restarted.initializeAgentRoster(bootstrap)).toEqual(edited);
+  expect((await restarted.readAll()).agentRoster).toEqual(edited);
 });
 
 test('retired agents stay retired when definitions load after a restart', () => {
@@ -368,10 +445,6 @@ test('custom agents can enable subagent and handoff tools and enforce worktree c
           ...empty,
           tools: ['read', 'bash', 'handoff'],
         },
-        investigator: {
-          ...empty,
-          tools: ['read', 'bash', 'subagent_*', 'handoff'],
-        },
         broken: {
           ...empty,
           tools: ['read', 'write', 'worktree'],
@@ -382,7 +455,6 @@ test('custom agents can enable subagent and handoff tools and enforce worktree c
   );
   const orchestrator = agents.profiles.get('orchestrator')!;
   const plain = agents.profiles.get('plain')!;
-  const ro = agents.profiles.get('investigator')!;
   const broken = agents.profiles.get('broken')!;
   expect(orchestrator.tools.subagents).toBe('full');
   expect(orchestrator.tools.worktree).toBe(true);
@@ -394,14 +466,10 @@ test('custom agents can enable subagent and handoff tools and enforce worktree c
   expect(plain.tools.worktree).toBe(false);
   expect(plain.tools.handoff).toBe(true);
 
-  expect(ro.tools.subagents).toBe('readonly');
-  expect(ro.tools.worktree).toBe(false);
-  expect(ro.tools.handoff).toBe(true);
-
   expect(lists(broken, 'worktree')).toBe(false);
   expect(
     agents.validate('investigator', { ...empty, tools: ['read', 'worktree'] }),
-  ).toMatch(/not available/);
+  ).toMatch(/retired/);
 });
 
 test('role defaults compile only for the configured parent and validate available models', () => {
