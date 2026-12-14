@@ -29,6 +29,7 @@ import {
 } from '@earendil-works/pi-ai/utils/transcript';
 import { MemoryStorage } from '@earendil-works/pi-durable';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { PiBrain, type SessionSource } from '../src/brain.ts';
 import type {
   BrainProfile,
@@ -37,7 +38,7 @@ import type {
 } from '../src/brain-inputs.ts';
 import type { ThreadRef } from '../src/channel.ts';
 import type { PersonalInstructions } from '../src/instructions.ts';
-import { PROFILES, type Profile } from '../src/profiles.ts';
+import type { Profile } from '../src/profiles.ts';
 import type { PromptSink, Update } from '../src/sandbox.ts';
 import type { SubagentStreamView } from '../src/session-stream.ts';
 import { MemoryThreadStore } from '../src/store.ts';

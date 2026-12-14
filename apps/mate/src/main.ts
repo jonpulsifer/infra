@@ -22,7 +22,6 @@ import { discoverKube } from './kube.ts';
 import { jsonLog as log, plain } from './log.ts';
 import { getInstruments, lazyInstruments } from './metrics.ts';
 import { type People, readPeople } from './people.ts';
-import { PROFILES, validateProfiles } from './profiles.ts';
 import { RESPONDER_PATH } from './responder.ts';
 import { memorySessionStore, postgresSessionStore } from './session.ts';
 import {
@@ -70,7 +69,6 @@ function exitOnConfigError(error: unknown): void {
 function loadConfig() {
   try {
     const config = readConfig(process.env);
-    validateProfiles(PROFILES, { turnTimeoutMs: config.sandbox.turnTimeoutMs });
     return { config, people: loadPeople(config.web) };
   } catch (error) {
     exitOnConfigError(error);
@@ -89,7 +87,7 @@ function loadPeople(web: WebConfig): People | null {
     );
     return null;
   }
-  return readPeople(web.peopleFile, PROFILES);
+  return readPeople(web.peopleFile);
 }
 
 const { config, people } = loadConfig();

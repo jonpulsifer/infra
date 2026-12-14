@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { type ThreadRef, threadKey } from '../src/channel.ts';
 import type { SandboxConfig } from '../src/config.ts';
 import { Kube } from '../src/kube.ts';
@@ -764,6 +765,7 @@ describe('workerTemplate PVC policy and KubeExecutor two-tier lifecycle', () => 
 
     const exec = new KubeExecutor(
       {
+        profiles: PROFILES,
         kube: new Kube(fake.config()),
         config,
         image: async () => SANDBOX_IMAGE,
@@ -918,6 +920,7 @@ describe('workerTemplate PVC policy and KubeExecutor two-tier lifecycle', () => 
 
     const exec = new KubeExecutor(
       {
+        profiles: PROFILES,
         kube: new Kube(fake.config()),
         config: {
           ...SANDBOX_CONFIG,
@@ -1017,6 +1020,7 @@ describe('workerTemplate PVC policy and KubeExecutor two-tier lifecycle', () => 
 
     const exec = new KubeExecutor(
       {
+        profiles: PROFILES,
         kube: new Kube(fake.config()),
         config: {
           ...SANDBOX_CONFIG,
@@ -1073,6 +1077,7 @@ describe('workerTemplate PVC policy and KubeExecutor two-tier lifecycle', () => 
 
     const exec = new KubeExecutor(
       {
+        profiles: PROFILES,
         kube: new Kube(fake.config()),
         config: {
           ...SANDBOX_CONFIG,

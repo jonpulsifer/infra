@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { type Channel, type Inbound, threadKey } from '../src/channel.ts';
 import {
   RESUMING,
@@ -92,6 +93,7 @@ function build(
   const brain = opts.brain ?? new StubBrain({ clock, script: opts.script });
   const store = opts.store ?? new MemoryThreadStore(clock);
   const threads = new Threads({
+    profiles: PROFILES,
     channels: opts.channels ?? [channel],
     brain,
     store,

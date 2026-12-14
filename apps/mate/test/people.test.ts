@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { ConfigError } from '../src/config.ts';
 import {
   isAdmin,
@@ -9,6 +10,8 @@ import {
   profilesFor,
   readPeople,
 } from '../src/people.ts';
+
+const parseTestPeople = (raw: unknown) => parsePeople(raw, PROFILES);
 
 const jo = {
   id: 'jo',
@@ -28,14 +31,14 @@ const kid = {
 };
 
 function refused(raw: unknown, message: string): void {
-  const run = () => parsePeople(raw);
+  const run = () => parseTestPeople(raw);
   expect(run).toThrow(ConfigError);
   expect(run).toThrow(message);
 }
 
 describe('the people registry', () => {
   test('finds a person by any of their logins, trimmed and in any case', () => {
-    const people = parsePeople({ people: [jo, kid] });
+    const people = parseTestPeople({ people: [jo, kid] });
     expect(people.signedIn('  jo@example.COM ')?.id).toBe('jo');
     expect(people.signedIn('kid@github')?.id).toBe('kid');
     expect(people.signedIn('stranger@example.com')).toBeUndefined();
@@ -66,7 +69,7 @@ describe('the people registry', () => {
   });
 
   test('requires distinct, well-formed platform identities for archive ownership', () => {
-    const people = parsePeople({
+    const people = parseTestPeople({
       people: [
         { ...jo, discordId: '308072071949320204', slackId: 'UAR78LSKC' },
       ],
@@ -99,7 +102,7 @@ describe('the people registry', () => {
 
   test('refuses a malformed entry without echoing a login', () => {
     const run = () =>
-      parsePeople({ people: [{ ...jo, logins: ['not a login'] }] });
+      parseTestPeople({ people: [{ ...jo, logins: ['not a login'] }] });
     expect(run).toThrow('people.0.logins.0');
     expect(run).not.toThrow('not a login');
     refused({ people: [{ ...jo, extra: true }] }, 'people.0');
@@ -110,14 +113,14 @@ describe('the people registry', () => {
   });
 
   test('offers a person their own profile first, then the narrower ones', () => {
-    const people = parsePeople({ people: [jo, kid] });
-    expect(profilesFor(people.get('jo') ?? jo)).toEqual([
+    const people = parseTestPeople({ people: [jo, kid] });
+    expect(profilesFor(people.get('jo') ?? jo, PROFILES)).toEqual([
       'operator',
       'investigator',
       'default',
       'builder',
     ]);
-    expect(profilesFor(people.get('kid') ?? kid)).toEqual([
+    expect(profilesFor(people.get('kid') ?? kid, PROFILES)).toEqual([
       'investigator',
       'default',
     ]);
@@ -132,14 +135,14 @@ describe('the people registry', () => {
       voiceId: null,
       dailyTurns: 100,
     };
-    const explicit = parsePeople({
+    const explicit = parseTestPeople({
       people: [{ ...jo, admin: true }, secondOp, kid],
     });
     expect(isAdmin(explicit.get('jo') ?? jo, explicit)).toBe(true);
     expect(isAdmin(explicit.get('alex') ?? secondOp, explicit)).toBe(false);
     expect(isAdmin(explicit.get('kid') ?? kid, explicit)).toBe(false);
 
-    const withOwnerIds = parsePeople({
+    const withOwnerIds = parseTestPeople({
       people: [{ ...jo, discordId: '308072071949320204' }, secondOp, kid],
     });
     const owners = { discord: new Set(['308072071949320204']) };
@@ -150,7 +153,7 @@ describe('the people registry', () => {
       isAdmin(withOwnerIds.get('alex') ?? secondOp, withOwnerIds, owners),
     ).toBe(false);
 
-    const noExplicit = parsePeople({ people: [jo, kid] });
+    const noExplicit = parseTestPeople({ people: [jo, kid] });
     expect(isAdmin(noExplicit.get('jo') ?? jo, noExplicit)).toBe(true);
     expect(isAdmin(noExplicit.get('kid') ?? kid, noExplicit)).toBe(false);
   });

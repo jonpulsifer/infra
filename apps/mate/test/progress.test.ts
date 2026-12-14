@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import type { Inbound, ThreadRef } from '../src/channel.ts';
 import { DiscordNotice } from '../src/discord.ts';
 import {
@@ -63,6 +64,7 @@ function build(holdMs = TURN_MS) {
       : answering(prompt);
   const brain = new StubBrain({ clock, script });
   const threads = new Threads({
+    profiles: PROFILES,
     channels: [channel],
     brain,
     store: new MemoryThreadStore(clock),

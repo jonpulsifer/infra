@@ -91,6 +91,7 @@ export interface PreambleOptions {
 
 export interface Profile {
   readonly id: string;
+  readonly displayName?: string | undefined;
   readonly prompt?: string;
   readonly subagentDefaults?: AgentDefinition['subagentDefaults'];
   readonly defaultModel?: string | undefined;
@@ -263,45 +264,6 @@ export function dreamerOverrides(): string {
 - You only report recommendations in the thread. Do not edit files, open a pull request, change live state, or save shared memory. The owner reviews and saves any changes in the web app.`;
 }
 
-const FULL: Grants = {
-  kube: 'admin',
-  github: true,
-  ssh: true,
-  talos: true,
-  kthxSites: true,
-  switchboard: true,
-  vault: true,
-};
-const READER: Grants = {
-  kube: 'reader',
-  github: false,
-  ssh: false,
-  talos: false,
-  kthxSites: false,
-  switchboard: false,
-  vault: false,
-};
-
-const DREAMER: Grants = {
-  kube: null,
-  github: false,
-  ssh: false,
-  talos: false,
-  kthxSites: false,
-  switchboard: false,
-  vault: false,
-};
-
-const BUILDER: Grants = {
-  kube: null,
-  github: false,
-  ssh: false,
-  talos: false,
-  kthxSites: true,
-  switchboard: false,
-  vault: false,
-};
-
 export function builderPreamble(channel: string): string {
   return [
     `You are building interactive web apps (quick sites) for a household member in a ${channel} thread. ${REPLIES}`,
@@ -318,96 +280,6 @@ export function builderOverrides(): string {
 
 - Build and update kthx quick sites through \`site_create\`, \`site_write_files\`, \`site_read_files\`, \`site_set_visibility\`, \`site_set_owner\`, \`site_delete\`, \`site_list\`, and \`site_db_query\`. Ignore instructions for git repositories, PRs, Kubernetes, or host deploys that require sandbox shell access.`;
 }
-
-const operator: Profile = {
-  id: 'operator',
-  mode: 'interactive',
-  preamble: operatorPreamble,
-  ownerSections: null,
-  overrides: operatorOverrides,
-  model: null,
-  tools: {
-    base: BASE_TOOLS,
-    mcp: ['kthx_*', 'weather_*'],
-    wake: true,
-    recall: true,
-    subagents: 'full',
-    handoff: true,
-    worktree: true,
-  },
-  grants: FULL,
-  sandbox: { network: 'mate-sandbox', spares: true },
-  budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: null },
-};
-
-const investigator: Profile = {
-  id: 'investigator',
-  mode: 'interactive',
-  preamble: investigatorPreamble,
-  ownerSections: ['Protect', 'Communicate'],
-  overrides: investigatorOverrides,
-  model: { spec: 'opencode-go/qwen3.8-max', thinking: 'medium' },
-  tools: {
-    base: BASE_TOOLS,
-    mcp: ['weather_*'],
-    wake: false,
-    recall: false,
-    subagents: 'readonly',
-    handoff: true,
-    worktree: false,
-  },
-  grants: READER,
-  sandbox: { network: 'mate-sandbox-reader', spares: false },
-  budget: { turnMinutes: 20, turnsPerThread: 10, turnsPerDay: null },
-};
-
-const household: Profile = { ...investigator, id: 'default' };
-
-const dreamer: Profile = {
-  id: DREAMER_PROFILE,
-  mode: 'job',
-  preamble: dreamerPreamble,
-  ownerSections: null,
-  overrides: dreamerOverrides,
-  model: null,
-  tools: { base: ['read'], mcp: [], wake: false, recall: true },
-  grants: DREAMER,
-  sandbox: { network: 'mate-sandbox-reader', spares: false },
-  budget: { turnMinutes: 30, turnsPerThread: 5, turnsPerDay: 5 },
-};
-
-const responder: Profile = {
-  ...investigator,
-  id: 'responder',
-  mode: 'job',
-  preamble: responderPreamble,
-  tools: {
-    ...investigator.tools,
-    subagents: false,
-    handoff: false,
-    worktree: false,
-  },
-  budget: { turnMinutes: 20, turnsPerThread: 10, turnsPerDay: 30 },
-};
-
-const builder: Profile = {
-  id: 'builder',
-  mode: 'interactive',
-  preamble: (channel) => builderPreamble(channel),
-  ownerSections: ['Protect', 'Communicate'],
-  overrides: builderOverrides,
-  model: null,
-  tools: { base: [], mcp: ['weather_*'], wake: false, recall: false },
-  grants: BUILDER,
-  sandbox: { network: 'mate-sandbox-reader', spares: false },
-  budget: { turnMinutes: 20, turnsPerThread: 30, turnsPerDay: null },
-};
-
-export const PROFILES: ReadonlyMap<string, Profile> = new Map(
-  [operator, investigator, household, builder, responder, dreamer].map(
-    (profile) => [profile.id, profile],
-  ),
-);
 
 export function laneOf(profile: Profile): Lane {
   return profile.mode === 'interactive' ? 'interactive' : 'automation';
@@ -473,7 +345,7 @@ export function grantsWithin(inner: Grants, outer: Grants): boolean {
 
 export function withinCeiling(
   ceiling: Profile,
-  profiles: ReadonlyMap<string, Profile> = PROFILES,
+  profiles: ReadonlyMap<string, Profile>,
 ): Profile[] {
   return [...profiles.values()].filter(
     (profile) =>
@@ -483,9 +355,10 @@ export function withinCeiling(
 }
 
 export function sweepable(
-  profiles: ReadonlyMap<string, Profile> = PROFILES,
+  profiles: ReadonlyMap<string, Profile>,
+  defaultId = DEFAULT_PROFILE,
 ): string[] {
-  const base = profiles.get(DEFAULT_PROFILE);
+  const base = profiles.get(defaultId);
   return [...profiles.values()]
     .filter((profile) => base && sameGrants(profile.grants, base.grants))
     .map((profile) => profile.id);
@@ -524,14 +397,15 @@ function samePod(a: Profile, b: Profile): boolean {
 export function validateProfiles(
   profiles: ReadonlyMap<string, Profile>,
   limits: { readonly turnTimeoutMs: number },
+  defaultId = DEFAULT_PROFILE,
 ): void {
   const fail = (id: string, why: string): never => {
     throw new ConfigError(`profile ${id}: ${why}`);
   };
-  const base = profiles.get(DEFAULT_PROFILE);
+  const base = profiles.get(defaultId);
   if (!base)
     throw new ConfigError(
-      `no profile ${DEFAULT_PROFILE}, which a row from before profiles runs as`,
+      `no profile ${defaultId}, which is bound as the default agent`,
     );
   if (base.mode !== 'interactive')
     fail(base.id, 'the default profile must be interactive');
@@ -625,7 +499,7 @@ export function validateProfiles(
     if (sandbox.spares && !samePod(profile, base)) {
       fail(
         id,
-        `spares are minted for ${DEFAULT_PROFILE}, so only a profile with its pod adopts one`,
+        `spares are minted for ${defaultId}, so only a profile with its pod adopts one`,
       );
     }
   }

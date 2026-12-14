@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
+import { AgentRegistry, importAgentRoster } from '../src/agents.ts';
 import type { ChannelName } from '../src/channel.ts';
 import { readConfig } from '../src/config.ts';
 import {
@@ -9,7 +11,6 @@ import {
 } from '../src/limits.ts';
 import { DAY_SPENT, PERSON_DAY_SPENT, THREAD_SPENT } from '../src/notices.ts';
 import { type People, parsePeople } from '../src/people.ts';
-import { PROFILES } from '../src/profiles.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
 import {
   DEFAULT_LIMIT_SETTINGS,
@@ -173,6 +174,7 @@ describe('limits and super-admin resolution', () => {
       log,
     });
     const threads = new Threads({
+      profiles: PROFILES,
       channels: [discord, slack],
       brain,
       store: rows,
@@ -289,6 +291,7 @@ describe('limits and super-admin resolution', () => {
       new Set(['C1']),
     );
     const threads = new Threads({
+      profiles: PROFILES,
       channels: [discord],
       brain,
       store: rows,
@@ -431,6 +434,7 @@ describe('web admin limits API (in-memory store)', () => {
     const rows = new MemoryThreadStore(clock);
     const messages = new MemoryWebStore(clock);
     const threads = new Threads({
+      profiles: PROFILES,
       channels: [],
       brain: new StubBrain({ clock, script: () => [{ text: 'ok' }] }),
       store: rows,
@@ -454,7 +458,10 @@ describe('web admin limits API (in-memory store)', () => {
       busy: (id) => busy(threads, id),
     });
     await threads.add(channel);
+    const agents = new AgentRegistry([], null);
+    agents.loadRoster(importAgentRoster({}, []));
     const admin = createAdminControl({
+      agents,
       config,
       people,
       settings,
@@ -474,6 +481,7 @@ describe('web admin limits API (in-memory store)', () => {
       setVoiceTranscripts: () => {},
     });
     const api = new WebApi({
+      profiles: PROFILES,
       threads,
       rows,
       messages,

@@ -9,6 +9,7 @@ import {
   type SessionSource,
 } from './brain.ts';
 import type { BrainProfile, McpBridge, ModelSetup } from './brain-inputs.ts';
+import type { ThreadRef } from './channel.ts';
 import { type ChannelListener, threadKey } from './channel.ts';
 import { ChatgptAccount, ChatgptKeeper } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
@@ -36,6 +37,7 @@ import {
 } from './model.ts';
 import { WEB_ME } from './people.ts';
 import { brainProfiles, loadMemorySeed, loadPromptSource } from './profile.ts';
+import { validateProfiles } from './profiles.ts';
 import { PostgresRecallSource } from './recall.ts';
 import {
   fileToken,
@@ -160,6 +162,7 @@ interface Chatgpt {
 interface Running {
   threads: Threads;
   executor: KubeExecutor;
+  executorReady: Promise<boolean>;
   brain: PiBrain;
   mcp: McpBridge | null;
   chatgpt: Chatgpt | null;
@@ -190,6 +193,7 @@ function every(clock: Clock, ms: number, fn: () => void): () => void {
 export class Crew {
   private starting: Promise<Running> | null = null;
   private stopping: Promise<void> | null = null;
+  private readonly startup = new AbortController();
 
   constructor(private readonly edges: CrewEdges) {}
 
@@ -224,6 +228,7 @@ export class Crew {
   }
 
   stop(): Promise<void> {
+    this.startup.abort();
     this.stopping ??= this.shutdown();
     return this.stopping;
   }
@@ -375,14 +380,30 @@ export class Crew {
     ].filter((name) => availableWebModels.includes(name));
     syncVoiceModel();
     settings.onChange(syncVoiceModel);
-    let agentsLoaded = false;
+    let turnsReady = false;
     const settingsReady = db.ready.then(async () => {
-      let loaded = await settings.load(true);
+      const load = () =>
+        settings.load(true, (roster) =>
+          agents.loadRoster(roster, (compiled) =>
+            validateProfiles(compiled, sandbox, roster.roles.operator),
+          ),
+        );
+      if (this.startup.signal.aborted) return settings.get();
+      let loaded = await load();
       while (!loaded.agentRoster && !this.stopping) {
-        await clock.sleep(5_000);
-        if (!this.stopping) loaded = await settings.load(true);
+        await clock.sleep(5_000, this.startup.signal).catch(() => {});
+        if (!this.stopping) loaded = await load();
       }
-      agentsLoaded = loaded.agentRoster !== null;
+      if (loaded.agentRoster) {
+        for (const person of this.edges.channels.web?.people.list() ?? []) {
+          if (agents.profiles.get(person.profile)?.mode !== 'interactive') {
+            log.warn('person names an unavailable chat agent', {
+              person: person.id,
+              profile: person.profile,
+            });
+          }
+        }
+      }
       return loaded;
     });
     const mcp = this.openMcp();
@@ -406,6 +427,8 @@ export class Crew {
         image: fileImage(sandbox.imageFile, log),
         guildId: config.guildId,
         skills: promptSource.skills,
+        profiles: agents.profiles,
+        defaultProfile: () => agents.agentFor('operator'),
         capacity: () => settings.get().sandboxCap,
         shape: () =>
           usableShape(settings.get().sandboxShape, runtimesFor(sandbox)),
@@ -431,9 +454,20 @@ export class Crew {
       },
       layout,
     );
-    const inherited = await executor.start().catch((error) => {
-      log.error('the executor could not start', { error: plain(error) });
-      return [];
+    // Claims without a lane label need the persisted profile to classify them.
+    // Recover claims before admitting turns, without holding up the listeners.
+    const inherited: ThreadRef[] = [];
+    const executorReady = settingsReady.then(async (loaded) => {
+      if (this.stopping || !loaded.agentRoster) return false;
+      inherited.push(
+        ...(await executor.start().catch((error) => {
+          log.error('the executor could not start', { error: plain(error) });
+          return [];
+        })),
+      );
+      turnsReady = !this.stopping;
+      if (turnsReady) log.info('the agent roster and executor are ready');
+      return turnsReady;
     });
     const sessions: SessionSource = db.sql
       ? postgresSessions(db.sql)
@@ -483,7 +517,7 @@ export class Crew {
       log,
     });
     const brain = new PiBrain({
-      db: { ...db, up: () => db.up() && agentsLoaded },
+      db: { ...db, up: () => db.up() && turnsReady },
       store: threadStore,
       sessions,
       executor,
@@ -566,7 +600,8 @@ export class Crew {
       store: threadStore,
       profiles: agents.profiles,
       defaultProfile: () => agents.agentFor('operator'),
-      storeReady: settingsReady.then(() => {}),
+      storeReady: executorReady.then(() => {}),
+      accepting: () => turnsReady,
       inherited,
       clock,
       log,
@@ -646,7 +681,7 @@ export class Crew {
           chatgpt: chatgpt?.account ?? null,
           opencodeModels,
           modelChoices: { titleChoices, titleModelOrder, voiceChoices },
-          storeUp: () => db.up() && agentsLoaded,
+          storeUp: () => db.up() && turnsReady,
           keyReadable: async () =>
             Boolean(
               (
@@ -715,6 +750,7 @@ export class Crew {
       channels.web?.open({
         threads,
         profiles: agents.profiles,
+        operatorAgent: () => agents.agentFor('operator'),
         sharedChatAgent: () => agents.agentFor('sharedChat'),
         memoryAgent: () => agents.agentFor('memory'),
         rows: threadStore,
@@ -867,7 +903,9 @@ export class Crew {
         setup.router?.pause(loaded.chatgptPausedUntil);
       }
     });
-    void settingsReady.then(() => wakes.start());
+    void executorReady.then((ready) => {
+      if (ready && !this.stopping) wakes.start();
+    });
     chatgpt?.keeper.start(db.ready);
     const { responderChannel, alertmanagerTokenFile } = config;
     const responder =
@@ -910,10 +948,13 @@ export class Crew {
         )
       : null;
     if (automations && webUp)
-      void settingsReady.then(() => automations.start());
+      void executorReady.then((ready) => {
+        if (ready && !this.stopping) automations.start();
+      });
     return {
       threads,
       executor,
+      executorReady,
       brain,
       mcp,
       chatgpt,
@@ -931,7 +972,9 @@ export class Crew {
   private arm(running: Running): void {
     const { config, clock, log, metrics } = this.edges;
     const { executor, brain, githubApp, timers } = running;
+    let canSweep = false;
     const spares = () => {
+      if (!canSweep || this.stopping) return;
       void executor
         .ensureSpares()
         .catch((error) =>
@@ -944,7 +987,10 @@ export class Crew {
         );
     };
     timers.push(every(clock, SPARE_SWEEP_MS, spares));
-    spares();
+    void running.executorReady.then((ready) => {
+      canSweep = ready;
+      spares();
+    });
 
     const retentionDays = config.brain.sessionRetentionDays;
     const snapshotsEnabled = Boolean(config.sandbox.snapshots?.s3);
@@ -956,7 +1002,7 @@ export class Crew {
             log.warn('the retention sweep failed', { error: plain(error) }),
           );
       }
-      if (snapshotsEnabled) {
+      if (snapshotsEnabled && canSweep) {
         void executor.sweepSnapshots().catch((error) =>
           log.warn('the snapshot retention sweep failed', {
             error: plain(error),
