@@ -503,7 +503,7 @@
 }
 
 @layer components {
-  .rail-session-fade {
+  .dark .rail-session-fade {
     --session-fade: min(18dvh, 9rem);
     padding-bottom: var(--session-fade);
     scroll-padding-bottom: var(--session-fade);
@@ -513,20 +513,14 @@
     );
   }
 
-  .rail-session-fade:focus-within {
+  .dark .rail-session-fade:focus-within {
     mask-image: none;
   }
 
-  .rail-reef {
+  .dark .rail-reef {
     background: url("./reef.png") center bottom / 100% auto no-repeat;
-    filter: invert(1) hue-rotate(180deg) contrast(1.3);
-    opacity: 0.15;
+    opacity: 0.3;
     image-rendering: pixelated;
     mask-image: linear-gradient(transparent, black 65%);
-  }
-
-  .dark .rail-reef {
-    filter: none;
-    opacity: 0.3;
   }
 }
