@@ -34,6 +34,23 @@ const STATUS_META: Record<
   aborted: { label: 'Stopped', tone: 'warning' },
 };
 
+function Started({ createdAt }: { createdAt: string }) {
+  const date = new Date(createdAt);
+  if (!Number.isFinite(date.getTime())) return null;
+  return (
+    <time
+      dateTime={date.toISOString()}
+      className="block mt-1 text-[11px] text-muted-foreground"
+    >
+      Started{' '}
+      {date.toLocaleString(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      })}
+    </time>
+  );
+}
+
 export function SubagentPanel({
   threadId,
   configureProfile,
@@ -53,7 +70,18 @@ export function SubagentPanel({
 }) {
   const selected =
     subagents.find((item) => item.id === selectedId) ?? subagents[0] ?? null;
-  const [detail, setDetail] = useState<SubagentDetail | null>(null);
+  const [loaded, setDetail] = useState<{
+    threadId: string;
+    data: SubagentDetail;
+  } | null>(null);
+  const detail =
+    loaded?.threadId === threadId && loaded.data.subagent.id === selected?.id
+      ? loaded.data
+      : null;
+  const first = detail?.transcript[0];
+  const prompt =
+    first?.role === 'user' && first.text.trim() ? first.text : null;
+  const transcript = detail?.transcript.slice(prompt ? 1 : 0) ?? [];
   const [loading, setLoading] = useState(false);
   const [acting, setActing] = useState(false);
   const [messageText, setMessageText] = useState('');
@@ -68,7 +96,7 @@ export function SubagentPanel({
     setLoading(true);
     try {
       const got = await api.subagentDetail(threadId, selected.id);
-      setDetail(got);
+      setDetail({ threadId, data: got });
       setError(null);
     } catch (err) {
       setError(
@@ -152,7 +180,7 @@ export function SubagentPanel({
           </span>
         </div>
         {configure}
-        <div className="space-y-1.5 pl-3 border-l border-border">
+        <div className="max-h-[32vh] space-y-1.5 overflow-y-auto pl-3 border-l border-border">
           {subagents.map((item) => {
             const itemMeta = STATUS_META[item.status];
             const active = selected?.id === item.id;
@@ -174,8 +202,8 @@ export function SubagentPanel({
                       <Dot pulse className="text-primary" />
                     )}
                     <span className="font-semibold text-foreground truncate">
-                      {item.role}
-                      {item.agent ? `/${item.agent}` : ''}
+                      Role: {item.role}
+                      {item.agent ? ` · Agent: ${item.agent}` : ''}
                     </span>
                     <Badge tone={itemMeta.tone}>{itemMeta.label}</Badge>
                   </div>
@@ -184,6 +212,7 @@ export function SubagentPanel({
                   </span>
                 </div>
                 <p className="mt-1 truncate text-foreground">{item.title}</p>
+                <Started createdAt={item.createdAt} />
                 <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
                   <span>{item.model}</span>
                   {item.branch && (
@@ -243,6 +272,12 @@ export function SubagentPanel({
           )}
 
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+            {prompt && (
+              <section className="rounded-md border border-primary/20 bg-primary/5 p-2.5 text-xs">
+                <h4 className="mb-1 font-semibold">Initial prompt</h4>
+                <p className="whitespace-pre-wrap break-words">{prompt}</p>
+              </section>
+            )}
             {shown.handoff && (
               <section className="rounded-md border border-border bg-secondary/40 p-2.5 text-xs">
                 <div className="mb-1 flex items-center justify-between gap-2">
@@ -287,16 +322,18 @@ export function SubagentPanel({
               <div className="text-xs font-medium text-muted-foreground">
                 Transcript {loading ? '· refreshing…' : ''}
               </div>
-              {(detail?.transcript.length ?? 0) === 0 ? (
+              {transcript.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
                   {shown.status === 'running'
                     ? shown.currentTool
                       ? `Running: ${shown.currentTool}`
                       : 'Waiting for child output…'
-                    : 'No transcript entries recorded.'}
+                    : prompt
+                      ? 'No responses recorded.'
+                      : 'No transcript entries recorded.'}
                 </p>
               ) : (
-                detail?.transcript.map((item) => (
+                transcript.map((item) => (
                   <div
                     key={item.id}
                     className={cn(
@@ -340,7 +377,7 @@ export function SubagentPanel({
               )}
               {shown.status === 'running' &&
                 shown.currentTool &&
-                !(detail?.transcript ?? []).some(
+                !transcript.some(
                   (entry) => entry.text === shown.currentTool,
                 ) && (
                   <div className="rounded-md border border-border bg-muted/40 px-2.5 py-2 font-mono text-[11px] text-foreground">
