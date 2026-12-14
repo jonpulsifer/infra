@@ -17,6 +17,7 @@ export const MARKER = '.kthx';
 export const OWNER_KEY = 'kthx-owner';
 export const DEPLOYED_KEY = 'kthx-deployed';
 export const VISIBILITY_KEY = 'kthx-visibility';
+export const ACCESS_EPOCH_KEY = 'kthx-access-epoch';
 
 export type SiteVisibility = 'public' | 'unlisted' | 'household' | 'private';
 
@@ -48,6 +49,7 @@ export interface Marker {
   readonly written: string | null;
   readonly generation: string;
   readonly visibility: SiteVisibility;
+  readonly accessEpoch: string;
 }
 
 export const markerName = (name: string): string => `${name}/${MARKER}`;
@@ -60,6 +62,11 @@ export function markerOf(name: string, object: GcsObjectInfo): Marker {
     written: object.timeCreated ?? object.updated,
     generation: object.generation,
     visibility: parseVisibility(object.metadata[VISIBILITY_KEY]),
+    // Old credentials without an epoch are rejected. For legacy markers,
+    // bind new credentials to this object generation and persist that epoch
+    // on the next ordinary write, without a separate migration write.
+    accessEpoch:
+      object.metadata[ACCESS_EPOCH_KEY] || `legacy:${object.generation}`,
   };
 }
 
@@ -90,7 +97,7 @@ export async function writeMarker(
   bucket: Bucket,
   name: string,
   owner: string,
-  ifGenerationMatch: string | number,
+  previous: Marker | null,
   deployed = new Date(),
   visibility: SiteVisibility = 'public',
 ): Promise<Marker> {
@@ -103,9 +110,13 @@ export async function writeMarker(
     metadata: {
       [OWNER_KEY]: owner.trim().toLowerCase(),
       [DEPLOYED_KEY]: deployed.toISOString(),
+      [ACCESS_EPOCH_KEY]:
+        previous !== null && previous.visibility === visibility
+          ? previous.accessEpoch
+          : crypto.randomUUID(),
       ...(visibility !== 'public' ? { [VISIBILITY_KEY]: visibility } : {}),
     },
-    ifGenerationMatch,
+    ifGenerationMatch: previous?.generation ?? 0,
   });
   return markerOf(name, object);
 }
@@ -117,7 +128,7 @@ export async function claimMarker(
   visibility: SiteVisibility = 'public',
 ): Promise<Marker | null> {
   try {
-    return await writeMarker(bucket, name, owner, 0, new Date(), visibility);
+    return await writeMarker(bucket, name, owner, null, new Date(), visibility);
   } catch (cause) {
     if (isPreconditionFailure(cause)) return null;
     throw cause;
@@ -211,7 +222,7 @@ export async function syncSite(
       bucket,
       name,
       owner,
-      generation,
+      current,
       new Date(),
       visibility,
     );

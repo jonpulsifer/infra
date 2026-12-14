@@ -1,7 +1,11 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { base64urlEncode } from '@repo/archive/bytes';
+import { diskDepot } from '../../server/depot.ts';
 import type { EngineConfig } from '../../server/env.ts';
+import { handler } from '../../server/index.ts';
+import { Sites } from '../../server/markers.ts';
 import { HOUSEHOLD_COOKIE } from '../../server/me.ts';
+import { mintSiteToken } from '../../server/site-tokens.ts';
 import { ask, withServer, ZONE } from '../harness/server.ts';
 
 const CONTROL = 'ops.kthx-internal.test';
@@ -356,7 +360,11 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     const servedPrivate = await kthx().fetch(
       ask('/_internal/private-site/flip-site/', {
         host: CONTROL,
-        headers: { 'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}` },
+        headers: {
+          'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}`,
+          'x-kthx-person-id': ALICE,
+          'x-kthx-person-name': 'Alice',
+        },
       }),
     );
     expect(servedPrivate.status).toBe(200);
@@ -373,7 +381,11 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     const removedPrivate = await kthx().fetch(
       ask('/_internal/private-site/flip-site/', {
         host: CONTROL,
-        headers: { 'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}` },
+        headers: {
+          'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}`,
+          'x-kthx-person-id': ALICE,
+          'x-kthx-person-name': 'Alice',
+        },
       }),
     );
     expect(removedPrivate.status).toBe(404);
@@ -460,6 +472,159 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     expect(await uploads.json()).toEqual({ items: [] });
   });
 
+  test('sees visibility flips across handlers and revokes previous handoffs', async () => {
+    const path = '/api/internal/sites/revoke-site';
+    const siteHost = `revoke-site.${ZONE}`;
+    const contentPath = '/_internal/private-site/revoke-site/';
+    const create = (visibility: string) =>
+      kthx().fetch(
+        internalAsk('/api/internal/sites', ALICE, {
+          method: 'POST',
+          body: {
+            name: 'revoke-site',
+            visibility,
+            files: [{ path: 'index.html', content: '<h1>revoke</h1>' }],
+          },
+        }),
+      );
+    expect((await create('unlisted')).status).toBe(201);
+
+    // Read through a replica with its own Sites instance.
+    const { config, sql, pg, sites, depotDir } = kthx();
+    const replica = handler(
+      config,
+      sql,
+      diskDepot(depotDir),
+      new Sites(sites.bucket),
+      pg,
+    );
+    const siteRequest = (path: string, init: RequestInit = {}) =>
+      replica(ask(path, { host: siteHost, ...init }));
+    const mintHandoff = async () => {
+      const response = await kthx().fetch(
+        internalAsk(`${path}/handoff`, ALICE, {
+          method: 'POST',
+          person: { id: ALICE, name: 'Alice' },
+          body: {},
+        }),
+      );
+      expect(response.status).toBe(200);
+      const url = new URL(((await response.json()) as { url: string }).url);
+      return `${url.pathname}${url.search}`;
+    };
+    const redeem = async (url: string) => {
+      const response = await siteRequest(url);
+      expect(response?.status).toBe(302);
+      return response?.headers.get('set-cookie')?.split(';')[0] ?? '';
+    };
+    const readContent = (cookie: string) =>
+      replica(ask(contentPath, { host: CONTROL, headers: { cookie } }));
+
+    const publicHandoff = await mintHandoff();
+    const publicCookie = await redeem(publicHandoff);
+    expect(
+      (
+        await siteRequest('/api/files/notes.txt', {
+          method: 'PUT',
+          headers: { 'content-type': 'text/plain' },
+          body: 'notes',
+        })
+      )?.status,
+    ).toBe(201);
+    const publicFile = await siteRequest('/files/notes.txt');
+    expect(publicFile?.status).toBe(200);
+    const etag = publicFile?.headers.get('etag') ?? '';
+    await publicFile?.text();
+
+    const flip = await kthx().fetch(
+      internalAsk(path, ALICE, {
+        method: 'PATCH',
+        body: { visibility: 'household' },
+      }),
+    );
+    expect(flip.status).toBe(200);
+    expect((await siteRequest(publicHandoff))?.status).toBe(401);
+    expect(
+      (await siteRequest('/api', { headers: { cookie: publicCookie } }))
+        ?.status,
+    ).toBe(401);
+    expect(
+      (
+        await siteRequest('/files/notes.txt', {
+          headers: { cookie: publicCookie, 'if-none-match': etag },
+        })
+      )?.status,
+    ).toBe(401);
+    expect((await readContent(publicCookie))?.status).toBe(401);
+    expect(
+      (
+        await siteRequest('/api/ws', {
+          headers: { cookie: publicCookie, upgrade: 'websocket' },
+        })
+      )?.status,
+    ).toBe(401);
+
+    const householdHandoff = await mintHandoff();
+    const householdCookie = await redeem(householdHandoff);
+    const publish = await kthx().fetch(
+      internalAsk(`${path}/files`, ALICE, {
+        method: 'PUT',
+        body: { files: [{ path: 'index.html', content: '<h1>new</h1>' }] },
+      }),
+    );
+    expect(publish.status).toBe(200);
+    const transfer = await kthx().fetch(
+      internalAsk(path, ADMIN, {
+        method: 'PATCH',
+        role: 'admin',
+        body: { owner: BOB },
+      }),
+    );
+    expect(transfer.status).toBe(200);
+    expect((await readContent(householdCookie))?.status).toBe(200);
+    await redeem(householdHandoff);
+    const restrictedFile = await siteRequest('/files/notes.txt', {
+      headers: { cookie: householdCookie },
+    });
+    expect(restrictedFile?.headers.get('cache-control')).toBe(
+      'private, no-store',
+    );
+    await restrictedFile?.text();
+
+    const { token } = await mintSiteToken(sql, {
+      subject: BOB,
+      createdBy: BOB,
+      maxRole: 'admin',
+    });
+    const cliFlip = (visibility: string) =>
+      kthx().fetch(
+        ask('/api/cli/sites/revoke-site', {
+          host: CONTROL,
+          token,
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ visibility }),
+        }),
+      );
+    // Alice retains her ACL grant, but her old cookie must not turn into a private session.
+    expect((await cliFlip('private')).status).toBe(200);
+    expect((await siteRequest(householdHandoff))?.status).toBe(401);
+    expect((await readContent(householdCookie))?.status).toBe(401);
+    expect((await cliFlip('household')).status).toBe(200);
+    expect((await readContent(householdCookie))?.status).toBe(401);
+    const currentHandoff = await mintHandoff();
+    const currentCookie = await redeem(currentHandoff);
+    expect((await readContent(currentCookie))?.status).toBe(200);
+
+    expect(
+      (await kthx().fetch(internalAsk(path, BOB, { method: 'DELETE' }))).status,
+    ).toBe(200);
+    expect((await siteRequest(currentHandoff))?.status).toBe(404);
+    expect((await create('household')).status).toBe(201);
+    expect((await siteRequest(currentHandoff))?.status).toBe(401);
+    expect((await readContent(currentCookie))?.status).toBe(401);
+  });
+
   test('routes internal calls on cluster service host and blocks tunnel headers', async () => {
     const svcHost = 'kthx.kthx.svc.cluster.local:8080';
     const created = await kthx().fetch(
@@ -480,10 +645,22 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     );
     expect(created.status).toBe(201);
 
-    const served = await kthx().fetch(
+    const noIdentity = await kthx().fetch(
       ask('/_internal/private-site/svc-site/', {
         host: svcHost,
         headers: { 'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}` },
+      }),
+    );
+    expect(noIdentity.status).toBe(401);
+
+    const served = await kthx().fetch(
+      ask('/_internal/private-site/svc-site/', {
+        host: svcHost,
+        headers: {
+          'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}`,
+          'x-kthx-person-id': ALICE,
+          'x-kthx-person-name': 'Alice',
+        },
       }),
     );
     expect(served.status).toBe(200);
@@ -508,7 +685,11 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
       ask('/_internal/private-site/svc-site/', {
         host: svcHost,
         address: '203.0.113.9',
-        headers: { 'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}` },
+        headers: {
+          'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}`,
+          'x-kthx-person-id': ALICE,
+          'x-kthx-person-name': 'Alice',
+        },
       }),
     );
     expect(blockedPrivate.status).toBe(404);

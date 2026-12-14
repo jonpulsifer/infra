@@ -14,14 +14,8 @@ import {
 } from './bucket.ts';
 import { parseSitePreview, type SitePreview } from './preview.ts';
 
-export const MARKER_TTL_MS = 5_000;
 const PREVIEW_MAX_BYTES = 32_768;
 const EMPTY_PREVIEW: SitePreview = { title: null, description: null };
-
-interface Held<T> {
-  readonly value: Promise<T>;
-  readonly at: number;
-}
 
 interface HeldPreview {
   readonly generation: string;
@@ -29,47 +23,23 @@ interface HeldPreview {
 }
 
 export class Sites {
-  readonly #markers = new Map<string, Held<Marker | null>>();
   readonly #previews = new Map<string, HeldPreview>();
-  #all: Held<Marker[]> | null = null;
   readonly rows = new Set<string>();
   readonly databases = new Set<string>();
 
-  constructor(
-    readonly bucket: Bucket,
-    private readonly ttlMs = MARKER_TTL_MS,
-  ) {}
+  constructor(readonly bucket: Bucket) {}
 
-  marker(name: string, fresh = false): Promise<Marker | null> {
-    const held = this.#markers.get(name);
-    if (!fresh && held !== undefined && Date.now() - held.at < this.ttlMs) {
-      return held.value;
-    }
-    const value = readMarker(this.bucket, name);
-    this.#markers.set(name, { value, at: Date.now() });
-    value.catch(() => this.#markers.delete(name));
-    if (this.#markers.size > 10_000) this.#markers.clear();
-    return value;
+  marker(name: string): Promise<Marker | null> {
+    // Point lookups authorize requests; do not cache marker state.
+    return readMarker(this.bucket, name);
   }
 
-  all(fresh = false): Promise<Marker[]> {
-    const held = this.#all;
-    if (!fresh && held !== null && Date.now() - held.at < this.ttlMs) {
-      return held.value;
-    }
-    const value = listMarkers(this.bucket);
-    const entry = { value, at: Date.now() };
-    this.#all = entry;
-    value.catch(() => {
-      if (this.#all === entry) this.#all = null;
-    });
-    return value;
+  all(): Promise<Marker[]> {
+    return listMarkers(this.bucket);
   }
 
   forget(name: string): void {
-    this.#markers.delete(name);
     this.#previews.delete(name);
-    this.#all = null;
   }
 
   preview(marker: Marker): Promise<SitePreview> {

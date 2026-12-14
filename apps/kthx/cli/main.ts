@@ -12,6 +12,7 @@ import bundledSkill from '@repo/kthx/skill.md' with { type: 'text' };
 import {
   type Bucket,
   claimMarker,
+  isPrivateStorage,
   listMarkers,
   type Marker,
   readMarker,
@@ -538,9 +539,24 @@ export async function deploy(
   if (marker.owner !== me)
     overrule(marker, 'Overwrite', options.force === true, io);
 
+  if (isPrivateStorage(marker.visibility)) {
+    throw new KthxError(
+      'FORBIDDEN',
+      'use the site API to publish restricted sites',
+    );
+  }
+
   let synced: Awaited<ReturnType<typeof syncSite>>;
   try {
-    synced = await syncSite(target, name, files, me, marker.generation);
+    synced = await syncSite(
+      target,
+      name,
+      files,
+      me,
+      marker.generation,
+      undefined,
+      marker.visibility,
+    );
   } catch (error) {
     if (error instanceof SiteRaced) throw new KthxError('RACED', error.message);
     throw error;
@@ -590,7 +606,7 @@ function printUsage(
 export async function ls(
   dir = '.',
   options: { all?: boolean } = {},
-): Promise<Marker | undefined> {
+): Promise<Omit<Marker, 'accessEpoch'> | undefined> {
   if (options.all === true) {
     await listEverySite();
     return undefined;

@@ -137,10 +137,10 @@ export function withServer(overrides: Partial<Config> = {}): () => Harness {
     };
     const pg = new Pg(config, sql);
     await pg.bootstrap();
-    const sites = new Sites(
-      { bucketName: bucket, auth: { token: () => 'test', endpoint: fake.url } },
-      0,
-    );
+    const sites = new Sites({
+      bucketName: bucket,
+      auth: { token: () => 'test', endpoint: fake.url },
+    });
     const fetch: Kthx = handler(config, sql, diskDepot(depotDir), sites, pg);
     let server: Bun.Server<unknown> | null = null;
 

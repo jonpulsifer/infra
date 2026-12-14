@@ -371,6 +371,18 @@ describe('site grants, principal isolation, private sites, and cli tokens', () =
       }),
     );
     expect(revokedEdge.status).toBe(401);
+
+    const cookieOnly = await kthx().fetch(
+      ask('/api', {
+        host: `secret-site.${ZONE}`,
+        headers: { cookie: cookiePair },
+      }),
+    );
+    expect(cookieOnly.status).toBe(401);
+    const revokedHandoff = await kthx().fetch(
+      ask(redeemPath, { host: `secret-site.${ZONE}` }),
+    );
+    expect(revokedHandoff.status).toBe(403);
   });
 
   test('mints, enforces, and revokes scoped kthx_st_ tokens on /api/cli/sites', async () => {

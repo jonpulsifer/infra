@@ -1,7 +1,15 @@
 import { afterAll, describe, expect, test } from 'bun:test';
+import { createHmac } from 'node:crypto';
 import { base64urlEncode } from '@repo/archive/bytes';
-import { parseVisibility } from '../../server/bucket.ts';
+import { fakeGcs } from '@repo/archive/fake-gcs';
+import {
+  ACCESS_EPOCH_KEY,
+  parseVisibility,
+  VISIBILITY_KEY,
+  writeMarker,
+} from '../../server/bucket.ts';
 import { EngineKeys } from '../../server/engine.ts';
+import { Sites } from '../../server/markers.ts';
 import {
   HOUSEHOLD_COOKIE,
   householdCookie,
@@ -12,6 +20,7 @@ import {
 
 const KEY = 'test-signing-key-one';
 const PREV = 'test-signing-key-zero';
+const EPOCH = 'site-access-epoch';
 
 describe('site visibility parsing', () => {
   test('defaults missing or unknown metadata to public', () => {
@@ -33,17 +42,102 @@ describe('household handoff tokens and cookies', () => {
     const token = mintHandoffToken(
       KEY,
       'alpha',
+      EPOCH,
       { id: 'jon@example.test', name: 'Jon' },
       now,
       60,
     );
-    expect(verifyHandoffToken(KEY, 'alpha', token, now + 30_000)).toEqual({
+    expect(
+      verifyHandoffToken(KEY, 'alpha', EPOCH, token, now + 30_000),
+    ).toEqual({
       id: 'jon@example.test',
       name: 'Jon',
     });
-    expect(verifyHandoffToken(KEY, 'beta', token, now + 30_000)).toBeNull();
-    expect(verifyHandoffToken(KEY, 'alpha', token, now + 61_000)).toBeNull();
-    expect(verifyHandoffToken('wrong-key', 'alpha', token, now)).toBeNull();
+    expect(
+      verifyHandoffToken(KEY, 'beta', EPOCH, token, now + 30_000),
+    ).toBeNull();
+    expect(
+      verifyHandoffToken(KEY, 'alpha', EPOCH, token, now + 61_000),
+    ).toBeNull();
+    expect(
+      verifyHandoffToken('wrong-key', 'alpha', EPOCH, token, now),
+    ).toBeNull();
+  });
+
+  test('rejects credentials issued before epochs and safely adopts legacy markers', async () => {
+    const gcs = fakeGcs();
+    try {
+      const bucketName = 'legacy-markers';
+      const sites = new Sites({
+        bucketName,
+        auth: { endpoint: gcs.url, token: () => 'test' },
+      });
+      gcs.put(bucketName, 'legacy/.kthx', '{}', {
+        metadata: { [VISIBILITY_KEY]: 'household' },
+      });
+      const legacy = await sites.marker('legacy');
+      if (!legacy) throw new Error('missing legacy marker');
+      expect(legacy.accessEpoch).toBe(`legacy:${legacy.generation}`);
+      const now = 1_700_000_000_000;
+      const person = { id: 'alice-id', name: 'Alice' };
+      const payload = Buffer.from(
+        JSON.stringify({
+          s: 'legacy',
+          id: person.id,
+          n: person.name,
+          e: now / 1000 + 60,
+        }),
+      ).toString('base64url');
+      const oldCredential = (scope: string) =>
+        `${payload}.${createHmac('sha256', KEY).update(`${scope}:${payload}`).digest('base64url')}`;
+      const request = new Request('https://legacy.kthx.test/', {
+        headers: { cookie: `${HOUSEHOLD_COOKIE}=${oldCredential('hh')}` },
+      });
+      expect(
+        verifyHandoffToken(
+          KEY,
+          'legacy',
+          legacy.accessEpoch,
+          oldCredential('handoff'),
+          now,
+        ),
+      ).toBeNull();
+      expect(
+        householdPersonOf(
+          request,
+          'legacy',
+          legacy.accessEpoch,
+          KEY,
+          null,
+          now,
+        ),
+      ).toBeNull();
+
+      const bound = mintHandoffToken(
+        KEY,
+        'legacy',
+        legacy.accessEpoch,
+        person,
+        now,
+      );
+      const updated = await writeMarker(
+        sites.bucket,
+        legacy.name,
+        'alice@example.test',
+        legacy,
+        new Date(),
+        legacy.visibility,
+      );
+      expect(updated.generation).not.toBe(legacy.generation);
+      expect(
+        gcs.get(bucketName, 'legacy/.kthx')?.metadata[ACCESS_EPOCH_KEY],
+      ).toBe(legacy.accessEpoch);
+      expect(
+        verifyHandoffToken(KEY, 'legacy', updated.accessEpoch, bound, now),
+      ).toEqual(person);
+    } finally {
+      gcs.stop();
+    }
   });
 
   test('verifies household cookies including key rotation via previous key', () => {
@@ -51,6 +145,7 @@ describe('household handoff tokens and cookies', () => {
     const setCookie = householdCookie(
       PREV,
       'alpha',
+      EPOCH,
       { id: 'sarah@example.test', name: 'Sarah' },
       now,
     );
@@ -61,12 +156,16 @@ describe('household handoff tokens and cookies', () => {
     const request = new Request('https://alpha.kthx.test/api/me', {
       headers: { cookie: pair },
     });
-    expect(householdPersonOf(request, 'alpha', KEY, PREV, now)).toEqual({
+    expect(householdPersonOf(request, 'alpha', EPOCH, KEY, PREV, now)).toEqual({
       id: 'sarah@example.test',
       name: 'Sarah',
     });
-    expect(householdPersonOf(request, 'alpha', KEY, null, now)).toBeNull();
-    expect(householdPersonOf(request, 'beta', KEY, PREV, now)).toBeNull();
+    expect(
+      householdPersonOf(request, 'alpha', EPOCH, KEY, null, now),
+    ).toBeNull();
+    expect(
+      householdPersonOf(request, 'beta', EPOCH, KEY, PREV, now),
+    ).toBeNull();
   });
 });
 
