@@ -5,6 +5,7 @@ import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { readWebConfig } from '../src/config.ts';
 import { DEFAULT_SUPER_ADMIN_LOGINS } from '../src/limits.ts';
 import { parsePeople } from '../src/people.ts';
+import { type RexRows, registry } from '../src/rex-hosts.ts';
 import { grantRex } from '../src/rex-tool.ts';
 import { WebApi, type WebApiDeps } from '../src/web-api.ts';
 import { consoleSockets, dialRex } from '../src/web-rex.ts';
@@ -26,6 +27,7 @@ function fixture(dial?: (host: string) => RexSocket, allowed = () => true) {
       dailyTurns: 1,
     })),
   });
+  let rows: RexRows | null = null;
   const api = new WebApi({
     profiles: PROFILES,
     people,
@@ -38,6 +40,10 @@ function fixture(dial?: (host: string) => RexSocket, allowed = () => true) {
     log: { warn() {} },
     admin: {
       canManageAgents: allowed,
+      rexHosts: () => rows,
+      saveRexHosts: async (next: RexRows) => {
+        rows = next;
+      },
       isAdmin: (person: { superAdmin?: boolean }) => Boolean(person.superAdmin),
     },
     proxyAuth: { verify: async (token: string | null) => token === 'valid' },
@@ -46,7 +52,7 @@ function fixture(dial?: (host: string) => RexSocket, allowed = () => true) {
     hostname: '127.0.0.1',
     port: 0,
     fetch: (r, server) =>
-      new URL(r.url).pathname === '/api/me'
+      !new URL(r.url).pathname.startsWith('/api/rex')
         ? api.fetch(r, server)
         : api.rex(r, server),
     websocket: consoleSockets({ maxPayloadLength: 65536, message() {} }, dial),
@@ -372,4 +378,86 @@ test('fleet Rex targets route /api/rex/<host>, /rex @<host>, and /api/me rexTarg
     'offline',
   );
   expect(dialed).toEqual(['spore.example.ts.net']);
+});
+test('Rex management restricts edits and probes to the owner and approved devices', async () => {
+  const server = fixture();
+  try {
+    const origin = server.url.origin;
+    const request = async (body: unknown, person = 'jo', probe = false) =>
+      (
+        await fetch(`${origin}/api/admin/rex-hosts${probe ? '/test' : ''}`, {
+          method: probe ? 'POST' : 'PATCH',
+          headers: {
+            ...headers,
+            origin,
+            'x-mate-person': person,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        })
+      ).status;
+    const row = {
+      name: 'Desk',
+      host: tallboy,
+      enabled: true,
+      isDefault: true,
+      platform: 'Windows',
+    };
+    expect(await request([row], 'second')).toBe(403);
+    expect(await request({ host: 'other' }, 'jo', true)).toBe(400);
+    expect(await request([{ ...row, host: 'other' }])).toBe(400);
+    expect(
+      await request([row, { ...row, name: 'desk', host, isDefault: false }]),
+    ).toBe(400);
+    expect(await request([row])).toBe(200);
+    expect(
+      (await fetch(`${origin}/api/rex`, { headers: { ...headers, origin } }))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await fetch(`${origin}/api/rex/tallboy`, {
+          headers: { ...headers, origin },
+        })
+      ).status,
+    ).toBe(426);
+  } finally {
+    server.stop(true);
+  }
+});
+test('chat binds the chosen default and alias and rejects a later destination change', async () => {
+  const extra = 'desk.example.ts.net';
+  const config = readWebConfig({
+    MATE_REX_HOST: host,
+    MATE_REX_FLEET_HOSTS: 'desk',
+  });
+  expect(() =>
+    readWebConfig({
+      MATE_REX_HOST: host,
+      MATE_REX_FLEET_HOSTS: 'desk-rex.other.ts.net',
+    }),
+  ).toThrow();
+  let rows: RexRows = [
+    {
+      name: 'Desk',
+      host: extra,
+      enabled: true,
+      isDefault: true,
+      platform: 'Linux',
+    },
+  ];
+  const approve = (text: string) =>
+    grantRex(
+      text,
+      () => registry(config, rows).rows,
+      () => true,
+      (h) => {
+        throw Error(h);
+      },
+    );
+  const signal = new AbortController().signal;
+  await expect(approve('/rex pwd')!(signal)).rejects.toThrow(extra);
+  const grant = approve('/rex @desk pwd')!;
+  rows = [];
+  await expect(grant(signal)).rejects.toThrow('expired');
 });

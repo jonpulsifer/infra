@@ -25,6 +25,7 @@ import {
 } from './lib/admin.ts';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
+import { publishMateMe } from './lib/sessions-store.ts';
 import type {
   AdminOverview,
   CodexSnapshot,
@@ -38,9 +39,11 @@ import type {
   Quantiles,
   SandboxShape,
 } from './lib/types.ts';
+import { RexHostsTab } from './rex-hosts.tsx';
 import { formatBytes } from './snapshot-panel.tsx';
 
 export type MateSettingsTab =
+  | 'rex'
   | 'agents'
   | 'general'
   | 'limits'
@@ -138,7 +141,12 @@ export function MateSettingsPanel({
   }, [adminAllowed]);
 
   useEffect(() => {
-    if (adminAllowed && tab !== 'general' && tab !== 'agents') {
+    if (
+      adminAllowed &&
+      tab !== 'rex' &&
+      tab !== 'general' &&
+      tab !== 'agents'
+    ) {
       void loadOverview();
     }
   }, [adminAllowed, tab, loadOverview]);
@@ -246,6 +254,9 @@ export function MateSettingsPanel({
 
   const tabs: { id: MateSettingsTab; label: string }[] = [
     { id: 'general', label: 'General' },
+    ...(adminAllowed && me.rexRegistry
+      ? [{ id: 'rex' as const, label: 'Rex Hosts' }]
+      : []),
     ...(canManageAgents ? [{ id: 'agents' as const, label: 'Agents' }] : []),
     ...(adminAllowed
       ? [
@@ -292,6 +303,19 @@ export function MateSettingsPanel({
         }}
       />
 
+      {tab === 'rex' && adminAllowed && me.rexRegistry && (
+        <RexHostsTab
+          registry={me.rexRegistry}
+          onSave={(rows) => {
+            const next = {
+              ...me,
+              rexRegistry: { approved: me.rexRegistry!.approved, rows },
+            };
+            setMe(next);
+            publishMateMe(next);
+          }}
+        />
+      )}
       {tab === 'general' && (
         <GeneralTab
           me={me}
@@ -301,47 +325,53 @@ export function MateSettingsPanel({
         />
       )}
 
-      {tab !== 'agents' && tab !== 'general' && adminAllowed && (
-        <div className="space-y-4">
-          {adminError && (
-            <ErrorState
-              title="Could not load admin overview"
-              message={adminError}
-              onRetry={() => void loadOverview()}
-            />
-          )}
-          {!overview && adminLoading && (
-            <p className="text-sm text-muted-foreground">
-              Loading admin status…
-            </p>
-          )}
-          {overview && tab === 'limits' && (
-            <LimitsTab
-              overview={overview}
-              onOverviewChange={(next) => {
-                setOverview(next);
-                void loadMe();
-              }}
-            />
-          )}
-          {overview && tab === 'connections' && (
-            <ConnectionsTab
-              overview={overview}
-              onCodexChange={updateCodex}
-              onRefresh={loadOverview}
-            />
-          )}
-          {overview && tab === 'controls' && (
-            <ControlsTab overview={overview} onOverviewChange={setOverview} />
-          )}
-          {overview && tab === 'sandboxes' && (
-            <SandboxesTab overview={overview} onOverviewChange={setOverview} />
-          )}
-          {overview && tab === 'channels' && (
-            <ChannelsTab overview={overview} onRefresh={loadOverview} />
-          )}
-        </div>
-      )}
+      {tab !== 'agents' &&
+        tab !== 'rex' &&
+        tab !== 'general' &&
+        adminAllowed && (
+          <div className="space-y-4">
+            {adminError && (
+              <ErrorState
+                title="Could not load admin overview"
+                message={adminError}
+                onRetry={() => void loadOverview()}
+              />
+            )}
+            {!overview && adminLoading && (
+              <p className="text-sm text-muted-foreground">
+                Loading admin status…
+              </p>
+            )}
+            {overview && tab === 'limits' && (
+              <LimitsTab
+                overview={overview}
+                onOverviewChange={(next) => {
+                  setOverview(next);
+                  void loadMe();
+                }}
+              />
+            )}
+            {overview && tab === 'connections' && (
+              <ConnectionsTab
+                overview={overview}
+                onCodexChange={updateCodex}
+                onRefresh={loadOverview}
+              />
+            )}
+            {overview && tab === 'controls' && (
+              <ControlsTab overview={overview} onOverviewChange={setOverview} />
+            )}
+            {overview && tab === 'sandboxes' && (
+              <SandboxesTab
+                overview={overview}
+                onOverviewChange={setOverview}
+              />
+            )}
+            {overview && tab === 'channels' && (
+              <ChannelsTab overview={overview} onRefresh={loadOverview} />
+            )}
+          </div>
+        )}
     </section>
   );
 }

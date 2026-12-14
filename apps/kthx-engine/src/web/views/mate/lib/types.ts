@@ -415,10 +415,18 @@ export type RexTargetView = {
   direct?: boolean;
 };
 
+export type RexHost = {
+  name: string;
+  host: string;
+  platform: 'Linux' | 'Windows' | 'macOS';
+  enabled: boolean;
+  isDefault: boolean;
+};
 export type Me = {
   rexHost?: string;
   rexTallboyHost?: string;
   rexTargets?: RexTargetView[];
+  rexRegistry?: { approved: string[]; rows: RexHost[] };
   canManageAgents?: boolean;
   person: {
     id: string;

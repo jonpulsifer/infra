@@ -17,6 +17,7 @@ import type {
   Me,
   Message,
   PersonSummary,
+  RexHost,
   SandboxState,
   ScheduledAutomation,
   SiteFileItem,
@@ -175,6 +176,16 @@ export const api = {
         method: 'POST',
       })
     ).codex,
+  saveRexHosts: (rows: RexHost[]) =>
+    call<{ ok: boolean }>('/api/mate/admin/rex-hosts', {
+      method: 'PATCH',
+      body: rows,
+    }),
+  testRexHost: (host: string) =>
+    call<{ online: boolean }>('/api/mate/admin/rex-hosts/test', {
+      method: 'POST',
+      body: { host },
+    }),
   updateAdminSettings: (patch: EditableAdminSettings) =>
     call<AdminOverview>('/api/mate/admin/settings', {
       method: 'PATCH',
