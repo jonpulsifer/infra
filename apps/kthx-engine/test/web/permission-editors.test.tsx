@@ -376,9 +376,21 @@ test('agent saves only customized subagent fields', async () => {
     set('Coordinator flow guidance', 'Plan first');
     set('Researcher additional instructions', 'Include citations');
     set('Researcher model', 'route:parent');
+    expect(field('Researcher model').parentNode?.textContent).toContain(
+      'Uses the same model',
+    );
     set('Reviewer model', 'fast');
+    expect(field('Reviewer model').parentNode?.textContent).toContain(
+      'Otherwise follows Auto',
+    );
     set('Reviewer model', 'route:cross-family');
+    expect(field('Reviewer model').parentNode?.textContent).toContain(
+      'Tries a different model family',
+    );
     set('Planner model', 'route:fast');
+    expect(field('Planner model').parentNode?.textContent).toContain(
+      'Prefers a fast model',
+    );
     set('Planner model', '');
     set('Researcher model', 'fast');
     set('Researcher thinking', 'off');
