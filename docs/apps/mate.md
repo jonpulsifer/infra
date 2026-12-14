@@ -32,7 +32,7 @@ Open a session and pick a terminal block, choose **New session**, or enter a com
 
 In a private operator web chat, `/rex <command>` lets Crew submit that exact line once to a new shell on the default host. Use `/rex @tallboy <command>` for Windows. Check **Terminal** for the result. Crew receives no terminal output. The command remains in chat history, so keep secrets out of it.
 
-`nix/images/wsl.nix` runs Rex with embedded Tailscale and admits the two console origins. `terraform/network/tailscale/main.tf` checks the owner and address of each Rex device. Each egress tag can reach only its own device on TCP 443. `clusters/offsite/networking/tailscale-connectors/rex.yaml` restricts the egress proxies to Mate. The operator sets the Service target. `apps/mate/src/web-rex.ts` checks the TLS certificate against the Rex tailnet name. Both paths use `packages/rex-client/`.
+`nix/images/wsl.nix` runs Rex with embedded Tailscale and admits the two console origins. `terraform/network/tailscale/main.tf` checks the owner and address of each Rex device. Each egress tag can reach only its own device on TCP 443. `clusters/offsite/networking/tailscale-connectors/rex.yaml` restricts the egress proxies to Mate. The operator sets the Service target. `apps/mate/src/web-rex.ts` connects to the Service but verifies TLS against the Rex tailnet name. The `rex-ws` alias selects npm’s `ws` because Bun’s built-in client ignores that name override on the version in `apps/mate/Dockerfile`. Both paths use `packages/rex-client/`.
 
 ## Schedule a session
 

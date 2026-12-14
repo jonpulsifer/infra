@@ -12,8 +12,23 @@ type Reply = {
   api_revision?: number;
 };
 
+interface ControlSocket {
+  readonly protocol: string;
+  readonly readyState: number;
+  send(data: string): void;
+  close(): void;
+  addEventListener(
+    type: 'message',
+    listener: (event: { data: unknown }) => void,
+  ): void;
+  addEventListener(
+    type: 'open' | 'error' | 'close',
+    listener: () => void,
+  ): void;
+}
+
 export function connectRex(
-  ws: WebSocket,
+  ws: ControlSocket,
   timeout: number,
   signal: AbortSignal,
   onDisconnect: () => void = () => {},
@@ -67,7 +82,7 @@ export function connectRex(
       outstanding--;
     }
   }
-  ws.onmessage = ({ data }) => {
+  ws.addEventListener('message', ({ data }) => {
     try {
       if (typeof data !== 'string' || data.length > 1048576) return close();
       const msg: Reply = JSON.parse(data);
@@ -75,9 +90,10 @@ export function connectRex(
     } catch {
       close();
     }
-  };
-  ws.onerror = ws.onclose = close;
-  ws.onopen = () => {
+  });
+  ws.addEventListener('error', close);
+  ws.addEventListener('close', close);
+  ws.addEventListener('open', () => {
     if (ws.protocol !== REX_PROTOCOL) return close();
     ws.send(
       JSON.stringify({
@@ -86,7 +102,7 @@ export function connectRex(
         client: { kind: 'cli', platform: 'web', name: 'kthx', version: '1' },
       }),
     );
-  };
+  });
   const welcome = receive(timeout);
   signal.addEventListener('abort', close, { once: true });
   if (signal.aborted) close();

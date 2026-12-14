@@ -1128,14 +1128,12 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
 test('Terminal falls back when Direct is blocked and keeps Server on the selected host', async () => {
   const attempts: string[] = [];
   class Socket extends EventTarget {
-    onclose?: () => void;
     constructor(url: string) {
       super();
       attempts.push(url);
       if (url.endsWith('/api/control')) throw new Error('Direct blocked');
       queueMicrotask(() => {
         this.dispatchEvent(new CloseEvent('close', { code: 4403 }));
-        this.onclose?.();
       });
     }
     close() {}
