@@ -1,5 +1,18 @@
+data "tailscale_device" "rex" {
+  name = "rex.${local.tailnet}"
+
+  lifecycle {
+    postcondition {
+      condition     = self.authorized && !self.is_external && self.user == one(tailscale_contacts.this.account).email
+      error_message = "Rex must be an approved device of the tailnet owner."
+    }
+  }
+}
+
 resource "tailscale_acl" "this" {
-  acl = file("${path.module}/policy.hujson")
+  acl = templatefile("${path.module}/policy.hujson", {
+    rex = one([for address in data.tailscale_device.rex.addresses : address if can(cidrnetmask("${address}/32"))])
+  })
 }
 
 resource "tailscale_dns_configuration" "this" {

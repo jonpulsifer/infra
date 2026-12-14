@@ -61,10 +61,18 @@
 		"tag:gcp":          ["autogroup:admin"],
 		"tag:kthx-ingress": ["tag:k8s-operator"],
 		"tag:mate-ingress": ["tag:k8s-operator"],
+		"tag:rex-client":   ["tag:k8s-operator"],
 		"tag:tsidp":        ["autogroup:admin"],
 	},
 
+	"hosts": {"rex": "${rex}"},
+
 	"grants": [
+		{
+			"src": ["tag:rex-client"],
+			"dst": ["rex"],
+			"ip":  ["tcp:443"],
+		},
 		{
 			"src": ["tag:folly"],
 			"dst": ["ipset:k8s-offsite-nodes-and-lb", "ipset:offsite-lan"],
@@ -178,6 +186,17 @@
 	},
 
 	"tests": [
+		{
+			"src":    "tag:rex-client",
+			"accept": ["rex:443"],
+			"deny":   ["rex:22", "tag:lab-host:443"],
+			"proto":  "tcp",
+		},
+		{
+			"src":   "tag:k8s",
+			"deny":  ["rex:443"],
+			"proto": "tcp",
+		},
 		{
 			"src":    "jonathan@pulsifer.ca",
 			"accept": ["jonathan@pulsifer.ca:22"],
