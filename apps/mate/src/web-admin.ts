@@ -645,7 +645,15 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 : undefined;
               const saved = {
                 ...roster,
-                entries: { ...entries, [id]: agentEntry(definition, existing) },
+                entries: {
+                  ...entries,
+                  [id]: agentEntry(
+                    id === roster.roles.operator
+                      ? { ...definition, displayName: 'Default' }
+                      : definition,
+                    existing,
+                  ),
+                },
               };
               await deps.settings.set('agentRoster', saved);
               registry.loadRoster(saved);

@@ -152,14 +152,7 @@ const SEED_ROLES = {
   alertResponse: 'responder',
   memory: DREAMER_PROFILE,
 } as const;
-export type AgentRole = keyof typeof SEED_ROLES;
-const ROLE_LABELS: Record<AgentRole, string> = {
-  operator: 'Crew’s default and operator profile',
-  household: 'Crew’s household profile',
-  sharedChat: 'Crew’s restricted shared-chat profile',
-  alertResponse: 'Crew’s alert response profile',
-  memory: 'Crew’s memory job profile',
-};
+type LegacyAgentRole = keyof typeof SEED_ROLES;
 
 const RolesSchema = z.strictObject({
   operator: AgentId,
@@ -185,7 +178,7 @@ export const LegacyAgentRosterSchema = z
     retired: z.array(AgentId),
   })
   .refine(({ entries, roles, retired }) =>
-    (Object.keys(SEED_ROLES) as AgentRole[]).every((role) => {
+    (Object.keys(SEED_ROLES) as LegacyAgentRole[]).every((role) => {
       const id = roles[role];
       return (
         Object.hasOwn(entries, id) &&
@@ -258,35 +251,58 @@ const CapabilitiesSchema = z.strictObject({
 });
 type Capabilities = z.infer<typeof CapabilitiesSchema>;
 
-export const AgentRosterSchema = z
+const RosterEntries = z.record(
+  AgentId,
+  z.strictObject({
+    capabilities: CapabilitiesSchema,
+    definition: AgentDefinitionSchema,
+  }),
+);
+
+export const AgentRosterV2Schema = z
   .strictObject({
-    entries: z.record(
-      AgentId,
-      z.strictObject({
-        capabilities: CapabilitiesSchema,
-        definition: AgentDefinitionSchema,
-      }),
-    ),
+    entries: RosterEntries,
     roles: RolesSchema,
     retired: z.array(AgentId),
   })
   .refine(({ entries, roles, retired }) =>
-    (Object.keys(SEED_ROLES) as AgentRole[]).every((role) => {
-      const id = roles[role];
-      const caps = Object.hasOwn(entries, id)
-        ? entries[id]?.capabilities
-        : undefined;
-      return (
-        id !== 'custodian' &&
-        !retired.includes(id) &&
-        caps &&
-        caps.mode === ROLE_CEILINGS[role].mode &&
-        grantsWithin(caps.grants, ROLE_CEILINGS[role].grants) &&
-        caps.sandbox.network === ROLE_CEILINGS[role].sandbox.network
-      );
-    }),
+    (Object.keys(SEED_ROLES) as LegacyAgentRole[]).every((role) =>
+      validRole(entries, roles[role], retired, role),
+    ),
+  );
+
+export const AgentRosterSchema = z
+  .strictObject({
+    entries: RosterEntries,
+    roles: z.strictObject({ operator: AgentId }),
+    retired: z.array(AgentId),
+  })
+  .refine(
+    ({ entries, roles, retired }) =>
+      validRole(entries, roles.operator, retired, 'operator') &&
+      entries[roles.operator]?.definition.displayName === 'Default',
   );
 export type AgentRoster = z.infer<typeof AgentRosterSchema>;
+
+function validRole(
+  entries: z.infer<typeof RosterEntries>,
+  id: string,
+  retired: string[],
+  role: LegacyAgentRole,
+): boolean {
+  const caps = Object.hasOwn(entries, id)
+    ? entries[id]?.capabilities
+    : undefined;
+  const ceiling = ROLE_CEILINGS[role];
+  return Boolean(
+    id !== 'custodian' &&
+      !retired.includes(id) &&
+      caps &&
+      caps.mode === ceiling.mode &&
+      grantsWithin(caps.grants, ceiling.grants) &&
+      caps.sandbox.network === ceiling.sandbox.network,
+  );
+}
 
 const SITE_GROUP = 'site_*';
 const SUBAGENT_GROUP = 'subagent_*';
@@ -381,6 +397,10 @@ const SEED_RENDERING = {
 } as const;
 
 export function migrateAgentRoster(legacy: LegacyAgentRoster): AgentRoster {
+  return migrateAgentRosterV2(convertLegacyRoster(legacy));
+}
+
+function convertLegacyRoster(legacy: LegacyAgentRoster) {
   const entries = Object.fromEntries(
     Object.entries(legacy.entries).map(([id, { preset, definition }]) => {
       if (preset === null) return [id, { capabilities: CUSTOM, definition }];
@@ -419,7 +439,39 @@ export function migrateAgentRoster(legacy: LegacyAgentRoster): AgentRoster {
       ];
     }),
   );
-  return AgentRosterSchema.parse({ ...legacy, entries });
+  return AgentRosterV2Schema.parse({ ...legacy, entries });
+}
+
+export function migrateAgentRosterV2(
+  previous: z.infer<typeof AgentRosterV2Schema>,
+): AgentRoster {
+  const { operator } = previous.roles;
+  const retired = new Set(previous.retired);
+  const entries = Object.fromEntries(
+    Object.entries(previous.entries).flatMap(([id, entry]) => {
+      if (id === operator) {
+        return [
+          [
+            id,
+            {
+              ...entry,
+              definition: { ...entry.definition, displayName: 'Default' },
+            },
+          ],
+        ];
+      }
+      if (entry.capabilities.workspace === 'deployment' || id === 'custodian') {
+        retired.add(id);
+        return [];
+      }
+      return [[id, entry]];
+    }),
+  );
+  return AgentRosterSchema.parse({
+    entries,
+    roles: { operator },
+    retired: [...retired],
+  });
 }
 
 export function importAgentRoster(
@@ -557,17 +609,14 @@ export class AgentRegistry {
     return emptyGithubPolicy();
   }
 
-  agentFor(role: AgentRole): string {
-    return this.roster?.roles[role] ?? SEED_ROLES[role];
+  agentFor(role: 'operator'): string {
+    return this.roster?.roles[role] ?? DEFAULT_PROFILE;
   }
 
   private requiredFor(id: string): string | undefined {
-    return (
-      (Object.keys(ROLE_LABELS) as AgentRole[])
-        .filter((role) => this.agentFor(role) === id)
-        .map((role) => ROLE_LABELS[role])
-        .join(', ') || undefined
-    );
+    return id === this.agentFor('operator')
+      ? 'Crew’s default agent'
+      : undefined;
   }
 
   private capabilitiesFor(id: string): Capabilities | undefined {

@@ -127,8 +127,6 @@ export function crewConfig(overrides: ConfigOverrides = {}): Config {
     sshKeyFile: null,
     talosconfigFile: null,
     slack: null,
-    responderChannel: null,
-    alertmanagerTokenFile: '/var/run/mate/alertmanager/token',
     web: { port: 0, peopleFile: null, trustedProxies: [] },
     ...rest,
   };

@@ -3,12 +3,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
-import type { RepositoryAccess } from '../src/agents.ts';
 import {
   AgentDefinitionSchema,
   AgentRegistry,
-  AgentRosterSchema,
   importAgentRoster,
+  type RepositoryAccess,
 } from '../src/agents.ts';
 import {
   Credentials,
@@ -69,7 +68,7 @@ test('saved agents compose capabilities without changing existing grants', () =>
   expect(notes.grants.vault).toBe(false);
   expect(
     agents.validate('investigator', { ...empty, tools: ['kthx_*'] }),
-  ).toMatch(/not available/);
+  ).toMatch(/retired/);
   expect(agents.validate('operator', { ...empty, setup: 'exit 0' })).toMatch(
     /deployment workspace/,
   );
@@ -85,37 +84,12 @@ test('saved agents compose capabilities without changing existing grants', () =>
   ).toBe(false);
 });
 
-test('persisted role bindings cannot grant more authority or cross lanes', () => {
-  const roster = importAgentRoster({}, []);
-  for (const [role, candidate] of [
-    ['household', 'operator'],
-    ['sharedChat', 'operator'],
-    ['sharedChat', 'investigator'],
-    ['alertResponse', 'operator'],
-    ['memory', 'responder'],
-    ['operator', 'dreamer'],
-  ]) {
-    expect(
-      AgentRosterSchema.safeParse({
-        ...roster,
-        roles: { ...roster.roles, [role!]: candidate },
-      }).success,
-    ).toBe(false);
-  }
-  expect(
-    AgentRosterSchema.safeParse({ ...roster, retired: ['builder'] }).success,
-  ).toBe(false);
-  const alias = {
-    ...roster,
-    entries: { ...roster.entries, 'sites-only': roster.entries.builder! },
-    roles: { ...roster.roles, sharedChat: 'sites-only' },
-  };
+test('fresh bootstrap exposes only Default and saved custom agents', () => {
   const registry = new AgentRegistry([], null);
-  registry.loadRoster(AgentRosterSchema.parse(alias));
-  expect(registry.agentFor('sharedChat')).toBe('sites-only');
-  expect(registry.profiles.get('sites-only')?.grants).toEqual(
-    PROFILES.get('builder')?.grants,
-  );
+  registry.loadRoster(importAgentRoster({ notes: empty }, []));
+  expect([...registry.profiles.keys()]).toEqual(['operator', 'notes']);
+  expect(registry.profiles.get('operator')?.displayName).toBe('Default');
+  expect(registry.validate('builder', empty)).toMatch(/retired/);
 });
 
 test('retired agents stay retired when definitions load after a restart', () => {
@@ -368,10 +342,6 @@ test('custom agents can enable subagent and handoff tools and enforce worktree c
           ...empty,
           tools: ['read', 'bash', 'handoff'],
         },
-        investigator: {
-          ...empty,
-          tools: ['read', 'bash', 'subagent_*', 'handoff'],
-        },
         broken: {
           ...empty,
           tools: ['read', 'write', 'worktree'],
@@ -382,7 +352,6 @@ test('custom agents can enable subagent and handoff tools and enforce worktree c
   );
   const orchestrator = agents.profiles.get('orchestrator')!;
   const plain = agents.profiles.get('plain')!;
-  const ro = agents.profiles.get('investigator')!;
   const broken = agents.profiles.get('broken')!;
   expect(orchestrator.tools.subagents).toBe('full');
   expect(orchestrator.tools.worktree).toBe(true);
@@ -394,14 +363,10 @@ test('custom agents can enable subagent and handoff tools and enforce worktree c
   expect(plain.tools.worktree).toBe(false);
   expect(plain.tools.handoff).toBe(true);
 
-  expect(ro.tools.subagents).toBe('readonly');
-  expect(ro.tools.worktree).toBe(false);
-  expect(ro.tools.handoff).toBe(true);
-
   expect(lists(broken, 'worktree')).toBe(false);
   expect(
     agents.validate('investigator', { ...empty, tools: ['read', 'worktree'] }),
-  ).toMatch(/not available/);
+  ).toMatch(/retired/);
 });
 
 test('role defaults compile only for the configured parent and validate available models', () => {

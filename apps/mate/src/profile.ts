@@ -131,7 +131,7 @@ export function brainProfiles(
   processMs: number,
   profiles: ReadonlyMap<string, Profile>,
   chatModel?: string | null,
-  chatAgents: readonly string[] = ['operator', 'default'],
+  chatAgents: readonly string[] = ['operator'],
 ): ReadonlyMap<string, BrainProfile> {
   const process = { model: setup.model, thinking: setup.thinking };
   const chat = chatModel

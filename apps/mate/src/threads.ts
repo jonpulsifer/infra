@@ -440,13 +440,6 @@ export class Threads {
             threadId: row.ref.thread,
             profile: row.profile,
           });
-          await store.patch(row.key, { state: 'closed' }).catch((error) => {
-            this.metrics.storeFailed('rows');
-            log.warn('a thread row could not be written', {
-              threadId: row.ref.thread,
-              error: plain(error),
-            });
-          });
           continue;
         }
         const profile = runProfile(declared, row.automationId);
@@ -604,10 +597,16 @@ export class Threads {
       prompt.onResult?.(refusal);
       return;
     }
-    const known = inside
+    const recalled = inside
       ? (this.threads.get(threadKey(inside)) ??
         (await this.recall(channel, inside)))
       : undefined;
+    if (typeof recalled === 'string' && inside) {
+      await this.refuse(channel, inside, prompt.message, recalled);
+      prompt.onResult?.(recalled);
+      return;
+    }
+    const known = typeof recalled === 'string' ? undefined : recalled;
     if (
       known ||
       (message.mentionsMe && channel.allowedChannelIds.has(message.chat))
@@ -653,7 +652,25 @@ export class Threads {
       this.ignored(message, 'channel');
       return;
     }
-    let profile = this.byDefault;
+    const person =
+      channel.person?.(message.authorId) ??
+      this.deps.resolveAuthor?.(channel.name, message.authorId);
+    if (person && this.profiles.get(person.profile)?.mode !== 'interactive') {
+      const line = `${PROFILE_GONE} ${person.profile}`;
+      await this.say(
+        channel,
+        inside ?? {
+          channel: channel.name,
+          chat: message.chat,
+          thread: message.id,
+        },
+        line,
+      );
+      prompt.onResult?.(line);
+      return;
+    }
+    let profile =
+      (person && this.profiles.get(person.profile)) ?? this.byDefault;
     let line: string | null = null;
     if (stray) line = misplaced(stray);
     else if (tag) {
@@ -706,7 +723,7 @@ export class Threads {
   private async recall(
     channel: Channel,
     inside: ThreadRef,
-  ): Promise<Thread | undefined> {
+  ): Promise<Thread | string | undefined> {
     const key = threadKey(inside);
     let lookup = this.recalling.get(key);
     if (!lookup) {
@@ -729,7 +746,7 @@ export class Threads {
     const held = this.threads.get(key);
     if (held || !row) return held;
     const declared = this.profiles.get(row.profile);
-    if (!declared) return this.ensure(channel, row.ref);
+    if (!declared) return `${PROFILE_GONE} ${row.profile}`;
     const thread = this.ensure(
       channel,
       row.ref,
@@ -855,7 +872,13 @@ export class Threads {
     }
     const thread =
       this.threads.get(threadKey(ref)) ?? (await this.recall(channel, ref));
-    if (!thread?.row || thread.removed) return false;
+    if (
+      typeof thread === 'string' ||
+      !thread?.row ||
+      thread.removed ||
+      this.beyond(channel, asker, thread.profile)
+    )
+      return false;
     await this.say(channel, ref, text);
     this.accept(thread, {
       text,
@@ -1552,9 +1575,9 @@ export class Threads {
     asker: string,
     profile: Profile,
   ): string | null {
-    if (!channel.person) return null;
-    const person = channel.person(asker);
-    if (!person) return NOT_A_PERSON;
+    const person =
+      channel.person?.(asker) ?? this.deps.resolveAuthor?.(channel.name, asker);
+    if (!person) return channel.person ? NOT_A_PERSON : null;
     const ceiling = this.profiles.get(person.profile);
     if (
       ceiling?.mode === 'interactive' &&

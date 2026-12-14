@@ -44,8 +44,6 @@ export interface Config {
   readonly sshKeyFile: string | null;
   readonly talosconfigFile: string | null;
   readonly slack: SlackConfig | null;
-  readonly responderChannel: string | null;
-  readonly alertmanagerTokenFile: string;
   readonly web: WebConfig;
   readonly kthxSites?: KthxSitesConfig | null;
   readonly identityDomain?: string;
@@ -739,17 +737,6 @@ function slack(env: Env): SlackConfig | null {
   };
 }
 
-function slackChannel(env: Env, key: string): string | null {
-  const channel = env[key]?.trim() || null;
-  if (
-    channel &&
-    (!SLACK_ID.test(channel) || !slack(env)?.allowedChannelIds.has(channel))
-  ) {
-    throw new ConfigError(`${key} must be an allowed Slack channel`);
-  }
-  return channel;
-}
-
 export function readVoiceConfig(env: Env): VoiceConfig {
   const hash = env.MATE_SPEECH_ENGINE_KEY_SHA256?.trim().toLowerCase() || null;
   if (hash !== null && !/^[0-9a-f]{64}$/.test(hash)) {
@@ -979,7 +966,6 @@ function readGithubAllowedRepos(env: Env): readonly string[] {
 
 export function readConfig(env: Env): Config {
   refuseRenamed(env);
-  const responderChannel = slackChannel(env, 'MATE_RESPONDER_CHANNEL');
   const sandbox = readSandboxConfig(env);
   return {
     token: required(env, 'DISCORD_TOKEN'),
@@ -1007,12 +993,6 @@ export function readConfig(env: Env): Config {
     sshKeyFile: env.MATE_SSH_KEY_FILE?.trim() || null,
     talosconfigFile: env.MATE_TALOSCONFIG_FILE?.trim() || null,
     slack: slack(env),
-    responderChannel,
-    alertmanagerTokenFile: text(
-      env,
-      'MATE_ALERTMANAGER_TOKEN_FILE',
-      '/var/run/mate/alertmanager/token',
-    ),
     web: readWebConfig(env),
     kthxSites: readKthxSitesConfig(env),
     identityDomain: readIdentityDomain(env),

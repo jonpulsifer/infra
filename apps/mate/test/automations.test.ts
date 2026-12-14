@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
+import { AgentRegistry, importAgentRoster } from '../src/agents.ts';
 import {
   type Automation,
   AutomationInput,
@@ -90,10 +91,26 @@ describe('schedule matching', () => {
 
 test('a due automation runs as its owner, retries with the same session, and stops if the owner loses access', async () => {
   const starts: Start[] = [];
+  const registry = new AgentRegistry([], null);
+  registry.loadRoster(
+    importAgentRoster(
+      {
+        notes: {
+          prompt: '',
+          setup: '',
+          tools: null,
+          skills: null,
+          repositories: [],
+        },
+      },
+      [],
+    ),
+  );
+  const custom = { ...JOB, profile: 'notes' };
   const ids = new Map<string, string>();
   const dispatched = new Set<string>();
   const store: AutomationStore = {
-    list: async () => [JOB],
+    list: async () => [{ ...JOB, id: 'removed-profile' }, custom],
     save: async () => null,
     claim: async (_, day) => {
       if (dispatched.has(day)) return null;
@@ -110,7 +127,7 @@ test('a due automation runs as its owner, retries with the same session, and sto
   const clock = new FakeClock(Date.parse('2026-12-14T13:00:00Z'));
   const setup = () =>
     new Automations({
-      profiles: PROFILES,
+      profiles: registry.profiles,
       store,
       models: [MODEL],
       clock,
@@ -132,7 +149,7 @@ test('a due automation runs as its owner, retries with the same session, and sto
   expect(starts[0]).toEqual(starts[1]);
   expect(starts[1]).toMatchObject({
     automation: { id: JOB.id, title: JOB.title, model: MODEL },
-    profile: JOB.profile,
+    profile: custom.profile,
     asker: OWNER.id,
     text: JOB.prompt,
   });

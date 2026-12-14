@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
-import { AgentRegistry, importAgentRoster } from '../src/agents.ts';
+import {
+  type AgentDefinition,
+  AgentRegistry,
+  AgentRosterV2Schema,
+  agentEntry,
+  importAgentRoster,
+} from '../src/agents.ts';
 import {
   type AutomationInput,
   Automations,
@@ -458,11 +464,16 @@ describe('web admin API', () => {
       definition: { prompt: 'Keep this prompt', tools: ['read'] },
     });
     expect(imported?.entries.investigator).toBeUndefined();
-    expect(imported?.retired).toEqual(['investigator']);
-    expect(imported?.roles).toMatchObject({
-      sharedChat: 'builder',
-      alertResponse: 'responder',
-    });
+    expect(imported?.retired).toEqual(
+      expect.arrayContaining([
+        'investigator',
+        'builder',
+        'default',
+        'responder',
+        'dreamer',
+      ]),
+    );
+    expect(imported?.roles).toEqual({ operator: 'operator' });
     const definition = imported?.entries.operator?.definition;
     if (!definition) throw new Error('operator was not imported');
     const path = '/api/admin/agents/operator';
@@ -488,7 +499,7 @@ describe('web admin API', () => {
         expect.objectContaining({
           id: 'operator',
           identityEmail: 'operator-agent@kthx.dev',
-          definition: expect.objectContaining({ displayName: 'Lab operator' }),
+          definition: expect.objectContaining({ displayName: 'Default' }),
         }),
       ]),
     });
@@ -496,7 +507,7 @@ describe('web admin API', () => {
     const reloaded = await settings.load(true);
     expect(reloaded.agentRoster?.entries.operator).toMatchObject({
       capabilities: { grants: { kube: 'admin' } },
-      definition: { displayName: 'Lab operator', prompt: 'Keep this prompt' },
+      definition: { displayName: 'Default', prompt: 'Keep this prompt' },
     });
     expect(reloaded.agentRoster?.entries.investigator).toBeUndefined();
   });
@@ -515,9 +526,9 @@ describe('web admin API', () => {
     const legacy = {
       entries: {
         ...Object.fromEntries(
-          Object.entries(previous.entries).map(([id, { definition }]) => [
+          [...PROFILES.keys()].map((id) => [
             id,
-            { preset: id, definition },
+            { preset: id, definition: previous.entries.operator!.definition },
           ]),
         ),
         'lab-operator': { preset: 'operator', definition: overrides },
@@ -530,7 +541,13 @@ describe('web admin API', () => {
           },
         },
       },
-      roles: { ...previous.roles, operator: 'lab-operator' },
+      roles: {
+        operator: 'lab-operator',
+        household: 'default',
+        sharedChat: 'builder',
+        alertResponse: 'responder',
+        memory: 'dreamer',
+      },
       retired: ['old-agent'],
     };
     const legacyJson = JSON.stringify(legacy);
@@ -541,9 +558,20 @@ describe('web admin API', () => {
     const { call, settings, settingsStore } = await mount();
     expect((await call('/api/admin/agents')).status).toBe(403);
     const roster = settings.get().agentRoster!;
-    expect(roster.roles).toEqual(legacy.roles);
-    expect(roster.retired).toEqual(legacy.retired);
-    expect(roster.entries['lab-operator']?.definition).toEqual(overrides);
+    expect(roster.roles).toEqual({ operator: 'lab-operator' });
+    expect([...roster.retired].sort()).toEqual([
+      'builder',
+      'default',
+      'dreamer',
+      'investigator',
+      'old-agent',
+      'operator',
+      'responder',
+    ]);
+    expect(roster.entries['lab-operator']?.definition).toEqual({
+      ...overrides,
+      displayName: 'Default',
+    });
     expect(roster.entries['lab-operator']?.capabilities).toEqual(
       previous.entries.operator?.capabilities,
     );
@@ -557,7 +585,11 @@ describe('web admin API', () => {
         ...roster.entries,
         'lab-operator': {
           ...roster.entries['lab-operator']!,
-          definition: { ...overrides, displayName: 'Edited after migration' },
+          definition: {
+            ...overrides,
+            displayName: 'Default',
+            prompt: 'Edited after migration',
+          },
         },
       },
     };
@@ -578,6 +610,112 @@ describe('web admin API', () => {
       await sql`SELECT value, updated_at FROM mate_settings WHERE key = 'agentRoster'`;
     expect(old.value).toBe(legacyJson);
     expect(Number(old.updated_at)).toBe(42);
+  });
+
+  test('V2 migration preserves custom IDs, stable operator bindings and grants', async () => {
+    const empty = {
+      prompt: '',
+      tools: null,
+      skills: null,
+      repositories: [],
+      setup: '',
+    };
+    const entries = Object.fromEntries(
+      [...PROFILES].map(([id, profile]) => [
+        id,
+        {
+          capabilities: {
+            mode: profile.mode,
+            ownerSections: profile.ownerSections,
+            model: profile.model,
+            tools: profile.tools,
+            grants: profile.grants,
+            sandbox: profile.sandbox,
+            budget: profile.budget,
+            workspace: 'deployment',
+            preamble: 'infrastructure',
+            overrides: 'none',
+            defaultGithubAccess: null,
+          },
+          definition: empty,
+        },
+      ]),
+    );
+    const saved: AgentDefinition = {
+      ...empty,
+      displayName: 'Saved operator',
+      prompt: 'Keep me',
+    };
+    const v2 = AgentRosterV2Schema.parse({
+      entries: {
+        ...entries,
+        investigator: agentEntry(empty),
+        'defaults-only': entries.default,
+        'lab-operator': { ...entries.operator, definition: saved },
+      },
+      roles: {
+        operator: 'lab-operator',
+        household: 'defaults-only',
+        sharedChat: 'builder',
+        alertResponse: 'responder',
+        memory: 'dreamer',
+      },
+      retired: ['old'],
+    });
+    const original = JSON.stringify(v2);
+    const { sql } = database();
+    await sql`INSERT INTO mate_settings (key, value, updated_at)
+      VALUES ('agentRosterV2', ${original}, 42), ('agentRoster', 'ignored legacy row', 41)`;
+    const bootstrap = () => {
+      throw new Error('V2 must take precedence');
+    };
+    const store = new PostgresSettingsStore(sql);
+    const migrated = await store.initializeAgentRoster(bootstrap);
+    expect(migrated.roles).toEqual({ operator: 'lab-operator' });
+    expect(migrated.entries).toEqual({
+      investigator: v2.entries.investigator!,
+      'lab-operator': {
+        capabilities: v2.entries['lab-operator']!.capabilities,
+        definition: { ...saved, displayName: 'Default' },
+      },
+    });
+    expect([...migrated.retired].sort()).toEqual([
+      'builder',
+      'default',
+      'defaults-only',
+      'dreamer',
+      'old',
+      'operator',
+      'responder',
+    ]);
+    const legacyRows = () => sql<
+      { key: string; value: string; updated_at: number | string }[]
+    >`SELECT key, value, updated_at FROM mate_settings
+      WHERE key IN ('agentRoster', 'agentRosterV2') ORDER BY key`;
+    expect(await legacyRows()).toEqual([
+      {
+        key: 'agentRoster',
+        value: 'ignored legacy row',
+        updated_at: expect.anything(),
+      },
+      { key: 'agentRosterV2', value: original, updated_at: expect.anything() },
+    ]);
+    expect((await legacyRows()).map((row) => Number(row.updated_at))).toEqual([
+      41, 42,
+    ]);
+    const edited = {
+      ...migrated,
+      entries: {
+        ...migrated.entries,
+        investigator: agentEntry({ ...empty, prompt: 'Later edit' }),
+      },
+    };
+    await store.write('agentRoster', edited);
+    const before = await sql`SELECT * FROM mate_settings ORDER BY key`;
+    const restarted = new PostgresSettingsStore(sql);
+    expect(await restarted.initializeAgentRoster(bootstrap)).toEqual(edited);
+    expect((await restarted.readAll()).agentRoster).toEqual(edited);
+    expect(await sql`SELECT * FROM mate_settings ORDER BY key`).toEqual(before);
   });
 
   test('checks ownership on the server, hands off sites, and reserves retired identities', async () => {
@@ -689,7 +827,7 @@ describe('web admin API', () => {
     });
     expect(revoked).toEqual([subject]);
     expect(await settingsStore.readAll()).toMatchObject({
-      agentRoster: { retired: ['notes'] },
+      agentRoster: { retired: expect.arrayContaining(['notes']) },
     });
     expect((await call(path, { method: 'PUT', body: definition })).status).toBe(
       400,
@@ -1102,6 +1240,17 @@ describe('web admin API', () => {
       DEFAULT_VOICE_PERSONA,
     );
 
+    const agent = await call('/api/admin/agents/notes', {
+      method: 'PUT',
+      body: {
+        prompt: '',
+        tools: null,
+        skills: null,
+        repositories: [],
+        setup: '',
+      },
+    });
+    expect(agent.status).toBe(200);
     const savedLimits = await call('/api/admin/settings', {
       method: 'PATCH',
       body: {
@@ -1111,7 +1260,7 @@ describe('web admin API', () => {
           alex: { unlimited: true },
         },
         profileLimits: {
-          investigator: { turnsPerThread: 40 },
+          notes: { turnsPerThread: 40 },
         },
       },
     });
@@ -1132,7 +1281,7 @@ describe('web admin API', () => {
       maxTurnsPerThread: null,
       maxTurnsPerDay: 500,
       principalLimits: { alex: { unlimited: true } },
-      profileLimits: { investigator: { turnsPerThread: 40 } },
+      profileLimits: { notes: { turnsPerThread: 40 } },
     });
   });
 
@@ -1142,7 +1291,7 @@ describe('web admin API', () => {
     const input = {
       title: 'Weekly summary',
       prompt: 'Summarize notes.',
-      profile: 'dreamer',
+      profile: 'operator',
       model: FALLBACK,
       enabled: true,
       schedule: { time: '09:00', timezone: 'America/Halifax', weekday: 1 },

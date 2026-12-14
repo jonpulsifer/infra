@@ -22,7 +22,6 @@ import { discoverKube } from './kube.ts';
 import { jsonLog as log, plain } from './log.ts';
 import { getInstruments, lazyInstruments } from './metrics.ts';
 import { type People, readPeople } from './people.ts';
-import { RESPONDER_PATH } from './responder.ts';
 import { memorySessionStore, postgresSessionStore } from './session.ts';
 import {
   decodeSlack,
@@ -120,9 +119,6 @@ if (
 const health = new Health();
 const routes = new Routes();
 routes.set('/healthz', (request) => health.fetch(request));
-if (config.responderChannel) {
-  routes.set(RESPONDER_PATH, () => new Response('starting', { status: 503 }));
-}
 const database = await openDatabase(config.brain, log, {
   metrics: lazyInstruments(),
 });

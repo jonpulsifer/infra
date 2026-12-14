@@ -25,7 +25,7 @@ The Crew image bakes these files, and the agent reads a skill from the sandbox's
 
 ## Agents
 
-`agentRosterV2` in `mate_settings` holds agent capabilities, definitions, system-role bindings, and retired IDs. `apps/mate/src/agent-seeds.ts` supplies initial values for bootstrap and migration. Crew keeps the legacy settings for rollback and uses the saved roster for live routing. `apps/mate/src/identity.ts` resolves each agent to `<agent>-agent@kthx.dev` and each automation to `automation-<slug>-agent@kthx.dev` (domain configurable via `MATE_IDENTITY_DOMAIN`). [Crew](../mate.md#agents) describes the editor. The console accepts the previous server’s agent catalogue during rollout. Role bindings cannot grant access beyond the role’s ceiling. Concurrent initializers keep the first complete roster and do not overwrite saved edits. Agents with repository workspaces use the operator access check and receive brokered repository-scoped GitHub credentials and no cluster, vault or SSH credentials.
+`agentRosterV3` in `mate_settings` holds the active roster, the operator binding, and retired IDs. Crew initializes it from `agentRosterV2`, the preset roster, or the older agent definitions. Preset-backed entries carry deployment workspaces in V2; entries with repository workspaces keep their IDs and grants. Crew keeps only the operator binding among built-in roles and fixes its display name to **Default**. Concurrent initializers keep the first complete V3 roster. Crew leaves earlier settings, sessions, and schedule rows intact. Schedules and wakes that name an unavailable agent cannot run as Default; reassign saved schedules explicitly to a suitable agent. [Crew](../mate.md#agents) describes the editor.
 
 Crew discovers repositories across its GitHub App installations (`apps/mate/src/github-app.ts`), merges per-repo permission policies from `apps/mate/src/github-policy.ts`, and passes turn-scoped `mate-hands` credential-broker leases (`packages/mate-hands/src/cred-broker.ts`, `apps/mate/src/credentials.ts`). On the first workspace tool call, Crew prepares the custom checkout with `apps/mate/src/agent-workspace.ts`, copies the selected skills, and runs the setup script. A workspace fingerprint on the claim keeps the next turn from using a worker with a different checkout or setup.
 
@@ -47,23 +47,9 @@ When `MATE_SESSION_RETENTION_DAYS` is set above 0, retention deletes the closed 
 
 A saved automation's thread row names the automation and the profile. The row runs in job mode without changing the profile's grants. The run’s thread pins the automation’s model override. Without an available override, the run uses the profile’s default. A normal chat with the same profile keeps its existing mode and model selection.
 
-## Alert responder
-
-`apps/mate/src/responder.ts` answers `POST /alertmanager` on Crew's port, behind the bearer in the file `MATE_ALERTMANAGER_TOKEN_FILE` names, which Crew reads at each request. The Secret `mate-alertmanager` mounts it, and Alertmanager's `alertmanager-mate` reads the same 1Password item, `mate alertmanager token`, so a Secret that appears or rotates after Crew started needs no restart.
-
-The responder route exists only when `MATE_RESPONDER_CHANNEL` is set. It is unset in the deployment; each Alertmanager sends directly to Slack. If enabled, the route answers 503 while Crew starts, while the token file is missing, or when Slack or the database is unavailable, and Alertmanager retries a 503 for about its `groupInterval`, as it does a 500 from a store or Slack failure and a 503 from a draining Crew.
-
-A request that is not a POST, carries another bearer or is not JSON is refused with a 4xx, which Alertmanager counts as a failed notification and does not retry. A JSON body that is not the version 4 payload Crew reads is answered 200 and logged as an error, so a payload drift does not cause retries; keep another notification route active if enabling the responder.
-
-`mate_alert_groups` holds one row per Alertmanager group key. A firing notification claims the row, replacing one that resolved, posts the root in `MATE_RESPONDER_CHANNEL` if the row has no `thread_ts` yet, saves the timestamp and calls `Threads.start` with the `responder` profile and the owner as the asker.
-
-`start` is idempotent, so a start that failed after the root was saved runs at Alertmanager's retry. When the thread exists, the row's `fingerprints` say which alerts it knows: a notification with new ones updates the row and calls `Threads.wake` with their details, and one without them does nothing.
-
-A resolved notification marks the row and posts one line, and a group Crew never saw is ignored. The prompt lists at most 12 alerts and clips each label list and annotation at 600 characters, and the webhook takes at most 20 alerts a notification.
-
 ## Recall
 
-`apps/mate/src/recall.ts` backs the `recall_threads` and `recall_thread` tools, which run in Crew's process like `wake`. `recall_threads` reads `mate_threads` for the rows whose `updated_at` falls in the window, newest first, at most 50, leaves out the `dreamer` profile's rows, and takes each thread's opening ask from the first user message in the session's first eight `pi_entries` records, parsed in Crew rather than cast in SQL so one record with a `\u0000` escape fails no listing.
+`apps/mate/src/recall.ts` backs the `recall_threads` and `recall_thread` tools, which run in Crew's process like `wake`. `recall_threads` reads `mate_threads` for the rows whose `updated_at` falls in the window, newest first, at most 50, and takes each thread's opening ask from the first user message in the session's first eight `pi_entries` records, parsed in Crew rather than cast in SQL so one record with a `\u0000` escape fails no listing.
 
 `recall_thread` reads every `pi_entries` record of the row's session, every conversation included, in order and renders the model messages: the user's text as `owner:`, the assistant's text as `you:`, a tool call as `→ name args` and its result as `← name: text`. Each text is passed through `redact` and then clipped, so a clipped secret leaves no prefix, and its later lines are indented, so a message forges no line of the transcript.
 
@@ -201,7 +187,7 @@ Under `kata-clh`, cAdvisor sees the VM, not the guest: host memory counts every 
 
 ## Model routing
 
-When `MATE_CHAT_MODEL` is set, the `operator` and `default` profiles use that OpenCode Go model. Choose `investigator` for Codex with read-only grants, or pick Codex for a new web thread without changing its profile. The specialist profiles and jobs use `MATE_MODEL` at `MATE_THINKING`. An agent’s saved default overrides this routing for that agent, but does not override a personal web default or an explicit thread model. Voice and sidebar titles do not use the chat picker.
+When `MATE_CHAT_MODEL` is set, Default uses that OpenCode Go model. Pick Codex for a new web thread without changing its agent. Other agents use `MATE_MODEL` at `MATE_THINKING` unless configured otherwise. An agent’s saved default overrides this routing for that agent, but does not override a personal web default or an explicit thread model. Voice and sidebar titles do not use the chat picker.
 
 In **Settings → Controls**, admins choose the sidebar title and summary model, use the default order Crew shows in the picker, or turn generation off without removing existing titles. The model receives up to four cleaned user excerpts. Voice has separate controls for the turn-based assistant and, when configured, the realtime assistant. The turn-based selection takes effect without a restart; the realtime selection applies on the next connection.
 The web model picker groups ChatGPT and a short list of OpenCode Go models by provider. **Make this my default** saves a preference for new web chats on your account. **Reset to profile default** follows the selected profile again. The preference does not change existing threads, calls, or jobs.
@@ -276,7 +262,7 @@ Grafana accepts the cluster identity through the query-only sidecar in `clusters
 
 `sandbox-network-policy.yaml` declares the baseline for worker pods labelled with `lolwtf.ca/hands`, allowing `mate-git-mirror:9418`, `mate-npm-cache:4873`, `mate-turbo-cache-ro:3001`, and `mate-test-db:5432` (`NPM_CONFIG_REGISTRY`, `TURBO_API`, `DATABASE_URL`). `mate-sandbox` additionally allows `mate-turbo-cache:3000` for Turborepo remote cache writes, while `mate-sandbox-reader` keeps `mate-turbo-cache-ro:3001` read-only. The reader policy grants access to the cluster APIs, and read-only workers use the mirror for repository checkout.
 
-The microVM isolates the kernel. Crew's ingress admits the node it runs on, for the readiness probe, Alertmanager's pods in `monitoring`, for the inactive alert responder, the bridge's pods, for the voice link, and cloudflared's pods in `cloudflare`, through which ElevenLabs Speech Engine reaches `/speech-engine`; the edge admits ElevenLabs' addresses alone and Crew verifies the JWT.
+The microVM isolates the kernel. Crew's ingress admits the node it runs on, for the readiness probe, the bridge's pods, for the voice link, and cloudflared's pods in `cloudflare`, through which ElevenLabs Speech Engine reaches `/speech-engine`; the edge admits ElevenLabs' addresses alone and Crew verifies the JWT.
 
 The sandbox's policy keeps it away from `mate` and from Alertmanager, whose API takes an alert from anyone, but as `cluster-admin` and root on the nodes it can reach both on purpose.
 
@@ -288,7 +274,7 @@ No policy selects the `mate-db` instance or the `mate-db-backup` Job's pod. The 
 
 `packages/pi-store-postgres/` keeps pi's sessions in tables prefixed `pi_`. Crew keeps a row per thread in `mate_threads`: its session id, its sandbox and the turn in flight, so a restarted Crew finds every open thread and continues a closed one at its next reply. `mate_slack_events` holds the Slack event ids answered in the last day.
 
-`mate_wakes` holds each thread's pending wake. `mate_alert_groups` holds each Alertmanager group the responder has seen, with its thread and the alerts the thread knows. `mate_automations` holds saved schedules and `mate_automation_slots` holds their dispatch records. `mate_gateway_session` holds the Discord gateway session. `mate_profile_turns` counts each automation and job profile's turns per UTC day.
+`mate_wakes` holds each thread's pending wake. `mate_alert_groups` retains historical alert groups. `mate_automations` holds saved schedules and `mate_automation_slots` holds their dispatch records. `mate_gateway_session` holds the Discord gateway session. `mate_profile_turns` counts each automation and job profile's turns per UTC day.
 
 `mate_credentials` holds the ChatGPT sign-in, and Crew is its only writer. A credential that Crew cannot save stays in memory, and Crew retries the write every 30 seconds. `mate_settings` holds runtime settings edited from the web admin UI (`voiceTranscripts`, `voicePrompt`, `dreamMemory`, `chatgptPausedUntil`, `maxTurnsPerThread`, `maxTurnsPerDay`, `principalLimits`, `profileLimits`). Crew keeps every session. When `MATE_SESSION_RETENTION_DAYS` is set above 0, it deletes the session of a thread closed for more than that many days.
 
@@ -334,7 +320,6 @@ Same-trust writers share the thread sandbox through managed git worktrees under 
 - `clusters/offsite/apps/mate/test-db.yaml`: ephemeral RAM-backed Postgres 18 test instance (`mate-test-db:5432`)
 - `apps/mate/src/sandbox-image.ts`: the reader of the sandbox image file
 - `clusters/offsite/apps/mate/sandbox-image.yaml`: the sandbox image
-- `apps/mate/src/responder.ts`: the Alertmanager webhook and the `mate_alert_groups` table
 - `apps/mate/src/automations.ts`: saved schedules and their dispatch ledger
 - `apps/mate/src/recall.ts`: the `recall_threads` and `recall_thread` tools over `mate_threads` and `pi_entries`
 - `apps/mate/profile/memory.md`: the seed for shared memory and the local pi copy

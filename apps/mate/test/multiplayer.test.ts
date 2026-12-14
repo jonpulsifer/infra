@@ -85,13 +85,18 @@ describe('multiplayer threads backend', () => {
           id: 'kid',
           name: 'Kid',
           logins: [KID],
-          profile: 'investigator',
+          profile: 'lab-reader',
           admin: false,
           voiceId: null,
           dailyTurns: 50,
         },
       ],
     });
+    const profiles = new Map([
+      ['operator', PROFILES.get('operator')!],
+      ['lab-ops', { ...PROFILES.get('operator')!, id: 'lab-ops' }],
+      ['lab-reader', { ...PROFILES.get('investigator')!, id: 'lab-reader' }],
+    ]);
     const log = new RecordingLog();
     const metrics = new RecordingInstruments();
     const rows = new MemoryThreadStore(clock);
@@ -103,7 +108,7 @@ describe('multiplayer threads backend', () => {
       script: (prompt) => [{ text: `reply to ${prompt}` }],
     });
     const threads = new Threads({
-      profiles: PROFILES,
+      profiles,
       channels: [],
       brain,
       store: rows,
@@ -138,7 +143,7 @@ describe('multiplayer threads backend', () => {
       log,
     );
     const api = new WebApi({
-      profiles: PROFILES,
+      profiles,
       threads,
       rows,
       messages,
@@ -244,7 +249,7 @@ describe('multiplayer threads backend', () => {
         text: 'ops room',
         visibility: 'space',
         spaceId: 'ops',
-        profile: 'investigator',
+        profile: 'lab-reader',
       },
     });
     expect(spaceRes.status).toBe(201);
@@ -252,7 +257,7 @@ describe('multiplayer threads backend', () => {
     expect(space).toMatchObject({
       visibility: 'space',
       spaceId: 'ops',
-      profile: 'investigator',
+      profile: 'lab-reader',
     });
     await settle();
 
@@ -287,18 +292,29 @@ describe('multiplayer threads backend', () => {
     expect(delMember.status).toBe(200);
   });
 
-  test('blocks non-admin from driving operator turn, permits human notes and builder co-driving, and forks cleanly', async () => {
+  test('blocks non-admin from driving operator turn, permits human notes and reader co-driving, and forks cleanly', async () => {
     const rig = setup();
     await rig.threads.add(rig.channel);
 
-    const opRes = await rig.call('/api/threads', {
+    const sharedDefault = await rig.call('/api/threads', {
       body: {
         text: 'check pods',
         visibility: 'household',
         profile: 'operator',
       },
     });
+    expect(sharedDefault.status).toBe(403);
+
+    const opRes = await rig.call('/api/threads', {
+      body: {
+        text: 'check pods',
+        visibility: 'household',
+        profile: 'lab-ops',
+      },
+    });
+    expect(opRes.status).toBe(201);
     const op = (await opRes.json()).thread;
+    expect(op.profile).toBe('lab-ops');
     await settle();
     expect(rig.brain.prompts).toEqual(['[Jo]: check pods']);
 
@@ -330,9 +346,14 @@ describe('multiplayer threads backend', () => {
       visibility: 'household',
       createdBy: JO,
     });
-    const forkRes = await rig.call(`/api/threads/${op.id}/fork`, {
+    const deniedFork = await rig.call(`/api/threads/${op.id}/fork`, {
       login: KID,
       body: {},
+    });
+    expect(deniedFork.status).toBe(403);
+    const forkRes = await rig.call(`/api/threads/${op.id}/fork`, {
+      login: KID,
+      body: { profile: 'lab-reader' },
     });
     expect(forkRes.status).toBe(201);
     const forked = (await forkRes.json()).thread;
@@ -340,6 +361,7 @@ describe('multiplayer threads backend', () => {
       visibility: 'private',
       role: 'owner',
       canDrive: true,
+      profile: 'lab-reader',
     });
     const forkedArtifacts = await rig.artifacts.listForThread(
       threadKey(webRef(forked.id)),
@@ -351,9 +373,10 @@ describe('multiplayer threads backend', () => {
         text: 'initial',
         visibility: 'space',
         spaceId: 'household',
-        profile: 'investigator',
+        profile: 'lab-reader',
       },
     });
+    expect(sharedInv.status).toBe(201);
     const shared = (await sharedInv.json()).thread;
     await settle();
     const kidTurn = await rig.call(`/api/threads/${shared.id}/messages`, {
@@ -373,7 +396,7 @@ describe('multiplayer threads backend', () => {
       body: {
         text: 'shared chat',
         visibility: 'household',
-        profile: 'investigator',
+        profile: 'lab-reader',
       },
     });
     const thread = (await created.json()).thread;

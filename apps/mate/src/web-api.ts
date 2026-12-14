@@ -129,8 +129,6 @@ export interface WebThreads {
 export interface WebCore {
   readonly profiles?: ReadonlyMap<string, Profile>;
   readonly operatorAgent?: () => string;
-  readonly sharedChatAgent?: () => string;
-  readonly memoryAgent?: () => string;
   readonly threads: WebThreads;
   readonly rows: ThreadStore;
   readonly messages: WebStore;
@@ -1230,10 +1228,7 @@ export class WebApi {
   ): ThreadAccess | null {
     const isOwner = row.person === person.id;
     const vis = row.visibility ?? 'private';
-    const legacyRun =
-      !row.automationId &&
-      (row.profile === 'custodian' ||
-        row.profile === (this.deps.memoryAgent?.() ?? 'dreamer'));
+    const legacyRun = !row.automationId && row.profile === 'custodian';
     if (
       !isOwner &&
       !membership &&
@@ -1441,7 +1436,8 @@ export class WebApi {
           (row) =>
             row.ref.channel !== 'web' &&
             !isDiscordCall(row.ref) &&
-            this.profiles.get(row.profile)?.mode === 'interactive',
+            (!this.profiles.has(row.profile) ||
+              this.profiles.get(row.profile)?.mode === 'interactive'),
         )
         .sort(
           (a, b) =>
@@ -1597,6 +1593,10 @@ export class WebApi {
     person: PersonEntry,
     asked: string | null,
   ): { profile: string; refusal: string | null } {
+    const ceiling = this.profiles.get(person.profile);
+    if (ceiling?.mode !== 'interactive') {
+      throw new Refusal(403, 'your assigned chat agent is unavailable');
+    }
     const own = { profile: person.profile, refusal: null };
     if (!asked) return own;
     const wanted = this.profiles.get(asked);
@@ -1609,11 +1609,7 @@ export class WebApi {
         refusal: `${PROFILE_UNKNOWN} +${asked} — open one with ${chat}`,
       };
     }
-    const ceiling = this.profiles.get(person.profile);
-    if (
-      ceiling?.mode !== 'interactive' ||
-      !grantsWithin(wanted.grants, ceiling.grants)
-    ) {
+    if (!grantsWithin(wanted.grants, ceiling.grants)) {
       return { ...own, refusal: ceilingRefusal(asked, person.profile) };
     }
     return { profile: asked, refusal: null };
@@ -1639,19 +1635,20 @@ export class WebApi {
         `the message asks for +${tag.id} and the body for ${body.profile}`,
       );
     }
-    let askedProfile = body.profile ?? tag?.id ?? null;
+    const askedProfile = body.profile ?? tag?.id ?? null;
+    const shared = visibility !== 'private';
     if (
-      !askedProfile &&
-      (visibility === 'space' || visibility === 'household')
+      shared &&
+      (!askedProfile ||
+        askedProfile === (this.deps.operatorAgent?.() ?? 'operator'))
     ) {
-      const sharedAgent = this.deps.sharedChatAgent?.() ?? 'builder';
-      const builder = this.profiles.get(sharedAgent);
-      const ceiling = this.profiles.get(person.profile);
-      if (builder && ceiling && grantsWithin(builder.grants, ceiling.grants)) {
-        askedProfile = sharedAgent;
-      }
+      throw new Refusal(
+        403,
+        'shared threads require an explicit non-default agent',
+      );
     }
     const { profile, refusal } = this.choose(person, askedProfile);
+    if (shared && refusal) throw new Refusal(403, refusal);
     const id = crypto.randomUUID();
     const ref = webRef(id);
     const profileModel = this.deps.modelFor?.(profile);
@@ -1689,7 +1686,6 @@ export class WebApi {
       ...(body.image ? { image: body.image } : {}),
     });
     this.deps.metrics.webMessage(person.id, 'thread');
-    const shared = visibility !== 'private';
     const llmText =
       shared && content ? `[${person.name}]: ${content}` : content;
     if (refusal) await this.deps.channel.post(ref, refusal);
@@ -2228,17 +2224,9 @@ export class WebApi {
     if (!parsed.success) {
       throw new Refusal(400, 'invalid fork request');
     }
-    const sharedAgent = this.deps.sharedChatAgent?.() ?? 'builder';
-    const builder = this.profiles.get(sharedAgent);
-    const ceiling = this.profiles.get(person.profile);
-    const defaultProfile =
-      builder && ceiling && grantsWithin(builder.grants, ceiling.grants)
-        ? sharedAgent
-        : person.profile;
-    const { profile } = this.choose(
-      person,
-      parsed.data.profile ?? defaultProfile,
-    );
+    const asked = parsed.data.profile ?? source.profile;
+    const { profile, refusal } = this.choose(person, asked);
+    if (refusal) throw new Refusal(403, refusal);
     const id = crypto.randomUUID();
     const ref = webRef(id);
     await this.deps.rows.create(ref, profile, person.id, source.model, {
