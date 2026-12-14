@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: NixOS/nix-installer-action@525a109640dd0e2661aece85cabc342927c86c4e # main
+      - uses: NixOS/nix-installer-action@75af1fc5b66a9ecebda607e803467346ab50bc63 # main
         with:
           extra-conf: |
             experimental-features = nix-command flakes
@@ -52,7 +52,7 @@ jobs:
     if: github.event_name == 'push' && needs.changed-paths.outputs.nix_changed == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: NixOS/nix-installer-action@525a109640dd0e2661aece85cabc342927c86c4e # main
+      - uses: NixOS/nix-installer-action@75af1fc5b66a9ecebda607e803467346ab50bc63 # main
         with:
           extra-conf: |
             experimental-features = nix-command flakes
@@ -70,7 +70,7 @@ jobs:
     if: github.event_name == 'push' && needs.changed-paths.outputs.nix_changed == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: NixOS/nix-installer-action@525a109640dd0e2661aece85cabc342927c86c4e # main
+      - uses: NixOS/nix-installer-action@75af1fc5b66a9ecebda607e803467346ab50bc63 # main
         with:
           extra-conf: |
             experimental-features = nix-command flakes
@@ -108,7 +108,7 @@ jobs:
             attribute: packages.x86_64-linux.netboot
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: NixOS/nix-installer-action@525a109640dd0e2661aece85cabc342927c86c4e # main
+      - uses: NixOS/nix-installer-action@75af1fc5b66a9ecebda607e803467346ab50bc63 # main
         with:
           extra-conf: |
             experimental-features = nix-command flakes
