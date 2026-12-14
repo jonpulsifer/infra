@@ -65,41 +65,25 @@ const inputClass =
 
 type ScheduleAction = { onSchedule?: ((agent: string) => void) | undefined };
 
-export function AgentsTab({ onSchedule }: ScheduleAction) {
+export function AgentsTab({
+  onSchedule,
+  subagents = false,
+  initialAgent = null,
+}: ScheduleAction & { subagents?: boolean; initialAgent?: string | null }) {
   const [saved, setSaved] = useState(false);
   const [catalogue, setCatalogue] = useState<AgentCatalogue | null>(null);
   const [discovered, setDiscovered] = useState<DiscoveredRepository[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null | undefined>(
+    initialAgent ?? undefined,
+  );
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const [link] = useState(() => {
-    const query = new URLSearchParams(globalThis.location?.hash?.split('?')[1]);
-    return {
-      agent: query.get('agent'),
-      subagents: query.get('section') === 'subagents',
-    };
-  });
-  const loaded = catalogue !== null;
-  useEffect(() => {
-    if (loaded && link.subagents)
-      document.getElementById('subagents')?.scrollIntoView();
-  }, [loaded, link]);
   useEffect(() => {
     let active = true;
     void api.agents().then(
       (value) => {
         if (!active) return;
-        if (
-          link.agent !== null &&
-          !value.agents.some(({ id }) => id === link.agent)
-        ) {
-          setError(
-            `Agent “${link.agent}” is unavailable. Open the roster to choose another agent.`,
-          );
-          return;
-        }
         setCatalogue(value);
-        setSelected(link.agent ?? value.agents[0]?.id ?? null);
         setError('');
       },
       (error: Error) => {
@@ -115,7 +99,7 @@ export function AgentsTab({ onSchedule }: ScheduleAction) {
     return () => {
       active = false;
     };
-  }, [retry, link]);
+  }, [retry]);
   if (error)
     return (
       <ErrorState
@@ -126,10 +110,21 @@ export function AgentsTab({ onSchedule }: ScheduleAction) {
     );
   if (!catalogue)
     return <p className="text-sm text-muted-foreground">Loading agents…</p>;
-  const agent = catalogue.agents.find(({ id }) => id === selected);
+  const activeId = selected === undefined ? catalogue.agents[0]?.id : selected;
+  const agent = catalogue.agents.find(({ id }) => id === activeId);
+  if (activeId != null && !agent)
+    return (
+      <div role="alert">
+        <p>Agent “{activeId}” is unavailable.</p>
+        <Button variant="outline" onClick={() => setSelected(undefined)}>
+          Choose another coordinator
+        </Button>
+      </div>
+    );
   return (
     <AgentEditor
-      key={selected ?? ''}
+      subagents={subagents}
+      key={activeId ?? ''}
       catalogue={catalogue}
       discovered={discovered}
       agent={agent}
@@ -287,6 +282,7 @@ function AgentRemovalDialog({
 }
 
 function AgentEditor({
+  subagents,
   catalogue,
   discovered,
   agent,
@@ -296,6 +292,7 @@ function AgentEditor({
   saved,
   onSelect,
 }: ScheduleAction & {
+  subagents: boolean;
   saved: boolean;
   onSelect: (id: string | null) => void;
   readonly catalogue: AgentCatalogue;
@@ -337,6 +334,12 @@ function AgentEditor({
     setDraft((current) => ({ ...current, ...patch }));
     setError('');
   }
+  if (subagents && !agent)
+    return (
+      <p role="status">
+        Save or select a coordinator in Roster before editing subagents.
+      </p>
+    );
   async function save() {
     if (!agent && catalogue.agents.some((other) => other.id === id)) {
       setError('An agent with that ID already exists.');
@@ -383,9 +386,14 @@ function AgentEditor({
       )}
       <PageHeader
         eyebrow="Crew"
-        title="Agents"
-        description="Give each agent a role, a workspace and just the access it needs."
+        title={subagents ? 'Subagents' : 'Agents'}
+        description={
+          subagents
+            ? 'Choose a coordinator to edit its team. It decides when to delegate a task and which role to use. Roles are instructions for child sessions, not separate roster agents or automatic steps.'
+            : 'Give each agent a role, a workspace and just the access it needs.'
+        }
         actions={
+          !subagents &&
           agent && (
             <Button disabled={busy} onClick={() => select(null)}>
               <Plus aria-hidden="true" />
@@ -398,7 +406,7 @@ function AgentEditor({
         {catalogue.agents.length > 0 && (
           <OptionSelector
             fullWidth
-            label="Switch agent"
+            label={subagents ? 'Switch coordinator' : 'Switch agent'}
             placeholder="Switch agent…"
             className="md:hidden"
             disabled={busy}
@@ -416,7 +424,7 @@ function AgentEditor({
         )}
         <div
           className="hidden min-w-0 flex-col gap-1 p-1 md:flex"
-          aria-label="Agent roster"
+          aria-label={subagents ? 'Coordinators' : 'Agent roster'}
           role="group"
         >
           {catalogue.agents.map((entry) => (
@@ -461,7 +469,7 @@ function AgentEditor({
                 </div>
               )}
             </div>
-            {agent && !agent.requiredFor && (
+            {!subagents && agent && !agent.requiredFor && (
               <Button
                 type="button"
                 variant="outline"
@@ -476,7 +484,7 @@ function AgentEditor({
                 Required by Crew
               </Badge>
             )}
-            {agent && onSchedule && (
+            {!subagents && agent && onSchedule && (
               <Button
                 variant="outline"
                 disabled={busy || dirty}
@@ -495,73 +503,7 @@ function AgentEditor({
               }}
             >
               <fieldset disabled={busy} className="min-w-0 space-y-4">
-                {!agent && (
-                  <label
-                    htmlFor={agentId}
-                    className="block space-y-1 text-sm font-medium"
-                  >
-                    <span>Agent ID</span>
-                    <Input
-                      id={agentId}
-                      required
-                      value={id}
-                      pattern="[a-z][a-z0-9\-]{0,30}"
-                      maxLength={31}
-                      title="Start with a lowercase letter. Use lowercase letters, digits and hyphens."
-                      onChange={(event) => {
-                        setId(event.target.value);
-                        setError('');
-                      }}
-                      placeholder="docs-reviewer"
-                    />
-                  </label>
-                )}
-                <label
-                  htmlFor={`${agentId}-name`}
-                  className="block space-y-1 text-sm font-medium"
-                >
-                  <span>Display name</span>
-                  <Input
-                    id={`${agentId}-name`}
-                    value={draft.displayName ?? ''}
-                    maxLength={60}
-                    placeholder={id || 'Optional'}
-                    onChange={(event) =>
-                      change({ displayName: event.target.value || null })
-                    }
-                  />
-                </label>
-                <PromptField
-                  kind="agent"
-                  value={draft.prompt}
-                  onChange={(prompt) => change({ prompt })}
-                />
-                {catalogue.models && (
-                  <label className="block space-y-1 text-sm font-medium">
-                    <span>Default model</span>
-                    <select
-                      className={inputClass}
-                      value={draft.defaultModel ?? ''}
-                      onChange={(event) =>
-                        change({ defaultModel: event.target.value || null })
-                      }
-                    >
-                      <option value="">Use deployment default</option>
-                      {draft.defaultModel &&
-                        !catalogue.models.includes(draft.defaultModel) && (
-                          <option value={draft.defaultModel} disabled>
-                            {modelName(draft.defaultModel)} (unavailable)
-                          </option>
-                        )}
-                      {catalogue.models.map((model) => (
-                        <option key={model} value={model}>
-                          {modelName(model)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                <div>
+                {subagents ? (
                   <SubagentOptions
                     access={
                       (draft.tools ?? tools).includes('subagent_*')
@@ -577,120 +519,202 @@ function AgentEditor({
                     draft={draft}
                     change={change}
                   />
-                  <Options
-                    icon={FolderGit2}
-                    title="Workspace"
-                    hint={
-                      deploymentWorkspace
-                        ? 'Managed'
-                        : `${assigned.size} ${assigned.size === 1 ? 'repo' : 'repos'}${draft.setup ? ' · Setup script' : ''}`
-                    }
-                  >
-                    <Workspace
-                      deploymentWorkspace={deploymentWorkspace}
-                      catalogue={catalogue}
-                      discovered={discovered}
-                      draft={draft}
-                      busy={busy}
-                      change={change}
+                ) : (
+                  <>
+                    {!agent && (
+                      <label
+                        htmlFor={agentId}
+                        className="block space-y-1 text-sm font-medium"
+                      >
+                        <span>Agent ID</span>
+                        <Input
+                          id={agentId}
+                          required
+                          value={id}
+                          pattern="[a-z][a-z0-9\-]{0,30}"
+                          maxLength={31}
+                          title="Start with a lowercase letter. Use lowercase letters, digits and hyphens."
+                          onChange={(event) => {
+                            setId(event.target.value);
+                            setError('');
+                          }}
+                          placeholder="docs-reviewer"
+                        />
+                      </label>
+                    )}
+                    <label
+                      htmlFor={`${agentId}-name`}
+                      className="block space-y-1 text-sm font-medium"
+                    >
+                      <span>Display name</span>
+                      <Input
+                        id={`${agentId}-name`}
+                        value={draft.displayName ?? ''}
+                        maxLength={60}
+                        placeholder={id || 'Optional'}
+                        onChange={(event) =>
+                          change({ displayName: event.target.value || null })
+                        }
+                      />
+                    </label>
+                    <PromptField
+                      kind="agent"
+                      value={draft.prompt}
+                      onChange={(prompt) => change({ prompt })}
                     />
-                  </Options>
-                  <Options
-                    icon={ShieldCheck}
-                    title="Permissions"
-                    hint={`Engine: ${engineRole} · Sites: ${draft.siteAccess?.maxRole ?? 'admin'} ceiling`}
-                  >
-                    <fieldset className="grid min-w-0 items-start gap-3 sm:grid-cols-2">
-                      <legend className="mb-2 text-sm font-medium">
-                        Control-plane & site permissions
-                      </legend>
-                      <SettingSelect
-                        label="Engine role"
-                        value={engineRole}
-                        options={engineRoles}
-                        disabled={busy}
-                        onChange={(role) =>
-                          change({
-                            enginePolicy: { ...draft.enginePolicy, role },
-                          })
+                    {catalogue.models && (
+                      <label className="block space-y-1 text-sm font-medium">
+                        <span>Default model</span>
+                        <select
+                          className={inputClass}
+                          value={draft.defaultModel ?? ''}
+                          onChange={(event) =>
+                            change({ defaultModel: event.target.value || null })
+                          }
+                        >
+                          <option value="">Use deployment default</option>
+                          {draft.defaultModel &&
+                            !catalogue.models.includes(draft.defaultModel) && (
+                              <option value={draft.defaultModel} disabled>
+                                {modelName(draft.defaultModel)} (unavailable)
+                              </option>
+                            )}
+                          {catalogue.models.map((model) => (
+                            <option key={model} value={model}>
+                              {modelName(model)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <div>
+                      <Options
+                        icon={FolderGit2}
+                        title="Workspace"
+                        hint={
+                          deploymentWorkspace
+                            ? 'Managed'
+                            : `${assigned.size} ${assigned.size === 1 ? 'repo' : 'repos'}${draft.setup ? ' · Setup script' : ''}`
                         }
-                      />
-                      <ScopePicker
-                        label="apps"
-                        options={data?.apps ?? []}
-                        value={draft.enginePolicy?.allowedApps ?? null}
-                        disabled={busy}
-                        onChange={(allowedApps) =>
-                          change({
-                            enginePolicy: {
-                              ...draft.enginePolicy,
-                              role: engineRole,
-                              allowedApps,
-                            },
-                          })
-                        }
-                      />
-                      <SettingSelect<SiteGrantRole>
-                        label="Site role ceiling"
-                        value={draft.siteAccess?.maxRole ?? 'admin'}
-                        disabled={busy}
-                        options={[
-                          { value: 'viewer', title: 'Viewer', icon: <Globe /> },
-                          { value: 'editor', title: 'Editor', icon: <Globe /> },
-                          {
-                            value: 'admin',
-                            title: 'Admin · owned or granted',
-                            icon: <ShieldCheck />,
-                          },
-                        ]}
-                        onChange={(maxRole) =>
-                          change({
-                            siteAccess: { ...draft.siteAccess, maxRole },
-                          })
-                        }
-                      />
-                      <ScopePicker
-                        label="sites"
-                        allowNone
-                        options={data?.sites ?? []}
-                        value={draft.siteAccess?.allowedSites ?? null}
-                        disabled={busy}
-                        onChange={(allowedSites) =>
-                          change({
-                            siteAccess: { ...draft.siteAccess, allowedSites },
-                          })
-                        }
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        {loadError ||
-                          data?.error ||
-                          (!data
-                            ? 'Loading choices…'
-                            : 'Site limits only narrow access. Grant access on the site itself.')}
-                      </p>
-                    </fieldset>
-                  </Options>
-                  <Options
-                    icon={Wrench}
-                    title="Tools & skills"
-                    hint={`${(draft.tools ?? tools).length} tools · ${skills.length} skills`}
-                  >
-                    <Picker
-                      name="Tools"
-                      options={tools}
-                      value={draft.tools}
-                      defaults={tools}
-                      onChange={(tools) => change({ tools })}
-                    />
-                    <Picker
-                      name="Skills"
-                      options={catalogue.skills}
-                      value={draft.skills}
-                      defaults={deploymentWorkspace ? catalogue.skills : []}
-                      onChange={(skills) => change({ skills })}
-                    />
-                  </Options>
-                </div>
+                      >
+                        <Workspace
+                          deploymentWorkspace={deploymentWorkspace}
+                          catalogue={catalogue}
+                          discovered={discovered}
+                          draft={draft}
+                          busy={busy}
+                          change={change}
+                        />
+                      </Options>
+                      <Options
+                        icon={ShieldCheck}
+                        title="Permissions"
+                        hint={`Engine: ${engineRole} · Sites: ${draft.siteAccess?.maxRole ?? 'admin'} ceiling`}
+                      >
+                        <fieldset className="grid min-w-0 items-start gap-3 sm:grid-cols-2">
+                          <legend className="mb-2 text-sm font-medium">
+                            Control-plane & site permissions
+                          </legend>
+                          <SettingSelect
+                            label="Engine role"
+                            value={engineRole}
+                            options={engineRoles}
+                            disabled={busy}
+                            onChange={(role) =>
+                              change({
+                                enginePolicy: { ...draft.enginePolicy, role },
+                              })
+                            }
+                          />
+                          <ScopePicker
+                            label="apps"
+                            options={data?.apps ?? []}
+                            value={draft.enginePolicy?.allowedApps ?? null}
+                            disabled={busy}
+                            onChange={(allowedApps) =>
+                              change({
+                                enginePolicy: {
+                                  ...draft.enginePolicy,
+                                  role: engineRole,
+                                  allowedApps,
+                                },
+                              })
+                            }
+                          />
+                          <SettingSelect<SiteGrantRole>
+                            label="Site role ceiling"
+                            value={draft.siteAccess?.maxRole ?? 'admin'}
+                            disabled={busy}
+                            options={[
+                              {
+                                value: 'viewer',
+                                title: 'Viewer',
+                                icon: <Globe />,
+                              },
+                              {
+                                value: 'editor',
+                                title: 'Editor',
+                                icon: <Globe />,
+                              },
+                              {
+                                value: 'admin',
+                                title: 'Admin · owned or granted',
+                                icon: <ShieldCheck />,
+                              },
+                            ]}
+                            onChange={(maxRole) =>
+                              change({
+                                siteAccess: { ...draft.siteAccess, maxRole },
+                              })
+                            }
+                          />
+                          <ScopePicker
+                            label="sites"
+                            allowNone
+                            options={data?.sites ?? []}
+                            value={draft.siteAccess?.allowedSites ?? null}
+                            disabled={busy}
+                            onChange={(allowedSites) =>
+                              change({
+                                siteAccess: {
+                                  ...draft.siteAccess,
+                                  allowedSites,
+                                },
+                              })
+                            }
+                          />
+                          <p className="text-xs text-muted-foreground">
+                            {loadError ||
+                              data?.error ||
+                              (!data
+                                ? 'Loading choices…'
+                                : 'Site limits only narrow access. Grant access on the site itself.')}
+                          </p>
+                        </fieldset>
+                      </Options>
+                      <Options
+                        icon={Wrench}
+                        title="Tools & skills"
+                        hint={`${(draft.tools ?? tools).length} tools · ${skills.length} skills`}
+                      >
+                        <Picker
+                          name="Tools"
+                          options={tools}
+                          value={draft.tools}
+                          defaults={tools}
+                          onChange={(tools) => change({ tools })}
+                        />
+                        <Picker
+                          name="Skills"
+                          options={catalogue.skills}
+                          value={draft.skills}
+                          defaults={deploymentWorkspace ? catalogue.skills : []}
+                          onChange={(skills) => change({ skills })}
+                        />
+                      </Options>
+                    </div>
+                  </>
+                )}
                 <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-end gap-3 rounded-b-xl border-t bg-card px-4 py-3">
                   {error ? (
                     <p
@@ -710,12 +734,18 @@ function AgentEditor({
                         className="mr-auto flex items-center gap-1 text-sm text-status-live"
                       >
                         <Check aria-hidden="true" className="size-4" />
-                        Agent saved.
+                        {subagents ? 'Subagents saved.' : 'Agent saved.'}
                       </p>
                     )
                   )}
                   <Button type="submit">
-                    {busy ? 'Saving…' : agent ? 'Save agent' : 'Create agent'}
+                    {busy
+                      ? 'Saving…'
+                      : subagents
+                        ? 'Save subagents'
+                        : agent
+                          ? 'Save agent'
+                          : 'Create agent'}
                   </Button>
                 </div>
               </fieldset>

@@ -355,7 +355,7 @@ test('agent deletion stays disabled until its site is reassigned', async () => {
 });
 
 test('agent saves only customized subagent fields', async () => {
-  const result = await edit(<AgentsTab />, (root) => {
+  const result = await edit(<AgentsTab subagents />, (root) => {
     const field = (label: string) =>
       nodes(root).find((n) => n.getAttribute('aria-label') === label)!;
     const set = (label: string, value: string) =>
@@ -399,7 +399,7 @@ test('agent saves only customized subagent fields', async () => {
 });
 
 test('resetting all roles omits subagent defaults from the agent save', async () => {
-  const result = await edit(<AgentsTab />, (root) => {
+  const result = await edit(<AgentsTab subagents />, (root) => {
     const model = nodes(root).find(
       (n) => n.getAttribute('aria-label') === 'Reviewer model',
     )!;
@@ -416,62 +416,77 @@ test('resetting all roles omits subagent defaults from the agent save', async ()
   expect(result).not.toHaveProperty('subagentDefaults');
 });
 
-test('hash link selects the requested agent and scrolls to Subagents after loading', async () => {
-  const dom = installDomShim({
-    location: {
-      hash: '#/settings/mate/agents?agent=operator&section=subagents',
-    },
-  });
+test('workbench links open the coordinator on a separate Subagents tab', async () => {
+  const dom = installDomShim();
   const container = dom.document.createElement('div');
   const root = createRoot(container as unknown as Element);
   const original = globalThis.fetch;
-  const scrolled: string[] = [];
-  Object.assign(dom.document, {
-    getElementById(id: string) {
-      const section = nodes(container).find((n) => n.getAttribute('id') === id);
-      return (
-        section && {
-          scrollIntoView() {
-            scrolled.push(id);
-          },
-        }
-      );
-    },
-  });
+  const path = '/settings/mate/agents?agent=operator&section=subagents';
+  const render = (path: string) =>
+    root.render(<Screen path={path} onNavigate={render} />);
+  const click = (label: string) =>
+    act(async () => {
+      props(
+        nodes(container).find(
+          (n) => n.getAttribute('role') === 'tab' && n.textContent === label,
+        )!,
+      ).onClick();
+    });
   try {
     globalThis.fetch = (async (_input) =>
-      Response.json({
-        agents: ['helper', 'operator'].map((id) => ({
-          id,
-          mode: 'interactive',
-          tools: [],
-          definition: {
-            prompt: '',
-            setup: '',
-            tools: null,
-            skills: null,
+      String(_input).endsWith('/me')
+        ? Response.json({
+            person: { admin: true, id: 'me' },
+            canManageAgents: true,
+          })
+        : Response.json({
+            agents: ['helper', 'operator'].map((id) => ({
+              id,
+              mode: 'interactive',
+              tools: [],
+              definition: {
+                prompt: '',
+                setup: '',
+                tools: null,
+                skills: null,
+                repositories: [],
+                delegationFlow: `Guide ${id}`,
+              },
+            })),
             repositories: [],
-            delegationFlow: `Guide ${id}`,
-          },
-        })),
-        repositories: [],
-        skills: [],
-        customTools: [],
-      })) as typeof fetch;
-    await act(async () => root.render(<AgentsTab />));
-    expect(scrolled).toEqual(['subagents']);
+            skills: [],
+            customTools: [],
+          })) as typeof fetch;
+    await act(async () => render(path));
+    expect(titleOf(path)).toContain('Subagents');
+    expect(container.textContent).toContain('Save subagents');
+    expect(container.textContent).not.toContain('Delete agent…');
     const flow = nodes(container).find(
       (n) => n.getAttribute('aria-label') === 'Coordinator flow guidance',
     )!;
     expect(props(flow).value).toBe('Guide operator');
+    await click('Roster');
+    expect(container.textContent).not.toContain('Coordinator flow guidance');
+    expect(container.textContent).toContain('Save agent');
+    expect(container.textContent).not.toContain('Unsaved changes');
+    await click('Subagents');
+    expect(
+      props(
+        nodes(container).find(
+          (n) => n.getAttribute('aria-label') === 'Coordinator flow guidance',
+        )!,
+      ).value,
+    ).toBe('Guide operator');
     globalThis.fetch = (async (_input) =>
       Response.json({
         agents: [{ id: 'helper' }],
         repositories: [],
       })) as typeof fetch;
-    await act(async () => root.render(<AgentsTab key="stale" />));
+    await act(async () =>
+      root.render(<AgentsTab key="stale" subagents initialAgent="operator" />),
+    );
     expect(container.textContent).toContain('is unavailable');
-    expect(scrolled).toEqual(['subagents']);
+    expect(container.textContent).not.toContain('Save subagents');
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = original;
@@ -480,7 +495,7 @@ test('hash link selects the requested agent and scrolls to Subagents after loadi
 });
 
 test('disabling all roles preserves independent specialist settings through Reset', async () => {
-  const result = await edit(<AgentsTab />, (root) => {
+  const result = await edit(<AgentsTab subagents />, (root) => {
     const field = (label: string) =>
       nodes(root).find(
         (n) =>
@@ -537,7 +552,7 @@ test('disabling all roles preserves independent specialist settings through Rese
 });
 
 test('re-enabling omits opt-outs and deletion requires confirmation', async () => {
-  const result = await edit(<AgentsTab />, (root) => {
+  const result = await edit(<AgentsTab subagents />, (root) => {
     const field = (label: string) =>
       nodes(root).find(
         (n) =>

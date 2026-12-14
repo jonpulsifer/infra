@@ -77,11 +77,13 @@ function StatusPill({ badge }: { readonly badge: StatusBadge }) {
 }
 
 export function MateSettingsPanel({
+  search = '',
   principal,
   path = '/settings/mate',
   onNavigate,
 }: {
   readonly principal?: Principal;
+  readonly search?: string;
   readonly path?: string;
   readonly onNavigate: (path: string) => void;
 }) {
@@ -174,10 +176,16 @@ export function MateSettingsPanel({
   );
 
   if (agentsRequested) {
+    const query = new URLSearchParams(search);
+    const subagents = query.get('section') === 'subagents';
     return (
       <Page width="reading">
-        {canManageAgents && adminAllowed && (
-          <AgentSurfaces current="roster" onNavigate={onNavigate} />
+        {canManageAgents && (
+          <AgentSurfaces
+            showAutomations={adminAllowed}
+            current={subagents ? 'subagents' : 'roster'}
+            onNavigate={onNavigate}
+          />
         )}
         {loadError ? (
           <ErrorState
@@ -189,6 +197,8 @@ export function MateSettingsPanel({
           <p role="status">Loading agents…</p>
         ) : canManageAgents ? (
           <AgentsTab
+            subagents={subagents}
+            initialAgent={query.get('agent')}
             onSchedule={
               adminAllowed
                 ? (agent) =>
