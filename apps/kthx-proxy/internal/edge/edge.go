@@ -219,7 +219,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	writeBuiltin404(w, h.cfg.Zone, cacheControlFor(r))
 }
 
-// Read visibility on every request before consulting cached object bytes.
 func (h *Handler) lookupMarker(r *http.Request, site string) (siteMarker, error) {
 	meta, err := h.cfg.Store.Stat(r.Context(), h.cfg.SitesBucket, site+"/.kthx")
 	if errors.Is(err, gcs.ErrNotFound) {

@@ -489,7 +489,6 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
       );
     expect((await create('unlisted')).status).toBe(201);
 
-    // Read through a replica with its own Sites instance.
     const { config, sql, pg, sites, depotDir } = kthx();
     const replica = handler(
       config,
@@ -609,7 +608,6 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
           body: JSON.stringify({ visibility }),
         }),
       );
-    // Alice retains her ACL grant, but her old cookie must not turn into a private session.
     expect((await cliFlip('private')).status).toBe(200);
     expect((await siteRequest(householdHandoff))?.status).toBe(401);
     expect((await readContent(householdCookie))?.status).toBe(401);

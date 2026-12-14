@@ -30,7 +30,6 @@ export class Sites {
   constructor(readonly bucket: Bucket) {}
 
   marker(name: string): Promise<Marker | null> {
-    // Point lookups authorize requests; do not cache marker state.
     return readMarker(this.bucket, name);
   }
 

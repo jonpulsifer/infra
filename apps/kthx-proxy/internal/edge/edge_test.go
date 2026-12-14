@@ -361,7 +361,6 @@ func TestEdgeVisibilityTighteningWithWarmObjectCache(t *testing.T) {
 					}
 				}
 
-				// Update only visibility, keeping the cached object's key valid.
 				setVisibility(to)
 				if rec := request(); rec.Code != http.StatusUnauthorized || rec.Header().Get("Cache-Control") != "no-store" || strings.Contains(rec.Body.String(), body) {
 					t.Fatalf("expected immediate denial without cached content, got %d %q cache-control=%q", rec.Code, rec.Body.String(), rec.Header().Get("Cache-Control"))

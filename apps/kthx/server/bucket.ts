@@ -62,9 +62,6 @@ export function markerOf(name: string, object: GcsObjectInfo): Marker {
     written: object.timeCreated ?? object.updated,
     generation: object.generation,
     visibility: parseVisibility(object.metadata[VISIBILITY_KEY]),
-    // Old credentials without an epoch are rejected. For legacy markers,
-    // bind new credentials to this object generation and persist that epoch
-    // on the next ordinary write, without a separate migration write.
     accessEpoch:
       object.metadata[ACCESS_EPOCH_KEY] || `legacy:${object.generation}`,
   };
