@@ -117,7 +117,6 @@ export const EditableSettingsSchema = z.strictObject({
 
 export type EditableSettings = z.infer<typeof EditableSettingsSchema>;
 
-// Keep the old key untouched so an older binary can still start on rollback.
 const ROSTER_KEY = 'agentRosterV2';
 export interface SettingsStore {
   initializeAgentRoster(bootstrap: () => AgentRoster): Promise<AgentRoster>;
@@ -170,8 +169,6 @@ export class PostgresSettingsStore implements SettingsStore {
   async initializeAgentRoster(
     bootstrap: () => AgentRoster,
   ): Promise<AgentRoster> {
-    // A single INSERT publishes the complete snapshot. Concurrent initializers
-    // never replace the winner or an administrator's subsequent edits.
     const [existing] = await this
       .sql`SELECT value FROM mate_settings WHERE key = ${ROSTER_KEY}`;
     if (existing) return AgentRosterSchema.parse(JSON.parse(existing.value));

@@ -454,8 +454,6 @@ export class Crew {
       },
       layout,
     );
-    // Claims without a lane label need the persisted profile to classify them.
-    // Recover claims before admitting turns, without holding up the listeners.
     const inherited: ThreadRef[] = [];
     const executorReady = settingsReady.then(async (loaded) => {
       if (this.stopping || !loaded.agentRoster) return false;

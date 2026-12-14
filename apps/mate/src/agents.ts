@@ -248,8 +248,6 @@ export const AgentRosterSchema = z
         id !== 'custodian' &&
         !retired.includes(id) &&
         caps &&
-        // A binding does not confer extra grants. In particular shared chat,
-        // alerts, and memory cannot be bound to a more privileged profile.
         caps.mode === ROLE_CEILINGS[role].mode &&
         grantsWithin(caps.grants, ROLE_CEILINGS[role].grants) &&
         caps.sandbox.network === ROLE_CEILINGS[role].sandbox.network

@@ -1,4 +1,3 @@
-// Historical profiles, used only to bootstrap or migrate the saved roster.
 import {
   BASE_TOOLS,
   builderOverrides,

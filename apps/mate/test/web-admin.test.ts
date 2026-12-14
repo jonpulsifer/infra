@@ -535,7 +535,6 @@ describe('web admin API', () => {
     };
     const legacyJson = JSON.stringify(legacy);
     await sql`INSERT INTO mate_settings (key, value, updated_at) VALUES ('agentRoster', ${legacyJson}, 42)`;
-    // A competing, older source is ignored when the preset roster exists.
     await saveLegacySetting('agentDefinitions', {
       operator: { ...overrides, prompt: 'stale' },
     });

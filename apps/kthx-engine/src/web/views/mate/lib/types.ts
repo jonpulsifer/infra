@@ -375,7 +375,6 @@ export type AgentCatalogue = {
     identityEmail?: string;
     mode: string;
     workspace?: 'deployment' | 'repositories';
-    /** Compatibility with the previous Crew server during rollout. */
     builtIn?: boolean;
     requiredFor?: string;
     definition: AgentDefinition;
