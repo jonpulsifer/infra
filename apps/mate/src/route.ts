@@ -30,6 +30,17 @@ import {
 import { redact } from './redact.ts';
 
 export const CHATGPT_PROVIDER = 'openai-codex';
+export const CODEX_SEARCH_PROBE = 'Run the Codex web search probe.';
+
+function isSearchProbe(context: Context): boolean {
+  const message = context.messages.at(-1);
+  if (message?.role !== 'user') return false;
+  const content = message.content;
+  if (typeof content === 'string') return content === CODEX_SEARCH_PROBE;
+  const last = content.at(-1);
+  return last?.type === 'text' && last.text === CODEX_SEARCH_PROBE;
+}
+
 export const PRIMARY_TIMEOUT_MS = 120_000;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -533,13 +544,60 @@ class Router implements ModelRouter {
       return this.toFallback(out, call, context, options, simple, refused);
     }
     const heard: Heard = { response: null, model: null };
+    const searchProbe =
+      this.primary.provider === CHATGPT_PROVIDER && isSearchProbe(context);
+    let searched = false;
+    let cited = false;
     const stream = call(
       this.primary,
-      stripForeignThinking(context, this.primary),
+      searchProbe
+        ? {
+            messages: [
+              {
+                role: 'user',
+                content:
+                  'Search the web for the title of RFC 9110 and cite the RFC Editor.',
+                timestamp: 0,
+              },
+            ],
+          }
+        : stripForeignThinking(context, this.primary),
       {
         ...options,
         ...(fallback ? { timeoutMs: PRIMARY_TIMEOUT_MS } : {}),
-        ...(attempt.trial ? { transport: 'sse' } : {}),
+        ...(attempt.trial || searchProbe ? { transport: 'sse' } : {}),
+        ...(searchProbe
+          ? {
+              sessionId: undefined,
+              onPayload: (payload: unknown) => ({
+                ...(payload as object),
+                tools: [{ type: 'web_search' }],
+                tool_choice: 'required',
+              }),
+              onProviderStreamEvent: (data: unknown) => {
+                if (typeof data !== 'object' || data === null) return;
+                const event = data as {
+                  type?: string;
+                  item?: { type?: string; status?: string };
+                  annotation?: { type?: string; url?: string };
+                };
+                if (
+                  event.type === 'response.output_item.done' &&
+                  event.item?.type === 'web_search_call' &&
+                  event.item.status === 'completed'
+                )
+                  searched = true;
+                if (
+                  event.type === 'response.output_text.annotation.added' &&
+                  event.annotation?.type === 'url_citation' &&
+                  /^https:\/\/(www\.)?rfc-editor\.org\//.test(
+                    event.annotation.url ?? '',
+                  )
+                )
+                  cited = true;
+              },
+            }
+          : {}),
         onResponse: (response, model) => {
           heard.response = response;
           heard.model = model;
@@ -550,10 +608,18 @@ class Router implements ModelRouter {
     let committed = false;
     let last: AssistantMessage | undefined;
     for await (const event of stream) {
+      if (searchProbe && (event.type === 'done' || event.type === 'error')) {
+        this.options.log.info('Codex web search probe', {
+          searched,
+          cited,
+          completed: event.type === 'done',
+          status: heard.response?.status ?? null,
+        });
+      }
       if (event.type === 'done') last = event.message;
       if (event.type === 'error') last = event.error;
       if (committed) {
-        if (event.type === 'error') {
+        if (!searchProbe && event.type === 'error') {
           this.lateFailure(event.error, heard, attempt);
         }
         out.push(event);
@@ -564,6 +630,7 @@ class Router implements ModelRouter {
         continue;
       }
       if (event.type === 'error') {
+        if (searchProbe) return this.forward(out, options, 'rejected');
         return this.early(out, call, context, options, simple, event, {
           heard,
           attempt,

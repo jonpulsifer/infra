@@ -53,6 +53,7 @@ import { SECRET_SHAPED } from '../src/redact.ts';
 import {
   BACKOFF_MAX_MS,
   CHATGPT_PROVIDER,
+  CODEX_SEARCH_PROBE,
   classify,
   fallbackError,
   LIMIT_FIRST_MS,
@@ -104,6 +105,7 @@ type Play =
   | {
       readonly text: string;
       readonly thinking?: string;
+      readonly providerEvents?: readonly unknown[];
       readonly status?: number;
       readonly headers?: Record<string, string>;
     }
@@ -123,6 +125,7 @@ type Play =
 
 class Scripted {
   readonly calls: Call[] = [];
+  readonly payloads: unknown[] = [];
   readonly provider;
   private readonly plays: Play[] = [];
 
@@ -196,6 +199,8 @@ class Scripted {
     };
     await Promise.resolve();
     if (!play) return fail('no play scripted', 'error');
+    if (options?.onPayload)
+      this.payloads.push(await options.onPayload({ model: model.id }, model));
     if ('hold' in play) {
       const aborted = new Promise<null>((resolve) =>
         options?.signal?.addEventListener('abort', () => resolve(null)),
@@ -215,6 +220,10 @@ class Scripted {
         },
         model,
       );
+    }
+    if ('providerEvents' in play) {
+      for (const event of play.providerEvents ?? [])
+        await options?.onProviderStreamEvent?.(event, model);
     }
     if ('fail' in play) {
       if (play.started) out.push({ type: 'start', partial: message });
@@ -563,6 +572,77 @@ describe('the harness', () => {
 });
 
 describe('a request for the primary', () => {
+  test('the explicit search probe sends only the public query and does not fall back on tool rejection', async () => {
+    const made = await signedIn();
+    made.codex.script(
+      { fail: 'unsupported tool', status: 400 },
+      { text: 'hello' },
+    );
+    await ask(
+      made,
+      {},
+      {
+        ...HELLO,
+        messages: [
+          ...HELLO.messages,
+          { role: 'user', content: CODEX_SEARCH_PROBE, timestamp: 2 },
+        ],
+      },
+    );
+    expect(made.codex.payloads).toEqual([
+      {
+        model: SOL.id,
+        tools: [{ type: 'web_search' }],
+        tool_choice: 'required',
+      },
+    ]);
+    expect(made.codex.calls[0]?.messages).toEqual([
+      {
+        role: 'user',
+        content: expect.stringContaining('RFC 9110'),
+        timestamp: 0,
+      },
+    ]);
+    expect(made.codex.calls[0]?.sessionId).toBeUndefined();
+    expect(made.go.calls).toEqual([]);
+    await ask(made);
+    expect(made.codex.payloads).toHaveLength(1);
+  });
+
+  test('reports search and citation from provider events, not the answer text', async () => {
+    const made = await signedIn();
+    made.codex.script({
+      text: 'HTTP Semantics',
+      status: 200,
+      providerEvents: [
+        {
+          type: 'response.output_item.done',
+          item: { type: 'web_search_call', status: 'completed' },
+        },
+        {
+          type: 'response.output_text.annotation.added',
+          annotation: {
+            type: 'url_citation',
+            url: 'https://www.rfc-editor.org/rfc/rfc9110',
+          },
+        },
+      ],
+    });
+    await ask(
+      made,
+      {},
+      {
+        messages: [{ role: 'user', content: CODEX_SEARCH_PROBE, timestamp: 1 }],
+      },
+    );
+    expect(made.log.of('Codex web search probe')[0]?.fields).toEqual({
+      searched: true,
+      cited: true,
+      completed: true,
+      status: 200,
+    });
+  });
+
   test('goes to ChatGPT with its own timeout and the transport asked for, at no cost', async () => {
     const made = await signedIn();
     made.codex.script({ text: 'hi' });
