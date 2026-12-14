@@ -130,63 +130,70 @@ function RexWorkspace() {
       .catch(() => {});
   }, []);
   useEffect(() => {
-    const ws = new WebSocket('/api/mate/rex');
-    ws.onmessage = ({ data }) => {
-      const msg = JSON.parse(data);
-      switch (msg.type) {
-        case 'ready':
-          setSocket(ws);
-          send(ws, { type: 'list' });
-          break;
-        case 'sessions':
-          setSessions(msg.sessions);
-          break;
-        case 'blocks':
-          setSession(msg.session);
-          setBlocks(msg.blocks);
-          break;
-        case 'created':
-          setCommand('');
-          setBusy(false);
-          setSession(msg.session);
-          setActive(msg.id);
-          break;
-        case 'error':
-          setBusy(false);
-          setActive('');
-          setBlocks([]);
-          setSession('');
-          setError(
-            'Rex could not complete the request. Refresh the sessions before retrying.',
-          );
-          break;
-      }
-    };
-    ws.onclose = ({ code }) => {
-      setSocket(null);
-      setActive('');
-      setBusy(false);
-      setSession('');
-      setBlocks([]);
-      setSessions([]);
-      setCommand('');
-      setError('');
-      setStatus(
-        code === 4409
-          ? 'Terminal is open in another tab.'
-          : code === 4404
-            ? 'Rex is offline.'
-            : code === 4001
-              ? 'Paste too large. Reconnect and paste a smaller selection.'
-              : code === 4002
-                ? 'Could not load wterm.'
-                : 'Connection lost. Check your sign-in and Rex host.',
-      );
-    };
+    let close = () => {};
+    const connect = setTimeout(() => {
+      const ws = new WebSocket('/api/mate/rex');
+      ws.onmessage = ({ data }) => {
+        const msg = JSON.parse(data);
+        switch (msg.type) {
+          case 'ready':
+            setSocket(ws);
+            send(ws, { type: 'list' });
+            break;
+          case 'sessions':
+            setSessions(msg.sessions);
+            break;
+          case 'blocks':
+            setSession(msg.session);
+            setBlocks(msg.blocks);
+            break;
+          case 'created':
+            setCommand('');
+            setBusy(false);
+            setSession(msg.session);
+            setActive(msg.id);
+            break;
+          case 'error':
+            setBusy(false);
+            setActive('');
+            setBlocks([]);
+            setSession('');
+            setError(
+              'Rex could not complete the request. Refresh the sessions before retrying.',
+            );
+            break;
+        }
+      };
+      ws.onclose = ({ code }) => {
+        setSocket(null);
+        setActive('');
+        setBusy(false);
+        setSession('');
+        setBlocks([]);
+        setSessions([]);
+        setCommand('');
+        setError('');
+        setStatus(
+          code === 4409
+            ? 'Terminal is open in another tab.'
+            : code === 4404
+              ? 'Rex is offline.'
+              : code === 4001
+                ? 'Paste too large. Reconnect and paste a smaller selection.'
+                : code === 4002
+                  ? 'Could not load wterm.'
+                  : 'Connection lost. Check your sign-in and Rex host.',
+        );
+      };
+      close = () => {
+        ws.onclose = null;
+        ws.onmessage = null;
+        ws.close();
+      };
+    }, 0);
     return () => {
-      ws.onclose = null;
-      ws.onmessage = null;
-      ws.close();
+      clearTimeout(connect);
+      close();
     };
   }, [attempt]);
   const setup = `kthx rex ${origin || 'https://kthx.<your-tailnet>.ts.net'}`;

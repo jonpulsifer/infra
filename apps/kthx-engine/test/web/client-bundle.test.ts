@@ -25,42 +25,42 @@ async function buildClient(): Promise<{ readonly stdout: string }> {
 const built = await buildClient();
 const DIST = join(APP, 'dist');
 
-describe('the client bundle', () => {
-  test('does not depend on the Bun runtime in a browser', async () => {
-    const files = await readdir(DIST);
-    const entry = files.find((file) => file.endsWith('.js'));
-    expect(entry).toBeDefined();
-    const text = await Bun.file(join(DIST, entry!)).text();
+const chunks = (await readdir(DIST)).filter((file) => file.endsWith('.js'));
+const contents = await Promise.all(
+  chunks.map(async (file) => {
+    const script = await Bun.file(join(DIST, file)).text();
+    const map = await Bun.file(join(DIST, `${file}.map`)).json();
+    return [script, ...map.sources].join('\n');
+  }),
+);
+const text = contents.join('\n');
 
+describe('the client bundle', () => {
+  test('loads the terminal separately from the console', () => {
+    expect(chunks.length).toBeGreaterThan(1);
+    const entry = contents.find((chunk) =>
+      chunk.includes('web/client/main.tsx'),
+    );
+    expect(entry).toBeDefined();
+    expect(entry).not.toContain('@wterm/dom');
+    expect(text).toContain('@wterm/dom');
+  });
+
+  test('does not depend on the Bun runtime in a browser', async () => {
     expect(text).not.toMatch(/\bBun\./);
   });
 
   test('carries no fingerprint of the command layer it used to pull in', async () => {
-    const files = await readdir(DIST);
-    const entry = files.find((file) => file.endsWith('.js'));
-    expect(entry).toBeDefined();
-    const text = await Bun.file(join(DIST, entry!)).text();
-
     expect(text).not.toContain('commands/registry.ts');
     expect(text).not.toContain('config/manifest-store.ts');
   });
 
   test('carries no fingerprint of the streaming transport it used to pull in', async () => {
-    const files = await readdir(DIST);
-    const entry = files.find((file) => file.endsWith('.js'));
-    expect(entry).toBeDefined();
-    const text = await Bun.file(join(DIST, entry!)).text();
-
     expect(text).not.toContain('web/streams.ts');
     expect(text).not.toContain('db/notify.ts');
   });
 
   test('carries no fingerprint of the database layer the auth client used to pull in', async () => {
-    const files = await readdir(DIST);
-    const entry = files.find((file) => file.endsWith('.js'));
-    expect(entry).toBeDefined();
-    const text = await Bun.file(join(DIST, entry!)).text();
-
     expect(text).not.toContain('db/schema.ts');
     expect(text).not.toContain('drizzle-orm');
   });
