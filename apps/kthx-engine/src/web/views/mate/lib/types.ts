@@ -331,7 +331,20 @@ export type UploadImage = { name: string; mimeType: string; data: string };
 
 export type Attachment = { name: string; type: string; text: string };
 
+export type SubagentRole =
+  | 'researcher'
+  | 'planner'
+  | 'implementer'
+  | 'reviewer'
+  | 'verifier';
+export type SubagentSettings = {
+  model?: string;
+  thinking?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+  maxTurns?: number;
+};
+
 export type AgentDefinition = {
+  subagentDefaults?: Partial<Record<SubagentRole, SubagentSettings>>;
   displayName?: string | null;
   defaultModel?: string | null;
   prompt: string;

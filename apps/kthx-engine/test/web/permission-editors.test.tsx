@@ -30,6 +30,7 @@ async function edit(
   const root = createRoot(container as unknown as Element);
   const original = globalThis.fetch;
   const catalogue = {
+    models: ['fast'],
     agents: [
       {
         id: 'helper',
@@ -341,4 +342,51 @@ test('agent deletion stays disabled until its site is reassigned', async () => {
     globalThis.fetch = original;
     dom.restore();
   }
+});
+
+test('agent saves only customized subagent fields', async () => {
+  const result = await edit(<AgentsTab />, (root) => {
+    const field = (label: string) =>
+      nodes(root).find((n) => n.getAttribute('aria-label') === label)!;
+    const set = (label: string, value: string) =>
+      act(() => props(field(label)).onChange({ target: { value } }));
+    for (const role of [
+      'Researcher',
+      'Planner',
+      'Implementer',
+      'Reviewer',
+      'Verifier',
+    ]) {
+      expect(props(field(`${role} model`)).value).toBe('');
+      expect(field(`${role} max turns`).getAttribute('min')).toBe('1');
+      expect(field(`${role} max turns`).getAttribute('max')).toBe('80');
+    }
+    set('Researcher model', 'fast');
+    set('Researcher thinking', 'off');
+    set('Planner thinking', 'high');
+    set('Planner thinking', '');
+    set('Verifier max turns', '80');
+  });
+  expect(result).toHaveProperty('subagentDefaults', {
+    researcher: { model: 'fast', thinking: 'off' },
+    verifier: { maxTurns: 80 },
+  });
+});
+
+test('resetting all roles omits subagent defaults from the agent save', async () => {
+  const result = await edit(<AgentsTab />, (root) => {
+    const model = nodes(root).find(
+      (n) => n.getAttribute('aria-label') === 'Reviewer model',
+    )!;
+    act(() => props(model).onChange({ target: { value: 'fast' } }));
+    act(() =>
+      props(
+        nodes(root).find(
+          (n) => n.tagName === 'BUTTON' && n.textContent === 'Reset to Auto',
+        )!,
+      ).onClick(),
+    );
+    expect(props(model).value).toBe('');
+  });
+  expect(result).not.toHaveProperty('subagentDefaults');
 });
