@@ -59,6 +59,5 @@ retrofit and oldschool power on after a power loss, from their BIOS setting. Not
 
 Each sheet states its host's divergence. These cover more than one host, or a host with no sheet:
 
-- capsule and forge are on the tailnet, and `devices.tf` lists neither. forge enrols through the OAuth client in `terraform/network/tailscale/oauth_clients.tf`.
 - `devices.tf` lists desktop-g7i75ls, with `tag:offsite`. No sheet or NixOS configuration covers it.
 - The Kubernetes nodes run no Tailscale client, and `devices.tf` does not list them. Their tailnet entries stay in the admin console.

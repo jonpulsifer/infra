@@ -252,9 +252,9 @@ Grafana accepts the cluster identity through the query-only sidecar in `clusters
 
 | Pod | Egress |
 | --- | --- |
-| Crew | DNS, Discord, Slack, `api.github.com`, `opencode.ai`, `auth.openai.com`, `chatgpt.com`, `api.elevenlabs.io` and `api-public.cs-prod.leetify.com` on 443, the API server, the OTLP collector, the `mate-db` instance on 5432, the kthx engine's web pods on 3000, the weather MCP server's pods on 8080 |
+| Crew | DNS, Discord, Slack, `api.github.com`, `opencode.ai`, `auth.openai.com`, `chatgpt.com`, `api.elevenlabs.io` and `api-public.cs-prod.leetify.com` on 443, the API server, the OTLP collector, the `mate-db` instance on 5432, the kthx engine's web pods on 3000, the weather MCP server's pods on 8080, and the `rex`, `tallboy-rex`, and `rex-fleet` Tailscale egress proxies |
 | mate-voice | DNS, Crew on 8080, `*.discord.media` on any port, `api.elevenlabs.io` on 443, and UDP 19294 to 19344 and 50000 to 65535 to the internet less the private and carrier-grade ranges |
-| Sandbox | DNS; the internet on 80 and 443; every in-cluster pod but the `mate` namespace and Alertmanager; the API server; offsite's nodes on 22; `CILIUM_NATIVE_ROUTING_CIDR`, which holds folly's hosts and API server, on 22 and 6443. `kthx.lolwtf.ca` on 443 and the kthx engine in `spindrift` pass under these rules: the control host is on the Gateway and the engine is an in-cluster pod. |
+| Sandbox | DNS; the internet on 80 and 443; every in-cluster pod but the `mate` namespace and Alertmanager (including `crew-rex` Tailscale egress proxies in `tailscale`); the API server; offsite's nodes on 22; `CILIUM_NATIVE_ROUTING_CIDR`, which holds folly's hosts and API server, on 22 and 6443. `kthx.lolwtf.ca` on 443 and the kthx engine in `spindrift` pass under these rules: the control host is on the Gateway and the engine is an in-cluster pod. |
 | Read-only worker | DNS for cluster services and folly’s API server, the git mirror, the npm cache, the read-only Turborepo cache, the ephemeral test Postgres, and the Kubernetes APIs permitted by `sandbox-reader-network-policy.yaml` |
 | `mate-npm-cache` | DNS and `registry.npmjs.org` on 443 |
 | `mate-turbo-cache` | None (`egressDeny: all`) |
