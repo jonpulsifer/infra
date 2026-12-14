@@ -24,7 +24,7 @@ export type SubagentIsolation = 'shared' | 'worktree' | 'ephemeral-sandbox';
 export type SubagentModelTier = 'fast' | 'strong' | 'coding' | 'cross-family';
 
 export interface SubagentRoleSpec {
-  readonly id: SubagentRoleId;
+  readonly id: string;
   readonly label: string;
   readonly defaultIsolation: SubagentIsolation;
   readonly baseTools: readonly BaseTool[];
@@ -107,6 +107,35 @@ export const SUBAGENT_ROLES: Readonly<
       'You are an independent reviewer subagent. Review the target diff, branch, or plan for correctness, edge cases, test coverage, repo conventions, comment-ratchet compliance, and security smells. Cite exact files and lines. Never edit files. Finish by calling report_handoff.',
   },
 };
+
+interface EnabledRole {
+  roleSpec: SubagentRoleSpec;
+  defaults: NonNullable<Profile['subagentDefaults']>[SubagentRoleId];
+}
+
+export function enabledSubagentRoles(parent: Profile): EnabledRole[] {
+  const access = parent.tools.subagents;
+  if (!access) return [];
+  const roles: EnabledRole[] = [];
+  for (const id of SUBAGENT_ROLE_IDS) {
+    if (parent.disabledSubagentRoles?.includes(id)) continue;
+    roles.push({
+      roleSpec: SUBAGENT_ROLES[id],
+      defaults: parent.subagentDefaults?.[id],
+    });
+  }
+  for (const [id, specialist] of Object.entries(parent.specialists ?? {})) {
+    if (specialist.disabled) continue;
+    const base = SUBAGENT_ROLES[specialist.baseRole];
+    roles.push({
+      roleSpec: { ...base, id, label: specialist.description },
+      defaults: specialist,
+    });
+  }
+  return access === 'readonly'
+    ? roles.filter(({ roleSpec }) => roleSpec.readOnly)
+    : roles;
+}
 
 const FAST_CANDIDATES: readonly string[] = [
   'opencode-go/deepseek-v4.1-flash',

@@ -251,6 +251,7 @@ interface ThreadBrain {
   readonly executor: ThreadExecutor;
   row: ThreadRow;
   profile: BrainProfile;
+  declaredProfile: Profile;
   harness: Harness;
   root: Conversation;
   registry: Registry;
@@ -1088,7 +1089,13 @@ export class PiBrain implements Brain {
 
   private refreshAgent(tb: ThreadBrain): void {
     const declared = this.deps.profiles.get(tb.row.profile);
-    if (!declared || declared.prompts === tb.profile.prompts) return;
+    if (
+      !declared ||
+      (declared.prompts === tb.profile.prompts &&
+        declared.profile === tb.declaredProfile)
+    )
+      return;
+    tb.declaredProfile = declared.profile;
     if (tb.profile.profile.workspace?.key !== declared.profile.workspace?.key) {
       tb.workspaceReset = 'lost';
     }
@@ -1537,6 +1544,7 @@ export class PiBrain implements Brain {
         }
       }
       const fresh = {
+        declaredProfile: declared.profile,
         row,
         profile,
         harness: opened,
@@ -1758,6 +1766,7 @@ export class PiBrain implements Brain {
           : []),
         ...(profile.profile.tools.subagents
           ? subagentTools({
+              installedProfile: profile.profile,
               parentProfile: () => {
                 const thread = this.threads.get(key);
                 return (

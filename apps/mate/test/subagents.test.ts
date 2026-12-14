@@ -42,6 +42,7 @@ import type { Profile } from '../src/profiles.ts';
 import type { PromptSink, Update } from '../src/sandbox.ts';
 import type { SubagentStreamView } from '../src/session-stream.ts';
 import { MemoryThreadStore } from '../src/store.ts';
+import { SUBAGENT_ROLE_IDS } from '../src/subagent-roles.ts';
 import { subagentUsage } from '../src/subagents.ts';
 import { listWorktrees } from '../src/worktrees.ts';
 import { LocalExecutor } from './local-executor.ts';
@@ -313,7 +314,7 @@ function createTestBrain(options: {
     metrics: new RecordingInstruments(),
     retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 },
   });
-  return { brain, store, executor, calls };
+  return { brain, store, executor, calls, profiles };
 }
 
 let refSeq = 0;
@@ -1146,5 +1147,96 @@ test('parent routing follows the active web model rather than the original profi
   const session = await brain.open(row);
   await brain.prompt(session, 'Run', new Recorder(), { ...ASKER, model });
   expect((await brain.listSubagents(row))[0]?.model).toBe(model);
+  await brain.releaseHarness(row.ref);
+});
+
+test('launch tools follow parent role edits and record the specialist, not its base', async () => {
+  const model = 'opencode-go/qwen3.8-max';
+  const launches: string[][] = [];
+  const { brain, store, profiles, calls } = createTestBrain({
+    repoRoot: makeGitRepo(),
+    subagentDefaults: {
+      researcher: { instructions: 'Base override', routing: 'parent' },
+    },
+    handler: (call, context) => {
+      if (!isRootCall(call)) return fauxAssistantMessage('Checked.');
+      const tools = getCurrentTools(context.messages);
+      launches.push(
+        tools
+          .filter((tool) =>
+            ['subagent_run', 'subagent_spawn'].includes(tool.name),
+          )
+          .map((tool) => JSON.stringify(tool)),
+      );
+      if (launches.length === 2)
+        return fauxAssistantMessage(
+          fauxToolCall(
+            'subagent_spawn',
+            { role: 'researcher', prompt: 'Disabled base' },
+            { id: 'blocked-spawn' },
+          ),
+          { stopReason: 'toolUse' },
+        );
+      if (launches.length > 1) return fauxAssistantMessage('Done.');
+      return fauxAssistantMessage(
+        fauxToolCall(
+          'subagent_run',
+          { role: 'audit', prompt: 'Check repo.' },
+          { id: 'audit-run' },
+        ),
+        { stopReason: 'toolUse' },
+      );
+    },
+  });
+  const operator = profiles.get('operator')!;
+  const profile = {
+    ...operator.profile,
+    disabledSubagentRoles: [...SUBAGENT_ROLE_IDS],
+  };
+  profiles.set('operator', {
+    ...operator,
+    profile: {
+      ...profile,
+      specialists: {
+        audit: {
+          baseRole: 'researcher',
+          description: 'Audit migrations',
+          instructions: 'Check constraints',
+          model,
+        },
+      },
+    },
+  });
+  const row = await store.open(nextRef(), 'operator');
+  const session = await brain.open(row);
+  await brain.prompt(session, 'Run', new Recorder(), ASKER);
+  expect(launches[0]).toHaveLength(2);
+  expect(calls.at(-1)?.toolResults.at(-1)).toMatchObject({
+    name: 'subagent_spawn',
+    isError: true,
+  });
+  expect(await brain.listSubagents(row)).toHaveLength(1);
+  for (const tool of launches[0]!) {
+    expect(tool).toContain('Audit migrations');
+    expect(tool).toContain('"audit"');
+    expect(tool).not.toContain('researcher');
+  }
+  expect((await brain.listSubagents(row))[0]).toMatchObject({
+    role: 'audit',
+    model,
+  });
+  const child = calls.find((call) => !isRootCall(call))!;
+  expect(child.systemPrompt).toContain('read-only researcher');
+  expect(child.systemPrompt).toContain('Check constraints');
+  expect(child.systemPrompt).not.toContain('Base override');
+  expect(child.toolNames).not.toContain('write');
+  profiles.set('operator', { ...operator, profile });
+  await brain.prompt(session, 'Check', new Recorder(), ASKER);
+  expect(launches.at(-1)).toEqual([]);
+  expect(calls.at(-1)?.toolNames).toContain('subagent_manage');
+  profiles.set('operator', operator);
+  await brain.prompt(session, 'Again', new Recorder(), ASKER);
+  expect(launches.at(-1)).toHaveLength(2);
+  expect(launches.at(-1)?.join()).not.toContain('Audit migrations');
   await brain.releaseHarness(row.ref);
 });
