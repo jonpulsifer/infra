@@ -34,7 +34,7 @@ export function sandboxStateMeta(state: SandboxState): {
     case 'active':
       return { label: 'Active', tone: 'success' };
     case 'suspended':
-      return { label: 'Suspended', tone: 'warning' };
+      return { label: 'Worker paused', tone: 'warning' };
     case 'snapshotted':
       return { label: 'Snapshotted', tone: 'accent' };
     case 'none':
@@ -153,7 +153,7 @@ export function SnapshotSection({
             {canSuspend && (
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] text-muted-foreground">
-                  Pause worker pod and keep its workspace
+                  Your next prompt resumes the worker.
                 </span>
                 <Button
                   type="button"
@@ -163,7 +163,7 @@ export function SnapshotSection({
                   onClick={() => void run('suspend', () => onSuspend!())}
                 >
                   <PauseCircle className="size-3" aria-hidden="true" />
-                  {pending === 'suspend' ? 'Suspending…' : 'Suspend'}
+                  {pending === 'suspend' ? 'Pausing…' : 'Pause worker'}
                 </Button>
               </div>
             )}
