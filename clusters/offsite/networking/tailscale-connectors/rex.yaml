@@ -49,3 +49,231 @@ metadata:
 spec:
   type: ExternalName
   externalName: pending.invalid
+---
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyGroup
+metadata:
+  name: rex-fleet
+  namespace: tailscale
+spec:
+  type: egress
+  replicas: 1
+  hostnamePrefix: rex-fleet
+  tags:
+    - tag:rex-client
+---
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyGroup
+metadata:
+  name: crew-rex
+  namespace: tailscale
+spec:
+  type: egress
+  replicas: 1
+  hostnamePrefix: crew-rex
+  tags:
+    - tag:crew-rex
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: rex-fleet
+  namespace: tailscale
+spec:
+  endpointSelector:
+    matchLabels:
+      tailscale.com/managed: "true"
+      tailscale.com/parent-resource-type: proxygroup
+      tailscale.com/parent-resource: rex-fleet
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: mate
+            app.kubernetes.io/name: mate
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: crew-rex
+  namespace: tailscale
+spec:
+  endpointSelector:
+    matchLabels:
+      tailscale.com/managed: "true"
+      tailscale.com/parent-resource-type: proxygroup
+      tailscale.com/parent-resource: crew-rex
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: mate
+            app.kubernetes.io/name: mate-sandbox
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rex-spore
+  namespace: tailscale
+  annotations:
+    tailscale.com/proxy-group: rex-fleet
+    tailscale.com/tailnet-fqdn: spore.${TAILNET_DOMAIN}
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: rex
+      port: 7298
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rex-capsule
+  namespace: tailscale
+  annotations:
+    tailscale.com/proxy-group: rex-fleet
+    tailscale.com/tailnet-fqdn: capsule.${TAILNET_DOMAIN}
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: rex
+      port: 7298
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rex-forge
+  namespace: tailscale
+  annotations:
+    tailscale.com/proxy-group: rex-fleet
+    tailscale.com/tailnet-fqdn: forge.${TAILNET_DOMAIN}
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: rex
+      port: 7298
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rex-homepi4
+  namespace: tailscale
+  annotations:
+    tailscale.com/proxy-group: rex-fleet
+    tailscale.com/tailnet-fqdn: homepi4.${TAILNET_DOMAIN}
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: rex
+      port: 7298
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rex-weatherpi4
+  namespace: tailscale
+  annotations:
+    tailscale.com/proxy-group: rex-fleet
+    tailscale.com/tailnet-fqdn: weatherpi4.${TAILNET_DOMAIN}
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: rex
+      port: 7298
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crew-rex-spore
+  namespace: tailscale
+  annotations:
+    tailscale.com/proxy-group: crew-rex
+    tailscale.com/tailnet-fqdn: spore.${TAILNET_DOMAIN}
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: rex
+      port: 7298
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crew-rex-capsule
+  namespace: tailscale
+  annotations:
+    tailscale.com/proxy-group: crew-rex
+    tailscale.com/tailnet-fqdn: capsule.${TAILNET_DOMAIN}
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: rex
+      port: 7298
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crew-rex-forge
+  namespace: tailscale
+  annotations:
+    tailscale.com/proxy-group: crew-rex
+    tailscale.com/tailnet-fqdn: forge.${TAILNET_DOMAIN}
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: rex
+      port: 7298
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crew-rex-homepi4
+  namespace: tailscale
+  annotations:
+    tailscale.com/proxy-group: crew-rex
+    tailscale.com/tailnet-fqdn: homepi4.${TAILNET_DOMAIN}
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: rex
+      port: 7298
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crew-rex-weatherpi4
+  namespace: tailscale
+  annotations:
+    tailscale.com/proxy-group: crew-rex
+    tailscale.com/tailnet-fqdn: weatherpi4.${TAILNET_DOMAIN}
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: rex
+      port: 7298
+      protocol: TCP

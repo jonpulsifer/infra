@@ -60,6 +60,7 @@ export interface WebConfig {
   readonly bookmarkUrl?: string;
   readonly rexHost?: string;
   readonly rexTallboyHost?: string;
+  readonly rexFleetHosts?: readonly string[];
   readonly workerDashboardUrl?: string;
   readonly port: number;
   readonly peopleFile: string | null;
@@ -883,6 +884,8 @@ function leetify(env: Env): LeetifyConfig | null {
   return { api, keyFile };
 }
 
+const REX_FLEET_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
 export function readWebConfig(env: Env): WebConfig {
   const issuer = httpUrl(env, 'MATE_PROXY_ISSUER');
   const rexHost = env.MATE_REX_HOST?.trim();
@@ -893,12 +896,30 @@ export function readWebConfig(env: Env): WebConfig {
     throw new ConfigError(
       'MATE_REX_TALLBOY_HOST must name Tallboy Rex on the same tailnet',
     );
+  const rexFleetHosts = [
+    ...new Set(
+      (env.MATE_REX_FLEET_HOSTS ?? '')
+        .split(',')
+        .map((entry) => entry.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+  if (rexFleetHosts.length > 0 && !rexHost)
+    throw new ConfigError('MATE_REX_FLEET_HOSTS requires MATE_REX_HOST');
+  for (const host of rexFleetHosts) {
+    if (!REX_FLEET_LABEL.test(host) || host === 'rex' || host === 'tallboy') {
+      throw new ConfigError(
+        `MATE_REX_FLEET_HOSTS holds an invalid fleet host: ${host}`,
+      );
+    }
+  }
   const bookmarkUrl = httpUrl(env, 'MATE_BOOKMARK_URL');
   const workerDashboardUrl = httpUrl(env, 'MATE_WORKER_DASHBOARD_URL');
   return {
     ...(bookmarkUrl ? { bookmarkUrl } : {}),
     ...(rexHost ? { rexHost } : {}),
     ...(rexTallboyHost ? { rexTallboyHost } : {}),
+    ...(rexFleetHosts.length > 0 ? { rexFleetHosts } : {}),
     ...(workerDashboardUrl ? { workerDashboardUrl } : {}),
     port: integer(env, 'MATE_WEB_PORT', 8081),
     peopleFile: env.MATE_PEOPLE_FILE?.trim() || null,

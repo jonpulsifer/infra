@@ -50,6 +50,9 @@ ARG OP_VERSION=2.39.0
 ARG PIXLET_VERSION=0.55.1
 # renovate: datasource=github-releases depName=prometheus/prometheus
 ARG PROMETHEUS_VERSION=3.17.0
+ARG REX_VERSION=1.0.1
+ARG REX_COMMIT=fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0
+ARG REX_SHA256=5edbd023e837b88cc376b547ac0c8408091930ba61cb941e5b429da1e22a19ac
 # renovate: datasource=github-releases depName=koalaman/shellcheck
 ARG SHELLCHECK_VERSION=0.12.0
 # renovate: datasource=github-releases depName=mvdan/sh
@@ -114,6 +117,9 @@ RUN set -eux; \
     tar -xzf archive --no-same-owner -C /out/bin pixlet; \
     arc "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/prometheus-${PROMETHEUS_VERSION}.linux-amd64.tar.gz"; \
     tar -xzf archive --no-same-owner -C /out/bin --strip-components=1 "prometheus-${PROMETHEUS_VERSION}.linux-amd64/promtool"; \
+    arc "https://blob.superlogical.com/download/rex/stable/${REX_COMMIT}/rex-linux-amd64.tar.gz"; \
+    printf '%s  archive\n' "${REX_SHA256}" | sha256sum -c -; \
+    tar -xzf archive --no-same-owner -C /out/bin rex; \
     arc "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"; \
     tar -xJf archive --no-same-owner -C /out/bin --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"; \
     arc "https://github.com/terraform-docs/terraform-docs/releases/download/v${TERRAFORM_DOCS_VERSION}/terraform-docs-v${TERRAFORM_DOCS_VERSION}-linux-amd64.tar.gz"; \
@@ -208,6 +214,7 @@ RUN set -eux; \
     kubectl cnpg version >/dev/null; \
     kustomize version >/dev/null; \
     pixlet version >/dev/null; \
+    rex version >/dev/null; \
     ffmpeg -version >/dev/null; \
     ffprobe -version >/dev/null; \
     talosctl version --client >/dev/null; \

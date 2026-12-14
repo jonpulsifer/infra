@@ -77,7 +77,13 @@ import {
   type WebCalls,
 } from './web-call.ts';
 import { imageBytes, UploadImage, type WebImage } from './web-image.ts';
-import { consoleSockets, REX_PATH, TALLBOY_PATH } from './web-rex.ts';
+import {
+  consoleSockets,
+  findRexTarget,
+  REX_PATH,
+  REX_TARGET_PATH,
+  resolveRexTargets,
+} from './web-rex.ts';
 import type { WebMessage, WebStore } from './web-store.ts';
 
 export const LOGIN_HEADER = 'tailscale-user-login';
@@ -175,6 +181,7 @@ export interface WebCore {
 export interface WebApiDeps extends WebCore {
   readonly rexHost?: string;
   readonly rexTallboyHost?: string;
+  readonly rexFleetHosts?: readonly string[];
   readonly channel: WebChannel;
   readonly people: People;
   readonly trustedProxies: readonly string[];
@@ -1175,6 +1182,15 @@ export class WebApi {
         ? {
             rexHost: this.deps.rexHost,
             rexTallboyHost: this.deps.rexTallboyHost,
+            rexTargets: resolveRexTargets(this.deps).map(
+              ({ id, label, host, directPort, tls }) => ({
+                id,
+                label,
+                host,
+                ...(directPort ? { directPort } : {}),
+                direct: tls,
+              }),
+            ),
           }
         : {}),
       models: this.pickerModels,
@@ -1928,12 +1944,12 @@ export class WebApi {
     const allowed = () => this.canUseRex(who);
     const url = new URL(request.url);
     if (url.search) return failed(400, 'Invalid terminal target');
-    const host =
-      url.pathname === REX_PATH
-        ? this.deps.rexHost
-        : url.pathname === TALLBOY_PATH
-          ? this.deps.rexTallboyHost
-          : undefined;
+    const targetMatch = REX_TARGET_PATH.exec(url.pathname);
+    const targetId =
+      url.pathname === REX_PATH ? 'rex' : (targetMatch?.[1] ?? undefined);
+    const host = targetId
+      ? findRexTarget(this.deps, targetId)?.host
+      : undefined;
     if (!host || !allowed()) return failed(403, 'Owner access required');
     if (!fromCrew(request) || request.headers.has('x-kthx-rex'))
       return failed(403, 'Invalid terminal origin');
@@ -2695,6 +2711,9 @@ export function webSide(options: WebSideOptions): WebSide {
         ...(config.rexTallboyHost
           ? { rexTallboyHost: config.rexTallboyHost }
           : {}),
+        ...(config.rexFleetHosts
+          ? { rexFleetHosts: config.rexFleetHosts }
+          : {}),
         proxyAuth: config.proxyAuth
           ? new OidcTokenVerifier(config.proxyAuth)
           : null,
@@ -2729,7 +2748,7 @@ export function webSide(options: WebSideOptions): WebSide {
             maxRequestBodySize: BODY_MAX,
             fetch: (request, served) => {
               const path = new URL(request.url).pathname;
-              if (path === REX_PATH || path === TALLBOY_PATH)
+              if (path === REX_PATH || REX_TARGET_PATH.test(path))
                 return api.rex(request, served);
               if (path === DEVICE_TALK_PATH) {
                 return deviceCall(request, served, handlers, readDeviceToken);

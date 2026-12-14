@@ -7,10 +7,11 @@ import { DEFAULT_SUPER_ADMIN_LOGINS } from '../src/limits.ts';
 import { parsePeople } from '../src/people.ts';
 import { grantRex } from '../src/rex-tool.ts';
 import { WebApi, type WebApiDeps } from '../src/web-api.ts';
-import { consoleSockets } from '../src/web-rex.ts';
+import { consoleSockets, dialRex } from '../src/web-rex.ts';
 
 const host = 'rex.example.ts.net';
 const tallboy = 'tallboy-rex.example.ts.net';
+const fleet = ['spore', 'capsule'];
 const headers = { 'x-mate-person': 'jo', 'x-mate-proxy-auth': 'Bearer valid' };
 function fixture(dial?: (host: string) => RexSocket, allowed = () => true) {
   const people = parsePeople({
@@ -30,13 +31,24 @@ function fixture(dial?: (host: string) => RexSocket, allowed = () => true) {
     people,
     rexHost: host,
     rexTallboyHost: tallboy,
-    admin: { canManageAgents: allowed },
+    rexFleetHosts: fleet,
+    rows: { personTurns: async () => 0 },
+    clock: { now: () => 0 },
+    fallback: () => false,
+    log: { warn() {} },
+    admin: {
+      canManageAgents: allowed,
+      isAdmin: (person: { superAdmin?: boolean }) => Boolean(person.superAdmin),
+    },
     proxyAuth: { verify: async (token: string | null) => token === 'valid' },
   } as unknown as WebApiDeps);
   return Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
-    fetch: (r, server) => api.rex(r, server),
+    fetch: (r, server) =>
+      new URL(r.url).pathname === '/api/me'
+        ? api.fetch(r, server)
+        : api.rex(r, server),
     websocket: consoleSockets({ maxPayloadLength: 65536, message() {} }, dial),
   });
 }
@@ -254,4 +266,110 @@ test('Server distinguishes a refused Rex identity from an unreachable host witho
     await server.stop(true);
     await upstream.stop(true);
   }
+});
+
+test('MATE_REX_FLEET_HOSTS validates, deduplicates, and dials fleet hosts over ws port 7298', () => {
+  const config = readWebConfig({
+    MATE_REX_HOST: host,
+    MATE_REX_FLEET_HOSTS: ' spore , CAPSULE , spore ',
+  });
+  expect(config.rexFleetHosts).toEqual(['spore', 'capsule']);
+  expect(() => readWebConfig({ MATE_REX_FLEET_HOSTS: 'spore' })).toThrow(
+    'MATE_REX_FLEET_HOSTS requires MATE_REX_HOST',
+  );
+  for (const bad of ['rex', 'tallboy', 'spore.example', '-bad']) {
+    expect(() =>
+      readWebConfig({ MATE_REX_HOST: host, MATE_REX_FLEET_HOSTS: bad }),
+    ).toThrow('MATE_REX_FLEET_HOSTS');
+  }
+  const fleetSocket = dialRex('spore.example.ts.net');
+  fleetSocket.on('error', () => {});
+  expect(fleetSocket.url).toBe(
+    'ws://rex-spore.tailscale.svc.cluster.local:7298/api/control',
+  );
+  fleetSocket.terminate();
+  const rootSocket = dialRex(host);
+  rootSocket.on('error', () => {});
+  expect(rootSocket.url).toBe(
+    'wss://rex.tailscale.svc.cluster.local/api/control',
+  );
+  rootSocket.terminate();
+});
+
+test('fleet Rex targets route /api/rex/<host>, /rex @<host>, and /api/me rexTargets cleanly', async () => {
+  const dialed: string[] = [];
+  const server = fixture((target) => {
+    dialed.push(target);
+    return new RexSocket('ws://127.0.0.1:1', REX_PROTOCOL);
+  });
+  try {
+    const origin = server.url.origin;
+    expect(
+      (
+        await fetch(new URL('/api/rex/spore', server.url), {
+          headers: { ...headers, origin },
+        })
+      ).status,
+    ).toBe(426);
+    expect(
+      (
+        await fetch(new URL('/api/rex/unknown', server.url), {
+          headers: { ...headers, origin },
+        })
+      ).status,
+    ).toBe(403);
+    const ownerMe = (await (
+      await fetch(new URL('/api/me', server.url), { headers })
+    ).json()) as {
+      rexTargets?: {
+        id: string;
+        label: string;
+        host: string;
+        directPort?: number;
+        direct?: boolean;
+      }[];
+    };
+    expect(ownerMe.rexTargets).toEqual([
+      { id: 'rex', label: 'Rex', host, direct: true },
+      { id: 'tallboy', label: 'Tallboy', host: tallboy, direct: true },
+      {
+        id: 'spore',
+        label: 'spore',
+        host: 'spore.example.ts.net',
+        directPort: 7297,
+        direct: false,
+      },
+      {
+        id: 'capsule',
+        label: 'capsule',
+        host: 'capsule.example.ts.net',
+        directPort: 7297,
+        direct: false,
+      },
+    ]);
+    const memberMe = (await (
+      await fetch(new URL('/api/me', server.url), {
+        headers: { ...headers, 'x-mate-person': 'member' },
+      })
+    ).json()) as { rexTargets?: unknown };
+    expect(memberMe.rexTargets).toBeUndefined();
+  } finally {
+    await server.stop(true);
+  }
+  const signal = new AbortController().signal;
+  const approve = (text: string) =>
+    grantRex(
+      text,
+      { rexHost: host, rexTallboyHost: tallboy, rexFleetHosts: fleet },
+      () => true,
+      (target) => {
+        dialed.push(target);
+        throw Error('offline');
+      },
+    );
+  expect(approve('/rex @unknown uname')).toBeUndefined();
+  await expect(approve('/rex @spore uname -a')!(signal)).rejects.toThrow(
+    'offline',
+  );
+  expect(dialed).toEqual(['spore.example.ts.net']);
 });

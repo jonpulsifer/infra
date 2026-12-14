@@ -1,9 +1,74 @@
 import { REX_PROTOCOL } from '@repo/rex-client';
 import RexSocket from 'rex-ws';
+import type { WebConfig } from './config.ts';
 import type { TalkHandlers, TalkSocketData } from './web-call.ts';
 
 export const REX_PATH = '/api/rex';
 export const TALLBOY_PATH = '/api/rex/tallboy';
+export const REX_TARGET_PATH =
+  /^\/api\/rex\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)$/;
+const FLEET_REX_PORT = 7298;
+const FLEET_DIRECT_PORT = 7297;
+
+export interface RexTarget {
+  readonly id: string;
+  readonly label: string;
+  readonly host: string;
+  readonly directPort?: number;
+  readonly service: string;
+  readonly servicePort: number;
+  readonly tls: boolean;
+}
+
+export type RexHosts = Pick<
+  WebConfig,
+  'rexHost' | 'rexTallboyHost' | 'rexFleetHosts'
+>;
+
+export function resolveRexTargets(hosts: RexHosts): RexTarget[] {
+  if (!hosts.rexHost) return [];
+  const tailnet = hosts.rexHost.slice('rex.'.length);
+  const targets: RexTarget[] = [
+    {
+      id: 'rex',
+      label: 'Rex',
+      host: hosts.rexHost,
+      service: 'rex',
+      servicePort: 443,
+      tls: true,
+    },
+  ];
+  if (hosts.rexTallboyHost) {
+    targets.push({
+      id: 'tallboy',
+      label: 'Tallboy',
+      host: hosts.rexTallboyHost,
+      service: 'tallboy-rex',
+      servicePort: 443,
+      tls: true,
+    });
+  }
+  for (const id of hosts.rexFleetHosts ?? []) {
+    if (id === 'rex' || id === 'tallboy') continue;
+    targets.push({
+      id,
+      label: id,
+      host: `${id}.${tailnet}`,
+      directPort: FLEET_DIRECT_PORT,
+      service: `rex-${id}`,
+      servicePort: FLEET_REX_PORT,
+      tls: false,
+    });
+  }
+  return targets;
+}
+
+export function findRexTarget(
+  hosts: RexHosts,
+  id: string,
+): RexTarget | undefined {
+  return resolveRexTargets(hosts).find((target) => target.id === id);
+}
 
 export interface RexSocketData {
   kind: 'rex';
@@ -14,17 +79,29 @@ export interface RexSocketData {
 }
 
 export function dialRex(host: string): RexSocket {
-  const service = host.startsWith('tallboy-rex.') ? 'tallboy-rex' : 'rex';
-  const options: RexSocket.ClientOptions & { servername: string } = {
-    headers: { host },
-    servername: host,
-    maxPayload: 1048576,
-    perMessageDeflate: false,
-  };
+  if (host.startsWith('rex.') || host.startsWith('tallboy-rex.')) {
+    const service = host.startsWith('tallboy-rex.') ? 'tallboy-rex' : 'rex';
+    const options: RexSocket.ClientOptions & { servername: string } = {
+      headers: { host },
+      servername: host,
+      maxPayload: 1048576,
+      perMessageDeflate: false,
+    };
+    return new RexSocket(
+      `wss://${service}.tailscale.svc.cluster.local/api/control`,
+      REX_PROTOCOL,
+      options,
+    );
+  }
+  const id = host.split('.')[0] ?? '';
   return new RexSocket(
-    `wss://${service}.tailscale.svc.cluster.local/api/control`,
+    `ws://rex-${id}.tailscale.svc.cluster.local:${FLEET_REX_PORT}/api/control`,
     REX_PROTOCOL,
-    options,
+    {
+      headers: { host: `${host}:${FLEET_REX_PORT}` },
+      maxPayload: 1048576,
+      perMessageDeflate: false,
+    },
   );
 }
 

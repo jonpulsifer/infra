@@ -1,27 +1,21 @@
 import type { ToolRegistration } from '@earendil-works/pi-durable';
 import { connectRex } from '@repo/rex-client';
 import { Type } from 'typebox';
-import type { WebConfig } from './config.ts';
-import { dialRex } from './web-rex.ts';
+import { dialRex, findRexTarget, type RexHosts } from './web-rex.ts';
 
 export type RexGrant = (signal: AbortSignal) => Promise<string>;
 
 export function grantRex(
   text: string,
-  hosts: Pick<WebConfig, 'rexHost' | 'rexTallboyHost'>,
+  hosts: RexHosts,
   allowed: () => boolean,
   dial = dialRex,
 ): RexGrant | undefined {
   const match = /^\/rex (?:@([\w-]+) )?([^@\s].{0,4095})$/u.exec(text);
   const command = match?.[2];
   if (!command || /\p{Cc}/u.test(text) || !allowed()) return;
-  const target = match?.[1]?.toLowerCase();
-  const host =
-    target === 'tallboy'
-      ? hosts.rexTallboyHost
-      : !target
-        ? hosts.rexHost
-        : undefined;
+  const targetId = match?.[1]?.toLowerCase() ?? 'rex';
+  const host = findRexTarget(hosts, targetId)?.host;
   if (!host) return;
   let used = false;
   return async (signal) => {
@@ -43,7 +37,7 @@ export function rexTool(current: () => RexGrant | undefined): ToolRegistration {
   return {
     name: 'rex_run',
     description:
-      'Only for a private owner web message starting with /rex (default) or /rex @tallboy (Windows), followed by a single shell command. Submit that exact line once to a fresh Rex shell. No arguments, no transcript or exit status. Never run the line elsewhere or retry it.',
+      'Only for a private owner web message starting with /rex (default) or /rex @<host> (such as @tallboy, @spore, @capsule, @forge, @homepi4, @weatherpi4), followed by a single shell command. Submit that exact line once to a fresh Rex shell. No arguments, no transcript or exit status. Never run the line elsewhere or retry it.',
     parameters: Type.Object({}, { additionalProperties: false }),
     replay: 'unsafe',
     execute: async (_args, _api, context) => {

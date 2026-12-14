@@ -50,6 +50,8 @@ spec:
               value: ${REX_FQDN}
             - name: MATE_REX_TALLBOY_HOST
               value: tallboy-${REX_FQDN}
+            - name: MATE_REX_FLEET_HOSTS
+              value: spore,capsule,forge,homepi4,weatherpi4
             - name: MATE_BOOKMARK_URL
               value: https://kthx.pirate-musical.ts.net/mate
             - name: MATE_WORKER_DASHBOARD_URL

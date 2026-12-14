@@ -339,6 +339,7 @@ describe('the preambles', () => {
 Your tools run in this thread's own worker on the offsite cluster, with the infra repository checked out at /workspace at \`main\`. Crew assigns the worker on your first tool call, which can take a minute, so answer a question that needs no files or commands without tools.
 
 - Credentials (git push, kubectl for the offsite and folly contexts, talosctl, and ssh) exist only while a turn runs.
+- \`rex -S http://crew-rex-<host>.tailscale.svc.cluster.local:7298 <cmd>\` connects to the NixOS fleet hosts (\`spore\`, \`capsule\`, \`forge\`, \`homepi4\`, \`weatherpi4\`) over Tailscale as \`rowbutt\`.
 - \`talosctl --context <offsite|folly>\` reads Talos nodes as \`os:reader\`, which cannot read file contents or change a node. It fails against a NixOS node, and while \`~/.talos/config\` is empty.
 - Background processes do not survive the end of the turn.
 - The worker and its uncommitted work are deleted when the thread goes quiet or another thread needs the slot. Commit and push work worth keeping before the turn ends. When that happens, Crew says so at the start of the next message.
