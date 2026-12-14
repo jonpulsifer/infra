@@ -17,8 +17,8 @@ Use this runbook to make the button on [speechpi2](../hosts/speechpi2.md) start 
 
 ## Provision the client
 
-1. Generate a base64url token from 32 random bytes. Store it in the `homelab` vault. Do not use the ElevenLabs key as the token.
-2. Put the token in the `token` field of the `mate-device-voice` SOPS Secret in the `mate` namespace. Add the file to the mate overlay and merge it as [Manage SOPS secrets](manage-sops-secrets.md) describes.
+1. Create a Login item named `speechpi2 Mate voice token` in the `homelab` vault. Set its password to 43 random letters and digits. Do not use the ElevenLabs key as the token.
+2. Verify that the `mate-device-voice` ExternalSecret in the `mate` namespace is ready. External Secrets Operator copies the password to the Secret's `token` field.
 3. Install `apps/speechpi2/mate_call.py` as `/usr/local/libexec/mate-voice-pi`. Install `apps/speechpi2/mate-voice.service` under `/etc/systemd/system/`.
 4. Write the same token to `/var/lib/mate-voice-pi/token` with mode `0400` and owner `pi`. Pass it over SSH on stdin; do not put it in shell arguments.
 5. Run `sudo systemctl daemon-reload`, then `sudo systemctl start mate-voice.service`.
