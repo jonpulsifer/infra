@@ -803,25 +803,35 @@ export function MessageList({
 
   const hasSandbox = (row: LiveTurn | Message) =>
     row.tools.some((tool) => tool.id === 'sandbox');
-  let latestSandbox: Message | LiveTurn | undefined =
-    turn && hasSandbox(turn) ? turn : undefined;
-  for (
-    let i = messages.length - 1;
-    view.sandbox && !latestSandbox && i >= 0;
-    i--
-  ) {
+  const active = view.sandbox && (view.sandboxState ?? 'active') === 'active';
+  let release: Message | undefined;
+  const liveSandbox = turn && hasSandbox(turn) ? turn : undefined;
+  let latestSandbox: Message | LiveTurn | undefined = liveSandbox;
+  for (let i = messages.length - 1; (active || liveSandbox) && i >= 0; i--) {
     const row = messages[i];
-    if (row?.role === 'notice' && idleCheckpoint(row.text)) break;
+    if (row?.role === 'notice') {
+      const idle = idleCheckpoint(row.text);
+      if (idle?.released) release = row;
+      if (idle) break;
+    }
     if (row?.role === 'assistant' && !row.imageName && hasSandbox(row))
-      latestSandbox = row;
+      latestSandbox ??= row;
   }
+  const worker = active
+    ? {
+        sandbox: view.sandbox,
+        workerMetricsUrl: view.workerMetricsUrl,
+        release,
+      }
+    : undefined;
   const rows = messages.filter(
     (message, index) => !failureNotice(messages[index - 1], message),
   );
   return (
     <>
       {messages.map((message, index) => {
-        if (failureNotice(messages[index - 1], message)) return null;
+        if (message === release || failureNotice(messages[index - 1], message))
+          return null;
         const next = messages[index + 1];
         if (message.role === 'user') {
           return (
@@ -860,7 +870,7 @@ export function MessageList({
         return (
           <ConversationItem key={message.id} messageId={message.id}>
             <AssistantTurn
-              worker={latestSandbox === message ? view : undefined}
+              worker={latestSandbox === message ? worker : undefined}
               inspect={inspect}
               turn={message}
               text={
@@ -880,15 +890,15 @@ export function MessageList({
           </ConversationItem>
         );
       })}
-      {!latestSandbox && view.sandbox && (
+      {!latestSandbox && worker && (
         <ConversationItem messageId="sandbox">
-          <SandboxCheckpoint worker={view} />
+          <SandboxCheckpoint worker={worker} />
         </ConversationItem>
       )}
       {turn && (
         <ConversationItem messageId="live-turn">
           <AssistantTurn
-            worker={view}
+            worker={worker}
             inspect={inspect}
             turn={turn}
             artifacts={artifacts}

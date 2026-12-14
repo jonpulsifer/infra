@@ -24,7 +24,9 @@ import { checkpointText, toolStatus, wakeCopy } from './lib/activity.ts';
 import { modelName } from './lib/models.ts';
 import type { Thread, ToolCall } from './lib/types.ts';
 
-export type Worker = Pick<Thread, 'sandbox' | 'workerMetricsUrl'>;
+export type Worker = Pick<Thread, 'sandbox' | 'workerMetricsUrl'> & {
+  release?: { text: string; createdAt: string };
+};
 
 export function WorkerDetails({
   sandbox,
@@ -465,6 +467,12 @@ export function SandboxCheckpoint({
             >
               <div className="grid w-[25rem] max-w-[calc(100vw-3.25rem)] grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5">
                 <WorkerDetails {...worker} expanded />
+                {worker.release && (
+                  <div className="col-span-2 border-t pt-2 text-xs text-muted-foreground">
+                    {worker.release.text} ·{' '}
+                    <Timestamp at={worker.release.createdAt} />
+                  </div>
+                )}
               </div>
             </TurnPopover>
           ) : (

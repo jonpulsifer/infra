@@ -1390,7 +1390,7 @@ function MateWorkspace({
                     }
                     queued={current.state === 'queued'}
                     inspect={inspect}
-                    view={{ ...view, ...worker }}
+                    view={{ ...view, ...worker, sandboxState }}
                     threadId={threadId}
                     emptyLabel={current.title || 'Chat'}
                     artifacts={artifacts}
@@ -1456,28 +1456,23 @@ function MateWorkspace({
                   canDrive &&
                   !readOnly &&
                   !running &&
-                  sandboxState === 'suspended' && (
+                  sandboxState === 'suspended' &&
+                  effectiveSendKind === 'note' && (
                     <p
                       className="mb-2 text-xs text-muted-foreground"
                       role="status"
                     >
-                      {effectiveSendKind === 'note' ? (
-                        <>
-                          Notes won’t wake the worker.{' '}
-                          <button
-                            type="button"
-                            className="underline"
-                            onClick={() => {
-                              setSendKind('prompt');
-                              composerInput.current?.focus();
-                            }}
-                          >
-                            Switch to prompt
-                          </button>
-                        </>
-                      ) : (
-                        'Send a prompt to resume the worker.'
-                      )}
+                      Notes won’t wake the worker.{' '}
+                      <button
+                        type="button"
+                        className="underline"
+                        onClick={() => {
+                          setSendKind('prompt');
+                          composerInput.current?.focus();
+                        }}
+                      >
+                        Switch to prompt
+                      </button>
                     </p>
                   )}
                 <Composer
