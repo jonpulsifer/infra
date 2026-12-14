@@ -464,7 +464,7 @@ async function reserve(request: Request, ctx: Ctx): Promise<Response> {
     const conflicts: Taken[] = [];
     for (const name of sorted) {
       await tx`select pg_advisory_xact_lock(${NAME_LOCK}::int, hashtext(${name}))`;
-      if ((await ctx.sites.marker(name, true)) !== null) {
+      if ((await ctx.sites.marker(name)) !== null) {
         conflicts.push({ name, by: 'site' });
         continue;
       }

@@ -301,7 +301,7 @@ async function writePublicFiles(
     ctx.sites.bucket,
     name,
     marker.owner,
-    marker.generation,
+    marker,
     new Date(),
     marker.visibility,
   );
@@ -481,7 +481,7 @@ async function everySite(
   login: string,
 ): Promise<Response> {
   if (!isActingAdmin(request, ctx, login)) return refuse('FORBIDDEN', ctx.id);
-  const markers = await ctx.sites.all(true);
+  const markers = await ctx.sites.all();
   const sorted = [...markers].sort(
     (a, b) =>
       (b.deployed ?? '').localeCompare(a.deployed ?? '') ||
@@ -553,7 +553,7 @@ async function createSite(
         ctx.sites.bucket,
         chosenName,
         login,
-        marker.generation,
+        marker,
         new Date(),
         visibility,
       );
@@ -584,7 +584,7 @@ async function getInternalSite(
   name: string,
   login: string,
 ): Promise<Response> {
-  const marker = await ctx.sites.marker(name, true);
+  const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
   const role = await internalSiteRole(request, ctx, marker, login);
   if (!roleSatisfies(role, 'viewer')) return refuse('FORBIDDEN', ctx.id);
@@ -603,7 +603,7 @@ async function readFiles(
   name: string,
   login: string,
 ): Promise<Response> {
-  const marker = await ctx.sites.marker(name, true);
+  const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
   const role = await internalSiteRole(request, ctx, marker, login);
   if (!roleSatisfies(role, 'viewer')) {
@@ -667,7 +667,7 @@ async function writeFiles(
   name: string,
   login: string,
 ): Promise<Response> {
-  const marker = await ctx.sites.marker(name, true);
+  const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
   if (
     !roleSatisfies(
@@ -693,7 +693,7 @@ async function writeFiles(
         ctx.sites.bucket,
         name,
         marker.owner,
-        marker.generation,
+        marker,
         new Date(),
         marker.visibility,
       );
@@ -744,7 +744,7 @@ async function updateSite(
   name: string,
   login: string,
 ): Promise<Response> {
-  const marker = await ctx.sites.marker(name, true);
+  const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
   const role = await internalSiteRole(request, ctx, marker, login);
   if (!roleSatisfies(role, 'admin')) {
@@ -809,7 +809,7 @@ async function updateSite(
       ctx.sites.bucket,
       name,
       nextOwner,
-      marker.generation,
+      marker,
       stamp,
       nextVisibility,
     );
@@ -834,7 +834,7 @@ async function updateSite(
       ctx.sites.bucket,
       name,
       nextOwner,
-      marker.generation,
+      marker,
       stamp,
       nextVisibility,
     );
@@ -867,7 +867,7 @@ async function removeInternalSite(
   name: string,
   login: string,
 ): Promise<Response> {
-  const marker = await ctx.sites.marker(name, true);
+  const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
   const role = await internalSiteRole(request, ctx, marker, login);
   if (!roleSatisfies(role, 'admin') && !opensZone(ctx.caller, ctx.config)) {
@@ -883,7 +883,7 @@ async function querySiteDb(
   name: string,
   login: string,
 ): Promise<Response> {
-  const marker = await ctx.sites.marker(name, true);
+  const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
   if (
     !roleSatisfies(
@@ -938,7 +938,7 @@ async function listSiteUploads(
   name: string,
   login: string,
 ): Promise<Response> {
-  const marker = await ctx.sites.marker(name, true);
+  const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
   if (
     !roleSatisfies(
@@ -984,7 +984,7 @@ async function listSiteGrantsEndpoint(
   name: string,
   login: string,
 ): Promise<Response> {
-  const marker = await ctx.sites.marker(name, true);
+  const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
   const role = await internalSiteRole(request, ctx, marker, login);
   if (!roleSatisfies(role, 'viewer')) return refuse('FORBIDDEN', ctx.id);
@@ -1006,7 +1006,7 @@ async function upsertSiteGrantEndpoint(
   name: string,
   login: string,
 ): Promise<Response> {
-  const marker = await ctx.sites.marker(name, true);
+  const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
   const callerRole = await internalSiteRole(request, ctx, marker, login);
   if (!roleSatisfies(callerRole, 'admin')) return refuse('FORBIDDEN', ctx.id);
@@ -1038,7 +1038,7 @@ async function deleteSiteGrantEndpoint(
   login: string,
   rawSubject: string,
 ): Promise<Response> {
-  const marker = await ctx.sites.marker(name, true);
+  const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
   const callerRole = await internalSiteRole(request, ctx, marker, login);
   if (!roleSatisfies(callerRole, 'admin')) return refuse('FORBIDDEN', ctx.id);
@@ -1155,7 +1155,7 @@ async function createHandoff(
   name: string,
   login: string,
 ): Promise<Response> {
-  const marker = await ctx.sites.marker(name, true);
+  const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
 
   const read = await bodyOf(request, 16 * 1024);
@@ -1185,7 +1185,7 @@ async function createHandoff(
       ? read.json.next
       : '/';
 
-  const token = mintHandoffToken(ctx.config.meKey, name, {
+  const token = mintHandoffToken(ctx.config.meKey, name, marker.accessEpoch, {
     id: personId,
     name: personName,
     ...(personLogin ? { login: personLogin } : {}),
@@ -1224,7 +1224,7 @@ export async function servePrivateSite(
   }
   if (nameProblem(name) !== null) return refuse('NOT_FOUND', ctx.id);
 
-  const marker = await ctx.sites.marker(name, true);
+  const marker = await ctx.sites.marker(name);
   if (marker === null || !isPrivateStorage(marker.visibility)) {
     return notHere(
       `${name}.${ctx.config.zone}`,
@@ -1239,6 +1239,7 @@ export async function servePrivateSite(
   const person = householdPersonOf(
     request,
     name,
+    marker.accessEpoch,
     ctx.config.meKey,
     ctx.config.mePreviousKey,
   );
@@ -1469,7 +1470,7 @@ export async function cliSitesApi(
           ctx.sites.bucket,
           chosenName,
           subject,
-          marker.generation,
+          marker,
           new Date(),
           visibility,
         );
@@ -1528,7 +1529,7 @@ export async function cliSitesApi(
   }
   if (nameProblem(name) !== null) return refuse('NOT_FOUND', ctx.id);
 
-  const marker = await ctx.sites.marker(name, true);
+  const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
   const role = await effectiveSiteRole(ctx.sql, marker, subject, {
     isGlobalAdmin: false,
@@ -1581,7 +1582,7 @@ export async function cliSitesApi(
           ctx.sites.bucket,
           name,
           marker.owner,
-          marker.generation,
+          marker,
           new Date(),
           nextVisibility,
         );
@@ -1605,7 +1606,7 @@ export async function cliSitesApi(
           ctx.sites.bucket,
           name,
           marker.owner,
-          marker.generation,
+          marker,
           new Date(),
           nextVisibility,
         );
@@ -1650,7 +1651,7 @@ export async function cliSitesApi(
             ctx.sites.bucket,
             name,
             marker.owner,
-            marker.generation,
+            marker,
             new Date(),
             marker.visibility,
           );

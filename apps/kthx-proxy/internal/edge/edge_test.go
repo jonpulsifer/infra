@@ -110,7 +110,6 @@ func TestEdgeStaticCacheAndPreview(t *testing.T) {
 		KthxUpstream: upURL,
 		Store:        store,
 		MeKey:        "current-key",
-		MarkerTTL:    5 * time.Second,
 		Now:          func() time.Time { return now },
 	})
 
@@ -146,8 +145,8 @@ func TestEdgeStaticCacheAndPreview(t *testing.T) {
 			t.Fatalf("expected no-cache, got %q", rec.Header().Get("Cache-Control"))
 		}
 	}
-	if store.statHits["bkt/demo/.kthx"] != 1 || store.getHits["bkt/demo/index.html"] != 1 {
-		t.Fatalf("expected cached marker/object hits=1, got stat=%d get=%d", store.statHits["bkt/demo/.kthx"], store.getHits["bkt/demo/index.html"])
+	if store.statHits["bkt/demo/.kthx"] != 2 || store.getHits["bkt/demo/index.html"] != 1 {
+		t.Fatalf("expected two marker reads and one object read, got stat=%d get=%d", store.statHits["bkt/demo/.kthx"], store.getHits["bkt/demo/index.html"])
 	}
 
 	rec = httptest.NewRecorder()
@@ -155,7 +154,7 @@ func TestEdgeStaticCacheAndPreview(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("unexpected preview response: %d cc=%q", rec.Code, rec.Header().Get("Cache-Control"))
 	}
-	if store.statHits["bkt/demo/.kthx"] != 2 || store.getHits["bkt/demo/index.html"] != 2 {
+	if store.statHits["bkt/demo/.kthx"] != 3 || store.getHits["bkt/demo/index.html"] != 2 {
 		t.Fatalf("expected _preview bypass, got stat=%d get=%d", store.statHits["bkt/demo/.kthx"], store.getHits["bkt/demo/index.html"])
 	}
 
@@ -330,5 +329,46 @@ func TestEdgePrivateVisibilityAndHeaderStripping(t *testing.T) {
 	h.ServeHTTP(rec, bearerReq)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected bearer token pass through to upstream, got %d", rec.Code)
+	}
+}
+
+func TestEdgeVisibilityTighteningWithWarmObjectCache(t *testing.T) {
+	for _, from := range []string{"public", "unlisted"} {
+		for _, to := range []string{"household", "private"} {
+			t.Run(from+"_to_"+to, func(t *testing.T) {
+				store := newFakeStore()
+				setVisibility := func(visibility string) {
+					store.put("bkt", "demo/.kthx", "{}", "application/json", "1", map[string]string{
+						"kthx-visibility": visibility,
+					})
+				}
+				setVisibility(from)
+				const body = "<h1>cached content</h1>"
+				store.put("bkt", "demo/index.html", body, "text/html", "10", nil)
+				h := NewHandler(Config{
+					SitesBucket: "bkt",
+					Store:       store,
+					Now:         func() time.Time { return time.Unix(1_700_000_000, 0) },
+				})
+				request := func() *httptest.ResponseRecorder {
+					rec := httptest.NewRecorder()
+					h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://demo.kthx.dev/", nil))
+					return rec
+				}
+				for range 2 {
+					if rec := request(); rec.Code != http.StatusOK || rec.Body.String() != body {
+						t.Fatalf("expected public content, got %d %q", rec.Code, rec.Body.String())
+					}
+				}
+
+				setVisibility(to)
+				if rec := request(); rec.Code != http.StatusUnauthorized || rec.Header().Get("Cache-Control") != "no-store" || strings.Contains(rec.Body.String(), body) {
+					t.Fatalf("expected immediate denial without cached content, got %d %q cache-control=%q", rec.Code, rec.Body.String(), rec.Header().Get("Cache-Control"))
+				}
+				if stat, get := store.statHits["bkt/demo/.kthx"], store.getHits["bkt/demo/index.html"]; stat != 3 || get != 1 {
+					t.Fatalf("expected three marker reads and one object read, got stat=%d get=%d", stat, get)
+				}
+			})
+		}
 	}
 }

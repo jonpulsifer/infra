@@ -288,6 +288,17 @@ async function site(
   return siteApi(request, ctx, name, path, marker);
 }
 
+function householdSiteRole(
+  ctx: Ctx,
+  marker: Marker,
+  login: string | undefined,
+) {
+  return effectiveSiteRole(ctx.sql, marker, login ?? null, {
+    isGlobalAdmin:
+      login !== undefined && ctx.config.adminLogins.includes(login),
+  });
+}
+
 async function siteApi(
   request: Request,
   ctx: Ctx,
@@ -310,11 +321,21 @@ async function siteApi(
     const person = verifyHandoffToken(
       ctx.config.meKey,
       name,
+      marker.accessEpoch,
       token,
       Date.now(),
       ctx.config.mePreviousKey,
     );
     if (person === null) return refuse('UNAUTHENTICATED', ctx.id);
+    if (
+      marker.visibility === 'private' &&
+      !roleSatisfies(
+        await householdSiteRole(ctx, marker, person.login),
+        'viewer',
+      )
+    ) {
+      return refuse('FORBIDDEN', ctx.id);
+    }
     const rawNext = url.searchParams.get('next') ?? '/';
     const next =
       rawNext.startsWith('/') &&
@@ -326,7 +347,12 @@ async function siteApi(
       status: 302,
       headers: {
         location: next,
-        'set-cookie': householdCookie(ctx.config.meKey, name, person),
+        'set-cookie': householdCookie(
+          ctx.config.meKey,
+          name,
+          marker.accessEpoch,
+          person,
+        ),
         'cache-control': 'no-store',
         'x-content-type-options': 'nosniff',
         'x-request-id': ctx.id,
@@ -336,30 +362,34 @@ async function siteApi(
 
   const role = await siteRoleOf(ctx, marker);
   const owner = roleSatisfies(role, 'editor');
-  const viewer = roleSatisfies(role, 'viewer');
   const householdPerson = householdPersonOf(
     request,
     name,
+    marker.accessEpoch,
     ctx.config.meKey,
     ctx.config.mePreviousKey,
   );
-  const householdRole =
-    marker.visibility === 'private' && householdPerson?.login
-      ? await effectiveSiteRole(ctx.sql, marker, householdPerson.login, {
-          isGlobalAdmin: ctx.config.adminLogins.includes(householdPerson.login),
-        })
-      : null;
   const canReadPrivate =
-    viewer ||
+    roleSatisfies(role, 'viewer') ||
     (marker.visibility === 'household'
       ? householdPerson !== null
-      : roleSatisfies(householdRole, 'viewer'));
+      : marker.visibility === 'private' &&
+        roleSatisfies(
+          await householdSiteRole(ctx, marker, householdPerson?.login),
+          'viewer',
+        ));
 
   if (path === '/files' || path.startsWith('/files/')) {
     if (isPrivateStorage(marker.visibility) && !canReadPrivate) {
       return refuse('UNAUTHENTICATED', ctx.id);
     }
-    return serveFile(request, ctx, name, path);
+    return serveFile(
+      request,
+      ctx,
+      name,
+      path,
+      isPrivateStorage(marker.visibility),
+    );
   }
 
   if (

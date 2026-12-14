@@ -76,6 +76,7 @@ function verifySignedPayload(
   scope: string,
   token: string,
   site: string,
+  accessEpoch: string,
   nowS: number,
 ): HouseholdPerson | null {
   const parts = token.split('.');
@@ -90,9 +91,17 @@ function verifySignedPayload(
   try {
     const parsed = JSON.parse(
       Buffer.from(payload, 'base64url').toString('utf8'),
-    ) as { s?: unknown; id?: unknown; n?: unknown; l?: unknown; e?: unknown };
+    ) as {
+      s?: unknown;
+      id?: unknown;
+      n?: unknown;
+      l?: unknown;
+      e?: unknown;
+      a?: unknown;
+    };
     if (
       parsed.s !== site ||
+      parsed.a !== accessEpoch ||
       typeof parsed.id !== 'string' ||
       !parsed.id ||
       typeof parsed.n !== 'string' ||
@@ -117,6 +126,7 @@ function verifySignedPayload(
 export function mintHandoffToken(
   key: string,
   site: string,
+  accessEpoch: string,
   person: HouseholdPerson,
   nowMs = Date.now(),
   ttlSeconds = HANDOFF_LIFETIME_S,
@@ -126,6 +136,7 @@ export function mintHandoffToken(
   const payload = Buffer.from(
     JSON.stringify({
       s: site,
+      a: accessEpoch,
       id: person.id,
       n: person.name,
       ...(login ? { l: login } : {}),
@@ -138,6 +149,7 @@ export function mintHandoffToken(
 export function verifyHandoffToken(
   key: string,
   site: string,
+  accessEpoch: string,
   token: string,
   nowMs = Date.now(),
   previous: string | null = null,
@@ -148,6 +160,7 @@ export function verifyHandoffToken(
     'handoff',
     token,
     site,
+    accessEpoch,
     Math.floor(nowMs / 1000),
   );
 }
@@ -155,6 +168,7 @@ export function verifyHandoffToken(
 export function householdCookie(
   key: string,
   site: string,
+  accessEpoch: string,
   person: HouseholdPerson,
   nowMs = Date.now(),
 ): string {
@@ -163,6 +177,7 @@ export function householdCookie(
   const payload = Buffer.from(
     JSON.stringify({
       s: site,
+      a: accessEpoch,
       id: person.id,
       n: person.name,
       ...(login ? { l: login } : {}),
@@ -176,6 +191,7 @@ export function householdCookie(
 export function householdPersonOf(
   request: Request,
   site: string,
+  accessEpoch: string,
   key: string,
   previous: string | null = null,
   nowMs = Date.now(),
@@ -188,6 +204,7 @@ export function householdPersonOf(
     'hh',
     sent[0] ?? '',
     site,
+    accessEpoch,
     Math.floor(nowMs / 1000),
   );
 }

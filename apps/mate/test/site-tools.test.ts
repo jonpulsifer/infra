@@ -680,6 +680,25 @@ describe('WebApi artifact routes', () => {
       { site: 'tracker', threadId: thread.id },
     ]);
 
+    const privateRes = await req(
+      `/api/threads/${thread.id}/artifacts/tracker`,
+      {
+        method: 'PATCH',
+        body: { visibility: 'private' },
+      },
+    );
+    expect(privateRes.status).toBe(200);
+    expect(await privateRes.json()).toMatchObject({
+      artifact: { visibility: 'private' },
+    });
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        method: 'setVisibility',
+        site: 'tracker',
+        arg: 'private',
+      }),
+    );
+
     const delRes = await req(`/api/threads/${thread.id}/artifacts/tracker`, {
       method: 'DELETE',
     });

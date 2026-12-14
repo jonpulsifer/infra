@@ -82,7 +82,7 @@ describe('putting a file', () => {
     const served = await get(site, '/files/art/cover.png');
     expect(served.status).toBe(200);
     expect(served.headers.get('content-type')).toBe('image/png');
-    expect(served.headers.get('cache-control')).toBe('public, max-age=60');
+    expect(served.headers.get('cache-control')).toBe('no-cache');
     expect(served.headers.get('x-content-type-options')).toBe('nosniff');
     expect(served.headers.get('content-disposition')).toBe('inline');
     expect(new Uint8Array(await served.arrayBuffer())).toEqual(PNG);

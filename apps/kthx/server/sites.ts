@@ -149,7 +149,7 @@ export async function sitesApi(
     return refuse('FORBIDDEN', ctx.id);
   }
 
-  const marker = await ctx.sites.marker(name, true);
+  const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
   const role = await siteRoleOf(ctx, marker);
   if (
@@ -415,7 +415,7 @@ async function nuke(request: Request, ctx: Ctx): Promise<Response> {
     return refuse(login === null ? 'UNAUTHENTICATED' : 'FORBIDDEN', ctx.id);
   }
 
-  const markers = await ctx.sites.all(true);
+  const markers = await ctx.sites.all();
   const rows = (await ctx.sql`select name from sites`) as { name: string }[];
   const names = [
     ...new Set([...markers.map((one) => one.name), ...rows.map((r) => r.name)]),
@@ -454,7 +454,7 @@ export async function erase(
 export async function sweepSites(
   ctx: Pick<Ctx, 'sql' | 'pg' | 'depot' | 'sites' | 'id'>,
 ): Promise<string[]> {
-  const live = new Set((await ctx.sites.all(true)).map((one) => one.name));
+  const live = new Set((await ctx.sites.all()).map((one) => one.name));
   const rows = (await ctx.sql`
     select name, marker_seen_at from sites
   `) as { name: string; marker_seen_at: Date | null }[];

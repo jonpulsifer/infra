@@ -332,6 +332,7 @@ export async function serveFile(
   ctx: Ctx,
   site: string,
   path: string,
+  restricted: boolean,
 ): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return refuse('METHOD_NOT_ALLOWED', ctx.id);
@@ -351,7 +352,7 @@ export async function serveFile(
     'content-type': row.type.startsWith('text/')
       ? `${row.type}; charset=utf-8`
       : row.type,
-    'cache-control': 'public, max-age=60',
+    'cache-control': restricted ? 'private, no-store' : 'no-cache',
     'x-content-type-options': 'nosniff',
     'content-disposition': inline(row.type)
       ? 'inline'

@@ -291,7 +291,7 @@ const PauseBody = z.strictObject({
 
 const ArtifactPatchBody = z.strictObject({
   title: z.string().max(120).nullable().optional(),
-  visibility: z.enum(['household', 'unlisted', 'public']).optional(),
+  visibility: z.enum(['private', 'household', 'unlisted', 'public']).optional(),
   pinnedToOps: z.boolean().optional(),
   pinnedTitle: z.string().max(120).nullable().optional(),
 });
