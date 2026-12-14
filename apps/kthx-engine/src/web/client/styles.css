@@ -519,12 +519,14 @@
 
   .rail-reef {
     background: url("./reef.png") center bottom / 100% auto no-repeat;
-    opacity: 0.22;
+    filter: invert(1) hue-rotate(180deg) contrast(1.3);
+    opacity: 0.15;
     image-rendering: pixelated;
     mask-image: linear-gradient(transparent, black 65%);
   }
 
   .dark .rail-reef {
+    filter: none;
     opacity: 0.3;
   }
 }
