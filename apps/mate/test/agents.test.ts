@@ -3,7 +3,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import type { RepositoryAccess } from '../src/agents.ts';
-import { AgentDefinitionSchema, AgentRegistry } from '../src/agents.ts';
+import {
+  AgentDefinitionSchema,
+  AgentRegistry,
+  importAgentRoster,
+} from '../src/agents.ts';
 import {
   Credentials,
   REPOSITORY_CREDENTIALS_PATH,
@@ -33,15 +37,20 @@ afterEach(cleanUp);
 
 test('saved agents compose capabilities without changing existing grants', () => {
   const agents = new AgentRegistry(['reviewer'], null);
-  agents.load({
-    operator: {
-      ...empty,
-      prompt: 'Speak plainly',
-      tools: ['read'],
-      skills: [],
-    },
-    notes: { ...empty, tools: ['read', 'weather_*'], skills: ['reviewer'] },
-  });
+  agents.loadRoster(
+    importAgentRoster(
+      {
+        operator: {
+          ...empty,
+          prompt: 'Speak plainly',
+          tools: ['read'],
+          skills: [],
+        },
+        notes: { ...empty, tools: ['read', 'weather_*'], skills: ['reviewer'] },
+      },
+      [],
+    ),
+  );
   const operator = agents.profiles.get('operator')!;
   const notes = agents.profiles.get('notes')!;
   expect(operator.grants).toBe(PROFILES.get('operator')!.grants);
@@ -77,7 +86,9 @@ test('saved agents compose capabilities without changing existing grants', () =>
 test('retired agents stay retired when definitions load after a restart', () => {
   const registry = new AgentRegistry([], null);
   const definitions = { notes: empty };
-  registry.load(definitions, ['notes', 'investigator']);
+  registry.loadRoster(
+    importAgentRoster(definitions, ['notes', 'investigator']),
+  );
   expect(registry.profiles.has('notes')).toBe(false);
   expect(registry.profiles.has('investigator')).toBe(false);
   expect(registry.profiles.has('operator')).toBe(true);
@@ -87,7 +98,7 @@ test('retired agents stay retired when definitions load after a restart', () => 
 test('setup runs once before the first tool and edits replace the claim', async () => {
   const agents = new AgentRegistry([], null);
   const definition = { ...empty, setup: "printf 'one\\n' >> .setup-log" };
-  agents.load({ notes: definition });
+  agents.loadRoster(importAgentRoster({ notes: definition }, []));
   const first = agents.profiles.get('notes')!;
   const r = rig();
   const thread = r.executor.thread(THREAD, new Hooks(), first);
@@ -117,9 +128,14 @@ test('setup runs once before the first tool and edits replace the claim', async 
   expect(claim?.labels?.[WORKSPACE_LABEL]).toEqual(first.workspace?.key);
   expect(readFileSync(join(r.workspace, '.setup-log'), 'utf8')).toBe('one\n');
 
-  agents.load({
-    notes: { ...definition, setup: "printf 'two\\n' >> .setup-log" },
-  });
+  agents.loadRoster(
+    importAgentRoster(
+      {
+        notes: { ...definition, setup: "printf 'two\\n' >> .setup-log" },
+      },
+      [],
+    ),
+  );
   const second = agents.profiles.get('notes')!;
   const controller = new AbortController();
   const lease = thread.beginTurn(
@@ -155,15 +171,20 @@ test('stamps separate Git credential entries and revokes both at the turn bounda
   });
   const scopes: { names: readonly string[]; access: RepositoryAccess }[] = [];
   const agents = new AgentRegistry([], null);
-  agents.load({
-    notes: {
-      ...empty,
-      repositories: [
-        { name: 'owner/one', access: 'read' },
-        { name: 'owner/two', access: 'read-write' },
-      ],
-    },
-  });
+  agents.loadRoster(
+    importAgentRoster(
+      {
+        notes: {
+          ...empty,
+          repositories: [
+            { name: 'owner/one', access: 'read' },
+            { name: 'owner/two', access: 'read-write' },
+          ],
+        },
+      },
+      [],
+    ),
+  );
   const r = rig();
   const client = {
     hello: { home: r.home },
@@ -208,7 +229,9 @@ test('stamps separate Git credential entries and revokes both at the turn bounda
 
 test('a failed setup keeps tools off the partial workspace', async () => {
   const agents = new AgentRegistry([], null);
-  agents.load({ notes: { ...empty, setup: 'exit 17' } });
+  agents.loadRoster(
+    importAgentRoster({ notes: { ...empty, setup: 'exit 17' } }, []),
+  );
   const profile = agents.profiles.get('notes')!;
   const r = rig();
   const turn = begin(r.executor.thread(THREAD, new Hooks(), profile));
@@ -236,23 +259,28 @@ test('agents resolve @kthx.dev identity emails and persist githubPolicy, siteAcc
   const agents = new AgentRegistry([], null, [], 'kthx.dev', [
     'jonpulsifer/infra',
   ]);
-  agents.load({
-    triage: {
-      ...empty,
-      githubPolicy: {
-        mode: 'selected',
-        repos: [{ repo: 'jonpulsifer/infra', preset: 'triage' }],
+  agents.loadRoster(
+    importAgentRoster(
+      {
+        triage: {
+          ...empty,
+          githubPolicy: {
+            mode: 'selected',
+            repos: [{ repo: 'jonpulsifer/infra', preset: 'triage' }],
+          },
+          siteAccess: {
+            allowedSites: ['status-page'],
+            maxRole: 'editor',
+          },
+          enginePolicy: {
+            role: 'viewer',
+            allowedApps: ['wiki'],
+          },
+        },
       },
-      siteAccess: {
-        allowedSites: ['status-page'],
-        maxRole: 'editor',
-      },
-      enginePolicy: {
-        role: 'viewer',
-        allowedApps: ['wiki'],
-      },
-    },
-  });
+      [],
+    ),
+  );
   const triage = agents.profiles.get('triage')!;
   expect(triage.githubPolicy).toEqual({
     mode: 'selected',

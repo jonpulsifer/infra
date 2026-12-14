@@ -208,10 +208,8 @@ export interface AgentCatalogue {
 }
 
 export class AgentRegistry {
-  readonly profiles = new Map(PROFILES);
-  private definitions: AgentDefinitions = {};
-  private retired: readonly string[] = [];
-  private roster: AgentRoster | null = null;
+  readonly profiles = new Map<string, Profile>();
+  private roster: AgentRoster = importAgentRoster({}, []);
   private repositories: string[];
 
   constructor(
@@ -226,6 +224,7 @@ export class AgentRegistry {
           `${github.owner}/${repo}`.toLowerCase(),
         )
       : [];
+    this.compile(this.roster);
   }
 
   setDiscoveredRepositories(repos: readonly string[]): void {
@@ -284,7 +283,7 @@ export class AgentRegistry {
   }
 
   agentFor(role: AgentRole): string {
-    return (this.roster?.roles ?? SEED_ROLES)[role];
+    return this.roster.roles[role];
   }
 
   private requiredFor(id: string): string | undefined {
@@ -297,34 +296,16 @@ export class AgentRegistry {
   }
 
   private presetFor(id: string): string | null {
-    return this.roster
-      ? Object.hasOwn(this.roster.entries, id)
-        ? (this.roster.entries[id]?.preset ?? null)
-        : null
-      : PROFILES.has(id)
-        ? id
-        : null;
+    return Object.hasOwn(this.roster.entries, id)
+      ? (this.roster.entries[id]?.preset ?? null)
+      : null;
   }
 
   loadRoster(roster: AgentRoster): void {
     if (this.roster === roster) return;
-    for (const id of this.profiles.keys()) {
-      if (
-        !Object.hasOwn(roster.entries, id) ||
-        this.presetFor(id) !== roster.entries[id]?.preset
-      )
-        this.profiles.delete(id);
-    }
+    const previous = this.roster;
     this.roster = roster;
-    this.load(
-      Object.fromEntries(
-        Object.entries(roster.entries).map(([id, entry]) => [
-          id,
-          entry.definition,
-        ]),
-      ),
-      roster.retired,
-    );
+    this.compile(roster, previous);
   }
 
   validate(id: string, value: AgentDefinition): string | null {
@@ -333,7 +314,7 @@ export class AgentRegistry {
       return 'invalid agent ID';
     const email = agentEmail(id, this.identityDomain);
     if (
-      this.retired.some(
+      this.roster.retired.some(
         (previous) => agentEmail(previous, this.identityDomain) === email,
       )
     ) {
@@ -380,24 +361,24 @@ export class AgentRegistry {
     return null;
   }
 
-  load(definitions: AgentDefinitions, retired = this.retired): void {
-    if (definitions === this.definitions && retired === this.retired) return;
-    const previous = this.definitions;
-    this.definitions = definitions;
-    this.retired = retired;
-    for (const id of retired) {
-      if (!this.requiredFor(id)) this.profiles.delete(id);
+  private compile(roster: AgentRoster, previous?: AgentRoster): void {
+    const retired = new Set(roster.retired);
+    for (const id of this.profiles.keys()) {
+      if (!Object.hasOwn(roster.entries, id) || retired.has(id))
+        this.profiles.delete(id);
     }
-    for (const [id, definition] of Object.entries(definitions)) {
+    for (const [id, { preset, definition }] of Object.entries(roster.entries)) {
+      if (id === 'custodian' || retired.has(id)) continue;
+      const prior =
+        previous && Object.hasOwn(previous.entries, id)
+          ? previous.entries[id]
+          : undefined;
       if (
-        id === 'custodian' ||
-        (retired.includes(id) && !this.requiredFor(id)) ||
-        (this.profiles.has(id) &&
-          Object.hasOwn(previous, id) &&
-          previous[id] === definition)
+        this.profiles.has(id) &&
+        prior?.preset === preset &&
+        prior.definition === definition
       )
         continue;
-      const preset = this.presetFor(id);
       const base = preset ? PROFILES.get(preset) : undefined;
       const template = base ?? CUSTOM;
       const enabled = new Set(definition.tools ?? toolsFor(template));
@@ -458,9 +439,7 @@ export class AgentRegistry {
         mode,
         builtIn: this.presetFor(id) !== null,
         requiredFor: this.requiredFor(id),
-        definition: Object.hasOwn(this.definitions, id)
-          ? (this.definitions[id] ?? EMPTY)
-          : EMPTY,
+        definition: this.roster.entries[id]?.definition ?? EMPTY,
         tools: toolsFor(PROFILES.get(this.presetFor(id) ?? '') ?? CUSTOM),
       })),
       skills: this.skills,

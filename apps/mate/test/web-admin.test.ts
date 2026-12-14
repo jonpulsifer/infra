@@ -204,6 +204,17 @@ describe('web admin API', () => {
     credentials = null;
   });
 
+  async function saveLegacySetting(
+    key: 'agentDefinitions' | 'retiredAgentIds',
+    value: unknown,
+  ) {
+    await database().sql`
+      INSERT INTO mate_settings (key, value, updated_at)
+      VALUES (${key}, ${JSON.stringify(value)}, ${clock.now()})
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+    `;
+  }
+
   async function mount(
     options: {
       storeUp?: boolean;
@@ -269,7 +280,7 @@ describe('web admin API', () => {
     );
     const agents = new AgentRegistry([], null);
     if (options.importAgents) {
-      await settingsStore.write('agentDefinitions', {
+      await saveLegacySetting('agentDefinitions', {
         operator: {
           prompt: 'Keep this prompt',
           tools: ['read'],
@@ -278,9 +289,11 @@ describe('web admin API', () => {
           setup: '',
         },
       });
-      await settingsStore.write('retiredAgentIds', ['investigator']);
+      await saveLegacySetting('retiredAgentIds', ['investigator']);
     }
-    const loaded = await settings.load(options.importAgents);
+    const loaded = await settings.load(
+      options.importAgents || Boolean(options.agentRemoval),
+    );
     if (loaded.agentRoster) agents.loadRoster(loaded.agentRoster);
     account = new ChatgptAccount({
       models: setup.direct,
@@ -434,7 +447,7 @@ describe('web admin API', () => {
   }
 
   test('imports the roster once, preserving overrides and retired identities', async () => {
-    const { call, settings, settingsStore } = await mount({
+    const { call, settings } = await mount({
       importAgents: true,
     });
     const imported = settings.get().agentRoster;
@@ -477,7 +490,7 @@ describe('web admin API', () => {
         }),
       ]),
     });
-    await settingsStore.write('agentDefinitions', {});
+    await saveLegacySetting('agentDefinitions', {});
     const reloaded = await settings.load(true);
     expect(reloaded.agentRoster?.entries.operator).toMatchObject({
       preset: 'operator',
@@ -595,7 +608,7 @@ describe('web admin API', () => {
     });
     expect(revoked).toEqual([subject]);
     expect(await settingsStore.readAll()).toMatchObject({
-      retiredAgentIds: ['notes'],
+      agentRoster: { retired: ['notes'] },
     });
     expect((await call(path, { method: 'PUT', body: definition })).status).toBe(
       400,

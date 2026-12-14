@@ -283,6 +283,13 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     person.profile === DEFAULT_PROFILE &&
     (isDefaultSuperAdmin(person) || isAdmin(person, deps.people, owners));
 
+  const rosterForWrite = () => {
+    const roster = deps.settings.get().agentRoster;
+    if (!roster || !deps.storeUp()) {
+      throw new AdminError(503, 'Crew’s agent roster is unavailable.');
+    }
+    return roster;
+  };
   const removal = deps.agentRemoval;
   const siteAdmin = (person: PersonEntry): CallerIdentity => {
     const login = person.logins[0];
@@ -575,6 +582,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           },
           deleteAgent(id: string, person: PersonEntry) {
             const write = agentWrites.then(async () => {
+              rosterForWrite();
               if (!removal)
                 throw new AdminError(503, 'Agent removal is unavailable.');
               return removal.pause(id, async () => {
@@ -601,23 +609,16 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                   );
                 }
                 await requireEmpty();
-                const current = deps.settings.get();
-                if (current.agentRoster) {
-                  const entries = { ...current.agentRoster.entries };
-                  delete entries[id];
-                  const next = await deps.settings.set('agentRoster', {
-                    ...current.agentRoster,
-                    entries,
-                    retired: [...current.agentRoster.retired, id],
-                  });
-                  if (next.agentRoster) registry.loadRoster(next.agentRoster);
-                } else {
-                  const next = await deps.settings.set('retiredAgentIds', [
-                    ...current.retiredAgentIds,
-                    id,
-                  ]);
-                  registry.load(next.agentDefinitions, next.retiredAgentIds);
-                }
+                const roster = rosterForWrite();
+                const entries = { ...roster.entries };
+                delete entries[id];
+                const saved = {
+                  ...roster,
+                  entries,
+                  retired: [...roster.retired, id],
+                };
+                await deps.settings.set('agentRoster', saved);
+                registry.loadRoster(saved);
                 return registry.catalogue();
               });
             });
@@ -626,11 +627,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           },
           saveAgent(id: string, definition: AgentDefinition) {
             const write = agentWrites.then(async () => {
-              if (!deps.storeUp())
-                throw new AdminError(
-                  503,
-                  'Crew cannot save agents while its memory is unreachable',
-                );
+              const roster = rosterForWrite();
               if (deps.githubApp?.listRepositories) {
                 try {
                   const discovered = await deps.githubApp.listRepositories();
@@ -641,24 +638,16 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               }
               const error = registry.validate(id, definition);
               if (error) throw new AdminError(400, error);
-              const current = deps.settings.get();
-              if (current.agentRoster) {
-                const { entries } = current.agentRoster;
-                const preset = Object.hasOwn(entries, id)
-                  ? (entries[id]?.preset ?? null)
-                  : null;
-                const next = await deps.settings.set('agentRoster', {
-                  ...current.agentRoster,
-                  entries: { ...entries, [id]: { preset, definition } },
-                });
-                if (next.agentRoster) registry.loadRoster(next.agentRoster);
-              } else {
-                const next = await deps.settings.set('agentDefinitions', {
-                  ...current.agentDefinitions,
-                  [id]: definition,
-                });
-                registry.load(next.agentDefinitions);
-              }
+              const { entries } = roster;
+              const preset = Object.hasOwn(entries, id)
+                ? (entries[id]?.preset ?? null)
+                : null;
+              const saved = {
+                ...roster,
+                entries: { ...entries, [id]: { preset, definition } },
+              };
+              await deps.settings.set('agentRoster', saved);
+              registry.loadRoster(saved);
               return registry.catalogue();
             });
             agentWrites = write.catch(() => {});
