@@ -30,6 +30,7 @@ import { AutomationsScreen } from './views/mate/automations.tsx';
 import { MateScreen } from './views/mate/index.tsx';
 import { SessionsScreen } from './views/mate/inventory.tsx';
 import { resetSessionsStore } from './views/mate/lib/sessions-store.ts';
+import { TerminalScreen } from './views/mate/terminal.tsx';
 import { DatastoreScreen } from './views/operations/datastore-detail.tsx';
 import { DatastoresScreen } from './views/operations/datastores.tsx';
 import { DeploysScreen } from './views/operations/deploys.tsx';
@@ -259,6 +260,7 @@ export function splitPath(raw: string): { pathname: string; search: string } {
 
 export function titleOf(rawPath: string): string {
   const { pathname: path } = splitPath(rawPath);
+  if (path === '/terminal') return pageTitle('Terminal');
   if (path === '/mate/sessions') return pageTitle('Sessions');
   if (path === '/mate/automations/new') return pageTitle('New Automation');
   if (path.startsWith('/mate/automations/'))
@@ -308,6 +310,8 @@ export function Screen({
   onNavigate: (path: string) => void;
 }) {
   const { pathname: path, search } = splitPath(rawPath);
+  if (path === '/terminal')
+    return <TerminalScreen admin={isAdminPrincipal(principal)} />;
   if (path === '/mate/sessions')
     return <SessionsScreen onNavigate={onNavigate} />;
   if (path === '/mate/automations' || path.startsWith('/mate/automations/'))

@@ -1,7 +1,6 @@
 import {
   Bot,
   Boxes,
-  CalendarClock,
   ChevronRight,
   Code,
   Database,
@@ -17,6 +16,7 @@ import {
   Server,
   Settings,
   Sparkles,
+  SquareTerminal,
   Terminal,
   WifiOff,
   Zap,
@@ -122,7 +122,14 @@ export const WORKSPACE: readonly (RailDestination & {
     label: 'Agents',
     icon: Bot,
     path: '/settings/mate/agents',
-    roots: ['/settings/mate/agents'],
+    roots: ['/settings/mate/agents', '/mate/automations'],
+  },
+  {
+    key: 'terminal',
+    label: 'Terminal',
+    icon: SquareTerminal,
+    path: '/terminal',
+    roots: ['/terminal'],
   },
   {
     key: 'deploys',
@@ -368,7 +375,8 @@ function AppSidebarContents({
   apps,
   allSessions,
   sessionsLoading,
-  canManageAutomations,
+  crewAdmin,
+  canUseTerminal,
   canManageAgents,
   usage,
   usageLabel,
@@ -384,7 +392,8 @@ function AppSidebarContents({
   readonly apps: readonly AppListItem[] | undefined;
   readonly allSessions: readonly Thread[];
   readonly sessionsLoading: boolean;
-  readonly canManageAutomations: boolean;
+  readonly crewAdmin: boolean;
+  readonly canUseTerminal: boolean;
   readonly canManageAgents: boolean;
   readonly usage: UsageLight | null;
   readonly usageLabel: string | null;
@@ -448,7 +457,6 @@ function AppSidebarContents({
   const winner = activeKey(path, [
     { key: 'mate:new', roots: ['/mate'] },
     { key: 'mate:sessions', roots: ['/mate/sessions'] },
-    { key: 'mate:automations', roots: ['/mate/automations'] },
     ...sessionEntries,
     ...WORKSPACE,
     ...DEVELOPER,
@@ -590,14 +598,22 @@ function AppSidebarContents({
             <SidebarMenu>
               {WORKSPACE.filter(
                 (item) =>
-                  !item.platform && (item.key !== 'agents' || canManageAgents),
+                  !item.platform &&
+                  (item.key !== 'agents' ||
+                    canManageAgents ||
+                    (isAdminPrincipal(principal) && crewAdmin)) &&
+                  (item.key !== 'terminal' || canUseTerminal),
               ).map(({ key, label, path: destination, icon: Icon }) => (
                 <SidebarMenuItem key={key}>
                   <SidebarMenuButton
                     isActive={winner === key}
                     tooltip={label}
                     aria-label={label}
-                    href={destination}
+                    href={
+                      key === 'agents' && !canManageAgents
+                        ? '/mate/automations'
+                        : destination
+                    }
                     onClick={followLink(navigateAndClose)}
                     icon={<Icon className="size-4" />}
                   >
@@ -605,22 +621,6 @@ function AppSidebarContents({
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               ))}
-              {canManageAutomations && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    isActive={winner === 'mate:automations'}
-                    tooltip="Automations"
-                    aria-label="Automations"
-                    icon={
-                      <CalendarClock aria-hidden="true" className="size-4" />
-                    }
-                    href="/mate/automations"
-                    onClick={followLink(navigateAndClose)}
-                  >
-                    Automations
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
               <SidebarMenuItem>
                 <Collapsible
                   open={expanded}
@@ -910,9 +910,11 @@ export function AppShell({
           allSessions={allSessions}
           sessionsLoading={sessionsLoading}
           canManageAgents={fetchedSessions.me?.canManageAgents === true}
-          canManageAutomations={
+          crewAdmin={fetchedSessions.me?.person.admin === true}
+          canUseTerminal={
             isAdminPrincipal(principal) &&
-            fetchedSessions.me?.person.admin === true
+            fetchedSessions.me?.canManageAgents === true &&
+            fetchedSessions.me?.person.superAdmin === true
           }
           usage={usage}
           usageLabel={usageLabel}

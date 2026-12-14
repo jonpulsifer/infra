@@ -75,6 +75,7 @@ import {
   type WebCalls,
 } from './web-call.ts';
 import { imageBytes, UploadImage, type WebImage } from './web-image.ts';
+import { consoleSockets, REX_PATH } from './web-rex.ts';
 import type { WebMessage, WebStore } from './web-store.ts';
 
 export const LOGIN_HEADER = 'tailscale-user-login';
@@ -1759,6 +1760,33 @@ export class WebApi {
     });
   }
 
+  async rex(
+    request: Request,
+    server: Bun.Server<unknown>,
+  ): Promise<Response | undefined> {
+    if (this.stopped) return failed(503, 'Crew is restarting');
+    if (!request.headers.has(PROXY_AUTH_HEADER))
+      return failed(403, 'Console sign-in required');
+    const who = await this.identify(request, server);
+    if (who instanceof Response) return who;
+    const allowed = () =>
+      !this.stopped &&
+      this.deps.admin?.canManageAgents?.(who) === true &&
+      resolvePrincipalLimits(who, this.deps.limits?.()).superAdmin;
+    if (!allowed()) return failed(403, 'Operator super admin required');
+    const host = request.headers.get('x-kthx-rex') === 'host';
+    if (host ? request.headers.has('origin') : !fromCrew(request))
+      return failed(403, 'Invalid terminal origin');
+    if (
+      request.method !== 'GET' ||
+      !server.upgrade(request, {
+        data: { kind: 'rex', person: who.id, host, allowed },
+      })
+    )
+      return failed(426, 'A terminal needs a WebSocket upgrade');
+    return undefined;
+  }
+
   async call(
     request: Request,
     server: Bun.Server<unknown>,
@@ -2537,6 +2565,7 @@ export function webSide(options: WebSideOptions): WebSide {
             maxRequestBodySize: BODY_MAX,
             fetch: (request, served) => {
               const path = new URL(request.url).pathname;
+              if (path === REX_PATH) return api.rex(request, served);
               if (path === DEVICE_TALK_PATH) {
                 return deviceCall(request, served, handlers, readDeviceToken);
               }
@@ -2562,7 +2591,7 @@ export function webSide(options: WebSideOptions): WebSide {
                   ),
               );
             },
-            websocket: handlers.websocket,
+            websocket: consoleSockets(handlers.websocket),
           });
           log.info('the web channel is listening', {
             port: server.port,

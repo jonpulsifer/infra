@@ -16,6 +16,7 @@ import { Page } from '../../ui/page.tsx';
 import { parseGfm } from '../../ui/parse-gfm.ts';
 import { Tabs } from '../../ui/tabs.tsx';
 import { AgentsTab } from './agents.tsx';
+import { AgentSurfaces } from './automations.tsx';
 import {
   codexBadge,
   formatTimestamp,
@@ -175,6 +176,9 @@ export function MateSettingsPanel({
   if (agentsRequested) {
     return (
       <Page width="reading">
+        {canManageAgents && adminAllowed && (
+          <AgentSurfaces current="roster" onNavigate={onNavigate} />
+        )}
         {loadError ? (
           <ErrorState
             title="Agents unavailable"

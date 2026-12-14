@@ -14,7 +14,8 @@ const result = await Bun.build({
   entrypoints: [join(import.meta.dir, 'src/web/client/index.html')],
   outdir: OUT,
   target: 'browser',
-  minify: production || { syntax: true },
+  splitting: true,
+  minify: true,
   sourcemap: 'linked',
   plugins: [tailwind],
   define: {

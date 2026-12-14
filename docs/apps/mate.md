@@ -22,11 +22,19 @@ Start the opening message with `+investigator` after the mention (or select an a
 
 To stop a turn, use the web app's Stop control, Discord's Stop button, or Slack's stop control, or reply `stop`. Each also cancels the thread's pending [wake](#wakes).
 
-Open **All sessions** in the sidebar to search the web sessions, automation, and recent Discord and Slack conversations you can access. Attached pull requests appear beside their sessions. Search by repository or PR number. Crew admins open **Automations** to see schedules and recent runs, pause a schedule, or run it on demand.
+Open **All sessions** in the sidebar to search the web sessions, automation, and recent Discord and Slack conversations you can access. Attached pull requests appear beside their sessions. Search by repository or PR number. Crew admins open **Agents → Automations** to see schedules and recent runs, pause a schedule, or run it on demand.
+
+## Open a Rex terminal
+
+**Terminal** sits beside **Agents**. It requires a super admin who can manage agents. On a tailnet device where `rex ls` reaches your personal Rex server, run `kthx upgrade`, then run the connection command from **Terminal**. Check the console address before you confirm. While the command runs, your kthx account can read and control every session on that Rex server and start programs as its account.
+
+Choose **Connect**. Open a session and pick a terminal block, start a **New session**, or enter a command to run in a fresh shell. **Detach** leaves the session in Rex. Press Ctrl+C in the host CLI to disconnect the host.
+
+`apps/mate/src/web-rex.ts` pairs one browser tab with one host for the same person. The relay keeps no transcript and grants no agent tool. The host CLI uses the Rex CLI's default server, including `REX_SERVER` if set. It sends wterm snapshots of the terminal with a limited tail of scrollback. Use a native client for full history.
 
 ## Schedule a session
 
-Open **Automations → New Automation** as a Crew admin. Give the automation a slug, name and prompt, choose an agent within your grants (optionally narrowing its GitHub repository policy or `kthx-engine` role), and set a daily or weekly time and time zone. Optionally choose a **Model** to override the agent’s default for both scheduled and manual runs. Each run opens a private web session under the automation's own agent identity (`automation-<slug>-agent@kthx.dev`) in the automation lane. On **Automations**, edit a saved schedule to pause or resume it, use **Run now** to start a separate session, or open a recent run.
+Open **Agents → Automations → New Automation** as a Crew admin. Give the automation a slug, name and prompt, choose an agent within your grants (optionally narrowing its GitHub repository policy or `kthx-engine` role), and set a daily or weekly time and time zone. Optionally choose a **Model** to override the agent’s default for both scheduled and manual runs. Each run opens a private web session under the automation's own agent identity (`automation-<slug>-agent@kthx.dev`) in the automation lane. On **Automations**, edit a saved schedule to pause or resume it, use **Run now** to start a separate session, or open a recent run.
 
 Crew checks due schedules every minute and catches up later on the same local day, not on later days. If you save a schedule after its time, it starts at the next occurrence. Crew has no built-in schedules.
 
@@ -61,7 +69,7 @@ Start a web call from an existing web thread to continue with its recent convers
 
 ## Agents
 
-Open **Workspace → Agents** or **Settings → Chat → Agents** as an operator admin. Each built-in and custom agent resolves to a dedicated identity (`<agent>-agent@kthx.dev`), shown in the editor for granting quick-site or `kthx-engine` access. Add a prompt and select tools and skills for a built-in agent, or create a custom agent with its own checkout and setup script. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
+Open **Agents → Roster** or **Settings → Chat → Agents** as an operator admin. Each built-in and custom agent resolves to a dedicated identity (`<agent>-agent@kthx.dev`), shown in the editor for granting quick-site or `kthx-engine` access. Add a prompt and select tools and skills for a built-in agent, or create a custom agent with its own checkout and setup script. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
 
 A custom agent clones its selected GitHub repositories into `/workspace/owner/repository`, choosing from repositories discovered dynamically across Crew's GitHub App installations (`MATE_GITHUB_ALLOWED_REPOS` sets an optional deployment ceiling). Per-repository presets (`read`, `triage`, `contribute`, `maintain`, or custom GitHub App permissions) scope what each agent can do per repo. When `credSocket` is active, Crew brokers short-TTL single-repo GitHub installation tokens and scoped `kthx` CLI tokens over the `mate-hands` Unix socket rather than writing persistent GitHub tokens inside the sandbox; the setup script runs once per worker after checkout using those brokered credentials. Keep secrets out of the editor.
 
