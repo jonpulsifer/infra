@@ -1,4 +1,4 @@
-FROM busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6 AS busybox
+FROM busybox:1.38.0-musl@sha256:85e6d0ef3fa63059514f71dd0fb0b8f0a99f01a509f25b3bfdfa0bb43a2e97e5 AS busybox
 
 FROM docker.io/library/golang:1.27-alpine AS attest
 WORKDIR /src/apps/fleetd
