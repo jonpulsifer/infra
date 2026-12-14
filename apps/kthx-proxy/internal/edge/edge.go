@@ -18,7 +18,6 @@ import (
 
 const (
 	defaultCacheBytes = 64 << 20
-	defaultMarkerTTL  = 5 * time.Second
 	visibilityKey     = "kthx-visibility"
 )
 
@@ -47,7 +46,6 @@ type Config struct {
 	MeKey         string
 	MePreviousKey string
 	CacheBytes    int
-	MarkerTTL     time.Duration
 	Logger        *slog.Logger
 	Now           func() time.Time
 }
@@ -61,7 +59,6 @@ type siteMarker struct {
 type Handler struct {
 	cfg           Config
 	cache         *ByteCache
-	markerCache   *ByteCache
 	apiProxy      *httputil.ReverseProxy
 	internalProxy *httputil.ReverseProxy
 }
@@ -77,9 +74,6 @@ func NewHandler(cfg Config) *Handler {
 	if cfg.CacheBytes <= 0 {
 		cfg.CacheBytes = defaultCacheBytes
 	}
-	if cfg.MarkerTTL <= 0 {
-		cfg.MarkerTTL = defaultMarkerTTL
-	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
@@ -88,12 +82,10 @@ func NewHandler(cfg Config) *Handler {
 	}
 
 	h := &Handler{
-		cfg:         cfg,
-		cache:       NewByteCache(cfg.CacheBytes),
-		markerCache: NewByteCache(4 << 20),
+		cfg:   cfg,
+		cache: NewByteCache(cfg.CacheBytes),
 	}
 	h.cache.now = cfg.Now
-	h.markerCache.now = cfg.Now
 
 	h.apiProxy = &httputil.ReverseProxy{
 		FlushInterval: -1,
@@ -155,7 +147,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	preview := r.URL.Query().Has("_preview")
-	marker, err := h.lookupMarker(r, site, preview)
+	marker, err := h.lookupMarker(r, site)
 	if err != nil {
 		h.cfg.Logger.Error("marker lookup failed", "site", site, "error", err)
 		http.Error(w, "upstream storage error", http.StatusBadGateway)
@@ -227,34 +219,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	writeBuiltin404(w, h.cfg.Zone, cacheControlFor(r))
 }
 
-func (h *Handler) lookupMarker(r *http.Request, site string, bypass bool) (siteMarker, error) {
-	if !bypass {
-		if cached, ok := h.markerCache.Get(site); ok {
-			return cached.(siteMarker), nil
-		}
-	}
-
+// Read visibility on every request before consulting cached object bytes.
+func (h *Handler) lookupMarker(r *http.Request, site string) (siteMarker, error) {
 	meta, err := h.cfg.Store.Stat(r.Context(), h.cfg.SitesBucket, site+"/.kthx")
 	if errors.Is(err, gcs.ErrNotFound) {
-		m := siteMarker{exists: false}
-		if !bypass {
-			h.markerCache.Set(site, m, 64, h.cfg.MarkerTTL)
-		}
-		return m, nil
+		return siteMarker{}, nil
 	}
 	if err != nil {
 		return siteMarker{}, err
 	}
-
-	m := siteMarker{
+	return siteMarker{
 		exists:     true,
 		generation: meta.Generation,
 		visibility: parseVisibility(meta.Metadata[visibilityKey]),
-	}
-	if !bypass {
-		h.markerCache.Set(site, m, 128, h.cfg.MarkerTTL)
-	}
-	return m, nil
+	}, nil
 }
 
 func (h *Handler) lookupObject(r *http.Request, site, generation, rel string, bypass bool) (*gcs.Object, bool, error) {
