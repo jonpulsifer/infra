@@ -1,8 +1,9 @@
 import { REALTIME_MODELS } from '@repo/mate-voice-speech';
-import type {
-  AgentCatalogue,
-  AgentDefinition,
-  AgentRegistry,
+import {
+  type AgentCatalogue,
+  type AgentDefinition,
+  type AgentRegistry,
+  agentEntry,
 } from './agents.ts';
 import {
   type ChatgptAccount,
@@ -26,7 +27,7 @@ import {
   resolvePrincipalLimits,
 } from './limits.ts';
 import { isAdmin, type People, type PersonEntry } from './people.ts';
-import { DEFAULT_PROFILE, type Mode, PROFILES } from './profiles.ts';
+import type { Mode } from './profiles.ts';
 import {
   DEFAULT_SHAPE,
   runtimesFor,
@@ -276,11 +277,11 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     isAdmin(person, deps.people, owners) || isSuperAdmin(person);
 
   const registry = deps.agents;
-  const agentProfiles = registry?.profiles ?? PROFILES;
+  const agentProfiles = registry?.profiles ?? new Map();
   let agentWrites = Promise.resolve<unknown>(undefined);
   const canManageAgents = (person: PersonEntry) =>
     registry !== undefined &&
-    person.profile === DEFAULT_PROFILE &&
+    person.profile === registry.agentFor('operator') &&
     (isDefaultSuperAdmin(person) || isAdmin(person, deps.people, owners));
 
   const rosterForWrite = () => {
@@ -639,12 +640,12 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               const error = registry.validate(id, definition);
               if (error) throw new AdminError(400, error);
               const { entries } = roster;
-              const preset = Object.hasOwn(entries, id)
-                ? (entries[id]?.preset ?? null)
-                : null;
+              const existing = Object.hasOwn(entries, id)
+                ? entries[id]
+                : undefined;
               const saved = {
                 ...roster,
-                entries: { ...entries, [id]: { preset, definition } },
+                entries: { ...entries, [id]: agentEntry(definition, existing) },
               };
               await deps.settings.set('agentRoster', saved);
               registry.loadRoster(saved);

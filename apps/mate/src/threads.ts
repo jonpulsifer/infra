@@ -78,7 +78,6 @@ import {
   LANES,
   type Lane,
   laneOf,
-  PROFILES,
   type Profile,
   profileTag,
   runProfile,
@@ -195,6 +194,7 @@ export interface ThreadsDeps {
   brain: Brain;
   store: ThreadStore;
   storeReady?: Promise<void>;
+  accepting?: () => boolean;
   inherited?: readonly ThreadRef[];
   clock: Clock;
   log: Log;
@@ -347,14 +347,19 @@ export class Threads {
 
   constructor(private readonly deps: ThreadsDeps) {
     this.metrics = deps.metrics ?? lazyInstruments();
-    this.profiles = deps.profiles ?? PROFILES;
-    void this.byDefault;
+    this.profiles = deps.profiles ?? new Map<string, Profile>();
+    if (!deps.storeReady) void this.byDefault;
     for (const channel of deps.channels) {
       this.channels.set(channel.name, channel);
     }
     void deps.storeReady?.then(() => {
       this.storeUp = true;
     });
+  }
+
+  private get defaultAgent(): Profile | undefined {
+    if (this.deps.accepting?.() === false) return undefined;
+    return this.profiles.get(this.deps.defaultProfile?.() ?? DEFAULT_PROFILE);
   }
 
   private get byDefault(): Profile {
@@ -396,7 +401,7 @@ export class Threads {
   adopt(ref: ThreadRef): void {
     if (this.refused.has(threadKey(ref))) return;
     const channel = this.channels.get(ref.channel);
-    if (channel) this.ensure(channel, ref);
+    if (channel && this.defaultAgent) this.ensure(channel, ref);
   }
 
   async add(channel: Channel, options: AddOptions = {}): Promise<void> {
@@ -405,6 +410,10 @@ export class Threads {
   }
 
   async rehydrate(only?: ChannelName): Promise<void> {
+    if (!this.defaultAgent) {
+      this.retryRehydrate(only);
+      return;
+    }
     const { store, log } = this.deps;
     this.hydrating += 1;
     try {
@@ -544,6 +553,22 @@ export class Threads {
     if (!channel || message.authorIsBot) return;
     if (message.authorId === channel.me) return;
     if (!channel.allowedUserIds.has(message.authorId)) return;
+    if (!this.defaultAgent) {
+      const line = 'Crew’s agent roster is unavailable. Try again shortly.';
+      if (message.mentionsMe || message.threadId) {
+        await this.say(
+          channel,
+          {
+            channel: channel.name,
+            chat: message.chat,
+            thread: message.threadId ?? message.chat,
+          },
+          line,
+        );
+      }
+      message.onResult?.(line);
+      return;
+    }
     if (this.hydrating > 0) {
       this.backlog.push(message);
       return;
@@ -1531,7 +1556,11 @@ export class Threads {
     const person = channel.person(asker);
     if (!person) return NOT_A_PERSON;
     const ceiling = this.profiles.get(person.profile);
-    if (ceiling && grantsWithin(profile.grants, ceiling.grants)) return null;
+    if (
+      ceiling?.mode === 'interactive' &&
+      grantsWithin(profile.grants, ceiling.grants)
+    )
+      return null;
     return ceilingRefusal(profile.id, person.profile);
   }
 

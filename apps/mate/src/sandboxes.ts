@@ -46,7 +46,6 @@ import {
   laneOf,
   type Network,
   PROFILE_LABEL,
-  PROFILES,
   type Profile,
 } from './profiles.ts';
 import { redact } from './redact.ts';
@@ -215,15 +214,6 @@ function operatingModeOf(sandbox: Sandbox): 'Running' | 'Suspended' {
   return sandbox.spec?.operatingMode === 'Suspended' ? 'Suspended' : 'Running';
 }
 
-function claimProfile(claim: Claim): Profile {
-  const base =
-    PROFILES.get(claim.metadata.labels?.[PROFILE_LABEL] ?? '') ??
-    defaultProfile();
-  return claim.metadata.labels?.[LANE_LABEL] === 'automation'
-    ? { ...base, mode: 'job' }
-    : base;
-}
-
 type Pod = KubeObject<Record<string, unknown>, { phase?: string }>;
 
 const SNOWFLAKE = /^\d{15,22}$/;
@@ -290,10 +280,6 @@ function whyNotReady(sandbox: Sandbox): string {
   );
 }
 
-function defaultProfile(): Profile {
-  return PROFILES.get(DEFAULT_PROFILE) as Profile;
-}
-
 export function workerLabels(
   guildId: string,
   profile: Profile,
@@ -330,11 +316,17 @@ export function sandboxLabels(
   };
 }
 
-function claimLane(labels: Record<string, string>) {
+function claimLane(
+  labels: Record<string, string>,
+  profiles?: ReadonlyMap<string, Profile>,
+) {
+  const profile = profiles?.get(labels[PROFILE_LABEL] ?? '');
   const lane = labels[LANE_LABEL];
   return lane === 'interactive' || lane === 'automation'
     ? lane
-    : laneOf(PROFILES.get(labels[PROFILE_LABEL] ?? '') ?? defaultProfile());
+    : profile
+      ? laneOf(profile)
+      : 'interactive';
 }
 
 function threadOf(labels: Record<string, string>): ThreadRef | null {
@@ -750,8 +742,8 @@ export class KubeExecutor implements Executor {
       if (canPreserve && found.length === 1) {
         const claim = found[0] as Claim;
         const sandbox = await this.boundSandbox(claim);
-        const profile = thread?.profile ?? claimProfile(claim);
-        if (sandbox && profile.mode === 'interactive') {
+        const profile = thread?.profile ?? this.claimProfile(claim);
+        if (sandbox && profile?.mode === 'interactive') {
           const outcome = await this.preserveClaim(
             key,
             ref,
@@ -805,9 +797,9 @@ export class KubeExecutor implements Executor {
     if (sandbox && operatingModeOf(sandbox) === 'Suspended') {
       return 'suspended';
     }
-    const profile = thread?.profile ?? claimProfile(claim);
+    const profile = thread?.profile ?? this.claimProfile(claim);
     let outcome: 'suspended' | 'snapshotted' | 'drop' = 'drop';
-    if (sandbox && profile.mode === 'interactive') {
+    if (sandbox && profile?.mode === 'interactive') {
       outcome = await this.preserveClaim(key, ref, claim, sandbox, 'suspended');
     }
     if (outcome === 'drop') {
@@ -1154,7 +1146,7 @@ export class KubeExecutor implements Executor {
         name: claim.metadata.name,
         profile: labels[PROFILE_LABEL] ?? DEFAULT_PROFILE,
       });
-      this.slots.register(key, claimLane(labels));
+      this.slots.register(key, claimLane(labels, this.deps.profiles));
     }
     if (this.deps.threadStore) {
       await this.reconcileThreads(listed);
@@ -1235,7 +1227,8 @@ export class KubeExecutor implements Executor {
     const { log, config } = this.deps;
     const image = await this.deps.image();
     const shape = this.shape();
-    for (const profile of PROFILES.values()) {
+    for (const profile of this.deps.profiles?.values() ?? []) {
+      if (profile.workspace && !profile.sandbox.spares) continue;
       try {
         await this.syncTemplate(profile, image, shape);
         await this.syncPool(profile);
@@ -1249,7 +1242,9 @@ export class KubeExecutor implements Executor {
     const wanted = config.spares;
     const ready = (await this.sandboxes()).filter(
       (sandbox) =>
-        isReady(sandbox) && this.memberProfile(sandbox) === DEFAULT_PROFILE,
+        isReady(sandbox) &&
+        this.memberProfile(sandbox) ===
+          (this.deps.defaultProfile?.() ?? DEFAULT_PROFILE),
     ).length;
     this.deps.metrics?.spares(Math.min(ready, wanted), wanted);
   }
@@ -1259,7 +1254,7 @@ export class KubeExecutor implements Executor {
     image: string,
     shape: SandboxShape,
   ): Promise<void> {
-    const canonical = PROFILES.get(profile.id) ?? profile;
+    const canonical = this.deps.profiles?.get(profile.id) ?? profile;
     const name = this.templateName(canonical);
     const desired = workerTemplate({
       name,
@@ -1274,7 +1269,7 @@ export class KubeExecutor implements Executor {
   }
 
   private async syncPool(profile: Profile): Promise<void> {
-    const canonical = PROFILES.get(profile.id) ?? profile;
+    const canonical = this.deps.profiles?.get(profile.id) ?? profile;
     const name = this.poolName(canonical);
     const replicas = canonical.sandbox.spares ? this.deps.config.spares : 0;
     const desired = {
@@ -1452,7 +1447,7 @@ export class KubeExecutor implements Executor {
     const fits =
       labels[EXECUTOR_LABEL] === EXECUTOR &&
       (labels[PROFILE_LABEL] ?? DEFAULT_PROFILE) === profile.id &&
-      claimLane(labels) === laneOf(profile) &&
+      claimLane(labels, this.deps.profiles) === laneOf(profile) &&
       labels[WORKSPACE_LABEL] === profile.workspace?.key;
     if (fits) return claim;
     this.deps.log.warn(
@@ -1575,8 +1570,8 @@ export class KubeExecutor implements Executor {
     if (found.length === 1) {
       const claim = found[0] as Claim;
       const sandbox = await this.boundSandbox(claim);
-      const profile = thread?.profile ?? claimProfile(claim);
-      if (sandbox && profile.mode === 'interactive') {
+      const profile = thread?.profile ?? this.claimProfile(claim);
+      if (sandbox && profile?.mode === 'interactive') {
         const outcome = await this.preserveClaim(
           key,
           ref,
@@ -1644,12 +1639,22 @@ export class KubeExecutor implements Executor {
     return list.items.filter((s) => !s.metadata.deletionTimestamp);
   }
 
+  private claimProfile(claim: Claim): Profile | undefined {
+    const labels = claim.metadata.labels ?? {};
+    const profile = this.deps.profiles?.get(
+      labels[PROFILE_LABEL] ?? this.deps.defaultProfile?.() ?? DEFAULT_PROFILE,
+    );
+    return profile && labels[LANE_LABEL] === 'automation'
+      ? { ...profile, mode: 'job' }
+      : profile;
+  }
+
   private memberProfile(sandbox: Sandbox): string | undefined {
     const pool = sandbox.metadata.ownerReferences?.find(
       (owner) => owner.kind === 'SandboxWarmPool',
     );
     if (!pool) return undefined;
-    return [...PROFILES.values()].find(
+    return [...(this.deps.profiles?.values() ?? [])].find(
       (profile) => this.poolName(profile) === pool.name,
     )?.id;
   }
@@ -2020,7 +2025,7 @@ export class KubeExecutor implements Executor {
     key: string,
     profile: Profile,
   ): Promise<SnapshotRecord | null> {
-    if (profile.mode !== 'interactive') return null;
+    if (profile?.mode !== 'interactive') return null;
     if (!this.deps.snapshots || !this.deps.objects || !this.deps.threadStore) {
       return null;
     }

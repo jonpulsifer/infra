@@ -18,7 +18,7 @@ import {
 } from './identity.ts';
 import type { Log } from './log.ts';
 import type { PersonEntry } from './people.ts';
-import { grantsWithin, PROFILES, type Profile } from './profiles.ts';
+import { grantsWithin, type Profile } from './profiles.ts';
 import type { Threads } from './threads.ts';
 import { webRef } from './web.ts';
 import { AdminError } from './web-admin.ts';
@@ -247,9 +247,9 @@ export class Automations {
   constructor(private readonly deps: AutomationDeps) {}
 
   profiles(person: PersonEntry): string[] {
-    const profiles = this.deps.profiles ?? PROFILES;
+    const profiles = this.deps.profiles ?? new Map<string, Profile>();
     const ceiling = profiles.get(person.profile);
-    return ceiling
+    return ceiling?.mode === 'interactive'
       ? [...profiles.values()]
           .filter((profile) => grantsWithin(profile.grants, ceiling.grants))
           .map((profile) => profile.id)
@@ -257,9 +257,17 @@ export class Automations {
   }
 
   async list(person: PersonEntry) {
+    const automations = await this.deps.store.list(person.id);
+    const profiles = this.profiles(person);
     return {
-      automations: await this.deps.store.list(person.id),
-      profiles: this.profiles(person),
+      automations,
+      profiles,
+      profileNames: Object.fromEntries(
+        profiles.map((id) => [
+          id,
+          this.deps.profiles?.get(id)?.displayName ?? id,
+        ]),
+      ),
       models: this.deps.models ?? [],
     };
   }
@@ -275,7 +283,7 @@ export class Automations {
     if (input.model && !this.deps.models?.includes(input.model)) {
       throw new AdminError(400, 'This model is not available.');
     }
-    const profiles = this.deps.profiles ?? PROFILES;
+    const profiles = this.deps.profiles ?? new Map<string, Profile>();
     const selectedProfile = profiles.get(input.profile);
     if (
       input.githubPolicy &&
@@ -364,7 +372,7 @@ export class Automations {
         },
       );
     }
-    const profiles = this.deps.profiles ?? PROFILES;
+    const profiles = this.deps.profiles ?? new Map<string, Profile>();
     const baseProfile = profiles.get(automation.profile);
     const githubPolicy = baseProfile?.githubPolicy
       ? narrowGithubPolicy(baseProfile.githubPolicy, automation.githubPolicy)

@@ -7,6 +7,8 @@ import {
   type AgentRoster,
   AgentRosterSchema,
   importAgentRoster,
+  LegacyAgentRosterSchema,
+  migrateAgentRoster,
 } from './agents.ts';
 import { type Clock, systemClock } from './clock.ts';
 import type { PrincipalLimitOverride, ProfileLimitOverride } from './limits.ts';
@@ -115,7 +117,9 @@ export const EditableSettingsSchema = z.strictObject({
 
 export type EditableSettings = z.infer<typeof EditableSettingsSchema>;
 
+const ROSTER_KEY = 'agentRosterV2';
 export interface SettingsStore {
+  initializeAgentRoster(bootstrap: () => AgentRoster): Promise<AgentRoster>;
   readAll(): Promise<Partial<CrewSettings>>;
   write<K extends SettingKey>(key: K, value: CrewSettings[K]): Promise<void>;
 }
@@ -150,14 +154,39 @@ export class PostgresSettingsStore implements SettingsStore {
       .sql`SELECT key, value FROM mate_settings`;
     const result: Partial<Record<ReadSettingKey, unknown>> = {};
     for (const row of rows) {
-      if (!isSettingKey(row.key)) continue;
-      const parsed = parseValue(row.key, row.value);
-      if (row.key === 'agentRoster' && (!parsed.ok || parsed.value === null)) {
+      if (row.key === 'agentRoster') continue;
+      const key = row.key === ROSTER_KEY ? 'agentRoster' : row.key;
+      if (!isSettingKey(key)) continue;
+      const parsed = parseValue(key, row.value);
+      if (key === 'agentRoster' && (!parsed.ok || parsed.value === null)) {
         throw new Error('the saved agent roster is invalid');
       }
-      if (parsed.ok) result[row.key] = parsed.value;
+      if (parsed.ok) result[key] = parsed.value;
     }
     return result as Partial<CrewSettings>;
+  }
+
+  async initializeAgentRoster(
+    bootstrap: () => AgentRoster,
+  ): Promise<AgentRoster> {
+    const [existing] = await this
+      .sql`SELECT value FROM mate_settings WHERE key = ${ROSTER_KEY}`;
+    if (existing) return AgentRosterSchema.parse(JSON.parse(existing.value));
+    const [legacy] = await this
+      .sql`SELECT value FROM mate_settings WHERE key = 'agentRoster'`;
+    const roster = legacy
+      ? migrateAgentRoster(
+          LegacyAgentRosterSchema.parse(JSON.parse(legacy.value)),
+        )
+      : bootstrap();
+    await this.sql`
+      INSERT INTO mate_settings (key, value, updated_at)
+      VALUES (${ROSTER_KEY}, ${JSON.stringify(roster)}, ${this.clock.now()})
+      ON CONFLICT (key) DO NOTHING
+    `;
+    const [saved] = await this
+      .sql`SELECT value FROM mate_settings WHERE key = ${ROSTER_KEY}`;
+    return AgentRosterSchema.parse(JSON.parse(saved.value));
   }
 
   async write<K extends SettingKey>(
@@ -166,7 +195,7 @@ export class PostgresSettingsStore implements SettingsStore {
   ): Promise<void> {
     await this.sql`
       INSERT INTO mate_settings (key, value, updated_at)
-      VALUES (${key}, ${JSON.stringify(value)}, ${this.clock.now()})
+      VALUES (${key === 'agentRoster' ? ROSTER_KEY : key}, ${JSON.stringify(value)}, ${this.clock.now()})
       ON CONFLICT (key) DO UPDATE
         SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at
     `;
@@ -175,6 +204,14 @@ export class PostgresSettingsStore implements SettingsStore {
 
 export class MemorySettingsStore implements SettingsStore {
   private readonly values = new Map<SettingKey, unknown>();
+
+  async initializeAgentRoster(
+    bootstrap: () => AgentRoster,
+  ): Promise<AgentRoster> {
+    if (!this.values.has('agentRoster'))
+      this.values.set('agentRoster', bootstrap());
+    return AgentRosterSchema.parse(this.values.get('agentRoster'));
+  }
 
   async readAll(): Promise<Partial<CrewSettings>> {
     return Object.fromEntries(this.values) as Partial<CrewSettings>;
@@ -226,17 +263,19 @@ export class RuntimeSettings {
     return () => this.listeners.delete(listener);
   }
 
-  async load(importAgents = false): Promise<CrewSettings> {
+  async load(
+    importAgents = false,
+    checkRoster?: (roster: AgentRoster) => void,
+  ): Promise<CrewSettings> {
     try {
       const saved = await this.store.readAll();
       const loaded = { ...this.current, ...saved };
       if (importAgents && !loaded.agentRoster) {
-        loaded.agentRoster = importAgentRoster(
-          loaded.agentDefinitions,
-          loaded.retiredAgentIds,
+        loaded.agentRoster = await this.store.initializeAgentRoster(() =>
+          importAgentRoster(loaded.agentDefinitions, loaded.retiredAgentIds),
         );
-        await this.store.write('agentRoster', loaded.agentRoster);
       }
+      if (loaded.agentRoster) checkRoster?.(loaded.agentRoster);
       this.current = loaded;
       this.emit();
     } catch (error) {

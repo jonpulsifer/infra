@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import type { ChannelName, Person } from './channel.ts';
 import { ConfigError } from './config.ts';
-import { PROFILES, type Profile, withinCeiling } from './profiles.ts';
+import { type Profile, withinCeiling } from './profiles.ts';
 
 export const WEB_ME = 'mate';
 
@@ -91,7 +91,7 @@ export class People {
 
 export function parsePeople(
   raw: unknown,
-  profiles: ReadonlyMap<string, Profile> = PROFILES,
+  profiles?: ReadonlyMap<string, Profile>,
 ): People {
   const parsed = RegistrySchema.safeParse(raw);
   if (!parsed.success) {
@@ -124,6 +124,7 @@ export function parsePeople(
       if (logins.has(login)) fail('shares a login with another person');
       logins.add(login);
     }
+    if (!profiles) continue;
     const profile = profiles.get(person.profile);
     if (profile?.mode !== 'interactive') {
       const chat = [...profiles.values()]
@@ -138,7 +139,7 @@ export function parsePeople(
 
 export function readPeople(
   path: string,
-  profiles: ReadonlyMap<string, Profile> = PROFILES,
+  profiles?: ReadonlyMap<string, Profile>,
 ): People {
   let text: string;
   try {
@@ -159,10 +160,10 @@ export function readPeople(
 
 export function profilesFor(
   person: Person,
-  profiles: ReadonlyMap<string, Profile> = PROFILES,
+  profiles: ReadonlyMap<string, Profile>,
 ): string[] {
   const ceiling = profiles.get(person.profile);
-  if (!ceiling) return [];
+  if (ceiling?.mode !== 'interactive') return [];
   const ids = withinCeiling(ceiling, profiles).map((profile) => profile.id);
   return [person.profile, ...ids.filter((id) => id !== person.profile)];
 }

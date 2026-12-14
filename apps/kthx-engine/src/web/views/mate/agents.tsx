@@ -305,7 +305,9 @@ function AgentEditor({
     (id
       ? `${id.replace(/-+$/, '').replace(/-agent$/, '')}-agent@kthx.dev`
       : '');
-  const skills = draft.skills ?? (agent?.builtIn ? catalogue.skills : []);
+  const deploymentWorkspace =
+    agent?.workspace === 'deployment' || agent?.builtIn === true;
+  const skills = draft.skills ?? (deploymentWorkspace ? catalogue.skills : []);
   const assigned = new Set([
     ...(draft.githubPolicy?.repos ?? []).map((r) => r.repo),
     ...draft.repositories.map((r) => r.name),
@@ -367,7 +369,10 @@ function AgentEditor({
             options={catalogue.agents.map((entry) => ({
               value: entry.id,
               label: entry.definition.displayName ?? entry.id,
-              meta: entry.builtIn ? 'Deployment preset' : 'Custom',
+              meta:
+                entry.workspace === 'deployment' || entry.builtIn
+                  ? 'Deployment workspace'
+                  : 'Repository workspace',
             }))}
             onValueChange={select}
           />
@@ -392,8 +397,10 @@ function AgentEditor({
                   {entry.definition.displayName ?? entry.id}
                 </span>
                 <span className="block text-xs text-muted-foreground">
-                  {entry.builtIn ? 'Deployment preset' : 'Custom'} ·{' '}
-                  {entry.mode}
+                  {entry.workspace === 'deployment' || entry.builtIn
+                    ? 'Deployment workspace'
+                    : 'Repository workspace'}{' '}
+                  · {entry.mode}
                 </span>
               </span>
             </button>
@@ -529,13 +536,13 @@ function AgentEditor({
                     icon={FolderGit2}
                     title="Workspace"
                     hint={
-                      agent?.builtIn
+                      deploymentWorkspace
                         ? 'Managed'
                         : `${assigned.size} ${assigned.size === 1 ? 'repo' : 'repos'}${draft.setup ? ' · Setup script' : ''}`
                     }
                   >
                     <Workspace
-                      builtIn={!!agent?.builtIn}
+                      deploymentWorkspace={deploymentWorkspace}
                       catalogue={catalogue}
                       discovered={discovered}
                       draft={draft}
@@ -634,7 +641,7 @@ function AgentEditor({
                       name="Skills"
                       options={catalogue.skills}
                       value={draft.skills}
-                      defaults={agent?.builtIn ? catalogue.skills : []}
+                      defaults={deploymentWorkspace ? catalogue.skills : []}
                       onChange={(skills) => change({ skills })}
                     />
                   </Options>
@@ -676,14 +683,14 @@ function AgentEditor({
 }
 
 function Workspace({
-  builtIn,
+  deploymentWorkspace,
   catalogue,
   discovered,
   draft,
   busy,
   change,
 }: {
-  builtIn: boolean;
+  deploymentWorkspace: boolean;
   catalogue: AgentCatalogue;
   discovered: readonly DiscoveredRepository[];
   draft: AgentDefinition;
@@ -708,11 +715,11 @@ function Workspace({
     <>
       <fieldset className="min-w-0 space-y-2">
         <legend className="text-sm font-medium">Repositories</legend>
-        {builtIn ? (
+        {deploymentWorkspace ? (
           <p className="text-sm text-muted-foreground">
             This agent uses a Crew workspace template. You can change its
-            prompt, model, and permissions here. Use a custom agent for a
-            different checkout or setup script.
+            prompt, model, and permissions here. Create an agent with a
+            repository workspace for a different checkout or setup script.
           </p>
         ) : (
           <>
@@ -810,7 +817,7 @@ function Workspace({
           </>
         )}
       </fieldset>
-      {!builtIn && (
+      {!deploymentWorkspace && (
         <label className="block space-y-1 text-sm font-medium">
           <span>Setup script</span>
           <span className="block text-muted-foreground font-normal">

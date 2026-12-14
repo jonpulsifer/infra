@@ -97,7 +97,7 @@ export function crewConfig(overrides: ConfigOverrides = {}): Config {
     sandbox: {
       ...SANDBOX_CONFIG,
       imageFile,
-      turnTimeoutMs: 60_000,
+      turnTimeoutMs: 30 * 60_000,
       ...sandbox,
     },
     voice: {

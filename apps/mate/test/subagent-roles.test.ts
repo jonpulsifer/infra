@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { createModels, type Model } from '@earendil-works/pi-ai';
 import { fauxProvider } from '@earendil-works/pi-ai/providers/faux';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import type { ModelSetup } from '../src/brain-inputs.ts';
-import { PROFILES, type Profile } from '../src/profiles.ts';
+import type { Profile } from '../src/profiles.ts';
 import type { ModelRouter } from '../src/route.ts';
 import {
   modelFamily,

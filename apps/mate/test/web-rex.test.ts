@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { REX_PROTOCOL } from '@repo/rex-client';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { readWebConfig } from '../src/config.ts';
 import { DEFAULT_SUPER_ADMIN_LOGINS } from '../src/limits.ts';
 import { parsePeople } from '../src/people.ts';
@@ -24,6 +25,7 @@ function fixture(dial?: (host: string) => WebSocket, allowed = () => true) {
     })),
   });
   const api = new WebApi({
+    profiles: PROFILES,
     people,
     rexHost: host,
     rexTallboyHost: tallboy,

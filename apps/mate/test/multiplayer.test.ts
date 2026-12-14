@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { threadKey } from '../src/channel.ts';
 import { PersonalInstructions } from '../src/instructions.ts';
 import { parsePeople } from '../src/people.ts';
@@ -102,6 +103,7 @@ describe('multiplayer threads backend', () => {
       script: (prompt) => [{ text: `reply to ${prompt}` }],
     });
     const threads = new Threads({
+      profiles: PROFILES,
       channels: [],
       brain,
       store: rows,
@@ -136,6 +138,7 @@ describe('multiplayer threads backend', () => {
       log,
     );
     const api = new WebApi({
+      profiles: PROFILES,
       threads,
       rows,
       messages,

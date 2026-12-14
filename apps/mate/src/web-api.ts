@@ -33,13 +33,7 @@ import type { Instruments } from './metrics.ts';
 import { PROFILE_UNKNOWN, STORE_DOWN } from './notices.ts';
 import { OidcTokenVerifier, type ProxyTokenVerifier } from './oidc.ts';
 import { type People, type PersonEntry, profilesFor } from './people.ts';
-import {
-  grantsWithin,
-  lists,
-  PROFILES,
-  type Profile,
-  profileTag,
-} from './profiles.ts';
+import { grantsWithin, lists, type Profile, profileTag } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
 import { grantRex, type RexGrant } from './rex-tool.ts';
 import { type SandboxInventoryItem, SnapshotError } from './sandboxes.ts';
@@ -134,6 +128,7 @@ export interface WebThreads {
 
 export interface WebCore {
   readonly profiles?: ReadonlyMap<string, Profile>;
+  readonly operatorAgent?: () => string;
   readonly sharedChatAgent?: () => string;
   readonly memoryAgent?: () => string;
   readonly threads: WebThreads;
@@ -472,7 +467,7 @@ export class WebApi {
   private stopped = false;
 
   constructor(private readonly deps: WebApiDeps) {
-    this.profiles = deps.profiles ?? PROFILES;
+    this.profiles = deps.profiles ?? new Map<string, Profile>();
     this.members = deps.members ?? new MemoryMemberStore(deps.clock);
   }
 
@@ -1151,6 +1146,7 @@ export class WebApi {
     const voices = this.deps.voices ?? [];
     const defaultVoiceId = person.voiceId ?? this.deps.defaultVoiceId ?? '';
     const limits = this.deps.limits?.();
+    const profiles = profilesFor(person, this.profiles);
     const effective =
       limits || isDefaultSuperAdmin(person)
         ? resolvePrincipalLimits(person, limits)
@@ -1170,7 +1166,10 @@ export class WebApi {
             defaultVoice: voiceIdToOption(voices, defaultVoiceId)?.id ?? null,
           }
         : {}),
-      profiles: profilesFor(person, this.profiles),
+      profiles,
+      profileNames: Object.fromEntries(
+        profiles.map((id) => [id, this.profiles.get(id)?.displayName ?? id]),
+      ),
       ...(this.deps.admin?.canManageAgents?.(person)
         ? { canManageAgents: true }
         : {}),
@@ -1186,10 +1185,7 @@ export class WebApi {
       ...(this.deps.modelFor
         ? {
             profileModels: Object.fromEntries(
-              profilesFor(person, this.profiles).map((id) => [
-                id,
-                this.deps.modelFor?.(id) ?? '',
-              ]),
+              profiles.map((id) => [id, this.deps.modelFor?.(id) ?? '']),
             ),
           }
         : {}),
@@ -1614,7 +1610,10 @@ export class WebApi {
       };
     }
     const ceiling = this.profiles.get(person.profile);
-    if (!ceiling || !grantsWithin(wanted.grants, ceiling.grants)) {
+    if (
+      ceiling?.mode !== 'interactive' ||
+      !grantsWithin(wanted.grants, ceiling.grants)
+    ) {
       return { ...own, refusal: ceilingRefusal(asked, person.profile) };
     }
     return { profile: asked, refusal: null };
@@ -1807,7 +1806,7 @@ export class WebApi {
     const ceiling = this.profiles.get(person.profile);
     if (
       profile?.mode !== 'interactive' ||
-      !ceiling ||
+      ceiling?.mode !== 'interactive' ||
       !grantsWithin(profile.grants, ceiling.grants)
     ) {
       throw new Refusal(
@@ -2643,7 +2642,7 @@ export function webSide(options: WebSideOptions): WebSide {
         work: (person, thread) => {
           const entry = people.get(person.id);
           const profile = entry
-            ? (core.profiles ?? PROFILES).get(entry.profile)
+            ? (core.profiles ?? new Map<string, Profile>()).get(entry.profile)
             : undefined;
           return {
             startTask: async (task, onResult) => {
@@ -2675,7 +2674,10 @@ export function webSide(options: WebSideOptions): WebSide {
                 )
               : [],
             ownerName: person.name,
-            memory: entry?.profile === 'operator' ? core.memory : undefined,
+            memory:
+              entry?.profile === (core.operatorAgent?.() ?? 'operator')
+                ? core.memory
+                : undefined,
             voicePrompt: core.voicePrompt,
             realtimeVoiceModel: core.realtimeVoiceModel,
             now: () => clock.now(),

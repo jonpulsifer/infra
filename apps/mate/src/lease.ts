@@ -165,6 +165,8 @@ export interface TokenSource {
 }
 
 export interface KubeExecutorDeps {
+  profiles?: ReadonlyMap<string, Profile>;
+  defaultProfile?: () => string;
   kube: Kube;
   config: SandboxConfig;
   image: SandboxImage;

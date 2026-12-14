@@ -849,7 +849,15 @@ export class PiBrain implements Brain {
     const { store, sessions, log } = this.deps;
     let rows: ThreadRow[];
     try {
-      rows = await store.closedBefore(before, SWEEP_BATCH, sweepable());
+      rows = await store.closedBefore(
+        before,
+        SWEEP_BATCH,
+        sweepable(
+          new Map(
+            [...this.deps.profiles].map(([id, entry]) => [id, entry.profile]),
+          ),
+        ),
+      );
     } catch (error) {
       log.warn('the retention sweep could not list threads', {
         error: plain(error),

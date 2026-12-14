@@ -1225,7 +1225,7 @@ function MateWorkspace({
                           }
                           options={me.profiles.map((p) => ({
                             value: p,
-                            label: p,
+                            label: me.profileNames?.[p] ?? p,
                           }))}
                           onValueChange={setProfile}
                         />

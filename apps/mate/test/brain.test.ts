@@ -17,6 +17,7 @@ import type { Storage, StorageWrite } from '@earendil-works/pi-durable';
 import { openStorage, storageExists } from '@repo/pi-store-postgres';
 import { SQL } from 'bun';
 import { Type } from 'typebox';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import {
   askedBy,
   NO_TEXT,
@@ -46,7 +47,6 @@ import { silentLog } from '../src/log.ts';
 import { LIMIT_FALLBACK } from '../src/notices.ts';
 import {
   HANDOFF_TOOL,
-  PROFILES,
   type Profile,
   SUBAGENT_TOOLS,
   WORKTREE_TOOL,

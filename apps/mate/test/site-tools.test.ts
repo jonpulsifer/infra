@@ -3,16 +3,12 @@ import type {
   ToolExecutionResult,
   ToolRegistration,
 } from '@earendil-works/pi-durable';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { threadKey } from '../src/channel.ts';
 import { readConfig } from '../src/config.ts';
 import { PersonalInstructions } from '../src/instructions.ts';
 import { parsePeople } from '../src/people.ts';
-import {
-  lists,
-  PROFILES,
-  validateProfiles,
-  withinCeiling,
-} from '../src/profiles.ts';
+import { lists, validateProfiles, withinCeiling } from '../src/profiles.ts';
 import {
   type ArtifactEventPayload,
   type ArtifactVisibility,
@@ -205,10 +201,12 @@ describe('builder profile and config', () => {
     expect(lists(operator, 'site_create')).toBe(true);
     expect(lists(investigator, 'site_create')).toBe(false);
 
-    expect(withinCeiling(operator).map((p) => p.id)).toContain('builder');
-    expect(withinCeiling(investigator).map((p) => p.id)).not.toContain(
+    expect(withinCeiling(operator, PROFILES).map((p) => p.id)).toContain(
       'builder',
     );
+    expect(
+      withinCeiling(investigator, PROFILES).map((p) => p.id),
+    ).not.toContain('builder');
   });
 
   test('readConfig parses MATE_KTHX_INTERNAL_URL, MATE_KTHX_TOKEN_FILE, and MATE_KTHX_PUBLIC_ZONE', () => {
@@ -550,6 +548,7 @@ describe('WebApi artifact routes', () => {
       script: (prompt) => [{ text: `ok: ${prompt}` }],
     });
     const threads = new Threads({
+      profiles: PROFILES,
       channels: [],
       brain,
       store: rows,
@@ -586,6 +585,7 @@ describe('WebApi artifact routes', () => {
       log,
     );
     const api = new WebApi({
+      profiles: PROFILES,
       threads,
       rows,
       messages,

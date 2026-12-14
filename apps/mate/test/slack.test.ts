@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import type { Inbound, ThreadRef, ToolCall } from '../src/channel.ts';
 import { SANDBOX_CARD_ID } from '../src/lease.ts';
 import { silentLog } from '../src/log.ts';
@@ -2190,6 +2191,7 @@ describe('a turn stopped from Slack', () => {
       clock,
     });
     const threads = new Threads({
+      profiles: PROFILES,
       channels: [channel],
       brain: new StubBrain({ clock, script }),
       store: new MemoryThreadStore(clock),

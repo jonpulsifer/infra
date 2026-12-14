@@ -225,6 +225,10 @@ async function boot(
   await crew.start();
   await discord.ready();
   await eventually(() => log.of('ready').length > 0, 'the Discord surface');
+  await eventually(
+    () => log.of('the agent roster and executor are ready').length > 0,
+    'the agent roster and executor',
+  );
   return one;
 }
 

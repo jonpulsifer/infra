@@ -60,6 +60,7 @@ export function AutomationEditor({
         catalogue.profiles.includes(initialProfile) ? initialProfile : ''
       }
       profiles={catalogue.profiles}
+      profileNames={catalogue.profileNames}
       models={catalogue.models}
       onNavigate={onNavigate}
     />
@@ -70,12 +71,14 @@ function ScheduleForm({
   saved,
   initialProfile,
   profiles,
+  profileNames,
   models,
   onNavigate,
 }: {
   readonly initialProfile: string;
   readonly saved?: ScheduledAutomation;
   readonly profiles: readonly string[];
+  readonly profileNames?: Readonly<Record<string, string>>;
   readonly models?: readonly string[] | undefined;
   readonly onNavigate: (path: string) => void;
 }) {
@@ -182,7 +185,9 @@ function ScheduleForm({
               <AgentMark name={profile} className="size-11" />
               <div className="min-w-0">
                 <h2 className="break-all text-base font-medium">
-                  {profiles.includes(profile) ? profile : 'Choose your agent'}
+                  {profiles.includes(profile)
+                    ? (profileNames?.[profile] ?? profile)
+                    : 'Choose your agent'}
                 </h2>
                 <p
                   className="break-all font-mono text-xs text-muted-foreground"
@@ -235,7 +240,10 @@ function ScheduleForm({
                   label="Agent"
                   placeholder="Choose an agent…"
                   value={profiles.includes(profile) ? profile : ''}
-                  options={profiles.map((value) => ({ value, label: value }))}
+                  options={profiles.map((value) => ({
+                    value,
+                    label: profileNames?.[value] ?? value,
+                  }))}
                   disabled={busy}
                   onValueChange={setProfile}
                 />

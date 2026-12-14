@@ -71,6 +71,7 @@ export type ScheduledAutomation = AutomationInput & {
 export type AutomationCatalogue = {
   automations: ScheduledAutomation[];
   profiles: string[];
+  profileNames?: Record<string, string>;
   models?: string[];
 };
 
@@ -373,7 +374,8 @@ export type AgentCatalogue = {
     id: string;
     identityEmail?: string;
     mode: string;
-    builtIn: boolean;
+    workspace?: 'deployment' | 'repositories';
+    builtIn?: boolean;
     requiredFor?: string;
     definition: AgentDefinition;
     tools: string[];
@@ -397,6 +399,7 @@ export type Me = {
     superAdmin?: boolean;
   };
   profiles: string[];
+  profileNames?: Record<string, string>;
   voices?: { id: string; label: string }[];
   defaultVoice?: string | null;
   models?: string[];

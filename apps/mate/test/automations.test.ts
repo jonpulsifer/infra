@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import {
   type Automation,
   AutomationInput,
@@ -8,7 +9,6 @@ import {
 } from '../src/automations.ts';
 import { silentLog } from '../src/log.ts';
 import type { PersonEntry } from '../src/people.ts';
-import { PROFILES } from '../src/profiles.ts';
 import type { Start } from '../src/threads.ts';
 import { FakeClock } from './support.ts';
 
@@ -110,6 +110,7 @@ test('a due automation runs as its owner, retries with the same session, and sto
   const clock = new FakeClock(Date.parse('2026-12-14T13:00:00Z'));
   const setup = () =>
     new Automations({
+      profiles: PROFILES,
       store,
       models: [MODEL],
       clock,

@@ -517,6 +517,7 @@ describe('MateScreen mounted interactions', () => {
           },
           profiles: ['operator', 'builder'],
           models: ['gpt-5', 'claude-4'],
+          profileNames: { operator: 'Crew Operator' },
           profileModels: { operator: 'gpt-5' },
           defaultModel: 'claude-4',
           turnsToday: 7,
@@ -577,7 +578,9 @@ describe('MateScreen mounted interactions', () => {
       return null;
     };
 
-    expect(findByAttribute(host, 'aria-label', 'Agent')).not.toBeNull();
+    expect(findByAttribute(host, 'aria-label', 'Agent')?.textContent).toBe(
+      'Crew Operator',
+    );
     expect(findByAttribute(host, 'aria-label', 'Model')?.textContent).toBe(
       'claude-4',
     );

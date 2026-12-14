@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { AgentRegistry } from '../src/agents.ts';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
+import { AgentRegistry, importAgentRoster } from '../src/agents.ts';
 import {
   type AutomationInput,
   Automations,
@@ -291,9 +292,7 @@ describe('web admin API', () => {
       });
       await saveLegacySetting('retiredAgentIds', ['investigator']);
     }
-    const loaded = await settings.load(
-      options.importAgents || Boolean(options.agentRemoval),
-    );
+    const loaded = await settings.load(true);
     if (loaded.agentRoster) agents.loadRoster(loaded.agentRoster);
     account = new ChatgptAccount({
       models: setup.direct,
@@ -360,6 +359,7 @@ describe('web admin API', () => {
       script: (prompt) => [{ text: `heard: ${prompt}` }],
     });
     const threads = new Threads({
+      profiles: PROFILES,
       channels: [],
       brain,
       store: rows,
@@ -382,11 +382,13 @@ describe('web admin API', () => {
     });
     await threads.add(channel);
     const api = new WebApi({
+      profiles: PROFILES,
       threads,
       rows,
       messages,
       admin,
       automations: new Automations({
+        profiles: PROFILES,
         store: new PostgresAutomationStore(database().sql),
         models: [FALLBACK],
         threads,
@@ -452,7 +454,7 @@ describe('web admin API', () => {
     });
     const imported = settings.get().agentRoster;
     expect(imported?.entries.operator).toMatchObject({
-      preset: 'operator',
+      capabilities: { grants: { kube: 'admin' }, workspace: 'deployment' },
       definition: { prompt: 'Keep this prompt', tools: ['read'] },
     });
     expect(imported?.entries.investigator).toBeUndefined();
@@ -493,10 +495,89 @@ describe('web admin API', () => {
     await saveLegacySetting('agentDefinitions', {});
     const reloaded = await settings.load(true);
     expect(reloaded.agentRoster?.entries.operator).toMatchObject({
-      preset: 'operator',
+      capabilities: { grants: { kube: 'admin' } },
       definition: { displayName: 'Lab operator', prompt: 'Keep this prompt' },
     });
     expect(reloaded.agentRoster?.entries.investigator).toBeUndefined();
+  });
+
+  test('migrates the stored preset roster without overwriting legacy data or later edits', async () => {
+    const { sql } = database();
+    const previous = importAgentRoster({}, []);
+    const overrides = {
+      ...previous.entries.operator!.definition,
+      displayName: 'On-call Operator',
+      prompt: 'Keep this override',
+      tools: ['read'],
+      skills: [],
+      defaultModel: FALLBACK,
+    };
+    const legacy = {
+      entries: {
+        ...Object.fromEntries(
+          Object.entries(previous.entries).map(([id, { definition }]) => [
+            id,
+            { preset: id, definition },
+          ]),
+        ),
+        'lab-operator': { preset: 'operator', definition: overrides },
+        notes: {
+          preset: null,
+          definition: {
+            ...overrides,
+            setup: 'echo ready',
+            repositories: [{ name: 'lab/notes', access: 'read' as const }],
+          },
+        },
+      },
+      roles: { ...previous.roles, operator: 'lab-operator' },
+      retired: ['old-agent'],
+    };
+    const legacyJson = JSON.stringify(legacy);
+    await sql`INSERT INTO mate_settings (key, value, updated_at) VALUES ('agentRoster', ${legacyJson}, 42)`;
+    await saveLegacySetting('agentDefinitions', {
+      operator: { ...overrides, prompt: 'stale' },
+    });
+    const { call, settings, settingsStore } = await mount();
+    expect((await call('/api/admin/agents')).status).toBe(403);
+    const roster = settings.get().agentRoster!;
+    expect(roster.roles).toEqual(legacy.roles);
+    expect(roster.retired).toEqual(legacy.retired);
+    expect(roster.entries['lab-operator']?.definition).toEqual(overrides);
+    expect(roster.entries['lab-operator']?.capabilities).toEqual(
+      previous.entries.operator?.capabilities,
+    );
+    expect(roster.entries.notes?.definition).toEqual(
+      legacy.entries.notes.definition,
+    );
+    expect(roster.entries.notes?.capabilities.workspace).toBe('repositories');
+    const changed = {
+      ...roster,
+      entries: {
+        ...roster.entries,
+        'lab-operator': {
+          ...roster.entries['lab-operator']!,
+          definition: { ...overrides, displayName: 'Edited after migration' },
+        },
+      },
+    };
+    await settingsStore.write('agentRoster', changed);
+    const restarted = new PostgresSettingsStore(
+      sql,
+      new FakeClock(clock.now() + 1_000),
+    );
+    const before = await sql`SELECT * FROM mate_settings ORDER BY key`;
+    expect(
+      await restarted.initializeAgentRoster(() => {
+        throw new Error('already migrated');
+      }),
+    ).toEqual(changed);
+    expect((await restarted.readAll()).agentRoster).toEqual(changed);
+    expect(await sql`SELECT * FROM mate_settings ORDER BY key`).toEqual(before);
+    const [old] =
+      await sql`SELECT value, updated_at FROM mate_settings WHERE key = 'agentRoster'`;
+    expect(old.value).toBe(legacyJson);
+    expect(Number(old.updated_at)).toBe(42);
   });
 
   test('checks ownership on the server, hands off sites, and reserves retired identities', async () => {
@@ -884,7 +965,7 @@ describe('web admin API', () => {
       sandboxCap: null,
     });
     expect(getVoiceTranscripts()).toBe(true);
-    expect(await settingsStore.readAll()).toEqual({
+    expect(await settingsStore.readAll()).toMatchObject({
       voiceTranscripts: true,
     });
   });
@@ -908,7 +989,8 @@ describe('web admin API', () => {
       });
       expect(invalid.status).toBe(400);
     }
-    expect(await settingsStore.readAll()).toEqual({});
+    const original = await settingsStore.readAll();
+    expect(original).toEqual({ agentRoster: expect.any(Object) });
     const saved = await call(path, { method: 'PATCH', body: overrides });
     expect(saved.status).toBe(200);
     expect(await saved.json()).toMatchObject({
@@ -921,7 +1003,10 @@ describe('web admin API', () => {
         },
       },
     });
-    expect(await settingsStore.readAll()).toEqual(overrides);
+    expect(await settingsStore.readAll()).toEqual({
+      ...original,
+      ...overrides,
+    });
     const defaults = {
       titleModel: null,
       voiceAssistantModel: null,
@@ -930,7 +1015,7 @@ describe('web admin API', () => {
     expect((await call(path, { method: 'PATCH', body: defaults })).status).toBe(
       200,
     );
-    expect(await settingsStore.readAll()).toEqual(defaults);
+    expect(await settingsStore.readAll()).toEqual({ ...original, ...defaults });
   });
 
   test('the owner sets the sandbox shape and caps, and a bad shape is refused', async () => {

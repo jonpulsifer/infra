@@ -78,6 +78,7 @@ interface Booted {
 interface BootOptions {
   config?: ConfigOverrides;
   sql?: SQL | null;
+  databaseReady?: Promise<void>;
   slack?: 'open' | 'failing';
   models?: FauxResponseStep[] | 'production';
   clock?: RealClock;
@@ -162,7 +163,9 @@ async function boot(options: BootOptions = {}): Promise<Booted> {
     log,
     metrics,
     kube: options.kube ?? cluster(),
-    database: db,
+    database: options.databaseReady
+      ? { ...db, ready: options.databaseReady }
+      : db,
     channels: {
       discord: {
         start: (threads) => discord.listener.start(threads),
@@ -193,6 +196,12 @@ async function boot(options: BootOptions = {}): Promise<Booted> {
   await crew.start();
   await discord.ready();
   await eventually(() => log.of('ready').length > 0, 'the Discord surface');
+  if (db.sql && !options.databaseReady) {
+    await eventually(
+      () => log.of('the agent roster and executor are ready').length > 0,
+      'the agent roster and executor',
+    );
+  }
   return { crew, discord, api, slack, db, log, metrics, events };
 }
 
@@ -273,6 +282,33 @@ function gate() {
   return { wait, open };
 }
 
+test('serves Discord before database readiness, then recovers claims and warms the saved roster', async () => {
+  const ready = Promise.withResolvers<void>();
+  const fake = new FakeKube();
+  fakes.push(fake);
+  const one = await boot({
+    databaseReady: ready.promise,
+    kube: fake.config(),
+    models: [fauxAssistantMessage('ready now')],
+  });
+  expect(one.log.of('ready')).toHaveLength(1);
+  expect(
+    fake.requests.filter(({ path }) => path.endsWith('/sandboxclaims')),
+  ).toHaveLength(0);
+  expect(fake.pools.size).toBe(0);
+  ready.resolve();
+  await eventually(() => fake.pools.size > 0, 'the roster warm pools');
+  const claims = fake.requests.findIndex(({ path }) =>
+    path.endsWith('/sandboxclaims'),
+  );
+  const pools = fake.requests.findIndex(({ path }) =>
+    path.includes('/sandboxwarmpools'),
+  );
+  expect(claims).toBeGreaterThanOrEqual(0);
+  expect(claims).toBeLessThan(pools);
+  expect(await asks(one, 'ready?')).toEqual(['ready now']);
+});
+
 describe('stopping', () => {
   test('stops Slack, Discord, and the spare sweep first, then closes Discord, Slack and the database in turn after the drain', async () => {
     const clock = new ShiftedClock(MORNING);
@@ -282,7 +318,7 @@ describe('stopping', () => {
       drainMs: 300,
       clock,
       config: {
-        sandbox: { turnTimeoutMs: 120_000 },
+        sandbox: { turnTimeoutMs: 30 * 60_000 },
       },
       models: [
         (_context, options) =>

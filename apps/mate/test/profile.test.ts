@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { AgentRegistry, importAgentRoster } from '../src/agents.ts';
 import type { ProfilePrompts, SystemPrompts } from '../src/brain-inputs.ts';
 import { ConfigError } from '../src/config.ts';
@@ -22,7 +23,6 @@ import {
   dreamerPreamble,
   investigatorPreamble,
   operatorPreamble,
-  PROFILES,
   type Profile,
 } from '../src/profiles.ts';
 import { RecordingLog } from './support.ts';
@@ -577,6 +577,7 @@ describe('brainProfiles', () => {
     const model = 'opencode-go/minimax-m3';
     const chat = 'opencode-go/deepseek-v4.1-flash';
     const registry = new AgentRegistry([], null, [model]);
+    registry.loadRoster(importAgentRoster({}, []));
     const defaults = registry
       .catalogue()
       .agents.find(({ id }) => id === 'operator')!.definition;
@@ -624,7 +625,12 @@ describe('brainProfiles', () => {
 
   test("resolves the process model and each profile's prompt and turn timeout", () => {
     const made = setup();
-    const profiles = brainProfiles(made, prompts(PROFILES.values()), 2_700_000);
+    const profiles = brainProfiles(
+      made,
+      prompts(PROFILES.values()),
+      2_700_000,
+      PROFILES,
+    );
     expect([...profiles.keys()]).toEqual([...PROFILES.keys()]);
     const investigator = profiles.get('investigator');
     expect(investigator?.profile).toBe(PROFILES.get('investigator') as Profile);
@@ -668,7 +674,7 @@ describe('brainProfiles', () => {
   });
 
   test('refuses a profile with no prompt', () => {
-    expect(() => brainProfiles(setup(), {}, 60_000)).toThrow(
+    expect(() => brainProfiles(setup(), {}, 60_000, PROFILES)).toThrow(
       new ConfigError('profile operator has no system prompt'),
     );
   });

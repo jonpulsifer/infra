@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import {
   type BrainSession,
   BrainUnavailable,
@@ -32,7 +33,7 @@ import {
   UNRUN,
 } from '../src/notices.ts';
 import { People } from '../src/people.ts';
-import { PROFILES, type Profile } from '../src/profiles.ts';
+import type { Profile } from '../src/profiles.ts';
 import { MemoryThreadStore } from '../src/store.ts';
 import type {
   AutomationOrigin,

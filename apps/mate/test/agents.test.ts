@@ -2,10 +2,12 @@ import { afterEach, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import type { RepositoryAccess } from '../src/agents.ts';
 import {
   AgentDefinitionSchema,
   AgentRegistry,
+  AgentRosterSchema,
   importAgentRoster,
 } from '../src/agents.ts';
 import {
@@ -13,7 +15,7 @@ import {
   REPOSITORY_CREDENTIALS_PATH,
 } from '../src/credentials.ts';
 import type { ExecutorClient } from '../src/executor.ts';
-import { grantsWithin, lists, PROFILES } from '../src/profiles.ts';
+import { grantsWithin, lists } from '../src/profiles.ts';
 import { WORKSPACE_LABEL } from '../src/sandbox-shape.ts';
 import { sandboxNameFor } from '../src/sandboxes.ts';
 import {
@@ -53,7 +55,7 @@ test('saved agents compose capabilities without changing existing grants', () =>
   );
   const operator = agents.profiles.get('operator')!;
   const notes = agents.profiles.get('notes')!;
-  expect(operator.grants).toBe(PROFILES.get('operator')!.grants);
+  expect(operator.grants).toEqual(PROFILES.get('operator')!.grants);
   expect(operator.prompt).toBe('Speak plainly');
   expect(lists(operator, 'read')).toBe(true);
   expect(lists(operator, 'bash')).toBe(false);
@@ -69,7 +71,7 @@ test('saved agents compose capabilities without changing existing grants', () =>
     agents.validate('investigator', { ...empty, tools: ['kthx_*'] }),
   ).toMatch(/not available/);
   expect(agents.validate('operator', { ...empty, setup: 'exit 0' })).toMatch(
-    /built-in/,
+    /deployment workspace/,
   );
   expect(
     agents.validate('notes', {
@@ -81,6 +83,39 @@ test('saved agents compose capabilities without changing existing grants', () =>
     AgentDefinitionSchema.safeParse({ ...empty, grants: { kube: 'admin' } })
       .success,
   ).toBe(false);
+});
+
+test('persisted role bindings cannot grant more authority or cross lanes', () => {
+  const roster = importAgentRoster({}, []);
+  for (const [role, candidate] of [
+    ['household', 'operator'],
+    ['sharedChat', 'operator'],
+    ['sharedChat', 'investigator'],
+    ['alertResponse', 'operator'],
+    ['memory', 'responder'],
+    ['operator', 'dreamer'],
+  ]) {
+    expect(
+      AgentRosterSchema.safeParse({
+        ...roster,
+        roles: { ...roster.roles, [role!]: candidate },
+      }).success,
+    ).toBe(false);
+  }
+  expect(
+    AgentRosterSchema.safeParse({ ...roster, retired: ['builder'] }).success,
+  ).toBe(false);
+  const alias = {
+    ...roster,
+    entries: { ...roster.entries, 'sites-only': roster.entries.builder! },
+    roles: { ...roster.roles, sharedChat: 'sites-only' },
+  };
+  const registry = new AgentRegistry([], null);
+  registry.loadRoster(AgentRosterSchema.parse(alias));
+  expect(registry.agentFor('sharedChat')).toBe('sites-only');
+  expect(registry.profiles.get('sites-only')?.grants).toEqual(
+    PROFILES.get('builder')?.grants,
+  );
 });
 
 test('retired agents stay retired when definitions load after a restart', () => {

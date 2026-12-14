@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { ConfigError } from '../src/config.ts';
 import {
   type BaseTool,
@@ -9,7 +10,6 @@ import {
   lists,
   type Network,
   operatorPreamble,
-  PROFILES,
   type Profile,
   profileTag,
   strayTag,
@@ -222,7 +222,7 @@ describe('the declared profiles', () => {
   });
 
   test('retention sweeps only the profiles with the default grants', () => {
-    expect(sweepable()).toEqual(['operator']);
+    expect(sweepable(PROFILES)).toEqual(['operator']);
   });
 });
 
@@ -268,13 +268,13 @@ describe('grantsWithin', () => {
   });
 
   test('a ceiling offers only the interactive profiles under it', () => {
-    expect(withinCeiling(operator).map((p) => p.id)).toEqual([
+    expect(withinCeiling(operator, PROFILES).map((p) => p.id)).toEqual([
       'operator',
       'investigator',
       'default',
       'builder',
     ]);
-    expect(withinCeiling(investigator).map((p) => p.id)).toEqual([
+    expect(withinCeiling(investigator, PROFILES).map((p) => p.id)).toEqual([
       'investigator',
       'default',
     ]);
@@ -485,7 +485,7 @@ describe('responder', () => {
       turnsPerDay: 30,
     });
     expect(lists(responder, 'wake')).toBe(false);
-    expect(sweepable()).not.toContain('responder');
+    expect(sweepable(PROFILES)).not.toContain('responder');
   });
 
   test('its preamble keeps every read-only line and asks for the alert first', () => {
@@ -542,7 +542,7 @@ describe('dreamer', () => {
     expect(lists(dreamer, 'recall_thread')).toBe(true);
     expect(lists(dreamer, 'wake')).toBe(false);
     expect(lists(dreamer, 'weather_forecast')).toBe(false);
-    expect(sweepable()).not.toContain('dreamer');
+    expect(sweepable(PROFILES)).not.toContain('dreamer');
   });
 
   test('operator lists the recall tools and the other profiles do not', () => {

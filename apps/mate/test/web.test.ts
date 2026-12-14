@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { AgentRegistry } from '../src/agents.ts';
 import { threadKey } from '../src/channel.ts';
 import { readConfig } from '../src/config.ts';
@@ -157,38 +158,6 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
   const messages = opts.messages ?? new MemoryWebStore(clock);
   const streams = new SessionStreams({ clock });
   const traces = new MemoryTurnTraceStore(clock);
-  const threads = new Threads({
-    profiles: opts.agents?.profiles,
-    channels: [],
-    brain,
-    store: rows,
-    clock,
-    log,
-    config: {
-      quietMs: 30 * 60_000,
-      maxTurnsPerThread: 30,
-      maxTurnsPerDay: 120,
-      maxConcurrent: 3,
-    },
-    editCadenceMs: 1_000,
-    runGraceMs: 100,
-    metrics,
-    streams,
-    traces,
-    authorName: (_channel, authorId) =>
-      people.onChannel('discord', authorId)?.name ??
-      people.onChannel('slack', authorId)?.name,
-  });
-  streams.setBusy((key) => busy(threads, key));
-  const channel = new WebChannel({
-    people,
-    store: messages,
-    clock,
-    log,
-    streams,
-    busy: (id) => busy(threads, id),
-  });
-  await threads.add(channel);
   const state = { fallback: false };
   const defaults: Record<string, string> = { ...(opts.modelDefaults ?? {}) };
   const voices = [
@@ -226,6 +195,38 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     if (!agentRoster) throw new Error('agent roster did not load');
     opts.agents.loadRoster(agentRoster);
   }
+  const threads = new Threads({
+    profiles: opts.agents?.profiles ?? PROFILES,
+    channels: [],
+    brain,
+    store: rows,
+    clock,
+    log,
+    config: {
+      quietMs: 30 * 60_000,
+      maxTurnsPerThread: 30,
+      maxTurnsPerDay: 120,
+      maxConcurrent: 3,
+    },
+    editCadenceMs: 1_000,
+    runGraceMs: 100,
+    metrics,
+    streams,
+    traces,
+    authorName: (_channel, authorId) =>
+      people.onChannel('discord', authorId)?.name ??
+      people.onChannel('slack', authorId)?.name,
+  });
+  streams.setBusy((key) => busy(threads, key));
+  const channel = new WebChannel({
+    people,
+    store: messages,
+    clock,
+    log,
+    streams,
+    busy: (id) => busy(threads, id),
+  });
+  await threads.add(channel);
   const admin = opts.agents
     ? createAdminControl({
         config,
@@ -247,7 +248,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
       })
     : undefined;
   const api = new WebApi({
-    profiles: opts.agents?.profiles,
+    profiles: opts.agents?.profiles ?? PROFILES,
     admin,
     threads,
     rows,
@@ -488,7 +489,7 @@ describe('GET /api/me', () => {
   });
 
   test('names the person, the profiles under their ceiling, and their day', async () => {
-    const r = await rig();
+    const r = await rig({ agents: new AgentRegistry([], null) });
     await opened(r, 'hello');
     r.fallback = true;
     const res = await r.call('/api/me');
@@ -498,9 +499,16 @@ describe('GET /api/me', () => {
         name: 'Jo',
         profile: 'operator',
         voice: true,
-        admin: false,
+        admin: true,
       },
+      canManageAgents: true,
       profiles: ['operator', 'investigator', 'default', 'builder'],
+      profileNames: {
+        operator: 'Operator',
+        investigator: 'Investigator',
+        default: 'Household Assistant',
+        builder: 'Site Builder',
+      },
       models: [],
       modelEfforts: {},
       defaultModel: null,
@@ -1777,6 +1785,7 @@ describe('browser calls', () => {
   test('authenticates the proxy, origin and owner before binding a call', async () => {
     const r = await rig();
     const api = new WebApi({
+      profiles: PROFILES,
       threads: r.threads,
       rows: r.rows,
       messages: r.messages,
@@ -1904,6 +1913,7 @@ describe('the web listener', () => {
     const rows = new MemoryThreadStore(clock);
     const log = new RecordingLog();
     const threads = new Threads({
+      profiles: PROFILES,
       channels: [],
       brain: new StubBrain({ clock, script: () => [{ text: 'ok' }] }),
       store: rows,

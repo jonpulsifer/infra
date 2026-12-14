@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { readWebConfig } from '../src/config.ts';
 import { OidcTokenVerifier } from '../src/oidc.ts';
 import { parsePeople } from '../src/people.ts';
@@ -109,6 +110,7 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
       busy: () => false,
     });
     const threads = new Threads({
+      profiles: PROFILES,
       channels: [],
       brain: new StubBrain(),
       store: rows,
@@ -125,6 +127,7 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
       metrics,
     });
     const api = new WebApi({
+      profiles: PROFILES,
       threads,
       rows,
       messages,

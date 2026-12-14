@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { LEGACY_PROFILES } from './agent-seeds.ts';
 import type { GithubAppConfig } from './config.ts';
 import {
   EngineAccessPolicySchema,
@@ -12,12 +13,22 @@ import {
 import { agentEmail, DEFAULT_IDENTITY_DOMAIN } from './identity.ts';
 import {
   BASE_TOOLS,
+  builderOverrides,
+  builderPreamble,
   DEFAULT_PROFILE,
   DREAMER_PROFILE,
+  dreamerOverrides,
+  dreamerPreamble,
+  grantsWithin,
   HANDOFF_TOOL,
+  investigatorOverrides,
+  investigatorPreamble,
   type Mode,
-  PROFILES,
+  NETWORKS,
+  operatorOverrides,
+  operatorPreamble,
   type Profile,
+  responderPreamble,
   SUBAGENT_TOOLS,
   WORKTREE_TOOL,
 } from './profiles.ts';
@@ -118,25 +129,27 @@ const ROLE_LABELS: Record<AgentRole, string> = {
   memory: 'Crew’s memory job profile',
 };
 
-export const AgentRosterSchema = z
+const RolesSchema = z.strictObject({
+  operator: AgentId,
+  household: AgentId,
+  sharedChat: AgentId,
+  alertResponse: AgentId,
+  memory: AgentId,
+});
+
+export const LegacyAgentRosterSchema = z
   .strictObject({
     entries: z.record(
       AgentId,
       z.strictObject({
         preset: z
           .string()
-          .refine((name) => PROFILES.has(name))
+          .refine((id) => LEGACY_PROFILES.has(id))
           .nullable(),
         definition: AgentDefinitionSchema,
       }),
     ),
-    roles: z.strictObject({
-      operator: AgentId,
-      household: AgentId,
-      sharedChat: AgentId,
-      alertResponse: AgentId,
-      memory: AgentId,
-    }),
+    roles: RolesSchema,
     retired: z.array(AgentId),
   })
   .refine(({ entries, roles, retired }) =>
@@ -149,40 +162,107 @@ export const AgentRosterSchema = z
       );
     }),
   );
-export type AgentRoster = z.infer<typeof AgentRosterSchema>;
+type LegacyAgentRoster = z.infer<typeof LegacyAgentRosterSchema>;
 
-export function importAgentRoster(
-  definitions: AgentDefinitions,
-  retired: readonly string[],
-): AgentRoster {
-  const roles = { ...SEED_ROLES };
-  const required = new Set<string>(Object.values(roles));
-  const inactive = retired.filter((id) => !required.has(id));
-  const entries = Object.fromEntries(
-    [...new Set([...PROFILES.keys(), ...Object.keys(definitions)])]
-      .filter((id) => id !== 'custodian' && !inactive.includes(id))
-      .map((id) => [
-        id,
-        {
-          preset: PROFILES.has(id) ? id : null,
-          definition: Object.hasOwn(definitions, id)
-            ? (definitions[id] ?? EMPTY)
-            : EMPTY,
-        },
-      ]),
+const PREAMBLES = {
+  workspace: (
+    channel: string,
+    { workspace }: import('./profiles.ts').PreambleOptions,
+  ) =>
+    `You are answering in ${channel}. The first workspace tool starts a worker at ${workspace}. The worker and local changes are temporary.`,
+  infrastructure: operatorPreamble,
+  inspection: investigatorPreamble,
+  alerts: responderPreamble,
+  recall: dreamerPreamble,
+  sites: builderPreamble,
+} satisfies Record<string, Profile['preamble']>;
+const OVERRIDES = {
+  none: () => '',
+  infrastructure: operatorOverrides,
+  inspection: investigatorOverrides,
+  report: dreamerOverrides,
+  sites: builderOverrides,
+} satisfies Record<string, Profile['overrides']>;
+const limit = z.number().int().positive().nullable();
+const CapabilitiesSchema = z.strictObject({
+  mode: z.enum(['interactive', 'automation', 'job']),
+  preamble: z.enum(Object.keys(PREAMBLES) as (keyof typeof PREAMBLES)[]),
+  overrides: z.enum(Object.keys(OVERRIDES) as (keyof typeof OVERRIDES)[]),
+  ownerSections: z.array(z.string()).nullable(),
+  model: z
+    .strictObject({
+      spec: z.string(),
+      thinking: z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh']),
+    })
+    .nullable(),
+  tools: z.strictObject({
+    base: z.array(z.enum(BASE_TOOLS)),
+    mcp: z.array(z.string()),
+    wake: z.boolean(),
+    recall: z.boolean(),
+    subagents: z
+      .union([z.literal(false), z.enum(['readonly', 'full'])])
+      .optional(),
+    handoff: z.boolean().optional(),
+    worktree: z.boolean().optional(),
+  }),
+  grants: z.strictObject({
+    kube: z.enum(['admin', 'reader']).nullable(),
+    github: z.boolean(),
+    ssh: z.boolean(),
+    talos: z.boolean(),
+    kthxSites: z.boolean(),
+    switchboard: z.boolean(),
+    vault: z.boolean(),
+  }),
+  sandbox: z.strictObject({ network: z.enum(NETWORKS), spares: z.boolean() }),
+  budget: z.strictObject({
+    turnMinutes: limit,
+    turnsPerThread: limit,
+    turnsPerDay: limit,
+  }),
+  workspace: z.enum(['deployment', 'repositories']),
+  defaultGithubAccess: z.enum(['read', 'contribute']).nullable(),
+});
+type Capabilities = z.infer<typeof CapabilitiesSchema>;
+
+export const AgentRosterSchema = z
+  .strictObject({
+    entries: z.record(
+      AgentId,
+      z.strictObject({
+        capabilities: CapabilitiesSchema,
+        definition: AgentDefinitionSchema,
+      }),
+    ),
+    roles: RolesSchema,
+    retired: z.array(AgentId),
+  })
+  .refine(({ entries, roles, retired }) =>
+    (Object.keys(SEED_ROLES) as AgentRole[]).every((role) => {
+      const id = roles[role];
+      const caps = Object.hasOwn(entries, id)
+        ? entries[id]?.capabilities
+        : undefined;
+      return (
+        id !== 'custodian' &&
+        !retired.includes(id) &&
+        caps &&
+        caps.mode === ROLE_CEILINGS[role].mode &&
+        grantsWithin(caps.grants, ROLE_CEILINGS[role].grants) &&
+        caps.sandbox.network === ROLE_CEILINGS[role].sandbox.network
+      );
+    }),
   );
-  return AgentRosterSchema.parse({ entries, roles, retired: inactive });
-}
+export type AgentRoster = z.infer<typeof AgentRosterSchema>;
 
 const SITE_GROUP = 'site_*';
 const SUBAGENT_GROUP = 'subagent_*';
-const CUSTOM: Profile = {
-  id: '',
+const CUSTOM = {
   mode: 'interactive',
-  preamble: (channel, { workspace }) =>
-    `You are answering in ${channel}. The first workspace tool starts a worker at ${workspace}. The worker and local changes are temporary.`,
+  preamble: 'workspace',
   ownerSections: ['Protect', 'Communicate'],
-  overrides: () => '',
+  overrides: 'none',
   model: null,
   tools: {
     base: BASE_TOOLS,
@@ -204,9 +284,146 @@ const CUSTOM: Profile = {
   },
   sandbox: { network: 'mate-sandbox', spares: false },
   budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: null },
-};
+  workspace: 'repositories',
+  defaultGithubAccess: null,
+} as const;
 
-function toolsFor(profile: Profile): string[] {
+const ROLE_CEILINGS = {
+  operator: {
+    mode: 'interactive',
+    sandbox: { network: 'mate-sandbox' },
+    grants: {
+      kube: 'admin',
+      github: true,
+      ssh: true,
+      talos: true,
+      kthxSites: true,
+      switchboard: true,
+      vault: true,
+    },
+  },
+  household: {
+    mode: 'interactive',
+    sandbox: { network: 'mate-sandbox-reader' },
+    grants: {
+      ...CUSTOM.grants,
+      kube: 'reader',
+      github: false,
+    },
+  },
+  sharedChat: {
+    mode: 'interactive',
+    sandbox: { network: 'mate-sandbox-reader' },
+    grants: {
+      ...CUSTOM.grants,
+      github: false,
+      kthxSites: true,
+    },
+  },
+  alertResponse: {
+    mode: 'job',
+    sandbox: { network: 'mate-sandbox-reader' },
+    grants: {
+      ...CUSTOM.grants,
+      kube: 'reader',
+      github: false,
+    },
+  },
+  memory: {
+    mode: 'job',
+    sandbox: { network: 'mate-sandbox-reader' },
+    grants: {
+      ...CUSTOM.grants,
+      github: false,
+    },
+  },
+} as const;
+
+const SEED_RENDERING = {
+  operator: ['Operator', 'infrastructure', 'infrastructure'],
+  investigator: ['Investigator', 'inspection', 'inspection'],
+  default: ['Household Assistant', 'inspection', 'inspection'],
+  builder: ['Site Builder', 'sites', 'sites'],
+  responder: ['Alert Responder', 'alerts', 'inspection'],
+  dreamer: ['Memory Curator', 'recall', 'report'],
+} as const;
+
+export function migrateAgentRoster(legacy: LegacyAgentRoster): AgentRoster {
+  const entries = Object.fromEntries(
+    Object.entries(legacy.entries).map(([id, { preset, definition }]) => {
+      if (preset === null) return [id, { capabilities: CUSTOM, definition }];
+      const template = LEGACY_PROFILES.get(preset);
+      if (!template || !Object.hasOwn(SEED_RENDERING, preset))
+        throw new Error(`Unknown legacy capability preset: ${preset}`);
+      const [displayName, preamble, overrides] =
+        SEED_RENDERING[preset as keyof typeof SEED_RENDERING];
+      const { mode, ownerSections, model, tools, grants, sandbox, budget } =
+        template;
+      return [
+        id,
+        {
+          capabilities: {
+            mode,
+            ownerSections,
+            model,
+            tools,
+            grants,
+            sandbox,
+            budget,
+            preamble,
+            overrides,
+            workspace: 'deployment',
+            defaultGithubAccess: !grants.github
+              ? null
+              : preset === DEFAULT_PROFILE
+                ? 'contribute'
+                : 'read',
+          },
+          definition: {
+            ...definition,
+            displayName: definition.displayName ?? displayName,
+          },
+        },
+      ];
+    }),
+  );
+  return AgentRosterSchema.parse({ ...legacy, entries });
+}
+
+export function importAgentRoster(
+  definitions: AgentDefinitions,
+  retired: readonly string[],
+): AgentRoster {
+  const roles = { ...SEED_ROLES };
+  const required = new Set<string>(Object.values(roles));
+  const inactive = retired.filter((id) => !required.has(id));
+  const entries = Object.fromEntries(
+    [...new Set([...LEGACY_PROFILES.keys(), ...Object.keys(definitions)])]
+      .filter((id) => id !== 'custodian' && !inactive.includes(id))
+      .map((id) => [
+        id,
+        {
+          preset: LEGACY_PROFILES.has(id) ? id : null,
+          definition: Object.hasOwn(definitions, id)
+            ? (definitions[id] ?? EMPTY)
+            : EMPTY,
+        },
+      ]),
+  );
+  return migrateAgentRoster({ entries, roles, retired: inactive });
+}
+
+export function agentEntry(
+  definition: AgentDefinition,
+  existing?: AgentRoster['entries'][string],
+): AgentRoster['entries'][string] {
+  return {
+    capabilities: existing?.capabilities ?? CapabilitiesSchema.parse(CUSTOM),
+    definition,
+  };
+}
+
+function toolsFor(profile: Pick<Profile, 'tools' | 'grants'>): string[] {
   return [
     ...profile.tools.base,
     ...profile.tools.mcp,
@@ -224,7 +441,7 @@ export interface AgentCatalogue {
     id: string;
     identityEmail: string;
     mode: Mode;
-    builtIn: boolean;
+    workspace: Capabilities['workspace'];
     requiredFor?: string;
     definition: AgentDefinition;
     tools: readonly string[];
@@ -237,7 +454,7 @@ export interface AgentCatalogue {
 
 export class AgentRegistry {
   readonly profiles = new Map<string, Profile>();
-  private roster: AgentRoster = importAgentRoster({}, []);
+  private roster?: AgentRoster;
   private repositories: string[];
 
   constructor(
@@ -252,7 +469,6 @@ export class AgentRegistry {
           `${github.owner}/${repo}`.toLowerCase(),
         )
       : [];
-    this.compile(this.roster);
   }
 
   setDiscoveredRepositories(repos: readonly string[]): void {
@@ -282,8 +498,7 @@ export class AgentRegistry {
   }
 
   private resolveGithubPolicy(
-    preset: string | null,
-    template: Profile,
+    { defaultGithubAccess }: Capabilities,
     definition: AgentDefinition,
   ): GithubPolicy {
     if (definition.githubPolicy) return definition.githubPolicy;
@@ -296,22 +511,20 @@ export class AgentRegistry {
         })),
       };
     }
-    if (
-      preset !== null &&
-      template.grants.github &&
-      this.repositories.length > 0
-    ) {
-      const access = preset === DEFAULT_PROFILE ? 'contribute' : 'read';
+    if (defaultGithubAccess !== null && this.repositories.length > 0) {
       return {
         mode: 'selected',
-        repos: this.repositories.map((repo) => ({ repo, preset: access })),
+        repos: this.repositories.map((repo) => ({
+          repo,
+          preset: defaultGithubAccess,
+        })),
       };
     }
     return emptyGithubPolicy();
   }
 
   agentFor(role: AgentRole): string {
-    return this.roster.roles[role];
+    return this.roster?.roles[role] ?? SEED_ROLES[role];
   }
 
   private requiredFor(id: string): string | undefined {
@@ -323,26 +536,33 @@ export class AgentRegistry {
     );
   }
 
-  private presetFor(id: string): string | null {
-    return Object.hasOwn(this.roster.entries, id)
-      ? (this.roster.entries[id]?.preset ?? null)
-      : null;
+  private capabilitiesFor(id: string): Capabilities | undefined {
+    const entries = this.roster?.entries;
+    return entries && Object.hasOwn(entries, id)
+      ? entries[id]?.capabilities
+      : undefined;
   }
 
-  loadRoster(roster: AgentRoster): void {
+  loadRoster(
+    roster: AgentRoster,
+    check?: (profiles: ReadonlyMap<string, Profile>) => void,
+  ): void {
     if (this.roster === roster) return;
-    const previous = this.roster;
+    const compiled = new Map(this.profiles);
+    this.compile(compiled, roster, this.roster);
+    check?.(compiled);
     this.roster = roster;
-    this.compile(roster, previous);
+    this.profiles.clear();
+    for (const [id, profile] of compiled) this.profiles.set(id, profile);
   }
 
   validate(id: string, value: AgentDefinition): string | null {
-    const base = this.presetFor(id);
+    const capabilities = this.capabilitiesFor(id);
     if (!AgentId.safeParse(id).success || id === 'custodian')
       return 'invalid agent ID';
     const email = agentEmail(id, this.identityDomain);
     if (
-      this.roster.retired.some(
+      this.roster?.retired.some(
         (previous) => agentEmail(previous, this.identityDomain) === email,
       )
     ) {
@@ -357,8 +577,11 @@ export class AgentRegistry {
     ) {
       return 'this identity is reserved or already in use';
     }
-    if (base && (value.repositories.length || value.setup)) {
-      return 'built-in agents use a Crew workspace template; use a custom agent for a different checkout or setup script';
+    if (
+      capabilities?.workspace === 'deployment' &&
+      (value.repositories.length || value.setup)
+    ) {
+      return 'this agent uses the deployment workspace; create an agent with a repository workspace for a different checkout or setup script';
     }
     if (value.defaultModel && !this.models.includes(value.defaultModel))
       return 'this model is not available';
@@ -369,10 +592,7 @@ export class AgentRegistry {
         return `this model is not available for ${role}`;
     }
     const tool = value.tools?.find(
-      (name) =>
-        !toolsFor((base ? PROFILES.get(base) : undefined) ?? CUSTOM).includes(
-          name,
-        ),
+      (name) => !toolsFor(capabilities ?? CUSTOM).includes(name),
     );
     if (tool) return `tool is not available to this agent: ${tool}`;
     const skill = value.skills?.find((name) => !this.skills.includes(name));
@@ -390,36 +610,47 @@ export class AgentRegistry {
         return `repository is outside Crew’s GitHub App allowlist: ${disallowed.repo}`;
       }
     }
-    if (!this.profiles.has(id) && this.profiles.size >= PROFILES.size + 24)
-      return 'at most 24 custom agents are allowed';
+    if (!this.profiles.has(id) && this.profiles.size >= 30)
+      return 'at most 30 agents are allowed';
     return null;
   }
 
-  private compile(roster: AgentRoster, previous?: AgentRoster): void {
+  private compile(
+    profiles: Map<string, Profile>,
+    roster: AgentRoster,
+    previous?: AgentRoster,
+  ): void {
     const retired = new Set(roster.retired);
-    for (const id of this.profiles.keys()) {
+    for (const id of profiles.keys()) {
       if (!Object.hasOwn(roster.entries, id) || retired.has(id))
-        this.profiles.delete(id);
+        profiles.delete(id);
     }
-    for (const [id, { preset, definition }] of Object.entries(roster.entries)) {
+    for (const [id, { capabilities, definition }] of Object.entries(
+      roster.entries,
+    )) {
       if (id === 'custodian' || retired.has(id)) continue;
       const prior =
         previous && Object.hasOwn(previous.entries, id)
           ? previous.entries[id]
           : undefined;
       if (
-        this.profiles.has(id) &&
-        prior?.preset === preset &&
+        profiles.has(id) &&
+        prior?.capabilities === capabilities &&
         prior.definition === definition
       )
         continue;
-      const base = preset ? PROFILES.get(preset) : undefined;
-      const template = base ?? CUSTOM;
+      const {
+        workspace: workspaceKind,
+        preamble,
+        overrides,
+        ...template
+      } = capabilities;
+      const deployment = workspaceKind === 'deployment';
       const enabled = new Set(definition.tools ?? toolsFor(template));
       const skills =
         definition.skills?.filter((name) => this.skills.includes(name)) ??
-        (base ? null : []);
-      const workspace = base
+        (deployment ? null : []);
+      const workspace = deployment
         ? undefined
         : {
             key: createHash('sha256')
@@ -436,9 +667,12 @@ export class AgentRegistry {
             setup: definition.setup,
             skills: skills ?? [],
           };
-      this.profiles.set(id, {
+      profiles.set(id, {
         ...template,
         id,
+        displayName: definition.displayName ?? undefined,
+        preamble: PREAMBLES[preamble],
+        overrides: OVERRIDES[overrides],
         tools: {
           base: template.tools.base.filter((name) => enabled.has(name)),
           mcp: template.tools.mcp.filter((name) => enabled.has(name)),
@@ -462,9 +696,9 @@ export class AgentRegistry {
         prompt: definition.prompt,
         skills,
         workspace,
-        githubPolicy: this.resolveGithubPolicy(preset, template, definition),
+        githubPolicy: this.resolveGithubPolicy(capabilities, definition),
         githubPolicyIsDefault:
-          Boolean(base) &&
+          deployment &&
           !definition.githubPolicy &&
           !definition.repositories.length,
         ...(definition.siteAccess ? { siteAccess: definition.siteAccess } : {}),
@@ -481,10 +715,10 @@ export class AgentRegistry {
         id,
         identityEmail: agentEmail(id, this.identityDomain),
         mode,
-        builtIn: this.presetFor(id) !== null,
+        workspace: this.capabilitiesFor(id)?.workspace ?? 'repositories',
         requiredFor: this.requiredFor(id),
-        definition: this.roster.entries[id]?.definition ?? EMPTY,
-        tools: toolsFor(PROFILES.get(this.presetFor(id) ?? '') ?? CUSTOM),
+        definition: this.roster?.entries[id]?.definition ?? EMPTY,
+        tools: toolsFor(this.capabilitiesFor(id) ?? CUSTOM),
       })),
       skills: this.skills,
       repositories: this.repositories,

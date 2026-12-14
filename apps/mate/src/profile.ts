@@ -12,12 +12,7 @@ import { ConfigError } from './config.ts';
 import { DISCORD_TONE } from './discord-call.ts';
 import { type Log, plain } from './log.ts';
 import { profileModel } from './model.ts';
-import {
-  effectiveGrants,
-  PROFILES,
-  type Profile,
-  turnTimeoutMs,
-} from './profiles.ts';
+import { effectiveGrants, type Profile, turnTimeoutMs } from './profiles.ts';
 import { KTHX_SITE_GUIDANCE } from './site-tools.ts';
 import {
   formatSkillsForSystemPrompt,
@@ -131,7 +126,7 @@ export function brainProfiles(
   setup: ModelSetup,
   prompts: ProfilePrompts,
   processMs: number,
-  profiles: ReadonlyMap<string, Profile> = PROFILES,
+  profiles: ReadonlyMap<string, Profile>,
   chatModel?: string | null,
   chatAgents: readonly string[] = ['operator', 'default'],
 ): ReadonlyMap<string, BrainProfile> {
