@@ -1,14 +1,10 @@
 import {
   Activity,
-  AlarmClockOff,
-  BellRing,
   Brain,
   Check,
-  ChevronDown,
   CircleAlert,
   Copy,
   ExternalLink,
-  Hourglass,
   PanelRightOpen,
   Server,
   Sparkles,
@@ -55,7 +51,6 @@ import {
   ItemDescription,
   ItemTitle,
 } from '../../ui/item.tsx';
-import { Timestamp } from '../../ui/timestamp.tsx';
 import {
   Trace,
   TraceCollapsible,
@@ -75,7 +70,6 @@ import {
   lifecycleSection,
   toolStatus,
   turnActivity,
-  wakeCopy,
 } from './lib/activity.ts';
 import type { LiveTurn, ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
@@ -84,6 +78,7 @@ import {
   IdleCheckpoint,
   ModelByline,
   SandboxCheckpoint,
+  WakeCheckpoint,
   type Worker,
 } from './turn-header.tsx';
 
@@ -709,55 +704,8 @@ function NoticeRow({ message }: { readonly message: Message }) {
   const idle = idleCheckpoint(message.text);
   if (idle) return <IdleCheckpoint {...idle} at={message.createdAt} />;
   const section = lifecycleSection(message.text);
-  if (section === 'Wake timer') {
-    const { summary, detail } = wakeCopy(message.text);
-    const started =
-      summary.startsWith('Follow-up started') ||
-      summary === 'Scheduled follow-up started';
-    const cancelled = summary === 'Wake cancelled';
-    const Icon = cancelled ? AlarmClockOff : started ? BellRing : Hourglass;
-    const label = (
-      <span className="inline-flex max-w-full items-center gap-2 px-2 py-1">
-        <span
-          className={cn(
-            'grid size-6 shrink-0 place-items-center rounded-full',
-            cancelled ? 'bg-secondary' : 'bg-primary/10 text-primary',
-          )}
-        >
-          <Icon aria-hidden="true" className="size-3.5" />
-        </span>
-        <span className="min-w-0 text-left font-medium text-foreground [overflow-wrap:anywhere]">
-          {summary}
-        </span>
-        <Timestamp
-          at={message.createdAt}
-          className="shrink-0 font-mono text-[11px]"
-        />
-        {detail && (
-          <ChevronDown
-            aria-hidden="true"
-            className="size-3.5 shrink-0 motion-safe:transition-transform group-open/wake:rotate-180"
-          />
-        )}
-      </span>
-    );
-    return (
-      <Checkpoint>
-        {detail ? (
-          <details className="group/wake min-w-0 rounded-2xl border border-transparent open:border-primary/20 open:bg-primary/5">
-            <summary className="flex cursor-pointer justify-center rounded-2xl hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-              {label}
-            </summary>
-            <p className="mx-3 border-t border-primary/15 py-2 text-left leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]">
-              {detail}
-            </p>
-          </details>
-        ) : (
-          label
-        )}
-      </Checkpoint>
-    );
-  }
+  if (section === 'Wake timer')
+    return <WakeCheckpoint text={message.text} at={message.createdAt} />;
   if (section)
     return (
       <section aria-label={section} className="w-full">
