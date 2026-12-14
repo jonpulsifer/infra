@@ -1042,6 +1042,34 @@ test('shows sandbox and session timeouts with a timestamp and no invented histor
   expect(legacy).not.toContain('closed for now');
 });
 
+test('a retained sandbox ID only shows an attachment when active', () => {
+  const release = asMessage({
+    id: 'n',
+    role: 'notice',
+    text: '💤 Sandbox released after 30 min idle',
+  });
+  if (!release) throw new Error('Expected a notice');
+  const render = (sandboxState: 'suspended' | 'active' | 'snapshotted') =>
+    renderToStaticMarkup(
+      <MessageList
+        threadId="one"
+        emptyLabel=""
+        view={{
+          ...emptyView(),
+          sandbox: 'crew-old',
+          sandboxState,
+          messages: [release],
+        }}
+      />,
+    );
+  for (const state of ['suspended', 'snapshotted'] as const) {
+    expect(render(state)).toContain('Sandbox released');
+    expect(render(state)).not.toContain('Sandbox attached');
+  }
+  expect(render('active')).toContain('Sandbox attached');
+  expect(render('active')).not.toContain('Sandbox released');
+});
+
 test('only the newest saved sandbox checkpoint offers the current worker', () => {
   const saved = asMessage({
     id: '1',
