@@ -46,6 +46,7 @@ export const PLAYOUT_SLACK_MS = 300;
 export const IDLE_CHECK_MS = 15_000;
 const BYTES_PER_MS = (TTS_OUTPUT_RATE * 2) / 1_000;
 const REALTIME_HISTORY_CAP = 20;
+const DEVICE_CALL_MAX_SECS = 300;
 
 export type CallMode = 'talk' | 'listen';
 
@@ -217,6 +218,7 @@ export class WebCall {
   private pendingVoiceSwitch: VoiceOption | null = null;
   private realtimeHistory: RealtimeHistoryItem[] = [];
   private cachedPrefs: string | null = null;
+  private deviceReady = false;
   readonly counts: WebCallCounts = {
     framesIn: 0,
     framesOut: 0,
@@ -330,7 +332,7 @@ export class WebCall {
       person: person.id,
       realtime: this.realtime !== null,
     });
-    this.sendJson({ type: 'ready', thread });
+    if (!this.options.device) this.sendJson({ type: 'ready', thread });
     if (this.activeVoice) {
       this.sendJson({
         type: 'voice',
@@ -347,7 +349,12 @@ export class WebCall {
   }
 
   audio(data: Uint8Array): void {
-    if (this.ended) return;
+    if (
+      this.ended ||
+      (this.options.device &&
+        (!this.deviceReady || data.length !== FRAME_BYTES))
+    )
+      return;
     let bytes = Buffer.concat([this.partial, Buffer.from(data)]);
     while (bytes.length >= FRAME_BYTES) {
       this.counts.framesIn += 1;
@@ -373,6 +380,7 @@ export class WebCall {
         this.end('hangup');
         return;
       }
+      if (this.options.device) return;
       const target = findVoiceById(
         this.options.config.voices,
         parsed.data.voice,
@@ -470,6 +478,9 @@ export class WebCall {
     prefs: string | null = this.cachedPrefs,
   ): string {
     const { person, clock, work } = this.options;
+    if (this.options.device) {
+      return 'You are Mate on a button-operated speaker. Keep replies brief and conversational. You have no tools or access to the owner’s account or history.';
+    }
     const base = webVoicePrompt(person.name, true, {
       nowMs: clock.now(),
       memory: work?.memory?.() ?? null,
@@ -504,7 +515,9 @@ export class WebCall {
       instructions: this.buildRealtimeInstructions(),
       tools: realtimeToolDefs(this.activeTools),
       history,
-      maxDurationSecs: config.realtime!.maxDurationSecs,
+      maxDurationSecs: options.device
+        ? Math.min(config.realtime!.maxDurationSecs, DEVICE_CALL_MAX_SECS)
+        : config.realtime!.maxDurationSecs,
       readKey,
       connect,
       playback: this.playback,
@@ -515,6 +528,12 @@ export class WebCall {
       ...(timers?.setTicker ? { setTicker: timers.setTicker } : {}),
       ...(timers?.clearTicker ? { clearTicker: timers.clearTicker } : {}),
       now: () => clock.now(),
+      onReady: () => {
+        if (options.device && !this.ended && this.realtime === session) {
+          this.deviceReady = true;
+          this.sendJson({ type: 'ready', thread: options.thread });
+        }
+      },
       onBargeIn: () => {
         if (this.ended || this.realtime !== session) return;
         this.lastActivity = clock.now();
@@ -696,6 +715,7 @@ export class WebCall {
   }
 
   private tools(lastHeard: () => string, realtime = false): VoiceTool[] {
+    if (this.options.device) return [];
     const { work, person, config } = this.options;
     const defaultVoiceId = person.voiceId ?? config.voiceId;
     const switchVoice = (target: VoiceOption) =>
@@ -802,6 +822,7 @@ export interface CallRequest {
   person: TalkPerson;
   thread: string;
   mode?: CallMode;
+  device?: boolean;
   history?: readonly Turn[];
   instructions?: PersonalInstructions;
   voice?: string | null;
@@ -996,6 +1017,7 @@ export interface TalkSocketData {
   person: TalkPerson;
   thread: string;
   mode: CallMode;
+  device?: boolean;
   history: readonly Turn[];
   call: WebCall | null;
   leaveListener?: (() => void) | null;
@@ -1026,6 +1048,7 @@ export interface TalkDeps {
 export interface TalkHandlers {
   readonly calls: WebCalls | null;
   available(): boolean;
+  deviceAvailable(): boolean;
   readonly websocket: Bun.WebSocketHandler<TalkSocketData> &
     Required<Pick<Bun.WebSocketHandler<TalkSocketData>, 'message'>>;
   upgrade(
@@ -1036,6 +1059,7 @@ export interface TalkHandlers {
     voice?: string | null,
     history?: readonly Turn[],
     mode?: CallMode,
+    device?: boolean,
   ): Response | undefined;
 }
 
@@ -1057,6 +1081,7 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
   return {
     calls,
     available,
+    deviceAvailable: () => !!config?.realtime && available(),
     upgrade(
       request,
       server,
@@ -1065,6 +1090,7 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
       voice = null,
       history = [],
       mode = 'talk',
+      device = false,
     ) {
       if (!available()) {
         return Response.json(
@@ -1077,6 +1103,7 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
         person,
         thread,
         mode,
+        ...(device ? { device } : {}),
         voice,
         history,
         call: null,
@@ -1096,7 +1123,7 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
           ws.close(1011, 'off');
           return;
         }
-        const { person, thread, mode, voice, history } = ws.data;
+        const { person, thread, mode, voice, history, device } = ws.data;
         if (mode === 'listen') {
           ws.data.leaveListener = calls.joinListener(thread, person, {
             send: (data) => {
@@ -1112,16 +1139,20 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
           mode,
           voice,
           history,
-          ...(deps.instructions ? { instructions: deps.instructions } : {}),
+          ...(device ? { device } : {}),
+          ...(!device && deps.instructions
+            ? { instructions: deps.instructions }
+            : {}),
           socket: {
             send: (data) => {
               ws.send(data);
             },
             close: (code, reason) => ws.close(code, reason),
           },
-          work: deps.work(person, thread),
-          transcript: (role, text) =>
-            deps.transcript(person, thread, role, text),
+          work: device ? null : deps.work(person, thread),
+          transcript: (role, text) => {
+            if (!device) deps.transcript(person, thread, role, text);
+          },
         });
       },
       message(ws, data) {

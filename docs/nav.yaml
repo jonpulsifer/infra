@@ -135,6 +135,7 @@ sections:
       - group: Hosts
         items:
           - runbooks/deploy-a-nixos-host.md
+          - runbooks/connect-mate-to-speechpi2.md
           - runbooks/install-talos-on-a-node.md
           - runbooks/prepare-a-machine.md
           - runbooks/provision-a-node.md

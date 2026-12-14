@@ -1,0 +1,45 @@
+---
+title: Connect Mate to speechpi2
+description: Provision the voice-only Mate client for a Raspberry Pi with an AIY Voice HAT.
+---
+
+Use this runbook to make the button on [speechpi2](../hosts/speechpi2.md) start and end a Mate call. Mate sends live audio to ElevenLabs Realtime. The device call has no tools, account history, or transcript in Mate.
+
+> [!WARNING]
+> This procedure changes the running Pi by hand because its SD card is outside GitOps. The microphone opens only after a button press and a successful voice connection. Let people near the Pi know when you test it.
+
+## Before you start
+
+- Verify key-only SSH and disable the factory password before provisioning the device credential.
+- Use a supported Raspberry Pi OS for unattended use. Keep the original SD card for rollback.
+- Make sure the AIY SDK, `python3-aiohttp`, `parec`, and `pacat` are available on the Pi. Confirm that PulseAudio lists the Voice HAT input and output.
+- Make sure Mate and the kthx proxy run images with the device call route. Mate also needs its ElevenLabs Realtime configuration.
+
+## Provision the client
+
+1. Generate a base64url token from 32 random bytes. Store it in the `homelab` vault. Do not use the ElevenLabs key as the token.
+2. Put the token in the `token` field of the `mate-device-voice` SOPS Secret in the `mate` namespace. Add the file to the mate overlay and merge it as [Manage SOPS secrets](manage-sops-secrets.md) describes.
+3. Install `apps/speechpi2/mate_call.py` as `/usr/local/libexec/mate-voice-pi`. Install `apps/speechpi2/mate-voice.service` under `/etc/systemd/system/`.
+4. Write the same token to `/var/lib/mate-voice-pi/token` with mode `0400` and owner `pi`. Pass it over SSH on stdin; do not put it in shell arguments.
+5. Run `sudo systemctl daemon-reload`, then `sudo systemctl start mate-voice.service`.
+
+   Result: `systemctl is-active mate-voice.service` returns `active`. The unit conflicts with `speech.service`, so the two programs cannot control the button together.
+
+6. Press the button. Wait for its light, then speak. Press again to end the call. When Mate speaks, the client mutes the mic to avoid feedback.
+
+   Result: The light turns on after ElevenLabs is ready. It turns off when the call ends. No audio files are written on the Pi.
+
+7. If the button, mic, speaker and hangup all work, enable `mate-voice.service` for boot and disable `speech.service`.
+
+## If something goes wrong
+
+| Symptom | Cause | Action |
+| --- | --- | --- |
+| The light stays off | Mate refuses the token, or the voice session does not start | Read `journalctl -u mate-voice.service`. Make sure the device Secret and ElevenLabs Realtime are available. |
+| The light works but the audio is silent | The PulseAudio device names differ on the image | Read `pactl list short sources` and `pactl list short sinks`. Set `PULSE_SOURCE` and `PULSE_SINK` in a systemd drop-in. |
+| You need the soundboard again | Mate client fails on the Pi | Disable and stop `mate-voice.service`. Enable and start `speech.service`. Revoke the token if the device retires. |
+
+## Related
+
+- [Crew](../apps/mate.md)
+- [Manage SOPS secrets](manage-sops-secrets.md)

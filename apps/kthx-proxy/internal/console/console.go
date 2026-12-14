@@ -159,6 +159,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	requestPath := req.URL.Path
 	switch {
+	case requestPath == "/talk/device" && h.isControlHost(req.Host):
+		if h.mateProxy == nil {
+			writeJSONError(w, http.StatusServiceUnavailable, "mate upstream not configured")
+			return
+		}
+		if req.Method != http.MethodGet || !strings.EqualFold(req.Header.Get("Upgrade"), "websocket") {
+			writeJSONError(w, http.StatusUpgradeRequired, "a device call needs a WebSocket upgrade")
+			return
+		}
+		req.URL.RawPath = ""
+		req.URL.RawQuery = ""
+		req.Header.Del("Cookie")
+		h.mateProxy.ServeHTTP(w, req)
+		return
+
 	case requestPath == "/talk" || requestPath == "/api/mate" || strings.HasPrefix(requestPath, "/api/mate/"):
 		if h.mateProxy == nil {
 			writeJSONError(w, http.StatusServiceUnavailable, "mate upstream not configured")

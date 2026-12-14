@@ -1,0 +1,15 @@
+[Unit]
+Description=Mate voice button on the AIY Voice HAT
+After=network-online.target sound.target aiy_io_permission.service
+Wants=network-online.target aiy_io_permission.service
+Conflicts=speech.service
+
+[Service]
+User=pi
+Environment=PYTHONPATH=/opt/aiy/projects-python/src
+ExecStart=/usr/bin/python3 /usr/local/libexec/mate-voice-pi --url wss://kthx.lolwtf.ca/talk/device --token-file /var/lib/mate-voice-pi/token
+Restart=on-failure
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
