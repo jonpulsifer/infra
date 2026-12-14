@@ -1,8 +1,10 @@
 import { REALTIME_MODELS } from '@repo/mate-voice-speech';
+import type { z } from 'zod';
 import {
   type AgentCatalogue,
   type AgentDefinition,
   type AgentRegistry,
+  AgentDefinitionSchema,
   agentEntry,
 } from './agents.ts';
 import {
@@ -159,6 +161,19 @@ export interface AdminOverview {
   };
 }
 
+// Only conversational defaults are editable through the agent-facing surface.
+// The full AgentDefinitionSchema remains exclusive to the human web admin API.
+export const ScopedAgentSettingsSchema = AgentDefinitionSchema.pick({
+  displayName: true,
+  defaultModel: true,
+  delegationFlow: true,
+  disabledSubagentRoles: true,
+  specialists: true,
+  subagentDefaults: true,
+  prompt: true,
+}).partial();
+export type ScopedAgentSettings = z.infer<typeof ScopedAgentSettingsSchema>;
+
 export interface AgentRemoval {
   readonly owner: string;
   readonly sites: readonly string[];
@@ -173,6 +188,11 @@ export interface AdminControl {
   canManageAgents?(person: PersonEntry): boolean;
   agents?(): AgentCatalogue;
   saveAgent?(id: string, definition: AgentDefinition): Promise<AgentCatalogue>;
+  saveScopedAgent?(
+    person: PersonEntry,
+    id: string,
+    input: ScopedAgentSettings,
+  ): Promise<AgentCatalogue>;
   inspectAgentRemoval?(id: string, person: PersonEntry): Promise<AgentRemoval>;
   reassignAgentSite?(
     id: string,
@@ -631,6 +651,70 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 registry.loadRoster(saved);
                 return registry.catalogue();
               });
+            });
+            agentWrites = write.catch(() => {});
+            return write;
+          },
+          saveScopedAgent(person: PersonEntry, id: string, input: ScopedAgentSettings) {
+            if (!canManageAgents(person))
+              throw new AdminError(403, 'Operator admin required.');
+            const write = agentWrites.then(async () => {
+              const roster = rosterForWrite();
+              // The template is intentionally less capable than the ordinary
+              // custom-agent template. Neither the caller nor stored input can
+              // choose capabilities or change an existing privileged entry.
+              const custom = agentEntry({
+                prompt: '', tools: ['read'], skills: [], repositories: [], setup: '',
+              });
+              const capabilities = {
+                ...custom.capabilities,
+                tools: {
+                  ...custom.capabilities.tools,
+                  mcp: [],
+                  subagents: 'readonly' as const,
+                  worktree: false,
+                },
+                grants: {
+                  kube: null, github: false, ssh: false, talos: false,
+                  kthxSites: false, switchboard: false, vault: false,
+                },
+              };
+              if (id === roster.roles.operator || Object.values(roster.roles).includes(id))
+                throw new AdminError(403, 'Built-in agents cannot be edited here.');
+              const existing = Object.hasOwn(roster.entries, id) ? roster.entries[id] : undefined;
+              if (existing && JSON.stringify(existing.capabilities) !== JSON.stringify(capabilities))
+                throw new AdminError(403, 'This agent is not managed by the safe template.');
+              if (existing && (existing.definition.setup || existing.definition.repositories.length ||
+                existing.definition.githubPolicy || existing.definition.siteAccess || existing.definition.enginePolicy ||
+                existing.definition.tools?.some((tool) => tool !== 'read') ||
+                existing.definition.skills?.length))
+                throw new AdminError(403, 'This agent has privileged settings.');
+              const parsed = ScopedAgentSettingsSchema.safeParse(input);
+              if (!parsed.success) throw new AdminError(400, 'Invalid scoped agent settings.');
+              const definition: AgentDefinition = {
+                prompt: '', tools: ['read'], skills: [], repositories: [], setup: '',
+                ...(existing ? {
+                  displayName: existing.definition.displayName,
+                  defaultModel: existing.definition.defaultModel,
+                  delegationFlow: existing.definition.delegationFlow,
+                  disabledSubagentRoles: existing.definition.disabledSubagentRoles,
+                  specialists: existing.definition.specialists,
+                  subagentDefaults: existing.definition.subagentDefaults,
+                  prompt: existing.definition.prompt,
+                } : {}),
+                ...parsed.data,
+              };
+              const checked = AgentDefinitionSchema.safeParse(definition);
+              if (!checked.success) throw new AdminError(400, 'Invalid agent defaults.');
+              const error = registry.validate(id, checked.data);
+              if (error) throw new AdminError(400, error);
+              const saved = {
+                ...roster,
+                entries: { ...roster.entries, [id]: { capabilities, definition: checked.data } },
+              };
+              await deps.settings.set('agentRoster', saved);
+              registry.loadRoster(saved);
+              return registry.catalogue();
             });
             agentWrites = write.catch(() => {});
             return write;
