@@ -5,8 +5,13 @@ import type {
   PresenceState,
   SandboxState,
   SnapshotEvent,
+  SubagentHandoff,
+  SubagentIsolation,
+  SubagentStatus,
+  SubagentSummary,
   ThreadSnapshot,
   ToolCall,
+  ToolCallSubagentSummary,
 } from './types.ts';
 
 export const EVENT_TYPES = [
@@ -15,6 +20,7 @@ export const EVENT_TYPES = [
   'live',
   'tool',
   'step',
+  'subagent',
   'final',
   'notice',
   'reset',
@@ -38,6 +44,7 @@ export type ThreadEvent =
   | { type: 'live'; text: string; status: string | null }
   | { type: 'tool'; tool: ToolCall }
   | { type: 'step'; text: string }
+  | { type: 'subagent'; subagent: SubagentSummary }
   | { type: 'final'; message: Message }
   | { type: 'notice'; text: string | null }
   | { type: 'reset' }
@@ -205,8 +212,21 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
     case 'artifact':
     case 'snapshot':
     case 'presence':
+    case 'subagent':
       return view;
   }
+}
+
+export function upsertSubagent(
+  current: readonly SubagentSummary[],
+  incoming: SubagentSummary,
+): SubagentSummary[] {
+  const index = current.findIndex((item) => item.id === incoming.id);
+  const next =
+    index === -1
+      ? [...current, incoming]
+      : current.map((item, i) => (i === index ? incoming : item));
+  return [...next].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
 export function loaded(
@@ -235,6 +255,115 @@ const record = (value: unknown): Record<string, unknown> | null =>
 const text = (value: unknown): string =>
   typeof value === 'string' ? value : '';
 
+const subagentStatusOf = (value: unknown): SubagentStatus =>
+  value === 'idle' ||
+  value === 'done' ||
+  value === 'failed' ||
+  value === 'aborted'
+    ? value
+    : 'running';
+
+const isolationOf = (value: unknown): SubagentIsolation =>
+  value === 'worktree' || value === 'ephemeral-sandbox' ? value : 'shared';
+
+const stringList = (value: unknown): string[] | undefined =>
+  Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string')
+    : undefined;
+
+function asToolSubagent(value: unknown): ToolCallSubagentSummary | undefined {
+  const v = record(value);
+  if (!v || typeof v.id !== 'string' || typeof v.role !== 'string') {
+    return undefined;
+  }
+  return {
+    id: v.id,
+    role: v.role,
+    ...(typeof v.agent === 'string' ? { agent: v.agent } : {}),
+    ...(typeof v.model === 'string' ? { model: v.model } : {}),
+    ...(v.isolation === 'shared' ||
+    v.isolation === 'worktree' ||
+    v.isolation === 'ephemeral-sandbox'
+      ? { isolation: v.isolation }
+      : {}),
+    status: subagentStatusOf(v.status),
+    ...(v.branch === null || typeof v.branch === 'string'
+      ? { branch: v.branch }
+      : {}),
+    ...(v.currentTool === null || typeof v.currentTool === 'string'
+      ? { currentTool: v.currentTool }
+      : {}),
+    ...(typeof v.toolCount === 'number' ? { toolCount: v.toolCount } : {}),
+    ...(typeof v.turns === 'number' ? { turns: v.turns } : {}),
+    ...(typeof v.costUsd === 'number' ? { costUsd: v.costUsd } : {}),
+    ...(v.summary === null || typeof v.summary === 'string'
+      ? { summary: v.summary }
+      : {}),
+  };
+}
+
+function asSubagentHandoff(value: unknown): SubagentHandoff | null {
+  const v = record(value);
+  if (!v || typeof v.summary !== 'string') return null;
+  const status =
+    v.status === 'partial' || v.status === 'blocked' || v.status === 'failed'
+      ? v.status
+      : 'complete';
+  const findings = stringList(v.findings);
+  const filesChanged = stringList(v.filesChanged);
+  const verification = stringList(v.verification);
+  const nextSteps = stringList(v.nextSteps);
+  const artifacts = stringList(v.artifacts);
+  return {
+    summary: v.summary,
+    status,
+    ...(findings ? { findings } : {}),
+    ...(filesChanged ? { filesChanged } : {}),
+    ...(verification ? { verification } : {}),
+    ...(nextSteps ? { nextSteps } : {}),
+    ...(artifacts ? { artifacts } : {}),
+    source: v.source === 'text-fallback' ? 'text-fallback' : 'structured',
+  };
+}
+
+export function asSubagent(value: unknown): SubagentSummary | null {
+  const v = record(value);
+  if (!v || typeof v.id !== 'string' || typeof v.role !== 'string') return null;
+  return {
+    id: v.id,
+    parentId: typeof v.parentId === 'string' ? v.parentId : null,
+    role: v.role,
+    ...(typeof v.agent === 'string' ? { agent: v.agent } : {}),
+    title: text(v.title) || v.role,
+    model: text(v.model),
+    isolation: isolationOf(v.isolation),
+    mode: v.mode === 'background' ? 'background' : 'foreground',
+    status: subagentStatusOf(v.status),
+    ...(v.branch === null || typeof v.branch === 'string'
+      ? { branch: v.branch }
+      : {}),
+    ...(v.worktreePath === null || typeof v.worktreePath === 'string'
+      ? { worktreePath: v.worktreePath }
+      : {}),
+    ...(v.currentTool === null || typeof v.currentTool === 'string'
+      ? { currentTool: v.currentTool }
+      : {}),
+    ...(typeof v.liveText === 'string' ? { liveText: v.liveText } : {}),
+    toolCount: typeof v.toolCount === 'number' ? v.toolCount : 0,
+    turns: typeof v.turns === 'number' ? v.turns : 0,
+    costUsd: typeof v.costUsd === 'number' ? v.costUsd : 0,
+    createdAt: text(v.createdAt),
+    updatedAt: text(v.updatedAt),
+    ...(v.finishedAt === null || typeof v.finishedAt === 'string'
+      ? { finishedAt: v.finishedAt }
+      : {}),
+    handoff: asSubagentHandoff(v.handoff),
+    ...(v.error === null || typeof v.error === 'string'
+      ? { error: v.error }
+      : {}),
+  };
+}
+
 function asTool(value: unknown): ToolCall | null {
   const v = record(value);
   if (!v || typeof v.id !== 'string') return null;
@@ -242,6 +371,7 @@ function asTool(value: unknown): ToolCall | null {
     v.state === 'complete' || v.state === 'error' ? v.state : 'in_progress';
   const diagnostic = state === 'error' ? text(v.diagnostic).trim() : '';
   const { failure, afterSteps } = v;
+  const subagent = asToolSubagent(v.subagent);
   return {
     id: v.id,
     title: text(v.title) || 'tool',
@@ -254,6 +384,8 @@ function asTool(value: unknown): ToolCall | null {
     ...(typeof afterSteps === 'number' &&
       Number.isSafeInteger(afterSteps) &&
       afterSteps >= 0 && { afterSteps }),
+    ...(typeof v.subagentId === 'string' ? { subagentId: v.subagentId } : {}),
+    ...(subagent ? { subagent } : {}),
   };
 }
 
@@ -339,6 +471,10 @@ export function parseEvent(type: string, data: string): ThreadEvent | null {
     }
     case 'step':
       return { type, text: text(v.text) };
+    case 'subagent': {
+      const subagent = asSubagent(body);
+      return subagent ? { type: 'subagent', subagent } : null;
+    }
     case 'notice':
       return { type, text: typeof v.text === 'string' ? v.text : null };
     case 'artifact': {

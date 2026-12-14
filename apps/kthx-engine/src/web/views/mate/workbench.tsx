@@ -1,4 +1,5 @@
 import {
+  Bot,
   ExternalLink,
   Globe,
   History,
@@ -44,6 +45,7 @@ export {
 const WORKBENCH_TABS = [
   { id: 'context', label: 'Context', icon: NotebookTabs },
   { id: 'timeline', label: 'Timeline', icon: History },
+  { id: 'subagents', label: 'Subagents', icon: Bot },
   { id: 'preview', label: 'Preview', icon: PanelsTopLeft },
   { id: 'site', label: 'Site', icon: Settings2 },
   ...INSPECTOR_TABS,
@@ -99,6 +101,9 @@ export function ArtifactWorkbench({
   onSelectTab,
   context,
   timeline,
+  subagentsNode,
+  subagentCount = 0,
+  runningSubagentCount = 0,
   threadId,
   me,
   onUpdateArtifact,
@@ -113,6 +118,9 @@ export function ArtifactWorkbench({
   readonly onSelectTab: (tab: WorkbenchTab) => void;
   readonly context: ReactNode;
   readonly timeline: ReactNode;
+  readonly subagentsNode?: ReactNode;
+  readonly subagentCount?: number;
+  readonly runningSubagentCount?: number;
   readonly threadId: string;
   readonly me: Me;
   readonly onUpdateArtifact: (artifact: Artifact) => void;
@@ -224,7 +232,11 @@ export function ArtifactWorkbench({
           className="min-w-0 flex-wrap justify-start bg-transparent p-0"
         >
           {WORKBENCH_TABS.filter(
-            ({ id }) => active || id === 'context' || id === 'timeline',
+            ({ id }) =>
+              Boolean(active) ||
+              id === 'context' ||
+              id === 'timeline' ||
+              (id === 'subagents' && subagentCount > 0),
           ).map(({ id, label, icon: Icon }) => (
             <TabsTrigger
               key={id}
@@ -240,6 +252,9 @@ export function ArtifactWorkbench({
               >
                 {label}
               </span>
+              {id === 'subagents' &&
+                subagentCount > 0 &&
+                ` (${runningSubagentCount > 0 ? `${runningSubagentCount} running` : subagentCount})`}
               {id === 'console' &&
                 consoleErrors.length > 0 &&
                 ` (${consoleErrors.length})`}
@@ -368,6 +383,15 @@ export function ArtifactWorkbench({
       >
         {timeline}
       </WorkbenchPanel>
+      {subagentCount > 0 && (
+        <WorkbenchPanel
+          tab={tab}
+          value="subagents"
+          className="min-h-0 overflow-y-auto overscroll-contain"
+        >
+          {subagentsNode}
+        </WorkbenchPanel>
+      )}
       {active && meta && (
         <WorkbenchPanel
           tab={tab}

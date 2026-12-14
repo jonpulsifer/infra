@@ -24,6 +24,8 @@ import type {
   SiteGrantRole,
   SiteUploadItem,
   SpaceId,
+  SubagentDetail,
+  SubagentSummary,
   Thread,
   ThreadMember,
   ThreadMemberRole,
@@ -347,6 +349,34 @@ export const api = {
         `/api/mate/threads/${encodeURIComponent(thread)}/artifacts`,
       )
     ).artifacts ?? [],
+
+  subagents: async (thread: string): Promise<SubagentSummary[]> =>
+    (
+      await call<{ subagents?: SubagentSummary[] }>(
+        `/api/mate/threads/${encodeURIComponent(thread)}/subagents`,
+      )
+    ).subagents ?? [],
+
+  subagentDetail: (thread: string, subagentId: string) =>
+    call<SubagentDetail>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/subagents/${encodeURIComponent(subagentId)}`,
+    ),
+
+  stopSubagent: (thread: string, subagentId: string) =>
+    call<{ stopped: boolean }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/subagents/${encodeURIComponent(subagentId)}/stop`,
+      { method: 'POST' },
+    ),
+
+  messageSubagent: (
+    thread: string,
+    subagentId: string,
+    body: { text: string; steer?: boolean },
+  ) =>
+    call<{ sent: boolean }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/subagents/${encodeURIComponent(subagentId)}/message`,
+      { method: 'POST', body },
+    ),
 
   pinnedArtifacts: async (): Promise<Artifact[]> =>
     (await call<{ artifacts?: Artifact[] }>('/api/mate/artifacts/pinned'))

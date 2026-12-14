@@ -1,7 +1,20 @@
 import type { ToolCall } from './types.ts';
 
 function action(tool: ToolCall): string {
+  if (tool.subagent) {
+    return `Subagent: ${tool.subagent.role}${tool.subagent.agent ? ` (${tool.subagent.agent})` : ''}`;
+  }
   if (tool.title === 'wake') return 'Request a follow-up';
+  if (tool.title.startsWith('handoff:') || tool.title === 'handoff') {
+    return 'Context handoff';
+  }
+  if (tool.title.startsWith('worktree ')) return 'Manage worktree';
+  if (
+    tool.title.startsWith('subagent ') ||
+    tool.title.startsWith('subagent_')
+  ) {
+    return 'Delegate subagent';
+  }
   const command = tool.title
     .replace(/^\$\s*(?:cd \/workspace\s*&&\s*)?/, '')
     .replace(/^sleep\s+[\d.]+\s*&&\s*/, '');
@@ -122,6 +135,9 @@ const active = new Map([
   ['Push changes', 'Pushing changes'],
   ['Merge a pull request', 'Merging a pull request'],
   ['Roll out changes', 'Rolling out changes'],
+  ['Delegate subagent', 'Running subagent'],
+  ['Manage worktree', 'Managing worktree'],
+  ['Context handoff', 'Handing off context'],
 ]);
 
 export function activityTitle(entries: ActivityEntry[], live: boolean) {

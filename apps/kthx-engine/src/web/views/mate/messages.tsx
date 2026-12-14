@@ -126,21 +126,84 @@ function TurnProgress({ status, text, steps, tools }: LiveTurn) {
   );
 }
 
+function SubagentTraceCard({
+  call,
+  onInspectSubagent,
+}: {
+  readonly call: ToolCall;
+  readonly onInspectSubagent?: (subagentId: string) => void;
+}) {
+  const sub = call.subagent;
+  if (!sub) return null;
+  const tone =
+    sub.status === 'done' || sub.status === 'idle'
+      ? 'success'
+      : sub.status === 'failed'
+        ? 'destructive'
+        : sub.status === 'aborted'
+          ? 'warning'
+          : 'accent';
+  return (
+    <div className="rounded-md border border-border bg-card/70 px-2.5 py-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge tone={tone}>{sub.status}</Badge>
+          {sub.model && <Badge tone="idle">{sub.model}</Badge>}
+          {sub.branch && <Badge tone="idle">{sub.branch}</Badge>}
+          {sub.isolation === 'ephemeral-sandbox' && (
+            <Badge tone="idle">ephemeral</Badge>
+          )}
+        </div>
+        {onInspectSubagent && (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() => onInspectSubagent(sub.id)}
+          >
+            Inspect
+          </Button>
+        )}
+      </div>
+      {sub.status === 'running' && sub.currentTool && (
+        <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+          {sub.currentTool}
+        </p>
+      )}
+      {sub.summary && (
+        <p className="mt-1 whitespace-pre-wrap text-foreground">
+          {sub.summary}
+        </p>
+      )}
+      <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+        turns {sub.turns ?? 0} · tools {sub.toolCount ?? 0}
+        {typeof sub.costUsd === 'number' ? ` · $${sub.costUsd.toFixed(4)}` : ''}
+      </p>
+    </div>
+  );
+}
+
 function ToolActivity({
   action,
   calls,
   live,
+  onInspectSubagent,
 }: {
   readonly action: string;
   readonly calls: readonly ToolCall[];
   readonly live: boolean;
+  readonly onInspectSubagent?: (subagentId: string) => void;
 }) {
   const first = calls[0];
   if (!first) return null;
   const status = toolStatus(first, live);
   const grouped = calls.length > 1;
   const summary = status === 'Done' && completedAction(action, calls.length);
-  const hasDetails = grouped || first.title !== action || first.diagnostic;
+  const hasDetails =
+    grouped ||
+    first.title !== action ||
+    Boolean(first.diagnostic) ||
+    calls.some((call) => Boolean(call.subagent));
   const line = (
     <TraceLine
       status={
@@ -179,7 +242,12 @@ function ToolActivity({
       <TraceCollapsibleContent className="flex flex-col gap-1.5">
         {calls.map((call) => (
           <div key={call.id} className="flex min-w-0 flex-col gap-1">
-            {call.title.startsWith('$ ') ? (
+            {call.subagent ? (
+              <SubagentTraceCard
+                call={call}
+                onInspectSubagent={onInspectSubagent}
+              />
+            ) : call.title.startsWith('$ ') ? (
               <CodeBlock size="sm">
                 <CodeBlockContent wrap>{call.title}</CodeBlockContent>
               </CodeBlock>
@@ -204,10 +272,12 @@ function AgentActivity({
   entries,
   tools,
   live,
+  onInspectSubagent,
 }: {
   readonly entries: ReturnType<typeof turnActivity>['entries'];
   readonly tools: readonly ToolCall[];
   readonly live: boolean;
+  readonly onInspectSubagent?: (subagentId: string) => void;
 }) {
   if (!entries.length) return null;
   const counts = new Map<ReturnType<typeof toolStatus>, number>();
@@ -264,7 +334,11 @@ function AgentActivity({
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent>
-          <ActivityDetails entries={entries} live={live} />
+          <ActivityDetails
+            entries={entries}
+            live={live}
+            onInspectSubagent={onInspectSubagent}
+          />
         </TraceCollapsibleContent>
       </TraceCollapsible>
     </Trace>
@@ -275,10 +349,12 @@ export function ActivityDetails({
   entries,
   models = [],
   live,
+  onInspectSubagent,
 }: {
   entries: ReturnType<typeof turnActivity>['entries'];
   models?: readonly string[];
   live: boolean;
+  onInspectSubagent?: (subagentId: string) => void;
 }) {
   return (
     <Trace>
@@ -301,6 +377,7 @@ export function ActivityDetails({
             action={entry.action}
             calls={entry.calls}
             live={live}
+            onInspectSubagent={onInspectSubagent}
           />
         ),
       )}
@@ -516,6 +593,7 @@ function AssistantTurn({
   text = turn.text,
   artifacts,
   onOpenArtifact,
+  onInspectSubagent,
 }: {
   readonly turn: LiveTurn | Message;
   readonly onRetry?: () => void;
@@ -524,6 +602,7 @@ function AssistantTurn({
   readonly text?: string;
   readonly artifacts?: readonly Artifact[];
   readonly onOpenArtifact?: (site: string) => void;
+  readonly onInspectSubagent?: (subagentId: string) => void;
 }) {
   const { steps, tools } = turn;
   const live = 'status' in turn;
@@ -555,7 +634,12 @@ function AssistantTurn({
           )}
         </div>
       )}
-      <AgentActivity tools={actions} entries={entries} live={live} />
+      <AgentActivity
+        tools={actions}
+        entries={entries}
+        live={live}
+        onInspectSubagent={onInspectSubagent}
+      />
       {outcome === 'failed' ? (
         <Confirmation variant="destructive">
           <ConfirmationTitle>This turn failed</ConfirmationTitle>
@@ -702,6 +786,7 @@ export function MessageList({
   emptyLabel,
   artifacts,
   onOpenArtifact,
+  onInspectSubagent,
   shared = false,
   viewerId,
   onRetry,
@@ -713,6 +798,7 @@ export function MessageList({
   readonly emptyLabel: string;
   readonly artifacts?: readonly Artifact[];
   readonly onOpenArtifact?: (site: string) => void;
+  readonly onInspectSubagent?: (subagentId: string) => void;
   readonly onRetry?: () => void;
   readonly shared?: boolean;
   readonly viewerId?: string;
@@ -807,6 +893,7 @@ export function MessageList({
               }
               artifacts={artifacts}
               onOpenArtifact={onOpenArtifact}
+              onInspectSubagent={onInspectSubagent}
             />
           </ConversationItem>
         );
@@ -824,6 +911,7 @@ export function MessageList({
             turn={turn}
             artifacts={artifacts}
             onOpenArtifact={onOpenArtifact}
+            onInspectSubagent={onInspectSubagent}
           />
         </ConversationItem>
       )}

@@ -52,7 +52,7 @@ import { CallPanel } from './call-panel.tsx';
 import { Composer } from './composer.tsx';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
-import { isRunning, runningModel } from './lib/events.ts';
+import { isRunning, runningModel, upsertSubagent } from './lib/events.ts';
 import { groupModels } from './lib/models.ts';
 import {
   publishMateMe,
@@ -71,6 +71,7 @@ import type {
   SandboxState,
   SnapshotEvent,
   SpaceId,
+  SubagentSummary,
   Thread,
   ThreadSnapshot,
   UploadImage,
@@ -81,6 +82,7 @@ import { ModelPicker } from './model-picker.tsx';
 import { SessionContext } from './session-context.tsx';
 import { SessionTimeline } from './session-timeline.tsx';
 import { ShareModal } from './share-modal.tsx';
+import { SubagentPanel } from './subagent-panel.tsx';
 import { Call, type CallState } from './voice/call.ts';
 import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
 import { ArtifactWorkbench, type WorkbenchTab } from './workbench.tsx';
@@ -258,6 +260,10 @@ function MateWorkspace({
   });
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [snapshots, setSnapshots] = useState<ThreadSnapshot[]>([]);
+  const [subagents, setSubagents] = useState<SubagentSummary[]>([]);
+  const [selectedSubagentId, setSelectedSubagentId] = useState<string | null>(
+    null,
+  );
   const [suspending, setSuspending] = useState(false);
   const [selectedSite, setSelectedSite] = useState<string | null>(initialSite);
   const [workbench, setWorkbench] = useState<WorkbenchTab | 'auto' | null>(
@@ -393,9 +399,16 @@ function MateWorkspace({
     [refreshThreads],
   );
 
+  const handleSubagentEvent = useCallback((incoming: SubagentSummary) => {
+    setSubagents((prev) => upsertSubagent(prev, incoming));
+    setSelectedSubagentId((prev) => prev ?? incoming.id);
+  }, []);
+
   useEffect(() => {
     setArtifacts([]);
     setSnapshots([]);
+    setSubagents([]);
+    setSelectedSubagentId(null);
     setWorkbench(null);
     setMobilePane('chat');
     if (!current) {
@@ -420,6 +433,20 @@ function MateWorkspace({
       })
       .catch(() => {
         if (!cancelled) setArtifacts([]);
+      });
+    void api
+      .subagents(current.id)
+      .then((list) => {
+        if (cancelled) return;
+        setSubagents(list);
+        if (list.length > 0) {
+          setSelectedSubagentId((prev) =>
+            prev && list.some((item) => item.id === prev) ? prev : list[0]!.id,
+          );
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSubagents([]);
       });
     if (!current.source) {
       void api
@@ -451,6 +478,7 @@ function MateWorkspace({
     handleArtifactEvent,
     setPresence,
     handleSnapshotEvent,
+    handleSubagentEvent,
   );
   const running = isRunning(view);
   const turnModel = runningModel(view);
@@ -1366,6 +1394,11 @@ function MateWorkspace({
                       setWorkbench('preview');
                       setMobilePane('workbench');
                     }}
+                    onInspectSubagent={(id) => {
+                      setSelectedSubagentId(id);
+                      setWorkbench('subagents');
+                      setMobilePane('workbench');
+                    }}
                   />
                   {serviceNotice && (
                     <ConversationItem messageId="crew-service-notice">
@@ -1519,12 +1552,35 @@ function MateWorkspace({
                     workbench === 'auto'
                       ? artifacts.length
                         ? 'preview'
-                        : 'context'
-                      : !artifacts.length && workbench !== 'timeline'
-                        ? 'context'
-                        : workbench
+                        : subagents.length
+                          ? 'subagents'
+                          : 'context'
+                      : workbench === 'subagents' && subagents.length > 0
+                        ? 'subagents'
+                        : !artifacts.length && workbench !== 'timeline'
+                          ? 'context'
+                          : workbench
                   }
                   onSelectTab={setWorkbench}
+                  subagentCount={subagents.length}
+                  runningSubagentCount={
+                    subagents.filter((s) => s.status === 'running').length
+                  }
+                  subagentsNode={
+                    <SubagentPanel
+                      threadId={current.id}
+                      subagents={subagents}
+                      selectedId={selectedSubagentId}
+                      onSelect={setSelectedSubagentId}
+                      canDrive={canDrive}
+                      onRefresh={() => {
+                        void api
+                          .subagents(current.id)
+                          .then(setSubagents)
+                          .catch(() => {});
+                      }}
+                    />
+                  }
                   context={
                     <SessionContext
                       thread={{

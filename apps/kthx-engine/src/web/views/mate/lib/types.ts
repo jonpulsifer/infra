@@ -231,6 +231,74 @@ export type PresenceState = {
   typing: { personId: string; name: string }[];
 };
 
+export type SubagentIsolation = 'shared' | 'worktree' | 'ephemeral-sandbox';
+export type SubagentStatus = 'running' | 'idle' | 'done' | 'failed' | 'aborted';
+
+export type SubagentHandoff = {
+  summary: string;
+  status: 'complete' | 'partial' | 'blocked' | 'failed';
+  findings?: string[];
+  filesChanged?: string[];
+  verification?: string[];
+  nextSteps?: string[];
+  artifacts?: string[];
+  source: 'structured' | 'text-fallback';
+};
+
+export type SubagentSummary = {
+  id: string;
+  parentId: string | null;
+  role: string;
+  agent?: string;
+  title: string;
+  model: string;
+  isolation: SubagentIsolation;
+  mode: 'foreground' | 'background';
+  status: SubagentStatus;
+  branch?: string | null;
+  worktreePath?: string | null;
+  currentTool?: string | null;
+  liveText?: string;
+  toolCount: number;
+  turns: number;
+  costUsd: number;
+  createdAt: string;
+  updatedAt: string;
+  finishedAt?: string | null;
+  handoff?: SubagentHandoff | null;
+  error?: string | null;
+};
+
+export type SubagentTranscriptItem = {
+  id: string;
+  role: 'user' | 'assistant' | 'tool';
+  text: string;
+  toolName?: string;
+  toolState?: 'in_progress' | 'complete' | 'error';
+  isError?: boolean;
+  timestamp?: string;
+};
+
+export type SubagentDetail = {
+  subagent: SubagentSummary;
+  transcript: SubagentTranscriptItem[];
+};
+
+export type ToolCallSubagentSummary = {
+  id: string;
+  role: string;
+  agent?: string;
+  model?: string;
+  isolation?: SubagentIsolation;
+  status: SubagentStatus;
+  branch?: string | null;
+  currentTool?: string | null;
+  toolCount?: number;
+  turns?: number;
+  costUsd?: number;
+  summary?: string | null;
+};
+
 export type ToolCall = {
   id: string;
   title: string;
@@ -238,6 +306,8 @@ export type ToolCall = {
   failure?: 'failed' | 'interrupted' | 'unknown';
   diagnostic?: string;
   afterSteps?: number;
+  subagentId?: string;
+  subagent?: ToolCallSubagentSummary;
 };
 
 export type Outcome = 'done' | 'stopped' | 'failed';
