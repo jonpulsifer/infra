@@ -526,7 +526,10 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
       (
         await siteRequest('/api/files/notes.txt', {
           method: 'PUT',
-          headers: { 'content-type': 'text/plain' },
+          headers: {
+            'content-type': 'text/plain',
+            origin: `http://${siteHost}`,
+          },
           body: 'notes',
         })
       )?.status,
@@ -645,22 +648,10 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     );
     expect(created.status).toBe(201);
 
-    const noIdentity = await kthx().fetch(
-      ask('/_internal/private-site/svc-site/', {
-        host: svcHost,
-        headers: { 'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}` },
-      }),
-    );
-    expect(noIdentity.status).toBe(401);
-
     const served = await kthx().fetch(
       ask('/_internal/private-site/svc-site/', {
         host: svcHost,
-        headers: {
-          'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}`,
-          'x-kthx-person-id': ALICE,
-          'x-kthx-person-name': 'Alice',
-        },
+        headers: { 'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}` },
       }),
     );
     expect(served.status).toBe(200);
@@ -685,11 +676,7 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
       ask('/_internal/private-site/svc-site/', {
         host: svcHost,
         address: '203.0.113.9',
-        headers: {
-          'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}`,
-          'x-kthx-person-id': ALICE,
-          'x-kthx-person-name': 'Alice',
-        },
+        headers: { 'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}` },
       }),
     );
     expect(blockedPrivate.status).toBe(404);
