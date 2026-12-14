@@ -42,6 +42,7 @@ export interface CredentialSummary {
 }
 
 export interface CredentialSettings {
+  readonly passkeyOrigin: string;
   readonly passkeys: readonly CredentialSummary[];
   readonly gatewayLinked: boolean;
   readonly gatewayAvailable: boolean;
@@ -65,6 +66,7 @@ export async function credentialSettings(
     .where(eq(users.id, principal.id));
 
   return {
+    passkeyOrigin: deps.relyingParty.origin,
     passkeys: passkeys.map((passkey) => ({
       credentialId: passkey.credentialId,
       createdAt: passkey.createdAt.toISOString(),

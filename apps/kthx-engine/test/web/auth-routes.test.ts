@@ -263,10 +263,15 @@ describe('credential Settings over the route table', () => {
     );
     expect(authenticated.status).toBe(200);
     const body = (await authenticated.json()) as {
-      value: { passkeys: unknown[]; gatewayAvailable: boolean };
+      value: {
+        passkeys: unknown[];
+        gatewayAvailable: boolean;
+        passkeyOrigin: string;
+      };
     };
     expect(body.value.passkeys).toHaveLength(1);
     expect(body.value.gatewayAvailable).toBe(false);
+    expect(body.value.passkeyOrigin).toBe(RELYING_PARTY.origin);
   });
 });
 

@@ -147,6 +147,8 @@ Use this if you need browser access without Tailscale. An existing passkey still
 2. Select "Set up a fallback passkey" and enter `KTHX_ENGINE_ENROLMENT_TOKEN`.
 3. Select "Enrol a passkey" and register it in the browser.
 
+To add or remove passkeys, sign in to the fallback console and open **Settings → Identity**. Verify with an existing passkey. Add a replacement before removing the last one.
+
 > [!NOTE]
 > The enrolment token works once. Recovery with a new token replaces every passkey and ends every session.
 
