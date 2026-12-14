@@ -78,7 +78,7 @@ import {
   type WebCalls,
 } from './web-call.ts';
 import { imageBytes, UploadImage, type WebImage } from './web-image.ts';
-import { consoleSockets, REX_PATH } from './web-rex.ts';
+import { consoleSockets, REX_PATH, TALLBOY_PATH } from './web-rex.ts';
 import type { WebMessage, WebStore } from './web-store.ts';
 
 export const LOGIN_HEADER = 'tailscale-user-login';
@@ -160,6 +160,7 @@ export interface WebCore {
 
 export interface WebApiDeps extends WebCore {
   readonly rexHost?: string;
+  readonly rexTallboyHost?: string;
   readonly channel: WebChannel;
   readonly people: People;
   readonly trustedProxies: readonly string[];
@@ -1081,7 +1082,12 @@ export class WebApi {
       ...(this.deps.admin?.canManageAgents?.(person)
         ? { canManageAgents: true }
         : {}),
-      ...(this.canUseRex(person) ? { rexHost: this.deps.rexHost } : {}),
+      ...(this.canUseRex(person)
+        ? {
+            rexHost: this.deps.rexHost,
+            rexTallboyHost: this.deps.rexTallboyHost,
+          }
+        : {}),
       models: this.pickerModels,
       modelEfforts: this.deps.modelEfforts ?? {},
       defaultModel: this.defaultModelOf(person),
@@ -1810,7 +1816,7 @@ export class WebApi {
       !fromCrew(request)
     )
       return;
-    return grantRex(text, this.deps.rexHost, () => this.canUseRex(person));
+    return grantRex(text, this.deps, () => this.canUseRex(person));
   }
 
   private canUseRex(who: PersonEntry): boolean {
@@ -1833,7 +1839,14 @@ export class WebApi {
     const who = await this.identify(request, server);
     if (who instanceof Response) return who;
     const allowed = () => this.canUseRex(who);
-    const host = this.deps.rexHost;
+    const url = new URL(request.url);
+    if (url.search) return failed(400, 'Invalid terminal target');
+    const host =
+      url.pathname === REX_PATH
+        ? this.deps.rexHost
+        : url.pathname === TALLBOY_PATH
+          ? this.deps.rexTallboyHost
+          : undefined;
     if (!host || !allowed()) return failed(403, 'Owner access required');
     if (!fromCrew(request) || request.headers.has('x-kthx-rex'))
       return failed(403, 'Invalid terminal origin');
@@ -2594,6 +2607,9 @@ export function webSide(options: WebSideOptions): WebSide {
         people,
         trustedProxies: config.trustedProxies,
         ...(config.rexHost ? { rexHost: config.rexHost } : {}),
+        ...(config.rexTallboyHost
+          ? { rexTallboyHost: config.rexTallboyHost }
+          : {}),
         proxyAuth: config.proxyAuth
           ? new OidcTokenVerifier(config.proxyAuth)
           : null,
@@ -2628,7 +2644,8 @@ export function webSide(options: WebSideOptions): WebSide {
             maxRequestBodySize: BODY_MAX,
             fetch: (request, served) => {
               const path = new URL(request.url).pathname;
-              if (path === REX_PATH) return api.rex(request, served);
+              if (path === REX_PATH || path === TALLBOY_PATH)
+                return api.rex(request, served);
               if (path === DEVICE_TALK_PATH) {
                 return deviceCall(request, served, handlers, readDeviceToken);
               }

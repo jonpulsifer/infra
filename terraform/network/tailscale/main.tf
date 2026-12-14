@@ -1,5 +1,6 @@
 data "tailscale_device" "rex" {
-  name = "rex.${local.tailnet}"
+  for_each = toset(["rex", "tallboy-rex"])
+  name     = "${each.key}.${local.tailnet}"
 
   lifecycle {
     postcondition {
@@ -11,7 +12,9 @@ data "tailscale_device" "rex" {
 
 resource "tailscale_acl" "this" {
   acl = templatefile("${path.module}/policy.hujson", {
-    rex = one([for address in data.tailscale_device.rex.addresses : address if can(cidrnetmask("${address}/32"))])
+    hosts = { for name, device in data.tailscale_device.rex :
+      name => one([for address in device.addresses : address if can(cidrnetmask("${address}/32"))])
+    }
   })
 }
 

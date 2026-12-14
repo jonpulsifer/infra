@@ -62,15 +62,21 @@
 		"tag:kthx-ingress": ["tag:k8s-operator"],
 		"tag:mate-ingress": ["tag:k8s-operator"],
 		"tag:rex-client":   ["tag:k8s-operator"],
+		"tag:tallboy-rex-client": ["tag:k8s-operator"],
 		"tag:tsidp":        ["autogroup:admin"],
 	},
 
-	"hosts": {"rex": "${rex}"},
+	"hosts": ${jsonencode(hosts)},
 
 	"grants": [
 		{
 			"src": ["tag:rex-client"],
 			"dst": ["rex"],
+			"ip":  ["tcp:443"],
+		},
+		{
+			"src": ["tag:tallboy-rex-client"],
+			"dst": ["tallboy-rex"],
 			"ip":  ["tcp:443"],
 		},
 		{
@@ -189,12 +195,18 @@
 		{
 			"src":    "tag:rex-client",
 			"accept": ["rex:443"],
-			"deny":   ["rex:22", "tag:lab-host:443"],
+			"deny":   ["rex:22", "tallboy-rex:443", "tag:lab-host:443"],
+			"proto":  "tcp",
+		},
+		{
+			"src":    "tag:tallboy-rex-client",
+			"accept": ["tallboy-rex:443"],
+			"deny":   ["tallboy-rex:22", "rex:443", "tag:lab-host:443"],
 			"proto":  "tcp",
 		},
 		{
 			"src":   "tag:k8s",
-			"deny":  ["rex:443"],
+			"deny":  ["rex:443", "tallboy-rex:443"],
 			"proto": "tcp",
 		},
 		{

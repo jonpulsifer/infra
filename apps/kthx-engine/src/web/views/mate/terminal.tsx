@@ -21,6 +21,43 @@ import { useSessionSnapshot } from './lib/sessions-store.ts';
 
 type Mode = 'Auto' | 'Direct' | 'Server';
 
+type TargetName = 'Rex' | 'Tallboy';
+
+function Choices<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  options: T[];
+  value: T;
+  onChange: (v: T) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex gap-1 rounded-lg border p-0.5"
+    >
+      {options.map((item) => (
+        <Button
+          key={item}
+          size="sm"
+          aria-pressed={item === value}
+          variant={item === value ? 'secondary' : 'ghost'}
+          disabled={disabled}
+          onClick={() => onChange(item)}
+        >
+          {item}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 function Console({ rex, id }: { rex: Rex; id: string }) {
   const element = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
@@ -110,6 +147,7 @@ function Console({ rex, id }: { rex: Rex; id: string }) {
 
 export function TerminalScreen({ admin }: { admin: boolean }) {
   const { me, web } = useSessionSnapshot();
+  const [target, setTarget] = useState<TargetName>('Rex');
   const [mode, setMode] = useState<Mode>('Auto');
   const [attempt, retry] = useState(0);
   if (!me && web === 'loading') return <Page>Checking terminal access…</Page>;
@@ -117,10 +155,14 @@ export function TerminalScreen({ admin }: { admin: boolean }) {
     return (
       <Page>Terminal requires a configured Rex server and owner access.</Page>
     );
+  const host = target === 'Tallboy' ? me.rexTallboyHost : me.rexHost;
+  if (!host) return <Page>Tallboy is not configured.</Page>;
   return (
     <RexWorkspace
-      key={`${me.rexHost}:${attempt}:${mode}`}
-      host={me.rexHost}
+      key={`${host}:${attempt}:${mode}`}
+      host={host}
+      target={target}
+      setTarget={me.rexTallboyHost ? setTarget : undefined}
       mode={mode}
       setMode={setMode}
       retry={() => retry(attempt + 1)}
@@ -130,11 +172,15 @@ export function TerminalScreen({ admin }: { admin: boolean }) {
 
 function RexWorkspace({
   host,
+  target,
+  setTarget,
   mode,
   setMode,
   retry,
 }: {
   host: string;
+  target: TargetName;
+  setTarget?: (value: TargetName) => void;
   mode: Mode;
   setMode: (m: Mode) => void;
   retry: () => void;
@@ -181,7 +227,11 @@ function RexWorkspace({
         if (signal.aborted) return;
         setRoute(transport);
         const direct = transport === 'Direct';
-        const endpoint = direct ? `wss://${host}/api/control` : '/api/mate/rex';
+        const endpoint = direct
+          ? `wss://${host}/api/control`
+          : target === 'Tallboy'
+            ? '/api/mate/rex/tallboy'
+            : '/api/mate/rex';
         const client = await connectRex(
           new WebSocket(endpoint, REX_PROTOCOL),
           direct && mode === 'Auto' ? 4000 : 15000,
@@ -201,7 +251,7 @@ function RexWorkspace({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [host, mode]);
+  }, [host, mode, target]);
   const sessionName = sessions.find((target) => target.id === session)?.label;
   return (
     <Page width={active ? 'wide' : 'reading'}>
@@ -210,7 +260,7 @@ function RexWorkspace({
         title="Terminal"
         description={
           active
-            ? `${sessionName || session.slice(-8)} · ${active.slice(-8)} · ${route}`
+            ? `${target} · ${sessionName || session.slice(-8)} · ${active.slice(-8)} · ${route}`
             : rex
               ? `${route} · ${host} · Commands run as the Rex account.`
               : disconnected
@@ -224,23 +274,23 @@ function RexWorkspace({
               Detach
             </Button>
           ) : (
-            <div
-              role="group"
-              aria-label="Rex connection"
-              className="flex gap-1"
-            >
-              {(['Auto', 'Direct', 'Server'] as const).map((item) => (
-                <Button
-                  key={item}
-                  size="sm"
-                  aria-pressed={item === mode}
-                  variant={item === mode ? 'secondary' : 'ghost'}
+            <div className="flex flex-wrap gap-3">
+              {setTarget && (
+                <Choices<TargetName>
+                  label="Rex host"
+                  options={['Rex', 'Tallboy']}
+                  value={target}
+                  onChange={setTarget}
                   disabled={busy && !!rex}
-                  onClick={() => setMode(item)}
-                >
-                  {item}
-                </Button>
-              ))}
+                />
+              )}
+              <Choices<Mode>
+                label="Rex connection"
+                options={['Auto', 'Direct', 'Server']}
+                value={mode}
+                onChange={setMode}
+                disabled={busy && !!rex}
+              />
             </div>
           )
         }
