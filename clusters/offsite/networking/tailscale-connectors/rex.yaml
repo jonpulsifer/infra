@@ -1,0 +1,35 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: rex
+  namespace: tailscale
+spec:
+  endpointSelector:
+    matchLabels:
+      tailscale.com/managed: "true"
+      tailscale.com/parent-resource-type: svc
+      tailscale.com/parent-resource: rex
+      tailscale.com/parent-resource-ns: tailscale
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: mate
+            app.kubernetes.io/name: mate
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rex
+  namespace: tailscale
+  annotations:
+    tailscale.com/tailnet-fqdn: ${REX_FQDN}
+    tailscale.com/tags: tag:rex-client
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid

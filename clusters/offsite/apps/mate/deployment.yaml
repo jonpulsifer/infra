@@ -46,6 +46,8 @@ spec:
               containerPort: 8082
               protocol: TCP
           env:
+            - name: MATE_REX_HOST
+              value: ${REX_FQDN}
             - name: MATE_BOOKMARK_URL
               value: https://kthx.pirate-musical.ts.net/mate
             - name: MATE_WORKER_DASHBOARD_URL

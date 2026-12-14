@@ -842,7 +842,6 @@ const USAGE = `usage: kthx <command> [dir] [--name <name>] [--force] [--all] [--
   ls --all  every site on the apex
   rm        delete the site and free the name
   open      open the site in a browser
-  rex URL   connect your Rex CLI to the kthx console on your tailnet
   upgrade   replace this copy with the one the apex serves
   nuke      delete every site on the apex (tailnet admin; --yes skips the prompt)
 
@@ -917,9 +916,6 @@ if (import.meta.main) {
           break;
         case 'rm':
           await rm(dir, values);
-          break;
-        case 'rex':
-          await (await import('./rex.ts')).connectRex(argument);
           break;
         case 'open':
           await openSite(dir);

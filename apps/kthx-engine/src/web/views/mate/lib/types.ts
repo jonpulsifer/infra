@@ -297,6 +297,7 @@ export type AgentCatalogue = {
 };
 
 export type Me = {
+  rexHost?: string;
   canManageAgents?: boolean;
   person: {
     id: string;

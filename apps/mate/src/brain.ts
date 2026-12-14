@@ -79,6 +79,7 @@ import {
   recallTools,
 } from './recall.ts';
 import { redact } from './redact.ts';
+import { rexTool } from './rex-tool.ts';
 import { fallbackError, type RouteEvent } from './route.ts';
 import type { PromptResult, PromptSink } from './sandbox.ts';
 import {
@@ -176,6 +177,7 @@ export interface PiBrainDeps {
 }
 
 interface Turn {
+  rex?: TurnContext['rex'];
   preferences: string | null;
   readonly translator: TurnTranslator;
   readonly asker: string;
@@ -816,6 +818,7 @@ export class PiBrain implements Brain {
     body: (turn: Turn) => Promise<PromptResult>,
   ): Promise<PromptResult> {
     const turn = this.startTurn(tb, sink, context.asker, context.turnContext);
+    turn.rex = context.rex;
     let result: PromptResult | null = null;
     try {
       if (tb.profile.profile.mode === 'interactive')
@@ -1536,6 +1539,18 @@ export class PiBrain implements Brain {
         ...wake,
         ...recalls,
         ...sites,
+        ...(ref.channel === 'web' &&
+        profile.profile.id === 'operator' &&
+        !row.automationId
+          ? [
+              rexTool(() => {
+                const turn = this.threads.get(key)?.turn;
+                return turn && !turn.stopped && turn.asker === row.person
+                  ? turn.rex
+                  : undefined;
+              }),
+            ]
+          : []),
         ...(onImage && ref.channel === 'web' && lists(profile.profile, 'read')
           ? [
               attachImageTool(

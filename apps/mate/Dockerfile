@@ -31,6 +31,7 @@ COPY --from=pruner --chmod=755 /app/out/full/packages/mate-hands/src ./packages/
 COPY --from=pruner --chmod=755 /app/out/full/packages/mate-voice-protocol/src ./packages/mate-voice-protocol/src
 COPY --from=pruner --chmod=755 /app/out/full/packages/mate-voice-speech/src ./packages/mate-voice-speech/src
 COPY --from=pruner --chmod=755 /app/out/full/packages/pi-store-postgres/src ./packages/pi-store-postgres/src
+COPY --from=pruner --chmod=755 /app/out/full/packages/rex-client/src ./packages/rex-client/src
 COPY --from=pruner --chmod=755 /app/apps/mate/profile/persona.md /app/apps/mate/profile/persona.md
 COPY --from=pruner --chmod=755 /app/apps/mate/profile/memory.md /app/apps/mate/profile/memory.md
 COPY --from=pruner --chmod=755 /app/apps/mate/profile/owner-agents.md /app/apps/mate/profile/owner-agents.md

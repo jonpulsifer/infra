@@ -615,6 +615,7 @@ test('finds attached pull requests in All sessions and opens Automations through
         return Response.json({
           person: { id: 'member', admin, superAdmin: admin },
           canManageAgents: admin,
+          rexHost: 'rex.example.ts.net',
         });
       case '/api/mate/threads?scope=web':
         return Response.json({

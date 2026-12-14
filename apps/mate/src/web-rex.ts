@@ -1,57 +1,92 @@
+import { REX_PROTOCOL } from '@repo/rex-client';
 import type { TalkHandlers, TalkSocketData } from './web-call.ts';
 
 export const REX_PATH = '/api/rex';
 
 export interface RexSocketData {
   kind: 'rex';
-  person: string;
-  host: boolean;
+  host: string;
   allowed(): boolean;
+  peer?: WebSocket;
+  hello?: string;
 }
 
-type Socket = Bun.ServerWebSocket<RexSocketData>;
+export function dialRex(host: string): WebSocket {
+  const options: Bun.WebSocketOptions = {
+    protocols: [REX_PROTOCOL],
+    headers: { host },
+    tls: { serverName: host },
+  };
+  return new WebSocket(
+    'wss://rex.tailscale.svc.cluster.local/api/control',
+    options as never,
+  );
+}
 
 export function consoleSockets(
   voice: TalkHandlers['websocket'],
+  dial = dialRex,
 ): Bun.WebSocketHandler<TalkSocketData | RexSocketData> {
-  const hosts = new Map<string, Socket>();
-  const browsers = new Map<string, Socket>();
-  const send = (peer: Socket, data: string) => {
-    if (peer.getBufferedAmount() > 256 * 1024 || peer.send(data) === 0)
-      peer.close(1013, 'Terminal congested');
-  };
   return {
     maxPayloadLength: voice.maxPayloadLength,
     open(ws) {
       if (ws.data.kind === 'talk') return voice.open?.(ws as never);
-      const { person, host } = ws.data;
-      const peers = host ? hosts : browsers;
-      if (peers.has(person)) return ws.close(4409, 'Already connected');
-      if (!host && !hosts.has(person)) return ws.close(4404, 'Rex offline');
-      peers.set(person, ws as Socket);
-      if (!host) send(ws as Socket, '{"type":"ready"}');
+      const state = ws.data;
+      const peer = dial(state.host);
+      state.peer = peer;
+      const timeout = setTimeout(
+        () => ws.close(4404, 'Rex unavailable'),
+        12000,
+      );
+      peer.onopen = () => {
+        clearTimeout(timeout);
+        if (
+          peer.protocol !== REX_PROTOCOL ||
+          !state.allowed() ||
+          ws.readyState !== 1
+        ) {
+          peer.close();
+          ws.close(1008, 'Rex unavailable');
+          return;
+        }
+        if (state.hello) peer.send(state.hello);
+        delete state.hello;
+      };
+      peer.onmessage = ({ data }) => {
+        if (!state.allowed()) return ws.close(1008, 'Terminal access expired');
+        if (
+          typeof data !== 'string' ||
+          data.length > 1048576 ||
+          ws.getBufferedAmount() > 1048576 ||
+          ws.send(data) === 0
+        )
+          ws.close(1013, 'Terminal congested');
+      };
+      peer.onclose = peer.onerror = () => {
+        clearTimeout(timeout);
+        ws.close(4404, 'Rex disconnected');
+      };
     },
     message(ws, data) {
       if (ws.data.kind === 'talk') return voice.message(ws as never, data);
-      const { person, host } = ws.data;
-      if ((host ? hosts : browsers).get(person) !== ws) return;
-      if (!ws.data.allowed()) return ws.close(1008, 'Terminal access expired');
+      const { peer, allowed } = ws.data;
+      if (!allowed()) return ws.close(1008, 'Terminal access expired');
       if (typeof data !== 'string') return ws.close(1003, 'Text only');
-      const peer = (host ? browsers : hosts).get(person);
-      if (peer) send(peer, data);
+      if (
+        peer?.readyState === WebSocket.CONNECTING &&
+        ws.data.hello === undefined
+      ) {
+        ws.data.hello = data;
+        return;
+      }
+      if (peer?.readyState !== WebSocket.OPEN || peer.bufferedAmount > 262144)
+        return ws.close(1013, 'Rex unavailable');
+      peer.send(data);
     },
     close(ws, code, reason) {
       if (ws.data.kind === 'talk')
         return voice.close?.(ws as never, code, reason);
-      const { person, host } = ws.data;
-      const peers = host ? hosts : browsers;
-      if (peers.get(person) !== ws) return;
-      peers.delete(person);
-      if (host) browsers.get(person)?.close(4404, 'Rex disconnected');
-      else {
-        const bridge = hosts.get(person);
-        if (bridge) send(bridge, '{"type":"detach"}');
-      }
+      ws.data.peer?.close();
     },
   };
 }

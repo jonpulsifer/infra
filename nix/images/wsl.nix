@@ -50,7 +50,18 @@
     };
     services.rex = {
       enable = true;
-      tailscale.enable = true;
+      tailscale = {
+        enable = true;
+        allowTailnetMembers = true;
+      };
+      webSocketOriginPatterns =
+        let
+          fleet = import ../lib/fleet.nix;
+        in
+        [
+          "https://kthx.${fleet.dnsZone}"
+          "https://kthx.${fleet.tailnet}"
+        ];
     };
   };
 

@@ -912,6 +912,7 @@ export function AppShell({
           canManageAgents={fetchedSessions.me?.canManageAgents === true}
           crewAdmin={fetchedSessions.me?.person.admin === true}
           canUseTerminal={
+            !!fetchedSessions.me?.rexHost &&
             isAdminPrincipal(principal) &&
             fetchedSessions.me?.canManageAgents === true &&
             fetchedSessions.me?.person.superAdmin === true

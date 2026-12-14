@@ -63,6 +63,17 @@ spec:
   egress:
     - toEndpoints:
         - matchLabels:
+            io.kubernetes.pod.namespace: tailscale
+            tailscale.com/managed: "true"
+            tailscale.com/parent-resource-type: svc
+            tailscale.com/parent-resource: rex
+            tailscale.com/parent-resource-ns: tailscale
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
             io.kubernetes.pod.namespace: kube-system
             k8s-app: kube-dns
       toPorts:

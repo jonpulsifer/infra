@@ -45,11 +45,6 @@ export const CLI_VERBS: readonly Verb[] = [
     does: 'Open the site in a browser.',
   },
   {
-    verb: 'rex',
-    usage: 'kthx rex <console-url>',
-    does: 'Connect the Rex CLI to Terminal using your tailnet identity. Confirm the address to grant your console account full Rex access until you press Ctrl+C.',
-  },
-  {
     verb: 'upgrade',
     usage: 'kthx upgrade',
     does: 'Replace this copy with the build the origin serves.',
