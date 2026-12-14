@@ -279,10 +279,19 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
   const registry = deps.agents;
   const agentProfiles = registry?.profiles ?? new Map();
   let agentWrites = Promise.resolve<unknown>(undefined);
-  const canManageAgents = (person: PersonEntry) =>
-    registry !== undefined &&
-    person.profile === registry.agentFor('operator') &&
-    (isDefaultSuperAdmin(person) || isAdmin(person, deps.people, owners));
+  // Agent and automation identities are not human operators. Check the
+  // canonical people directory rather than trusting a caller-supplied shape.
+  const canManageAgents = (person: PersonEntry) => {
+    const registered = deps.people.get(person.id);
+    return (
+      registry !== undefined &&
+      registered === person &&
+      person.logins.length > 0 &&
+      person.logins.every((login) => deps.people.signedIn(login) === person) &&
+      person.profile === registry.agentFor('operator') &&
+      (isDefaultSuperAdmin(person) || isAdmin(person, deps.people, owners))
+    );
+  };
 
   const rosterForWrite = () => {
     const roster = deps.settings.get().agentRoster;
