@@ -431,10 +431,25 @@ describe('web admin limits API (in-memory store)', () => {
       },
       log,
     );
+    const agents = new AgentRegistry([], null);
+    agents.loadRoster(
+      importAgentRoster(
+        {
+          notes: {
+            prompt: '',
+            tools: null,
+            skills: null,
+            repositories: [],
+            setup: '',
+          },
+        },
+        [],
+      ),
+    );
     const rows = new MemoryThreadStore(clock);
     const messages = new MemoryWebStore(clock);
     const threads = new Threads({
-      profiles: PROFILES,
+      profiles: agents.profiles,
       channels: [],
       brain: new StubBrain({ clock, script: () => [{ text: 'ok' }] }),
       store: rows,
@@ -458,8 +473,6 @@ describe('web admin limits API (in-memory store)', () => {
       busy: (id) => busy(threads, id),
     });
     await threads.add(channel);
-    const agents = new AgentRegistry([], null);
-    agents.loadRoster(importAgentRoster({}, []));
     const admin = createAdminControl({
       agents,
       config,
@@ -481,7 +494,7 @@ describe('web admin limits API (in-memory store)', () => {
       setVoiceTranscripts: () => {},
     });
     const api = new WebApi({
-      profiles: PROFILES,
+      profiles: agents.profiles,
       threads,
       rows,
       messages,
@@ -558,7 +571,7 @@ describe('web admin limits API (in-memory store)', () => {
           alex: { superAdmin: true, unlimited: true },
         },
         profileLimits: {
-          investigator: { turnsPerThread: 25 },
+          notes: { turnsPerThread: 25 },
         },
       }),
     });
@@ -586,10 +599,8 @@ describe('web admin limits API (in-memory store)', () => {
       unlimited: true,
       dailyTurns: null,
     });
-    const invRow = overview.limits.profiles.find(
-      (p) => p.id === 'investigator',
-    );
-    expect(invRow?.turnsPerThread).toBe(25);
+    const notesRow = overview.limits.profiles.find((p) => p.id === 'notes');
+    expect(notesRow?.turnsPerThread).toBe(25);
 
     const alexMe = (await (
       await fetch(`${origin}/api/me`, {

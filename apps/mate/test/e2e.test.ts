@@ -9,6 +9,7 @@ import {
   fauxToolCall,
 } from '@earendil-works/pi-ai/providers/faux';
 import type { Server } from 'bun';
+import { agentEntry, importAgentRoster } from '../src/agents.ts';
 import { type ThreadRef, threadKey } from '../src/channel.ts';
 import type { McpServerConfig } from '../src/config.ts';
 import { Crew } from '../src/crew.ts';
@@ -21,6 +22,7 @@ import {
   WORKTREE_TOOL,
 } from '../src/profiles.ts';
 import { sandboxName, sandboxNameFor } from '../src/sandboxes.ts';
+import { PostgresSettingsStore } from '../src/settings.ts';
 import { PostgresThreadStore } from '../src/store.ts';
 import type { ThreadRow } from '../src/thread-store.ts';
 import { ABANDON_WAIT_MS } from '../src/threads.ts';
@@ -626,8 +628,37 @@ describe('profiles', () => {
   }
 
   test(
-    'an investigator thread runs read-only, refuses another profile, and an operator thread mints its own sandbox',
+    'a custom reader thread runs read-only, refuses another profile, and an operator thread mints its own sandbox',
     async () => {
+      const reader = agentEntry({
+        prompt: '',
+        tools: null,
+        skills: null,
+        repositories: [],
+        setup: '',
+      });
+      const roster = importAgentRoster({}, []);
+      await new PostgresSettingsStore(database().sql).write('agentRoster', {
+        ...roster,
+        entries: {
+          ...roster.entries,
+          'lab-reader': {
+            ...reader,
+            capabilities: {
+              ...reader.capabilities,
+              workspace: 'deployment',
+              budget: INVESTIGATOR.budget,
+              grants: INVESTIGATOR.grants,
+              tools: {
+                ...INVESTIGATOR.tools,
+                base: [...INVESTIGATOR.tools.base],
+                mcp: [...INVESTIGATOR.tools.mcp],
+              },
+              sandbox: INVESTIGATOR.sandbox,
+            },
+          },
+        },
+      });
       const github = new FakeGitHub();
       servers.push(github);
       const r = rig({ credBroker: false });
@@ -677,7 +708,7 @@ describe('profiles', () => {
         'the preflight',
       );
 
-      const investigating = await start(crew, '+investigator check');
+      const investigating = await start(crew, '+lab-reader check');
       await settled(
         discord,
         { channelId: CHANNEL, message: investigating.message },
@@ -685,13 +716,13 @@ describe('profiles', () => {
       );
 
       expect(discord.contentsIn(investigating.threadId)).toEqual([
-        `${RUNS_AS} investigator`,
+        `${RUNS_AS} lab-reader`,
         'nothing to see',
       ]);
       expect(discord.reactionsOn(CHANNEL, investigating.message)).toEqual([
         '✅',
       ]);
-      expect((await row(investigating.key)).profile).toBe('investigator');
+      expect((await row(investigating.key)).profile).toBe('lab-reader');
       const readerName = sandboxNameFor(investigating.ref, INVESTIGATOR);
       expect(readerName).toBe(`${sandboxName(investigating.ref)}-r`);
       expect([...r.fake.sandboxes.keys()]).toEqual([readerName]);
@@ -699,7 +730,7 @@ describe('profiles', () => {
       expect(podLabelsOf(readerSandbox)).toMatchObject({
         'app.kubernetes.io/name': 'mate-sandbox-reader',
         'lolwtf.ca/minted-by': 'mate-reader',
-        'lolwtf.ca/profile': 'investigator',
+        'lolwtf.ca/profile': 'lab-reader',
       });
       const env = envNames(readerSandbox);
       expect(env).toContain('KUBECONFIG');
@@ -747,7 +778,7 @@ describe('profiles', () => {
         'the refusal',
       );
       expect(discord.contentsIn(investigating.threadId).at(-1)).toBe(
-        `${RUNS_AS} investigator — a thread keeps the agent it opened with; start a new thread for +operator`,
+        `${RUNS_AS} lab-reader — a thread keeps the agent it opened with; start a new thread for +operator`,
       );
       expect(discord.reactionsOn(investigating.threadId, fix)).toEqual(['⚠️']);
       expect(heard).toHaveLength(1);
