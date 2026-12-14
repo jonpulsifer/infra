@@ -551,6 +551,7 @@ describe('durable Pi subagents and orchestration', () => {
           model: 'opencode-go/qwen3.8-max',
           thinking: 'high',
           maxTurns: 3,
+          instructions: 'Cite filenames.',
         },
       },
       handler: (call, _context, options) => {
@@ -576,6 +577,8 @@ describe('durable Pi subagents and orchestration', () => {
           return fauxAssistantMessage('Done.');
         }
         expect(options?.reasoning).toBe('high');
+        expect(call.systemPrompt).toContain('Cite filenames.');
+        expect(call.systemPrompt).toContain('read-only researcher');
         return fauxAssistantMessage(
           'Found 3 files in the repo.\nAll verified.',
         );
@@ -1119,4 +1122,29 @@ test('Crew estimates unpriced Codex usage without mutating usage or repricing pa
   expect(
     subagentUsage({ models: { 'openai-codex/unknown': usage }, tools: {} }),
   ).toEqual({ costUsd: 0, costEstimated: false, totalTokens: 1200 });
+});
+
+test('parent routing follows the active web model rather than the original profile', async () => {
+  const model = 'opencode-go/qwen3.8-max';
+  const { brain, store } = createTestBrain({
+    repoRoot: makeGitRepo(),
+    subagentDefaults: { researcher: { routing: 'parent' } },
+    handler: (call) => {
+      if (!isRootCall(call)) return fauxAssistantMessage('Checked.');
+      if (call.toolResults.length) return fauxAssistantMessage('Done.');
+      return fauxAssistantMessage(
+        fauxToolCall(
+          'subagent_run',
+          { role: 'researcher', prompt: 'Check repo.' },
+          { id: 'parent-route' },
+        ),
+        { stopReason: 'toolUse' },
+      );
+    },
+  });
+  const row = await store.open(nextRef(), 'operator');
+  const session = await brain.open(row);
+  await brain.prompt(session, 'Run', new Recorder(), { ...ASKER, model });
+  expect((await brain.listSubagents(row))[0]?.model).toBe(model);
+  await brain.releaseHarness(row.ref);
 });

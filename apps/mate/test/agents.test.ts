@@ -425,6 +425,8 @@ test('role defaults compile only for the configured parent and validate availabl
   for (const subagentDefaults of [
     { unknown: {} },
     { planner: { maxTurns: 81 } },
+    { planner: { routing: 'fast', model } },
+    { reviewer: { instructions: 'a'.repeat(4001) } },
     { reviewer: { isolation: 'shared' } },
   ])
     expect(

@@ -418,6 +418,7 @@ export function resolveChildTools(
 }
 
 export function buildChildInstructions(options: {
+  readonly extraInstructions?: string | undefined;
   readonly roleSpec: SubagentRoleSpec;
   readonly agentProfile: Profile | null;
   readonly isolation: SubagentIsolation;
@@ -426,6 +427,8 @@ export function buildChildInstructions(options: {
 }): string {
   const { roleSpec, agentProfile, isolation, cwd, worktree } = options;
   const parts: string[] = [roleSpec.instructions];
+  if (options.extraInstructions)
+    parts.push(`Additional role instructions:\n${options.extraInstructions}`);
   if (agentProfile?.prompt?.trim()) {
     parts.push(`Agent instructions:\n${agentProfile.prompt.trim()}`);
   }
@@ -1134,6 +1137,7 @@ async function resolveLaunchPlan(
   try {
     resolvedModel = resolveSubagentModel({
       roleSpec,
+      routing: defaults?.routing,
       requestedModel: args.model,
       requestedThinking: args.thinking ?? defaults?.thinking,
       agentDefaultModel:
@@ -1228,6 +1232,7 @@ async function resolveLaunchPlan(
     agentBrainProfile?.profile ?? null,
   );
   const instructions = buildChildInstructions({
+    extraInstructions: defaults?.instructions,
     roleSpec,
     agentProfile: agentBrainProfile?.profile ?? null,
     isolation,

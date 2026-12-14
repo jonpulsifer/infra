@@ -33,7 +33,11 @@ import {
   WORKTREE_TOOL,
 } from './profiles.ts';
 import { RECALL_THREAD_TOOL } from './recall.ts';
-import { SUBAGENT_ROLE_IDS } from './subagent-roles.ts';
+import {
+  SUBAGENT_ROLE_IDS,
+  SUBAGENT_ROLES,
+  type SubagentRoleSpec,
+} from './subagent-roles.ts';
 import { WAKE_TOOL } from './wakes.ts';
 
 const AgentId = z
@@ -62,16 +66,24 @@ const Selection = z
 export const AgentDefinitionSchema = z.strictObject({
   displayName: z.string().trim().min(1).max(60).nullable().optional(),
   defaultModel: z.string().min(1).max(200).nullable().optional(),
+  delegationFlow: z.string().trim().max(4000).optional(),
   subagentDefaults: z
     .partialRecord(
       z.enum(SUBAGENT_ROLE_IDS),
-      z.strictObject({
-        model: z.string().min(1).max(200).optional(),
-        thinking: z
-          .enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
-          .optional(),
-        maxTurns: z.number().int().min(1).max(80).optional(),
-      }),
+      z
+        .strictObject({
+          instructions: z.string().trim().max(4000).optional(),
+          routing: z.enum(['parent', 'fast', 'cross-family']).optional(),
+          model: z.string().min(1).max(200).optional(),
+          thinking: z
+            .enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+            .optional(),
+          maxTurns: z.number().int().min(1).max(80).optional(),
+        })
+        .refine(
+          (value) => !(value.model && value.routing),
+          'Choose a model or a routing strategy, not both',
+        ),
     )
     .optional(),
   prompt: z.string().trim().max(16_000),
@@ -437,6 +449,7 @@ function toolsFor(profile: Pick<Profile, 'tools' | 'grants'>): string[] {
 }
 
 export interface AgentCatalogue {
+  readonly subagentRoles: readonly SubagentRoleSpec[];
   readonly agents: readonly {
     id: string;
     identityEmail: string;
@@ -692,6 +705,7 @@ export class AgentRegistry {
         defaultModel: this.models.find(
           (model) => model === definition.defaultModel,
         ),
+        delegationFlow: definition.delegationFlow,
         subagentDefaults: definition.subagentDefaults,
         prompt: definition.prompt,
         skills,
@@ -723,6 +737,7 @@ export class AgentRegistry {
       skills: this.skills,
       repositories: this.repositories,
       models: this.models,
+      subagentRoles: Object.values(SUBAGENT_ROLES),
       customTools: toolsFor(CUSTOM),
     };
   }

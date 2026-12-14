@@ -36,6 +36,7 @@ const STATUS_META: Record<
 
 export function SubagentPanel({
   threadId,
+  configureProfile,
   subagents,
   selectedId,
   onSelect,
@@ -43,6 +44,7 @@ export function SubagentPanel({
   onRefresh,
 }: {
   readonly threadId: string;
+  readonly configureProfile?: string | undefined;
   readonly subagents: readonly SubagentSummary[];
   readonly selectedId: string | null;
   readonly onSelect: (id: string) => void;
@@ -81,10 +83,21 @@ export function SubagentPanel({
     void loadDetail();
   }, [loadDetail, selected?.updatedAt, selected?.status, selected?.turns]);
 
+  const configure = configureProfile ? (
+    <a
+      className="inline-flex py-1 text-xs font-medium text-primary hover:underline"
+      href={`#/settings/mate/agents?agent=${encodeURIComponent(configureProfile)}&section=subagents`}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      Configure routing &amp; instructions ↗
+    </a>
+  ) : null;
   if (subagents.length === 0) {
     return (
       <div className="p-4 text-xs text-muted-foreground">
-        No subagents have been started in this session yet.
+        <p>No subagents have started in this session.</p>
+        {configure}
       </div>
     );
   }
@@ -138,6 +151,7 @@ export function SubagentPanel({
             ({subagents.length} subagent{subagents.length === 1 ? '' : 's'})
           </span>
         </div>
+        {configure}
         <div className="space-y-1.5 pl-3 border-l border-border">
           {subagents.map((item) => {
             const itemMeta = STATUS_META[item.status];

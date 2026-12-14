@@ -212,6 +212,7 @@ export interface PiBrainDeps {
 }
 
 interface Turn {
+  delegationProfile?: BrainProfile;
   rex?: TurnContext['rex'];
   preferences: string | null;
   readonly translator: TurnTranslator;
@@ -668,6 +669,7 @@ export class PiBrain implements Brain {
         };
       }
       if (tb.ref.channel === 'web') await this.configureProfile(tb, profile);
+      turn.delegationProfile = profile;
       if (context.image && !profile.model.input.includes('image')) {
         return errorResult(
           'This chat model cannot read images. Open a new chat with an image-capable model.',
@@ -1756,7 +1758,12 @@ export class PiBrain implements Brain {
           : []),
         ...(profile.profile.tools.subagents
           ? subagentTools({
-              parentProfile: () => this.threads.get(key)?.profile ?? profile,
+              parentProfile: () => {
+                const thread = this.threads.get(key);
+                return (
+                  thread?.turn?.delegationProfile ?? thread?.profile ?? profile
+                );
+              },
               profiles: this.deps.profiles,
               setup: this.deps.setup,
               ...(this.deps.webModels

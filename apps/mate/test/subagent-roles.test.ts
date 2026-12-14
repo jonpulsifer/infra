@@ -188,6 +188,20 @@ describe('subagent roles and model routing', () => {
     });
     expect(fromAgent.model.id).toBe('claude-haiku-5-5');
 
+    for (const [routing, expected] of [
+      ['parent', parentModel.id],
+      ['fast', 'deepseek-v4.1-flash'],
+      ['cross-family', 'qwen3.8-max'],
+    ] as const) {
+      const result = resolveSubagentModel({
+        routing,
+        roleSpec: SUBAGENT_ROLES.implementer,
+        parentModel,
+        parentThinking: 'medium',
+        setup,
+      });
+      expect(result.model.id).toBe(expected);
+    }
     const fast = resolveSubagentModel({
       roleSpec: SUBAGENT_ROLES.verifier,
       parentModel,

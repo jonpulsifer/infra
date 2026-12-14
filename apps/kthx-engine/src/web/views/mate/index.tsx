@@ -1584,7 +1584,8 @@ function MateWorkspace({
                         : subagents.length
                           ? 'subagents'
                           : 'context'
-                      : workbench === 'subagents' && subagents.length > 0
+                      : workbench === 'subagents' &&
+                          (subagents.length > 0 || me.canManageAgents)
                         ? 'subagents'
                         : !artifacts.length && workbench !== 'timeline'
                           ? 'context'
@@ -1592,11 +1593,15 @@ function MateWorkspace({
                   }
                   onSelectTab={setWorkbench}
                   subagentCount={subagents.length}
+                  canConfigureSubagents={Boolean(me.canManageAgents)}
                   runningSubagentCount={
                     subagents.filter((s) => s.status === 'running').length
                   }
                   subagentsNode={
                     <SubagentPanel
+                      configureProfile={
+                        me.canManageAgents ? current.profile : undefined
+                      }
                       threadId={current.id}
                       subagents={subagents}
                       selectedId={selectedSubagentId}

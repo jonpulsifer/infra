@@ -103,6 +103,7 @@ export function ArtifactWorkbench({
   timeline,
   subagentsNode,
   subagentCount = 0,
+  canConfigureSubagents = false,
   runningSubagentCount = 0,
   threadId,
   me,
@@ -120,6 +121,7 @@ export function ArtifactWorkbench({
   readonly timeline: ReactNode;
   readonly subagentsNode?: ReactNode;
   readonly subagentCount?: number;
+  readonly canConfigureSubagents?: boolean;
   readonly runningSubagentCount?: number;
   readonly threadId: string;
   readonly me: Me;
@@ -233,7 +235,8 @@ export function ArtifactWorkbench({
         >
           {WORKBENCH_TABS.filter(({ id }) => {
             if (id === 'context' || id === 'timeline') return true;
-            if (id === 'subagents') return subagentCount > 0;
+            if (id === 'subagents')
+              return canConfigureSubagents || subagentCount > 0;
             return Boolean(active);
           }).map(({ id, label, icon: Icon }) => (
             <TabsTrigger
@@ -381,7 +384,7 @@ export function ArtifactWorkbench({
       >
         {timeline}
       </WorkbenchPanel>
-      {subagentCount > 0 && (
+      {(canConfigureSubagents || subagentCount > 0) && (
         <WorkbenchPanel
           tab={tab}
           value="subagents"
