@@ -94,6 +94,8 @@ export interface Profile {
   readonly displayName?: string | undefined;
   readonly prompt?: string;
   readonly delegationFlow?: string | undefined;
+  readonly disabledSubagentRoles?: AgentDefinition['disabledSubagentRoles'];
+  readonly specialists?: AgentDefinition['specialists'];
   readonly subagentDefaults?: AgentDefinition['subagentDefaults'];
   readonly defaultModel?: string | undefined;
   readonly skills?: readonly string[] | null;
@@ -229,7 +231,7 @@ export function operatorOverrides(
     'Tools. Tools are baked into the image and mise runs tasks offline. A missing tool is a change to the repo, not an install.',
     github &&
       "Follow-through. Credentials and processes end with the turn. To come back to a pull request, call `wake` with its number and a note of what to do, then end the turn: Crew continues the thread once the PR's GitHub Actions runs finish, or at the deadline. Use `wake` with only minutes for any other later check. Otherwise report the link and what is pending.",
-    'Delegation. Orchestrate durable subagents with `subagent_run` (foreground/parallel), `subagent_spawn` + `subagent_message` + `subagent_wait` + `subagent_manage` (persistent/steerable workers), `worktree` (inspect/integrate/cleanup isolated branches), and `handoff` (fresh-context rollover). Factory roles (`researcher`, `planner`, `implementer`, `verifier`, `reviewer`) and Crew agents within your grants automatically route models (`researcher`/`verifier` fast, `reviewer` cross-family) and use managed worktrees for writers or ephemeral sandboxes when crossing grant/workspace boundaries.',
+    'Delegation. Orchestrate durable subagents with `subagent_run` (foreground/parallel), `subagent_spawn` + `subagent_message` + `subagent_wait` + `subagent_manage` (persistent/steerable workers), `worktree` (inspect/integrate/cleanup isolated branches), and `handoff` (fresh-context rollover). Use only the roles in the current tool schema. Follow each role’s routing defaults unless the task needs an override.',
     "Reporting. Keep replies short. End a piece of work with a summary: what changed, what you checked, the PR link and state, and what remains. An assignment's own report layout replaces this summary. Use a table only for a few short rows.",
   ];
   return `${AMENDS}\n\n${bullets
@@ -241,7 +243,7 @@ export function operatorOverrides(
 export function investigatorOverrides(): string {
   return `${AMENDS}
 
-- You are read-only. You may delegate read-only research, planning, or review subagents via \`subagent_run\`/\`subagent_spawn\` (\`researcher\`, \`planner\`, \`reviewer\`) and use \`handoff\` for long investigations, but you cannot create worktrees or modify files. Your final message is the report described above (findings, evidence, the change you would make), not a SITREP of changes.`;
+- You are read-only. You may delegate only to available read-only roles and use \`handoff\` for long investigations, but you cannot create worktrees or modify files. Your final message is the report described above (findings, evidence, the change you would make), not a SITREP of changes.`;
 }
 
 export function dreamerPreamble(

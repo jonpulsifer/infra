@@ -44,12 +44,11 @@ import { RECALL_TOOLS } from './recall.ts';
 import { redact } from './redact.ts';
 import { spec } from './route.ts';
 import {
+  enabledSubagentRoles,
   needsIsolatedSandbox,
   resolveSubagentModel,
-  SUBAGENT_ROLE_IDS,
   SUBAGENT_ROLES,
   type SubagentIsolation,
-  type SubagentRoleId,
   type SubagentRoleSpec,
   validateSubagentDelegation,
 } from './subagent-roles.ts';
@@ -95,7 +94,7 @@ export type SubagentRecord = {
   anchorTaskId?: TaskId;
   reporterTaskId?: TaskId;
   mode: 'foreground' | 'background';
-  role: SubagentRoleId;
+  role: string;
   agent?: string;
   title: string;
   model: string;
@@ -144,7 +143,7 @@ export const SubagentRegistryDoc = defineDoc<SubagentRegistryState>({
 
 export type SubagentMetaState = {
   subagentId: string;
-  role: SubagentRoleId;
+  role: string;
   agent?: string;
   title: string;
   isolation: SubagentIsolation;
@@ -359,8 +358,11 @@ export function resolveChildTools(
   const coreExt = snapshot.extension(coreExtensionName);
   if (!coreExt?.tools) return [];
   const effectiveProfile = agentProfile ?? parentProfile;
+  const restricted =
+    roleSpec.readOnly && !Object.hasOwn(SUBAGENT_ROLES, roleSpec.id);
   const allowedBase = new Set<string>(
     roleSpec.baseTools.filter((name) => {
+      if (restricted && name !== 'read') return false;
       if (roleSpec.readOnly && (name === 'write' || name === 'edit')) {
         return false;
       }
@@ -393,6 +395,7 @@ export function resolveChildTools(
       }
       continue;
     }
+    if (restricted) continue;
     if (tool.name.startsWith('site_')) {
       if (allowSite && lists(effectiveProfile, tool.name)) {
         selected.push(tool);
@@ -921,14 +924,6 @@ export function reportHandoffTool(): ToolRegistration<
   };
 }
 
-const ROLE_ENUM = Type.Union([
-  Type.Literal('researcher'),
-  Type.Literal('planner'),
-  Type.Literal('implementer'),
-  Type.Literal('reviewer'),
-  Type.Literal('verifier'),
-]);
-
 const THINKING_ENUM = Type.Union([
   Type.Literal('off'),
   Type.Literal('minimal'),
@@ -945,47 +940,56 @@ const ISOLATION_ENUM = Type.Union([
   Type.Literal('ephemeral-sandbox'),
 ]);
 
-const SUBAGENT_RUN_PARAMETERS = Type.Object({
-  role: ROLE_ENUM,
-  prompt: Type.String({
-    description: 'Concrete assignment, scope, and done criteria.',
-  }),
-  title: Type.Optional(Type.String({ description: 'Short label for UI.' })),
-  agent: Type.Optional(
-    Type.String({ description: 'Optional Crew agent ID within your grants.' }),
-  ),
-  model: Type.Optional(
-    Type.String({
-      description: 'Optional explicit provider/modelId override.',
+function launchParameters(ids: string[]) {
+  const role = Type.Union(ids.map((id) => Type.Literal(id)));
+  const run = Type.Object({
+    role,
+    prompt: Type.String({
+      description: 'Concrete assignment, scope, and done criteria.',
     }),
-  ),
-  thinking: Type.Optional(THINKING_ENUM),
-  isolation: Type.Optional(ISOLATION_ENUM),
-  cwd: Type.Optional(
-    Type.String({ description: 'Working directory inside /workspace.' }),
-  ),
-  max_turns: Type.Optional(Type.Integer({ minimum: 1, maximum: 80 })),
-  timeout_seconds: Type.Optional(Type.Integer({ minimum: 10, maximum: 2_400 })),
-  base_ref: Type.Optional(
-    Type.String({ description: 'Git base ref for worktree isolation.' }),
-  ),
-});
+    title: Type.Optional(Type.String({ description: 'Short label for UI.' })),
+    agent: Type.Optional(
+      Type.String({
+        description: 'Optional Crew agent ID within your grants.',
+      }),
+    ),
+    model: Type.Optional(
+      Type.String({
+        description: 'Optional explicit provider/modelId override.',
+      }),
+    ),
+    thinking: Type.Optional(THINKING_ENUM),
+    isolation: Type.Optional(ISOLATION_ENUM),
+    cwd: Type.Optional(
+      Type.String({ description: 'Working directory inside /workspace.' }),
+    ),
+    max_turns: Type.Optional(Type.Integer({ minimum: 1, maximum: 80 })),
+    timeout_seconds: Type.Optional(
+      Type.Integer({ minimum: 10, maximum: 2_400 }),
+    ),
+    base_ref: Type.Optional(
+      Type.String({ description: 'Git base ref for worktree isolation.' }),
+    ),
+  });
 
-const SUBAGENT_SPAWN_PARAMETERS = Type.Object({
-  role: ROLE_ENUM,
-  prompt: Type.String({
-    description: 'Initial assignment for the persistent background subagent.',
-  }),
-  title: Type.Optional(Type.String()),
-  agent: Type.Optional(Type.String()),
-  model: Type.Optional(Type.String()),
-  thinking: Type.Optional(THINKING_ENUM),
-  isolation: Type.Optional(ISOLATION_ENUM),
-  cwd: Type.Optional(Type.String()),
-  max_turns: Type.Optional(Type.Integer({ minimum: 1, maximum: 80 })),
-  base_ref: Type.Optional(Type.String()),
-  notify_on_done: Type.Optional(Type.Boolean()),
-});
+  const spawn = Type.Object({
+    role,
+    prompt: Type.String({
+      description: 'Initial assignment for the persistent background subagent.',
+    }),
+    title: Type.Optional(Type.String()),
+    agent: Type.Optional(Type.String()),
+    model: Type.Optional(Type.String()),
+    thinking: Type.Optional(THINKING_ENUM),
+    isolation: Type.Optional(ISOLATION_ENUM),
+    cwd: Type.Optional(Type.String()),
+    max_turns: Type.Optional(Type.Integer({ minimum: 1, maximum: 80 })),
+    base_ref: Type.Optional(Type.String()),
+    notify_on_done: Type.Optional(Type.Boolean()),
+  });
+
+  return { run, spawn };
+}
 
 const SUBAGENT_MESSAGE_PARAMETERS = Type.Object({
   id: Type.String({ description: 'Target background subagent ID.' }),
@@ -1059,6 +1063,7 @@ type WaitCheckpoint = {
 };
 
 export interface SubagentToolsDeps {
+  readonly installedProfile?: Profile;
   readonly parentProfile: () => BrainProfile;
   readonly profiles: ReadonlyMap<string, BrainProfile>;
   readonly setup: ModelSetup;
@@ -1080,7 +1085,7 @@ async function resolveLaunchPlan(
   deps: SubagentToolsDeps,
   api: ToolExecutionApi,
   args: {
-    readonly role: SubagentRoleId;
+    readonly role: string;
     readonly title?: string;
     readonly agent?: string;
     readonly model?: string;
@@ -1109,11 +1114,13 @@ async function resolveLaunchPlan(
   | { readonly ok: false; readonly error: string }
 > {
   const parent = deps.parentProfile();
-  if (!SUBAGENT_ROLE_IDS.includes(args.role)) {
+  const selected = enabledSubagentRoles(parent.profile).find(
+    ({ roleSpec }) => roleSpec.id === args.role,
+  );
+  if (!selected) {
     return { ok: false, error: `Unknown subagent role ${args.role}` };
   }
-  const defaults = parent.profile.subagentDefaults?.[args.role];
-  const roleSpec = SUBAGENT_ROLES[args.role];
+  const { defaults, roleSpec } = selected;
   const agentBrainProfile = args.agent
     ? (deps.profiles.get(args.agent) ?? null)
     : null;
@@ -1275,11 +1282,18 @@ async function readChildEntries(
 }
 
 export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
-  const runTool: ToolRegistration<typeof SUBAGENT_RUN_PARAMETERS> = {
+  const parent = deps.installedProfile ?? deps.parentProfile().profile;
+  const roles = enabledSubagentRoles(parent);
+  const choices = roles
+    .map(({ roleSpec }) => `${roleSpec.id}: ${roleSpec.label}`)
+    .join('; ');
+  const parameters = launchParameters(roles.map(({ roleSpec }) => roleSpec.id));
+  const runTool: ToolRegistration<typeof parameters.run> = {
     name: SUBAGENT_RUN_TOOL,
     description:
-      'Delegate a task to a durable child subagent and wait for its structured handoff. Safe to call in parallel for multiple independent subtasks.',
-    parameters: SUBAGENT_RUN_PARAMETERS,
+      'Delegate a task to a durable child subagent and wait for its structured handoff. Safe to call in parallel for multiple independent subtasks. Roles: ' +
+      choices,
+    parameters: parameters.run,
     replay: 'safe',
     execute: async (args, api, context) => {
       const finalizeRun = async (
@@ -1553,11 +1567,12 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
     },
   };
 
-  const spawnTool: ToolRegistration<typeof SUBAGENT_SPAWN_PARAMETERS> = {
+  const spawnTool: ToolRegistration<typeof parameters.spawn> = {
     name: SUBAGENT_SPAWN_TOOL,
     description:
-      'Spawn a persistent background subagent that stays alive across turns so you can steer, follow up, wait, or stop it.',
-    parameters: SUBAGENT_SPAWN_PARAMETERS,
+      'Spawn a persistent background subagent that stays alive across turns so you can steer, follow up, wait, or stop it. Roles: ' +
+      choices,
+    parameters: parameters.spawn,
     replay: 'unsafe',
     execute: async (args, api, context) => {
       let plan: Awaited<ReturnType<typeof resolveLaunchPlan>>;
@@ -2360,10 +2375,8 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
     },
   };
 
-  const parent = deps.parentProfile().profile;
   const tools: ToolRegistration[] = [
-    runTool,
-    spawnTool,
+    ...(roles.length ? [runTool, spawnTool] : []),
     messageTool,
     waitTool,
     manageTool,

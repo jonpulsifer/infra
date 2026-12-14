@@ -63,28 +63,48 @@ const Selection = z
   .max(100)
   .refine(distinct)
   .nullable();
+const RoleSettings = z
+  .strictObject({
+    instructions: z.string().trim().max(4000).optional(),
+    routing: z.enum(['parent', 'fast', 'cross-family']).optional(),
+    model: z.string().min(1).max(200).optional(),
+    thinking: z
+      .enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+      .optional(),
+    maxTurns: z.number().int().min(1).max(80).optional(),
+  })
+  .refine(
+    (value) => !(value.model && value.routing),
+    'Choose a model or a routing strategy, not both',
+  );
+const SpecialistId = AgentId.refine(
+  (id) =>
+    !Object.hasOwn(SUBAGENT_ROLES, id) && !Object.hasOwn(Object.prototype, id),
+  'choose a unique specialist ID',
+);
+const Specialist = RoleSettings.safeExtend({
+  disabled: z.boolean().optional(),
+  baseRole: z.enum(SUBAGENT_ROLE_IDS),
+  description: z.string().trim().min(1).max(200),
+});
 export const AgentDefinitionSchema = z.strictObject({
   displayName: z.string().trim().min(1).max(60).nullable().optional(),
   defaultModel: z.string().min(1).max(200).nullable().optional(),
   delegationFlow: z.string().trim().max(4000).optional(),
-  subagentDefaults: z
-    .partialRecord(
-      z.enum(SUBAGENT_ROLE_IDS),
-      z
-        .strictObject({
-          instructions: z.string().trim().max(4000).optional(),
-          routing: z.enum(['parent', 'fast', 'cross-family']).optional(),
-          model: z.string().min(1).max(200).optional(),
-          thinking: z
-            .enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
-            .optional(),
-          maxTurns: z.number().int().min(1).max(80).optional(),
-        })
-        .refine(
-          (value) => !(value.model && value.routing),
-          'Choose a model or a routing strategy, not both',
-        ),
+  disabledSubagentRoles: z
+    .array(z.enum(SUBAGENT_ROLE_IDS))
+    .max(SUBAGENT_ROLE_IDS.length)
+    .refine(distinct)
+    .optional(),
+  specialists: z
+    .record(SpecialistId, Specialist)
+    .refine(
+      (entries) => Object.keys(entries).length <= 12,
+      'at most 12 specialists are allowed',
     )
+    .optional(),
+  subagentDefaults: z
+    .partialRecord(z.enum(SUBAGENT_ROLE_IDS), RoleSettings)
     .optional(),
   prompt: z.string().trim().max(16_000),
   tools: Selection,
@@ -455,6 +475,7 @@ export interface AgentCatalogue {
     identityEmail: string;
     mode: Mode;
     workspace: Capabilities['workspace'];
+    subagentAccess: NonNullable<Profile['tools']['subagents']>;
     requiredFor?: string;
     definition: AgentDefinition;
     tools: readonly string[];
@@ -598,9 +619,10 @@ export class AgentRegistry {
     }
     if (value.defaultModel && !this.models.includes(value.defaultModel))
       return 'this model is not available';
-    for (const [role, defaults] of Object.entries(
-      value.subagentDefaults ?? {},
-    )) {
+    for (const [role, defaults] of Object.entries({
+      ...value.subagentDefaults,
+      ...value.specialists,
+    })) {
       if (defaults.model && !this.models.includes(defaults.model))
         return `this model is not available for ${role}`;
     }
@@ -706,6 +728,8 @@ export class AgentRegistry {
           (model) => model === definition.defaultModel,
         ),
         delegationFlow: definition.delegationFlow,
+        disabledSubagentRoles: definition.disabledSubagentRoles,
+        specialists: definition.specialists,
         subagentDefaults: definition.subagentDefaults,
         prompt: definition.prompt,
         skills,
@@ -733,6 +757,8 @@ export class AgentRegistry {
         requiredFor: this.requiredFor(id),
         definition: this.roster?.entries[id]?.definition ?? EMPTY,
         tools: toolsFor(this.capabilitiesFor(id) ?? CUSTOM),
+        subagentAccess:
+          (this.capabilitiesFor(id) ?? CUSTOM).tools.subagents ?? false,
       })),
       skills: this.skills,
       repositories: this.repositories,

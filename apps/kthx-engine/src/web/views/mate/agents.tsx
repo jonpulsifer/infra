@@ -345,7 +345,23 @@ function AgentEditor({
     setError('');
     setBusy(true);
     try {
-      const next = await api.saveAgent(id, draft);
+      const specialists: AgentDefinition['specialists'] = {};
+      for (const [key, item] of Object.entries(draft.specialists ?? {})) {
+        const description = item.description.trim();
+        if (!description) {
+          setError(`Describe when to use ${key} in Subagents.`);
+          return;
+        }
+        specialists[key] = {
+          ...item,
+          disabled: item.disabled || undefined,
+          description,
+        };
+      }
+      const next = await api.saveAgent(id, {
+        ...draft,
+        specialists: draft.specialists ? specialists : undefined,
+      });
       setDraft(
         next.agents.find((entry) => entry.id === id)?.definition ?? draft,
       );
@@ -547,16 +563,19 @@ function AgentEditor({
                 )}
                 <div>
                   <SubagentOptions
+                    access={
+                      (draft.tools ?? tools).includes('subagent_*')
+                        ? (agent?.subagentAccess ?? 'full')
+                        : false
+                    }
                     models={catalogue.models ?? []}
                     specs={catalogue.subagentRoles}
                     flow={draft.delegationFlow}
                     onFlowChange={(delegationFlow) =>
                       change({ delegationFlow })
                     }
-                    defaults={draft.subagentDefaults}
-                    onChange={(subagentDefaults) =>
-                      change({ subagentDefaults })
-                    }
+                    draft={draft}
+                    change={change}
                   />
                   <Options
                     icon={FolderGit2}
@@ -932,33 +951,295 @@ const autoRoutes = {
 const routes = ['parent', 'fast', 'cross-family'] as const;
 
 function SubagentOptions({
+  access,
   specs,
   flow,
   onFlowChange,
   models,
-  defaults = {},
-  onChange,
+  draft: {
+    subagentDefaults: defaults = {},
+    disabledSubagentRoles: disabled = [],
+    specialists = {},
+  },
+  change,
 }: {
   models: string[];
+  access: false | 'readonly' | 'full';
   specs: AgentCatalogue['subagentRoles'];
   flow: string | undefined;
   onFlowChange(value: string | undefined): void;
-  defaults: AgentDefinition['subagentDefaults'];
-  onChange(value: AgentDefinition['subagentDefaults']): void;
+  draft: AgentDefinition;
+  change(patch: Partial<AgentDefinition>): void;
 }) {
   const prefix = useId();
   const count = Object.keys(defaults).length;
-  function update(role: SubagentRole, patch: SubagentSettings) {
+  const [id, setId] = useState('');
+  const entries = Object.entries(specialists);
+  const available = (role: SubagentRole) =>
+    access === 'full' ||
+    (access === 'readonly' &&
+      specs?.some((spec) => spec.id === role && spec.readOnly));
+  const enabled =
+    roles.filter((role) => available(role) && !disabled.includes(role)).length +
+    entries.filter(([, item]) => available(item.baseRole) && !item.disabled)
+      .length;
+  const invalid = !/^[a-z][a-z0-9-]{0,30}$/.test(id)
+    ? 'Start with a lowercase letter. Use up to 31 lowercase letters, digits or hyphens.'
+    : roles.some((role) => role === id) || id in specialists
+      ? 'This ID is reserved or already in use.'
+      : '';
+  function update(
+    role: SubagentRole,
+    key: string | undefined,
+    patch: SubagentSettings & {
+      baseRole?: SubagentRole;
+      description?: string;
+      disabled?: boolean;
+    },
+  ) {
     const next = { ...defaults };
-    const settings = { ...defaults[role], ...patch };
+    const settings = { ...(key ? specialists[key] : defaults[role]), ...patch };
     if (!settings.instructions) delete settings.instructions;
     if (!settings.routing) delete settings.routing;
     if (!settings.model) delete settings.model;
     if (!settings.thinking) delete settings.thinking;
     if (settings.maxTurns === undefined) delete settings.maxTurns;
+    if (key && specialists[key]) {
+      change({
+        specialists: {
+          ...specialists,
+          [key]: {
+            baseRole: role,
+            description: specialists[key].description,
+            ...settings,
+          },
+        },
+      });
+      return;
+    }
     if (Object.keys(settings).length) next[role] = settings;
     else delete next[role];
-    onChange(Object.keys(next).length ? next : undefined);
+    change({ subagentDefaults: Object.keys(next).length ? next : undefined });
+  }
+  function row(role: SubagentRole, key?: string) {
+    const spec = specs?.find((entry) => entry.id === role);
+    const { model, routing, instructions, thinking, maxTurns } =
+      (key ? specialists[key] : defaults[role]) ?? {};
+    const name = key ?? role.charAt(0).toUpperCase() + role.slice(1);
+    return (
+      <div key={name} className="flex items-start gap-3 py-3">
+        <input
+          type="checkbox"
+          className="mt-1 size-4 cursor-pointer accent-primary"
+          aria-label={`Enable ${name}`}
+          checked={key ? !specialists[key]?.disabled : !disabled.includes(role)}
+          onChange={(event) => {
+            if (key)
+              return update(role, key, {
+                disabled: event.target.checked ? undefined : true,
+              });
+            const next = event.target.checked
+              ? disabled.filter((item) => item !== role)
+              : [...disabled, role];
+            change({ disabledSubagentRoles: next.length ? next : undefined });
+          }}
+        />
+        <details open={!!key} className="min-w-0 flex-1">
+          <summary className="cursor-pointer font-medium">
+            <span className="inline-flex w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 align-middle">
+              <span className="break-all text-sm">{name}</span>
+              {!available(role) && <Badge variant="outline">Unavailable</Badge>}
+              {spec?.readOnly && <Badge variant="outline">Read-only</Badge>}
+              <span className="ml-auto break-all text-muted-foreground">
+                {model
+                  ? modelName(model)
+                  : (routing ?? (spec ? `Auto · ${spec.modelTier}` : 'Auto'))}
+              </span>
+              {key ? (
+                <Badge variant="secondary">{role}</Badge>
+              ) : (
+                defaults[role] && <Badge variant="secondary">Custom</Badge>
+              )}
+            </span>
+          </summary>
+          <div className="mt-3 space-y-3">
+            {key && (
+              <>
+                <div className="flex items-end gap-2">
+                  <label className="grid flex-1 gap-1">
+                    Base role
+                    <select
+                      className={inputClass}
+                      aria-label={`${name} base role`}
+                      value={role}
+                      onChange={(event) =>
+                        update(role, key, {
+                          baseRole: event.target.value as SubagentRole,
+                        })
+                      }
+                    >
+                      {roles.map((base) => (
+                        <option key={base}>{base}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-label={`Delete ${name}`}
+                    onClick={() => {
+                      if (
+                        !window.confirm(
+                          `Delete specialist ${name} and its settings?`,
+                        )
+                      )
+                        return;
+                      const next = { ...specialists };
+                      delete next[key];
+                      change({
+                        specialists: Object.keys(next).length
+                          ? next
+                          : undefined,
+                      });
+                    }}
+                  >
+                    Delete
+                  </Button>
+                </div>
+                <label
+                  htmlFor={`${prefix}:description:${name}`}
+                  className="grid gap-1"
+                >
+                  When to use this specialist
+                  <Input
+                    id={`${prefix}:description:${name}`}
+                    required
+                    maxLength={200}
+                    aria-label={`${name} description`}
+                    placeholder="Check source citations before publishing."
+                    value={specialists[key]?.description}
+                    onChange={(event) =>
+                      update(role, key, { description: event.target.value })
+                    }
+                  />
+                </label>
+              </>
+            )}
+            {spec && (
+              <>
+                <p className="leading-relaxed text-muted-foreground">
+                  Auto: {autoRoutes[spec.modelTier]} Defaults:{' '}
+                  {spec.defaultMaxTurns} turns · {spec.defaultIsolation}
+                </p>
+                <div className="rounded-lg border bg-background p-3">
+                  <h4 className="font-medium">Built-in prompt</h4>
+                  <p className="mt-1 whitespace-pre-wrap break-words leading-relaxed text-muted-foreground">
+                    {spec.instructions}
+                  </p>
+                </div>
+              </>
+            )}
+            <label className="grid gap-1">
+              Additional instructions
+              <textarea
+                aria-label={`${name} additional instructions`}
+                className={inputClass}
+                rows={3}
+                maxLength={4000}
+                placeholder="Add to the built-in prompt…"
+                value={instructions ?? ''}
+                onChange={(event) =>
+                  update(role, key, { instructions: event.target.value })
+                }
+              />
+            </label>
+            <div className="grid grid-cols-2 items-end gap-2 @lg:grid-cols-[minmax(0,1fr)_7rem_6rem]">
+              <label className="col-span-2 grid min-w-0 gap-1 @lg:col-span-1">
+                Model routing
+                <select
+                  aria-label={`${name} model`}
+                  className={inputClass}
+                  value={routing ? `route:${routing}` : (model ?? '')}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    const route = routes.find(
+                      (item) => `route:${item}` === value,
+                    );
+                    update(role, key, {
+                      routing: route,
+                      model: route ? undefined : value,
+                    });
+                  }}
+                >
+                  <option value="">Auto</option>
+                  <option value="route:parent">Parent model</option>
+                  <option value="route:fast">Fast</option>
+                  <option value="route:cross-family">Cross-family</option>
+                  <optgroup label="Fixed model">
+                    {model && !models.includes(model) && (
+                      <option disabled value={model}>
+                        {modelName(model)} (unavailable)
+                      </option>
+                    )}
+                    {models.map((id) => (
+                      <option key={id} value={id}>
+                        {modelName(id)}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </label>
+              <label className="grid min-w-0 gap-1">
+                Thinking
+                <select
+                  aria-label={`${name} thinking`}
+                  className={inputClass}
+                  value={thinking ?? ''}
+                  onChange={(event) =>
+                    update(role, key, {
+                      thinking: levels.find(
+                        (level) => level === event.target.value,
+                      ),
+                    })
+                  }
+                >
+                  <option value="">Auto</option>
+                  {levels.map((level) => (
+                    <option key={level} value={level}>
+                      {level}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label
+                htmlFor={`${prefix}-${name}`}
+                className="grid min-w-0 gap-1"
+              >
+                Max turns
+                <Input
+                  id={`${prefix}-${name}`}
+                  aria-label={`${name} max turns`}
+                  type="number"
+                  min={1}
+                  max={80}
+                  step={1}
+                  placeholder="Auto"
+                  value={maxTurns ?? ''}
+                  onChange={(event) =>
+                    update(role, key, {
+                      maxTurns:
+                        event.target.value === ''
+                          ? undefined
+                          : Number(event.target.value),
+                    })
+                  }
+                />
+              </label>
+            </div>
+          </div>
+        </details>
+      </div>
+    );
   }
   return (
     <section
@@ -971,12 +1252,19 @@ function SubagentOptions({
         <h3 id={prefix} className="flex-1 text-sm font-semibold">
           Subagents
         </h3>
-        <Badge variant="secondary">
-          {count ? `${count} of ${roles.length} customized` : 'Auto'}
-        </Badge>
+        <Badge variant="secondary">{enabled} enabled</Badge>
       </div>
       <label className="grid gap-1.5">
         <span className="font-medium">Coordinator flow guidance</span>
+        {!access && (
+          <span>
+            Delegation is off. This agent needs the subagent_* tool group to
+            launch roles.
+          </span>
+        )}
+        {access === 'readonly' && (
+          <span>This agent can only launch read-only roles.</span>
+        )}
         <span className="leading-relaxed text-muted-foreground">
           Suggest when to delegate and in what order. The coordinator can adapt
           this guidance to the task.
@@ -995,154 +1283,69 @@ function SubagentOptions({
         <p className="min-w-48 flex-1 leading-relaxed text-muted-foreground">
           Explicit tool arguments override role defaults. A named agent’s
           default model takes precedence over role routing and fixed models.
-          Reset clears role settings and instructions, not flow guidance.
+          Uncheck any or all roles to turn them off without losing settings.
+          Reset clears only built-in overrides, not checkboxes, specialists or
+          flow guidance.
         </p>
         <Button
           type="button"
           variant="outline"
           disabled={!count}
-          onClick={() => onChange(undefined)}
+          onClick={() => change({ subagentDefaults: undefined })}
         >
           Reset to Auto
         </Button>
       </div>
       <div className="@container divide-y">
-        {roles.map((role) => {
-          const spec = specs?.find((entry) => entry.id === role);
-          const { model, routing, instructions, thinking, maxTurns } =
-            defaults[role] ?? {};
-          const name = role.charAt(0).toUpperCase() + role.slice(1);
-          return (
-            <details key={role} className="py-3">
-              <summary className="cursor-pointer font-medium">
-                <span className="inline-flex w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 align-middle">
-                  <span className="text-sm">{name}</span>
-                  {spec?.readOnly && <Badge variant="outline">Read-only</Badge>}
-                  <span className="ml-auto break-all text-muted-foreground">
-                    {model
-                      ? modelName(model)
-                      : (routing ??
-                        (spec ? `Auto · ${spec.modelTier}` : 'Auto'))}
-                  </span>
-                  {defaults[role] && <Badge variant="secondary">Custom</Badge>}
-                </span>
-              </summary>
-              <div className="mt-3 space-y-3">
-                {spec && (
-                  <>
-                    <p className="leading-relaxed text-muted-foreground">
-                      Auto: {autoRoutes[spec.modelTier]} Defaults:{' '}
-                      {spec.defaultMaxTurns} turns · {spec.defaultIsolation}
-                    </p>
-                    <div className="rounded-lg border bg-background p-3">
-                      <h4 className="font-medium">Built-in prompt</h4>
-                      <p className="mt-1 whitespace-pre-wrap break-words leading-relaxed text-muted-foreground">
-                        {spec.instructions}
-                      </p>
-                    </div>
-                  </>
-                )}
-                <label className="grid gap-1">
-                  Additional instructions
-                  <textarea
-                    aria-label={`${name} additional instructions`}
-                    className={inputClass}
-                    rows={3}
-                    maxLength={4000}
-                    placeholder="Add to the built-in prompt…"
-                    value={instructions ?? ''}
-                    onChange={(event) =>
-                      update(role, { instructions: event.target.value })
-                    }
-                  />
-                </label>
-                <div className="grid grid-cols-2 items-end gap-2 @lg:grid-cols-[minmax(0,1fr)_7rem_6rem]">
-                  <label className="col-span-2 grid min-w-0 gap-1 @lg:col-span-1">
-                    Model routing
-                    <select
-                      aria-label={`${name} model`}
-                      className={inputClass}
-                      value={routing ? `route:${routing}` : (model ?? '')}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        const route = routes.find(
-                          (item) => `route:${item}` === value,
-                        );
-                        update(role, {
-                          routing: route,
-                          model: route ? undefined : value,
-                        });
-                      }}
-                    >
-                      <option value="">Auto</option>
-                      <option value="route:parent">Parent model</option>
-                      <option value="route:fast">Fast</option>
-                      <option value="route:cross-family">Cross-family</option>
-                      <optgroup label="Fixed model">
-                        {model && !models.includes(model) && (
-                          <option disabled value={model}>
-                            {modelName(model)} (unavailable)
-                          </option>
-                        )}
-                        {models.map((id) => (
-                          <option key={id} value={id}>
-                            {modelName(id)}
-                          </option>
-                        ))}
-                      </optgroup>
-                    </select>
-                  </label>
-                  <label className="grid min-w-0 gap-1">
-                    Thinking
-                    <select
-                      aria-label={`${name} thinking`}
-                      className={inputClass}
-                      value={thinking ?? ''}
-                      onChange={(event) =>
-                        update(role, {
-                          thinking: levels.find(
-                            (level) => level === event.target.value,
-                          ),
-                        })
-                      }
-                    >
-                      <option value="">Auto</option>
-                      {levels.map((level) => (
-                        <option key={level} value={level}>
-                          {level}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label
-                    htmlFor={`${prefix}-${role}`}
-                    className="grid min-w-0 gap-1"
-                  >
-                    Max turns
-                    <Input
-                      id={`${prefix}-${role}`}
-                      aria-label={`${name} max turns`}
-                      type="number"
-                      min={1}
-                      max={80}
-                      step={1}
-                      placeholder="Auto"
-                      value={maxTurns ?? ''}
-                      onChange={(event) =>
-                        update(role, {
-                          maxTurns:
-                            event.target.value === ''
-                              ? undefined
-                              : Number(event.target.value),
-                        })
-                      }
-                    />
-                  </label>
-                </div>
-              </div>
-            </details>
-          );
-        })}
+        {roles.map((role) => row(role))}
+      </div>
+      <div className="space-y-2 border-t pt-4">
+        <h4 className="font-medium">Specialists · {entries.length}/12</h4>
+        <p className="leading-relaxed text-muted-foreground">
+          Specialists inherit the base role’s permissions and prompt, even if
+          it’s off. They don’t inherit your overrides. Read-only specialists can
+          read files and use permitted recall, but cannot run shell commands.
+        </p>
+        <div className="divide-y">
+          {entries.map(([key, item]) => row(item.baseRole, key))}
+        </div>
+        {entries.length < 12 && (
+          <>
+            <div className="flex gap-2">
+              <Input
+                aria-label="Specialist ID"
+                placeholder="Specialist ID, e.g. fact-checker"
+                value={id}
+                onChange={(event) => setId(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.preventDefault();
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!!invalid}
+                onClick={() => {
+                  change({
+                    specialists: {
+                      ...specialists,
+                      [id]: { baseRole: 'researcher', description: '' },
+                    },
+                  });
+                  setId('');
+                }}
+              >
+                <Plus />
+                Add specialist
+              </Button>
+            </div>
+            {id && invalid && (
+              <p role="alert" className="text-destructive">
+                {invalid}
+              </p>
+            )}
+          </>
+        )}
       </div>
     </section>
   );

@@ -6,6 +6,7 @@ import type { ModelSetup } from '../src/brain-inputs.ts';
 import type { Profile } from '../src/profiles.ts';
 import type { ModelRouter } from '../src/route.ts';
 import {
+  enabledSubagentRoles,
   modelFamily,
   needsIsolatedSandbox,
   resolveSubagentModel,
@@ -314,4 +315,27 @@ describe('subagent roles and model routing', () => {
       }),
     ).toBeNull();
   });
+});
+
+test('read-only parents can enable a specialist independently of its base', () => {
+  const parent = PROFILES.get('investigator')!;
+  const roles = enabledSubagentRoles({
+    ...parent,
+    disabledSubagentRoles: [...SUBAGENT_ROLE_IDS],
+    specialists: {
+      audit: { baseRole: 'reviewer', description: 'Check migrations' },
+      dormant: {
+        baseRole: 'planner',
+        description: 'Plan migrations',
+        disabled: true,
+      },
+      migrate: { baseRole: 'implementer', description: 'Apply migrations' },
+    },
+  });
+  expect(roles.map((r) => r.roleSpec)).toEqual([
+    { ...SUBAGENT_ROLES.reviewer, id: 'audit', label: 'Check migrations' },
+  ]);
+  expect(enabledSubagentRoles(parent).map((r) => r.roleSpec.id)).not.toContain(
+    'audit',
+  );
 });

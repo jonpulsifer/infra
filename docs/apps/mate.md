@@ -115,6 +115,8 @@ Built-in factory roles (`researcher`, `planner`, `implementer`, `reviewer`, `ver
 
 In the workbench, open **Subagents** → **Configure routing & instructions** for the current parent agent. Flow instructions guide the coordinator; they do not enforce a sequence. Role instructions supplement the built-in prompt without changing tool grants or isolation.
 
+Each coordinator can define up to 12 specialists and switch any role on or off without losing its settings. A specialist inherits the base role’s prompt, tool limits, isolation and routing strategy, not the coordinator’s overrides for that base. For example, turn off the general reviewer and keep a documentation reviewer with its own instructions. Read-only specialists have file reading and permitted recall but no shell. The description tells the coordinator when to choose it. If no roles are available, the coordinator cannot launch new subagents.
+
 An explicit model on a delegation wins, then the target agent’s default, then the parent’s role setting. Choose a specific model, the parent model, a fast model or a different model family. Auto uses the role’s strategy in `apps/mate/src/subagent-roles.ts`. Fast and cross-family routes fall back to the parent model. Each role also accepts a thinking level and turn limit.
 
 Delegation stays single-hop: child subagents end turns with `report_handoff` (or plain text as a fallback) and hold no orchestration, `wake`, or `rex` tools. When targeting a Crew agent within parent grants that differs in network, grants, or custom workspace, Crew runs the child in an isolated ephemeral pod with empty volumes.

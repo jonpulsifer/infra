@@ -46,7 +46,7 @@ async function edit(
         id: 'helper',
         mode: 'interactive',
         builtIn: false,
-        tools: [],
+        tools: ['subagent_*'],
         definition: {
           prompt: '',
           setup: '',
@@ -477,4 +477,92 @@ test('hash link selects the requested agent and scrolls to Subagents after loadi
     globalThis.fetch = original;
     dom.restore();
   }
+});
+
+test('disabling all roles preserves independent specialist settings through Reset', async () => {
+  const result = await edit(<AgentsTab />, (root) => {
+    const field = (label: string) =>
+      nodes(root).find(
+        (n) =>
+          n.getAttribute('aria-label') === label ||
+          (n.tagName === 'BUTTON' && n.textContent === label),
+      )!;
+    const set = (label: string, value: string | boolean) =>
+      act(() =>
+        props(field(label)).onChange({ target: { value, checked: value } }),
+      );
+    expect(root.textContent).toContain('5 enabled');
+    for (const id of ['constructor', 'planner', 'Bad id', 'x'.repeat(32)]) {
+      set('Specialist ID', id);
+      expect(field('Add specialist').hasAttribute('disabled')).toBe(true);
+    }
+    set('Specialist ID', 'fact-checker');
+    act(() => props(field('Add specialist')).onClick());
+    set('fact-checker description', '  Check claims  ');
+    set('fact-checker base role', 'reviewer');
+    set('Reviewer model', 'fast');
+    set('fact-checker model', 'fast');
+    set('fact-checker model', 'route:parent');
+    set('fact-checker additional instructions', 'Cite sources');
+    expect(root.textContent).toContain('6 enabled');
+    for (const name of [
+      'Researcher',
+      'Planner',
+      'Implementer',
+      'Reviewer',
+      'Verifier',
+      'fact-checker',
+    ])
+      set(`Enable ${name}`, false);
+    act(() => props(field('Reset to Auto')).onClick());
+    expect(root.textContent).toContain('0 enabled');
+  });
+  expect(result).not.toHaveProperty('subagentDefaults');
+  expect(result).toHaveProperty('disabledSubagentRoles', [
+    'researcher',
+    'planner',
+    'implementer',
+    'reviewer',
+    'verifier',
+  ]);
+  expect(result).toHaveProperty('specialists', {
+    'fact-checker': {
+      baseRole: 'reviewer',
+      description: 'Check claims',
+      instructions: 'Cite sources',
+      routing: 'parent',
+      disabled: true,
+    },
+  });
+});
+
+test('re-enabling omits opt-outs and deletion requires confirmation', async () => {
+  const result = await edit(<AgentsTab />, (root) => {
+    const field = (label: string) =>
+      nodes(root).find(
+        (n) =>
+          n.getAttribute('aria-label') === label ||
+          (n.tagName === 'BUTTON' && n.textContent === label),
+      )!;
+    for (const value of ['notes', 'temp']) {
+      act(() => props(field('Specialist ID')).onChange({ target: { value } }));
+      act(() => props(field('Add specialist')).onClick());
+      act(() =>
+        props(field(`${value} description`)).onChange({
+          target: { value: 'Take notes' },
+        }),
+      );
+    }
+    for (const checked of [false, true]) {
+      for (const label of ['Enable notes', 'Enable Planner'])
+        act(() => props(field(label)).onChange({ target: { checked } }));
+      window.confirm = () => checked;
+      act(() => props(field('Delete temp')).onClick());
+      expect(Boolean(field('Delete temp'))).toBe(!checked);
+    }
+  });
+  expect(result).not.toHaveProperty('disabledSubagentRoles');
+  expect(result).toHaveProperty('specialists', {
+    notes: { baseRole: 'researcher', description: 'Take notes' },
+  });
 });
