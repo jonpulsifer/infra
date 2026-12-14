@@ -971,12 +971,16 @@ const roles = [
 ] as const satisfies readonly SubagentRole[];
 const levels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
 
-const autoRoutes = {
-  coding: 'Uses the parent model for coding.',
-  strong: 'Uses the parent model for reasoning.',
-  fast: 'Prefers a fast model, falling back to the parent.',
+const labels = {
+  parent: 'Parent model',
+  fast: 'Fast',
+  'cross-family': 'Cross-family',
+};
+const routeHelp = {
+  parent: 'Uses the same model as the conversation that starts this subagent.',
+  fast: 'Prefers a fast model. If none is available, uses the parent model.',
   'cross-family':
-    'Prefers a different model family, falling back to the parent.',
+    'Tries a different model family from the parent. If none is available, uses the parent model.',
 };
 const routes = ['parent', 'fast', 'cross-family'] as const;
 
@@ -1055,6 +1059,10 @@ function SubagentOptions({
     const spec = specs?.find((entry) => entry.id === role);
     const { model, routing, instructions, thinking, maxTurns } =
       (key ? specialists[key] : defaults[role]) ?? {};
+    const tier = spec?.modelTier;
+    const auto = tier === 'coding' || tier === 'strong' ? 'parent' : tier;
+    const autoLabel = auto ? `Auto · ${labels[auto]}` : 'Auto';
+    const selectedRoute = routing ?? auto;
     const name = key ?? role.charAt(0).toUpperCase() + role.slice(1);
     return (
       <div key={name} className="flex items-start gap-3 py-3">
@@ -1082,8 +1090,10 @@ function SubagentOptions({
               {spec?.readOnly && <Badge variant="outline">Read-only</Badge>}
               <span className="ml-auto break-all text-muted-foreground">
                 {model
-                  ? modelName(model)
-                  : (routing ?? (spec ? `Auto · ${spec.modelTier}` : 'Auto'))}
+                  ? `Fixed · ${modelName(model)}`
+                  : routing
+                    ? labels[routing]
+                    : autoLabel}
               </span>
               {key ? (
                 <Badge variant="secondary">{role}</Badge>
@@ -1158,8 +1168,8 @@ function SubagentOptions({
             {spec && (
               <>
                 <p className="leading-relaxed text-muted-foreground">
-                  Auto: {autoRoutes[spec.modelTier]} Defaults:{' '}
-                  {spec.defaultMaxTurns} turns · {spec.defaultIsolation}
+                  Defaults: {spec.defaultMaxTurns} turns ·{' '}
+                  {spec.defaultIsolation}
                 </p>
                 <div className="rounded-lg border bg-background p-3">
                   <h4 className="font-medium">Built-in prompt</h4>
@@ -1201,10 +1211,12 @@ function SubagentOptions({
                     });
                   }}
                 >
-                  <option value="">Auto</option>
-                  <option value="route:parent">Parent model</option>
-                  <option value="route:fast">Fast</option>
-                  <option value="route:cross-family">Cross-family</option>
+                  <option value="">{autoLabel}</option>
+                  {routes.map((id) => (
+                    <option key={id} value={`route:${id}`}>
+                      {labels[id]}
+                    </option>
+                  ))}
                   <optgroup label="Fixed model">
                     {model && !models.includes(model) && (
                       <option disabled value={model}>
@@ -1218,6 +1230,13 @@ function SubagentOptions({
                     ))}
                   </optgroup>
                 </select>
+                <span className="text-muted-foreground" aria-live="polite">
+                  {model
+                    ? 'Uses the fixed model when available. Otherwise follows Auto.'
+                    : selectedRoute
+                      ? routeHelp[selectedRoute]
+                      : 'Uses the built-in role’s routing.'}
+                </span>
               </label>
               <label className="grid min-w-0 gap-1">
                 Thinking
@@ -1311,11 +1330,12 @@ function SubagentOptions({
       </label>
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-48 flex-1 leading-relaxed text-muted-foreground">
-          Explicit tool arguments override role defaults. A named agent’s
-          default model takes precedence over role routing and fixed models.
-          Uncheck any or all roles to turn them off without losing settings.
-          Reset clears only built-in overrides, not checkboxes, specialists or
-          flow guidance.
+          An explicit model at launch wins or fails if unavailable. Otherwise, a
+          named agent’s default replaces any fixed model. If neither is set or
+          the chosen default is unavailable, the role’s route applies. Uncheck
+          any or all roles to turn them off without losing settings. Reset
+          clears only built-in overrides, not checkboxes, specialists or flow
+          guidance.
         </p>
         <Button
           type="button"
