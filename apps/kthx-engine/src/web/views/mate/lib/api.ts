@@ -240,6 +240,12 @@ export const api = {
       })
     ).thread,
 
+  setThreadFavourite: (thread: string, favourite: boolean) =>
+    call<{ favourite: boolean }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/favourite`,
+      { method: 'PUT', body: { favourite } },
+    ),
+
   patchThread: async (
     thread: string,
     patch: {

@@ -15,6 +15,7 @@ import {
   openDatabase,
   POOL_OPTIONS,
   PostgresEventClaims,
+  PostgresMemberStore,
   PostgresThreadStore,
   storeError,
 } from '../src/store.ts';
@@ -43,6 +44,23 @@ describe('the migrations', () => {
     const [row] = await sql`SELECT count(*)::int AS n FROM mate_migrations`;
     expect(row.n).toBe(MIGRATIONS.length);
   });
+  test('persists favourites independently of membership and removes them with the session', async () => {
+    const { sql } = database();
+    const thread = await storeAt(new FakeClock()).open(ref(), 'operator');
+    const members = new PostgresMemberStore(sql);
+    await members.setFavourite(thread.key, 'jo', true);
+    await members.setFavourite(thread.key, 'jo', true);
+    await members.setFavourite(thread.key, 'kid', true);
+    await members.setFavourite(thread.key, 'kid', false);
+    expect(
+      await new PostgresMemberStore(sql).favouritesForPerson('jo'),
+    ).toEqual(new Set([thread.key]));
+    expect(await members.listForThread(thread.key)).toEqual([]);
+    expect(await members.favouritesForPerson('kid')).toEqual(new Set());
+    await sql`DELETE FROM mate_threads WHERE key = ${thread.key}`;
+    expect(await members.favouritesForPerson('jo')).toEqual(new Set());
+  });
+
   test('retires pre-claim workspace bindings while preserving sessions and reset reasons', async () => {
     const store = storeAt(new FakeClock());
     const legacy = await store.open(ref(), 'operator');

@@ -445,6 +445,15 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     CREATE INDEX IF NOT EXISTS mate_snapshots_expires
       ON mate_snapshots (expires_at) WHERE expires_at IS NOT NULL`,
   ],
+  [
+    30,
+    `CREATE TABLE mate_thread_favourites (
+      person_id TEXT NOT NULL,
+      thread_key TEXT NOT NULL REFERENCES mate_threads(key) ON DELETE CASCADE,
+      PRIMARY KEY (person_id, thread_key)
+    );
+    CREATE INDEX mate_thread_favourites_thread ON mate_thread_favourites (thread_key)`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
@@ -1036,6 +1045,31 @@ export class PostgresMemberStore implements MemberStore {
     private readonly clock: Clock = systemClock,
   ) {}
 
+  async favouritesForPerson(personId: string): Promise<Set<string>> {
+    const rows = (await this.sql`
+      SELECT thread_key FROM mate_thread_favourites WHERE person_id = ${personId}
+    `) as { thread_key: string }[];
+    return new Set(rows.map((row) => row.thread_key));
+  }
+
+  async setFavourite(
+    threadKey: string,
+    personId: string,
+    favourite: boolean,
+  ): Promise<void> {
+    if (favourite) {
+      await this.sql`
+        INSERT INTO mate_thread_favourites (person_id, thread_key)
+        VALUES (${personId}, ${threadKey}) ON CONFLICT DO NOTHING
+      `;
+    } else {
+      await this.sql`
+        DELETE FROM mate_thread_favourites
+        WHERE person_id = ${personId} AND thread_key = ${threadKey}
+      `;
+    }
+  }
+
   async listForThread(threadKey: string): Promise<ThreadMember[]> {
     const rows = (await this.sql`
       SELECT * FROM mate_thread_members
@@ -1107,6 +1141,23 @@ export class PostgresMemberStore implements MemberStore {
 
 export class MemoryMemberStore implements MemberStore {
   private readonly rows = new Map<string, ThreadMember>();
+  private readonly favourites = new Map<string, Set<string>>();
+
+  async favouritesForPerson(personId: string): Promise<Set<string>> {
+    return new Set(this.favourites.get(personId));
+  }
+
+  async setFavourite(
+    threadKey: string,
+    personId: string,
+    favourite: boolean,
+  ): Promise<void> {
+    const keys = this.favourites.get(personId) ?? new Set<string>();
+    if (favourite) keys.add(threadKey);
+    else keys.delete(threadKey);
+    if (keys.size) this.favourites.set(personId, keys);
+    else this.favourites.delete(personId);
+  }
 
   constructor(private readonly clock: Clock = systemClock) {}
 

@@ -664,6 +664,42 @@ describe('threads', () => {
     expect(r.metrics.webMessages).toEqual([{ person: 'jo', kind: 'thread' }]);
   });
 
+  test('favourites are private to each person and require session access', async () => {
+    const r = await rig();
+    const thread = await opened(r, 'favourite this session');
+    const path = `/api/threads/${thread.id}`;
+    const set = (favourite: boolean, login = JO) =>
+      r.call(`${path}/favourite`, {
+        method: 'PUT',
+        body: { favourite },
+        login,
+      });
+    const list = async (login = JO) =>
+      (await r.call('/api/threads?scope=web', { login })).json();
+
+    expect((await set(true, KID)).status).toBe(404);
+    expect(
+      (
+        await r.call(path, {
+          method: 'PATCH',
+          body: { visibility: 'household' },
+        })
+      ).status,
+    ).toBe(200);
+    expect(await (await set(true, KID)).json()).toEqual({ favourite: true });
+    expect(await (await set(true, KID)).json()).toEqual({ favourite: true });
+    expect(await list(KID)).toMatchObject({
+      threads: [{ id: thread.id, favourite: true }],
+    });
+    expect(await list()).toMatchObject({
+      threads: [{ id: thread.id, favourite: false }],
+    });
+    expect(await (await set(false, KID)).json()).toEqual({ favourite: false });
+    expect(await list(KID)).toMatchObject({
+      threads: [{ id: thread.id, favourite: false }],
+    });
+  });
+
   test('an owner can archive and restore a shared web session without changing access or history', async () => {
     const r = await rig();
     const thread = await opened(r, 'keep this history');

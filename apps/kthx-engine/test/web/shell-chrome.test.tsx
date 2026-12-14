@@ -373,6 +373,25 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     );
   });
 
+  test('keeps favourites ahead of other idle sessions', () => {
+    const markup = shell(
+      '/mate',
+      [],
+      OPERATOR,
+      sessions.map((session) => ({
+        ...session,
+        favourite: session.id === 's-quiet',
+      })),
+    );
+    expect(markup).toContain('Old archive, Idle · investigator, favourite');
+    expect(markup.indexOf('Deploy triage')).toBeLessThan(
+      markup.indexOf('Old archive'),
+    );
+    expect(markup.indexOf('Old archive')).toBeLessThan(
+      markup.indexOf('Quick site widget'),
+    );
+  });
+
   test('an absent sessions list renders the rail without breaking', () => {
     expect(() => shell('/')).not.toThrow();
     expect(shell('/')).toContain('New chat');
@@ -626,6 +645,7 @@ test('finds attached pull requests in All sessions and opens Automations through
               id: 'archived',
               title: 'Archived rollout',
               archived: true,
+              favourite: true,
             },
           ],
         });
@@ -685,6 +705,14 @@ test('finds attached pull requests in All sessions and opens Automations through
     expect(find('Crew sessions')?.textContent).toContain('Archived rollout');
     expect(find('Crew sessions')?.textContent).not.toContain('Old automation');
     await act(async () => click(archiveToggle));
+    const favouriteToggle = findNodes(
+      host,
+      (node) => node.tagName === 'BUTTON' && node.textContent === 'Favourites',
+    )[0]!;
+    await act(async () => click(favouriteToggle));
+    expect(find('Crew sessions')?.textContent).toContain('Archived rollout');
+    expect(find('Crew sessions')?.textContent).not.toContain('Old automation');
+    await act(async () => click(favouriteToggle));
     const search = find('Search sessions');
     expect(search).toBeDefined();
     await act(async () => {

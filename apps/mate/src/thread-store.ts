@@ -31,6 +31,12 @@ export interface MemberStore {
   listForThread(threadKey: string): Promise<ThreadMember[]>;
   get(threadKey: string, personId: string): Promise<ThreadMember | undefined>;
   listThreadsForPerson(personId: string): Promise<ThreadMember[]>;
+  favouritesForPerson(personId: string): Promise<Set<string>>;
+  setFavourite(
+    threadKey: string,
+    personId: string,
+    favourite: boolean,
+  ): Promise<void>;
   upsert(input: {
     threadKey: string;
     personId: string;
