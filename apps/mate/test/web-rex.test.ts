@@ -58,7 +58,7 @@ test('each tab gets an isolated, fixed destination connection and loses it on re
   let allowed = true;
   let count = 0;
   const hosts: string[] = [];
-  const upstream = Bun.serve({
+  const upstream = Bun.serve<{ id: number }>({
     hostname: '127.0.0.1',
     port: 0,
     fetch(req, s) {
