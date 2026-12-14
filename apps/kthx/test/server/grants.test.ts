@@ -208,6 +208,7 @@ describe('site grants, principal isolation, private sites, and cli tokens', () =
       }),
     );
     expect(viewerRead.status).toBe(200);
+    expect((await viewerRead.json()).canWrite).toBe(false);
 
     const viewerWrite = await kthx().fetch(
       internalAsk('/api/internal/sites/rbac-site/files', OTHER_AGENT, {
@@ -225,6 +226,14 @@ describe('site grants, principal isolation, private sites, and cli tokens', () =
       }),
     );
     expect(grantEditor.status).toBe(200);
+
+    const editorRead = await kthx().fetch(
+      internalAsk('/api/internal/sites/rbac-site/files', OTHER_AGENT, {
+        kind: 'agent',
+      }),
+    );
+    expect(editorRead.status).toBe(200);
+    expect((await editorRead.json()).canWrite).toBe(true);
 
     const editorWrite = await kthx().fetch(
       internalAsk('/api/internal/sites/rbac-site/files', OTHER_AGENT, {
