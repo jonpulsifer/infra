@@ -433,3 +433,50 @@ test('role defaults compile only for the configured parent and validate availabl
       AgentDefinitionSchema.safeParse({ ...empty, subagentDefaults }).success,
     ).toBe(false);
 });
+
+test('specialists and disabled roles belong only to their coordinator', () => {
+  const model = 'provider/model';
+  const specialist = {
+    baseRole: 'reviewer',
+    description: 'Check documentation',
+    model,
+    instructions: 'Verify links.',
+  };
+  const definition = AgentDefinitionSchema.parse({
+    ...empty,
+    disabledSubagentRoles: ['reviewer'],
+    specialists: { 'docs-reviewer': specialist },
+  });
+  const registry = new AgentRegistry([], null, [model]);
+  registry.loadRoster(importAgentRoster({ operator: definition }, []));
+  expect(registry.validate('operator', definition)).toBeNull();
+  expect(registry.profiles.get('operator')).toMatchObject({
+    disabledSubagentRoles: ['reviewer'],
+    specialists: { 'docs-reviewer': specialist },
+  });
+  expect(registry.profiles.get('investigator')?.specialists).toBeUndefined();
+  expect(
+    new AgentRegistry([], null).validate('operator', definition),
+  ).toContain('docs-reviewer');
+  for (const specialists of [
+    { reviewer: specialist },
+    { constructor: specialist },
+    { 'bad name': specialist },
+    { docs: { ...specialist, description: ' ' } },
+    { docs: { ...specialist, baseRole: 'other' } },
+    { docs: { ...specialist, readOnly: false } },
+    { docs: { ...specialist, routing: 'fast' } },
+    Object.fromEntries(
+      Array.from({ length: 13 }, (_, i) => [`type${i}`, specialist]),
+    ),
+  ]) {
+    expect(
+      AgentDefinitionSchema.safeParse({ ...empty, specialists }).success,
+    ).toBe(false);
+  }
+  for (const disabledSubagentRoles of [['other'], ['planner', 'planner']])
+    expect(
+      AgentDefinitionSchema.safeParse({ ...empty, disabledSubagentRoles })
+        .success,
+    ).toBe(false);
+});
