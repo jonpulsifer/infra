@@ -121,6 +121,7 @@ export type ThreadState =
   | 'rehydrating';
 
 interface Prompt {
+  readonly rex?: Inbound['rex'];
   text: string;
   raw: string;
   authorId: string;
@@ -555,6 +556,7 @@ export class Threads {
     const prompt: Prompt = {
       text: tag ? tag.text : stripped,
       raw: message.content,
+      ...(message.rex ? { rex: message.rex } : {}),
       authorId: message.authorId,
       message: { chat: message.chat, id: message.id },
       asked: tag?.id ?? null,
@@ -1471,6 +1473,7 @@ export class Threads {
         return;
       }
       result = await brain.prompt(session, text, reply, {
+        ...(prompt.rex ? { rex: prompt.rex } : {}),
         asker: prompt.authorId,
         message: prompt.message,
         turnContext: buildThreadTurnContext(

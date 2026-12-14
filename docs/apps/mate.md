@@ -26,11 +26,13 @@ Open **All sessions** in the sidebar to search the web sessions, automation, and
 
 ## Open a Rex terminal
 
-**Terminal** sits beside **Agents**. It requires a super admin who can manage agents. On a tailnet device where `rex ls` reaches your personal Rex server, run `kthx upgrade`, then run the connection command from **Terminal**. Check the console address before you confirm. While the command runs, your kthx account can read and control every session on that Rex server and start programs as its account.
+**Terminal** sits beside **Agents**. It requires the owner’s operator account with super admin and agent management access. **Auto** tries the browser’s Tailscale connection first. If the handshake fails, it tries **Server** through kthx. Choose **Direct** or **Server** to use only that path. Neither path needs a foreground CLI.
 
-Choose **Connect**. Open a session and pick a terminal block, start a **New session**, or enter a command to run in a fresh shell. **Detach** leaves the session in Rex. Press Ctrl+C in the host CLI to disconnect the host.
+Open a session and pick a terminal block, choose **New session**, or enter a command for a fresh shell. **Detach** leaves the shell in Rex. wterm renders VT snapshots with Ghostty and a bounded tail of scrollback. Use a native client for full history.
 
-`apps/mate/src/web-rex.ts` pairs one browser tab with one host for the same person. The relay keeps no transcript and grants no agent tool. The host CLI uses the Rex CLI's default server, including `REX_SERVER` if set. It sends wterm snapshots of the terminal with a limited tail of scrollback. Use a native client for full history.
+In a private operator web chat, `/rex <command>` lets Crew submit that exact line once to a new shell. Check **Terminal** for the result. Crew receives no terminal output. The command remains in chat history, so keep secrets out of it.
+
+`nix/images/wsl.nix` runs Rex with embedded Tailscale and admits the two console origins. `terraform/network/tailscale/main.tf` checks the owner and address of the Rex device. The policy grants `tag:rex-client` only TCP 443 to Rex. `clusters/offsite/networking/tailscale-connectors/rex.yaml` restricts the egress proxy to Mate. The operator sets the Service target. `apps/mate/src/web-rex.ts` checks the TLS certificate against the Rex tailnet name. Both paths use `packages/rex-client/`.
 
 ## Schedule a session
 

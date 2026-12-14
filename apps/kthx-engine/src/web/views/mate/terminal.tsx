@@ -1,4 +1,10 @@
 import {
+  connectRex,
+  REX_PROTOCOL,
+  type Rex,
+  type Target,
+} from '@repo/rex-client';
+import {
   Cable,
   Play,
   Plus,
@@ -7,113 +13,137 @@ import {
   Unplug,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { readSession } from '../../auth-client.ts';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent } from '../../ui/card.tsx';
-import { CopyButton } from '../../ui/copy.tsx';
 import { Input } from '../../ui/input.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { useSessionSnapshot } from './lib/sessions-store.ts';
 
-type Target = { id: string; label: string };
+type Mode = 'Auto' | 'Direct' | 'Server';
 
-function send(socket: WebSocket, message: object) {
-  if (socket.readyState === WebSocket.OPEN)
-    socket.send(JSON.stringify(message));
-}
-
-function Console({ socket, id }: { socket: WebSocket; id: string }) {
+function Console({ rex, id }: { rex: Rex; id: string }) {
   const element = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
+    let timer: ReturnType<typeof setTimeout>;
     let stop = () => {};
-    void import('@wterm/dom')
-      .then(async ({ WTerm }) => {
-        if (!live || !element.current) return;
-        let timer: ReturnType<typeof setTimeout>;
-        let pending = false;
-        let delay = 80;
-        const refresh = () => {
-          clearTimeout(timer);
-          if (!pending && live) {
-            pending = true;
-            send(socket, { type: 'read', id });
-          }
-        };
-        const resize = (columns: number, rows: number) => {
-          send(socket, { type: 'resize', id, columns, rows });
-          refresh();
-        };
-        const term = new WTerm(element.current, {
-          webmcp: false,
-          onData(data) {
-            if (
-              data.length > 16384 ||
-              (data.length > 10000 &&
-                new Blob([JSON.stringify(data)]).size > 60000)
-            ) {
-              socket.close(4001, 'Paste too large');
-              return;
-            }
-            send(socket, { type: 'input', id, data });
-            delay = 60;
-            refresh();
-          },
-        });
-        function display(event: MessageEvent) {
-          const msg = JSON.parse(event.data);
-          if (msg.type !== 'screen' || msg.id !== id) return;
-          pending = false;
-          if (msg.content !== null) {
-            term.write(`\x1bc${msg.content}`);
-            delay = 80;
-          } else delay = Math.min(delay * 1.5, 1000);
-          timer = setTimeout(refresh, document.hidden ? 3000 : delay);
-        }
-        stop = () => {
-          clearTimeout(timer);
-          socket.removeEventListener('message', display);
-          send(socket, { type: 'detach' });
-          term.destroy();
-        };
-        await term.init();
+    const fail = () => {
+      if (live) {
+        live = false;
+        clearTimeout(timer);
+        setError('Terminal unavailable. Detach and reopen the session.');
+      }
+    };
+    async function open() {
+      const { terminal } = await import('./ghostty.ts');
+      if (!element.current || !live) return;
+      let previous = '';
+      let reading = false;
+      let dirty = false;
+      let delay = 80;
+      const refresh = async () => {
         if (!live) return;
-        socket.addEventListener('message', display);
-        send(socket, { type: 'attach', id });
-        term.onResize = resize;
-        resize(term.cols, term.rows);
-        term.focus();
-      })
-      .catch(() => {
-        if (live) socket.close(4002, 'Terminal unavailable');
+        clearTimeout(timer);
+        if (reading) {
+          dirty = true;
+          return;
+        }
+        reading = true;
+        const screen = await rex.screen(id);
+        if (!live) return;
+        reading = false;
+        if (screen !== previous) {
+          previous = screen;
+          term.write(`\x1bc${screen}`);
+          delay = 80;
+        } else delay = Math.min(1000, delay * 1.5);
+        timer = setTimeout(update, dirty ? 0 : document.hidden ? 3000 : delay);
+        dirty = false;
+      };
+      const update = () => void refresh().catch(fail);
+      const { term, dispose } = await terminal(element.current, {
+        onData(data) {
+          if (!live) return;
+          if (
+            data.length > 16384 ||
+            new Blob([JSON.stringify(data)]).size > 60000
+          ) {
+            setError('Paste too large. Paste a smaller selection.');
+            return;
+          }
+          setError('');
+          void rex.write(id, data).then(update, fail);
+        },
       });
+      stop = dispose;
+      if (!live) {
+        stop();
+        return;
+      }
+      term.onResize = (cols, rows) => {
+        if (live && cols > 0 && rows > 0)
+          void rex.resize(id, cols, rows).then(update, fail);
+      };
+      term.onResize(term.cols, term.rows);
+      term.focus();
+    }
+    void open().catch(fail);
     return () => {
       live = false;
+      clearTimeout(timer);
       stop();
     };
-  }, [socket, id]);
+  }, [rex, id]);
   return (
-    <div
-      role="group"
-      aria-label="Rex terminal"
-      ref={element}
-      className="h-[calc(100dvh-14rem)] min-h-64 w-full min-w-0"
-    />
+    <>
+      {error && <p role="alert">{error}</p>}
+      <div
+        role="group"
+        aria-label="Rex terminal"
+        ref={element}
+        className="h-[calc(100dvh-14rem)] min-h-64 w-full min-w-0"
+      />
+    </>
   );
 }
 
 export function TerminalScreen({ admin }: { admin: boolean }) {
   const { me, web } = useSessionSnapshot();
+  const [mode, setMode] = useState<Mode>('Auto');
+  const [attempt, retry] = useState(0);
   if (!me && web === 'loading') return <Page>Checking terminal access…</Page>;
-  if (!admin || !me?.canManageAgents || !me.person.superAdmin)
-    return <Page>Terminal requires operator super admin access.</Page>;
-  return <RexWorkspace key={me.person.id} />;
+  if (!admin || !me?.canManageAgents || !me.person.superAdmin || !me.rexHost)
+    return (
+      <Page>Terminal requires a configured Rex server and owner access.</Page>
+    );
+  return (
+    <RexWorkspace
+      key={`${me.rexHost}:${attempt}:${mode}`}
+      host={me.rexHost}
+      mode={mode}
+      setMode={setMode}
+      retry={() => retry(attempt + 1)}
+    />
+  );
 }
 
-function RexWorkspace() {
-  const [socket, setSocket] = useState<WebSocket | null>(null);
-  const [status, setStatus] = useState('Connecting…');
-  const [attempt, retry] = useState(0);
+function RexWorkspace({
+  host,
+  mode,
+  setMode,
+  retry,
+}: {
+  host: string;
+  mode: Mode;
+  setMode: (m: Mode) => void;
+  retry: () => void;
+}) {
+  const [rex, setRex] = useState<Rex | null>(null);
+  const [route, setRoute] = useState<Mode>(
+    mode === 'Server' ? 'Server' : 'Direct',
+  );
+  const [disconnected, setDisconnected] = useState(false);
   const [sessions, setSessions] = useState<Target[]>([]);
   const [blocks, setBlocks] = useState<Target[]>([]);
   const [session, setSession] = useState('');
@@ -121,82 +151,57 @@ function RexWorkspace() {
   const [command, setCommand] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [origin, setOrigin] = useState('');
+  function run(work: () => Promise<void>) {
+    setError('');
+    setBusy(true);
+    void work()
+      .catch(() =>
+        setError('Request failed. Refresh sessions before retrying.'),
+      )
+      .finally(() => setBusy(false));
+  }
+  function refresh() {
+    if (!rex) return;
+    setActive('');
+    setSession('');
+    setBlocks([]);
+    run(async () => setSessions(await rex.sessions()));
+  }
   useEffect(() => {
-    void readSession()
-      .then(({ ownerSignInUrl }) => {
-        if (ownerSignInUrl) setOrigin(new URL(ownerSignInUrl).origin);
-      })
-      .catch(() => {});
-  }, []);
-  useEffect(() => {
-    let close = () => {};
-    const connect = setTimeout(() => {
-      const ws = new WebSocket('/api/mate/rex');
-      ws.onmessage = ({ data }) => {
-        const msg = JSON.parse(data);
-        switch (msg.type) {
-          case 'ready':
-            setSocket(ws);
-            send(ws, { type: 'list' });
-            break;
-          case 'sessions':
-            setSessions(msg.sessions);
-            break;
-          case 'blocks':
-            setSession(msg.session);
-            setBlocks(msg.blocks);
-            break;
-          case 'created':
-            setCommand('');
-            setBusy(false);
-            setSession(msg.session);
-            setActive(msg.id);
-            break;
-          case 'error':
-            setBusy(false);
-            setActive('');
-            setBlocks([]);
-            setSession('');
-            setError(
-              'Rex could not complete the request. Refresh the sessions before retrying.',
-            );
-            break;
-        }
-      };
-      ws.onclose = ({ code }) => {
-        setSocket(null);
-        setActive('');
-        setBusy(false);
-        setSession('');
-        setBlocks([]);
-        setSessions([]);
-        setCommand('');
-        setError('');
-        setStatus(
-          code === 4409
-            ? 'Terminal is open in another tab.'
-            : code === 4404
-              ? 'Rex is offline.'
-              : code === 4001
-                ? 'Paste too large. Reconnect and paste a smaller selection.'
-                : code === 4002
-                  ? 'Could not load wterm.'
-                  : 'Connection lost. Check your sign-in and Rex host.',
-        );
-      };
-      close = () => {
-        ws.onclose = null;
-        ws.onmessage = null;
-        ws.close();
-      };
-    }, 0);
-    return () => {
-      clearTimeout(connect);
-      close();
+    const controller = new AbortController();
+    const { signal } = controller;
+    const lost = () => {
+      setRex(null);
+      setActive('');
+      setDisconnected(true);
     };
-  }, [attempt]);
-  const setup = `kthx rex ${origin || 'https://kthx.<your-tailnet>.ts.net'}`;
+    async function connect() {
+      const routes: Mode[] = mode === 'Auto' ? ['Direct', 'Server'] : [mode];
+      for (const transport of routes) {
+        if (signal.aborted) return;
+        setRoute(transport);
+        const direct = transport === 'Direct';
+        const endpoint = direct ? `wss://${host}/api/control` : '/api/mate/rex';
+        const client = await connectRex(
+          new WebSocket(endpoint, REX_PROTOCOL),
+          direct && mode === 'Auto' ? 4000 : 15000,
+          signal,
+          lost,
+        ).catch(() => null);
+        if (!client) continue;
+        if (signal.aborted) return;
+        setRex(client);
+        run(async () => setSessions(await client.sessions()));
+        return;
+      }
+      if (!signal.aborted) lost();
+    }
+    const timer = setTimeout(() => void connect().catch(lost), 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [host, mode]);
   const sessionName = sessions.find((target) => target.id === session)?.label;
   return (
     <Page width={active ? 'wide' : 'reading'}>
@@ -205,60 +210,65 @@ function RexWorkspace() {
         title="Terminal"
         description={
           active
-            ? `${sessionName || session.slice(-8)} · ${active.slice(-8)}`
-            : socket
-              ? 'Connected · Commands run as the Rex account.'
-              : status
+            ? `${sessionName || session.slice(-8)} · ${active.slice(-8)} · ${route}`
+            : rex
+              ? `${route} · ${host} · Commands run as the Rex account.`
+              : disconnected
+                ? 'Could not reach Rex.'
+                : `Connecting · ${route}…`
         }
         actions={
-          active && socket ? (
-            <Button
-              variant="outline"
-              onClick={() => {
-                setActive('');
-                setSession('');
-                setBlocks([]);
-                send(socket, { type: 'list' });
-              }}
-            >
+          active && rex ? (
+            <Button variant="outline" onClick={refresh}>
               <Unplug />
               Detach
             </Button>
-          ) : null
+          ) : (
+            <div
+              role="group"
+              aria-label="Rex connection"
+              className="flex gap-1"
+            >
+              {(['Auto', 'Direct', 'Server'] as const).map((item) => (
+                <Button
+                  key={item}
+                  size="sm"
+                  aria-pressed={item === mode}
+                  variant={item === mode ? 'secondary' : 'ghost'}
+                  disabled={busy && !!rex}
+                  onClick={() => setMode(item)}
+                >
+                  {item}
+                </Button>
+              ))}
+            </div>
+          )
         }
       />
-      {!socket ? (
+      {!rex ? (
         <Card>
           <CardContent className="space-y-4 py-5 text-sm">
-            <h2 className="font-semibold">Connect your Rex host</h2>
+            <h2 className="font-semibold">{host}</h2>
             <p>
-              Run this with the latest kthx CLI on a tailnet device that can
-              reach Rex. Confirm the address and keep the command running.
+              Direct uses this browser’s Tailscale connection. Server connects
+              through kthx. Auto tries Direct first.
             </p>
-            <div className="flex items-center justify-between gap-2 rounded-md bg-muted p-3">
-              <code className="break-all">{setup}</code>
-              {origin && (
-                <CopyButton value={setup} label="connection command" />
-              )}
-            </div>
-            <p className="text-muted-foreground">
-              This gives your kthx account full control of Rex. Press Ctrl+C on
-              the host to disconnect. Sessions stay in Rex.
-            </p>
-            <Button
-              disabled={status === 'Connecting…'}
-              onClick={() => {
-                setStatus('Connecting…');
-                retry(attempt + 1);
-              }}
-            >
-              <Cable />
-              Connect
-            </Button>
+            {disconnected && (
+              <>
+                <p>
+                  Check that Rex is online and allows this console. Switching
+                  connections leaves your shells running.
+                </p>
+                <Button onClick={retry}>
+                  <Cable />
+                  Reconnect
+                </Button>
+              </>
+            )}
           </CardContent>
         </Card>
       ) : active ? (
-        <Console socket={socket} id={active} />
+        <Console rex={rex} id={active} />
       ) : (
         <>
           {error && <p role="alert">{error}</p>}
@@ -267,9 +277,12 @@ function RexWorkspace() {
             onSubmit={(event) => {
               event.preventDefault();
               if (busy) return;
-              setError('');
-              setBusy(true);
-              send(socket, { type: 'create', command });
+              run(async () => {
+                const created = await rex.create(command);
+                setCommand('');
+                setSession(created.session);
+                setActive(created.id);
+              });
             }}
           >
             <Input
@@ -306,12 +319,8 @@ function RexWorkspace() {
                     variant="ghost"
                     size="icon-sm"
                     aria-label="Refresh sessions"
-                    onClick={() => {
-                      setError('');
-                      setSession('');
-                      setBlocks([]);
-                      send(socket, { type: 'list' });
-                    }}
+                    disabled={busy}
+                    onClick={refresh}
                   >
                     <RefreshCw />
                   </Button>
@@ -328,8 +337,12 @@ function RexWorkspace() {
                     variant={session === target.id ? 'secondary' : 'ghost'}
                     disabled={busy}
                     onClick={() => {
-                      setError('');
-                      send(socket, { type: 'blocks', id: target.id });
+                      setBlocks([]);
+                      setSession('');
+                      run(async () => {
+                        setBlocks(await rex.blocks(target.id));
+                        setSession(target.id);
+                      });
                     }}
                   >
                     <span className="truncate">

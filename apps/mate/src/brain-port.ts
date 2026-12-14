@@ -17,6 +17,7 @@ export interface BrainSession {
 }
 
 export interface TurnContext {
+  readonly rex?: import('./rex-tool.ts').RexGrant;
   readonly asker: string;
   readonly message: MessageRef;
   readonly model?: string;

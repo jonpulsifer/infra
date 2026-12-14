@@ -22,6 +22,7 @@ export interface Person {
 }
 
 export interface Inbound {
+  readonly rex?: import('./rex-tool.ts').RexGrant;
   readonly channel: ChannelName;
   readonly id: string;
   readonly chat: string;

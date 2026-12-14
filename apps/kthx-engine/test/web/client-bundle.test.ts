@@ -44,6 +44,9 @@ describe('the client bundle', () => {
     expect(entry).toBeDefined();
     expect(entry).not.toContain('@wterm/dom');
     expect(text).toContain('@wterm/dom');
+    expect(entry).not.toContain('@wterm/ghostty');
+    expect(text).toContain('@wterm/ghostty');
+    expect(text).toMatch(/ghostty-vt-[\w-]+\.wasm/);
   });
 
   test('does not depend on the Bun runtime in a browser', async () => {

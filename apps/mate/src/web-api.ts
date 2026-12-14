@@ -1,5 +1,6 @@
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
 import type { RealtimeModel } from '@repo/mate-voice-speech';
+import { REX_PROTOCOL } from '@repo/rex-client';
 import { z } from 'zod';
 import { AgentDefinitionSchema } from './agents.ts';
 import { AutomationInput, type Automations } from './automations.ts';
@@ -21,6 +22,7 @@ import { INSTRUCTIONS_MAX, type PersonalInstructions } from './instructions.ts';
 import type { SandboxState } from './lease.ts';
 import type { LeetifyClient } from './leetify.ts';
 import {
+  DEFAULT_SUPER_ADMIN_LOGINS,
   isDefaultSuperAdmin,
   resolvePrincipalLimits,
   type SessionLimitsSettings,
@@ -38,6 +40,7 @@ import {
   profileTag,
 } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
+import { grantRex, type RexGrant } from './rex-tool.ts';
 import { type SandboxInventoryItem, SnapshotError } from './sandboxes.ts';
 import { normalizeThreadKey, type SessionStreams } from './session-stream.ts';
 import { EditableSettingsSchema } from './settings.ts';
@@ -156,6 +159,7 @@ export interface WebCore {
 }
 
 export interface WebApiDeps extends WebCore {
+  readonly rexHost?: string;
   readonly channel: WebChannel;
   readonly people: People;
   readonly trustedProxies: readonly string[];
@@ -1067,6 +1071,7 @@ export class WebApi {
       ...(this.deps.admin?.canManageAgents?.(person)
         ? { canManageAgents: true }
         : {}),
+      ...(this.canUseRex(person) ? { rexHost: this.deps.rexHost } : {}),
       models: this.pickerModels,
       modelEfforts: this.deps.modelEfforts ?? {},
       defaultModel: this.defaultModelOf(person),
@@ -1569,7 +1574,18 @@ export class WebApi {
     const llmText =
       shared && content ? `[${person.name}]: ${content}` : content;
     if (refusal) await this.deps.channel.post(ref, refusal);
-    else await this.deliver(person, id, message, llmText, body.image);
+    else
+      await this.deliver(
+        person,
+        id,
+        message,
+        llmText,
+        body.image,
+        undefined,
+        !shared && content === body.text
+          ? this.rexGrant(request, person, body.text)
+          : undefined,
+      );
     const row = await this.deps.rows.get(threadKey(ref));
     if (!row) throw new Error('a new web thread has no row');
     const pending = !refusal && this.queueTopic(row, body.text);
@@ -1652,6 +1668,9 @@ export class WebApi {
       llmText,
       body.image,
       body.model,
+      !isShared && content === body.text
+        ? this.rexGrant(request, person, body.text)
+        : undefined,
     );
     return json({ message }, 202);
   }
@@ -1737,8 +1756,10 @@ export class WebApi {
     content: string,
     image?: WebImage,
     model?: string,
+    rex?: RexGrant,
   ): Promise<void> {
     await this.deps.threads.onMessage({
+      ...(rex ? { rex } : {}),
       channel: 'web',
       id: message.id,
       chat: webRef(threadId).chat,
@@ -1760,6 +1781,26 @@ export class WebApi {
     });
   }
 
+  private rexGrant(request: Request, person: PersonEntry, text: string) {
+    if (
+      !this.deps.rexHost ||
+      !request.headers.has(PROXY_AUTH_HEADER) ||
+      !fromCrew(request)
+    )
+      return;
+    return grantRex(text, this.deps.rexHost, () => this.canUseRex(person));
+  }
+
+  private canUseRex(who: PersonEntry): boolean {
+    return (
+      !this.stopped &&
+      !!this.deps.rexHost &&
+      DEFAULT_SUPER_ADMIN_LOGINS.some((login) => who.logins.includes(login)) &&
+      this.deps.admin?.canManageAgents?.(who) === true &&
+      resolvePrincipalLimits(who, this.deps.limits?.()).superAdmin
+    );
+  }
+
   async rex(
     request: Request,
     server: Bun.Server<unknown>,
@@ -1769,18 +1810,17 @@ export class WebApi {
       return failed(403, 'Console sign-in required');
     const who = await this.identify(request, server);
     if (who instanceof Response) return who;
-    const allowed = () =>
-      !this.stopped &&
-      this.deps.admin?.canManageAgents?.(who) === true &&
-      resolvePrincipalLimits(who, this.deps.limits?.()).superAdmin;
-    if (!allowed()) return failed(403, 'Operator super admin required');
-    const host = request.headers.get('x-kthx-rex') === 'host';
-    if (host ? request.headers.has('origin') : !fromCrew(request))
+    const allowed = () => this.canUseRex(who);
+    const host = this.deps.rexHost;
+    if (!host || !allowed()) return failed(403, 'Owner access required');
+    if (!fromCrew(request) || request.headers.has('x-kthx-rex'))
       return failed(403, 'Invalid terminal origin');
     if (
       request.method !== 'GET' ||
+      request.headers.get('sec-websocket-protocol') !== REX_PROTOCOL ||
       !server.upgrade(request, {
-        data: { kind: 'rex', person: who.id, host, allowed },
+        headers: { 'sec-websocket-protocol': REX_PROTOCOL },
+        data: { kind: 'rex', host, allowed },
       })
     )
       return failed(426, 'A terminal needs a WebSocket upgrade');
@@ -2531,6 +2571,7 @@ export function webSide(options: WebSideOptions): WebSide {
         channel,
         people,
         trustedProxies: config.trustedProxies,
+        ...(config.rexHost ? { rexHost: config.rexHost } : {}),
         proxyAuth: config.proxyAuth
           ? new OidcTokenVerifier(config.proxyAuth)
           : null,
