@@ -47,6 +47,7 @@ import {
   enabledSubagentRoles,
   needsIsolatedSandbox,
   resolveSubagentModel,
+  SUBAGENT_ROLES,
   type SubagentIsolation,
   type SubagentRoleSpec,
   validateSubagentDelegation,
@@ -357,8 +358,11 @@ export function resolveChildTools(
   const coreExt = snapshot.extension(coreExtensionName);
   if (!coreExt?.tools) return [];
   const effectiveProfile = agentProfile ?? parentProfile;
+  const restricted =
+    roleSpec.readOnly && !Object.hasOwn(SUBAGENT_ROLES, roleSpec.id);
   const allowedBase = new Set<string>(
     roleSpec.baseTools.filter((name) => {
+      if (restricted && name !== 'read') return false;
       if (roleSpec.readOnly && (name === 'write' || name === 'edit')) {
         return false;
       }
@@ -391,6 +395,7 @@ export function resolveChildTools(
       }
       continue;
     }
+    if (restricted) continue;
     if (tool.name.startsWith('site_')) {
       if (allowSite && lists(effectiveProfile, tool.name)) {
         selected.push(tool);

@@ -395,6 +395,7 @@ export type AgentCatalogue = {
     identityEmail?: string;
     mode: string;
     workspace?: 'deployment' | 'repositories';
+    subagentAccess?: false | 'readonly' | 'full';
     builtIn?: boolean;
     requiredFor?: string;
     definition: AgentDefinition;

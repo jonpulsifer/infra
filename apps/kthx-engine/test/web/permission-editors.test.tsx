@@ -46,7 +46,7 @@ async function edit(
         id: 'helper',
         mode: 'interactive',
         builtIn: false,
-        tools: [],
+        tools: ['subagent_*'],
         definition: {
           prompt: '',
           setup: '',
@@ -491,6 +491,7 @@ test('disabling all roles preserves independent specialist settings through Rese
       act(() =>
         props(field(label)).onChange({ target: { value, checked: value } }),
       );
+    expect(root.textContent).toContain('5 enabled');
     for (const id of ['constructor', 'planner', 'Bad id', 'x'.repeat(32)]) {
       set('Specialist ID', id);
       expect(field('Add specialist').hasAttribute('disabled')).toBe(true);
@@ -503,6 +504,7 @@ test('disabling all roles preserves independent specialist settings through Rese
     set('fact-checker model', 'fast');
     set('fact-checker model', 'route:parent');
     set('fact-checker additional instructions', 'Cite sources');
+    expect(root.textContent).toContain('6 enabled');
     for (const name of [
       'Researcher',
       'Planner',

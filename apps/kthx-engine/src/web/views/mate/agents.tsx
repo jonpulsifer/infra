@@ -563,6 +563,11 @@ function AgentEditor({
                 )}
                 <div>
                   <SubagentOptions
+                    access={
+                      (draft.tools ?? tools).includes('subagent_*')
+                        ? (agent?.subagentAccess ?? 'full')
+                        : false
+                    }
                     models={catalogue.models ?? []}
                     specs={catalogue.subagentRoles}
                     flow={draft.delegationFlow}
@@ -946,6 +951,7 @@ const autoRoutes = {
 const routes = ['parent', 'fast', 'cross-family'] as const;
 
 function SubagentOptions({
+  access,
   specs,
   flow,
   onFlowChange,
@@ -958,6 +964,7 @@ function SubagentOptions({
   change,
 }: {
   models: string[];
+  access: false | 'readonly' | 'full';
   specs: AgentCatalogue['subagentRoles'];
   flow: string | undefined;
   onFlowChange(value: string | undefined): void;
@@ -968,6 +975,14 @@ function SubagentOptions({
   const count = Object.keys(defaults).length;
   const [id, setId] = useState('');
   const entries = Object.entries(specialists);
+  const available = (role: SubagentRole) =>
+    access === 'full' ||
+    (access === 'readonly' &&
+      specs?.some((spec) => spec.id === role && spec.readOnly));
+  const enabled =
+    roles.filter((role) => available(role) && !disabled.includes(role)).length +
+    entries.filter(([, item]) => available(item.baseRole) && !item.disabled)
+      .length;
   const invalid = !/^[a-z][a-z0-9-]{0,30}$/.test(id)
     ? 'Start with a lowercase letter. Use up to 31 lowercase letters, digits or hyphens.'
     : roles.some((role) => role === id) || id in specialists
@@ -1033,6 +1048,7 @@ function SubagentOptions({
           <summary className="cursor-pointer font-medium">
             <span className="inline-flex w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 align-middle">
               <span className="break-all text-sm">{name}</span>
+              {!available(role) && <Badge variant="outline">Unavailable</Badge>}
               {spec?.readOnly && <Badge variant="outline">Read-only</Badge>}
               <span className="ml-auto break-all text-muted-foreground">
                 {model
@@ -1236,15 +1252,19 @@ function SubagentOptions({
         <h3 id={prefix} className="flex-1 text-sm font-semibold">
           Subagents
         </h3>
-        <Badge variant="secondary">
-          {roles.length -
-            disabled.length +
-            entries.filter(([, item]) => !item.disabled).length}{' '}
-          enabled
-        </Badge>
+        <Badge variant="secondary">{enabled} enabled</Badge>
       </div>
       <label className="grid gap-1.5">
         <span className="font-medium">Coordinator flow guidance</span>
+        {!access && (
+          <span>
+            Delegation is off. This agent needs the subagent_* tool group to
+            launch roles.
+          </span>
+        )}
+        {access === 'readonly' && (
+          <span>This agent can only launch read-only roles.</span>
+        )}
         <span className="leading-relaxed text-muted-foreground">
           Suggest when to delegate and in what order. The coordinator can adapt
           this guidance to the task.
@@ -1283,7 +1303,8 @@ function SubagentOptions({
         <h4 className="font-medium">Specialists · {entries.length}/12</h4>
         <p className="leading-relaxed text-muted-foreground">
           Specialists inherit the base role’s permissions and prompt, even if
-          it’s off. They don’t inherit your overrides.
+          it’s off. They don’t inherit your overrides. Read-only specialists can
+          read files and use permitted recall, but cannot run shell commands.
         </p>
         <div className="divide-y">
           {entries.map(([key, item]) => row(item.baseRole, key))}

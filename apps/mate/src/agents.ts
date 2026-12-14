@@ -475,6 +475,7 @@ export interface AgentCatalogue {
     identityEmail: string;
     mode: Mode;
     workspace: Capabilities['workspace'];
+    subagentAccess: NonNullable<Profile['tools']['subagents']>;
     requiredFor?: string;
     definition: AgentDefinition;
     tools: readonly string[];
@@ -756,6 +757,8 @@ export class AgentRegistry {
         requiredFor: this.requiredFor(id),
         definition: this.roster?.entries[id]?.definition ?? EMPTY,
         tools: toolsFor(this.capabilitiesFor(id) ?? CUSTOM),
+        subagentAccess:
+          (this.capabilitiesFor(id) ?? CUSTOM).tools.subagents ?? false,
       })),
       skills: this.skills,
       repositories: this.repositories,

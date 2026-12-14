@@ -1230,6 +1230,8 @@ test('launch tools follow parent role edits and record the specialist, not its b
   expect(child.systemPrompt).toContain('Check constraints');
   expect(child.systemPrompt).not.toContain('Base override');
   expect(child.toolNames).not.toContain('write');
+  expect(child.toolNames).not.toContain('bash');
+  expect(child.toolNames).toContain('read');
   profiles.set('operator', { ...operator, profile });
   await brain.prompt(session, 'Check', new Recorder(), ASKER);
   expect(launches.at(-1)).toEqual([]);
