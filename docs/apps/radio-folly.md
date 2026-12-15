@@ -23,6 +23,8 @@ Radio Folly sends audio straight to `hw:0,0`. This bypasses the ALSA `pivumeter`
 
 ## Operate
 
-The Raspbian card needs a manual release. Its live player lacks `meter.py`, so only the kiosk shows music levels. `apps/radio-folly/README.md` covers the install and playback checks. Keep the media in `/opt/radio-folly/air/` and the CloudEvents receiver intact.
+The Raspbian card runs `radio.py` and `meter.py` together in `/opt/radio-folly/`. Both files need a manual release. `apps/radio-folly/README.md` covers the install and playback checks. Keep the media in `/opt/radio-folly/air/` and the CloudEvents receiver intact.
+
+If the kiosk meter moves but the LED bars stay dark, check the volume and the CloudEvents receiver's `status` response. The meter needs `alive` to be `false`.
 
 For a blank control screen, see [Repair a kiosk](../runbooks/repair-a-kiosk.md).
