@@ -193,9 +193,8 @@ function ConnectorRow({
   const [confirm, setConfirm] = useState(false);
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<string[] | null>(null);
-  const selected = (draft ?? enabled ?? []).filter((tool) =>
-    tools.includes(tool),
-  );
+  const picks = new Set(draft ?? enabled);
+  const selected = tools.filter((tool) => picks.has(tool));
   const matches = tools.filter((tool) =>
     tool.toLowerCase().includes(query.trim().toLowerCase()),
   );
@@ -330,7 +329,7 @@ function ConnectorRow({
           <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-xs font-medium text-primary [&::-webkit-details-marker]:hidden">
             <ChevronRight className="size-3 group-open/tools:rotate-90" />
             {enabled
-              ? `${selected.length} of ${tools.length} tools enabled`
+              ? `${selected.length} of ${tools.length} tools ${draft ? 'selected' : 'enabled'}`
               : `${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}`}
           </summary>
           <div className="mt-2 space-y-2 rounded-xl border bg-background/60 p-2">
@@ -342,6 +341,33 @@ function ConnectorRow({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
+            )}
+            {enabled && connected && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={!online || busy || selected.length === tools.length}
+                  onClick={() => setDraft(tools)}
+                >
+                  Select all tools
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  disabled={!online || busy || !selected.length}
+                  onClick={() => setDraft([])}
+                >
+                  Clear all
+                </Button>
+                <span className="text-xs text-muted-foreground">
+                  {query.trim()
+                    ? `Both actions apply to all ${tools.length} tools, including hidden results.`
+                    : 'New tools stay off until you select them.'}
+                </span>
+              </div>
             )}
             <ul className="max-h-64 space-y-1 overflow-y-auto">
               {!matches.length && (
@@ -357,7 +383,7 @@ function ConnectorRow({
                         type="checkbox"
                         disabled={!online || busy}
                         className="accent-primary"
-                        checked={selected.includes(tool)}
+                        checked={picks.has(tool)}
                         onChange={(e) =>
                           setDraft(
                             e.target.checked
