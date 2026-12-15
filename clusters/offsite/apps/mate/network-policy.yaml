@@ -61,6 +61,13 @@ spec:
   egress:
     - toEndpoints:
         - matchLabels:
+            app.kubernetes.io/name: mate-mcp-relay
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
             io.kubernetes.pod.namespace: tailscale
             tailscale.com/managed: "true"
             tailscale.com/parent-resource-type: svc

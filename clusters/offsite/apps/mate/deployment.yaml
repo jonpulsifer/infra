@@ -239,6 +239,8 @@ spec:
                   optional: true
             - name: MATE_ELEVENLABS_MCP
               value: "true"
+            - name: MATE_MCP_RELAY_URL
+              value: http://mate-mcp-relay.mate.svc.cluster.local:8080/mcp
             - name: MATE_MCP_SERVERS
               value: >-
                 [{"name":"weather","label":"Weather","url":"http://weather.weather.svc.cluster.local:8080/mcp",
