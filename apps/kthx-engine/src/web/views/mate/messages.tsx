@@ -879,7 +879,13 @@ export function MessageList({
     if (row?.role === 'notice') {
       const idle = idleCheckpoint(row.text);
       if (idle?.released) release = row;
-      if (idle) break;
+      if (
+        idle &&
+        !['Snapshot created', 'Snapshot deleted', 'Snapshot expired'].includes(
+          idle.label,
+        )
+      )
+        break;
     }
     if (row?.role === 'assistant' && !row.imageName && hasSandbox(row))
       latestSandbox ??= row;

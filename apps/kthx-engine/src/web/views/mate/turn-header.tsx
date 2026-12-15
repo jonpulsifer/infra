@@ -2,6 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import {
   Activity,
   AlarmClockOff,
+  Archive,
   ArrowRightLeft,
   ArrowUpRight,
   BellRing,
@@ -11,7 +12,9 @@ import {
   Gauge,
   Hourglass,
   MoonStar,
+  Play,
   Server,
+  Trash2,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Checkpoint } from '../../ui/ai-elements/checkpoint.tsx';
@@ -231,20 +234,50 @@ export function WakeCheckpoint({ text, at }: { text: string; at: string }) {
   );
 }
 
+const lifecycleCopy: Record<string, string> = {
+  'Sandbox suspended':
+    'The worker paused with its workspace on disk. Suspension itself doesn’t create an S3 snapshot.',
+  'Sandbox resumed': 'The worker resumed with the same workspace on disk.',
+  'Sandbox released':
+    'The worker was removed. Running processes ended. Only saved snapshots or pushed changes can be recovered.',
+  'Sandbox archived':
+    'The workspace was saved to S3 and the worker was released. A new worker can restore the files, not running processes.',
+  'Snapshot created':
+    'A copy of the workspace was saved to S3 without replacing the current workspace.',
+  'Snapshot selected':
+    'This snapshot was selected for the next worker. Files are restored when the worker starts.',
+  'Snapshot restored': 'The worker loaded the saved workspace files from S3.',
+  'Snapshot deleted': 'This snapshot was removed from the restore list.',
+  'Snapshot expired':
+    'The retention period ended. This snapshot is no longer available for restore.',
+  'Session paused': 'Reply to continue with the same chat history.',
+};
+
 export function IdleCheckpoint({
-  released,
+  label,
+  details,
   minutes,
   at,
 }: {
-  released: boolean;
+  label: string;
+  details: string[];
   minutes: string | null;
   at: string;
 }) {
-  const label = released ? 'Sandbox released' : 'Session paused';
+  const Icon =
+    label === 'Snapshot deleted' || label === 'Snapshot expired'
+      ? Trash2
+      : label === 'Sandbox resumed' || label === 'Snapshot restored'
+        ? Play
+        : label.startsWith('Snapshot') ||
+            label === 'Sandbox archived' ||
+            label === 'Sandbox snapshotted to S3'
+          ? Archive
+          : MoonStar;
   const instant = new Date(at);
   const valid = Number.isFinite(instant.getTime());
   const icon = (
-    <MoonStar aria-hidden="true" className="size-4 shrink-0 text-primary" />
+    <Icon aria-hidden="true" className="size-4 shrink-0 text-primary" />
   );
   return (
     <Checkpoint>
@@ -275,16 +308,23 @@ export function IdleCheckpoint({
               })}
             </time>
           )}
-          <p>Reply to continue with the same chat history.</p>
-          {released && (
-            <p className="border-t pt-2">
-              <strong className="block font-medium text-status-building">
-                No workspace snapshot recorded
-              </strong>
-              The next command starts a fresh sandbox. Local changes and running
-              processes don’t carry over.
+          <p>
+            {
+              lifecycleCopy[
+                label === 'Sandbox snapshotted to S3'
+                  ? 'Sandbox archived'
+                  : label
+              ]
+            }
+          </p>
+          {details.map((detail) => (
+            <p
+              className="border-t pt-2 font-mono text-muted-foreground [overflow-wrap:anywhere]"
+              key={detail}
+            >
+              {detail}
             </p>
-          )}
+          ))}
         </div>
       </TurnPopover>
     </Checkpoint>

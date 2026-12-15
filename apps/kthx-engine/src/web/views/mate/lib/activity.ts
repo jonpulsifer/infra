@@ -177,27 +177,31 @@ export function activityTitle(entries: ActivityEntry[], live: boolean) {
 }
 
 export function idleCheckpoint(text: string) {
-  const idle =
-    /^(?:💤 (Sandbox released|Sandbox suspended|Session paused)|💾 (Sandbox snapshotted to S3)) after (\d+) min idle$/.exec(
-      text,
+  const [line = '', ...details] = text.split('\n');
+  const match =
+    /^(?:💤 (Sandbox released|Sandbox suspended|Sandbox resumed|Session paused)|💾 (Sandbox snapshotted to S3|Sandbox archived|Snapshot created|Snapshot selected|Snapshot restored|Snapshot deleted|Snapshot expired))(?: after (\d+(?:\.\d+)?) min idle)?$/.exec(
+      line,
     );
-  if (idle) {
-    const label = idle[1] ?? idle[2] ?? '';
-    return {
-      released: label !== 'Session paused',
-      minutes: idle[3] ?? null,
-    };
-  }
-  if (text === '💤 closed for now — reply to pick this back up')
-    return { released: false, minutes: null };
-  if (/^💤 (worker|sandbox) closed — reply to pick this back up$/.test(text))
-    return { released: true, minutes: null };
-  return null;
+  const label =
+    match?.[1] ??
+    match?.[2] ??
+    (text === '💤 closed for now — reply to pick this back up'
+      ? 'Session paused'
+      : /^💤 (worker|sandbox) closed — reply to pick this back up$/.test(text)
+        ? 'Sandbox released'
+        : null);
+  if (!label) return null;
+  return {
+    label,
+    released: label === 'Sandbox released',
+    minutes: match?.[3] ?? null,
+    details,
+  };
 }
 
 export function lifecycleSection(text: string) {
   const idle = idleCheckpoint(text);
-  if (idle) return idle.released ? 'Sandbox' : 'Session';
+  if (idle) return idle.label === 'Session paused' ? 'Session' : 'Sandbox';
   if (text.startsWith('⏰ ')) return 'Wake timer';
   if (
     /^(?:🔄 mate restarted|💤 (?:sandbox|closed|gave up waiting)|⏳ waiting for a free|⚠️ (?:the sandbox|couldn't start a sandbox|mate can't reach its memory))/.test(
@@ -210,8 +214,7 @@ export function lifecycleSection(text: string) {
 
 export function checkpointText(text: string) {
   const idle = idleCheckpoint(text);
-  if (idle && !idle.minutes)
-    return idle.released ? 'Sandbox released' : 'Session paused';
+  if (idle && !idle.minutes) return idle.label;
   return text.replace(/^\p{Extended_Pictographic}\uFE0F? /u, '');
 }
 

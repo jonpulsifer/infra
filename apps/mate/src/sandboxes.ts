@@ -780,6 +780,28 @@ export class KubeExecutor implements Executor {
     }
   }
 
+  private async checkpoint(
+    key: string,
+    label: string,
+    snap?: SnapshotRecord,
+    reason?: string,
+  ): Promise<void> {
+    if (!key.startsWith('web:') || !this.deps.checkpoint) return;
+    const details = [
+      reason,
+      snap &&
+        `Snapshot ${snap.id} · ${snap.sizeBytes.toLocaleString('en-US')} bytes`,
+    ].filter(Boolean);
+    try {
+      await this.deps.checkpoint(key, [label, ...details].join('\n'));
+    } catch (error) {
+      this.deps.log.warn('could not record sandbox checkpoint', {
+        key,
+        error: plain(error),
+      });
+    }
+  }
+
   async suspend(ref: ThreadRef): Promise<'suspended' | 'snapshotted' | 'none'> {
     const key = threadKey(ref);
     if (this.isThreadBusy(key)) {
@@ -810,6 +832,7 @@ export class KubeExecutor implements Executor {
       if (thread) thread.holding = null;
       thread?.tell((hooks) => hooks.onSandboxGone('suspended'));
       this.deps.metrics?.teardown('suspended');
+      await this.checkpoint(key, '💤 Sandbox released');
       return 'none';
     }
     this.slots.release(key);
@@ -859,7 +882,7 @@ export class KubeExecutor implements Executor {
         this.namespace,
         activeSandbox,
       );
-      return await this.captureAndStoreSnapshot({
+      const saved = await this.captureAndStoreSnapshot({
         key,
         sandboxName: claim.metadata.name,
         pod,
@@ -867,6 +890,8 @@ export class KubeExecutor implements Executor {
         trigger: opts?.trigger ?? 'manual',
         label: opts?.label?.trim() || null,
       });
+      await this.checkpoint(key, '💾 Snapshot created', saved);
+      return saved;
     } finally {
       if (wasSuspended) {
         await this.patchSandboxOperatingMode(
@@ -917,7 +942,11 @@ export class KubeExecutor implements Executor {
       activeSnapshotId: snap.id,
       workspaceReset: null,
     });
-    thread?.tell((hooks) => hooks.onSandboxSuspended?.(null, snap.id));
+    if (thread)
+      thread.tell((hooks) => hooks.onSandboxSuspended?.(null, snap.id));
+    else if (ref.channel === 'web')
+      this.deps.onDetachedSnapshot?.(key, snap.id);
+    await this.checkpoint(key, '💾 Snapshot selected', snap);
     return snap;
   }
 
@@ -945,12 +974,15 @@ export class KubeExecutor implements Executor {
         activeSnapshotId: next?.id ?? null,
         ...(row.sandbox ? {} : { sandboxState: next ? 'snapshotted' : 'none' }),
       });
-      this.threads
-        .get(key)
-        ?.tell((hooks) =>
+      const thread = this.threads.get(key);
+      if (thread)
+        thread.tell((hooks) =>
           hooks.onSandboxSuspended?.(row.sandbox, next?.id ?? null),
         );
+      else if (!row.sandbox && ref.channel === 'web')
+        this.deps.onDetachedSnapshot?.(key, next?.id ?? null);
     }
+    await this.checkpoint(key, '💾 Snapshot deleted', snap);
     return true;
   }
 
@@ -1026,7 +1058,16 @@ export class KubeExecutor implements Executor {
           activeSnapshotId: snap.id,
           workspaceReset: null,
         });
-        thread?.tell((hooks) => hooks.onSandboxSuspended?.(null, snap.id));
+        if (thread)
+          thread.tell((hooks) => hooks.onSandboxSuspended?.(null, snap.id));
+        else if (ref.channel === 'web')
+          this.deps.onDetachedSnapshot?.(key, snap.id);
+        await this.checkpoint(
+          key,
+          '💾 Sandbox archived',
+          snap,
+          `Suspended for ${Math.floor((now - stamped) / 60000)} min`,
+        );
         log.info('archived deep-idle suspended sandbox to S3', {
           thread: key,
           sandbox: claim.metadata.name,
@@ -1057,6 +1098,7 @@ export class KubeExecutor implements Executor {
       if (await pinned(item)) continue;
       await snapshots.delete(item.id);
       await objects.delete(item.s3Key).catch(() => {});
+      await this.checkpoint(item.threadKey, '💾 Snapshot expired', item);
       affectedThreads.add(item.threadKey);
       this.deps.metrics?.snapshotOp?.('delete', 'ok', item.sizeBytes);
     }
@@ -1070,6 +1112,12 @@ export class KubeExecutor implements Executor {
         if (await pinned(item)) continue;
         await snapshots.delete(item.id);
         await objects.delete(item.s3Key).catch(() => {});
+        await this.checkpoint(
+          item.threadKey,
+          '💾 Snapshot deleted',
+          item,
+          'Retention limit',
+        );
         affectedThreads.add(item.threadKey);
         this.deps.metrics?.snapshotOp?.('delete', 'ok', item.sizeBytes);
       }
@@ -1610,6 +1658,12 @@ export class KubeExecutor implements Executor {
       claims: found.map((c) => c.metadata.name),
     });
     thread?.tell((hooks) => hooks.onSandboxGone('preempted'));
+    await this.checkpoint(
+      key,
+      '💤 Sandbox released',
+      undefined,
+      'Worker needed by another thread',
+    );
     metrics?.teardown('preempted');
     return true;
   }
@@ -1961,7 +2015,10 @@ export class KubeExecutor implements Executor {
     });
     const ready = await this.waitSandboxReady(refClaim, sandbox.metadata.name);
     this.deps.metrics?.snapshotOp?.('resume', 'ok');
-    return this.handle(refClaim, ready, 'reused');
+    const handle = await this.handle(refClaim, ready, 'reused');
+    const ref = threadOf(claim.metadata.labels ?? {});
+    if (ref) await this.checkpoint(threadKey(ref), '💤 Sandbox resumed');
+    return handle;
   }
 
   private async preserveClaim(
@@ -1972,6 +2029,10 @@ export class KubeExecutor implements Executor {
     reason: TeardownReason,
   ): Promise<'suspended' | 'snapshotted' | 'drop'> {
     const cfg = this.snapshotConfig();
+    const cause =
+      reason === 'preempted'
+        ? 'Worker needed by another thread'
+        : 'Manual suspension';
     const thread = this.threads.get(key);
     const refClaim = claimRef(claim);
     if (hasPersistentVolumes(sandbox) && cfg.storageClass) {
@@ -1993,6 +2054,8 @@ export class KubeExecutor implements Executor {
         hooks.onSandboxSuspended?.(claim.metadata.name, null),
       );
       this.deps.metrics?.snapshotOp?.('suspend', 'ok');
+      if (reason !== 'quiet')
+        await this.checkpoint(key, '💤 Sandbox suspended', undefined, cause);
       return 'suspended';
     }
     if (this.deps.snapshots && this.deps.objects) {
@@ -2019,10 +2082,14 @@ export class KubeExecutor implements Executor {
         activeSnapshotId: snap.id,
         workspaceReset: null,
       });
-      thread?.tell((hooks) => hooks.onSandboxSuspended?.(null, snap.id));
+      if (thread)
+        thread.tell((hooks) => hooks.onSandboxSuspended?.(null, snap.id));
+      else if (ref.channel === 'web')
+        this.deps.onDetachedSnapshot?.(key, snap.id);
+      if (reason !== 'quiet')
+        await this.checkpoint(key, '💾 Sandbox archived', snap, cause);
       return 'snapshotted';
     }
-    void ref;
     return 'drop';
   }
 
@@ -2084,6 +2151,7 @@ export class KubeExecutor implements Executor {
         workspaceReset: null,
       });
       metrics?.snapshotOp?.('restore', 'ok', bytes.byteLength);
+      await this.checkpoint(key, '💾 Snapshot restored', pending);
     } catch (error) {
       metrics?.snapshotOp?.('restore', 'error');
       await this.unclaim(claim).catch(() => {});
@@ -2150,6 +2218,12 @@ export class KubeExecutor implements Executor {
         for (const old of excess) {
           await snapshots.delete(old.id);
           await objects.delete(old.s3Key).catch(() => {});
+          await this.checkpoint(
+            opts.key,
+            '💾 Snapshot deleted',
+            old,
+            'Retention limit',
+          );
         }
       }
       metrics?.snapshotOp?.('capture', 'ok', archive.sizeBytes);
