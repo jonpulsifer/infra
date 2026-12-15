@@ -818,10 +818,10 @@ describe('threads', () => {
     const model = 'opencode-go/gpt-6-luna';
     const r = await rig({
       models: [model],
-      modelEfforts: { [model]: ['high'] },
+      modelEfforts: { [model]: ['high', 'low'] },
     });
     const rejected = await r.call('/api/threads', {
-      body: { text: 'unsupported', model, effort: 'low' },
+      body: { text: 'unsupported', model, effort: 'medium' },
     });
     expect(rejected.status).toBe(400);
     const created = await r.call('/api/threads', {
@@ -834,17 +834,26 @@ describe('threads', () => {
       '💤 Session paused after 30 min idle',
     );
     expect((await r.rows.list({ channel: 'web' }))[0]?.effort).toBe('high');
+    expect(thread.effort).toBe('high');
+    expect(
+      (
+        await r.call(`/api/threads/${thread.id}/messages`, {
+          body: { text: 'invalid', effort: 'medium' },
+        })
+      ).status,
+    ).toBe(400);
     const list = async () =>
       (await (await r.call('/api/threads')).json()).threads;
     expect(await list()).toMatchObject([
       { id: thread.id, state: 'closed', model, turns: 1 },
     ]);
     const reply = await r.call(`/api/threads/${thread.id}/messages`, {
-      body: { text: 'two' },
+      body: { text: 'two', effort: 'low' },
     });
     expect(reply.status).toBe(202);
     await settle();
     expect(r.brain.prompts).toEqual(['one', 'two']);
+    expect(r.brain.efforts.at(-1)).toBe('low');
     expect(await list()).toMatchObject([
       { id: thread.id, state: 'idle', model, turns: 2 },
     ]);

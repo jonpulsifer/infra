@@ -215,6 +215,7 @@ export type ThreadView = {
   profile: string;
   automationId?: string;
   model?: string | null;
+  effort?: ThreadRow['effort'];
   sandbox?: string | null;
   sandboxState?: SandboxState;
   activeSnapshotId?: string | null;
@@ -1595,6 +1596,7 @@ export class WebApi {
       ...(pending ? { topicPending: true } : {}),
       profile: row.profile,
       ...(row.automationId ? { automationId: row.automationId } : {}),
+      ...(row.effort ? { effort: row.effort } : {}),
       model: row.model ?? this.deps.modelFor?.(row.profile) ?? null,
       ...(sandbox
         ? { sandbox, workerMetricsUrl: streams.workerMetricsOf(row.key) }
@@ -1747,6 +1749,7 @@ export class WebApi {
         llmText,
         body.image,
         undefined,
+        undefined,
         !shared && content === body.text
           ? this.rexGrant(request, person, body.text)
           : undefined,
@@ -1779,7 +1782,7 @@ export class WebApi {
     if (this.stopped) throw new Refusal(503, 'Crew is restarting');
     const body = await this.body(
       request,
-      Post.extend({ model: z.string().optional() }),
+      Post.extend({ model: Create.shape.model, effort: Create.shape.effort }),
     );
     checkFiles(body);
     const content = withFiles(body);
@@ -1804,6 +1807,16 @@ export class WebApi {
         'this thread runs outside your agent permissions or you have viewer access',
       );
     }
+    const selected =
+      body.model ?? row.model ?? this.deps.modelFor?.(row.profile);
+    if (
+      body.effort &&
+      (!selected || !this.deps.modelEfforts?.[selected]?.includes(body.effort))
+    )
+      throw new Refusal(
+        400,
+        'this effort is not available for the selected model',
+      );
     if (body.model !== undefined && !this.deps.models?.includes(body.model)) {
       throw new Refusal(400, 'this model is not available');
     }
@@ -1833,6 +1846,7 @@ export class WebApi {
       llmText,
       body.image,
       body.model,
+      body.effort,
       !isShared && content === body.text
         ? this.rexGrant(request, person, body.text)
         : undefined,
@@ -1921,6 +1935,7 @@ export class WebApi {
     content: string,
     image?: WebImage,
     model?: string,
+    effort?: ThreadRow['effort'],
     rex?: RexGrant,
   ): Promise<void> {
     await this.deps.threads.onMessage({
@@ -1933,6 +1948,7 @@ export class WebApi {
       authorIsBot: false,
       content,
       ...(model ? { model } : {}),
+      ...(effort ? { effort } : {}),
       ...(image
         ? {
             image: {

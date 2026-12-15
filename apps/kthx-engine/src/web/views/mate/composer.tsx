@@ -328,7 +328,7 @@ export function Composer({
             </PromptInputButton>
           )}
           {(onSendKindChange || modelPicker) && (
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-1">
               {onSendKindChange && (
                 <div
                   role="group"

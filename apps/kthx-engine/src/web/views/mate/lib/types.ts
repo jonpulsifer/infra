@@ -186,6 +186,7 @@ export type Thread = {
   profile: string;
   automationId?: string;
   model?: string | null;
+  effort?: string;
   sandbox?: string | null;
   sandboxState?: SandboxState;
   activeSnapshotId?: string | null;
@@ -305,6 +306,7 @@ export type ToolCallSubagentSummary = {
 };
 
 export type ToolCall = {
+  context?: { used: number; limit: number };
   id: string;
   title: string;
   state: 'in_progress' | 'complete' | 'error';

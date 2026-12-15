@@ -334,6 +334,7 @@ export const api = {
       attachments?: Attachment[];
       image?: UploadImage;
       model?: string;
+      effort?: string;
       kind?: 'prompt' | 'note';
     },
   ): Promise<Message | null> =>

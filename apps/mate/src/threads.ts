@@ -127,6 +127,7 @@ interface Prompt {
   message: MessageRef;
   readonly asked: string | null;
   readonly model?: string;
+  readonly effort?: ThreadRow['effort'];
   readonly image?: Inbound['image'];
   readonly onResult?: NonNullable<Inbound['onResult']>;
 }
@@ -578,6 +579,7 @@ export class Threads {
       authorId: message.authorId,
       message: { chat: message.chat, id: message.id },
       asked: tag?.id ?? null,
+      ...(message.effort ? { effort: message.effort } : {}),
       ...(message.model ? { model: message.model } : {}),
       ...(message.image ? { image: message.image } : {}),
       ...(message.onResult ? { onResult: message.onResult } : {}),
@@ -1530,6 +1532,7 @@ export class Threads {
           person?.name ?? null,
           this.deps.identityDomain,
         ),
+        ...(prompt.effort ? { effort: prompt.effort } : {}),
         ...(prompt.model ? { model: prompt.model } : {}),
         ...(prompt.image ? { image: prompt.image } : {}),
       });

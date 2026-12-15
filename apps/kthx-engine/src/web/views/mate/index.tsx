@@ -243,7 +243,11 @@ function MateWorkspace({
       ? initialProfile
       : me.person.profile,
   );
-  const [replyChoice, setReplyChoice] = useState({ thread: '', model: '' });
+  const [replyChoice, setReplyChoice] = useState({
+    thread: '',
+    model: '',
+    effort: '',
+  });
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
   const [defaultModel, setDefaultModel] = useState<string | null>(
@@ -514,6 +518,13 @@ function MateWorkspace({
 
   const replyModel =
     replyChoice.thread === current?.id ? replyChoice.model : undefined;
+  const replyEfforts =
+    me.modelEfforts?.[replyModel || current?.model || ''] ?? [];
+  const replyEffort =
+    replyChoice.thread === current?.id &&
+    replyEfforts.includes(replyChoice.effort)
+      ? replyChoice.effort
+      : '';
   const efforts = me.modelEfforts?.[selectedModel] ?? [];
   const selectedEffort = efforts.includes(effort) ? effort : '';
 
@@ -615,6 +626,9 @@ function MateWorkspace({
           ...(!isNote && !current.source && replyModel
             ? { model: replyModel }
             : {}),
+          ...(!isNote && !current.source && replyEffort
+            ? { effort: replyEffort }
+            : {}),
           ...(isNote ? { kind: 'note' as const } : {}),
         });
         if (sent) add(sent);
@@ -638,6 +652,7 @@ function MateWorkspace({
       selectedModel,
       model,
       replyModel,
+      replyEffort,
       selectedEffort,
       targetSpace,
       effectiveSendKind,
@@ -1493,22 +1508,53 @@ function MateWorkspace({
                     canDrive &&
                     effectiveSendKind === 'prompt' &&
                     me.models?.length ? (
-                      <ModelPicker
-                        value={replyModel || current.model || ''}
-                        groups={modelGroups}
-                        threadModel={current.model ?? ''}
-                        onPick={(value) =>
-                          setReplyChoice({
-                            thread: current.id,
-                            model: value === current.model ? '' : value,
-                          })
-                        }
-                        defaultModel={defaultModel}
-                        savingDefault={savingDefault}
-                        onSaveDefault={(next) => void saveDefaultModel(next)}
-                        activeModel={running ? turnModel : undefined}
-                        inputRef={composerInput}
-                      />
+                      <>
+                        <ModelPicker
+                          value={replyModel || current.model || ''}
+                          groups={modelGroups}
+                          threadModel={current.model ?? ''}
+                          onPick={(value) =>
+                            setReplyChoice({
+                              thread: current.id,
+                              model: value === current.model ? '' : value,
+                              effort: '',
+                            })
+                          }
+                          defaultModel={defaultModel}
+                          savingDefault={savingDefault}
+                          onSaveDefault={(next) => void saveDefaultModel(next)}
+                          activeModel={running ? turnModel : undefined}
+                          inputRef={composerInput}
+                        />
+                        {replyEfforts.length > 0 && (
+                          <OptionSelector
+                            label="Effort for the next reply"
+                            className="h-8 border-0 bg-transparent px-2 text-xs shadow-none"
+                            value={replyEffort}
+                            options={[
+                              {
+                                value: '',
+                                label:
+                                  !replyModel && current.effort
+                                    ? current.effort
+                                    : 'Effort',
+                                meta: 'Thread default',
+                              },
+                              ...replyEfforts.map((level) => ({
+                                value: level,
+                                label: level,
+                              })),
+                            ]}
+                            onValueChange={(effort) =>
+                              setReplyChoice({
+                                thread: current.id,
+                                model: replyModel ?? '',
+                                effort,
+                              })
+                            }
+                          />
+                        )}
+                      </>
                     ) : null
                   }
                   onTyping={handleTyping}
