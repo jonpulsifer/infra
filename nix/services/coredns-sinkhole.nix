@@ -38,6 +38,7 @@ in
           # also public records, but answering them here keeps the page
           # reachable without the WAN.
           10.3.0.84 api.smiirl.com counter.${fleet.dnsZone} smiirl.${fleet.dnsZone}
+          10.3.0.80 kthx.${fleet.dnsZone}
           # The Kubernetes network's DHCP names the anchors as resolvers, so a
           # machine that netboots there reaches fleetd's enrollment name at spore's
           # bootstrap address (./fleetd.nix). Its public name keeps its certificate.

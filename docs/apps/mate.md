@@ -178,7 +178,7 @@ Use this only for trusted local previews. The worker keeps its container restric
 
 ## How it works
 
-Crew is one Bun process, and its ingress admits only the node it runs on and Alertmanager. Running with `MATE_ROLE=edge` starts a stateless local `/talk/device` ElevenLabs Realtime bridge without Discord, Slack or database dependencies. It runs the agent loop on pi, a TypeScript agent library, against the model in `MATE_MODEL` on the owner's ChatGPT subscription. When ChatGPT cannot answer, the OpenCode Go model in `MATE_FALLBACK_MODEL` answers, and Crew holds its key.
+Crew is one Bun process, and its ingress admits only the node it runs on and Alertmanager. Running with `MATE_ROLE=edge` starts a stateless local `/talk/device` ElevenLabs Realtime bridge without Discord, Slack or database dependencies; folly runs an edge replica (`clusters/folly/apps/mate/`) backed by a local weather service (`clusters/folly/apps/weather/`) for `speechpi2` voice calls. It runs the agent loop on pi, a TypeScript agent library, against the model in `MATE_MODEL` on the owner's ChatGPT subscription. When ChatGPT cannot answer, the OpenCode Go model in `MATE_FALLBACK_MODEL` answers, and Crew holds its key.
 
 It keeps each thread's session in the Postgres database `mate-db`, the [session store](mate/how-it-works.md#session-store), with a nightly dump. The first tool call of a turn leases the thread's `Sandbox`, which the agent-sandbox controller runs on [hotrod](../hosts/hotrod.md), the sandbox node, and writes the short-lived GitHub and cluster tokens and the `rowbutt` SSH key that its profile grants into it.
 
@@ -222,7 +222,7 @@ Use `read-only` only for trusted, room-safe lookups. The optional `voice` list n
 
 - Source: `apps/mate/`, `images/mate-sandbox/`, `packages/mate-hands/` and `packages/pi-store-postgres/`
 - Memory seed: `apps/mate/profile/memory.md`
-- Manifests: `clusters/offsite/apps/mate/`, and the alert route in `clusters/base/monitoring/alertmanager-slack.yaml`
+- Manifests: `clusters/offsite/apps/mate/`, `clusters/folly/apps/mate/`, and the alert route in `clusters/base/monitoring/alertmanager-slack.yaml`
 - Items in the `homelab` vault: `mate alertmanager token`, the bearer Alertmanager's posts carry
 - Images: `ghcr.io/jonpulsifer/mate`, `ghcr.io/jonpulsifer/mate-sandbox`
 - Decisions: [Crew decisions](mate/decisions.md)

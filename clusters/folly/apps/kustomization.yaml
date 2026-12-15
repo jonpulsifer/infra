@@ -13,6 +13,7 @@ resources:
   - k6
   - kata-demo
   - kthx-proxy
+  - mate
   - mate-sandbox
   - netbench
   - pbx
@@ -25,6 +26,7 @@ resources:
   - kthx-engine-target
   - ../../base/apps/reloader
   - tronbyt
+  - weather
 patches:
   - target:
       group: helm.toolkit.fluxcd.io
