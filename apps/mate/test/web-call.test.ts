@@ -598,7 +598,10 @@ test('a device call is token-only, waits for Realtime, and has only weather tool
   rt.receive({ type: 'session.created' });
   expect(rt.sent[0]).toMatchObject({
     type: 'session.update',
-    session: { tools: [{ name: 'weather_forecast' }] },
+    session: {
+      audio: { output: { voice: 'NoiYxL9g25M4orC8Q0ls' } },
+      tools: [{ name: 'weather_forecast' }],
+    },
   });
   expect(browser.of('ready')).toHaveLength(0);
   handlers.websocket.message(ws, Buffer.alloc(FRAME_BYTES));
