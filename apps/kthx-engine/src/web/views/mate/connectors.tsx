@@ -63,6 +63,16 @@ export function Connectors({ result }: { result?: string | undefined }) {
     return () => clearTimeout(timer);
   }, [data, load]);
   const servers = data?.servers ?? [];
+  const groups = [
+    {
+      label: 'Built-in MCP',
+      servers: servers.filter((s) => s.name === 'kthx'),
+    },
+    {
+      label: 'External MCP',
+      servers: servers.filter((s) => s.name !== 'kthx'),
+    },
+  ];
   const active = servers.filter((s) => !s.disconnected);
   return (
     <section
@@ -99,15 +109,28 @@ export function Connectors({ result }: { result?: string | undefined }) {
         </p>
       )}
       <div className="divide-y">
-        {servers.map((server) => (
-          <ConnectorRow
-            key={server.name}
-            manage={!!data?.canManageMcp}
-            server={server}
-            reload={load}
-            failed={server.name === 'elevenlabs' && result === 'failed'}
-          />
-        ))}
+        {groups
+          .filter((group) => group.servers.length > 0)
+          .map((group) => (
+            <section
+              key={group.label}
+              aria-label={group.label}
+              className="divide-y"
+            >
+              <h4 className="px-4 py-2 text-xs font-medium text-muted-foreground">
+                {group.label}
+              </h4>
+              {group.servers.map((server) => (
+                <ConnectorRow
+                  key={server.name}
+                  manage={!!data?.canManageMcp}
+                  server={server}
+                  reload={load}
+                  failed={server.name === 'elevenlabs' && result === 'failed'}
+                />
+              ))}
+            </section>
+          ))}
         {!!data?.endpoints?.length && (
           <details className="group/other px-4 py-3">
             <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
@@ -115,10 +138,10 @@ export function Connectors({ result }: { result?: string | undefined }) {
                 aria-hidden="true"
                 className="size-4 text-primary group-open/other:rotate-90"
               />
-              Other MCP endpoints
+              Published app MCP endpoints
             </summary>
             <p className="mt-2 text-xs text-muted-foreground">
-              For external clients. Crew does not call these servers.
+              Publishing an endpoint does not connect it to Crew.
             </p>
             {data.endpoints.map(({ title, access, url }) => (
               <div key={title} className="mt-3 flex items-center gap-2 text-xs">

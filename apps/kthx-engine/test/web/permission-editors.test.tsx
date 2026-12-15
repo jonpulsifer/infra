@@ -283,10 +283,19 @@ test('Connections can select 300 current tools, clear or reset the draft and sav
         servers: [
           { name: 'elevenlabs', connected: true, online: true, tools, enabled },
           { name: 'weather', online: true, tools: ['weather_current'] },
+          { name: 'kthx', online: true, tools: ['kthx_listApps'] },
         ],
       });
     }) as typeof fetch;
     await act(async () => root.render(<Connectors />));
+    const group = (label: string) =>
+      nodes(host).find((n) => n.getAttribute('aria-label') === label)!
+        .textContent;
+    expect(group('Built-in MCP')).toContain('kthx_listApps');
+    expect(group('Built-in MCP')).not.toContain('weather_current');
+    expect(group('External MCP')).toContain('weather_current');
+    expect(group('External MCP')).toContain('elevenlabs_voice_299');
+    expect(group('External MCP')).not.toContain('kthx_listApps');
     expect(
       nodes(host).filter(
         (n) => n.tagName === 'BUTTON' && n.textContent === 'Select all tools',

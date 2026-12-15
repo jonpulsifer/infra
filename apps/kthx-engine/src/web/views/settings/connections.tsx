@@ -44,7 +44,9 @@ export function ExternalMcp() {
   const read = useRead([['getDeveloperSurfaces', {}]] as const, null);
   if (read.type === 'loading') return null;
   if (read.type === 'error')
-    return <Failure>External MCP: {read.failure.message}</Failure>;
+    return (
+      <Failure>Published app MCP endpoints: {read.failure.message}</Failure>
+    );
   const surfaces = read.value[0];
   return (
     <ExternalMcpList
@@ -66,10 +68,11 @@ export function ExternalMcpList({
 }) {
   if (!apps.length && !disconnected.length) return null;
   return (
-    <section aria-label="External MCP" className="mt-8">
-      <Eyebrow>External MCP</Eyebrow>
+    <section aria-label="Published app MCP endpoints" className="mt-8">
+      <Eyebrow>Published app MCP endpoints</Eyebrow>
       <p className="mt-1 text-sm text-muted-foreground">
-        These endpoints belong to deployed apps. Crew does not call them.
+        Directory entries only. Adding or removing an entry does not change Crew
+        connections.
       </p>
       <div className="mt-3 divide-y rounded-xl border bg-card">
         {[...apps, ...disconnected].map(({ app, host, access }) => {
@@ -99,7 +102,7 @@ export function ExternalMcpList({
                 <ConnectionToggle
                   label={app}
                   connected={connected}
-                  notice={`Remove ${app} from the active MCP directory? Its deployed endpoint and billing stay unchanged.`}
+                  notice={`Remove ${app} from the published MCP directory? Its deployed endpoint and billing stay unchanged.`}
                   change={async (next) => {
                     const result = await command('setExternalMcpConnection', {
                       host,

@@ -127,7 +127,7 @@ describe('external MCP apps', () => {
         ]}
       />,
     );
-    expect(markup).toContain('External MCP');
+    expect(markup).toContain('Published app MCP endpoints');
     expect(markup).toContain('href="#/apps/example"');
     expect(markup).toContain('https://demo.example.test/mcp');
     expect(markup).toContain('Copy example MCP address');
