@@ -192,11 +192,16 @@ function ConnectorRow({
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [query, setQuery] = useState('');
+  const [disabledOnly, setDisabledOnly] = useState(false);
   const [draft, setDraft] = useState<string[] | null>(null);
   const picks = new Set(draft ?? enabled);
   const selected = tools.filter((tool) => picks.has(tool));
-  const matches = tools.filter((tool) =>
-    tool.toLowerCase().includes(query.trim().toLowerCase()),
+  const search = query.trim().toLowerCase();
+  const filterDisabled = !!enabled && disabledOnly;
+  const matches = tools.filter(
+    (tool) =>
+      (!filterDisabled || !picks.has(tool)) &&
+      tool.toLowerCase().includes(search),
   );
   const host = name === 'elevenlabs';
   const signInOrigin = server.signInHost && `https://${server.signInHost}`;
@@ -342,6 +347,17 @@ function ConnectorRow({
                 onChange={(e) => setQuery(e.target.value)}
               />
             )}
+            {enabled && (
+              <label className="flex w-fit cursor-pointer items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  className="accent-primary"
+                  checked={disabledOnly}
+                  onChange={(e) => setDisabledOnly(e.target.checked)}
+                />
+                Show disabled tools only ({tools.length - selected.length})
+              </label>
+            )}
             {enabled && connected && (
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -363,7 +379,7 @@ function ConnectorRow({
                   Clear all
                 </Button>
                 <span className="text-xs text-muted-foreground">
-                  {query.trim()
+                  {search || filterDisabled
                     ? `Both actions apply to all ${tools.length} tools, including hidden results.`
                     : 'New tools stay off until you select them.'}
                 </span>
@@ -372,7 +388,9 @@ function ConnectorRow({
             <ul className="max-h-64 space-y-1 overflow-y-auto">
               {!matches.length && (
                 <li className="p-2 text-xs text-muted-foreground">
-                  No matching tools.
+                  {filterDisabled && selected.length === tools.length
+                    ? 'No disabled tools.'
+                    : 'No matching tools.'}
                 </li>
               )}
               {matches.map((tool) => (

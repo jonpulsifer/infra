@@ -295,14 +295,26 @@ test('Connections can select 300 current tools, clear or reset the draft and sav
     const search = nodes(host).find(
       (n) => n.getAttribute('aria-label') === 'Search ElevenLabs tools',
     )!;
+    const filter = nodes(host).find(
+      (n) =>
+        n.tagName === 'LABEL' &&
+        n.textContent.startsWith('Show disabled tools only'),
+    )!;
+    const toggle = nodes(filter).find((n) => n.tagName === 'INPUT')!;
+    act(() => props(toggle).onChange({ target: { checked: true } }));
+    expect(host.textContent).not.toContain('elevenlabs_voice_0');
+    expect(host.textContent).toContain('elevenlabs_voice_299');
     act(() => props(search).onChange({ target: { value: 'voice_299' } }));
+    expect(host.textContent).not.toContain('elevenlabs_voice_298');
     expect(host.textContent).not.toContain('elevenlabs_voice_0');
     await click('Select all tools');
     expect(host.textContent).toContain('300 of 300 tools selected');
+    expect(host.textContent).toContain('No disabled tools.');
     await click('Clear all');
     expect(host.textContent).toContain('0 of 300 tools selected');
     await click('Reset');
     expect(host.textContent).toContain('1 of 300 tools enabled');
+    expect(host.textContent).toContain('elevenlabs_voice_299');
     expect(button('Save tools').disabled).toBe(true);
     await click('Select all tools');
     expect(writes).toEqual([]);
