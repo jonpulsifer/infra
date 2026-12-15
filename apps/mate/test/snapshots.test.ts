@@ -763,6 +763,7 @@ describe('workerTemplate PVC policy and KubeExecutor two-tier lifecycle', () => 
       },
     };
 
+    const checkpoints: string[] = [];
     const exec = new KubeExecutor(
       {
         profiles: PROFILES,
@@ -777,6 +778,9 @@ describe('workerTemplate PVC policy and KubeExecutor two-tier lifecycle', () => 
         snapshots,
         objects,
         threadStore: threads,
+        checkpoint: async (_, text) => {
+          checkpoints.push(text);
+        },
       },
       { workspace: WORKSPACE, home: AGENT_HOME, expectHome: null },
     );
@@ -859,12 +863,15 @@ describe('workerTemplate PVC policy and KubeExecutor two-tier lifecycle', () => 
       ).toBe('Running');
 
       expect(await exec.suspend(WEB_THREAD)).toBe('suspended');
+      expect(checkpoints.at(-1)).toContain('Sandbox suspended');
       await clock.advance(61 * 60_000);
       await exec.archiveIdleSuspended();
       expect(fake.claims.has(claimName)).toBe(false);
       const webRow = await threads.get(threadKey(WEB_THREAD));
       expect(webRow?.sandboxState).toBe('snapshotted');
       expect(webRow?.activeSnapshotId).toBeTruthy();
+      expect(checkpoints.at(-1)).toContain('Sandbox archived');
+      expect(checkpoints.at(-1)).toContain(String(webRow?.activeSnapshotId));
 
       const restoreSteps: MintStep[] = [];
       writeFileSync(join(podRoot, 'workspace', 'work.txt'), 'wiped-pod');
@@ -901,6 +908,8 @@ describe('workerTemplate PVC policy and KubeExecutor two-tier lifecycle', () => 
       );
 
       expect(await exec.deleteSnapshot(WEB_THREAD, cp.id)).toBe(true);
+      expect(checkpoints.at(-1)).toContain('Snapshot deleted');
+      expect(checkpoints.at(-1)).toContain(cp.id);
       expect(await objects.exists(cp.s3Key)).toBe(false);
 
       await expect(

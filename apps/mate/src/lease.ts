@@ -180,6 +180,8 @@ export interface KubeExecutorDeps {
   snapshots?: SnapshotStore;
   objects?: SnapshotObjectStore;
   threadStore?: ThreadStore;
+  onDetachedSnapshot?: (key: string, id: string | null) => void;
+  checkpoint?: (key: string, text: string) => Promise<void>;
   githubApp?: TokenSource | null;
   kthxSites?: KthxSitesClient | null;
   kthxApiUrl?: string | null;

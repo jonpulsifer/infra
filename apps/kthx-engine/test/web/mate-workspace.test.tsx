@@ -1128,6 +1128,17 @@ test('shows sandbox and session timeouts with a timestamp and no invented histor
       />,
     );
   };
+  for (const text of [
+    '💤 Sandbox suspended after 17 min idle',
+    '💾 Sandbox snapshotted to S3 after 17 min idle',
+    '💾 Sandbox archived\nSuspended for 60 min',
+    '💾 Snapshot deleted\nSnapshot abc · 42 bytes',
+  ]) {
+    const html = render(text);
+    expect(html).toContain(text.slice(3).split(/ after |\n/)[0] ?? '');
+    expect(html).toContain(at);
+    expect(html).not.toContain('Sandbox released');
+  }
   const released = render('💤 Sandbox released after 17 min idle');
   expect(released).toContain('Sandbox released');
   expect(released).toContain('17 min idle');

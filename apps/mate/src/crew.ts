@@ -490,6 +490,16 @@ export class Crew {
         snapshots,
         ...(objects ? { objects } : {}),
         threadStore,
+        onDetachedSnapshot: (key, id) =>
+          streams.setSandbox(key, null, null, id ? 'snapshotted' : 'none', id),
+        checkpoint: async (key, text) => {
+          const message = await webMessages.add(key.slice('web:'.length), {
+            role: 'notice',
+            author: WEB_ME,
+            text,
+          });
+          streams.message(key, message);
+        },
         githubApp,
         kthxSites,
         kthxApiUrl:
