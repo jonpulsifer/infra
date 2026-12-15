@@ -4,14 +4,14 @@ description: A web dashboard on offsite that shows the owner's WeatherFlow Tempe
 status: live
 ---
 
-The Weather Hub is a web dashboard for the owner's WeatherFlow Tempest weather stations. A Tempest station reports its readings to WeatherFlow's cloud. The `hub` app on the offsite [Kubernetes](../platform/kubernetes.md) cluster reads them from that cloud. The kiosk displays on [homepi4](../hosts/homepi4.md) and [weatherpi4](../hosts/weatherpi4.md) show the hub full-screen, and phones install it as a web app.
+The Weather Hub is a web dashboard for the owner's WeatherFlow Tempest weather stations. A Tempest station reports its readings to WeatherFlow's cloud. The `hub` app on the offsite [Kubernetes](../platform/kubernetes.md) cluster reads them from that cloud. The kiosk on [weatherpi4](../hosts/weatherpi4.md) shows the hub full-screen, and phones install it as a web app.
 
 ## Use it
 
 | Surface | Address | Who can reach it |
 | --- | --- | --- |
 | Dashboard | `https://hub.lolwtf.ca` | Clients that route to offsite's load-balancer range, with no sign-in |
-| Kiosks | The displays of homepi4 and weatherpi4 | People at the displays |
+| Kiosk | The display of weatherpi4 | People at the display |
 | Snapshot API | `GET https://hub.lolwtf.ca/api/weather` | Same as the dashboard |
 
 The dashboard shows each station's current readings against their 24-hour low and high. With two stations, the headline shows the temperature difference between them. A station that `BURNSAFE_COUNTIES` places in a county also shows that county's fire restriction for the day.

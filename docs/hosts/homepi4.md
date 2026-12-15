@@ -1,6 +1,6 @@
 ---
 title: homepi4
-description: A Raspberry Pi 4 kiosk at folly with the 7-inch touch display, which shows the Weather Hub full screen.
+description: A Raspberry Pi 4 kiosk at folly with the 7-inch touch display, which shows Radio Folly full screen.
 specs:
   vendor: Raspberry Pi
   model: Raspberry Pi 4 Model B Rev 1.4 (8 GB)
@@ -15,11 +15,11 @@ specs:
   case: SmartiPi Touch 2
 ---
 
-homepi4 is a Raspberry Pi 4 kiosk at folly that shows the [Weather Hub](../apps/hub.md). `nix/hosts/homepi4.nix` uses `nix/profiles/pi4-kiosk.nix`, the same profile as [weatherpi4](weatherpi4.md).
+homepi4 is a Raspberry Pi 4 kiosk at folly that shows Radio Folly from [radiopi0](radiopi0.md). `nix/hosts/homepi4.nix` uses `nix/profiles/pi4-kiosk.nix`, the same profile as [weatherpi4](weatherpi4.md).
 
 ## What it runs
 
-- Cage, a Wayland kiosk compositor, and Firefox in kiosk mode on `https://hub.lolwtf.ca`, from `nix/services/kiosk.nix`
+- Cage, a Wayland kiosk compositor, and Firefox in kiosk mode on `http://radiopi0.lolwtf.ca:8077/studio`, from `nix/services/kiosk.nix`
 - An iperf3 server. [netbench](../apps/netbench.md) targets it at `homepi4.lolwtf.ca`, so that target fails.
 
 ## Reach
