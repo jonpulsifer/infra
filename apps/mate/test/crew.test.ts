@@ -537,14 +537,14 @@ describe('a degraded start', () => {
 
   test('runs without host access when the SSH key cannot be read', async () => {
     const one = await boot({
-      config: { sshKeyFile: '/nonexistent/ssh/id_ed25519' },
+      config: { sshKeyFile: '/nonexistent/ssh/id_rsa' },
       models: [fauxAssistantMessage('no hosts today')],
     });
     expect(one.log.of('the sandbox SSH key could not be read')).toEqual([
       expect.objectContaining({
         level: 'error',
         fields: expect.objectContaining({
-          keyFile: '/nonexistent/ssh/id_ed25519',
+          keyFile: '/nonexistent/ssh/id_rsa',
         }),
       }),
     ]);
