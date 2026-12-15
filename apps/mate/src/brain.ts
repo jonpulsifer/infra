@@ -349,7 +349,6 @@ export function withSession(
       });
     }) satisfies Models['streamSimple'],
     completeSimple: (async (model, context, options) => {
-      // Durable uses this path for compaction, not interactive generations.
       const request = {
         ...options,
         sessionId: `${sessionId}:compact:${options?.sessionId ?? ''}`,
