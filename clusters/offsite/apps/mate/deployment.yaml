@@ -20,7 +20,7 @@ spec:
         app.kubernetes.io/name: mate
         app.kubernetes.io/part-of: mate
       annotations:
-        secret.reloader.stakater.com/reload: mate-discord,mate-slack,mate-github-app,mate-sandbox-ssh,mate-sandbox-talos,mate-kthx-agent,mate-db-app,mate-db-ca,mate-people
+        secret.reloader.stakater.com/reload: mate-discord,mate-slack,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-kthx-agent,mate-db-app,mate-db-ca,mate-people
     spec:
       terminationGracePeriodSeconds: 45
       serviceAccountName: mate
@@ -329,7 +329,7 @@ spec:
             optional: true
         - name: sandbox-ssh
           secret:
-            secretName: mate-sandbox-ssh
+            secretName: mate-sandbox-ssh-rsa
             optional: true
         - name: sandbox-talos
           secret:

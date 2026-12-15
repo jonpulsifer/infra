@@ -373,7 +373,7 @@ describe('snapshot archive round-trip & credential exclusion', () => {
         'ghs_SECRET\n',
       );
       writeFileSync(
-        join(podRoot, 'home', 'agent', '.ssh', 'id_ed25519'),
+        join(podRoot, 'home', 'agent', '.ssh', 'id_rsa'),
         'PRIVATE\n',
       );
       writeFileSync(

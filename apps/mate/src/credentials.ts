@@ -38,7 +38,7 @@ export const GITCONFIG_PATH = '.gitconfig';
 export const KUBECONFIG_PATH = '.kube/config';
 export const TALOSCONFIG_PATH = '.talos/config';
 export const SSH_DIR = '.ssh';
-const SSH_KEY_PATH = `${SSH_DIR}/id_ed25519`;
+const SSH_KEY_PATH = `${SSH_DIR}/id_rsa`;
 const SSH_CONFIG_PATH = `${SSH_DIR}/config`;
 const OUTPUT_LIMIT_BYTES = 64 * 1024;
 

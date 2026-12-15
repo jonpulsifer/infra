@@ -122,7 +122,7 @@ describe('the stamp', () => {
       '.github-token',
       '.gitconfig',
       '.kube/config',
-      '.ssh/id_ed25519',
+      '.ssh/id_rsa',
     ]) {
       expect(mode(home(r, file))).toBe(0o600);
     }
@@ -168,10 +168,10 @@ describe('the stamp', () => {
   test('an SSH key comes with the client config that finds it', async () => {
     const r = credentialled({ ssh: 'PRIVATE-KEY-BYTES' });
     await turn(r, () => {
-      expect(read(r, '.ssh/id_ed25519')).toBe('PRIVATE-KEY-BYTES');
+      expect(read(r, '.ssh/id_rsa')).toBe('PRIVATE-KEY-BYTES');
       const config = read(r, '.ssh/config');
       expect(config).toContain('User rowbutt');
-      expect(config).toContain(`IdentityFile ${home(r, '.ssh/id_ed25519')}`);
+      expect(config).toContain(`IdentityFile ${home(r, '.ssh/id_rsa')}`);
       expect(config).toContain('StrictHostKeyChecking accept-new');
       expect(config).toContain('CanonicalizeHostname always');
       expect(config).toMatch(
@@ -237,7 +237,7 @@ describe('the stamp', () => {
   test('no key, and no client config pointing ssh at one', async () => {
     const r = credentialled();
     await turn(r, () => {
-      expect(read(r, '.ssh/id_ed25519')).toBe('');
+      expect(read(r, '.ssh/id_rsa')).toBe('');
       expect(read(r, '.ssh/config')).toBe('');
     });
   });
@@ -392,7 +392,7 @@ describe('the retire', () => {
       '.github-token',
       '.gitconfig',
       '.kube/config',
-      '.ssh/id_ed25519',
+      '.ssh/id_rsa',
       '.ssh/config',
       '.talos/config',
     ]) {
@@ -442,7 +442,7 @@ describe('the retire', () => {
       '.github-token',
       '.gitconfig',
       '.kube/config',
-      '.ssh/id_ed25519',
+      '.ssh/id_rsa',
       '.talos/config',
     ]) {
       expect(read(r, file)).toBe('');
@@ -525,7 +525,7 @@ describe('a read-only turn', () => {
       () => {
         expect(read(r, '.github-token')).toBe('');
         expect(read(r, '.gitconfig')).toBe('');
-        expect(read(r, '.ssh/id_ed25519')).toBe('');
+        expect(read(r, '.ssh/id_rsa')).toBe('');
         expect(read(r, '.ssh/config')).toBe('');
         const parsed = Bun.YAML.parse(
           read(r, '.kube/config'),
@@ -546,7 +546,7 @@ describe('a read-only turn', () => {
     expect(r.app?.asked).toBe(0);
     expect(r.metrics.tokenMints).toEqual([]);
     expect(r.metrics.tokenStamps).toEqual([]);
-    for (const file of ['.github-token', '.kube/config', '.ssh/id_ed25519']) {
+    for (const file of ['.github-token', '.kube/config', '.ssh/id_rsa']) {
       expect(read(r, file)).toBe('');
     }
   });
@@ -565,7 +565,7 @@ describe('a read-only turn', () => {
     const r = everything('mate-sandbox-reader');
     await turn(r, () => {
       expect(read(r, '.github-token')).toBe('ghs-token-1');
-      expect(read(r, '.ssh/id_ed25519')).toBe('PRIVATE-KEY-BYTES');
+      expect(read(r, '.ssh/id_rsa')).toBe('PRIVATE-KEY-BYTES');
     });
     expect(r.fake.tokenRequests.map((q) => q.account)).toEqual([
       'mate-sandbox-admin',
