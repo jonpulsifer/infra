@@ -74,13 +74,8 @@ async function edit(
             {
               name: 'kthx',
               online: true,
-              tools: ['kthx_listApps', 'kthx_deleteApp'],
-            },
-            {
-              name: 'crew',
-              prefix: 'kthx_',
-              online: true,
-              tools: ['kthx_crewSaveAgent'],
+              tools: ['kthx_listApps', 'kthx_deleteApp', 'kthx_crewSaveAgent'],
+              localTools: ['kthx_crewSaveAgent'],
             },
             {
               name: 'tides',

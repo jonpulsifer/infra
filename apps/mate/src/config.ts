@@ -134,6 +134,7 @@ export interface BrainConfig {
   readonly databaseUrl: string | null;
   readonly databaseCaFile: string;
   readonly elevenLabsMcp?: boolean;
+  readonly mcpRelay?: string;
   readonly mcpServers: readonly McpServerConfig[];
   readonly profileRoot: string | null;
   readonly sessionRetentionDays: number;
@@ -502,7 +503,10 @@ const customServer = z
     name: z
       .string()
       .regex(/^[a-z][a-z0-9]{0,30}$/)
-      .refine((name) => !reservedMcpNames.has(name)),
+      .refine(
+        (name) =>
+          !reservedMcpNames.has(name) && !/^custom[a-f0-9]{16}$/.test(name),
+      ),
     label: z.string().trim().min(1).max(60).optional(),
     url: z.url({ protocol: /^https?$/ }).refine((value) => {
       const url = new URL(value);
@@ -597,6 +601,9 @@ export function readBrainConfig(env: Env): BrainConfig {
     databaseUrl: env.DATABASE_URL?.trim() || null,
     databaseCaFile: text(env, 'MATE_DB_CA_FILE', '/var/run/mate/db-ca/ca.crt'),
     ...(env.MATE_ELEVENLABS_MCP === 'true' ? { elevenLabsMcp: true } : {}),
+    ...(env.MATE_MCP_RELAY_URL
+      ? { mcpRelay: httpUrl(env, 'MATE_MCP_RELAY_URL')! }
+      : {}),
     mcpServers: mcpServers(env),
     profileRoot: env.MATE_PROFILE_DIR?.trim() || null,
     sessionRetentionDays: integer(env, 'MATE_SESSION_RETENTION_DAYS', 0, 0),

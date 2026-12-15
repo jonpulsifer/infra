@@ -12,7 +12,7 @@ import { Button } from '../../ui/button.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
 import { Input } from '../../ui/input.tsx';
 import { Logo } from '../../ui/logo.tsx';
-import { AgentMark } from './crew-studio.tsx';
+import { ConnectionToggle, CustomMcpForm } from './connection-controls.tsx';
 import { api, type Connector } from './lib/api.ts';
 
 const identities = {
@@ -24,15 +24,9 @@ const identities = {
   },
   kthx: {
     label: 'kthx',
-    description: 'Apps, builds and deployments',
+    description: 'Apps, builds, deployments and Crew management',
     icon: Boxes,
     color: 'bg-brand/10 text-primary',
-  },
-  crew: {
-    label: 'Crew',
-    description: 'Agents and schedules',
-    icon: Wrench,
-    color: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
   },
 };
 
@@ -56,28 +50,32 @@ export function Connectors({ result }: { result?: string | undefined }) {
     void load();
   }, [load]);
   useEffect(() => {
-    if (!data?.servers.some((server) => server.connected && !server.online))
+    if (
+      !data?.servers.some(
+        (server) =>
+          (server.connected || server.access) &&
+          !server.disconnected &&
+          !server.online,
+      )
+    )
       return;
     const timer = setTimeout(() => void load(), 5000);
     return () => clearTimeout(timer);
   }, [data, load]);
   const servers = data?.servers ?? [];
+  const active = servers.filter((s) => !s.disconnected);
   return (
     <section
-      aria-label="Crew connectors"
+      aria-label="MCP connections"
       className="min-w-0 overflow-hidden rounded-2xl border bg-card"
     >
       <div className="group flex items-center gap-3 bg-linear-to-r from-brand/10 via-brand/5 to-transparent p-4">
-        <AgentMark
-          name="Crew"
-          live={busy}
-          className="size-11 bg-card text-primary shadow-sm"
-        />
+        <Boxes aria-hidden="true" className="size-6 text-primary" />
         <div className="min-w-0 flex-1">
-          <h3 className="font-semibold tracking-tight">Crew connectors</h3>
+          <h3 className="font-semibold tracking-tight">MCP connections</h3>
           <p className="text-xs text-muted-foreground" aria-live="polite">
             {data
-              ? `${servers.filter((s) => s.online).length} of ${servers.length} MCP servers online`
+              ? `${active.filter((s) => s.online).length} of ${active.length} MCP servers online`
               : busy
                 ? 'Checking connections…'
                 : 'Status unavailable'}
@@ -94,6 +92,7 @@ export function Connectors({ result }: { result?: string | undefined }) {
           <RefreshCw className={busy ? 'motion-safe:animate-spin' : ''} />
         </Button>
       </div>
+      {data?.canAddMcp && <CustomMcpForm reload={load} />}
       {error && (
         <p role="alert" className="p-3 text-sm text-destructive">
           {error}
@@ -103,6 +102,7 @@ export function Connectors({ result }: { result?: string | undefined }) {
         {servers.map((server) => (
           <ConnectorRow
             key={server.name}
+            manage={!!data?.canManageMcp}
             server={server}
             reload={load}
             failed={server.name === 'elevenlabs' && result === 'failed'}
@@ -160,10 +160,12 @@ export function Connectors({ result }: { result?: string | undefined }) {
 
 function ConnectorRow({
   server,
+  manage,
   reload,
   failed,
 }: {
   server: Connector;
+  manage: boolean;
   reload: () => Promise<void>;
   failed: boolean;
 }) {
@@ -239,21 +241,39 @@ function ConnectorRow({
             {label}
             <Badge
               tone={
-                online ? 'success' : connected === false ? 'idle' : 'warning'
+                online
+                  ? 'success'
+                  : connected === false || server.disconnected
+                    ? 'idle'
+                    : 'warning'
               }
             >
               <Dot />
-              {online
-                ? name === 'crew'
-                  ? 'Built in'
-                  : 'Online'
-                : connected === false
-                  ? 'Not connected'
-                  : 'Offline'}
+              {server.disconnected
+                ? 'Disconnected'
+                : online
+                  ? 'Online'
+                  : connected === false
+                    ? 'Not connected'
+                    : 'Offline'}
             </Badge>
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+          <p className="mt-1 break-all text-xs text-muted-foreground">
+            {description}
+            {server.host && ` · ${server.host}`}
+          </p>
         </div>
+        {manage && server.access && (
+          <ConnectionToggle
+            label={label}
+            connected={!server.disconnected}
+            notice={`Disconnect ${label}? Its tools will stop working until you reconnect. Saved agent grants stay in place.`}
+            change={async (next) => {
+              await api.setMcpConnected(name, next);
+              await reload();
+            }}
+          />
+        )}
         {host &&
           enabled &&
           (!connected ? (

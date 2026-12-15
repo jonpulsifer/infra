@@ -134,6 +134,18 @@ describe('external MCP apps', () => {
     expect(markup).toContain('Paid · x402 per call');
     expect(markup).not.toContain('Online');
   });
+  test('managers can disconnect and reconnect without advertising a disconnected endpoint', () => {
+    const app = { app: 'example', host: 'demo.example.test', access: 'Paid' };
+    const active = renderToStaticMarkup(
+      <ExternalMcpList apps={[app]} reload={() => {}} />,
+    );
+    expect(active).toContain('Disconnect example');
+    const inactive = renderToStaticMarkup(
+      <ExternalMcpList apps={[]} disconnected={[app]} reload={() => {}} />,
+    );
+    expect(inactive).toContain('Reconnect example');
+    expect(inactive).not.toContain('https://demo.example.test/mcp');
+  });
   test('omits the section when no external apps are listed', () => {
     expect(renderToStaticMarkup(<ExternalMcpList apps={[]} />)).toBe('');
   });

@@ -15,11 +15,16 @@ import {
 import { type Clock, systemClock } from './clock.ts';
 import type { PrincipalLimitOverride, ProfileLimitOverride } from './limits.ts';
 import { type Log, plain } from './log.ts';
+import {
+  type McpConnections,
+  McpConnectionsSchema,
+} from './mcp-connections.ts';
 import { RexHosts, type RexRows } from './rex-hosts.ts';
 import { type SandboxShape, SandboxShapeSchema } from './sandbox-shape.ts';
 import { VOICE_PROMPT_MAX } from './voice-lane.ts';
 
 export interface CrewSettings {
+  readonly mcpConnections: McpConnections;
   readonly rexHosts: RexRows | null;
   readonly agentDefinitions: AgentDefinitions;
   readonly agentRoster: AgentRoster | null;
@@ -83,6 +88,7 @@ const ModelOverrideSchema = z.string().min(1).max(200).nullable();
 const RealtimeOverrideSchema = z.enum(REALTIME_MODELS).nullable();
 
 const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
+  mcpConnections: McpConnectionsSchema,
   rexHosts: RexHosts.nullable(),
   agentDefinitions: AgentDefinitionsSchema,
   agentRoster: AgentRosterSchema.nullable(),
@@ -163,6 +169,8 @@ export class PostgresSettingsStore implements SettingsStore {
       const key = row.key === ROSTER_KEY ? 'agentRoster' : row.key;
       if (!isSettingKey(key)) continue;
       const parsed = parseValue(key, row.value);
+      if (key === 'mcpConnections' && !parsed.ok)
+        throw new Error('Invalid saved MCP connections');
       if (key === 'agentRoster' && (!parsed.ok || parsed.value === null)) {
         throw new Error('the saved agent roster is invalid');
       }
@@ -249,6 +257,7 @@ export class RuntimeSettings {
       | 'agentDefinitions'
       | 'agentRoster'
       | 'retiredAgentIds'
+      | 'mcpConnections'
       | 'rexHosts'
       | 'titleModel'
       | 'voiceAssistantModel'
@@ -257,6 +266,7 @@ export class RuntimeSettings {
     private readonly log: Log,
   ) {
     this.current = {
+      mcpConnections: { added: [], disabled: [] },
       rexHosts: null,
       agentDefinitions: {},
       agentRoster: null,
@@ -279,7 +289,7 @@ export class RuntimeSettings {
 
   async load(
     importAgents = false,
-    checkRoster?: (roster: AgentRoster) => void,
+    checkRoster?: (roster: AgentRoster, settings: CrewSettings) => void,
   ): Promise<CrewSettings> {
     try {
       const saved = await this.store.readAll();
@@ -289,7 +299,7 @@ export class RuntimeSettings {
           importAgentRoster(loaded.agentDefinitions, loaded.retiredAgentIds),
         );
       }
-      if (loaded.agentRoster) checkRoster?.(loaded.agentRoster);
+      if (loaded.agentRoster) checkRoster?.(loaded.agentRoster, loaded);
       this.current = loaded;
       this.emit();
     } catch (error) {

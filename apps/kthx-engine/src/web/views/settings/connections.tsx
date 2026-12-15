@@ -25,6 +25,7 @@ import { Logo } from '../../ui/logo.tsx';
 import { Skeleton, SkeletonRows, SkeletonText } from '../../ui/skeleton.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
+import { ConnectionToggle } from '../mate/connection-controls.tsx';
 
 type Verification = OutputOf<'testBucketPermissions'>;
 type RegistryProbe = OutputOf<'testRegistryReachability'>;
@@ -44,11 +45,26 @@ export function ExternalMcp() {
   if (read.type === 'loading') return null;
   if (read.type === 'error')
     return <Failure>External MCP: {read.failure.message}</Failure>;
-  return <ExternalMcpList apps={read.value[0].externalMcpApps ?? []} />;
+  const surfaces = read.value[0];
+  return (
+    <ExternalMcpList
+      apps={surfaces.externalMcpApps ?? []}
+      disconnected={surfaces.disconnectedMcpApps ?? []}
+      {...(surfaces.canManageExternalMcp ? { reload: read.reload } : {})}
+    />
+  );
 }
 
-export function ExternalMcpList({ apps }: { apps: readonly ExternalMcpApp[] }) {
-  if (!apps.length) return null;
+export function ExternalMcpList({
+  apps,
+  disconnected = [],
+  reload,
+}: {
+  apps: readonly ExternalMcpApp[];
+  disconnected?: readonly ExternalMcpApp[];
+  reload?(): void;
+}) {
+  if (!apps.length && !disconnected.length) return null;
   return (
     <section aria-label="External MCP" className="mt-8">
       <Eyebrow>External MCP</Eyebrow>
@@ -56,10 +72,11 @@ export function ExternalMcpList({ apps }: { apps: readonly ExternalMcpApp[] }) {
         These endpoints belong to deployed apps. Crew does not call them.
       </p>
       <div className="mt-3 divide-y rounded-xl border bg-card">
-        {apps.map(({ app, host, access }) => {
+        {[...apps, ...disconnected].map(({ app, host, access }) => {
+          const connected = apps.some((row) => row.host === host);
           const url = `https://${host}/mcp`;
           return (
-            <div key={host} className="flex items-center gap-3 p-4">
+            <div key={host} className="flex flex-wrap items-center gap-3 p-4">
               <AppIcon name={app} className="size-10" />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -69,13 +86,30 @@ export function ExternalMcpList({ apps }: { apps: readonly ExternalMcpApp[] }) {
                   >
                     {app}
                   </a>
-                  <Badge>{access}</Badge>
+                  <Badge>{connected ? access : 'Disconnected'}</Badge>
                 </div>
                 <code className="break-all text-xs text-muted-foreground">
-                  {url}
+                  {connected ? url : host}
                 </code>
               </div>
-              <CopyButton value={url} label={`${app} MCP address`} />
+              {connected && (
+                <CopyButton value={url} label={`${app} MCP address`} />
+              )}
+              {reload && (
+                <ConnectionToggle
+                  label={app}
+                  connected={connected}
+                  notice={`Remove ${app} from the active MCP directory? Its deployed endpoint and billing stay unchanged.`}
+                  change={async (next) => {
+                    const result = await command('setExternalMcpConnection', {
+                      host,
+                      connected: next,
+                    });
+                    if (!result.ok) throw Error(result.failure.message);
+                    reload();
+                  }}
+                />
+              )}
             </div>
           );
         })}

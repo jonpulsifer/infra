@@ -77,6 +77,7 @@ export interface McpInstruments {
 
 export interface McpBridgeOptions {
   readonly custom?: import('./config.ts').CustomMcpServer;
+  readonly relay?: string;
   readonly name: string;
   readonly prefix: string;
   readonly url: string;
@@ -90,6 +91,9 @@ export interface McpBridgeOptions {
 }
 
 export interface McpStatus {
+  disconnected?: boolean;
+  localTools?: string[];
+  host?: string;
   label?: string;
   access?: 'read-only' | 'owner';
   prefix?: string;

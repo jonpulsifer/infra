@@ -16,6 +16,7 @@ import { ChatgptAccount, ChatgptKeeper } from '../src/chatgpt.ts';
 import { readConfig } from '../src/config.ts';
 import { PostgresCredentialStore } from '../src/credential-store.ts';
 import { DEFAULT_SUPER_ADMIN_LOGINS } from '../src/limits.ts';
+import { CustomConnections } from '../src/mcp-connections.ts';
 import { elevenLabs, McpOAuth, postgresGrant } from '../src/mcp-oauth.ts';
 import { chatgptModel, createModelSetup } from '../src/model.ts';
 import { type People, parsePeople } from '../src/people.ts';
@@ -406,7 +407,16 @@ describe('web admin API', () => {
       busy: (id) => busy(threads, id),
     });
     await threads.add(channel);
+    const customConnections = new CustomConnections(
+      settings,
+      [],
+      { log, clock },
+      'http://127.0.0.1:1',
+    );
+    customConnections.start();
     const api = new WebApi({
+      customConnections,
+      mcp: customConnections,
       profiles: PROFILES,
       threads,
       rows,
@@ -505,6 +515,45 @@ describe('web admin API', () => {
     },
   );
 
+  test.each([false, true])(
+    'custom MCP settings are owner-only and Crew is part of kthx (owner: %s)',
+    async (owner) => {
+      const { call, settingsStore } = await mount({ owner });
+      const path = '/api/admin/connectors';
+      const data = (await (await call(path)).json()) as {
+        servers: { name: string; tools: string[] }[];
+        canAddMcp: boolean;
+      };
+      expect(data.canAddMcp).toBe(owner);
+      expect(data.servers.map((s) => s.name)).toEqual(['kthx']);
+      expect(data.servers[0]?.tools).toContain('kthx_crewList');
+      const url = path + '/custom';
+      const body = { label: 'Tides', url: 'https://tide.example.com/mcp' };
+      expect(
+        (
+          await call(url, {
+            method: 'POST',
+            body,
+            origin: 'https://other.test',
+          })
+        ).status,
+      ).toBe(403);
+      expect((await call(url, { method: 'POST', body })).status).toBe(
+        owner ? 200 : 403,
+      );
+      const saved = (await settingsStore.readAll()).mcpConnections;
+      expect(saved?.added.length ?? 0).toBe(owner ? 1 : 0);
+      const name = saved?.added[0]?.name ?? 'weather';
+      expect(
+        (await call(url, { method: 'PUT', body: { name, connected: false } }))
+          .status,
+      ).toBe(owner ? 200 : 403);
+      if (owner)
+        expect(
+          (await settingsStore.readAll()).mcpConnections?.disabled,
+        ).toEqual([name]);
+    },
+  );
   test('the hosted connector refuses other admins', async () => {
     const oauth = new McpOAuth(
       elevenLabs,

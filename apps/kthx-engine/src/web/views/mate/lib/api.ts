@@ -81,6 +81,9 @@ const messages = (list: unknown): Message[] =>
     : [];
 
 export type Connector = {
+  disconnected?: boolean;
+  host?: string;
+  localTools?: string[];
   prefix?: string;
   grantHint?: string;
   access?: 'read-only' | 'owner';
@@ -97,9 +100,18 @@ export const api = {
     call<{
       servers: Connector[];
       canGrantPrivateMcp?: boolean;
+      canManageMcp?: boolean;
+      canAddMcp?: boolean;
       github: boolean;
       endpoints?: { title: string; access: string; url: string }[];
     }>('/api/mate/admin/connectors'),
+  addMcp: (body: { label: string; url: string }) =>
+    call('/api/mate/admin/connectors/custom', { method: 'POST', body }),
+  setMcpConnected: (name: string, connected: boolean) =>
+    call('/api/mate/admin/connectors/custom', {
+      method: 'PUT',
+      body: { name, connected },
+    }),
   startElevenLabs: () =>
     call<{ url: string }>('/api/mate/admin/connectors/elevenlabs/login', {
       method: 'POST',

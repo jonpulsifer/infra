@@ -30,6 +30,7 @@ import {
   type SessionLimitsSettings,
 } from './limits.ts';
 import { type Log, plain } from './log.ts';
+import { type CustomConnections, NewConnection } from './mcp-connections.ts';
 import type { McpOAuth } from './mcp-oauth.ts';
 import type { Instruments } from './metrics.ts';
 import { PROFILE_UNKNOWN, STORE_DOWN } from './notices.ts';
@@ -167,6 +168,7 @@ export interface WebCore {
   readonly recall?: RecallSource | null;
   readonly mcp?: McpBridge | null;
   readonly oauth?: McpOAuth | null;
+  readonly customConnections?: CustomConnections;
   readonly github?: (RepoReader & { readonly repositoryUrl?: string }) | null;
   readonly leetify?: LeetifyClient | null;
   readonly memory?: () => string;
@@ -947,14 +949,20 @@ export class WebApi {
     if (pathname === '/api/admin/connectors' && method === 'GET') {
       const { oauth, mcp } = this.deps;
       const manage = managesConnectors(admin, person);
-      const servers = (mcp?.status?.() ?? []).map((server) => {
+      const inventory = mcp?.status?.() ?? [];
+      if (!inventory.some((s) => s.name === 'kthx'))
+        inventory.push({ name: 'kthx', online: true, tools: [] });
+      const servers = inventory.map((server) => {
         if (server.access === 'owner' && !manage)
           return { ...server, tools: [] };
         if (server.name !== oauth?.provider.name)
           return server.name === 'kthx'
             ? {
                 ...server,
-                grantHint: 'Engine role and app limits still apply.',
+                tools: [...new Set([...server.tools, ...crewToolNames])],
+                localTools: crewToolNames,
+                grantHint:
+                  'Engine role and app limits apply. Crew management requires an operator admin.',
               }
             : server;
         return {
@@ -970,16 +978,10 @@ export class WebApi {
             : {}),
         };
       });
-      servers.push({
-        name: 'crew',
-        label: 'Crew',
-        grantHint: 'Crew management requires an operator admin.',
-        prefix: 'kthx_',
-        online: true,
-        tools: crewToolNames,
-      });
       return json({
         servers,
+        canAddMcp: manage && !!this.deps.customConnections?.canAdd,
+        canManageMcp: manage && !!this.deps.customConnections,
         canGrantPrivateMcp: manage,
         endpoints: [
           {
@@ -997,6 +999,28 @@ export class WebApi {
           !!admin.githubRepositories &&
           admin.canManageAgents?.(person) === true,
       });
+    }
+    if (
+      pathname === '/api/admin/connectors/custom' &&
+      (method === 'POST' || method === 'PUT')
+    ) {
+      if (!managesConnectors(admin, person))
+        return failed(403, 'Owner required');
+      const custom = this.deps.customConnections;
+      if (!custom) return failed(503, 'Custom connections unavailable');
+      const input =
+        method === 'POST'
+          ? await this.body(request, NewConnection)
+          : await this.body(
+              request,
+              z.strictObject({
+                name: z.string().regex(/^[a-z][a-z0-9]{0,30}$/),
+                connected: z.boolean(),
+              }),
+            );
+      const error = await custom.change(input);
+      if (error) return failed(409, error);
+      return json({ ok: true });
     }
     const oauth = this.deps.oauth;
     const prefix = `/api/admin/connectors/${oauth?.provider.name}/`;

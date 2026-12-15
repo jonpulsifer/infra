@@ -105,7 +105,12 @@ function Group({
   const online =
     sources.some((s) => s.name === id) && sources.every((s) => s.online);
   const names = sources.flatMap((source) => {
-    if (!source?.online) return [];
+    if (!source.online)
+      return privateOnly
+        ? []
+        : (source.localTools ?? []).filter(
+            (name) => patterns.includes(wildcard) || patterns.includes(name),
+          );
     const approved =
       source.connected !== undefined
         ? source.tools.filter((tool) => source.enabled?.includes(tool))
@@ -113,7 +118,9 @@ function Group({
     return approved.filter(
       (name) =>
         owns(name) &&
-        (privateOnly || patterns.includes(wildcard) || patterns.includes(name)),
+        (privateOnly
+          ? !source.localTools?.includes(name)
+          : patterns.includes(wildcard) || patterns.includes(name)),
     );
   });
   const chosen = all ? names : selected.filter(owns);
@@ -191,7 +198,10 @@ function Group({
       )}
       {!online && (
         <p className="text-xs text-muted-foreground">
-          Tool list unavailable or incomplete. Saved selections are preserved.
+          {sources.some((s) => s.disconnected)
+            ? 'Disconnected. Reconnect in Connections to use these tools.'
+            : 'Tool list unavailable or incomplete.'}{' '}
+          Saved selections are preserved.
         </p>
       )}
       {names.length + chosen.length > 0 && (
