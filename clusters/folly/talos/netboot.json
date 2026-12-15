@@ -4,7 +4,7 @@
     "version": "v0.11.1",
     "sha512": "24bc6ccf225b5ce1033cdfa155d14c01da175a2e1c5268e5e64bda76fd94af7f72d841e0e0045fbf232486bc89f35251ba551aa810e30d4bebce0d5083bce61d"
   },
-  "tink_agent_image": "ghcr.io/jonpulsifer/tink-agent-autoid@sha256:31e96870d299df48628e622b5c771927f9329a2a2b0dc3c5b50936f8d82b005d",
+  "tink_agent_image": "ghcr.io/jonpulsifer/tink-agent-autoid@sha256:2e78a161c79189ecae301632912686a9d27216da0e9aae59b154e78ce697e146",
   "fleet_boot": {
     "kernel": "linuxPackages_6_18"
   },
