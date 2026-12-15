@@ -22,9 +22,9 @@ The homelab has Kubernetes nodes, Raspberry Pis, Windows desktops and a cloud VM
 | [forge](forge.md) | arm64 builds and OpenBao | folly | Raspberry Pi 5, NVMe | NixOS | live |
 | [rackpi5](rackpi5.md) | forge's HTTP boot image | folly | forge's board | NixOS | boot image |
 | [cloudpi4](cloudpi4.md) | Test resolver and iperf3 server | folly | Raspberry Pi 4, 4 GB | NixOS | reachability unverified |
-| [homepi4](homepi4.md) | [Weather Hub](../apps/hub.md) kiosk | folly | Raspberry Pi 4, 7-inch touch display | NixOS | live |
+| [homepi4](homepi4.md) | Radio Folly kiosk | folly | Raspberry Pi 4, 7-inch touch display | NixOS | live |
 | [weatherpi4](weatherpi4.md) | [Weather Hub](../apps/hub.md) kiosk | offsite | Raspberry Pi 4 | NixOS | live |
-| [radiopi0](radiopi0.md) | LEDs driven by CloudEvents | folly | Raspberry Pi Zero W, pHAT BEAT | Raspbian 10 | off-git |
+| [radiopi0](radiopi0.md) | Radio Folly and LEDs driven by CloudEvents | folly | Raspberry Pi Zero W, pHAT BEAT | Raspbian 10 | off-git |
 | [speechpi2](speechpi2.md) | Button-triggered speech | folly | Raspberry Pi 2, Google AIY Voice HAT | Raspbian 9 | off-git |
 | [blinkypi0](blinkypi0.md) | LED strip | folly | Raspberry Pi Zero W, Blinkt! | Raspberry Pi OS Lite | unplugged |
 | [eviropico](eviropico.md) | Environmental sensor | none | Pico-class board (model unverified) | MicroPython | unplugged |

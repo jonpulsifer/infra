@@ -1,9 +1,9 @@
 ---
 title: Repair a kiosk
-description: Check the Weather Hub kiosks on homepi4 and weatherpi4, restart them after an error page or a deploy, and start one that shows a blank screen.
+description: Check the kiosks on homepi4 and weatherpi4, restart them after an error page or a deploy, and start one that shows a blank screen.
 ---
 
-This runbook checks and repairs the kiosks on [homepi4](../hosts/homepi4.md) and [weatherpi4](../hosts/weatherpi4.md). Use it when a kiosk shows an error page, a blank screen or an old hub. A kiosk is a Raspberry Pi 4 with a display that shows the [Weather Hub](../apps/hub.md) full-screen. The `cage-tty1` service runs Cage, a Wayland compositor for one app, and Cage runs Firefox in kiosk mode. Firefox opens `hubUrl` in `nix/lib/fleet.nix`.
+This runbook checks and repairs the kiosks on [homepi4](../hosts/homepi4.md) and [weatherpi4](../hosts/weatherpi4.md). Use it when a kiosk shows an error page, a blank screen or an old hub. A kiosk is a Raspberry Pi 4 with a display that shows one page full-screen. The `cage-tty1` service runs Cage, a Wayland compositor for one app, and Cage runs Firefox in kiosk mode. Firefox opens the Weather Hub on weatherpi4. For homepi4, substitute `http://radiopi0.lolwtf.ca:8077/studio` for the hub URL throughout this procedure. The override is in `nix/hosts/homepi4.nix`.
 
 > [!WARNING]
 > This runbook starts and restarts the kiosk service by hand. It is an exception to the GitOps rule because NixOS does not restart the service after a deploy, and nothing restarts it after Firefox exits.
