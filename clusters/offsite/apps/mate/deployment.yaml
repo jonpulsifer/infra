@@ -239,12 +239,10 @@ spec:
                   optional: true
             - name: MATE_ELEVENLABS_MCP
               value: "true"
-            - name: MATE_WEATHER_MCP_URL
-              value: http://weather.weather.svc.cluster.local:8080/mcp
             - name: MATE_MCP_SERVERS
               value: >-
-                [{"name":"weather","label":"Weather","url":"$(MATE_WEATHER_MCP_URL)","access":"read-only",
-                "voice":"*","speaker":["current_conditions","forecast","alerts"]}]
+                [{"name":"weather","label":"Weather","url":"http://weather.weather.svc.cluster.local:8080/mcp",
+                "access":"read-only","voice":"*","speaker":["current_conditions","forecast","alerts"]}]
             - name: MATE_SWITCHBOARD_URL
               value: http://switchboard.elevenlabs.svc.cluster.local:8080
             - name: MATE_ELEVENLABS_KEY_FILE
