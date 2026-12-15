@@ -337,7 +337,9 @@ function MateWorkspace({
   const canDrive = current?.source
     ? current.canDrive === true
     : current?.canDrive !== false;
-  const readOnly = (mobile || Boolean(current?.source)) && !canDrive;
+  const readOnly =
+    Boolean(current?.archived) ||
+    ((mobile || Boolean(current?.source)) && !canDrive);
   const isSharedThread =
     (current?.visibility ?? 'private') !== 'private' ||
     (current?.memberCount ?? 0) > 0;
@@ -1094,7 +1096,7 @@ function MateWorkspace({
               </span>
             </div>
             <div className="flex items-center gap-1.5">
-              {canDrive && me.person.voice && (
+              {!readOnly && canDrive && me.person.voice && (
                 <Button
                   type="button"
                   size="xs"
@@ -1433,7 +1435,45 @@ function MateWorkspace({
                 <ConversationScrollButton />
               </Conversation>
 
-              {!current.source && !canDrive && (
+              {current.archived && (
+                <div
+                  role="status"
+                  className="mx-auto mb-4 flex w-full max-w-3xl flex-wrap items-center gap-3 rounded-xl border border-border bg-secondary/60 p-4 text-sm"
+                >
+                  <Archive
+                    className="size-5 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-40 flex-1">
+                    <strong>Archived session</strong>
+                    <p className="text-xs text-muted-foreground">
+                      {current.role === 'owner'
+                        ? 'Restore to reply here, or fork the conversation into a new session.'
+                        : 'Fork the conversation to reply in your own session.'}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={sending || archiving}
+                    onClick={() => void handleFork()}
+                  >
+                    <GitFork aria-hidden="true" />
+                    Fork
+                  </Button>
+                  {current.role === 'owner' && (
+                    <Button
+                      size="sm"
+                      disabled={sending || archiving}
+                      onClick={() => void archiveSession(current)}
+                    >
+                      <ArchiveRestore aria-hidden="true" />
+                      {archiving ? 'Restoring…' : 'Restore'}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {!current.archived && !current.source && !canDrive && (
                 <div
                   role="note"
                   className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-secondary/60 px-4 py-2 text-xs text-muted-foreground sm:px-6"
@@ -1467,7 +1507,9 @@ function MateWorkspace({
               )}
 
               <div
-                hidden={mobile && !canDrive && !current.source}
+                hidden={
+                  current.archived || (mobile && !canDrive && !current.source)
+                }
                 className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5"
               >
                 {!current.source &&
@@ -1572,7 +1614,10 @@ function MateWorkspace({
                           ? 'Reply in Slack…'
                           : effectiveSendKind === 'note'
                             ? 'Post a note to household members…'
-                            : 'Reply…'
+                            : sandboxState === 'suspended' ||
+                                sandboxState === 'snapshotted'
+                              ? 'Reply to resume your workspace…'
+                              : 'Reply…'
                   }
                   onSend={handleSend}
                   onStop={() => void handleStop()}

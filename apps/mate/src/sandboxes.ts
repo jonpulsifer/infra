@@ -91,7 +91,7 @@ const DEFAULT_SNAPSHOT_CONFIG: SnapshotConfig = {
   storageClass: null,
   homeSize: '5Gi',
   workspaceSize: '15Gi',
-  suspendTimeoutMinutes: 15,
+  suspendTimeoutMinutes: 30,
   maxSuspendMinutes: 1440,
   retentionDays: 30,
   maxSnapshotsPerThread: 10,
@@ -1050,8 +1050,11 @@ export class KubeExecutor implements Executor {
       this.clock.now(),
       ARCHIVE_SWEEP_BATCH,
     );
+    const pinned = async (item: SnapshotRecord) =>
+      (await threadStore?.get(item.threadKey))?.activeSnapshotId === item.id;
     const affectedThreads = new Set<string>();
     for (const item of expired) {
+      if (await pinned(item)) continue;
       await snapshots.delete(item.id);
       await objects.delete(item.s3Key).catch(() => {});
       affectedThreads.add(item.threadKey);
@@ -1064,6 +1067,7 @@ export class KubeExecutor implements Executor {
         cfg.maxSnapshotsPerThread,
       );
       for (const item of excess) {
+        if (await pinned(item)) continue;
         await snapshots.delete(item.id);
         await objects.delete(item.s3Key).catch(() => {});
         affectedThreads.add(item.threadKey);
@@ -2027,14 +2031,17 @@ export class KubeExecutor implements Executor {
     profile: Profile,
   ): Promise<SnapshotRecord | null> {
     if (profile?.mode !== 'interactive') return null;
-    if (!this.deps.snapshots || !this.deps.objects || !this.deps.threadStore) {
-      return null;
-    }
-    const row = await this.deps.threadStore.get(key).catch(() => undefined);
-    if (row?.sandboxState !== 'snapshotted' || !row.activeSnapshotId) {
-      return null;
-    }
-    return (await this.deps.snapshots.get(row.activeSnapshotId)) ?? null;
+    const row = await this.deps.threadStore?.get(key);
+    if (row?.sandboxState !== 'snapshotted') return null;
+    const pending =
+      row.activeSnapshotId &&
+      (await this.deps.snapshots?.get(row.activeSnapshotId));
+    if (!pending || pending.threadKey !== key || !this.deps.objects)
+      throw new SnapshotError(
+        503,
+        'Saved workspace unavailable. Retry before continuing.',
+      );
+    return pending;
   }
 
   private async restorePendingSnapshot(
@@ -2071,9 +2078,11 @@ export class KubeExecutor implements Executor {
           },
         });
       }
-      await threadStore
-        ?.patch(key, { activeSnapshotId: null, workspaceReset: null })
-        .catch(() => {});
+      await threadStore?.patch(key, {
+        sandboxState: 'active',
+        activeSnapshotId: null,
+        workspaceReset: null,
+      });
       metrics?.snapshotOp?.('restore', 'ok', bytes.byteLength);
     } catch (error) {
       metrics?.snapshotOp?.('restore', 'error');

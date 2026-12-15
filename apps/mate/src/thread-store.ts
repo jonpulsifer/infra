@@ -88,6 +88,7 @@ export interface ThreadRow {
   readonly visibility?: ThreadVisibility;
   readonly spaceId?: SpaceId | null;
   readonly createdAt: number;
+  readonly chatAt?: number;
   readonly updatedAt: number;
 }
 
@@ -140,6 +141,8 @@ export interface ThreadStore {
   personTurns(person: string, day: string): Promise<number>;
   setTopic(key: string, topic: ThreadTopic): Promise<void>;
   patch(key: string, patch: ThreadRowPatch): Promise<void>;
+  touchChat(key: string): Promise<boolean>;
+  archiveIdleWeb(before: number): Promise<void>;
   list(filter: ThreadListFilter): Promise<ThreadRow[]>;
   closedBefore(
     before: number,
