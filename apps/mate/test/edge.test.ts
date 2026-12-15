@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { SpeechSocket } from '@repo/mate-voice-speech';
+import { Type } from 'typebox';
 import { ConfigError, readEdgeConfig, readMateRole } from '../src/config.ts';
 import { startEdge } from '../src/edge.ts';
 import { RecordingLog } from './support.ts';
@@ -43,6 +44,18 @@ describe('mate edge role', () => {
     expect(cfg.webPort).toBe(8081);
     expect(cfg.deviceVoiceTokenFile).toBe('/var/run/mate/device-voice/token');
     expect(cfg.voice.realtime?.model).toBe('eleven_realtime_v1_max');
+    expect(cfg.weatherMcpUrl).toBeNull();
+
+    const withWeather = readEdgeConfig({
+      MATE_ELEVENLABS_KEY_FILE: '/var/run/mate/elevenlabs/key',
+      MATE_WEB_VOICE_ID: 'WxSn1mAg3IRQM6KmJoAQ',
+      MATE_VOICE_REALTIME_MODEL: 'eleven_realtime_v1_max',
+      MATE_DEVICE_VOICE_TOKEN_FILE: '/var/run/mate/device-voice/token',
+      MATE_WEATHER_MCP_URL: 'http://weather.weather.svc.cluster.local:8080/mcp',
+    });
+    expect(withWeather.weatherMcpUrl).toBe(
+      'http://weather.weather.svc.cluster.local:8080/mcp',
+    );
 
     expect(() =>
       readEdgeConfig({
@@ -91,6 +104,14 @@ describe('mate edge role', () => {
         },
         readKey: async () => 'eleven-key',
         readDeviceToken: async () => TOKEN,
+        deviceTools: () =>
+          ['weather_forecast', 'start_task'].map((name) => ({
+            name,
+            description: name,
+            parameters: Type.Object({}),
+            replay: 'unsafe' as const,
+            execute: async () => ({ output: [] }),
+          })),
         keyPresent: () => hasKey,
         tokenPresent: () => hasToken,
       },
@@ -134,13 +155,28 @@ describe('mate edge role', () => {
         const ws = new WebSocket(`ws://127.0.0.1:${edge.webPort}/talk/device`, {
           headers: { authorization: `Bearer ${TOKEN}` },
         } as unknown as string[]);
-        ws.onopen = () => {
+        ws.onopen = async () => {
+          for (let i = 0; i < 20 && sockets.length === 0; i++) {
+            await Bun.sleep(5);
+          }
+          sockets[0]?.onmessage?.({
+            data: JSON.stringify({ type: 'session.created' }),
+          } as MessageEvent);
+          await Bun.sleep(5);
           ws.close();
           resolve();
         };
         ws.onerror = () => reject(new Error('WebSocket failed to open'));
       });
       expect(sockets.length).toBe(1);
+      const update = JSON.parse(sockets[0]!.sent[0]!) as {
+        type: string;
+        session: { tools: { name: string }[] };
+      };
+      expect(update.type).toBe('session.update');
+      expect(update.session.tools.map((t) => t.name)).toEqual([
+        'weather_forecast',
+      ]);
     } finally {
       await edge.stop();
     }

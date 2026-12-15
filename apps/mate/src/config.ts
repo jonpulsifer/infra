@@ -29,6 +29,7 @@ export interface EdgeConfig {
   readonly webPort: number;
   readonly voice: WebVoiceConfig;
   readonly deviceVoiceTokenFile: string;
+  readonly weatherMcpUrl: string | null;
 }
 
 export interface Config {
@@ -1050,6 +1051,7 @@ export function readEdgeConfig(env: Env): EdgeConfig {
     webPort: integer(env, 'MATE_WEB_PORT', 8081),
     voice,
     deviceVoiceTokenFile,
+    weatherMcpUrl: httpUrl(env, 'MATE_WEATHER_MCP_URL'),
   };
 }
 
