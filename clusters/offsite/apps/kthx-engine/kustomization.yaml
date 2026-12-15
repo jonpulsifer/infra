@@ -11,5 +11,6 @@ resources:
   - secret.sops.yaml
   - oci-repository.yaml
   - helm-release.yaml
+  - peer-service.yaml
   - proxy.yaml
   - target-rbac.yaml

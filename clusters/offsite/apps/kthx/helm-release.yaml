@@ -44,6 +44,8 @@ spec:
       - system:serviceaccount:kthx:kthx-proxy
     engine:
       issuer: https://oidc.lolwtf.ca/offsite
+      extraIssuers:
+        - https://oidc.lolwtf.ca/folly
       audience: kthx
       subject: system:serviceaccount:kthx-engine:kthx-engine
     node: oldschool

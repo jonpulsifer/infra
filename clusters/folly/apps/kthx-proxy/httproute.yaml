@@ -1,0 +1,24 @@
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: kthx-control
+  namespace: kthx
+  labels:
+    app.kubernetes.io/name: kthx-proxy
+    app.kubernetes.io/part-of: kthx
+  annotations:
+    external-dns.alpha.kubernetes.io/controller: lolwtf.ca/kthx-dnsendpoint
+    external-dns.kubernetes.io/controller: lolwtf.ca/kthx-dnsendpoint
+    external-dns.alpha.kubernetes.io/exclude: "true"
+spec:
+  parentRefs:
+    - name: kthx-apps
+      namespace: kthx-apps
+      sectionName: kthx-apps-tls-secret-domain
+  hostnames:
+    - kthx.${SECRET_DOMAIN}
+  rules:
+    - backendRefs:
+        - name: kthx-proxy
+          port: 8080

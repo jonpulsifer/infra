@@ -1,0 +1,22 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kthx-folly-tailnet
+  namespace: kthx
+  labels:
+    app.kubernetes.io/name: kthx-proxy
+    app.kubernetes.io/part-of: kthx
+  annotations:
+    tailscale.com/tags: tag:kthx-ingress
+    external-dns.alpha.kubernetes.io/exclude: "true"
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: kthx-proxy
+      port:
+        number: 8080
+  tls:
+    - hosts:
+        - kthx-folly

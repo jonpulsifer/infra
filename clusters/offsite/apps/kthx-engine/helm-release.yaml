@@ -55,8 +55,12 @@ spec:
         value: jonathan@pulsifer.ca
       - name: KTHX_ENGINE_TAILNET_HOSTNAME
         value: kthx.pirate-musical.ts.net
+      - name: KTHX_ENGINE_EXTRA_TAILNET_HOSTNAMES
+        value: kthx-folly.${TAILNET_DOMAIN}
       - name: KTHX_ENGINE_PROXY_ISSUER
         value: https://oidc.lolwtf.ca/offsite
+      - name: KTHX_ENGINE_PROXY_EXTRA_ISSUERS
+        value: https://oidc.lolwtf.ca/folly
       - name: KTHX_ENGINE_PROXY_AUDIENCE
         value: kthx-engine
       - name: KTHX_ENGINE_PROXY_SUBJECT

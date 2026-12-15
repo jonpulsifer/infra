@@ -1,0 +1,167 @@
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kthx-proxy
+  namespace: kthx
+  labels:
+    app.kubernetes.io/name: kthx-proxy
+    app.kubernetes.io/part-of: kthx
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kthx-proxy
+  namespace: kthx
+  labels:
+    app.kubernetes.io/name: kthx-proxy
+    app.kubernetes.io/part-of: kthx
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kthx-proxy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kthx-proxy
+        app.kubernetes.io/part-of: kthx
+      annotations:
+        secret.reloader.stakater.com/reload: kthx-proxy-people
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: kthx-proxy
+      serviceAccountName: kthx-proxy
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: kthx-proxy
+          image: ghcr.io/jonpulsifer/kthx-proxy:latest@sha256:18350c23610b9c691ef7cb3227d53b8bec8b6554cfc3abb8e2b9cc9576b1fb11
+          imagePullPolicy: IfNotPresent
+          args:
+            - --mode=console
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: LISTEN_ADDR
+              value: ":8080"
+            - name: TAILNET_HOST
+              value: kthx-folly.${TAILNET_DOMAIN}
+            - name: CONTROL_HOST
+              value: kthx.${SECRET_DOMAIN}
+            - name: TRUSTED_PROXIES
+              value: ${CILIUM_POD_CIDR}
+            - name: ENGINE_UPSTREAM
+              value: http://${KTHX_ENGINE_PEER_VIP}:3000
+            - name: MATE_UPSTREAM
+              value: http://${MATE_PEER_VIP}:8081
+            - name: KTHX_UPSTREAM
+              value: http://${KTHX_PEER_VIP}:8080
+            - name: PEOPLE_URL
+              value: http://${MATE_PEER_VIP}:8081/api/internal/people
+            - name: PEOPLE_FILE
+              value: /var/run/kthx-proxy/people/people.json
+            - name: ENGINE_TOKEN_FILE
+              value: /var/run/kthx-proxy/tokens/engine-token
+            - name: MATE_TOKEN_FILE
+              value: /var/run/kthx-proxy/tokens/mate-token
+            - name: KTHX_TOKEN_FILE
+              value: /var/run/kthx-proxy/tokens/kthx-token
+            - name: REX_HOST
+              value: ${REX_FQDN}
+            - name: REX_TALLBOY_HOST
+              value: tallboy-${REX_FQDN}
+            - name: REX_FLEET_HOSTS
+              value: spore,capsule,forge,homepi4,weatherpi4
+            - name: REX_OWNER_LOGINS
+              value: jonathan@pulsifer.ca
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: tokens
+              mountPath: /var/run/kthx-proxy/tokens
+              readOnly: true
+            - name: people
+              mountPath: /var/run/kthx-proxy/people
+              readOnly: true
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: tokens
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: kthx-engine
+                  expirationSeconds: 3600
+                  path: engine-token
+              - serviceAccountToken:
+                  audience: mate
+                  expirationSeconds: 3600
+                  path: mate-token
+              - serviceAccountToken:
+                  audience: kthx
+                  expirationSeconds: 3600
+                  path: kthx-token
+        - name: people
+          secret:
+            secretName: kthx-proxy-people
+            items:
+              - key: people.json
+                path: people.json
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kthx-proxy
+  namespace: kthx
+  labels:
+    app.kubernetes.io/name: kthx-proxy
+    app.kubernetes.io/part-of: kthx
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: kthx-proxy
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

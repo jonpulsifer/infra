@@ -5,8 +5,6 @@ metadata:
   name: cluster-settings
   namespace: flux-system
 data:
-  REX_FQDN: rex.pirate-musical.ts.net
-  TAILNET_DOMAIN: pirate-musical.ts.net
   OAUTH2_PROXY_ITEM: 46xuydwpk5vbw2gld2pzn5o4pq
 
   GARAGE_S3_ENDPOINT: http://oldschool.lolwtf.ca:3900
