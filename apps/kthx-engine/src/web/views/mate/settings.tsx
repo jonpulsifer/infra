@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { Principal } from '../../../commands/types.ts';
+import { Octopus } from '../../components/identity.tsx';
 import { isAdminPrincipal } from '../../role.ts';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -27,6 +28,7 @@ import {
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
 import { publishMateMe } from './lib/sessions-store.ts';
+import { defaultSpaces } from './lib/spaces.ts';
 import type {
   AdminOverview,
   CodexSnapshot,
@@ -51,6 +53,7 @@ export type MateSettingsTab =
   | 'connections'
   | 'controls'
   | 'sandboxes'
+  | 'spaces'
   | 'channels';
 
 const INSTRUCTIONS_LIMIT = 2_000;
@@ -263,6 +266,7 @@ export function MateSettingsPanel({
     ...(canManageAgents ? [{ id: 'agents' as const, label: 'Agents' }] : []),
     ...(adminAllowed
       ? [
+          { id: 'spaces' as const, label: 'Spaces' },
           { id: 'limits' as const, label: 'Limits' },
           { id: 'connections' as const, label: 'Connections' },
           { id: 'controls' as const, label: 'Controls' },
@@ -344,6 +348,20 @@ export function MateSettingsPanel({
               <p className="text-sm text-muted-foreground">
                 Loading admin status…
               </p>
+            )}
+            {overview && tab === 'spaces' && (
+              <SpacesTab
+                saved={overview.settings.spaces ?? defaultSpaces}
+                onSave={(next) => {
+                  setOverview(next);
+                  const updated = {
+                    ...me,
+                    spaces: next.settings.spaces ?? defaultSpaces,
+                  };
+                  setMe(updated);
+                  publishMateMe(updated);
+                }}
+              />
             )}
             {overview && tab === 'limits' && (
               <LimitsTab
@@ -2550,6 +2568,92 @@ function TurnMeterCard({
             </dl>
           </>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SpacesTab({
+  saved,
+  onSave,
+}: {
+  saved: string[];
+  onSave: (next: AdminOverview) => void;
+}) {
+  const [draft, setDraft] = useState(saved.join(', '));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const ids = draft.split(',').map((s) => s.trim().replace(/^#/, ''));
+  const valid =
+    ids.length <= 32 &&
+    new Set(ids).size === ids.length &&
+    ids.every((id) => id !== 'private' && /^[a-z][a-z0-9-]{0,30}$/.test(id));
+  const removed = saved.filter((id) => !ids.includes(id));
+  async function save() {
+    setBusy(true);
+    setError('');
+    try {
+      onSave(await api.updateAdminSettings({ spaces: ids }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card>
+      <CardHeader className="items-center gap-3">
+        <Octopus className="size-10 text-primary" />
+        <div>
+          <CardTitle>Spaces</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            New chats start in Private. Everyone in the household can read chats
+            in a shared space.
+          </p>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap gap-2">
+          <Badge>Private · default</Badge>
+          {(valid ? ids : saved).map((id) => (
+            <Badge key={id} tone="accent">
+              #{id}
+            </Badge>
+          ))}
+        </div>
+        <label className="block text-sm font-medium">
+          Shared spaces in picker order
+          <input
+            className="mt-2 block w-full rounded-md border border-border bg-background px-3 py-2 font-mono"
+            value={draft}
+            disabled={busy}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+        </label>
+        <p className="text-xs text-muted-foreground">
+          Separate 1–32 unique names with commas. Start with a lowercase letter
+          and use up to 31 lowercase letters, digits or hyphens. Private is
+          reserved.
+        </p>
+        {!valid && <p role="alert">Check the space names before saving.</p>}
+        {valid && removed.length > 0 && (
+          <p>
+            Removing {removed.map((id) => `#${id}`).join(', ')} from the pickers
+            won’t move or hide existing chats. Links to removed spaces open in
+            Private.
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        )}
+        <Button
+          disabled={!valid || busy || ids.join(',') === saved.join(',')}
+          onClick={() => void save()}
+        >
+          {busy ? 'Saving…' : 'Save spaces'}
+        </Button>
       </CardContent>
     </Card>
   );

@@ -547,11 +547,6 @@ function asVisibility(raw: string | null | undefined): ThreadVisibility {
   return 'private';
 }
 
-function asSpace(raw: string | null | undefined): SpaceId | null {
-  if (raw === 'ops' || raw === 'household') return raw;
-  return null;
-}
-
 function toRow(row: Row): ThreadRow {
   const turn: TurnMark | null =
     row.turn_asker !== null &&
@@ -593,7 +588,7 @@ function toRow(row: Row): ThreadRow {
     ...(row.automation_slug ? { automationSlug: row.automation_slug } : {}),
     person: row.person,
     visibility: asVisibility(row.visibility),
-    spaceId: asSpace(row.space_id),
+    spaceId: row.space_id ?? null,
     createdAt: int(row.created_at, 'created_at'),
     updatedAt: int(row.updated_at, 'updated_at'),
   };

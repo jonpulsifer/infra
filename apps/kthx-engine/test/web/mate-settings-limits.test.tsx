@@ -464,6 +464,13 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
     });
     expect(container.textContent).toContain('Shared memory');
     expect(container.textContent).not.toContain('Run now');
+    await act(async () => {
+      clickNode(findButtonsByText(container, 'Spaces')[0]!);
+      await flush();
+    });
+    expect(container.textContent).toContain('Private · default');
+    expect(container.textContent).toContain('#ops');
+    expect(container.textContent).toContain('#household');
 
     await act(async () => {
       root.unmount();

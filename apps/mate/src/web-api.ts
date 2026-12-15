@@ -46,7 +46,11 @@ import {
   type SessionStreams,
   type SubagentStreamView,
 } from './session-stream.ts';
-import { EditableSettingsSchema } from './settings.ts';
+import {
+  DEFAULT_SPACES,
+  EditableSettingsSchema,
+  SpaceSchema,
+} from './settings.ts';
 import type {
   ArtifactEventPayload,
   ArtifactStore,
@@ -184,6 +188,7 @@ export interface WebCore {
   readonly kthxPublicZone?: string;
   readonly streams?: SessionStreams;
   readonly traces?: TurnTraceStore;
+  readonly spaces?: () => readonly string[];
   readonly limits?: () => SessionLimitsSettings;
   readonly snapshots?: ThreadSnapshotService | null;
   readonly subagents?: ThreadSubagentService | null;
@@ -265,13 +270,13 @@ const Create = Post.extend({
     .enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
     .optional(),
   visibility: z.enum(['private', 'household', 'space']).optional(),
-  spaceId: z.enum(['ops', 'household']).nullable().optional(),
+  spaceId: SpaceSchema.nullable().optional(),
 });
 
 const ThreadPatchBody = z.strictObject({
   archived: z.boolean().optional(),
   visibility: z.enum(['private', 'household', 'space']).optional(),
-  spaceId: z.enum(['ops', 'household']).nullable().optional(),
+  spaceId: SpaceSchema.nullable().optional(),
 });
 
 const MemberPutBody = z.strictObject({
@@ -1321,6 +1326,10 @@ export class WebApi {
     return person;
   }
 
+  private spaces() {
+    return this.deps.spaces?.() ?? DEFAULT_SPACES;
+  }
+
   private async me(person: PersonEntry): Promise<Response> {
     const { rows, clock } = this.deps;
     const defaultVoice = this.deps.defaultVoice?.() === true;
@@ -1333,6 +1342,7 @@ export class WebApi {
         ? resolvePrincipalLimits(person, limits)
         : null;
     return json({
+      spaces: this.spaces(),
       person: {
         id: person.id,
         name: person.name,
@@ -1819,6 +1829,8 @@ export class WebApi {
     const spaceId = body.spaceId ?? null;
     const visibility: ThreadVisibility =
       body.visibility ?? (spaceId ? 'space' : 'private');
+    if (visibility === 'space' && spaceId && !this.spaces().includes(spaceId))
+      throw new Refusal(400, 'Unknown space');
     if (visibility === 'space' && !spaceId) {
       throw new Refusal(400, 'spaceId is required when visibility is space');
     }
@@ -2324,6 +2336,13 @@ export class WebApi {
       nextVis === 'space'
         ? (patch.spaceId ?? access.row.spaceId ?? null)
         : null;
+    if (
+      sharing &&
+      nextSpace &&
+      nextSpace !== access.row.spaceId &&
+      !this.spaces().includes(nextSpace)
+    )
+      throw new Refusal(400, 'Unknown space');
     if (sharing && nextVis === 'space' && !nextSpace) {
       throw new Refusal(400, 'spaceId is required for space visibility');
     }

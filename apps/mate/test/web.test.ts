@@ -494,6 +494,7 @@ describe('GET /api/me', () => {
     r.fallback = true;
     const res = await r.call('/api/me');
     expect(await res.json()).toEqual({
+      spaces: ['ops', 'household'],
       person: {
         id: 'jo',
         name: 'Jo',

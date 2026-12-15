@@ -34,6 +34,7 @@ export interface CrewSettings {
   readonly retiredAgentIds: readonly string[];
   readonly voiceTranscripts: boolean;
   readonly voicePrompt: string;
+  readonly spaces: string[];
   readonly dreamMemory: string;
   readonly chatgptPausedUntil: number | null;
   readonly maxTurnsPerThread: number | null;
@@ -87,6 +88,17 @@ const CapSchema = z.number().int().min(1).max(1000).nullable();
 const ModelOverrideSchema = z.string().min(1).max(200).nullable();
 const RealtimeOverrideSchema = z.enum(REALTIME_MODELS).nullable();
 
+export const DEFAULT_SPACES = ['ops', 'household'];
+export const SpaceSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]{0,30}$/)
+  .refine((id) => id !== 'private');
+const SpacesSchema = z
+  .array(SpaceSchema)
+  .min(1)
+  .max(32)
+  .refine((ids) => new Set(ids).size === ids.length);
+
 const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   mcpConnections: McpConnectionsSchema,
   rexHosts: RexHosts.nullable(),
@@ -98,6 +110,7 @@ const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   retiredAgentIds: z.array(z.string().regex(/^[a-z][a-z0-9-]{0,30}$/)),
   voiceTranscripts: z.boolean(),
   voicePrompt: VoicePromptSchema,
+  spaces: SpacesSchema,
   dreamMemory: DreamMemorySchema,
   chatgptPausedUntil: z.number().int().positive().nullable(),
   maxTurnsPerThread: PositiveLimitSchema,
@@ -116,6 +129,7 @@ export const EditableSettingsSchema = z.strictObject({
   realtimeVoiceModel: RealtimeOverrideSchema.optional(),
   voiceTranscripts: z.boolean().optional(),
   voicePrompt: VoicePromptSchema.optional(),
+  spaces: SpacesSchema.optional(),
   dreamMemory: DreamMemorySchema.optional(),
   maxTurnsPerThread: PositiveLimitSchema.optional(),
   maxTurnsPerDay: DailyLimitSchema.optional(),
@@ -254,6 +268,7 @@ export class RuntimeSettings {
     private readonly store: SettingsStore,
     defaults: Omit<
       CrewSettings,
+      | 'spaces'
       | 'agentDefinitions'
       | 'agentRoster'
       | 'retiredAgentIds'
@@ -270,6 +285,7 @@ export class RuntimeSettings {
       rexHosts: null,
       agentDefinitions: {},
       agentRoster: null,
+      spaces: [...DEFAULT_SPACES],
       retiredAgentIds: [],
       titleModel: null,
       voiceAssistantModel: null,
