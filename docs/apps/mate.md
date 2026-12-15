@@ -48,10 +48,12 @@ Open **Settings** in the web sidebar to manage preferences and administration:
 
 - **General** (every registered person): browser appearance, personal response instructions, and account turn limits.
 - **Limits** (admins): session defaults (turns per thread and 24-hour global interactive turns), per-principal super-admin/unlimited flags and daily/thread overrides, and per-profile turn budgets (persisted in `mate-db`). Principals carrying `jonathan@pulsifer.ca` default to super-admin with no turn limits.
-- **Connections** (admins): OpenAI Codex / ChatGPT device-code sign-in, connection test, sign-out, model routing status, fallback pause/resume, and OpenCode Go provider status. [Sign Crew in to ChatGPT](../runbooks/sign-rowbutt-in-to-chatgpt.md) and [Operate the Crew model fallback](../runbooks/operate-the-rowbutt-model-fallback.md) have the steps.
+- **Connections** (admins): MCP server status, tools, GitHub repository access, OpenAI Codex / ChatGPT device-code sign-in, connection test, sign-out, model routing status, fallback pause/resume, and OpenCode Go provider status. [Sign Crew in to ChatGPT](../runbooks/sign-rowbutt-in-to-chatgpt.md) and [Operate the Crew model fallback](../runbooks/operate-the-rowbutt-model-fallback.md) have the steps.
 - **Controls** (admins): a toggle for Discord voice transcript copying and editors for shared memory and the realtime voice persona (persisted in `mate-db`).
 - **Worker config** (admins): worker shape, concurrency caps, and turn metrics.
-- **Channels** (admins): live status for the web interface, Discord and Slack channels, database, GitHub App, MCP servers, and concurrency limits.
+- **Channels** (admins): live status for the web interface, Discord and Slack channels, database and concurrency limits.
+
+**Settings → Connections** also shows Crew connectors. The owner signs in on `kthx.lolwtf.ca`, chooses **Connect ElevenLabs**, approves the workspace, then chooses individual tools and **Save tools**. No tools start on. The operator needs `elevenlabs_*` in its tool selection. Only private owner web threads without other members can call them. Generations spend workspace credits. **Disconnect** clears the grant and requests revocation. The [ElevenLabs](elevenlabs.md) reconciler and [Switchboard](switchboard.md) still own production agents and calls.
 
 Chat commands (`chatgpt login`, `chatgpt status`, `chatgpt logout`, `chatgpt pause [minutes]` and `chatgpt resume`) remain available on Discord and Slack as a fallback while `MATE_MODEL` is a ChatGPT model; otherwise the model answers them as prompts.
 
@@ -198,6 +200,8 @@ To take Crew off the web, Discord and Slack, set `replicas` to `0` in `clusters/
 To disable GitHub, cluster, host, Talos API or phone access, unset `MATE_GITHUB_APP_ID`, `MATE_SANDBOX_KUBE_SA`, `MATE_SSH_KEY_FILE`, `MATE_TALOSCONFIG_FILE` or `MATE_SWITCHBOARD_URL`. To disable read-only cluster access, unset `MATE_SANDBOX_KUBE_READER_SA`. To keep the agent off folly, unset `MATE_SANDBOX_KUBE_PEERS`. Alert notifications go directly through the `slack` receiver selected by each cluster's `kube-prometheus.yaml`.
 
 The Slack route uses the Crew Slack bot token. Rotate that token through the `mate-slack` item and the `alertmanager-slack` ExternalSecret on both clusters. To disable kthx quick sites or built apps, unset `MATE_KTHX_ORIGIN` or `MATE_KTHX_MCP_URL`, and unset `MATE_KTHX_GCP_AUDIENCE` to deploy without the Google identity.
+
+`MATE_ELEVENLABS_MCP` enables the hosted connector. `docs/assets/crew-oauth.json` publishes the client metadata, and `apps/mate/src/mcp-oauth.ts` handles OAuth with PKCE and refresh. Tokens and tool choices live in `mate_mcp_grants` in `mate-db`, not the worker. The callback needs the same owner login within ten minutes. A Crew restart cancels a pending login.
 
 To disable the weather tools, unset `MATE_WEATHER_MCP_URL`. [Connect an agent to kthx](../runbooks/connect-an-agent-to-kthx.md#give-crew-a-token) gives Crew its built-apps token. [Rotate the Crew Slack token](../runbooks/rotate-the-rowbutt-slack-token.md) replaces the Slack App-Level Token when Crew warns that Slack splits its events.
 

@@ -20,6 +20,7 @@ import type {
 } from '../../../commands/views.ts';
 import type { ComponentKind } from '../../../domain/desired-state.ts';
 import { command, type InputOf, type OutputOf } from '../../client.ts';
+import { RepoSearch } from '../../components/repo-picker.tsx';
 import { useRead } from '../../poll.ts';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -297,6 +298,10 @@ function AvailableRepositories({
 }) {
   const [open, setOpen] = useState<string | null>(null);
 
+  const [filter, setFilter] = useState('');
+  const matches = options.filter((option) =>
+    option.fullName.toLowerCase().includes(filter.trim().toLowerCase()),
+  );
   if (options.length === 0) {
     return (
       <Card>
@@ -313,8 +318,21 @@ function AvailableRepositories({
   return (
     <section className="flex flex-col gap-2">
       <Eyebrow>Available on this installation</Eyebrow>
-      <Card className="divide-y divide-border">
-        {options.map((option) => (
+      <RepoSearch
+        value={filter}
+        onChange={(value) => {
+          setFilter(value);
+          setOpen(null);
+        }}
+        count={matches.length}
+      />
+      <Card className="max-h-[28rem] divide-y divide-border overflow-y-auto">
+        {!matches.length && (
+          <p className="p-4 text-center text-sm text-muted-foreground">
+            No matching repositories.
+          </p>
+        )}
+        {matches.map((option) => (
           <RepositoryRow
             key={option.repositoryId}
             option={option}
@@ -376,8 +394,10 @@ function RepositoryRow({
           aria-hidden="true"
           className="size-4 shrink-0 text-muted-foreground"
         />
-        <span className="font-mono text-sm font-medium">{option.fullName}</span>
-        <span className="font-mono text-xs text-muted-foreground">
+        <span className="min-w-0 flex-1 basis-40 break-all font-mono text-sm font-medium">
+          {option.fullName}
+        </span>
+        <span className="max-w-40 truncate font-mono text-xs text-muted-foreground">
           {option.defaultBranch}
         </span>
         {option.rowExists ? <Badge tone="success">connected</Badge> : null}
@@ -595,7 +615,7 @@ function ConnectedRepositories({
             <CardContent className="flex flex-col gap-3">
               <div className="flex flex-wrap items-center gap-3">
                 <GitBranch aria-hidden="true" className="size-4" />
-                <span className="font-mono text-sm font-semibold">
+                <span className="break-all font-mono text-sm font-semibold">
                   {repo.fullName}
                 </span>
                 <Badge tone="idle">{repo.defaultBranch}</Badge>

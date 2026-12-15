@@ -80,7 +80,34 @@ const messages = (list: unknown): Message[] =>
     ? list.map(asMessage).filter((m): m is Message => m !== null)
     : [];
 
+export type Connector = {
+  name: string;
+  online: boolean;
+  tools: string[];
+  connected?: boolean;
+  signInHost?: string;
+  enabled?: string[];
+};
 export const api = {
+  connectors: () =>
+    call<{
+      servers: Connector[];
+      github: boolean;
+      endpoints?: { title: string; access: string; url: string }[];
+    }>('/api/mate/admin/connectors'),
+  startElevenLabs: () =>
+    call<{ url: string }>('/api/mate/admin/connectors/elevenlabs/login', {
+      method: 'POST',
+    }),
+  disconnectElevenLabs: () =>
+    call<{ revoked: boolean }>('/api/mate/admin/connectors/elevenlabs/login', {
+      method: 'DELETE',
+    }),
+  enableElevenLabs: (tools: string[]) =>
+    call('/api/mate/admin/connectors/elevenlabs/tools', {
+      method: 'PUT',
+      body: { tools },
+    }),
   me: () => call<Me>('/api/mate/me'),
   setDefaultModel: (model: string | null) =>
     call<{ defaultModel: string | null }>('/api/mate/me/model', {
@@ -111,6 +138,7 @@ export const api = {
   githubRepositories: (refresh = false) =>
     call<{
       repositories: DiscoveredRepository[];
+      fallback?: boolean;
       ceiling: string[];
       configured: boolean;
     }>(

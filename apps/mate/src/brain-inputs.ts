@@ -77,6 +77,7 @@ export interface McpBridgeOptions {
   readonly prefix: string;
   readonly url: string;
   readonly token?: string;
+  readonly oauth?: import('./mcp-oauth.ts').McpOAuth;
   readonly proxyTokenFile?: string | null;
   readonly discoveryHeaders?: Record<string, string>;
   readonly log: Log;
@@ -84,7 +85,15 @@ export interface McpBridgeOptions {
   readonly metrics?: McpInstruments;
 }
 
+export interface McpStatus {
+  name: string;
+  online: boolean;
+  tools: string[];
+}
 export interface McpBridge {
+  ownerTools?(): readonly BridgedTool[];
+  status?(): McpStatus[];
+  reload?(name: string): Promise<void>;
   tools(): readonly BridgedTool[];
   onChange(listener: () => void): () => void;
   start(): void;

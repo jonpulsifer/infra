@@ -16,6 +16,7 @@ import { threadKey } from './channel.ts';
 import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { WebConfig, WebVoiceConfig } from './config.ts';
+import { crewToolNames } from './crew-mcp.ts';
 import { DEVICE_TALK_PATH, deviceCall } from './device-call.ts';
 import { DISCORD_WEB_REPLY_MAX } from './discord.ts';
 import { isDiscordCall } from './discord-call.ts';
@@ -29,6 +30,7 @@ import {
   type SessionLimitsSettings,
 } from './limits.ts';
 import { type Log, plain } from './log.ts';
+import type { McpOAuth } from './mcp-oauth.ts';
 import type { Instruments } from './metrics.ts';
 import { PROFILE_UNKNOWN, STORE_DOWN } from './notices.ts';
 import { OidcTokenVerifier, type ProxyTokenVerifier } from './oidc.ts';
@@ -68,7 +70,11 @@ import { ceilingRefusal, type ThreadState, utcDay } from './threads.ts';
 import { findVoiceById, type VoiceOption, voiceIdToOption } from './voices.ts';
 import type { RepoReader } from './wakes.ts';
 import { WebChannel, type WebEvent, webRef } from './web.ts';
-import { type AdminControl, AdminError } from './web-admin.ts';
+import {
+  type AdminControl,
+  AdminError,
+  managesConnectors,
+} from './web-admin.ts';
 import type { WebArchive } from './web-archive.ts';
 import {
   type CallMode,
@@ -160,6 +166,7 @@ export interface WebCore {
   ) => Promise<void>;
   readonly recall?: RecallSource | null;
   readonly mcp?: McpBridge | null;
+  readonly oauth?: McpOAuth | null;
   readonly github?: (RepoReader & { readonly repositoryUrl?: string }) | null;
   readonly leetify?: LeetifyClient | null;
   readonly memory?: () => string;
@@ -936,6 +943,104 @@ export class WebApi {
     }
     if (method !== 'GET' && this.stopped) {
       return failed(503, 'Crew is restarting');
+    }
+    if (pathname === '/api/admin/connectors' && method === 'GET') {
+      const { oauth, mcp } = this.deps;
+      const manage = managesConnectors(admin, person);
+      const servers = (mcp?.status?.() ?? []).map((server) => {
+        if (server.name !== oauth?.provider.name) return server;
+        return {
+          ...server,
+          tools: manage ? server.tools : [],
+          connected: oauth.connected,
+          ...(manage
+            ? {
+                enabled: oauth.enabled,
+                signInHost: new URL(oauth.provider.redirect).host,
+              }
+            : {}),
+        };
+      });
+      servers.push({ name: 'crew', online: true, tools: crewToolNames });
+      return json({
+        servers,
+        endpoints: [
+          {
+            title: 'Homelab wiki',
+            access: 'Public · read only',
+            url: 'https://docs.kthx.dev/mcp',
+          },
+          {
+            title: 'Quick sites',
+            access: 'Owner only · replace the site name',
+            url: `https://<site>.${this.deps.kthxPublicZone ?? 'kthx.dev'}/api/mcp`,
+          },
+          {
+            title: 'Clankerbanker',
+            access: 'Paid · x402 per call',
+            url: 'https://clankerbanker.ca/mcp',
+          },
+        ],
+        github:
+          !!admin.githubRepositories &&
+          admin.canManageAgents?.(person) === true,
+      });
+    }
+    const oauth = this.deps.oauth;
+    const prefix = `/api/admin/connectors/${oauth?.provider.name}/`;
+    if (oauth && pathname.startsWith(prefix)) {
+      if (!managesConnectors(admin, person))
+        return failed(403, 'Owner required');
+      const action = pathname.slice(prefix.length);
+      const name = oauth.provider.name;
+      const bridge = this.deps.mcp;
+      if (method === 'GET' && action === 'callback') {
+        let result = 'failed';
+        try {
+          if (!this.stopped) {
+            await oauth.finish(person.id, new URL(request.url).searchParams);
+            result = 'connected';
+            void bridge?.reload?.(name).catch(() => {});
+          }
+        } catch {
+          result = 'failed';
+        }
+        return new Response(null, {
+          status: 303,
+          headers: {
+            location: `/#/settings/mate/connections/${result}`,
+            'cache-control': 'no-store',
+            'referrer-policy': 'no-referrer',
+          },
+        });
+      }
+      if (method === 'POST' && action === 'login') {
+        return Response.json(
+          { url: oauth.start(person.id) },
+          { headers: { 'cache-control': 'no-store' } },
+        );
+      }
+      if (method === 'DELETE' && action === 'login') {
+        const revoked = await oauth.disconnect();
+        await bridge?.reload?.(name);
+        return json({ revoked });
+      }
+      if (method === 'PUT' && action === 'tools') {
+        const { tools } = await this.body(
+          request,
+          z.strictObject({ tools: z.array(z.string().max(64)).max(512) }),
+        );
+        const current = bridge?.status?.().find((s) => s.name === name);
+        if (
+          !oauth.connected ||
+          !current?.online ||
+          tools.some((t) => !current.tools.includes(t))
+        )
+          return failed(409, 'Refresh the tool list before saving');
+        await oauth.enable([...new Set(tools)]);
+        await bridge?.reload?.(name);
+        return json({ ok: true });
+      }
     }
     if (pathname === '/api/admin/site-principals' && method === 'GET') {
       if (!admin.canManageAgents?.(person))

@@ -1,7 +1,6 @@
 import { CalendarClock, ShieldCheck } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import {
-  repositories,
   resources,
   ScopePicker,
   useChoices,
@@ -20,10 +19,10 @@ import { groupModels, modelName } from './lib/models.ts';
 import type {
   AutomationCatalogue,
   AutomationInput,
-  GithubPreset,
   ScheduledAutomation,
 } from './lib/types.ts';
-import { engineRoles, githubPresets } from './permission-options.tsx';
+import { engineRoles } from './permission-options.tsx';
+import { RepositoryGrants } from './repository-grants.tsx';
 
 const zones = [
   ...new Set(['UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])]),
@@ -104,7 +103,6 @@ function ScheduleForm({
   const [apps, setApps] = useState(saved?.enginePolicy?.allowedApps);
   const { data: catalog, error: catalogError } = useChoices(resources);
   const [githubPolicy, setGithubPolicy] = useState(saved?.githubPolicy);
-  const { data: choices, error: repoError } = useChoices(repositories);
   const repos = githubPolicy?.repos ?? [];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -141,9 +139,9 @@ function ScheduleForm({
     try {
       if (
         githubPolicy?.mode === 'selected' &&
-        repos.some(({ repo }) => !repo.trim())
+        (!repos.length || repos.some(({ repo }) => !repo.trim()))
       )
-        throw new Error('Enter a repository or remove the empty row.');
+        throw new Error('Select at least one repository or choose No access.');
       const input: AutomationInput = {
         title,
         ...(slug.trim() ? { slug: slug.trim().toLowerCase() } : {}),
@@ -307,10 +305,7 @@ function ScheduleForm({
                           ? undefined
                           : {
                               mode,
-                              repos:
-                                mode === 'selected'
-                                  ? [{ repo: '', preset: 'read' }]
-                                  : [],
+                              repos: [],
                             },
                       )
                     }
@@ -375,94 +370,13 @@ function ScheduleForm({
                   </p>
                 </div>
                 {githubPolicy?.mode === 'selected' && (
-                  <>
-                    {repos.map((entry, index) => (
-                      <div
-                        key={index}
-                        className="flex min-w-0 flex-wrap items-end gap-2"
-                      >
-                        <div className="grid min-w-0 flex-1 basis-44 gap-1 text-xs font-medium">
-                          GitHub repository
-                          <OptionSelector
-                            fullWidth
-                            searchable
-                            label="GitHub repository"
-                            placeholder={
-                              repoError ||
-                              (!choices ? 'Loading…' : 'Choose repository…')
-                            }
-                            value={entry.repo}
-                            options={[
-                              ...(entry.repo &&
-                              !choices?.some((c) => c.value === entry.repo)
-                                ? [{ value: entry.repo, label: entry.repo }]
-                                : []),
-                              ...(choices ?? []).filter(
-                                (c) =>
-                                  !repos.some(
-                                    (r) => r !== entry && r.repo === c.value,
-                                  ),
-                              ),
-                            ]}
-                            disabled={busy}
-                            onValueChange={(repo) =>
-                              setGithubPolicy({
-                                ...githubPolicy,
-                                repos: repos.map((r) =>
-                                  r === entry ? { ...r, repo } : r,
-                                ),
-                              })
-                            }
-                          />
-                        </div>
-                        <SettingSelect<GithubPreset>
-                          label="GitHub preset"
-                          value={entry.preset}
-                          options={githubPresets()}
-                          disabled={busy}
-                          onChange={(preset) =>
-                            setGithubPolicy({
-                              ...githubPolicy,
-                              repos: repos.map((r) =>
-                                r === entry ? { repo: r.repo, preset } : r,
-                              ),
-                            })
-                          }
-                        />
-                        <Button
-                          variant="ghost"
-                          type="button"
-                          size="sm"
-                          aria-label={`Remove repository ${entry.repo || index + 1}`}
-                          onClick={() =>
-                            setGithubPolicy(
-                              repos.length === 1
-                                ? { mode: 'none', repos: [] }
-                                : {
-                                    ...githubPolicy,
-                                    repos: repos.filter((r) => r !== entry),
-                                  },
-                            )
-                          }
-                        >
-                          Remove
-                        </Button>
-                      </div>
-                    ))}
-                    <Button
-                      variant="outline"
-                      type="button"
-                      size="sm"
-                      onClick={() =>
-                        setGithubPolicy({
-                          ...githubPolicy,
-                          repos: [...repos, { repo: '', preset: 'read' }],
-                        })
-                      }
-                    >
-                      Add repository
-                    </Button>
-                  </>
+                  <RepositoryGrants
+                    value={repos}
+                    busy={busy}
+                    onChange={(repos) =>
+                      setGithubPolicy({ mode: 'selected', repos })
+                    }
+                  />
                 )}
               </fieldset>
             </Options>

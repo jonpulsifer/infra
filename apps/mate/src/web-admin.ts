@@ -24,6 +24,7 @@ import type { TokenSource } from './lease.ts';
 import {
   cleanPrincipalOverrides,
   cleanProfileOverrides,
+  DEFAULT_SUPER_ADMIN_LOGINS,
   isDefaultSuperAdmin,
   type PrincipalLimitOverride,
   type ProfileLimitOverride,
@@ -181,6 +182,14 @@ export interface AgentRemoval {
   readonly recipients: readonly { login: string; label: string }[];
 }
 
+export function managesConnectors(admin: AdminControl, person: PersonEntry) {
+  return (
+    DEFAULT_SUPER_ADMIN_LOGINS.some((login) => person.logins.includes(login)) &&
+    admin.canManageAgents?.(person) === true &&
+    admin.isSuperAdmin?.(person) === true
+  );
+}
+
 export interface AdminControl {
   isAdmin(person: PersonEntry): boolean;
   isSuperAdmin?(person: PersonEntry): boolean;
@@ -204,6 +213,7 @@ export interface AdminControl {
   deleteAgent?(id: string, person: PersonEntry): Promise<AgentCatalogue>;
   githubRepositories?(options?: { readonly refresh?: boolean }): Promise<{
     readonly repositories: readonly DiscoveredRepo[];
+    readonly fallback?: boolean;
     readonly ceiling: readonly string[];
     readonly configured: boolean;
   }>;
@@ -804,6 +814,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           async githubRepositories(options) {
             const ceiling = deps.config.githubAllowedRepos ?? [];
             let repositories: DiscoveredRepo[] = [];
+            let fallback = true;
             if (deps.githubApp?.listRepositories) {
               try {
                 const discovered =
@@ -812,6 +823,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                   (repo) =>
                     ceiling.length === 0 || ceiling.includes(repo.fullName),
                 );
+                fallback = false;
                 registry.setDiscoveredRepositories(
                   repositories.map((r) => r.fullName),
                 );
@@ -819,7 +831,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 repositories = [];
               }
             }
-            if (repositories.length === 0 && deps.config.githubApp) {
+            if (fallback && deps.config.githubApp) {
               const owner = deps.config.githubApp.owner;
               for (const name of [
                 deps.config.githubApp.repo,
@@ -841,6 +853,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             }
             return {
               repositories,
+              ...(fallback ? { fallback } : {}),
               ceiling,
               configured: deps.githubConfigured,
             };

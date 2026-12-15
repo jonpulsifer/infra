@@ -85,8 +85,41 @@ class ServerBridge implements McpBridge {
     this.clock = options.clock ?? systemClock;
   }
 
+  status() {
+    return [
+      {
+        name: this.options.name,
+        online: !!this.current,
+        tools: [...this.listed.keys()].sort(),
+      },
+    ];
+  }
+
+  async reload(name: string) {
+    if (this.options.name !== name || this.closed) return;
+    await this.connecting;
+    const old = this.current;
+    this.current = null;
+    if (old) {
+      old.retired = true;
+      if (old.inflight === 0) await this.shut(old);
+    }
+    this.listed.clear();
+    this.notify();
+    await this.connect();
+  }
+
   tools(): readonly BridgedTool[] {
-    return [...this.listed.values()].map((entry) => entry.tool);
+    return this.options.oauth
+      ? []
+      : [...this.listed.values()].map((entry) => entry.tool);
+  }
+
+  ownerTools(): readonly BridgedTool[] {
+    const { oauth } = this.options;
+    return [...this.listed.values()]
+      .map((entry) => entry.tool)
+      .filter((tool) => oauth?.enabled.includes(tool.name));
   }
 
   onChange(listener: () => void): () => void {
@@ -101,7 +134,7 @@ class ServerBridge implements McpBridge {
   }
 
   ready(timeoutMs: number): Promise<boolean> {
-    if (this.everListed) return Promise.resolve(true);
+    if (this.everListed || this.options.oauth) return Promise.resolve(true);
     if (this.closed) return Promise.resolve(false);
     return new Promise((resolve) => {
       const done = (up: boolean) => {
@@ -136,6 +169,13 @@ class ServerBridge implements McpBridge {
       this.options;
     const client = new Client({ name: 'mate', version: '1' });
     try {
+      const { oauth } = this.options;
+      if (oauth && !(await oauth.access())) {
+        metrics?.mcpUp(name, false);
+        this.listed.clear();
+        this.notify();
+        return;
+      }
       await client.connect(
         new StreamableHTTPClientTransport(new URL(url), {
           requestInit: token
@@ -143,6 +183,13 @@ class ServerBridge implements McpBridge {
             : {},
           fetch: async (input, init) => {
             const headers = new Headers(init?.headers);
+            if (oauth) {
+              const access = await oauth.access();
+              if (!access || String(input) !== url)
+                throw new Error('Unauthorized MCP request');
+              headers.set('Authorization', `Bearer ${access}`);
+              return fetch(input, { ...init, headers, redirect: 'error' });
+            }
             if (proxyTokenFile) {
               try {
                 const jwt = readFileSync(proxyTokenFile, 'utf8').trim();
@@ -191,7 +238,9 @@ class ServerBridge implements McpBridge {
       if (this.closed) return;
       metrics?.mcpUp(name, false);
       log.warn(`${name} MCP unreachable`, {
-        error: redact(plain(error)),
+        error: this.options.oauth
+          ? 'Hosted MCP unavailable'
+          : redact(plain(error)),
         retryMs: MCP_RETRY_MS,
       });
     }
@@ -248,7 +297,9 @@ class ServerBridge implements McpBridge {
     if (connection.inflight === 0) void this.shut(connection);
     this.options.metrics?.mcpUp(this.options.name, false);
     this.options.log.warn(`${this.options.name} MCP connection lost`, {
-      error: redact(plain(error)),
+      error: this.options.oauth
+        ? 'Hosted MCP unavailable'
+        : redact(plain(error)),
     });
     void this.connect();
   }
@@ -260,6 +311,15 @@ class ServerBridge implements McpBridge {
 
   private merge(tools: readonly McpTool[]): void {
     let changed = false;
+    if (this.options.oauth) {
+      const live = new Set(tools.map((tool) => tool.name));
+      for (const name of this.listed.keys()) {
+        if (!live.has(this.owners.get(name) ?? '')) {
+          this.listed.delete(name);
+          changed = true;
+        }
+      }
+    }
     for (const tool of namingOrder(tools, this.options.prefix)) {
       const name = this.nameFor(tool.name);
       const signature = JSON.stringify([tool.description, tool.inputSchema]);
@@ -276,7 +336,10 @@ class ServerBridge implements McpBridge {
       this.listed.set(name, { signature, tool: bridged });
       changed = true;
     }
-    if (!changed) return;
+    if (changed) this.notify();
+  }
+
+  private notify() {
     for (const listener of [...this.listeners]) {
       try {
         listener();
@@ -327,7 +390,13 @@ class ServerBridge implements McpBridge {
     args: Record<string, unknown>,
     { abortSignal: signal }: Context,
   ): Promise<ToolExecutionResult> {
-    const { name: server, metrics } = this.options;
+    const { name: server, metrics, oauth } = this.options;
+    const exposed = this.names.get(name) ?? '';
+    if (
+      oauth &&
+      (!this.listed.has(exposed) || !oauth.enabled.includes(exposed))
+    )
+      return failed('Tool not enabled');
     const connection = this.current;
     if (!connection) {
       metrics?.mcpCall(server, 'unavailable');
@@ -350,11 +419,15 @@ class ServerBridge implements McpBridge {
       if (failure === 'down') {
         metrics?.mcpCall(server, 'unavailable');
         this.down(connection, error);
-        return failed(`${unreachable(server)}: ${redact(plain(error))}`);
+        return failed(
+          oauth
+            ? unreachable(server)
+            : `${unreachable(server)}: ${redact(plain(error))}`,
+        );
       }
       metrics?.mcpCall(server, 'error');
       if (failure === 'unclear') void this.check(connection);
-      return failed(redact(plain(error)));
+      return failed(oauth ? 'Hosted MCP request failed' : redact(plain(error)));
     }
     const text = bounded(server, resultText(result));
     if (result.isError) {
@@ -470,6 +543,11 @@ function bounded(server: string, text: string): string {
 
 export function combineMcp(bridges: readonly McpBridge[]): McpBridge {
   return {
+    ownerTools: () => bridges.flatMap((b) => b.ownerTools?.() ?? []),
+    status: () => bridges.flatMap((b) => b.status?.() ?? []),
+    async reload(name) {
+      await Promise.all(bridges.map((b) => b.reload?.(name)));
+    },
     tools: () => bridges.flatMap((b) => b.tools()),
     onChange(listener) {
       const offs = bridges.map((b) => b.onChange(listener));

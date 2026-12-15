@@ -6,6 +6,7 @@ import { Tabs } from '../../ui/tabs.tsx';
 import { AgentTokens } from '../auth/agent-tokens.tsx';
 import { InstallationSettings } from '../auth/installation.tsx';
 import { OperatorPasskeys } from '../auth/operator-passkeys.tsx';
+import { Connectors } from '../mate/connectors.tsx';
 import { MateSettingsPanel } from '../mate/settings.tsx';
 import { RepositoriesScreen } from '../repos/list.tsx';
 import { TargetsScreen } from '../targets/list.tsx';
@@ -174,13 +175,12 @@ function ConnectionsSettings({
       <h2 className="mt-1 text-2xl font-semibold tracking-tight">
         Connected systems
       </h2>
-      <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-        Every system outside kthx that kthx holds an address for. Each provider
-        keeps its concrete state and actions in one ruled row, and the order is
-        the supply chain: where code comes from, where a Source is staged, where
-        a Source becomes an Artifact, where an Artifact is pushed, and where it
-        runs.
-      </p>
+      <div className="mt-5">
+        <Connectors />
+      </div>
+      <div className="mt-8">
+        <Eyebrow>Build &amp; deploy</Eyebrow>
+      </div>
       <div className="mt-6 divide-y divide-border border-y border-border">
         <RepositoriesScreen embedded />
         <SourceBuckets />

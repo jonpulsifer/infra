@@ -1,4 +1,4 @@
-import { GitBranch, Search } from 'lucide-react';
+import { Check, GitBranch, Search } from 'lucide-react';
 import { useState } from 'react';
 import type {
   GrantedRepositoryView,
@@ -52,6 +52,42 @@ export function repositoryChoices(
   );
 }
 
+export function RepoSearch({
+  value,
+  onChange,
+  count,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  count: number;
+}) {
+  return (
+    <div className="relative min-w-0">
+      <Search
+        aria-hidden="true"
+        className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+      />
+      <input
+        type="search"
+        aria-label="Filter repositories"
+        placeholder="Find owner/repository…"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.preventDefault();
+        }}
+        className="w-full min-w-0 rounded-xl border bg-background py-2 pl-9 pr-14 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+      />
+      <span
+        aria-live="polite"
+        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md bg-muted px-1.5 text-xs tabular-nums text-muted-foreground"
+      >
+        {count}
+      </span>
+    </div>
+  );
+}
+
 export function RepoPicker({
   repos,
   selected,
@@ -62,7 +98,7 @@ export function RepoPicker({
   onSelect: (repo: RepositoryChoice) => void;
 }) {
   const [filter, setFilter] = useState('');
-  const normalised = filter.toLowerCase();
+  const normalised = filter.trim().toLowerCase();
 
   const filtered = normalised
     ? repos.filter((repo) => repo.fullName.toLowerCase().includes(normalised))
@@ -70,25 +106,9 @@ export function RepoPicker({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="relative">
-        <Search
-          aria-hidden="true"
-          className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <input
-          type="text"
-          placeholder="Filter repositories…"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          className={cn(
-            'w-full rounded-md border border-border bg-card py-2 pl-9 pr-3 font-mono text-sm',
-            'placeholder:text-muted-foreground',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
-          )}
-        />
-      </div>
+      <RepoSearch value={filter} onChange={setFilter} count={filtered.length} />
 
-      <div className="flex max-h-[260px] flex-col gap-1 overflow-y-auto rounded-md border border-border bg-card p-1.5">
+      <div className="flex max-h-80 flex-col gap-1 overflow-y-auto rounded-xl border border-border bg-card p-1.5">
         {filtered.length === 0 ? (
           <p className="px-2 py-4 text-center text-sm text-muted-foreground">
             {filter
@@ -103,24 +123,34 @@ export function RepoPicker({
               <button
                 key={repo.fullName}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => onSelect(repo)}
                 className={cn(
-                  'flex items-center gap-2.5 rounded-md px-3 py-2 text-left transition-colors',
+                  'flex items-center gap-2.5 rounded-lg px-3 py-2 text-left transition-colors',
                   isSelected
-                    ? 'border border-primary bg-accent'
+                    ? 'border border-brand/30 bg-brand/10'
                     : 'border border-transparent hover:bg-secondary',
                 )}
               >
-                <GitBranch
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-muted-foreground"
-                />
-                <span className="min-w-0 flex-1 font-mono text-sm">
-                  {repo.fullName}
+                {isSelected ? (
+                  <Check
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-primary"
+                  />
+                ) : (
+                  <GitBranch
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-muted-foreground"
+                  />
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block break-all font-mono text-sm">
+                    {repo.fullName}
+                  </span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {repo.defaultBranch}
+                  </span>
                 </span>
-                <Badge tone="idle" className="shrink-0">
-                  {repo.defaultBranch}
-                </Badge>
                 <Badge tone={badge.tone} className="shrink-0">
                   {badge.label}
                 </Badge>
