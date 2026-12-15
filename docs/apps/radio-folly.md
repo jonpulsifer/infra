@@ -10,13 +10,13 @@ Radio Folly plays music and Pip's weather breaks through the pHAT BEAT speaker o
 
 The radio starts silent. Play toggles the music, the arrows change stations and the on/off button toggles Pip's voice. Only the kiosk can reach the local controls at `http://radiopi0.lolwtf.ca:8077/studio`.
 
-`apps/radio-folly/radioctl state` reads the player over SSH through homepi4. `apps/radio-folly/README.md` describes the private HTTP API. Direct station selection and the `/levels` stream need a manual release on radiopi0. The kiosk still polls `/state` for its meter.
+`apps/radio-folly/radioctl` calls the private API over SSH through homepi4. Use `stations` to list stations, `station/1` to select one and `start` to play it.
 
 The rack speaker plays produced ads between songs. While music plays, notes signal changes in Folly’s highest active alert level: descending for warning, alternating for critical, and rising when clear. Stopping or muting the radio silences the cues.
 
 ## How the meter works
 
-Radio Folly sends audio straight to `hw:0,0`. This bypasses the ALSA `pivumeter` plugin. The kiosk shows the mix level, even when nothing drives the physical LEDs.
+Radio Folly sends audio straight to `hw:0,0`. This bypasses the ALSA `pivumeter` plugin. The kiosk draws 80 segments from `/levels` and falls back to `/state` if the stream stalls. The household website shows 80 frequency bands from browser audio.
 
 `apps/radio-folly/meter.py` measures the mix in 50 ms windows before the speaker volume cap. It uses the sound card's playback position (`hw_ptr`) to select the window at the speaker. Both eight-LED bars show the same mono signal. Mute and stop clear the bars.
 
@@ -27,7 +27,7 @@ Radio Folly sends audio straight to `hw:0,0`. This bypasses the ALSA `pivumeter`
 
 ## Operate
 
-The Raspbian card runs the Python files in `apps/radio-folly/` from `/opt/radio-folly/`. The Python files and the kiosk page need a manual release. `apps/radio-folly/README.md` covers the install and playback checks. Keep the media in `/opt/radio-folly/air/` and the CloudEvents receiver intact.
+`mise run radio:deploy` previews the release from `main` on the Raspbian card. Follow the install command it prints. `apps/radio-folly/README.md` covers the API, rollback and separate household release. Keep the media in `/opt/radio-folly/air/` and the CloudEvents receiver intact.
 
 If the kiosk meter moves but the LED bars stay dark, check the volume and the CloudEvents receiver's `status` response. The meter needs `alive` to be `false`.
 

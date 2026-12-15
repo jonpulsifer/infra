@@ -33,7 +33,29 @@ From homepi4, use `http://radiopi0.lolwtf.ca:8077` as the base URL and the
 Unknown actions and out-of-range values return 400. A wrong Host or POST
 Origin returns 403. Other source addresses cannot connect.
 
-## Release layout
+## Update the rack speaker and kiosk
+
+From the repo root with SSH access to both Pis and capsule, run
+`mise run radio:deploy`. It tests the player from `origin/main` in a temporary
+directory on radiopi0 and renders the meter against the kiosk's own page.
+The preview lists changed files. Check any unexpected differences before
+running the printed `--apply` command. The hash binds the preview to both
+sets of files. An unchanged release skips both restarts.
+
+The task updates `radio.py`, `programming.py`, `meter.py` and `air/index.html`.
+It leaves the service unit, MP3s and CloudEvents receiver alone. Avoid changing
+controls during the release. Playback restarts from a track boundary, with the
+station, volume and play state from the start of the task. The task checks the
+served page from homepi4 before restoring playback and restarting Firefox.
+
+An install or restart-command failure restores the prior files. If a later
+health check fails, inspect `radio-folly.service` and `./radioctl state` before
+retrying. To roll back on radiopi0, copy the three Python files from the printed
+rollback directory into `/opt/radio-folly/` and its `index.html` into `air/`.
+Restart `radio-folly.service`, verify `/studio` from homepi4, then restart
+`cage-tty1.service` on homepi4. A manual restart leaves playback off.
+
+## First install and household page
 
 Use the Raspbian card on radiopi0, not the NixOS image. The runtime is Python
 3.7 with `audioop`, `RPi.GPIO`, `phatbeat`, `mpg123` and `aplay`. Run `python3
@@ -46,19 +68,16 @@ player reads `index.html`, three numbered tracks `0.mp3` through `2.mp3`, and
 `pip`, `morning`, `afternoon`, `evening`, `rain`, `cold` and `wind` MP3s.
 The service needs read access only. Use root-owned files and directories.
 
-For a meter update, render each private page from its own current copy. The
-kiosk and household site can have different music rotations. From this directory:
+The household site has a separate release. Render from its own current copy,
+not the kiosk page. The two can have different music rotations. From this directory:
 
 ```sh
 python3 render_meter.py < index.html > preview.html
 diff -u index.html preview.html
 ```
 
-Check that only the final meter script changes. On the Pi, install the result as
-`air/index.html` alongside the matching `radio.py` and `meter.py`. Keep the media
-and a rollback copy of all three files. A restart stops playback; reload the
-kiosk after restart. For a household release, update only the site's `index.html`
-with its own result. Keep household visibility. The 80 segments show mix level
+Check that only the final meter script changes. Update only the site's
+`index.html` with the result. Keep household visibility. The 80 segments show mix level
 and a peak marker on the kiosk, or 80 frequency bands for browser playback.
 
 Install `radio-folly.service` under `/etc/systemd/system/`, reload systemd and
