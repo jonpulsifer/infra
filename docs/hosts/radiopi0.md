@@ -1,6 +1,6 @@
 ---
 title: radiopi0
-description: A Raspberry Pi Zero W with a pHAT BEAT that runs Raspbian and a CloudEvents LED service that is not in git.
+description: A Raspberry Pi Zero W on Raspbian with a pHAT BEAT speaker, buttons and LED bars.
 status: off-git
 specs:
   vendor: Raspberry Pi
@@ -16,13 +16,12 @@ specs:
   case: Pimoroni Pirate Radio
 ---
 
-radiopi0 is a Raspberry Pi Zero W on folly's [Anchor network](../platform/network.md#networks). It lights its pHAT BEAT LEDs on a CloudEvent.
+radiopi0 plays [Radio Folly](../apps/radio-folly.md) through a Pimoroni pHAT BEAT on folly's [Anchor network](../platform/network.md#networks).
 
 ## What it runs
 
-- `radio-folly.service` runs the player from `apps/radio-folly/` with a local copy of the household site in `/opt/radio-folly/air/`. It serves the controls only to [homepi4](homepi4.md) and reads the Weather Hub each minute.
-
-- `cloudevents.service` runs `/usr/local/bin/cloudevents-receiver`. It accepts `POST /` on TCP port 3000 and drives the LEDs on `dev.pulsifer.radio.request`. The program and unit are outside git.
+- `radio-folly.service` serves [homepi4](homepi4.md), plays media from `/opt/radio-folly/air/` and reads the Weather Hub each minute.
+- `cloudevents.service` runs `/usr/local/bin/cloudevents-receiver` outside this repo. It accepts `POST /` on TCP port 3000 for `dev.pulsifer.radio.request` LED effects.
 - `node_exporter.service` listens on TCP port 9100. `clusters/folly/monitoring/local-node-exporters.yaml` has no target for it.
 
 ## Reach
@@ -31,5 +30,5 @@ Reach it at `radiopi0.lolwtf.ca` as `pi`.
 
 ## Quirks
 
-- `nix/hosts/radiopi0.nix` does not declare these services. Preserve the card and the receiver before replacing Raspbian.
-- The `phatbeatd` audio service fails. The LED receiver uses a separate unit.
+- `nix/hosts/radiopi0.nix` omits these services. Preserve the Raspbian card and receiver.
+- The `phatbeatd` unit fails. Neither Radio Folly nor the [LED meter](../apps/radio-folly.md#how-the-meter-works) depends on it.

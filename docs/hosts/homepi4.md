@@ -15,7 +15,7 @@ specs:
   case: SmartiPi Touch 2
 ---
 
-homepi4 is a Raspberry Pi 4 kiosk at folly that shows Radio Folly from [radiopi0](radiopi0.md). `nix/hosts/homepi4.nix` uses `nix/profiles/pi4-kiosk.nix`, the same profile as [weatherpi4](weatherpi4.md).
+homepi4 is a Raspberry Pi 4 kiosk at folly that shows [Radio Folly](../apps/radio-folly.md) from [radiopi0](radiopi0.md). `nix/hosts/homepi4.nix` uses `nix/profiles/pi4-kiosk.nix`, the same profile as [weatherpi4](weatherpi4.md).
 
 ## What it runs
 

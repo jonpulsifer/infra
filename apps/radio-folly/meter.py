@@ -1,0 +1,105 @@
+"""pHAT BEAT VU bars, clocked by the DAC rather than the decoder."""
+
+import audioop
+import json
+import time
+import urllib.request
+from collections import deque
+from http.client import HTTPException
+from pathlib import Path
+
+PCM = Path('/proc/asound/card0/pcm0p/sub0')
+WINDOW = 44100 // 20
+COLORS = [(0, 200, 32)] * 5 + [(255, 150, 0)] * 2 + [(255, 32, 0)]
+
+
+class Meter:
+    def __init__(self, pid):
+        self.pid = pid
+        self.frames = 0
+        self.history = deque(maxlen=40)
+        self.previous = self.offset = 0
+
+    def record(self, data, muted):
+        for start in range(0, len(data), WINDOW * 2):
+            part = data[start:start + WINDOW * 2]
+            rms = 0 if muted else audioop.rms(part, 2)
+            self.frames += len(part) // 2
+            self.history.append((self.frames, min(8, round(rms / 900))))
+
+    def bars(self, pcm=PCM):
+        status = {}
+        for line in (pcm / 'status').read_text().splitlines():
+            key, _, value = line.partition(':')
+            status[key.strip()] = value.strip()
+        if status.get('state') != 'RUNNING' or int(status['owner_pid']) != self.pid:
+            return 0
+        frame = int(status['hw_ptr'])
+        if frame < self.previous:
+            params = (pcm / 'sw_params').read_text().splitlines()
+            self.offset += int(next(line.split(':')[1] for line in params if line.startswith('boundary:')))
+        self.previous = frame
+        for end, bars in self.history.copy():
+            if frame + self.offset < end:
+                return bars
+        return 0
+
+
+def effect_active():
+    request = urllib.request.Request('http://127.0.0.1:3000/', b'{"action":"status"}', {
+        'Content-Type': 'application/json', 'ce-type': 'dev.pulsifer.radio.request',
+        'ce-source': '/radio-folly', 'ce-specversion': '1.0', 'ce-id': str(time.monotonic_ns())})
+    with urllib.request.urlopen(request, timeout=.25) as response:
+        return json.load(response)['alive']
+
+
+def pixels(bars):
+    row = [(0xe3, b, g, r) if i < bars else (0xe3, 0, 0, 0)
+           for i, (r, g, b) in enumerate(COLORS)]
+    return bytes(4) + bytes(byte for pixel in row[::-1] + row for byte in pixel) + b'\xff' * 4
+
+
+def display(player, done):
+    import phatbeat as hat
+    import RPi.GPIO as gpio
+
+    gpio.setmode(gpio.BCM)
+    gpio.setwarnings(False)
+    gpio.setup([hat.DAT, hat.CLK], gpio.OUT)
+
+    def show(bars):
+        for byte in pixels(bars):
+            for shift in range(7, -1, -1):
+                gpio.output(hat.DAT, (byte >> shift) & 1)
+                gpio.output(hat.CLK, 1)
+                gpio.output(hat.CLK, 0)
+
+    drive(player, done, show)
+
+
+def drive(player, done, show):
+    last = 0
+    check = 0
+    busy = True
+    while not done.wait(.03 if player.meter and not busy else .1):
+        if not player.meter and not last:
+            continue
+        if time.monotonic() >= check:
+            try:
+                busy = effect_active()
+            except (OSError, HTTPException, ValueError, KeyError, TypeError):
+                busy = True
+            check = time.monotonic() + 1
+        if busy:
+            last = 0
+            continue
+        meter = player.meter
+        try:
+            bars = meter.bars() if meter else 0
+        except (OSError, ValueError, KeyError, StopIteration):
+            bars = 0
+        if bars != last:
+            show(bars)
+            last = bars
+    if last:
+        show(0)
