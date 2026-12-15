@@ -465,6 +465,46 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     );
     expect(dbQuery.status).toBe(200);
 
+    const write = (login: string, expectedEtag: unknown, doc: object) =>
+      kthx().fetch(
+        internalAsk('/api/internal/sites/vault-app/db/write', login, {
+          method: 'POST',
+          body: { collection: 'notes', id: 'sweep', doc, expectedEtag },
+        }),
+      );
+    const grant = await kthx().fetch(
+      internalAsk('/api/internal/sites/vault-app/grants', ALICE, {
+        method: 'PUT',
+        body: { subject: BOB, role: 'viewer' },
+      }),
+    );
+    expect(grant.ok).toBe(true);
+    expect((await write(BOB, null, { status: 'done' })).status).toBe(403);
+    expect((await write(ALICE, '*', { status: 'done' })).status).toBe(400);
+    const created = await write(ALICE, null, {
+      status: 'open',
+      annotation: 'keep',
+    });
+    expect(created.status).toBe(201);
+    const { etag } = (await created.json()) as { etag: string };
+    expect((await write(ALICE, null, { status: 'done' })).status).toBe(412);
+    const updated = await write(ALICE, etag, { status: 'done' });
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({
+      status: 'done',
+      annotation: 'keep',
+    });
+    expect((await write(ALICE, etag, { status: 'open' })).status).toBe(412);
+    const result = await kthx().fetch(
+      internalAsk('/api/internal/sites/vault-app/db/query', ALICE, {
+        method: 'POST',
+        body: { collection: 'notes' },
+      }),
+    );
+    expect(await result.json()).toMatchObject({
+      items: [{ id: 'sweep', status: 'done' }],
+    });
+
     const uploads = await kthx().fetch(
       internalAsk('/api/internal/sites/vault-app/uploads', ALICE),
     );

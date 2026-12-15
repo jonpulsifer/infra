@@ -21,6 +21,7 @@ export const SITE_TOOLS = [
   'site_set_owner',
   'site_delete',
   'site_db_query',
+  'site_db_write',
 ] as const;
 
 export const SITE_TOOL_SET: ReadonlySet<string> = new Set(SITE_TOOLS);
@@ -361,6 +362,13 @@ export interface IssuedSiteToken {
   readonly expiresAt: string;
 }
 
+interface SiteDocumentWrite {
+  collection: string;
+  id: string;
+  doc: Record<string, unknown>;
+  expectedEtag: string | null;
+}
+
 export interface KthxSitesClient {
   createSite(
     caller: CallerIdentity,
@@ -454,6 +462,11 @@ export interface KthxSitesClient {
       offset?: number;
       count?: boolean;
     },
+  ): Promise<unknown>;
+  writeDocument(
+    caller: CallerIdentity,
+    site: string,
+    input: SiteDocumentWrite,
   ): Promise<unknown>;
   mintToken?(
     caller: CallerIdentity,
@@ -595,6 +608,12 @@ export function createHttpKthxSitesClient(
         caller,
         `/api/internal/sites/${encodeURIComponent(site)}/db/query`,
         { method: 'POST', body: query },
+      ),
+    writeDocument: (caller, site, input) =>
+      requestJson(
+        caller,
+        `/api/internal/sites/${encodeURIComponent(site)}/db/write`,
+        { method: 'POST', body: input },
       ),
     mintToken: (caller, input) =>
       requestJson(caller, '/api/internal/tokens', {
@@ -1017,6 +1036,7 @@ export function siteToolsForThread(
       where: Type.Optional(Type.Any()),
       orderBy: Type.Optional(Type.String()),
       limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })),
+      offset: Type.Optional(Type.Integer({ minimum: 0 })),
     }),
     execute: async (params) => {
       try {
@@ -1026,6 +1046,7 @@ export function siteToolsForThread(
           where?: unknown;
           orderBy?: string;
           limit?: number;
+          offset?: number;
         };
         const res = await deps.client.queryDb(caller, input.site, {
           ...(input.collection !== undefined
@@ -1034,8 +1055,42 @@ export function siteToolsForThread(
           ...(input.where !== undefined ? { where: input.where } : {}),
           ...(input.orderBy !== undefined ? { orderBy: input.orderBy } : {}),
           ...(input.limit !== undefined ? { limit: input.limit } : {}),
+          ...(input.offset !== undefined ? { offset: input.offset } : {}),
         });
         return said(JSON.stringify(res));
+      } catch (error) {
+        return said(
+          error instanceof Error ? error.message : String(error),
+          true,
+        );
+      }
+    },
+  };
+
+  const dbWriteTool: ToolRegistration = {
+    name: 'site_db_write',
+    description:
+      'Create one quick-site document only if absent (expectedEtag: null), or patch one only if its current etag matches. Requires site editor access.',
+    parameters: Type.Object({
+      site: Type.String({ minLength: 1 }),
+      collection: Type.String({ minLength: 1 }),
+      id: Type.String({ minLength: 1 }),
+      doc: Type.Record(Type.String(), Type.Unknown()),
+      expectedEtag: Type.Union([
+        Type.Null(),
+        Type.String({ pattern: '^[a-f0-9]{64}$' }),
+      ]),
+    }),
+    execute: async (params) => {
+      try {
+        const { site, ...input } = params as SiteDocumentWrite & {
+          site: string;
+        };
+        const denied = await ensureThreadAccess(site);
+        if (denied) return said(denied, true);
+        return said(
+          JSON.stringify(await deps.client.writeDocument(caller, site, input)),
+        );
       } catch (error) {
         return said(
           error instanceof Error ? error.message : String(error),
@@ -1054,5 +1109,6 @@ export function siteToolsForThread(
     ownerTool,
     deleteTool,
     dbQueryTool,
+    dbWriteTool,
   ];
 }
