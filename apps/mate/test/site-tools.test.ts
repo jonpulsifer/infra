@@ -171,6 +171,10 @@ function fakeKthxClient(
         })),
       };
     },
+    async writeDocument(caller, site, input) {
+      calls.push({ method: 'writeDocument', caller, site, arg: input });
+      return { id: input.id };
+    },
     async queryDb(caller, site, query) {
       calls.push({ method: 'queryDb', caller, site, arg: query });
       return { rows: [{ id: '1', ok: true }] };
@@ -413,6 +417,23 @@ describe('siteToolsForThread', () => {
     });
     expect(JSON.parse(textOf(dbRes)).rows).toHaveLength(1);
 
+    const input = {
+      collection: 'tasks',
+      id: 'sweep',
+      doc: { status: 'done' },
+      expectedEtag: null,
+    };
+    const writeResult = await runTool(memberTools.get('site_db_write')!, {
+      site: 'chores',
+      ...input,
+    });
+    expect(JSON.parse(textOf(writeResult))).toEqual({ id: 'sweep' });
+    expect(calls.at(-1)).toMatchObject({
+      method: 'writeDocument',
+      site: 'chores',
+      arg: input,
+    });
+
     const memberOwner = await runTool(memberTools.get('site_set_owner')!, {
       site: 'chores',
       owner: 'jo@example.com',
@@ -440,6 +461,16 @@ describe('siteToolsForThread', () => {
     );
     expect(blockedWrite.isError).toBe(true);
     expect(textOf(blockedWrite)).toContain('not bound to this thread');
+
+    const blockedDbWrite = await runTool(
+      otherThreadTools.get('site_db_write')!,
+      {
+        site: 'chores',
+        ...input,
+      },
+    );
+    expect(blockedDbWrite.isError).toBe(true);
+    expect(calls.filter((c) => c.method === 'writeDocument')).toHaveLength(1);
 
     const blockedDelete = await runTool(otherThreadTools.get('site_delete')!, {
       site: 'chores',

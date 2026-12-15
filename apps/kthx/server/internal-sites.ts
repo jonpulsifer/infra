@@ -445,6 +445,14 @@ export async function internalSitesApi(
   ) {
     return querySiteDb(request, ctx, name, login);
   }
+  if (
+    segments.length === 7 &&
+    sub === 'db' &&
+    segments[6] === 'write' &&
+    request.method === 'POST'
+  ) {
+    return writeSiteDocument(request, ctx, name, login);
+  }
   if (segments.length === 6 && sub === 'handoff' && request.method === 'POST') {
     return createHandoff(request, ctx, name, login);
   }
@@ -929,6 +937,56 @@ async function querySiteDb(
     name,
     ['', 'api', 'db', encodeURIComponent(collection), 'query'],
     true,
+  );
+}
+
+async function writeSiteDocument(
+  request: Request,
+  ctx: Ctx,
+  name: string,
+  login: string,
+): Promise<Response> {
+  const marker = await ctx.sites.marker(name);
+  if (marker === null) return refuse('NOT_FOUND', ctx.id);
+  if (
+    !roleSatisfies(
+      await internalSiteRole(request, ctx, marker, login),
+      'editor',
+    )
+  ) {
+    return refuse('FORBIDDEN', ctx.id);
+  }
+  const read = await bodyOf(request, 128 * 1024);
+  if ('code' in read) return refuse(read.code, ctx.id);
+  if (!isPlainObject(read.json)) return refuse('MALFORMED_REQUEST', ctx.id);
+  const { collection, id, doc, expectedEtag } = read.json;
+  if (
+    typeof collection !== 'string' ||
+    typeof id !== 'string' ||
+    !isPlainObject(doc) ||
+    !(
+      expectedEtag === null ||
+      (typeof expectedEtag === 'string' && /^[a-f0-9]{64}$/.test(expectedEtag))
+    )
+  ) {
+    return refuse('MALFORMED_REQUEST', ctx.id);
+  }
+  await ensureSite(ctx, name, true);
+  return dbApi(
+    new Request(new URL('/api/db', request.url), {
+      method: expectedEtag === null ? 'PUT' : 'PATCH',
+      headers: {
+        'content-type': 'application/json',
+        ...(expectedEtag === null
+          ? { 'if-none-match': '*' }
+          : { 'if-match': expectedEtag }),
+      },
+      body: JSON.stringify(doc),
+    }),
+    ctx,
+    name,
+    ['', 'api', 'db', encodeURIComponent(collection), encodeURIComponent(id)],
+    false,
   );
 }
 
