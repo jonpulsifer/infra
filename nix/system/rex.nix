@@ -38,5 +38,10 @@
     };
 
     networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 7298 ];
+
+    systemd.services.rex-login-server = {
+      upholds = [ "rex-tailscale-serve.service" ];
+      serviceConfig.ExecStartPre = "${config.services.tailscale.package}/bin/tailscale wait";
+    };
   };
 }

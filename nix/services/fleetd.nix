@@ -400,6 +400,7 @@ in
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        ExecStartPre = "${tailscale} wait";
         ExecStart = "${tailscale} serve --bg --https=${toString adminPort} unix:${adminSocket}";
         ExecStop = "${tailscale} serve --https=${toString adminPort} off";
         Restart = "on-failure";

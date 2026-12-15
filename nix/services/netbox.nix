@@ -164,6 +164,7 @@ in
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        ExecStartPre = "${tailscale} wait";
         ExecStart = "${tailscale} serve --bg --https=443 http://127.0.0.1:${toString nginxPort}";
         ExecStop = "${tailscale} serve --https=443 off";
         Restart = "on-failure";

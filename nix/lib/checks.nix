@@ -509,6 +509,7 @@ in
         let
           c = configs.${name};
           login = c.services.rex.loginServer;
+          rexSvc = c.systemd.services.rex-login-server;
           tsIfPorts = c.networking.firewall.interfaces.tailscale0.allowedTCPPorts or [ ];
           allPorts = c.networking.firewall.allowedTCPPorts or [ ];
         in
@@ -521,6 +522,8 @@ in
         || !c.users.users.jawn.linger
         || !c.users.users.rowbutt.linger
         || !(lib.elem "--ssh" c.services.tailscale.extraSetFlags)
+        || !(lib.elem "rex-tailscale-serve.service" (rexSvc.upholds or [ ]))
+        || !(lib.hasInfix "tailscale wait" (rexSvc.serviceConfig.ExecStartPre or ""))
       ) rexHosts;
       badNonRex = lib.filter (name: configs.${name}.services.rex.loginServer.enable) nonRexHosts;
       failures =
