@@ -48,7 +48,8 @@ spec:
         - https://oidc.lolwtf.ca/folly
       audience: kthx
       subject: system:serviceaccount:kthx-engine:kthx-engine
-    node: oldschool
+    database:
+      instances: 2
     backup:
       endpointURL: ${GARAGE_S3_ENDPOINT}
       item: garage-${CLUSTER_NAME}

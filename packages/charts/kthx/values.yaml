@@ -42,6 +42,7 @@ resources:
     memory: 1Gi
 
 database:
+  instances: 1
   size: 20Gi
   storageClass: ""
   name: kthx

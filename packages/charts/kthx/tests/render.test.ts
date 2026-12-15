@@ -578,3 +578,20 @@ describe('the engine surface', () => {
     ).toBe(true);
   });
 });
+
+describe('the database cluster', () => {
+  test('defaults to one instance and honours database.instances and omitted node', async () => {
+    const defaultCluster = one(await render(), 'Cluster');
+    expect(defaultCluster.spec.instances).toBe(1);
+    expect(defaultCluster.spec.affinity).toEqual({
+      nodeSelector: { 'kubernetes.io/hostname': 'oldschool' },
+    });
+
+    const haCluster = one(
+      await render({ ...VALUES, node: '', database: { instances: 2 } }),
+      'Cluster',
+    );
+    expect(haCluster.spec.instances).toBe(2);
+    expect(haCluster.spec.affinity).toBeUndefined();
+  });
+});
