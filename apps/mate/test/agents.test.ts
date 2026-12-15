@@ -55,6 +55,7 @@ test('agent MCP picks pin individual names across discovery, restarts and revoca
   const registry = () =>
     new AgentRegistry([], null, [], undefined, [], ['elevenlabs_*'], {
       available: () => tools,
+      readOnlyPrefixes: ['weather_'],
       privatePrefixes: ['kthx_', 'elevenlabs_'],
     });
   const agents = registry();
@@ -129,6 +130,7 @@ test('individual tool grants fit a large connector and never widen scoped agents
     { available: () => names, privatePrefixes: ['elevenlabs_'] },
   );
   const roster = importAgentRoster({ helper: empty }, []);
+  roster.entries.helper!.capabilities.tools.base = ['read'];
   roster.entries.helper!.capabilities.tools.mcp = [];
   registry.loadRoster(roster);
   const picks = AgentDefinitionSchema.parse({ ...empty, tools: names });
@@ -138,6 +140,52 @@ test('individual tool grants fit a large connector and never widen scoped agents
   expect(
     AgentDefinitionSchema.safeParse({ ...empty, skills: names }).success,
   ).toBe(false);
+});
+
+test('registration is not a grant; preserve legacy defaults without extending them to new connectors', () => {
+  const registry = new AgentRegistry([], null, [], undefined, [], [], {
+    available: () => ['tides_today', 'weather_current', 'notes_read'],
+    readOnlyPrefixes: ['weather_', 'tides_'],
+    ownerPrefixes: ['notes_'],
+    privatePrefixes: [],
+  });
+  const roster = importAgentRoster(
+    {
+      legacy: empty,
+      fresh: empty,
+      shared: { ...empty, tools: ['tides_today'] },
+      private: { ...empty, tools: ['notes_read'] },
+    },
+    [],
+  );
+  roster.entries.legacy!.capabilities.tools.mcp = ['weather_*'];
+  roster.entries.operator!.capabilities.tools.mcp.push('weather_*');
+  registry.loadRoster(roster);
+  expect(registry.catalogue().customMcpPatterns).toEqual([
+    'weather_*',
+    'tides_*',
+  ]);
+  for (const id of ['operator', 'legacy', 'fresh']) {
+    const profile = registry.profiles.get(id)!;
+    expect(lists(profile, 'weather_current')).toBe(id !== 'fresh');
+    expect(lists(profile, 'tides_today')).toBe(false);
+    expect(lists(profile, 'notes_read')).toBe(false);
+    expect(
+      registry.validate(id, { ...empty, tools: ['tides_today'] }),
+    ).toBeNull();
+    expect(registry.validate(id, { ...empty, tools: ['notes_read'] })).toMatch(
+      /not available/,
+    );
+    expect(
+      registry.validate(id, { ...empty, tools: ['notes_read'] }, true),
+    ).toBeNull();
+    expect(
+      registry.validate(id, { ...empty, tools: ['notes_*'] }, true),
+    ).toMatch(/not available/);
+  }
+  expect(registry.profiles.get('private')?.privateMcp).toEqual(['notes_read']);
+  expect(lists(registry.profiles.get('private')!, 'notes_read')).toBe(false);
+  expect(registry.profiles.get('shared')?.tools.mcp).toEqual(['tides_today']);
 });
 
 test('saved agents compose capabilities without changing existing grants', () => {

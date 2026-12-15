@@ -6,22 +6,19 @@ import { Input } from '../../ui/input.tsx';
 import { Options } from './crew-studio.tsx';
 import { api, type Connector } from './lib/api.ts';
 
-const groups = [
-  { prefix: 'weather_', title: 'Weather', servers: ['weather'] },
-  { prefix: 'kthx_', title: 'kthx & Crew', servers: ['kthx', 'crew'] },
-  { prefix: 'elevenlabs_', title: 'ElevenLabs', servers: ['elevenlabs'] },
-];
-
-export const isMcp = (name: string) =>
-  groups.some(({ prefix }) => name.startsWith(prefix));
+export function mcpPrefix(name: string) {
+  return name.slice(0, name.indexOf('_') + 1);
+}
 
 export function McpGrants({
   defaults,
+  patterns,
   value,
   disabled,
   privatePrefixes,
   onChange,
 }: {
+  patterns: string[];
   privatePrefixes: string[];
   defaults: string[];
   value: string[] | null;
@@ -30,14 +27,17 @@ export function McpGrants({
 }) {
   const { data, error } = useChoices(api.connectors);
   const selected = value ?? defaults;
-  const eligible = groups.filter(
-    ({ prefix }) =>
-      defaults.some((name) => name.startsWith(prefix)) ||
-      (privatePrefixes.includes(prefix) &&
-        (data?.canGrantPrivateMcp ||
-          selected.some((name) => name.startsWith(prefix)))),
-  );
-  const active = eligible.filter(({ prefix }) =>
+  const eligible = [
+    ...new Set([
+      ...patterns.map(mcpPrefix),
+      ...privatePrefixes.filter(
+        (prefix) =>
+          data?.canGrantPrivateMcp ||
+          selected.some((name) => name.startsWith(prefix)),
+      ),
+    ]),
+  ];
+  const active = eligible.filter((prefix) =>
     selected.some((name) => name.startsWith(prefix)),
   );
   if (!eligible.length) return null;
@@ -56,18 +56,17 @@ export function McpGrants({
           Could not load MCP tools. Reopen the agent to retry.
         </p>
       )}
-      {eligible.map((group) => (
+      {eligible.map((prefix) => (
         <Group
-          key={group.prefix}
-          group={group}
-          privateOnly={privatePrefixes.includes(group.prefix)}
+          key={prefix}
+          prefix={prefix}
+          privateOnly={privatePrefixes.includes(prefix)}
           disabled={
             disabled ||
-            (privatePrefixes.includes(group.prefix) &&
-              !data?.canGrantPrivateMcp)
+            (privatePrefixes.includes(prefix) && !data?.canGrantPrivateMcp)
           }
           servers={data?.servers ?? []}
-          defaults={defaults}
+          patterns={patterns}
           selected={selected}
           onChange={onChange}
         />
@@ -77,19 +76,19 @@ export function McpGrants({
 }
 
 function Group({
-  group: { prefix, title, servers: ids },
+  prefix,
   privateOnly,
   servers,
   disabled,
-  defaults,
+  patterns,
   selected,
   onChange,
 }: {
   privateOnly: boolean;
-  group: (typeof groups)[number];
+  prefix: string;
   servers: Connector[];
   disabled: boolean;
-  defaults: string[];
+  patterns: string[];
   selected: string[];
   onChange(tools: string[]): void;
 }) {
@@ -97,22 +96,24 @@ function Group({
   const wildcard = `${prefix}*`;
   const all = selected.includes(wildcard);
   const owns = (name: string) => name.startsWith(prefix);
-  const sources = ids
-    .filter((id) => !privateOnly || id !== 'crew')
-    .map((id) => servers.find((server) => server.name === id));
-  const online = sources.every((source) => source?.online);
+  const id = prefix.slice(0, -1);
+  const sources = servers.filter(
+    (s) =>
+      (s.prefix ?? `${s.name}_`) === prefix && (!privateOnly || s.name === id),
+  );
+  const title = sources.map((s) => s.label ?? s.name).join(' & ') || id;
+  const online =
+    sources.some((s) => s.name === id) && sources.every((s) => s.online);
   const names = sources.flatMap((source) => {
     if (!source?.online) return [];
     const approved =
-      source.name === 'elevenlabs'
+      source.connected !== undefined
         ? source.tools.filter((tool) => source.enabled?.includes(tool))
         : source.tools;
     return approved.filter(
       (name) =>
         owns(name) &&
-        (privateOnly
-          ? !name.startsWith('kthx_crew')
-          : defaults.includes(wildcard) || defaults.includes(name)),
+        (privateOnly || patterns.includes(wildcard) || patterns.includes(name)),
     );
   });
   const chosen = all ? names : selected.filter(owns);
@@ -128,9 +129,7 @@ function Group({
       className="min-w-0 space-y-2 rounded-xl border p-3"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium">
-          {privateOnly && prefix === 'kthx_' ? 'kthx' : title}
-        </span>
+        <span className="text-sm font-medium">{title}</span>
         <span className="text-xs text-muted-foreground">
           {all ? `${names.length} available` : `${chosen.length} selected`}
         </span>
@@ -155,7 +154,7 @@ function Group({
               All current
             </Button>
           )}
-          {defaults.includes(wildcard) && (
+          {patterns.includes(wildcard) && (
             <Button
               type="button"
               variant={all ? 'secondary' : 'outline'}
@@ -168,22 +167,27 @@ function Group({
           )}
         </div>
       </div>
-      {prefix === 'elevenlabs_' && (
+      {privateOnly && (
         <p className="text-xs text-muted-foreground">
-          Private owner chats only. Enable tools in{' '}
+          Private owner chats only.
+        </p>
+      )}
+      {sources.some((s) => s.connected !== undefined) && (
+        <p className="text-xs text-muted-foreground">
+          Enable tools for private owner chats in{' '}
           <a className="underline" href="#/settings/connections">
             Connections
           </a>{' '}
           first.
         </p>
       )}
-      {prefix === 'kthx_' && (
-        <p className="text-xs text-muted-foreground">
-          Engine role and app limits still apply.{' '}
-          {privateOnly
-            ? 'Private owner chats only.'
-            : 'Crew management requires an operator admin.'}
-        </p>
+      {sources.map(
+        (s) =>
+          s.grantHint && (
+            <p key={s.name} className="text-xs text-muted-foreground">
+              {s.grantHint}
+            </p>
+          ),
       )}
       {!online && (
         <p className="text-xs text-muted-foreground">

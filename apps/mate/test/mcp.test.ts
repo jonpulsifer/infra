@@ -727,6 +727,56 @@ describe('several servers', () => {
     expect(bridge.tools()).toEqual([]);
   });
 
+  test('custom bridge distinguishes voice, speaker, and owner-only inventory without name checks', async () => {
+    const server = serve(
+      new FakeMcp({ tools: [tool('today'), tool('later')] }),
+    );
+    for (const access of ['owner', 'read-only'] as const) {
+      const custom = {
+        name: 'tides',
+        label: 'Tide tables',
+        url: server.url,
+        access,
+        ...(access === 'read-only'
+          ? { voice: ['today'], speaker: ['later'] }
+          : {}),
+      };
+      const bridge = createMcpBridge({
+        name: custom.name,
+        prefix: 'tides_',
+        url: server.url,
+        custom,
+        log: new RecordingLog(),
+      });
+      bridges.push(bridge);
+      bridge.start();
+      expect(await bridge.ready(MCP_CONNECT_TIMEOUT_MS)).toBe(true);
+      expect(bridge.status?.()[0]).toMatchObject({
+        label: custom.label,
+        access,
+        online: true,
+      });
+      if (access === 'owner') {
+        expect(bridge.tools()).toEqual([]);
+        expect(
+          bridge
+            .ownerTools?.()
+            .map((t) => t.name)
+            .sort(),
+        ).toEqual(['tides_later', 'tides_today']);
+      } else {
+        expect(bridge.ownerTools?.()).toEqual([]);
+        expect(named(bridge, 'tides_today')).toMatchObject({
+          voice: true,
+          speaker: false,
+        });
+        expect(named(bridge, 'tides_later')).toMatchObject({
+          voice: false,
+          speaker: true,
+        });
+      }
+    }
+  });
   test('a server with no token sends no Authorization header, under its own prefix', async () => {
     const server = serve(new FakeMcp({ tools: [tool('forecast')] }));
     const { bridge, metrics } = weatherRig(

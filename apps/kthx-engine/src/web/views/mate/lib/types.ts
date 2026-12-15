@@ -402,12 +402,14 @@ export type AgentCatalogue = {
     requiredFor?: string;
     definition: AgentDefinition;
     tools: string[];
+    mcpPatterns?: string[];
     privateMcpPrefixes?: string[];
   }[];
   skills: string[];
   repositories: string[];
   models?: string[];
   customTools: string[];
+  customMcpPatterns?: string[];
   customPrivateMcpPrefixes?: string[];
 };
 

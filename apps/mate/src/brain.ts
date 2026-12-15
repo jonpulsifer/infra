@@ -1852,9 +1852,8 @@ export class PiBrain implements Brain {
         access &&
         access.person.id === current.person &&
         managesConnectors(access.admin, access.person) &&
-        (current.profile === access.person.profile
-          ? lists(agent, name)
-          : agent.privateMcp?.includes(name))
+        ((current.profile === access.person.profile && lists(agent, name)) ||
+          agent.privateMcp?.includes(name))
       );
     };
     const tools = [

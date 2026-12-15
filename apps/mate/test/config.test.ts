@@ -771,25 +771,67 @@ describe('config from the environment', () => {
     ).toThrow('MATE_KTHX_MCP_URL must be an http(s) URL');
   });
 
-  test('the weather tools need only the MCP URL, and come after kthx', () => {
-    const kthx = 'http://spindrift.spindrift.svc.cluster.local:3000/mcp';
-    const weather = 'http://weather.weather.svc.cluster.local:8080/mcp';
-    expect(
-      readBrainConfig({ MATE_WEATHER_MCP_URL: weather }).mcpServers,
-    ).toEqual([{ name: 'weather', url: weather, token: null }]);
+  test('custom servers follow kthx and do not inherit its credentials', () => {
+    const custom: import('../src/config.ts').CustomMcpServer[] = [
+      {
+        name: 'weather',
+        url: 'http://weather.test/mcp',
+        access: 'read-only',
+        voice: '*',
+        speaker: ['forecast'],
+      },
+      {
+        name: 'tides',
+        label: 'Tides',
+        url: 'https://tides.test/mcp',
+        access: 'owner',
+      },
+    ];
+    const env = { MATE_MCP_SERVERS: JSON.stringify(custom) };
+    const servers = custom.map((server) => ({
+      name: server.name,
+      url: server.url,
+      token: null,
+      custom: server,
+    }));
+    expect(readBrainConfig(env).mcpServers).toEqual(servers);
+    const url = 'https://engine.test/mcp';
     expect(
       readBrainConfig({
-        MATE_KTHX_MCP_URL: kthx,
+        ...env,
+        MATE_KTHX_MCP_URL: url,
         KTHX_AGENT_TOKEN: 'kthx_a',
-        MATE_WEATHER_MCP_URL: weather,
       }).mcpServers,
-    ).toEqual([
-      { name: 'kthx', url: kthx, token: 'kthx_a' },
-      { name: 'weather', url: weather, token: null },
-    ]);
-    expect(() => readBrainConfig({ MATE_WEATHER_MCP_URL: 'weather' })).toThrow(
-      'MATE_WEATHER_MCP_URL must be an http(s) URL',
-    );
+    ).toEqual([{ name: 'kthx', url, token: 'kthx_a' }, ...servers]);
+    const one = custom[0];
+    for (const invalid of [
+      '{',
+      'null',
+      JSON.stringify(custom.concat(custom)),
+      ...[
+        ...[
+          'crew',
+          'site',
+          'elevenlabs',
+          'kthx',
+          'recall',
+          'subagent',
+          'bad_prefix',
+          'constructor',
+        ].map((name) => ({ name })),
+        { access: 'owner' },
+        { access: undefined },
+        { url: 'file:///not-http' },
+        { url: 'https://example.test/?token=hidden' },
+        { url: 'https://me:private@example.test' },
+        { speaker: ['*'] },
+        { unknown: true },
+      ].map((patch) => JSON.stringify([{ ...one, ...patch }])),
+    ]) {
+      expect(() => readBrainConfig({ MATE_MCP_SERVERS: invalid })).toThrow(
+        'MATE_MCP_SERVERS',
+      );
+    }
   });
 
   test('sessions are kept for good unless a retention is set', () => {

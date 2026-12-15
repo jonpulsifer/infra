@@ -32,7 +32,7 @@ function declared(
 }
 
 function refused(profiles: ReadonlyMap<string, Profile>, id: string): void {
-  const run = () => validateProfiles(profiles, LIMITS);
+  const run = () => validateProfiles(profiles, LIMITS, undefined, ['weather_']);
   expect(run).toThrow(ConfigError);
   expect(run).toThrow(`profile ${id}`);
 }
@@ -49,6 +49,19 @@ const reader = (grants: Partial<Grants>, mcp: string[] = []): Profile => ({
 });
 
 describe('validateProfiles', () => {
+  test('read-only server access comes from the deployment, not the connector name', () => {
+    const run = (prefixes: string[]) =>
+      validateProfiles(declared(reader({})), LIMITS, undefined, prefixes);
+    expect(() => run([])).toThrow(/read-only MCP/);
+    expect(() => run(['weather_'])).not.toThrow();
+    const tides = {
+      ...investigator,
+      tools: { ...investigator.tools, mcp: ['tides_today'] },
+    };
+    expect(() =>
+      validateProfiles(declared(tides), LIMITS, undefined, ['tides_']),
+    ).not.toThrow();
+  });
   test('passes the declared profiles', () => {
     expect(() => validateProfiles(PROFILES, LIMITS)).not.toThrow();
   });
@@ -209,9 +222,12 @@ describe('the declared profiles', () => {
     });
   });
 
-  test('investigator lists weather tools and no kthx tool', () => {
+  test('investigator lists explicitly granted weather tools and no kthx tool', () => {
+    expect(lists(investigator, 'weather_forecast')).toBe(false);
+    const granted = reader({});
     expect(lists(investigator, 'kthx_deleteApp')).toBe(false);
-    expect(lists(investigator, 'weather_forecast')).toBe(true);
+    expect(lists(granted, 'weather_forecast')).toBe(true);
+    expect(lists(granted, 'kthx_deleteApp')).toBe(false);
     expect(lists(investigator, 'bash')).toBe(true);
     expect(lists(operator, 'kthx_deleteApp')).toBe(true);
   });

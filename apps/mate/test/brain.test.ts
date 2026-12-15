@@ -160,8 +160,15 @@ function thread(): ThreadRef {
   };
 }
 
-const OPERATOR = PROFILES.get('operator') as Profile;
-const INVESTIGATOR = PROFILES.get('investigator') as Profile;
+function withWeather(id: string): Profile {
+  const profile = PROFILES.get(id)!;
+  return {
+    ...profile,
+    tools: { ...profile.tools, mcp: [...profile.tools.mcp, 'weather_*'] },
+  };
+}
+const OPERATOR = withWeather('operator');
+const INVESTIGATOR = withWeather('investigator');
 const DREAMER = PROFILES.get('dreamer') as Profile;
 const SHORT: Profile = { ...OPERATOR, id: 'short' };
 const PROMPTS: Record<string, SystemPrompts> = {

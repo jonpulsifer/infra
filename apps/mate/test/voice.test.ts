@@ -1059,10 +1059,12 @@ describe('a mention', () => {
         adopt: () => {},
       },
       recall: null,
+      allowsMcp: (id, name) => id === OWNER && name === 'weather_current',
       mcp: {
         tools: () => [
           {
             name: 'weather_current',
+            voice: true,
             description: 'Current weather',
             parameters: Type.Object({}),
             replay: 'unsafe',
@@ -1072,6 +1074,7 @@ describe('a mention', () => {
           },
           {
             name: 'kthx_list_apps',
+            voice: true,
             description: 'List apps',
             parameters: Type.Object({}),
             replay: 'unsafe',

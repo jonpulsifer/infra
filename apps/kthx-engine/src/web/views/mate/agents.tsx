@@ -41,7 +41,7 @@ import type {
   SubagentRole,
   SubagentSettings,
 } from './lib/types.ts';
-import { isMcp, McpGrants } from './mcp-grants.tsx';
+import { McpGrants, mcpPrefix } from './mcp-grants.tsx';
 import { engineRoles } from './permission-options.tsx';
 import {
   RepositoryGrants,
@@ -308,7 +308,11 @@ function AgentEditor({
   const privatePrefixes =
     (agent ? agent.privateMcpPrefixes : catalogue.customPrivateMcpPrefixes) ??
     [];
-  const hasMcp = privatePrefixes.length > 0 || tools.some(isMcp);
+  const patterns =
+    (agent ? agent.mcpPatterns : catalogue.customMcpPatterns) ?? [];
+  const prefixes = new Set([...patterns.map(mcpPrefix), ...privatePrefixes]);
+  const isMcp = (name: string) => prefixes.has(mcpPrefix(name));
+  const hasMcp = prefixes.size > 0;
   const localTools = tools.filter((name) => !isMcp(name));
   const localSelected = (draft.tools ?? tools).filter((name) => !isMcp(name));
   const identityPreview =
@@ -684,6 +688,7 @@ function AgentEditor({
                       {hasMcp && (
                         <McpGrants
                           defaults={tools}
+                          patterns={patterns}
                           privatePrefixes={privatePrefixes}
                           value={draft.tools}
                           disabled={busy}

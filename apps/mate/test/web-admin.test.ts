@@ -301,6 +301,7 @@ describe('web admin API', () => {
         ? {
             available: () => options.mcpInventory ?? [],
             privatePrefixes: ['kthx_', 'elevenlabs_'],
+            readOnlyPrefixes: ['weather_'],
           }
         : undefined,
     );

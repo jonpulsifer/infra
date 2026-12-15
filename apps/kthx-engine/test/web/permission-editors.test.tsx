@@ -47,6 +47,7 @@ async function edit(
         mode: 'interactive',
         builtIn: false,
         tools: ['subagent_*', 'weather_*'],
+        mcpPatterns: ['weather_*', 'tides_*'],
         privateMcpPrefixes: ['kthx_', 'elevenlabs_'],
         definition: {
           prompt: '',
@@ -75,9 +76,21 @@ async function edit(
               online: true,
               tools: ['kthx_listApps', 'kthx_deleteApp'],
             },
-            { name: 'crew', online: true, tools: ['kthx_crewSaveAgent'] },
+            {
+              name: 'crew',
+              prefix: 'kthx_',
+              online: true,
+              tools: ['kthx_crewSaveAgent'],
+            },
+            {
+              name: 'tides',
+              label: 'Tide tables',
+              online: true,
+              tools: ['tides_today', 'tides_later'],
+            },
             {
               name: 'weather',
+              label: 'Weather',
               online: true,
               tools: ['weather_current', 'weather_forecast'],
             },
@@ -186,7 +199,9 @@ test('MCP permissions snapshot the full filtered group and keep private picks se
     )!;
     act(() => props(search).onChange({ target: { value: 'forecast' } }));
     expect(root.textContent).not.toContain('weather_current');
+    expect(root.textContent).toContain('Tide tables');
     toggle('weather_forecast');
+    toggle('tides_today');
     toggle('kthx_listApps');
     toggle('elevenlabs_voices');
     const reset = nodes(root).find(
@@ -198,6 +213,7 @@ test('MCP permissions snapshot the full filtered group and keep private picks se
     tools: [
       'subagent_*',
       'weather_current',
+      'tides_today',
       'kthx_listApps',
       'elevenlabs_voices',
     ],

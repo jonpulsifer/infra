@@ -10,7 +10,7 @@ The Weather API answers weather questions for any place in Canada. It combines t
 
 | Surface | Address | Who can reach it |
 | --- | --- | --- |
-| Tools | The `weather_*` tools in Crew | Anyone who talks to Crew |
+| Tools | The `weather_*` tools in Crew | Agents with a grant for the custom server or individual tools |
 | MCP | `https://weather.<tailnet>/mcp`, and `http://weather.weather.svc.cluster.local:8080/mcp` in the cluster | The owner over the tailnet, and Crew's bot pod |
 | HTTP | `GET /v1` lists the operations, and `GET /v1/<operation>` runs one | Same as MCP |
 

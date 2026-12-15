@@ -81,6 +81,10 @@ const messages = (list: unknown): Message[] =>
     : [];
 
 export type Connector = {
+  prefix?: string;
+  grantHint?: string;
+  access?: 'read-only' | 'owner';
+  label?: string;
   name: string;
   online: boolean;
   tools: string[];

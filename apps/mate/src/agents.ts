@@ -313,7 +313,7 @@ const CUSTOM = {
   model: null,
   tools: {
     base: BASE_TOOLS,
-    mcp: ['weather_*'],
+    mcp: [],
     wake: false,
     recall: false,
     subagents: 'full',
@@ -551,12 +551,14 @@ export interface AgentCatalogue {
     requiredFor?: string;
     definition: AgentDefinition;
     tools: readonly string[];
+    mcpPatterns: readonly string[];
     privateMcpPrefixes: readonly string[];
   }[];
   readonly skills: readonly string[];
   readonly repositories: readonly string[];
   readonly models: readonly string[];
   readonly customTools: readonly string[];
+  readonly customMcpPatterns: readonly string[];
   readonly customPrivateMcpPrefixes: readonly string[];
 }
 
@@ -575,6 +577,8 @@ export class AgentRegistry {
     private readonly inventory?: {
       available(): readonly string[];
       privatePrefixes: readonly string[];
+      readOnlyPrefixes?: readonly string[];
+      ownerPrefixes?: readonly string[];
     },
   ) {
     this.repositories = github
@@ -686,10 +690,35 @@ export class AgentRegistry {
     for (const [id, profile] of compiled) this.profiles.set(id, profile);
   }
 
-  private privatePrefixes(capabilities: Capabilities | typeof CUSTOM) {
-    return isDeepStrictEqual(capabilities, CUSTOM)
-      ? (this.inventory?.privatePrefixes ?? [])
-      : [];
+  private mcpAccess(
+    capabilities: Capabilities | typeof CUSTOM,
+    operator: boolean,
+  ) {
+    const { tools } = capabilities;
+    const readOnly = this.inventory?.readOnlyPrefixes ?? [];
+    const ownerOnly = this.inventory?.ownerPrefixes ?? [];
+    const custom =
+      !operator &&
+      isDeepStrictEqual(
+        { ...capabilities, tools: { ...tools, mcp: [] } },
+        CUSTOM,
+      ) &&
+      tools.mcp.every((pattern) => pattern.endsWith('_*'));
+    const mcpPatterns = new Set(
+      tools.mcp.filter(
+        (pattern) => !ownerOnly.some((prefix) => pattern.startsWith(prefix)),
+      ),
+    );
+    if (custom || operator)
+      for (const prefix of readOnly) mcpPatterns.add(`${prefix}*`);
+    return {
+      mcpPatterns: [...mcpPatterns],
+      privateMcpPrefixes: custom
+        ? [...(this.inventory?.privatePrefixes ?? []), ...ownerOnly]
+        : operator
+          ? ownerOnly
+          : [],
+    };
   }
 
   validate(id: string, value: AgentDefinition, owner = false): string | null {
@@ -729,19 +758,22 @@ export class AgentRegistry {
         return `this model is not available for ${role}`;
     }
     const ceiling = capabilities ?? CUSTOM;
-    const options = new Set(toolsFor(ceiling));
+    const { mcpPatterns, privateMcpPrefixes: privatePrefixes } = this.mcpAccess(
+      ceiling,
+      id === this.agentFor('operator'),
+    );
+    const options = new Set([...toolsFor(ceiling), ...mcpPatterns]);
     const selected = new Set(value.tools);
     const previous = capabilities
       ? this.roster?.entries[id]?.definition.tools
       : null;
     const available = new Set(this.inventory?.available());
-    const privatePrefixes = this.privatePrefixes(ceiling);
     if (!owner && previous?.some((name) => privateTool(privatePrefixes, name)))
       return 'Only the owner can edit an agent with private MCP grants.';
     for (const name of selected) {
       if (options.has(name)) continue;
       const permitted =
-        withinMcp(ceiling.tools.mcp, name) ||
+        withinMcp(mcpPatterns, name) ||
         (owner && privateTool(privatePrefixes, name));
       if (!permitted || (!available.has(name) && !previous?.includes(name)))
         return `tool is not available to this agent: ${name}`;
@@ -793,15 +825,21 @@ export class AgentRegistry {
         prior.definition === definition
       )
         continue;
+      const templateWithConnectors = this.withConnectors(
+        capabilities,
+        id,
+        roster.roles.operator,
+      );
       const {
         workspace: workspaceKind,
         preamble,
         overrides,
         ...template
-      } = this.withConnectors(capabilities, id, roster.roles.operator);
+      } = templateWithConnectors;
       const deployment = workspaceKind === 'deployment';
       const enabled = new Set(definition.tools ?? toolsFor(template));
-      const privatePrefixes = this.privatePrefixes(capabilities);
+      const { mcpPatterns, privateMcpPrefixes: privatePrefixes } =
+        this.mcpAccess(templateWithConnectors, id === roster.roles.operator);
       const skills =
         definition.skills?.filter((name) => this.skills.includes(name)) ??
         (deployment ? null : []);
@@ -830,9 +868,7 @@ export class AgentRegistry {
         overrides: OVERRIDES[overrides],
         tools: {
           base: template.tools.base.filter((name) => enabled.has(name)),
-          mcp: [...enabled].filter((name) =>
-            withinMcp(template.tools.mcp, name),
-          ),
+          mcp: [...enabled].filter((name) => withinMcp(mcpPatterns, name)),
           wake: template.tools.wake && enabled.has(WAKE_TOOL),
           recall: template.tools.recall && enabled.has(RECALL_THREAD_TOOL),
           subagents:
@@ -873,27 +909,29 @@ export class AgentRegistry {
   }
 
   catalogue(): AgentCatalogue {
+    const custom = this.mcpAccess(CUSTOM, false);
     return {
-      agents: [...this.profiles.values()].map(({ id, mode }) => ({
-        id,
-        identityEmail: agentEmail(id, this.identityDomain),
-        mode,
-        workspace: this.capabilitiesFor(id)?.workspace ?? 'repositories',
-        requiredFor: this.requiredFor(id),
-        definition: this.roster?.entries[id]?.definition ?? EMPTY,
-        tools: toolsFor(this.capabilitiesFor(id) ?? CUSTOM),
-        privateMcpPrefixes: this.privatePrefixes(
-          this.capabilitiesFor(id) ?? CUSTOM,
-        ),
-        subagentAccess:
-          (this.capabilitiesFor(id) ?? CUSTOM).tools.subagents ?? false,
-      })),
+      agents: [...this.profiles.values()].map(({ id, mode }) => {
+        const capabilities = this.capabilitiesFor(id) ?? CUSTOM;
+        return {
+          id,
+          identityEmail: agentEmail(id, this.identityDomain),
+          mode,
+          workspace: capabilities.workspace,
+          requiredFor: this.requiredFor(id),
+          definition: this.roster?.entries[id]?.definition ?? EMPTY,
+          tools: toolsFor(capabilities),
+          ...this.mcpAccess(capabilities, id === this.agentFor('operator')),
+          subagentAccess: capabilities.tools.subagents ?? false,
+        };
+      }),
       skills: this.skills,
       repositories: this.repositories,
       models: this.models,
       subagentRoles: Object.values(SUBAGENT_ROLES),
       customTools: toolsFor(CUSTOM),
-      customPrivateMcpPrefixes: this.privatePrefixes(CUSTOM),
+      customMcpPatterns: custom.mcpPatterns,
+      customPrivateMcpPrefixes: custom.privateMcpPrefixes,
     };
   }
 }

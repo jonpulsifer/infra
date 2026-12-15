@@ -39,7 +39,7 @@ import {
 } from './model.ts';
 import { WEB_ME } from './people.ts';
 import { brainProfiles, loadMemorySeed, loadPromptSource } from './profile.ts';
-import { validateProfiles } from './profiles.ts';
+import { lists, validateProfiles } from './profiles.ts';
 import { PostgresRecallSource } from './recall.ts';
 import { fileImage } from './sandbox-image.ts';
 import { DEFAULT_SHAPE, runtimesFor, usableShape } from './sandbox-shape.ts';
@@ -331,6 +331,11 @@ export class Crew {
       brainConfig.chatModel,
       brainConfig.fallbackModel,
     );
+    const customPrefixes = (access: 'owner' | 'read-only') =>
+      brainConfig.mcpServers
+        .filter((server) => server.custom?.access === access)
+        .map((server) => `${server.name}_`);
+    const readOnlyPrefixes = customPrefixes('read-only');
     const agents = new AgentRegistry(
       [...promptSource.skills.keys()].sort(),
       githubApp ? config.githubApp : null,
@@ -345,12 +350,14 @@ export class Crew {
             server.online
               ? server.tools.filter(
                   (name) =>
-                    server.name !== 'elevenlabs' ||
+                    server.name !== oauth?.provider.name ||
                     oauth?.enabled.includes(name),
                 )
               : [],
           ),
         ],
+        readOnlyPrefixes,
+        ownerPrefixes: customPrefixes('owner'),
         privatePrefixes: [
           ...(brainConfig.mcpServers.some(
             (server) => server.name === 'kthx' && server.proxyTokenFile,
@@ -403,7 +410,12 @@ export class Crew {
       const load = () =>
         settings.load(true, (roster) =>
           agents.loadRoster(roster, (compiled) =>
-            validateProfiles(compiled, sandbox, roster.roles.operator),
+            validateProfiles(
+              compiled,
+              sandbox,
+              roster.roles.operator,
+              readOnlyPrefixes,
+            ),
           ),
         );
       if (this.startup.signal.aborted) return settings.get();
@@ -843,6 +855,11 @@ export class Crew {
       threads,
       recall,
       mcp,
+      allowsMcp: (id, name) => {
+        const person = channels.web?.people.onChannel('discord', id);
+        const profile = person && agents.profiles.get(person.profile);
+        return !!profile && lists(profile, name);
+      },
       github: githubApp,
       leetify,
       memory: () => settings.get().dreamMemory,
@@ -1141,6 +1158,7 @@ export class Crew {
         name: server.name,
         prefix: `${server.name}_`,
         url: server.url,
+        ...(server.custom ? { custom: server.custom } : {}),
         ...(server.token ? { token: server.token } : {}),
         ...(server.proxyTokenFile
           ? {

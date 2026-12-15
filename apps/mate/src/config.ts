@@ -6,6 +6,7 @@ import {
   REALTIME_MODELS,
   type RealtimeModel,
 } from '@repo/mate-voice-speech';
+import { z } from 'zod';
 import { TTL_MS } from './lease.ts';
 import { LEETIFY_API_DEFAULT } from './leetify.ts';
 import type { ProxyAuthConfig } from './oidc.ts';
@@ -29,7 +30,7 @@ export interface EdgeConfig {
   readonly webPort: number;
   readonly voice: WebVoiceConfig;
   readonly deviceVoiceTokenFile: string;
-  readonly weatherMcpUrl: string | null;
+  readonly mcpServers: readonly CustomMcpServer[];
 }
 
 export interface Config {
@@ -139,7 +140,8 @@ export interface BrainConfig {
 }
 
 export interface McpServerConfig {
-  readonly name: 'kthx' | 'weather';
+  readonly name: string;
+  readonly custom?: CustomMcpServer;
   readonly url: string;
   readonly token: string | null;
   readonly proxyTokenFile?: string | null;
@@ -472,11 +474,67 @@ function modelSpec(env: Env, key: string, fallback: string): string {
   return model;
 }
 
+const reservedMcpNames = new Set([
+  'kthx',
+  'crew',
+  'elevenlabs',
+  'site',
+  'recall',
+  'report',
+  'attach',
+  'rex',
+  'subagent',
+  'leetify',
+  'github',
+  'start',
+  'task',
+  'current',
+  'set',
+  'cancel',
+  'roll',
+  'switch',
+  'channel',
+  'constructor',
+]);
+const toolNames = z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(256);
+const customServer = z
+  .strictObject({
+    name: z
+      .string()
+      .regex(/^[a-z][a-z0-9]{0,30}$/)
+      .refine((name) => !reservedMcpNames.has(name)),
+    label: z.string().trim().min(1).max(60).optional(),
+    url: z.url({ protocol: /^https?$/ }).refine((value) => {
+      const url = new URL(value);
+      return !url.username && !url.password && !url.search && !url.hash;
+    }),
+    access: z.enum(['read-only', 'owner']),
+    voice: z.union([z.literal('*'), toolNames]).optional(),
+    speaker: toolNames.optional(),
+  })
+  .refine(
+    (server) =>
+      server.access === 'read-only' || (!server.voice && !server.speaker),
+  );
+export type CustomMcpServer = z.infer<typeof customServer>;
+
+function customMcpServers(env: Env): CustomMcpServer[] {
+  const raw = env.MATE_MCP_SERVERS?.trim();
+  if (!raw) return [];
+  try {
+    const servers = z.array(customServer).max(32).parse(JSON.parse(raw));
+    if (new Set(servers.map((s) => s.name)).size === servers.length)
+      return servers;
+  } catch {}
+  throw new ConfigError(
+    'MATE_MCP_SERVERS must list distinct, valid MCP servers with an explicit access policy',
+  );
+}
+
 function mcpServers(env: Env): McpServerConfig[] {
   const kthxUrl = httpUrl(env, 'MATE_KTHX_MCP_URL');
   const token = env.KTHX_AGENT_TOKEN?.trim() || null;
   const proxyTokenFile = text(env, 'MATE_KTHX_ENGINE_TOKEN_FILE', '') || null;
-  const weatherUrl = httpUrl(env, 'MATE_WEATHER_MCP_URL');
   return [
     ...(kthxUrl && (token || proxyTokenFile)
       ? [
@@ -488,9 +546,12 @@ function mcpServers(env: Env): McpServerConfig[] {
           },
         ]
       : []),
-    ...(weatherUrl
-      ? [{ name: 'weather' as const, url: weatherUrl, token: null }]
-      : []),
+    ...customMcpServers(env).map((custom) => ({
+      name: custom.name,
+      url: custom.url,
+      token: null,
+      custom,
+    })),
   ];
 }
 
@@ -1053,7 +1114,9 @@ export function readEdgeConfig(env: Env): EdgeConfig {
     webPort: integer(env, 'MATE_WEB_PORT', 8081),
     voice,
     deviceVoiceTokenFile,
-    weatherMcpUrl: httpUrl(env, 'MATE_WEATHER_MCP_URL'),
+    mcpServers: customMcpServers(env).filter(
+      (server) => server.speaker?.length,
+    ),
   };
 }
 

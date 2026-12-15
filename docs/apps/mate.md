@@ -141,7 +141,7 @@ The agent runs every command without approval. The allowlist in [Use it](#use-it
 | Hosts | SSH as `rowbutt`, the host user for Crew, which has passwordless sudo on every NixOS host, plus `rex -S http://crew-rex-<host>.tailscale.svc.cluster.local:7298` as `rowbutt` via the `crew-rex` `ProxyGroup` (`tag:crew-rex`). SSH reaches both sites' nodes, and folly's Anchor network hosts through capsule; `rex` reaches every `tag:rex` NixOS host. weatherpi4 has no SSH route from the sandbox (Tailscale `crew-rex` reaches it), and oldboy has no route from the sandbox. |
 | Internet | Every host on ports 80 and 443 |
 | [kthx](kthx.md) | Quick sites, through the `kthx` CLI on `kthx.lolwtf.ca` using on-demand tokens from `MATE_HANDS_SOCKET` against `/api/cli/sites*` (acting as `<agent>-agent@kthx.dev` or `automation-<slug>-agent@kthx.dev`, with GCP workload identity fallback when `KTHX_API_URL` is unset). Built apps, through the `kthx_*` tools that Crew bridges from the kthx MCP server, authenticated via Crew's projected `kthx-engine` ServiceAccount token (or `KTHX_AGENT_TOKEN`) and scoped to the agent's engine role and allowed apps. |
-| Weather | Canadian weather and the family Tempest stations, through the `weather_*` tools that Crew bridges from the [Weather API](weather.md) at `MATE_WEATHER_MCP_URL`. The server takes no token. |
+| Weather | Canadian weather and the family Tempest stations, through the `weather_*` tools that Crew bridges from the [Weather API](weather.md) as a custom MCP server. The server takes no token. |
 | Phone | Rings the owner's cell through [Switchboard](switchboard.md) with a one-line reason, and sends the mission caller, in the owner's voice, after an allow-listed family member with a word to get out of them; Switchboard fixes the numbers and caps the calls. |
 | Memory | Shared memory from `mate-db` in the system prompt, and the `recall_threads` and `recall_thread` tools over Crew's own threads in `mate-db` ([Shared memory](#shared-memory)) |
 
@@ -207,7 +207,11 @@ The Slack route uses the Crew Slack bot token. Rotate that token through the `ma
 
 `MATE_ELEVENLABS_MCP` enables the hosted connector. `docs/assets/crew-oauth.json` publishes the client metadata, and `apps/mate/src/mcp-oauth.ts` handles OAuth with PKCE and refresh. Tokens and tool choices live in `mate_mcp_grants` in `mate-db`, not the worker. The callback needs the same owner login within ten minutes. A Crew restart cancels a pending login.
 
-To disable the weather tools, unset `MATE_WEATHER_MCP_URL`. [Connect an agent to kthx](../runbooks/connect-an-agent-to-kthx.md#give-crew-a-token) gives Crew its built-apps token. [Rotate the Crew Slack token](../runbooks/rotate-the-rowbutt-slack-token.md) replaces the Slack App-Level Token when Crew warns that Slack splits its events.
+`MATE_MCP_SERVERS` in `clusters/offsite/apps/mate/deployment.yaml` lists custom HTTP servers. Each entry has a unique lowercase alphanumeric `name`, a credential-free `url`, an optional `label` and an `access` policy. The name is the permission prefix: use a new one for a different service or trust boundary. Allow the destination in `clusters/offsite/apps/mate/network-policy.yaml`. Registration alone grants no agent access.
+
+Use `read-only` only for trusted, room-safe lookups. The optional `voice` list names raw tools for web and Discord calls (`"*"` allows all); the agent must also have access. The separate `speaker` list accepts exact names only. Both default to none. Use `owner` for private web chats with individual grants and no voice access. Remove an entry to disconnect it.
+
+[Connect an agent to kthx](../runbooks/connect-an-agent-to-kthx.md#give-crew-a-token) gives Crew its built-apps token. [Rotate the Crew Slack token](../runbooks/rotate-the-rowbutt-slack-token.md) replaces the Slack App-Level Token when Crew warns that Slack splits its events.
 
 > [!WARNING]
 > An image from before profiles runs every thread as operator. It never sees a read-only sandbox (`lolwtf.ca/minted-by=mate-reader`, its own name), but a reply in an investigator thread runs as operator in a fresh operator sandbox. Before rolling back, delete the read-only sandboxes with `kubectl --context offsite -n mate delete sandboxes -l lolwtf.ca/minted-by=mate-reader` and leave investigator threads closed.
