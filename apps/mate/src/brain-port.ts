@@ -37,6 +37,7 @@ export interface TurnContext {
   readonly asker: string;
   readonly message: MessageRef;
   readonly model?: string;
+  readonly effort?: ThreadRow['effort'];
   readonly image?: ImageContent;
   readonly turnContext?: TurnIdentityContext;
 }

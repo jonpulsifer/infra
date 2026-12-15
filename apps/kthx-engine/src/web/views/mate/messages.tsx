@@ -22,6 +22,7 @@ import {
   ConfirmationDescription,
   ConfirmationTitle,
 } from '../../ui/ai-elements/confirmation.tsx';
+import { Context } from '../../ui/ai-elements/context.tsx';
 import {
   ConversationEmptyState,
   ConversationItem,
@@ -608,8 +609,17 @@ function AssistantTurn({
   const { steps, tools } = turn;
   const live = 'status' in turn;
   const outcome = live ? null : turn.outcome;
+  const usage = tools.find((tool) => tool.id === 'context')?.context;
+  const compressions = tools.filter((tool) =>
+    tool.id.startsWith('compression:'),
+  );
   const sandbox = tools.find((tool) => tool.id === 'sandbox');
-  const actions = tools.filter((tool) => tool.id !== 'sandbox');
+  const actions = tools.filter(
+    (tool) =>
+      tool.id !== 'sandbox' &&
+      tool.id !== 'context' &&
+      !tool.id.startsWith('compression:'),
+  );
   const { entries, models } = turnActivity(actions, steps, text);
   return (
     <AIMessage
@@ -627,9 +637,16 @@ function AssistantTurn({
           )}
         />
       )}
-      {(models.length > 0 || sandbox) && (
+      {compressions.map((call) => (
+        <Checkpoint key={call.id}>
+          <CheckpointIcon />
+          {call.title} · Earlier messages summarized
+        </Checkpoint>
+      ))}
+      {(models.length > 0 || sandbox || usage) && (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <ModelByline models={models} live={live} />
+          {usage && <Context {...usage} />}
           {sandbox && (
             <SandboxCheckpoint tool={sandbox} live={live} worker={worker} />
           )}

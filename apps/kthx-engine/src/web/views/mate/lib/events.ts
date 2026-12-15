@@ -367,10 +367,18 @@ function asTool(value: unknown): ToolCall | null {
     v.state === 'complete' || v.state === 'error' ? v.state : 'in_progress';
   const diagnostic = state === 'error' ? text(v.diagnostic).trim() : '';
   const { failure, afterSteps } = v;
+  const context = record(v.context);
   const subagent = asToolSubagent(v.subagent);
   return {
     id: v.id,
     title: text(v.title) || 'tool',
+    ...(v.id === 'context' &&
+    typeof context?.used === 'number' &&
+    context.used >= 0 &&
+    typeof context.limit === 'number' &&
+    context.limit > 0
+      ? { context: { used: context.used, limit: context.limit } }
+      : {}),
     state,
     ...(diagnostic && { diagnostic }),
     ...(state === 'error' &&

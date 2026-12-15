@@ -70,6 +70,7 @@ export class StubBrain implements Brain {
   openFails: string | null = null;
   corrupt = false;
   setAside = false;
+  readonly efforts: TurnContext['effort'][] = [];
   readonly prompts: string[] = [];
   readonly resumes: { key: string; asker: string }[] = [];
   readonly discarded: string[] = [];
@@ -118,6 +119,7 @@ export class StubBrain implements Brain {
     _turn: TurnContext,
   ): Promise<PromptResult> {
     this.prompts.push(text);
+    this.efforts.push(_turn.effort);
     if (this.shutDown) return Promise.reject(shuttingDown());
     if (this.setAside) {
       this.setAside = false;

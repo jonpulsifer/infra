@@ -162,3 +162,16 @@ describe('conversation view changes', () => {
     ]);
   });
 });
+test('only announces a newly committed compression once', () => {
+  const before = view([], {
+    compactions: [{ taskId: 1 }] as unknown as LiveState['compactions'],
+  });
+  const after = view([
+    { ...entry(2, { role: 'user' }), kind: 'pi.compaction' },
+  ]);
+  expect(turnEvents(before, after).map((e) => e.type)).toEqual([
+    'compressing',
+    'compressed',
+  ]);
+  expect(turnEvents(after, after)).toEqual([]);
+});

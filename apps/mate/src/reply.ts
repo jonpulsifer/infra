@@ -81,7 +81,11 @@ export class Reply implements PromptSink {
   update(update: Update): void {
     if (this.outcome) return;
     if (update.kind === 'tool') {
-      this.cut();
+      if (
+        update.call.id !== 'context' &&
+        !update.call.id.startsWith('compression:')
+      )
+        this.cut();
       this.paintTool(update.call);
       return;
     }

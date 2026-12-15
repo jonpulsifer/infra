@@ -12,6 +12,8 @@ type MessageChange =
 export type TurnEvent =
   | { type: 'message_start'; message: Message }
   | { type: 'message_update'; changes: readonly MessageChange[] }
+  | { type: 'compressing'; active: boolean }
+  | { type: 'compressed'; entry: EntryRecord }
   | { type: 'message_end'; entry: EntryRecord }
   | {
       type: 'tool_execution_start';
@@ -237,6 +239,7 @@ export class TurnTranslator {
   private readonly startedAt: number;
   private status: string | null = null;
   private thinking = false;
+  private compressing = false;
   private sawText = false;
   private retrying: string | null = null;
   private routing: string | null = null;
@@ -256,6 +259,10 @@ export class TurnTranslator {
       Partial<Pick<Instruments, 'modelUsage'>>,
     private readonly maxRetries = 0,
     private readonly profile?: string,
+    private readonly windowOf?: (
+      provider: string,
+      id: string,
+    ) => number | undefined,
   ) {
     this.startedAt = clock.now();
     this.card = new SandboxCard((call) => this.tool(call), clock);
@@ -328,6 +335,43 @@ export class TurnTranslator {
       case 'message_update':
         for (const change of event.changes) this.update(change);
         return;
+      case 'compressing':
+        this.compressing = event.active;
+        this.refresh();
+        return;
+      case 'compressed': {
+        if (!this.windowOf) return;
+        const { data, id } = event.entry;
+        const reason =
+          data && typeof data === 'object' && 'reason' in data
+            ? data.reason
+            : null;
+        const cause =
+          reason === 'threshold'
+            ? 'Window threshold'
+            : reason === 'overflow'
+              ? 'Context overflow'
+              : reason === 'manual'
+                ? 'Manual'
+                : 'Summary saved';
+        this.send({
+          kind: 'tool',
+          call: {
+            id: `compression:${id}`,
+            state: 'complete',
+            title: `Context compressed · ${cause}`,
+          },
+        });
+        this.send({
+          kind: 'tool',
+          call: {
+            id: 'context',
+            state: 'complete',
+            title: 'Awaiting next usage report',
+          },
+        });
+        return;
+      }
       case 'message_end':
         this.ended(assistant(event.entry.model?.[0]));
         return;
@@ -443,6 +487,18 @@ export class TurnTranslator {
     const { input, cacheRead, cacheWrite, output, cost } = message.usage;
     const model = this.showModel(message);
     const tokens = { input, cacheRead, cacheWrite, output };
+    const limit = this.windowOf?.(message.provider, message.model);
+    const used = input + cacheRead + cacheWrite + output;
+    if (limit && used > 0)
+      this.send({
+        kind: 'tool',
+        call: {
+          id: 'context',
+          state: 'complete',
+          title: `${used} / ${limit} tokens`,
+          context: { used, limit },
+        },
+      });
     this.tokens.input += input;
     this.tokens.cacheRead += cacheRead;
     this.tokens.cacheWrite += cacheWrite;
@@ -493,6 +549,10 @@ export class TurnTranslator {
   }
 
   private refresh(): void {
+    if (this.compressing) {
+      this.setStatus('Compressing context…');
+      return;
+    }
     const running = [...this.tools.values()]
       .filter((tool) => tool.state === 'in_progress')
       .at(-1);

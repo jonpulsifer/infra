@@ -259,7 +259,13 @@ function Exchange({
 function Run({ view, reply }: { view: ThreadView; reply?: Message }) {
   const live = isRunning(view);
   const turn = live ? view.turn : reply;
-  const tools = turn?.tools.filter((tool) => tool.id !== 'sandbox') ?? [];
+  const tools =
+    turn?.tools.filter(
+      (tool) =>
+        tool.id !== 'sandbox' &&
+        tool.id !== 'context' &&
+        !tool.id.startsWith('compression:'),
+    ) ?? [];
   if (!turn || !tools.length) return null;
   const statuses = tools.map((tool) => toolStatus(tool, live));
   const issues = statuses.filter(

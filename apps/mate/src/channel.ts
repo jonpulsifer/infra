@@ -31,6 +31,7 @@ export interface Inbound {
   readonly authorIsBot: boolean;
   readonly content: string;
   readonly model?: string;
+  readonly effort?: import('./thread-store.ts').ThreadRow['effort'];
   readonly image?: ImageContent;
   readonly mentionsMe: boolean;
   readonly onResult?: (result: string | null) => void;
@@ -116,6 +117,7 @@ export interface ToolCall {
   readonly id: string;
   readonly title: string;
   readonly state: ToolState;
+  readonly context?: { used: number; limit: number };
   readonly failure?: 'failed' | 'interrupted' | 'unknown';
   readonly diagnostic?: string;
   readonly afterSteps?: number;

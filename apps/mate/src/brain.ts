@@ -437,9 +437,14 @@ export function turnEvents(
   const result: TurnEvent[] = [];
   const old = live(before);
   const now = live(after);
+  const active = !!now.compactions?.length;
+  if (active !== !!old.compactions?.length)
+    result.push({ type: 'compressing', active });
   const lastId = before.entries.at(-1)?.id ?? 0;
   for (const entry of after.entries) {
     if (entry.id <= lastId) continue;
+    if (entry.kind === 'pi.compaction')
+      result.push({ type: 'compressed', entry });
     const message = entry.model?.[0];
     if (message?.role === 'assistant')
       result.push({ type: 'message_end', entry });
@@ -671,7 +676,14 @@ export class PiBrain implements Brain {
           thinking: clampThinkingLevel(selected, profile.thinking),
         };
       }
-      if (tb.ref.channel === 'web') await this.configureProfile(tb, profile);
+      if (tb.ref.channel === 'web') {
+        if (context.effort)
+          profile = {
+            ...profile,
+            thinking: clampThinkingLevel(profile.model, context.effort),
+          };
+        await this.configureProfile(tb, profile);
+      }
       turn.delegationProfile = profile;
       if (context.image && !profile.model.input.includes('image')) {
         return errorResult(
@@ -971,6 +983,10 @@ export class PiBrain implements Brain {
         this.metrics,
         this.deps.retry?.maxRetries ?? DEFAULT_RETRY_POLICY.maxRetries,
         tb.profile.profile.id,
+        tb.ref.channel === 'web'
+          ? (provider, id) =>
+              this.deps.setup.direct.getModel(provider, id)?.contextWindow
+          : undefined,
       ),
       leaseStop: new AbortController(),
       lease: null,

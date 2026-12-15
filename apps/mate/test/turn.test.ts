@@ -664,3 +664,37 @@ describe('the sandbox card', () => {
     expect(drawn).toEqual([]);
   });
 });
+test('context uses the latest call, including cached tokens, and expires on compression', () => {
+  const translator = new TurnTranslator(
+    sink,
+    clock,
+    metrics,
+    0,
+    'operator',
+    () => 100,
+  );
+  const message = assistant('', {
+    provider: 'test',
+    model: 'test',
+    usage: {
+      input: 10,
+      cacheRead: 3,
+      cacheWrite: 2,
+      output: 5,
+      cost: { total: 0 },
+    },
+  });
+  translator.event(ended(message));
+  translator.event(ended(message));
+  expect(sink.cards.at(-1)?.context).toEqual({ used: 20, limit: 100 });
+  translator.event(
+    event({
+      type: 'compressed',
+      entry: { id: 7, data: { reason: 'threshold' } },
+    }),
+  );
+  expect(sink.cards.at(-2)?.title).toBe(
+    'Context compressed · Window threshold',
+  );
+  expect(sink.cards.at(-1)?.context).toBeUndefined();
+});
