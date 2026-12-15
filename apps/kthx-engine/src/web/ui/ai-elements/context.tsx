@@ -1,4 +1,8 @@
-type ContextUsage = { readonly used: number; readonly limit: number };
+type ContextUsage = {
+  readonly used: number;
+  readonly limit: number;
+  sizes?: { label: string; tokens: number }[];
+};
 
 function contextPercent({ used, limit }: ContextUsage) {
   return Math.round((100 * used) / limit);
@@ -32,7 +36,7 @@ export function ContextRing(usage: ContextUsage) {
   );
 }
 
-export function ContextDetails({ used, limit }: ContextUsage) {
+export function ContextDetails({ used, limit, sizes }: ContextUsage) {
   const percent = contextPercent({ used, limit });
   const remaining = Math.max(0, limit - used);
   return (
@@ -44,6 +48,24 @@ export function ContextDetails({ used, limit }: ContextUsage) {
       <p className="text-muted-foreground">
         Last model call · {remaining.toLocaleString()} tokens remaining
       </p>
+      {!!sizes?.length && (
+        <div className="space-y-1 border-t py-2">
+          <p className="font-medium">Estimated input · tokens</p>
+          {sizes.map(({ label, tokens }) => (
+            <div
+              key={label}
+              className="flex justify-between gap-3 tabular-nums"
+            >
+              <span className="break-words">{label}</span>
+              <span>{tokens.toLocaleString()}</span>
+            </div>
+          ))}
+          <p className="text-muted-foreground">
+            ~4 characters/token. Excludes images and output. Tool sizes are
+            definitions only.
+          </p>
+        </div>
+      )}
       <p className="text-muted-foreground">
         Includes cached input and output. Compression can start before the
         window fills.

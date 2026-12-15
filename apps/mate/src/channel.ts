@@ -117,7 +117,11 @@ export interface ToolCall {
   readonly id: string;
   readonly title: string;
   readonly state: ToolState;
-  readonly context?: { used: number; limit: number };
+  readonly context?: {
+    used: number;
+    limit: number;
+    sizes?: { label: string; tokens: number }[];
+  };
   readonly failure?: 'failed' | 'interrupted' | 'unknown';
   readonly diagnostic?: string;
   readonly afterSteps?: number;
