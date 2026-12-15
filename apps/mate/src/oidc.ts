@@ -1,5 +1,6 @@
 export interface ProxyAuthConfig {
   readonly issuer: string;
+  readonly extraIssuers?: readonly string[];
   readonly audience: string;
   readonly subject: string;
 }
@@ -29,8 +30,8 @@ interface SigningKey {
 
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
-export class OidcTokenVerifier implements ProxyTokenVerifier {
-  readonly #config: ProxyAuthConfig;
+class IssuerKeyCache {
+  readonly #issuer: string;
   readonly #fetch: FetchFn;
   readonly #now: () => number;
   #keys: Map<string, SigningKey> | null = null;
@@ -39,59 +40,13 @@ export class OidcTokenVerifier implements ProxyTokenVerifier {
   #kidReloadAt = Number.NEGATIVE_INFINITY;
   #loading: Promise<void> | null = null;
 
-  constructor(
-    config: ProxyAuthConfig,
-    options: { fetch?: FetchFn; now?: () => number } = {},
-  ) {
-    this.#config = config;
-    this.#fetch = options.fetch ?? ((input, init) => fetch(input, init));
-    this.#now = options.now ?? Date.now;
+  constructor(issuer: string, fetch: FetchFn, now: () => number) {
+    this.#issuer = issuer;
+    this.#fetch = fetch;
+    this.#now = now;
   }
 
-  async verify(bearer: string | null): Promise<boolean> {
-    if (!bearer) return false;
-    const parts = bearer.split('.');
-    if (parts.length !== 3) return false;
-    const [head, body, signature] = parts as [string, string, string];
-    const header = parseJsonSegment(head);
-    const claims = parseJsonSegment(body);
-    const sig = decodeBase64Url(signature);
-    if (header === null || claims === null || sig === null) return false;
-    if (
-      (header.alg !== 'RS256' && header.alg !== 'ES384') ||
-      typeof header.kid !== 'string'
-    ) {
-      return false;
-    }
-
-    const entry = await this.#keyFor(header.kid);
-    if (entry === null || entry.alg !== header.alg) return false;
-
-    const signed = new TextEncoder().encode(`${head}.${body}`);
-    const alg = header.alg === 'ES384' ? ES384_VERIFY : RS256;
-    const verified = await crypto.subtle
-      .verify(alg, entry.key, sig, signed)
-      .catch(() => false);
-    if (!verified) return false;
-
-    const now = this.#now() / 1000;
-    const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-    if (claims.iss !== this.#config.issuer) return false;
-    if (!audiences.includes(this.#config.audience)) return false;
-    if (claims.sub !== this.#config.subject) return false;
-    if (typeof claims.exp !== 'number' || claims.exp <= now - SKEW_SECONDS) {
-      return false;
-    }
-    if (
-      claims.nbf !== undefined &&
-      (typeof claims.nbf !== 'number' || claims.nbf > now + SKEW_SECONDS)
-    ) {
-      return false;
-    }
-    return true;
-  }
-
-  async #keyFor(kid: string): Promise<SigningKey | null> {
+  async keyFor(kid: string): Promise<SigningKey | null> {
     let keys = await this.#current();
     if (keys === null) return null;
     if (!keys.has(kid) && this.#now() - this.#kidReloadAt >= KID_RELOAD_MS) {
@@ -139,7 +94,7 @@ export class OidcTokenVerifier implements ProxyTokenVerifier {
   }
 
   async #read(): Promise<Map<string, SigningKey>> {
-    const issuer = this.#config.issuer;
+    const issuer = this.#issuer;
     const discovery = await this.#json(
       `${issuer}/.well-known/openid-configuration`,
     );
@@ -205,6 +160,73 @@ export class OidcTokenVerifier implements ProxyTokenVerifier {
       throw new Error('OIDC response is not an object');
     }
     return parsed as Record<string, unknown>;
+  }
+}
+
+export class OidcTokenVerifier implements ProxyTokenVerifier {
+  readonly #config: ProxyAuthConfig;
+  readonly #issuers = new Map<string, IssuerKeyCache>();
+  readonly #now: () => number;
+
+  constructor(
+    config: ProxyAuthConfig,
+    options: { fetch?: FetchFn; now?: () => number } = {},
+  ) {
+    this.#config = config;
+    const fetchFn: FetchFn =
+      options.fetch ?? ((input, init) => fetch(input, init));
+    this.#now = options.now ?? Date.now;
+    for (const raw of [config.issuer, ...(config.extraIssuers ?? [])]) {
+      const issuer = raw.replace(/\/+$/, '');
+      if (!issuer || this.#issuers.has(issuer)) continue;
+      this.#issuers.set(issuer, new IssuerKeyCache(issuer, fetchFn, this.#now));
+    }
+  }
+
+  async verify(bearer: string | null): Promise<boolean> {
+    if (!bearer) return false;
+    const parts = bearer.split('.');
+    if (parts.length !== 3) return false;
+    const [head, body, signature] = parts as [string, string, string];
+    const header = parseJsonSegment(head);
+    const claims = parseJsonSegment(body);
+    const sig = decodeBase64Url(signature);
+    if (header === null || claims === null || sig === null) return false;
+    if (
+      (header.alg !== 'RS256' && header.alg !== 'ES384') ||
+      typeof header.kid !== 'string' ||
+      typeof claims.iss !== 'string'
+    ) {
+      return false;
+    }
+
+    const cache = this.#issuers.get(claims.iss);
+    if (cache === undefined) return false;
+
+    const entry = await cache.keyFor(header.kid);
+    if (entry === null || entry.alg !== header.alg) return false;
+
+    const signed = new TextEncoder().encode(`${head}.${body}`);
+    const alg = header.alg === 'ES384' ? ES384_VERIFY : RS256;
+    const verified = await crypto.subtle
+      .verify(alg, entry.key, sig, signed)
+      .catch(() => false);
+    if (!verified) return false;
+
+    const now = this.#now() / 1000;
+    const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    if (!audiences.includes(this.#config.audience)) return false;
+    if (claims.sub !== this.#config.subject) return false;
+    if (typeof claims.exp !== 'number' || claims.exp <= now - SKEW_SECONDS) {
+      return false;
+    }
+    if (
+      claims.nbf !== undefined &&
+      (typeof claims.nbf !== 'number' || claims.nbf > now + SKEW_SECONDS)
+    ) {
+      return false;
+    }
+    return true;
   }
 }
 

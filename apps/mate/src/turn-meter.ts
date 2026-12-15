@@ -62,6 +62,7 @@ export interface TurnMeterSummary {
   readonly memoryPeakBytes: Quantiles;
   readonly ioWriteBytes: Quantiles;
   readonly netRxBytes: Quantiles;
+  readonly netTxBytes: Quantiles;
   readonly cacheHitRatio: number | null;
   readonly sources: Readonly<Record<string, number>>;
   readonly shapes: Readonly<Record<string, number>>;
@@ -134,6 +135,7 @@ export function summarize(
     memoryPeakBytes: quantiles(usage.map((u) => u?.memoryPeakBytes ?? null)),
     ioWriteBytes: quantiles(usage.map((u) => u?.ioWriteBytes ?? null)),
     netRxBytes: quantiles(usage.map((u) => u?.netRxBytes ?? null)),
+    netTxBytes: quantiles(usage.map((u) => u?.netTxBytes ?? null)),
     cacheHitRatio: prompt > 0 ? cached / prompt : null,
     sources: tally(records.map((r) => r.source)),
     shapes: tally(records.map((r) => r.meter?.shape ?? null)),

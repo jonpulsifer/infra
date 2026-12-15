@@ -10,7 +10,7 @@ Crew is a coding and operations assistant in the kthx console, Discord and Slack
 
 | Channel | Address | Who can reach it |
 | --- | --- | --- |
-| Web (primary) | `https://kthx.<tailnet>.ts.net` and `https://kthx.lolwtf.ca` | People registered in `clusters/offsite/apps/mate/people.sops.yaml`, and the enrolled operator on `kthx.lolwtf.ca` |
+| Web (primary) | `https://kthx.<tailnet>.ts.net`, `https://kthx-folly.<tailnet>.ts.net` and `https://kthx.lolwtf.ca` | People registered in `clusters/offsite/apps/mate/people.sops.yaml`, and the enrolled operator on `kthx.lolwtf.ca` |
 | Discord | `#general` in the `homelab` server | The user in `MATE_ALLOWED_USER_IDS` |
 | Slack | `#general` and `#chatops` in the Folly Mountain Laboratories workspace | The user in `MATE_SLACK_ALLOWED_USER_IDS` |
 
@@ -34,7 +34,7 @@ Open a session and pick a terminal block, choose **New session**, or enter a com
 
 In a private operator web chat, `/rex <command>` lets Crew submit that exact line once to a new shell on the default host. Use `/rex @<host> <command>` (such as `@tallboy` or `@spore`) for another configured Rex target. Check **Terminal** for the result. Crew receives no terminal output. The command remains in chat history, so keep secrets out of it.
 
-`nix/images/wsl.nix` runs Rex with embedded Tailscale and admits the two console origins, while NixOS fleet hosts run `rex-login-server` (`nix/system/rex.nix`) over Tailscale Serve on port 7297 for direct owner access (`jawn`) and `tailnet://:7298` for tagged cluster proxies. `terraform/network/tailscale/main.tf` checks the owner and address of `rex` and `tallboy-rex`, and `terraform/network/tailscale/policy/rex.tf` scopes `tag:rex-client` to `rex:443` and `tag:rex:7298` while scoping `tag:crew-rex` to `tag:rex:7298`. `clusters/offsite/networking/tailscale-connectors/rex.yaml` restricts the `rex` and `tallboy-rex` egress services and the `rex-fleet` `ProxyGroup` to Mate, and restricts the `crew-rex` `ProxyGroup` to `mate-sandbox` pods. `apps/mate/src/web-rex.ts` dials `wss://` with TLS host verification for `rex` and `tallboy-rex` and `ws://` over port 7298 for fleet `ProxyGroup` services. Both paths use `packages/rex-client/`.
+`nix/images/wsl.nix` runs Rex with embedded Tailscale and admits the console origins, while NixOS fleet hosts run `rex-login-server` (`nix/system/rex.nix`) over Tailscale Serve on port 7297 for direct owner access (`jawn`) and `tailnet://:7298` for tagged cluster proxies. `terraform/network/tailscale/main.tf` checks the owner and address of `rex` and `tallboy-rex`, and `terraform/network/tailscale/policy/rex.tf` scopes `tag:rex-client` to `rex:443` and `tag:rex:7298` while scoping `tag:crew-rex` to `tag:rex:7298`. Both clusters run local Tailscale egress proxies (`clusters/offsite/networking/tailscale-connectors/rex.yaml` for offsite Mate and sandboxes, and `clusters/folly/networking/tailscale-connectors/rex.yaml` for folly `kthx-proxy`). On folly, `kthx-proxy` terminates `/api/mate/rex*` WebSockets directly against the local Tailscale proxies and serves an offline fallback terminal at `/rex` using its mounted `people.json` copy when offsite is unreachable. `apps/mate/src/web-rex.ts` dials `wss://` with TLS host verification for `rex` and `tallboy-rex` and `ws://` over port 7298 for fleet `ProxyGroup` services. Both paths use `packages/rex-client/`.
 
 ## Schedule a session
 
@@ -170,7 +170,7 @@ Use this only for trusted local previews. The worker keeps its container restric
 
 ## How it works
 
-Crew is one Bun process, and its ingress admits only the node it runs on and Alertmanager. It runs the agent loop on pi, a TypeScript agent library, against the model in `MATE_MODEL` on the owner's ChatGPT subscription. When ChatGPT cannot answer, the OpenCode Go model in `MATE_FALLBACK_MODEL` answers, and Crew holds its key.
+Crew is one Bun process, and its ingress admits only the node it runs on and Alertmanager. Running with `MATE_ROLE=edge` starts a stateless local `/talk/device` ElevenLabs Realtime bridge without Discord, Slack or database dependencies. It runs the agent loop on pi, a TypeScript agent library, against the model in `MATE_MODEL` on the owner's ChatGPT subscription. When ChatGPT cannot answer, the OpenCode Go model in `MATE_FALLBACK_MODEL` answers, and Crew holds its key.
 
 It keeps each thread's session in the Postgres database `mate-db`, the [session store](mate/how-it-works.md#session-store), with a nightly dump. The first tool call of a turn leases the thread's `Sandbox`, which the agent-sandbox controller runs on [hotrod](../hosts/hotrod.md), the sandbox node, and writes the short-lived GitHub and cluster tokens and the `rowbutt` SSH key that its profile grants into it.
 
@@ -178,7 +178,7 @@ A turn that only talks creates no sandbox. If Crew restarts mid-turn, it resumes
 
 ## Evals
 
-Each recorded step in the session store names the model that answered it, so `bun run evals` in `apps/mate` reads what the turns show about each model: steps, tool calls, failed tools, errors, the median time to a step and the cost. With `--model` it replays the recorded tool decisions against a candidate model, with the recorded context in front of it, and scores whether the candidate picked the same tool and the same action; it measures agreement with the recorded model one step at a time, not correctness.
+Each recorded step in the session store names the model that answered it, so `bun run evals` in `apps/mate` reads what the turns show about each model: steps, tool calls, failed tools, errors, the median time to a step and the cost. `bun run bench` in `apps/mate` prints turn duration, resource usage, and both received and sent sandbox network bytes (`netRxBytes` and `netTxBytes`) from `mate-db`. With `--model` it replays the recorded tool decisions against a candidate model, with the recorded context in front of it, and scores whether the candidate picked the same tool and the same action; it measures agreement with the recorded model one step at a time, not correctness.
 
 It reads `mate-db` alone and never Crew's ChatGPT sign-in. [Evaluate the Crew models](../runbooks/evaluate-the-rowbutt-models.md) has the steps, and `apps/mate/src/evals.ts` owns the scoring.
 

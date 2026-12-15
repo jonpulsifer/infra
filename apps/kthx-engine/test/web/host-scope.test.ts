@@ -79,6 +79,7 @@ function table(db: Database) {
 function mount(db: Database) {
   return scopeToHost(table(db), {
     controlPlane: CONTROL_PLANE,
+    tailnet: ['kthx-a.tail.example.test', 'kthx-b.tail.example.test'],
     public: PUBLIC_NAME,
     inCluster: IN_CLUSTER,
   });
@@ -172,6 +173,20 @@ describe('the control plane answers on its own name', () => {
   test('whatever the case, and with a port', async () => {
     const client = await send(`${CONTROL_PLANE.toUpperCase()}:443`, '/');
     expect(await client.text()).toBe(CLIENT_DOCUMENT);
+  });
+
+  test('every declared tailnet hostname answers', async () => {
+    for (const host of [
+      'kthx-a.tail.example.test',
+      'kthx-b.tail.example.test',
+    ]) {
+      const client = await send(host, '/');
+      expect(await client.text()).toBe(CLIENT_DOCUMENT);
+    }
+    await expectStatusPage(
+      await send('kthx-c.tail.example.test', '/'),
+      'unknown tailnet host',
+    );
   });
 });
 

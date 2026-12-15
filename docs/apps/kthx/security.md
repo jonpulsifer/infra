@@ -40,11 +40,11 @@ The engine deletes only namespaces labelled `app.kubernetes.io/managed-by: spind
 
 ## Household console
 
-`kthx-proxy --mode=console` fronts both `kthx.<tailnet>` and `kthx.lolwtf.ca`. The Tailscale Ingress supplies the login, and the proxy looks up the person in Crew's registry. Admins manage the platform, and members use Crew and their quick sites within their grants.
+`kthx-proxy --mode=console` fronts `kthx.<tailnet>`, `kthx-folly.<tailnet>` and `kthx.lolwtf.ca`. The Tailscale Ingress supplies the login, and the proxy looks up the person in Crew's registry (falling back to a mounted `people.json` copy on folly). Admins manage the platform, and members use Crew and their quick sites within their grants.
 
 `KTHX_ENGINE_OWNER_LOGIN` binds the engine's operator account to a household admin login. The account keeps its ID, passkeys and agent tokens. On `kthx.lolwtf.ca`, a fallback passkey opens a browser session for the same login. The proxy checks that login against Crew's registry before it forwards Crew or quick-site requests.
 
-The proxy strips client identity headers and supplies its own identity and projected ServiceAccount token to each upstream. The engine, Crew and kthx verify the token issuer, audience and subject. Crew uses its own token with audience `kthx` for site tools.
+The proxy strips client identity headers and supplies its own identity and projected ServiceAccount token to each upstream. The engine, Crew and kthx verify the token issuer (`https://oidc.lolwtf.ca/offsite` and `https://oidc.lolwtf.ca/folly`), audience and subject. Crew uses its own token with audience `kthx` for site tools.
 
 ## Quick-site trust
 

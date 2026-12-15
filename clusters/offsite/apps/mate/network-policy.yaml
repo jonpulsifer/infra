@@ -52,6 +52,12 @@ spec:
         - ports:
             - port: "8081"
               protocol: TCP
+    - fromCIDR:
+        - ${CILIUM_NATIVE_ROUTING_CIDR}
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
   egress:
     - toEndpoints:
         - matchLabels:

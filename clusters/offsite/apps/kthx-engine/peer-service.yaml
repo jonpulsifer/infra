@@ -1,0 +1,22 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kthx-engine-peer
+  namespace: kthx-engine
+  labels:
+    app.kubernetes.io/name: kthx-engine
+    app.kubernetes.io/part-of: kthx-engine
+  annotations:
+    io.cilium/lb-ipam-ips: ${KTHX_ENGINE_PEER_VIP}
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  selector:
+    app.kubernetes.io/name: kthx-engine
+    app.kubernetes.io/component: web
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+      protocol: TCP

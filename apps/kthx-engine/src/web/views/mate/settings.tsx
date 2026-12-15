@@ -2461,6 +2461,15 @@ function TurnMeterCard({
         ['Peak memory', meter.memoryPeakBytes, fmtBytes],
         ['IO written', meter.ioWriteBytes, fmtBytes],
         ['Network received', meter.netRxBytes, fmtBytes],
+        ...(meter.netTxBytes
+          ? [
+              ['Network sent', meter.netTxBytes, fmtBytes] as [
+                string,
+                Quantiles,
+                (n: number | null) => string,
+              ],
+            ]
+          : []),
       ]
     : [];
   return (

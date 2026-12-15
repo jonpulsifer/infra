@@ -7,5 +7,10 @@ data:
   TIMEZONE: America/Halifax
   CERT_CLUSTER_ISSUER: letsencrypt-production
   KTHX_ENGINE_DOMAIN: lolwtf.dev
+  REX_FQDN: rex.pirate-musical.ts.net
+  TAILNET_DOMAIN: pirate-musical.ts.net
+  KTHX_ENGINE_PEER_VIP: 10.89.0.120
+  MATE_PEER_VIP: 10.89.0.121
+  KTHX_PEER_VIP: 10.89.0.122
   KUBELET_ROOT: /var/lib/kubernetes
   NODE_DATA_ROOT: /mnt/disks

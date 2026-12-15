@@ -97,6 +97,10 @@ spec:
             {{- with .Values.engine.issuer }}
             - name: KTHX_ENGINE_ISSUER
               value: {{ . | quote }}
+            {{- with $.Values.engine.extraIssuers }}
+            - name: KTHX_ENGINE_EXTRA_ISSUERS
+              value: {{ join "," . | quote }}
+            {{- end }}
             - name: KTHX_ENGINE_AUDIENCE
               value: {{ required "engine.audience is required with engine.issuer" $.Values.engine.audience | quote }}
             - name: KTHX_ENGINE_SUBJECT

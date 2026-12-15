@@ -1,0 +1,21 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: kthx-peer
+  namespace: kthx
+  labels:
+    app.kubernetes.io/name: kthx
+    app.kubernetes.io/part-of: kthx
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: kthx
+      app.kubernetes.io/instance: kthx
+  ingress:
+    - fromCIDR:
+        - ${CILIUM_NATIVE_ROUTING_CIDR}
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP

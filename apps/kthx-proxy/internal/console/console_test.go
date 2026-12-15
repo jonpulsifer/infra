@@ -620,3 +620,182 @@ func TestControlHostRejectsMissingNullOrAgentSessions(t *testing.T) {
 		t.Fatal("mate upstream should not be called for unauthenticated control host requests")
 	}
 }
+
+func TestKthxPassthroughPathsRouteToKthxAndStripTailnetLogin(t *testing.T) {
+	var kthxCalls []struct {
+		path  string
+		host  string
+		login string
+		auth  string
+	}
+	var enginePaths []string
+
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		enginePaths = append(enginePaths, r.URL.Path)
+		_, _ = w.Write([]byte("engine-ok"))
+	}))
+	defer engine.Close()
+
+	kthx := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		kthxCalls = append(kthxCalls, struct {
+			path  string
+			host  string
+			login string
+			auth  string
+		}{
+			path:  r.URL.Path,
+			host:  r.Host,
+			login: r.Header.Get("Tailscale-User-Login"),
+			auth:  r.Header.Get("Authorization"),
+		})
+		_, _ = w.Write([]byte("kthx-ok"))
+	}))
+	defer kthx.Close()
+
+	proxy := httptest.NewServer(newTestHandler(t, engine, engine, kthx))
+	defer proxy.Close()
+
+	req1, _ := http.NewRequest(http.MethodGet, proxy.URL+"/api/cli/sites", nil)
+	req1.Host = "kthx.lolwtf.ca"
+	req1.Header.Set("Authorization", "Bearer kthx_st_test")
+	req1.Header.Set("Tailscale-User-Login", "spoof@example.test")
+	resp1, err := http.DefaultClient.Do(req1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp1.Body.Close()
+
+	req2, _ := http.NewRequest(http.MethodGet, proxy.URL+"/sdk.js", nil)
+	req2.Host = "kthx.tailnet.test"
+	req2.Header.Set("Tailscale-User-Login", "alice@example.test")
+	resp2, err := http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp2.Body.Close()
+
+	req3, _ := http.NewRequest(http.MethodGet, proxy.URL+"/api/commands/listApps", nil)
+	req3.Host = "kthx.lolwtf.ca"
+	resp3, err := http.DefaultClient.Do(req3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp3.Body.Close()
+
+	if len(kthxCalls) != 2 {
+		t.Fatalf("kthxCalls=%d, want 2: %+v", len(kthxCalls), kthxCalls)
+	}
+	if kthxCalls[0].path != "/api/cli/sites" || kthxCalls[0].host != "kthx.lolwtf.ca" || kthxCalls[0].login != "" || kthxCalls[0].auth != "Bearer kthx_st_test" {
+		t.Fatalf("unexpected first kthx call: %+v", kthxCalls[0])
+	}
+	if kthxCalls[1].path != "/sdk.js" || kthxCalls[1].host != "kthx.lolwtf.ca" || kthxCalls[1].login != "" {
+		t.Fatalf("unexpected second kthx call: %+v", kthxCalls[1])
+	}
+	if len(enginePaths) != 1 || enginePaths[0] != "/api/commands/listApps" {
+		t.Fatalf("unexpected enginePaths: %+v", enginePaths)
+	}
+}
+
+func TestDeviceVoiceRoutesToDedicatedUpstreamWhenConfigured(t *testing.T) {
+	mateCalled := false
+	var got struct {
+		path   string
+		query  string
+		host   string
+		cookie string
+		auth   string
+	}
+
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer engine.Close()
+
+	mate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mateCalled = true
+		_, _ = w.Write([]byte("mate"))
+	}))
+	defer mate.Close()
+
+	deviceVoice := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got.path = r.URL.Path
+		got.query = r.URL.RawQuery
+		got.host = r.Host
+		got.cookie = r.Header.Get("Cookie")
+		got.auth = r.Header.Get("Authorization")
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		conn, rw, err := hj.Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+		_ = rw.Flush()
+	}))
+	defer deviceVoice.Close()
+
+	dedicated := httptest.NewServer(NewHandler(Config{
+		TailnetHost:         "kthx-folly.tailnet.test",
+		ControlHost:         "kthx.lolwtf.ca",
+		TrustedProxies:      []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")},
+		EngineUpstream:      mustURL(t, engine.URL),
+		MateUpstream:        mustURL(t, mate.URL),
+		DeviceVoiceUpstream: mustURL(t, deviceVoice.URL),
+		KthxUpstream:        mustURL(t, engine.URL),
+		People:              &stubPeople{reg: mustRegistry(t)},
+	}))
+	defer dedicated.Close()
+
+	u := mustURL(t, dedicated.URL)
+	conn, err := net.Dial("tcp", u.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	reqStr := "GET /talk/device?foo=bar HTTP/1.1\r\nHost: kthx.lolwtf.ca\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nCookie: secret=1\r\nAuthorization: Bearer tok\r\n\r\n"
+	if _, err := io.WriteString(conn, reqStr); err != nil {
+		t.Fatal(err)
+	}
+	br := bufio.NewReader(conn)
+	statusLine, err := br.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(statusLine, "101") {
+		t.Fatalf("status=%q, want 101", statusLine)
+	}
+	if mateCalled {
+		t.Fatal("mate upstream should not be called when DEVICE_VOICE_UPSTREAM is set")
+	}
+	if got.path != "/talk/device" || got.query != "" || got.host != "kthx.lolwtf.ca" || got.cookie != "" || got.auth != "Bearer tok" {
+		t.Fatalf("unexpected deviceVoice req: %+v", got)
+	}
+
+	fallbackCalled := false
+	fallbackMate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fallbackCalled = r.URL.Path == "/talk/device"
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer fallbackMate.Close()
+
+	fallback := httptest.NewServer(newTestHandler(t, engine, fallbackMate, engine))
+	defer fallback.Close()
+
+	reqFB, _ := http.NewRequest(http.MethodGet, fallback.URL+"/talk/device", nil)
+	reqFB.Host = "kthx.lolwtf.ca"
+	reqFB.Header.Set("Connection", "Upgrade")
+	reqFB.Header.Set("Upgrade", "websocket")
+	respFB, err := http.DefaultClient.Do(reqFB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = respFB.Body.Close()
+	if !fallbackCalled {
+		t.Fatal("expected /talk/device to fall back to MateUpstream when DEVICE_VOICE_UPSTREAM is unset")
+	}
+}

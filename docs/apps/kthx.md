@@ -20,12 +20,12 @@ kthx is the lab's hosting product. The owner and agents use it to put apps on th
 | Quick sites | `https://<name>.kthx.dev` | Public and unlisted sites accept internet visitors. Household sites require a household session. |
 | Public site showcase, read-only directory, SDK, agent reference and CLI | `https://kthx.dev` | Anyone |
 | Console | `https://kthx.lolwtf.ca` | Fallback for the owner on the lab or offsite LAN. This address needs a passkey. |
-| Household console, Crew and quick sites | [`https://kthx.<tailnet>`](../hosts/index.md#reach-a-host) | Members of the household registry |
+| Household console, Crew and quick sites | [`https://kthx.<tailnet>`](../hosts/index.md#reach-a-host) and `https://kthx-folly.<tailnet>` | Members of the household registry |
 | MCP endpoint for built apps | `https://kthx-engine.lolwtf.dev/mcp` | The internet, with an agent token |
 
 ## How it works
 
-`apps/kthx-proxy/` runs in two modes. The console proxy routes household traffic to the engine, Crew and quick sites. The edge proxy reads site files from Google Cloud Storage and forwards site API calls to kthx. The kthx engine in the `kthx-engine` namespace builds and deploys built apps. The engine is a `web` process for the console, API and MCP, a `reconciler` that builds and deploys, and their CloudNativePG database.
+`apps/kthx-proxy/` runs in two modes. The console proxy routes household traffic to the engine, Crew and quick sites from both offsite (`clusters/offsite/apps/kthx-engine/proxy.yaml`) and folly (`clusters/folly/apps/kthx-proxy/deployment.yaml`), where it also terminates Rex Server WebSocket connections locally. The edge proxy reads site files from Google Cloud Storage and forwards site API calls to kthx. The kthx engine in the `kthx-engine` namespace builds and deploys built apps. The engine is a `web` process for the console, API and MCP, a `reconciler` that builds and deploys, and their CloudNativePG database.
 
 Quick sites and the engine share the Cloudflare tunnel named `kthx-engine`, called the kthx Apps tunnel, and the `kthx-apps` Gateway on offsite. They also share the archive reader in `packages/archive/` and the bluenose GCP project, and each has its own database and bucket.
 

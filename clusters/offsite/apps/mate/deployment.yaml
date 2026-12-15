@@ -155,6 +155,8 @@ spec:
               value: ${CILIUM_POD_CIDR}
             - name: MATE_PROXY_ISSUER
               value: https://oidc.lolwtf.ca/offsite
+            - name: MATE_PROXY_EXTRA_ISSUERS
+              value: https://oidc.lolwtf.ca/folly
             - name: MATE_PROXY_AUDIENCE
               value: mate
             - name: MATE_PROXY_SUBJECT

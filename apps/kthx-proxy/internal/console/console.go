@@ -27,15 +27,17 @@ type Config struct {
 	TailnetHost    string
 	ControlHost    string
 	TrustedProxies []netip.Prefix
-	EngineUpstream *url.URL
-	MateUpstream   *url.URL
-	KthxUpstream   *url.URL
+	EngineUpstream      *url.URL
+	MateUpstream        *url.URL
+	DeviceVoiceUpstream *url.URL
+	KthxUpstream        *url.URL
 	People         PeopleLookup
 	EngineToken    tokens.Source
 	MateToken      tokens.Source
 	KthxToken      tokens.Source
 	SessionClient  *http.Client
 	Logger         *slog.Logger
+	Rex            RexConfig
 }
 
 type caller struct {
@@ -59,15 +61,20 @@ var strippedInboundHeaders = []string{
 }
 
 type Handler struct {
-	cfg           Config
-	engineProxy   *httputil.ReverseProxy
-	mateProxy     *httputil.ReverseProxy
-	kthxProxy     *httputil.ReverseProxy
-	cliProxy      *httputil.ReverseProxy
-	tailnetHost   string
-	controlHost   string
-	sessionClient *http.Client
-	logger        *slog.Logger
+	cfg                  Config
+	engineProxy          *httputil.ReverseProxy
+	mateProxy            *httputil.ReverseProxy
+	deviceVoiceProxy     *httputil.ReverseProxy
+	kthxProxy            *httputil.ReverseProxy
+	kthxPassthroughProxy *httputil.ReverseProxy
+	cliProxy             *httputil.ReverseProxy
+	tailnetHost          string
+	controlHost          string
+	sessionClient        *http.Client
+	logger               *slog.Logger
+	rexList              []RexTarget
+	rexTargets           map[string]RexTarget
+	rexOwners            map[string]struct{}
 }
 
 func NewHandler(cfg Config) *Handler {
@@ -92,9 +99,30 @@ func NewHandler(cfg Config) *Handler {
 	if cfg.MateUpstream != nil {
 		h.mateProxy = newProxy(cfg.MateUpstream, true, logger)
 	}
+	if cfg.DeviceVoiceUpstream != nil {
+		h.deviceVoiceProxy = newProxy(cfg.DeviceVoiceUpstream, true, logger)
+	} else {
+		h.deviceVoiceProxy = h.mateProxy
+	}
 	if cfg.KthxUpstream != nil {
 		h.kthxProxy = newProxy(cfg.KthxUpstream, false, logger)
+		h.kthxPassthroughProxy = newProxy(cfg.KthxUpstream, true, logger)
 		h.cliProxy = newProxy(cfg.KthxUpstream, false, logger)
+	}
+	rexList := ResolveRexTargets(cfg.Rex)
+	if len(rexList) > 0 {
+		h.rexList = rexList
+		h.rexTargets = make(map[string]RexTarget, len(rexList))
+		for _, target := range rexList {
+			h.rexTargets[target.ID] = target
+		}
+		h.rexOwners = make(map[string]struct{}, len(cfg.Rex.OwnerLogins))
+		for _, raw := range cfg.Rex.OwnerLogins {
+			login := strings.ToLower(strings.TrimSpace(raw))
+			if login != "" {
+				h.rexOwners[login] = struct{}{}
+			}
+		}
 	}
 	return h
 }
@@ -160,7 +188,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	requestPath := req.URL.Path
 	switch {
 	case requestPath == "/talk/device" && h.isControlHost(req.Host):
-		if h.mateProxy == nil {
+		if h.deviceVoiceProxy == nil {
 			writeJSONError(w, http.StatusServiceUnavailable, "mate upstream not configured")
 			return
 		}
@@ -171,7 +199,36 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		req.URL.RawPath = ""
 		req.URL.RawQuery = ""
 		req.Header.Del("Cookie")
-		h.mateProxy.ServeHTTP(w, req)
+		h.deviceVoiceProxy.ServeHTTP(w, req)
+		return
+
+	case h.hasLocalRex() && (requestPath == "/rex" || requestPath == "/api/mate/rex-local/targets"):
+		if resolved == nil && h.isControlHost(req.Host) {
+			c, status, msg := h.authenticateControlSession(req)
+			if msg != "" {
+				writeJSONError(w, status, msg)
+				return
+			}
+			resolved = c
+		}
+		if requestPath == "/rex" {
+			h.handleRexFallbackPage(w, resolved)
+		} else {
+			h.handleRexTargets(w, resolved)
+		}
+		return
+
+	case h.hasLocalRex() && isRexWSRequest(requestPath):
+		targetID, _ := parseRexTargetID(requestPath)
+		if resolved == nil && h.isControlHost(req.Host) {
+			c, status, msg := h.authenticateControlSession(req)
+			if msg != "" {
+				writeJSONError(w, status, msg)
+				return
+			}
+			resolved = c
+		}
+		h.handleRexWS(w, req, resolved, targetID)
 		return
 
 	case requestPath == "/talk" || requestPath == "/api/mate" || strings.HasPrefix(requestPath, "/api/mate/"):
@@ -255,9 +312,27 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.kthxProxy.ServeHTTP(w, req)
 		return
 
+	case isKthxPassthroughPath(requestPath):
+		if h.kthxPassthroughProxy == nil {
+			writeJSONError(w, http.StatusServiceUnavailable, "kthx upstream not configured")
+			return
+		}
+		req.Header.Del("Tailscale-User-Login")
+		if h.isTailnetHost(req.Host) && h.controlHost != "" {
+			req.Host = h.controlHost
+		}
+		h.kthxPassthroughProxy.ServeHTTP(w, req)
+		return
+
 	case requestPath == "/cli" || strings.HasPrefix(requestPath, "/cli/"):
 		if h.cliProxy == nil {
 			writeJSONError(w, http.StatusServiceUnavailable, "kthx upstream not configured")
+			return
+		}
+		req.Header.Del("Tailscale-User-Login")
+		if h.controlHost != "" && h.kthxPassthroughProxy != nil {
+			req.Host = h.controlHost
+			h.kthxPassthroughProxy.ServeHTTP(w, req)
 			return
 		}
 		h.cliProxy.ServeHTTP(w, req)
@@ -283,6 +358,24 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		h.engineProxy.ServeHTTP(w, req)
 	}
+}
+
+func isRexWSRequest(requestPath string) bool {
+	_, ok := parseRexTargetID(requestPath)
+	return ok
+}
+
+func isKthxPassthroughPath(requestPath string) bool {
+	return requestPath == "/sdk.js" ||
+		requestPath == "/skill.md" ||
+		requestPath == "/api/whoami" ||
+		requestPath == "/api/cli" ||
+		strings.HasPrefix(requestPath, "/api/cli/") ||
+		requestPath == "/api/sites" ||
+		strings.HasPrefix(requestPath, "/api/sites/") ||
+		strings.HasPrefix(requestPath, "/api/names/") ||
+		requestPath == "/api/engine" ||
+		strings.HasPrefix(requestPath, "/api/engine/")
 }
 
 func consoleOriginAllowed(r *http.Request) bool {

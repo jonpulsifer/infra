@@ -26,15 +26,16 @@ import { commandRoutes, pathFor } from '../../src/web/dispatch.ts';
 import { scopeToHost } from '../../src/web/host-scope.ts';
 import { handleUpload, UPLOAD_PATH } from '../../src/web/upload.ts';
 
-async function makeSigningFixture() {
+async function makeSigningFixture(
+  issuer = 'https://oidc.example.test/cluster-a',
+  kid = 'k1',
+) {
   const pair = await crypto.subtle.generateKey(
     { name: 'ECDSA', namedCurve: 'P-384' },
     true,
     ['sign', 'verify'],
   );
   const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
-  const kid = 'k1';
-  const issuer = 'https://oidc.example.test/offsite';
   const jwksUri = `${issuer}/jwks`;
 
   const fetchMock = async (url: string) => {
@@ -391,5 +392,111 @@ describe('proxy OIDC authentication and member role gating', () => {
     ).toMatchObject({
       kind: 'forbidden',
     });
+  });
+
+  test('verifies tokens from multiple OIDC proxy issuers with isolated keys', async () => {
+    const primary = await makeSigningFixture(
+      'https://oidc.example.test/primary',
+      'k-primary',
+    );
+    const secondary = await makeSigningFixture(
+      'https://oidc.example.test/secondary',
+      'k-secondary',
+    );
+    const now = 1_760_000_000_000;
+    const verifier = new OidcProxyVerifier(
+      {
+        issuer: [primary.issuer, `${secondary.issuer}/`],
+        audience: 'kthx-engine',
+        subject: 'system:serviceaccount:kthx-engine:kthx-proxy',
+      },
+      {
+        fetch: async (url) => {
+          const r1 = await primary.fetchMock(url);
+          if (r1.ok) return r1;
+          return secondary.fetchMock(url);
+        },
+        now: () => now,
+      },
+    );
+
+    const pToken = await primary.sign({
+      iss: primary.issuer,
+      aud: ['kthx-engine'],
+      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
+      exp: now / 1000 + 300,
+    });
+    const sToken = await secondary.sign({
+      iss: secondary.issuer,
+      aud: ['kthx-engine'],
+      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
+      exp: now / 1000 + 300,
+    });
+    const unknownIssuer = await primary.sign({
+      iss: 'https://oidc.example.test/unknown',
+      aud: ['kthx-engine'],
+      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
+      exp: now / 1000 + 300,
+    });
+    const crossSigned = await primary.sign({
+      iss: secondary.issuer,
+      aud: ['kthx-engine'],
+      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
+      exp: now / 1000 + 300,
+    });
+
+    expect(await verifier.verify(pToken)).toBe(true);
+    expect(await verifier.verify(sToken)).toBe(true);
+    expect(await verifier.verify(unknownIssuer)).toBe(false);
+    expect(await verifier.verify(crossSigned)).toBe(false);
+  });
+
+  test('scopeToHost answers on multiple tailnet hostnames', async () => {
+    const routes = scopeToHost(
+      {
+        '/': new Response('ok'),
+        '/*': () => new Response('no', { status: 404 }),
+      },
+      {
+        controlPlane: 'kthx.example.test',
+        tailnet: ['kthx.tail.example.test', 'kthx-edge.tail.example.test'],
+        public: null,
+        inCluster: [],
+      },
+    );
+    const root = routes['/'] as unknown as (
+      r: Request,
+      s: unknown,
+    ) => Promise<Response>;
+    expect(
+      (
+        await root(
+          new Request('https://kthx.tail.example.test/', {
+            headers: { host: 'kthx.tail.example.test' },
+          }),
+          null,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await root(
+          new Request('https://kthx-edge.tail.example.test/', {
+            headers: { host: 'kthx-edge.tail.example.test' },
+          }),
+          null,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await root(
+          new Request('https://other.tail.example.test/', {
+            headers: { host: 'other.tail.example.test' },
+          }),
+          null,
+        )
+      ).status,
+    ).toBe(404);
   });
 });

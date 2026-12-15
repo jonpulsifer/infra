@@ -21,6 +21,7 @@ resources:
   - turbo-cache.yaml
   - test-db.yaml
   - service.yaml
+  - peer-service.yaml
   - deployment.yaml
   - voice-deployment.yaml
   - tailnet-ingress.yaml

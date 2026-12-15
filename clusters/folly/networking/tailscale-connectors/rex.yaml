@@ -1,0 +1,165 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: rex
+  namespace: tailscale
+spec:
+  endpointSelector:
+    matchLabels:
+      tailscale.com/managed: "true"
+      tailscale.com/parent-resource-type: svc
+      tailscale.com/parent-resource-ns: tailscale
+    matchExpressions:
+      - key: tailscale.com/parent-resource
+        operator: In
+        values: [rex, tallboy-rex]
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kthx
+            app.kubernetes.io/name: kthx-proxy
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rex
+  namespace: tailscale
+  annotations:
+    tailscale.com/tailnet-fqdn: ${REX_FQDN}
+    tailscale.com/tags: tag:rex-client
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tallboy-rex
+  namespace: tailscale
+  annotations:
+    tailscale.com/tailnet-fqdn: tallboy-${REX_FQDN}
+    tailscale.com/tags: tag:tallboy-rex-client
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+---
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyGroup
+metadata:
+  name: rex-fleet
+  namespace: tailscale
+spec:
+  type: egress
+  replicas: 1
+  hostnamePrefix: folly-rex-fleet
+  tags:
+    - tag:rex-client
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: rex-fleet
+  namespace: tailscale
+spec:
+  endpointSelector:
+    matchLabels:
+      tailscale.com/managed: "true"
+      tailscale.com/parent-resource-type: proxygroup
+      tailscale.com/parent-resource: rex-fleet
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kthx
+            app.kubernetes.io/name: kthx-proxy
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rex-spore
+  namespace: tailscale
+  annotations:
+    tailscale.com/proxy-group: rex-fleet
+    tailscale.com/tailnet-fqdn: spore.${TAILNET_DOMAIN}
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: rex
+      port: 7298
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rex-capsule
+  namespace: tailscale
+  annotations:
+    tailscale.com/proxy-group: rex-fleet
+    tailscale.com/tailnet-fqdn: capsule.${TAILNET_DOMAIN}
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: rex
+      port: 7298
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rex-forge
+  namespace: tailscale
+  annotations:
+    tailscale.com/proxy-group: rex-fleet
+    tailscale.com/tailnet-fqdn: forge.${TAILNET_DOMAIN}
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: rex
+      port: 7298
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rex-homepi4
+  namespace: tailscale
+  annotations:
+    tailscale.com/proxy-group: rex-fleet
+    tailscale.com/tailnet-fqdn: homepi4.${TAILNET_DOMAIN}
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: rex
+      port: 7298
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rex-weatherpi4
+  namespace: tailscale
+  annotations:
+    tailscale.com/proxy-group: rex-fleet
+    tailscale.com/tailnet-fqdn: weatherpi4.${TAILNET_DOMAIN}
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: rex
+      port: 7298
+      protocol: TCP

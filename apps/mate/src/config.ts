@@ -22,6 +22,16 @@ export class ConfigError extends Error {
   override readonly name = 'ConfigError';
 }
 
+export type MateRole = 'primary' | 'edge';
+
+export interface EdgeConfig {
+  readonly port: number;
+  readonly webPort: number;
+  readonly voice: WebVoiceConfig;
+  readonly deviceVoiceTokenFile: string;
+  readonly weatherMcpUrl: string | null;
+}
+
 export interface Config {
   readonly token: string;
   readonly guildId: string;
@@ -387,6 +397,25 @@ function urlWithProtocols(
 
 function httpUrl(env: Env, key: string): string | null {
   return urlWithProtocols(env, key, ['http:', 'https:'], 'an http(s) URL');
+}
+
+function httpUrls(env: Env, key: string): string[] {
+  const raw = env[key]?.trim();
+  if (!raw) return [];
+  const out: string[] = [];
+  for (const part of raw.split(',')) {
+    const entry = part.trim();
+    if (!entry) continue;
+    let url: URL | null = null;
+    try {
+      url = new URL(entry);
+    } catch {}
+    if (!url || !['http:', 'https:'].includes(url.protocol)) {
+      throw new ConfigError(`${key} must hold http(s) URLs, got ${entry}`);
+    }
+    out.push(entry.replace(/\/+$/, ''));
+  }
+  return [...new Set(out)];
 }
 
 function postgresUrl(env: Env, key: string): string | null {
@@ -887,7 +916,17 @@ function leetify(env: Env): LeetifyConfig | null {
 const REX_FLEET_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 export function readWebConfig(env: Env): WebConfig {
-  const issuer = httpUrl(env, 'MATE_PROXY_ISSUER');
+  const primaryIssuers = httpUrls(env, 'MATE_PROXY_ISSUER');
+  const extraIssuersRaw = httpUrls(env, 'MATE_PROXY_EXTRA_ISSUERS');
+  if (primaryIssuers.length === 0 && extraIssuersRaw.length > 0) {
+    throw new ConfigError(
+      'MATE_PROXY_EXTRA_ISSUERS requires MATE_PROXY_ISSUER',
+    );
+  }
+  const [issuer, ...restPrimary] = primaryIssuers;
+  const extraIssuers = [
+    ...new Set([...restPrimary, ...extraIssuersRaw]),
+  ].filter((entry) => entry !== issuer);
   const rexHost = env.MATE_REX_HOST?.trim();
   if (rexHost && !/^rex\.[a-z0-9-]+\.ts\.net$/.test(rexHost))
     throw new ConfigError('MATE_REX_HOST must name the Rex tailnet device');
@@ -933,7 +972,8 @@ export function readWebConfig(env: Env): WebConfig {
     ...(issuer
       ? {
           proxyAuth: {
-            issuer: issuer.replace(/\/+$/, ''),
+            issuer,
+            ...(extraIssuers.length > 0 ? { extraIssuers } : {}),
             audience: text(env, 'MATE_PROXY_AUDIENCE', 'mate'),
             subject: text(
               env,
@@ -983,6 +1023,36 @@ function readGithubAllowedRepos(env: Env): readonly string[] {
         .filter(Boolean),
     ),
   ];
+}
+
+export function readMateRole(env: Env): MateRole {
+  const raw = (env.MATE_ROLE ?? 'primary').trim().toLowerCase();
+  if (raw === 'primary' || raw === 'edge') return raw;
+  throw new ConfigError(`MATE_ROLE must be primary or edge, got ${raw}`);
+}
+
+export function readEdgeConfig(env: Env): EdgeConfig {
+  refuseRenamed(env);
+  const voice = readVoiceConfig(env).web;
+  if (!voice) {
+    throw new ConfigError('MATE_ELEVENLABS_KEY_FILE is required in edge mode');
+  }
+  if (!voice.realtime) {
+    throw new ConfigError('MATE_VOICE_REALTIME_MODEL is required in edge mode');
+  }
+  const deviceVoiceTokenFile = env.MATE_DEVICE_VOICE_TOKEN_FILE?.trim() || '';
+  if (!deviceVoiceTokenFile) {
+    throw new ConfigError(
+      'MATE_DEVICE_VOICE_TOKEN_FILE is required in edge mode',
+    );
+  }
+  return {
+    port: integer(env, 'MATE_PORT', 8080),
+    webPort: integer(env, 'MATE_WEB_PORT', 8081),
+    voice,
+    deviceVoiceTokenFile,
+    weatherMcpUrl: httpUrl(env, 'MATE_WEATHER_MCP_URL'),
+  };
 }
 
 export function readConfig(env: Env): Config {

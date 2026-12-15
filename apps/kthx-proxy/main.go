@@ -51,6 +51,10 @@ func runConsole(logger *slog.Logger) {
 
 	engineURL := mustParseURL(logger, "ENGINE_UPSTREAM", envOr("ENGINE_UPSTREAM", "http://kthx-engine.kthx-engine.svc.cluster.local:3000"))
 	mateURL := mustParseURL(logger, "MATE_UPSTREAM", envOr("MATE_UPSTREAM", "http://mate.mate.svc.cluster.local:8081"))
+	var deviceVoiceURL *url.URL
+	if raw := strings.TrimSpace(os.Getenv("DEVICE_VOICE_UPSTREAM")); raw != "" {
+		deviceVoiceURL = mustParseURL(logger, "DEVICE_VOICE_UPSTREAM", raw)
+	}
 	kthxURL := mustParseURL(logger, "KTHX_UPSTREAM", envOr("KTHX_UPSTREAM", "http://kthx.kthx.svc.cluster.local:8080"))
 
 	engineTok := tokenSourceFromEnv("ENGINE_TOKEN_FILE")
@@ -71,17 +75,24 @@ func runConsole(logger *slog.Logger) {
 	}
 
 	handler := console.NewHandler(console.Config{
-		TailnetHost:    tailnetHost,
-		ControlHost:    controlHost,
-		TrustedProxies: trusted,
-		EngineUpstream: engineURL,
-		MateUpstream:   mateURL,
-		KthxUpstream:   kthxURL,
+		TailnetHost:         tailnetHost,
+		ControlHost:         controlHost,
+		TrustedProxies:      trusted,
+		EngineUpstream:      engineURL,
+		MateUpstream:        mateURL,
+		DeviceVoiceUpstream: deviceVoiceURL,
+		KthxUpstream:        kthxURL,
 		People:         peopleStore,
 		EngineToken:    engineTok,
 		MateToken:      mateTok,
 		KthxToken:      kthxTok,
 		Logger:         logger,
+		Rex: console.RexConfig{
+			RexHost:     strings.TrimSpace(os.Getenv("REX_HOST")),
+			TallboyHost: strings.TrimSpace(os.Getenv("REX_TALLBOY_HOST")),
+			FleetHosts:  splitCSV(os.Getenv("REX_FLEET_HOSTS")),
+			OwnerLogins: splitCSV(os.Getenv("REX_OWNER_LOGINS")),
+		},
 	})
 
 	srv := &http.Server{
@@ -192,4 +203,14 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func splitCSV(raw string) []string {
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }

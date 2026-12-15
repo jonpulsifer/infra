@@ -653,6 +653,7 @@ export type TurnMeterSummary = {
   memoryPeakBytes: Quantiles;
   ioWriteBytes: Quantiles;
   netRxBytes: Quantiles;
+  netTxBytes?: Quantiles;
   cacheHitRatio: number | null;
   sources: Record<string, number>;
   shapes: Record<string, number>;

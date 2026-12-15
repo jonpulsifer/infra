@@ -113,6 +113,7 @@ describe('the turn meter', () => {
     expect(summary.sources).toEqual({ fresh: 1, reused: 1 });
     expect(summary.shapes).toEqual({ 'runc/abc123abc123': 2 });
     expect(summary.cpuSeconds.p50).toBe(12);
+    expect(summary.netTxBytes.p50).toBe(2 ** 20);
   });
 
   test('records go to the instruments and the store, and a store fault only logs', async () => {
@@ -161,6 +162,8 @@ describe('the turn meter', () => {
     expect(table.split('\n')).toHaveLength(3);
     expect(table).toContain('80%');
     expect(table).toContain('400Mi');
+    expect(table).toContain('net tx');
+    expect(table).toContain('1Mi/1Mi/1Mi');
   });
 });
 

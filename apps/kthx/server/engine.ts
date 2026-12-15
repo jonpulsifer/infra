@@ -51,8 +51,8 @@ interface EngineKey {
   readonly key: CryptoKey;
 }
 
-export class EngineKeys {
-  readonly #engine: EngineConfig;
+class IssuerKeys {
+  readonly #issuer: string;
   readonly #fetch: Fetch;
   readonly #now: () => number;
   #keys: Map<string, EngineKey> | null = null;
@@ -62,84 +62,17 @@ export class EngineKeys {
   #loading: Promise<void> | null = null;
   #failed = false;
 
-  constructor(
-    engine: EngineConfig,
-    options: { fetch?: Fetch; now?: () => number } = {},
-  ) {
-    this.#engine = engine;
-    this.#fetch = options.fetch ?? ((input, init) => fetch(input, init));
-    this.#now = options.now ?? Date.now;
+  constructor(issuer: string, fetch: Fetch, now: () => number) {
+    this.#issuer = issuer;
+    this.#fetch = fetch;
+    this.#now = now;
   }
 
   warm(): void {
     void this.#load();
   }
 
-  async verify(
-    bearer: string | null,
-    allowedSubjects?: readonly string[],
-  ): Promise<Verdict> {
-    if (bearer === null) return refused('bearer');
-    const [head, body, signature, extra] = bearer.split('.');
-    if (
-      head === undefined ||
-      body === undefined ||
-      signature === undefined ||
-      extra !== undefined
-    ) {
-      return refused('shape');
-    }
-    const header = jsonOf(head);
-    const claims = jsonOf(body);
-    const sig = base64urlDecode(signature);
-    if (header === null || claims === null || sig === null) {
-      return refused('shape');
-    }
-    const seen = { kid: header.kid, iss: claims.iss, sub: claims.sub };
-    if (
-      (header.alg !== 'RS256' && header.alg !== 'ES384') ||
-      typeof header.kid !== 'string'
-    ) {
-      return refused('alg', seen);
-    }
-    const entry = await this.#keyFor(header.kid);
-    if (entry === 'unreachable') {
-      return {
-        ok: false,
-        code: 'ISSUER_UNREACHABLE',
-        check: 'issuer',
-        claims: seen,
-      };
-    }
-    if (entry === 'unknown') return refused('kid', seen);
-    if (entry.alg !== header.alg) return refused('alg', seen);
-    const signed = new TextEncoder().encode(`${head}.${body}`);
-    const algorithm = header.alg === 'ES384' ? ES384_VERIFY : RS256;
-    if (!(await crypto.subtle.verify(algorithm, entry.key, sig, signed))) {
-      return refused('signature', seen);
-    }
-    const now = this.#now() / 1000;
-    const { aud, exp, nbf } = claims;
-    const audiences = Array.isArray(aud) ? aud : [aud];
-    const subjects = allowedSubjects ?? [this.#engine.subject];
-    if (claims.iss !== this.#engine.issuer) return refused('iss', seen);
-    if (!audiences.includes(this.#engine.audience)) return refused('aud', seen);
-    if (typeof claims.sub !== 'string' || !subjects.includes(claims.sub)) {
-      return refused('sub', seen);
-    }
-    if (typeof exp !== 'number' || exp <= now - SKEW_SECONDS) {
-      return refused('exp', seen);
-    }
-    if (
-      nbf !== undefined &&
-      (typeof nbf !== 'number' || nbf > now + SKEW_SECONDS)
-    ) {
-      return refused('nbf', seen);
-    }
-    return { ok: true };
-  }
-
-  async #keyFor(kid: string): Promise<EngineKey | 'unknown' | 'unreachable'> {
+  async keyFor(kid: string): Promise<EngineKey | 'unknown' | 'unreachable'> {
     let keys = await this.#current();
     if (keys === null) return 'unreachable';
     if (!keys.has(kid) && this.#now() - this.#kidReloadAt >= KID_RELOAD_MS) {
@@ -192,7 +125,7 @@ export class EngineKeys {
   }
 
   async #read(): Promise<Map<string, EngineKey>> {
-    const issuer = this.#engine.issuer;
+    const issuer = this.#issuer;
     const discovery = await this.#json(
       `${issuer}/.well-known/openid-configuration`,
     );
@@ -260,6 +193,98 @@ export class EngineKeys {
       throw new Error(`${url} is not a JSON object`);
     }
     return parsed as Record<string, unknown>;
+  }
+}
+
+export class EngineKeys {
+  readonly #engine: EngineConfig;
+  readonly #issuers = new Map<string, IssuerKeys>();
+  readonly #now: () => number;
+
+  constructor(
+    engine: EngineConfig,
+    options: { fetch?: Fetch; now?: () => number } = {},
+  ) {
+    this.#engine = engine;
+    const fetchFn: Fetch =
+      options.fetch ?? ((input, init) => fetch(input, init));
+    this.#now = options.now ?? Date.now;
+    for (const raw of [engine.issuer, ...(engine.extraIssuers ?? [])]) {
+      const issuer = raw.replace(/\/+$/, '');
+      if (!issuer || this.#issuers.has(issuer)) continue;
+      this.#issuers.set(issuer, new IssuerKeys(issuer, fetchFn, this.#now));
+    }
+  }
+
+  warm(): void {
+    for (const cache of this.#issuers.values()) cache.warm();
+  }
+
+  async verify(
+    bearer: string | null,
+    allowedSubjects?: readonly string[],
+  ): Promise<Verdict> {
+    if (bearer === null) return refused('bearer');
+    const [head, body, signature, extra] = bearer.split('.');
+    if (
+      head === undefined ||
+      body === undefined ||
+      signature === undefined ||
+      extra !== undefined
+    ) {
+      return refused('shape');
+    }
+    const header = jsonOf(head);
+    const claims = jsonOf(body);
+    const sig = base64urlDecode(signature);
+    if (header === null || claims === null || sig === null) {
+      return refused('shape');
+    }
+    const seen = { kid: header.kid, iss: claims.iss, sub: claims.sub };
+    if (
+      (header.alg !== 'RS256' && header.alg !== 'ES384') ||
+      typeof header.kid !== 'string'
+    ) {
+      return refused('alg', seen);
+    }
+    if (typeof claims.iss !== 'string') return refused('iss', seen);
+    const cache = this.#issuers.get(claims.iss);
+    if (cache === undefined) return refused('iss', seen);
+
+    const entry = await cache.keyFor(header.kid);
+    if (entry === 'unreachable') {
+      return {
+        ok: false,
+        code: 'ISSUER_UNREACHABLE',
+        check: 'issuer',
+        claims: seen,
+      };
+    }
+    if (entry === 'unknown') return refused('kid', seen);
+    if (entry.alg !== header.alg) return refused('alg', seen);
+    const signed = new TextEncoder().encode(`${head}.${body}`);
+    const algorithm = header.alg === 'ES384' ? ES384_VERIFY : RS256;
+    if (!(await crypto.subtle.verify(algorithm, entry.key, sig, signed))) {
+      return refused('signature', seen);
+    }
+    const now = this.#now() / 1000;
+    const { aud, exp, nbf } = claims;
+    const audiences = Array.isArray(aud) ? aud : [aud];
+    const subjects = allowedSubjects ?? [this.#engine.subject];
+    if (!audiences.includes(this.#engine.audience)) return refused('aud', seen);
+    if (typeof claims.sub !== 'string' || !subjects.includes(claims.sub)) {
+      return refused('sub', seen);
+    }
+    if (typeof exp !== 'number' || exp <= now - SKEW_SECONDS) {
+      return refused('exp', seen);
+    }
+    if (
+      nbf !== undefined &&
+      (typeof nbf !== 'number' || nbf > now + SKEW_SECONDS)
+    ) {
+      return refused('nbf', seen);
+    }
+    return { ok: true };
   }
 }
 
