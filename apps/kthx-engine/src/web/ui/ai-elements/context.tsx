@@ -7,24 +7,28 @@ function contextPercent({ used, limit }: ContextUsage) {
 export function ContextRing(usage: ContextUsage) {
   const percent = contextPercent(usage);
   return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      className="size-4 -rotate-90"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="3"
-    >
-      <circle cx="10" cy="10" r="8" opacity=".2" />
-      <circle
-        cx="10"
-        cy="10"
-        r="8"
-        pathLength="100"
-        strokeDasharray={`${Math.min(100, percent)} 100`}
-        className={percent >= 90 ? 'text-destructive' : 'text-primary'}
-      />
-    </svg>
+    <span className="inline-flex shrink-0 items-center gap-1 tabular-nums">
+      <span className="sr-only">Context used: </span>
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 20 20"
+        className="size-3.5 shrink-0 -rotate-90"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="3"
+      >
+        <circle cx="10" cy="10" r="8" opacity=".2" />
+        <circle
+          cx="10"
+          cy="10"
+          r="8"
+          pathLength="100"
+          strokeDasharray={`${Math.min(100, percent)} 100`}
+          className={percent >= 90 ? 'text-destructive' : 'text-primary'}
+        />
+      </svg>
+      {percent}%
+    </span>
   );
 }
 

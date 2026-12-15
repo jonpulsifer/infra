@@ -1,5 +1,4 @@
 import {
-  Activity,
   Brain,
   Check,
   CircleAlert,
@@ -9,7 +8,7 @@ import {
   Server,
   Sparkles,
 } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Octopus } from '../../components/identity.tsx';
 import {
   Checkpoint,
@@ -107,7 +106,13 @@ function TurnPulse({ label }: { label: string }) {
   );
 }
 
-function TurnProgress({ status, text, steps, tools }: LiveTurn) {
+function TurnProgress({
+  status,
+  text,
+  steps,
+  tools,
+  hasActivity,
+}: LiveTurn & { hasActivity: boolean }) {
   if (status && !/^(working|thinking)(…|\.\.\.)?$/i.test(status)) {
     return tools.some((tool) => status === `${tool.title}…`) ? null : (
       <TurnPulse label={status} />
@@ -115,6 +120,12 @@ function TurnProgress({ status, text, steps, tools }: LiveTurn) {
   }
   if (tools.some((tool) => tool.state === 'in_progress')) return null;
   if (text) return <TurnPulse label="" />;
+  if (hasActivity)
+    return (
+      <span role="status" className="sr-only">
+        Working
+      </span>
+    );
   return (
     <TurnPulse
       label={
@@ -270,12 +281,14 @@ function ToolActivity({
 }
 
 function AgentActivity({
+  byline,
   sandboxFailed,
   entries,
   tools,
   live,
   onInspectSubagent,
 }: {
+  readonly byline: ReactNode;
   readonly sandboxFailed: boolean;
   readonly entries: ReturnType<typeof turnActivity>['entries'];
   readonly tools: readonly ToolCall[];
@@ -293,17 +306,23 @@ function AgentActivity({
   );
   const expand =
     needsAttention && !(sandboxFailed && counts.get('Failed') === tools.length);
+  const totals = [
+    counts.has('Done') && `${counts.get('Done')} done`,
+    counts.has('Running') && `${counts.get('Running')} running`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
-    <Trace>
-      <TraceCollapsible key={String(expand)} defaultOpen={expand}>
-        <TraceCollapsibleTrigger>
+    <TraceCollapsible key={String(expand)} defaultOpen={expand}>
+      <div className="@container/activity flex min-w-0 items-center justify-between gap-2">
+        <TraceCollapsibleTrigger
+          className="min-h-8"
+          aria-description={totals || undefined}
+        >
           <TraceLine
-            status={live ? 'running' : needsAttention ? 'error' : undefined}
-            className="flex-wrap"
+            status={needsAttention ? 'error' : live ? 'running' : undefined}
+            className="flex-wrap gap-x-1.5 gap-y-1 text-[13px]"
           >
-            <TraceIcon>
-              {counts.has('Running') ? <InkWave /> : <Activity />}
-            </TraceIcon>
             <TraceTitle
               aria-live="polite"
               className="line-clamp-2 whitespace-normal [overflow-wrap:anywhere]"
@@ -312,20 +331,11 @@ function AgentActivity({
             </TraceTitle>
             {(
               [
-                ['Done', 'done', 'success'],
-                ['Running', 'running', 'accent'],
                 ['Failed', 'failed', 'destructive'],
                 ['Interrupted — effects unknown', 'interrupted', 'destructive'],
                 ['Outcome unknown', 'unknown', 'warning'],
               ] as const
             ).map(([status, label, tone]) => {
-              if (
-                status === 'Done' &&
-                !counts.has('Running') &&
-                !needsAttention &&
-                tools.length > 1
-              )
-                return null;
               const count = counts.get(status);
               return count ? (
                 <Badge key={status} tone={tone}>
@@ -335,15 +345,17 @@ function AgentActivity({
             })}
           </TraceLine>
         </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent>
-          <ActivityDetails
-            entries={entries}
-            live={live}
-            onInspectSubagent={onInspectSubagent}
-          />
-        </TraceCollapsibleContent>
-      </TraceCollapsible>
-    </Trace>
+        {byline}
+      </div>
+      <TraceCollapsibleContent>
+        {totals && <p className="mb-2 text-xs tabular-nums">{totals}</p>}
+        <ActivityDetails
+          entries={entries}
+          live={live}
+          onInspectSubagent={onInspectSubagent}
+        />
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
   );
 }
 
@@ -524,6 +536,23 @@ function CopyTextAction({ text }: { readonly text: string }) {
   );
 }
 
+function ResponseToolbar({
+  text,
+  children,
+}: {
+  text: string;
+  children?: ReactNode;
+}) {
+  return (
+    <MessageToolbar className="flex-wrap gap-x-3 gap-y-1">
+      <MessageActions>
+        <CopyTextAction text={text} />
+      </MessageActions>
+      {children}
+    </MessageToolbar>
+  );
+}
+
 export function MessageImage({
   message,
   threadId,
@@ -592,6 +621,7 @@ function AssistantTurn({
   inspect,
   onRetry,
   turn,
+  copyInNotice = false,
   text = turn.text,
   artifacts,
   onOpenArtifact,
@@ -601,6 +631,7 @@ function AssistantTurn({
   readonly onRetry?: () => void;
   readonly worker?: Worker;
   readonly inspect: boolean;
+  readonly copyInNotice?: boolean;
   readonly text?: string;
   readonly artifacts?: readonly Artifact[];
   readonly onOpenArtifact?: (site: string) => void;
@@ -621,43 +652,58 @@ function AssistantTurn({
       !tool.id.startsWith('compression:'),
   );
   const { entries, models } = turnActivity(actions, steps, text);
-  return (
-    <AIMessage
-      from="assistant"
-      className={cn(
-        'relative max-w-3xl flex-col sm:pl-9',
-        live && !models.length && 'pl-9',
-      )}
-    >
-      {!models.length && (
-        <Octopus
-          className={cn(
-            'absolute left-0 top-0 size-6',
-            live ? 'ink-swim' : 'hidden sm:block',
-          )}
+  const sandboxStatus = sandbox && toolStatus(sandbox, live);
+  const hasActivity = entries.length > 0;
+  const inline = hasActivity && (!sandbox || sandboxStatus === 'Done');
+  const byline =
+    models.length || usage || compressions.length || sandbox ? (
+      <div
+        className={
+          inline
+            ? 'flex min-w-0 items-center gap-1'
+            : 'flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1'
+        }
+      >
+        <ModelByline
+          models={models}
+          live={live}
+          usage={usage}
+          compressions={compressions}
         />
-      )}
-      {compressions.map((call) => (
-        <Checkpoint key={call.id}>
-          <CheckpointIcon />
-          {call.title} · Earlier messages summarized
-        </Checkpoint>
-      ))}
-      {(models.length > 0 || sandbox || usage) && (
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <ModelByline models={models} live={live} usage={usage} />
-          {sandbox && (
-            <SandboxCheckpoint tool={sandbox} live={live} worker={worker} />
-          )}
+        {sandbox && (
+          <SandboxCheckpoint
+            tool={sandbox}
+            live={live}
+            worker={worker}
+            compact={inline}
+          />
+        )}
+      </div>
+    ) : null;
+  const header = hasActivity || !!byline;
+  return (
+    <AIMessage from="assistant" className="relative max-w-3xl flex-col sm:pl-9">
+      <Octopus
+        className={cn(
+          'absolute left-0 size-6',
+          header ? 'top-1' : 'top-0',
+          live && 'ink-swim',
+          !header && 'hidden sm:block',
+        )}
+      />
+      {header && (
+        <div className="flex min-w-0 flex-col items-start gap-1 pl-8 sm:pl-0">
+          {!inline && byline}
+          <AgentActivity
+            byline={inline && byline}
+            sandboxFailed={sandboxStatus === 'Failed'}
+            tools={actions}
+            entries={entries}
+            live={live}
+            onInspectSubagent={onInspectSubagent}
+          />
         </div>
       )}
-      <AgentActivity
-        sandboxFailed={!!sandbox && toolStatus(sandbox, live) === 'Failed'}
-        tools={actions}
-        entries={entries}
-        live={live}
-        onInspectSubagent={onInspectSubagent}
-      />
       {outcome === 'failed' ? (
         <Confirmation variant="destructive">
           <ConfirmationTitle>This turn failed</ConfirmationTitle>
@@ -686,14 +732,8 @@ function AssistantTurn({
           onOpenArtifact={onOpenArtifact}
         />
       )}
-      {live && <TurnProgress {...turn} />}
-      {text && !live ? (
-        <MessageToolbar>
-          <MessageActions>
-            <CopyTextAction text={text} />
-          </MessageActions>
-        </MessageToolbar>
-      ) : null}
+      {live && <TurnProgress {...turn} hasActivity={hasActivity} />}
+      {text && !live && !copyInNotice ? <ResponseToolbar text={text} /> : null}
       {inspect && (
         <details className="max-w-full text-xs text-muted-foreground">
           <summary className="cursor-pointer font-mono">
@@ -774,6 +814,16 @@ export function failureNotice(
     next?.role === 'notice' &&
     (next.text.startsWith('⚠️ the agent hit an error:') ||
       next.text.startsWith("⚠️ mate can't reach its memory"))
+  );
+}
+
+function sharesToolbar(reply?: Message, notice?: Message) {
+  return (
+    reply?.role === 'assistant' &&
+    !reply.imageName &&
+    !!reply.text &&
+    notice?.role === 'notice' &&
+    notice.text === '⏰ wake cancelled'
   );
 }
 
@@ -878,6 +928,20 @@ export function MessageList({
           );
         }
         if (message.role === 'notice') {
+          const previous = messages[index - 1];
+          if (previous && sharesToolbar(previous, message)) {
+            return (
+              <ConversationItem
+                key={message.id}
+                messageId={message.id}
+                className="-mt-4 sm:pl-9"
+              >
+                <ResponseToolbar text={previous.text}>
+                  <NoticeRow message={message} />
+                </ResponseToolbar>
+              </ConversationItem>
+            );
+          }
           return (
             <ConversationItem key={message.id} messageId={message.id}>
               <NoticeRow message={message} />
@@ -890,6 +954,7 @@ export function MessageList({
               worker={latestSandbox === message ? worker : undefined}
               inspect={inspect}
               turn={message}
+              copyInNotice={sharesToolbar(message, next)}
               text={
                 failureNotice(message, next)
                   ? [message.text, next?.text].filter(Boolean).join('\n\n')

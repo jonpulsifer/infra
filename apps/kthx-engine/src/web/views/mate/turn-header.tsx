@@ -5,6 +5,7 @@ import {
   ArrowRightLeft,
   ArrowUpRight,
   BellRing,
+  BookText,
   ChevronDown,
   CircleAlert,
   Gauge,
@@ -13,7 +14,6 @@ import {
   Server,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { Octopus } from '../../components/identity.tsx';
 import { Checkpoint } from '../../ui/ai-elements/checkpoint.tsx';
 import { ContextDetails, ContextRing } from '../../ui/ai-elements/context.tsx';
 import { Dot } from '../../ui/badge.tsx';
@@ -121,7 +121,7 @@ function TurnPopover({
         style={{ anchorName: anchor }}
         aria-description={description}
         className={cn(
-          'group/detail inline-flex min-w-0 items-center gap-1 rounded-full outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:text-foreground',
+          'inline-flex min-w-0 items-center gap-1 rounded-full outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:text-foreground',
           className,
         )}
         onPointerEnter={(event) => {
@@ -165,10 +165,22 @@ function TurnPopover({
 
 export function WakeCheckpoint({ text, at }: { text: string; at: string }) {
   const { summary, detail } = wakeCopy(text);
+  const cancelled = summary === 'Wake cancelled';
+  if (cancelled && !detail) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+        <AlarmClockOff aria-hidden="true" className="size-3.5" />
+        Follow-up cancelled
+        <Timestamp
+          at={at}
+          className="tabular-nums before:mr-1.5 before:content-['·']"
+        />
+      </span>
+    );
+  }
   const started =
     summary.startsWith('Follow-up started') ||
     summary === 'Scheduled follow-up started';
-  const cancelled = summary === 'Wake cancelled';
   const Icon = cancelled ? AlarmClockOff : started ? BellRing : Hourglass;
   const icon = (
     <Icon
@@ -182,10 +194,7 @@ export function WakeCheckpoint({ text, at }: { text: string; at: string }) {
       <span className="min-w-0 text-left font-medium [overflow-wrap:anywhere]">
         {summary}
       </span>
-      <Timestamp
-        at={at}
-        className="shrink-0 rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px]"
-      />
+      <Timestamp at={at} className="shrink-0 tabular-nums" />
     </>
   );
   return (
@@ -286,48 +295,48 @@ export function ModelByline({
   models,
   live,
   usage,
+  compressions,
 }: {
   models: readonly string[];
   live: boolean;
   usage?: ToolCall['context'];
+  compressions: readonly ToolCall[];
 }) {
   const current = models.at(-1);
-  if (!current && !usage) return null;
+  if (!current && !usage && !compressions.length) return null;
   const switches = models.length - 1;
   return (
     <TurnPopover
       title={current ? 'Model details' : 'Context details'}
       icon={<Gauge aria-hidden="true" className="size-3.5" />}
       description={current ? models.join(' → ') : undefined}
-      className={cn(
-        'max-w-full gap-2 py-1 pl-2 text-xs text-muted-foreground hover:bg-primary/10 aria-expanded:bg-primary/10',
-        current && 'sm:-ml-9',
-      )}
+      className="min-h-8 max-w-full gap-1.5 pl-2 text-xs text-muted-foreground hover:bg-secondary aria-expanded:bg-secondary"
       trigger={
         <>
-          {current ? (
-            <>
-              <Octopus
-                className={
-                  'size-6 motion-safe:transition-transform motion-safe:group-hover/detail:-rotate-12 motion-safe:group-aria-expanded/detail:-rotate-12'
-                }
-              />
-              <span
-                key={current}
-                className={cn(
-                  'max-w-48 truncate font-mono',
-                  live && 'text-primary motion-safe:animate-rise',
-                )}
-              >
-                {modelName(current)}
-              </span>
-            </>
-          ) : (
-            <span className="sr-only">Context details</span>
+          {current && (
+            <span
+              key={current}
+              className={cn(
+                'max-w-40 truncate font-mono',
+                (usage || compressions.length > 0) &&
+                  '@max-sm/activity:sr-only',
+              )}
+            >
+              {modelName(current)}
+            </span>
           )}
           {usage && <ContextRing {...usage} />}
+          {compressions.length > 0 && (
+            <>
+              {!usage && (
+                <BookText aria-hidden="true" className="size-4 shrink-0" />
+              )}
+              <span className="sr-only">Earlier messages summarized</span>
+            </>
+          )}
+          {!current && <span className="sr-only">Context details</span>}
           {switches > 0 && (
-            <span className="inline-flex items-center gap-1 text-primary">
+            <span className="inline-flex shrink-0 items-center gap-1 text-primary @max-sm/activity:sr-only">
               <ArrowRightLeft aria-hidden="true" className="size-3" />
               {switches}
               <span className="sr-only">
@@ -370,6 +379,21 @@ export function ModelByline({
       {usage && (
         <div className={current ? 'mt-2 border-t pt-2' : undefined}>
           <ContextDetails {...usage} />
+        </div>
+      )}
+      {compressions.length > 0 && (
+        <div
+          className={cn(
+            'max-w-64 text-xs',
+            (current || usage) && 'mt-2 border-t pt-2',
+          )}
+        >
+          <p className="font-medium">Earlier messages summarized</p>
+          <ul className="mt-1 space-y-1 text-muted-foreground">
+            {compressions.map((call) => (
+              <li key={call.id}>{call.title}</li>
+            ))}
+          </ul>
         </div>
       )}
     </TurnPopover>
@@ -417,10 +441,12 @@ function SandboxStack({ ready, live }: { ready: boolean; live: boolean }) {
 }
 
 export function SandboxCheckpoint({
+  compact = false,
   tool,
   live = false,
   worker,
 }: {
+  compact?: boolean;
   tool?: ToolCall;
   live?: boolean;
   worker?: Worker;
@@ -450,6 +476,7 @@ export function SandboxCheckpoint({
       className={cn(
         'inline-flex min-w-0 items-center gap-2 py-0.5 pl-2 font-medium [overflow-wrap:anywhere]',
         !details && !failed && 'pr-2',
+        compact && 'min-h-8 pl-1.5',
       )}
     >
       {running || ready ? (
@@ -459,16 +486,22 @@ export function SandboxCheckpoint({
       )}
       <span
         key={label}
-        className={live ? 'motion-safe:animate-rise' : undefined}
+        className={cn(compact && 'sr-only', live && 'motion-safe:animate-rise')}
       >
         {label}
       </span>
     </span>
   );
   return (
-    <section aria-label="Infrastructure" className="min-w-0 flex-1 basis-64">
+    <section
+      aria-label="Infrastructure"
+      className={compact ? 'shrink-0' : 'min-w-0 flex-1 basis-64'}
+    >
       <Checkpoint
-        className={running ? 'sandbox-spooling' : undefined}
+        className={cn(
+          running && 'sandbox-spooling',
+          compact && 'gap-0 py-0 before:hidden after:hidden',
+        )}
         aria-live={live ? 'polite' : undefined}
       >
         <span

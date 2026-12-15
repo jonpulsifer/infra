@@ -977,6 +977,87 @@ test('keeps loaded prompts from anchoring the transcript and wraps long notices'
   expect(markup).toContain('[overflow-wrap:anywhere]');
 });
 
+test('keeps a cancelled follow-up beside Copy without losing the notice anchor', () => {
+  const at = '2026-12-13T07:05:00.000Z';
+  const reply = asMessage({
+    id: 'reply',
+    role: 'assistant',
+    text: 'Checking back soon.',
+  });
+  const notice = asMessage({
+    id: 'cancel',
+    role: 'notice',
+    text: '⏰ wake cancelled',
+    createdAt: at,
+  });
+  if (!reply || !notice) throw new Error('Invalid fixture');
+  const render = (withReply: boolean) =>
+    renderToStaticMarkup(
+      <MessageList
+        threadId="one"
+        emptyLabel=""
+        view={{
+          ...emptyView(),
+          messages: withReply ? [reply, notice] : [notice],
+        }}
+      />,
+    );
+  const markup = render(true);
+  expect(markup).toMatch(
+    /data-message-id="reply".*data-message-id="cancel".*Copy response.*Follow-up cancelled/s,
+  );
+  expect(markup.match(/Copy response/g)).toHaveLength(1);
+  expect(markup).toContain(at);
+  expect(markup).not.toContain('data-slot="checkpoint"');
+  expect(render(false)).toContain('Follow-up cancelled');
+  expect(render(false)).not.toContain('Copy response');
+});
+
+test('keeps compression in context details, even before the next usage report', () => {
+  let view = reduce(emptyView(), {
+    type: 'tool',
+    tool: {
+      id: 'compression:1',
+      state: 'complete',
+      title: 'Context compressed · Window threshold',
+    },
+  });
+  const render = () =>
+    renderToStaticMarkup(
+      <MessageList threadId="one" emptyLabel="" view={view} />,
+    );
+  const waiting = render();
+  expect(waiting).toMatch(
+    /aria-haspopup="dialog".*Earlier messages summarized.*Context details/s,
+  );
+  expect(waiting).not.toContain('Window threshold');
+  expect(waiting).not.toContain('trace-collapsible-trigger');
+  view = reduce(view, {
+    type: 'tool',
+    tool: {
+      id: 'context',
+      title: 'Context',
+      state: 'complete',
+      context: { used: 42, limit: 100 },
+    },
+  });
+  view = reduce(view, {
+    type: 'tool',
+    tool: { id: 'a', title: '$ rg search', state: 'complete' },
+  });
+  view = reduce(view, {
+    type: 'tool',
+    tool: { id: 'b', title: '$ rg another', state: 'in_progress' },
+  });
+  const active = render();
+  expect(active).toMatch(
+    /aria-description="1 done · 1 running".*Searching.*aria-haspopup="dialog".*42%.*Earlier messages summarized/s,
+  );
+  expect(active).not.toContain('data-slot="badge"');
+  expect(active).not.toContain('data-slot="checkpoint"');
+  expect(active).not.toContain('Window threshold');
+});
+
 test('combines a failed turn and its diagnostic into one retry confirmation', () => {
   const base = { author: 'mate', tools: [], steps: [], createdAt: '' };
   const markup = renderToStaticMarkup(
@@ -1379,7 +1460,9 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
       )[prop]!;
       await act(async () => props.onClick(new Event('click')));
     };
+    expect(host.textContent).not.toContain('1 running');
     await toggle('Checking live state');
+    expect(host.textContent).toContain('1 running');
     await toggle('Inspect live state');
     expect(host.textContent).toContain('kubectl get pods');
 
