@@ -9,6 +9,7 @@ from pathlib import Path
 
 import meter
 import radio
+import render_meter
 
 
 class MeterTest(unittest.TestCase):
@@ -35,6 +36,29 @@ class MeterTest(unittest.TestCase):
             (pcm / 'sw_params').write_text('boundary: {}\n'.format(2 * meter.WINDOW))
             self.assertEqual(at(0), 0)
             self.assertEqual(at(meter.WINDOW), 0)
+
+    def test_web_level_keeps_detail_between_led_steps(self):
+        vu = meter.Meter(42)
+        for value in (1800, 2160, 12000, 0):
+            vu.record(value.to_bytes(2, 'little') * meter.WINDOW, muted=False)
+        vu.record((1800).to_bytes(2, 'little') * meter.WINDOW, muted=True)
+        with tempfile.TemporaryDirectory() as directory:
+            pcm = Path(directory)
+            self.assertEqual(vu.level(pcm), 0)
+            for i, level in enumerate((.25, .3, 1, 0, 0)):
+                (pcm / 'status').write_text('state: RUNNING\nowner_pid: 42\nhw_ptr: {}\n'.format(i * meter.WINDOW))
+                self.assertEqual(vu.level(pcm), level)
+                if i < 2:
+                    self.assertEqual(vu.bars(pcm), 2)
+
+    def test_meter_release_preserves_controls(self):
+        page = '<script>controls();\n' + render_meter.LEGACY + '},66);\n</script>\n'
+        updated = render_meter.render(page)
+        self.assertTrue(updated.startswith('<script>controls();\n'))
+        self.assertIn("new EventSource('/levels')", updated)
+        self.assertEqual(render_meter.render(updated), updated)
+        with self.assertRaises(ValueError):
+            render_meter.render(page.replace('</script>', 'other();</script>'))
 
     def test_phat_beat_frame(self):
         frame = meter.pixels(8)
@@ -90,6 +114,18 @@ class ControlTest(unittest.TestCase):
         self.assertFalse(p.command('stop')['playing'])
         self.assertFalse(p.voice)
 
+    def test_absolute_controls_are_retry_safe(self):
+        p = self.player
+        self.assertFalse(p.command('station/1')['playing'])
+        for _ in range(2):
+            self.assertTrue(p.command('start')['playing'])
+            self.assertEqual(p.command('station/2')['station'], 2)
+        for action in ('station/', 'station/3', 'station/01', 'station/-1', 'station/1/2'):
+            with self.assertRaises(ValueError):
+                p.command(action)
+        self.assertEqual(p.state()['station'], 2)
+        self.assertTrue(p.state()['playing'])
+
     def test_hourly_break(self):
         p = self.player
         p.schedule(7)
@@ -123,13 +159,16 @@ class ControlTest(unittest.TestCase):
             server.page = b'page'
             self.assertFalse(server.verify_request(unittest.mock.Mock(), ('other', 123)))
 
-            def send(method, path, origin=radio.ORIGIN):
+            def send(method, path, origin=radio.ORIGIN, host=radio.AUTHORITY):
                 thread = threading.Thread(target=server.handle_request)
                 thread.start()
                 with contextlib.closing(http.client.HTTPConnection(*server.server_address, timeout=3)) as conn:
-                    conn.request(method, path, headers={'Host': radio.AUTHORITY, 'Origin': origin})
-                    res = conn.getresponse()
-                    body = res.read()
+                    conn.request(method, path, headers={'Host': host, 'Origin': origin})
+                    with conn.getresponse() as res:
+                        if res.getheader('Content-Type') == 'text/event-stream':
+                            body = res.readline() + res.readline()
+                        else:
+                            body = res.read()
                 thread.join(3)
                 return res.status, body
 
@@ -140,3 +179,17 @@ class ControlTest(unittest.TestCase):
             self.assertFalse(self.player.playing)
             self.assertTrue(json.loads(send('POST', '/cmd/play')[1])['playing'])
             self.assertTrue(json.loads(send('GET', '/state')[1])['playing'])
+            stations = json.loads(send('GET', '/stations')[1])
+            self.assertEqual([station['id'] for station in stations], [0, 1, 2])
+            self.assertEqual(send('POST', '/cmd/station/1', 'null')[0], 403)
+            self.assertEqual(send('POST', '/cmd/station/1', host='other')[0], 403)
+            self.assertEqual(send('POST', '/cmd/station/3')[0], 400)
+            self.assertEqual(self.player.station, 0)
+            self.assertEqual(json.loads(send('POST', '/cmd/station/1')[1])['station'], 1)
+            self.assertTrue(json.loads(send('POST', '/cmd/start')[1])['playing'])
+            self.assertEqual(send('GET', '/levels', 'null')[0], 403)
+            self.assertEqual(send('GET', '/levels', host='other')[0], 403)
+            self.assertEqual(send('GET', '/levels'), (200, b'data: 0.0000\n\n'))
+            self.player.meter = unittest.mock.Mock()
+            self.player.meter.level.return_value = .25
+            self.assertEqual(send('GET', '/levels'), (200, b'data: 0.2500\n\n'))

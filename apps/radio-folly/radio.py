@@ -22,6 +22,7 @@ PORT = 8077
 AUTHORITY = '{}:{}'.format(HOST, PORT)
 ORIGIN = 'http://' + AUTHORITY
 MEDIA = Path('air')
+STATIONS = ('Kettle & Keys', 'Porch Lights', 'Sleepy Circuits')
 CHUNK = 4410 * 2
 
 
@@ -85,8 +86,12 @@ class Player:
         with self.lock:
             if action == 'play':
                 self.playing = not self.playing
+            elif action == 'start':
+                self.playing = True
             elif action in ('prev', 'next'):
-                self.station = (self.station + (1 if action == 'next' else -1)) % 3
+                self.station = (self.station + (1 if action == 'next' else -1)) % len(STATIONS)
+            elif action.startswith('station/') and action[8:] in map(str, range(len(STATIONS))):
+                self.station = int(action[8:])
             elif action == 'talk':
                 if self.voice:
                     self.voice = ''
@@ -222,22 +227,45 @@ class Request(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def reply(self, content, mime='application/json'):
+    def headers_for(self, mime):
         self.send_response(200)
         self.send_header('Content-Type', mime)
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Frame-Options', 'DENY')
         self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; "
                          "style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")
+
+    def reply(self, content, mime='application/json'):
+        self.headers_for(mime)
         self.send_header('Content-Length', str(len(content)))
         self.end_headers()
         self.wfile.write(content)
+
+    def levels(self):
+        if self.headers.get('Origin', ORIGIN) != ORIGIN:
+            return self.send_error(403)
+        self.headers_for('text/event-stream')
+        self.end_headers()
+        player = self.server.player
+        try:
+            while True:
+                meter = player.meter
+                level = meter.level() if meter else 0
+                self.wfile.write('data: {:.4f}\n\n'.format(level).encode())
+                time.sleep(.05 if meter else .25)
+        except OSError:
+            return
 
     def do_GET(self):
         if self.headers.get('Host') != AUTHORITY:
             return self.send_error(403)
         if self.path == '/studio':
             return self.reply(self.server.page, 'text/html; charset=utf-8')
+        if self.path == '/levels':
+            return self.levels()
+        if self.path == '/stations':
+            stations = [dict(id=i, name=name) for i, name in enumerate(STATIONS)]
+            return self.reply(json.dumps(stations).encode())
         if self.path == '/state':
             return self.reply(json.dumps(self.server.player.state()).encode())
         self.send_error(404)
