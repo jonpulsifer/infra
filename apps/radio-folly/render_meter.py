@@ -16,6 +16,7 @@ def render(page):
             continue
         if marker == LEGACY and '\n' in meter:
             continue
+        before = before.replace('msg||s.error||desc;', 'msg||s.error||s.now_playing||desc;')
         return before + '\n' + Path(__file__).with_name('meter.js').read_text() + end + tail
     raise ValueError('Expected the final Radio Folly meter; check the page before release')
 

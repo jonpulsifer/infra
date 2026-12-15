@@ -22,6 +22,8 @@ From homepi4, use `http://radiopi0.lolwtf.ca:8077` as the base URL and the
 `Origin` header on POST. Commands take no body and return the resulting state.
 
 - `GET /state` reads playback, station, volume, voice, weather, level and errors.
+  `on_air` is the file stem and `now_playing` is the kiosk subtitle. The original
+  numbered tracks use the station description instead.
 - `GET /stations` lists IDs and names. IDs match the numbered MP3s.
 - `POST /cmd/station/{id}` selects a station without changing play or standby.
 - `POST /cmd/start`, `/cmd/stop` and `/cmd/vol/{0..100}` set absolute values.
@@ -76,9 +78,10 @@ python3 render_meter.py < index.html > preview.html
 diff -u index.html preview.html
 ```
 
-Check that only the final meter script changes. Update only the site's
-`index.html` with the result. Keep household visibility. The 80 segments show mix level
-and a peak marker on the kiosk, or 80 frequency bands for browser playback.
+Check that only the final meter script and the optional `s.now_playing`
+subtitle change. Update only the site's `index.html` with the result. Keep
+household visibility. The 80 segments show mix level and a peak marker on the
+kiosk, or 80 frequency bands for browser playback.
 
 Install `radio-folly.service` under `/etc/systemd/system/`, reload systemd and
 enable and start the unit. Verify `/state` and `/studio` from homepi4 before
@@ -115,8 +118,16 @@ Keep the numbered tracks as the original station cuts. Put the optional tracks
 and produced spots named in `programming.py` in `air/` with `.mp3` extensions.
 `quiet-blocks.mp3` is the original preview's synth arrangement. Keep the
 unmixed takes and strong-language variants out of the rack-speaker rotation.
-The player skips missing optional media, alternates spots after four completed
-songs, and yields to Pip or a pending alert cue at a song boundary.
+The player skips missing optional media. `STATIONS` orders the songs. Between
+08:00 and 21:00 Atlantic, Porch Lights and Sleepy Circuits include the rap and
+house cuts in `DAY_ONLY`. Kettle & Keys stays mellow. The player chooses at
+song boundaries and finishes a song that Mack introduces across the cutoff.
+
+`LINKS` pairs a song with a short recording of Mack. The first visit to each
+station can open with its intro. After that at least two songs separate intros.
+A spot from `ADS` takes priority every four songs. Neither kind of
+break counts as a song. Both yield to Pip or a pending alert cue. The hourly
+weather waits for a break to finish. Manual talk skips to the queued song.
 
 The radio polls Folly's existing HTTPS Alertmanager every 30 seconds. While
 music is on, changes in the highest active severity play a descending warning,
