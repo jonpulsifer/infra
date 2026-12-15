@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Runs under the Pi's Bash login shell with the git archive on stdin.
 release() {
   set -euo pipefail
   live=/opt/radio-folly
