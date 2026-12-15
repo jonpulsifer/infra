@@ -27,6 +27,8 @@ kthx is the lab's hosting product. The owner and agents use it to put apps on th
 
 `apps/kthx-proxy/` runs in two modes. The console proxy routes household traffic to the engine, Crew and quick sites from both offsite (`clusters/offsite/apps/kthx-engine/proxy.yaml`) and folly (`clusters/folly/apps/kthx-proxy/deployment.yaml`), where it also terminates Rex Server WebSocket connections locally. The edge proxy reads site files from Google Cloud Storage and forwards site API calls to kthx. The kthx engine in the `kthx-engine` namespace builds and deploys built apps. The engine is a `web` process for the console, API and MCP, a `reconciler` that builds and deploys, and their CloudNativePG database.
 
+**Settings → Connections → External MCP** lists public MCP endpoints that belong to built apps. `KTHX_ENGINE_EXTERNAL_MCP_APPS` in `clusters/offsite/apps/kthx-engine/helm-release.yaml` supplies the app name, public host and access terms. Each entry links to the app workspace and offers its `/mcp` address for copying. Listing an app gives Crew no tools or payment rights.
+
 Quick sites and the engine share the Cloudflare tunnel named `kthx-engine`, called the kthx Apps tunnel, and the `kthx-apps` Gateway on offsite. They also share the archive reader in `packages/archive/` and the bluenose GCP project, and each has its own database and bucket.
 
 Flux deploys quick sites from `packages/charts/kthx/` in git. It deploys the engine, and the engine its Apps, from the OCI charts that `.github/workflows/spindrift-charts.yml` publishes. [Build and release](../platform/build-and-release.md#rules) has the rule for a chart change.

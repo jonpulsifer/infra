@@ -975,11 +975,6 @@ export class WebApi {
             access: 'Owner only · replace the site name',
             url: `https://<site>.${this.deps.kthxPublicZone ?? 'kthx.dev'}/api/mcp`,
           },
-          {
-            title: 'Clankerbanker',
-            access: 'Paid · x402 per call',
-            url: 'https://clankerbanker.ca/mcp',
-          },
         ],
         github:
           !!admin.githubRepositories &&

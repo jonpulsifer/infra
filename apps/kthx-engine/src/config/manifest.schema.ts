@@ -411,6 +411,11 @@ export type GatewayAuthConfig = z.infer<typeof gatewayAuthSchema>;
 
 export type AuthoredManifest = z.infer<typeof installationManifestSchema>;
 
+export const externalMcpAppsSchema = z.array(
+  z.strictObject({ app: targetNameSchema, host: zone, access: nonEmptyString }),
+);
+export type ExternalMcpApp = z.infer<typeof externalMcpAppsSchema>[number];
+
 export type InstallationManifest = AuthoredManifest & {
   readonly cloud: {
     readonly federation: FederationConfig | null;
@@ -422,6 +427,7 @@ export type InstallationManifest = AuthoredManifest & {
     readonly hostname: string;
     readonly publicHostname: string | null;
     readonly reservedHostnames: readonly string[];
+    readonly externalMcpApps?: readonly ExternalMcpApp[];
     readonly version: string | null;
   };
 };

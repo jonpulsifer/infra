@@ -30,6 +30,7 @@ import {
 } from '../../src/web/views/operations/deploys.tsx';
 import { Overview } from '../../src/web/views/operations/overview.tsx';
 import { RepositoryList } from '../../src/web/views/repos/list.tsx';
+import { ExternalMcpList } from '../../src/web/views/settings/connections.tsx';
 import { TargetList } from '../../src/web/views/targets/list.tsx';
 import {
   APP_ROWS,
@@ -110,6 +111,31 @@ describe('installation sign-in', () => {
     );
     expect(markup).toContain('This identity cannot sign in here.');
     expect(markup).toContain('Continue with a passkey');
+  });
+});
+
+describe('external MCP apps', () => {
+  test('links to the deployed app and offers its paid endpoint for copying', () => {
+    const markup = renderToStaticMarkup(
+      <ExternalMcpList
+        apps={[
+          {
+            app: 'example',
+            host: 'demo.example.test',
+            access: 'Paid · x402 per call',
+          },
+        ]}
+      />,
+    );
+    expect(markup).toContain('External MCP');
+    expect(markup).toContain('href="#/apps/example"');
+    expect(markup).toContain('https://demo.example.test/mcp');
+    expect(markup).toContain('Copy example MCP address');
+    expect(markup).toContain('Paid · x402 per call');
+    expect(markup).not.toContain('Online');
+  });
+  test('omits the section when no external apps are listed', () => {
+    expect(renderToStaticMarkup(<ExternalMcpList apps={[]} />)).toBe('');
   });
 });
 
