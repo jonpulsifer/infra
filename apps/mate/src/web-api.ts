@@ -619,7 +619,7 @@ export class WebApi {
           return ok ? json({ stopped: true }) : failed(404, 'no such subagent');
         }
         if (action === 'message') {
-          if (!access.canDrive) {
+          if (access.row.archived || !access.canDrive) {
             return failed(403, 'viewer access cannot message subagents');
           }
           if (!service) return failed(503, 'subagents are unavailable');
@@ -1930,6 +1930,8 @@ export class WebApi {
     const content = withFiles(body);
     const { row } = access;
     const isNote = body.kind === 'note' || body.triggerAgent === false;
+    if (isNote && !(await this.deps.rows.touchChat(row.key)))
+      return failed(409, 'Restore or fork this archived session to reply');
     if (isNote) {
       const message = await this.deps.channel.store(row.ref.thread, {
         role: 'user',
@@ -1968,6 +1970,8 @@ export class WebApi {
       (row.visibility ?? 'private') !== 'private' ||
       membersCount > 0 ||
       row.person !== person.id;
+    if (!(await this.deps.rows.touchChat(row.key)))
+      return failed(409, 'Restore or fork this archived session to reply');
     const message = await this.deps.channel.store(row.ref.thread, {
       role: 'user',
       author: person.id,
@@ -2205,7 +2209,7 @@ export class WebApi {
       if (thread) {
         const access = await this.accessible(who, thread);
         threadProfile = access.row.profile;
-        if (mode === 'talk' && !access.canDrive) {
+        if (mode === 'talk' && (access.row.archived || !access.canDrive)) {
           throw new Refusal(
             403,
             'viewer access can listen in on this call only',
@@ -2854,6 +2858,10 @@ export function webSide(options: WebSideOptions): WebSide {
             : undefined;
           return {
             startTask: async (task, onResult) => {
+              if (!(await core.rows.touchChat(threadKey(webRef(thread)))))
+                throw new Error(
+                  'Restore or fork this archived session to reply',
+                );
               const message = await channel.store(thread, {
                 role: 'user',
                 author: person.id,
@@ -2901,12 +2909,17 @@ export function webSide(options: WebSideOptions): WebSide {
           };
         },
         transcript: (person, thread, role, text) => {
-          void channel
-            .store(thread, {
-              role: role === 'agent' ? 'assistant' : 'user',
-              author: role === 'agent' ? 'mate' : person.id,
-              text,
-            })
+          void core.rows
+            .touchChat(threadKey(webRef(thread)))
+            .then((active) =>
+              active
+                ? channel.store(thread, {
+                    role: role === 'agent' ? 'assistant' : 'user',
+                    author: role === 'agent' ? 'mate' : person.id,
+                    text,
+                  })
+                : undefined,
+            )
             .catch((error: unknown) =>
               log.warn('a call line could not be stored', {
                 person: person.id,

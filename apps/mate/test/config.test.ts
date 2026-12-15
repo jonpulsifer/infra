@@ -297,7 +297,7 @@ describe('config from the environment', () => {
           storageClass: null,
           homeSize: '5Gi',
           workspaceSize: '15Gi',
-          suspendTimeoutMinutes: 15,
+          suspendTimeoutMinutes: 30,
           maxSuspendMinutes: 1440,
           retentionDays: 30,
           maxSnapshotsPerThread: 10,

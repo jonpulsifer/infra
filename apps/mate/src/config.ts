@@ -757,7 +757,7 @@ export function readSnapshotConfig(env: Env): SnapshotConfig {
     storageClass,
     homeSize: kubeStorage(env, 'MATE_SANDBOX_HOME_SIZE', '5Gi'),
     workspaceSize: kubeStorage(env, 'MATE_SANDBOX_WORKSPACE_SIZE', '15Gi'),
-    suspendTimeoutMinutes: integer(env, 'MATE_SNAPSHOT_SUSPEND_MINUTES', 15, 0),
+    suspendTimeoutMinutes: integer(env, 'MATE_SNAPSHOT_SUSPEND_MINUTES', 30, 0),
     maxSuspendMinutes: integer(
       env,
       'MATE_SNAPSHOT_MAX_SUSPEND_MINUTES',

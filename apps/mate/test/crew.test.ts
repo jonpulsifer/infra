@@ -377,8 +377,8 @@ describe('stopping', () => {
         },
       });
       await eventually(
-        () => clock.armed().filter((ms) => ms === MCP_RETRY_MS).length === 2,
-        'the wakes and the MCP bridge',
+        () => clock.armed().filter((ms) => ms === MCP_RETRY_MS).length === 3,
+        'the wakes, archive sweep and MCP bridge',
       );
       expect(clock.armed()).toContain(SPARE_SWEEP_MS);
       expect(clock.armed()).toContain(RETENTION_SWEEP_MS);

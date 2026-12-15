@@ -81,7 +81,7 @@ import {
   PostgresTurnTraceStore,
 } from './store.ts';
 import { readerTalosconfig } from './talosconfig.ts';
-import type { TurnTraceStore } from './thread-store.ts';
+import type { ThreadStore, TurnTraceStore } from './thread-store.ts';
 import { ThreadTopics, topicModel } from './thread-topic.ts';
 import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
 import { PostgresTurnMeterStore, TurnMeter } from './turn-meter.ts';
@@ -157,6 +157,7 @@ interface Chatgpt {
 }
 
 interface Running {
+  threadStore: ThreadStore;
   threads: Threads;
   executor: KubeExecutor;
   executorReady: Promise<boolean>;
@@ -986,6 +987,7 @@ export class Crew {
         if (ready && !this.stopping) automations.start();
       });
     return {
+      threadStore,
       threads,
       executor,
       executorReady,
@@ -1025,6 +1027,16 @@ export class Crew {
       spares();
     });
 
+    const archive = () => {
+      if (!this.stopping)
+        void running.threadStore
+          .archiveIdleWeb(clock.now() - 2 * DAY_MS)
+          .catch((error) =>
+            log.warn('web archive sweep failed', { error: plain(error) }),
+          );
+    };
+    timers.push(every(clock, 60_000, archive));
+    void running.executorReady.then(archive);
     const retentionDays = config.brain.sessionRetentionDays;
     const snapshotsEnabled = Boolean(config.sandbox.snapshots?.s3);
     const retain = () => {

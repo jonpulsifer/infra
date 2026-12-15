@@ -458,6 +458,11 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     31,
     'CREATE TABLE mate_mcp_grants (server TEXT PRIMARY KEY, credential TEXT NOT NULL)',
   ],
+  [
+    32,
+    `ALTER TABLE mate_threads ADD COLUMN chat_at BIGINT;
+  UPDATE mate_threads SET chat_at = updated_at WHERE surface = 'web'`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
@@ -691,8 +696,30 @@ export class PostgresThreadStore implements ThreadStore {
   }
 
   async patch(key: string, patch: ThreadRowPatch): Promise<void> {
-    const set = { ...columns(patch), updated_at: this.clock.now() };
+    const now = this.clock.now();
+    const set = {
+      ...columns(patch),
+      updated_at: now,
+      ...(patch.turn !== undefined || patch.archived === false
+        ? { chat_at: now }
+        : {}),
+    };
     await this.sql`UPDATE mate_threads SET ${this.sql(set)} WHERE key = ${key}`;
+  }
+
+  async touchChat(key: string): Promise<boolean> {
+    const now = this.clock.now();
+    const rows = await this
+      .sql`UPDATE mate_threads SET chat_at = ${now}, updated_at = ${now} WHERE key = ${key} AND NOT archived RETURNING key`;
+    return rows.length > 0;
+  }
+
+  async archiveIdleWeb(before: number): Promise<void> {
+    await this.sql`UPDATE mate_threads t SET archived = TRUE
+      WHERE surface = 'web' AND NOT archived AND automation_id IS NULL
+      AND state = 'closed' AND turn_started_at IS NULL
+      AND COALESCE(chat_at, created_at) <= ${before}
+      AND NOT EXISTS (SELECT 1 FROM mate_wakes w WHERE w.key = t.key)`;
   }
 
   async list(filter: ThreadListFilter): Promise<ThreadRow[]> {
@@ -885,7 +912,37 @@ export class MemoryThreadStore implements ThreadStore {
     const defined = Object.fromEntries(
       Object.entries(patch).filter(([, value]) => value !== undefined),
     );
-    this.rows.set(key, { ...row, ...defined, updatedAt: this.clock.now() });
+    const now = this.clock.now();
+    this.rows.set(key, {
+      ...row,
+      ...defined,
+      updatedAt: now,
+      ...(patch.turn !== undefined || patch.archived === false
+        ? { chatAt: now }
+        : {}),
+    });
+  }
+
+  async touchChat(key: string): Promise<boolean> {
+    const row = this.rows.get(key);
+    if (!row || row.archived) return false;
+    const now = this.clock.now();
+    this.rows.set(key, { ...row, chatAt: now, updatedAt: now });
+    return true;
+  }
+
+  async archiveIdleWeb(before: number): Promise<void> {
+    for (const [key, row] of this.rows) {
+      if (
+        row.ref.channel === 'web' &&
+        !row.archived &&
+        !row.automationId &&
+        row.state === 'closed' &&
+        !row.turn &&
+        (row.chatAt ?? row.createdAt) <= before
+      )
+        this.rows.set(key, { ...row, archived: true });
+    }
   }
 
   async list(filter: ThreadListFilter): Promise<ThreadRow[]> {
