@@ -26,7 +26,7 @@ radiopi0 plays [Radio Folly](../apps/radio-folly.md) through a Pimoroni pHAT BEA
 
 ## Reach
 
-Reach it at `radiopi0.lolwtf.ca` as `pi`.
+Reach `pi@radiopi0.lolwtf.ca` through [capsule](capsule.md) with the RSA SSH key.
 
 ## Quirks
 
