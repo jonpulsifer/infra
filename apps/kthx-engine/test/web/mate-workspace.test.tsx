@@ -395,6 +395,7 @@ describe('MateScreen mounted interactions', () => {
           },
           profiles: ['operator', 'member'],
           models: ['gpt-5'],
+          modelEfforts: { 'gpt-5': ['low', 'high'] },
           turnsToday: 3,
           dailyTurns: 100,
         });
@@ -472,6 +473,12 @@ describe('MateScreen mounted interactions', () => {
     expect(modelBtn?.getAttribute('disabled')).toBeNull();
     expect(modelBtn?.textContent).toContain('gpt-5');
     const controlGroup = modelBtn?.parentNode as typeof host;
+    const effortBtn = findByAria(
+      controlGroup,
+      'Thinking effort for the next reply',
+    );
+    expect(effortBtn?.getAttribute('aria-description')).toBe('Default');
+    expect(effortBtn?.getAttribute('class')).toContain('size-8');
     expect(findByAria(controlGroup, 'Ask Crew')).not.toBeNull();
     expect(findByAria(controlGroup, 'Post human note')).not.toBeNull();
     expect(controlGroup.parentNode?.parentNode?.getAttribute('data-slot')).toBe(
@@ -1004,6 +1011,9 @@ test('shows the last actual model and its route above a reply without an empty a
     text: 'All clear.',
     outcome: 'done',
     steps: ['Model: openai-codex/first', 'Model: opencode-go/second'],
+    tools: [
+      { id: 'context', title: 'Context', context: { used: 81, limit: 100 } },
+    ],
   });
   if (!message) throw new Error('Expected a saved turn');
   const markup = renderToStaticMarkup(
@@ -1016,7 +1026,10 @@ test('shows the last actual model and its route above a reply without an empty a
   expect(markup).toContain(
     'aria-description="openai-codex/first → opencode-go/second"',
   );
-  expect(markup).toMatch(/>second<.*All clear/s);
+  expect(markup).toMatch(
+    />second<.*stroke-dasharray="81 100".*<\/button>.*All clear/s,
+  );
+  expect(markup).not.toContain('Context 81%');
   expect(markup).not.toContain('Agent activity');
   expect(markup).not.toContain('Model: ');
 });

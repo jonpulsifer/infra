@@ -1,6 +1,7 @@
 import {
   Archive,
   ArchiveRestore,
+  Brain,
   Ellipsis,
   GitFork,
   Globe,
@@ -1347,7 +1348,9 @@ function MateWorkspace({
                       />
                       {efforts.length > 0 && (
                         <OptionSelector
-                          label="Effort"
+                          label="Thinking effort"
+                          icon={<Brain aria-hidden="true" />}
+                          iconOnly
                           value={selectedEffort}
                           options={[
                             { value: '', label: 'Default' },
@@ -1528,8 +1531,10 @@ function MateWorkspace({
                         />
                         {replyEfforts.length > 0 && (
                           <OptionSelector
-                            label="Effort for the next reply"
-                            className="h-8 border-0 bg-transparent px-2 text-xs shadow-none"
+                            label="Thinking effort for the next reply"
+                            icon={<Brain aria-hidden="true" />}
+                            iconOnly
+                            className="border-0 bg-transparent shadow-none"
                             value={replyEffort}
                             options={[
                               {
@@ -1537,7 +1542,7 @@ function MateWorkspace({
                                 label:
                                   !replyModel && current.effort
                                     ? current.effort
-                                    : 'Effort',
+                                    : 'Default',
                                 meta: 'Thread default',
                               },
                               ...replyEfforts.map((level) => ({
