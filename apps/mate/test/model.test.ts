@@ -230,13 +230,14 @@ describe('createModelSetup', () => {
     const crew = deployment.spec.template.spec.containers.find(
       (container) => container.name === 'mate',
     );
-    const env = Object.fromEntries(
-      (crew?.env ?? []).flatMap((one) =>
-        one.name.startsWith('MATE_') && one.value !== undefined
-          ? [[one.name, one.value]]
-          : [],
-      ),
-    );
+    const env: Record<string, string> = {};
+    for (const { name, value } of crew?.env ?? []) {
+      if (!name.startsWith('MATE_') || value === undefined) continue;
+      env[name] = value.replace(
+        /\$\((MATE_\w+)\)/g,
+        (ref, key: string) => env[key] ?? ref,
+      );
+    }
     const brain = readBrainConfig(env);
     const made = setup({
       spec: brain.model,
