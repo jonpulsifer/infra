@@ -989,6 +989,14 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
                 archived: true,
                 updatedAt: new Date().toISOString(),
               },
+              {
+                id: 'scheduled',
+                title: 'Scheduled report',
+                profile: 'operator',
+                automationId: 'daily',
+                state: 'idle',
+                updatedAt: new Date().toISOString(),
+              },
               ...Array.from(
                 { length: 25 },
                 (_, index): Thread => ({
@@ -1063,17 +1071,15 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
           preventDefault() {},
         });
       };
-      const selectArchive = async (label: string) => {
-        await act(async () => openFilter());
-        const options = findNodes(
+      expect(aside()?.textContent).not.toContain('Scheduled report');
+      await act(async () => openFilter());
+      const toggleFilter = async (label: string) => {
+        const option = findNodes(
           dom.document.body,
-          (node) => node.getAttribute('role') === 'menuitemradio',
-        );
-        expect(options.map((node) => node.textContent)).toEqual([
-          'Unarchived',
-          'Archived',
-        ]);
-        const option = options.find((node) => node.textContent === label)!;
+          (node) =>
+            node.getAttribute('role') === 'menuitemcheckbox' &&
+            node.textContent === label,
+        )[0]!;
         await act(async () => {
           (reactProps(option).onClick as (event: unknown) => void)({
             currentTarget: option,
@@ -1081,12 +1087,20 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
           });
         });
       };
-      await selectArchive('Archived');
+      await toggleFilter('Archived');
       expect(aside()?.textContent).toContain('Archived rollout');
-      expect(aside()?.textContent).not.toContain('Deploy triage');
-      await selectArchive('Unarchived');
       expect(aside()?.textContent).toContain('Deploy triage');
       expect(oldestSession()).toBeUndefined();
+      await toggleFilter('Unarchived');
+      expect(aside()?.textContent).not.toContain('Deploy triage');
+      await toggleFilter('Unarchived');
+      await toggleFilter('Automations');
+      expect(aside()?.textContent).toContain('Scheduled report');
+      expect(aside()?.textContent).toContain('Deploy triage');
+      await toggleFilter('Conversations');
+      expect(aside()?.textContent).toContain('Scheduled report');
+      expect(aside()?.textContent).not.toContain('Deploy triage');
+      expect(aside()?.textContent).not.toContain('Archived rollout');
       const header = findNodes(
         host,
         (n) => n.getAttribute('data-slot') === 'sidebar-header',

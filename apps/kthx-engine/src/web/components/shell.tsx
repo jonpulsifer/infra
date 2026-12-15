@@ -43,11 +43,10 @@ import {
 } from '../ui/collapsible.tsx';
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.tsx';
@@ -333,6 +332,14 @@ function AccountMenu({
   );
 }
 
+const SESSION_FILTERS = [
+  { key: 'active', label: 'Unarchived' },
+  { key: 'archived', label: 'Archived' },
+  { key: 'conversation', label: 'Conversations' },
+  { key: 'automation', label: 'Automations' },
+] as const;
+type SessionFilter = (typeof SESSION_FILTERS)[number]['key'];
+
 const SESSION_BATCH = 24;
 
 function sessionPriority(thread: Thread): number {
@@ -409,8 +416,13 @@ function AppSidebarContents({
   const collapsed = state === 'collapsed' && !inMobileSheet;
   const [searchModifier] = useState(metaKeyGlyph);
 
-  const [archiveFilter, setArchiveFilter] = useState('active');
-  const [archiveMenuOpen, setArchiveMenuOpen] = useState(false);
+  const [sessionFilters, setSessionFilters] = useState({
+    active: true,
+    archived: false,
+    conversation: true,
+    automation: false,
+  });
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [sessionLimit, setSessionLimit] = useState(SESSION_BATCH);
   const sessionScroll = useRef<HTMLUListElement>(null);
   const sessionEnd = useRef<HTMLLIElement>(null);
@@ -424,14 +436,18 @@ function AppSidebarContents({
     () =>
       allSessions.filter(
         (thread) =>
-          Boolean(thread.archived) === (archiveFilter === 'archived') &&
-          (thread.favourite ||
-            !isAutomationThread(thread) ||
-            thread.state === 'running' ||
-            thread.state === 'queued'),
+          sessionFilters[thread.archived ? 'archived' : 'active'] &&
+          sessionFilters[
+            isAutomationThread(thread) ? 'automation' : 'conversation'
+          ],
       ),
-    [allSessions, archiveFilter],
+    [allSessions, sessionFilters],
   );
+  const changeSessionFilter = (key: SessionFilter, checked: boolean) => {
+    setSessionFilters((filters) => ({ ...filters, [key]: checked }));
+    setSessionLimit(SESSION_BATCH);
+    if (sessionScroll.current) sessionScroll.current.scrollTop = 0;
+  };
   const visibleSessions = matchingSessions.slice(0, sessionLimit);
   const hasMoreSessions =
     !sessionsLoading && matchingSessions.length > sessionLimit;
@@ -450,7 +466,7 @@ function AppSidebarContents({
     );
     observer.observe(end);
     return () => observer.disconnect();
-  }, [hasMoreSessions, sessionLimit, archiveFilter]);
+  }, [hasMoreSessions, sessionLimit, sessionFilters]);
 
   const sessionEntries = visibleSessions.map((session) => ({
     key: `mate:${session.id}`,
@@ -653,8 +669,8 @@ function AppSidebarContents({
               !collapsed && (
                 <DropdownMenu
                   modal={false}
-                  open={archiveMenuOpen}
-                  onOpenChange={setArchiveMenuOpen}
+                  open={filterMenuOpen}
+                  onOpenChange={setFilterMenuOpen}
                 >
                   <DropdownMenuTrigger asChild>
                     <button
@@ -665,28 +681,23 @@ function AppSidebarContents({
                       <ListFilter className="size-4" />
                     </button>
                   </DropdownMenuTrigger>
-                  {archiveMenuOpen && (
+                  {filterMenuOpen && (
                     <DropdownMenuContent
                       side={inMobileSheet ? 'bottom' : 'right'}
                       align={inMobileSheet ? 'end' : 'start'}
                     >
-                      <DropdownMenuRadioGroup
-                        value={archiveFilter}
-                        onValueChange={(value) => {
-                          if (value === archiveFilter) return;
-                          setArchiveFilter(value);
-                          setSessionLimit(SESSION_BATCH);
-                          if (sessionScroll.current)
-                            sessionScroll.current.scrollTop = 0;
-                        }}
-                      >
-                        <DropdownMenuRadioItem value="active">
-                          Unarchived
-                        </DropdownMenuRadioItem>
-                        <DropdownMenuRadioItem value="archived">
-                          Archived
-                        </DropdownMenuRadioItem>
-                      </DropdownMenuRadioGroup>
+                      {SESSION_FILTERS.map(({ key, label }) => (
+                        <DropdownMenuCheckboxItem
+                          key={key}
+                          checked={sessionFilters[key]}
+                          onCheckedChange={(checked) =>
+                            changeSessionFilter(key, checked)
+                          }
+                          onSelect={(event) => event.preventDefault()}
+                        >
+                          {label}
+                        </DropdownMenuCheckboxItem>
+                      ))}
                     </DropdownMenuContent>
                   )}
                 </DropdownMenu>
@@ -717,9 +728,7 @@ function AppSidebarContents({
               >
                 {!sessionsLoading && !visibleSessions.length && (
                   <SidebarMenuItem className="p-2 text-xs text-muted-foreground">
-                    {archiveFilter === 'archived'
-                      ? 'No archived sessions'
-                      : 'No unarchived sessions'}
+                    No sessions match these filters
                   </SidebarMenuItem>
                 )}
                 {sessionsLoading ? (
