@@ -953,12 +953,34 @@ export class WebApi {
           ...server,
           tools: manage ? server.tools : [],
           connected: oauth.connected,
-          ...(manage ? { enabled: oauth.enabled } : {}),
+          ...(manage
+            ? {
+                enabled: oauth.enabled,
+                signInHost: new URL(oauth.provider.redirect).host,
+              }
+            : {}),
         };
       });
       servers.push({ name: 'crew', online: true, tools: crewToolNames });
       return json({
         servers,
+        endpoints: [
+          {
+            title: 'Homelab wiki',
+            access: 'Public · read only',
+            url: 'https://docs.kthx.dev/mcp',
+          },
+          {
+            title: 'Quick sites',
+            access: 'Owner only · replace the site name',
+            url: `https://<site>.${this.deps.kthxPublicZone ?? 'kthx.dev'}/api/mcp`,
+          },
+          {
+            title: 'Clankerbanker',
+            access: 'Paid · x402 per call',
+            url: 'https://clankerbanker.ca/mcp',
+          },
+        ],
         github:
           !!admin.githubRepositories &&
           admin.canManageAgents?.(person) === true,

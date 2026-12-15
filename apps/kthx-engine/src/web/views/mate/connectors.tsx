@@ -114,47 +114,31 @@ export function Connectors({ result }: { result?: string | undefined }) {
             failed={server.name === 'elevenlabs' && result === 'failed'}
           />
         ))}
-        <details className="group/other px-4 py-3">
-          <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
-            <ChevronRight
-              aria-hidden="true"
-              className="size-4 text-primary group-open/other:rotate-90"
-            />
-            Other MCP endpoints
-          </summary>
-          <p className="mt-2 text-xs text-muted-foreground">
-            For external clients. Crew does not call these servers.
-          </p>
-          {(
-            [
-              [
-                'Homelab wiki',
-                'Public · read only',
-                'https://docs.kthx.dev/mcp',
-              ],
-              [
-                'Quick sites',
-                'Owner only · replace the site name',
-                'https://<site>.kthx.dev/api/mcp',
-              ],
-              [
-                'Clankerbanker',
-                'Paid · x402 per call',
-                'https://clankerbanker.ca/mcp',
-              ],
-            ] as const
-          ).map(([title, access, url]) => (
-            <div key={title} className="mt-3 flex items-center gap-2 text-xs">
-              <div className="min-w-0 flex-1">
-                <b>{title}</b> · {access}
-                <code className="block break-all text-muted-foreground">
-                  {url}
-                </code>
+        {!!data?.endpoints?.length && (
+          <details className="group/other px-4 py-3">
+            <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+              <ChevronRight
+                aria-hidden="true"
+                className="size-4 text-primary group-open/other:rotate-90"
+              />
+              Other MCP endpoints
+            </summary>
+            <p className="mt-2 text-xs text-muted-foreground">
+              For external clients. Crew does not call these servers.
+            </p>
+            {data.endpoints.map(({ title, access, url }) => (
+              <div key={title} className="mt-3 flex items-center gap-2 text-xs">
+                <div className="min-w-0 flex-1">
+                  <b>{title}</b> · {access}
+                  <code className="block break-all text-muted-foreground">
+                    {url}
+                  </code>
+                </div>
+                <CopyButton value={url} label={title} />
               </div>
-              <CopyButton value={url} label={title} />
-            </div>
-          ))}
-        </details>
+            ))}
+          </details>
+        )}
         {data?.github && (
           <a
             href="#/settings/mate/agents"
@@ -306,7 +290,7 @@ function ConnectorRow({
           Private operator chats only. Generations spend workspace credits.{' '}
           {connected
             ? 'Enable only the tools you need.'
-            : 'Sign in on kthx.lolwtf.ca to finish connecting. No tools are enabled by default.'}
+            : `Sign in${server.signInHost ? ` on ${server.signInHost}` : ''} to finish connecting. No tools are enabled by default.`}
         </p>
       )}
       {message && (

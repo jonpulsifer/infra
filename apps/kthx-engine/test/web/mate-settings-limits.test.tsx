@@ -209,6 +209,13 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
       if (path === '/api/mate/admin/connectors')
         return Response.json({
           github: true,
+          endpoints: [
+            {
+              title: 'Team wiki',
+              access: 'Read only',
+              url: 'https://docs.example.com/mcp',
+            },
+          ],
           servers: [
             { name: 'weather', online: true, tools: ['weather_forecast'] },
             { name: 'kthx', online: false, tools: [] },
@@ -216,6 +223,7 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
               name: 'elevenlabs',
               online: false,
               connected: false,
+              signInHost: 'console.example.com',
               enabled: [],
               tools: [],
             },
@@ -304,6 +312,8 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
     for (const text of [
       '2 of 4 MCP servers online',
       'Connect ElevenLabs',
+      'Sign in on console.example.com',
+      'https://docs.example.com/mcp',
       'weather_forecast',
       'kthx_crewList',
       'GitHub App',

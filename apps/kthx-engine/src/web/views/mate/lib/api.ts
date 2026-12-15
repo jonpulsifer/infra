@@ -85,13 +85,16 @@ export type Connector = {
   online: boolean;
   tools: string[];
   connected?: boolean;
+  signInHost?: string;
   enabled?: string[];
 };
 export const api = {
   connectors: () =>
-    call<{ servers: Connector[]; github: boolean }>(
-      '/api/mate/admin/connectors',
-    ),
+    call<{
+      servers: Connector[];
+      github: boolean;
+      endpoints?: { title: string; access: string; url: string }[];
+    }>('/api/mate/admin/connectors'),
   startElevenLabs: () =>
     call<{ url: string }>('/api/mate/admin/connectors/elevenlabs/login', {
       method: 'POST',

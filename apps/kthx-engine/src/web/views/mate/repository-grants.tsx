@@ -86,7 +86,11 @@ export function RepositoryGrants({
       name.toLowerCase().includes(query.trim().toLowerCase()),
   );
   return (
-    <div className="min-w-0 overflow-hidden rounded-xl border bg-card text-sm">
+    <div
+      role="group"
+      aria-label="GitHub repository access"
+      className="min-w-0 overflow-hidden rounded-xl border bg-card text-sm"
+    >
       <div className="flex items-center gap-2 bg-linear-to-r from-brand/10 to-transparent px-3 py-2">
         <FolderGit2 aria-hidden="true" className="size-4 text-primary" />
         <strong className="font-medium">{value.length} selected</strong>
