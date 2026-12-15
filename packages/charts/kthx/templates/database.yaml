@@ -12,7 +12,7 @@ metadata:
   annotations:
     helm.sh/resource-policy: keep
 spec:
-  instances: 1
+  instances: {{ .Values.database.instances }}
   {{- if .Values.backup.endpointURL }}
   plugins:
     - name: barman-cloud.cloudnative-pg.io

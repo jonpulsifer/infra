@@ -81,6 +81,7 @@ spec:
       enabled: false
     database:
       enabled: true
+      instances: 2
       size: 2Gi
       name: spindrift
       migration:
