@@ -16,15 +16,16 @@ import { MemoryWebStore } from '../src/web-store.ts';
 import { StubBrain } from './stub-brain.ts';
 import { FakeClock, RecordingInstruments, RecordingLog } from './support.ts';
 
-async function makeSigningFixture() {
+async function makeSigningFixture(
+  issuer = 'https://oidc.example.test/offsite',
+  kid = 'k1',
+) {
   const pair = await crypto.subtle.generateKey(
     { name: 'ECDSA', namedCurve: 'P-384' },
     true,
     ['sign', 'verify'],
   );
   const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
-  const kid = 'k1';
-  const issuer = 'https://oidc.example.test/offsite';
   const jwksUri = `${issuer}/jwks`;
 
   const fetchMock = async (url: string) => {
@@ -221,5 +222,74 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
     expect(await directMe.json()).toMatchObject({
       person: { id: 'jo', name: 'Jo' },
     });
+  });
+
+  test('verifies primary and extra issuers independently', async () => {
+    const primary = await makeSigningFixture(
+      'https://oidc.example.test/offsite',
+      'k-offsite',
+    );
+    const secondary = await makeSigningFixture(
+      'https://oidc.example.test/folly',
+      'k-folly',
+    );
+    const now = 1_760_000_000_000;
+    const verifier = new OidcTokenVerifier(
+      {
+        issuer: primary.issuer,
+        extraIssuers: [secondary.issuer],
+        audience: 'mate',
+        subject: 'system:serviceaccount:kthx-engine:kthx-proxy',
+      },
+      {
+        fetch: async (url) => {
+          const r1 = await primary.fetchMock(url);
+          if (r1.ok) return r1;
+          return secondary.fetchMock(url);
+        },
+        now: () => now,
+      },
+    );
+
+    const cfg = readWebConfig({
+      MATE_PROXY_ISSUER: primary.issuer,
+      MATE_PROXY_EXTRA_ISSUERS: `${secondary.issuer}/, ${primary.issuer}`,
+    });
+    expect(cfg.proxyAuth).toEqual({
+      issuer: primary.issuer,
+      extraIssuers: [secondary.issuer],
+      audience: 'mate',
+      subject: 'system:serviceaccount:kthx-engine:kthx-proxy',
+    });
+
+    const pToken = await primary.sign({
+      iss: primary.issuer,
+      aud: 'mate',
+      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
+      exp: now / 1000 + 300,
+    });
+    const sToken = await secondary.sign({
+      iss: secondary.issuer,
+      aud: 'mate',
+      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
+      exp: now / 1000 + 300,
+    });
+    const unknownIssuer = await primary.sign({
+      iss: 'https://oidc.example.test/other',
+      aud: 'mate',
+      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
+      exp: now / 1000 + 300,
+    });
+    const crossSigned = await primary.sign({
+      iss: secondary.issuer,
+      aud: 'mate',
+      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
+      exp: now / 1000 + 300,
+    });
+
+    expect(await verifier.verify(pToken)).toBe(true);
+    expect(await verifier.verify(sToken)).toBe(true);
+    expect(await verifier.verify(unknownIssuer)).toBe(false);
+    expect(await verifier.verify(crossSigned)).toBe(false);
   });
 });

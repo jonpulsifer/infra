@@ -82,6 +82,7 @@ control:
 
 engine:
   issuer: ""
+  extraIssuers: []
   audience: ""
   subject: ""
 

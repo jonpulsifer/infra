@@ -64,6 +64,7 @@ export function benchTable(groups: Map<string, TurnMeterSummary>): string {
     'peak mem',
     'io write',
     'net rx',
+    'net tx',
   ];
   const rows = [...groups].map(([key, s]) => [
     key,
@@ -76,6 +77,7 @@ export function benchTable(groups: Map<string, TurnMeterSummary>): string {
     spread(s.memoryPeakBytes, mib),
     spread(s.ioWriteBytes, mib),
     spread(s.netRxBytes, mib),
+    spread(s.netTxBytes, mib),
   ]);
   const widths = header.map((h, i) =>
     Math.max(h.length, ...rows.map((r) => (r[i] ?? '').length)),

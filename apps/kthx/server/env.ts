@@ -39,6 +39,7 @@ export interface Config {
 
 export interface EngineConfig {
   readonly issuer: string;
+  readonly extraIssuers?: readonly string[];
   readonly audience: string;
   readonly subject: string;
 }
@@ -77,12 +78,45 @@ function longEnough(name: string, value: string): string {
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
+function validateIssuerUrl(raw: string, varName: string): string {
+  const normalized = raw.trim().replace(/\/+$/, '');
+  let url: URL;
+  try {
+    url = new URL(normalized);
+  } catch {
+    throw new ConfigError(`${varName} is not a URL`);
+  }
+  const secure =
+    url.protocol === 'https:' ||
+    (url.protocol === 'http:' && LOOPBACK.has(url.hostname));
+  if (!secure) throw new ConfigError(`${varName} must be https`);
+  return normalized;
+}
+
 function engineConfig(
   env: Env,
   controlHost: string | null,
 ): EngineConfig | null {
-  const issuer = env.KTHX_ENGINE_ISSUER?.trim().replace(/\/+$/, '') || null;
-  if (issuer === null) return null;
+  const primaryRaw = peers(env.KTHX_ENGINE_ISSUER);
+  const extraRaw = peers(env.KTHX_ENGINE_EXTRA_ISSUERS);
+  if (primaryRaw.length === 0) {
+    if (extraRaw.length > 0) {
+      throw new ConfigError(
+        'KTHX_ENGINE_EXTRA_ISSUERS needs KTHX_ENGINE_ISSUER',
+      );
+    }
+    return null;
+  }
+  const primaryList = primaryRaw.map((entry) =>
+    validateIssuerUrl(entry, 'KTHX_ENGINE_ISSUER'),
+  );
+  const extraList = extraRaw.map((entry) =>
+    validateIssuerUrl(entry, 'KTHX_ENGINE_EXTRA_ISSUERS'),
+  );
+  const issuer = primaryList[0]!;
+  const extraIssuers = [
+    ...new Set([...primaryList.slice(1), ...extraList]),
+  ].filter((entry) => entry !== issuer);
   const audience = env.KTHX_ENGINE_AUDIENCE?.trim() || null;
   const subject = env.KTHX_ENGINE_SUBJECT?.trim() || null;
   if (audience === null || subject === null) {
@@ -93,17 +127,12 @@ function engineConfig(
   if (controlHost === null) {
     throw new ConfigError('KTHX_ENGINE_ISSUER needs KTHX_CONTROL_HOST');
   }
-  let url: URL;
-  try {
-    url = new URL(issuer);
-  } catch {
-    throw new ConfigError('KTHX_ENGINE_ISSUER is not a URL');
-  }
-  const secure =
-    url.protocol === 'https:' ||
-    (url.protocol === 'http:' && LOOPBACK.has(url.hostname));
-  if (!secure) throw new ConfigError('KTHX_ENGINE_ISSUER must be https');
-  return { issuer, audience, subject };
+  return {
+    issuer,
+    ...(extraIssuers.length > 0 ? { extraIssuers } : {}),
+    audience,
+    subject,
+  };
 }
 
 function consoleUrl(env: Env): string | null {

@@ -828,5 +828,50 @@ describe('the config', () => {
       readConfig({ ...env, KTHX_ENGINE_ISSUER: 'http://127.0.0.1:9/x' }).engine
         ?.issuer,
     ).toBe('http://127.0.0.1:9/x');
+    expect(
+      readConfig({
+        ...env,
+        KTHX_ENGINE_EXTRA_ISSUERS:
+          'https://oidc.example.test/folly/, https://oidc.example.test/offsite',
+      }).engine,
+    ).toEqual({
+      issuer: 'https://oidc.example.test/offsite',
+      extraIssuers: ['https://oidc.example.test/folly'],
+      audience: AUDIENCE,
+      subject: SUBJECT,
+    });
+  });
+
+  test('verifies extra issuers independently without cross-issuer key confusion', async () => {
+    const primary = issue([SIGNER]);
+    const secondary = issue([EC_SIGNER]);
+    const down = issue([SIGNER], { down: true });
+    const keys = new EngineKeys({
+      issuer: primary.issuer,
+      extraIssuers: [secondary.issuer, down.issuer],
+      audience: AUDIENCE,
+      subject: SUBJECT,
+    });
+    expect(await keys.verify(await mint(primary))).toEqual({ ok: true });
+    expect(await keys.verify(await mint(secondary, {}, EC_SIGNER))).toEqual({
+      ok: true,
+    });
+    expect(
+      await keys.verify(await mint(primary, { iss: secondary.issuer }, SIGNER)),
+    ).toMatchObject({ ok: false, code: 'NOT_ENGINE', check: 'kid' });
+    expect(
+      await keys.verify(
+        await mint(primary, { iss: 'https://oidc.example.test/unknown' }),
+      ),
+    ).toMatchObject({ ok: false, code: 'NOT_ENGINE', check: 'iss' });
+    const errors = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(await keys.verify(await mint(down))).toMatchObject({
+        ok: false,
+        code: 'ISSUER_UNREACHABLE',
+      });
+    } finally {
+      errors.mockRestore();
+    }
   });
 });

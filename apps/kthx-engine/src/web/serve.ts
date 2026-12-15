@@ -29,11 +29,17 @@ import { type StreamSocketData, streamWebSocket } from './streams.ts';
 export const ENROLMENT_TOKEN_VAR = engineEnvVar('KTHX_ENGINE_ENROLMENT_TOKEN');
 export const OWNER_LOGIN_VAR = engineEnvVar('KTHX_ENGINE_OWNER_LOGIN');
 export const PROXY_ISSUER_VAR = engineEnvVar('KTHX_ENGINE_PROXY_ISSUER');
+export const PROXY_EXTRA_ISSUERS_VAR = engineEnvVar(
+  'KTHX_ENGINE_PROXY_EXTRA_ISSUERS',
+);
 export const PROXY_AUDIENCE_VAR = engineEnvVar('KTHX_ENGINE_PROXY_AUDIENCE');
 export const PROXY_SUBJECT_VAR = engineEnvVar('KTHX_ENGINE_PROXY_SUBJECT');
 export const AGENT_SUBJECTS_VAR = engineEnvVar('KTHX_ENGINE_AGENT_SUBJECTS');
 export const TAILNET_HOSTNAME_VAR = engineEnvVar(
   'KTHX_ENGINE_TAILNET_HOSTNAME',
+);
+export const EXTRA_TAILNET_HOSTNAMES_VAR = engineEnvVar(
+  'KTHX_ENGINE_EXTRA_TAILNET_HOSTNAMES',
 );
 
 import {
@@ -147,27 +153,48 @@ export async function start(
     };
   };
 
-  const proxyIssuer = readEnv(Bun.env, PROXY_ISSUER_VAR)?.trim() || null;
+  const parseList = (raw: string | undefined) =>
+    (raw ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+  const proxyIssuers = [
+    ...new Set([
+      ...parseList(readEnv(Bun.env, PROXY_ISSUER_VAR)).map((s) =>
+        s.replace(/\/+$/, ''),
+      ),
+      ...parseList(readEnv(Bun.env, PROXY_EXTRA_ISSUERS_VAR)).map((s) =>
+        s.replace(/\/+$/, ''),
+      ),
+    ]),
+  ];
   const proxyAudience =
     readEnv(Bun.env, PROXY_AUDIENCE_VAR)?.trim() || 'kthx-engine';
   const proxySubject =
     readEnv(Bun.env, PROXY_SUBJECT_VAR)?.trim() ||
     'system:serviceaccount:kthx-engine:kthx-proxy';
-  const agentSubjects = (readEnv(Bun.env, AGENT_SUBJECTS_VAR) ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
+  const agentSubjects = parseList(readEnv(Bun.env, AGENT_SUBJECTS_VAR));
   const agentProxy =
-    proxyIssuer && agentSubjects.length > 0
+    proxyIssuers.length > 0 && agentSubjects.length > 0
       ? new OidcProxyVerifier({
-          issuer: proxyIssuer,
+          issuer: proxyIssuers,
           audience: proxyAudience,
           subject: agentSubjects,
         })
       : null;
 
   const ownerLogin = readEnv(Bun.env, OWNER_LOGIN_VAR)?.trim().toLowerCase();
-  const tailnetHost = readEnv(Bun.env, TAILNET_HOSTNAME_VAR)?.trim() || null;
+  const tailnetHosts = [
+    ...new Set([
+      ...parseList(readEnv(Bun.env, TAILNET_HOSTNAME_VAR)).map((s) =>
+        s.toLowerCase(),
+      ),
+      ...parseList(readEnv(Bun.env, EXTRA_TAILNET_HOSTNAMES_VAR)).map((s) =>
+        s.toLowerCase(),
+      ),
+    ]),
+  ];
+  const tailnetHost = tailnetHosts[0] ?? null;
   if (ownerLogin && !z.email().safeParse(ownerLogin).success) {
     throw new Error(`${OWNER_LOGIN_VAR} must be an email address`);
   }
@@ -179,7 +206,7 @@ export async function start(
     db,
     clock: systemClock,
     ...(owner ? { owner } : {}),
-    ...(owner && proxyIssuer && tailnetHost
+    ...(owner && proxyIssuers.length > 0 && tailnetHost
       ? { ownerSignInUrl: `https://${tailnetHost}/` }
       : {}),
     relyingParty: {
@@ -189,13 +216,14 @@ export async function start(
     },
     enrolmentToken: readEnv(Bun.env, ENROLMENT_TOKEN_VAR)?.trim() || null,
     gateway: manifest.auth.gateway,
-    proxy: proxyIssuer
-      ? new OidcProxyVerifier({
-          issuer: proxyIssuer,
-          audience: proxyAudience,
-          subject: proxySubject,
-        })
-      : null,
+    proxy:
+      proxyIssuers.length > 0
+        ? new OidcProxyVerifier({
+            issuer: proxyIssuers,
+            audience: proxyAudience,
+            subject: proxySubject,
+          })
+        : null,
   };
 
   const keyring = CredentialKeyring.fromEnvironment(Bun.env);
@@ -262,7 +290,7 @@ export async function start(
       ? instrumented
       : scopeToHost(instrumented, {
           controlPlane: manifest.controlPlane.hostname,
-          tailnet: tailnetHost,
+          tailnet: tailnetHosts,
           public: manifest.controlPlane.publicHostname,
           hooks: Bun.env.KTHX_HOOKS_HOSTNAME,
           builds: Bun.env.KTHX_BUILDS_HOSTNAME,
