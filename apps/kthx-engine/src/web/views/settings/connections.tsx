@@ -11,12 +11,15 @@ import {
   X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
+import type { ExternalMcpApp } from '../../../config/manifest.schema.ts';
 import { BUILD_ADAPTER } from '../../client/build-adapters.ts';
 import { command, type OutputOf } from '../../client.ts';
+import { AppIcon } from '../../components/identity.tsx';
 import { useRead } from '../../poll.ts';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
-import { Card, CardContent } from '../../ui/card.tsx';
+import { Card, CardContent, Eyebrow } from '../../ui/card.tsx';
+import { CopyButton } from '../../ui/copy.tsx';
 import { Field } from '../../ui/field.tsx';
 import { Logo } from '../../ui/logo.tsx';
 import { Skeleton, SkeletonRows, SkeletonText } from '../../ui/skeleton.tsx';
@@ -35,6 +38,51 @@ type Reachability<Result> =
   | { readonly state: 'checking' }
   | { readonly state: 'reachable'; readonly result: Result }
   | { readonly state: 'unreachable'; readonly message: string };
+
+export function ExternalMcp() {
+  const read = useRead([['getDeveloperSurfaces', {}]] as const, null);
+  if (read.type === 'loading') return null;
+  if (read.type === 'error')
+    return <Failure>External MCP: {read.failure.message}</Failure>;
+  return <ExternalMcpList apps={read.value[0].externalMcpApps ?? []} />;
+}
+
+export function ExternalMcpList({ apps }: { apps: readonly ExternalMcpApp[] }) {
+  if (!apps.length) return null;
+  return (
+    <section aria-label="External MCP" className="mt-8">
+      <Eyebrow>External MCP</Eyebrow>
+      <p className="mt-1 text-sm text-muted-foreground">
+        These endpoints belong to deployed apps. Crew does not call them.
+      </p>
+      <div className="mt-3 divide-y rounded-xl border bg-card">
+        {apps.map(({ app, host, access }) => {
+          const url = `https://${host}/mcp`;
+          return (
+            <div key={host} className="flex items-center gap-3 p-4">
+              <AppIcon name={app} className="size-10" />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={`#/apps/${app}`}
+                    className="font-semibold capitalize hover:underline"
+                  >
+                    {app}
+                  </a>
+                  <Badge>{access}</Badge>
+                </div>
+                <code className="break-all text-xs text-muted-foreground">
+                  {url}
+                </code>
+              </div>
+              <CopyButton value={url} label={`${app} MCP address`} />
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 export function SourceBuckets() {
   const read = useRead([['listSourceBuckets', {}]], null);

@@ -3,13 +3,18 @@ import { getDeveloperSurfaces } from '../../src/commands/developer/surfaces.ts';
 import { dispatch } from '../../src/commands/registry.ts';
 import type { CommandContext } from '../../src/commands/types.ts';
 import {
+  EXTERNAL_MCP_APPS_VAR,
   HOSTNAME_VAR,
   PUBLIC_HOSTNAME_VAR,
+  resolveManifest,
   UNSERVED_HOSTNAME,
 } from '../../src/config/manifest.ts';
 import { unreachableContext } from '../harness/context.ts';
 import { FakeKthx, KTHX_ORIGIN, KTHX_ZONE } from '../harness/fakes/kthx.ts';
-import { FIXTURE_DEPLOYMENT_ENV } from '../harness/installation.ts';
+import {
+  authoredFixture,
+  FIXTURE_DEPLOYMENT_ENV,
+} from '../harness/installation.ts';
 
 const base = await unreachableContext();
 
@@ -51,6 +56,32 @@ describe('getDeveloperSurfaces', () => {
         kthx: { origin: KTHX_ORIGIN, zone: KTHX_ZONE },
       },
     });
+  });
+
+  test('external apps are deployment metadata, not connections to probe', async () => {
+    const apps = [
+      {
+        app: 'weather-demo',
+        host: 'demo.example.test',
+        access: 'Paid per call',
+      },
+    ];
+    const manifest = await resolveManifest(await authoredFixture(), {
+      [EXTERNAL_MCP_APPS_VAR]: JSON.stringify(apps),
+    });
+    const read = await getDeveloperSurfaces({}, { ...base, manifest });
+    if (!read.ok) throw new Error('refused');
+    expect(read.value.externalMcpApps).toEqual(apps);
+  });
+
+  test('rejects credentials or paths in an external app host', async () => {
+    await expect(
+      resolveManifest(await authoredFixture(), {
+        [EXTERNAL_MCP_APPS_VAR]: JSON.stringify([
+          { app: 'demo', host: 'user@demo.example.test/api', access: 'Paid' },
+        ]),
+      }),
+    ).rejects.toThrow(EXTERNAL_MCP_APPS_VAR);
   });
 
   test('the stand-in hostname is no address', async () => {

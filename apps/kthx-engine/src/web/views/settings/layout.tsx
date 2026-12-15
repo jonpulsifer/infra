@@ -10,7 +10,12 @@ import { Connectors } from '../mate/connectors.tsx';
 import { MateSettingsPanel } from '../mate/settings.tsx';
 import { RepositoriesScreen } from '../repos/list.tsx';
 import { TargetsScreen } from '../targets/list.tsx';
-import { ArtifactRegistries, Builders, SourceBuckets } from './connections.tsx';
+import {
+  ArtifactRegistries,
+  Builders,
+  ExternalMcp,
+  SourceBuckets,
+} from './connections.tsx';
 
 export type SettingsSection =
   | 'connections'
@@ -178,6 +183,7 @@ function ConnectionsSettings({
       <div className="mt-5">
         <Connectors />
       </div>
+      <ExternalMcp />
       <div className="mt-8">
         <Eyebrow>Build &amp; deploy</Eyebrow>
       </div>

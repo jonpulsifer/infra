@@ -2,6 +2,7 @@ import { loadDeploymentFederation } from '@repo/archive/federation-credential';
 import { engineEnvVar, readEnv } from './env.ts';
 import {
   type AuthoredManifest,
+  externalMcpAppsSchema,
   type InstallationManifest,
   installationManifestSchema,
 } from './manifest.schema.ts';
@@ -17,6 +18,10 @@ export const PUBLIC_HOSTNAME_VAR = engineEnvVar('KTHX_ENGINE_PUBLIC_HOSTNAME');
 
 export const RESERVED_HOSTNAMES_VAR = engineEnvVar(
   'KTHX_ENGINE_RESERVED_HOSTNAMES',
+);
+
+export const EXTERNAL_MCP_APPS_VAR = engineEnvVar(
+  'KTHX_ENGINE_EXTERNAL_MCP_APPS',
 );
 
 export const VERSION_VAR = engineEnvVar('KTHX_ENGINE_VERSION');
@@ -165,6 +170,18 @@ export function isUnconfiguredInstallation(
   );
 }
 
+function externalMcpApps(env: Env) {
+  const raw = readEnv(env, EXTERNAL_MCP_APPS_VAR)?.trim();
+  if (!raw) return {};
+  try {
+    return { externalMcpApps: externalMcpAppsSchema.parse(JSON.parse(raw)) };
+  } catch {
+    throw new ManifestError(
+      `${EXTERNAL_MCP_APPS_VAR} must be a JSON list of app, host and access records`,
+    );
+  }
+}
+
 export async function resolveManifest(
   manifest: AuthoredManifest,
   env: Env = Bun.env,
@@ -182,6 +199,7 @@ export async function resolveManifest(
       reservedHostnames: (readEnv(env, RESERVED_HOSTNAMES_VAR) ?? '')
         .split(',')
         .flatMap((host) => host.trim().toLowerCase() || []),
+      ...externalMcpApps(env),
       version: readEnv(env, VERSION_VAR)?.trim() || null,
     },
   };
