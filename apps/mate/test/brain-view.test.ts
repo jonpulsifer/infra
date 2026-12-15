@@ -1,11 +1,22 @@
 import { describe, expect, test } from 'bun:test';
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
+import { createModels } from '@earendil-works/pi-ai';
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+} from '@earendil-works/pi-ai/providers/faux';
 import type {
   ConversationView,
   EntryRecord,
   LiveState,
 } from '@earendil-works/pi-durable';
-import { turnEvents } from '../src/brain.ts';
+import {
+  createRegistry,
+  Harness,
+  MemoryStorage,
+} from '@earendil-works/pi-durable';
+import { turnEvents, withSession } from '../src/brain.ts';
 
 function view(
   entries: readonly EntryRecord[],
@@ -175,3 +186,105 @@ test('only announces a newly committed compression once', () => {
   ]);
   expect(turnEvents(after, after)).toEqual([]);
 });
+
+test.each([true, false])(
+  'retries an incomplete threshold summary once (retry succeeds: %s)',
+  async (recovers) => {
+    const ctx = BACKGROUND_CONTEXT;
+    const provider = fauxProvider({
+      provider: 'faux',
+      models: [
+        { id: 'small', contextWindow: 2000, maxTokens: 400, reasoning: true },
+      ],
+    });
+    const models = createModels();
+    models.setProvider(provider.provider);
+    provider.setResponses([
+      fauxAssistantMessage('First answer'),
+      (_context, options) => {
+        expect(options?.sessionId).toStartWith('thread:compact:');
+        return fauxAssistantMessage('Incomplete summary', {
+          stopReason: 'length',
+        });
+      },
+      (context, options) => {
+        expect(options?.reasoning).toBeUndefined();
+        expect(JSON.stringify(context.messages)).toContain(
+          'Prioritize unfinished work',
+        );
+        expect(JSON.stringify(context.messages)).not.toContain(
+          'private preference',
+        );
+        return recovers
+          ? fauxAssistantMessage('Checkpoint for the next turn')
+          : fauxAssistantMessage('Still incomplete', { stopReason: 'length' });
+      },
+      (context, options) => {
+        expect(options?.sessionId).toBe('thread');
+        expect(JSON.stringify(context.messages)).toContain(
+          'Checkpoint for the next turn',
+        );
+        expect(JSON.stringify(context.messages)).toContain(
+          'private preference',
+        );
+        expect(JSON.stringify(context.messages)).not.toContain(
+          'Incomplete summary',
+        );
+        return fauxAssistantMessage('Continued');
+      },
+    ]);
+    let providerId: string | null = null;
+    const harness = await Harness.open(
+      new MemoryStorage(),
+      {
+        registry: createRegistry(),
+        models: withSession(
+          models,
+          'thread',
+          () => 'private preference',
+          () => providerId,
+          (id) => {
+            providerId = id;
+          },
+        ),
+        settings: {
+          compaction: {
+            reserveTokens: 500,
+            keepRecentTokens: 100,
+            backgroundTokens: 0,
+          },
+        },
+      },
+      ctx,
+    );
+    try {
+      const root = await harness.root(ctx, {
+        agent: {
+          model: { provider: 'faux', modelId: 'small' },
+          thinkingLevel: 'high',
+        },
+      });
+      const first = await root.submit(
+        { type: 'input', content: 'First question' },
+        ctx,
+      );
+      expect((await first.wait(ctx)).status).toBe('done');
+      const second = await root.submit(
+        { type: 'input', content: 'Continue: '.repeat(700) },
+        ctx,
+      );
+      const settled = await second.wait(ctx);
+      expect(settled.status).toBe(recovers ? 'done' : 'unanswered');
+      if (settled.status === 'unanswered')
+        expect(settled.detail).toContain('summary is incomplete');
+      expect(provider.state.callCount).toBe(recovers ? 4 : 3);
+      const page = await root.entries({}, 20, undefined, ctx);
+      expect(
+        page.items.filter((entry) => entry.kind === 'pi.compaction'),
+      ).toHaveLength(recovers ? 1 : 0);
+      if (recovers) expect(JSON.stringify(page.items)).toContain('Continued');
+    } finally {
+      await harness.close(ctx);
+    }
+  },
+);
