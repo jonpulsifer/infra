@@ -63,7 +63,6 @@ def display(player, done):
     import phatbeat as hat
     import RPi.GPIO as gpio
 
-    # phatbeat.show() also registers button interrupts via read-only sysfs.
     gpio.setmode(gpio.BCM)
     gpio.setwarnings(False)
     gpio.setup([hat.DAT, hat.CLK], gpio.OUT)

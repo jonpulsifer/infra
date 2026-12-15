@@ -36,6 +36,14 @@ class MeterTest(unittest.TestCase):
             self.assertEqual(at(0), 0)
             self.assertEqual(at(meter.WINDOW), 0)
 
+    def test_phat_beat_frame(self):
+        frame = meter.pixels(8)
+        self.assertEqual(frame[:4], bytes(4))
+        self.assertEqual(frame[-4:], b'\xff' * 4)
+        self.assertEqual(frame[4:8], bytes([0xe3, 0, 32, 255]))
+        self.assertEqual(frame[32:40], bytes([0xe3, 32, 200, 0]) * 2)
+        self.assertEqual(frame[-8:-4], frame[4:8])
+
     def test_mirrored_bars(self):
         frame = meter.pixels(3)
         self.assertEqual(len(frame), 72)
