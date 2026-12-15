@@ -78,6 +78,19 @@ describe('installation sign-in', () => {
     },
   );
 
+  test('keeps local passkey sign-in on the callback host', () => {
+    const markup = renderToStaticMarkup(
+      <Gate
+        claimed
+        localPasskey
+        ownerSignInUrl="https://other.example.test/"
+        onSignedIn={() => undefined}
+      />,
+    );
+    expect(markup).toContain('Continue with a passkey');
+    expect(markup).not.toContain('Continue on Tailscale');
+  });
+
   test('offers recovery with a rotated enrolment token', () => {
     const markup = renderToStaticMarkup(
       <Gate claimed={true} onSignedIn={() => undefined} />,

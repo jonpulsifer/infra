@@ -171,8 +171,13 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
   let dom: DomShim;
   const realFetch = globalThis.fetch;
 
+  const destinations: string[] = [];
+  const location = {
+    origin: 'https://tailnet.example.com',
+    assign: (url: string) => destinations.push(url),
+  };
   beforeAll(() => {
-    dom = installDomShim();
+    dom = installDomShim({ location });
   });
 
   afterAll(() => {
@@ -181,6 +186,7 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
   });
 
   test('renders Super-admin badge and Unlimited limits in General and updates session limits in Limits tab', async () => {
+    let logins = 0;
     const patches: unknown[] = [];
     let currentOverview = makeOverview();
     const currentMe = makeMe();
@@ -205,6 +211,13 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
       }
       if (path === '/api/mate/admin/overview' && method === 'GET') {
         return Response.json(currentOverview);
+      }
+      if (
+        path === '/api/mate/admin/connectors/elevenlabs/login' &&
+        method === 'POST'
+      ) {
+        logins++;
+        return Response.json({ url: 'https://provider.example.com/authorize' });
       }
       if (path === '/api/mate/admin/connectors')
         return Response.json({
@@ -320,6 +333,29 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
       'OpenAI Codex',
     ])
       expect(container.textContent).toContain(text);
+    await act(async () => {
+      clickNode(findButtonsByText(container, 'Continue with a passkey')[0]!);
+      await flush();
+    });
+    expect(logins).toBe(0);
+    expect(destinations).toEqual([
+      'https://console.example.com/#/settings/mate/connections/elevenlabs',
+    ]);
+    location.origin = 'https://console.example.com';
+    await act(async () => {
+      clickNode(findButtonsByText(container, 'General')[0]!);
+      await flush();
+    });
+    await act(async () => {
+      clickNode(findButtonsByText(container, 'Connections')[0]!);
+      await flush();
+    });
+    await act(async () => {
+      clickNode(findButtonsByText(container, 'Connect ElevenLabs')[0]!);
+      await flush();
+    });
+    expect(logins).toBe(1);
+    expect(destinations.at(-1)).toBe('https://provider.example.com/authorize');
     const limitsTab = findButtonsByText(container, 'Limits')[0];
     expect(limitsTab).toBeDefined();
 

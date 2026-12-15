@@ -6,7 +6,7 @@ import { pageTitle } from './brand.ts';
 import { command } from './client.ts';
 import { AppShell } from './components/shell.tsx';
 import { isAdminPrincipal } from './role.ts';
-import { useRoute } from './router.ts';
+import { ELEVENLABS_SIGN_IN, useRoute } from './router.ts';
 import { SESSION_EXPIRED_EVENT } from './session-events.ts';
 import { type Theme, useTheme } from './theme.ts';
 import {
@@ -151,6 +151,7 @@ export function App() {
         claimed={gate.claimed}
         gatewayUnlinked={gate.gatewayUnlinked}
         ownerSignInUrl={ownerSignInUrl}
+        localPasskey={route.path === ELEVENLABS_SIGN_IN}
         onSignedIn={(principal) => {
           resetSessionsStore();
           setGate({ state: 'signed-in', principal });
