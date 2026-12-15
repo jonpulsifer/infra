@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { Screen, titleOf } from '../../src/web/app.tsx';
 import { AgentsTab } from '../../src/web/views/mate/agents.tsx';
 import { AutomationEditor } from '../../src/web/views/mate/automation-editor.tsx';
+import { Connectors } from '../../src/web/views/mate/connectors.tsx';
 import type { ScheduledAutomation } from '../../src/web/views/mate/lib/types.ts';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
 import { chooseMenuOption } from '../harness/picker.ts';
@@ -15,6 +16,7 @@ function props(node: FakeNode) {
   const key = Object.keys(node).find((k) => k.startsWith('__reactProps$'))!;
   return Reflect.get(node, key) as {
     value: string;
+    disabled?: boolean;
     onClick(): void;
     onChange(event: unknown): void;
     onSubmit(event: unknown): void;
@@ -93,8 +95,12 @@ async function edit(
               name: 'elevenlabs',
               online: true,
               connected: true,
-              enabled: ['elevenlabs_voices'],
-              tools: ['elevenlabs_voices', 'elevenlabs_generate'],
+              enabled: ['elevenlabs_voices', 'elevenlabs_flows'],
+              tools: [
+                'elevenlabs_voices',
+                'elevenlabs_generate',
+                'elevenlabs_flows',
+              ],
             },
           ],
         });
@@ -214,6 +220,102 @@ test('MCP permissions snapshot the full filtered group and keep private picks se
     ],
     enginePolicy: { role: 'viewer', allowedCommands: ['listApps'] },
   });
+});
+
+test('bulk agent grants snapshot only eligible tools, including those hidden by search', async () => {
+  const result = await edit(<AgentsTab />, async (root) => {
+    for (const name of ['elevenlabs', 'kthx']) {
+      const group = nodes(root).find(
+        (n) => n.getAttribute('aria-label') === `${name} tools`,
+      )!;
+      const search = nodes(group).find((n) => n.tagName === 'INPUT')!;
+      act(() => props(search).onChange({ target: { value: 'voices' } }));
+      expect(group.textContent).not.toContain('All including future');
+      const select = nodes(group).find(
+        (n) => n.tagName === 'BUTTON' && n.textContent === 'Select all tools',
+      )!;
+      expect(props(select).disabled).toBe(false);
+      act(() => props(select).onClick());
+    }
+  });
+  expect(result).toMatchObject({
+    tools: [
+      'subagent_*',
+      'weather_*',
+      'elevenlabs_voices',
+      'elevenlabs_flows',
+      'kthx_listApps',
+      'kthx_deleteApp',
+    ],
+    enginePolicy: { role: 'viewer', allowedCommands: ['listApps'] },
+  });
+});
+
+test('Connections can select 300 current tools, clear or reset the draft and save once', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const original = globalThis.fetch;
+  const tools = Array.from({ length: 300 }, (_, i) => `elevenlabs_voice_${i}`);
+  let enabled = [tools[0]!];
+  const writes: unknown[] = [];
+  const button = (label: string) =>
+    props(
+      nodes(host).find(
+        (n) => n.tagName === 'BUTTON' && n.textContent === label,
+      )!,
+    );
+  const click = (label: string) =>
+    act(async () => {
+      const control = button(label);
+      expect(control.disabled).toBeFalsy();
+      control.onClick();
+    });
+  try {
+    globalThis.fetch = (async (input, init) => {
+      if (init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body));
+        writes.push([String(input), body]);
+        enabled = body.tools;
+        return Response.json({ ok: true });
+      }
+      return Response.json({
+        servers: [
+          { name: 'elevenlabs', connected: true, online: true, tools, enabled },
+          { name: 'weather', online: true, tools: ['weather_current'] },
+        ],
+      });
+    }) as typeof fetch;
+    await act(async () => root.render(<Connectors />));
+    expect(
+      nodes(host).filter(
+        (n) => n.tagName === 'BUTTON' && n.textContent === 'Select all tools',
+      ),
+    ).toHaveLength(1);
+    const search = nodes(host).find(
+      (n) => n.getAttribute('aria-label') === 'Search ElevenLabs tools',
+    )!;
+    act(() => props(search).onChange({ target: { value: 'voice_299' } }));
+    expect(host.textContent).not.toContain('elevenlabs_voice_0');
+    await click('Select all tools');
+    expect(host.textContent).toContain('300 of 300 tools selected');
+    await click('Clear all');
+    expect(host.textContent).toContain('0 of 300 tools selected');
+    await click('Reset');
+    expect(host.textContent).toContain('1 of 300 tools enabled');
+    expect(button('Save tools').disabled).toBe(true);
+    await click('Select all tools');
+    expect(writes).toEqual([]);
+    await click('Save tools');
+    expect(writes).toEqual([
+      ['/api/mate/admin/connectors/elevenlabs/tools', { tools }],
+    ]);
+    expect(host.textContent).toContain('300 of 300 tools enabled');
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = original;
+    dom.restore();
+  }
 });
 
 test('live app and site picks save names without changing the command scope', async () => {

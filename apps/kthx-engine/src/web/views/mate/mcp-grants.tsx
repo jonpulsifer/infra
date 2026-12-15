@@ -48,8 +48,8 @@ export function McpGrants({
       hint={`${active.length} of ${eligible.length} groups on`}
     >
       <p className="text-xs text-muted-foreground">
-        Individual selections exclude future tools. Only tools within this
-        agent’s permissions are available.
+        <strong>Select all tools</strong> includes every tool available now,
+        even when you filter the list. It excludes future tools.
       </p>
       {error && (
         <p role="alert" className="text-xs text-destructive">
@@ -132,6 +132,7 @@ function Group({
   }
   return (
     <fieldset
+      aria-label={`${title} tools`}
       disabled={disabled}
       className="min-w-0 space-y-2 rounded-xl border p-3"
     >
@@ -148,19 +149,17 @@ function Group({
             disabled={!chosen.length && !all}
             onClick={() => set([])}
           >
-            None
+            Clear all
           </Button>
-          {!privateOnly && (
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              disabled={!online || !names.length}
-              onClick={() => set(names)}
-            >
-              All current
-            </Button>
-          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            disabled={!online || !names.length}
+            onClick={() => set(names)}
+          >
+            Select all tools
+          </Button>
           {patterns.includes(wildcard) && (
             <Button
               type="button"
