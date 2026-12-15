@@ -410,20 +410,27 @@ export function SandboxCheckpoint({
   const running = status === 'Running';
   const ready = status === 'Done';
   const title = checkpointText(tool?.title ?? '');
-  const label = ready
-    ? tool
-      ? 'Sandbox ready'
-      : 'Sandbox attached'
-    : running
-      ? (phases.get(title) ??
-        title.replace('waiting for a free worker', 'Waiting for a sandbox'))
-      : `${title} · ${status}`;
+  const failed = status === 'Failed';
+  const reason = title.replace(
+    /^couldn't start a worker: (?:could not start a sandbox: )?/,
+    '',
+  );
+  const label = failed
+    ? 'Sandbox failed'
+    : ready
+      ? tool
+        ? 'Sandbox ready'
+        : 'Sandbox attached'
+      : running
+        ? (phases.get(title) ??
+          title.replace('waiting for a free worker', 'Waiting for a sandbox'))
+        : `${title} · ${status}`;
   const details = worker?.sandbox && (ready || running);
   const content = (
     <span
       className={cn(
         'inline-flex min-w-0 items-center gap-2 py-0.5 pl-2 font-medium [overflow-wrap:anywhere]',
-        !details && 'pr-2',
+        !details && !failed && 'pr-2',
       )}
     >
       {running || ready ? (
@@ -453,12 +460,28 @@ export function SandboxCheckpoint({
               : ready
                 ? 'border-transparent'
                 : 'border-destructive/20 bg-destructive/5 text-destructive',
-            details &&
+            (details || failed) &&
               'hover:border-border hover:bg-secondary has-[[aria-expanded=true]]:border-border has-[[aria-expanded=true]]:bg-secondary',
             live && ready && 'motion-safe:animate-sandbox-ready',
           )}
         >
-          {details ? (
+          {failed ? (
+            <TurnPopover
+              title="Sandbox startup failed"
+              icon={
+                <CircleAlert
+                  className="size-3.5 text-destructive"
+                  aria-hidden="true"
+                />
+              }
+              description={reason}
+              trigger={content}
+            >
+              <p className="max-w-sm text-sm [overflow-wrap:anywhere]">
+                {reason}
+              </p>
+            </TurnPopover>
+          ) : details ? (
             <TurnPopover
               title="Current sandbox"
               icon={<Server className="size-3.5" aria-hidden="true" />}

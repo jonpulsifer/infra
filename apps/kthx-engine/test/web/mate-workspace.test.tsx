@@ -1119,7 +1119,7 @@ test('a failed sandbox keeps its diagnostic instead of offering a ready worker',
           tools: [
             {
               id: 'sandbox',
-              title: '⚠️ connection timed out',
+              title: "⚠️ couldn't start a worker: connection timed out",
               state: 'error',
               failure: 'failed',
             },
@@ -1128,9 +1128,47 @@ test('a failed sandbox keeps its diagnostic instead of offering a ready worker',
       }}
     />,
   );
-  expect(markup).toContain('connection timed out · Failed');
+  expect(markup).toContain('aria-description="connection timed out"');
+  expect(markup).toContain('Sandbox failed');
+  expect(markup).not.toContain(' · Failed');
   expect(markup).not.toContain('sandbox-spooling');
   expect(markup).not.toContain('crew-old');
+});
+
+test('a failed startup keeps repeated action errors collapsed but counted', () => {
+  const markup = renderToStaticMarkup(
+    <MessageList
+      threadId="one"
+      emptyLabel=""
+      view={{
+        ...emptyView(),
+        turn: {
+          text: '',
+          steps: [],
+          status: null,
+          tools: [
+            {
+              id: 'sandbox',
+              title: "⚠️ couldn't start a worker: could not clone owner/private",
+              state: 'error',
+              failure: 'failed',
+            },
+            { id: '1', title: 'read file', state: 'error', failure: 'failed' },
+            {
+              id: '2',
+              title: '$ echo test',
+              state: 'error',
+              failure: 'failed',
+            },
+          ],
+        },
+      }}
+    />,
+  );
+  expect(markup).toContain('aria-description="could not clone owner/private"');
+  expect(markup).toContain('2 failed');
+  expect(markup).not.toContain('Gather context');
+  expect(markup).not.toContain('Run a command');
 });
 
 test('sandbox details expose copy actions and only link to HTTPS metrics', () => {
