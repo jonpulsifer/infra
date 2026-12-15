@@ -5,7 +5,6 @@ import {
   type SelectorOption,
 } from '../ui/ai-elements/model-selector.tsx';
 import { Button } from '../ui/button.tsx';
-import { api } from '../views/mate/lib/api.ts';
 
 export async function resources() {
   const apps: string[] = [];
@@ -26,14 +25,6 @@ export async function resources() {
     after = page.value.next ?? undefined;
   } while (after);
   return { apps, sites, error: '' };
-}
-export async function repositories() {
-  const { repositories } = await api.githubRepositories();
-  return repositories.map((r) => ({
-    value: r.fullName,
-    label: r.fullName,
-    meta: r.private ? 'Private' : 'Public',
-  }));
 }
 export function useChoices<T>(load: () => Promise<T>) {
   const [data, setData] = useState<T>();

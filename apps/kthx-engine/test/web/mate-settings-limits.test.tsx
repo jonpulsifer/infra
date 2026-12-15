@@ -2,6 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { AdminOverview, Me } from '../../src/web/views/mate/lib/types.ts';
+import {
+  workspaceGrants,
+  workspacePatch,
+} from '../../src/web/views/mate/repository-grants.tsx';
 import { MateSettingsPanel } from '../../src/web/views/mate/settings.tsx';
 import { type DomShim, installDomShim } from '../harness/dom.ts';
 
@@ -202,6 +206,22 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
       if (path === '/api/mate/admin/overview' && method === 'GET') {
         return Response.json(currentOverview);
       }
+      if (path === '/api/mate/admin/connectors')
+        return Response.json({
+          github: true,
+          servers: [
+            { name: 'weather', online: true, tools: ['weather_forecast'] },
+            { name: 'kthx', online: false, tools: [] },
+            {
+              name: 'elevenlabs',
+              online: false,
+              connected: false,
+              enabled: [],
+              tools: [],
+            },
+            { name: 'crew', online: true, tools: ['kthx_crewList'] },
+          ],
+        });
       if (path === '/api/mate/admin/settings' && method === 'PATCH') {
         const patch = JSON.parse(String(init?.body ?? '{}')) as Record<
           string,
@@ -276,6 +296,20 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
       onClick?.();
     };
 
+    await act(async () => {
+      clickNode(findButtonsByText(container, 'Connections')[0]!);
+      await flush();
+    });
+    await act(async () => await flush());
+    for (const text of [
+      '2 of 4 MCP servers online',
+      'Connect ElevenLabs',
+      'weather_forecast',
+      'kthx_crewList',
+      'GitHub App',
+      'OpenAI Codex',
+    ])
+      expect(container.textContent).toContain(text);
     const limitsTab = findButtonsByText(container, 'Limits')[0];
     expect(limitsTab).toBeDefined();
 
@@ -383,4 +417,34 @@ test('the Workspace Agents link opens the agent editor in Chat Settings', async 
     globalThis.fetch = realFetch;
     dom.restore();
   }
+});
+
+test('selecting another repository preserves custom permissions and removing the last grant denies access', () => {
+  const draft = {
+    prompt: '',
+    tools: null,
+    skills: null,
+    setup: '',
+    repositories: [{ name: 'owner/app', access: 'read' as const }],
+  };
+  const grants = workspaceGrants(draft);
+  expect(grants).toEqual([{ repo: 'owner/app', preset: 'read' }]);
+  const custom = {
+    repo: 'owner/app',
+    preset: 'custom' as const,
+    permissions: { metadata: 'read' as const },
+  };
+  const next = workspacePatch(draft, [
+    custom,
+    { repo: 'owner/more', preset: 'contribute' },
+  ]);
+  expect(next.githubPolicy?.repos[0]).toEqual(custom);
+  expect(next.repositories).toEqual([
+    ...draft.repositories,
+    { name: 'owner/more', access: 'read-write' },
+  ]);
+  expect(workspacePatch(draft, [])).toEqual({
+    githubPolicy: { mode: 'none', repos: [] },
+    repositories: [],
+  });
 });

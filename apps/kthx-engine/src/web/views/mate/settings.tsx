@@ -17,6 +17,7 @@ import { parseGfm } from '../../ui/parse-gfm.ts';
 import { Tabs } from '../../ui/tabs.tsx';
 import { AgentsTab } from './agents.tsx';
 import { AgentSurfaces } from './automations.tsx';
+import { Connectors } from './connectors.tsx';
 import {
   codexBadge,
   formatTimestamp,
@@ -92,7 +93,9 @@ export function MateSettingsPanel({
 }) {
   const [me, setMe] = useState<Me | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [requestedTab, setRequestedTab] = useState<MateSettingsTab>('general');
+  const [requestedTab, setRequestedTab] = useState<MateSettingsTab>(
+    path.startsWith('/settings/mate/connections') ? 'connections' : 'general',
+  );
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [adminError, setAdminError] = useState('');
   const [adminLoading, setAdminLoading] = useState(false);
@@ -353,6 +356,7 @@ export function MateSettingsPanel({
             )}
             {overview && tab === 'connections' && (
               <ConnectionsTab
+                result={path.split('/')[4]}
                 overview={overview}
                 onCodexChange={updateCodex}
                 onRefresh={loadOverview}
@@ -1425,11 +1429,13 @@ function LimitsTab({
 }
 
 function ConnectionsTab({
+  result,
   overview,
   onCodexChange,
   onRefresh,
 }: {
   readonly overview: AdminOverview;
+  result: string | undefined;
   onCodexChange(codex: CodexSnapshot): void;
   onRefresh(): Promise<void>;
 }) {
@@ -1469,6 +1475,8 @@ function ConnectionsTab({
 
   return (
     <div className="space-y-4">
+      <Connectors result={result} />
+      <Eyebrow>Model providers</Eyebrow>
       {actionError && (
         <ErrorState
           title="Action failed"
@@ -2640,24 +2648,6 @@ function ChannelsTab({
         </CardHeader>
         <CardContent>
           <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <dt className="font-mono text-xs uppercase text-muted-foreground">
-                GitHub App
-              </dt>
-              <dd className="mt-0.5 text-sm">
-                {system.githubConfigured ? 'Configured' : 'Off'}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-mono text-xs uppercase text-muted-foreground">
-                MCP servers
-              </dt>
-              <dd className="mt-0.5 font-mono text-xs">
-                {system.mcpServers.length
-                  ? system.mcpServers.join(', ')
-                  : 'None'}
-              </dd>
-            </div>
             <div>
               <dt className="font-mono text-xs uppercase text-muted-foreground">
                 Concurrency

@@ -37,21 +37,16 @@ import type {
   AgentCatalogue,
   AgentDefinition,
   AgentRemoval,
-  DiscoveredRepository,
-  GithubPreset,
   SiteGrantRole,
   SubagentRole,
   SubagentSettings,
 } from './lib/types.ts';
-import { engineRoles, githubPresets } from './permission-options.tsx';
-
-const PRESET_TO_REPO_ACCESS: Record<GithubPreset, 'read' | 'read-write'> = {
-  read: 'read',
-  triage: 'read-write',
-  contribute: 'read-write',
-  maintain: 'read-write',
-  custom: 'read-write',
-};
+import { engineRoles } from './permission-options.tsx';
+import {
+  RepositoryGrants,
+  workspaceGrants,
+  workspacePatch,
+} from './repository-grants.tsx';
 
 const NEW: AgentDefinition = {
   prompt: '',
@@ -72,7 +67,6 @@ export function AgentsTab({
 }: ScheduleAction & { subagents?: boolean; initialAgent?: string | null }) {
   const [saved, setSaved] = useState(false);
   const [catalogue, setCatalogue] = useState<AgentCatalogue | null>(null);
-  const [discovered, setDiscovered] = useState<DiscoveredRepository[]>([]);
   const [selected, setSelected] = useState<string | null | undefined>(
     initialAgent ?? undefined,
   );
@@ -90,12 +84,7 @@ export function AgentsTab({
         if (active) setError(error.message);
       },
     );
-    void api
-      .githubRepositories()
-      .then((res) => {
-        if (active) setDiscovered(res.repositories);
-      })
-      .catch(() => {});
+
     return () => {
       active = false;
     };
@@ -126,7 +115,6 @@ export function AgentsTab({
       subagents={subagents}
       key={activeId ?? ''}
       catalogue={catalogue}
-      discovered={discovered}
       agent={agent}
       saved={saved}
       onSchedule={onSchedule}
@@ -284,7 +272,6 @@ function AgentRemovalDialog({
 function AgentEditor({
   subagents,
   catalogue,
-  discovered,
   agent,
   onSave,
   onDelete,
@@ -296,7 +283,6 @@ function AgentEditor({
   saved: boolean;
   onSelect: (id: string | null) => void;
   readonly catalogue: AgentCatalogue;
-  readonly discovered: readonly DiscoveredRepository[];
   readonly agent?: AgentCatalogue['agents'][number];
   readonly onSave: (id: string, next: AgentCatalogue) => void;
   readonly onDelete: (next: AgentCatalogue) => void;
@@ -326,10 +312,7 @@ function AgentEditor({
   const deploymentWorkspace =
     agent?.workspace === 'deployment' || agent?.builtIn === true;
   const skills = draft.skills ?? (deploymentWorkspace ? catalogue.skills : []);
-  const assigned = new Set([
-    ...(draft.githubPolicy?.repos ?? []).map((r) => r.repo),
-    ...draft.repositories.map((r) => r.name),
-  ]);
+  const assigned = workspaceGrants(draft);
   function change(patch: Partial<AgentDefinition>) {
     setDraft((current) => ({ ...current, ...patch }));
     setError('');
@@ -594,13 +577,12 @@ function AgentEditor({
                         hint={
                           deploymentWorkspace
                             ? 'Managed'
-                            : `${assigned.size} ${assigned.size === 1 ? 'repo' : 'repos'}${draft.setup ? ' · Setup script' : ''}`
+                            : `${assigned.length} ${assigned.length === 1 ? 'repo' : 'repos'}${draft.setup ? ' · Setup script' : ''}`
                         }
                       >
                         <Workspace
                           deploymentWorkspace={deploymentWorkspace}
                           catalogue={catalogue}
-                          discovered={discovered}
                           draft={draft}
                           busy={busy}
                           change={change}
@@ -760,32 +742,16 @@ function AgentEditor({
 function Workspace({
   deploymentWorkspace,
   catalogue,
-  discovered,
   draft,
   busy,
   change,
 }: {
   deploymentWorkspace: boolean;
   catalogue: AgentCatalogue;
-  discovered: readonly DiscoveredRepository[];
   draft: AgentDefinition;
   busy: boolean;
   change: (patch: Partial<AgentDefinition>) => void;
 }) {
-  const [query, setQuery] = useState('');
-  const policyRepos = draft.githubPolicy?.repos ?? [];
-  const repositories = [
-    ...new Set([
-      ...catalogue.repositories,
-      ...discovered.map((repo) => repo.fullName),
-      ...draft.repositories.map((repo) => repo.name),
-      ...policyRepos.map((repo) => repo.repo),
-    ]),
-  ];
-
-  const matches = repositories.filter((name) =>
-    name.toLowerCase().includes(query.trim().toLowerCase()),
-  );
   return (
     <>
       <fieldset className="min-w-0 space-y-2">
@@ -804,91 +770,12 @@ function Workspace({
               files remain editable. Workspace edits replace the worker on its
               next use.
             </p>
-            {!repositories.length && (
-              <p className="text-sm text-muted-foreground">
-                Crew has no repositories configured.
-              </p>
-            )}
-            {repositories.length > 5 && (
-              <Input
-                type="search"
-                aria-label="Filter repositories"
-                placeholder="Filter repositories…"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            )}
-            <div className="grid max-h-80 gap-3 overflow-y-auto p-1 [overflow-wrap:anywhere] lg:grid-cols-2">
-              {!matches.length && query && (
-                <p className="text-sm text-muted-foreground">
-                  No matching repositories.
-                </p>
-              )}
-              {matches.map((name) => {
-                const policyEntry = policyRepos.find(
-                  (repo) => repo.repo === name,
-                );
-                const legacyEntry = draft.repositories.find(
-                  (repo) => repo.name === name,
-                );
-                const value =
-                  policyEntry?.preset ??
-                  (legacyEntry?.access === 'read-write'
-                    ? 'contribute'
-                    : legacyEntry?.access === 'read'
-                      ? 'read'
-                      : '');
-                const assignable =
-                  catalogue.repositories.includes(name) ||
-                  discovered.some((repo) => repo.fullName === name);
-                return (
-                  <SettingSelect
-                    key={name}
-                    label={`GitHub access for ${name}`}
-                    value={value}
-                    options={[
-                      {
-                        value: '' as const,
-                        title: 'No access',
-                      },
-                      ...githubPresets(assignable),
-                    ]}
-                    disabled={busy}
-                    onChange={(nextPreset) => {
-                      const nextPolicyRepos = [
-                        ...policyRepos.filter((repo) => repo.repo !== name),
-                        ...(nextPreset
-                          ? [{ repo: name, preset: nextPreset }]
-                          : []),
-                      ];
-                      const nextLegacyRepos = [
-                        ...draft.repositories.filter(
-                          (repo) => repo.name !== name,
-                        ),
-                        ...(nextPreset
-                          ? [
-                              {
-                                name,
-                                access: PRESET_TO_REPO_ACCESS[nextPreset],
-                              },
-                            ]
-                          : []),
-                      ];
-                      change({
-                        repositories: nextLegacyRepos,
-                        githubPolicy:
-                          nextPolicyRepos.length > 0
-                            ? {
-                                mode: 'selected',
-                                repos: nextPolicyRepos,
-                              }
-                            : { mode: 'none', repos: [] },
-                      });
-                    }}
-                  />
-                );
-              })}
-            </div>
+            <RepositoryGrants
+              fallback={catalogue.repositories}
+              value={workspaceGrants(draft)}
+              busy={busy}
+              onChange={(repos) => change(workspacePatch(draft, repos))}
+            />
           </>
         )}
       </fieldset>
