@@ -3,7 +3,7 @@ title: Connect Mate to speechpi2
 description: Provision the voice-only Mate client for a Raspberry Pi with an AIY Voice HAT.
 ---
 
-Use this runbook to make the button on [speechpi2](../hosts/speechpi2.md) start and end a Mate call. Mate sends live audio to ElevenLabs Realtime. The speaker can check current weather, forecasts and alerts. It cannot start account tasks or read history. Mate stores no call transcript.
+Use this runbook to make the button on [speechpi2](../hosts/speechpi2.md) start and end a Mate call. Mate sends live audio to ElevenLabs Realtime. The speaker can check current weather, forecasts and alerts. It cannot start account tasks or read history. Mate stores no call transcript. On folly, `kthx.lolwtf.ca` resolves to folly's `kthx-proxy`, which routes `/talk/device` to folly's local `mate` edge replica (`clusters/folly/apps/mate/`).
 
 > [!WARNING]
 > This procedure changes the running Pi by hand because its SD card is outside GitOps. The microphone opens only after a button press and a successful voice connection. Let people near the Pi know when you test it.

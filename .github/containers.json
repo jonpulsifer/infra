@@ -60,7 +60,8 @@
     ],
     "mate": [
       "clusters/offsite/apps/mate/deployment.yaml",
-      "clusters/offsite/apps/mate/mcp-relay.yaml"
+      "clusters/offsite/apps/mate/mcp-relay.yaml",
+      "clusters/folly/apps/mate/deployment.yaml"
     ],
     "mate-sandbox": [
       "clusters/offsite/apps/mate/sandbox-image.yaml",
@@ -109,7 +110,8 @@
       "clusters/folly/tinkerbell/template-image.yaml"
     ],
     "weather": [
-      "clusters/offsite/apps/weather/deployment.yaml"
+      "clusters/offsite/apps/weather/deployment.yaml",
+      "clusters/folly/apps/weather/deployment.yaml"
     ]
   },
   "ignore": [

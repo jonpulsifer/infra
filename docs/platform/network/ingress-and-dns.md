@@ -50,7 +50,7 @@ The keys come from `clusters/folly/config/anchor-topology.json`. An unhealthy an
 
 ### Resolver behavior
 
-CoreDNS blocks the StevenBlack hosts list and forwards other queries over TLS to Cloudflare's malware-blocking resolvers. It answers `api.smiirl.com` with folly's smiirl Gateway address for the [Smiirl counter](../../apps/smiirl.md). [cloudpi4](../../hosts/cloudpi4.md) runs the same config as a test resolver.
+CoreDNS blocks the StevenBlack hosts list and forwards other queries over TLS to Cloudflare's malware-blocking resolvers. It answers `api.smiirl.com` with folly's smiirl Gateway address for the [Smiirl counter](../../apps/smiirl.md), and answers `kthx.lolwtf.ca` with folly's `kthx-apps` Gateway address so lab clients and [speechpi2](../../hosts/speechpi2.md) reach folly's local `kthx-proxy`. [cloudpi4](../../hosts/cloudpi4.md) runs the same config as a test resolver.
 
 Chrony syncs from NTS servers and polls the other two anchors.
 
