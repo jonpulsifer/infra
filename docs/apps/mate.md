@@ -53,7 +53,7 @@ Open **Settings** in the web sidebar to manage preferences and administration:
 - **Worker config** (admins): worker shape, concurrency caps, and turn metrics.
 - **Channels** (admins): live status for the web interface, Discord and Slack channels, database and concurrency limits.
 
-**Settings → Connections** also shows Crew connectors. The owner signs in on `kthx.lolwtf.ca`, chooses **Connect ElevenLabs**, approves the workspace, then chooses individual tools and **Save tools**. No tools start on. The operator needs `elevenlabs_*` in its tool selection. Only private owner web threads without other members can call them. Generations spend workspace credits. **Disconnect** clears the grant and requests revocation. The [ElevenLabs](elevenlabs.md) reconciler and [Switchboard](switchboard.md) still own production agents and calls.
+**Settings → Connections** also shows Crew connectors. The owner signs in on `kthx.lolwtf.ca`, chooses **Connect ElevenLabs**, approves the workspace, then chooses individual tools and **Save tools**. No tools start on. An agent can use only the tools that both Connections and its roster allow. Only private owner web threads without other members can call them. Generations spend workspace credits. **Disconnect** clears the grant and requests revocation. The [ElevenLabs](elevenlabs.md) reconciler and [Switchboard](switchboard.md) still own production agents and calls.
 
 Chat commands (`chatgpt login`, `chatgpt status`, `chatgpt logout`, `chatgpt pause [minutes]` and `chatgpt resume`) remain available on Discord and Slack as a fallback while `MATE_MODEL` is a ChatGPT model; otherwise the model answers them as prompts.
 
@@ -76,6 +76,10 @@ Start a web call from an existing web thread to continue with its recent convers
 ## Agents
 
 Open **Agents → Roster** or **Settings → Chat → Agents** as an operator admin. Each agent resolves to a dedicated identity (`<agent>-agent@kthx.dev`), shown in the editor for granting quick-site or `kthx-engine` access. Set the display name, prompt, tools, and skills in the roster. Agents with a repository workspace can also set their own checkout and setup script. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
+
+**Agents → Roster → MCP tools** lets you search each group and check individual tools. **None** clears a group, **All current** pins the names available now, and **All including future** follows the server as tools change. Clearing one tool from a whole group pins the rest. A search hides rows without changing the selection. Save the agent to apply the choices.
+
+Only the owner can grant individual kthx and ElevenLabs tools to a custom agent. These grants work only in the owner’s private web chats, never in shared chats, automations or subagents. The engine role and app limits still apply. Crew management tools stay with Default. Agents that Crew creates through its restricted management tools cannot receive private grants. External app endpoints are not tools in Crew.
 
 A custom agent clones its selected GitHub repositories into `/workspace/owner/repository`, choosing from repositories discovered dynamically across Crew's GitHub App installations (`MATE_GITHUB_ALLOWED_REPOS` sets an optional deployment ceiling). Per-repository presets (`read`, `triage`, `contribute`, `maintain`, or custom GitHub App permissions) scope what each agent can do per repo. When `credSocket` is active, Crew brokers short-TTL single-repo GitHub installation tokens and scoped `kthx` CLI tokens over the `mate-hands` Unix socket rather than writing persistent GitHub tokens inside the sandbox; the setup script runs once per worker after checkout using those brokered credentials. Keep secrets out of the editor.
 

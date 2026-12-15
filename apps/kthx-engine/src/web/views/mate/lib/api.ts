@@ -92,6 +92,7 @@ export const api = {
   connectors: () =>
     call<{
       servers: Connector[];
+      canGrantPrivateMcp?: boolean;
       github: boolean;
       endpoints?: { title: string; access: string; url: string }[];
     }>('/api/mate/admin/connectors'),

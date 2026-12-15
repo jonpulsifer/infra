@@ -46,7 +46,7 @@ export const BASE_TOOLS: readonly BaseTool[] = [
 
 const READ_ONLY_SERVERS: readonly string[] = ['weather'];
 const ID = /^[a-z][a-z0-9-]{0,30}$/;
-const MCP_PATTERN = /^[a-z][a-z0-9]*_(\*|[A-Za-z0-9_-]+)$/;
+export const MCP_PATTERN = /^[a-z][a-z0-9]*_(\*|[A-Za-z0-9_-]+)$/;
 const TAG =
   /^\+([a-z][a-z0-9-]{0,30})(?=$|[^a-z0-9-])[,:;.!?\u2013\u2014]?\s*/i;
 
@@ -100,6 +100,7 @@ export interface Profile {
   readonly defaultModel?: string | undefined;
   readonly skills?: readonly string[] | null;
   readonly siteTools?: boolean;
+  readonly privateMcp?: readonly string[];
   readonly workspace?: AgentWorkspace;
   readonly githubPolicy?: GithubPolicy;
   readonly githubPolicyIsDefault?: boolean;

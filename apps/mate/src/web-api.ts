@@ -964,6 +964,7 @@ export class WebApi {
       servers.push({ name: 'crew', online: true, tools: crewToolNames });
       return json({
         servers,
+        canGrantPrivateMcp: manage,
         endpoints: [
           {
             title: 'Homelab wiki',
@@ -1184,6 +1185,7 @@ export class WebApi {
           await admin.saveAgent(
             id,
             await this.body(request, AgentDefinitionSchema),
+            managesConnectors(admin, person),
           ),
         );
       }

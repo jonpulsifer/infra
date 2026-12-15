@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { LEGACY_PROFILES } from './agent-seeds.ts';
 import type { GithubAppConfig } from './config.ts';
@@ -23,6 +24,7 @@ import {
   HANDOFF_TOOL,
   investigatorOverrides,
   investigatorPreamble,
+  MCP_PATTERN,
   type Mode,
   NETWORKS,
   operatorOverrides,
@@ -58,11 +60,8 @@ const RepoName = z
     'invalid repository name',
   );
 const distinct = (values: string[]) => new Set(values).size === values.length;
-const Selection = z
-  .array(z.string().min(1).max(100))
-  .max(100)
-  .refine(distinct)
-  .nullable();
+const selection = (limit: number) =>
+  z.array(z.string().min(1).max(100)).max(limit).refine(distinct).nullable();
 const RoleSettings = z
   .strictObject({
     instructions: z.string().trim().max(4000).optional(),
@@ -107,8 +106,8 @@ export const AgentDefinitionSchema = z.strictObject({
     .partialRecord(z.enum(SUBAGENT_ROLE_IDS), RoleSettings)
     .optional(),
   prompt: z.string().trim().max(16_000),
-  tools: Selection,
-  skills: Selection,
+  tools: selection(1024),
+  skills: selection(100),
   repositories: z
     .array(
       z.strictObject({
@@ -520,6 +519,27 @@ function toolsFor(profile: Pick<Profile, 'tools' | 'grants'>): string[] {
   ];
 }
 
+function groupOf(name: string) {
+  return `${name.slice(0, name.indexOf('_') + 1)}*`;
+}
+
+function withinMcp(patterns: readonly string[], name: string) {
+  if (!MCP_PATTERN.test(name)) return false;
+  return (
+    patterns.includes(name) ||
+    (!name.endsWith('*') && patterns.includes(groupOf(name)))
+  );
+}
+
+function privateTool(prefixes: readonly string[], name: string) {
+  return (
+    MCP_PATTERN.test(name) &&
+    !name.endsWith('*') &&
+    !name.startsWith('kthx_crew') &&
+    prefixes.some((prefix) => name.startsWith(prefix))
+  );
+}
+
 export interface AgentCatalogue {
   readonly subagentRoles: readonly SubagentRoleSpec[];
   readonly agents: readonly {
@@ -531,11 +551,13 @@ export interface AgentCatalogue {
     requiredFor?: string;
     definition: AgentDefinition;
     tools: readonly string[];
+    privateMcpPrefixes: readonly string[];
   }[];
   readonly skills: readonly string[];
   readonly repositories: readonly string[];
   readonly models: readonly string[];
   readonly customTools: readonly string[];
+  readonly customPrivateMcpPrefixes: readonly string[];
 }
 
 export class AgentRegistry {
@@ -550,6 +572,10 @@ export class AgentRegistry {
     private readonly identityDomain: string = DEFAULT_IDENTITY_DOMAIN,
     private readonly githubAllowedRepos: readonly string[] = [],
     private readonly operatorMcp: readonly string[] = [],
+    private readonly inventory?: {
+      available(): readonly string[];
+      privatePrefixes: readonly string[];
+    },
   ) {
     this.repositories = github
       ? [github.repo, ...github.extraRepos].map((repo) =>
@@ -660,7 +686,13 @@ export class AgentRegistry {
     for (const [id, profile] of compiled) this.profiles.set(id, profile);
   }
 
-  validate(id: string, value: AgentDefinition): string | null {
+  private privatePrefixes(capabilities: Capabilities | typeof CUSTOM) {
+    return isDeepStrictEqual(capabilities, CUSTOM)
+      ? (this.inventory?.privatePrefixes ?? [])
+      : [];
+  }
+
+  validate(id: string, value: AgentDefinition, owner = false): string | null {
     const capabilities = this.capabilitiesFor(id);
     if (!AgentId.safeParse(id).success || id === 'custodian')
       return 'invalid agent ID';
@@ -696,10 +728,26 @@ export class AgentRegistry {
       if (defaults.model && !this.models.includes(defaults.model))
         return `this model is not available for ${role}`;
     }
-    const tool = value.tools?.find(
-      (name) => !toolsFor(capabilities ?? CUSTOM).includes(name),
-    );
-    if (tool) return `tool is not available to this agent: ${tool}`;
+    const ceiling = capabilities ?? CUSTOM;
+    const options = new Set(toolsFor(ceiling));
+    const selected = new Set(value.tools);
+    const previous = capabilities
+      ? this.roster?.entries[id]?.definition.tools
+      : null;
+    const available = new Set(this.inventory?.available());
+    const privatePrefixes = this.privatePrefixes(ceiling);
+    if (!owner && previous?.some((name) => privateTool(privatePrefixes, name)))
+      return 'Only the owner can edit an agent with private MCP grants.';
+    for (const name of selected) {
+      if (options.has(name)) continue;
+      const permitted =
+        withinMcp(ceiling.tools.mcp, name) ||
+        (owner && privateTool(privatePrefixes, name));
+      if (!permitted || (!available.has(name) && !previous?.includes(name)))
+        return `tool is not available to this agent: ${name}`;
+      if (selected.has(groupOf(name)))
+        return 'Choose individual MCP tools or the whole server, not both.';
+    }
     const skill = value.skills?.find((name) => !this.skills.includes(name));
     if (skill) return `unknown skill: ${skill}`;
     const repo = value.repositories.find(
@@ -753,6 +801,7 @@ export class AgentRegistry {
       } = this.withConnectors(capabilities, id, roster.roles.operator);
       const deployment = workspaceKind === 'deployment';
       const enabled = new Set(definition.tools ?? toolsFor(template));
+      const privatePrefixes = this.privatePrefixes(capabilities);
       const skills =
         definition.skills?.filter((name) => this.skills.includes(name)) ??
         (deployment ? null : []);
@@ -781,7 +830,9 @@ export class AgentRegistry {
         overrides: OVERRIDES[overrides],
         tools: {
           base: template.tools.base.filter((name) => enabled.has(name)),
-          mcp: template.tools.mcp.filter((name) => enabled.has(name)),
+          mcp: [...enabled].filter((name) =>
+            withinMcp(template.tools.mcp, name),
+          ),
           wake: template.tools.wake && enabled.has(WAKE_TOOL),
           recall: template.tools.recall && enabled.has(RECALL_THREAD_TOOL),
           subagents:
@@ -794,6 +845,9 @@ export class AgentRegistry {
             Boolean(template.tools.worktree) && enabled.has(WORKTREE_TOOL),
           handoff: Boolean(template.tools.handoff) && enabled.has(HANDOFF_TOOL),
         },
+        privateMcp: [...enabled].filter((name) =>
+          privateTool(privatePrefixes, name),
+        ),
         siteTools: template.grants.kthxSites && enabled.has(SITE_GROUP),
         defaultModel: this.models.find(
           (model) => model === definition.defaultModel,
@@ -828,6 +882,9 @@ export class AgentRegistry {
         requiredFor: this.requiredFor(id),
         definition: this.roster?.entries[id]?.definition ?? EMPTY,
         tools: toolsFor(this.capabilitiesFor(id) ?? CUSTOM),
+        privateMcpPrefixes: this.privatePrefixes(
+          this.capabilitiesFor(id) ?? CUSTOM,
+        ),
         subagentAccess:
           (this.capabilitiesFor(id) ?? CUSTOM).tools.subagents ?? false,
       })),
@@ -836,6 +893,7 @@ export class AgentRegistry {
       models: this.models,
       subagentRoles: Object.values(SUBAGENT_ROLES),
       customTools: toolsFor(CUSTOM),
+      customPrivateMcpPrefixes: this.privatePrefixes(CUSTOM),
     };
   }
 }

@@ -707,6 +707,26 @@ describe('several servers', () => {
     return { bridge, metrics };
   }
 
+  test('a missing proxy credential never falls back to a shared bearer token', async () => {
+    const server = serve(new FakeMcp({ tools: [tool('listApps')] }));
+    const metrics = new RecordingMcpInstruments();
+    const bridge = createMcpBridge({
+      name: 'kthx',
+      prefix: KTHX_TOOL_PREFIX,
+      url: server.url,
+      token: TOKEN,
+      proxyTokenFile: '/missing/kthx-token',
+      log: new RecordingLog(),
+      clock: new FakeClock(),
+      metrics,
+    });
+    bridges.push(bridge);
+    bridge.start();
+    await eventually(() => metrics.up.length === 1, 'no proxy credential');
+    expect(server.requests).toEqual([]);
+    expect(bridge.tools()).toEqual([]);
+  });
+
   test('a server with no token sends no Authorization header, under its own prefix', async () => {
     const server = serve(new FakeMcp({ tools: [tool('forecast')] }));
     const { bridge, metrics } = weatherRig(

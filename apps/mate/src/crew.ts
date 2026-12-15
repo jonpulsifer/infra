@@ -16,6 +16,7 @@ import type { Clock, Handle } from './clock.ts';
 import type { Config, GithubAppConfig } from './config.ts';
 import { ConfigError } from './config.ts';
 import { PostgresCredentialStore } from './credential-store.ts';
+import { crewToolNames } from './crew-mcp.ts';
 import { discordCallRef } from './discord-call.ts';
 import { GithubApp } from './github-app.ts';
 import type { Routes } from './http.ts';
@@ -337,6 +338,28 @@ export class Crew {
       config.identityDomain,
       config.githubAllowedRepos,
       brainConfig.elevenLabsMcp && db.sql ? ['elevenlabs_*'] : [],
+      {
+        available: () => [
+          ...crewToolNames,
+          ...(mcp?.status?.() ?? []).flatMap((server) =>
+            server.online
+              ? server.tools.filter(
+                  (name) =>
+                    server.name !== 'elevenlabs' ||
+                    oauth?.enabled.includes(name),
+                )
+              : [],
+          ),
+        ],
+        privatePrefixes: [
+          ...(brainConfig.mcpServers.some(
+            (server) => server.name === 'kthx' && server.proxyTokenFile,
+          )
+            ? ['kthx_']
+            : []),
+          ...(brainConfig.elevenLabsMcp && db.sql ? ['elevenlabs_'] : []),
+        ],
+      },
     );
     const profiles = new Map<string, BrainProfile>();
     const syncAgents = () => {

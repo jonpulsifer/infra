@@ -191,6 +191,7 @@ class ServerBridge implements McpBridge {
               return fetch(input, { ...init, headers, redirect: 'error' });
             }
             if (proxyTokenFile) {
+              headers.delete('Authorization');
               try {
                 const jwt = readFileSync(proxyTokenFile, 'utf8').trim();
                 if (jwt) headers.set('X-Kthx-Proxy-Auth', `Bearer ${jwt}`);
@@ -200,6 +201,8 @@ class ServerBridge implements McpBridge {
                   error: redact(plain(error)),
                 });
               }
+              if (!headers.has('X-Kthx-Proxy-Auth'))
+                throw new Error('MCP proxy credential unavailable');
             }
             const extra = mcpTurnHeaders.getStore();
             const applied =

@@ -41,6 +41,7 @@ import type {
   SubagentRole,
   SubagentSettings,
 } from './lib/types.ts';
+import { isMcp, McpGrants } from './mcp-grants.tsx';
 import { engineRoles } from './permission-options.tsx';
 import {
   RepositoryGrants,
@@ -304,6 +305,12 @@ function AgentEditor({
     onSelect(next);
   }
   const tools = agent?.tools ?? catalogue.customTools;
+  const privatePrefixes =
+    (agent ? agent.privateMcpPrefixes : catalogue.customPrivateMcpPrefixes) ??
+    [];
+  const hasMcp = privatePrefixes.length > 0 || tools.some(isMcp);
+  const localTools = tools.filter((name) => !isMcp(name));
+  const localSelected = (draft.tools ?? tools).filter((name) => !isMcp(name));
   const identityPreview =
     agent?.identityEmail ??
     (id
@@ -674,17 +681,35 @@ function AgentEditor({
                           </p>
                         </fieldset>
                       </Options>
+                      {hasMcp && (
+                        <McpGrants
+                          defaults={tools}
+                          privatePrefixes={privatePrefixes}
+                          value={draft.tools}
+                          disabled={busy}
+                          onChange={(tools) => change({ tools })}
+                        />
+                      )}
                       <Options
                         icon={Wrench}
                         title="Tools & skills"
-                        hint={`${(draft.tools ?? tools).length} tools · ${skills.length} skills`}
+                        hint={`${localSelected.length} tools · ${skills.length} skills`}
                       >
                         <Picker
                           name="Tools"
-                          options={tools}
-                          value={draft.tools}
-                          defaults={tools}
-                          onChange={(tools) => change({ tools })}
+                          options={localTools}
+                          value={draft.tools === null ? null : localSelected}
+                          defaults={localTools}
+                          onChange={(next) => {
+                            const mcp = (draft.tools ?? tools).filter(isMcp);
+                            change({
+                              tools:
+                                next === null && !hasMcp
+                                  ? null
+                                  : [...(next ?? localTools), ...mcp],
+                            });
+                          }}
+                          resetOnly={hasMcp}
                         />
                         <Picker
                           name="Skills"
@@ -804,8 +829,10 @@ function Picker({
   options,
   value,
   defaults,
+  resetOnly = false,
   onChange,
 }: {
+  readonly resetOnly?: boolean;
   readonly name: string;
   readonly options: readonly string[];
   readonly value: readonly string[] | null;
@@ -816,23 +843,34 @@ function Picker({
   return (
     <fieldset className="space-y-2">
       <legend className="text-sm font-medium">{name}</legend>
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={value === null}
-          onChange={(event) =>
-            onChange(event.target.checked ? null : [...selected])
-          }
-        />
-        Use defaults
-      </label>
+      {resetOnly ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          onClick={() => onChange(null)}
+        >
+          Reset local tools
+        </Button>
+      ) : (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={value === null}
+            onChange={(event) =>
+              onChange(event.target.checked ? null : [...selected])
+            }
+          />
+          Use defaults
+        </label>
+      )}
       <div className="flex flex-wrap gap-x-4 gap-y-2">
         {options.map((option) => (
           <label className="flex items-center gap-2 text-sm" key={option}>
             <input
               type="checkbox"
               checked={selected.includes(option)}
-              disabled={value === null}
+              disabled={!resetOnly && value === null}
               onChange={(event) =>
                 onChange(
                   event.target.checked
