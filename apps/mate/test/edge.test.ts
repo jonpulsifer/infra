@@ -44,18 +44,26 @@ describe('mate edge role', () => {
     expect(cfg.webPort).toBe(8081);
     expect(cfg.deviceVoiceTokenFile).toBe('/var/run/mate/device-voice/token');
     expect(cfg.voice.realtime?.model).toBe('eleven_realtime_v1_max');
-    expect(cfg.weatherMcpUrl).toBeNull();
+    expect(cfg.mcpServers).toEqual([]);
+    const server = {
+      name: 'weather',
+      url: 'http://weather.test/mcp',
+      access: 'read-only' as const,
+      speaker: ['forecast'],
+    };
 
     const withWeather = readEdgeConfig({
       MATE_ELEVENLABS_KEY_FILE: '/var/run/mate/elevenlabs/key',
       MATE_WEB_VOICE_ID: 'WxSn1mAg3IRQM6KmJoAQ',
       MATE_VOICE_REALTIME_MODEL: 'eleven_realtime_v1_max',
       MATE_DEVICE_VOICE_TOKEN_FILE: '/var/run/mate/device-voice/token',
-      MATE_WEATHER_MCP_URL: 'http://weather.weather.svc.cluster.local:8080/mcp',
+      MATE_MCP_SERVERS: JSON.stringify([
+        server,
+        { ...server, name: 'other', speaker: undefined },
+        { name: 'notes', url: 'https://notes.test/mcp', access: 'owner' },
+      ]),
     });
-    expect(withWeather.weatherMcpUrl).toBe(
-      'http://weather.weather.svc.cluster.local:8080/mcp',
-    );
+    expect(withWeather.mcpServers).toEqual([server]);
 
     expect(() =>
       readEdgeConfig({
@@ -107,6 +115,7 @@ describe('mate edge role', () => {
         deviceTools: () =>
           ['weather_forecast', 'start_task'].map((name) => ({
             name,
+            speaker: name === 'weather_forecast',
             description: name,
             parameters: Type.Object({}),
             replay: 'unsafe' as const,

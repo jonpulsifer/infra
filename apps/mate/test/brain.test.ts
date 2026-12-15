@@ -43,6 +43,8 @@ import {
 } from '../src/brain-port.ts';
 import { type ThreadRef, threadKey } from '../src/channel.ts';
 import { systemClock } from '../src/clock.ts';
+import type { CrewAccess } from '../src/crew-mcp.ts';
+import { DEFAULT_SUPER_ADMIN_LOGINS } from '../src/limits.ts';
 import { silentLog } from '../src/log.ts';
 import { LIMIT_FALLBACK } from '../src/notices.ts';
 import {
@@ -54,7 +56,11 @@ import {
 import type { RecallSource } from '../src/recall.ts';
 import { CHATGPT_PROVIDER, routeModels } from '../src/route.ts';
 import type { PromptSink, Update } from '../src/sandbox.ts';
-import { POOL_OPTIONS, PostgresThreadStore } from '../src/store.ts';
+import {
+  MemoryMemberStore,
+  POOL_OPTIONS,
+  PostgresThreadStore,
+} from '../src/store.ts';
 import type { ThreadRow } from '../src/thread-store.ts';
 import { type Wake, Wakes } from '../src/wakes.ts';
 import { withDatabase } from './db.ts';
@@ -154,8 +160,15 @@ function thread(): ThreadRef {
   };
 }
 
-const OPERATOR = PROFILES.get('operator') as Profile;
-const INVESTIGATOR = PROFILES.get('investigator') as Profile;
+function withWeather(id: string): Profile {
+  const profile = PROFILES.get(id)!;
+  return {
+    ...profile,
+    tools: { ...profile.tools, mcp: [...profile.tools.mcp, 'weather_*'] },
+  };
+}
+const OPERATOR = withWeather('operator');
+const INVESTIGATOR = withWeather('investigator');
 const DREAMER = PROFILES.get('dreamer') as Profile;
 const SHORT: Profile = { ...OPERATOR, id: 'short' };
 const PROMPTS: Record<string, SystemPrompts> = {
@@ -1604,6 +1617,80 @@ describe('profiles', () => {
     expect(asked[1]?.tools).toEqual(
       [...BASE, ...INVESTIGATOR_ORCHESTRATION, 'weather_w'].sort(),
     );
+  });
+
+  test('custom grants are private to the operator and rechecked when a member joins', async () => {
+    const model = faux();
+    let calls = 0;
+    const grant = kthxTool('elevenlabs_voices', async () => {
+      calls++;
+      return 'voices';
+    });
+    const mcp = Object.assign(
+      new FakeBridge([kthxTool('kthx_listApps'), kthxTool('kthx_deleteApp')]),
+      { ownerTools: () => [grant, kthxTool('elevenlabs_other')] },
+    );
+    const profiles = new Map(profilesFor(model.setup));
+    profiles.set('short', {
+      ...profiles.get('short')!,
+      profile: {
+        ...SHORT,
+        tools: { ...SHORT.tools, mcp: [] },
+        privateMcp: ['elevenlabs_voices', 'kthx_listApps'],
+      },
+    });
+    const members = new MemoryMemberStore();
+    const access = {
+      person: {
+        id: 'u1',
+        logins: DEFAULT_SUPER_ADMIN_LOGINS,
+        profile: 'operator',
+      },
+      admin: { canManageAgents: () => true, isSuperAdmin: () => true },
+      automations: null,
+    } as unknown as CrewAccess;
+    const built = build(model, {
+      mcp,
+      profiles,
+      members,
+      crewAccess: (id) => (id === 'u1' ? access : undefined),
+    });
+    const ref: ThreadRef = { ...thread(), channel: 'web' };
+    await built.store.create(ref, 'short', 'u1');
+    const { session, row } = await opened(built, ref, 'short');
+    const asked = seen(model);
+    await built.brain.prompt(session, 'check', new Recorder(), ASKER);
+    expect(asked[0]?.tools).toContain('elevenlabs_voices');
+    expect(asked[0]?.tools).not.toContain('elevenlabs_other');
+    expect(asked[0]?.tools).toContain('kthx_listApps');
+    expect(asked[0]?.tools).not.toContain('kthx_deleteApp');
+    model.script(
+      tool('elevenlabs_voices', {}, 'one'),
+      fauxAssistantMessage('done'),
+    );
+    await built.brain.prompt(session, 'list', new Recorder(), ASKER);
+    expect(calls).toBe(1);
+    await members.upsert({
+      threadKey: row.key,
+      personId: 'guest',
+      role: 'viewer',
+      addedBy: 'u1',
+    });
+    model.script(
+      tool('elevenlabs_voices', {}, 'two'),
+      fauxAssistantMessage('denied'),
+    );
+    await built.brain.prompt(session, 'again', new Recorder(), ASKER);
+    expect(calls).toBe(1);
+    const shared: ThreadRef = { ...thread(), channel: 'web' };
+    await built.store.create(shared, 'short', 'u1', null, {
+      visibility: 'household',
+    });
+    const other = await opened(built, shared, 'short');
+    const sharedAsked = seen(model);
+    await built.brain.prompt(other.session, 'check', new Recorder(), ASKER);
+    expect(sharedAsked[0]?.tools).not.toContain('elevenlabs_voices');
+    expect(sharedAsked[0]?.tools).not.toContain('kthx_listApps');
   });
 
   test('an operator lists both servers', async () => {

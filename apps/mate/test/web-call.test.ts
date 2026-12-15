@@ -529,6 +529,7 @@ test('a device call is token-only, waits for Realtime, and has only weather tool
         'kthx_list_apps',
       ].map((name) => ({
         name,
+        speaker: name === 'weather_forecast',
         description: name,
         parameters: Type.Object({}),
         replay: 'unsafe' as const,

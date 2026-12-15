@@ -230,9 +230,11 @@ describe('the voice tools', () => {
         } as T;
       },
     };
+    let allowed = true;
     const mcpTools: BridgedTool[] = [
       {
         name: 'weather_current',
+        voice: true,
         description: 'Current weather',
         parameters: Type.Object({}),
         replay: 'unsafe',
@@ -280,6 +282,7 @@ describe('the voice tools', () => {
         github,
         leetify,
         mcpTools,
+        allowsMcp: () => allowed,
       },
       { lastHeard: () => 'do something', started: [] },
     );
@@ -336,6 +339,10 @@ describe('the voice tools', () => {
     expect(tools.find((one) => one.name === 'kthx_list_apps')).toBeUndefined();
     expect(await byName('weather_current').execute({})).toBe(
       'Halifax: -2 C, clear.',
+    );
+    allowed = false;
+    await expect(byName('weather_current').execute({})).rejects.toThrow(
+      /revoked/,
     );
     timers.stop();
   });

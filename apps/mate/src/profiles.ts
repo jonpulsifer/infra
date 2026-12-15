@@ -44,9 +44,8 @@ export const BASE_TOOLS: readonly BaseTool[] = [
   'bash',
 ];
 
-const READ_ONLY_SERVERS: readonly string[] = ['weather'];
 const ID = /^[a-z][a-z0-9-]{0,30}$/;
-const MCP_PATTERN = /^[a-z][a-z0-9]*_(\*|[A-Za-z0-9_-]+)$/;
+export const MCP_PATTERN = /^[a-z][a-z0-9]*_(\*|[A-Za-z0-9_-]+)$/;
 const TAG =
   /^\+([a-z][a-z0-9-]{0,30})(?=$|[^a-z0-9-])[,:;.!?\u2013\u2014]?\s*/i;
 
@@ -100,6 +99,7 @@ export interface Profile {
   readonly defaultModel?: string | undefined;
   readonly skills?: readonly string[] | null;
   readonly siteTools?: boolean;
+  readonly privateMcp?: readonly string[];
   readonly workspace?: AgentWorkspace;
   readonly githubPolicy?: GithubPolicy;
   readonly githubPolicyIsDefault?: boolean;
@@ -402,6 +402,7 @@ export function validateProfiles(
   profiles: ReadonlyMap<string, Profile>,
   limits: { readonly turnTimeoutMs: number },
   defaultId = DEFAULT_PROFILE,
+  readOnlyPrefixes: readonly string[] = [],
 ): void {
   const fail = (id: string, why: string): never => {
     throw new ConfigError(`profile ${id}: ${why}`);
@@ -489,14 +490,12 @@ export function validateProfiles(
       if (
         tools.mcp.some(
           (pattern) =>
-            !READ_ONLY_SERVERS.some((server) =>
-              pattern.startsWith(`${server}_`),
-            ),
+            !readOnlyPrefixes.some((prefix) => pattern.startsWith(prefix)),
         )
       ) {
         fail(
           id,
-          `the mate-sandbox-reader network lists tools of ${READ_ONLY_SERVERS.join(', ')} only`,
+          'the mate-sandbox-reader network lists only configured read-only MCP tools',
         );
       }
     }

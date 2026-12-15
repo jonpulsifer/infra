@@ -228,6 +228,7 @@ describe('web admin API', () => {
     options: {
       storeUp?: boolean;
       oauth?: McpOAuth;
+      mcpInventory?: string[];
       owner?: boolean;
       importAgents?: boolean;
       agentRemoval?: AdminControlDeps['agentRemoval'];
@@ -289,7 +290,21 @@ describe('web admin API', () => {
       },
       log,
     );
-    const agents = new AgentRegistry([], null);
+    const agents = new AgentRegistry(
+      [],
+      null,
+      [],
+      undefined,
+      [],
+      [],
+      options.mcpInventory
+        ? {
+            available: () => options.mcpInventory ?? [],
+            privatePrefixes: ['kthx_', 'elevenlabs_'],
+            readOnlyPrefixes: ['weather_'],
+          }
+        : undefined,
+    );
     if (options.importAgents) {
       await saveLegacySetting('agentDefinitions', {
         operator: {
@@ -461,6 +476,34 @@ describe('web admin API', () => {
       log,
     };
   }
+
+  test.each([true, false])(
+    'only the owner grants individual private tools (owner: %s)',
+    async (owner) => {
+      const { call } = await mount({
+        owner,
+        mcpInventory: ['kthx_listApps', 'weather_current', 'elevenlabs_voices'],
+      });
+      const path = '/api/admin/agents/reporter';
+      const save = (tools: string[]) =>
+        call(path, {
+          method: 'PUT',
+          body: {
+            tools,
+            skills: null,
+            prompt: '',
+            repositories: [],
+            setup: '',
+          },
+        });
+      expect((await save(['weather_current'])).status).toBe(200);
+      expect((await save(['kthx_*'])).status).toBe(400);
+      expect((await save(['elevenlabs_not_enabled'])).status).toBe(400);
+      const result = await save(['kthx_listApps', 'elevenlabs_voices']);
+      expect(result.status).toBe(owner ? 200 : 400);
+      if (owner) expect((await save([])).status).toBe(200);
+    },
+  );
 
   test('the hosted connector refuses other admins', async () => {
     const oauth = new McpOAuth(

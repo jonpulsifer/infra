@@ -89,6 +89,14 @@ class ServerBridge implements McpBridge {
     return [
       {
         name: this.options.name,
+        ...(this.options.custom
+          ? {
+              access: this.options.custom.access,
+              ...(this.options.custom.label
+                ? { label: this.options.custom.label }
+                : {}),
+            }
+          : {}),
         online: !!this.current,
         tools: [...this.listed.keys()].sort(),
       },
@@ -110,16 +118,18 @@ class ServerBridge implements McpBridge {
   }
 
   tools(): readonly BridgedTool[] {
-    return this.options.oauth
+    return this.options.oauth || this.options.custom?.access === 'owner'
       ? []
       : [...this.listed.values()].map((entry) => entry.tool);
   }
 
   ownerTools(): readonly BridgedTool[] {
-    const { oauth } = this.options;
+    const { oauth, custom } = this.options;
     return [...this.listed.values()]
       .map((entry) => entry.tool)
-      .filter((tool) => oauth?.enabled.includes(tool.name));
+      .filter((tool) =>
+        oauth ? oauth.enabled.includes(tool.name) : custom?.access === 'owner',
+      );
   }
 
   onChange(listener: () => void): () => void {
@@ -191,6 +201,7 @@ class ServerBridge implements McpBridge {
               return fetch(input, { ...init, headers, redirect: 'error' });
             }
             if (proxyTokenFile) {
+              headers.delete('Authorization');
               try {
                 const jwt = readFileSync(proxyTokenFile, 'utf8').trim();
                 if (jwt) headers.set('X-Kthx-Proxy-Auth', `Bearer ${jwt}`);
@@ -200,7 +211,11 @@ class ServerBridge implements McpBridge {
                   error: redact(plain(error)),
                 });
               }
+              if (!headers.has('X-Kthx-Proxy-Auth'))
+                throw new Error('MCP proxy credential unavailable');
             }
+            if (this.options.custom)
+              return fetch(input, { ...init, redirect: 'error' });
             const extra = mcpTurnHeaders.getStore();
             const applied =
               extra ?? (proxyTokenFile ? discoveryHeaders : undefined);
@@ -373,8 +388,17 @@ class ServerBridge implements McpBridge {
   }
 
   private bridge(tool: McpTool, name: string): BridgedTool {
+    const { custom } = this.options;
     return {
       name,
+      ...(custom?.access === 'read-only'
+        ? {
+            voice:
+              custom.voice === '*' ||
+              custom.voice?.includes(tool.name) === true,
+            speaker: custom.speaker?.includes(tool.name) === true,
+          }
+        : {}),
       description:
         tool.description ?? `The ${this.options.name} ${tool.name} tool.`,
       parameters: tool.inputSchema as unknown as TSchema,

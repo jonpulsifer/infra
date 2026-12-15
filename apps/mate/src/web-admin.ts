@@ -196,7 +196,11 @@ export interface AdminControl {
   overview(): Promise<AdminOverview>;
   canManageAgents?(person: PersonEntry): boolean;
   agents?(): AgentCatalogue;
-  saveAgent?(id: string, definition: AgentDefinition): Promise<AgentCatalogue>;
+  saveAgent?(
+    id: string,
+    definition: AgentDefinition,
+    owner?: boolean,
+  ): Promise<AgentCatalogue>;
   isScopedAgent?(id: string): boolean;
   saveScopedAgent?(
     person: PersonEntry,
@@ -775,7 +779,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             agentWrites = write.catch(() => {});
             return write;
           },
-          saveAgent(id: string, definition: AgentDefinition) {
+          saveAgent(id: string, definition: AgentDefinition, owner = false) {
             const write = agentWrites.then(async () => {
               const roster = rosterForWrite();
               if (deps.githubApp?.listRepositories) {
@@ -786,7 +790,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                   );
                 } catch {}
               }
-              const error = registry.validate(id, definition);
+              const error = registry.validate(id, definition, owner);
               if (error) throw new AdminError(400, error);
               const { entries } = roster;
               const existing = Object.hasOwn(entries, id)

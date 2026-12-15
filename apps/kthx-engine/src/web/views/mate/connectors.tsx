@@ -2,7 +2,6 @@ import {
   AudioLines,
   Boxes,
   ChevronRight,
-  CloudSun,
   RefreshCw,
   Wrench,
 } from 'lucide-react';
@@ -28,12 +27,6 @@ const identities = {
     description: 'Apps, builds and deployments',
     icon: Boxes,
     color: 'bg-brand/10 text-primary',
-  },
-  weather: {
-    label: 'Weather',
-    description: 'Forecasts, stations and alerts',
-    icon: CloudSun,
-    color: 'bg-sky-500/10 text-sky-700 dark:text-sky-300',
   },
   crew: {
     label: 'Crew',
@@ -181,8 +174,13 @@ function ConnectorRow({
     icon: Icon,
     color,
   } = identities[name as keyof typeof identities] ?? {
-    label: name,
-    description: 'MCP server',
+    label: server.label ?? name,
+    description:
+      server.access === 'owner'
+        ? 'Custom MCP · private owner chats'
+        : server.access === 'read-only'
+          ? 'Custom MCP · read only'
+          : 'MCP server',
     icon: Wrench,
     color: 'bg-muted',
   };

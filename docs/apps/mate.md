@@ -53,7 +53,7 @@ Open **Settings** in the web sidebar to manage preferences and administration:
 - **Worker config** (admins): worker shape, concurrency caps, and turn metrics.
 - **Channels** (admins): live status for the web interface, Discord and Slack channels, database and concurrency limits.
 
-**Settings → Connections** also shows Crew connectors. The owner signs in on `kthx.lolwtf.ca`, chooses **Connect ElevenLabs**, approves the workspace, then chooses individual tools and **Save tools**. No tools start on. The operator needs `elevenlabs_*` in its tool selection. Only private owner web threads without other members can call them. Generations spend workspace credits. **Disconnect** clears the grant and requests revocation. The [ElevenLabs](elevenlabs.md) reconciler and [Switchboard](switchboard.md) still own production agents and calls.
+**Settings → Connections** also shows Crew connectors. The owner signs in on `kthx.lolwtf.ca`, chooses **Connect ElevenLabs**, approves the workspace, then chooses individual tools and **Save tools**. No tools start on. An agent can use only the tools that both Connections and its roster allow. Only private owner web threads without other members can call them. Generations spend workspace credits. **Disconnect** clears the grant and requests revocation. The [ElevenLabs](elevenlabs.md) reconciler and [Switchboard](switchboard.md) still own production agents and calls.
 
 Chat commands (`chatgpt login`, `chatgpt status`, `chatgpt logout`, `chatgpt pause [minutes]` and `chatgpt resume`) remain available on Discord and Slack as a fallback while `MATE_MODEL` is a ChatGPT model; otherwise the model answers them as prompts.
 
@@ -76,6 +76,10 @@ Start a web call from an existing web thread to continue with its recent convers
 ## Agents
 
 Open **Agents → Roster** or **Settings → Chat → Agents** as an operator admin. Each agent resolves to a dedicated identity (`<agent>-agent@kthx.dev`), shown in the editor for granting quick-site or `kthx-engine` access. Set the display name, prompt, tools, and skills in the roster. Agents with a repository workspace can also set their own checkout and setup script. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
+
+**Agents → Roster → MCP tools** lets you search each group and check individual tools. **None** clears a group, **All current** pins the names available now, and **All including future** follows the server as tools change. Clearing one tool from a whole group pins the rest. A search hides rows without changing the selection. Save the agent to apply the choices.
+
+Only the owner can grant individual kthx and ElevenLabs tools to a custom agent. These grants work only in the owner’s private web chats, never in shared chats, automations or subagents. The engine role and app limits still apply. Crew management tools stay with Default. Agents that Crew creates through its restricted management tools cannot receive private grants. External app endpoints are not tools in Crew.
 
 A custom agent clones its selected GitHub repositories into `/workspace/owner/repository`, choosing from repositories discovered dynamically across Crew's GitHub App installations (`MATE_GITHUB_ALLOWED_REPOS` sets an optional deployment ceiling). Per-repository presets (`read`, `triage`, `contribute`, `maintain`, or custom GitHub App permissions) scope what each agent can do per repo. When `credSocket` is active, Crew brokers short-TTL single-repo GitHub installation tokens and scoped `kthx` CLI tokens over the `mate-hands` Unix socket rather than writing persistent GitHub tokens inside the sandbox; the setup script runs once per worker after checkout using those brokered credentials. Keep secrets out of the editor.
 
@@ -137,7 +141,7 @@ The agent runs every command without approval. The allowlist in [Use it](#use-it
 | Hosts | SSH as `rowbutt`, the host user for Crew, which has passwordless sudo on every NixOS host, plus `rex -S http://crew-rex-<host>.tailscale.svc.cluster.local:7298` as `rowbutt` via the `crew-rex` `ProxyGroup` (`tag:crew-rex`). SSH reaches both sites' nodes, and folly's Anchor network hosts through capsule; `rex` reaches every `tag:rex` NixOS host. weatherpi4 has no SSH route from the sandbox (Tailscale `crew-rex` reaches it), and oldboy has no route from the sandbox. |
 | Internet | Every host on ports 80 and 443 |
 | [kthx](kthx.md) | Quick sites, through the `kthx` CLI on `kthx.lolwtf.ca` using on-demand tokens from `MATE_HANDS_SOCKET` against `/api/cli/sites*` (acting as `<agent>-agent@kthx.dev` or `automation-<slug>-agent@kthx.dev`, with GCP workload identity fallback when `KTHX_API_URL` is unset). Built apps, through the `kthx_*` tools that Crew bridges from the kthx MCP server, authenticated via Crew's projected `kthx-engine` ServiceAccount token (or `KTHX_AGENT_TOKEN`) and scoped to the agent's engine role and allowed apps. |
-| Weather | Canadian weather and the family Tempest stations, through the `weather_*` tools that Crew bridges from the [Weather API](weather.md) at `MATE_WEATHER_MCP_URL`. The server takes no token. |
+| Weather | Canadian weather and the family Tempest stations, through the `weather_*` tools that Crew bridges from the [Weather API](weather.md) as a custom MCP server. The server takes no token. |
 | Phone | Rings the owner's cell through [Switchboard](switchboard.md) with a one-line reason, and sends the mission caller, in the owner's voice, after an allow-listed family member with a word to get out of them; Switchboard fixes the numbers and caps the calls. |
 | Memory | Shared memory from `mate-db` in the system prompt, and the `recall_threads` and `recall_thread` tools over Crew's own threads in `mate-db` ([Shared memory](#shared-memory)) |
 
@@ -203,7 +207,11 @@ The Slack route uses the Crew Slack bot token. Rotate that token through the `ma
 
 `MATE_ELEVENLABS_MCP` enables the hosted connector. `docs/assets/crew-oauth.json` publishes the client metadata, and `apps/mate/src/mcp-oauth.ts` handles OAuth with PKCE and refresh. Tokens and tool choices live in `mate_mcp_grants` in `mate-db`, not the worker. The callback needs the same owner login within ten minutes. A Crew restart cancels a pending login.
 
-To disable the weather tools, unset `MATE_WEATHER_MCP_URL`. [Connect an agent to kthx](../runbooks/connect-an-agent-to-kthx.md#give-crew-a-token) gives Crew its built-apps token. [Rotate the Crew Slack token](../runbooks/rotate-the-rowbutt-slack-token.md) replaces the Slack App-Level Token when Crew warns that Slack splits its events.
+`MATE_MCP_SERVERS` in `clusters/offsite/apps/mate/deployment.yaml` lists custom HTTP servers. Each entry has a unique lowercase alphanumeric `name`, a credential-free `url`, an optional `label` and an `access` policy. The name is the permission prefix: use a new one for a different service or trust boundary. Allow the destination in `clusters/offsite/apps/mate/network-policy.yaml`. Registration alone grants no agent access.
+
+Use `read-only` only for trusted, room-safe lookups. The optional `voice` list names raw tools for web and Discord calls (`"*"` allows all); the agent must also have access. The separate `speaker` list accepts exact names only. Both default to none. Use `owner` for private web chats with individual grants and no voice access. Remove an entry to disconnect it.
+
+[Connect an agent to kthx](../runbooks/connect-an-agent-to-kthx.md#give-crew-a-token) gives Crew its built-apps token. [Rotate the Crew Slack token](../runbooks/rotate-the-rowbutt-slack-token.md) replaces the Slack App-Level Token when Crew warns that Slack splits its events.
 
 > [!WARNING]
 > An image from before profiles runs every thread as operator. It never sees a read-only sandbox (`lolwtf.ca/minted-by=mate-reader`, its own name), but a reply in an investigator thread runs as operator in a fresh operator sandbox. Before rolling back, delete the read-only sandboxes with `kubectl --context offsite -n mate delete sandboxes -l lolwtf.ca/minted-by=mate-reader` and leave investigator threads closed.

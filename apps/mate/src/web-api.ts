@@ -948,10 +948,19 @@ export class WebApi {
       const { oauth, mcp } = this.deps;
       const manage = managesConnectors(admin, person);
       const servers = (mcp?.status?.() ?? []).map((server) => {
-        if (server.name !== oauth?.provider.name) return server;
+        if (server.access === 'owner' && !manage)
+          return { ...server, tools: [] };
+        if (server.name !== oauth?.provider.name)
+          return server.name === 'kthx'
+            ? {
+                ...server,
+                grantHint: 'Engine role and app limits still apply.',
+              }
+            : server;
         return {
           ...server,
           tools: manage ? server.tools : [],
+          label: 'ElevenLabs',
           connected: oauth.connected,
           ...(manage
             ? {
@@ -961,9 +970,17 @@ export class WebApi {
             : {}),
         };
       });
-      servers.push({ name: 'crew', online: true, tools: crewToolNames });
+      servers.push({
+        name: 'crew',
+        label: 'Crew',
+        grantHint: 'Crew management requires an operator admin.',
+        prefix: 'kthx_',
+        online: true,
+        tools: crewToolNames,
+      });
       return json({
         servers,
+        canGrantPrivateMcp: manage,
         endpoints: [
           {
             title: 'Homelab wiki',
@@ -1184,6 +1201,7 @@ export class WebApi {
           await admin.saveAgent(
             id,
             await this.body(request, AgentDefinitionSchema),
+            managesConnectors(admin, person),
           ),
         );
       }
@@ -2128,7 +2146,7 @@ export class WebApi {
     request: Request,
     server: Bun.Server<unknown>,
     upgrade: (
-      person: PersonEntry,
+      person: PersonEntry & { threadProfile: string },
       thread: string,
       voice: string | null,
       history: readonly Turn[],
@@ -2159,8 +2177,10 @@ export class WebApi {
       if (raw && !/^[0-9a-f-]{36}$/i.test(raw))
         return failed(400, 'invalid thread');
       let thread = raw;
+      let threadProfile = who.profile;
       if (thread) {
         const access = await this.accessible(who, thread);
+        threadProfile = access.row.profile;
         if (mode === 'talk' && !access.canDrive) {
           throw new Refusal(
             403,
@@ -2186,7 +2206,7 @@ export class WebApi {
               content: line.text.slice(0, 1_500),
             }))
         : [];
-      return upgrade(who, thread, voice, history, mode);
+      return upgrade({ ...who, threadProfile }, thread, voice, history, mode);
     } catch (error) {
       if (error instanceof Refusal) return failed(error.status, error.message);
       this.deps.log.warn('a web call failed', {
@@ -2832,11 +2852,20 @@ export function webSide(options: WebSideOptions): WebSide {
             recall: profile?.tools.recall ? (core.recall ?? null) : null,
             github: profile?.grants.github ? (core.github ?? null) : null,
             leetify: core.leetify ?? null,
-            mcpTools: profile
-              ? (core.mcp?.tools() ?? []).filter((tool) =>
-                  lists(profile, tool.name),
-                )
-              : [],
+            mcpTools: core.mcp?.tools() ?? [],
+            allowsMcp: (name) => {
+              const caller = people.get(person.id);
+              const assigned = caller && core.profiles?.get(caller.profile);
+              const agent =
+                person.threadProfile &&
+                core.profiles?.get(person.threadProfile);
+              return (
+                !!assigned &&
+                !!agent &&
+                lists(assigned, name) &&
+                lists(agent, name)
+              );
+            },
             ownerName: person.name,
             memory:
               entry?.profile === (core.operatorAgent?.() ?? 'operator')

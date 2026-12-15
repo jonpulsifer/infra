@@ -46,7 +46,9 @@ async function edit(
         id: 'helper',
         mode: 'interactive',
         builtIn: false,
-        tools: ['subagent_*'],
+        tools: ['subagent_*', 'weather_*'],
+        mcpPatterns: ['weather_*', 'tides_*'],
+        privateMcpPrefixes: ['kthx_', 'elevenlabs_'],
         definition: {
           prompt: '',
           setup: '',
@@ -65,6 +67,42 @@ async function edit(
   const writes: unknown[] = [];
   try {
     globalThis.fetch = (async (input, init) => {
+      if (String(input).endsWith('/admin/connectors'))
+        return Response.json({
+          canGrantPrivateMcp: true,
+          servers: [
+            {
+              name: 'kthx',
+              online: true,
+              tools: ['kthx_listApps', 'kthx_deleteApp'],
+            },
+            {
+              name: 'crew',
+              prefix: 'kthx_',
+              online: true,
+              tools: ['kthx_crewSaveAgent'],
+            },
+            {
+              name: 'tides',
+              label: 'Tide tables',
+              online: true,
+              tools: ['tides_today', 'tides_later'],
+            },
+            {
+              name: 'weather',
+              label: 'Weather',
+              online: true,
+              tools: ['weather_current', 'weather_forecast'],
+            },
+            {
+              name: 'elevenlabs',
+              online: true,
+              connected: true,
+              enabled: ['elevenlabs_voices'],
+              tools: ['elevenlabs_voices', 'elevenlabs_generate'],
+            },
+          ],
+        });
       if (String(input).endsWith('/listAppRows'))
         return Response.json({
           ok: true,
@@ -141,6 +179,45 @@ test('editing a schedule preserves custom presets, all repositories, site limits
     githubPolicy: saved.githubPolicy,
     enginePolicy: saved.enginePolicy,
     siteAccess: saved.siteAccess,
+  });
+});
+
+test('MCP permissions snapshot the full filtered group and keep private picks separate from local tool changes', async () => {
+  const result = await edit(<AgentsTab />, async (root) => {
+    const toggle = (tool: string) => {
+      const label = nodes(root).find(
+        (n) => n.tagName === 'LABEL' && n.textContent === tool,
+      )!;
+      const input = nodes(label).find((n) => n.tagName === 'INPUT')!;
+      act(() => props(input).onChange({ target: { checked: true } }));
+    };
+    expect(root.textContent).toContain('MCP tools');
+    expect(root.textContent).not.toContain('elevenlabs_generate');
+    expect(root.textContent).not.toContain('kthx_crewSaveAgent');
+    const search = nodes(root).find(
+      (n) => n.getAttribute('aria-label') === 'Search Weather tools',
+    )!;
+    act(() => props(search).onChange({ target: { value: 'forecast' } }));
+    expect(root.textContent).not.toContain('weather_current');
+    expect(root.textContent).toContain('Tide tables');
+    toggle('weather_forecast');
+    toggle('tides_today');
+    toggle('kthx_listApps');
+    toggle('elevenlabs_voices');
+    const reset = nodes(root).find(
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Reset local tools',
+    )!;
+    act(() => props(reset).onClick());
+  });
+  expect(result).toMatchObject({
+    tools: [
+      'subagent_*',
+      'weather_current',
+      'tides_today',
+      'kthx_listApps',
+      'elevenlabs_voices',
+    ],
+    enginePolicy: { role: 'viewer', allowedCommands: ['listApps'] },
   });
 });
 

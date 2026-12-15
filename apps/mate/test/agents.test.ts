@@ -8,6 +8,7 @@ import { prepareAgentWorkspace } from '../src/agent-workspace.ts';
 import {
   AgentDefinitionSchema,
   AgentRegistry,
+  AgentRosterSchema,
   importAgentRoster,
   type RepositoryAccess,
 } from '../src/agents.ts';
@@ -42,6 +43,150 @@ const empty = AgentDefinitionSchema.parse({
   setup: '',
 });
 afterEach(cleanUp);
+
+test('agent MCP picks pin individual names across discovery, restarts and revocation', () => {
+  let tools = [
+    'weather_current',
+    'weather_alerts',
+    'kthx_listApps',
+    'kthx_crewList',
+    'elevenlabs_voices',
+  ];
+  const registry = () =>
+    new AgentRegistry([], null, [], undefined, [], ['elevenlabs_*'], {
+      available: () => tools,
+      readOnlyPrefixes: ['weather_'],
+      privatePrefixes: ['kthx_', 'elevenlabs_'],
+    });
+  const agents = registry();
+  const helper = {
+    ...empty,
+    tools: ['read', 'weather_current', 'kthx_listApps', 'elevenlabs_voices'],
+  };
+  const operator = {
+    ...empty,
+    tools: ['kthx_crewList', 'elevenlabs_voices', 'weather_current'],
+  };
+  const roster = importAgentRoster({ helper, operator }, []);
+  agents.loadRoster(importAgentRoster({}, []));
+  expect(agents.validate('helper', helper, true)).toBeNull();
+  expect(agents.validate('helper', helper)).toMatch(/not available/);
+  expect(agents.validate('operator', operator, true)).toBeNull();
+  for (const name of [
+    'kthx_*',
+    'elevenlabs_*',
+    'kthx_crewList',
+    'weather_unknown',
+    'elevenlabs_unapproved',
+    'weather_c*',
+    'weather_current.*',
+    'site_create',
+  ]) {
+    expect(
+      agents.validate('helper', { ...empty, tools: [name] }, true),
+    ).toMatch(/not available/);
+  }
+  expect(
+    agents.validate(
+      'operator',
+      { ...empty, tools: ['weather_*', 'weather_current'] },
+      true,
+    ),
+  ).toMatch(/not both/);
+  tools = [];
+  const loaded = registry();
+  loaded.loadRoster(
+    AgentRosterSchema.parse(JSON.parse(JSON.stringify(roster))),
+  );
+  expect(loaded.validate('helper', helper, true)).toBeNull();
+  expect(loaded.validate('helper', helper)).toMatch(/Only the owner/);
+  const user = loaded.profiles.get('operator')!;
+  expect(lists(user, 'kthx_crewList')).toBe(true);
+  expect(lists(user, 'kthx_crewSaveAgent')).toBe(false);
+  expect(lists(user, 'elevenlabs_voices')).toBe(true);
+  expect(lists(user, 'elevenlabs_future')).toBe(false);
+  const custom = loaded.profiles.get('helper')!;
+  expect(custom.privateMcp).toEqual(['kthx_listApps', 'elevenlabs_voices']);
+  expect(lists(custom, 'kthx_listApps')).toBe(false);
+  expect(lists(custom, 'elevenlabs_voices')).toBe(false);
+  expect(lists(custom, 'weather_current')).toBe(true);
+  expect(lists(custom, 'weather_alerts')).toBe(false);
+  expect(lists(custom, 'weather_future')).toBe(false);
+  loaded.loadRoster(importAgentRoster({ helper: { ...empty, tools: [] } }, []));
+  expect(loaded.profiles.get('helper')?.privateMcp).toEqual([]);
+  expect(loaded.profiles.get('helper')?.tools.mcp).toEqual([]);
+  expect(loaded.validate('helper', helper, true)).toMatch(/not available/);
+});
+
+test('individual tool grants fit a large connector and never widen scoped agents', () => {
+  const names = Array.from({ length: 276 }, (_, i) => `elevenlabs_tool_${i}`);
+  const registry = new AgentRegistry(
+    [],
+    null,
+    [],
+    undefined,
+    [],
+    ['elevenlabs_*'],
+    { available: () => names, privatePrefixes: ['elevenlabs_'] },
+  );
+  const roster = importAgentRoster({ helper: empty }, []);
+  roster.entries.helper!.capabilities.tools.base = ['read'];
+  roster.entries.helper!.capabilities.tools.mcp = [];
+  registry.loadRoster(roster);
+  const picks = AgentDefinitionSchema.parse({ ...empty, tools: names });
+  expect(registry.validate('operator', picks, true)).toBeNull();
+  expect(registry.validate('helper', picks, true)).toMatch(/not available/);
+  expect(registry.profiles.get('helper')?.privateMcp).toEqual([]);
+  expect(
+    AgentDefinitionSchema.safeParse({ ...empty, skills: names }).success,
+  ).toBe(false);
+});
+
+test('registration is not a grant; preserve legacy defaults without extending them to new connectors', () => {
+  const registry = new AgentRegistry([], null, [], undefined, [], [], {
+    available: () => ['tides_today', 'weather_current', 'notes_read'],
+    readOnlyPrefixes: ['weather_', 'tides_'],
+    ownerPrefixes: ['notes_'],
+    privatePrefixes: [],
+  });
+  const roster = importAgentRoster(
+    {
+      legacy: empty,
+      fresh: empty,
+      shared: { ...empty, tools: ['tides_today'] },
+      private: { ...empty, tools: ['notes_read'] },
+    },
+    [],
+  );
+  roster.entries.legacy!.capabilities.tools.mcp = ['weather_*'];
+  roster.entries.operator!.capabilities.tools.mcp.push('weather_*');
+  registry.loadRoster(roster);
+  expect(registry.catalogue().customMcpPatterns).toEqual([
+    'weather_*',
+    'tides_*',
+  ]);
+  for (const id of ['operator', 'legacy', 'fresh']) {
+    const profile = registry.profiles.get(id)!;
+    expect(lists(profile, 'weather_current')).toBe(id !== 'fresh');
+    expect(lists(profile, 'tides_today')).toBe(false);
+    expect(lists(profile, 'notes_read')).toBe(false);
+    expect(
+      registry.validate(id, { ...empty, tools: ['tides_today'] }),
+    ).toBeNull();
+    expect(registry.validate(id, { ...empty, tools: ['notes_read'] })).toMatch(
+      /not available/,
+    );
+    expect(
+      registry.validate(id, { ...empty, tools: ['notes_read'] }, true),
+    ).toBeNull();
+    expect(
+      registry.validate(id, { ...empty, tools: ['notes_*'] }, true),
+    ).toMatch(/not available/);
+  }
+  expect(registry.profiles.get('private')?.privateMcp).toEqual(['notes_read']);
+  expect(lists(registry.profiles.get('private')!, 'notes_read')).toBe(false);
+  expect(registry.profiles.get('shared')?.tools.mcp).toEqual(['tides_today']);
+});
 
 test('saved agents compose capabilities without changing existing grants', () => {
   const agents = new AgentRegistry(['reviewer'], null);

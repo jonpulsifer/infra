@@ -1771,9 +1771,7 @@ export class PiBrain implements Brain {
     const orchestration = defineExtension({
       name: ORCHESTRATION_EXTENSION,
       tools: [
-        ...this.connectorTools(row).filter((tool) =>
-          lists(profile.profile, tool.name),
-        ),
+        ...this.connectorTools(row, profile.profile, dynamicEngineHeaders),
         ...wake,
         ...(ref.channel === 'web' &&
         profile.profile.id === 'operator' &&
@@ -1829,41 +1827,70 @@ export class PiBrain implements Brain {
     return [core, orchestration];
   }
 
-  private connectorTools(row: ThreadRow): BridgedTool[] {
-    const allowed = (current: ThreadRow | undefined) => {
+  private connectorTools(
+    row: ThreadRow,
+    profile: Profile,
+    engineHeaders: () => Record<string, string>,
+  ): BridgedTool[] {
+    const allowed = (
+      current: ThreadRow | undefined,
+      agent: Profile | undefined,
+      name: string,
+    ) => {
       if (
         current?.ref.channel !== 'web' ||
         current.automationId ||
         !current.person ||
         current.person !== row.person ||
+        current.profile !== row.profile ||
+        agent?.id !== current.profile ||
         (current.visibility ?? 'private') !== 'private'
       )
         return false;
       const access = this.deps.crewAccess?.(current.person);
       return (
         access &&
-        current.profile === access.person.profile &&
-        managesConnectors(access.admin, access.person)
+        access.person.id === current.person &&
+        managesConnectors(access.admin, access.person) &&
+        ((current.profile === access.person.profile && lists(agent, name)) ||
+          agent.privateMcp?.includes(name))
       );
     };
-    const tools = this.deps.mcp?.ownerTools?.() ?? [];
-    if (!tools.length || !allowed(row)) return [];
-    return tools.map((tool) => ({
-      ...tool,
-      execute: async (params, api, context) => {
-        const current = await this.deps.store.get(row.key);
-        const members = await this.deps.members?.listForThread(row.key);
-        if (
-          api.conversationId !== ROOT_CONVERSATION_ID ||
-          !allowed(current) ||
-          this.asker(row.key) !== row.person ||
-          !members ||
-          members.some((m) => m.personId !== row.person)
-        )
-          throw Error('Private operator thread required');
-        return tool.execute(params, api, context);
-      },
-    }));
+    const tools = [
+      ...(this.deps.mcp?.ownerTools?.() ?? []),
+      ...(this.deps.mcp?.tools() ?? []).filter(
+        (tool) =>
+          tool.name.startsWith(KTHX_TOOL_PREFIX) &&
+          profile.privateMcp?.includes(tool.name),
+      ),
+    ];
+    return tools
+      .filter((tool) => allowed(row, profile, tool.name))
+      .map((tool) => ({
+        ...tool,
+        execute: async (params, api, context) => {
+          const current = await this.deps.store.get(row.key);
+          const members = await this.deps.members?.listForThread(row.key);
+          if (
+            api.conversationId !== ROOT_CONVERSATION_ID ||
+            !allowed(
+              current,
+              this.deps.profiles.get(row.profile)?.profile,
+              tool.name,
+            ) ||
+            this.asker(row.key) !== row.person ||
+            !members ||
+            members.some((m) => m.personId !== row.person)
+          )
+            throw Error('Private operator thread required');
+          if (tool.name.startsWith(KTHX_TOOL_PREFIX)) {
+            return withMcpHeaders(engineHeaders(), () =>
+              tool.execute(params, api, context),
+            );
+          }
+          return tool.execute(params, api, context);
+        },
+      }));
   }
 
   private asker(key: string): string | null {

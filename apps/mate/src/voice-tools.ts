@@ -70,6 +70,7 @@ export interface VoiceWork {
   ownerName?: string;
   realtime?: boolean;
   mcpTools?: readonly BridgedTool[];
+  allowsMcp?(name: string): boolean;
   github?: RepoReader | null;
   leetify?: LeetifyClient | null;
   timers?: VoiceTimers | null;
@@ -699,22 +700,26 @@ export function voiceTools(
 
   const seen = new Set(tools.map((tool) => tool.name));
   for (const tool of work.mcpTools ?? []) {
-    if (seen.has(tool.name) || !tool.name.startsWith('weather_')) continue;
+    if (seen.has(tool.name) || !tool.voice || !work.allowsMcp?.(tool.name))
+      continue;
     seen.add(tool.name);
-    tools.push(fromRegistration(tool, 'room', VOICE_TOOL_OUTPUT_MAX, false));
+    const voice = fromRegistration(tool, 'room', VOICE_TOOL_OUTPUT_MAX);
+    tools.push({
+      ...voice,
+      execute: async (args) => {
+        if (!work.allowsMcp?.(tool.name))
+          throw new Error('MCP permission revoked');
+        return voice.execute(args);
+      },
+    });
   }
 
   return tools;
 }
 
 export function speakerTools(tools: readonly BridgedTool[]): VoiceTool[] {
-  const allowed = new Set([
-    'weather_current_conditions',
-    'weather_forecast',
-    'weather_alerts',
-  ]);
   return tools
-    .filter((tool) => allowed.has(tool.name))
+    .filter((tool) => tool.speaker)
     .map((tool) => fromRegistration(tool, 'room', VOICE_TOOL_OUTPUT_MAX));
 }
 

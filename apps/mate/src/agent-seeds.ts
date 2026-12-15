@@ -62,7 +62,7 @@ const operator: Profile = {
   model: null,
   tools: {
     base: BASE_TOOLS,
-    mcp: ['kthx_*', 'weather_*'],
+    mcp: ['kthx_*'],
     wake: true,
     recall: true,
     subagents: 'full',
@@ -83,7 +83,7 @@ const investigator: Profile = {
   model: { spec: 'opencode-go/qwen3.8-max', thinking: 'medium' },
   tools: {
     base: BASE_TOOLS,
-    mcp: ['weather_*'],
+    mcp: [],
     wake: false,
     recall: false,
     subagents: 'readonly',
@@ -131,7 +131,7 @@ const builder: Profile = {
   ownerSections: ['Protect', 'Communicate'],
   overrides: builderOverrides,
   model: null,
-  tools: { base: [], mcp: ['weather_*'], wake: false, recall: false },
+  tools: { base: [], mcp: [], wake: false, recall: false },
   grants: BUILDER,
   sandbox: { network: 'mate-sandbox-reader', spares: false },
   budget: { turnMinutes: 20, turnsPerThread: 30, turnsPerDay: null },

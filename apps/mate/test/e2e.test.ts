@@ -11,7 +11,7 @@ import {
 import type { Server } from 'bun';
 import { agentEntry, importAgentRoster } from '../src/agents.ts';
 import { type ThreadRef, threadKey } from '../src/channel.ts';
-import type { McpServerConfig } from '../src/config.ts';
+import { type McpServerConfig, readBrainConfig } from '../src/config.ts';
 import { Crew } from '../src/crew.ts';
 import { EXECUTOR_BINARY } from '../src/executor.ts';
 import { Epochs } from '../src/executor-env.ts';
@@ -599,15 +599,13 @@ describe('profiles', () => {
     return [...tools].sort();
   }
 
-  function serving(toolName: string): FakeMcp {
+  function serving(...names: string[]): FakeMcp {
     const server = new FakeMcp({
-      tools: [
-        {
-          name: toolName,
-          description: toolName,
-          inputSchema: { type: 'object', properties: {} },
-        },
-      ],
+      tools: names.map((name) => ({
+        name,
+        description: name,
+        inputSchema: { type: 'object' as const, properties: {} },
+      })),
     }).start();
     servers.push(server);
     return server;
@@ -638,6 +636,7 @@ describe('profiles', () => {
         setup: '',
       });
       const roster = importAgentRoster({}, []);
+      roster.entries.operator!.capabilities.tools.mcp.push('weather_*');
       await new PostgresSettingsStore(database().sql).write('agentRoster', {
         ...roster,
         entries: {
@@ -652,7 +651,7 @@ describe('profiles', () => {
               tools: {
                 ...INVESTIGATOR.tools,
                 base: [...INVESTIGATOR.tools.base],
-                mcp: [...INVESTIGATOR.tools.mcp],
+                mcp: ['weather_now'],
               },
               sandbox: INVESTIGATOR.sandbox,
             },
@@ -697,7 +696,15 @@ describe('profiles', () => {
           brain: {
             mcpServers: [
               mcpServer('kthx', serving('deploy')),
-              mcpServer('weather', serving('now')),
+              ...readBrainConfig({
+                MATE_MCP_SERVERS: JSON.stringify([
+                  {
+                    name: 'weather',
+                    url: serving('now', 'later').url,
+                    access: 'read-only',
+                  },
+                ]),
+              }).mcpServers,
             ],
           },
           githubApiBase: github.base,
@@ -815,6 +822,7 @@ describe('profiles', () => {
           'recall_thread',
           'recall_threads',
           'wake',
+          'weather_later',
           'weather_now',
         ].sort(),
       );

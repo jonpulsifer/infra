@@ -149,6 +149,7 @@ export interface VoiceWorkDeps {
   };
   recall: RecallSource | null;
   mcp?: McpBridge | null;
+  allowsMcp?(ownerDiscordId: string, name: string): boolean;
   github?: RepoReader | null;
   leetify?: LeetifyClient | null;
   memory?: () => string;
@@ -762,6 +763,7 @@ export class Voice {
         ownerName: this.ownerLabel(call),
         realtime: options.realtime,
         mcpTools: work?.mcp?.tools(),
+        allowsMcp: (name) => work?.allowsMcp?.(call.ownerId, name) === true,
         github: work?.github ?? null,
         leetify: work?.leetify ?? null,
         timers: options.timers ?? null,

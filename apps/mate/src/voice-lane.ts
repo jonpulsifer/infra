@@ -31,7 +31,7 @@ When gaming:
 - Counter-Strike 2 (2026 Active Duty pool: Ancient, Anubis, Cache, Dust II, Inferno, Mirage, Nuke; MR12 economy; 40s C4 timer) and Call of Duty: Modern Warfare 4 / Warzone (Verdansk drops, rotations, regain calls). Stay quiet during active clutches; use leetify_* for CS2 stats, roll_or_pick for drops or map vetoes, and set_timer for countdowns.`;
 
 export const REALTIME_TOOL_GUIDANCE =
-  'Direct quick tools: weather_* for weather/temp/burn bans, leetify_profile/leetify_matches/leetify_match for CS2 stats and matches, current_time for exact date/time, roll_or_pick for drops/maps/dice/coins, set_timer/cancel_timer for timers, switch_voice to change your speaking voice immediately when asked, channel_members for who is in the room, and when listed recall_* and github_pr_status. Never refuse a tool that is in your tool list.';
+  'Direct quick tools: use the listed MCP tools for live lookups, leetify_profile/leetify_matches/leetify_match for CS2 stats and matches, current_time for exact date/time, roll_or_pick for drops/maps/dice/coins, set_timer/cancel_timer for timers, switch_voice to change your speaking voice immediately when asked, channel_members for who is in the room, and when listed recall_* and github_pr_status. Never refuse a tool that is in your tool list.';
 
 const MEMORY_CLIP = 2_000;
 

@@ -82,6 +82,7 @@ const FromBrowser = z.discriminatedUnion('type', [
 ]);
 
 export interface TalkPerson {
+  readonly threadProfile?: string;
   readonly id: string;
   readonly name: string;
   readonly voiceId: string | null;
@@ -480,7 +481,7 @@ export class WebCall {
   ): string {
     const { person, clock, work } = this.options;
     if (this.options.device) {
-      return 'You are Mate on a button-operated speaker. Keep replies brief and conversational. Use available weather tools for live conditions, forecasts and alerts. You have no access to the owner’s account or history and cannot start other tasks.';
+      return 'You are Mate on a button-operated speaker. Keep replies brief and conversational. Use only the listed tools for live lookups. You have no access to the owner’s account or history and cannot start other tasks.';
     }
     const base = webVoicePrompt(person.name, true, {
       nowMs: clock.now(),
