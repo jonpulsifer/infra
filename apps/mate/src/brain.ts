@@ -300,7 +300,7 @@ function isClosed(error: unknown): boolean {
   );
 }
 
-function withSession(
+export function withSession(
   models: Models,
   sessionId: string,
   preferences: (context: ModelContext) => string | null,
@@ -348,17 +348,35 @@ function withSession(
           : `${sessionId}:sub:${options?.sessionId ?? ''}`,
       });
     }) satisfies Models['streamSimple'],
-    completeSimple: ((model, context, options) => {
-      const root = isRootRequest(options?.sessionId);
+    completeSimple: (async (model, context, options) => {
+      const request = {
+        ...options,
+        sessionId: `${sessionId}:compact:${options?.sessionId ?? ''}`,
+      };
+      const first = await models.completeSimple(model, context, request);
+      const incomplete =
+        first.stopReason === 'length' ||
+        first.stopReason === 'toolUse' ||
+        (first.stopReason === 'stop' &&
+          (!first.content.some(
+            (block) => block.type === 'text' && block.text.trim(),
+          ) ||
+            first.content.some((block) => block.type === 'toolCall')));
+      if (!incomplete || options?.signal?.aborted) return first;
       return models.completeSimple(
         model,
-        root ? personalize(context) : context,
         {
-          ...options,
-          sessionId: root
-            ? sessionId
-            : `${sessionId}:sub:${options?.sessionId ?? ''}`,
+          ...context,
+          messages: context.messages.map((message, index) =>
+            index === 0 && message.role === 'system'
+              ? {
+                  ...message,
+                  content: `${message.content}\n\nMake the checkpoint concise. Prioritize unfinished work, exact next steps, and verification still owed. Output only the checkpoint.`,
+                }
+              : message,
+          ),
         },
+        { ...request, reasoning: undefined },
       );
     }) satisfies Models['completeSimple'],
   };
@@ -1531,6 +1549,7 @@ export class PiBrain implements Brain {
           registry,
           settings: {
             stream: { timeoutMs: PROVIDER_TIMEOUT_MS },
+            compaction: { backgroundTokens: 8192 },
             ...(this.deps.retry ? { retry: this.deps.retry } : {}),
           },
           env: (target, context) =>
