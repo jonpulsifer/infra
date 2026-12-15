@@ -58,6 +58,6 @@ the app, so the backups in Garage hold ciphertext.
    `deployment.yaml` and `ocr-worker.yaml`. Until it merges the api pod is in
    `ImagePullBackOff`.
 3. A viewer who is not the tailnet owner needs a grant to the Ingress's proxy
-   in `terraform/network/tailscale/policy.hujson`, as `tag:kthx-ingress` has.
+   in `terraform/network/tailscale/policy/`, as `tag:kthx-ingress` has.
    The owner reaches it through the `autogroup:owner` grant to every tagged
    device.

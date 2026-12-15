@@ -2,7 +2,7 @@
 
 OpenTofu root for the Tailscale tailnet: its settings, DNS, access policy, device authorization and tags, the GitHub Actions identity, and OAuth clients. See [Remote access](https://docs.kthx.dev/platform/network/remote-access/) on the wiki.
 
-`fleet.tf.json` names the tailnet and the public DNS zone, and `nix/lib/fleet.nix` reads the same file. `policy.hujson` is the access policy.
+`fleet.tf.json` names the tailnet and the public DNS zone, and `nix/lib/fleet.nix` reads the same file. `policy/` defines the access policy module.
 
 ## Develop
 
@@ -16,9 +16,7 @@ A local plan needs Google credentials for the state bucket and `OP_SERVICE_ACCOU
 
 ## Deploy
 
-Atlantis plans this root on a pull request that changes it. Comment `atlantis apply` to apply the plan, and a successful apply merges the pull request. State is in `gs://homelab-ng/terraform/tailscale`.
-
-A change to `policy.hujson` alone also autoplans, because the Atlantis autoplan file list includes `terraform/**/*.hujson`.
+Atlantis plans this root on a pull request that changes it or `policy/`. Comment `atlantis apply` to apply the plan, and a successful apply merges the pull request. State is in `gs://homelab-ng/terraform/tailscale`.
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
@@ -37,7 +35,9 @@ A change to `policy.hujson` alone also autoplans, because the Atlantis autoplan 
 
 ## Modules
 
-No modules.
+| Name | Source | Version |
+| ---- | ------ | ------- |
+| <a name="module_policy"></a> [policy](#module\_policy) | ./policy | n/a |
 
 ## Resources
 

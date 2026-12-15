@@ -10,12 +10,15 @@ data "tailscale_device" "rex" {
   }
 }
 
+module "policy" {
+  source = "./policy"
+  hosts = { for name, device in data.tailscale_device.rex :
+    name => one([for address in device.addresses : address if can(cidrnetmask("${address}/32"))])
+  }
+}
+
 resource "tailscale_acl" "this" {
-  acl = templatefile("${path.module}/policy.hujson", {
-    hosts = { for name, device in data.tailscale_device.rex :
-      name => one([for address in device.addresses : address if can(cidrnetmask("${address}/32"))])
-    }
-  })
+  acl = module.policy.acl_json
 }
 
 resource "tailscale_dns_configuration" "this" {

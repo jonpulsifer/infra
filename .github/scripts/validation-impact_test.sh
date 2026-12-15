@@ -69,6 +69,10 @@ assert_targets 'a Terraform test file validates its root' \
   'clusters/folly/bootstrap/bootstrap.tftest.hcl' \
   'terraform:clusters/folly/bootstrap'
 
+assert_targets 'a Tailscale policy submodule file validates the tailscale root' \
+  'terraform/network/tailscale/policy/rex.tf' \
+  'terraform:terraform/network/tailscale'
+
 roots=$("$script" terraform-roots)
 for root in clusters/folly/bootstrap clusters/offsite/bootstrap; do
   if ! grep -qxF "$root" <<<"$roots"; then

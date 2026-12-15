@@ -271,7 +271,7 @@ An ID token names the user by the login in `email` and by `userid:<n>` in `sub`,
 - `/var/lib/tsidp` holds the node key, the signing key and the registered clients. tsidp never rotates the signing key, so the API servers keep the keys they fetched. Losing the directory needs a new client and a new node.
 - `tsidp/authkey` in `nix/secrets/spore.sops.yaml` is the secret of the OAuth client `tsidp_enrollment` in `terraform/network/tailscale/`, escrowed in 1Password as `tailscale OAuth (tsidp)`, with `?ephemeral=false&preauthorized=true` appended. The node is not ephemeral, so it keeps its identity across restarts, and it advertises `tag:tsidp`. tsidp reads the key only to register the node, so a new key needs no restart unless the node is unregistered. spore's build fails while the file lacks it.
 - The node must be named exactly `<hostname>`, since the issuer in every token is its name. tsnet registers as `idp-1` when a device named `idp` is still in the tailnet, after `/var/lib/tsidp` is lost or the node enrols again. If the admin console shows `idp-1`, delete the stale `idp` device and restart tsidp. `tsidp-check` reads the discovery document through Funnel every 5 minutes, and `SporeTsidpIssuerUnreachable` fires when its issuer is not the expected one.
-- `terraform/network/tailscale/policy.hujson` declares `tag:tsidp`, its `funnel` node attribute and the owner's `tailscale.com/cap/tsidp` grant `allow_admin_ui`.
+- `terraform/network/tailscale/policy/tsidp.tf` declares `tag:tsidp`, its `funnel` node attribute and the owner's `tailscale.com/cap/tsidp` grant `allow_admin_ui`.
 
 ### When to switch to the passthrough
 
