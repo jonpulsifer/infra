@@ -17,6 +17,7 @@ export interface GateProps {
   readonly claimed: boolean;
   readonly gatewayUnlinked?: boolean;
   readonly ownerSignInUrl?: string;
+  readonly localPasskey?: boolean;
   readonly onSignedIn: (principal: Principal) => void;
 }
 
@@ -24,6 +25,7 @@ export function Gate({
   claimed,
   gatewayUnlinked = false,
   ownerSignInUrl,
+  localPasskey = false,
   onSignedIn,
 }: GateProps) {
   const passkey = claimed ? (
@@ -43,7 +45,7 @@ export function Gate({
           </p>
           <Installation />
         </div>
-        {ownerSignInUrl ? (
+        {ownerSignInUrl && !localPasskey ? (
           <>
             <Card>
               <CardHeader>

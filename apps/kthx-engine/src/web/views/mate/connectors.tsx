@@ -7,6 +7,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { ELEVENLABS_SIGN_IN } from '../../router.ts';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
@@ -199,11 +200,17 @@ function ConnectorRow({
     tool.toLowerCase().includes(query.trim().toLowerCase()),
   );
   const host = name === 'elevenlabs';
+  const signInOrigin = server.signInHost && `https://${server.signInHost}`;
+  const switchOrigin = signInOrigin && location.origin !== signInOrigin;
   async function run(action: 'login' | 'save' | 'disconnect') {
     setMessage('');
     setBusy(true);
     try {
       if (action === 'login') {
+        if (switchOrigin) {
+          window.location.assign(`${signInOrigin}/#${ELEVENLABS_SIGN_IN}`);
+          return;
+        }
         window.location.assign((await api.startElevenLabs()).url);
         return;
       }
@@ -253,7 +260,7 @@ function ConnectorRow({
           enabled &&
           (!connected ? (
             <Button disabled={busy} onClick={() => void run('login')}>
-              Connect ElevenLabs
+              {switchOrigin ? 'Continue with a passkey' : 'Connect ElevenLabs'}
             </Button>
           ) : confirm ? (
             <div className="flex flex-wrap gap-1">
@@ -290,7 +297,9 @@ function ConnectorRow({
           Private operator chats only. Generations spend workspace credits.{' '}
           {connected
             ? 'Enable only the tools you need.'
-            : `Sign in${server.signInHost ? ` on ${server.signInHost}` : ''} to finish connecting. No tools are enabled by default.`}
+            : switchOrigin
+              ? `Sign in on ${server.signInHost} with your passkey, then choose Connect ElevenLabs.`
+              : 'No tools are enabled by default.'}
         </p>
       )}
       {message && (
