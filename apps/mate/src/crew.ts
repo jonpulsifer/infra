@@ -26,6 +26,7 @@ import { type KubeExecutorDeps, WORKSPACE } from './lease.ts';
 import { createFileLeetifyClient } from './leetify.ts';
 import { type Log, plain } from './log.ts';
 import { combineMcp, createMcpBridge } from './mcp.ts';
+import { CustomConnections } from './mcp-connections.ts';
 import { elevenLabs, McpOAuth, postgresGrant } from './mcp-oauth.ts';
 import type { Instruments } from './metrics.ts';
 import {
@@ -331,6 +332,16 @@ export class Crew {
       brainConfig.chatModel,
       brainConfig.fallbackModel,
     );
+    const customConnections = new CustomConnections(
+      settings,
+      brainConfig.mcpServers.flatMap((s) => s.custom ?? []),
+      { log, clock, metrics },
+      brainConfig.mcpRelay,
+    );
+    let connections = settings.get().mcpConnections;
+    settings.onChange((current) => {
+      connections = current.mcpConnections;
+    });
     const customPrefixes = (access: 'owner' | 'read-only') =>
       brainConfig.mcpServers
         .filter((server) => server.custom?.access === access)
@@ -357,7 +368,12 @@ export class Crew {
           ),
         ],
         readOnlyPrefixes,
-        ownerPrefixes: customPrefixes('owner'),
+        get ownerPrefixes() {
+          return [
+            ...customPrefixes('owner'),
+            ...connections.added.map((s) => `${s.name}_`),
+          ];
+        },
         privatePrefixes: [
           ...(brainConfig.mcpServers.some(
             (server) => server.name === 'kthx' && server.proxyTokenFile,
@@ -408,7 +424,8 @@ export class Crew {
     let turnsReady = false;
     const settingsReady = db.ready.then(async () => {
       const load = () =>
-        settings.load(true, (roster) =>
+        settings.load(true, (roster, loaded) => {
+          connections = loaded.mcpConnections;
           agents.loadRoster(roster, (compiled) =>
             validateProfiles(
               compiled,
@@ -416,8 +433,8 @@ export class Crew {
               roster.roles.operator,
               readOnlyPrefixes,
             ),
-          ),
-        );
+          );
+        });
       if (this.startup.signal.aborted) return settings.get();
       let loaded = await load();
       while (!loaded.agentRoster && !this.stopping) {
@@ -440,7 +457,7 @@ export class Crew {
       brainConfig.elevenLabsMcp && db.sql
         ? new McpOAuth(elevenLabs, postgresGrant(db.sql, elevenLabs.name))
         : null;
-    const mcp = this.openMcp(oauth);
+    const mcp = this.openMcp(oauth, customConnections);
     const kthxSites = config.kthxSites
       ? createHttpKthxSitesClient(config.kthxSites)
       : null;
@@ -797,6 +814,7 @@ export class Crew {
         discordCalls,
         topics,
         mcp,
+        customConnections,
         oauth,
         recall,
         github: githubApp,
@@ -1147,35 +1165,38 @@ export class Crew {
     }
   }
 
-  private openMcp(oauth: McpOAuth | null): McpBridge | null {
+  private openMcp(
+    oauth: McpOAuth | null,
+    custom: CustomConnections,
+  ): McpBridge {
     const { config, clock, log, metrics } = this.edges;
     const { mcpServers } = config.brain;
-    if (!oauth && mcpServers.length === 0) return null;
     const domain = config.identityDomain ?? 'kthx.dev';
-    const bridges = mcpServers.map((server) => {
-      log.info(`${server.name} mcp on`, { url: server.url });
-      return createMcpBridge({
-        name: server.name,
-        prefix: `${server.name}_`,
-        url: server.url,
-        ...(server.custom ? { custom: server.custom } : {}),
-        ...(server.token ? { token: server.token } : {}),
-        ...(server.proxyTokenFile
-          ? {
-              proxyTokenFile: server.proxyTokenFile,
-              discoveryHeaders: {
-                'X-Kthx-Owner-Login': `mate@${domain}`,
-                'X-Kthx-Principal-Kind': 'agent',
-                'X-Kthx-Engine-Role': 'none',
-                'X-Kthx-Engine-Discovery': '1',
-              },
-            }
-          : {}),
-        log,
-        clock,
-        metrics,
+    const bridges = mcpServers
+      .filter((server) => !server.custom)
+      .map((server) => {
+        log.info(`${server.name} mcp on`, { url: server.url });
+        return createMcpBridge({
+          name: server.name,
+          prefix: `${server.name}_`,
+          url: server.url,
+          ...(server.token ? { token: server.token } : {}),
+          ...(server.proxyTokenFile
+            ? {
+                proxyTokenFile: server.proxyTokenFile,
+                discoveryHeaders: {
+                  'X-Kthx-Owner-Login': `mate@${domain}`,
+                  'X-Kthx-Principal-Kind': 'agent',
+                  'X-Kthx-Engine-Role': 'none',
+                  'X-Kthx-Engine-Discovery': '1',
+                },
+              }
+            : {}),
+          log,
+          clock,
+          metrics,
+        });
       });
-    });
     if (oauth)
       bridges.push(
         createMcpBridge({
@@ -1188,7 +1209,7 @@ export class Crew {
           metrics,
         }),
       );
-    const bridge = combineMcp(bridges);
+    const bridge = combineMcp([...bridges, custom]);
     bridge.start();
     return bridge;
   }

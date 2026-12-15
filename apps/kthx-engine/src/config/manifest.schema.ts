@@ -241,6 +241,7 @@ export const installationManifestSchema = z
       .object({
         name: nonEmptyString,
         controlPlaneVessel: targetNameSchema,
+        disconnectedMcpHosts: z.array(zone).optional(),
         homeVessel: targetNameSchema,
       })
       .strict(),

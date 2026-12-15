@@ -188,6 +188,7 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
   test('renders Super-admin badge and Unlimited limits in General and updates session limits in Limits tab', async () => {
     let logins = 0;
     const patches: unknown[] = [];
+    const changes: unknown[] = [];
     let currentOverview = makeOverview();
     const currentMe = makeMe();
 
@@ -219,8 +220,14 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
         logins++;
         return Response.json({ url: 'https://provider.example.com/authorize' });
       }
+      if (path === '/api/mate/admin/connectors/custom') {
+        changes.push(JSON.parse(String(init?.body)));
+        return Response.json({ ok: true });
+      }
       if (path === '/api/mate/admin/connectors')
         return Response.json({
+          canAddMcp: true,
+          canManageMcp: true,
           github: true,
           endpoints: [
             {
@@ -230,8 +237,14 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
             },
           ],
           servers: [
-            { name: 'weather', online: true, tools: ['weather_forecast'] },
-            { name: 'kthx', online: false, tools: [] },
+            {
+              name: 'weather',
+              label: 'Weather',
+              access: 'read-only',
+              online: true,
+              tools: ['weather_forecast'],
+            },
+            { name: 'kthx', online: true, tools: ['kthx_crewList'] },
             {
               name: 'elevenlabs',
               online: false,
@@ -240,7 +253,6 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
               enabled: [],
               tools: [],
             },
-            { name: 'crew', online: true, tools: ['kthx_crewList'] },
           ],
         });
       if (path === '/api/mate/admin/settings' && method === 'PATCH') {
@@ -323,7 +335,9 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
     });
     await act(async () => await flush());
     for (const text of [
-      '2 of 4 MCP servers online',
+      '2 of 3 MCP servers online',
+      'Add custom MCP',
+      'Disconnect',
       'Connect ElevenLabs',
       'Sign in on console.example.com',
       'https://docs.example.com/mcp',
@@ -333,6 +347,56 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
       'OpenAI Codex',
     ])
       expect(container.textContent).toContain(text);
+    await act(async () => {
+      clickNode(findButtonsByText(container, 'Disconnect')[0]!);
+      await flush();
+    });
+    expect(changes).toEqual([]);
+    await act(async () => {
+      clickNode(findButtonsByText(container, 'Confirm disconnect')[0]!);
+      await flush();
+    });
+    expect(changes).toEqual([{ name: 'weather', connected: false }]);
+    await act(async () => {
+      clickNode(findButtonsByText(container, 'Add custom MCP')[0]!);
+      await flush();
+    });
+    expect(container.textContent).toContain('MCP endpoint');
+    const descendants = (node: typeof container): (typeof container)[] => [
+      node,
+      ...node.childNodes.flatMap((child) =>
+        descendants(child as typeof container),
+      ),
+    ];
+    const props = (node: typeof container) =>
+      Reflect.get(
+        node,
+        Object.keys(node).find((k) => k.startsWith('__reactProps$'))!,
+      ) as {
+        name?: string;
+        onChange(event: unknown): void;
+        onSubmit(event: unknown): void;
+      };
+    const form = descendants(container).find(
+      (node) =>
+        node.tagName === 'FORM' && node.textContent?.includes('MCP endpoint'),
+    )!;
+    const input = (name: string) =>
+      props(
+        descendants(form).find(
+          (node) => node.tagName === 'INPUT' && props(node).name === name,
+        )!,
+      );
+    const url = 'https://tides.example.com/mcp';
+    await act(async () => {
+      input('custom-mcp-label').onChange({ target: { value: 'Tides' } });
+      input('custom-mcp-url').onChange({ target: { value: url } });
+    });
+    await act(async () => {
+      props(form).onSubmit({ preventDefault() {} });
+      await flush();
+    });
+    expect(changes[1]).toEqual({ label: 'Tides', url });
     await act(async () => {
       clickNode(findButtonsByText(container, 'Continue with a passkey')[0]!);
       await flush();

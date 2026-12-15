@@ -114,6 +114,19 @@ describe('an agent token cannot widen its own standing', () => {
     context: (principal) => ({ ...context, principal }),
   };
 
+  test('agents cannot list or mutate the external MCP connection control', async () => {
+    const { result: listing } = await call(agent, 'tools/list');
+    const name = 'setExternalMcpConnection';
+    expect(listing.tools.map((t: { name: string }) => t.name)).not.toContain(
+      name,
+    );
+    const { result } = await call(agent, 'tools/call', {
+      name,
+      arguments: { host: 'demo.example.test', connected: false },
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0].text).code).toBe('FORBIDDEN');
+  });
   test('the engine preview is neither advertised nor callable by agents', async () => {
     const { result: listing } = await call(agent, 'tools/list');
     expect(

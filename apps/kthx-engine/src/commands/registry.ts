@@ -95,8 +95,11 @@ import { listDeploys, listDeploysInput } from './deploys/list.ts';
 import { listAllDeploys, listAllDeploysInput } from './deploys/list-all.ts';
 import { rollbackDeploy, rollbackDeployInput } from './deploys/rollback.ts';
 import {
+  canManageExternalMcp,
   getDeveloperSurfaces,
   getDeveloperSurfacesInput,
+  setExternalMcpConnection,
+  setExternalMcpConnectionInput,
 } from './developer/surfaces.ts';
 import { deleteFunction, deleteFunctionInput } from './functions/delete.ts';
 import { getFunction, getFunctionInput } from './functions/get.ts';
@@ -222,6 +225,10 @@ export const commandRegistry = {
   listApps: { input: listAppsInput, handler: listApps },
   listAppRows: { input: listAppRowsInput, handler: listAppRows },
   getSite: { input: getSiteInput, handler: getSite },
+  setExternalMcpConnection: {
+    input: setExternalMcpConnectionInput,
+    handler: setExternalMcpConnection,
+  },
   getDeveloperSurfaces: {
     input: getDeveloperSurfacesInput,
     handler: getDeveloperSurfaces,
@@ -447,6 +454,8 @@ export function isCommandAllowedForPrincipal(
   name: CommandName,
   principal: Principal,
 ): boolean {
+  if (name === 'setExternalMcpConnection' && !canManageExternalMcp(principal))
+    return false;
   if (principal.role === 'none') {
     return false;
   }

@@ -75,6 +75,7 @@ class ServerBridge implements McpBridge {
   private readonly waiters = new Set<(up: boolean) => void>();
   private readonly open = new Set<Connection>();
   private current: Connection | null = null;
+  private readonly shutdown = new AbortController();
   private connecting: Promise<void> | null = null;
   private timer: Handle | null = null;
   private started = false;
@@ -159,6 +160,8 @@ class ServerBridge implements McpBridge {
 
   async close(): Promise<void> {
     this.closed = true;
+    this.shutdown.abort();
+    this.listed.clear();
     if (this.timer) this.clock.cancel(this.timer);
     this.timer = null;
     for (const done of [...this.waiters]) done(false);
@@ -192,6 +195,26 @@ class ServerBridge implements McpBridge {
             ? { headers: { Authorization: `Bearer ${token}` } }
             : {},
           fetch: async (input, init) => {
+            if (this.options.custom) {
+              if (this.closed) throw new Error('MCP connection unavailable');
+              const signal = init?.signal
+                ? AbortSignal.any([this.shutdown.signal, init.signal])
+                : this.shutdown.signal;
+              if (!this.options.relay)
+                return fetch(input, { ...init, signal, redirect: 'error' });
+              if (String(input) !== url)
+                throw new Error('MCP endpoint mismatch');
+              if (init?.method !== 'POST')
+                return new Response(null, { status: 405 });
+              const headers = new Headers(init.headers);
+              headers.set('X-Mcp-Endpoint', url);
+              return fetch(this.options.relay, {
+                ...init,
+                headers,
+                signal,
+                redirect: 'error',
+              });
+            }
             const headers = new Headers(init?.headers);
             if (oauth) {
               const access = await oauth.access();
@@ -214,8 +237,6 @@ class ServerBridge implements McpBridge {
               if (!headers.has('X-Kthx-Proxy-Auth'))
                 throw new Error('MCP proxy credential unavailable');
             }
-            if (this.options.custom)
-              return fetch(input, { ...init, redirect: 'error' });
             const extra = mcpTurnHeaders.getStore();
             const applied =
               extra ?? (proxyTokenFile ? discoveryHeaders : undefined);
@@ -253,9 +274,10 @@ class ServerBridge implements McpBridge {
       if (this.closed) return;
       metrics?.mcpUp(name, false);
       log.warn(`${name} MCP unreachable`, {
-        error: this.options.oauth
-          ? 'Hosted MCP unavailable'
-          : redact(plain(error)),
+        error:
+          this.options.oauth || this.options.relay
+            ? 'Hosted MCP unavailable'
+            : redact(plain(error)),
         retryMs: MCP_RETRY_MS,
       });
     }
@@ -312,9 +334,10 @@ class ServerBridge implements McpBridge {
     if (connection.inflight === 0) void this.shut(connection);
     this.options.metrics?.mcpUp(this.options.name, false);
     this.options.log.warn(`${this.options.name} MCP connection lost`, {
-      error: this.options.oauth
-        ? 'Hosted MCP unavailable'
-        : redact(plain(error)),
+      error:
+        this.options.oauth || this.options.relay
+          ? 'Hosted MCP unavailable'
+          : redact(plain(error)),
     });
     void this.connect();
   }
@@ -326,7 +349,7 @@ class ServerBridge implements McpBridge {
 
   private merge(tools: readonly McpTool[]): void {
     let changed = false;
-    if (this.options.oauth) {
+    if (this.options.oauth || this.options.relay) {
       const live = new Set(tools.map((tool) => tool.name));
       for (const name of this.listed.keys()) {
         if (!live.has(this.owners.get(name) ?? '')) {
@@ -417,8 +440,9 @@ class ServerBridge implements McpBridge {
     const { name: server, metrics, oauth } = this.options;
     const exposed = this.names.get(name) ?? '';
     if (
-      oauth &&
-      (!this.listed.has(exposed) || !oauth.enabled.includes(exposed))
+      this.closed ||
+      (this.options.relay && !this.listed.has(exposed)) ||
+      (oauth && (!this.listed.has(exposed) || !oauth.enabled.includes(exposed)))
     )
       return failed('Tool not enabled');
     const connection = this.current;
@@ -470,10 +494,16 @@ function failed(text: string): ToolExecutionResult {
 async function listAll(client: Client): Promise<McpTool[]> {
   const tools: McpTool[] = [];
   let cursor: string | undefined;
+  const seen = new Set<string>();
   do {
+    if (cursor && (seen.has(cursor) || seen.size >= 100))
+      throw new Error('Invalid MCP pagination');
+    if (cursor) seen.add(cursor);
     const page = await client.listTools(cursor ? { cursor } : undefined, {
       timeout: MCP_CONNECT_TIMEOUT_MS,
     });
+    if (tools.length + page.tools.length > 4096)
+      throw new Error('MCP inventory too large');
     tools.push(...page.tools);
     cursor = page.nextCursor;
   } while (cursor);

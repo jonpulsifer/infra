@@ -53,7 +53,9 @@ Open **Settings** in the web sidebar to manage preferences and administration:
 - **Worker config** (admins): worker shape, concurrency caps, and turn metrics.
 - **Channels** (admins): live status for the web interface, Discord and Slack channels, database and concurrency limits.
 
-**Settings → Connections** also shows Crew connectors. The owner signs in on `kthx.lolwtf.ca`, chooses **Connect ElevenLabs**, approves the workspace, then chooses individual tools and **Save tools**. No tools start on. An agent can use only the tools that both Connections and its roster allow. Only private owner web threads without other members can call them. Generations spend workspace credits. **Disconnect** clears the grant and requests revocation. The [ElevenLabs](elevenlabs.md) reconciler and [Switchboard](switchboard.md) still own production agents and calls.
+**Settings → Connections → Add custom MCP** accepts a name and a public HTTPS Streamable HTTP endpoint. Use a server you trust, without credentials, query strings or redirects. The relay at `MATE_MCP_RELAY_URL` uses public IPv4 addresses only. The owner grants individual tools in **Agents → Roster** for private owner chats. Adding a server grants nothing. **Disconnect** stops discovery and calls, including Weather. **Reconnect** restores the same tool permissions. Crew management tools appear under kthx and require an operator admin.
+
+For ElevenLabs, the owner signs in on `kthx.lolwtf.ca`, chooses **Connect ElevenLabs**, approves the workspace, then chooses individual tools and **Save tools**. No tools start on. An agent can use only the tools that both Connections and its roster allow. Only private owner web threads without other members can call them. Generations spend workspace credits. **Disconnect** clears the grant and requests revocation. The [ElevenLabs](elevenlabs.md) reconciler and [Switchboard](switchboard.md) still own production agents and calls.
 
 Chat commands (`chatgpt login`, `chatgpt status`, `chatgpt logout`, `chatgpt pause [minutes]` and `chatgpt resume`) remain available on Discord and Slack as a fallback while `MATE_MODEL` is a ChatGPT model; otherwise the model answers them as prompts.
 
@@ -207,7 +209,7 @@ The Slack route uses the Crew Slack bot token. Rotate that token through the `ma
 
 `MATE_ELEVENLABS_MCP` enables the hosted connector. `docs/assets/crew-oauth.json` publishes the client metadata, and `apps/mate/src/mcp-oauth.ts` handles OAuth with PKCE and refresh. Tokens and tool choices live in `mate_mcp_grants` in `mate-db`, not the worker. The callback needs the same owner login within ten minutes. A Crew restart cancels a pending login.
 
-`MATE_MCP_SERVERS` in `clusters/offsite/apps/mate/deployment.yaml` lists custom HTTP servers. Each entry has a unique lowercase alphanumeric `name`, a credential-free `url`, an optional `label` and an `access` policy. The name is the permission prefix: use a new one for a different service or trust boundary. Allow the destination in `clusters/offsite/apps/mate/network-policy.yaml`. Registration alone grants no agent access.
+`MATE_MCP_SERVERS` in `clusters/offsite/apps/mate/deployment.yaml` lists trusted HTTP servers, including internal services. Each entry has a unique lowercase alphanumeric `name`, a credential-free `url`, an optional `label` and an `access` policy. The name is the permission prefix: use a new one for a different service or trust boundary. Allow the destination in `clusters/offsite/apps/mate/network-policy.yaml`. Registration alone grants no agent access.
 
 Use `read-only` only for trusted, room-safe lookups. The optional `voice` list names raw tools for web and Discord calls (`"*"` allows all); the agent must also have access. The separate `speaker` list accepts exact names only. Both default to none. Use `owner` for private web chats with individual grants and no voice access. Remove an entry to disconnect it.
 

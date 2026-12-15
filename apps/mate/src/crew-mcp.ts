@@ -1,8 +1,5 @@
 import type { ToolRegistration } from '@earendil-works/pi-durable';
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { TSchema } from 'typebox';
 import { z } from 'zod';
 import { AutomationInput, type Automations } from './automations.ts';
@@ -136,33 +133,9 @@ export function crewTools(
       execute: async (args, api) => {
         if (api.conversationId !== ROOT_CONVERSATION_ID)
           throw Error('Root conversation required');
-        const info = { name: 'crew', version: '1' };
-        const server = new McpServer(info);
-        const client = new Client(info);
-        const [left, right] = InMemoryTransport.createLinkedPair();
         try {
-          server.registerTool(
-            name,
-            { inputSchema: schema },
-            async (input: unknown) => ({
-              content: [
-                {
-                  type: 'text' as const,
-                  text: JSON.stringify(await command(access(), name, input)),
-                },
-              ],
-            }),
-          );
-          await server.connect(right);
-          await client.connect(left);
-          const result = await client.callTool({
-            name,
-            arguments: args as Record<string, unknown>,
-          });
-          if (result.isError) throw Error();
-          return {
-            output: [{ type: 'text', text: JSON.stringify(result.content) }],
-          };
+          const result = await command(access(), name, args);
+          return { output: [{ type: 'text', text: JSON.stringify(result) }] };
         } catch {
           return {
             isError: true,
@@ -173,8 +146,6 @@ export function crewTools(
               },
             ],
           };
-        } finally {
-          await Promise.allSettled([client.close(), server.close()]);
         }
       },
     };
