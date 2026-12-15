@@ -10,6 +10,7 @@ from pathlib import Path
 import meter
 import radio
 import render_meter
+from programming import Rotation, alert_level
 
 
 class MeterTest(unittest.TestCase):
@@ -193,3 +194,53 @@ class ControlTest(unittest.TestCase):
             self.player.meter = unittest.mock.Mock()
             self.player.meter.level.return_value = .25
             self.assertEqual(send('GET', '/levels'), (200, b'data: 0.2500\n\n'))
+
+
+class ProgrammingTest(unittest.TestCase):
+    def test_rotation_keeps_originals_and_places_ads_at_boundaries(self):
+        r = Rotation(lambda _: True)
+        self.assertEqual(r.current(0), ('0', False))
+        self.assertEqual(r.advance(0, False), ('quiet-blocks', False))
+        self.assertEqual(r.advance(0, False), ('overworld', False))
+        self.assertEqual(r.advance(0, False), ('0', False))
+        self.assertEqual(r.advance(0, False, defer_ad=True), ('quiet-blocks', False))
+        self.assertEqual(r.advance(0, False), ('folly-mutual', True))
+        self.assertEqual(r.advance(0, True), ('overworld', False))
+        for _ in range(3):
+            self.assertFalse(r.advance(1, False)[1])
+        self.assertEqual(r.advance(1, False), ('five-nines', True))
+
+    def test_missing_optional_media(self):
+        r = Rotation(lambda _: False)
+        self.assertEqual(r.current(2), ('2', False))
+        self.assertEqual(r.advance(2, False), ('2', False))
+
+    def test_alert_level_filters_non_audible_alerts(self):
+        def item(severity, state='active'):
+            return dict(labels={'severity': severity}, status={'state': state})
+        self.assertEqual(alert_level([item('info'), item('critical', 'suppressed')]), 0)
+        self.assertEqual(alert_level([item('warning'), item('critical')]), 2)
+        with self.assertRaises(ValueError):
+            alert_level({'alerts': []})
+
+    def test_alert_transitions_are_one_shot_and_never_wake_speaker(self):
+        p = radio.Player()
+        p.observe_alerts(1)
+        p.observe_alerts(2)
+        self.assertFalse(p.take_cue())
+        p.command('play')
+        p.observe_alerts(2)
+        self.assertFalse(p.take_cue())
+        p.alerts_unavailable()
+        self.assertEqual(p.state()['alert'], 'unavailable')
+        self.assertFalse(p.take_cue())
+        p.observe_alerts(0)
+        self.assertEqual(p.take_cue(), radio.CUES['recovery'])
+        self.assertFalse(p.take_cue())
+        p.observe_alerts(1)
+        self.assertEqual(p.take_cue(), radio.CUES['warning'])
+        p.observe_alerts(2)
+        self.assertEqual(p.take_cue(), radio.CUES['critical'])
+        p.observe_alerts(1)
+        p.command('vol/0')
+        self.assertFalse(p.take_cue())
