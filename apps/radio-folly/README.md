@@ -4,6 +4,35 @@
 The household site plays in a browser instead. The two players are independent.
 The radio does not need a kthx session, an ElevenLabs key or a working `phatbeatd`.
 
+## Private control API
+
+Run `./radioctl` here with SSH access to `rowbutt@homepi4.lolwtf.ca`. It runs
+curl on the kiosk and returns JSON. It opens no listener or tunnel.
+
+```sh
+./radioctl state
+./radioctl stations
+./radioctl station/1
+./radioctl vol/30
+./radioctl start
+./radioctl stop
+```
+
+From homepi4, use `http://radiopi0.lolwtf.ca:8077` as the base URL and the
+`Origin` header on POST. Commands take no body and return the resulting state.
+
+- `GET /state` reads playback, station, volume, voice, weather, level and errors.
+- `GET /stations` lists IDs and names. IDs match the numbered MP3s.
+- `POST /cmd/station/{id}` selects a station without changing play or standby.
+- `POST /cmd/start`, `/cmd/stop` and `/cmd/vol/{0..100}` set absolute values.
+  Stop also cancels Pip. These and station selection are safe to repeat.
+- `POST /cmd/{play|talk|next|prev|up|down}` mirrors the buttons. Play and talk toggle.
+- `GET /levels` streams normalized mono levels (0–1) as server-sent events
+  about every 50 ms during playback. The kiosk falls back to `/state` on a stall.
+
+Unknown actions and out-of-range values return 400. A wrong Host or POST
+Origin returns 403. Other source addresses cannot connect.
+
 ## Release layout
 
 Use the Raspbian card on radiopi0, not the NixOS image. The runtime is Python
@@ -16,6 +45,21 @@ Export the `radio-folly` household quick site's current files into `air/` next t
 player reads `index.html`, three numbered tracks `0.mp3` through `2.mp3`, and
 `pip`, `morning`, `afternoon`, `evening`, `rain`, `cold` and `wind` MP3s.
 The service needs read access only. Use root-owned files and directories.
+
+For a meter update, render each private page from its own current copy. The
+kiosk and household site can have different music rotations. From this directory:
+
+```sh
+python3 render_meter.py < index.html > preview.html
+diff -u index.html preview.html
+```
+
+Check that only the final meter script changes. On the Pi, install the result as
+`air/index.html` alongside the matching `radio.py` and `meter.py`. Keep the media
+and a rollback copy of all three files. A restart stops playback; reload the
+kiosk after restart. For a household release, update only the site's `index.html`
+with its own result. Keep household visibility. The 80 segments show mix level
+and a peak marker on the kiosk, or 80 frequency bands for browser playback.
 
 Install `radio-folly.service` under `/etc/systemd/system/`, reload systemd and
 enable and start the unit. Verify `/state` and `/studio` from homepi4 before

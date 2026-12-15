@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+
+usage() {
+  echo 'usage: radioctl [state|stations|station/0..2|start|stop|play|next|prev|vol/0..100|up|down|talk]' >&2
+  exit 2
+}
+
+[ "$#" -le 1 ] || usage
+base=http://radiopi0.lolwtf.ca:8077
+action=${1-state}
+case "$action" in
+  state | stations)
+    method=GET
+    path=$action
+    ;;
+  station/[012] | start | stop | play | next | prev | vol/[0-9] | vol/[1-9][0-9] | vol/100 | up | down | talk)
+    method=POST
+    path=cmd/$action
+    ;;
+  *) usage ;;
+esac
+
+exec ssh -n -T -o BatchMode=yes -o ConnectTimeout=5 rowbutt@homepi4.lolwtf.ca \
+  "curl -fsS --max-time 4 -X $method -H 'Origin: $base' -w '\\n' $base/$path"

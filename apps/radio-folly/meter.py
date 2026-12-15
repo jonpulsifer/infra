@@ -2,6 +2,7 @@
 
 import audioop
 import json
+import threading
 import time
 import urllib.request
 from collections import deque
@@ -10,6 +11,7 @@ from pathlib import Path
 
 PCM = Path('/proc/asound/card0/pcm0p/sub0')
 WINDOW = 44100 // 20
+RMS_PER_LED = 900
 COLORS = [(0, 200, 32)] * 5 + [(255, 150, 0)] * 2 + [(255, 32, 0)]
 
 
@@ -19,15 +21,29 @@ class Meter:
         self.frames = 0
         self.history = deque(maxlen=40)
         self.previous = self.offset = 0
+        self.clock = threading.Lock()
 
     def record(self, data, muted):
         for start in range(0, len(data), WINDOW * 2):
             part = data[start:start + WINDOW * 2]
             rms = 0 if muted else audioop.rms(part, 2)
             self.frames += len(part) // 2
-            self.history.append((self.frames, min(8, round(rms / 900))))
+            self.history.append((self.frames, rms))
 
     def bars(self, pcm=PCM):
+        return min(len(COLORS), round(self.rms(pcm) / RMS_PER_LED))
+
+    def level(self, pcm=PCM):
+        return min(1, self.rms(pcm) / (len(COLORS) * RMS_PER_LED))
+
+    def rms(self, pcm):
+        with self.clock:
+            try:
+                return self.at_speaker(pcm)
+            except (OSError, ValueError, KeyError, StopIteration):
+                return 0
+
+    def at_speaker(self, pcm):
         status = {}
         for line in (pcm / 'status').read_text().splitlines():
             key, _, value = line.partition(':')
@@ -39,9 +55,9 @@ class Meter:
             params = (pcm / 'sw_params').read_text().splitlines()
             self.offset += int(next(line.split(':')[1] for line in params if line.startswith('boundary:')))
         self.previous = frame
-        for end, bars in self.history.copy():
+        for end, rms in self.history.copy():
             if frame + self.offset < end:
-                return bars
+                return rms
         return 0
 
 
@@ -94,10 +110,7 @@ def drive(player, done, show):
             last = 0
             continue
         meter = player.meter
-        try:
-            bars = meter.bars() if meter else 0
-        except (OSError, ValueError, KeyError, StopIteration):
-            bars = 0
+        bars = meter.bars() if meter else 0
         if bars != last:
             show(bars)
             last = bars
