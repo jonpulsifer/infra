@@ -306,7 +306,11 @@ export type ToolCallSubagentSummary = {
 };
 
 export type ToolCall = {
-  context?: { used: number; limit: number };
+  context?: {
+    used: number;
+    limit: number;
+    sizes?: { label: string; tokens: number }[];
+  };
   id: string;
   title: string;
   state: 'in_progress' | 'complete' | 'error';

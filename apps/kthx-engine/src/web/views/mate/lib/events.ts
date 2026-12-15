@@ -377,7 +377,23 @@ function asTool(value: unknown): ToolCall | null {
     context.used >= 0 &&
     typeof context.limit === 'number' &&
     context.limit > 0
-      ? { context: { used: context.used, limit: context.limit } }
+      ? {
+          context: {
+            used: context.used,
+            limit: context.limit,
+            ...(Array.isArray(context.sizes) && {
+              sizes: context.sizes.flatMap((item) => {
+                const row = record(item);
+                return typeof row?.label === 'string' &&
+                  typeof row.tokens === 'number' &&
+                  Number.isSafeInteger(row.tokens) &&
+                  row.tokens >= 0
+                  ? [{ label: row.label, tokens: row.tokens }]
+                  : [];
+              }),
+            }),
+          },
+        }
       : {}),
     state,
     ...(diagnostic && { diagnostic }),

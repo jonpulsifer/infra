@@ -53,6 +53,7 @@ import {
 } from './brain-port.ts';
 import { type ThreadRef, threadKey } from './channel.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
+import { inputSizes } from './context-size.ts';
 import { type CrewAccess, crewTools } from './crew-mcp.ts';
 import { handoffTool } from './handoff.ts';
 import {
@@ -302,7 +303,7 @@ function isClosed(error: unknown): boolean {
 function withSession(
   models: Models,
   sessionId: string,
-  preferences: () => string | null,
+  preferences: (context: ModelContext) => string | null,
   getRootProviderId: () => string | null,
   setRootProviderId: (id: string) => void,
 ): Models {
@@ -316,7 +317,7 @@ function withSession(
     return requested === known;
   };
   const personalize = (context: ModelContext): ModelContext => {
-    const note = preferences();
+    const note = preferences(context);
     if (!note) return context;
     let index = context.messages.length - 1;
     while (index >= 0 && context.messages[index]?.role !== 'user') index -= 1;
@@ -1506,11 +1507,17 @@ export class PiBrain implements Brain {
           models: withSession(
             setup.models,
             row.sessionId,
-            () => {
+            (input) => {
               const thread = this.threads.get(row.key);
-              return thread?.row.sessionId === row.sessionId
-                ? (thread.turn?.preferences ?? null)
-                : null;
+              const turn =
+                thread?.row.sessionId === row.sessionId ? thread.turn : null;
+              if (turn && row.ref.channel === 'web')
+                turn.translator.sizes = inputSizes(
+                  input,
+                  this.deps.mcp?.status?.() ?? [],
+                  turn.preferences,
+                );
+              return turn?.preferences ?? null;
             },
             () =>
               this.threads.get(row.key)?.rootProviderSessionId ??
