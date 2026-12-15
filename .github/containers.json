@@ -59,7 +59,8 @@
       "clusters/folly/apps/kthx-proxy/deployment.yaml"
     ],
     "mate": [
-      "clusters/offsite/apps/mate/deployment.yaml"
+      "clusters/offsite/apps/mate/deployment.yaml",
+      "clusters/offsite/apps/mate/mcp-relay.yaml"
     ],
     "mate-sandbox": [
       "clusters/offsite/apps/mate/sandbox-image.yaml",
