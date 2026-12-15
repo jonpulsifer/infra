@@ -558,6 +558,7 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
         if (workspace && !this.announced) {
           await prepareAgentWorkspace(
             client,
+            this.creds,
             workspace,
             this.deps.skills ?? new Map(),
             AbortSignal.any([this.over.signal, this.options.signal]),

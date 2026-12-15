@@ -271,11 +271,13 @@ function ToolActivity({
 }
 
 function AgentActivity({
+  sandboxFailed,
   entries,
   tools,
   live,
   onInspectSubagent,
 }: {
+  readonly sandboxFailed: boolean;
   readonly entries: ReturnType<typeof turnActivity>['entries'];
   readonly tools: readonly ToolCall[];
   readonly live: boolean;
@@ -290,12 +292,11 @@ function AgentActivity({
   const needsAttention = [...counts.keys()].some(
     (status) => status !== 'Done' && status !== 'Running',
   );
+  const expand =
+    needsAttention && !(sandboxFailed && counts.get('Failed') === tools.length);
   return (
     <Trace>
-      <TraceCollapsible
-        key={String(needsAttention)}
-        defaultOpen={needsAttention}
-      >
+      <TraceCollapsible key={String(expand)} defaultOpen={expand}>
         <TraceCollapsibleTrigger>
           <TraceLine
             status={live ? 'running' : needsAttention ? 'error' : undefined}
@@ -653,6 +654,7 @@ function AssistantTurn({
         </div>
       )}
       <AgentActivity
+        sandboxFailed={!!sandbox && toolStatus(sandbox, live) === 'Failed'}
         tools={actions}
         entries={entries}
         live={live}
