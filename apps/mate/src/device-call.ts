@@ -47,7 +47,7 @@ export async function deviceCall(
     server,
     SPEECH_PI,
     crypto.randomUUID(),
-    null,
+    'vector',
     [],
     'talk',
     true,

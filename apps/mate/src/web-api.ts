@@ -2686,6 +2686,7 @@ export function webSide(options: WebSideOptions): WebSide {
         clock,
         log,
         ...(core.instructions ? { instructions: core.instructions } : {}),
+        deviceTools: () => core.mcp?.tools(),
         work: (person, thread) => {
           const entry = people.get(person.id);
           const profile = entry

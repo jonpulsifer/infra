@@ -125,7 +125,6 @@ class Speaker:
 
 
 async def audio(ws, board, led):
-    await asyncio.wait_for(wait_ready(ws), 15)
     gate = PlaybackGate(asyncio.get_event_loop().time)
     speaker = Speaker(gate)
     capture = None
@@ -201,19 +200,36 @@ async def check_call(ws):
     print('Mate reported ready and acknowledged hangup; no audio was sent')
 
 
+class ButtonGate:
+    def __init__(self):
+        self.next_press = 0
+
+    def accept(self, now):
+        if now < self.next_press:
+            return False
+        self.next_press = now + 0.5
+        return True
+
+
 async def button_calls(url, token_file, tls_helper, board, led, loop):
     presses = asyncio.Queue(maxsize=1)
 
-    def queue_press():
-        if not presses.full():
-            presses.put_nowait(None)
+    gate = ButtonGate()
 
-    def voice(ws):
-        return asyncio.wait_for(audio(ws, board, led), 305)
+    def queue_press(when):
+        if not presses.full() and gate.accept(when):
+            presses.put_nowait(when)
 
-    board.button.when_pressed = lambda: loop.call_soon_threadsafe(queue_press)
+    async def voice(ws):
+        await asyncio.wait_for(wait_ready(ws), 15)
+        print('Mate voice ready in {:.0f} ms'.format((loop.time() - started) * 1000),
+              file=sys.stderr, flush=True)
+        await asyncio.wait_for(audio(ws, board, led), 305)
+
+    board.button.when_pressed = lambda: loop.call_soon_threadsafe(queue_press, loop.time())
     while True:
-        await presses.get()
+        started = await presses.get()
+        board.led.state = led.BLINK
         print('Mate voice button pressed', file=sys.stderr, flush=True)
         active = asyncio.ensure_future(call(url, token_file, tls_helper, voice))
         hangup = asyncio.ensure_future(presses.get())
@@ -225,6 +241,7 @@ async def button_calls(url, token_file, tls_helper, board, led, loop):
                 except (aiohttp.ClientError, asyncio.TimeoutError, EOFError, OSError, RuntimeError, ValueError) as exc:
                     print('Mate voice call ended: {}'.format(type(exc).__name__), file=sys.stderr)
         finally:
+            board.led.state = led.OFF
             active.cancel()
             hangup.cancel()
             await asyncio.gather(active, hangup, return_exceptions=True)

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { SpeechSocket } from '@repo/mate-voice-speech';
+import { Type } from 'typebox';
 import type { WebVoiceConfig } from '../src/config.ts';
 import { deviceCall } from '../src/device-call.ts';
 import type { VoiceLane } from '../src/speech-engine.ts';
@@ -509,7 +510,7 @@ describe('the /talk handlers', () => {
   });
 });
 
-test('a device call is token-only, waits for Realtime, and has no tools or transcript store', async () => {
+test('a device call is token-only, waits for Realtime, and has only weather tools and no transcript store', async () => {
   const sockets: FakeSpeechSocket[] = [];
   const handlers = talkHandlers({
     config: {
@@ -520,6 +521,19 @@ test('a device call is token-only, waits for Realtime, and has no tools or trans
     log: new RecordingLog(),
     keyPresent: () => true,
     readKey: async () => 'realtime-key',
+    deviceTools: () =>
+      [
+        'weather_forecast',
+        'weather_places',
+        'start_task',
+        'kthx_list_apps',
+      ].map((name) => ({
+        name,
+        description: name,
+        parameters: Type.Object({}),
+        replay: 'unsafe' as const,
+        execute: async () => ({ output: [] }),
+      })),
     work: () => {
       throw new Error('device must not get account tools');
     },
@@ -584,7 +598,10 @@ test('a device call is token-only, waits for Realtime, and has no tools or trans
   rt.receive({ type: 'session.created' });
   expect(rt.sent[0]).toMatchObject({
     type: 'session.update',
-    session: { tools: [] },
+    session: {
+      audio: { output: { voice: 'NoiYxL9g25M4orC8Q0ls' } },
+      tools: [{ name: 'weather_forecast' }],
+    },
   });
   expect(browser.of('ready')).toHaveLength(0);
   handlers.websocket.message(ws, Buffer.alloc(FRAME_BYTES));

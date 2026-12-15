@@ -3,7 +3,7 @@ title: Connect Mate to speechpi2
 description: Provision the voice-only Mate client for a Raspberry Pi with an AIY Voice HAT.
 ---
 
-Use this runbook to make the button on [speechpi2](../hosts/speechpi2.md) start and end a Mate call. Mate sends live audio to ElevenLabs Realtime. The device call has no tools, account history, or transcript in Mate.
+Use this runbook to make the button on [speechpi2](../hosts/speechpi2.md) start and end a Mate call. Mate sends live audio to ElevenLabs Realtime. The speaker can check current weather, forecasts and alerts. It cannot start account tasks or read history. Mate stores no call transcript.
 
 > [!WARNING]
 > This procedure changes the running Pi by hand because its SD card is outside GitOps. The microphone opens only after a button press and a successful voice connection. Let people near the Pi know when you test it.
@@ -44,9 +44,9 @@ Use this runbook to make the button on [speechpi2](../hosts/speechpi2.md) start 
 
    Result: `systemctl is-active mate-voice.service` returns `active`. The unit conflicts with `speech.service`, so the two programs cannot control the button together.
 
-7. Press the button. Wait for its light, then speak. Press again to end the call. When Mate speaks, the client mutes the mic to avoid feedback.
+7. Press the button. Wait for a steady light, then speak. Press again to end the call. When Mate speaks, the client mutes the mic to avoid feedback.
 
-   Result: The light turns on after ElevenLabs is ready. It turns off when the call ends. No audio files are written on the Pi.
+   Result: The light blinks during setup and stays on when ElevenLabs is ready. The client ignores repeat presses for half a second. It turns off when the call ends. No audio files are written on the Pi.
 
 8. On a supported OS, enable `mate-voice.service` for boot and disable `speech.service` only after the button, mic, speaker and hangup all work.
 
