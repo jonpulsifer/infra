@@ -200,6 +200,10 @@ run = "bash scripts/mate-profile.sh sync"
 description = "Fail when apps/mate/profile differs from the dotfiles repo's main"
 run = "bash scripts/mate-profile.sh check"
 
+[tasks."radio:deploy"]
+description = "Preview the Radio Folly release from main or install it with --apply PREVIEW_HASH"
+run = "bash scripts/deploy-radio.sh"
+
 [tasks."pbx:check"]
 description = "Boot the PBX image's Asterisk against each site's rendered config with no route off the machine; check PJSIP, 911 routing and what a caller can reach (sites: folly offsite, default both)"
 run = "bash .github/scripts/pbx-check.sh"
