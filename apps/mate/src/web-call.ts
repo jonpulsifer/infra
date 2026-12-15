@@ -31,6 +31,7 @@ import {
   START_TASK_TOOL,
   type StartedTask,
   SWITCH_VOICE_TOOL,
+  speakerTools,
   switchVoiceTool,
   VoiceTimers,
   type VoiceTool,
@@ -479,7 +480,7 @@ export class WebCall {
   ): string {
     const { person, clock, work } = this.options;
     if (this.options.device) {
-      return 'You are Mate on a button-operated speaker. Keep replies brief and conversational. You have no tools or access to the owner’s account or history.';
+      return 'You are Mate on a button-operated speaker. Keep replies brief and conversational. Use available weather tools for live conditions, forecasts and alerts. You have no access to the owner’s account or history and cannot start other tasks.';
     }
     const base = webVoicePrompt(person.name, true, {
       nowMs: clock.now(),
@@ -715,7 +716,8 @@ export class WebCall {
   }
 
   private tools(lastHeard: () => string, realtime = false): VoiceTool[] {
-    if (this.options.device) return [];
+    if (this.options.device)
+      return speakerTools(this.options.deviceTools ?? []);
     const { work, person, config } = this.options;
     const defaultVoiceId = person.voiceId ?? config.voiceId;
     const switchVoice = (target: VoiceOption) =>
@@ -819,6 +821,7 @@ export interface WebCallsOptions {
 }
 
 export interface CallRequest {
+  deviceTools?: VoiceWork['mcpTools'];
   person: TalkPerson;
   thread: string;
   mode?: CallMode;
@@ -1028,6 +1031,7 @@ export interface Upgrader {
 }
 
 export interface TalkDeps {
+  deviceTools?: () => VoiceWork['mcpTools'];
   instructions?: PersonalInstructions;
   config: WebVoiceConfig | null;
   clock: Clock;
@@ -1149,6 +1153,7 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
             },
             close: (code, reason) => ws.close(code, reason),
           },
+          ...(device ? { deviceTools: deps.deviceTools?.() } : {}),
           work: device ? null : deps.work(person, thread),
           transcript: (role, text) => {
             if (!device) deps.transcript(person, thread, role, text);

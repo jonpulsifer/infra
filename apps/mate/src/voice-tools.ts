@@ -707,6 +707,17 @@ export function voiceTools(
   return tools;
 }
 
+export function speakerTools(tools: readonly BridgedTool[]): VoiceTool[] {
+  const allowed = new Set([
+    'weather_current_conditions',
+    'weather_forecast',
+    'weather_alerts',
+  ]);
+  return tools
+    .filter((tool) => allowed.has(tool.name))
+    .map((tool) => fromRegistration(tool, 'room', VOICE_TOOL_OUTPUT_MAX));
+}
+
 export function realtimeToolDefs(
   tools: readonly VoiceTool[],
 ): RealtimeToolDefinition[] {

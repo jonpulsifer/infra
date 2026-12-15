@@ -7,7 +7,7 @@ import unittest
 
 import aiohttp
 
-from mate_call import PlaybackGate, check_call, endpoint
+from mate_call import ButtonGate, PlaybackGate, check_call, endpoint
 
 
 class CheckSocket:
@@ -29,6 +29,14 @@ class CheckSocket:
 
 
 class CallTest(unittest.TestCase):
+    def test_button_bounce_does_not_cancel_or_extend_lockout(self):
+        gate = ButtonGate()
+        self.assertTrue(gate.accept(1))
+        self.assertFalse(gate.accept(1.02))
+        self.assertFalse(gate.accept(1.45))
+        self.assertTrue(gate.accept(1.5))
+        self.assertFalse(gate.accept(1.51))
+
     def test_endpoint_requires_tls_and_the_device_path(self):
         self.assertEqual(endpoint('wss://crew.test/talk/device'), 'wss://crew.test/talk/device')
         for url in ('ws://crew.test/talk/device', 'wss://crew.test/talk',
