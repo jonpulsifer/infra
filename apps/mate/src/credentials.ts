@@ -4,6 +4,7 @@ import { type Clock, type Handle, systemClock } from './clock.ts';
 import { repoSlug, type SandboxConfig } from './config.ts';
 import { type ExecutorClient, HARNESS_CONTAINER } from './executor.ts';
 import type { ExecutorTarget } from './executor-env.ts';
+import { GithubAppError } from './github-app.ts';
 import {
   emptyGithubPolicy,
   type GithubPolicy,
@@ -372,8 +373,34 @@ export class TurnCredentials {
     };
   }
 
+  async withCheckoutCredentials(
+    client: ExecutorClient,
+    repo: string,
+    clone: () => Promise<void>,
+  ): Promise<void> {
+    if (!client.hello.credSocket) return clone();
+    let failure: string | undefined;
+    client.setHostRequestHandler(async (req) => {
+      if (this.sealed || req.kind !== 'git' || req.repo !== repo) {
+        return { ok: false, error: 'credential unavailable during checkout' };
+      }
+      const result = await this.brokerGithubToken(repo, true);
+      if (!result.ok) failure = result.error;
+      return result;
+    });
+    try {
+      await clone();
+    } catch (error) {
+      if (failure) throw new Error(`could not clone ${repo}: ${failure}`);
+      throw error;
+    } finally {
+      if (client === this.activeClient) this.attachBroker(client);
+    }
+  }
+
   private async brokerGithubToken(
     requestedRepo?: string,
+    checkout = false,
   ): Promise<CredResponse> {
     const app = this.creds.deps.githubApp;
     if (!app) return { ok: false, error: 'GitHub App is not configured' };
@@ -388,17 +415,24 @@ export class TurnCredentials {
       return { ok: false, error: resolved.error };
     }
 
+    if (checkout && !resolved.permissions.contents) {
+      return { ok: false, error: 'repository contents access is not granted' };
+    }
+    const permissions: Record<string, string> = checkout
+      ? { contents: 'read' }
+      : resolved.permissions;
     const ttlMs = this.creds.deps.credentialTtlMs ?? DEFAULT_CREDENTIAL_TTL_MS;
     try {
       let token: string;
       let expiresAtMs: number | undefined;
       if (app.scopedToken) {
-        const permissions =
-          resolved.permissions.actions === 'read' &&
-          this.operatorActionsWrite(resolved.repo)
-            ? { ...resolved.permissions, actions: 'write' }
-            : resolved.permissions;
-        const minted = await app.scopedToken(resolved.repo, permissions);
+        const minted = await app.scopedToken(
+          resolved.repo,
+          permissions.actions === 'read' &&
+            this.operatorActionsWrite(resolved.repo)
+            ? { ...permissions, actions: 'write' }
+            : permissions,
+        );
         token = minted.token;
         expiresAtMs = minted.expiresAt;
       } else if (app.repositoryToken) {
@@ -412,14 +446,15 @@ export class TurnCredentials {
         ];
         const hasWrite = writeScopes.some(
           (scope) =>
-            resolved.permissions[scope] === 'write' ||
-            resolved.permissions[scope] === 'admin',
+            permissions[scope] === 'write' || permissions[scope] === 'admin',
         );
         const minted = await app.repositoryToken(
           [resolved.repo],
           hasWrite ? 'read-write' : 'read',
         );
         token = minted.token;
+      } else if (checkout) {
+        return { ok: false, error: 'scoped checkout credentials unavailable' };
       } else {
         const minted = await app.token();
         token = minted.token;
@@ -448,6 +483,13 @@ export class TurnCredentials {
       };
     } catch (error) {
       this.creds.deps.metrics?.githubTokenMinted('mint-failed');
+      if (checkout) {
+        const status =
+          error instanceof GithubAppError && error.status
+            ? ` (HTTP ${error.status})`
+            : '';
+        return { ok: false, error: `GitHub token request failed${status}` };
+      }
       return { ok: false, error: plain(error) };
     }
   }

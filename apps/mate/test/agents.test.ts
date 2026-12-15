@@ -2,7 +2,9 @@ import { afterEach, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
+import type { CredRequest, CredResponse } from '@repo/mate-hands/protocol';
 import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
+import { prepareAgentWorkspace } from '../src/agent-workspace.ts';
 import {
   AgentDefinitionSchema,
   AgentRegistry,
@@ -14,6 +16,11 @@ import {
   REPOSITORY_CREDENTIALS_PATH,
 } from '../src/credentials.ts';
 import type { ExecutorClient } from '../src/executor.ts';
+import { GithubAppError } from '../src/github-app.ts';
+import {
+  GITHUB_PRESET_PERMISSIONS,
+  type GithubPolicy,
+} from '../src/github-policy.ts';
 import { grantsWithin, lists } from '../src/profiles.ts';
 import { WORKSPACE_LABEL } from '../src/sandbox-shape.ts';
 import { sandboxNameFor } from '../src/sandboxes.ts';
@@ -234,6 +241,95 @@ test('stamps separate Git credential entries and revokes both at the turn bounda
   await turn.revoke();
   expect(readFileSync(file, 'utf8')).toBe('');
   expect(app.revoked).toEqual(['fake-read', 'fake-read-write']);
+});
+
+test('workspace checkout borrows only contents read and restores the agent policy for setup', async () => {
+  const repo = 'owner/private';
+  const app = new FakeApp();
+  const permissions: Readonly<Record<string, string>>[] = [];
+  const githubApp = Object.assign(app, {
+    async scopedToken(name: string, scope: Readonly<Record<string, string>>) {
+      expect(name).toBe(repo);
+      permissions.push(scope);
+      return { ...(await app.token()), expiresAt: Date.now() + 600_000 };
+    },
+  });
+  const agents = new AgentRegistry([], null);
+  agents.loadRoster(
+    importAgentRoster(
+      {
+        notes: {
+          ...empty,
+          repositories: [{ name: repo, access: 'read-write' }],
+          setup: 'run-setup',
+        },
+      },
+      [],
+    ),
+  );
+  const profile = agents.profiles.get('notes')!;
+  const r = rig();
+  const creds = new Credentials({
+    kube: r.kube,
+    namespace: 'mate',
+    config: SANDBOX_CONFIG,
+    log: r.log,
+    githubApp,
+  });
+  let request: (req: CredRequest) => Promise<CredResponse>;
+  const client = {
+    hello: { home: r.home, cwd: r.workspace, credSocket: 'socket' },
+    setHostRequestHandler(handler: typeof request) {
+      request = handler;
+    },
+    async call(method: string, params: { command: string }) {
+      if (method === 'exists') return false;
+      if (method !== 'exec') return null;
+      if (params.command.includes('clone')) {
+        expect((await request({ kind: 'git', repo: 'owner/other' })).ok).toBe(
+          false,
+        );
+        expect((await request({ kind: 'github', repo })).ok).toBe(false);
+      }
+      return { exitCode: (await request({ kind: 'git', repo })).ok ? 0 : 128 };
+    },
+  } as unknown as ExecutorClient;
+  const prepare = async (policy: GithubPolicy | undefined) => {
+    const turn = creds.turn({ ...profile, githubPolicy: policy });
+    try {
+      await turn.stamp({ sandbox: 'custom', pod: 'test' }, client);
+      await prepareAgentWorkspace(
+        client,
+        turn,
+        profile.workspace!,
+        new Map(),
+        new AbortController().signal,
+      );
+    } finally {
+      turn.seal();
+      await turn.revoke();
+    }
+  };
+  await prepare(profile.githubPolicy);
+  expect(permissions).toEqual([
+    { contents: 'read' },
+    GITHUB_PRESET_PERMISSIONS.contribute,
+  ]);
+  expect(app.revoked.sort()).toEqual(['ghs-token-1', 'ghs-token-2']);
+  await expect(
+    prepare({
+      mode: 'selected',
+      repos: [{ repo, preset: 'custom', permissions: { issues: 'read' } }],
+    }),
+  ).rejects.toThrow('contents access is not granted');
+  await expect(prepare({ mode: 'none', repos: [] })).rejects.toThrow(
+    'not granted',
+  );
+  expect(app.asked).toBe(2);
+  app.failMint = new GithubAppError(403, 'private diagnostic');
+  await expect(prepare(profile.githubPolicy)).rejects.toThrow(
+    /^could not clone owner\/private: GitHub token request failed \(HTTP 403\)$/,
+  );
 });
 
 test('a failed setup keeps tools off the partial workspace', async () => {

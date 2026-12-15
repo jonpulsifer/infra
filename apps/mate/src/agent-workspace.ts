@@ -1,12 +1,14 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { AgentWorkspace } from './agents.ts';
+import type { TurnCredentials } from './credentials.ts';
 import type { ExecutorClient } from './executor.ts';
 import { shellWords } from './executor-env.ts';
 import type { Skill } from './skills.ts';
 
 export async function prepareAgentWorkspace(
   client: ExecutorClient,
+  creds: TurnCredentials,
   workspace: AgentWorkspace,
   skills: ReadonlyMap<string, Skill>,
   turn: AbortSignal,
@@ -34,17 +36,19 @@ export async function prepareAgentWorkspace(
     throw new Error(error);
   };
   for (const { name } of workspace.repositories) {
-    await run(
-      shellWords([
-        'git',
-        'clone',
-        '--depth',
-        '50',
-        '--',
-        `https://github.com/${name}.git`,
-        name,
-      ]),
-      `could not clone ${name} into the agent’s workspace`,
+    await creds.withCheckoutCredentials(client, name, () =>
+      run(
+        shellWords([
+          'git',
+          'clone',
+          '--depth',
+          '50',
+          '--',
+          `https://github.com/${name}.git`,
+          name,
+        ]),
+        `could not clone ${name}`,
+      ),
     );
   }
   for (const name of workspace.skills) {

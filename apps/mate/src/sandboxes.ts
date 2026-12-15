@@ -684,6 +684,7 @@ export class KubeExecutor implements Executor {
       if (ephemeralProfile.workspace) {
         await prepareAgentWorkspace(
           client,
+          creds,
           ephemeralProfile.workspace,
           this.deps.skills ?? new Map(),
           options.signal ?? new AbortController().signal,
