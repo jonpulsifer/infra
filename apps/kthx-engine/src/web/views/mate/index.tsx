@@ -5,7 +5,6 @@ import {
   Ellipsis,
   GitFork,
   Globe,
-  Hash,
   Headphones,
   Mic,
   PanelRight,
@@ -62,6 +61,7 @@ import {
   upsertMateThread,
   useSessionSnapshot,
 } from './lib/sessions-store.ts';
+import { defaultSpaces, spaceOptions } from './lib/spaces.ts';
 import type {
   Artifact,
   ArtifactEvent,
@@ -277,7 +277,10 @@ function MateWorkspace({
   const workbenchOpen = workbench !== null;
   const [mobilePane, setMobilePane] = useState<'chat' | 'workbench'>('chat');
   const [workbenchPct, setWorkbenchPct] = useState<number | null>(null);
-  const [targetSpace, setTargetSpace] = useState<SpaceId | null>(initialSpace);
+  const spaces = me.spaces ?? defaultSpaces;
+  const linkedSpace =
+    initialSpace && spaces.includes(initialSpace) ? initialSpace : null;
+  const [targetSpace, setTargetSpace] = useState<SpaceId | null>(linkedSpace);
   const [presence, setPresence] = useState<PresenceState>({
     participants: [],
     typing: [],
@@ -316,10 +319,8 @@ function MateWorkspace({
   }, 15_000);
 
   useEffect(() => {
-    if (initialSpace === 'ops' || initialSpace === 'household') {
-      setTargetSpace(initialSpace);
-    }
-  }, [initialSpace]);
+    setTargetSpace(linkedSpace);
+  }, [linkedSpace]);
 
   useEffect(() => {
     if (initialProfile && me.profiles.includes(initialProfile)) {
@@ -1251,21 +1252,13 @@ function MateWorkspace({
                       <OptionSelector
                         label="Space"
                         value={targetSpace ?? ''}
-                        icon={
-                          <Hash
-                            aria-hidden="true"
-                            className="size-3.5 text-muted-foreground"
-                          />
-                        }
+                        icon={<Octopus className="size-4 text-primary" />}
                         options={[
                           { value: '', label: 'Private' },
-                          { value: 'ops', label: '#ops' },
-                          { value: 'household', label: '#household' },
+                          ...spaceOptions(spaces),
                         ]}
                         onValueChange={(val) =>
-                          setTargetSpace(
-                            val === 'ops' || val === 'household' ? val : null,
-                          )
+                          setTargetSpace(spaces.includes(val) ? val : null)
                         }
                       />
                     </div>
@@ -1798,6 +1791,7 @@ function MateWorkspace({
 
       {shareOpen && current && !current.source && (
         <ShareModal
+          spaces={spaces}
           thread={current}
           meId={me.person.id}
           isAdmin={me.person.admin === true}

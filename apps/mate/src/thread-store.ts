@@ -16,7 +16,7 @@ import type { ThreadTopic } from './thread-topic.ts';
 
 export type ThreadRowState = 'open' | 'closed';
 export type ThreadVisibility = 'private' | 'household' | 'space';
-export type SpaceId = 'ops' | 'household';
+export type SpaceId = string;
 export type ThreadMemberRole = 'owner' | 'editor' | 'viewer';
 
 export interface ThreadMember {

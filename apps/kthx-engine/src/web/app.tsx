@@ -345,9 +345,7 @@ export function Screen({
         threadId = rawThread;
       }
     }
-    const rawSpace = params.get('space');
-    const initialSpace =
-      rawSpace === 'ops' || rawSpace === 'household' ? rawSpace : null;
+    const initialSpace = params.get('space');
     return (
       <MateScreen
         sidebarTrigger={<SidebarTrigger className="size-11 md:hidden" />}

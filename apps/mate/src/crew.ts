@@ -851,6 +851,7 @@ export class Crew {
         kthxSites,
         kthxPublicZone: config.kthxSites?.publicZone ?? 'kthx.dev',
         memory: () => settings.get().dreamMemory,
+        spaces: () => settings.get().spaces,
         voicePrompt: () => settings.get().voicePrompt,
         realtimeVoiceModel,
         limits: () => settings.get(),

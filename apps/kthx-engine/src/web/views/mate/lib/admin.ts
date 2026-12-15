@@ -34,15 +34,15 @@ export function groupThreads(
   threads: readonly Thread[],
   viewerId?: string,
 ): {
-  spaces: { ops: Thread[]; household: Thread[] };
+  spaces: Record<string, Thread[]> & { ops: Thread[]; household: Thread[] };
   shared: Thread[];
   mine: Thread[];
   automation: Thread[];
 } {
-  const spaces: { ops: Thread[]; household: Thread[] } = {
-    ops: [],
-    household: [],
-  };
+  const spaces: ReturnType<typeof groupThreads>['spaces'] = Object.assign(
+    Object.create(null),
+    { ops: [], household: [] },
+  );
   const shared: Thread[] = [];
   const mine: Thread[] = [];
   const automation: Thread[] = [];
@@ -50,8 +50,9 @@ export function groupThreads(
     if (isAutomationThread(thread)) {
       automation.push(thread);
     } else if (thread.visibility === 'space') {
-      if (thread.spaceId === 'ops') spaces.ops.push(thread);
-      else spaces.household.push(thread);
+      const id = thread.spaceId ?? 'household';
+      spaces[id] ??= [];
+      spaces[id].push(thread);
     } else if (
       thread.visibility === 'household' ||
       (thread.memberCount ?? 0) > 0 ||

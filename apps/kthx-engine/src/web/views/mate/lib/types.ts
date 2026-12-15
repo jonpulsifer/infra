@@ -157,7 +157,7 @@ export type SiteUploadItem = {
 };
 
 export type ThreadVisibility = 'private' | 'household' | 'space';
-export type SpaceId = 'ops' | 'household';
+export type SpaceId = string;
 export type ThreadMemberRole = 'owner' | 'editor' | 'viewer';
 
 export type CallPeer = {
@@ -433,6 +433,7 @@ export type RexHost = {
   isDefault: boolean;
 };
 export type Me = {
+  spaces?: string[];
   rexHost?: string;
   rexTallboyHost?: string;
   rexTargets?: RexTargetView[];
@@ -575,6 +576,7 @@ export type AdminOverview = {
   };
   settings: {
     voiceTranscripts: boolean;
+    spaces?: string[];
     voicePrompt: string;
     defaultVoicePrompt: string;
     dreamMemory: string;
@@ -672,6 +674,7 @@ export type EditableAdminSettings = {
   voiceAssistantModel?: string | null;
   realtimeVoiceModel?: string | null;
   voiceTranscripts?: boolean;
+  spaces?: string[];
   voicePrompt?: string;
   dreamMemory?: string;
   maxTurnsPerThread?: number | null;

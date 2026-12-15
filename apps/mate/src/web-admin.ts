@@ -105,6 +105,7 @@ export interface AdminOverview {
     readonly voiceTranscripts: boolean;
     readonly voicePrompt: string;
     readonly defaultVoicePrompt: string;
+    readonly spaces: string[];
     readonly dreamMemory: string;
     readonly maxTurnsPerThread: number | null;
     readonly maxTurnsPerDay: number | null;
@@ -569,6 +570,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         voiceTranscripts: current.voiceTranscripts,
         voicePrompt: current.voicePrompt || DEFAULT_VOICE_PERSONA,
         defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
+        spaces: current.spaces,
         dreamMemory: current.dreamMemory,
         maxTurnsPerThread: current.maxTurnsPerThread,
         maxTurnsPerDay: current.maxTurnsPerDay,
