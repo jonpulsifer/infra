@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from meter import Meter, display
-from programming import CUES, Rotation, alert_level, cue_for
+from programming import CUES, Rotation, alert_level, cue_for, title
 
 HOST = 'radiopi0.lolwtf.ca'
 KIOSK = 'homepi4-wifi.lolwtf.ca'
@@ -116,6 +116,7 @@ class Player:
             return dict(station=self.station, playing=self.playing, volume=self.volume,
                         voice=self.voice, level=self.level, weather=self.reading[0],
                         pick=self.pick(), error=self.error, on_air=self.on_air,
+                        now_playing=title(self.on_air),
                         alert=('clear', 'warning', 'critical')[self.alert_level]
                         if self.alert_feed else 'unavailable')
 
@@ -179,11 +180,13 @@ def decoder(name):
 def stream(player, device, rotation):
     bed = speech = sink = None
     track = clip = None
-    ad = played = False
+    in_break = played = False
     cue = b''
     try:
         while True:
-            player.schedule(time.localtime().tm_hour)
+            hour = time.localtime().tm_hour
+            if not in_break:
+                player.schedule(hour)
             state = player.state()
             if not (state['playing'] or state['voice']):
                 return
@@ -198,10 +201,11 @@ def stream(player, device, rotation):
                 speech = decoder(clip) if clip else None
             data = bytes(CHUNK)
             if state['playing']:
-                if track != state['station'] or bed is None:
+                defer = bool(speech or cue or player.pending_cue or not state['volume'])
+                if track != state['station'] or bed is None or (speech and in_break):
                     close(bed)
                     track = state['station']
-                    player.on_air, ad = rotation.current(track)
+                    player.on_air, in_break = rotation.tune(track, hour, defer)
                     bed = decoder(player.on_air)
                     played = False
                 data = bed.stdout.read(CHUNK)
@@ -211,23 +215,26 @@ def stream(player, device, rotation):
                     bed = None
                     if failed and player.on_air == str(track):
                         raise OSError('station track failed')
-                    player.on_air, ad = (str(track), False) if failed else rotation.advance(
-                        track, ad, defer_ad=bool(speech or cue or player.pending_cue))
+                    if failed and not in_break:
+                        player.on_air, in_break = str(track), False
+                    else:
+                        player.on_air, in_break = rotation.advance(track, in_break, defer, hour)
                     bed = decoder(player.on_air)
                     played = False
                     continue
                 played = True
                 data = data.ljust(CHUNK, b'\0')
-                if not ad and not speech and state['volume'] and not cue:
+                if not in_break and not speech and state['volume'] and not cue:
                     cue = player.take_cue()
                 if speech or cue:
                     data = audioop.mul(data, 2, .16 if speech else .32)
-                if cue and not speech and not ad and state['volume']:
+                if cue and not speech and not in_break and state['volume']:
                     data = audioop.add(data, cue[:CHUNK].ljust(CHUNK, b'\0'), 2)
                     cue = cue[CHUNK:]
             else:
                 close(bed)
                 bed = None
+                in_break = False
                 cue = b''
                 player.on_air = ''
             if speech:

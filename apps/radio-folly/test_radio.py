@@ -10,7 +10,7 @@ from pathlib import Path
 import meter
 import radio
 import render_meter
-from programming import Rotation, alert_level
+from programming import ADS, DAY_ONLY, LINKS, STATIONS, Rotation, alert_level
 
 
 class MeterTest(unittest.TestCase):
@@ -198,12 +198,13 @@ class ControlTest(unittest.TestCase):
 
 class ProgrammingTest(unittest.TestCase):
     def test_rotation_keeps_originals_and_places_ads_at_boundaries(self):
-        r = Rotation(lambda _: True)
+        originals = {'0', '1', '2', 'quiet-blocks', 'overworld', 'folly-mutual', 'five-nines'}
+        r = Rotation(originals.__contains__)
         self.assertEqual(r.current(0), ('0', False))
         self.assertEqual(r.advance(0, False), ('quiet-blocks', False))
         self.assertEqual(r.advance(0, False), ('overworld', False))
         self.assertEqual(r.advance(0, False), ('0', False))
-        self.assertEqual(r.advance(0, False, defer_ad=True), ('quiet-blocks', False))
+        self.assertEqual(r.advance(0, False, defer_break=True), ('quiet-blocks', False))
         self.assertEqual(r.advance(0, False), ('folly-mutual', True))
         self.assertEqual(r.advance(0, True), ('overworld', False))
         for _ in range(3):
@@ -214,6 +215,61 @@ class ProgrammingTest(unittest.TestCase):
         r = Rotation(lambda _: False)
         self.assertEqual(r.current(2), ('2', False))
         self.assertEqual(r.advance(2, False), ('2', False))
+
+    def test_host_announces_the_queued_song_once_even_across_close(self):
+        r = Rotation(lambda _: True)
+        self.assertEqual(r.tune(1, 20), ('mic-cable', True))
+        self.assertEqual(r.advance(1, True, hour=21), ('one-good-cable', False))
+        self.assertEqual(r.tune(1, 20), ('one-good-cable', False))
+        self.assertEqual(r.advance(1, False, hour=21), ('midnight', False))
+        self.assertEqual(r.advance(1, False, hour=21), ('spare-change', False))
+
+    def test_breaks_yield_to_voice_and_cues(self):
+        r = Rotation(lambda _: True)
+        self.assertEqual(r.tune(0, 8, defer_break=True), ('side-b', False))
+        for song in ('last-plow', 'fan-duet', '0', 'spare-change'):
+            self.assertEqual(r.advance(0, False, defer_break=True), (song, False))
+        self.assertEqual(r.advance(0, False), ('donairs', True))
+        self.assertEqual(r.advance(0, True), ('quiet-blocks', False))
+
+    def test_partial_media_never_announces_an_absent_record(self):
+        r = Rotation({'three-votes', 'mic-town'}.__contains__)
+        self.assertEqual(r.tune(2, 23), ('2', False))
+        self.assertEqual(r.advance(2, False, hour=8), ('three-votes', False))
+
+    def test_full_rotations_and_spot_spacing(self):
+        heard = set()
+        for hour in (7, 8, 20, 21):
+            for station, cuts in enumerate(STATIONS):
+                r = Rotation(lambda _: True)
+                expected = [n for n in cuts if 8 <= hour < 21 or n not in DAY_ONLY]
+                songs, spots = [], []
+                name, in_break = r.tune(station, hour)
+                while len(songs) < 25:
+                    if in_break:
+                        prior = name
+                        name, in_break = r.advance(station, True, hour=hour)
+                        self.assertFalse(in_break)
+                        if prior in ADS:
+                            self.assertEqual(len(songs), 4 * (len(spots) + 1))
+                            spots.append(prior)
+                        else:
+                            self.assertEqual(LINKS[name], prior)
+                            heard.add(prior)
+                    songs.append(name)
+                    name, in_break = r.advance(station, False, hour=hour)
+                self.assertEqual(songs, (expected * 25)[:25])
+                self.assertEqual(spots, list(ADS) + [ADS[0]])
+        self.assertEqual(heard, set(LINKS.values()))
+
+    def test_kiosk_displays_the_on_air_title(self):
+        p = radio.Player()
+        p.on_air = 'mic-cable'
+        self.assertEqual(p.state()['now_playing'], 'Mack on the mic')
+        p.on_air = 'one-good-cable'
+        self.assertEqual(p.state()['now_playing'], 'One Good Cable')
+        page = '<script>by=msg||s.error||desc;\n' + render_meter.LEGACY + '},66);\n</script>'
+        self.assertIn('s.error||s.now_playing||desc', render_meter.render(page))
 
     def test_alert_level_filters_non_audible_alerts(self):
         def item(severity, state='active'):
