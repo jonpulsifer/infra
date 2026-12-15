@@ -3,14 +3,18 @@
 import audioop
 import json
 import os
+import signal
 import socket
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from meter import Meter, display
 
 HOST = 'radiopi0.lolwtf.ca'
 KIOSK = 'homepi4-wifi.lolwtf.ca'
@@ -59,6 +63,7 @@ class Player:
         self.voice = self.previous = self.error = ''
         self.reading = ('', '')
         self.level = 0
+        self.meter = None
         self.hour = time.localtime().tm_hour
 
     def pick(self):
@@ -142,6 +147,7 @@ def stream(player, device):
                 sink = subprocess.Popen(['aplay', '-q', '-D', device, '-f', 'S16_LE',
                                          '-c', '2', '-r', '44100', '--buffer-time=150000'],
                                         stdin=subprocess.PIPE)
+                player.meter = Meter(sink.pid)
             if state['voice'] != clip:
                 close(speech)
                 clip = state['voice']
@@ -168,8 +174,10 @@ def stream(player, device):
                 data = audioop.add(data, voice.ljust(len(data), b'\0')[:len(data)], 2)
             gain = .18 * state['volume'] / 100
             player.level = min(1, audioop.rms(data, 2) / 4400) if gain else 0
+            player.meter.record(data, muted=not gain)
             sink.stdin.write(audioop.tostereo(data, 2, gain, gain))
     finally:
+        player.meter = None
         player.level = 0
         close(bed)
         close(speech)
@@ -256,4 +264,12 @@ if __name__ == '__main__':
     for target in (weather, buttons):
         threading.Thread(target=target, args=(server.player,), daemon=True).start()
     threading.Thread(target=audio, args=(server.player, 'hw:0,0'), daemon=True).start()
-    server.serve_forever()
+    done = threading.Event()
+    leds = threading.Thread(target=display, args=(server.player, done), daemon=True)
+    leds.start()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())
+    try:
+        server.serve_forever()
+    finally:
+        done.set()
+        leds.join(timeout=1)

@@ -2,10 +2,63 @@ import contextlib
 import unittest.mock
 import http.client
 import json
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 
+import meter
 import radio
+
+
+class MeterTest(unittest.TestCase):
+    def test_follows_dac_not_decoder(self):
+        vu = meter.Meter(42)
+        quiet = (1800).to_bytes(2, 'little') * meter.WINDOW
+        loud = (12000).to_bytes(2, 'little') * meter.WINDOW
+        vu.record(quiet + loud, muted=False)
+        vu.record(loud, muted=True)
+        vu.record(bytes(len(loud)), muted=False)
+        with tempfile.TemporaryDirectory() as directory:
+            pcm = Path(directory)
+            status = pcm / 'status'
+            status.write_text('closed\n')
+            self.assertEqual(vu.bars(pcm), 0)
+
+            def at(frame, pid=42):
+                status.write_text('state: RUNNING\nowner_pid   : {}\nhw_ptr      : {}\n'.format(pid, frame))
+                return vu.bars(pcm)
+
+            self.assertEqual(at(0, pid=99), 0)
+            self.assertEqual(at(meter.WINDOW - 1), 2)
+            self.assertEqual(at(meter.WINDOW), 8)
+            (pcm / 'sw_params').write_text('boundary: {}\n'.format(2 * meter.WINDOW))
+            self.assertEqual(at(0), 0)
+            self.assertEqual(at(meter.WINDOW), 0)
+
+    def test_mirrored_bars(self):
+        frame = meter.pixels(3)
+        self.assertEqual(len(frame), 72)
+        lit = [i for i in range(16) if any(frame[5 + i * 4:8 + i * 4])]
+        self.assertEqual(lit, [5, 6, 7, 8, 9, 10])
+
+    @unittest.mock.patch('meter.effect_active', side_effect=[False, True, False])
+    @unittest.mock.patch('meter.time.monotonic', side_effect=[1, 1, 3, 3, 5, 5, 5.1])
+    def test_yields_to_effect_and_clears_on_stop(self, clock, active):
+        player = radio.Player()
+        player.meter = unittest.mock.Mock()
+        player.meter.bars.return_value = 4
+        shown = []
+
+        def wait(delay):
+            if len(shown) == 2:
+                player.meter = None
+            return len(shown) == 3
+
+        done = unittest.mock.Mock()
+        done.wait.side_effect = wait
+        meter.drive(player, done, shown.append)
+        self.assertEqual(shown, [4, 4, 0])
 
 
 class ControlTest(unittest.TestCase):
