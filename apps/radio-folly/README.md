@@ -89,3 +89,20 @@ The player checks the Weather Hub each minute. A rise in today's precipitation,
 freezing temperature or brisk wind selects a matching recorded line. If the
 observation is missing or over ten minutes old, Pip uses a time-of-day line.
 No weather data goes to a voice service.
+
+## Music, ads and alert cues
+
+Keep the numbered tracks as the original station cuts. Put the optional tracks
+and produced spots named in `programming.py` in `air/` with `.mp3` extensions.
+`quiet-blocks.mp3` is the original preview's synth arrangement. Keep the
+unmixed takes and strong-language variants out of the rack-speaker rotation.
+The player skips missing optional media, alternates spots after four completed
+songs, and yields to Pip or a pending alert cue at a song boundary.
+
+The radio polls Folly's existing HTTPS Alertmanager every 30 seconds. While
+music is on, changes in the highest active severity play a descending warning,
+a tense alternating critical cue, or a rising recovery cue. These are level
+changes, not a separate break for each alert. The first reading establishes a
+baseline; a failed read plays nothing and does not mean the cluster is clear.
+The radio stays silent when stopped or muted. `/state` exposes the alert level
+and currently playing file stem; no webhook listener or token is needed.

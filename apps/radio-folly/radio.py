@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from meter import Meter, display
+from programming import CUES, Rotation, alert_level, cue_for
 
 HOST = 'radiopi0.lolwtf.ca'
 KIOSK = 'homepi4-wifi.lolwtf.ca'
@@ -23,6 +24,7 @@ AUTHORITY = '{}:{}'.format(HOST, PORT)
 ORIGIN = 'http://' + AUTHORITY
 MEDIA = Path('air')
 STATIONS = ('Kettle & Keys', 'Porch Lights', 'Sleepy Circuits')
+ALERTS = 'https://am.lolwtf.ca/api/v2/alerts'
 CHUNK = 4410 * 2
 
 
@@ -55,6 +57,17 @@ def weather(player):
         time.sleep(60)
 
 
+def alerts(player):
+    while True:
+        try:
+            with urllib.request.urlopen(ALERTS, timeout=5) as r:
+                level = alert_level(json.loads(r.read(1024 * 1024)))
+            player.observe_alerts(level)
+        except (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError):
+            player.alerts_unavailable()
+        time.sleep(30)
+
+
 class Player:
     def __init__(self):
         self.lock = threading.RLock()
@@ -63,9 +76,31 @@ class Player:
         self.volume = 30
         self.voice = self.previous = self.error = ''
         self.reading = ('', '')
+        self.alert_level = None
+        self.alert_feed = False
+        self.pending_cue = ''
+        self.on_air = ''
         self.level = 0
         self.meter = None
         self.hour = time.localtime().tm_hour
+
+    def observe_alerts(self, level):
+        with self.lock:
+            cue = cue_for(self.alert_level, level)
+            self.alert_level = level
+            self.alert_feed = True
+            if self.playing and self.volume and cue:
+                self.pending_cue = cue
+
+    def alerts_unavailable(self):
+        with self.lock:
+            self.alert_feed = False
+            self.pending_cue = ''
+
+    def take_cue(self):
+        with self.lock:
+            cue, self.pending_cue = self.pending_cue, ''
+            return CUES.get(cue, b'') if self.playing and self.volume else b''
 
     def pick(self):
         if self.reading[1]:
@@ -80,7 +115,9 @@ class Player:
         with self.lock:
             return dict(station=self.station, playing=self.playing, volume=self.volume,
                         voice=self.voice, level=self.level, weather=self.reading[0],
-                        pick=self.pick(), error=self.error)
+                        pick=self.pick(), error=self.error, on_air=self.on_air,
+                        alert=('clear', 'warning', 'critical')[self.alert_level]
+                        if self.alert_feed else 'unavailable')
 
     def command(self, action):
         with self.lock:
@@ -107,6 +144,8 @@ class Player:
                 self.voice = ''
             else:
                 raise ValueError('unknown control')
+            if not self.playing or not self.volume:
+                self.pending_cue = ''
             self.error = ''
             return self.state()
 
@@ -132,16 +171,16 @@ def close(proc):
             proc.stdin.close()
 
 
-def decoder(name, loop):
+def decoder(name):
     args = ['mpg123', '-q', '-s', '-m', '-r', '44100']
-    if loop:
-        args.extend(['--loop', '-1'])
     return subprocess.Popen(args + [str(MEDIA / (name + '.mp3'))], stdout=subprocess.PIPE)
 
 
-def stream(player, device):
+def stream(player, device, rotation):
     bed = speech = sink = None
     track = clip = None
+    ad = played = False
+    cue = b''
     try:
         while True:
             player.schedule(time.localtime().tm_hour)
@@ -156,18 +195,41 @@ def stream(player, device):
             if state['voice'] != clip:
                 close(speech)
                 clip = state['voice']
-                speech = decoder(clip, False) if clip else None
+                speech = decoder(clip) if clip else None
             data = bytes(CHUNK)
             if state['playing']:
-                if track != state['station']:
+                if track != state['station'] or bed is None:
                     close(bed)
                     track = state['station']
-                    bed = decoder(str(track), True)
+                    player.on_air, ad = rotation.current(track)
+                    bed = decoder(player.on_air)
+                    played = False
                 data = bed.stdout.read(CHUNK)
                 if not data:
-                    raise OSError('track failed')
-                if speech:
-                    data = audioop.mul(data, 2, .16)
+                    failed = bed.wait() != 0 or not played
+                    close(bed)
+                    bed = None
+                    if failed and player.on_air == str(track):
+                        raise OSError('station track failed')
+                    player.on_air, ad = (str(track), False) if failed else rotation.advance(
+                        track, ad, defer_ad=bool(speech or cue or player.pending_cue))
+                    bed = decoder(player.on_air)
+                    played = False
+                    continue
+                played = True
+                data = data.ljust(CHUNK, b'\0')
+                if not ad and not speech and state['volume'] and not cue:
+                    cue = player.take_cue()
+                if speech or cue:
+                    data = audioop.mul(data, 2, .16 if speech else .32)
+                if cue and not speech and not ad and state['volume']:
+                    data = audioop.add(data, cue[:CHUNK].ljust(CHUNK, b'\0'), 2)
+                    cue = cue[CHUNK:]
+            else:
+                close(bed)
+                bed = None
+                cue = b''
+                player.on_air = ''
             if speech:
                 voice = speech.stdout.read(CHUNK)
                 if not voice:
@@ -182,6 +244,7 @@ def stream(player, device):
             player.meter.record(data, muted=not gain)
             sink.stdin.write(audioop.tostereo(data, 2, gain, gain))
     finally:
+        player.on_air = ''
         player.meter = None
         player.level = 0
         close(bed)
@@ -190,9 +253,10 @@ def stream(player, device):
 
 
 def audio(player, device):
+    rotation = Rotation(lambda name: (MEDIA / (name + '.mp3')).is_file())
     while True:
         try:
-            stream(player, device)
+            stream(player, device, rotation)
         except (OSError, audioop.error) as exc:
             print('audio:', exc, flush=True)
             with player.lock:
@@ -289,7 +353,7 @@ if __name__ == '__main__':
     server.kiosk = socket.gethostbyname(KIOSK)
     server.page = (MEDIA / 'index.html').read_bytes()
     server.player = Player()
-    for target in (weather, buttons):
+    for target in (weather, alerts, buttons):
         threading.Thread(target=target, args=(server.player,), daemon=True).start()
     threading.Thread(target=audio, args=(server.player, 'hw:0,0'), daemon=True).start()
     done = threading.Event()

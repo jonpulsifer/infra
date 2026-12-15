@@ -12,6 +12,8 @@ The radio starts silent. Play toggles the music, the arrows change stations and 
 
 `apps/radio-folly/radioctl state` reads the player over SSH through homepi4. `apps/radio-folly/README.md` describes the private HTTP API. Direct station selection and the `/levels` stream need a manual release on radiopi0. The kiosk still polls `/state` for its meter.
 
+The rack speaker plays produced ads between songs. While music plays, notes signal changes in Folly’s highest active alert level: descending for warning, alternating for critical, and rising when clear. Stopping or muting the radio silences the cues.
+
 ## How the meter works
 
 Radio Folly sends audio straight to `hw:0,0`. This bypasses the ALSA `pivumeter` plugin. The kiosk shows the mix level, even when nothing drives the physical LEDs.
@@ -25,7 +27,7 @@ Radio Folly sends audio straight to `hw:0,0`. This bypasses the ALSA `pivumeter`
 
 ## Operate
 
-The Raspbian card runs `radio.py` and `meter.py` together in `/opt/radio-folly/`. The Python files and the kiosk page need a manual release. `apps/radio-folly/README.md` covers the install and playback checks. Keep the media in `/opt/radio-folly/air/` and the CloudEvents receiver intact.
+The Raspbian card runs the Python files in `apps/radio-folly/` from `/opt/radio-folly/`. The Python files and the kiosk page need a manual release. `apps/radio-folly/README.md` covers the install and playback checks. Keep the media in `/opt/radio-folly/air/` and the CloudEvents receiver intact.
 
 If the kiosk meter moves but the LED bars stay dark, check the volume and the CloudEvents receiver's `status` response. The meter needs `alive` to be `false`.
 
