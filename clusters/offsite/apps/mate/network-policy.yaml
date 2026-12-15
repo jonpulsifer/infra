@@ -123,6 +123,7 @@ spec:
               protocol: TCP
     - toFQDNs:
         - matchName: api.elevenlabs.io
+        - matchName: api.us.elevenlabs.io
       toPorts:
         - ports:
             - port: "443"

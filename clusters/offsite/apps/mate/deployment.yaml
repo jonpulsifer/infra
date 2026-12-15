@@ -235,6 +235,8 @@ spec:
                   name: mate-kthx-agent
                   key: KTHX_AGENT_TOKEN
                   optional: true
+            - name: MATE_ELEVENLABS_MCP
+              value: "true"
             - name: MATE_WEATHER_MCP_URL
               value: http://weather.weather.svc.cluster.local:8080/mcp
             - name: MATE_SWITCHBOARD_URL

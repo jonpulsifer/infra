@@ -9,7 +9,7 @@ description: How Crew runs its agent loop, leases a sandbox on the offsite clust
 
 | Part | Job | Where it runs |
 | --- | --- | --- |
-| Crew | Connects to Discord and Slack, runs the agent loop on pi (`@earendil-works/pi-durable`), calls the model, bridges the kthx MCP tools, manages worker claims and mints tokens | Deployment `mate` in namespace `mate` |
+| Crew | Connects to Discord and Slack, runs the agent loop on pi (`@earendil-works/pi-durable`), calls the model, bridges MCP tools, manages worker claims and mints tokens | Deployment `mate` in namespace `mate` |
 | Worker | Runs one thread’s file and shell tools. The checkout init container clones the repository. Crew starts the executor, `mate-hands`, in container `harness`. | A sandbox pod in namespace `mate` on [hotrod](../../hosts/hotrod.md), with the runtime and resources of the [worker shape](#worker-shape) |
 | Git mirror | Keeps a bare copy of the branches of `jonpulsifer/infra` on a PersistentVolumeClaim, fetched every 30 seconds, and serves it read-only over the git protocol on port 9418 | Deployment `mate-git-mirror` in namespace `mate` |
 | mate-voice | Holds Crew's Discord voice connection: it dials Crew's `/voice` WebSocket, asks Crew to send each voice state update, and decodes the audio of everyone in the channel, each frame tagged with its speaker (`apps/mate-voice`). With a voice id and the ElevenLabs read key from Secret `mate-voice-elevenlabs`, it runs Scribe and text-to-speech itself in the owner's voice; with an engine id and the write key instead, ElevenLabs Speech Engine does both; with neither a call is silent. | Deployment `mate-voice` in namespace `mate` |
@@ -252,7 +252,7 @@ Grafana accepts the cluster identity through the query-only sidecar in `clusters
 
 | Pod | Egress |
 | --- | --- |
-| Crew | DNS, Discord, Slack, `api.github.com`, `opencode.ai`, `auth.openai.com`, `chatgpt.com`, `api.elevenlabs.io` and `api-public.cs-prod.leetify.com` on 443, the API server, the OTLP collector, the `mate-db` instance on 5432, the kthx engine's web pods on 3000, the weather MCP server's pods on 8080, and the `rex`, `tallboy-rex`, and `rex-fleet` Tailscale egress proxies |
+| Crew | DNS, Discord, Slack, `api.github.com`, `opencode.ai`, `auth.openai.com`, `chatgpt.com`, `api.elevenlabs.io`, `api.us.elevenlabs.io` and `api-public.cs-prod.leetify.com` on 443, the API server, the OTLP collector, the `mate-db` instance on 5432, the kthx engine's web pods on 3000, the weather MCP server's pods on 8080, and the `rex`, `tallboy-rex`, and `rex-fleet` Tailscale egress proxies |
 | mate-voice | DNS, Crew on 8080, `*.discord.media` on any port, `api.elevenlabs.io` on 443, and UDP 19294 to 19344 and 50000 to 65535 to the internet less the private and carrier-grade ranges |
 | Sandbox | DNS; the internet on 80 and 443; every in-cluster pod but the `mate` namespace and Alertmanager (including `crew-rex` Tailscale egress proxies in `tailscale`); the API server; offsite's nodes on 22; `CILIUM_NATIVE_ROUTING_CIDR`, which holds folly's hosts and API server, on 22 and 6443. `kthx.lolwtf.ca` on 443 and the kthx engine in `spindrift` pass under these rules: the control host is on the Gateway and the engine is an in-cluster pod. |
 | Read-only worker | DNS for cluster services and folly’s API server, the git mirror, the npm cache, the read-only Turborepo cache, the ephemeral test Postgres, and the Kubernetes APIs permitted by `sandbox-reader-network-policy.yaml` |
@@ -334,7 +334,7 @@ Same-trust writers share the thread sandbox through managed git worktrees under 
 - `apps/mate/src/profiles.ts`: the profiles, their grants, budgets and overrides
 - `apps/mate/src/profile.ts`: the system prompt, its persona, the owner's instructions and the memory
 - `apps/mate/src/subagents.ts`, `apps/mate/src/subagent-roles.ts`, `apps/mate/src/handoff.ts`, `apps/mate/src/worktrees.ts`: durable subagent orchestration, role and grant bounds, session handoffs and managed git worktrees
-- `apps/mate/src/mcp.ts`: the kthx and weather MCP bridge
+- `apps/mate/src/mcp.ts`: the kthx, weather and ElevenLabs MCP bridge
 - `apps/mate/src/leetify.ts`: the Leetify Public CS API client for voice tools
 - `packages/pi-store-postgres/`: pi's session storage on Postgres
 - `packages/mate-hands/`: the `mate-hands` daemon, and the protocol that `apps/mate/src/executor.ts` speaks to it

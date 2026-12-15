@@ -549,6 +549,7 @@ export class AgentRegistry {
     private readonly models: readonly string[] = [],
     private readonly identityDomain: string = DEFAULT_IDENTITY_DOMAIN,
     private readonly githubAllowedRepos: readonly string[] = [],
+    private readonly operatorMcp: readonly string[] = [],
   ) {
     this.repositories = github
       ? [github.repo, ...github.extraRepos].map((repo) =>
@@ -619,10 +620,30 @@ export class AgentRegistry {
       : undefined;
   }
 
+  private withConnectors(
+    capabilities: Capabilities,
+    id: string,
+    operator: string,
+  ): Capabilities {
+    if (id !== operator || !this.operatorMcp.length) return capabilities;
+    const tools = capabilities.tools;
+    return {
+      ...capabilities,
+      tools: {
+        ...tools,
+        mcp: [...new Set([...tools.mcp, ...this.operatorMcp])],
+      },
+    };
+  }
+
   private capabilitiesFor(id: string): Capabilities | undefined {
     const entries = this.roster?.entries;
-    return entries && Object.hasOwn(entries, id)
-      ? entries[id]?.capabilities
+    const capabilities =
+      entries && Object.hasOwn(entries, id)
+        ? entries[id]?.capabilities
+        : undefined;
+    return capabilities
+      ? this.withConnectors(capabilities, id, this.agentFor('operator'))
       : undefined;
   }
 
@@ -719,6 +740,7 @@ export class AgentRegistry {
           : undefined;
       if (
         profiles.has(id) &&
+        previous?.roles.operator === roster.roles.operator &&
         prior?.capabilities === capabilities &&
         prior.definition === definition
       )
@@ -728,7 +750,7 @@ export class AgentRegistry {
         preamble,
         overrides,
         ...template
-      } = capabilities;
+      } = this.withConnectors(capabilities, id, roster.roles.operator);
       const deployment = workspaceKind === 'deployment';
       const enabled = new Set(definition.tools ?? toolsFor(template));
       const skills =

@@ -39,6 +39,7 @@ const schemas = {
       'Schedule a scoped Crew agent. Supply id to replace your restricted schedule, including enabled state.',
     ),
 };
+export const crewToolNames = Object.keys(schemas);
 type Name = keyof typeof schemas;
 export async function command(
   access: CrewAccess | undefined,

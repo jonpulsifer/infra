@@ -125,6 +125,7 @@ import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { type TurnEvent, TurnTranslator, toolTitle } from './turn.ts';
 import type { TurnMeter } from './turn-meter.ts';
 import { WAKE_TOOL, type Wakes, wakeTool } from './wakes.ts';
+import { managesConnectors } from './web-admin.ts';
 import type { WebImage } from './web-image.ts';
 
 export const PROVIDER_TIMEOUT_MS = 240_000;
@@ -185,6 +186,7 @@ export interface PiBrainDeps {
   profiles: ReadonlyMap<string, BrainProfile>;
   webModels?: readonly string[];
   mcp: McpBridge | null;
+  members?: import('./thread-store.ts').MemberStore;
   wakes?: Wakes | null;
   recall?: RecallSource | null;
   personName?: (person: string) => string | undefined;
@@ -1769,6 +1771,9 @@ export class PiBrain implements Brain {
     const orchestration = defineExtension({
       name: ORCHESTRATION_EXTENSION,
       tools: [
+        ...this.connectorTools(row).filter((tool) =>
+          lists(profile.profile, tool.name),
+        ),
         ...wake,
         ...(ref.channel === 'web' &&
         profile.profile.id === 'operator' &&
@@ -1822,6 +1827,43 @@ export class PiBrain implements Brain {
       tasks: [SubagentAnchorTask, SubagentReporterTask],
     });
     return [core, orchestration];
+  }
+
+  private connectorTools(row: ThreadRow): BridgedTool[] {
+    const allowed = (current: ThreadRow | undefined) => {
+      if (
+        current?.ref.channel !== 'web' ||
+        current.automationId ||
+        !current.person ||
+        current.person !== row.person ||
+        (current.visibility ?? 'private') !== 'private'
+      )
+        return false;
+      const access = this.deps.crewAccess?.(current.person);
+      return (
+        access &&
+        current.profile === access.person.profile &&
+        managesConnectors(access.admin, access.person)
+      );
+    };
+    const tools = this.deps.mcp?.ownerTools?.() ?? [];
+    if (!tools.length || !allowed(row)) return [];
+    return tools.map((tool) => ({
+      ...tool,
+      execute: async (params, api, context) => {
+        const current = await this.deps.store.get(row.key);
+        const members = await this.deps.members?.listForThread(row.key);
+        if (
+          api.conversationId !== ROOT_CONVERSATION_ID ||
+          !allowed(current) ||
+          this.asker(row.key) !== row.person ||
+          !members ||
+          members.some((m) => m.personId !== row.person)
+        )
+          throw Error('Private operator thread required');
+        return tool.execute(params, api, context);
+      },
+    }));
   }
 
   private asker(key: string): string | null {

@@ -15,6 +15,8 @@ import {
 import { ChatgptAccount, ChatgptKeeper } from '../src/chatgpt.ts';
 import { readConfig } from '../src/config.ts';
 import { PostgresCredentialStore } from '../src/credential-store.ts';
+import { DEFAULT_SUPER_ADMIN_LOGINS } from '../src/limits.ts';
+import { elevenLabs, McpOAuth, postgresGrant } from '../src/mcp-oauth.ts';
 import { chatgptModel, createModelSetup } from '../src/model.ts';
 import { type People, parsePeople } from '../src/people.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
@@ -150,13 +152,13 @@ class FakeOpenAI {
   };
 }
 
-function peopleRegistry(): People {
+function peopleRegistry(owner = false): People {
   return parsePeople({
     people: [
       {
         id: 'jo',
         name: 'Jo',
-        logins: [ADMIN],
+        logins: owner ? [ADMIN, ...DEFAULT_SUPER_ADMIN_LOGINS] : [ADMIN],
         profile: 'operator',
         voiceId: 'voice-jo',
         admin: true,
@@ -225,6 +227,8 @@ describe('web admin API', () => {
   async function mount(
     options: {
       storeUp?: boolean;
+      oauth?: McpOAuth;
+      owner?: boolean;
       importAgents?: boolean;
       agentRemoval?: AdminControlDeps['agentRemoval'];
       sandboxInventory?: WebCore['sandboxInventory'];
@@ -233,7 +237,7 @@ describe('web admin API', () => {
     const storeUp = options.storeUp ?? true;
     const log = new RecordingLog();
     const metrics = new RecordingInstruments();
-    const people = peopleRegistry();
+    const people = peopleRegistry(options.owner);
     const config = readConfig({
       DISCORD_TOKEN: 'token',
       MATE_GUILD_ID: '1509024936717455381',
@@ -405,6 +409,7 @@ describe('web admin API', () => {
           return person && admin.isAdmin(person) ? person : undefined;
         },
       }),
+      ...(options.oauth ? { oauth: options.oauth } : {}),
       sandboxInventory: options.sandboxInventory,
       channel,
       people,
@@ -440,6 +445,7 @@ describe('web admin API', () => {
       }
       return realFetch(`${origin}${path}`, {
         method,
+        ...(path.includes('/callback') ? { redirect: 'manual' as const } : {}),
         headers,
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
       });
@@ -455,6 +461,62 @@ describe('web admin API', () => {
       log,
     };
   }
+
+  test('the hosted connector refuses other admins', async () => {
+    const oauth = new McpOAuth(
+      elevenLabs,
+      postgresGrant(database().sql, 'other'),
+    );
+    const { call } = await mount({ oauth });
+    expect(
+      (await call('/api/admin/connectors/elevenlabs/login', { method: 'POST' }))
+        .status,
+    ).toBe(403);
+  });
+
+  test('owner can connect and disconnect without credentials in the browser or logs', async () => {
+    const store = postgresGrant(database().sql, 'owner');
+    const oauth = new McpOAuth(elevenLabs, store, async () =>
+      Response.json({
+        access_token: 'example-access',
+        refresh_token: 'example-refresh',
+        token_type: 'Bearer',
+        expires_in: 3600,
+      }),
+    );
+    const { call, log } = await mount({ oauth, owner: true });
+    const base = '/api/admin/connectors/elevenlabs';
+    expect(
+      (await call(`${base}/login`, { method: 'POST', origin: null })).status,
+    ).toBe(403);
+    const start = await call(`${base}/login`, { method: 'POST' });
+    expect(start.status).toBe(200);
+    const state = new URL((await start.json()).url).searchParams.get('state');
+    const callback = await call(
+      `${base}/callback?state=${state}&code=example-code`,
+    );
+    expect(callback.status).toBe(303);
+    expect(callback.headers.get('location')).toBe(
+      '/#/settings/mate/connections/connected',
+    );
+    expect((await store.load())?.access).toBe('example-access');
+    expect(await (await call('/api/admin/connectors')).text()).not.toContain(
+      'example-',
+    );
+    expect(
+      (
+        await call(`${base}/tools`, {
+          method: 'PUT',
+          body: { tools: ['invented'] },
+        })
+      ).status,
+    ).toBe(409);
+    expect((await call(`${base}/login`, { method: 'DELETE' })).status).toBe(
+      200,
+    );
+    expect(await store.load()).toBeNull();
+    expect(JSON.stringify(log)).not.toContain('example-access');
+  });
 
   test('scoped agent writes persist safe defaults and reject privilege changes', async () => {
     const { admin, people, settings } = await mount();

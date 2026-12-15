@@ -454,6 +454,10 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     );
     CREATE INDEX mate_thread_favourites_thread ON mate_thread_favourites (thread_key)`,
   ],
+  [
+    31,
+    'CREATE TABLE mate_mcp_grants (server TEXT PRIMARY KEY, credential TEXT NOT NULL)',
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
