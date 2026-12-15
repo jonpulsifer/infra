@@ -5,9 +5,9 @@ import {
   ArrowRightLeft,
   ArrowUpRight,
   BellRing,
-  Brain,
   ChevronDown,
   CircleAlert,
+  Gauge,
   Hourglass,
   MoonStar,
   Server,
@@ -15,6 +15,7 @@ import {
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Octopus } from '../../components/identity.tsx';
 import { Checkpoint } from '../../ui/ai-elements/checkpoint.tsx';
+import { ContextDetails, ContextRing } from '../../ui/ai-elements/context.tsx';
 import { Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
@@ -284,36 +285,47 @@ export function IdleCheckpoint({
 export function ModelByline({
   models,
   live,
+  usage,
 }: {
   models: readonly string[];
   live: boolean;
+  usage?: ToolCall['context'];
 }) {
   const current = models.at(-1);
-  if (!current) return null;
+  if (!current && !usage) return null;
   const switches = models.length - 1;
   return (
     <TurnPopover
-      title="Model details"
-      icon={<Brain aria-hidden="true" className="size-3.5" />}
-      description={models.join(' → ')}
-      className="max-w-full gap-2 py-1 pl-2 text-xs text-muted-foreground hover:bg-primary/10 aria-expanded:bg-primary/10 sm:-ml-9"
+      title={current ? 'Model details' : 'Context details'}
+      icon={<Gauge aria-hidden="true" className="size-3.5" />}
+      description={current ? models.join(' → ') : undefined}
+      className={cn(
+        'max-w-full gap-2 py-1 pl-2 text-xs text-muted-foreground hover:bg-primary/10 aria-expanded:bg-primary/10',
+        current && 'sm:-ml-9',
+      )}
       trigger={
         <>
-          <Octopus
-            className={cn(
-              'size-6 motion-safe:transition-transform motion-safe:group-hover/detail:-rotate-12 motion-safe:group-aria-expanded/detail:-rotate-12',
-              live && 'ink-swim',
-            )}
-          />
-          <span
-            key={current}
-            className={cn(
-              'max-w-48 truncate font-mono',
-              live && 'text-primary motion-safe:animate-rise',
-            )}
-          >
-            {modelName(current)}
-          </span>
+          {current ? (
+            <>
+              <Octopus
+                className={
+                  'size-6 motion-safe:transition-transform motion-safe:group-hover/detail:-rotate-12 motion-safe:group-aria-expanded/detail:-rotate-12'
+                }
+              />
+              <span
+                key={current}
+                className={cn(
+                  'max-w-48 truncate font-mono',
+                  live && 'text-primary motion-safe:animate-rise',
+                )}
+              >
+                {modelName(current)}
+              </span>
+            </>
+          ) : (
+            <span className="sr-only">Context details</span>
+          )}
+          {usage && <ContextRing {...usage} />}
           {switches > 0 && (
             <span className="inline-flex items-center gap-1 text-primary">
               <ArrowRightLeft aria-hidden="true" className="size-3" />
@@ -326,33 +338,40 @@ export function ModelByline({
         </>
       }
     >
-      <ol className="max-h-64 space-y-1.5 overflow-y-auto pt-1 text-xs">
-        {models.map((model, i) => {
-          const last = i === switches;
-          return (
-            <li key={i} className="flex items-center gap-2">
-              <Dot
-                hollow={!last}
-                pulse={last && live}
-                className={last ? 'text-primary' : 'text-muted-foreground'}
-              />
-              <code
-                className={cn(
-                  'min-w-0 [overflow-wrap:anywhere]',
-                  !last && 'text-muted-foreground',
+      {current && (
+        <ol className="max-h-64 space-y-1.5 overflow-y-auto pt-1 text-xs">
+          {models.map((model, i) => {
+            const last = i === switches;
+            return (
+              <li key={i} className="flex items-center gap-2">
+                <Dot
+                  hollow={!last}
+                  pulse={last && live}
+                  className={last ? 'text-primary' : 'text-muted-foreground'}
+                />
+                <code
+                  className={cn(
+                    'min-w-0 [overflow-wrap:anywhere]',
+                    !last && 'text-muted-foreground',
+                  )}
+                >
+                  {model}
+                </code>
+                {last && (
+                  <span className="ml-auto text-primary">
+                    {live ? 'Active' : 'Last'}
+                  </span>
                 )}
-              >
-                {model}
-              </code>
-              {last && (
-                <span className="ml-auto text-primary">
-                  {live ? 'Active' : 'Last'}
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ol>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {usage && (
+        <div className={current ? 'mt-2 border-t pt-2' : undefined}>
+          <ContextDetails {...usage} />
+        </div>
+      )}
     </TurnPopover>
   );
 }

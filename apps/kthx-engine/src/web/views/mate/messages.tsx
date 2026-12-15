@@ -22,7 +22,6 @@ import {
   ConfirmationDescription,
   ConfirmationTitle,
 } from '../../ui/ai-elements/confirmation.tsx';
-import { Context } from '../../ui/ai-elements/context.tsx';
 import {
   ConversationEmptyState,
   ConversationItem,
@@ -646,8 +645,7 @@ function AssistantTurn({
       ))}
       {(models.length > 0 || sandbox || usage) && (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <ModelByline models={models} live={live} />
-          {usage && <Context {...usage} />}
+          <ModelByline models={models} live={live} usage={usage} />
           {sandbox && (
             <SandboxCheckpoint tool={sandbox} live={live} worker={worker} />
           )}

@@ -216,6 +216,7 @@ export function OptionSelector({
   options,
   onValueChange,
   icon,
+  iconOnly = false,
   placeholder,
   fullWidth = false,
   disabled = false,
@@ -230,6 +231,7 @@ export function OptionSelector({
   readonly options: readonly SelectorOption[];
   readonly onValueChange: (next: string) => void;
   readonly icon?: ReactNode;
+  readonly iconOnly?: boolean;
   readonly placeholder?: string;
   readonly fullWidth?: boolean;
   readonly disabled?: boolean;
@@ -267,9 +269,12 @@ export function OptionSelector({
       <ModelSelectorTrigger
         id={id}
         aria-label={label}
+        aria-description={iconOnly ? displayLabel : undefined}
+        title={iconOnly ? `${label}: ${displayLabel}` : undefined}
         disabled={disabled || options.length === 0}
         className={cn(
           fullWidth && 'h-8 w-full justify-between px-2.5',
+          iconOnly && 'size-8 p-0 [&>svg:last-child]:hidden',
           className,
         )}
       >
@@ -279,6 +284,7 @@ export function OptionSelector({
             'truncate',
             fullWidth ? 'min-w-0 flex-1 text-left' : 'max-w-36',
             isPlaceholder && 'text-muted-foreground',
+            iconOnly && 'sr-only',
           )}
         >
           {displayLabel}
