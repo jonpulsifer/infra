@@ -16,7 +16,7 @@ These are the constraints behind remote access, each with the file it governs.
 - systemd-resolved runs with DNSSEC off on hosts that run Tailscale, because Tailscale does not work with it on. `nix/system/tailscale.nix`
 - Hosts run Tailscale with accept-routes off. The cluster LAN and load balancer ranges route through UniFi over BGP, and an accepted tailnet route would hairpin load balancer traffic away from the gateway. `nix/system/tailscale.nix`
 - NixOS hosts pull the `tailscale` package from `unstable` (falling back to `nixpkgs` on cross-compiled armv6l hosts) so host daemons stay current with the Kubernetes Tailscale operator. `nix/system/tailscale.nix`
-- Every NixOS host enables Tailscale SSH (`--ssh`) while keeping OpenSSH active, and `policy.hujson` explicitly grants `tag:ci` accept-mode Tailscale SSH as `jawn` on `tag:pi4` because `tailscaled` intercepts port 22 on tailnet addresses once `--ssh` is on. `terraform/network/tailscale/policy.hujson`
+- Every NixOS host enables Tailscale SSH (`--ssh`) while keeping OpenSSH active, and `terraform/network/tailscale/policy/ci.tf` explicitly grants `tag:ci` accept-mode Tailscale SSH as `jawn` on `tag:pi4` because `tailscaled` intercepts port 22 on tailnet addresses once `--ssh` is on. `terraform/network/tailscale/policy/ci.tf`
 - Fleet NixOS hosts run `rex-login-server` over the host `tailscaled` via Tailscale Serve on HTTPS port 7297 (avoiding NetBox on 443 and fleetd on 8445) plus a direct `tailnet://:7298` listener firewalled to `tailscale0`, because Tailscale Serve does not forward caller identity for tagged egress proxies (`tag:rex-client` and `tag:crew-rex`). `nix/system/rex.nix`
 
 ## OpenTofu ordering and CI

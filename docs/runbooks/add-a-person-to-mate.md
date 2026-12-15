@@ -16,7 +16,7 @@ This runbook adds a person to Crew's people registry, so that they can use the w
 
 ## Invite the person to the tailnet
 
-The grant in `terraform/network/tailscale/policy.hujson` lets `autogroup:members` reach `tag:kthx-ingress` on 443, so a member needs no grant of their own.
+The grant in `terraform/network/tailscale/policy/ingress.tf` lets `autogroup:members` reach `tag:kthx-ingress` on 443, so a member needs no grant of their own.
 
 1. In the Tailscale admin console, open Users, and invite the person.
 2. After they sign in, record the login that Users shows for them.

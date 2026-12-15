@@ -3,7 +3,14 @@ autodiscover:
   mode: enabled
   ignore_paths:
     - terraform/pki
+    - terraform/network/tailscale/policy
 projects:
+  - dir: terraform/network/tailscale
+    autoplan:
+      when_modified:
+        - "**/*.tf*"
+        - "**/.terraform.lock.hcl"
+        - "policy/**/*.tf*"
   - dir: clusters/folly/talos
     autoplan:
       when_modified:

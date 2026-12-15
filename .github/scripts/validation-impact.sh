@@ -64,6 +64,9 @@ targets() {
           target_set["terraform:terraform/netbox/folly"]=1
         fi
         ;;
+      terraform/network/tailscale/policy/*)
+        target_set["terraform:terraform/network/tailscale"]=1
+        ;;
       *.tf | *.tftest.hcl | */.terraform.lock.hcl)
         target=$(terraform_root_for_path "$path" || true)
         [[ -n "${target:-}" ]] && target_set["$target"]=1
