@@ -284,7 +284,7 @@ No policy selects the `mate-db` instance or the `mate-db-backup` Job's pod. The 
 
 If the store is down, Crew stays connected and tells each thread that it cannot reach its memory.
 
-CronJob `mate-db-backup`, in `database-backup.yaml` beside it, writes a gzipped `pg_dump` to `gs://homelab-ng-mate/backups/pg/` at 04:43 UTC. The dump leaves out the rows of `mate_credentials`, so a restore needs a new ChatGPT sign-in. It signs in to Google Cloud as `mate-db-backup@homelab-ng` through workload identity federation, with no key. `terraform/gcp/projects/homelab-ng/mate.tf` declares that account and the bucket, which deletes a dump after 30 days. `mate-db` has no barman-cloud `ObjectStore`, because a base backup cannot leave out the credential rows.
+CronJob `mate-db-backup`, in `database-backup.yaml` beside it, writes a gzipped `pg_dump` to `gs://homelab-ng-mate/backups/pg/` at 05:00 Atlantic. The dump leaves out the rows of `mate_credentials`, so a restore needs a new ChatGPT sign-in. It signs in to Google Cloud as `mate-db-backup@homelab-ng` through workload identity federation, with no key. `terraform/gcp/projects/homelab-ng/mate.tf` declares that account and the bucket, which deletes a dump after 30 days. `mate-db` has no barman-cloud `ObjectStore`, because a base backup cannot leave out the credential rows.
 
 ## Fence
 

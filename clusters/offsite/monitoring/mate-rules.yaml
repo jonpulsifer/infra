@@ -271,4 +271,4 @@ spec:
             severity: warning
           annotations:
             message: "The nightly mate database dump has not succeeded"
-            description: "mate-db-backup has not succeeded in 36 hours, one whole window missed with the schedule at 04:43 UTC, so the bucket has no current dump of the session store. Read both containers of the most recent Job within three days, after which the Job is collected: dump is pg_dump, upload is gcloud. A 403 from the upload is the federation or the bucket grant in terraform/gcp/projects/homelab-ng/mate.tf. If there is no Job at all, the CronJob stopped firing, is suspended or is gone."
+            description: "mate-db-backup has not succeeded in 36 hours, one whole window missed with the schedule at 05:00 Atlantic, so the bucket has no current dump of the session store. Read both containers of the most recent Job within three days, after which the Job is collected: dump is pg_dump, upload is gcloud. A 403 from the upload is the federation or the bucket grant in terraform/gcp/projects/homelab-ng/mate.tf. If there is no Job at all, the CronJob stopped firing, is suspended or is gone."
