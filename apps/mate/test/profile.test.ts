@@ -17,6 +17,8 @@ import {
   MEMORY_HEADING,
   OWNER_AGENTS_FILE,
   PERSONA_FILE,
+  previewSections,
+  promptForTurn,
   REPOSITORY_PERSONA_FILE,
   SKILL_DIRS,
 } from '../src/profile.ts';
@@ -126,17 +128,36 @@ test('a saved persona replaces just the default on every text surface', async ()
     const inherited =
       source.defaultPersonas[workspace ? 'repositories' : 'deployment'];
     expect(inherited).not.toBe('');
+    for (const channel of ['web', 'discord', 'slack'] as const) {
+      const sections = source.sectionsFor(profile)(channel);
+      expect(sections.map((part) => part.text).join('\n\n')).toBe(
+        source.forProfile(profile)[channel],
+      );
+      expect(sections.find((part) => part.title === 'Persona')?.source).toBe(
+        'Inherited',
+      );
+      expect(sections.some((part) => part.title === 'Web chat guidance')).toBe(
+        channel === 'web',
+      );
+      expect(
+        sections.some((part) => part.title === 'Repository instructions'),
+      ).toBe(!workspace);
+      expect(
+        sections.find((part) => part.title === 'Additional instructions')
+          ?.source,
+      ).toBe('Configured');
+    }
     for (const [, text] of each(source.forProfile(profile))) {
-      expect(text).toStartWith(inherited);
+      expect(text).toContain(`## Persona\n\n${inherited}`);
     }
     for (const [, text] of each(
       source.forProfile({ ...profile, persona: 'You are a careful editor.' }),
     )) {
-      expect(text).toStartWith('You are a careful editor.');
+      expect(text).toContain('## Persona\n\nYou are a careful editor.');
       expect(text).not.toContain(inherited);
       expect(text).not.toContain('For simple chat');
       expect(text).not.toContain('sharp-witted, slightly gruff');
-      expect(text).toContain(`# Agent instructions\n\n${prompt}`);
+      expect(text).toContain(`## Additional instructions\n\n${prompt}`);
       expect(text.includes(REPO_HEADING)).toBe(!workspace);
     }
     expect(source.forProfile({ ...profile, persona: '  ' }).web).toBe(
@@ -248,7 +269,7 @@ describe('loadSystemPrompts', () => {
     for (const [, prompt] of each(prompts)) {
       expect(typeof prompt).toBe('string');
       expect(prompt).toContain(
-        `# Repository instructions (AGENTS.md)\n\n${agents}`,
+        `# Repository instructions (AGENTS.md)\n\n${agents.replace(/^#/gm, '##')}`,
       );
     }
   });
@@ -281,7 +302,7 @@ describe('loadSystemPrompts', () => {
     const { all, log } = await load(root);
     for (const prompts of Object.values(all)) {
       for (const [, prompt] of each(prompts)) {
-        expect(prompt.startsWith('You are Crew')).toBe(false);
+        expect(prompt).not.toContain('## Persona');
         expect(prompt).not.toContain('# Owner');
         expect(prompt).toContain(OVERRIDES_HEADING);
         expect(prompt).not.toContain('# Repository instructions');
@@ -299,7 +320,7 @@ describe('loadSystemPrompts', () => {
     const { all, log } = await load(root);
     for (const prompts of Object.values(all)) {
       for (const [, prompt] of each(prompts)) {
-        expect(prompt.startsWith('You are Crew')).toBe(false);
+        expect(prompt).not.toContain('## Persona');
         expect(prompt).toContain(OWNER_HEADING);
         expect(prompt).toContain(`${REPO_HEADING}\n\nRules.`);
       }
@@ -314,7 +335,7 @@ describe('loadSystemPrompts', () => {
     const { all, log } = await load(root);
     for (const prompts of Object.values(all)) {
       for (const [, prompt] of each(prompts)) {
-        expect(prompt.startsWith('You are Testbutt.\n\n')).toBe(true);
+        expect(prompt).toContain('## Persona\n\nYou are Testbutt.');
         expect(prompt).not.toContain('# Owner');
         expect(prompt).toContain(OVERRIDES_HEADING);
         expect(prompt).toContain(`${REPO_HEADING}\n\nRules.`);
@@ -325,12 +346,13 @@ describe('loadSystemPrompts', () => {
     ]);
   });
 
-  test('the memory follows AGENTS.md under its own heading, and a missing one drops the heading', async () => {
+  test('the memory comes last under its own heading, and a missing one drops the heading', async () => {
     const { all } = await load(rootWithout('nothing'));
     for (const prompts of Object.values(all)) {
       for (const [, prompt] of each(prompts)) {
-        expect(prompt).toContain(
-          `${REPO_HEADING}\n\nRules.\n\n${MEMORY_HEADING}\n\n# Memory\n\n- 2026-10-13: The lab has two clusters.`,
+        expect(prompt).toContain(`${REPO_HEADING}\n\nRules.`);
+        expect(prompt).toEndWith(
+          `${MEMORY_HEADING}\n\n## Memory\n\n- 2026-10-13: The lab has two clusters.`,
         );
       }
     }
@@ -356,7 +378,7 @@ describe('loadSystemPrompts', () => {
     );
     const { all, log } = await load(root);
     expect(all.investigator?.slack).toContain(
-      `${OWNER_HEADING}\n\n# Owner\n\n## Protect\n\n- Guard.\n\n${OVERRIDES_HEADING}`,
+      `${OWNER_HEADING}\n\n## Owner\n\n### Protect\n\n- Guard.\n\n${OVERRIDES_HEADING}`,
     );
     expect(log.of('owner instructions section missing')).toEqual(
       ['investigator', 'default', 'builder', 'responder'].map((profile) => ({
@@ -432,23 +454,41 @@ describe('each profile', () => {
     );
   });
 
-  test('starts with the persona and its own preamble, and shares AGENTS.md and the skills', async () => {
+  test('starts with its own preamble and shares AGENTS.md, skills and the inherited persona', async () => {
     const persona = await repoText(PERSONA_FILE);
-    const { all } = await load(REPO);
-    const rest = (prompts: ProfilePrompts, id: string, preamble: string) => {
-      const prompt = prompts[id]?.slack ?? '';
-      expect(prompt.startsWith(`${persona}\n\n${preamble}\n\n`)).toBe(true);
-      return prompt.slice(prompt.indexOf(REPO_HEADING));
+    const source = await loadPromptSource({
+      root: REPO,
+      ...OPTIONS,
+      log: new RecordingLog(),
+    });
+    const shared = (id: string, preamble: string) => {
+      const sections = source.sectionsFor(PROFILES.get(id)!)('slack');
+      expect(sections[0]?.text).toBe(preamble);
+      expect(
+        sections.find((section) => section.title === 'Persona')?.text,
+      ).toBe(`## Persona\n\n${persona}`);
+      expect(
+        sections.some((section) => section.title === 'Site guidance'),
+      ).toBe(id === 'operator');
+      return sections.filter((section) =>
+        [
+          'Repository instructions',
+          'Skills index',
+          'Agent profile',
+          'Persona',
+          'Memory',
+        ].includes(section.title),
+      );
     };
-    const operator = rest(all, 'operator', operatorPreamble('Slack', OPTIONS));
-    const investigator = rest(
-      all,
+    const operator = shared('operator', operatorPreamble('Slack', OPTIONS));
+    const investigator = shared(
       'investigator',
       investigatorPreamble('Slack', OPTIONS),
     );
-    expect(investigator).toBe(operator);
-    expect(investigator).toStartWith(REPO_HEADING);
-    expect(investigator).toContain('<available_skills>');
+    expect(operator).toHaveLength(5);
+    expect(investigator).toEqual(operator);
+    expect(investigator[0]?.text).toStartWith(REPO_HEADING);
+    expect(investigator[1]?.text).toContain('<available_skills>');
   });
 
   test('reads the latest shared memory without rebuilding the profile', async () => {
@@ -457,15 +497,20 @@ describe('each profile', () => {
       { ...OPTIONS, root: REPO, log: new RecordingLog(), memory: () => memory },
       PROFILES.values(),
     );
+    const prefix = prompts.operator!.web.split(MEMORY_HEADING)[0];
+    expect(prefix).toContain('<available_skills>');
+    expect(prefix).toContain('# Agent profile');
     expect(prompts.operator?.web).toContain('A seed fact.');
     memory = 'A reviewed replacement.';
-    expect(prompts.operator?.web).toContain('A reviewed replacement.');
+    expect(prompts.operator?.web).toBe(
+      `${prefix}${MEMORY_HEADING}\n\nA reviewed replacement.`,
+    );
     expect(prompts.dreamer?.web).not.toContain('A seed fact.');
     memory = '';
     expect(prompts.operator?.web).not.toContain(MEMORY_HEADING);
   });
 
-  test('orders the persona, preamble, owner rules, overrides, AGENTS.md, memory and skills', async () => {
+  test('puts rules before manuals, preferences, profile and volatile memory', async () => {
     const persona = await repoText(PERSONA_FILE);
     const { all } = await load(REPO);
     for (const [id, preamble] of [
@@ -475,13 +520,16 @@ describe('each profile', () => {
     ] as const) {
       const prompt = all[id]?.discord ?? '';
       const at = [
-        persona,
         preamble('Discord', OPTIONS),
         OWNER_HEADING,
         OVERRIDES_HEADING,
         REPO_HEADING,
-        MEMORY_HEADING,
         '<available_skills>',
+        '# Owner communication defaults',
+        '## Communicate',
+        '# Agent profile',
+        persona,
+        MEMORY_HEADING,
       ].map((part) => prompt.indexOf(part));
       expect(at[0]).toBe(0);
       for (let i = 1; i < at.length; i++) {
@@ -494,7 +542,13 @@ describe('each profile', () => {
     const owner = await repoText(OWNER_AGENTS_FILE);
     const { prompts } = await load(REPO);
     for (const [, prompt] of each(prompts)) {
-      expect(prompt).toContain(`${OWNER_HEADING}\n\n${owner}\n\n`);
+      const [policy, style] = owner.split('## Communicate');
+      expect(prompt).toContain(
+        `${OWNER_HEADING}\n\n${policy!.trim().replace(/^#/gm, '##')}\n\n`,
+      );
+      expect(prompt).toContain(
+        `# Owner communication defaults\n\n## Communicate${style}\n\n`,
+      );
     }
   });
 
@@ -546,7 +600,10 @@ describe('each profile', () => {
     for (const [, prompt] of each(all.investigator as SystemPrompts)) {
       const own = prompt.slice(0, prompt.indexOf(REPO_HEADING));
       expect(own).toContain('## Protect');
-      expect(own).toContain('## Communicate');
+      expect(own).not.toContain('## Communicate');
+      expect(prompt).toContain(
+        '# Owner communication defaults\n\n## Communicate',
+      );
       for (const absent of [
         '## Operate',
         '## Git and PRs',
@@ -751,4 +808,112 @@ test('custom prompts list only their configured skill paths, without homelab mem
   );
   expect(prompts.notes?.web).not.toContain(REPO_HEADING);
   expect(prompts.notes?.web).not.toContain(MEMORY_HEADING);
+});
+
+test('draft profile keeps both fields together without changing fenced Markdown or requiring a migration', async () => {
+  const source = await loadPromptSource({
+    root: rootWithout('nothing'),
+    ...OPTIONS,
+    log: new RecordingLog(),
+  });
+  const agent = PROFILES.get('operator')!;
+  const profile = {
+    ...agent,
+    persona: '# FOO',
+    prompt: 'BAR\n\n```sh\n# comment\n```\n\n# Work',
+    delegationFlow: 'Delegate.',
+  };
+  const prompt = source.forProfile(profile).web;
+  expect(prompt).toContain(
+    '## Persona\n\n### FOO\n\n## Additional instructions\n\nBAR\n\n```sh\n# comment\n```\n\n### Work\n\n## Delegation flow\n\nDelegate.',
+  );
+  expect(prompt).toContain('never override Protect');
+  expect(prompt).toContain('Name the purpose');
+  expect(prompt).toContain('dark violet');
+  const plain = source.forProfile({
+    ...profile,
+    webNarration: false,
+    sitePalette: false,
+  }).web;
+  expect(plain).not.toContain('Name the purpose');
+  expect(plain).not.toContain('dark violet');
+  expect(plain).toContain('site_write_files');
+  expect(plain).toContain('### Protect');
+  const repo = source.forProfile({
+    ...profile,
+    workspace: {
+      key: 'example',
+      setup: '',
+      skills: [],
+      repositories: [{ name: 'example/one', access: 'read-write' }],
+    },
+  }).web;
+  expect(repo).toContain(
+    'Before modifying a repository, read its root AGENTS.md if present.',
+  );
+  expect(repo).toContain('example/one: read-write');
+  expect(repo).not.toContain(REPO_HEADING);
+  expect(repo).not.toContain(MEMORY_HEADING);
+});
+
+test('preview shares the runtime requester and shows search guidance only for routed primary requests', async () => {
+  const source = await loadPromptSource({
+    root: rootWithout('nothing'),
+    ...OPTIONS,
+    log: new RecordingLog(),
+  });
+  const setup = createModelSetup({
+    spec: 'openai-codex/gpt-6-sol',
+    thinking: 'medium',
+    fallbackSpec: 'opencode-go/qwen3.8-max',
+    keyFile: join(tmpdir(), 'mate-profile-no-key'),
+    log: new RecordingLog(),
+  });
+  const profile = PROFILES.get('operator')!;
+  const turn = { requester: 'Jo' };
+  const sections = previewSections(source, profile, 'web', turn, setup);
+  expect(sections[0]?.title).toBe('Provider web search');
+  expect(sections[0]?.text).toContain('never send secrets');
+  expect(sections.at(-2)?.title).toBe('Memory');
+  expect(sections.at(-1)?.title).toBe('Requester identity');
+  const agent = brainProfiles(
+    setup,
+    { operator: source.forProfile(profile) },
+    60000,
+    new Map([[profile.id, profile]]),
+  ).get(profile.id)!;
+  const runtime = promptForTurn(agent, 'web', turn);
+  expect(
+    sections
+      .slice(1)
+      .map((s) => s.text)
+      .join('\n\n'),
+  ).toBe(runtime);
+  expect(runtime).toContain('name Jo as the requester');
+  for (const mode of ['automation', 'job'] as const) {
+    expect(
+      promptForTurn({ ...agent, profile: { ...profile, mode } }, 'web', turn),
+    ).not.toContain('# Requester');
+    expect(
+      source
+        .sectionsFor({ ...profile, mode })('web', turn)
+        .some((s) => s.title === 'Requester identity'),
+    ).toBe(false);
+  }
+  expect(
+    previewSections(
+      source,
+      profile,
+      'web',
+      {},
+      setup,
+      'opencode-go/qwen3.8-max',
+    ).some((s) => s.title === 'Provider web search'),
+  ).toBe(false);
+  setup.router!.pause(Date.now() + 60000);
+  expect(
+    previewSections(source, profile, 'web', { requester: null }, setup)
+      .map((s) => s.text)
+      .join('\n\n'),
+  ).toBe(agent.prompts.web);
 });

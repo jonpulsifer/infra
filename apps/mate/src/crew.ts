@@ -40,7 +40,12 @@ import {
   webModels,
 } from './model.ts';
 import { WEB_ME } from './people.ts';
-import { brainProfiles, loadMemorySeed, loadPromptSource } from './profile.ts';
+import {
+  brainProfiles,
+  loadMemorySeed,
+  loadPromptSource,
+  previewSections,
+} from './profile.ts';
 import { lists, validateProfiles } from './profiles.ts';
 import { PostgresRecallSource } from './recall.ts';
 import { fileImage } from './sandbox-image.ts';
@@ -695,7 +700,6 @@ export class Crew {
       members,
       wakes,
       recall,
-      personName: (person) => channels.web?.people.get(person)?.name,
       crewAccess: (id) => {
         const person = channels.web?.people.get(id);
         return person && admin ? { admin, person, automations } : undefined;
@@ -836,6 +840,16 @@ export class Crew {
           people: channels.web.people,
           settings,
           agents,
+          promptSections: (profile, channel, requester) =>
+            previewSections(
+              promptSource,
+              profile,
+              channel,
+              { requester },
+              setup,
+              brainConfig.chatModel,
+              [agents.agentFor('operator')],
+            ),
           agentRemoval: {
             sites: kthxSites,
             busy: (id) => threads.busyAgent(id),

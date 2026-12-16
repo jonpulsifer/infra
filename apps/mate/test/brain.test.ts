@@ -19,7 +19,6 @@ import { SQL } from 'bun';
 import { Type } from 'typebox';
 import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import {
-  askedBy,
   NO_TEXT,
   PiBrain,
   type PiBrainDeps,
@@ -1835,20 +1834,23 @@ describe('profiles', () => {
     ]);
   });
 
-  test("a web thread's prompt names its person by display name, and a person-less one names nobody", async () => {
+  test('requester follows the active human turn, not the stored thread owner', async () => {
     const model = faux();
     const asked = seen(model);
-    const built = build(model, {
-      personName: (id) => (id === 'jo' ? 'Jo' : undefined),
-    });
+    const built = build(model);
     const web: ThreadRef = { channel: 'web', chat: 'web', thread: 'w-1' };
     const row = await built.store.open(web, 'operator', 'jo');
     const session = await built.brain.open(row);
-    await built.brain.prompt(session, 'hi', new Recorder(), ASKER);
+    await built.brain.prompt(session, 'hi', new Recorder(), {
+      ...ASKER,
+      requester: 'Jo',
+    });
+    await built.brain.prompt(session, 'wake', new Recorder(), ASKER);
     const other = await opened(built);
     await built.brain.prompt(other.session, 'hi', new Recorder(), ASKER);
     expect(asked.map((one) => one.systemPrompt)).toEqual([
-      `You help on the web.\n\n${askedBy('Jo')}`,
+      'You help on the web.\n\n# Requester\n\nYou are talking with Jo. Call them Jo, and name Jo as the requester in any pull request body you write for them.',
+      'You help on the web.',
       'You help on Discord.',
     ]);
   });

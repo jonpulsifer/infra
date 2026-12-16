@@ -1258,6 +1258,38 @@ export class WebApi {
       const id = /^\/api\/admin\/agents\/([a-z][a-z0-9-]{0,30})$/.exec(
         pathname,
       )?.[1];
+      const preview =
+        /^\/api\/admin\/agents\/([a-z][a-z0-9-]{0,30})\/preview$/.exec(
+          pathname,
+        )?.[1];
+      if (preview && method === 'POST' && admin.previewAgent) {
+        const { definition, channel, mockRequester } = await this.body(
+          request,
+          z.strictObject({
+            definition: AgentDefinitionSchema,
+            mockRequester: z
+              .string()
+              .trim()
+              .min(1)
+              .max(100)
+              .regex(/^[^\r\n]+$/)
+              .nullable()
+              .optional(),
+            channel: z.enum(['web', 'discord', 'slack']),
+          }),
+        );
+        return Response.json(
+          admin.previewAgent(
+            preview,
+            definition,
+            channel,
+            person,
+            managesConnectors(admin, person),
+            mockRequester,
+          ),
+          { headers: { 'Cache-Control': 'no-store' } },
+        );
+      }
       if (id && method === 'GET' && admin.inspectAgentRemoval) {
         return json(await admin.inspectAgentRemoval(id, person));
       }

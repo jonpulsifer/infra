@@ -361,6 +361,8 @@ export type SubagentSettings = {
 };
 
 export type AgentDefinition = {
+  webNarration?: boolean;
+  sitePalette?: boolean;
   persona?: string;
   delegationFlow?: string;
   disabledSubagentRoles?: SubagentRole[];

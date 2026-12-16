@@ -35,6 +35,12 @@ const WEB_SEARCH = { type: 'web_search' };
 const WEB_SEARCH_GUIDANCE =
   'Use web search when current public information or primary sources would help. Use only public terms in search queries: never send secrets, private URLs, repository context, logs, or personal information to web search. Cite sources you use with direct links.';
 
+export function searchGuidance(requested: Model<Api>, primary = requested) {
+  return primary.provider === CHATGPT_PROVIDER && same(requested, primary)
+    ? WEB_SEARCH_GUIDANCE
+    : undefined;
+}
+
 function isSearchProbe(context: Context): boolean {
   const message = context.messages.at(-1);
   if (message?.role !== 'user') return false;
@@ -547,7 +553,8 @@ class Router implements ModelRouter {
       return this.toFallback(out, call, context, options, simple, refused);
     }
     const heard: Heard = { response: null, model: null };
-    const codex = this.primary.provider === CHATGPT_PROVIDER;
+    const guidance = searchGuidance(this.primary);
+    const codex = guidance !== undefined;
     const searchProbe = codex && isSearchProbe(context);
     const primaryContext = stripForeignThinking(context, this.primary);
     let searched = false;
@@ -568,7 +575,7 @@ class Router implements ModelRouter {
         : codex
           ? {
               ...primaryContext,
-              systemPrompt: [primaryContext.systemPrompt, WEB_SEARCH_GUIDANCE]
+              systemPrompt: [guidance, primaryContext.systemPrompt]
                 .filter(Boolean)
                 .join('\n\n'),
             }

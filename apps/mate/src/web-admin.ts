@@ -8,6 +8,7 @@ import {
   type AgentRegistry,
   agentEntry,
 } from './agents.ts';
+import type { ChannelName } from './channel.ts';
 import {
   type ChatgptAccount,
   ChatgptActionError,
@@ -31,7 +32,8 @@ import {
   resolvePrincipalLimits,
 } from './limits.ts';
 import { isAdmin, type People, type PersonEntry } from './people.ts';
-import type { Mode } from './profiles.ts';
+import type { PromptSection } from './profile.ts';
+import type { Mode, Profile } from './profiles.ts';
 import type { RexRows } from './rex-hosts.ts';
 import {
   DEFAULT_SHAPE,
@@ -208,6 +210,14 @@ export interface AdminControl {
   overview(): Promise<AdminOverview>;
   canManageAgents?(person: PersonEntry): boolean;
   agents?(): AgentCatalogue;
+  previewAgent?(
+    id: string,
+    definition: AgentDefinition,
+    channel: ChannelName,
+    person: PersonEntry,
+    owner: boolean,
+    mockRequester?: string | null,
+  ): PromptSection[];
   saveAgent?(
     id: string,
     definition: AgentDefinition,
@@ -262,6 +272,11 @@ export interface AdminControlDeps {
   readonly people: People;
   readonly settings: RuntimeSettings;
   readonly agents?: AgentRegistry;
+  readonly promptSections?: (
+    profile: Profile,
+    channel: ChannelName,
+    requester: string | null,
+  ) => PromptSection[];
   readonly agentRemoval?: {
     readonly sites: Pick<
       KthxSitesClient,
@@ -653,6 +668,28 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     ...(registry
       ? {
           agents: () => registry.catalogue(),
+          previewAgent(
+            id: string,
+            definition: AgentDefinition,
+            channel: ChannelName,
+            person: PersonEntry,
+            owner: boolean,
+            mockRequester?: string | null,
+          ) {
+            if (!canManageAgents(person))
+              throw new AdminError(403, 'Operator admin required');
+            if (!deps.promptSections)
+              throw new AdminError(503, 'Preview unavailable');
+            const error = registry.validate(id, definition, owner);
+            if (error) throw new AdminError(400, error);
+            const profile = registry.previewProfile(id, definition);
+            if (!profile) throw new AdminError(404, 'Agent unavailable');
+            return deps.promptSections(
+              profile,
+              channel,
+              mockRequester === undefined ? person.name : mockRequester,
+            );
+          },
           inspectAgentRemoval,
           reassignAgentSite(
             id: string,
@@ -772,6 +809,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                       specialists: existing.definition.specialists,
                       subagentDefaults: existing.definition.subagentDefaults,
                       persona: existing.definition.persona,
+                      webNarration: existing.definition.webNarration,
+                      sitePalette: existing.definition.sitePalette,
                       prompt: existing.definition.prompt,
                     }
                   : {}),

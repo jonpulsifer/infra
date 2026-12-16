@@ -120,6 +120,7 @@ export type ThreadState =
   | 'rehydrating';
 
 interface Prompt {
+  readonly human?: boolean;
   readonly rex?: Inbound['rex'];
   text: string;
   raw: string;
@@ -574,6 +575,7 @@ export class Threads {
         : stripMention(message.content, channel.me);
     const tag = profileTag(stripped);
     const prompt: Prompt = {
+      human: true,
       text: tag ? tag.text : stripped,
       raw: message.content,
       ...(message.rex ? { rex: message.rex } : {}),
@@ -1527,6 +1529,9 @@ export class Threads {
         return;
       }
       result = await brain.prompt(session, text, reply, {
+        ...(prompt.human && profile.mode === 'interactive' && person?.name
+          ? { requester: person.name }
+          : {}),
         ...(prompt.rex ? { rex: prompt.rex } : {}),
         asker: prompt.authorId,
         message: prompt.message,

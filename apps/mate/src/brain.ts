@@ -84,6 +84,7 @@ import {
   type ProviderErrorKind,
 } from './metrics.ts';
 import { profileModel, webModels } from './model.ts';
+import { promptForTurn } from './profile.ts';
 import {
   HANDOFF_TOOL,
   lists,
@@ -191,7 +192,6 @@ export interface PiBrainDeps {
   members?: import('./thread-store.ts').MemberStore;
   wakes?: Wakes | null;
   recall?: RecallSource | null;
-  personName?: (person: string) => string | undefined;
   kthxSites?: KthxSitesClient | null;
   kthxPublicZone?: string;
   identityDomain?: string;
@@ -224,6 +224,7 @@ interface Turn {
   preferences: string | null;
   readonly translator: TurnTranslator;
   readonly asker: string;
+  readonly requester?: string;
   readonly turnContext?: TurnIdentityContext;
   readonly leaseStop: AbortController;
   lease: TurnLease | null;
@@ -563,10 +564,6 @@ export function turnEvents(
   result.push(...completions);
   if (old.run && !now.run) result.push({ type: 'run_end' });
   return result;
-}
-
-export function askedBy(name: string): string {
-  return `You are talking with ${name}, who owns this thread. Call them ${name}, and name ${name} as the requester in any pull request body you write for them.`;
 }
 
 export function resetNote(reason: SandboxGoneReason): string {
@@ -947,7 +944,7 @@ export class PiBrain implements Brain {
     context: TurnContext,
     body: (turn: Turn) => Promise<PromptResult>,
   ): Promise<PromptResult> {
-    const turn = this.startTurn(tb, sink, context.asker, context.turnContext);
+    const turn = this.startTurn(tb, sink, context);
     turn.rex = context.rex;
     let result: PromptResult | null = null;
     try {
@@ -986,8 +983,7 @@ export class PiBrain implements Brain {
   private startTurn(
     tb: ThreadBrain,
     sink: PromptSink,
-    asker: string,
-    turnContext?: TurnIdentityContext,
+    { asker, turnContext, requester }: TurnContext,
   ): Turn {
     let resolve = () => {};
     const done = new Promise<void>((settle) => {
@@ -1005,6 +1001,7 @@ export class PiBrain implements Brain {
     const turn: Turn = {
       asker,
       ...(turnContext ? { turnContext } : {}),
+      ...(requester ? { requester } : {}),
       preferences: null,
       translator: new TurnTranslator(
         sink,
@@ -1712,7 +1709,6 @@ export class PiBrain implements Brain {
     } = this.deps;
     const { ref } = row;
     const key = threadKey(ref);
-    const name = row.person ? this.deps.personName?.(row.person) : null;
     const createdByHuman = row.person
       ? (personLogin?.(row.person) ?? null)
       : null;
@@ -1796,9 +1792,11 @@ export class PiBrain implements Brain {
                 meta?.instructions || SUBAGENT_ROLES.researcher.instructions
               );
             }
-            return name
-              ? `${profile.prompts[ref.channel]}\n\n${askedBy(name)}`
-              : profile.prompts[ref.channel];
+            return promptForTurn(
+              profile,
+              ref.channel,
+              this.threads.get(key)?.turn ?? undefined,
+            );
           },
           { tag: false },
         ),

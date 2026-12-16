@@ -91,6 +91,8 @@ export interface PreambleOptions {
 export interface Profile {
   readonly id: string;
   readonly displayName?: string | undefined;
+  readonly webNarration?: boolean | undefined;
+  readonly sitePalette?: boolean | undefined;
   readonly persona?: string;
   readonly prompt?: string;
   readonly delegationFlow?: string | undefined;

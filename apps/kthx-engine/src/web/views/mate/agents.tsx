@@ -291,6 +291,7 @@ function AgentEditor({
   readonly onDelete: (next: AgentCatalogue) => void;
 }) {
   const [id, setId] = useState(agent?.id ?? '');
+  const [preview, setPreview] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const agentId = useId();
   const [draft, setDraft] = useState(agent?.definition ?? NEW);
@@ -334,6 +335,10 @@ function AgentEditor({
     setDraft((current) => ({ ...current, ...patch }));
     setError('');
   }
+  const persona =
+    draft.persona?.trim() === defaultPersona
+      ? undefined
+      : draft.persona?.trim() || undefined;
   async function save() {
     if (!agent && catalogue.agents.some((other) => other.id === id)) {
       setError('An agent with that ID already exists.');
@@ -357,10 +362,7 @@ function AgentEditor({
       }
       const next = await api.saveAgent(id, {
         ...draft,
-        persona:
-          draft.persona?.trim() === defaultPersona
-            ? undefined
-            : draft.persona?.trim() || undefined,
+        persona,
         specialists: draft.specialists ? specialists : undefined,
       });
       setDraft(
@@ -566,6 +568,48 @@ function AgentEditor({
                   value={draft.prompt}
                   onChange={(prompt) => change({ prompt })}
                 />
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={draft.webNarration !== false}
+                    onChange={(event) =>
+                      change({
+                        webNarration: event.target.checked ? undefined : false,
+                      })
+                    }
+                  />
+                  Label tool use in web chat
+                </label>
+                {tools.includes('site_*') && (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={draft.sitePalette !== false}
+                      onChange={(event) =>
+                        change({
+                          sitePalette: event.target.checked ? undefined : false,
+                        })
+                      }
+                    />
+                    Use the kthx palette for quick sites
+                  </label>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!id || busy}
+                  onClick={() => setPreview(true)}
+                >
+                  Preview effective system prompt
+                </Button>
+                {preview && (
+                  <PromptPreview
+                    id={id}
+                    draft={{ ...draft, persona }}
+                    interactive={!agent || agent.mode === 'interactive'}
+                    close={() => setPreview(false)}
+                  />
+                )}
                 {catalogue.models && (
                   <label className="block space-y-1 text-sm font-medium">
                     <span>Default model</span>
@@ -1346,5 +1390,126 @@ function SubagentOptions({
         </div>
       </div>
     </Options>
+  );
+}
+
+function PromptPreview({
+  interactive,
+  id,
+  draft,
+  close,
+}: {
+  id: string;
+  draft: AgentDefinition;
+  close: () => void;
+  interactive: boolean;
+}) {
+  const [background, setBackground] = useState(!interactive);
+  const [channel, setChannel] = useState('web');
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>Effective system prompt</DialogTitle>
+          <DialogDescription>
+            Draft for {id} with the agent’s default model and current route. A
+            chat model override or failover can change provider guidance.
+            Nothing is saved or run.
+          </DialogDescription>
+        </DialogHeader>
+        <label className="grid gap-1 text-sm">
+          Channel
+          <select
+            className={inputClass}
+            value={channel}
+            onChange={(event) => setChannel(event.target.value)}
+          >
+            <option value="web">Web chat</option>
+            <option value="discord">Discord</option>
+            <option value="slack">Slack</option>
+          </select>
+        </label>
+        {interactive && (
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={background}
+              onChange={(event) => setBackground(event.target.checked)}
+            />
+            Background turn (omit requester)
+          </label>
+        )}
+        <PromptSections
+          key={channel + background}
+          id={id}
+          draft={draft}
+          channel={channel}
+          background={background}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+function PromptSections({
+  background,
+  id,
+  draft,
+  channel,
+}: {
+  id: string;
+  draft: AgentDefinition;
+  channel: string;
+  background: boolean;
+}) {
+  const [sections, setSections] = useState<Awaited<
+    ReturnType<typeof api.previewAgent>
+  > | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    void api
+      .previewAgent(id, draft, channel, background ? null : undefined)
+      .then(
+        (value) => {
+          if (active) setSections(value);
+        },
+        (err: Error) => {
+          if (active) setError(err.message);
+        },
+      );
+    return () => {
+      active = false;
+    };
+  }, [id, draft, channel, background]);
+  if (error) return <p role="alert">{error}</p>;
+  if (!sections) return <p role="status">Loading prompt…</p>;
+  return (
+    <div className="min-w-0 divide-y text-sm">
+      <div className="flex items-center justify-between pb-2">
+        {sections.length} sections
+        <CopyButton
+          label="system prompt"
+          value={sections.map((section) => section.text).join('\n\n')}
+        />
+      </div>
+      {sections.map(({ title, source, text }) => (
+        <details key={title} className="py-2">
+          <summary className="cursor-pointer font-medium">
+            <span className="float-right text-xs text-muted-foreground">
+              {source}
+            </span>
+            {title}
+          </summary>
+          <pre className="mt-2 whitespace-pre-wrap rounded-md bg-muted p-3 text-xs leading-relaxed [overflow-wrap:anywhere]">
+            {text}
+          </pre>
+        </details>
+      ))}
+    </div>
   );
 }
