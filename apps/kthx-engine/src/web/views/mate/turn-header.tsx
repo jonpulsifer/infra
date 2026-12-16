@@ -326,24 +326,29 @@ export function ModelByline({
   const current = models.at(-1);
   if (!current && !usage && !compressions.length) return null;
   const switches = models.length - 1;
+  const name = current && modelName(current);
+  const family = name?.match(/^gpt-\d+(?:\.\d+)?-(?=\w)/)?.[0];
   return (
     <TurnPopover
       title={current ? 'Model details' : 'Context details'}
       icon={<Gauge aria-hidden="true" className="size-3.5" />}
       description={current ? models.join(' → ') : undefined}
-      className="min-h-8 max-w-full gap-1.5 pl-2 text-xs text-muted-foreground hover:bg-secondary aria-expanded:bg-secondary"
+      className="min-h-8 max-w-full shrink-0 gap-1.5 pl-1 text-xs text-muted-foreground hover:bg-secondary aria-expanded:bg-secondary sm:min-h-7 @max-md/activity:gap-1 @max-md/activity:text-[11px] @max-sm/activity:[&>svg]:hidden"
       trigger={
         <>
           {current && (
             <span
               key={current}
               className={cn(
-                'max-w-40 truncate font-mono',
+                'max-w-40 truncate font-mono @max-xl/activity:max-w-24 @max-md/activity:max-w-20 @max-sm/activity:max-w-14',
                 (usage || compressions.length > 0) &&
-                  '@max-sm/activity:sr-only',
+                  '@max-[18rem]/activity:sr-only',
               )}
             >
-              {modelName(current)}
+              {family && (
+                <span className="@max-sm/activity:sr-only">{family}</span>
+              )}
+              {name?.slice(family?.length)}
             </span>
           )}
           {usage && <ContextRing {...usage} />}
@@ -494,10 +499,11 @@ export function SandboxCheckpoint({
   const details = worker?.sandbox && (ready || running);
   const content = (
     <span
+      title={compact ? label : undefined}
       className={cn(
         'inline-flex min-w-0 items-center gap-2 py-0.5 pl-2 font-medium [overflow-wrap:anywhere]',
         !details && !failed && 'pr-2',
-        compact && 'min-h-8 pl-1.5',
+        compact && 'min-h-7 pl-1.5 sm:min-h-6',
       )}
     >
       {running || ready ? (
@@ -507,7 +513,11 @@ export function SandboxCheckpoint({
       )}
       <span
         key={label}
-        className={cn(compact && 'sr-only', live && 'motion-safe:animate-rise')}
+        className={cn(
+          compact &&
+            (ready ? 'sr-only' : 'max-w-32 truncate @max-xl/activity:sr-only'),
+          live && 'motion-safe:animate-rise',
+        )}
       >
         {label}
       </span>
@@ -521,7 +531,8 @@ export function SandboxCheckpoint({
       <Checkpoint
         className={cn(
           running && 'sandbox-spooling',
-          compact && 'gap-0 py-0 before:hidden after:hidden',
+          compact &&
+            'gap-0 py-0 before:hidden after:hidden @max-sm/activity:[&_button>svg]:hidden',
         )}
         aria-live={live ? 'polite' : undefined}
       >

@@ -2,9 +2,14 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { ActivityDetails } from '../../src/web/views/mate/activity.tsx';
 import { CallPanel } from '../../src/web/views/mate/call-panel.tsx';
 import { MateScreen } from '../../src/web/views/mate/index.tsx';
-import { idleCheckpoint } from '../../src/web/views/mate/lib/activity.ts';
+import {
+  activityReport,
+  idleCheckpoint,
+  turnActivity,
+} from '../../src/web/views/mate/lib/activity.ts';
 import {
   contentRefusal,
   countRefusal,
@@ -755,7 +760,8 @@ test('Inky follows the stream from queue through tools and stops on final', () =
   const active = render();
   expect(active).toContain('1 done');
   expect(active).toContain('1 running');
-  expect(active).toContain('Checking CI');
+  expect(active).not.toContain('Checking CI');
+  expect(active).toContain('data-slot="activity-trigger"');
   expect(active).not.toContain(title);
   expect(active).toContain('aria-expanded="false"');
   expect(active).not.toContain('Connecting the dots');
@@ -764,6 +770,11 @@ test('Inky follows the stream from queue through tools and stops on final', () =
     tool: { id: 'b', title, state: 'complete' },
   });
   expect(render()).not.toContain(title);
+  view = reduce(view, { type: 'live', text: '', status: 'Retrying in 5s' });
+  expect(render()).toMatch(/activity-trigger.*Retrying in 5s.*<\/button>/s);
+  expect(render()).not.toContain('ink-wave');
+  view = reduce(view, { type: 'live', text: '', status: '$ old preview…' });
+  expect(render()).not.toContain('old preview');
   view = reduce(view, { type: 'live', text: 'All green', status: null });
   const streaming = render();
   expect(streaming).toContain('All green');
@@ -783,7 +794,7 @@ test('Inky follows the stream from queue through tools and stops on final', () =
   expect(history).not.toMatch(/ink-wave|ink-swim|Thinking…|Working…/i);
 });
 
-test('shows actions and progress in order with readable live outcomes', () => {
+test('keeps mixed live issues in the byline and diagnostics behind inspection', () => {
   const view = emptyView();
   const render = (inspect: boolean) =>
     renderToStaticMarkup(
@@ -842,32 +853,14 @@ test('shows actions and progress in order with readable live outcomes', () => {
       />,
     );
   const normal = render(false);
-  const titles = [
-    ...normal.matchAll(/data-slot="trace-title"[^>]*>([^<]+)</g),
-  ].map((match) => match[1]);
-  expect(titles).toEqual([
-    'Checking CI',
-    'Gather context',
-    'Found the title trigger.',
-    'Checking CI next.',
-  ]);
-  expect(normal).toContain('Activity views');
-  expect(normal).toContain('Issues');
-  expect(normal).toContain('All actions');
+  expect(normal).toMatch(
+    /data-slot="turn-header".*data-slot="activity-trigger".*Checking CI next..*aria-description="test".*aria-label="Infrastructure".*Waiting for the sandbox/s,
+  );
   expect(normal).toContain('1 interrupted');
   expect(normal).toContain('1 unknown');
-  for (const status of [
-    'Done',
-    'Failed',
-    'Running',
-    'Interrupted — effects unknown',
-    'Outcome unknown',
-  ]) {
-    expect(normal).toContain(`>${status}</span>`);
-  }
-  expect(normal).toMatch(
-    /aria-description="test".*aria-label="Infrastructure".*Waiting for the sandbox.*Checking CI/s,
-  );
+  expect(normal).toContain('1 failed');
+  expect(normal).not.toContain('data-slot="trace"');
+  expect(normal).not.toContain('Found the title trigger.');
   expect(normal).toContain('1 running');
   expect(normal).not.toContain('2 running');
   expect(normal).not.toContain('gh run watch 42');
@@ -876,7 +869,7 @@ test('shows actions and progress in order with readable live outcomes', () => {
   expect(normal).not.toContain('agent.toolcall');
 });
 
-test('summarizes a run in steps and keeps grouped commands and edits expandable', () => {
+test('keeps unlabeled activity quiet and never auto-opens details on failure', () => {
   const tools = Array.from({ length: 15 }, (_, i) => ({
     id: String(i),
     title: i < 12 ? '$ echo hello' : 'edit app.ts',
@@ -894,7 +887,8 @@ test('summarizes a run in steps and keeps grouped commands and edits expandable'
       />,
     );
   const compact = render();
-  expect(compact).toContain('15 actions in 2 steps');
+  expect(compact).toContain('aria-description="15 done"');
+  expect(compact).not.toContain('actions in');
   expect(compact).not.toContain('Run a command');
   expect(compact).not.toContain('echo hello');
   const issue = {
@@ -903,7 +897,7 @@ test('summarizes a run in steps and keeps grouped commands and edits expandable'
     state: 'error',
     failure: 'failed',
   } as const;
-  const expanded = renderToStaticMarkup(
+  const blocked = renderToStaticMarkup(
     <MessageList
       view={{
         ...emptyView(),
@@ -913,10 +907,11 @@ test('summarizes a run in steps and keeps grouped commands and edits expandable'
       emptyLabel=""
     />,
   );
-  expect(expanded).toContain('Ran 12 commands');
-  expect(expanded).toContain('Made 3 edits');
-  expect(expanded).toContain('1 failed');
-  expect(expanded).not.toContain('echo hello');
+  expect(blocked).toContain('aria-expanded="false"');
+  expect(blocked).toContain('>1 failed</span>');
+  expect(blocked).not.toMatch(
+    /Ran 12 commands|Made 3 edits|echo hello|Search all/,
+  );
 });
 
 test('groups adjacent routine calls in history without hiding unfinished work', () => {
@@ -944,7 +939,7 @@ test('groups adjacent routine calls in history without hiding unfinished work', 
       emptyLabel=""
     />,
   );
-  expect(markup).toContain('2 calls · Done');
+  expect(markup).toContain('aria-description="2 done · 1 unknown"');
   expect(markup).toContain('>Outcome unknown</span>');
   expect(markup).not.toContain('>Running</span>');
   expect(markup).not.toContain('rg oldest');
@@ -1053,7 +1048,7 @@ test('keeps compression in context details, even before the next usage report', 
   });
   const active = render();
   expect(active).toMatch(
-    /aria-haspopup="dialog".*42%.*Earlier messages summarized.*aria-description="1 done · 1 running".*Searching/s,
+    /aria-haspopup="dialog".*aria-description="1 done · 1 running".*42%.*Earlier messages summarized/s,
   );
   expect(active).not.toContain('data-slot="badge"');
   expect(active).not.toContain('data-slot="checkpoint"');
@@ -1462,35 +1457,18 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
       'sb-discord-2',
     );
     expect(host.textContent).toContain('Checking pods');
-    expect(host.textContent).toContain('Checking live state');
+    expect(host.textContent).not.toContain('Checking live state');
     expect(host.textContent).not.toContain('kubectl get pods');
-    const toggle = async (label: string) => {
-      function find(node: typeof host): typeof host | undefined {
-        if (
-          node.getAttribute?.('data-slot') === 'trace-collapsible-trigger' &&
-          node.textContent.includes(label)
-        )
-          return node;
-        for (const child of node.childNodes) {
-          const found = find(child);
-          if (found) return found;
-        }
+    const activity = (node: typeof host): typeof host | undefined => {
+      if (node.getAttribute?.('data-slot') === 'activity-trigger') return node;
+      for (const child of node.childNodes) {
+        const match = activity(child);
+        if (match) return match;
       }
-      const button = find(host);
-      if (!button) throw Error(label);
-      const prop = Object.keys(button).find((k) =>
-        k.startsWith('__reactProps$'),
-      )!;
-      const props = (
-        button as unknown as Record<string, { onClick: (e: Event) => void }>
-      )[prop]!;
-      await act(async () => props.onClick(new Event('click')));
     };
-    expect(host.textContent).not.toContain('1 running');
-    await toggle('Checking live state');
-    expect(host.textContent).toContain('1 running');
-    await toggle('Inspect live state');
-    expect(host.textContent).toContain('kubectl get pods');
+    expect(activity(host)?.getAttribute('aria-expanded')).toBe('false');
+    expect(activity(host)?.getAttribute('aria-description')).toBe('1 running');
+    expect(activity(host)?.textContent).toBe('Activity');
 
     const findByAria = (
       node: typeof host,
@@ -1624,7 +1602,7 @@ test('the empty subagent panel links managers to the current coordinator setting
   expect(panel()).not.toContain('/settings/mate/agents');
 });
 
-test('puts the reply above the summary and keeps verified recoveries distinct from open failures', () => {
+test('keeps verified recoveries distinct from open failures without an inline drawer', () => {
   const failed = {
     id: 'test',
     title: '$ bun test',
@@ -1674,7 +1652,10 @@ test('puts the reply above the summary and keeps verified recoveries distinct fr
     />,
   );
   expect(markup).toMatch(
-    /The playback tests passed\..*1 recovered.*1 failed.*Summary.*Failures.*All actions.*Checking the player\..*14 passed · 0 failed.*ElevenLabs · account get usage/s,
+    /data-slot="turn-header".*1 recovered.*1 failed.*Copy response.*The playback tests passed\./s,
+  );
+  expect(markup).not.toMatch(
+    /Passed on retry|Inky|message-toolbar|trace-collapsible|Checking the player/,
   );
   expect(markup).not.toContain('Process exited');
   expect(markup).not.toContain('$ bun test');
@@ -1698,4 +1679,129 @@ test('puts the reply above the summary and keeps verified recoveries distinct fr
       afterSteps: 1,
     },
   ]);
+});
+
+test('keeps the authored task, waveform and model together above the live reply', () => {
+  const view = {
+    ...emptyView(),
+    turn: {
+      text: 'Four probes passed.',
+      status: null,
+      steps: ['Model: provider/current', 'Testing failure cases'],
+      tools: [
+        {
+          id: 'a',
+          title: '$ cat >file',
+          state: 'in_progress' as const,
+          afterSteps: 2,
+        },
+      ],
+    },
+  };
+  const markup = renderToStaticMarkup(
+    <MessageList view={view} threadId="thread" emptyLabel="" />,
+  );
+  expect(markup).toMatch(
+    /data-slot="turn-header".*activity-trigger.*1 running.*Testing failure cases.*>current<.*Four probes passed\./s,
+  );
+  expect(markup).not.toMatch(
+    /Inky|Running cat|cat &gt;|Copy response|ink-wave|trace-collapsible/,
+  );
+});
+
+test('drills into exact retry evidence, returns to task labels and keeps subagent inspection', async () => {
+  const failed = {
+    id: 'a',
+    title: '$ bun test',
+    state: 'error',
+    failure: 'failed',
+    afterSteps: 1,
+    diagnostic: 'Process exited with code 1.',
+  } as const;
+  const { entries } = turnActivity(
+    [
+      failed,
+      {
+        id: 'b',
+        title: failed.title,
+        state: 'complete',
+        retryOf: ['a'],
+        afterSteps: 1,
+        durationMs: 1050,
+        tests: { passed: 14, failed: 0, skipped: 1 },
+      },
+      {
+        id: 'review',
+        title: 'subagent (reviewer)',
+        state: 'complete',
+        subagent: {
+          id: 'sub',
+          role: 'reviewer',
+          model: 'example',
+          status: 'done',
+          isolation: 'shared',
+        },
+      },
+    ],
+    ['Testing playback'],
+    '',
+  );
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as HTMLElement);
+  const inspected: string[] = [];
+  try {
+    await act(async () =>
+      root.render(
+        <ActivityDetails
+          report={activityReport(entries, false)}
+          onInspectSubagent={(id) => inspected.push(id)}
+        />,
+      ),
+    );
+    const click = async (label: string) => {
+      const find = (node: typeof host): typeof host | undefined => {
+        if (
+          node.tagName === 'BUTTON' &&
+          (node.textContent.includes(label) ||
+            node.getAttribute('aria-label') === label)
+        )
+          return node;
+        for (const child of node.childNodes) {
+          const found = find(child);
+          if (found) return found;
+        }
+      };
+      const button = find(host);
+      if (!button) throw Error(label);
+      const key = Object.keys(button).find((k) =>
+        k.startsWith('__reactProps$'),
+      )!;
+      const props = (
+        button as unknown as Record<string, { onClick: () => void }>
+      )[key]!;
+      await act(async () => props.onClick());
+    };
+    expect(host.textContent).toContain('Search all 3 actions');
+    expect(host.textContent).not.toContain('Process exited');
+    await click('Testing playback');
+    expect(host.textContent).toContain('Process exited with code 1.');
+    expect(host.textContent).toContain('Same check succeeded in action #2');
+    expect(host.textContent).toContain('14 passed');
+    expect(host.textContent).toContain('1 skipped');
+    expect(host.textContent).toContain('1.1s');
+    await click('Back');
+    await click('Search all 3 actions');
+    expect(host.textContent).toContain('All actions');
+    await click('$ bun test');
+    expect(host.textContent).toContain('Action 1 of 3');
+    await click('Back');
+    expect(host.textContent).toContain('All actions');
+    await click('subagent (reviewer)');
+    await click('Inspect');
+    expect(inspected).toEqual(['sub']);
+  } finally {
+    await act(async () => root.unmount());
+    dom.restore();
+  }
 });

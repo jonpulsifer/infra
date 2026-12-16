@@ -392,6 +392,10 @@ describe('each profile', () => {
     ]);
     for (const prompts of Object.values(all)) {
       expect(Object.keys(prompts).sort()).toEqual(['discord', 'slack', 'web']);
+      const label = 'Name the purpose, not the command.';
+      expect(prompts.web).toContain(label);
+      expect(prompts.slack).not.toContain(label);
+      expect(prompts.discord).not.toContain(label);
     }
     expect(all.operator?.web).toContain(
       'You are answering in a web chat thread.',
