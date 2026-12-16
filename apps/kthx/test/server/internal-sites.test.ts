@@ -559,6 +559,16 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     const readContent = (cookie: string) =>
       replica(ask(contentPath, { host: CONTROL, headers: { cookie } }));
 
+    const staleLink = await kthx().fetch(
+      internalAsk(path + '/handoff', ALICE, {
+        method: 'POST',
+        person: { id: 'alice', name: 'Alice' },
+        body: { restricted: true },
+      }),
+    );
+    const direct = (await staleLink.json()) as { url: string };
+    expect(direct).not.toHaveProperty('token');
+    expect(new URL(direct.url).pathname).toBe('/');
     const publicHandoff = await mintHandoff();
     const publicCookie = await redeem(publicHandoff);
     expect(

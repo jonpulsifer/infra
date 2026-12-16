@@ -148,6 +148,7 @@ func runEdge(logger *slog.Logger) {
 
 	handler := edge.NewHandler(edge.Config{
 		Zone:          zone,
+		ConsoleHosts:  strings.Split(os.Getenv("KTHX_CONSOLE_HOSTS"), ","),
 		SitesBucket:   bucket,
 		KthxUpstream:  kthxURL,
 		Store:         store,

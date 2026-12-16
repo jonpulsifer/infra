@@ -3,6 +3,8 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { SiteView } from '../../src/commands/views.ts';
+import { parseEvent } from '../../src/web/views/mate/lib/events.ts';
+import { siteLink } from '../../src/web/views/mate/lib/links-handoff.ts';
 import { ARTIFACT_IFRAME_SANDBOX } from '../../src/web/views/sites/preview.tsx';
 import { SiteDetail } from '../../src/web/views/sites/site.tsx';
 import { SITE_VIEW } from '../fixtures/scenarios.ts';
@@ -18,6 +20,29 @@ const words = (markup: string) =>
     .replace(/\s+/g, ' ');
 
 describe('the site workspace', () => {
+  test('restricted links preserve the current console and deep path without sharing a login', () => {
+    const url = 'https://acme.sites.example/notes?q=1#today';
+    for (const origin of [
+      'https://tail.test',
+      'https://folly.test',
+      'https://control.test',
+    ]) {
+      for (const visibility of ['household', 'private']) {
+        expect(siteLink('acme', visibility, url, origin)).toBe(
+          origin + '/#/open-site/acme?next=%2Fnotes%3Fq%3D1%23today',
+        );
+        expect(
+          parseEvent(
+            'artifact',
+            JSON.stringify({ site: 'acme', visibility, url }),
+          ),
+        ).toMatchObject({ artifact: { visibility } });
+      }
+      for (const visibility of ['unlisted', 'public'])
+        expect(siteLink('acme', visibility, url, origin)).toBe(url);
+    }
+  });
+
   test('the top flow shows the published bundle and its actual ingress URL, without a build', () => {
     const markup = render();
     const flow = markup.slice(

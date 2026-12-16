@@ -3,6 +3,7 @@ package edge
 import (
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
 	"mime"
 	"net"
@@ -40,6 +41,7 @@ func stripEdgeHeaders(header http.Header) {
 
 type Config struct {
 	Zone          string
+	ConsoleHosts  []string
 	SitesBucket   string
 	KthxUpstream  *url.URL
 	Store         gcs.ObjectStore
@@ -54,6 +56,7 @@ type siteMarker struct {
 	exists     bool
 	generation string
 	visibility string
+	epoch      string
 }
 
 type Handler struct {
@@ -163,18 +166,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if marker.visibility == "household" || marker.visibility == "private" {
-		hasBearer := strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Authorization"))), "bearer kthx_st_")
 		person, authed := VerifyHouseholdCookie(r, site, h.cfg.MeKey, h.cfg.MePreviousKey, h.cfg.Now())
-		if !authed && !(marker.visibility == "private" && hasBearer) {
-			if marker.visibility == "private" {
-				writePrivateDenied(w)
-			} else {
-				writeHouseholdDenied(w)
-			}
-			return
-		}
-		if marker.visibility == "private" && authed && person.Login == "" && !hasBearer {
-			writePrivateDenied(w)
+		stale := marker.epoch != "" && marker.epoch != person.Epoch
+		if !authed || stale || (marker.visibility == "private" && person.Login == "") {
+			h.writeSignIn(w, r, site, marker.visibility)
 			return
 		}
 		clean := cleanSitePath(reqPath)
@@ -231,6 +226,7 @@ func (h *Handler) lookupMarker(r *http.Request, site string) (siteMarker, error)
 		exists:     true,
 		generation: meta.Generation,
 		visibility: parseVisibility(meta.Metadata[visibilityKey]),
+		epoch:      meta.Metadata["kthx-access-epoch"],
 	}, nil
 }
 
@@ -401,18 +397,27 @@ func writeBuiltin404(w http.ResponseWriter, zone, cacheControl string) {
 	_, _ = fmt.Fprintf(w, "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>404 | kthx</title><body style='font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 1rem'><h1>404</h1><p>Nothing is published at this address.</p><p><a href='https://%s'>%s</a></p>", zone, zone)
 }
 
-func writeHouseholdDenied(w http.ResponseWriter) {
+func (h *Handler) writeSignIn(w http.ResponseWriter, r *http.Request, site, visibility string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(http.StatusUnauthorized)
-	_, _ = w.Write([]byte("<!doctype html><meta charset=utf-8><title>Household site | kthx</title><body style=\"margin:0;min-height:100vh;display:grid;place-items:center;background:#150b22;color:#f7f0fc;font:16px/1.5 system-ui,sans-serif\"><main style=\"text-align:center;padding:2rem\"><h1>Household site</h1><p>Open this site from the kthx console.</p></main></body>"))
-}
-
-func writePrivateDenied(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(http.StatusUnauthorized)
-	_, _ = w.Write([]byte("<!doctype html><meta charset=utf-8><title>Private site | kthx</title><body style=\"margin:0;min-height:100vh;display:grid;place-items:center;background:#150b22;color:#f7f0fc;font:16px/1.5 system-ui,sans-serif\"><main style=\"text-align:center;padding:2rem\"><h1>Private site</h1><p>Open this site from the kthx console with an active grant.</p></main></body>"))
+	title, prompt := "Internal site", "Open this site from a signed-in kthx console."
+	if visibility == "private" {
+		title, prompt = "Private site", "Sign in as the site owner or a platform admin."
+	}
+	_, _ = fmt.Fprintf(w, `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>%s | kthx</title><body style="background:#150b22;color:#f7f0fc;font:16px/1.5 system-ui,sans-serif;text-align:center;margin:20vh auto;padding:1rem"><h1>%s</h1><p>%s</p>`, title, title, prompt)
+	next := r.URL.RequestURI()
+	if r.URL.Query().Has("_preview") {
+		next = "/"
+	}
+	for _, raw := range h.cfg.ConsoleHosts {
+		host := strings.TrimSpace(raw)
+		if host == "" {
+			continue
+		}
+		link := "https://" + host + "/#/open-site/" + site + "?next=" + url.QueryEscape(next)
+		_, _ = fmt.Fprintf(w, `<p><a style="color:#ffa5dc" href="%s" target="_blank" rel="noopener noreferrer">Open via %s</a></p>`, html.EscapeString(link), html.EscapeString(host))
+	}
 }

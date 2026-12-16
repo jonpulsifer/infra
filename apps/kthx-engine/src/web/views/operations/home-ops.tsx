@@ -6,7 +6,7 @@ import { Button } from '../../ui/button.tsx';
 import { isAutomationThread } from '../mate/lib/admin.ts';
 import { api } from '../mate/lib/api.ts';
 import { askMateHref } from '../mate/lib/links.ts';
-import { openSiteWithHandoff } from '../mate/lib/links-handoff.ts';
+import { openSiteWithHandoff, siteLink } from '../mate/lib/links-handoff.ts';
 import { ago } from '../mate/lib/time.ts';
 import type { Artifact, Thread } from '../mate/lib/types.ts';
 import {
@@ -25,7 +25,8 @@ function PinnedWidgetCard({
   readonly onNavigate: (path: string) => void;
   readonly onUnpin: (artifact: Artifact) => void;
 }) {
-  const household = artifact.visibility === 'household';
+  const restricted =
+    artifact.visibility === 'household' || artifact.visibility === 'private';
   const [handoff, setHandoff] = useState<string>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -42,13 +43,13 @@ function PinnedWidgetCard({
       })
       .catch(() => {
         if (cancelled) return;
-        if (household) setError('Could not open this household widget.');
+        if (restricted) setError('Could not open this restricted widget.');
         else setHandoff(artifact.url);
       });
     return () => {
       cancelled = true;
     };
-  }, [artifact.site, artifact.url, household, retry]);
+  }, [artifact.site, artifact.url, restricted, retry]);
 
   useEffect(() => {
     function renew(event: MessageEvent) {
@@ -111,7 +112,7 @@ function PinnedWidgetCard({
             Open in Crew
           </Button>
           <a
-            href={artifact.url}
+            href={siteLink(artifact.site, artifact.visibility, artifact.url)}
             onClick={(event) => {
               openSiteWithHandoff(event, artifact.site, artifact.url);
             }}

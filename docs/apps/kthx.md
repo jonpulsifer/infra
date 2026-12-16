@@ -17,7 +17,7 @@ kthx is the lab's hosting product. The owner and agents use it to put apps on th
 
 | Surface | Address | Who can reach it |
 | --- | --- | --- |
-| Quick sites | `https://<name>.kthx.dev` | Public and unlisted sites accept internet visitors. Household sites require a household session. |
+| Quick sites | `https://<name>.kthx.dev` | Public and unlisted sites accept internet visitors. Internal sites need console sign-in. Private sites admit the signed-in owner and platform admins. |
 | Public site showcase, read-only directory, SDK, agent reference and CLI | `https://kthx.dev` | Anyone |
 | Console | `https://kthx.lolwtf.ca` | Fallback for the owner on the lab or offsite LAN. This address needs a passkey. |
 | Household console, Crew and quick sites | [`https://kthx.<tailnet>`](../hosts/index.md#reach-a-host) and `https://kthx-folly.<tailnet>` | Members of the household registry |

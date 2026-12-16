@@ -108,7 +108,10 @@ export async function writeMarker(
       [OWNER_KEY]: owner.trim().toLowerCase(),
       [DEPLOYED_KEY]: deployed.toISOString(),
       [ACCESS_EPOCH_KEY]:
-        previous !== null && previous.visibility === visibility
+        previous !== null &&
+        previous.visibility === visibility &&
+        (visibility !== 'private' ||
+          previous.owner === owner.trim().toLowerCase())
           ? previous.accessEpoch
           : crypto.randomUUID(),
       ...(visibility !== 'public' ? { [VISIBILITY_KEY]: visibility } : {}),

@@ -59,6 +59,7 @@ import {
   turnActivity,
 } from './lib/activity.ts';
 import type { LiveTurn, ThreadView } from './lib/events.ts';
+import { siteLink } from './lib/links-handoff.ts';
 import { messageReferences } from './lib/references.ts';
 import type { Artifact, Message, Outcome } from './lib/types.ts';
 import {
@@ -154,7 +155,9 @@ function ReferenceChips({
                           : 'idle'
                     }
                   >
-                    {bound.visibility}
+                    {bound.visibility === 'household'
+                      ? 'Internal'
+                      : bound.visibility}
                   </Badge>
                 )}
               </ItemTitle>
@@ -176,7 +179,11 @@ function ReferenceChips({
               )}
               <Button asChild size="icon-xs" variant="outline">
                 <a
-                  href={bound?.url ?? ref.href}
+                  href={
+                    bound
+                      ? siteLink(bound.site, bound.visibility, ref.href)
+                      : ref.href
+                  }
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={`Open ${bound?.title || ref.label}`}

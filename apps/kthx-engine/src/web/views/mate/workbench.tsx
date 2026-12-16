@@ -32,7 +32,7 @@ import {
 import { SitePreview } from '../sites/preview.tsx';
 import { SiteGrants } from '../sites/site-grants.tsx';
 import { api } from './lib/api.ts';
-import { openSiteWithHandoff } from './lib/links-handoff.ts';
+import { openSiteWithHandoff, siteLink } from './lib/links-handoff.ts';
 import type { Artifact, ArtifactVisibility, Me } from './lib/types.ts';
 
 export {
@@ -72,13 +72,13 @@ const VISIBILITY_META: Record<
   }
 > = {
   private: {
-    label: 'Private (ACL only)',
-    reachability: 'Private (ACL)',
+    label: 'Private (owner and platform admins)',
+    reachability: 'Owner and platform admins',
     tone: 'idle',
   },
   household: {
-    label: 'Household',
-    reachability: 'Household only',
+    label: 'Internal',
+    reachability: 'Internal · signed-in console',
     tone: 'idle',
   },
   unlisted: {
@@ -307,7 +307,7 @@ export function ArtifactWorkbench({
               </Button>
               <Button asChild size="icon-sm" variant="ghost">
                 <a
-                  href={active.url}
+                  href={siteLink(active.site, active.visibility, active.url)}
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Open preview in a new tab"
@@ -421,8 +421,11 @@ export function ArtifactWorkbench({
                 disabled={saving}
                 value={active.visibility}
                 options={[
-                  { value: 'private', label: 'Private (ACL only)' },
-                  { value: 'household', label: 'Household' },
+                  { value: 'private', label: VISIBILITY_META.private.label },
+                  {
+                    value: 'household',
+                    label: VISIBILITY_META.household.label,
+                  },
                   { value: 'unlisted', label: 'Public link (Unlisted)' },
                   { value: 'public', label: 'Public (Listed on kthx.dev)' },
                 ]}
@@ -485,7 +488,10 @@ export function ArtifactWorkbench({
             </div>
 
             <div className="flex items-center gap-1.5">
-              <CopyButton value={active.url} label="site link" />
+              <CopyButton
+                value={siteLink(active.site, active.visibility, active.url)}
+                label="site link"
+              />
 
               {!confirmDelete ? (
                 <Button

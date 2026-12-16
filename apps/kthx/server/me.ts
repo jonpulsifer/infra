@@ -185,7 +185,7 @@ export function householdCookie(
     }),
   ).toString('base64url');
   const sig = signPayload(key, 'hh', payload);
-  return `${HOUSEHOLD_COOKIE}=${payload}.${sig}; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=${HOUSEHOLD_LIFETIME_S}`;
+  return `${HOUSEHOLD_COOKIE}=${payload}.${sig}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${HOUSEHOLD_LIFETIME_S}`;
 }
 
 export function householdPersonOf(

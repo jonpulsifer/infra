@@ -38,6 +38,7 @@ import {
 } from './site-tokens.ts';
 import {
   type Ctx,
+  canBrowsePrivateSite,
   deleteSite,
   ensureSite,
   nameStanding,
@@ -403,7 +404,13 @@ export async function internalSitesApi(
     const scope = new URL(request.url).searchParams.get('scope');
     if (scope === 'all') return everySite(request, ctx, login);
     if (scope !== null) return refuse('INVALID_QUERY', ctx.id);
-    return siteDirectory(request, ctx, login);
+    return siteDirectory(request, ctx, {
+      subject: login,
+      isGlobalAdmin:
+        principalKind(request) === 'human' &&
+        ctx.config.adminLogins.includes(login),
+      tokenLimit: null,
+    });
   }
   if (segments.length === 4 && request.method === 'POST') {
     return createSite(request, ctx, login);
@@ -551,7 +558,14 @@ async function createSite(
     if (chosenName === null) return refuse('BUSY', ctx.id);
   }
 
-  let marker = await ctx.sites.claim(chosenName, login, visibility);
+  const creator = normalizeSubject(
+    request.headers.get('x-kthx-created-by') ?? '',
+  );
+  const owner =
+    visibility === 'private' && principalKind(request) === 'agent' && creator
+      ? creator
+      : login;
+  let marker = await ctx.sites.claim(chosenName, owner, visibility);
   if (marker === null) return refuse('TAKEN', ctx.id);
 
   if (files.length > 0) {
@@ -560,7 +574,7 @@ async function createSite(
       marker = await writeMarker(
         ctx.sites.bucket,
         chosenName,
-        login,
+        owner,
         marker,
         new Date(),
         visibility,
@@ -577,7 +591,7 @@ async function createSite(
     {
       name: chosenName,
       url: siteUrl(ctx.config.zone, chosenName, ctx.port),
-      owner: login,
+      owner,
       visibility: marker.visibility,
       generation: marker.generation,
     },
@@ -1228,12 +1242,13 @@ async function createHandoff(
     request.headers.get('x-kthx-person-login')?.trim() || login;
   const personLogin = normalizeSubject(rawPersonLogin) ?? undefined;
 
-  if (marker.visibility === 'private') {
-    const checkSubject = personLogin ?? login;
-    const role = await internalSiteRole(request, ctx, marker, checkSubject);
-    if (!roleSatisfies(role, 'viewer')) {
-      return refuse('FORBIDDEN', ctx.id);
-    }
+  if (
+    principalKind(request) !== 'human' ||
+    personLogin !== login ||
+    (marker.visibility === 'private' &&
+      !canBrowsePrivateSite(ctx, marker, personLogin))
+  ) {
+    return refuse('FORBIDDEN', ctx.id);
   }
 
   const next =
@@ -1243,12 +1258,15 @@ async function createHandoff(
       ? read.json.next
       : '/';
 
+  const base = siteUrl(ctx.config.zone, name, ctx.port);
+  if (read.json.restricted === true && !isPrivateStorage(marker.visibility)) {
+    return ok({ url: base }, ctx.id);
+  }
   const token = mintHandoffToken(ctx.config.meKey, name, marker.accessEpoch, {
     id: personId,
     name: personName,
     ...(personLogin ? { login: personLogin } : {}),
   });
-  const base = siteUrl(ctx.config.zone, name, ctx.port);
   const url = `${base}/api/auth/handoff?token=${encodeURIComponent(token)}&next=${encodeURIComponent(next)}`;
   return ok({ token, url }, ctx.id);
 }
@@ -1293,7 +1311,6 @@ export async function servePrivateSite(
     );
   }
 
-  const proxyAllowed = await verifyInternalCaller(request, ctx);
   const person = householdPersonOf(
     request,
     name,
@@ -1302,51 +1319,17 @@ export async function servePrivateSite(
     ctx.config.mePreviousKey,
   );
   if (marker.visibility === 'household') {
-    if (!proxyAllowed && person === null) {
+    if (person === null && !(await verifyInternalCaller(request, ctx))) {
       return privateAccessDeniedPage(
-        'Household site',
+        'Internal site',
         'Open this site from the kthx console.',
       );
     }
-  } else {
-    let allowed = false;
-    const bearer = ctx.caller.bearer;
-    if (isSiteToken(bearer)) {
-      const resolved = await resolveSiteToken(ctx.sql, bearer as string);
-      if (resolved !== null) {
-        const role = await effectiveSiteRole(
-          ctx.sql,
-          marker,
-          resolved.subject,
-          {
-            isGlobalAdmin: false,
-            tokenLimit: resolved.limit,
-          },
-        );
-        allowed = roleSatisfies(role, 'viewer');
-      }
-    } else if (proxyAllowed) {
-      const subject =
-        actingOwner(request) ??
-        request.headers.get('x-kthx-person-login')?.trim().toLowerCase() ??
-        person?.login ??
-        null;
-      if (subject !== null) {
-        const role = await internalSiteRole(request, ctx, marker, subject);
-        allowed = roleSatisfies(role, 'viewer');
-      }
-    } else if (person?.login) {
-      const role = await effectiveSiteRole(ctx.sql, marker, person.login, {
-        isGlobalAdmin: ctx.config.adminLogins.includes(person.login),
-      });
-      allowed = roleSatisfies(role, 'viewer');
-    }
-    if (!allowed) {
-      return privateAccessDeniedPage(
-        'Private site',
-        'You do not have access to view this site.',
-      );
-    }
+  } else if (!canBrowsePrivateSite(ctx, marker, person?.login)) {
+    return privateAccessDeniedPage(
+      'Private site',
+      'Sign in as the site owner or a platform admin.',
+    );
   }
 
   const rawSubpath = segments.slice(4).join('/').replace(/\/+$/, '');

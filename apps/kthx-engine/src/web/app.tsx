@@ -37,6 +37,7 @@ import { DatastoresScreen } from './views/operations/datastores.tsx';
 import { DeploysScreen } from './views/operations/deploys.tsx';
 import { OverviewScreen } from './views/operations/overview.tsx';
 import { SettingsScreen } from './views/settings/layout.tsx';
+import { OpenSite } from './views/sites/open.tsx';
 import { SiteScreen } from './views/sites/site.tsx';
 import { ArtifactsScreen } from './views/supply-chain/artifacts.tsx';
 import { BuildsScreen } from './views/supply-chain/builds.tsx';
@@ -69,6 +70,9 @@ export function App() {
   const [version, setVersion] = useState<string | null>(null);
   const [ownerSignInUrl, setOwnerSignInUrl] = useState<string>();
 
+  const openSite = /^\/open-site\/([a-z0-9-]{1,63})(?:\?(.*))?$/.exec(
+    route.path,
+  );
   const screenPath = landingPath(
     route.path,
     gate.state === 'signed-in' ? gate.principal : null,
@@ -152,11 +156,21 @@ export function App() {
         claimed={gate.claimed}
         gatewayUnlinked={gate.gatewayUnlinked}
         ownerSignInUrl={ownerSignInUrl}
-        localPasskey={route.path === ELEVENLABS_SIGN_IN}
+        localPasskey={route.path === ELEVENLABS_SIGN_IN || !!openSite}
         onSignedIn={(principal) => {
           resetSessionsStore();
           setGate({ state: 'signed-in', principal });
         }}
+      />
+    );
+  }
+
+  if (openSite?.[1]) {
+    return (
+      <OpenSite
+        key={route.path}
+        site={openSite[1]}
+        next={new URLSearchParams(openSite[2]).get('next') ?? '/'}
       />
     );
   }

@@ -16,6 +16,7 @@ type HouseholdPerson struct {
 	ID    string
 	Name  string
 	Login string
+	Epoch string
 }
 
 type handoffClaims struct {
@@ -23,6 +24,7 @@ type handoffClaims struct {
 	ID    string `json:"id"`
 	Name  string `json:"n"`
 	Login string `json:"l,omitempty"`
+	Epoch string `json:"a"`
 	Exp   int64  `json:"e"`
 }
 
@@ -63,6 +65,7 @@ func verifyHouseholdValue(raw, site, meKey, mePrevKey string, nowUnix int64) (Ho
 		return HouseholdPerson{}, false
 	}
 	return HouseholdPerson{
+		Epoch: claims.Epoch,
 		ID:    claims.ID,
 		Name:  claims.Name,
 		Login: strings.ToLower(strings.TrimSpace(claims.Login)),

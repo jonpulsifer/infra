@@ -146,6 +146,7 @@ describe('site grants, principal isolation, private sites, and cli tokens', () =
       }),
     );
     expect(created.status).toBe(201);
+    expect(await created.json()).toMatchObject({ owner: ALICE });
 
     const grantsResp = await kthx().fetch(
       internalAsk('/api/internal/sites/agent-site/grants', ALICE),
@@ -279,7 +280,7 @@ describe('site grants, principal isolation, private sites, and cli tokens', () =
     expect(cannotRemoveOwner.status).toBe(403);
   });
 
-  test('enforces ACL on private visibility for edge handoff cookies and direct reads', async () => {
+  test('only the current signed-in owner and platform admins can browse a private site', async () => {
     await kthx().fetch(
       internalAsk('/api/internal/sites', ALICE, {
         method: 'POST',
@@ -311,78 +312,126 @@ describe('site grants, principal isolation, private sites, and cli tokens', () =
       }),
     );
 
-    const okHandoff = await kthx().fetch(
-      internalAsk('/api/internal/sites/secret-site/handoff', BOB, {
-        method: 'POST',
-        person: { id: 'bob-id', name: 'Bob', login: BOB },
-        body: { next: '/' },
-      }),
-    );
-    expect(okHandoff.status).toBe(200);
-    const { url } = (await okHandoff.json()) as { url: string };
-    const redeemPath = `${new URL(url).pathname}${new URL(url).search}`;
-    const redeem = await kthx().fetch(
-      ask(redeemPath, { host: `secret-site.${ZONE}` }),
-    );
-    expect(redeem.status).toBe(302);
-    const cookieHeader = redeem.headers.get('set-cookie') ?? '';
-    expect(cookieHeader).toContain(`${HOUSEHOLD_COOKIE}=`);
-    const cookiePair = cookieHeader.split(';')[0] ?? '';
-
-    const allowedEdge = await kthx().fetch(
-      ask('/_internal/private-site/secret-site/', {
-        host: CONTROL,
-        headers: {
-          'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}`,
-          'x-kthx-person-login': BOB,
-          cookie: cookiePair,
-        },
-      }),
-    );
-    expect(allowedEdge.status).toBe(200);
-    expect(await allowedEdge.text()).toBe('<h1>secret</h1>');
-
-    const deniedProxyWithoutSubject = await kthx().fetch(
-      ask('/_internal/private-site/secret-site/', {
-        host: CONTROL,
-        headers: {
-          'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}`,
-        },
-      }),
-    );
-    expect(deniedProxyWithoutSubject.status).toBe(401);
-
-    await kthx().fetch(
+    const handoff = (login: string, kind: 'human' | 'agent' = 'human') =>
+      kthx().fetch(
+        internalAsk('/api/internal/sites/secret-site/handoff', login, {
+          method: 'POST',
+          kind,
+          person: { id: 'id', name: 'Person', login },
+          body: { next: '/' },
+        }),
+      );
+    expect((await handoff(BOB)).status).toBe(403);
+    const removeAdminGrant = await kthx().fetch(
       internalAsk(
-        `/api/internal/sites/secret-site/grants/${encodeURIComponent(BOB)}`,
+        `/api/internal/sites/secret-site/grants/${encodeURIComponent(ADMIN)}`,
         ALICE,
         { method: 'DELETE' },
       ),
     );
-
-    const revokedEdge = await kthx().fetch(
-      ask('/_internal/private-site/secret-site/', {
-        host: CONTROL,
-        headers: {
-          'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}`,
-          'x-kthx-person-login': BOB,
-          cookie: cookiePair,
-        },
+    expect(removeAdminGrant.status).toBe(200);
+    const directory = await kthx().fetch(
+      internalAsk('/api/internal/sites?owner=accessible', ADMIN),
+    );
+    expect(
+      ((await directory.json()) as { items: unknown[] }).items,
+    ).toContainEqual(
+      expect.objectContaining({ name: 'secret-site', role: 'admin' }),
+    );
+    const agentDirectory = await kthx().fetch(
+      internalAsk('/api/internal/sites?owner=accessible', ADMIN, {
+        kind: 'agent',
+        role: 'admin',
       }),
     );
-    expect(revokedEdge.status).toBe(401);
-
-    const cookieOnly = await kthx().fetch(
-      ask('/api', {
-        host: `secret-site.${ZONE}`,
-        headers: { cookie: cookiePair },
+    expect(
+      ((await agentDirectory.json()) as { items: unknown[] }).items,
+    ).not.toContainEqual(expect.objectContaining({ name: 'secret-site' }));
+    expect((await handoff(ADMIN, 'agent')).status).toBe(403);
+    const grant = await kthx().fetch(
+      internalAsk('/api/internal/sites/secret-site/grants', ALICE, {
+        method: 'PUT',
+        body: { subject: BOB, role: 'admin' },
       }),
     );
-    expect(cookieOnly.status).toBe(401);
-    const revokedHandoff = await kthx().fetch(
-      ask(redeemPath, { host: `secret-site.${ZONE}` }),
+    expect(grant.status).toBe(200);
+    expect((await handoff(BOB)).status).toBe(403);
+    expect((await handoff(ALICE, 'agent')).status).toBe(403);
+    const okHandoff = await handoff(ALICE);
+    expect(okHandoff.status).toBe(200);
+    const { url } = (await okHandoff.json()) as { url: string };
+    const redeemPath = new URL(url).pathname + new URL(url).search;
+    const site = (path: string, cookie = '') =>
+      kthx().fetch(
+        ask(path, {
+          host: 'secret-site.' + ZONE,
+          headers: { cookie },
+        }),
+      );
+    const redeem = await site(redeemPath);
+    expect(redeem.status).toBe(302);
+    const cookieHeader = redeem.headers.get('set-cookie') ?? '';
+    expect(cookieHeader).toContain(HOUSEHOLD_COOKIE + '=');
+    expect(cookieHeader).toContain('Partitioned');
+    const cookie = cookieHeader.split(';')[0] ?? '';
+    const page = (headers: Record<string, string>) =>
+      kthx().fetch(
+        ask('/_internal/private-site/secret-site/', {
+          host: CONTROL,
+          headers,
+        }),
+      );
+    const admin = await handoff(ADMIN);
+    expect(admin.status).toBe(200);
+    const adminUrl = new URL(((await admin.json()) as { url: string }).url);
+    const adminRedeem = await site(adminUrl.pathname + adminUrl.search);
+    expect(adminRedeem.status).toBe(302);
+    const adminCookie = adminRedeem.headers.get('set-cookie')!.split(';')[0]!;
+    expect((await page({ cookie: adminCookie })).status).toBe(200);
+    expect((await site('/api/db', adminCookie)).status).toBe(200);
+    const allowed = await page({ cookie });
+    expect(allowed.status).toBe(200);
+    expect(await allowed.text()).toBe('<h1>secret</h1>');
+    expect((await site('/api', cookie)).status).toBe(200);
+    expect(
+      (await page({ 'x-kthx-proxy-auth': 'Bearer ' + PROXY_TOKEN })).status,
+    ).toBe(401);
+    expect(
+      (
+        await page({
+          'x-kthx-proxy-auth': 'Bearer ' + PROXY_TOKEN,
+          'x-kthx-person-login': ALICE,
+        })
+      ).status,
+    ).toBe(401);
+    await kthx().fetch(
+      internalAsk(
+        '/api/internal/sites/secret-site/grants/' + encodeURIComponent(BOB),
+        ALICE,
+        { method: 'DELETE' },
+      ),
     );
-    expect(revokedHandoff.status).toBe(403);
+    expect((await handoff(BOB)).status).toBe(403);
+    const move = await kthx().fetch(
+      internalAsk('/api/internal/sites/secret-site', ADMIN, {
+        method: 'PATCH',
+        body: { owner: BOB },
+      }),
+    );
+    expect(move.status).toBe(200);
+    expect((await handoff(BOB)).status).toBe(200);
+    expect((await handoff(ALICE)).status).toBe(403);
+    expect((await page({ cookie })).status).toBe(401);
+    for (const path of [
+      '/api',
+      '/api/me',
+      '/api/db',
+      '/api/ws',
+      '/files/item',
+      redeemPath,
+    ]) {
+      expect((await site(path, cookie)).status).toBe(401);
+    }
   });
 
   test('mints, enforces, and revokes scoped kthx_st_ tokens on /api/cli/sites', async () => {

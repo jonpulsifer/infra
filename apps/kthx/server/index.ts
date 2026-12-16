@@ -18,7 +18,7 @@ import { dbApi } from './documents.ts';
 import { EngineKeys, engineApi } from './engine.ts';
 import { type Config, readConfig } from './env.ts';
 import { filesApi, serveFile } from './files.ts';
-import { effectiveSiteRole, roleSatisfies } from './grants.ts';
+import { roleSatisfies } from './grants.ts';
 import {
   hostOf,
   logCause,
@@ -51,6 +51,7 @@ import { Pg } from './pg.ts';
 import { type SocketData, socketsFull, websocket } from './realtime.ts';
 import {
   type Ctx,
+  canBrowsePrivateSite,
   ensureSite,
   nameStatus,
   siteRoleOf,
@@ -288,17 +289,6 @@ async function site(
   return siteApi(request, ctx, name, path, marker);
 }
 
-function householdSiteRole(
-  ctx: Ctx,
-  marker: Marker,
-  login: string | undefined,
-) {
-  return effectiveSiteRole(ctx.sql, marker, login ?? null, {
-    isGlobalAdmin:
-      login !== undefined && ctx.config.adminLogins.includes(login),
-  });
-}
-
 async function siteApi(
   request: Request,
   ctx: Ctx,
@@ -329,10 +319,7 @@ async function siteApi(
     if (person === null) return refuse('UNAUTHENTICATED', ctx.id);
     if (
       marker.visibility === 'private' &&
-      !roleSatisfies(
-        await householdSiteRole(ctx, marker, person.login),
-        'viewer',
-      )
+      !canBrowsePrivateSite(ctx, marker, person.login)
     ) {
       return refuse('FORBIDDEN', ctx.id);
     }
@@ -340,13 +327,14 @@ async function siteApi(
     const next =
       rawNext.startsWith('/') &&
       !rawNext.startsWith('//') &&
-      !rawNext.includes('\\')
+      !/[\\\p{Cc}]/u.test(rawNext)
         ? rawNext
         : '/';
     return new Response(null, {
       status: 302,
       headers: {
         location: next,
+        'referrer-policy': 'no-referrer',
         'set-cookie': householdCookie(
           ctx.config.meKey,
           name,
@@ -370,14 +358,9 @@ async function siteApi(
     ctx.config.mePreviousKey,
   );
   const canReadPrivate =
-    roleSatisfies(role, 'viewer') ||
-    (marker.visibility === 'household'
-      ? householdPerson !== null
-      : marker.visibility === 'private' &&
-        roleSatisfies(
-          await householdSiteRole(ctx, marker, householdPerson?.login),
-          'viewer',
-        ));
+    marker.visibility === 'private'
+      ? canBrowsePrivateSite(ctx, marker, householdPerson?.login)
+      : householdPerson !== null || roleSatisfies(role, 'viewer');
 
   if (path === '/files' || path.startsWith('/files/')) {
     if (isPrivateStorage(marker.visibility) && !canReadPrivate) {
@@ -394,7 +377,7 @@ async function siteApi(
 
   if (
     isPrivateStorage(marker.visibility) &&
-    path !== '/api/me' &&
+    (marker.visibility === 'private' || path !== '/api/me') &&
     !canReadPrivate
   ) {
     return refuse('UNAUTHENTICATED', ctx.id);
