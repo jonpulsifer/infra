@@ -291,6 +291,7 @@ function AgentEditor({
   readonly onDelete: (next: AgentCatalogue) => void;
 }) {
   const [id, setId] = useState(agent?.id ?? '');
+  const [preview, setPreview] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const agentId = useId();
   const [draft, setDraft] = useState(agent?.definition ?? NEW);
@@ -334,6 +335,10 @@ function AgentEditor({
     setDraft((current) => ({ ...current, ...patch }));
     setError('');
   }
+  const persona =
+    draft.persona?.trim() === defaultPersona
+      ? undefined
+      : draft.persona?.trim() || undefined;
   async function save() {
     if (!agent && catalogue.agents.some((other) => other.id === id)) {
       setError('An agent with that ID already exists.');
@@ -357,10 +362,7 @@ function AgentEditor({
       }
       const next = await api.saveAgent(id, {
         ...draft,
-        persona:
-          draft.persona?.trim() === defaultPersona
-            ? undefined
-            : draft.persona?.trim() || undefined,
+        persona,
         specialists: draft.specialists ? specialists : undefined,
       });
       setDraft(
@@ -566,6 +568,21 @@ function AgentEditor({
                   value={draft.prompt}
                   onChange={(prompt) => change({ prompt })}
                 />
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!id || busy}
+                  onClick={() => setPreview(true)}
+                >
+                  Preview effective system prompt
+                </Button>
+                {preview && (
+                  <PromptPreview
+                    id={id}
+                    draft={{ ...draft, persona }}
+                    close={() => setPreview(false)}
+                  />
+                )}
                 {catalogue.models && (
                   <label className="block space-y-1 text-sm font-medium">
                     <span>Default model</span>
@@ -1346,5 +1363,102 @@ function SubagentOptions({
         </div>
       </div>
     </Options>
+  );
+}
+
+function PromptPreview({
+  id,
+  draft,
+  close,
+}: {
+  id: string;
+  draft: AgentDefinition;
+  close: () => void;
+}) {
+  const [channel, setChannel] = useState('web');
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>Effective system prompt</DialogTitle>
+          <DialogDescription>
+            Current draft for {id}, with you as requester. Includes unsaved
+            edits, before provider-specific additions. Nothing is saved or run.
+          </DialogDescription>
+        </DialogHeader>
+        <label className="grid gap-1 text-sm">
+          Channel
+          <select
+            className={inputClass}
+            value={channel}
+            onChange={(event) => setChannel(event.target.value)}
+          >
+            <option value="web">Web chat</option>
+            <option value="discord">Discord</option>
+            <option value="slack">Slack</option>
+          </select>
+        </label>
+        <PromptSections key={channel} id={id} draft={draft} channel={channel} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+function PromptSections({
+  id,
+  draft,
+  channel,
+}: {
+  id: string;
+  draft: AgentDefinition;
+  channel: string;
+}) {
+  const [sections, setSections] = useState<Awaited<
+    ReturnType<typeof api.previewAgent>
+  > | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    void api.previewAgent(id, draft, channel).then(
+      (value) => {
+        if (active) setSections(value);
+      },
+      (err: Error) => {
+        if (active) setError(err.message);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [id, draft, channel]);
+  if (error) return <p role="alert">{error}</p>;
+  if (!sections) return <p role="status">Loading prompt…</p>;
+  return (
+    <div className="min-w-0 divide-y text-sm">
+      <div className="flex items-center justify-between pb-2">
+        {sections.length} sections
+        <CopyButton
+          label="system prompt"
+          value={sections.map((section) => section.text).join('\n\n')}
+        />
+      </div>
+      {sections.map(({ title, source, text }) => (
+        <details key={title} className="py-2">
+          <summary className="cursor-pointer font-medium">
+            <span className="float-right text-xs text-muted-foreground">
+              {source}
+            </span>
+            {title}
+          </summary>
+          <pre className="mt-2 whitespace-pre-wrap rounded-md bg-muted p-3 text-xs leading-relaxed [overflow-wrap:anywhere]">
+            {text}
+          </pre>
+        </details>
+      ))}
+    </div>
   );
 }

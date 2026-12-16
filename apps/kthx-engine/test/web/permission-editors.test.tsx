@@ -441,6 +441,16 @@ test('create an agent from a prompt starter and schedule it without reselecting 
           person: { admin: true, id: 'me' },
           canManageAgents: true,
         });
+      if (path.endsWith('/agents/reviewer/preview')) {
+        const { channel, definition } = JSON.parse(String(init?.body));
+        return Response.json([
+          {
+            title: 'Persona',
+            source: 'Configured',
+            text: channel + ': ' + definition.persona,
+          },
+        ]);
+      }
       if (path.endsWith('/agents/reviewer')) {
         const definition = JSON.parse(String(init?.body));
         writes.push(definition);
@@ -499,6 +509,14 @@ test('create an agent from a prompt starter and schedule it without reselecting 
       persona().onChange({ target: { value: 'Careful reviewer.' } }),
     );
     await click('Reviewer');
+    await click('Preview effective system prompt');
+    expect(dom.document.body.textContent).toContain('web: Careful reviewer.');
+    expect(dom.document.body.textContent).toContain('Configured');
+    expect(writes).toHaveLength(0);
+    const close = nodes(dom.document.body).find(
+      (n) => n.getAttribute('aria-label') === 'Close',
+    )!;
+    await act(async () => props(close).onClick({ defaultPrevented: false }));
     await submit();
     expect(writes[0]).toMatchObject({
       persona: 'Careful reviewer.',

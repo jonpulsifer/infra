@@ -189,6 +189,11 @@ export const api = {
         ? '/api/mate/admin/github/repositories?refresh=1'
         : '/api/mate/admin/github/repositories',
     ),
+  previewAgent: (id: string, definition: AgentDefinition, channel: string) =>
+    call<{ title: string; source: string; text: string }[]>(
+      `/api/mate/admin/agents/${encodeURIComponent(id)}/preview`,
+      { method: 'POST', body: { definition, channel } },
+    ),
   saveAgent: (id: string, body: AgentDefinition) =>
     call<AgentCatalogue>(`/api/mate/admin/agents/${encodeURIComponent(id)}`, {
       method: 'PUT',

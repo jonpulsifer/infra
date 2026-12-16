@@ -822,6 +822,20 @@ export class AgentRegistry {
     return null;
   }
 
+  previewProfile(id: string, definition: AgentDefinition) {
+    const roster = this.roster;
+    if (!roster) return undefined;
+    const existing = Object.hasOwn(roster.entries, id)
+      ? roster.entries[id]
+      : undefined;
+    const profiles = new Map<string, Profile>();
+    this.compile(profiles, {
+      ...roster,
+      entries: { [id]: agentEntry(definition, existing) },
+    });
+    return profiles.get(id);
+  }
+
   private compile(
     profiles: Map<string, Profile>,
     roster: AgentRoster,

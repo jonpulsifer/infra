@@ -4,6 +4,7 @@ import { AgentRegistry } from './agents.ts';
 import { CrewAnalytics } from './analytics.ts';
 import { Automations, PostgresAutomationStore } from './automations.ts';
 import {
+  askedBy,
   PiBrain,
   type PiBrainDeps,
   postgresSessions,
@@ -836,6 +837,16 @@ export class Crew {
           people: channels.web.people,
           settings,
           agents,
+          promptSections: (profile, channel, name) => {
+            const sections = promptSource.sectionsFor(profile)(channel);
+            if (name)
+              sections.push({
+                title: 'Requester identity',
+                source: 'Dynamic',
+                text: askedBy(name),
+              });
+            return sections;
+          },
           agentRemoval: {
             sites: kthxSites,
             busy: (id) => threads.busyAgent(id),

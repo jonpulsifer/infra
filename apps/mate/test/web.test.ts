@@ -234,6 +234,9 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
         people,
         settings,
         agents: opts.agents,
+        promptSections: (profile, channel) => [
+          { title: channel, source: 'Configured', text: profile.prompt ?? '' },
+        ],
         chatgpt: null,
         opencodeModels: [],
         storeUp: () => true,
@@ -2166,6 +2169,22 @@ test('an operator admin can save an agent and select it after a restart', async 
     (await save('operator', { ...body, defaultModel: 'unlisted/model' }))
       .status,
   ).toBe(400);
+  const preview = (login: string, channel = 'web') =>
+    first.call(`${path}/docs/preview`, {
+      login,
+      method: 'POST',
+      body: { definition: body, channel },
+    });
+  expect((await preview(KID)).status).toBe(403);
+  expect((await preview(JO, 'other')).status).toBe(400);
+  const previewResponse = await preview(JO, 'slack');
+  expect(previewResponse.headers.get('cache-control')).toBe('no-store');
+  expect(await previewResponse.json()).toEqual([
+    { title: 'slack', source: 'Configured', text: body.prompt },
+  ]);
+  expect((await (await first.call('/api/me')).json()).profiles).not.toContain(
+    'docs',
+  );
   expect((await save('docs', body)).status).toBe(200);
   expect((await (await first.call('/api/me')).json()).profiles).toContain(
     'docs',

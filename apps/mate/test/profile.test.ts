@@ -126,6 +126,23 @@ test('a saved persona replaces just the default on every text surface', async ()
     const inherited =
       source.defaultPersonas[workspace ? 'repositories' : 'deployment'];
     expect(inherited).not.toBe('');
+    for (const channel of ['web', 'discord', 'slack'] as const) {
+      const sections = source.sectionsFor(profile)(channel);
+      expect(sections.map((part) => part.text).join('\n\n')).toBe(
+        source.forProfile(profile)[channel],
+      );
+      expect(sections[0]?.source).toBe('Inherited');
+      expect(sections.some((part) => part.title === 'Web chat guidance')).toBe(
+        channel === 'web',
+      );
+      expect(
+        sections.some((part) => part.title === 'Repository instructions'),
+      ).toBe(!workspace);
+      expect(
+        sections.find((part) => part.title === 'Additional instructions')
+          ?.source,
+      ).toBe('Configured');
+    }
     for (const [, text] of each(source.forProfile(profile))) {
       expect(text).toStartWith(inherited);
     }

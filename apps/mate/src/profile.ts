@@ -51,6 +51,12 @@ export async function loadSystemPrompts(
   );
 }
 
+export interface PromptSection {
+  title: string;
+  source: 'Hardcoded' | 'Inherited' | 'Configured' | 'Dynamic';
+  text: string;
+}
+
 export async function loadPromptSource(options: ProfileOptions) {
   const root = resolve(options.root);
   const [persona, repositoryPersona, owner, agents, memory, skills] =
@@ -66,7 +72,7 @@ export async function loadPromptSource(options: ProfileOptions) {
     deployment: persona ?? '',
     repositories: repositoryPersona ?? '',
   };
-  const forProfile = (profile: Profile): SystemPrompts => {
+  const sectionsFor = (profile: Profile) => {
     const custom = profile.workspace;
     const selected = [...skills.values()]
       .filter((skill) => !profile.skills || profile.skills.includes(skill.name))
@@ -78,21 +84,55 @@ export async function loadPromptSource(options: ProfileOptions) {
       }));
     const index = formatSkillsForSystemPrompt(selected);
     const rules = owner && ownerRules(owner, profile, options.log);
-    const prompt = (channel: ChannelName) => {
+    return (channel: ChannelName) => {
       const currentMemory = options.memory?.() ?? memory;
-      return [
+      const result: PromptSection[] = [];
+      const add = (
+        title: string,
+        source: PromptSection['source'],
+        text: string | false | null | undefined,
+      ) => {
+        if (text) result.push({ title, source, text });
+      };
+      add(
+        'Persona',
+        profile.persona?.trim() ? 'Configured' : 'Inherited',
         profile.persona?.trim() ||
           defaultPersonas[custom ? 'repositories' : 'deployment'],
+      );
+      add(
+        'Channel preamble',
+        'Dynamic',
         profile.preamble(CHANNELS[channel], options),
+      );
+      add(
+        'Web chat guidance',
+        'Hardcoded',
         channel === 'web' &&
           'Before a group of related tool calls, label the task in one short plain-text line (3–6 words, e.g. “Checking the rollout”). Name the purpose, not the command. Skip the label for a trivial action.',
+      );
+      add(
+        'Owner instructions',
+        'Inherited',
         rules &&
           `# Owner's standing instructions (global AGENTS.md)\n\n${rules}`,
+      );
+      add(
+        'Deployment overrides',
+        'Dynamic',
         !custom &&
           `# Overrides for this deployment\n\n${profile.overrides(effectiveGrants(profile.grants, options.configured), options.githubLogin?.() ?? null)}`,
+      );
+      add(
+        'Site guidance',
+        'Hardcoded',
         profile.grants.kthxSites &&
           profile.siteTools !== false &&
           KTHX_SITE_GUIDANCE,
+      );
+      add(
+        'Repository access',
+        'Dynamic',
         custom &&
           custom.repositories.length > 0 &&
           [
@@ -101,19 +141,41 @@ export async function loadPromptSource(options: ProfileOptions) {
               ({ name, access }) => `- ${name}: ${access}`,
             ),
           ].join('\n'),
+      );
+      add(
+        'Repository instructions',
+        'Inherited',
         !custom &&
           agents &&
           `# Repository instructions (AGENTS.md)\n\n${agents}`,
+      );
+      add(
+        'Memory',
+        'Dynamic',
         !custom && currentMemory && `${MEMORY_HEADING}\n\n${currentMemory}`,
-        index,
+      );
+      add('Skills index', 'Dynamic', index);
+      add(
+        'Additional instructions',
+        'Configured',
         profile.prompt && `# Agent instructions\n\n${profile.prompt}`,
+      );
+      add(
+        'Delegation flow',
+        'Configured',
         profile.tools.subagents &&
           profile.delegationFlow &&
           `# Delegation flow\n\n${profile.delegationFlow}`,
-      ]
-        .filter(Boolean)
-        .join('\n\n');
+      );
+      return result;
     };
+  };
+  const forProfile = (profile: Profile): SystemPrompts => {
+    const sections = sectionsFor(profile);
+    const prompt = (channel: ChannelName) =>
+      sections(channel)
+        .map((section) => section.text)
+        .join('\n\n');
     return {
       get discord() {
         return prompt('discord');
@@ -126,7 +188,7 @@ export async function loadPromptSource(options: ProfileOptions) {
       },
     };
   };
-  return { defaultPersonas, forProfile, skills };
+  return { defaultPersonas, forProfile, sectionsFor, skills };
 }
 
 export function brainProfiles(
