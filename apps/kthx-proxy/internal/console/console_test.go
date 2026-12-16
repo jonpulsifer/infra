@@ -833,3 +833,26 @@ func TestDeviceVoiceRoutesToDedicatedUpstreamWhenConfigured(t *testing.T) {
 		t.Fatal("expected /talk/device to fall back to MateUpstream when DEVICE_VOICE_UPSTREAM is unset")
 	}
 }
+
+func TestChatStopsWaitingForMissingHeaders(t *testing.T) {
+	mate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer mate.Close()
+	h := newTestHandler(t, mate, mate, mate)
+	transport := h.chatProxy.Transport.(*http.Transport)
+	if transport.ResponseHeaderTimeout <= 0 || transport.IdleConnTimeout >= time.Minute {
+		t.Fatal("chat needs a header deadline and an idle pool shorter than the upstream lifetime")
+	}
+	transport.ResponseHeaderTimeout = 50 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "https://kthx.tailnet.test/api/mate/threads/t1/messages", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set("Tailscale-User-Login", "alice@example.test")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadGateway || ctx.Err() != nil {
+		t.Fatalf("expected a bounded upstream error, got %d (%v)", rec.Code, ctx.Err())
+	}
+}

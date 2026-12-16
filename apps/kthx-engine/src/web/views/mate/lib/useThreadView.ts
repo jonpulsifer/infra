@@ -38,6 +38,10 @@ export function useThreadView(
   snapshotRef.current = onSnapshot;
   const subagentRef = useRef(onSubagent);
   subagentRef.current = onSubagent;
+  const streamReady = useRef(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const activeThread = useRef(thread);
+  activeThread.current = thread;
   const busyRef = useRef(busy);
   busyRef.current = busy;
 
@@ -45,6 +49,7 @@ export function useThreadView(
     async (merge: (view: ThreadView, page: Message[]) => ThreadView) => {
       if (!thread) return;
       const page = await api.messages(thread);
+      if (thread !== activeThread.current) return;
       setView((current) => merge(current, page.messages));
       setHasEarlier(page.hasEarlier);
     },
@@ -52,12 +57,14 @@ export function useThreadView(
   );
 
   useEffect(() => {
+    streamReady.current = false;
+    setReconnecting(false);
     setView(emptyView(busyRef.current));
     setHasEarlier(false);
   }, [thread]);
 
   useEffect(() => {
-    if (!busy) return;
+    if (!busy || streamReady.current) return;
     setView((current) =>
       current.turn === null ? { ...current, awaiting: true } : current,
     );
@@ -65,14 +72,14 @@ export function useThreadView(
 
   useEffect(() => {
     if (!thread) return;
-    const source = new EventSource(api.eventsUrl(thread));
-    source.addEventListener('open', () => {
-      void fetchLatest(loaded).catch(() => {});
-    });
-    for (const type of EVENT_TYPES) {
-      source.addEventListener(type, (event) => {
+    return watchThread(
+      thread,
+      () => void fetchLatest(loaded).catch(() => {}),
+      setReconnecting,
+      (type, event) => {
         const parsed = parseEvent(type, (event as MessageEvent<string>).data);
         if (!parsed) return;
+        streamReady.current = true;
         if (parsed.type === 'artifact') {
           artifactRef.current?.(parsed.artifact);
           return;
@@ -91,9 +98,8 @@ export function useThreadView(
         }
         setView((current) => reduce(current, parsed));
         if (parsed.type === 'final') turnEnd.current();
-      });
-    }
-    return () => source.close();
+      },
+    );
   }, [thread, fetchLatest]);
 
   useEffect(() => {
@@ -108,6 +114,7 @@ export function useThreadView(
   const loadEarlier = useCallback(async () => {
     if (!thread || !oldest) return;
     const page = await api.messages(thread, oldest);
+    if (thread !== activeThread.current) return;
     setView((current) => loaded(current, page.messages));
     setHasEarlier(page.hasEarlier);
   }, [thread, oldest]);
@@ -123,5 +130,58 @@ export function useThreadView(
     [],
   );
 
-  return { view, hasEarlier, loadEarlier, awaiting, add };
+  return {
+    view: reconnecting ? { ...view, notice: 'Reconnecting to chat…' } : view,
+    hasEarlier,
+    loadEarlier,
+    awaiting,
+    add,
+  };
+}
+
+export function watchThread(
+  thread: string,
+  onOpen: () => void,
+  onDisconnect: (offline: boolean) => void,
+  onEvent: (type: (typeof EVENT_TYPES)[number], event: Event) => void,
+  silenceMs = 45_000,
+  retryMs = 3_000,
+) {
+  let source: EventSource;
+  let timer: ReturnType<typeof setTimeout>;
+  const connect = () => {
+    source = new EventSource(api.eventsUrl(thread));
+    const reset = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        source.close();
+        onDisconnect(true);
+        connect();
+      }, silenceMs);
+    };
+    reset();
+    source.addEventListener('open', () => {
+      reset();
+      onDisconnect(false);
+      onOpen();
+    });
+    source.addEventListener('ping', reset);
+    source.addEventListener('error', () => {
+      onDisconnect(true);
+      if (source.readyState !== EventSource.CLOSED) return;
+      clearTimeout(timer);
+      timer = setTimeout(connect, retryMs);
+    });
+    for (const type of EVENT_TYPES) {
+      source.addEventListener(type, (event) => {
+        reset();
+        onEvent(type, event);
+      });
+    }
+  };
+  connect();
+  return () => {
+    clearTimeout(timer);
+    source.close();
+  };
 }

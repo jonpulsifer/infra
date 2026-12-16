@@ -30,6 +30,7 @@ import { createAdminControl } from '../src/web-admin.ts';
 import {
   busy,
   LOGIN_HEADER,
+  PING_MS,
   type ThreadSnapshotService,
   type ThreadSubagentService,
   WebApi,
@@ -1106,6 +1107,15 @@ test('accepts follow-ups while busy and processes them in order after the curren
 });
 
 describe('the event stream', () => {
+  test('sends observable heartbeats while idle', async () => {
+    const r = await rig();
+    const thread = await opened(r, 'warm up');
+    const res = await r.call(`/api/threads/${thread.id}/events`);
+    const reading = readEvents(res, 2);
+    await clock.advance(PING_MS);
+    expect((await reading)[1]?.event).toBe('ping');
+  });
+
   test('reads only the requested frames from a coalesced chunk', async () => {
     const response = new Response(
       'event: state\ndata: {"busy":false}\n\nevent: presence\ndata: {}\n\n',
