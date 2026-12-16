@@ -52,13 +52,6 @@ export interface Marker {
   readonly accessEpoch: string;
 }
 
-export function ownsPrivateSite(
-  marker: Marker,
-  login: string | undefined,
-): boolean {
-  return Boolean(login) && marker.owner === login;
-}
-
 export const markerName = (name: string): string => `${name}/${MARKER}`;
 
 export function markerOf(name: string, object: GcsObjectInfo): Marker {

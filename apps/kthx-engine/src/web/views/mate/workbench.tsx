@@ -72,8 +72,8 @@ const VISIBILITY_META: Record<
   }
 > = {
   private: {
-    label: 'Private (owner only)',
-    reachability: 'Owner only',
+    label: 'Private (owner and platform admins)',
+    reachability: 'Owner and platform admins',
     tone: 'idle',
   },
   household: {

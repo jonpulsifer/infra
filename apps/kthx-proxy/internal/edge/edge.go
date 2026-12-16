@@ -57,7 +57,6 @@ type siteMarker struct {
 	generation string
 	visibility string
 	epoch      string
-	owner      string
 }
 
 type Handler struct {
@@ -169,8 +168,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if marker.visibility == "household" || marker.visibility == "private" {
 		person, authed := VerifyHouseholdCookie(r, site, h.cfg.MeKey, h.cfg.MePreviousKey, h.cfg.Now())
 		stale := marker.epoch != "" && marker.epoch != person.Epoch
-		wrongOwner := marker.visibility == "private" && (person.Login == "" || person.Login != marker.owner)
-		if !authed || stale || wrongOwner {
+		if !authed || stale || (marker.visibility == "private" && person.Login == "") {
 			h.writeSignIn(w, r, site, marker.visibility)
 			return
 		}
@@ -229,7 +227,6 @@ func (h *Handler) lookupMarker(r *http.Request, site string) (siteMarker, error)
 		generation: meta.Generation,
 		visibility: parseVisibility(meta.Metadata[visibilityKey]),
 		epoch:      meta.Metadata["kthx-access-epoch"],
-		owner:      strings.ToLower(strings.TrimSpace(meta.Metadata["kthx-owner"])),
 	}, nil
 }
 
@@ -408,7 +405,7 @@ func (h *Handler) writeSignIn(w http.ResponseWriter, r *http.Request, site, visi
 	w.WriteHeader(http.StatusUnauthorized)
 	title, prompt := "Internal site", "Open this site from a signed-in kthx console."
 	if visibility == "private" {
-		title, prompt = "Private site", "Sign in as the site owner."
+		title, prompt = "Private site", "Sign in as the site owner or a platform admin."
 	}
 	_, _ = fmt.Fprintf(w, `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>%s | kthx</title><body style="background:#150b22;color:#f7f0fc;font:16px/1.5 system-ui,sans-serif;text-align:center;margin:20vh auto;padding:1rem"><h1>%s</h1><p>%s</p>`, title, title, prompt)
 	next := r.URL.RequestURI()

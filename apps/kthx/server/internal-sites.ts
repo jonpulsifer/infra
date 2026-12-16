@@ -5,7 +5,6 @@ import {
   isPrivateStorage,
   MARKER,
   type Marker,
-  ownsPrivateSite,
   readSiteObject,
   type SiteFile,
   SiteRaced,
@@ -39,6 +38,7 @@ import {
 } from './site-tokens.ts';
 import {
   type Ctx,
+  canBrowsePrivateSite,
   deleteSite,
   ensureSite,
   nameStanding,
@@ -404,7 +404,13 @@ export async function internalSitesApi(
     const scope = new URL(request.url).searchParams.get('scope');
     if (scope === 'all') return everySite(request, ctx, login);
     if (scope !== null) return refuse('INVALID_QUERY', ctx.id);
-    return siteDirectory(request, ctx, login);
+    return siteDirectory(request, ctx, {
+      subject: login,
+      isGlobalAdmin:
+        principalKind(request) === 'human' &&
+        ctx.config.adminLogins.includes(login),
+      tokenLimit: null,
+    });
   }
   if (segments.length === 4 && request.method === 'POST') {
     return createSite(request, ctx, login);
@@ -1239,7 +1245,8 @@ async function createHandoff(
   if (
     principalKind(request) !== 'human' ||
     personLogin !== login ||
-    (marker.visibility === 'private' && !ownsPrivateSite(marker, personLogin))
+    (marker.visibility === 'private' &&
+      !canBrowsePrivateSite(ctx, marker, personLogin))
   ) {
     return refuse('FORBIDDEN', ctx.id);
   }
@@ -1318,10 +1325,10 @@ export async function servePrivateSite(
         'Open this site from the kthx console.',
       );
     }
-  } else if (!ownsPrivateSite(marker, person?.login)) {
+  } else if (!canBrowsePrivateSite(ctx, marker, person?.login)) {
     return privateAccessDeniedPage(
       'Private site',
-      'Sign in as the site owner from the kthx console.',
+      'Sign in as the site owner or a platform admin.',
     );
   }
 

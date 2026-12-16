@@ -25,12 +25,12 @@ Choose visibility in the Crew workbench:
 
 | Visibility | Who can browse |
 | --- | --- |
-| Private | Only the signed-in site owner. Grants control management and source files, not browser access. |
+| Private | The signed-in site owner and platform admins in `KTHX_ADMIN_LOGINS`. Site grants control management and source files, not browser access. |
 | Internal (`household` in the API) | Anyone who signs in through a [kthx console](../kthx.md#use-it) on the tailnet or the LAN. |
 | Unlisted | Anyone on the internet with the URL. |
 | Public | Anyone on the internet. The directory lists the site. |
 
-For Internal and Private, copy the console link or visit the site directly and choose a console. The console signs you in and returns you to the site on its own origin. The link contains no credentials. A private site that Crew creates for a person names that person as owner. If an agent owns the site, transfer it to a human login under **Access** before using Private.
+For Internal and Private, copy the console link or visit the site directly and choose a console. The console signs you in and returns you to the site on its own origin. The link contains no credentials. A private site that Crew creates for a person names that person as owner. A platform admin can open an agent’s private site without taking ownership.
 
 The SDK at `/api/sdk.js` wraps these paths as `window.kthx`, and `https://kthx.dev/skill.md` has every quota.
 

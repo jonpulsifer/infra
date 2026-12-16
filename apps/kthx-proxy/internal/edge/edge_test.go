@@ -285,6 +285,11 @@ func TestEdgePrivateVisibilityAndHeaderStripping(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sawSpoofed = r.Header.Get("X-Kthx-Owner-Login") + "|" + r.Header.Get("X-Kthx-Proxy-Auth")
 		if strings.HasPrefix(r.URL.Path, "/_internal/private-site/secret/") {
+			person, ok := VerifyHouseholdCookie(r, "secret", "new-key", "", time.Unix(1_700_000_000, 0))
+			if !ok || (person.Login != "alice@example.test" && person.Login != "admin@example.test") {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			_, _ = io.WriteString(w, "acl:"+r.URL.Path)
 			return
 		}
@@ -317,6 +322,14 @@ func TestEdgePrivateVisibilityAndHeaderStripping(t *testing.T) {
 	h.ServeHTTP(rec, other)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("a signed-in non-owner must not open a private site, got %d", rec.Code)
+	}
+
+	admin := httptest.NewRequest(http.MethodGet, "http://secret.kthx.dev/", nil)
+	admin.AddCookie(&http.Cookie{Name: HouseholdCookieName, Value: mintLoginCookieValue("new-key", "secret", "u3", "Admin", "admin@example.test", now.Unix()+60)})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("server-approved admin should pass the edge, got %d", rec.Code)
 	}
 
 	loginReq := httptest.NewRequest(http.MethodGet, "http://secret.kthx.dev/app/", nil)

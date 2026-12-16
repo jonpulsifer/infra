@@ -10,7 +10,7 @@ import {
 } from '@repo/kthx/assets';
 import { FAVICON_PATH } from '@repo/kthx/favicon';
 import { AI_IDLE_SECONDS, aiApi } from './ai.ts';
-import { isPrivateStorage, type Marker, ownsPrivateSite } from './bucket.ts';
+import { isPrivateStorage, type Marker } from './bucket.ts';
 import { type Caller, callerOf } from './caller.ts';
 import { createClient, migrate } from './db.ts';
 import { bucketDepot, type Depot, diskDepot } from './depot.ts';
@@ -51,6 +51,7 @@ import { Pg } from './pg.ts';
 import { type SocketData, socketsFull, websocket } from './realtime.ts';
 import {
   type Ctx,
+  canBrowsePrivateSite,
   ensureSite,
   nameStatus,
   siteRoleOf,
@@ -318,7 +319,7 @@ async function siteApi(
     if (person === null) return refuse('UNAUTHENTICATED', ctx.id);
     if (
       marker.visibility === 'private' &&
-      !ownsPrivateSite(marker, person.login)
+      !canBrowsePrivateSite(ctx, marker, person.login)
     ) {
       return refuse('FORBIDDEN', ctx.id);
     }
@@ -358,7 +359,7 @@ async function siteApi(
   );
   const canReadPrivate =
     marker.visibility === 'private'
-      ? ownsPrivateSite(marker, householdPerson?.login)
+      ? canBrowsePrivateSite(ctx, marker, householdPerson?.login)
       : householdPerson !== null || roleSatisfies(role, 'viewer');
 
   if (path === '/files' || path.startsWith('/files/')) {

@@ -87,6 +87,17 @@ export function accessOf(ctx: Ctx): Promise<PrincipalAccess> {
   return pending;
 }
 
+export function canBrowsePrivateSite(
+  ctx: Ctx,
+  marker: Marker,
+  login: string | undefined,
+): boolean {
+  return (
+    !!login &&
+    (marker.owner === login || ctx.config.adminLogins.includes(login))
+  );
+}
+
 export async function siteRoleOf(
   ctx: Ctx,
   marker: Marker,
@@ -205,7 +216,7 @@ function limitOf(raw: string | null, fallback: number, most: number): number {
 export async function siteDirectory(
   request: Request,
   ctx: Ctx,
-  verifiedOwner?: string,
+  verifiedAccess?: PrincipalAccess,
 ): Promise<Response> {
   const query = new URL(request.url).searchParams;
   const owner = query.get('owner');
@@ -220,10 +231,7 @@ export async function siteDirectory(
   if (directoryReads.spend(ctx.caller.bucket)) {
     return refuse('RATE_LIMITED', ctx.id, retryAfter(60));
   }
-  const access =
-    verifiedOwner !== undefined
-      ? { subject: verifiedOwner, isGlobalAdmin: false, tokenLimit: null }
-      : await accessOf(ctx);
+  const access = verifiedAccess ?? (await accessOf(ctx));
   const me = access.subject;
   if ((owner === 'me' || owner === 'accessible') && me === null) {
     return refuse('UNAUTHENTICATED', ctx.id);
@@ -249,7 +257,11 @@ export async function siteDirectory(
             ) {
               return false;
             }
-            return one.owner === me || grantsBySite.has(one.name);
+            return (
+              access.isGlobalAdmin ||
+              one.owner === me ||
+              grantsBySite.has(one.name)
+            );
           })
         : markers.filter((one) => one.visibility === 'public');
   const page = pageOf(newestFirst(chosen), limit, after);
@@ -262,7 +274,8 @@ export async function siteDirectory(
         const preview = previews[i];
         const grantedRole =
           me !== null
-            ? one.owner === me
+            ? one.owner === me ||
+              (owner === 'accessible' && access.isGlobalAdmin)
               ? 'admin'
               : (grantsBySite.get(one.name) ?? null)
             : null;
