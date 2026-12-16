@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import type { Thread } from '../src/helm.ts';
-import { defaults, keyFor, ledFrame, restore } from '../src/helm.ts';
-import { type HelmPort, runHelm } from '../src/helm-serial.ts';
+import type { Thread } from '../src/deckhand.ts';
+import {
+  defaults,
+  keyFor,
+  ledFrame,
+  profile,
+  restore,
+} from '../src/deckhand.ts';
+import { type DeckhandPort, runDeckhand } from '../src/serial.ts';
 
 const thread: Thread = {
   id: 'a/b?#',
@@ -14,16 +20,40 @@ const binding = {
   color: '#ff86c8',
 };
 
-describe('Helm keys', () => {
+describe('Deckhand keys', () => {
   test('each deck restores sixteen independent bindings or falls back as a unit', () => {
     const layout = defaults();
-    expect(layout.Platform).toHaveLength(16);
-    expect(layout.Crew).toHaveLength(16);
-    layout.Crew[0] = binding;
+    expect(layout.Operations).toHaveLength(16);
+    expect(layout.Desktop).toHaveLength(16);
+    layout.Desktop[0] = binding;
     expect(restore(JSON.stringify(layout))).toEqual(layout);
-    layout.Platform.pop();
+    layout.Operations.pop();
     expect(restore(JSON.stringify(layout))).toEqual(defaults());
     expect(restore('broken')).toEqual(defaults());
+  });
+  test('exports physical actions and process names, never a command or URL from a saved binding', () => {
+    const layout = defaults();
+    layout.Gaming[0] = { ...layout.Gaming[0]!, double: 'api1', hold: 'mute' };
+    const config = profile(
+      restore(JSON.stringify(layout)),
+      25,
+      'CS2.exe, cs2, Game-Win64',
+    );
+    expect(config.games).toEqual(['cs2', 'game-win64']);
+    expect(config.decks.Gaming[0]).toMatchObject({
+      action: 'steam',
+      double: 'api1',
+      hold: 'mute',
+    });
+    expect(Object.values(config.decks).map((keys) => keys.length)).toEqual([
+      16, 16, 16,
+    ]);
+    expect(() => profile(layout, 25, 'C:/Games/test.exe')).toThrow();
+    expect(() => profile(layout, 41, 'cs2')).toThrow();
+    layout.Gaming[0]!.hold = 'https://example.org';
+    expect(restore(JSON.stringify(layout))).toEqual(defaults());
+    layout.Gaming[0]!.hold = 'cmd.exe';
+    expect(restore(JSON.stringify(layout))).toEqual(defaults());
   });
   test('only resolves shortcuts and visible sessions; pins survive reordering, not loss of access', () => {
     const running = keyFor(binding, [{ ...thread, id: 'other' }, thread]);
@@ -46,8 +76,9 @@ describe('Helm keys', () => {
     );
   });
   test('only colours and pulse flags cross USB in display order', () => {
-    const layout = defaults().Crew;
+    const layout = defaults().Desktop;
     layout[0] = binding;
+    layout[1] = { ...layout[1]!, action: '' };
     const frame = ledFrame(layout.map((b) => keyFor(b, [thread])));
     expect(frame).toMatch(/^LP[0-9a-f]{6}S000000([SP][0-9a-f]{6}){14}\n$/);
     expect(frame).toHaveLength(114);
@@ -56,7 +87,7 @@ describe('Helm keys', () => {
 
 function fakePort(chunks: string[]) {
   const output: string[] = [];
-  const port: HelmPort = {
+  const port: DeckhandPort = {
     async open() {},
     async close() {
       output.push('closed');
@@ -78,15 +109,15 @@ function fakePort(chunks: string[]) {
   return { port, output };
 }
 
-describe('Helm USB', () => {
+describe('Deckhand USB', () => {
   test('requires a greeting, reassembles split lines, ignores garbage and releases both streams', async () => {
     const { port, output } = fakePort([
-      'K4\nHELM1!!!\nK1\nHE',
-      'LM1\nK16\nK-1\nK02\nK0\nK1',
+      'K4\nDECK1!!!\nK1\nDE',
+      'CK1\nU3\nK16\nK-1\nK02\nK0\nK1',
       '5\nK4\n',
     ]);
     const controller = new AbortController();
-    await runHelm(port, controller.signal, {
+    await runDeckhand(port, controller.signal, {
       ready: () => output.push('ready'),
       frame: () => 'lights',
       press: (i) => {
@@ -98,6 +129,19 @@ describe('Helm USB', () => {
     expect(port.readable?.locked).toBe(false);
     expect(port.writable?.locked).toBe(false);
   });
+  test('legacy firmware can still preview taps', async () => {
+    const { port, output } = fakePort(['HELM1\nK3\n']);
+    const controller = new AbortController();
+    await runDeckhand(port, controller.signal, {
+      ready() {},
+      frame: () => null,
+      press(i) {
+        output.push(String(i));
+        controller.abort();
+      },
+    });
+    expect(output).toEqual(['3', 'closed']);
+  });
   test('a different device receives no payload', async () => {
     const { port, output } = fakePort([]);
     port.readable = new ReadableStream({
@@ -107,12 +151,12 @@ describe('Helm USB', () => {
       },
     });
     await expect(
-      runHelm(port, new AbortController().signal, {
+      runDeckhand(port, new AbortController().signal, {
         ready: () => output.push('ready'),
         frame: () => 'lights',
         press: () => output.push('key'),
       }),
-    ).rejects.toThrow('No Helm signal');
+    ).rejects.toThrow('No Deckhand signal');
     expect(output).toEqual(['closed']);
   });
 });
@@ -131,5 +175,11 @@ test('the server confines firmware downloads and does not expose the project tre
     );
     expect(await response.text()).toContain('usb_cdc');
   }
+  expect(await request('/boot.py').text()).toContain('usb_hid.disable()');
+  expect(await request('/code.py').text()).toContain('pad.on_release');
+  expect(request('/Deckhand.exe').headers.get('Content-Disposition')).toBe(
+    'attachment; filename="Deckhand.exe"',
+  );
+  expect(request('/windows/Program.cs').status).toBe(404);
   expect(request('/src/server.ts').status).toBe(404);
 });

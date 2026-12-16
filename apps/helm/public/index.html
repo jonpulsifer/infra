@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Helm · Keybow 2040</title>
+  <title>Deckhand · Keybow 2040</title>
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/client.js"></script>
 </head>
 <body>
-  <header><div class="brand"><i></i>Helm</div><span class="micro">Folly Mountain Laboratories</span>
-    <button type="button" id="setup">Setup</button><button type="button" id="usb" class="primary">Connect Keybow</button>
+  <header><div class="brand"><i></i>Deckhand</div><span class="micro">Folly Mountain Laboratories</span>
+    <button type="button" id="setup">Setup</button><button type="button" id="usb">Connect Keybow</button><button type="button" id="tray" class="primary">Windows</button>
   </header>
   <main>
     <section class="deck">
-      <div class="row"><div class="switch"><button type="button" id="Crew">Crew</button><button type="button" id="Platform">Platform</button></div><span id="state" role="status" class="micro">Virtual</span></div>
+      <div class="row"><div class="switch"><button type="button" id="Desktop">Desktop</button><button type="button" id="Gaming">Gaming</button><button type="button" id="Operations">Operations</button></div><span id="state" role="status" class="micro">Virtual</span></div>
       <div class="case"><div role="group" id="pad" aria-label="Keybow 2040"></div></div>
       <div class="row"><span class="micro">RP2040 &nbsp; / &nbsp; 04 × 04</span><label class="light">LED <input id="brightness" type="range" min="1" max="40" value="25"></label></div>
     </section>
@@ -22,7 +22,8 @@
       <article>
         <div class="row"><span id="position" class="micro"></span><span id="detail"></span></div>
         <h1 id="title">Key</h1>
-        <label>Action<select id="action"><optgroup id="shortcuts" label="Console &amp; controls"></optgroup><optgroup id="sessions" label="Crew sessions"></optgroup></select></label>
+        <label>Tap<select id="action"><optgroup id="shortcuts" label="Console &amp; controls"></optgroup><optgroup id="native" label="Windows tray"></optgroup><optgroup id="sessions" label="Crew sessions"></optgroup></select></label>
+        <div class="gestures"><label>Double tap<select id="double"><option value="">None</option></select></label><label>Hold<select id="hold"><option value="">None</option></select></label></div>
         <div class="row"><span>Base light</span><label class="pulse"><input type="checkbox" id="pulse"> Pulse</label></div>
         <div id="colors"></div>
         <button type="button" class="primary" id="launch">Launch key</button>
@@ -32,18 +33,29 @@
       <label class="pulse"><input type="checkbox" id="background"> Keep USB keys live in background tabs</label>
     </section>
   </main>
+  <dialog id="windows">
+    <form method="dialog"><button type="submit" aria-label="Close">×</button></form>
+    <span class="micro">Windows / x64</span><h2>Run without a browser</h2>
+    <p>Prepare the Keybow in Setup. Disconnect browser USB, then run <a href="/Deckhand.exe" download>Deckhand.exe</a> (<a href="/Deckhand.exe.sha256" download>SHA256</a>) from a permanent folder. It runs as you, not as an administrator. Select the Keybow COM port from its tray icon and enable Start at sign-in.</p>
+    <label>Game processes <input id="games" type="text" value="cs2" placeholder="cs2, game.exe" maxlength="1024"></label>
+    <p>Follow game switches between Desktop and Gaming when these processes are in front. Switch deck pins a deck until you choose Follow game.</p>
+    <button type="button" class="primary" id="export">Save Windows profile</button>
+    <p id="result" role="status">Import the file from the tray menu after each change. The tray keeps a local copy.</p>
+    <p>API keys refer to local slots, not credentials. Configure HTTPS actions on the PC. Crew live status stays in the paired browser; the tray opens pinned sessions.</p>
+    <a href="https://docs.kthx.dev/runbooks/connect-deckhand/" target="_blank" rel="noreferrer">Setup, API slots and recovery</a>
+  </dialog>
   <dialog id="guide">
     <form method="dialog"><button type="submit" aria-label="Close">×</button></form>
-    <span class="micro">Helm / Field guide</span><h2>Bring your keys online</h2>
+    <span class="micro">Deckhand / Field guide</span><h2>Bring your keys online</h2>
     <p>Use desktop Chrome or Edge. Try Edit and Play without hardware first. Edit saves changes in this browser. Play launches keys; open the console once so physical keys can reuse its window.</p>
     <h3>01 &nbsp; Prepare the board</h3>
     <p>Back up CIRCUITPY and your current firmware before replacing anything. Install <a href="https://circuitpython.org/board/pimoroni_keybow2040/" target="_blank" rel="noreferrer">Keybow CircuitPython</a>. Add <a href="https://github.com/pimoroni/pmk-circuitpython" target="_blank" rel="noreferrer">PMK</a>, adafruit_bus_device and adafruit_is31fl3731 from the matching <a href="https://circuitpython.org/libraries" target="_blank" rel="noreferrer">library bundle</a> to CIRCUITPY/lib.</p>
-    <h3>02 &nbsp; Install Helm</h3>
-    <p>Save both files at the root of CIRCUITPY. This replaces the serial console with a data port. Eject the drive, reconnect USB and choose Connect Keybow.</p>
+    <h3>02 &nbsp; Install Deckhand</h3>
+    <p>Save both files at the root of CIRCUITPY. This replaces the serial console with a data port. Eject the drive and reconnect USB. Choose Windows for background macros, or Connect Keybow for a browser-only preview. Only one can own the port.</p>
     <div class="downloads"><a href="/boot.py" download>boot.py</a><a href="/code.py" download>code.py</a></div>
     <h3>03 &nbsp; Link Crew</h3>
     <p>Sign in to the <a href="https://kthx.lolwtf.ca/" target="_blank" rel="noreferrer">console</a> first. Select Link Crew and approve sharing session titles and status. Leave that window open. Blue pulses while running, amber while waiting, pink on a call. Grey means closed.</p>
-    <a href="https://docs.kthx.dev/runbooks/connect-crew-helm/" target="_blank" rel="noreferrer">Setup &amp; recovery guide</a>
+    <a href="https://docs.kthx.dev/runbooks/connect-deckhand/" target="_blank" rel="noreferrer">Setup &amp; recovery guide</a>
   </dialog>
 </body>
 </html>

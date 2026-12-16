@@ -17,10 +17,10 @@ import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { WebConfig, WebVoiceConfig } from './config.ts';
 import { crewToolNames } from './crew-mcp.ts';
+import { deckhandPairing } from './deckhand.ts';
 import { DEVICE_TALK_PATH, deviceCall } from './device-call.ts';
 import { DISCORD_WEB_REPLY_MAX } from './discord.ts';
 import { isDiscordCall } from './discord-call.ts';
-import { helmPairing } from './helm.ts';
 import { INSTRUCTIONS_MAX, type PersonalInstructions } from './instructions.ts';
 import type { SandboxState } from './lease.ts';
 import type { LeetifyClient } from './leetify.ts';
@@ -526,11 +526,11 @@ export class WebApi {
     if (method !== 'GET' && method !== 'HEAD' && !fromCrew(request))
       return failed(403, 'a change must come from Crew');
     try {
-      if (pathname === '/api/helm' && method === 'GET') {
+      if (pathname === '/api/deckhand' && method === 'GET') {
         if (!this.deps.admin?.isAdmin(who))
           return failed(403, 'Crew admin required');
         const owner = new URL(request.url).searchParams.get('owner');
-        if (owner === null) return helmPairing(who.id);
+        if (owner === null) return deckhandPairing(who.id);
         if (owner !== who.id) return failed(403, 'Crew account changed');
         const rows = await this.accessibleWeb(who);
         const keys = rows

@@ -159,6 +159,9 @@ main {
   color: var(--muted);
   border: 0;
 }
+.deck .switch button {
+  padding: 8px clamp(6px, 1.1vw, 14px);
+}
 .switch [aria-pressed="true"] {
   background: #383445;
   color: white;
@@ -373,5 +376,34 @@ h3 {
   }
   .case {
     margin-bottom: 18px;
+  }
+}
+.gestures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+#games {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  margin-top: 8px;
+  background: #131219;
+  color: white;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.deck .row {
+  flex-wrap: wrap;
+}
+@media (max-width: 540px) {
+  header {
+    flex-wrap: wrap;
+  }
+  .brand {
+    width: 100%;
+  }
+  #setup {
+    margin-left: 0;
   }
 }

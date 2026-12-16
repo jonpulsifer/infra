@@ -6,6 +6,8 @@ const files = new Map([
   ['/client.js', 'dist/client.js'],
   ['/boot.py', 'keybow/boot.py'],
   ['/code.py', 'keybow/code.py'],
+  ['/Deckhand.exe', 'dist/Deckhand.exe'],
+  ['/Deckhand.exe.sha256', 'dist/Deckhand.exe.sha256'],
 ]);
 
 export function serve(request: Request): Response {
@@ -23,6 +25,18 @@ export function serve(request: Request): Response {
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
   });
+  if (file.startsWith('dist/Deckhand.')) {
+    headers.set(
+      'Content-Disposition',
+      `attachment; filename="${file.slice(5)}"`,
+    );
+    headers.set(
+      'Content-Type',
+      file.endsWith('.exe')
+        ? 'application/octet-stream'
+        : 'text/plain; charset=utf-8',
+    );
+  }
   if (file.startsWith('keybow/')) {
     headers.set(
       'Content-Disposition',
