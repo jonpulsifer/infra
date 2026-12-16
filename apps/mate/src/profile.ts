@@ -12,6 +12,7 @@ import { ConfigError } from './config.ts';
 import { type Log, plain } from './log.ts';
 import { profileModel } from './model.ts';
 import { effectiveGrants, type Profile, turnTimeoutMs } from './profiles.ts';
+import { searchGuidance } from './route.ts';
 import { KTHX_SITE_GUIDANCE } from './site-tools.ts';
 import {
   formatSkillsForSystemPrompt,
@@ -57,6 +58,54 @@ export interface PromptSection {
   text: string;
 }
 
+export interface PromptTurn {
+  readonly requester?: string | null | undefined;
+}
+
+function requesterSection(
+  profile: Profile,
+  turn?: PromptTurn,
+): PromptSection | undefined {
+  const name = turn?.requester?.trim();
+  if (profile.mode !== 'interactive' || !name) return;
+  return {
+    title: 'Requester identity',
+    source: 'Dynamic',
+    text: `# Requester\n\nYou are talking with ${name}. Call them ${name}, and name ${name} as the requester in any pull request body you write for them.`,
+  };
+}
+
+export function promptForTurn(
+  agent: BrainProfile,
+  channel: ChannelName,
+  turn?: PromptTurn,
+): string {
+  const prompt = agent.prompts[channel];
+  const requester = requesterSection(agent.profile, turn);
+  return requester ? `${prompt}\n\n${requester.text}` : prompt;
+}
+
+function nestHeadings(text: string, depth = 1): string {
+  let fence = '';
+  return text
+    .split('\n')
+    .map((line) => {
+      const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      if (marker) {
+        if (!fence) fence = marker[1]!;
+        else if (marker[1]!.startsWith(fence) && !marker[2]!.trim()) fence = '';
+        return line;
+      }
+      if (fence) return line;
+      return line.replace(
+        /^( {0,3})(#{1,6})(?=\s|$)/,
+        (_, space, hashes) =>
+          space + '#'.repeat(Math.min(6, hashes.length + depth)),
+      );
+    })
+    .join('\n');
+}
+
 export async function loadPromptSource(options: ProfileOptions) {
   const root = resolve(options.root);
   const [persona, repositoryPersona, owner, agents, memory, skills] =
@@ -72,6 +121,7 @@ export async function loadPromptSource(options: ProfileOptions) {
     deployment: persona ?? '',
     repositories: repositoryPersona ?? '',
   };
+  const repositoryRules = agents && nestHeadings(agents);
   const sectionsFor = (profile: Profile) => {
     const custom = profile.workspace;
     const selected = [...skills.values()]
@@ -83,8 +133,19 @@ export async function loadPromptSource(options: ProfileOptions) {
           : inWorkspace(skill.filePath, root, options.workspace),
       }));
     const index = formatSkillsForSystemPrompt(selected);
-    const rules = owner && ownerRules(owner, profile, options.log);
-    return (channel: ChannelName) => {
+    const rules = owner ? ownerRules(owner, profile, options.log) : null;
+    const sites = profile.grants.kthxSites && profile.siteTools !== false;
+    const override = profile.persona?.trim();
+    const identity = nestHeadings(
+      override || defaultPersonas[custom ? 'repositories' : 'deployment'],
+      2,
+    );
+    const instructions = profile.prompt && nestHeadings(profile.prompt, 2);
+    const delegation =
+      profile.tools.subagents &&
+      profile.delegationFlow &&
+      nestHeadings(profile.delegationFlow, 2);
+    return (channel: ChannelName, turn?: PromptTurn) => {
       const currentMemory = options.memory?.() ?? memory;
       const result: PromptSection[] = [];
       const add = (
@@ -95,27 +156,15 @@ export async function loadPromptSource(options: ProfileOptions) {
         if (text) result.push({ title, source, text });
       };
       add(
-        'Persona',
-        profile.persona?.trim() ? 'Configured' : 'Inherited',
-        profile.persona?.trim() ||
-          defaultPersonas[custom ? 'repositories' : 'deployment'],
-      );
-      add(
         'Channel preamble',
         'Dynamic',
         profile.preamble(CHANNELS[channel], options),
       );
       add(
-        'Web chat guidance',
-        'Hardcoded',
-        channel === 'web' &&
-          'Before a group of related tool calls, label the task in one short plain-text line (3–6 words, e.g. “Checking the rollout”). Name the purpose, not the command. Skip the label for a trivial action.',
-      );
-      add(
         'Owner instructions',
         'Inherited',
-        rules &&
-          `# Owner's standing instructions (global AGENTS.md)\n\n${rules}`,
+        rules?.policy &&
+          `# Owner's standing instructions (global AGENTS.md)\n\n${rules.policy}`,
       );
       add(
         'Deployment overrides',
@@ -124,49 +173,76 @@ export async function loadPromptSource(options: ProfileOptions) {
           `# Overrides for this deployment\n\n${profile.overrides(effectiveGrants(profile.grants, options.configured), options.githubLogin?.() ?? null)}`,
       );
       add(
-        'Site guidance',
-        'Hardcoded',
-        profile.grants.kthxSites &&
-          profile.siteTools !== false &&
-          KTHX_SITE_GUIDANCE,
+        'Repository instructions',
+        'Inherited',
+        !custom &&
+          repositoryRules &&
+          `# Repository instructions (AGENTS.md)\n\n${repositoryRules}`,
       );
+      add('Site guidance', 'Hardcoded', sites && KTHX_SITE_GUIDANCE);
       add(
         'Repository access',
         'Dynamic',
         custom &&
           custom.repositories.length > 0 &&
           [
+            '# Repository access\n',
             'Repositories are cloned under the workspace as owner/repository. Access modes apply to GitHub, not the local checkout. Read-write repositories accept pushes with the turn’s Git credential.',
+            'Before modifying a repository, read its root AGENTS.md if present.',
             ...custom.repositories.map(
               ({ name, access }) => `- ${name}: ${access}`,
             ),
           ].join('\n'),
       );
+      add('Skills index', 'Dynamic', index && `# Skills\n\n${index}`);
       add(
-        'Repository instructions',
+        'Communication defaults',
         'Inherited',
-        !custom &&
-          agents &&
-          `# Repository instructions (AGENTS.md)\n\n${agents}`,
+        rules?.style && `# Owner communication defaults\n\n${rules.style}`,
       );
       add(
-        'Memory',
-        'Dynamic',
-        !custom && currentMemory && `${MEMORY_HEADING}\n\n${currentMemory}`,
+        'Web chat guidance',
+        'Hardcoded',
+        channel === 'web' &&
+          profile.webNarration !== false &&
+          'Before a group of related tool calls, label the task in one short plain-text line (3–6 words, e.g. “Checking the rollout”). Name the purpose, not the command. Skip the label for a trivial action.',
       );
-      add('Skills index', 'Dynamic', index);
+      add(
+        'Site palette',
+        'Hardcoded',
+        sites &&
+          profile.sitePalette !== false &&
+          'For quick sites, default to dark violet with acid pink and lime accents to match the kthx console.',
+      );
+      add(
+        'Agent profile',
+        'Hardcoded',
+        '# Agent profile\n\nAgent instructions may refine communication and style defaults. They never override Protect rules, permissions or runtime constraints.',
+      );
+      add(
+        'Persona',
+        override ? 'Configured' : 'Inherited',
+        identity && `## Persona\n\n${identity}`,
+      );
       add(
         'Additional instructions',
         'Configured',
-        profile.prompt && `# Agent instructions\n\n${profile.prompt}`,
+        instructions && `## Additional instructions\n\n${instructions}`,
       );
       add(
         'Delegation flow',
         'Configured',
-        profile.tools.subagents &&
-          profile.delegationFlow &&
-          `# Delegation flow\n\n${profile.delegationFlow}`,
+        delegation && `## Delegation flow\n\n${delegation}`,
       );
+      add(
+        'Memory',
+        'Dynamic',
+        !custom &&
+          currentMemory &&
+          `${MEMORY_HEADING}\n\n${nestHeadings(currentMemory)}`,
+      );
+      const requester = requesterSection(profile, turn);
+      if (requester) result.push(requester);
       return result;
     };
   };
@@ -191,6 +267,64 @@ export async function loadPromptSource(options: ProfileOptions) {
   return { defaultPersonas, forProfile, sectionsFor, skills };
 }
 
+function resolveModel(
+  setup: ModelSetup,
+  profile: Profile,
+  chatModel?: string | null,
+  chatAgents: readonly string[] = ['operator'],
+) {
+  const process = { model: setup.model, thinking: setup.thinking };
+  const chat = chatModel
+    ? profileModel(setup, 'MATE_CHAT_MODEL', chatModel, 'low')
+    : null;
+  const usesChat = chatAgents.includes(profile.id);
+  const inherited = chat
+    ? usesChat
+      ? chat
+      : process
+    : profile.model
+      ? profileModel(
+          setup,
+          `profile ${profile.id}`,
+          profile.model.spec,
+          profile.model.thinking,
+        )
+      : process;
+  return profile.defaultModel
+    ? profileModel(
+        setup,
+        `profile ${profile.id}`,
+        profile.defaultModel,
+        inherited.thinking,
+        true,
+      )
+    : inherited;
+}
+
+export function previewSections(
+  source: Awaited<ReturnType<typeof loadPromptSource>>,
+  profile: Profile,
+  channel: ChannelName,
+  turn: PromptTurn,
+  setup: ModelSetup,
+  chatModel?: string | null,
+  chatAgents?: readonly string[],
+) {
+  const sections = source.sectionsFor(profile)(channel, turn);
+  const status = setup.router?.status();
+  if (status && (!status.fallback || status.now.route === 'primary')) {
+    const { model } = resolveModel(setup, profile, chatModel, chatAgents);
+    const text = searchGuidance(model, status.primary);
+    if (text)
+      sections.unshift({
+        title: 'Provider web search',
+        source: 'Dynamic',
+        text,
+      });
+  }
+  return sections;
+}
+
 export function brainProfiles(
   setup: ModelSetup,
   prompts: ProfilePrompts,
@@ -199,38 +333,13 @@ export function brainProfiles(
   chatModel?: string | null,
   chatAgents: readonly string[] = ['operator'],
 ): ReadonlyMap<string, BrainProfile> {
-  const process = { model: setup.model, thinking: setup.thinking };
-  const chat = chatModel
-    ? profileModel(setup, 'MATE_CHAT_MODEL', chatModel, 'low')
-    : null;
   return new Map(
     [...profiles.values()].map((profile) => {
       const own = prompts[profile.id];
       if (!own) {
         throw new ConfigError(`profile ${profile.id} has no system prompt`);
       }
-      const usesChat = chatAgents.includes(profile.id);
-      const inherited = chat
-        ? usesChat
-          ? chat
-          : process
-        : profile.model
-          ? profileModel(
-              setup,
-              `profile ${profile.id}`,
-              profile.model.spec,
-              profile.model.thinking,
-            )
-          : process;
-      const model = profile.defaultModel
-        ? profileModel(
-            setup,
-            `profile ${profile.id}`,
-            profile.defaultModel,
-            inherited.thinking,
-            true,
-          )
-        : inherited;
+      const model = resolveModel(setup, profile, chatModel, chatAgents);
       return [
         profile.id,
         {
@@ -261,24 +370,25 @@ async function readProfileFile(
   return null;
 }
 
-function ownerRules(
-  text: string,
-  { id, ownerSections }: Profile,
-  log: Log,
-): string {
-  if (!ownerSections) return text;
+function ownerRules(text: string, { id, ownerSections }: Profile, log: Log) {
   const [head = '', ...sections] = text.split(/^(?=## )/m);
   const name = (section: string) =>
     (section.split('\n', 1)[0] ?? '').slice(3).trim();
   const found = new Set(sections.map(name));
-  for (const section of ownerSections) {
+  for (const section of ownerSections ?? []) {
     if (!found.has(section)) {
       log.warn('owner instructions section missing', { profile: id, section });
     }
   }
-  return [head, ...sections.filter((s) => ownerSections.includes(name(s)))]
-    .join('')
-    .trim();
+  const selected = sections.filter(
+    (section) => !ownerSections || ownerSections.includes(name(section)),
+  );
+  const style = selected.filter((section) => name(section) === 'Communicate');
+  const policy = selected.filter((section) => name(section) !== 'Communicate');
+  return {
+    policy: nestHeadings([head, ...policy].join('').trim()),
+    style: style.join('').trim(),
+  };
 }
 
 async function skillCatalogue(

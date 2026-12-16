@@ -690,6 +690,10 @@ describe('a request for the primary', () => {
       made.codex.calls[0]?.messages.find((message) => message.role === 'system')
         ?.content,
     ).toContain('never send secrets');
+    expect(
+      made.codex.calls[0]?.messages.find((message) => message.role === 'system')
+        ?.content,
+    ).toEndWith('\n\nYou help.');
   });
 
   test('another model passes straight through, as a step saved before the cutover resumes', async () => {

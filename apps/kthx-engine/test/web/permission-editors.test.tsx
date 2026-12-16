@@ -442,12 +442,18 @@ test('create an agent from a prompt starter and schedule it without reselecting 
           canManageAgents: true,
         });
       if (path.endsWith('/agents/reviewer/preview')) {
-        const { channel, definition } = JSON.parse(String(init?.body));
+        const { channel, definition, mockRequester } = JSON.parse(
+          String(init?.body),
+        );
         return Response.json([
           {
             title: 'Persona',
             source: 'Configured',
-            text: channel + ': ' + definition.persona,
+            text:
+              channel +
+              ': ' +
+              definition.persona +
+              (mockRequester === null ? ' (background)' : ''),
           },
         ]);
       }
@@ -509,9 +515,28 @@ test('create an agent from a prompt starter and schedule it without reselecting 
       persona().onChange({ target: { value: 'Careful reviewer.' } }),
     );
     await click('Reviewer');
+    const narration = nodes(host).find(
+      (n) =>
+        n.tagName === 'INPUT' &&
+        n.parentNode?.textContent?.includes('Label tool use in web chat'),
+    )!;
+    await act(async () =>
+      props(narration).onChange({ target: { checked: false } }),
+    );
     await click('Preview effective system prompt');
     expect(dom.document.body.textContent).toContain('web: Careful reviewer.');
     expect(dom.document.body.textContent).toContain('Configured');
+    const background = nodes(dom.document.body).find(
+      (n) =>
+        n.tagName === 'INPUT' &&
+        n.parentNode?.textContent?.includes('Background turn'),
+    )!;
+    await act(async () =>
+      props(background).onChange({ target: { checked: true } }),
+    );
+    expect(dom.document.body.textContent).toContain(
+      'web: Careful reviewer. (background)',
+    );
     expect(writes).toHaveLength(0);
     const close = nodes(dom.document.body).find(
       (n) => n.getAttribute('aria-label') === 'Close',
@@ -522,6 +547,7 @@ test('create an agent from a prompt starter and schedule it without reselecting 
     await submit();
     expect(writes[0]).toMatchObject({
       persona: 'Careful reviewer.',
+      webNarration: false,
       prompt: expect.stringContaining('Review changes'),
       repositories: [],
       tools: null,

@@ -105,6 +105,8 @@ export const AgentDefinitionSchema = z.strictObject({
   subagentDefaults: z
     .partialRecord(z.enum(SUBAGENT_ROLE_IDS), RoleSettings)
     .optional(),
+  webNarration: z.boolean().optional(),
+  sitePalette: z.boolean().optional(),
   persona: z.string().trim().max(16_000).optional(),
   prompt: z.string().trim().max(16_000),
   tools: selection(1024),
@@ -932,6 +934,8 @@ export class AgentRegistry {
         disabledSubagentRoles: definition.disabledSubagentRoles,
         specialists: definition.specialists,
         subagentDefaults: definition.subagentDefaults,
+        webNarration: definition.webNarration,
+        sitePalette: definition.sitePalette,
         persona: definition.persona,
         prompt: definition.prompt,
         skills,

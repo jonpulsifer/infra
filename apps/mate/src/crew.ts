@@ -4,7 +4,6 @@ import { AgentRegistry } from './agents.ts';
 import { CrewAnalytics } from './analytics.ts';
 import { Automations, PostgresAutomationStore } from './automations.ts';
 import {
-  askedBy,
   PiBrain,
   type PiBrainDeps,
   postgresSessions,
@@ -41,7 +40,12 @@ import {
   webModels,
 } from './model.ts';
 import { WEB_ME } from './people.ts';
-import { brainProfiles, loadMemorySeed, loadPromptSource } from './profile.ts';
+import {
+  brainProfiles,
+  loadMemorySeed,
+  loadPromptSource,
+  previewSections,
+} from './profile.ts';
 import { lists, validateProfiles } from './profiles.ts';
 import { PostgresRecallSource } from './recall.ts';
 import { fileImage } from './sandbox-image.ts';
@@ -696,7 +700,6 @@ export class Crew {
       members,
       wakes,
       recall,
-      personName: (person) => channels.web?.people.get(person)?.name,
       crewAccess: (id) => {
         const person = channels.web?.people.get(id);
         return person && admin ? { admin, person, automations } : undefined;
@@ -837,16 +840,16 @@ export class Crew {
           people: channels.web.people,
           settings,
           agents,
-          promptSections: (profile, channel, name) => {
-            const sections = promptSource.sectionsFor(profile)(channel);
-            if (name)
-              sections.push({
-                title: 'Requester identity',
-                source: 'Dynamic',
-                text: askedBy(name),
-              });
-            return sections;
-          },
+          promptSections: (profile, channel, requester) =>
+            previewSections(
+              promptSource,
+              profile,
+              channel,
+              { requester },
+              setup,
+              brainConfig.chatModel,
+              [agents.agentFor('operator')],
+            ),
           agentRemoval: {
             sites: kthxSites,
             busy: (id) => threads.busyAgent(id),

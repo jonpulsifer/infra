@@ -568,6 +568,32 @@ function AgentEditor({
                   value={draft.prompt}
                   onChange={(prompt) => change({ prompt })}
                 />
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={draft.webNarration !== false}
+                    onChange={(event) =>
+                      change({
+                        webNarration: event.target.checked ? undefined : false,
+                      })
+                    }
+                  />
+                  Label tool use in web chat
+                </label>
+                {tools.includes('site_*') && (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={draft.sitePalette !== false}
+                      onChange={(event) =>
+                        change({
+                          sitePalette: event.target.checked ? undefined : false,
+                        })
+                      }
+                    />
+                    Use the kthx palette for quick sites
+                  </label>
+                )}
                 <Button
                   type="button"
                   variant="outline"
@@ -580,6 +606,7 @@ function AgentEditor({
                   <PromptPreview
                     id={id}
                     draft={{ ...draft, persona }}
+                    interactive={!agent || agent.mode === 'interactive'}
                     close={() => setPreview(false)}
                   />
                 )}
@@ -1367,6 +1394,7 @@ function SubagentOptions({
 }
 
 function PromptPreview({
+  interactive,
   id,
   draft,
   close,
@@ -1374,7 +1402,9 @@ function PromptPreview({
   id: string;
   draft: AgentDefinition;
   close: () => void;
+  interactive: boolean;
 }) {
+  const [background, setBackground] = useState(!interactive);
   const [channel, setChannel] = useState('web');
   return (
     <Dialog
@@ -1387,8 +1417,9 @@ function PromptPreview({
         <DialogHeader>
           <DialogTitle>Effective system prompt</DialogTitle>
           <DialogDescription>
-            Current draft for {id}, with you as requester. Includes unsaved
-            edits, before provider-specific additions. Nothing is saved or run.
+            Draft for {id} with the agent’s default model and current route. A
+            chat model override or failover can change provider guidance.
+            Nothing is saved or run.
           </DialogDescription>
         </DialogHeader>
         <label className="grid gap-1 text-sm">
@@ -1403,12 +1434,29 @@ function PromptPreview({
             <option value="slack">Slack</option>
           </select>
         </label>
-        <PromptSections key={channel} id={id} draft={draft} channel={channel} />
+        {interactive && (
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={background}
+              onChange={(event) => setBackground(event.target.checked)}
+            />
+            Background turn (omit requester)
+          </label>
+        )}
+        <PromptSections
+          key={channel + background}
+          id={id}
+          draft={draft}
+          channel={channel}
+          background={background}
+        />
       </DialogContent>
     </Dialog>
   );
 }
 function PromptSections({
+  background,
   id,
   draft,
   channel,
@@ -1416,6 +1464,7 @@ function PromptSections({
   id: string;
   draft: AgentDefinition;
   channel: string;
+  background: boolean;
 }) {
   const [sections, setSections] = useState<Awaited<
     ReturnType<typeof api.previewAgent>
@@ -1423,18 +1472,20 @@ function PromptSections({
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
-    void api.previewAgent(id, draft, channel).then(
-      (value) => {
-        if (active) setSections(value);
-      },
-      (err: Error) => {
-        if (active) setError(err.message);
-      },
-    );
+    void api
+      .previewAgent(id, draft, channel, background ? null : undefined)
+      .then(
+        (value) => {
+          if (active) setSections(value);
+        },
+        (err: Error) => {
+          if (active) setError(err.message);
+        },
+      );
     return () => {
       active = false;
     };
-  }, [id, draft, channel]);
+  }, [id, draft, channel, background]);
   if (error) return <p role="alert">{error}</p>;
   if (!sections) return <p role="status">Loading prompt…</p>;
   return (

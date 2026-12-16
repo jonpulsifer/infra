@@ -216,6 +216,7 @@ export interface AdminControl {
     channel: ChannelName,
     person: PersonEntry,
     owner: boolean,
+    mockRequester?: string | null,
   ): PromptSection[];
   saveAgent?(
     id: string,
@@ -274,7 +275,7 @@ export interface AdminControlDeps {
   readonly promptSections?: (
     profile: Profile,
     channel: ChannelName,
-    name: string,
+    requester: string | null,
   ) => PromptSection[];
   readonly agentRemoval?: {
     readonly sites: Pick<
@@ -673,6 +674,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             channel: ChannelName,
             person: PersonEntry,
             owner: boolean,
+            mockRequester?: string | null,
           ) {
             if (!canManageAgents(person))
               throw new AdminError(403, 'Operator admin required');
@@ -682,7 +684,11 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             if (error) throw new AdminError(400, error);
             const profile = registry.previewProfile(id, definition);
             if (!profile) throw new AdminError(404, 'Agent unavailable');
-            return deps.promptSections(profile, channel, person.name);
+            return deps.promptSections(
+              profile,
+              channel,
+              mockRequester === undefined ? person.name : mockRequester,
+            );
           },
           inspectAgentRemoval,
           reassignAgentSite(

@@ -72,6 +72,7 @@ export class StubBrain implements Brain {
   setAside = false;
   readonly efforts: TurnContext['effort'][] = [];
   readonly prompts: string[] = [];
+  readonly requesters: TurnContext['requester'][] = [];
   readonly resumes: { key: string; asker: string }[] = [];
   readonly discarded: string[] = [];
   readonly released: { key: string; reason: TeardownReason }[] = [];
@@ -119,6 +120,7 @@ export class StubBrain implements Brain {
     _turn: TurnContext,
   ): Promise<PromptResult> {
     this.prompts.push(text);
+    this.requesters.push(_turn.requester);
     this.efforts.push(_turn.effort);
     if (this.shutDown) return Promise.reject(shuttingDown());
     if (this.setAside) {

@@ -234,7 +234,16 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
         people,
         settings,
         agents: opts.agents,
-        promptSections: (profile, channel) => [
+        promptSections: (profile, channel, requester) => [
+          ...(requester
+            ? [
+                {
+                  title: 'Requester',
+                  source: 'Dynamic' as const,
+                  text: requester,
+                },
+              ]
+            : []),
           { title: channel, source: 'Configured', text: profile.prompt ?? '' },
         ],
         chatgpt: null,
@@ -659,6 +668,7 @@ describe('threads', () => {
     });
     expect(bad.status).toBe(400);
     expect(r.brain.prompts).toEqual(['hello']);
+    expect(r.brain.requesters).toEqual(['Jo']);
   });
 
   test('removed household and shared-chat defaults never select the operator', async () => {
@@ -2169,15 +2179,24 @@ test('an operator admin can save an agent and select it after a restart', async 
     (await save('operator', { ...body, defaultModel: 'unlisted/model' }))
       .status,
   ).toBe(400);
-  const preview = (login: string, channel = 'web') =>
+  const preview = (
+    login: string,
+    channel = 'web',
+    mockRequester?: string | null,
+  ) =>
     first.call(`${path}/docs/preview`, {
       login,
       method: 'POST',
-      body: { definition: body, channel },
+      body: { definition: body, channel, mockRequester },
     });
   expect((await preview(KID)).status).toBe(403);
   expect((await preview(JO, 'other')).status).toBe(400);
-  const previewResponse = await preview(JO, 'slack');
+  expect((await preview(JO, 'web', 'Name\n# Bad')).status).toBe(400);
+  expect((await (await preview(JO)).json())[0].text).toBe('Jo');
+  expect((await (await preview(JO, 'web', 'Example')).json())[0].text).toBe(
+    'Example',
+  );
+  const previewResponse = await preview(JO, 'slack', null);
   expect(previewResponse.headers.get('cache-control')).toBe('no-store');
   expect(await previewResponse.json()).toEqual([
     { title: 'slack', source: 'Configured', text: body.prompt },

@@ -1263,10 +1263,18 @@ export class WebApi {
           pathname,
         )?.[1];
       if (preview && method === 'POST' && admin.previewAgent) {
-        const { definition, channel } = await this.body(
+        const { definition, channel, mockRequester } = await this.body(
           request,
           z.strictObject({
             definition: AgentDefinitionSchema,
+            mockRequester: z
+              .string()
+              .trim()
+              .min(1)
+              .max(100)
+              .regex(/^[^\r\n]+$/)
+              .nullable()
+              .optional(),
             channel: z.enum(['web', 'discord', 'slack']),
           }),
         );
@@ -1277,6 +1285,7 @@ export class WebApi {
             channel,
             person,
             managesConnectors(admin, person),
+            mockRequester,
           ),
           { headers: { 'Cache-Control': 'no-store' } },
         );

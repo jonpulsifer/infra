@@ -423,6 +423,7 @@ describe('trusted starts', () => {
     expect(await threads.start(start)).toBe(true);
     await clock.advance(5_000);
     expect(brain.prompts).toEqual([start.text]);
+    expect(brain.requesters).toEqual([undefined]);
     expect(metrics.startedBy).toEqual([
       { profile: 'investigator', mode: 'job' },
     ]);
