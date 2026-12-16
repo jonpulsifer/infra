@@ -129,6 +129,7 @@ interface Prompt {
   readonly model?: string;
   readonly effort?: ThreadRow['effort'];
   readonly image?: Inbound['image'];
+  readonly images?: Inbound['images'];
   readonly onResult?: NonNullable<Inbound['onResult']>;
 }
 
@@ -582,6 +583,7 @@ export class Threads {
       ...(message.effort ? { effort: message.effort } : {}),
       ...(message.model ? { model: message.model } : {}),
       ...(message.image ? { image: message.image } : {}),
+      ...(message.images ? { images: message.images } : {}),
       ...(message.onResult ? { onResult: message.onResult } : {}),
     };
     const stray = tag ? null : strayTag(prompt.text, this.profiles.keys());
@@ -1537,6 +1539,7 @@ export class Threads {
         ...(prompt.effort ? { effort: prompt.effort } : {}),
         ...(prompt.model ? { model: prompt.model } : {}),
         ...(prompt.image ? { image: prompt.image } : {}),
+        ...(prompt.images ? { images: prompt.images } : {}),
       });
     } catch (error) {
       if (error instanceof TurnAbandoned) return;

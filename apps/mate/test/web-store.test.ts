@@ -72,6 +72,20 @@ for (const [kind, storeOf] of stores) {
       expect(await store.page(thread, { limit: 10 })).toEqual([message]);
       expect(await store.image(thread, message.id)).toEqual(image);
       expect(await store.image(await webThread(), message.id)).toBeNull();
+      const second = { ...image, name: 'second.png' };
+      const multiple = await store.add(thread, {
+        role: 'user',
+        author: 'jo',
+        text: '',
+        images: [image, second],
+      });
+      expect(multiple.imageNames).toEqual([image.name, second.name]);
+      expect(await store.page(thread, { limit: 10 })).toEqual([
+        multiple,
+        message,
+      ]);
+      expect(await store.image(thread, multiple.id, 1)).toEqual(second);
+      expect(await store.image(thread, multiple.id, 2)).toBeNull();
     });
 
     test('pages newest first, before an id, within one thread', async () => {

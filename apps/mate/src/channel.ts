@@ -33,6 +33,7 @@ export interface Inbound {
   readonly model?: string;
   readonly effort?: import('./thread-store.ts').ThreadRow['effort'];
   readonly image?: ImageContent;
+  readonly images?: readonly ImageContent[];
   readonly mentionsMe: boolean;
   readonly onResult?: (result: string | null) => void;
 }

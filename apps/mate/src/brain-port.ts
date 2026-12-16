@@ -39,6 +39,7 @@ export interface TurnContext {
   readonly model?: string;
   readonly effort?: ThreadRow['effort'];
   readonly image?: ImageContent;
+  readonly images?: readonly ImageContent[];
   readonly turnContext?: TurnIdentityContext;
 }
 

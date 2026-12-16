@@ -146,6 +146,7 @@ export type DraftItem =
       readonly id: string;
       readonly kind: 'image';
       readonly image: UploadImage;
+      readonly size: number;
     };
 
 function readDataUrl(file: File): Promise<string> {
@@ -181,6 +182,7 @@ export async function readAttachmentFile(
       item: {
         id,
         kind: 'image',
+        size: file.size,
         image: {
           name: file.name,
           mimeType: file.type,

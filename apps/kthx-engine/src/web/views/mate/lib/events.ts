@@ -447,6 +447,13 @@ export function asMessage(value: unknown): Message | null {
     ...(v.kind === 'prompt' || v.kind === 'note' ? { kind: v.kind } : {}),
     text: text(v.text),
     ...(typeof v.imageName === 'string' ? { imageName: v.imageName } : {}),
+    ...(Array.isArray(v.imageNames)
+      ? {
+          imageNames: v.imageNames.filter(
+            (name): name is string => typeof name === 'string',
+          ),
+        }
+      : {}),
     tools: Array.isArray(v.tools)
       ? v.tools.map(asTool).filter((t): t is ToolCall => t !== null)
       : [],

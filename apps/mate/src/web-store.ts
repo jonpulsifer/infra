@@ -19,6 +19,7 @@ export interface WebMessage {
   readonly outcome: Outcome | null;
   readonly createdAt: string;
   readonly imageName?: string;
+  readonly imageNames?: readonly string[];
 }
 
 export interface NewWebMessage {
@@ -32,6 +33,7 @@ export interface NewWebMessage {
   readonly steps?: readonly string[];
   readonly outcome?: Outcome | null;
   readonly image?: WebImage;
+  readonly images?: readonly WebImage[];
 }
 
 export interface WebPage {
@@ -42,7 +44,7 @@ export interface WebPage {
 export interface WebStore {
   add(thread: string, message: NewWebMessage): Promise<WebMessage>;
   page(thread: string, query: WebPage): Promise<WebMessage[]>;
-  image(thread: string, id: string): Promise<WebImage | null>;
+  image(thread: string, id: string, index?: number): Promise<WebImage | null>;
   pullLinks?(threads: readonly string[]): Promise<Map<string, string[]>>;
   firsts(threads: readonly string[]): Promise<Map<string, string>>;
 }
@@ -60,7 +62,7 @@ interface Row {
   steps: string;
   outcome: string | null;
   created_at: string | number;
-  image_name: string | null;
+  image_names: string[] | null;
 }
 
 function toMessage(row: Row): WebMessage {
@@ -76,8 +78,17 @@ function toMessage(row: Row): WebMessage {
     steps: JSON.parse(row.steps) as string[],
     outcome: row.outcome as Outcome | null,
     createdAt: new Date(Number(row.created_at)).toISOString(),
-    ...(row.image_name ? { imageName: row.image_name } : {}),
+    ...imageMetadata(row.image_names ?? []),
   };
+}
+
+function imageMetadata(names: readonly string[]) {
+  return names.length
+    ? {
+        imageName: names[0],
+        ...(names.length > 1 ? { imageNames: names } : {}),
+      }
+    : {};
 }
 
 function keyOf(thread: string): string {
@@ -104,8 +115,8 @@ export class PostgresWebStore implements WebStore {
         ${message.authorId ?? null}, ${message.authorName ?? null}, ${message.kind ?? null},
         ${message.text}, ${JSON.stringify(message.tools ?? [])},
         ${JSON.stringify(message.steps ?? [])}, ${message.outcome ?? null},
-        ${this.clock.now()}, ${message.image ? JSON.stringify(message.image) : null}::text::jsonb)
-      RETURNING id, thread, role, author, author_id, author_name, kind, text, tools, steps, outcome, created_at, image->>'name' AS image_name
+        ${this.clock.now()}, ${(message.images ?? message.image) ? JSON.stringify(message.images ?? message.image) : null}::text::jsonb)
+      RETURNING id, thread, role, author, author_id, author_name, kind, text, tools, steps, outcome, created_at, COALESCE(jsonb_path_query_array(image, '$[*].name'), '[]'::jsonb) AS image_names
     `;
     if (!row) throw new Error('mate_web_messages refused a message');
     return toMessage(row);
@@ -115,7 +126,7 @@ export class PostgresWebStore implements WebStore {
     const before = cursor(query.before);
     const rows: Row[] = await this.sql`
       SELECT id, thread, role, author, author_id, author_name, kind, text, tools, steps, outcome, created_at,
-        image->>'name' AS image_name FROM mate_web_messages
+        COALESCE(jsonb_path_query_array(image, '$[*].name'), '[]'::jsonb) AS image_names FROM mate_web_messages
       WHERE thread = ${this.threadKeyOf(thread)}
         AND (${before}::bigint IS NULL OR id < ${before})
       ORDER BY id DESC
@@ -124,9 +135,14 @@ export class PostgresWebStore implements WebStore {
     return rows.map(toMessage);
   }
 
-  async image(thread: string, id: string): Promise<WebImage | null> {
+  async image(
+    thread: string,
+    id: string,
+    index?: number,
+  ): Promise<WebImage | null> {
     const [row]: { image: WebImage | null }[] = await this.sql`
-      SELECT image FROM mate_web_messages WHERE thread = ${this.threadKeyOf(thread)} AND id = ${id}::bigint
+      SELECT CASE WHEN jsonb_typeof(image) = 'array' THEN image -> ${index ?? 0}::int
+        WHEN ${index ?? 0}::int = 0 THEN image END AS image FROM mate_web_messages WHERE thread = ${this.threadKeyOf(thread)} AND id = ${id}::bigint
     `;
     return row?.image ?? null;
   }
@@ -167,13 +183,14 @@ export class MemoryWebStore implements WebStore {
   private readonly rows: {
     thread: string;
     message: WebMessage;
-    image?: WebImage;
+    images: readonly WebImage[];
   }[] = [];
   private serial = 0;
 
   constructor(private readonly clock: Clock = systemClock) {}
 
   async add(thread: string, message: NewWebMessage): Promise<WebMessage> {
+    const images = message.images ?? (message.image ? [message.image] : []);
     const stored: WebMessage = {
       id: String(++this.serial),
       role: message.role,
@@ -186,9 +203,9 @@ export class MemoryWebStore implements WebStore {
       steps: message.steps ?? [],
       outcome: message.outcome ?? null,
       createdAt: new Date(this.clock.now()).toISOString(),
-      ...(message.image ? { imageName: message.image.name } : {}),
+      ...imageMetadata(images.map((image) => image.name)),
     };
-    this.rows.push({ thread, message: stored, image: message.image });
+    this.rows.push({ thread, message: stored, images });
     return stored;
   }
 
@@ -205,10 +222,14 @@ export class MemoryWebStore implements WebStore {
       .slice(0, query.limit);
   }
 
-  async image(thread: string, id: string): Promise<WebImage | null> {
+  async image(
+    thread: string,
+    id: string,
+    index?: number,
+  ): Promise<WebImage | null> {
     return (
       this.rows.find((row) => row.thread === thread && row.message.id === id)
-        ?.image ?? null
+        ?.images[index ?? 0] ?? null
     );
   }
 

@@ -1339,6 +1339,70 @@ test('passes an image-only turn through and serves bytes only to the owning brow
   );
 });
 
+test('delivers multiple screenshots in order and serves each by index', async () => {
+  const r = await rig({ script: () => [{ text: 'I see both' }] });
+  const image = {
+    name: 'Clipboard.png',
+    mimeType: 'image/png',
+    data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/9uoAAAAASUVORK5CYII=',
+  };
+  const second = {
+    ...image,
+    name: 'Second.png',
+    data: Buffer.concat([
+      Buffer.from(image.data, 'base64'),
+      Buffer.from([0]),
+    ]).toString('base64'),
+  };
+  const images = [image, second];
+  const original = r.brain.prompt.bind(r.brain);
+  const captured: unknown[] = [];
+  r.brain.prompt = (...params) => {
+    captured.push(params[3].images);
+    return original(...params);
+  };
+  const path = '/api/threads';
+  const response = await r.call(path, { body: { text: '', images } });
+  expect(response.status).toBe(201);
+  const { thread } = await response.json();
+  await settle();
+  expect(captured).toEqual([
+    images.map(({ mimeType, data }) => ({ type: 'image', mimeType, data })),
+  ]);
+  const { messages } = await (
+    await r.call(`${path}/${thread.id}/messages`)
+  ).json();
+  expect(messages[0].imageNames).toEqual(images.map(({ name }) => name));
+  expect(JSON.stringify(messages)).not.toContain(image.data);
+  const url = `${path}/${thread.id}/images/${messages[0].id}?index=1`;
+  expect((await r.call(url, { login: KID })).status).toBe(404);
+  const bytes = await r.call(url);
+  expect(bytes.status).toBe(200);
+  expect(Buffer.from(await bytes.arrayBuffer()).toString('base64')).toBe(
+    second.data,
+  );
+  const tooMany = await r.call(path, {
+    body: {
+      text: '',
+      images,
+      attachments: Array.from({ length: 3 }, () => ({
+        name: 'log.txt',
+        type: 'text/plain',
+        text: 'log',
+      })),
+    },
+  });
+  expect(tooMany.status).toBe(400);
+  const padded = Buffer.alloc(IMAGE_MAX_BYTES / 2 + 1);
+  Buffer.from(image.data, 'base64').copy(padded);
+  const large = { ...image, data: padded.toString('base64') };
+  const oversized = await r.call(path, {
+    body: { text: '', images: [large, large] },
+  });
+  expect(oversized.status).toBe(400);
+  expect(await oversized.text()).toContain('4 MiB combined');
+});
+
 test('attaches worker screenshots to the current web thread without exposing image bytes in message history', async () => {
   const r = await rig({ script: () => [{ text: 'Preview' }] });
   const response = await r.call('/api/threads', { body: { text: 'Preview' } });
