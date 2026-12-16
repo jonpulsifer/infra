@@ -25,7 +25,7 @@ import { CopyButton } from '../../ui/copy.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { checkpointText, toolStatus, wakeCopy } from './lib/activity.ts';
-import { modelName } from './lib/models.ts';
+import { modelDisplayName } from './lib/models.ts';
 import type { Thread, ToolCall } from './lib/types.ts';
 
 export type Worker = Pick<Thread, 'sandbox' | 'workerMetricsUrl'> & {
@@ -326,8 +326,7 @@ export function ModelByline({
   const current = models.at(-1);
   if (!current && !usage && !compressions.length) return null;
   const switches = models.length - 1;
-  const name = current && modelName(current);
-  const family = name?.match(/^gpt-\d+(?:\.\d+)?-(?=\w)/)?.[0];
+  const name = current && modelDisplayName(current);
   return (
     <TurnPopover
       title={current ? 'Model details' : 'Context details'}
@@ -345,10 +344,7 @@ export function ModelByline({
                   '@max-[18rem]/activity:sr-only',
               )}
             >
-              {family && (
-                <span className="@max-sm/activity:sr-only">{family}</span>
-              )}
-              {name?.slice(family?.length)}
+              {name}
             </span>
           )}
           {usage && <ContextRing {...usage} />}

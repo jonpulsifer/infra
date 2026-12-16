@@ -1325,7 +1325,7 @@ function MateWorkspace({
                     <div
                       id="new-chat-model-options"
                       className={cn(
-                        'mt-1.5 flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground',
+                        'mt-1.5 inline-flex items-center [&>button:first-child:not(:only-child)]:rounded-r-none [&>button+button]:rounded-l-none [&>button+button]:border-l-0 text-muted-foreground',
                         !chatOptionsOpen && 'max-sm:hidden',
                       )}
                     >
@@ -1345,7 +1345,7 @@ function MateWorkspace({
                         <OptionSelector
                           label="Thinking effort"
                           icon={<Brain aria-hidden="true" />}
-                          iconOnly
+                          className="w-28 capitalize"
                           value={selectedEffort}
                           options={[
                             { value: '', label: 'Default' },
@@ -1546,7 +1546,7 @@ function MateWorkspace({
                     canDrive &&
                     effectiveSendKind === 'prompt' &&
                     me.models?.length ? (
-                      <>
+                      <div className="inline-flex items-center [&>button:first-child:not(:only-child)]:rounded-r-none [&>button+button]:rounded-l-none [&>button+button]:border-l-0">
                         <ModelPicker
                           value={replyModel || current.model || ''}
                           groups={modelGroups}
@@ -1568,8 +1568,7 @@ function MateWorkspace({
                           <OptionSelector
                             label="Thinking effort for the next reply"
                             icon={<Brain aria-hidden="true" />}
-                            iconOnly
-                            className="border-0 bg-transparent shadow-none"
+                            className="w-28 capitalize"
                             value={replyEffort}
                             options={[
                               {
@@ -1594,7 +1593,7 @@ function MateWorkspace({
                             }
                           />
                         )}
-                      </>
+                      </div>
                     ) : null
                   }
                   onTyping={handleTyping}
