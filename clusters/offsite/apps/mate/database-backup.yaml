@@ -42,8 +42,8 @@ metadata:
     app.kubernetes.io/name: mate-db-backup
     app.kubernetes.io/part-of: mate
 spec:
-  schedule: "43 4 * * *"
-  timeZone: Etc/UTC
+  schedule: "0 5 * * *"
+  timeZone: America/Halifax
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
