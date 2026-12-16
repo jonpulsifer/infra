@@ -1,7 +1,6 @@
 import {
   Brain,
   Check,
-  CircleAlert,
   Copy,
   ExternalLink,
   PanelRightOpen,
@@ -40,9 +39,8 @@ import {
   SourcesTrigger,
 } from '../../ui/ai-elements/sources.tsx';
 import { Alert, AlertDescription } from '../../ui/alert.tsx';
-import { Badge, Dot } from '../../ui/badge.tsx';
+import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
-import { CodeBlock, CodeBlockContent } from '../../ui/code-block.tsx';
 import {
   Item,
   ItemActions,
@@ -50,30 +48,20 @@ import {
   ItemDescription,
   ItemTitle,
 } from '../../ui/item.tsx';
-import {
-  Trace,
-  TraceCollapsible,
-  TraceCollapsibleContent,
-  TraceCollapsibleTrigger,
-  TraceDescription,
-  TraceIcon,
-  TraceLine,
-  TraceTitle,
-} from '../../ui/trace.tsx';
 import { cn } from '../../ui/utils.ts';
+import { AgentActivity } from './activity.tsx';
 import {
-  activityTitle,
+  actionTools,
+  activityReport,
   checkpointText,
-  completedAction,
   idleCheckpoint,
   lifecycleSection,
   toolStatus,
   turnActivity,
 } from './lib/activity.ts';
 import type { LiveTurn, ThreadView } from './lib/events.ts';
-import { subagentUsageLabel } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
-import type { Artifact, Message, Outcome, ToolCall } from './lib/types.ts';
+import type { Artifact, Message, Outcome } from './lib/types.ts';
 import {
   IdleCheckpoint,
   ModelByline,
@@ -134,283 +122,6 @@ function TurnProgress({
           : 'Inky’s on it'
       }
     />
-  );
-}
-
-function SubagentTraceCard({
-  call,
-  onInspectSubagent,
-}: {
-  readonly call: ToolCall;
-  readonly onInspectSubagent?: (subagentId: string) => void;
-}) {
-  const sub = call.subagent;
-  if (!sub) return null;
-  const tone =
-    sub.status === 'done' || sub.status === 'idle'
-      ? 'success'
-      : sub.status === 'failed'
-        ? 'destructive'
-        : sub.status === 'aborted'
-          ? 'warning'
-          : 'accent';
-  return (
-    <div className="rounded-md border border-border bg-card/70 px-2.5 py-2 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge tone={tone}>{sub.status}</Badge>
-          {sub.model && <Badge tone="idle">{sub.model}</Badge>}
-          {sub.branch && <Badge tone="idle">{sub.branch}</Badge>}
-          {sub.isolation === 'ephemeral-sandbox' && (
-            <Badge tone="idle">ephemeral</Badge>
-          )}
-        </div>
-        {onInspectSubagent && (
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            onClick={() => onInspectSubagent(sub.id)}
-          >
-            Inspect
-          </Button>
-        )}
-      </div>
-      {sub.status === 'running' && sub.currentTool && (
-        <p className="mt-1 font-mono text-[11px] text-muted-foreground">
-          {sub.currentTool}
-        </p>
-      )}
-      {sub.summary && (
-        <p className="mt-1 whitespace-pre-wrap text-foreground">
-          {sub.summary}
-        </p>
-      )}
-      <p className="mt-1 font-mono text-[11px] text-muted-foreground">
-        turns {sub.turns ?? 0} · tools {sub.toolCount ?? 0}
-        {' · '}
-        {subagentUsageLabel(sub)}
-      </p>
-    </div>
-  );
-}
-
-function ToolActivity({
-  action,
-  calls,
-  live,
-  onInspectSubagent,
-}: {
-  readonly action: string;
-  readonly calls: readonly ToolCall[];
-  readonly live: boolean;
-  readonly onInspectSubagent?: (subagentId: string) => void;
-}) {
-  const first = calls[0];
-  if (!first) return null;
-  const status = toolStatus(first, live);
-  const grouped = calls.length > 1;
-  const summary = status === 'Done' && completedAction(action, calls.length);
-  const hasDetails =
-    grouped ||
-    first.title !== action ||
-    Boolean(first.diagnostic) ||
-    calls.some((call) => Boolean(call.subagent));
-  const line = (
-    <TraceLine
-      status={
-        status === 'Running'
-          ? 'running'
-          : status === 'Done'
-            ? undefined
-            : 'error'
-      }
-      className={cn('flex-wrap', live && 'motion-safe:animate-rise')}
-    >
-      <TraceIcon>
-        {status === 'Running' ? (
-          <InkWave />
-        ) : status === 'Done' ? (
-          <Check className="text-status-live" />
-        ) : (
-          <CircleAlert />
-        )}
-      </TraceIcon>
-      <TraceTitle className="whitespace-normal [overflow-wrap:anywhere]">
-        {summary || action}
-      </TraceTitle>
-      {!summary && (
-        <TraceDescription>
-          {grouped ? `${calls.length} calls · ` : ''}
-          {status}
-        </TraceDescription>
-      )}
-    </TraceLine>
-  );
-  if (!hasDetails) return line;
-  return (
-    <TraceCollapsible>
-      <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
-      <TraceCollapsibleContent className="flex flex-col gap-1.5">
-        {calls.map((call) => (
-          <div key={call.id} className="flex min-w-0 flex-col gap-1">
-            {call.subagent ? (
-              <SubagentTraceCard
-                call={call}
-                onInspectSubagent={onInspectSubagent}
-              />
-            ) : call.title.startsWith('$ ') ? (
-              <CodeBlock size="sm">
-                <CodeBlockContent wrap>{call.title}</CodeBlockContent>
-              </CodeBlock>
-            ) : (
-              (grouped || call.title !== action) && (
-                <p className="font-mono text-xs [overflow-wrap:anywhere]">
-                  {call.title}
-                </p>
-              )
-            )}
-            {call.diagnostic && (
-              <p className="text-sm text-destructive">{call.diagnostic}</p>
-            )}
-          </div>
-        ))}
-      </TraceCollapsibleContent>
-    </TraceCollapsible>
-  );
-}
-
-function AgentActivity({
-  byline,
-  sandboxFailed,
-  entries,
-  tools,
-  live,
-  onInspectSubagent,
-}: {
-  readonly byline: ReactNode;
-  readonly sandboxFailed: boolean;
-  readonly entries: ReturnType<typeof turnActivity>['entries'];
-  readonly tools: readonly ToolCall[];
-  readonly live: boolean;
-  readonly onInspectSubagent?: (subagentId: string) => void;
-}) {
-  if (!entries.length) return null;
-  const counts = new Map<ReturnType<typeof toolStatus>, number>();
-  for (const tool of tools) {
-    const status = toolStatus(tool, live);
-    counts.set(status, (counts.get(status) ?? 0) + 1);
-  }
-  const needsAttention = [...counts.keys()].some(
-    (status) => status !== 'Done' && status !== 'Running',
-  );
-  const expand =
-    needsAttention && !(sandboxFailed && counts.get('Failed') === tools.length);
-  const totals = [
-    counts.has('Done') && `${counts.get('Done')} done`,
-    counts.has('Running') && `${counts.get('Running')} running`,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  return (
-    <TraceCollapsible key={String(expand)} defaultOpen={expand}>
-      <div className="@container/activity flex min-w-0 items-center justify-between gap-2">
-        <TraceCollapsibleTrigger
-          className="min-h-8"
-          aria-description={totals || undefined}
-        >
-          <TraceLine
-            status={needsAttention ? 'error' : live ? 'running' : undefined}
-            className="flex-wrap gap-x-1.5 gap-y-1 text-[13px]"
-          >
-            <TraceTitle
-              aria-live="polite"
-              className="line-clamp-2 whitespace-normal [overflow-wrap:anywhere]"
-            >
-              {activityTitle(entries, live)}
-            </TraceTitle>
-            {(
-              [
-                ['Failed', 'failed', 'destructive'],
-                ['Interrupted — effects unknown', 'interrupted', 'destructive'],
-                ['Outcome unknown', 'unknown', 'warning'],
-              ] as const
-            ).map(([status, label, tone]) => {
-              const count = counts.get(status);
-              return count ? (
-                <Badge key={status} tone={tone}>
-                  {count} {label}
-                </Badge>
-              ) : null;
-            })}
-          </TraceLine>
-        </TraceCollapsibleTrigger>
-        {byline}
-      </div>
-      <TraceCollapsibleContent>
-        {totals && <p className="mb-2 text-xs tabular-nums">{totals}</p>}
-        <ActivityDetails
-          entries={entries}
-          live={live}
-          onInspectSubagent={onInspectSubagent}
-        />
-      </TraceCollapsibleContent>
-    </TraceCollapsible>
-  );
-}
-
-export function ActivityDetails({
-  entries,
-  models = [],
-  live,
-  onInspectSubagent,
-}: {
-  entries: ReturnType<typeof turnActivity>['entries'];
-  models?: readonly string[];
-  live: boolean;
-  onInspectSubagent?: (subagentId: string) => void;
-}) {
-  return (
-    <Trace>
-      {entries.map((entry) =>
-        entry.kind === 'update' ? (
-          <TraceLine
-            key={`step:${entry.index}`}
-            className={live ? 'motion-safe:animate-rise' : undefined}
-          >
-            <TraceIcon>
-              <Dot hollow />
-            </TraceIcon>
-            <TraceTitle className="whitespace-normal text-foreground [overflow-wrap:anywhere]">
-              {entry.text}
-            </TraceTitle>
-          </TraceLine>
-        ) : (
-          <ToolActivity
-            key={`tool:${entry.calls[0]?.id}`}
-            action={entry.action}
-            calls={entry.calls}
-            live={live}
-            onInspectSubagent={onInspectSubagent}
-          />
-        ),
-      )}
-      {models.length > 0 && (
-        <TraceCollapsible>
-          <TraceCollapsibleTrigger>
-            <TraceLine>
-              <TraceIcon>
-                <Brain />
-              </TraceIcon>
-              <TraceTitle>Model details</TraceTitle>
-            </TraceLine>
-          </TraceCollapsibleTrigger>
-          <TraceCollapsibleContent className="font-mono text-xs">
-            {models.join(' → ')}
-          </TraceCollapsibleContent>
-        </TraceCollapsible>
-      )}
-    </Trace>
   );
 }
 
@@ -617,6 +328,7 @@ function UserBubble({
 }
 
 function AssistantTurn({
+  latest = false,
   worker,
   inspect,
   onRetry,
@@ -628,6 +340,7 @@ function AssistantTurn({
   onInspectSubagent,
 }: {
   readonly turn: LiveTurn | Message;
+  readonly latest?: boolean;
   readonly onRetry?: () => void;
   readonly worker?: Worker;
   readonly inspect: boolean;
@@ -645,25 +358,12 @@ function AssistantTurn({
     tool.id.startsWith('compression:'),
   );
   const sandbox = tools.find((tool) => tool.id === 'sandbox');
-  const actions = tools.filter(
-    (tool) =>
-      tool.id !== 'sandbox' &&
-      tool.id !== 'context' &&
-      !tool.id.startsWith('compression:'),
-  );
-  const { entries, models } = turnActivity(actions, steps, text);
+  const { entries, models } = turnActivity(actionTools(tools), steps, text);
   const sandboxStatus = sandbox && toolStatus(sandbox, live);
   const hasActivity = entries.length > 0;
-  const inline = hasActivity && (!sandbox || sandboxStatus === 'Done');
   const byline =
     models.length || usage || compressions.length || sandbox ? (
-      <div
-        className={
-          inline
-            ? 'flex min-w-0 items-center gap-1'
-            : 'flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1'
-        }
-      >
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <ModelByline
           models={models}
           live={live}
@@ -675,7 +375,7 @@ function AssistantTurn({
             tool={sandbox}
             live={live}
             worker={worker}
-            compact={inline}
+            compact={hasActivity && sandboxStatus === 'Done'}
           />
         )}
       </div>
@@ -692,16 +392,9 @@ function AssistantTurn({
         )}
       />
       {header && (
-        <div className="flex min-w-0 flex-col items-start gap-1 pl-8 sm:pl-0">
-          {!inline && byline}
-          <AgentActivity
-            byline={inline && byline}
-            sandboxFailed={sandboxStatus === 'Failed'}
-            tools={actions}
-            entries={entries}
-            live={live}
-            onInspectSubagent={onInspectSubagent}
-          />
+        <div className="@container/activity flex min-h-8 min-w-0 flex-wrap items-center justify-between gap-1 pl-8 sm:pl-0">
+          {hasActivity && <span className="text-sm font-semibold">Inky</span>}
+          {byline}
         </div>
       )}
       {outcome === 'failed' ? (
@@ -722,7 +415,14 @@ function AssistantTurn({
         </Confirmation>
       ) : text ? (
         <MessageContent from="assistant">
-          <MessageResponse>{text}</MessageResponse>
+          <MessageResponse
+            className={cn(
+              hasActivity &&
+                'text-[15px] [&>p:first-child_strong:first-child]:text-base',
+            )}
+          >
+            {text}
+          </MessageResponse>
         </MessageContent>
       ) : null}
       {text && (
@@ -730,6 +430,16 @@ function AssistantTurn({
           text={text}
           artifacts={artifacts}
           onOpenArtifact={onOpenArtifact}
+        />
+      )}
+      {hasActivity && (
+        <AgentActivity
+          sandboxFailed={sandboxStatus === 'Failed'}
+          latest={live || latest}
+          entries={entries}
+          report={activityReport(entries, live)}
+          live={live}
+          onInspectSubagent={onInspectSubagent}
         />
       )}
       {live && <TurnProgress {...turn} hasActivity={hasActivity} />}
@@ -957,6 +667,7 @@ export function MessageList({
         return (
           <ConversationItem key={message.id} messageId={message.id}>
             <AssistantTurn
+              latest={!turn && message === rows.at(-1)}
               worker={latestSandbox === message ? worker : undefined}
               inspect={inspect}
               turn={message}

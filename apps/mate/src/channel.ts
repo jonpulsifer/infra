@@ -125,6 +125,9 @@ export interface ToolCall {
   readonly failure?: 'failed' | 'interrupted' | 'unknown';
   readonly diagnostic?: string;
   readonly afterSteps?: number;
+  readonly durationMs?: number;
+  readonly retryOf?: readonly string[];
+  readonly tests?: { passed: number; failed: number; skipped: number };
   readonly subagentId?: string;
   readonly subagent?: ToolCallSubagentSummary;
 }

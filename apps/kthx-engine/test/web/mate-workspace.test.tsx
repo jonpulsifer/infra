@@ -848,12 +848,13 @@ test('shows actions and progress in order with readable live outcomes', () => {
     'Checking CI',
     'Gather context',
     'Found the title trigger.',
-    'Edit files',
     'Checking CI next.',
-    'Check CI',
-    'Run a command',
-    'Search',
   ]);
+  expect(normal).toContain('Activity views');
+  expect(normal).toContain('Issues');
+  expect(normal).toContain('All actions');
+  expect(normal).toContain('1 interrupted');
+  expect(normal).toContain('1 unknown');
   for (const status of [
     'Done',
     'Failed',
@@ -1051,7 +1052,7 @@ test('keeps compression in context details, even before the next usage report', 
   });
   const active = render();
   expect(active).toMatch(
-    /aria-description="1 done · 1 running".*Searching.*aria-haspopup="dialog".*42%.*Earlier messages summarized/s,
+    /aria-haspopup="dialog".*42%.*Earlier messages summarized.*aria-description="1 done · 1 running".*Searching/s,
   );
   expect(active).not.toContain('data-slot="badge"');
   expect(active).not.toContain('data-slot="checkpoint"');
@@ -1607,4 +1608,80 @@ test('the empty subagent panel links managers to the current coordinator setting
     '#/settings/mate/agents?agent=operator&amp;section=subagents',
   );
   expect(panel()).not.toContain('/settings/mate/agents');
+});
+
+test('puts the reply above the summary and keeps verified recoveries distinct from open failures', () => {
+  const failed = {
+    id: 'test',
+    title: '$ bun test',
+    state: 'error',
+    failure: 'failed',
+    diagnostic: 'Process exited with code 1.',
+    afterSteps: 1,
+  };
+  const retried = {
+    id: 'rerun',
+    title: failed.title,
+    state: 'complete' as const,
+    durationMs: 1050,
+    retryOf: ['test'],
+    tests: { passed: 14, failed: 0, skipped: 0 },
+    afterSteps: 1,
+  };
+  const data = {
+    id: 'm1',
+    role: 'assistant',
+    text: 'The playback tests passed.',
+    steps: ['Checking the player.'],
+    tools: [
+      failed,
+      retried,
+      {
+        ...failed,
+        id: 'next',
+        title: 'elevenlabs_account_get_usage',
+        afterSteps: 2,
+      },
+    ],
+    outcome: 'done',
+  };
+  const message = asMessage(data);
+  if (!message) throw Error('Expected a saved turn');
+  expect(message.tools[1]).toEqual(retried);
+  expect(parseEvent('tool', JSON.stringify(retried))).toEqual({
+    type: 'tool',
+    tool: retried,
+  });
+  const markup = renderToStaticMarkup(
+    <MessageList
+      threadId="x"
+      view={{ ...emptyView(), messages: [message] }}
+      emptyLabel=""
+    />,
+  );
+  expect(markup).toMatch(
+    /The playback tests passed\..*1 recovered.*1 failed.*Summary.*Failures.*All actions.*Checking the player\..*14 passed · 0 failed.*ElevenLabs · account get usage/s,
+  );
+  expect(markup).not.toContain('Process exited');
+  expect(markup).not.toContain('$ bun test');
+  expect(
+    asMessage({
+      ...data,
+      tools: [
+        {
+          ...retried,
+          retryOf: [7],
+          durationMs: -2,
+          tests: { passed: -1, failed: 0, skipped: 0 },
+        },
+      ],
+    })?.tools,
+  ).toEqual([
+    {
+      id: retried.id,
+      title: retried.title,
+      state: retried.state,
+      afterSteps: 1,
+    },
+  ]);
 });

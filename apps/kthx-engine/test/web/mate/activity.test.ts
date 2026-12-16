@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
 import {
+  activityReport,
   activityTitle,
   lifecycleSection,
+  matchesAction,
   turnActivity,
   wakeCopy,
 } from '../../../src/web/views/mate/lib/activity.ts';
@@ -122,5 +124,92 @@ test('describes subagent, worktree, and handoff tool calls clearly', () => {
     'Delegate subagent',
     'Manage worktree',
     'Context handoff',
+  ]);
+});
+
+test('a named progress step groups different tools without losing any action or its position', () => {
+  const tools: ToolCall[] = [
+    { id: '1', title: 'read player.ts', state: 'complete', afterSteps: 1 },
+    { id: '2', title: 'edit player.ts', state: 'complete', afterSteps: 1 },
+    {
+      id: '3',
+      title: '$ bun test',
+      state: 'error',
+      failure: 'failed',
+      diagnostic: 'Process exited with code 2.',
+      afterSteps: 2,
+    },
+    {
+      id: '4',
+      title: '$ bun test',
+      state: 'complete',
+      retryOf: ['3'],
+      afterSteps: 2,
+      tests: { passed: 5, failed: 0, skipped: 1 },
+    },
+    { id: '5', title: 'read file', state: 'complete' },
+  ];
+  const { entries } = turnActivity(
+    tools,
+    ['Update the player', 'Test playback'],
+    '',
+  );
+  const report = activityReport(entries, false);
+  expect(
+    report.tasks.map((t) => [t.title, t.calls.map((c) => c.call.id)]),
+  ).toEqual([
+    ['Update the player', ['1', '2']],
+    ['Test playback', ['3', '4']],
+    ['Gather context', ['5']],
+  ]);
+  expect(report.recovered[0]?.proof?.number).toBe(4);
+  expect(report.unresolved).toHaveLength(0);
+  for (const [query, ids] of [
+    ['player.ts', [1, 2]],
+    ['Test playback', [3, 4]],
+    ['CODE 2', [3]],
+    ['5 passed', [4]],
+    ['recovered', [3]],
+    ['bun test', [3, 4]],
+    ['', [1, 2, 3, 4, 5]],
+  ] as const)
+    expect(
+      report.attempts
+        .filter((row) => matchesAction(row, query))
+        .map((c) => c.number),
+    ).toEqual([...ids]);
+});
+
+test('never treats a similar title, interruption, unknown result, or different successful tool as recovery', () => {
+  const base = {
+    title: '$ bun test',
+    state: 'error',
+    failure: 'failed',
+  } as const;
+  const { entries } = turnActivity(
+    [
+      { ...base, id: 'a' },
+      { id: 'b', title: base.title, state: 'complete' },
+      { ...base, id: 'c', failure: 'interrupted' },
+      { ...base, id: 'd', failure: 'unknown' },
+      {
+        id: 'e',
+        title: base.title,
+        state: 'complete',
+        retryOf: ['c', 'd', 'later'],
+      },
+      { id: 'f', title: '$ git push', state: 'complete', retryOf: ['a'] },
+      { ...base, id: 'later' },
+    ],
+    [],
+    '',
+  );
+  const report = activityReport(entries, false);
+  expect(report.recovered).toHaveLength(0);
+  expect(report.unresolved.map((c) => c.call.id)).toEqual([
+    'a',
+    'c',
+    'd',
+    'later',
   ]);
 });

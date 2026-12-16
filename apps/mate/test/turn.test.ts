@@ -350,6 +350,80 @@ describe('the translator', () => {
     expect(sink.updates.slice(drawn)).toEqual([]);
   });
 
+  test('observed verification retries report only prior confirmed failures and numeric totals', async () => {
+    const args = { command: 'bun test test/turn.test.ts' };
+    turn.event(toolStart('a', 'bash', args));
+    turn.event(toolStart('parallel', 'bash', args));
+    turn.event(toolEnd('a', 'bash', true, 'Process exited with code 1.'));
+    turn.event(toolEnd('parallel', 'bash'));
+    expect(sink.cards.at(-1)?.retryOf).toBeUndefined();
+    turn.event(toolStart('b', 'bash', args));
+    turn.event(toolEnd('b', 'bash', true));
+    turn.event(toolStart('c', 'bash', args));
+    await clock.advance(1250);
+    turn.event(
+      toolEnd(
+        'c',
+        'bash',
+        false,
+        'private output\n 7 pass\n 0 fail\n 11 expect() calls\nRan 7 tests across 1 file. [12.00ms]',
+      ),
+    );
+    expect(sink.cards.at(-1)).toEqual({
+      id: 'c',
+      title: '$ bun test test/turn.test.ts',
+      state: 'complete',
+      retryOf: ['a', 'b'],
+      durationMs: 1250,
+      tests: { passed: 7, failed: 0, skipped: 0 },
+    });
+    turn.event(toolStart('d', 'bash', args));
+    turn.event(toolEnd('d', 'bash'));
+    expect(sink.cards.at(-1)?.retryOf).toBeUndefined();
+  });
+
+  test('only sends consistent Bun totals, never arbitrary stdout or totals from a pipeline', () => {
+    const summary =
+      'private output\n 1 pass\n 1 skip\n 0 fail\n 1 expect() calls\nRan 2 tests across 1 file. [11.00ms]';
+    for (const [id, command, output] of [
+      ['test', 'bun test', summary],
+      ['wrong', 'bun test', summary.replace('2 tests', '3 tests')],
+      ['pipe', 'bun test | cat', summary],
+    ] as const) {
+      turn.event(toolStart(id, 'bash', { command }));
+      turn.event(toolEnd(id, 'bash', false, output));
+    }
+    expect(
+      sink.cards.flatMap((call) => (call.tests ? [call.tests] : [])),
+    ).toEqual([{ passed: 1, skipped: 1, failed: 0 }]);
+    expect(JSON.stringify(sink.cards)).not.toContain('private output');
+  });
+
+  test('matching displayed titles, writes, missing starts and interruption are not proof of recovery', () => {
+    const prefix = `bun test ${'tests/'.repeat(15)}`;
+    for (const [i, command] of [
+      `${prefix}one`,
+      `${prefix}two`,
+      'git push',
+      'git push',
+      'bun test && git push',
+      'bun test && git push',
+    ].entries()) {
+      turn.event(toolStart(String(i), 'bash', { command }));
+      turn.event(toolEnd(String(i), 'bash', i % 2 === 0));
+    }
+    turn.event(toolStart('first', 'bash', { command: 'mise run lint' }));
+    turn.event(toolEnd('first', 'bash', true, '', 'interrupted'));
+    turn.event(toolStart('next', 'bash', { command: 'mise run lint' }));
+    turn.event(toolEnd('next', 'bash'));
+    turn.event(toolStart('failed', 'bash', { command: 'mise run lint' }));
+    turn.event(toolEnd('failed', 'bash', true));
+    turn.seed('resume', 'bash', { command: 'mise run lint' });
+    turn.event(toolEnd('resume', 'bash'));
+    expect(sink.cards[1]?.title).toBe(sink.cards[3]?.title);
+    expect(sink.cards.flatMap((call) => call.retryOf ?? [])).toEqual([]);
+  });
+
   test('a committed tool call supplies the title when a running slot has no arguments', () => {
     turn.event(
       ended(

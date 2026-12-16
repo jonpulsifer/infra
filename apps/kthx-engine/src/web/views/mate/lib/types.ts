@@ -317,6 +317,9 @@ export type ToolCall = {
   failure?: 'failed' | 'interrupted' | 'unknown';
   diagnostic?: string;
   afterSteps?: number;
+  durationMs?: number;
+  retryOf?: string[];
+  tests?: { passed: number; failed: number; skipped: number };
   subagentId?: string;
   subagent?: ToolCallSubagentSummary;
 };
