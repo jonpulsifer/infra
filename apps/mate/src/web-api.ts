@@ -20,6 +20,7 @@ import { crewToolNames } from './crew-mcp.ts';
 import { DEVICE_TALK_PATH, deviceCall } from './device-call.ts';
 import { DISCORD_WEB_REPLY_MAX } from './discord.ts';
 import { isDiscordCall } from './discord-call.ts';
+import { helmPairing } from './helm.ts';
 import { INSTRUCTIONS_MAX, type PersonalInstructions } from './instructions.ts';
 import type { SandboxState } from './lease.ts';
 import type { LeetifyClient } from './leetify.ts';
@@ -525,6 +526,26 @@ export class WebApi {
     if (method !== 'GET' && method !== 'HEAD' && !fromCrew(request))
       return failed(403, 'a change must come from Crew');
     try {
+      if (pathname === '/api/helm' && method === 'GET') {
+        if (!this.deps.admin?.isAdmin(who))
+          return failed(403, 'Crew admin required');
+        const owner = new URL(request.url).searchParams.get('owner');
+        if (owner === null) return helmPairing(who.id);
+        if (owner !== who.id) return failed(403, 'Crew account changed');
+        const rows = await this.accessibleWeb(who);
+        const keys = rows
+          .filter(({ row }) => !row.archived)
+          .sort((a, b) => b.row.updatedAt - a.row.updatedAt)
+          .map(({ row }) => ({
+            id: row.ref.thread,
+            title: row.topic?.title || `Session ${row.ref.thread.slice(0, 8)}`,
+            state: viewState(this.deps.threads.stateOf(row.key), row),
+            onCall: !!this.deps.webCalls?.peersFor(row.ref.thread).length,
+          }));
+        return Response.json(keys, {
+          headers: { 'Cache-Control': 'no-store' },
+        });
+      }
       if (pathname === '/api/me' && method === 'GET') return await this.me(who);
       if (pathname === '/api/me/model' && method === 'PUT')
         return await this.setModel(who, request);
@@ -1541,10 +1562,7 @@ export class WebApi {
     return { pullStates: states, pullDiffs, pullObserved };
   }
 
-  private async listWeb(
-    person: PersonEntry,
-    favourites: ReadonlySet<string>,
-  ): Promise<ThreadView[]> {
+  private async accessibleWeb(person: PersonEntry) {
     const [allWeb, personMemberships] = await Promise.all([
       this.deps.rows.list({ channel: 'web' }),
       this.members.listThreadsForPerson(person.id),
@@ -1561,6 +1579,14 @@ export class WebApi {
       );
       if (access) accessible.push({ row, access });
     }
+    return accessible;
+  }
+
+  private async listWeb(
+    person: PersonEntry,
+    favourites: ReadonlySet<string>,
+  ): Promise<ThreadView[]> {
+    const accessible = await this.accessibleWeb(person);
     const [firsts, counts, links] = await Promise.all([
       this.deps.messages.firsts(accessible.map(({ row }) => row.ref.thread)),
       this.members.countByThreads(accessible.map(({ row }) => row.key)),
