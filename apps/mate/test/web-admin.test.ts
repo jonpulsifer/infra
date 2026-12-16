@@ -234,6 +234,7 @@ describe('web admin API', () => {
       importAgents?: boolean;
       agentRemoval?: AdminControlDeps['agentRemoval'];
       sandboxInventory?: WebCore['sandboxInventory'];
+      analytics?: WebCore['analytics'];
     } = {},
   ) {
     const storeUp = options.storeUp ?? true;
@@ -437,6 +438,7 @@ describe('web admin API', () => {
       }),
       ...(options.oauth ? { oauth: options.oauth } : {}),
       sandboxInventory: options.sandboxInventory,
+      analytics: options.analytics,
       channel,
       people,
       trustedProxies: LOCAL,
@@ -1091,6 +1093,27 @@ describe('web admin API', () => {
         })
       ).status,
     ).toBe(400);
+  });
+
+  test('only Crew admins can read a bounded, uncached usage report', async () => {
+    const reads: number[] = [];
+    const { call } = await mount({
+      analytics: async (days) => {
+        reads.push(days);
+        if (days === 30) throw Error('offline');
+        return { from: 0, to: 1, turns: [], children: [] };
+      },
+    });
+    const path = '/api/admin/analytics';
+    expect((await call(path, { login: OTHER_OP })).status).toBe(403);
+    expect((await call(path, { login: KID })).status).toBe(403);
+    expect((await call(`${path}?days=31`)).status).toBe(400);
+    expect(reads).toEqual([]);
+    const report = await call(path);
+    expect(report.status).toBe(200);
+    expect(report.headers.get('cache-control')).toBe('no-store');
+    expect((await call(`${path}?days=30`)).status).toBe(503);
+    expect(reads).toEqual([3, 30]);
   });
 
   test('restricts the live sandbox inventory to Crew admins', async () => {

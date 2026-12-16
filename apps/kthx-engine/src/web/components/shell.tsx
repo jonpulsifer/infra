@@ -1,6 +1,7 @@
 import {
   Bot,
   Boxes,
+  ChartNoAxesCombined,
   ChevronRight,
   Code,
   Database,
@@ -124,6 +125,13 @@ export const WORKSPACE: readonly (RailDestination & {
     icon: Bot,
     path: '/settings/mate/agents',
     roots: ['/settings/mate/agents', '/mate/automations'],
+  },
+  {
+    key: 'analytics',
+    label: 'Analytics',
+    icon: ChartNoAxesCombined,
+    path: '/mate/analytics',
+    roots: ['/mate/analytics'],
   },
   {
     key: 'terminal',
@@ -702,6 +710,8 @@ function AppSidebarContents({
                   (item.key !== 'agents' ||
                     canManageAgents ||
                     (isAdminPrincipal(principal) && crewAdmin)) &&
+                  (item.key !== 'analytics' ||
+                    (isAdminPrincipal(principal) && crewAdmin)) &&
                   (item.key !== 'terminal' || canUseTerminal),
               ).map(({ key, label, path: destination, icon: Icon }) => (
                 <SidebarMenuItem key={key}>
@@ -1121,6 +1131,7 @@ export function AppShell({
   const isChat =
     (path === '/mate' || path.startsWith('/mate/')) &&
     path !== '/mate/sessions' &&
+    path !== '/mate/analytics' &&
     !under(path, '/mate/automations');
   const isTerminal = path === '/terminal';
   const fixedViewport = isChat || isTerminal;

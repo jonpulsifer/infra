@@ -76,7 +76,10 @@ function trail(path: string): Crumb[] {
         { label: 'Agents', path: '/settings/mate/agents' },
         { label: 'Automations' },
       ];
-    if (rest.length === 1 && rest[0] === 'sessions') {
+    if (
+      rest.length === 1 &&
+      (rest[0] === 'sessions' || rest[0] === 'analytics')
+    ) {
       return [{ label: 'Crew', path: '/mate' }, { label: sentence(rest[0]) }];
     }
     if (!rest[0]) return [{ label: 'Chat', path: '/mate' }];

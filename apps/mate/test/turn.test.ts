@@ -266,6 +266,16 @@ describe('the translator', () => {
       { error: false, category: 'repo:context', textChars: 4 },
     ]);
     expect(JSON.stringify(samples)).not.toContain('private');
+    const { tools } = translator.activity.snapshot();
+    expect(JSON.stringify(tools)).not.toContain('private');
+    expect(tools[0]).toEqual({
+      name: 'bash',
+      calls: 1,
+      errors: 1,
+      category: 'bash cat',
+      candidate: 'repo:context',
+      textChars: 7,
+    });
   });
   test('labels model changes and counts usage under the actual model', () => {
     const shown: string[] = [];
@@ -307,6 +317,9 @@ describe('the translator', () => {
     ]);
     const tokens = { input: 10, cacheRead: 2, cacheWrite: 3, output: 5 };
     expect(samples).toEqual(shown.map((model) => [model, 'operator', tokens]));
+    expect(translator.activity.snapshot().models).toEqual(
+      shown.map((model) => ({ model, ...tokens, messages: 1 })),
+    );
     expect(translator.tokens).toEqual({
       input: 20,
       cacheRead: 4,

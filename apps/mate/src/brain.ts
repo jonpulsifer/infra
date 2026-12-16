@@ -34,6 +34,7 @@ import {
 } from '@earendil-works/pi-durable/tools';
 import { deleteStorage, openStorage } from '@repo/pi-store-postgres';
 import type { SQL } from 'bun';
+import type { CrewAnalytics } from './analytics.ts';
 import type {
   BrainProfile,
   BridgedTool,
@@ -212,6 +213,7 @@ export interface PiBrainDeps {
   clock?: Clock;
   metrics?: Instruments;
   meter?: TurnMeter | null;
+  analytics?: Pick<CrewAnalytics, 'saveChild'>;
   retry?: Partial<ConversationRetryPolicy>;
   timeouts?: Partial<BrainTimeouts>;
 }
@@ -262,6 +264,7 @@ interface ThreadBrain {
   registry: Registry;
   events: ConversationWatch;
   rootProviderSessionId: string | null;
+  readonly meteredChildren: Map<string, string>;
   subagentRegistryWatch: DocumentWatch<SubagentRegistryState> | null;
   attachingSubagentWatch: boolean;
   childWatches: Map<string, ConversationWatch>;
@@ -1067,6 +1070,7 @@ export class PiBrain implements Brain {
         tokens: { ...translator.tokens },
         costUsd: translator.costUsd,
         tools: translator.toolCount,
+        activity: translator.activity.snapshot(),
       });
       this.deps.log[failed ? 'warn' : 'info']('turn ended', {
         key: tb.key,
@@ -1603,6 +1607,7 @@ export class PiBrain implements Brain {
         registry,
         events,
         rootProviderSessionId,
+        meteredChildren: new Map(),
         subagentRegistryWatch: null,
         attachingSubagentWatch: false,
         childWatches: known?.childWatches ?? new Map(),
@@ -2256,6 +2261,26 @@ export class PiBrain implements Brain {
   ): void {
     for (const record of Object.values(reg.items)) {
       this.emitSubagentUpdate(tb, record);
+      const { analytics, log } = this.deps;
+      const version = JSON.stringify([
+        record.updatedAt,
+        record.status,
+        record.totalTokens,
+        record.turns,
+        record.toolCount,
+      ]);
+      if (analytics && tb.meteredChildren.get(record.id) !== version) {
+        tb.meteredChildren.set(record.id, version);
+        void analytics
+          .saveChild(tb.row.sessionId, tb.profile.profile.id, record)
+          .catch((error: unknown) => {
+            if (tb.meteredChildren.get(record.id) === version)
+              tb.meteredChildren.delete(record.id);
+            log.warn('the turn meter could not store a child', {
+              error: plain(error),
+            });
+          });
+      }
       if (record.status === 'running') {
         if (
           !tb.childWatches.has(record.id) &&

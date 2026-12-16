@@ -41,6 +41,7 @@ describe('readUsage', () => {
       'cpu.stat': 'usage_usec 2500000\nuser_usec 2000000\nsystem_usec 500000\n',
       'memory.current': '157286400\n',
       'memory.peak': '314572800\n',
+      'memory.max': '4294967296\n',
       'io.stat':
         '259:0 rbytes=4096 wbytes=8192 rios=1 wios=2 dbytes=0 dios=0\n8:0 rbytes=1000 wbytes=24 rios=1 wios=1\n',
       net: NET_DEV,
@@ -51,6 +52,7 @@ describe('readUsage', () => {
       cpuUsec: 2_500_000,
       memoryBytes: 157_286_400,
       memoryPeakBytes: 314_572_800,
+      memoryLimitBytes: 4_294_967_296,
       ioReadBytes: 5096,
       ioWriteBytes: 8216,
       netRxBytes: 1_048_576,
@@ -63,6 +65,10 @@ describe('readUsage', () => {
     expect(usage.cpuUsec).toBeNull();
     expect(usage.memoryBytes).toBeNull();
     expect(usage.memoryPeakBytes).toBeNull();
+    expect(usage.memoryLimitBytes).toBeNull();
+    expect(
+      (await readUsage(fixture({ 'memory.max': 'max\n' }))).memoryLimitBytes,
+    ).toBeNull();
     expect(usage.ioReadBytes).toBeNull();
     expect(usage.netRxBytes).toBeNull();
   });
@@ -83,6 +89,7 @@ describe('stats', () => {
         'ioReadBytes',
         'ioWriteBytes',
         'memoryBytes',
+        'memoryLimitBytes',
         'memoryPeakBytes',
         'netRxBytes',
         'netTxBytes',

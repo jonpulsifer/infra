@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import type { Provider } from '@earendil-works/pi-ai';
 import { AgentRegistry } from './agents.ts';
+import { CrewAnalytics } from './analytics.ts';
 import { Automations, PostgresAutomationStore } from './automations.ts';
 import {
   PiBrain,
@@ -668,8 +669,11 @@ export class Crew {
       ? new PostgresWebStore(db.sql)
       : new MemoryWebStore();
     let web: WebListener | null = null;
+    const store = db.sql ? new PostgresTurnMeterStore(db.sql) : null;
+    const analytics =
+      db.sql && store ? new CrewAnalytics(db.sql, store) : undefined;
     const meter = new TurnMeter({
-      store: db.sql ? new PostgresTurnMeterStore(db.sql) : null,
+      store,
       instruments: metrics,
       clock,
       log,
@@ -738,6 +742,7 @@ export class Crew {
       clock,
       metrics,
       meter,
+      analytics,
       ...tuning?.brain,
     });
     const chatgpt = credentials
@@ -920,6 +925,10 @@ export class Crew {
         ...(admin ? { admin } : {}),
         ...(automations ? { automations } : {}),
         sandboxInventory: () => executor.inventory(),
+        analytics: analytics
+          ? (days) =>
+              analytics.report(days, clock.now(), settings.get().sandboxShape)
+          : undefined,
         messages: webMessages,
         discordCalls,
         topics,

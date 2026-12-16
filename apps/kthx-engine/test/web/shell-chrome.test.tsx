@@ -186,6 +186,7 @@ test.each([
   '/apps',
   '/mate/automations',
   '/mate/automations/new',
+  '/mate/analytics',
   '/mate/sessions',
 ])('%s keeps the page scroll', (path) =>
   expect(shell(path)).not.toContain('h-dvh overflow-hidden'),
@@ -758,6 +759,9 @@ test('finds attached pull requests in All sessions and opens Automations through
 
     expect(find('Automations')).toBeUndefined();
     expect(find('Terminal')?.getAttribute('href')).toBe('/terminal');
+    expect(find('Analytics')?.getAttribute('href')).toBe('/mate/analytics');
+    expect(titleOf('/mate/analytics')).toContain('Analytics');
+    expect(crumbsFor('/mate/analytics').at(-1)?.label).toBe('Analytics');
     expect(titleOf('/terminal')).toContain('Terminal');
     expect(crumbsFor('/terminal').at(-1)?.label).toBe('Terminal');
     const agents = find('Agents')!;
@@ -829,6 +833,7 @@ test('finds attached pull requests in All sessions and opens Automations through
 
     const beforeMember = automationReads;
     await act(async () => render('/mate/automations', MEMBER));
+    expect(find('Analytics')).toBeUndefined();
     expect(find('Automations')).toBeUndefined();
     expect(find('Terminal')).toBeUndefined();
     expect(find('Agent surfaces')).toBeUndefined();

@@ -3,6 +3,7 @@ import type { RealtimeModel } from '@repo/mate-voice-speech';
 import { connectRex, REX_PROTOCOL } from '@repo/rex-client';
 import { z } from 'zod';
 import { AgentDefinitionSchema } from './agents.ts';
+import type { AnalyticsReport } from './analytics.ts';
 import { AutomationInput, type Automations } from './automations.ts';
 import type { McpBridge } from './brain-inputs.ts';
 import type { SubagentDetailView } from './brain-port.ts';
@@ -156,6 +157,7 @@ export interface WebThreads {
 }
 
 export interface WebCore {
+  readonly analytics?: (days: number) => Promise<AnalyticsReport>;
   readonly profiles?: ReadonlyMap<string, Profile>;
   readonly operatorAgent?: () => string;
   readonly threads: WebThreads;
@@ -1145,6 +1147,15 @@ export class WebApi {
         },
         { headers: { 'Cache-Control': 'no-store' } },
       );
+    }
+    if (pathname === '/api/admin/analytics' && method === 'GET') {
+      const days = Number(new URL(request.url).searchParams.get('days') ?? 3);
+      if (![1, 3, 7, 30].includes(days))
+        return failed(400, 'Choose 1, 3, 7 or 30 days');
+      if (!this.deps.analytics) return failed(503, STORE_DOWN);
+      return Response.json(await this.deps.analytics(days), {
+        headers: { 'Cache-Control': 'no-store' },
+      });
     }
     if (pathname === '/api/admin/overview' && method === 'GET') {
       return json(await admin.overview());

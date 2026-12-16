@@ -1,5 +1,6 @@
 import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
 import { type EntryRecord, ToolResultEntry } from '@earendil-works/pi-durable';
+import { ActivityCounter } from './analytics.ts';
 import { candidate, category } from './tool-usage.ts';
 
 type MessageChange =
@@ -266,6 +267,7 @@ function testTotals(output?: string) {
 
 export class TurnTranslator {
   sizes?: NonNullable<ToolCall['context']>['sizes'];
+  readonly activity = new ActivityCounter();
   private readonly tools = new Map<string, ToolCall>();
   private readonly seeded = new Map<string, string>();
   private readonly categories = new Map<string, string>();
@@ -465,7 +467,7 @@ export class TurnTranslator {
             : isError
               ? toolFailure(content, event.entry)
               : {};
-        this.metrics.toolEnded(event.toolName, isError !== false, {
+        const sample = {
           category:
             this.categories.get(event.toolCallId) ??
             category(event.toolName, undefined),
@@ -474,7 +476,9 @@ export class TurnTranslator {
             (sum, part) => sum + (part.type === 'text' ? part.text.length : 0),
             0,
           ),
-        });
+        };
+        this.metrics.toolEnded(event.toolName, isError !== false, sample);
+        this.activity.tool(event.toolName, isError !== false, sample);
         this.categories.delete(event.toolCallId);
         this.tool({
           id: event.toolCallId,
@@ -611,6 +615,7 @@ export class TurnTranslator {
     this.tokens.cacheRead += cacheRead;
     this.tokens.cacheWrite += cacheWrite;
     this.tokens.output += output;
+    this.activity.message(model, tokens);
     if (this.profile) this.metrics.modelUsage?.(model, this.profile, tokens);
     this.costUsd += cost.total;
     if (message.stopReason !== 'aborted' || this.shown) this.rest(message);
