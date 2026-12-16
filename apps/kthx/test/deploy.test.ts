@@ -186,7 +186,21 @@ const deletes = (from: number): string[] =>
     .map((call) => call.name);
 
 const cwd = process.cwd();
+const environment = new Map<string, string | undefined>();
 beforeEach(() => {
+  for (const key of [
+    'KTHX_TOKEN',
+    'KTHX_API_URL',
+    'MATE_HANDS_SOCKET',
+    'KTHX_ORIGIN',
+    'GOOGLE_APPLICATION_CREDENTIALS',
+    'KTHX_SITES_BUCKET',
+    'STORAGE_EMULATOR_HOST',
+    'XDG_CONFIG_HOME',
+  ]) {
+    environment.set(key, process.env[key]);
+    delete process.env[key];
+  }
   const config = mkdtempSync(join(tmpdir(), 'kthx-config-'));
   const adc = join(config, 'adc.json');
   writeFileSync(
@@ -213,7 +227,15 @@ beforeEach(() => {
   skillDown = false;
   forgetCredentials();
 });
-afterEach(() => process.chdir(cwd));
+afterEach(() => {
+  process.chdir(cwd);
+  for (const [key, value] of environment) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  environment.clear();
+  forgetCredentials();
+});
 
 describe('deploy', () => {
   test('mints and claims a name, then uploads every file but the excluded', async () => {
