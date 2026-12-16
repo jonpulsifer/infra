@@ -201,6 +201,7 @@ export interface SandboxInventoryItem {
   readonly profile: string;
   readonly runtime: string;
   readonly ready: boolean;
+  readonly cluster?: string;
   readonly operatingMode?: 'Running' | 'Suspended';
   readonly storage?: 'pvc' | 'emptyDir';
 }
@@ -473,6 +474,7 @@ export class KubeExecutor implements Executor {
     parentKey: string;
     close(): Promise<void>;
   }>();
+  private readonly liveClaimKeys = new Set<string>();
   private warming: Promise<void> | null = null;
   private again = false;
 
@@ -490,7 +492,9 @@ export class KubeExecutor implements Executor {
     });
     this.credentials = new Credentials({
       kube: deps.kube,
+      ...(deps.tokenKube ? { tokenKube: deps.tokenKube } : {}),
       namespace: this.namespace,
+      ...(deps.tokenNamespace ? { tokenNamespace: deps.tokenNamespace } : {}),
       config: deps.config,
       log: deps.log,
       clock: this.clock,
@@ -1151,8 +1155,26 @@ export class KubeExecutor implements Executor {
     return this.warming;
   }
 
+  claimKeys(): ReadonlySet<string> {
+    return this.liveClaimKeys;
+  }
+
+  hasStanding(key: string): boolean {
+    return (
+      this.standing.has(key) ||
+      this.threads.has(key) ||
+      this.liveClaimKeys.has(key)
+    );
+  }
+
+  async reconcile(extraLiveKeys?: ReadonlySet<string>): Promise<void> {
+    if (!this.deps.threadStore) return;
+    await this.reconcileThreads(extraLiveKeys);
+  }
+
   async start(): Promise<readonly ThreadRef[]> {
     const { log } = this.deps;
+    this.liveClaimKeys.clear();
     let listed: Claim[];
     try {
       listed = await this.within(START_BUDGET_MS, this.claims());
@@ -1190,6 +1212,7 @@ export class KubeExecutor implements Executor {
         continue;
       }
       const key = threadKey(thread);
+      this.liveClaimKeys.add(key);
       const sandbox = await this.boundSandbox(claim).catch(() => null);
       if (sandbox && operatingModeOf(sandbox) === 'Suspended') {
         continue;
@@ -1201,8 +1224,8 @@ export class KubeExecutor implements Executor {
       });
       this.slots.register(key, claimLane(labels, this.deps.profiles));
     }
-    if (this.deps.threadStore) {
-      await this.reconcileThreads(listed);
+    if (this.deps.reconcileThreads !== false && this.deps.threadStore) {
+      await this.reconcileThreads();
     }
     return interrupted;
   }
@@ -1242,6 +1265,7 @@ export class KubeExecutor implements Executor {
         profile: labels[PROFILE_LABEL] ?? DEFAULT_PROFILE,
         runtime: sandbox ? runtimeOf(sandbox) : RUNC,
         ready: Boolean(sandbox && isReady(sandbox) && claimReady(claim)),
+        ...(this.deps.clusterName ? { cluster: this.deps.clusterName } : {}),
         operatingMode: sandbox ? operatingModeOf(sandbox) : 'Running',
         storage:
           sandbox && hasPersistentVolumes(sandbox)
@@ -1257,6 +1281,7 @@ export class KubeExecutor implements Executor {
         profile: this.memberProfile(sandbox) ?? DEFAULT_PROFILE,
         runtime: runtimeOf(sandbox),
         ready: isReady(sandbox),
+        ...(this.deps.clusterName ? { cluster: this.deps.clusterName } : {}),
         operatingMode: operatingModeOf(sandbox),
         storage: hasPersistentVolumes(sandbox)
           ? ('pvc' as const)
@@ -2238,14 +2263,13 @@ export class KubeExecutor implements Executor {
     }
   }
 
-  private async reconcileThreads(listed: readonly Claim[]): Promise<void> {
+  private async reconcileThreads(
+    extraLiveKeys?: ReadonlySet<string>,
+  ): Promise<void> {
     const { threadStore, snapshots } = this.deps;
     if (!threadStore) return;
-    const liveKeys = new Set<string>();
-    for (const claim of listed) {
-      const ref = threadOf(claim.metadata.labels ?? {});
-      if (ref) liveKeys.add(threadKey(ref));
-    }
+    const liveKeys = new Set<string>(this.liveClaimKeys);
+    for (const key of extraLiveKeys ?? []) liveKeys.add(key);
     const rows = await threadStore.list({}).catch(() => []);
     for (const row of rows) {
       const state = row.sandboxState ?? (row.sandbox ? 'active' : 'none');

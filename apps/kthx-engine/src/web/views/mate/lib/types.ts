@@ -375,6 +375,7 @@ export type AgentDefinition = {
   skills: string[] | null;
   repositories: { name: string; access: 'read' | 'read-write' }[];
   setup: string;
+  sandboxPool?: string | null;
   githubPolicy?: GithubPolicy;
   siteAccess?: SiteAccessPolicy;
   enginePolicy?: EngineAccessPolicy;
@@ -560,6 +561,15 @@ export type ModelControl = {
   effective: readonly string[];
 };
 
+export type SandboxPoolOverview = {
+  name: string;
+  primary: boolean;
+  spares: number;
+  egressBandwidth: string | null;
+  mirror: string | null;
+  runtimes: string[];
+};
+
 export type AdminOverview = {
   modelControls?: {
     titles: ModelControl;
@@ -586,6 +596,7 @@ export type AdminOverview = {
     defaultMaxTurnsPerDay?: number;
     sandboxShape: SandboxShape;
     defaultSandboxShape: SandboxShape;
+    sandboxPool?: string | null;
     turnCap: number | null;
     sandboxCap: number | null;
   };
@@ -597,6 +608,7 @@ export type AdminOverview = {
     runtimes: string[];
     mirror: string | null;
     spares: number;
+    pools?: SandboxPoolOverview[];
     meter: TurnMeterSummary | null;
     snapshots?: {
       storageClass: string | null;
@@ -682,6 +694,7 @@ export type EditableAdminSettings = {
   principalLimits?: Record<string, PrincipalLimitOverride>;
   profileLimits?: Record<string, ProfileLimitOverride>;
   sandboxShape?: SandboxShape;
+  sandboxPool?: string | null;
   turnCap?: number | null;
   sandboxCap?: number | null;
 };

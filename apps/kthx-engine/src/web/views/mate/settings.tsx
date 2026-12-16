@@ -2176,10 +2176,20 @@ function SandboxesTab({
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [shapeDraft, setShapeDraft] = useState<SandboxShape | null>(null);
+  const [poolDraft, setPoolDraft] = useState<string | null | undefined>(
+    undefined,
+  );
   const [turnCapDraft, setTurnCapDraft] = useState<string | null>(null);
   const [sandboxCapDraft, setSandboxCapDraft] = useState<string | null>(null);
 
   const shape = shapeDraft ?? settings.sandboxShape;
+  const pools = sandboxes.pools ?? [];
+  const primaryPool =
+    pools.find((pool) => pool.primary)?.name ?? pools[0]?.name ?? '';
+  const savedPool = settings.sandboxPool ?? primaryPool;
+  const selectedPool =
+    poolDraft === undefined ? savedPool : (poolDraft ?? primaryPool);
+  const poolDirty = poolDraft !== undefined && selectedPool !== savedPool;
   const turnCapText = turnCapDraft ?? String(settings.turnCap ?? '');
   const sandboxCapText = sandboxCapDraft ?? String(settings.sandboxCap ?? '');
   const turnCap = parseCap(turnCapText);
@@ -2199,11 +2209,18 @@ function SandboxesTab({
       const next = await api.updateAdminSettings(patch);
       onOverviewChange(next);
       if (label === 'shape') setShapeDraft(null);
+      if (label === 'pool') setPoolDraft(undefined);
       if (label === 'caps') {
         setTurnCapDraft(null);
         setSandboxCapDraft(null);
       }
-      setMessage(label === 'shape' ? 'Worker shape saved.' : 'Caps saved.');
+      setMessage(
+        label === 'shape'
+          ? 'Worker shape saved.'
+          : label === 'pool'
+            ? 'Sandbox pool saved.'
+            : 'Caps saved.',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -2250,6 +2267,85 @@ function SandboxesTab({
         <p role="status" className="text-sm text-success">
           {message}
         </p>
+      )}
+
+      {pools.length > 0 && (
+        <Card>
+          <CardHeader className="flex-col gap-1">
+            <CardTitle>Sandbox pools</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Choose which cluster handles new sandbox leases when an agent does
+              not override its pool. Existing sessions stay on their current
+              pool until released.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="block min-w-48 text-xs text-muted-foreground">
+                Default pool
+                <select
+                  aria-label="Default sandbox pool"
+                  value={selectedPool}
+                  disabled={busy !== null}
+                  onChange={(event) => setPoolDraft(event.target.value)}
+                  className={`mt-1 ${INPUT_CLASS}`}
+                >
+                  {pools.map((pool) => (
+                    <option key={pool.name} value={pool.name}>
+                      {pool.name}
+                      {pool.primary ? ' (primary)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Button
+                type="button"
+                size="sm"
+                disabled={busy !== null || !poolDirty}
+                onClick={() =>
+                  void save(
+                    {
+                      sandboxPool:
+                        selectedPool === primaryPool ? null : selectedPool,
+                    },
+                    'pool',
+                  )
+                }
+              >
+                {busy === 'pool' ? 'Saving…' : 'Save pool'}
+              </Button>
+            </div>
+            <table className="w-full text-left font-mono text-xs">
+              <thead className="text-muted-foreground">
+                <tr>
+                  <th className="py-1 font-normal">Pool</th>
+                  <th className="py-1 font-normal">Egress cap</th>
+                  <th className="py-1 text-right font-normal">Spares</th>
+                  <th className="py-1 font-normal">Runtimes</th>
+                  <th className="py-1 font-normal">Checkout mirror</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {pools.map((pool) => (
+                  <tr key={pool.name}>
+                    <td className="py-1">
+                      {pool.name}
+                      {pool.primary ? ' · primary' : ''}
+                    </td>
+                    <td className="py-1">
+                      {pool.egressBandwidth ?? 'Uncapped'}
+                    </td>
+                    <td className="py-1 text-right">{pool.spares}</td>
+                    <td className="py-1">{pool.runtimes.join(', ')}</td>
+                    <td className="py-1 break-all">
+                      {pool.mirror ?? 'GitHub directly'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
       )}
 
       <Card>

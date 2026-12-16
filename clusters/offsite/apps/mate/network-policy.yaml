@@ -122,6 +122,12 @@ spec:
             - port: "443"
               protocol: TCP
     - toFQDNs:
+        - matchName: folly.${SECRET_DOMAIN}
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP
+    - toFQDNs:
         - matchName: opencode.ai
       toPorts:
         - ports:

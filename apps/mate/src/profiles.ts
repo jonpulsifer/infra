@@ -126,6 +126,7 @@ export interface Profile {
   readonly sandbox: {
     readonly network: Network;
     readonly spares: boolean;
+    readonly pool?: string | null;
   };
   readonly budget: Budget;
 }
