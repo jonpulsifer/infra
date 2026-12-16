@@ -301,14 +301,11 @@ export function IdleCheckpoint({
             </time>
           )}
           <p>{lifecycleCopy[label]}</p>
-          {details.map((detail) => (
-            <p
-              className="border-t pt-2 font-mono text-muted-foreground [overflow-wrap:anywhere]"
-              key={detail}
-            >
-              {detail}
+          {details.length > 0 && (
+            <p className="border-t pt-2 font-mono text-muted-foreground">
+              {details.join(' · ')}
             </p>
-          ))}
+          )}
         </div>
       </TurnPopover>
     </Checkpoint>

@@ -351,10 +351,8 @@ export function idleCheckpoint(text: string) {
     released: label === 'Sandbox released',
     minutes: match?.[3] ?? null,
     details: details.map((detail) =>
-      detail.replace(
-        /^(Snapshot .+ \u00B7 )([\d,]+) bytes$/,
-        (_, prefix, bytes) =>
-          `${prefix}${formatBytes(Number(bytes.replaceAll(',', '')))}`,
+      detail.replace(/^Snapshot .+ \u00B7 ([\d,]+) bytes$/, (_, bytes) =>
+        formatBytes(Number(bytes.replaceAll(',', ''))),
       ),
     ),
   };

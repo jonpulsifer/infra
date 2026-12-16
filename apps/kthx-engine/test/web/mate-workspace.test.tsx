@@ -1141,18 +1141,19 @@ test('shows sandbox and session timeouts with a timestamp and no invented histor
     expect(html).not.toContain('Sandbox released');
   }
   const oldArchive =
-    '\u{1f4be} Sandbox snapshotted to S3 after 17 min idle\nSnapshot abc \u00B7 43,161,588 bytes';
+    '\u{1f4be} Sandbox snapshotted to S3 after 17 min idle\nSuspended for 1442 min\nSnapshot d9216e68-e98a-4f38-ab16-b4fef846d3ba \u00B7 43,161,588 bytes';
   const archived = render(oldArchive);
   expect(archived).toContain('Sandbox archived');
   expect(archived).toContain('17 min idle');
   expect(archived).not.toContain('S3');
   expect(idleCheckpoint(oldArchive)?.details).toEqual([
-    'Snapshot abc \u00B7 43 MB',
+    'Suspended for 1442 min',
+    '43 MB',
   ]);
   expect(
     idleCheckpoint('\u{1f4be} Snapshot deleted\nSnapshot abc \u00B7 42 bytes')
       ?.details,
-  ).toEqual(['Snapshot abc \u00B7 42 B']);
+  ).toEqual(['42 B']);
   const released = render('\u{1f4a4} Sandbox released after 17 min idle');
   expect(released).toContain('Sandbox released');
   expect(released).toContain('17 min idle');
