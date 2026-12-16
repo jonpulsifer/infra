@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -12,6 +13,8 @@ import (
 	"path"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/people"
 	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/tokens"
@@ -20,7 +23,6 @@ import (
 type PeopleLookup interface {
 	Ready() bool
 	Lookup(ctx context.Context, login string) (people.Person, bool, bool)
-	PrimaryAdmin(ctx context.Context) (people.Person, bool)
 }
 
 type Config struct {
@@ -49,6 +51,7 @@ type caller struct {
 var strippedInboundHeaders = []string{
 	"X-Mate-Proxy-Auth",
 	"X-Mate-Person",
+	"X-Mate-Person-Name",
 	"X-Mate-Login",
 	"X-Kthx-Proxy-Auth",
 	"X-Kthx-Owner-Login",
@@ -192,6 +195,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		resolved = c
 	}
 
+	req.Header.Del("Tailscale-User-Name")
 	requestPath := req.URL.Path
 	switch {
 	case requestPath == "/talk/device" && h.isControlHost(req.Host):
@@ -282,6 +286,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		req.URL.RawPath = ""
 		req.Header.Set("X-Mate-Proxy-Auth", "Bearer "+tok)
 		req.Header.Set("X-Mate-Person", resolved.person.ID)
+		req.Header.Set("X-Mate-Person-Name", resolved.person.Name)
 		req.Header.Set("X-Mate-Login", resolved.login)
 		if canonical == "/api/threads" || (strings.HasPrefix(canonical, "/api/threads/") &&
 			(strings.HasSuffix(canonical, "/messages") || strings.HasSuffix(canonical, "/events"))) {
@@ -466,6 +471,8 @@ func (h *Handler) authenticateControlSession(r *http.Request) (*caller, int, str
 			Principal *struct {
 				Kind        string `json:"kind"`
 				PersonLogin string `json:"personLogin"`
+				DisplayName string `json:"displayName"`
+				Role        string `json:"role"`
 			} `json:"principal"`
 		} `json:"value"`
 	}
@@ -475,22 +482,27 @@ func (h *Handler) authenticateControlSession(r *http.Request) (*caller, int, str
 	if !payload.OK || payload.Value.Principal == nil || payload.Value.Principal.Kind != "human" {
 		return nil, http.StatusForbidden, "sign in to kthx to use chat"
 	}
-	if login := strings.ToLower(strings.TrimSpace(payload.Value.Principal.PersonLogin)); login != "" {
-		person, isAdmin, ok := h.cfg.People.Lookup(r.Context(), login)
-		if !ok || !isAdmin {
-			return nil, http.StatusForbidden, "the passkey owner is not a household admin"
-		}
-		return &caller{person: person, login: login, role: "admin"}, 0, ""
+	principal := payload.Value.Principal
+	login := strings.ToLower(strings.TrimSpace(principal.PersonLogin))
+	if login == "" || (principal.Role != "" && principal.Role != "admin") {
+		return nil, http.StatusForbidden, "the passkey has no bound owner"
 	}
-	person, ok := h.cfg.People.PrimaryAdmin(r.Context())
-	if !ok || len(person.Logins) == 0 {
-		return nil, http.StatusServiceUnavailable, "household registry has no admin"
+	person, isAdmin, ok := h.cfg.People.Lookup(r.Context(), login)
+	if !ok || !isAdmin {
+		return nil, http.StatusForbidden, "the passkey owner is not a household admin"
 	}
-	return &caller{
-		person: person,
-		login:  strings.ToLower(strings.TrimSpace(person.Logins[0])),
-		role:   "admin",
-	}, 0, ""
+	if name := displayName(principal.DisplayName); name != "" && !strings.EqualFold(name, login) {
+		person.Name = name
+	}
+	return &caller{person: person, login: login, role: "admin"}, 0, ""
+}
+
+func displayName(raw string) string {
+	name := strings.TrimSpace(raw)
+	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > 60 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return ""
+	}
+	return name
 }
 
 func (h *Handler) authenticateTailnet(r *http.Request) (*caller, int, string) {
@@ -511,6 +523,10 @@ func (h *Handler) authenticateTailnet(r *http.Request) (*caller, int, string) {
 	role := "member"
 	if isAdmin {
 		role = "admin"
+		raw, err := new(mime.WordDecoder).DecodeHeader(r.Header.Get("Tailscale-User-Name"))
+		if name := displayName(raw); err == nil && name != "" && !strings.EqualFold(name, login) {
+			person.Name = name
+		}
 	}
 	return &caller{person: person, login: login, role: role}, 0, ""
 }

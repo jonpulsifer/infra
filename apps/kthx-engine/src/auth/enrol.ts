@@ -22,6 +22,7 @@ export interface EnrolmentChallenge {
   readonly rpId: string;
   readonly rpName: string;
   readonly userName: string;
+  readonly displayName: string;
   readonly algorithms: readonly number[];
   readonly residentKey: 'required';
 }
@@ -61,11 +62,20 @@ export async function beginEnrolment(
   const token = await checkToken(deps, input.token);
   if (!('hash' in token)) return token;
 
+  let displayName = OPERATOR_NAME;
+  if (deps.owner) {
+    const [user] = await deps.db
+      .select({ displayName: users.displayName })
+      .from(users)
+      .where(eq(users.id, deps.owner.id));
+    displayName = user?.displayName ?? deps.owner.login;
+  }
   return authOk({
     challenge: await issueChallenge(deps, 'enrol'),
     rpId: deps.relyingParty.id,
     rpName: deps.relyingParty.name,
     userName: deps.owner?.login ?? OPERATOR_NAME,
+    displayName,
     algorithms: SUPPORTED_ALGORITHMS,
     residentKey: 'required',
   });

@@ -86,7 +86,7 @@ async function createPasskey(
       user: {
         id: crypto.getRandomValues(new Uint8Array(32)),
         name: options.userName,
-        displayName: options.userName,
+        displayName: options.displayName ?? options.userName,
       },
       pubKeyCredParams: options.algorithms.map((alg) => ({
         type: 'public-key' as const,

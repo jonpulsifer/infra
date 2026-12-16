@@ -418,7 +418,7 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     const handoffResp = await kthx().fetch(
       internalAsk('/api/internal/sites/vault-app/handoff', BOB, {
         method: 'POST',
-        person: { id: BOB, name: 'Bob' },
+        person: { id: BOB, name: Buffer.from('Bob Büller').toString('latin1') },
         body: { personId: 'ignored', personName: 'Ignored', next: '/sub/' },
       }),
     );
@@ -441,7 +441,7 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
       id: string;
       person?: { id: string; name: string };
     };
-    expect(meJson.person).toEqual({ id: BOB, name: 'Bob' });
+    expect(meJson.person).toEqual({ id: BOB, name: 'Bob Büller' });
 
     const dbResp = await kthx().fetch(
       ask('/api/db', { host: siteHost, headers: { cookie: cookiePair } }),

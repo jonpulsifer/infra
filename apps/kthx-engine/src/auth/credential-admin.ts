@@ -23,6 +23,7 @@ export interface AddPasskeyChallenge {
   readonly rpId: string;
   readonly rpName: string;
   readonly userName: string;
+  readonly displayName: string;
   readonly algorithms: readonly number[];
   readonly residentKey: 'required';
 }
@@ -112,7 +113,8 @@ export async function beginAddPasskey(
     challenge: await issueChallenge(deps, 'add_passkey', principal.id),
     rpId: deps.relyingParty.id,
     rpName: deps.relyingParty.name,
-    userName: principal.displayName,
+    userName: principal.personLogin ?? principal.displayName,
+    displayName: principal.displayName,
     algorithms: SUPPORTED_ALGORITHMS,
     residentKey: 'required',
   });

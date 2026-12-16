@@ -270,6 +270,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     channel,
     people,
     trustedProxies: opts.trusted ?? LOCAL,
+    proxyAuth: { verify: async (token) => token === 'valid' },
     defaultVoice: () => opts.defaultVoice ?? false,
     voices,
     defaultVoiceId: 'WxSn1mAg3IRQM6KmJoAQ',
@@ -396,6 +397,32 @@ async function readEvents(res: Response, count: number): Promise<Sse[]> {
 }
 
 describe('the trust rule', () => {
+  test('uses the verified proxy name only for the matching person on that request', async () => {
+    const r = await rig();
+    const name = 'Jo Büller';
+    const me = (extra: Record<string, string>) =>
+      fetch(r.url + '/api/me', {
+        headers: {
+          'x-mate-proxy-auth': 'Bearer valid',
+          'x-mate-person': 'jo',
+          'x-mate-login': JO,
+          'x-mate-person-name': Buffer.from(name).toString('latin1'),
+          ...extra,
+        },
+      });
+    expect(await (await me({})).json()).toMatchObject({
+      person: { id: 'jo', name },
+    });
+    expect(
+      (await me({ 'x-mate-login': 'different@example.test' })).status,
+    ).toBe(403);
+    expect((await me({ 'x-mate-proxy-auth': 'Bearer invalid' })).status).toBe(
+      403,
+    );
+    expect(await (await r.call('/api/me')).json()).toMatchObject({
+      person: { id: 'jo', name: 'Jo' },
+    });
+  });
   test('refuses a peer outside MATE_WEB_TRUSTED_PROXIES even with a known login', async () => {
     const r = await rig({ trusted: ['10.101.0.0/20'] });
     const res = await r.call('/api/me');
