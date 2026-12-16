@@ -507,16 +507,18 @@ const reservedMcpNames = new Set([
   'channel',
   'constructor',
 ]);
+export const generatedMcpName = /^custom[a-f0-9]{16}$/;
+export const McpSlug = z
+  .string()
+  .regex(/^[a-z][a-z0-9]{0,30}$/)
+  .refine(
+    (name) => !reservedMcpNames.has(name) && !generatedMcpName.test(name),
+    'Choose a different tool slug. This one is reserved.',
+  );
 const toolNames = z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(256);
 const customServer = z
   .strictObject({
-    name: z
-      .string()
-      .regex(/^[a-z][a-z0-9]{0,30}$/)
-      .refine(
-        (name) =>
-          !reservedMcpNames.has(name) && !/^custom[a-f0-9]{16}$/.test(name),
-      ),
+    name: McpSlug,
     label: z.string().trim().min(1).max(60).optional(),
     url: z.url({ protocol: /^https?$/ }).refine((value) => {
       const url = new URL(value);

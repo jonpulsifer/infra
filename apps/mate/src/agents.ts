@@ -571,6 +571,7 @@ export interface AgentCatalogue {
 export class AgentRegistry {
   readonly profiles = new Map<string, Profile>();
   private roster?: AgentRoster;
+  private readonly configuredRepos: string[];
   private repositories: string[];
 
   constructor(
@@ -588,17 +589,18 @@ export class AgentRegistry {
       sandboxPools?: readonly string[];
     },
   ) {
-    this.repositories = github
+    this.configuredRepos = github
       ? [github.repo, ...github.extraRepos].map((repo) =>
           `${github.owner}/${repo}`.toLowerCase(),
         )
       : [];
+    this.repositories = this.configuredRepos;
   }
 
   setDiscoveredRepositories(repos: readonly string[]): void {
     const merged = [
       ...new Set([
-        ...this.repositories,
+        ...this.configuredRepos,
         ...repos
           .map((r) => normalizeRepoName(r))
           .filter((r): r is string => r !== null),
@@ -635,10 +637,10 @@ export class AgentRegistry {
         })),
       };
     }
-    if (defaultGithubAccess !== null && this.repositories.length > 0) {
+    if (defaultGithubAccess !== null && this.configuredRepos.length > 0) {
       return {
         mode: 'selected',
-        repos: this.repositories.map((repo) => ({
+        repos: this.configuredRepos.map((repo) => ({
           repo,
           preset: defaultGithubAccess,
         })),

@@ -104,6 +104,13 @@ async function edit(
             },
           ],
         });
+      if (String(input).endsWith('/github/repositories'))
+        return Response.json({
+          configured: true,
+          repositories: ['team/notes', 'lab/notes', 'lab/wiki'].map(
+            (fullName) => ({ fullName, private: true, defaultBranch: 'main' }),
+          ),
+        });
       if (String(input).endsWith('/listAppRows'))
         return Response.json({
           ok: true,
@@ -337,6 +344,46 @@ test('Connections can select 300 current tools, clear or reset the draft and sav
     globalThis.fetch = original;
     dom.restore();
   }
+});
+
+test('GitHub picker searches selected and available repos and keeps filtered grants', async () => {
+  const result = await edit(<AgentsTab />, async (root) => {
+    const field = (label: string) =>
+      nodes(root).find((n) => n.getAttribute('aria-label') === label);
+    function select(label: string, value: string) {
+      act(() => props(field(label)!).onChange({ target: { value } }));
+    }
+    function filter(label: string) {
+      act(() =>
+        props(
+          nodes(root).find(
+            (n) => n.tagName === 'BUTTON' && n.textContent === label,
+          )!,
+        ).onClick(),
+      );
+    }
+    select('Repository owner', 'lab');
+    expect(field('GitHub access for team/notes')).toBeUndefined();
+    select('GitHub access for lab/notes', 'contribute');
+    filter('Not selected');
+    expect(field('GitHub access for lab/notes')).toBeUndefined();
+    select('GitHub access for lab/wiki', 'read');
+    filter('Selected');
+    select('Filter repositories', 'LAB notes');
+    expect(field('GitHub access for lab/wiki')).toBeUndefined();
+    expect(props(field('GitHub access for lab/notes')!).value).toBe(
+      'contribute',
+    );
+  });
+  expect(result).toMatchObject({
+    githubPolicy: {
+      mode: 'selected',
+      repos: [
+        { repo: 'lab/notes', preset: 'contribute' },
+        { repo: 'lab/wiki', preset: 'read' },
+      ],
+    },
+  });
 });
 
 test('live app and site picks save names without changing the command scope', async () => {

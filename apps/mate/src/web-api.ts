@@ -30,7 +30,11 @@ import {
   type SessionLimitsSettings,
 } from './limits.ts';
 import { type Log, plain } from './log.ts';
-import { type CustomConnections, NewConnection } from './mcp-connections.ts';
+import {
+  type CustomConnections,
+  NewConnection,
+  UpdateConnection,
+} from './mcp-connections.ts';
 import type { McpOAuth } from './mcp-oauth.ts';
 import type { Instruments } from './metrics.ts';
 import { PROFILE_UNKNOWN, STORE_DOWN } from './notices.ts';
@@ -990,19 +994,11 @@ export class WebApi {
         canGrantPrivateMcp: manage,
         endpoints: [
           {
-            title: 'Homelab wiki',
-            access: 'Public · read only',
-            url: 'https://docs.kthx.dev/mcp',
-          },
-          {
             title: 'Quick sites',
             access: 'Owner only · replace the site name',
             url: `https://<site>.${this.deps.kthxPublicZone ?? 'kthx.dev'}/api/mcp`,
           },
         ],
-        github:
-          !!admin.githubRepositories &&
-          admin.canManageAgents?.(person) === true,
       });
     }
     if (
@@ -1016,13 +1012,7 @@ export class WebApi {
       const input =
         method === 'POST'
           ? await this.body(request, NewConnection)
-          : await this.body(
-              request,
-              z.strictObject({
-                name: z.string().regex(/^[a-z][a-z0-9]{0,30}$/),
-                connected: z.boolean(),
-              }),
-            );
+          : await this.body(request, UpdateConnection);
       const error = await custom.change(input);
       if (error) return failed(409, error);
       return json({ ok: true });

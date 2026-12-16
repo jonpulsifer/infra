@@ -13,6 +13,7 @@ import {
   Eyebrow,
 } from '../../ui/card.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
+import { Logo } from '../../ui/logo.tsx';
 import { Page } from '../../ui/page.tsx';
 import { parseGfm } from '../../ui/parse-gfm.ts';
 import { Tabs } from '../../ui/tabs.tsx';
@@ -374,6 +375,7 @@ export function MateSettingsPanel({
             )}
             {overview && tab === 'connections' && (
               <ConnectionsTab
+                canManageAgents={canManageAgents}
                 result={path.split('/')[4]}
                 overview={overview}
                 onCodexChange={updateCodex}
@@ -1447,6 +1449,7 @@ function LimitsTab({
 }
 
 function ConnectionsTab({
+  canManageAgents,
   result,
   overview,
   onCodexChange,
@@ -1454,6 +1457,7 @@ function ConnectionsTab({
 }: {
   readonly overview: AdminOverview;
   result: string | undefined;
+  canManageAgents: boolean;
   onCodexChange(codex: CodexSnapshot): void;
   onRefresh(): Promise<void>;
 }) {
@@ -1494,6 +1498,20 @@ function ConnectionsTab({
   return (
     <div className="space-y-4">
       <Connectors result={result} />
+      {canManageAgents && overview.system.githubConfigured && (
+        <a
+          href="#/settings/mate/agents"
+          className="flex items-center gap-3 rounded-2xl border bg-card p-4 hover:bg-muted"
+        >
+          <Logo name="github" />
+          <div>
+            <div className="text-sm font-medium">GitHub App</div>
+            <p className="text-xs text-muted-foreground">
+              Choose repositories and permissions per agent
+            </p>
+          </div>
+        </a>
+      )}
       <Eyebrow>Model providers</Eyebrow>
       {actionError && (
         <ErrorState
