@@ -182,7 +182,9 @@ describe('a tool call has a title a human can read', () => {
       `site: read files ${site}`,
     );
     expect(
-      toolTitle('site_read_files', { site: 'https://example.test/?token=secret' }),
+      toolTitle('site_read_files', {
+        site: 'https://example.test/?token=secret',
+      }),
     ).toBe('site: read files');
     expect(toolTitle('site_read_files', { site: 'sk-exampletoken' })).toBe(
       'site: read files [redacted]',
@@ -190,9 +192,9 @@ describe('a tool call has a title a human can read', () => {
   });
 
   test('Unix timestamps stay visible while UUID-shaped bearer tokens are masked', () => {
-    expect(toolTitle('bash', { command: 'echo 1797292800 1797292800000' })).toBe(
-      '$ echo 1797292800 1797292800000',
-    );
+    expect(
+      toolTitle('bash', { command: 'echo 1797292800 1797292800000' }),
+    ).toBe('$ echo 1797292800 1797292800000');
     const command = 'echo "Bearer 550e8400-e29b-41d4-a716-446655440000"';
     expect(toolTitle('bash', { command })).toBe('$ echo "[redacted]"');
   });
