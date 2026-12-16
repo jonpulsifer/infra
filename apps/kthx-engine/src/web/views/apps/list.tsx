@@ -116,10 +116,20 @@ export function appendAppRows(
 
 const COLUMNS =
   'grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1.2fr)_120px_minmax(0,1.4fr)_minmax(0,1fr)_84px]';
-const lanes = ['all', 'live', 'building', 'failed', 'idle'] as const;
+const lanes = [
+  'all',
+  'app',
+  'site',
+  'live',
+  'building',
+  'failed',
+  'idle',
+] as const;
 type Lane = (typeof lanes)[number];
 const labels = {
   all: 'All',
+  app: 'Apps',
+  site: 'Sites',
   live: 'Live',
   building: 'In progress',
   failed: 'Failed',
@@ -137,6 +147,11 @@ function rowTone(row: AppRowView): AppDotTone {
     : row.site.release === null
       ? 'idle'
       : 'live';
+}
+function matchesLane(row: AppRowView, lane: Lane): boolean {
+  if (lane === 'all') return true;
+  if (lane === 'app' || lane === 'site') return row.kind === lane;
+  return rowTone(row) === lane;
 }
 function RowEnd({ children }: { readonly children?: ReactNode }) {
   return (
@@ -526,8 +541,7 @@ export function AppList({
   const matches =
     needle === '' ? rows : rows.filter((row) => haystack(row).includes(needle));
 
-  const shown =
-    lane === 'all' ? matches : matches.filter((row) => rowTone(row) === lane);
+  const shown = matches.filter((row) => matchesLane(row, lane));
   return (
     <Page width="wide">
       <ExplorerPageHeader
@@ -580,12 +594,18 @@ export function AppList({
                 <div className="flex max-w-full items-center gap-0.5 overflow-x-auto">
                   {onLane &&
                     lanes.map((key) => {
-                      const count =
-                        key === 'all'
-                          ? matches.length
-                          : matches.filter((row) => rowTone(row) === key)
-                              .length;
-                      return key !== 'all' && !count && lane !== key ? null : (
+                      const count = matches.filter((row) =>
+                        matchesLane(row, key),
+                      ).length;
+                      if (
+                        key !== 'all' &&
+                        key !== 'app' &&
+                        key !== 'site' &&
+                        !count &&
+                        lane !== key
+                      )
+                        return null;
+                      return (
                         <Button
                           key={key}
                           size="sm"
@@ -659,7 +679,7 @@ export function AppList({
                 {shown.length === 0 ? (
                   <p className="px-4 py-10 text-center text-sm text-muted-foreground">
                     No loaded App matches{' '}
-                    {filter ? `“${filter}”` : 'this status'}.
+                    {filter ? `“${filter}”` : 'this filter'}.
                   </p>
                 ) : (
                   <ul
