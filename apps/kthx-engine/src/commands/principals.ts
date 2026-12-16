@@ -1,4 +1,5 @@
 import { inArray } from 'drizzle-orm';
+import { z } from 'zod';
 import type { Database } from '../db/client.ts';
 import { users } from '../db/schema.ts';
 import { AUTO_DEPLOY_PRINCIPAL } from '../reconciler/auto-deploy.ts';
@@ -11,9 +12,7 @@ export async function principalLabels(
 ): Promise<(id: string | null) => string | undefined> {
   const wanted = [
     ...new Set(
-      ids.filter(
-        (id): id is string => id !== null && id !== AUTO_DEPLOY_PRINCIPAL.id,
-      ),
+      ids.filter((id): id is string => id !== null && z.regexes.guid.test(id)),
     ),
   ];
   const named = new Map(

@@ -873,6 +873,32 @@ describe('who asked for each Deploy', () => {
       expect(listed.value.deploys[0]?.requestedBy).toBe('Operator');
   });
 
+  test('an agent deploy is readable alongside a human deploy', async () => {
+    const { component, ctx, pair } = await fixture();
+    const first = await succeededBuild(component.id, 30);
+    const second = await succeededBuild(component.id, 31);
+    const agent = context({
+      kind: 'agent',
+      role: 'admin',
+      id: 'proxy:operator',
+      displayName: 'Automation',
+    });
+    const placed = await createDeploy({ ...pair, buildId: first.id }, agent);
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+    const next = await createDeploy({ ...pair, buildId: second.id }, ctx);
+    expect(next.ok).toBe(true);
+
+    const detail = await getDeployDetail({ id: placed.value.deployId }, ctx);
+    expect(detail.ok && detail.value.deploy.requestedBy).toBe(
+      agent.principal.id,
+    );
+    const listed = await listDeploys({ app: component.appId }, ctx);
+    expect(listed.ok && listed.value.deploys.map((d) => d.requestedBy)).toEqual(
+      ['Operator', agent.principal.id],
+    );
+  });
+
   test('a push records the dispatcher, printed as auto-deploy on push', async () => {
     const { app, repository, component, ctx } = await fixture({
       adopted: 'cafef00d',
