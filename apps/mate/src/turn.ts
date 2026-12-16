@@ -100,7 +100,11 @@ export function toolTitle(name: string, args: unknown): string {
   } else if (name.startsWith('site_')) {
     const site = field(args, 'site') ?? field(args, 'name');
     const act = name.slice('site_'.length).replaceAll('_', ' ');
-    title = site ? `site: ${act} ${site}` : `site: ${act}`;
+    title = `site: ${act}`;
+    if (site && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(site)) {
+      const label = /sk-[a-z0-9-]{8,}/.test(site) ? '[redacted]' : site;
+      return oneLine(`${redact(title)} ${label}`);
+    }
   } else if (name === 'subagent_run' || name === 'subagent_spawn') {
     const role = field(args, 'role') ?? 'subagent';
     const agent = field(args, 'agent');
