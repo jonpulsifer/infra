@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ActivityDetails } from '../../src/web/views/mate/activity.tsx';
 import { CallPanel } from '../../src/web/views/mate/call-panel.tsx';
+import { AgentMark } from '../../src/web/views/mate/crew-studio.tsx';
 import { MateScreen } from '../../src/web/views/mate/index.tsx';
 import {
   activityReport,
@@ -46,6 +47,7 @@ import {
 } from '../../src/web/views/mate/voice/talk.ts';
 import { SettingsScreen } from '../../src/web/views/settings/layout.tsx';
 import { type DomShim, installDomShim } from '../harness/dom.ts';
+import { chooseMenuOption } from '../harness/picker.ts';
 
 describe('mate event stream reducer', () => {
   test('a worker update clears suspension, but a busy update alone does not', () => {
@@ -627,6 +629,155 @@ describe('MateScreen mounted interactions', () => {
     await act(async () => {
       root.unmount();
     });
+  });
+
+  test('shows the displayed agent avatar and one hashtag glyph for both space scopes', async () => {
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/mate/me') {
+        return Response.json({
+          person: {
+            id: 'jon',
+            name: 'Jon',
+            profile: 'legacy',
+            voice: false,
+          },
+          profiles: ['operator', 'builder'],
+          profileNames: { operator: 'Crew Operator' },
+          spaces: ['ops', 'household'],
+        });
+      }
+      if (url === '/api/mate/threads') return Response.json({ threads: [] });
+      return Response.json({});
+    }) as typeof fetch;
+
+    const host = dom.document.createElement('div');
+    const root = createRoot(host as unknown as Element);
+    const all = (node: typeof host): (typeof host)[] => [
+      node,
+      ...node.childNodes.flatMap((child) => all(child as typeof host)),
+    ];
+    const byAria = (label: string) =>
+      all(host).find((node) => node.getAttribute('aria-label') === label)!;
+    const markOf = (trigger: typeof host) =>
+      all(trigger).find(
+        (node) =>
+          node.tagName === 'SPAN' &&
+          node.getAttribute('aria-hidden') === 'true',
+      )!;
+    const hashOf = (trigger: typeof host) =>
+      all(trigger).find(
+        (node) =>
+          node.tagName === 'SVG' &&
+          (node.getAttribute('class') ?? '')
+            .split(/\s+/)
+            .includes('lucide-hash'),
+      );
+    const expectedMarkClass = (name: string) => {
+      const markup = renderToStaticMarkup(
+        <AgentMark
+          name={name}
+          className="size-5 rounded-md [&>svg]:size-3.5"
+        />,
+      );
+      return (/class="([^"]+)"/.exec(markup)?.[1] ?? '')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&gt;', '>');
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          <MateScreen
+            principal={{ id: 'jon', displayName: 'Jon', role: 'admin' }}
+            threadId={null}
+            onNavigate={() => undefined}
+          />,
+        );
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+
+      const agent = byAria('Agent');
+      const space = byAria('Space');
+      expect(agent.textContent).toBe('Crew Operator');
+      expect(markOf(agent).getAttribute('class')).toBe(
+        expectedMarkClass('operator'),
+      );
+      expect(markOf(agent).getAttribute('class')).not.toBe(
+        expectedMarkClass('legacy'),
+      );
+      expect(space.textContent).toBe('Private');
+      expect(hashOf(space)?.getAttribute('aria-hidden')).toBe('true');
+
+      await chooseMenuOption(agent, dom.document.body, 'builder');
+      expect(agent.textContent).toBe('builder');
+      expect(markOf(agent).getAttribute('class')).toBe(
+        expectedMarkClass('builder'),
+      );
+
+      await chooseMenuOption(space, dom.document.body, '#ops');
+      expect(space.textContent).toBe('#ops');
+      expect(hashOf(space)).toBeDefined();
+      await chooseMenuOption(space, dom.document.body, 'Private');
+      expect(space.textContent).toBe('Private');
+      expect(hashOf(space)).toBeDefined();
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+    }
+  });
+
+  test('leaves the agent trigger without a generated avatar for a placeholder profile', async () => {
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/mate/me') {
+        return Response.json({
+          person: { id: 'jon', name: 'Jon', profile: '', voice: false },
+          profiles: ['operator'],
+        });
+      }
+      if (url === '/api/mate/threads') return Response.json({ threads: [] });
+      return Response.json({});
+    }) as typeof fetch;
+
+    const host = dom.document.createElement('div');
+    const root = createRoot(host as unknown as Element);
+    const all = (node: typeof host): (typeof host)[] => [
+      node,
+      ...node.childNodes.flatMap((child) => all(child as typeof host)),
+    ];
+
+    try {
+      await act(async () => {
+        root.render(
+          <MateScreen
+            principal={{ id: 'jon', displayName: 'Jon', role: 'admin' }}
+            threadId={null}
+            onNavigate={() => undefined}
+          />,
+        );
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+
+      const agent = all(host).find(
+        (node) => node.getAttribute('aria-label') === 'Agent',
+      )!;
+      expect(agent.textContent).toBe('Agent');
+      expect(
+        all(agent).some((node) =>
+          (node.getAttribute('class') ?? '').includes('inline-grid'),
+        ),
+      ).toBe(false);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+    }
   });
 
   test('marks the live Discord voice and shows the call banner', async () => {

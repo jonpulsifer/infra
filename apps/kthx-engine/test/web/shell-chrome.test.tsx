@@ -593,6 +593,103 @@ function reactProps(node: FakeNode): Record<string, unknown> {
     : {};
 }
 
+test('fades only the bottom two intersecting session rows until scrolling ends', async () => {
+  const dom = installDomShim({
+    IntersectionObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+  });
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const sessions = Array.from(
+    { length: 30 },
+    (_, i): Thread => ({
+      id: `fade-${i}`,
+      title: `Session ${i}`,
+      profile: 'operator',
+      state: 'idle',
+      updatedAt: new Date(Date.UTC(2025, 0, 30 - i)).toISOString(),
+      ...(i === 1
+        ? { pullLinks: ['https://github.com/example/demo/pull/42'] }
+        : {}),
+    }),
+  );
+
+  try {
+    await act(async () => {
+      root.render(
+        <AppShell
+          path="/mate"
+          principal={OPERATOR}
+          apps={[]}
+          sessions={sessions}
+          onNavigate={() => undefined}
+          onSignOut={() => undefined}
+          themeControl={null}
+        >
+          <p>screen</p>
+        </AppShell>,
+      );
+    });
+    const list = findNodes(host, (node) =>
+      node.classList.contains('rail-session-list'),
+    )[0]!;
+    let scrollHeight = 780;
+    Object.defineProperties(list, {
+      clientHeight: { value: 100 },
+      clientTop: { value: 0 },
+      scrollHeight: { get: () => scrollHeight },
+    });
+    const rows = list.children.filter((node) =>
+      node.hasAttribute('data-session-row'),
+    );
+    const tops = [0, 28, 97, 125]; // a tall PR row, then extra space between rows
+    const rect = list.getBoundingClientRect();
+    for (const [i, row] of rows.entries()) {
+      row.getBoundingClientRect = () => {
+        const top = (tops[i] ?? 153 + (i - 4) * 28) - list.scrollTop;
+        const height = i === 1 ? 42 : 28;
+        return { ...rect, top, bottom: top + height, height };
+      };
+    }
+    const faded = () =>
+      list.children.flatMap((node) => {
+        const weight = node.getAttribute('data-session-fade');
+        return weight ? [[node.getAttribute('data-session-row'), weight]] : [];
+      });
+    const scrollTo = async (top: number) => {
+      list.scrollTop = top;
+      await act(async () => {
+        list.dispatchEvent(new Event('scroll'));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+
+    expect(
+      list.children.some((node) => node.getAttribute('aria-hidden') === 'true'),
+    ).toBe(true);
+    await scrollTo(0);
+    expect(faded()).toEqual([
+      ['fade-1', 'previous'],
+      ['fade-2', 'last'],
+    ]);
+    await scrollTo(30);
+    expect(faded()).toEqual([
+      ['fade-2', 'previous'],
+      ['fade-3', 'last'],
+    ]);
+    await scrollTo(679.5);
+    expect(faded()).toEqual([]);
+    scrollHeight = 100;
+    await scrollTo(0);
+    expect(faded()).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
+    dom.restore();
+  }
+});
+
 test('finds attached pull requests in All sessions and opens Automations through Agents', async () => {
   const dom = installDomShim();
   const host = dom.document.createElement('div');

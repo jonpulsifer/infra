@@ -543,6 +543,67 @@ function AppSidebarContents({
     !sessionsLoading && matchingSessions.length > sessionLimit;
   useEffect(() => {
     const root = sessionScroll.current;
+    if (!root || collapsed || sessionsLoading) return;
+
+    const children = Array.from(root.children);
+    const rows = children.filter((child) =>
+      child.hasAttribute('data-session-row'),
+    );
+    let frame: number | undefined;
+    let faded: Element[] = [];
+    const scheduleFade = () => {
+      if (frame !== undefined) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        const next: Element[] = [];
+        if (
+          root.clientHeight &&
+          root.scrollHeight - root.clientHeight - root.scrollTop > 1
+        ) {
+          const top = root.getBoundingClientRect().top + root.clientTop;
+          const bottom = top + root.clientHeight;
+          // Find the last row that starts above the viewport bottom without
+          // measuring every row in a long list on each scroll frame.
+          let lo = 0;
+          let hi = rows.length;
+          while (lo < hi) {
+            const mid = (lo + hi) >>> 1;
+            if (rows[mid]!.getBoundingClientRect().top < bottom) lo = mid + 1;
+            else hi = mid;
+          }
+          for (let i = lo - 1; i >= 0 && next.length < 2; i--) {
+            const row = rows[i]!;
+            if (row.getBoundingClientRect().bottom <= top) break;
+            next.push(row);
+          }
+        }
+        if (
+          faded.length === next.length &&
+          faded.every((row, i) => row === next[i])
+        )
+          return;
+        // The fade is presentation only; don't rerender the rail as it scrolls.
+        for (const row of faded) row.removeAttribute('data-session-fade');
+        next[0]?.setAttribute('data-session-fade', 'last');
+        next[1]?.setAttribute('data-session-fade', 'previous');
+        faded = next;
+      });
+    };
+    root.addEventListener('scroll', scheduleFade, { passive: true });
+    const resize = new ResizeObserver(scheduleFade);
+    resize.observe(root);
+    for (const child of children) resize.observe(child);
+    scheduleFade();
+    return () => {
+      root.removeEventListener('scroll', scheduleFade);
+      resize.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      for (const row of faded) row.removeAttribute('data-session-fade');
+    };
+  }, [collapsed, grouped, matchingSessions, sessionLimit, sessionsLoading]);
+
+  useEffect(() => {
+    const root = sessionScroll.current;
     const end = sessionEnd.current;
     if (!hasMoreSessions || !root || !end) return;
     const observer = new IntersectionObserver(
@@ -678,13 +739,7 @@ function AppSidebarContents({
         </SidebarMenu>
       </SidebarHeader>
 
-      <SidebarContent className="relative isolate [scrollbar-width:none]">
-        {!collapsed && (
-          <div
-            aria-hidden="true"
-            className="rail-reef pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[min(30dvh,16rem)]"
-          />
-        )}
+      <SidebarContent className="[scrollbar-width:none]">
         <SidebarGroup className="shrink-0">
           <SidebarGroupLabel
             id="rail-group-crew"
@@ -910,7 +965,7 @@ function AppSidebarContents({
                 ref={sessionScroll}
                 className={cn(
                   'absolute inset-0 overflow-y-auto [scrollbar-width:none]',
-                  !collapsed && 'rail-session-fade',
+                  !collapsed && 'rail-session-list',
                 )}
               >
                 {!sessionsLoading && !visibleSessions.length && (
@@ -953,7 +1008,7 @@ function AppSidebarContents({
                               </button>
                             </li>
                           )}
-                          <SidebarMenuItem>
+                          <SidebarMenuItem data-session-row={session.id}>
                             <SidebarMenuButton
                               isActive={winner === `mate:${session.id}`}
                               tooltip={label}
@@ -970,7 +1025,7 @@ function AppSidebarContents({
                                 !sessionFilters.space &&
                                 !pull &&
                                 session.spaceId ? (
-                                  <SidebarMenuBadge className="max-w-16 truncate">
+                                  <SidebarMenuBadge className="max-w-16 truncate text-sidebar-foreground/80">
                                     #{session.spaceId}
                                   </SidebarMenuBadge>
                                 ) : null
@@ -988,7 +1043,7 @@ function AppSidebarContents({
                               {pull && (
                                 <span
                                   aria-hidden="true"
-                                  className="flex items-center gap-1 truncate font-mono text-[10px] font-normal text-muted-foreground/80 [&>span]:opacity-60"
+                                  className="flex items-center gap-1 truncate font-mono text-[10px] font-normal text-sidebar-foreground/80 [&>span]:opacity-60"
                                 >
                                   <PullMark
                                     state={session.pullStates?.[pull]}
