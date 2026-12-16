@@ -159,7 +159,10 @@ export function SiteGrantsView({
               <>
                 {' '}
                 (owner <span className="font-mono">{owner}</span>
-                {visibility ? `, ${visibility}` : ''})
+                {visibility
+                  ? `, ${visibility === 'household' ? 'Internal' : visibility === 'private' ? 'Private · owner only' : visibility}`
+                  : ''}
+                )
               </>
             ) : null}
             .
@@ -167,6 +170,12 @@ export function SiteGrantsView({
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
+        {visibility === 'private' && (
+          <p className="text-sm text-muted-foreground">
+            Only the signed-in owner can open this site. Grants still control
+            access to source files and management tools.
+          </p>
+        )}
         {error ? (
           <p role="alert" className="text-sm text-destructive">
             {error}

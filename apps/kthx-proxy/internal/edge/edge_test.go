@@ -278,6 +278,7 @@ func TestEdgePrivateVisibilityAndHeaderStripping(t *testing.T) {
 	store := newFakeStore()
 	store.put("bkt", "secret/.kthx", "{}", "application/json", "1", map[string]string{
 		"kthx-visibility": "private",
+		"kthx-owner":      "alice@example.test",
 	})
 
 	var sawSpoofed string
@@ -310,6 +311,14 @@ func TestEdgePrivateVisibilityAndHeaderStripping(t *testing.T) {
 		t.Fatalf("expected 401 when cookie lacks login claim, got %d", rec.Code)
 	}
 
+	other := httptest.NewRequest(http.MethodGet, "http://secret.kthx.dev/", nil)
+	other.AddCookie(&http.Cookie{Name: HouseholdCookieName, Value: mintLoginCookieValue("new-key", "secret", "u2", "Other", "bob@example.test", now.Unix()+60)})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, other)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("a signed-in non-owner must not open a private site, got %d", rec.Code)
+	}
+
 	loginReq := httptest.NewRequest(http.MethodGet, "http://secret.kthx.dev/app/", nil)
 	loginReq.Header.Set("X-Kthx-Owner-Login", "attacker@evil.test")
 	loginReq.Header.Set("X-Kthx-Proxy-Auth", "Bearer forged")
@@ -327,8 +336,8 @@ func TestEdgePrivateVisibilityAndHeaderStripping(t *testing.T) {
 	bearerReq.Header.Set("Authorization", "Bearer kthx_st_token123")
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, bearerReq)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected bearer token pass through to upstream, got %d", rec.Code)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("management tokens must not open private sites, got %d", rec.Code)
 	}
 }
 
@@ -369,6 +378,25 @@ func TestEdgeVisibilityTighteningWithWarmObjectCache(t *testing.T) {
 					t.Fatalf("expected three marker reads and one object read, got stat=%d get=%d", stat, get)
 				}
 			})
+		}
+	}
+}
+
+func TestDirectRestrictedLinkOffersConsoleHandoff(t *testing.T) {
+	for _, visibility := range []string{"household", "private"} {
+		store := newFakeStore()
+		store.put("bkt", "vault/.kthx", "{}", "application/json", "1", map[string]string{visibilityKey: visibility})
+		h := NewHandler(Config{Store: store, SitesBucket: "bkt", ConsoleHosts: []string{"one.test", "two.test"}})
+		req := httptest.NewRequest(http.MethodGet, "https://vault.kthx.dev/sub/?one=1&two=2", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("missing session must not serve site content")
+		}
+		for _, host := range h.cfg.ConsoleHosts {
+			if !strings.Contains(rec.Body.String(), "https://"+host+"/#/open-site/vault?next=%2Fsub%2F%3Fone%3D1%26two%3D2") {
+				t.Errorf("missing link through %s", host)
+			}
 		}
 	}
 }

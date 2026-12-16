@@ -527,7 +527,9 @@ export function parseEvent(type: string, data: string): ThreadEvent | null {
     case 'artifact': {
       if (typeof v.site !== 'string' || !v.site) return null;
       const vis: ArtifactVisibility =
-        v.visibility === 'household' || v.visibility === 'public'
+        v.visibility === 'private' ||
+        v.visibility === 'household' ||
+        v.visibility === 'public'
           ? v.visibility
           : 'unlisted';
       const filesChanged = Array.isArray(v.filesChanged)

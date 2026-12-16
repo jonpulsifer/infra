@@ -44,6 +44,8 @@ spec:
           env:
             - name: LISTEN_ADDR
               value: ":8080"
+            - name: KTHX_CONSOLE_HOSTS
+              value: kthx.${TAILNET_DOMAIN},kthx-folly.${TAILNET_DOMAIN},kthx.${SECRET_DOMAIN}
             - name: KTHX_ZONE
               value: kthx.dev
             - name: KTHX_SITES_BUCKET

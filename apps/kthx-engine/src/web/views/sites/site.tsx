@@ -30,7 +30,7 @@ import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { appHref } from '../apps/list.tsx';
 import { askMateHref } from '../mate/lib/links.ts';
-import { openSiteWithHandoff } from '../mate/lib/links-handoff.ts';
+import { openSiteWithHandoff, siteLink } from '../mate/lib/links-handoff.ts';
 import { DetailSkeleton, ScreenFailure, ScreenNotFound } from '../screen.tsx';
 import {
   formatBytes,
@@ -348,6 +348,7 @@ export function SiteDetail({
   const [refresh, setRefresh] = useState(0);
   const [nonce, setNonce] = useState(0);
   const [visibility, setVisibility] = useState<string | null>(null);
+  const link = href && siteLink(site.name, visibility, href);
   const canPreview = site.release !== null && href !== null;
   const tabs = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -378,7 +379,9 @@ export function SiteDetail({
               <Badge tone="warning">release {site.release} · held</Badge>
             )}
             {visibility && principal?.id && (
-              <Badge tone="idle">{visibility}</Badge>
+              <Badge tone="idle">
+                {visibility === 'household' ? 'Internal' : visibility}
+              </Badge>
             )}
           </div>
           <div className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -387,8 +390,8 @@ export function SiteDetail({
             <span className="truncate" title={site.url}>
               {site.url}
             </span>
-            {href && (
-              <CopyButton value={href} label="site link" className="size-6" />
+            {link && (
+              <CopyButton value={link} label="site link" className="size-6" />
             )}
           </div>
         </div>
@@ -413,7 +416,7 @@ export function SiteDetail({
           {href && (
             <Button asChild>
               <a
-                href={href}
+                href={link ?? href}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(event) => {
@@ -488,7 +491,7 @@ export function SiteDetail({
         <WorkbenchPanel value="overview" tab={tab} keepMounted>
           <SiteOverview
             site={site}
-            href={href}
+            href={link}
             isAdmin={isAdmin}
             onNavigate={onNavigate}
           />

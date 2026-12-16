@@ -21,7 +21,16 @@ kthx deploy my-site   # syncs the directory to the site's folder
 
 A site's marker carries its creator, and `site_grants` stores `viewer`, `editor`, and `admin` roles per `(site, subject)`, where a subject is a person login or a Crew agent principal (`<agent>-agent@kthx.dev` or `automation-<slug>-agent@kthx.dev`). An operator or site admin manages grants and scoped `kthx_st_*` site tokens in the Console quick-sites panel (`apps/kthx-engine/src/web/views/sites/site.tsx`) or Crew's `site_grant_*` tools, and moves a site without redeploying via `site_set_owner`. `site_list` with scope `all` shows every site alongside its owner and caller access. Global admin bypass does not apply to callers carrying `x-kthx-principal-kind: agent`.
 
-In the Crew workbench or quick-sites console, choose `private` for ACL-only access, `household` for registered people, `unlisted` for anyone with the URL, or `public` to include the site in the public directory. `private` sites store assets under the private depot prefix and require an explicit `site_grants` entry. Both internet options (`unlisted` and `public`) use the same site URL. On a `household` or `private` site, `kthx.me.person` identifies the person after the SDK loads their session.
+Choose visibility in the Crew workbench:
+
+| Visibility | Who can browse |
+| --- | --- |
+| Private | Only the signed-in site owner. Grants control management and source files, not browser access. |
+| Internal (`household` in the API) | Anyone who signs in through a [kthx console](../kthx.md#use-it) on the tailnet or the LAN. |
+| Unlisted | Anyone on the internet with the URL. |
+| Public | Anyone on the internet. The directory lists the site. |
+
+For Internal and Private, copy the console link or visit the site directly and choose a console. The console signs you in and returns you to the site on its own origin. The link contains no credentials. A private site that Crew creates for a person names that person as owner. If an agent owns the site, transfer it to a human login under **Access** before using Private.
 
 The SDK at `/api/sdk.js` wraps these paths as `window.kthx`, and `https://kthx.dev/skill.md` has every quota.
 
@@ -37,7 +46,7 @@ The SDK at `/api/sdk.js` wraps these paths as `window.kthx`, and `https://kthx.d
 ## Limits
 
 - In legacy direct-bucket mode, anyone who may write the bucket may change any site object; sandbox agents use `KTHX_API_URL` and `MATE_HANDS_SOCKET` so sandboxes do not hold bucket write credentials.
-- Each new request checks the current visibility. Changing visibility invalidates site sign-in cookies and handoff links. Content already on a device and open WebSocket connections are not revoked.
+- Each new request checks the current visibility. Changing visibility or transferring a private site invalidates site sign-in cookies and handoff links. Content already on a device and open WebSocket connections are not revoked.
 - Handoffs bind to the site marker’s access epoch. A marker without an epoch uses its object generation until the next ordinary write persists the epoch. A visibility change replaces the epoch.
 - A deploy is not atomic. HTML goes last, but a visitor can see a mix while it runs.
 - There is no rollback. The bucket keeps three noncurrent versions of each object for 30 days: [Restore a site](../../runbooks/restore-a-site.md).
@@ -46,7 +55,7 @@ The SDK at `/api/sdk.js` wraps these paths as `window.kthx`, and `https://kthx.d
 
 ## How it works
 
-Cloudflare sends `*.kthx.dev` through the kthx Apps tunnel to the `kthx-apps` Gateway ([kthx](../kthx.md#how-it-works)). The unprivileged `kthx-proxy --mode=edge` process resolves access (`public`, `unlisted`, `household`, or `private` ACL via `site_grants`) and reads files from the Google Cloud Storage API (routing `private` sites from the private depot prefix). It forwards the model endpoint, WebSocket rooms and file API to the kthx server.
+Cloudflare sends `*.kthx.dev` through the kthx Apps tunnel to the `kthx-apps` Gateway ([kthx](../kthx.md#how-it-works)). The unprivileged `kthx-proxy --mode=edge` process resolves access from the site marker and reads files from the Google Cloud Storage API (routing Internal and Private sites to the server for session checks and private storage). It forwards the model endpoint, WebSocket rooms and file API to the kthx server.
 
 `kthx deploy` uploads the files whose CRC-32C differs, deletes the rest, and rewrites the marker only if its generation is the one it read, so a racing deploy fails.
 
