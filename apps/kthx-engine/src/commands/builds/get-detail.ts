@@ -8,6 +8,7 @@ import {
   deployPhaseWord,
   isInFlight,
 } from '../views.ts';
+import { buildEvidence } from './evidence.ts';
 import { buildViewOf, sourceViewOf } from './view.ts';
 
 export const getBuildDetailInput = z.object({
@@ -71,8 +72,19 @@ export const getBuildDetail: Command<
     placed !== undefined && desired?.desiredDeployId === placed.id;
   const superseded =
     placed?.phase === 'LIVE' &&
-    desired?.desiredDeployId != null &&
-    desired.desiredDeployId !== placed.id;
+    !current &&
+    Boolean(
+      await context.db.query.deploys.findFirst({
+        columns: { id: true },
+        where: (rows, { and, eq, gt }) =>
+          and(
+            eq(rows.componentId, build.componentId),
+            eq(rows.targetId, placed.targetId),
+            gt(rows.id, placed.id),
+            eq(rows.phase, 'LIVE'),
+          ),
+      }),
+    );
 
   const previousLive = target
     ? await context.db.query.deploys.findFirst({
@@ -121,6 +133,7 @@ export const getBuildDetail: Command<
     resources: [],
     source: sourceViewOf(build.component.app, build),
     build: buildView,
+    evidence: buildEvidence(build),
     deployLog: null,
     when: elapsedSince(build.createdAt, context.clock.now()),
     at: build.createdAt.toISOString(),

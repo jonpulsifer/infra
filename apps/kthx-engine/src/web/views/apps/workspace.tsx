@@ -33,7 +33,7 @@ import type {
   Reach,
 } from '../../../domain/desired-state.ts';
 import { isLabel } from '../../../domain/naming.ts';
-import { BUILD_ADAPTER } from '../../client/build-adapters.ts';
+import { BUILD_ADAPTER, runnerLabel } from '../../client/build-adapters.ts';
 import { command, type InputOf, type TransportFailure } from '../../client.ts';
 import {
   type AppDeletionControls,
@@ -515,6 +515,12 @@ function AppReleaseFlow({
   }
   const build = view.releaseBuildId;
   const deploy = view.latestDeployId;
+  const builder = view.releaseEvidence
+    ? runnerLabel(
+        view.releaseEvidence.runner,
+        view.releaseEvidence.runnerAdapter,
+      )
+    : null;
   return (
     <ReleaseFlow
       heading={
@@ -531,7 +537,7 @@ function AppReleaseFlow({
               key={build}
               id={build}
               evidence={view.releaseEvidence}
-              runner={view.releaseEvidence.runner}
+              runner={builder}
               commit={view.releaseEvidence.commit}
               artifactDigest={view.releaseEvidence.artifactDigest}
             />
@@ -554,8 +560,15 @@ function AppReleaseFlow({
           value:
             build === undefined
               ? 'No build recorded'
-              : `#${build} · ${view.releaseEvidence?.runner ?? (view.releaseEvidence?.supplied ? 'Imported' : 'Build')}`,
-          icon: <BuilderIcon runner={view.releaseEvidence?.runner} />,
+              : `#${build} · ${builder ?? (view.releaseEvidence?.supplied ? 'Imported' : 'Build')}`,
+          icon: (
+            <BuilderIcon
+              runner={
+                view.releaseEvidence?.runnerAdapter ??
+                view.releaseEvidence?.runner
+              }
+            />
+          ),
           href:
             build === undefined
               ? undefined

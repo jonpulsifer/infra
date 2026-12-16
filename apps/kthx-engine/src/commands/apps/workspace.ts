@@ -427,6 +427,10 @@ export const getAppWorkspace: Command<
       ? {
           ...buildEvidence(releaseBuild),
           runner: releaseBuild.runner,
+          runnerAdapter:
+            context.manifest.build.routes.find(
+              (route) => route.name === releaseBuild.runner,
+            )?.adapter ?? null,
           artifactDigest: releaseBuild.artifactDigest,
           commit: releaseBuild.commit,
         }

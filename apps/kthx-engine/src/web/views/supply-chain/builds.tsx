@@ -1,4 +1,5 @@
 import type { BuildListItem } from '../../../commands/views.ts';
+import { runnerLabel } from '../../client/build-adapters.ts';
 import { command } from '../../client.ts';
 import { AppIcon } from '../../components/identity.tsx';
 import type { ExplorerTone } from '../../components/object-explorer.tsx';
@@ -34,20 +35,20 @@ function needsDispatch(build: BuildListItem): boolean {
 
 function buildRow(build: BuildListItem): DeliveryRow {
   const waiting = needsDispatch(build);
+  const provider = runnerLabel(build.runner, build.runnerAdapter);
   const name = `${build.app}/${build.component}`;
   return {
     id: build.id,
     name,
     provider: (
       <span className="flex min-w-0 items-center gap-2 text-xs">
-        <BuilderIcon runner={build.runner} />
+        <BuilderIcon runner={build.runnerAdapter ?? build.runner} />
         <span className="truncate">
-          {build.runner ??
-            (build.evidence?.supplied ? 'Imported' : 'No runner')}
+          {provider ?? (build.evidence?.supplied ? 'Imported' : 'No runner')}
         </span>
       </span>
     ),
-    context: [`Build #${build.id}`, build.runner, build.targetShape]
+    context: [`Build #${build.id}`, provider, build.targetShape]
       .filter(Boolean)
       .join(' · '),
     summary: build.commitMessage || build.commit.slice(0, 12),
@@ -104,12 +105,12 @@ function BuildTrace({ build }: { readonly build: BuildListItem }) {
     appId,
     component,
     evidence,
-    runner,
     commit,
     artifactDigest,
     deployId,
   } = build;
 
+  const runner = runnerLabel(build.runner, build.runnerAdapter);
   return (
     <ReleaseFlow
       heading={
@@ -146,7 +147,7 @@ function BuildTrace({ build }: { readonly build: BuildListItem }) {
         },
         {
           label: 'Build',
-          icon: <BuilderIcon runner={runner} />,
+          icon: <BuilderIcon runner={build.runnerAdapter ?? runner} />,
           value: `#${id} · ${runner ?? (evidence?.supplied ? 'Imported' : build.status.toLowerCase())}`,
           href: `#/builds/${id}`,
         },
