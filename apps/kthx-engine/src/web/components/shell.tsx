@@ -562,16 +562,15 @@ function AppSidebarContents({
         ) {
           const top = root.getBoundingClientRect().top + root.clientTop;
           const bottom = top + root.clientHeight;
-          // Find the last row that starts above the viewport bottom without
-          // measuring every row in a long list on each scroll frame.
-          let lo = 0;
-          let hi = rows.length;
-          while (lo < hi) {
-            const mid = (lo + hi) >>> 1;
-            if (rows[mid]!.getBoundingClientRect().top < bottom) lo = mid + 1;
-            else hi = mid;
+          let firstBelow = 0;
+          let end = rows.length;
+          while (firstBelow < end) {
+            const mid = (firstBelow + end) >>> 1;
+            if (rows[mid]!.getBoundingClientRect().top < bottom)
+              firstBelow = mid + 1;
+            else end = mid;
           }
-          for (let i = lo - 1; i >= 0 && next.length < 2; i--) {
+          for (let i = firstBelow - 1; i >= 0 && next.length < 2; i--) {
             const row = rows[i]!;
             if (row.getBoundingClientRect().bottom <= top) break;
             next.push(row);
@@ -582,7 +581,6 @@ function AppSidebarContents({
           faded.every((row, i) => row === next[i])
         )
           return;
-        // The fade is presentation only; don't rerender the rail as it scrolls.
         for (const row of faded) row.removeAttribute('data-session-fade');
         next[0]?.setAttribute('data-session-fade', 'last');
         next[1]?.setAttribute('data-session-fade', 'previous');

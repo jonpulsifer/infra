@@ -644,7 +644,7 @@ test('fades only the bottom two intersecting session rows until scrolling ends',
     const rows = list.children.filter((node) =>
       node.hasAttribute('data-session-row'),
     );
-    const tops = [0, 28, 97, 125]; // a tall PR row, then extra space between rows
+    const tops = [0, 28, 97, 125];
     const rect = list.getBoundingClientRect();
     for (const [i, row] of rows.entries()) {
       row.getBoundingClientRect = () => {
