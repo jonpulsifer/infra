@@ -39,7 +39,7 @@ spec:
                     operator: DoesNotExist
       containers:
         - name: sync
-          image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:69dbd23a8f907325a30e3059f815bcc41ed794fc1eb8e5cf750d86694a1f7a1f
+          image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:477c84d0663956053090d6c568f40c9f8d6c2e0f10877436d66d78d6f38b0ae6
           imagePullPolicy: IfNotPresent
           command:
             - /usr/bin/tini
@@ -90,7 +90,7 @@ spec:
             limits:
               memory: 1Gi
         - name: daemon
-          image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:69dbd23a8f907325a30e3059f815bcc41ed794fc1eb8e5cf750d86694a1f7a1f
+          image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:477c84d0663956053090d6c568f40c9f8d6c2e0f10877436d66d78d6f38b0ae6
           imagePullPolicy: IfNotPresent
           command:
             - /usr/bin/tini
