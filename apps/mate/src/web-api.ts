@@ -2801,7 +2801,7 @@ export class WebApi {
           if (ping) clock.cancel(ping);
         };
         const tick = () => {
-          write(': ping\n\n');
+          write('event: ping\ndata: {}\n\n');
           ping = clock.after(this.deps.pingMs ?? PING_MS, tick);
         };
         write(': open\n\n');

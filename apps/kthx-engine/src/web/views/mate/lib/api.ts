@@ -49,11 +49,22 @@ export class ApiError extends Error {
 
 async function call<T>(
   path: string,
-  init?: { method?: string; body?: unknown },
+  init?: { method?: string; body?: unknown; timeoutMs?: number },
 ): Promise<T> {
+  const signal = init?.timeoutMs
+    ? AbortSignal.timeout(init.timeoutMs)
+    : undefined;
+  const sending =
+    init?.method === 'POST' &&
+    init.timeoutMs &&
+    path.startsWith('/api/mate/threads');
+  const unconfirmed =
+    'No confirmation received. Check the conversation before sending again.';
   let response: Response;
+  let body: unknown;
   try {
     response = await fetch(path, {
+      signal,
       method: init?.method ?? 'GET',
       headers:
         init?.body === undefined
@@ -62,11 +73,20 @@ async function call<T>(
       body: init?.body === undefined ? undefined : JSON.stringify(init.body),
       credentials: 'same-origin',
     });
+    body = await response.json().catch((error) => {
+      if ((response.ok && response.status !== 204) || signal?.aborted)
+        throw error;
+      return null;
+    });
   } catch {
-    throw new ApiError(0, 'mate cannot be reached right now.');
+    throw new ApiError(
+      0,
+      sending ? unconfirmed : 'mate cannot be reached right now.',
+    );
   }
-  const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
+    if (sending && response.status >= 502)
+      throw new ApiError(response.status, unconfirmed);
     const error =
       typeof body === 'object' && body !== null && 'error' in body
         ? String(body.error)
@@ -265,6 +285,7 @@ export const api = {
       (
         await call<{ threads?: Thread[] }>(
           scope ? `/api/mate/threads?scope=${scope}` : '/api/mate/threads',
+          { timeoutMs: 20_000 },
         )
       ).threads ?? [];
     const urls = [
@@ -302,6 +323,7 @@ export const api = {
   }): Promise<Thread> =>
     (
       await call<{ thread: Thread }>('/api/mate/threads', {
+        timeoutMs: body.image || body.images?.length ? 90_000 : 30_000,
         method: 'POST',
         body,
       })
@@ -374,7 +396,10 @@ export const api = {
     const query = new URLSearchParams({ limit: String(limit) });
     if (before) query.set('before', before);
     const path = `/api/mate/threads/${encodeURIComponent(thread)}/messages?${query}`;
-    const page = await call<{ messages?: unknown; hasEarlier?: boolean }>(path);
+    const page = await call<{ messages?: unknown; hasEarlier?: boolean }>(
+      path,
+      { timeoutMs: 20_000 },
+    );
     return {
       messages: messages(page.messages),
       hasEarlier: page.hasEarlier === true,
@@ -397,7 +422,11 @@ export const api = {
       (
         await call<{ message?: unknown }>(
           `/api/mate/threads/${encodeURIComponent(thread)}/messages`,
-          { method: 'POST', body },
+          {
+            method: 'POST',
+            body,
+            timeoutMs: body.image || body.images?.length ? 90_000 : 30_000,
+          },
         )
       ).message,
     ),

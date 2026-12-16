@@ -64,6 +64,7 @@ type Handler struct {
 	cfg                  Config
 	engineProxy          *httputil.ReverseProxy
 	mateProxy            *httputil.ReverseProxy
+	chatProxy            *httputil.ReverseProxy
 	deviceVoiceProxy     *httputil.ReverseProxy
 	kthxProxy            *httputil.ReverseProxy
 	kthxPassthroughProxy *httputil.ReverseProxy
@@ -98,6 +99,12 @@ func NewHandler(cfg Config) *Handler {
 	}
 	if cfg.MateUpstream != nil {
 		h.mateProxy = newProxy(cfg.MateUpstream, true, logger)
+		h.chatProxy = newProxy(cfg.MateUpstream, true, logger)
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.MaxIdleConnsPerHost = 16
+		transport.IdleConnTimeout = 30 * time.Second
+		transport.ResponseHeaderTimeout = 25 * time.Second
+		h.chatProxy.Transport = transport
 	}
 	if cfg.DeviceVoiceUpstream != nil {
 		h.deviceVoiceProxy = newProxy(cfg.DeviceVoiceUpstream, true, logger)
@@ -139,7 +146,7 @@ func newProxy(target *url.URL, preserveHost bool, logger *slog.Logger) *httputil
 			}
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			logger.Warn("upstream proxy error", "path", r.URL.Path, "error", err)
+			logger.Warn("upstream proxy error", "method", r.Method, "path", r.URL.Path, "error", err)
 			writeJSONError(w, http.StatusBadGateway, "upstream unavailable")
 		},
 	}
@@ -276,6 +283,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		req.Header.Set("X-Mate-Proxy-Auth", "Bearer "+tok)
 		req.Header.Set("X-Mate-Person", resolved.person.ID)
 		req.Header.Set("X-Mate-Login", resolved.login)
+		if canonical == "/api/threads" || (strings.HasPrefix(canonical, "/api/threads/") &&
+			(strings.HasSuffix(canonical, "/messages") || strings.HasSuffix(canonical, "/events"))) {
+			h.chatProxy.ServeHTTP(w, req)
+			return
+		}
 		h.mateProxy.ServeHTTP(w, req)
 		return
 
