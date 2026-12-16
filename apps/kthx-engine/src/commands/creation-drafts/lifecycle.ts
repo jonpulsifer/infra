@@ -96,6 +96,18 @@ const preparations = new Map<
   Promise<CommandResult<PreparedCreation>>
 >();
 
+function draftOwner({ principal }: CommandContext) {
+  return principal.kind === 'agent'
+    ? {
+        values: { agentId: principal.id },
+        matches: eq(creationDrafts.agentId, principal.id),
+      }
+    : {
+        values: { userId: principal.id },
+        matches: eq(creationDrafts.userId, principal.id),
+      };
+}
+
 export const startCreationDraft: Command<
   StartCreationDraftInput,
   CreationDraftView
@@ -113,7 +125,7 @@ export const startCreationDraft: Command<
     .insert(creationDrafts)
     .values({
       id,
-      userId: context.principal.id,
+      ...draftOwner(context).values,
       draft: initialCreationDraft({
         targetId: target?.id ?? null,
         vessel: context.manifest.installation.homeVessel,
@@ -125,7 +137,7 @@ export const startCreationDraft: Command<
     .returning();
   const row = inserted ?? (await owned(id, context));
   if (!row) {
-    throw new Error('creation draft id belongs to another operator');
+    return failed('NOT_FOUND', `there is no creation draft with id ${id}`);
   }
 
   return ok(await viewOf(row, context));
@@ -159,7 +171,7 @@ export const saveCreationDraft: Command<
     .where(
       and(
         eq(creationDrafts.id, input.id),
-        eq(creationDrafts.userId, context.principal.id),
+        draftOwner(context).matches,
         eq(creationDrafts.revision, input.revision),
       ),
     )
@@ -207,10 +219,7 @@ export const completeCreationDraft: Command<
         .select()
         .from(creationDrafts)
         .where(
-          and(
-            eq(creationDrafts.id, input.id),
-            eq(creationDrafts.userId, context.principal.id),
-          ),
+          and(eq(creationDrafts.id, input.id), draftOwner(context).matches),
         )
         .for('update')
         .limit(1);
@@ -687,12 +696,7 @@ async function owned(id: string, context: CommandContext) {
   const [row] = await context.db
     .select()
     .from(creationDrafts)
-    .where(
-      and(
-        eq(creationDrafts.id, id),
-        eq(creationDrafts.userId, context.principal.id),
-      ),
-    )
+    .where(and(eq(creationDrafts.id, id), draftOwner(context).matches))
     .limit(1);
   return row ?? null;
 }
