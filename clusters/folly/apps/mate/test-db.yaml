@@ -39,7 +39,7 @@ spec:
                     operator: DoesNotExist
       containers:
         - name: postgres
-          image: docker.io/library/postgres:18.7-alpine@sha256:87009bc01b161292f16a51068cd9513d328976f61ce71975f9eb3ecb9b7961d4
+          image: docker.io/library/postgres:18.7-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
           imagePullPolicy: IfNotPresent
           args:
             - -c
@@ -104,7 +104,7 @@ spec:
             limits:
               memory: 1536Mi
         - name: reaper
-          image: docker.io/library/postgres:18.7-alpine@sha256:87009bc01b161292f16a51068cd9513d328976f61ce71975f9eb3ecb9b7961d4
+          image: docker.io/library/postgres:18.7-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
           imagePullPolicy: IfNotPresent
           command:
             - /bin/sh
