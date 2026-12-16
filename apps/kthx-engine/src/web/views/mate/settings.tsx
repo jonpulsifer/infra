@@ -28,6 +28,7 @@ import {
 } from './lib/admin.ts';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
+import { formatBytes } from './lib/format-bytes.ts';
 import { publishMateMe } from './lib/sessions-store.ts';
 import { defaultSpaces } from './lib/spaces.ts';
 import type {
@@ -44,7 +45,6 @@ import type {
   SandboxShape,
 } from './lib/types.ts';
 import { RexHostsTab } from './rex-hosts.tsx';
-import { formatBytes } from './snapshot-panel.tsx';
 
 export type MateSettingsTab =
   | 'rex'
@@ -2513,8 +2513,8 @@ function SandboxesTab({
           <CardHeader className="flex-col gap-1">
             <CardTitle>Snapshots & persistence</CardTitle>
             <p className="text-sm text-muted-foreground">
-              Two-tier workspace suspension on local NVMe PVCs with cold archive
-              and checkpoint storage in Garage S3.
+              Suspended workspaces stay on local disks. Archives and checkpoints
+              are stored separately.
             </p>
           </CardHeader>
           <CardContent>
@@ -2538,7 +2538,7 @@ function SandboxesTab({
               </div>
               <div>
                 <dt className="font-mono text-caption uppercase text-muted-foreground">
-                  Garage S3 bucket
+                  Snapshot storage bucket
                 </dt>
                 <dd className="mt-0.5 font-mono text-xs">
                   {sandboxes.snapshots.s3Configured

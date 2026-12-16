@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CallPanel } from '../../src/web/views/mate/call-panel.tsx';
 import { MateScreen } from '../../src/web/views/mate/index.tsx';
+import { idleCheckpoint } from '../../src/web/views/mate/lib/activity.ts';
 import {
   contentRefusal,
   countRefusal,
@@ -1131,7 +1132,6 @@ test('shows sandbox and session timeouts with a timestamp and no invented histor
   };
   for (const text of [
     '💤 Sandbox suspended after 17 min idle',
-    '💾 Sandbox snapshotted to S3 after 17 min idle',
     '💾 Sandbox archived\nSuspended for 60 min',
     '💾 Snapshot deleted\nSnapshot abc · 42 bytes',
   ]) {
@@ -1140,7 +1140,20 @@ test('shows sandbox and session timeouts with a timestamp and no invented histor
     expect(html).toContain(at);
     expect(html).not.toContain('Sandbox released');
   }
-  const released = render('💤 Sandbox released after 17 min idle');
+  const oldArchive =
+    '\u{1f4be} Sandbox snapshotted to S3 after 17 min idle\nSnapshot abc \u00B7 43,161,588 bytes';
+  const archived = render(oldArchive);
+  expect(archived).toContain('Sandbox archived');
+  expect(archived).toContain('17 min idle');
+  expect(archived).not.toContain('S3');
+  expect(idleCheckpoint(oldArchive)?.details).toEqual([
+    'Snapshot abc \u00B7 43 MB',
+  ]);
+  expect(
+    idleCheckpoint('\u{1f4be} Snapshot deleted\nSnapshot abc \u00B7 42 bytes')
+      ?.details,
+  ).toEqual(['Snapshot abc \u00B7 42 B']);
+  const released = render('\u{1f4a4} Sandbox released after 17 min idle');
   expect(released).toContain('Sandbox released');
   expect(released).toContain('17 min idle');
   expect(released).toContain(at);
