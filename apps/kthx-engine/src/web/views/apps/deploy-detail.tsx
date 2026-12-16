@@ -6,9 +6,8 @@ import {
   FileText,
   RefreshCw,
   Rocket,
-  Undo2,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+
 import { useEffect, useRef, useState } from 'react';
 import {
   type DeployPhase,
@@ -17,7 +16,7 @@ import {
   type SourceView,
   type StepStatus,
 } from '../../../commands/views.ts';
-import { BUILD_ADAPTER } from '../../client/build-adapters.ts';
+import { BUILD_ADAPTER, runnerLabel } from '../../client/build-adapters.ts';
 import { command, type InputOf } from '../../client.ts';
 import { DiagnosisPanel, DriftPanel } from '../../components/diagnosis.tsx';
 import { EvidenceResults } from '../../components/evidence-results.tsx';
@@ -26,15 +25,12 @@ import {
   type Stage as ProgressStage,
   StageProgress,
 } from '../../components/progress.tsx';
+import { BuildProof } from '../../components/release-flow.tsx';
 import { flyover } from '../../components/roflcopter.tsx';
 import { formatDuration, RunningTime } from '../../components/running-time.tsx';
 import { PhasePill, StepGlyph, statusWord } from '../../components/status.tsx';
 import { subscribeAttempt } from '../../stream-client.ts';
 import { ATTEMPT_LOG_TEXT_PATH } from '../../stream-path.ts';
-import {
-  Checkpoint,
-  CheckpointIcon,
-} from '../../ui/ai-elements/checkpoint.tsx';
 import {
   Plan,
   PlanAction,
@@ -43,8 +39,9 @@ import {
   PlanTitle,
   PlanTrigger,
 } from '../../ui/ai-elements/plan.tsx';
+import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
-import { Card, CardContent, Eyebrow } from '../../ui/card.tsx';
+import { Card, CardTitle, Eyebrow } from '../../ui/card.tsx';
 import {
   Collapsible,
   CollapsibleContent,
@@ -53,14 +50,24 @@ import {
 import { CopyButton } from '../../ui/copy.tsx';
 import { Logo } from '../../ui/logo.tsx';
 import { Page } from '../../ui/page.tsx';
+import { Tabs } from '../../ui/tabs.tsx';
 import { notify } from '../../ui/toast.tsx';
 import { cn, normaliseUrl } from '../../ui/utils.ts';
 import { askMateHref } from '../mate/lib/links.ts';
 import { DetailSkeleton, ScreenFailure, ScreenNotFound } from '../screen.tsx';
+import {
+  buildWord,
+  Compare,
+  DeliveryFlow,
+  lastRelease,
+  ReleaseHistory,
+  type Rollback,
+  targetLabel,
+} from './delivery.tsx';
 
 export interface AttemptActions {
   readonly onRedeploy?: () => void;
-  readonly onRollback?: () => void;
+  readonly onRollback?: Rollback;
   readonly onDeployBuild?: () => void;
   readonly onCancel?: () => void;
   readonly onCancelDeploy?: () => void;
@@ -72,110 +79,409 @@ export function DeployDetail({
   view,
   actions = {},
   onNavigate,
+  deployId = null,
+  release = false,
 }: {
   view: DeployView;
   actions?: AttemptActions;
   onNavigate?: (path: string) => void;
+  deployId?: number | null;
+  release?: boolean;
 }) {
+  const [tab, select] = useState('Timeline');
+  const build = view.id === null;
+  const live = lastRelease(view);
+  const current = view.revisions?.find((r) => r.id === view.id);
+  const busy = actions.busy != null;
+  const moving = build
+    ? view.build?.status === 'running' || view.build?.status === 'waiting'
+    : isInFlight(view.phase);
+  const compare =
+    release || current?.id === live?.id
+      ? view.revisions?.find((r) => r.phase === 'LIVE' && r.id !== live?.id)
+      : current;
+  const title = release
+    ? 'Live release'
+    : build
+      ? `Build #${view.buildId}`
+      : `Deploy #${view.id}`;
+  const path = build
+    ? `/builds/${view.buildId}`
+    : `/deploys/${view.id}${release ? '/release' : ''}`;
+  const url = live?.url ?? (view.urlLive && !view.superseded ? view.url : null);
+  const focus =
+    release && live ? `release from deploy ${live.id}` : attemptName(view);
   return (
-    <Page width="reading">
-      <Chrome view={view} onNavigate={onNavigate} />
-      <Hero view={view} actions={actions} />
-
-      {view.diagnosis ? (
-        <DiagnosisPanel
-          diagnosis={view.diagnosis}
-          previousReleaseServing={view.previousReleaseServing}
-          url={view.url}
-        />
-      ) : null}
-
-      {view.drift && view.faultyAt === undefined ? (
-        <DriftPanel
-          drift={view.drift}
-          url={view.url}
-          {...(actions.onRedeploy === undefined
-            ? {}
-            : { onRedeploy: actions.onRedeploy })}
-          busy={actions.busy === 'redeploy'}
-        />
-      ) : null}
-
-      <Provenance view={view} onNavigate={onNavigate} />
-
-      {view.resources.length > 0 ? (
-        <EvidenceResults
-          title={`Resources on ${view.target}`}
-          suites={[{ name: 'Resources', items: view.resources }]}
-        />
-      ) : null}
-
-      <Checkpoint>
-        <CheckpointIcon />
-        <span>Delivery stages</span>
-      </Checkpoint>
-
-      <BuildDrawer view={view} />
-      {view.id !== null ? <DeployDrawer view={view} /> : null}
+    <Page className="@container max-w-[1220px]">
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        <a
+          href={`#/apps/${view.appId}`}
+          className="font-medium text-foreground hover:text-brand"
+        >
+          {view.app}
+        </a>{' '}
+        / {view.component} / {focus}
+        {onNavigate ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-auto"
+            onClick={() =>
+              onNavigate(
+                askMateHref(`Inspect ${focus} for ${view.app}.`, {
+                  space: 'ops',
+                  profile: 'operator',
+                  context: [
+                    view.component,
+                    view.target,
+                    view.phase,
+                    sourceRef(view.source),
+                    view.url,
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                }),
+              )
+            }
+          >
+            Ask Crew
+          </Button>
+        ) : null}
+      </div>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
+            {build ? (
+              <Badge
+                tone={
+                  moving
+                    ? 'warning'
+                    : view.build?.status === 'failed'
+                      ? 'destructive'
+                      : 'success'
+                }
+              >
+                <StepGlyph status={view.build?.status ?? 'done'} />
+                {buildWord(view)}
+              </Badge>
+            ) : release ? (
+              <Badge
+                tone={
+                  !live
+                    ? 'idle'
+                    : live.faulty || live.drifted || live.orphaned
+                      ? 'destructive'
+                      : 'success'
+                }
+              >
+                {!live
+                  ? 'No release'
+                  : live.orphaned
+                    ? 'Detached'
+                    : live.faulty
+                      ? 'Faulty'
+                      : live.drifted
+                        ? 'Drift detected'
+                        : `Deploy #${live.id}`}
+              </Badge>
+            ) : (
+              <PhasePill
+                phase={view.phase}
+                faulty={!!view.faultyAt}
+                superseded={view.superseded}
+              >
+                {view.phaseWord}
+              </PhasePill>
+            )}
+            {typeof window !== 'undefined' && window.location?.href ? (
+              <CopyButton
+                label="view link"
+                value={`${window.location.href.split('#')[0]}#${path}`}
+              />
+            ) : null}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            {build ? <Builder view={view} /> : targetLabel(view.target)}
+            {!release ? (
+              <>
+                {!build && view.superseded ? (
+                  <span>replaced by a newer release</span>
+                ) : null}
+                <span>·</span>
+                {moving ? (
+                  <RunningTime since={view.at} active />
+                ) : build && view.build?.duration ? (
+                  duration(view.build.duration)
+                ) : (
+                  view.when
+                )}
+                {build && view.build?.runUrl ? (
+                  <RunLink url={view.build.runUrl} />
+                ) : null}
+                {!build ? (
+                  <a
+                    className="text-brand hover:underline"
+                    href={`#/builds/${view.buildId}`}
+                  >
+                    Build #{view.buildId}
+                  </a>
+                ) : null}
+              </>
+            ) : null}
+            {!build && url ? (
+              <a
+                href={normaliseUrl(url)}
+                className="break-all text-brand hover:underline"
+              >
+                {live ? 'Last live endpoint' : 'Serving'} · {url}
+              </a>
+            ) : null}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {live && compare ? (
+            <Compare
+              key={`${live.id}:${compare.id}`}
+              from={compare.id > live.id ? compare : live}
+              to={compare.id > live.id ? live : compare}
+              rollback={actions.onRollback}
+              busy={busy}
+            />
+          ) : null}
+          {!release ? <Actions view={view} actions={actions} /> : null}
+        </div>
+      </header>
+      <DeliveryFlow
+        view={view}
+        deployId={deployId}
+        release={release}
+        select={select}
+      />
+      {release ? (
+        <ReleaseHistory view={view} rollback={actions.onRollback} busy={busy} />
+      ) : (
+        <>
+          {view.diagnosis ? (
+            <DiagnosisPanel
+              diagnosis={view.diagnosis}
+              previousReleaseServing={view.previousReleaseServing}
+              url={url ?? view.url}
+            />
+          ) : null}
+          {view.drift && !view.faultyAt ? (
+            <DriftPanel
+              drift={view.drift}
+              url={view.url}
+              {...(actions.onRedeploy
+                ? { onRedeploy: actions.onRedeploy }
+                : {})}
+              busy={actions.busy === 'redeploy'}
+            />
+          ) : null}
+          <div className="grid items-start gap-4 @3xl:grid-cols-[minmax(0,1.9fr)_minmax(260px,1fr)]">
+            <Card className="min-w-0 gap-0 overflow-hidden py-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b p-4">
+                <CardTitle>{build ? 'Build steps' : 'Rollout'}</CardTitle>
+                <Tabs
+                  label={build ? 'Build evidence' : 'Deploy evidence'}
+                  items={(build
+                    ? ['Timeline', 'Logs']
+                    : ['Timeline', 'Resources', 'Events']
+                  ).map((id) => ({ id, label: id }))}
+                  variant="pill"
+                  current={tab}
+                  onSelect={select}
+                />
+              </div>
+              {build ? (
+                <BuildInspection view={view} tab={tab} select={select} />
+              ) : (
+                <DeployInspection view={view} tab={tab} select={select} />
+              )}
+            </Card>
+            <Provenance view={view} onNavigate={onNavigate} />
+          </div>
+        </>
+      )}
     </Page>
   );
 }
 
-function Chrome({
+function duration(text: string) {
+  const seconds = /^(\d+)s$/.exec(text)?.[1];
+  return seconds && Number(seconds) >= 60
+    ? `${Math.floor(Number(seconds) / 60)}m ${Number(seconds) % 60}s`
+    : text;
+}
+
+function BuildInspection({
   view,
-  onNavigate,
+  tab,
+  select,
 }: {
   view: DeployView;
-  onNavigate?: (path: string) => void;
+  tab: string;
+  select: (tab: string) => void;
 }) {
-  return (
-    <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
-      <p className="font-mono text-sm">
-        {onNavigate ? (
-          <button
-            type="button"
-            onClick={() => onNavigate(`/apps/${view.appId}`)}
-            className="font-semibold hover:underline"
-          >
-            {view.app}
-          </button>
+  const build = view.build;
+  if (tab === 'Source' || tab === 'Artifact')
+    return (
+      <div className="space-y-4 p-4">
+        <CardTitle>{tab}</CardTitle>
+        {tab === 'Source' ? (
+          <SourceFacts source={view.source} />
         ) : (
-          <span className="font-semibold">{view.app}</span>
+          <>
+            <Fact label="Artifact digest" value={view.artifactDigest} copy />
+            {view.evidence ? (
+              <BuildProof
+                id={view.buildId}
+                runner={
+                  build ? runnerLabel(build.runner, build.runnerAdapter) : null
+                }
+                commit={view.commit}
+                artifactDigest={view.artifactDigest}
+                evidence={view.evidence}
+              />
+            ) : null}
+          </>
         )}
-        <span className="mx-1.5 text-muted-foreground">/</span>
-        <span className="text-muted-foreground">{view.component}</span>
-        <span className="mx-1.5 text-muted-foreground">/</span>
-        <span className="text-muted-foreground">{attemptName(view)}</span>
-      </p>
-      {onNavigate && (
-        <Button
-          variant="outline"
-          onClick={() =>
-            onNavigate(
-              askMateHref(`Inspect ${attemptName(view)} for ${view.app}.`, {
-                space: 'ops',
-                profile: 'operator',
-                context: [
-                  view.component,
-                  view.target,
-                  view.phase,
-                  sourceRef(view.source),
-                  view.url,
-                ]
-                  .filter(Boolean)
-                  .join(' · '),
-              }),
-            )
-          }
-        >
-          Ask Crew
+        <Button size="sm" variant="outline" onClick={() => select('Timeline')}>
+          Back to timeline
         </Button>
-      )}
-      <dl className="ml-auto flex flex-wrap gap-x-6 gap-y-1">
-        <Meta label="Source" value={sourceRef(view.source)} />
-        <Meta label="Target" value={view.target} />
-        <Meta label="Build" value={<Builder view={view} />} />
-      </dl>
+      </div>
+    );
+  if (!build) return <BuildDrawer view={view} />;
+  if (tab === 'Logs')
+    return (
+      <div className="p-4">
+        <BuildOutput view={view} expanded />
+      </div>
+    );
+  const total = Math.max(
+    1,
+    ...(build.stepTimes ?? []).map((t) => t.endMs ?? t.startMs),
+  );
+  return (
+    <>
+      <div className="flex justify-between gap-2 px-4 py-3 text-xs text-muted-foreground">
+        <span>
+          {build.steps.filter((s) => s.status === 'done').length} /{' '}
+          {build.steps.length} steps complete
+        </span>
+        <span>{build.duration && duration(build.duration)}</span>
+      </div>
+      {build.steps.map((step, i) => {
+        const time = build.stepTimes?.[i];
+        const label = step.name.replace(/^(?:build \/ )+/i, '');
+        return (
+          <details key={step.name} className="group border-t">
+            <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm hover:bg-muted">
+              <ChevronRight className="size-3 shrink-0 transition-transform group-open:rotate-90" />
+              <StepGlyph status={step.status} />
+              <span className="min-w-0 flex-1 break-words">{label}</span>
+              {time ? (
+                <span className="relative hidden h-1.5 w-1/3 rounded bg-muted @lg:block">
+                  <span
+                    className={cn(
+                      'absolute -top-0.5 h-2.5 min-w-1 rounded-sm',
+                      step.status === 'failed'
+                        ? 'bg-destructive'
+                        : step.status === 'running'
+                          ? 'bg-status-building'
+                          : 'bg-status-live/80',
+                    )}
+                    style={{
+                      left: `${(100 * time.startMs) / total}%`,
+                      width: `${(100 * Math.max(0, (time.endMs ?? time.startMs) - time.startMs)) / total}%`,
+                    }}
+                  />
+                </span>
+              ) : null}
+              <span className="w-16 text-right font-mono text-xs text-muted-foreground">
+                {step.detail?.match(/^\d+(\.\d+)?s$/)?.[0] ??
+                  statusWord(step.status)}
+              </span>
+            </summary>
+            <div className="space-y-1 bg-muted/40 px-6 py-3 text-xs text-muted-foreground">
+              <p className="break-all">
+                {step.name} · {statusWord(step.status)}
+              </p>
+              {time ? <p>Started at +{formatDuration(time.startMs)}</p> : null}
+              {step.detail ? <p className="break-all">{step.detail}</p> : null}
+            </div>
+          </details>
+        );
+      })}
+      {build.status === 'failed' || !build.log ? (
+        <div className="p-4">
+          <BuildOutput view={view} />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function DeployInspection({
+  view,
+  tab,
+  select,
+}: {
+  view: DeployView;
+  tab: string;
+  select: (tab: string) => void;
+}) {
+  if (tab === 'Events')
+    return (
+      <div className="space-y-2 p-4">
+        <DeployOutput view={view} />
+      </div>
+    );
+  if (tab === 'Resources')
+    return view.resources.length ? (
+      <EvidenceResults
+        title={`Resources on ${view.target}`}
+        suites={[{ name: 'Resources', items: view.resources }]}
+      />
+    ) : (
+      <p className="p-4 text-sm text-muted-foreground">
+        The controller has not reported any resources for this deploy.
+      </p>
+    );
+  return (
+    <div className="flex min-w-0 flex-col gap-4 p-4">
+      <p className="break-words text-sm">{view.headline}</p>
+      <StageProgress stages={stagesOf(view)} />
+      {view.timeline?.length ? (
+        <ol className="divide-y">
+          {view.timeline.map((event) => (
+            <li
+              key={event.id}
+              className="flex items-center justify-between gap-2 py-3 text-sm"
+            >
+              <span className="capitalize">{event.phase.toLowerCase()}</span>
+              <time
+                title={event.at}
+                className="font-mono text-xs text-muted-foreground"
+              >
+                +{formatDuration(Date.parse(event.at) - Date.parse(view.at))}
+              </time>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      {view.resources.length ? (
+        <button
+          type="button"
+          className="text-left text-xs text-brand hover:underline"
+          onClick={() => select('Resources')}
+        >
+          Resources on {view.target} · {view.resources.length} observations
+        </button>
+      ) : null}
+      <BuildDrawer view={view} />
+      <DeployDrawer view={view} />
     </div>
   );
 }
@@ -192,10 +498,7 @@ function Builder({ view }: { view: DeployView }) {
   return (
     <span className="flex items-center gap-1.5">
       {platform ? <Logo name={platform.logo} className="size-3.5" /> : null}
-      <span>
-        {build.runner}
-        {platform ? ` · ${platform.label}` : ''} · {build.fidelity}
-      </span>
+      <span>{runnerLabel(build.runner, build.runnerAdapter)}</span>
     </span>
   );
 }
@@ -213,66 +516,6 @@ function sourceRef(source: SourceView): string {
 function shorten(ref: string): string {
   const bare = ref.startsWith('sha256:') ? ref.slice('sha256:'.length) : ref;
   return bare.length > 12 ? bare.slice(0, 12) : bare;
-}
-
-function Meta({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <dt>
-        <Eyebrow>{label}</Eyebrow>
-      </dt>
-      <dd className="font-mono text-xs text-muted-foreground">{value}</dd>
-    </div>
-  );
-}
-
-function Hero({
-  view,
-  actions,
-}: {
-  view: DeployView;
-  actions: AttemptActions;
-}) {
-  const moving = view.moving ?? isInFlight(view.phase);
-
-  return (
-    <Card className="flex flex-col gap-3 px-4 py-3">
-      <div className="flex flex-wrap items-center gap-4">
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <PhasePill
-              phase={view.phase}
-              faulty={view.faultyAt !== undefined}
-              superseded={view.superseded === true}
-              moving={moving}
-            >
-              {view.phaseWord}
-            </PhasePill>
-            {moving ? (
-              <Eyebrow>
-                <RunningTime since={view.at} active className="tabular-nums" />
-              </Eyebrow>
-            ) : (
-              <Eyebrow>{view.when}</Eyebrow>
-            )}
-            {view.current ? <Eyebrow>· current release</Eyebrow> : null}
-            {view.superseded === true ? (
-              <Eyebrow>· replaced by a newer release</Eyebrow>
-            ) : null}
-          </div>
-          <h1 className="text-[27px] font-semibold leading-tight tracking-[-0.02em]">
-            {view.headline}
-          </h1>
-          <Actions view={view} actions={actions} />
-        </div>
-        <UrlBlock view={view} />
-      </div>
-      <StageProgress
-        stages={stagesOf(view)}
-        className="border-t border-border pt-4"
-      />
-    </Card>
-  );
 }
 
 function stagesOf(view: DeployView): readonly ProgressStage[] {
@@ -334,7 +577,7 @@ function Actions({
 }) {
   const {
     onRedeploy,
-    onRollback,
+
     onDeployBuild,
     onCancel,
     onCancelDeploy,
@@ -358,20 +601,6 @@ function Actions({
       >
         <Rocket aria-hidden="true" className="size-3.5" />
         {busy === 'deploy' ? 'Deploying…' : 'Deploy this build'}
-      </Button>,
-    );
-  }
-
-  if (view.rollbackable && onRollback) {
-    buttons.push(
-      <Button
-        key="rollback"
-        size="sm"
-        onClick={onRollback}
-        disabled={busy !== null && busy !== undefined}
-      >
-        <Undo2 aria-hidden="true" className="size-3.5" />
-        {busy === 'rollback' ? 'Rolling back…' : 'Roll back to this release'}
       </Button>,
     );
   }
@@ -450,37 +679,44 @@ function Actions({
   return <div className="flex flex-wrap gap-2 self-start">{buttons}</div>;
 }
 
-function UrlBlock({ view }: { view: DeployView }) {
-  const serving = view.urlLive;
-  const previous = !serving && view.previousReleaseServing;
-
-  const wasServing = useRef(serving);
-  const [arrived, setArrived] = useState(false);
-  useEffect(() => {
-    if (!wasServing.current && serving) setArrived(true);
-    wasServing.current = serving;
-  }, [serving]);
-
+function SourceFacts({ source }: { source: SourceView }) {
   return (
-    <div className="ml-auto flex flex-col items-end gap-1 text-right">
-      <Eyebrow>{serving || previous ? 'Serving' : 'Reserved'}</Eyebrow>
-      <a
-        href={normaliseUrl(view.url)}
-        className={cn(
-          'font-mono text-base',
-          serving || previous
-            ? 'border-b border-current text-accent-foreground'
-            : 'pointer-events-none text-muted-foreground',
-          arrived && 'motion-safe:animate-register',
-        )}
-      >
-        {view.url}
-      </a>
-      {previous ? <Eyebrow>previous release</Eyebrow> : null}
-    </div>
+    <>
+      {source.kind === 'repo' ? (
+        <>
+          <Fact label="Repository" value={source.repo} />
+          <Fact
+            label="Commit"
+            value={source.commit}
+            note={source.commitMessage ?? undefined}
+            copy
+          />
+          {source.commitAuthor ? (
+            <Fact
+              label="Author"
+              value={source.commitAuthor}
+              note={source.commitAuthoredAt ?? undefined}
+            />
+          ) : null}
+        </>
+      ) : (
+        <>
+          <Fact
+            label="Uploaded archive"
+            value={source.digest}
+            note={
+              source.extracted
+                ? 'finished output — recorded as-is, never built'
+                : 'source — built through the same pipeline as a repo'
+            }
+          />
+          <Fact label="Bundle location" value={source.location} />
+        </>
+      )}
+      <Fact label="Scope" value={source.subpath} />
+    </>
   );
 }
-
 function Provenance({
   view,
   onNavigate,
@@ -488,64 +724,40 @@ function Provenance({
   view: DeployView;
   onNavigate?: (path: string) => void;
 }) {
-  const source = view.source;
-
+  const build = view.id === null;
   return (
-    <section className="flex flex-col gap-2">
-      <Eyebrow>What this {view.id === null ? 'build' : 'release'} is</Eyebrow>
-      <Card>
-        <CardContent className="grid gap-x-5 gap-y-2 py-1 sm:grid-cols-2">
-          {source.kind === 'repo' ? (
-            <>
-              <Fact label="Repository" value={source.repo} />
-              <Fact
-                label="Commit"
-                value={source.commit}
-                note={source.commitMessage ?? undefined}
-                copy
-              />
-              {source.commitAuthor ? (
-                <Fact
-                  label="Author"
-                  value={source.commitAuthor}
-                  note={source.commitAuthoredAt ?? undefined}
-                />
-              ) : null}
-            </>
-          ) : (
-            <>
-              <Fact
-                label="Uploaded archive"
-                value={source.digest}
-                note={
-                  source.extracted
-                    ? 'finished output — recorded as-is, never built'
-                    : 'source — built through the same pipeline as a repo'
-                }
-              />
-              <Fact label="Bundle location" value={source.location} />
-            </>
-          )}
-          <Fact label="Scope" value={source.subpath} />
-          <Fact label="Artifact" value={view.artifactDigest} copy />
-          <Fact label="Config version" value={view.configVersion} copy />
-          <Fact label="Created" value={view.at} />
-          {view.id === null ? null : (
+    <Card className="min-w-0 gap-0 py-0">
+      <CardTitle className="border-b p-4">
+        {build ? 'Build details' : 'Deployment inputs'}
+      </CardTitle>
+      <div className="grid gap-3 p-4">
+        {!build ? (
+          <>
+            <Eyebrow>Builder</Eyebrow>
+            <div className="-mt-2 text-sm">
+              <Builder view={view} />
+            </div>
             <Fact label="Requested by" value={view.requestedBy ?? null} />
-          )}
-        </CardContent>
-      </Card>
-      {view.previousDeployId !== null && onNavigate ? (
-        <button
-          type="button"
-          onClick={() => onNavigate(`/deploys/${view.previousDeployId}`)}
-          className="flex items-center gap-1.5 self-start text-xs text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft aria-hidden="true" className="size-3.5" />
-          Deploy {view.previousDeployId} — the release before this one
-        </button>
-      ) : null}
-    </section>
+          </>
+        ) : null}
+        <Fact label="Created" value={view.at} />
+        <SourceFacts source={view.source} />
+        <Fact label="Artifact" value={view.artifactDigest} copy />
+        {!build ? (
+          <Fact label="Config version" value={view.configVersion} copy />
+        ) : null}
+        {view.previousDeployId !== null && onNavigate ? (
+          <button
+            type="button"
+            onClick={() => onNavigate(`/deploys/${view.previousDeployId}`)}
+            className="flex items-center gap-1 text-xs text-brand hover:underline"
+          >
+            <ArrowLeft className="size-3" />
+            Previous attempt · Deploy #{view.previousDeployId}
+          </button>
+        ) : null}
+      </div>
+    </Card>
   );
 }
 
@@ -673,18 +885,27 @@ function Stage({
   );
 }
 
-function BuildOutput({ view }: { view: DeployView }) {
+function BuildOutput({
+  view,
+  expanded = false,
+}: {
+  view: DeployView;
+  expanded?: boolean;
+}) {
   const build = view.build;
   if (build === null) return null;
   if (build.log !== null) {
-    return <Transcript build={build} buildId={view.buildId} />;
+    return (
+      <Transcript build={build} buildId={view.buildId} expanded={expanded} />
+    );
   }
 
   if (build.fidelity === 'LIVE_STATUS') {
     return (
       <Notice label="LIVE_STATUS">
-        {build.runner} reports step status live, but its log text only arrives
-        when the build finishes. The checklist above is the live view
+        {runnerLabel(build.runner, build.runnerAdapter)} reports step status
+        live, but its log text only arrives when the build finishes. The
+        checklist above is the live view
         {build.runUrl === null ? (
           '.'
         ) : (
@@ -700,7 +921,8 @@ function BuildOutput({ view }: { view: DeployView }) {
 
   return (
     <Notice label={build.fidelity}>
-      {build.runner} releases its log when the build finishes.
+      {runnerLabel(build.runner, build.runnerAdapter)} releases its log when the
+      build finishes.
       {build.runUrl === null ? null : (
         <>
           {' '}
@@ -713,21 +935,23 @@ function BuildOutput({ view }: { view: DeployView }) {
 }
 
 function Transcript({
+  expanded,
   build,
   buildId,
 }: {
+  expanded: boolean;
   build: NonNullable<DeployView['build']>;
   buildId: number;
 }) {
   const lines = build.log ?? [];
-  const [open, setOpen] = useState(build.status === 'failed');
+  const [open, setOpen] = useState(expanded || build.status === 'failed');
   const priorStatus = useRef(build.status);
 
   useEffect(() => {
     if (priorStatus.current === build.status) return;
     priorStatus.current = build.status;
-    setOpen(build.status === 'failed');
-  }, [build.status]);
+    setOpen(expanded || build.status === 'failed');
+  }, [build.status, expanded]);
 
   const clipped = build.logTotal > lines.length;
 
@@ -738,7 +962,11 @@ function Transcript({
           aria-hidden="true"
           className={cn('size-3.5 transition-transform', open && 'rotate-90')}
         />
-        {open ? 'Hide' : 'Show'} {build.runner} output
+        {open ? 'Hide' : 'Show'}{' '}
+        {build.runner === 'hosted'
+          ? runnerLabel(build.runner, build.runnerAdapter)
+          : build.runner}{' '}
+        output
         <span className="text-muted-foreground">
           {clipped
             ? `· last ${lines.length} of ${build.logTotal} lines`
@@ -747,7 +975,7 @@ function Transcript({
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="flex flex-col gap-2 pt-2">
-          <LogPane lines={lines} follow={build.status === 'running'} />
+          <SearchLog lines={lines} follow={build.status === 'running'} />
           {clipped ? (
             <p className="text-[11.5px] text-muted-foreground">
               Only the tail is kept here — a failure is at the end of a log, and
@@ -804,6 +1032,48 @@ function RunLink({ url, inline }: { url: string | null; inline?: boolean }) {
   );
 }
 
+function SearchLog({
+  lines,
+  follow,
+}: {
+  lines: NonNullable<DeployView['deployLog']>;
+  follow: boolean;
+}) {
+  const [filter, setFilter] = useState('');
+  const term = filter.trim().toLowerCase();
+  const matches = term
+    ? lines.filter((l) => l.text.toLowerCase().includes(term))
+    : lines;
+  return (
+    <>
+      <input
+        type="search"
+        aria-label="Filter log lines"
+        placeholder="Filter log lines…"
+        className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
+        value={filter}
+        onChange={(event) => setFilter(event.target.value)}
+      />
+      {matches.length ? (
+        <LogPane lines={matches} follow={follow && !term} />
+      ) : (
+        <p className="text-sm">No matching lines.</p>
+      )}
+    </>
+  );
+}
+function DeployOutput({ view }: { view: DeployView }) {
+  return view.deployLog === null ? (
+    <Notice label="LIVE_STATUS">
+      The controller reports deploy status live; no text line has arrived yet.
+    </Notice>
+  ) : (
+    <>
+      <SearchLog lines={view.deployLog} follow={isInFlight(view.phase)} />
+      <PlainTextLink buildId={view.buildId} deployId={view.id ?? undefined} />
+    </>
+  );
+}
 function DeployDrawer({ view }: { view: DeployView }) {
   const autoOpen = view.phase !== 'LIVE';
   const [open, setOpen] = useState(autoOpen);
@@ -831,20 +1101,7 @@ function DeployDrawer({ view }: { view: DeployView }) {
       open={open}
       onOpenChange={setOpen}
     >
-      {view.deployLog === null ? (
-        <Notice label="LIVE_STATUS">
-          The controller reports deploy status live; no text line has arrived
-          yet.
-        </Notice>
-      ) : (
-        <>
-          <LogPane lines={view.deployLog} follow={isInFlight(view.phase)} />
-          <PlainTextLink
-            buildId={view.buildId}
-            deployId={view.id ?? undefined}
-          />
-        </>
-      )}
+      <DeployOutput view={view} />
     </Stage>
   );
 }
@@ -869,12 +1126,14 @@ export function deployRequestOf(
 }
 
 export function DeployScreen({
+  release = false,
   deployId,
   onNavigate,
   isAdmin = true,
 }: {
   isAdmin?: boolean;
   deployId: string;
+  release?: boolean;
   onNavigate: (path: string) => void;
 }) {
   const [state, setState] = useState<
@@ -893,6 +1152,8 @@ export function DeployScreen({
   useEffect(() => {
     let live = true;
     let stopStream: (() => void) | null = null;
+    let poll: ReturnType<typeof setInterval> | undefined;
+    let serial = 0;
     if (!deployId) {
       setState({ type: 'not-found', message: 'No Deploy ID specified' });
       return;
@@ -911,30 +1172,35 @@ export function DeployScreen({
         if (result.ok) {
           setState({ type: 'success', deploy: result.value.deploy });
           priorPhase.current = result.value.deploy.phase;
+          const refresh = () => {
+            const ticket = ++serial;
+            void command('getDeployDetail', { id: parsedId })
+              .then((fresh) => {
+                if (!live || ticket !== serial) return;
+                if (!fresh.ok) {
+                  setState({ type: 'error', message: fresh.failure.message });
+                  return;
+                }
+                if (enteredLive(priorPhase.current, fresh.value.deploy.phase))
+                  flyover();
+                priorPhase.current = fresh.value.deploy.phase;
+                setState({ type: 'success', deploy: fresh.value.deploy });
+              })
+              .catch(() => {
+                if (live && ticket === serial)
+                  setState({
+                    type: 'error',
+                    message: 'Could not refresh the rollout.',
+                  });
+              });
+          };
           stopStream = subscribeAttempt(
-            {
-              buildId: result.value.deploy.buildId,
-              deployId: result.value.deploy.id ?? parsedId,
-            },
-            () => {
-              void command('getDeployDetail', { id: parsedId }).then(
-                (fresh) => {
-                  if (live && fresh.ok) {
-                    if (
-                      enteredLive(priorPhase.current, fresh.value.deploy.phase)
-                    ) {
-                      flyover();
-                    }
-                    priorPhase.current = fresh.value.deploy.phase;
-                    setState({
-                      type: 'success',
-                      deploy: fresh.value.deploy,
-                    });
-                  }
-                },
-              );
-            },
+            { buildId: result.value.deploy.buildId, deployId: parsedId },
+            refresh,
           );
+          poll = setInterval(() => {
+            if (!document.hidden) refresh();
+          }, 15000);
         } else {
           if (result.failure.code === 'NOT_FOUND') {
             setState({ type: 'not-found', message: result.failure.message });
@@ -952,6 +1218,7 @@ export function DeployScreen({
       });
     return () => {
       live = false;
+      clearInterval(poll);
       stopStream?.();
     };
   }, [deployId, reloadToken]);
@@ -985,7 +1252,7 @@ export function DeployScreen({
     }
   };
 
-  const handleRollback = async () => {
+  const handleRollback = async (buildId: number) => {
     if (state.type !== 'success') return;
     const view = state.deploy;
     setBusy('rollback');
@@ -993,13 +1260,13 @@ export function DeployScreen({
       const result = await command('rollbackDeploy', {
         componentId: view.componentId,
         targetId: view.targetId,
-        buildId: view.buildId,
+        buildId,
       });
       if (result.ok) {
         notify({
           tone: 'success',
-          title: `Rolled back to build ${view.buildId}`,
-          detail: `Deploy #${result.value.deployId} is the release now serving.`,
+          title: `Rollback to Build #${buildId} requested`,
+          detail: `Deploy #${result.value.deployId} will report the rollout result.`,
         });
         onNavigate(`/deploys/${result.value.deployId}`);
       } else {
@@ -1070,6 +1337,7 @@ export function DeployScreen({
 
   return (
     <DeployDetail
+      release={release}
       view={state.deploy}
       actions={
         isAdmin
@@ -1116,9 +1384,12 @@ export function BuildScreen({
       return;
     }
 
+    let serial = 0;
+    let poll: ReturnType<typeof setInterval> | undefined;
     const read = async () => {
+      const ticket = ++serial;
       const result = await command('getBuildDetail', { id: parsedId });
-      if (!live) return;
+      if (!live || ticket !== serial) return;
       if (!result.ok) {
         setState({
           type: result.failure.code === 'NOT_FOUND' ? 'not-found' : 'error',
@@ -1139,9 +1410,19 @@ export function BuildScreen({
     read()
       .then(() => {
         if (!live) return;
-        stopStream = subscribeAttempt({ buildId: parsedId }, () => {
-          void read();
-        });
+        const refresh = () => {
+          void read().catch(() => {
+            if (live)
+              setState({
+                type: 'error',
+                message: 'Could not refresh the build.',
+              });
+          });
+        };
+        stopStream = subscribeAttempt({ buildId: parsedId }, refresh);
+        poll = setInterval(() => {
+          if (!document.hidden) refresh();
+        }, 15000);
       })
       .catch((cause: unknown) => {
         if (!live) return;
@@ -1153,6 +1434,7 @@ export function BuildScreen({
 
     return () => {
       live = false;
+      clearInterval(poll);
       stopStream?.();
     };
   }, [buildId, reloadToken]);
@@ -1246,20 +1528,8 @@ export function BuildScreen({
 
   return (
     <>
-      {state.deployId !== null ? (
-        <div className="mx-auto mt-4 flex w-full max-w-[1040px] items-center justify-between gap-4 px-5">
-          <p className="text-sm text-muted-foreground">
-            This artifact is related to Deploy #{state.deployId}.
-          </p>
-          <Button
-            variant="outline"
-            onClick={() => onNavigate(`/deploys/${state.deployId}`)}
-          >
-            Open related Deploy
-          </Button>
-        </div>
-      ) : null}
       <DeployDetail
+        deployId={state.deployId}
         view={state.attempt}
         actions={
           isAdmin

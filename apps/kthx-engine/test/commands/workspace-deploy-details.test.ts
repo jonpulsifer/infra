@@ -1008,6 +1008,48 @@ describe('the workspace as a way into the system', () => {
 });
 
 describe('getDeployDetail command', () => {
+  test('failed desired attempts do not replace the last live release, even past the history window', async () => {
+    const ctx = context();
+    const { componentId, target } = await scaffold(ctx, {
+      prefix: 'handoff-history',
+    });
+    const { first, second, newer } = await supersedeRelease(ctx, {
+      componentId,
+      targetId: target.id,
+    });
+    const attempts = await ctx.db
+      .insert(deploys)
+      .values(
+        Array.from({ length: 26 }, () => ({
+          componentId,
+          desired: aDesiredDocument(),
+          targetId: target.id,
+          buildId: newer.id,
+          phase: 'FAILED' as const,
+        })),
+      )
+      .returning();
+    const last = attempts.at(-1)!;
+    await ctx.db
+      .update(componentTargetDesired)
+      .set({ desiredDeployId: last.id })
+      .where(eq(componentTargetDesired.componentId, componentId));
+    const result = await getDeployDetail({ id: last.id }, ctx);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const { deploy } = result.value;
+    expect(deploy.previousReleaseServing).toBe(true);
+    expect(deploy.resources).toEqual([]);
+    expect(deploy.revisions?.length).toBe(27);
+    expect(
+      deploy.revisions?.filter((r) => r.phase === 'LIVE').map((r) => r.id),
+    ).toEqual([second.id, first.id]);
+    expect(
+      deploy.revisions?.filter((r) => r.rollbackable).map((r) => r.id),
+    ).toEqual([first.id]);
+    const live = await getDeployDetail({ id: second.id }, ctx);
+    expect(live.ok && live.value.deploy.superseded).toBe(false);
+  });
   test('carries the source, the pinned config, and whether it is current', async () => {
     const ctx = context();
     const { componentId, target } = await scaffold(ctx, { prefix: 'atomic' });

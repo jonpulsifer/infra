@@ -7,6 +7,7 @@ import type {
   LogLine,
   SourceView,
   StepStatus,
+  StepTime,
 } from '../views.ts';
 
 export function buildStepStatus(status: Build['status']): StepStatus {
@@ -70,13 +71,14 @@ export async function buildViewOf(
       tone: event.reason ? ('error' as const) : undefined,
     }));
 
-  const steps = checkpointsOf(events, status);
+  const { steps, stepTimes } = checkpointsOf(events, status, build.createdAt);
 
   return {
     view: {
       status,
       duration: durationOf(context, build, events),
       fidelity: (build.logFidelity ?? 'LIVE_TEXT') as LogFidelity,
+      stepTimes,
       steps: steps.length > 0 ? steps : [{ name: 'build artifact', status }],
       log: log.length > 0 ? log.slice(-LOG_TAIL) : null,
       logTotal: log.length,
@@ -103,7 +105,8 @@ function stepStatusOf(phase: string | null, failed: boolean): StepStatus {
 function checkpointsOf(
   events: readonly AttemptEvent[],
   runStatus: StepStatus,
-): ChecklistItem[] {
+  start: Date,
+): { steps: ChecklistItem[]; stepTimes: StepTime[] } {
   interface Checkpoint {
     status: StepStatus;
     logOnly: boolean;
@@ -145,11 +148,17 @@ function checkpointsOf(
     prior.to = prior.status === 'running' ? null : event.createdAt;
   }
 
-  return Array.from(seen, ([name, checkpoint]) => ({
+  const offset = (at: Date) => Math.max(0, at.getTime() - start.getTime());
+  const stepTimes = Array.from(seen.values(), ({ from, to }) => ({
+    startMs: offset(from),
+    endMs: to === null ? null : offset(to),
+  }));
+  const steps = Array.from(seen, ([name, checkpoint]) => ({
     name,
     status: resolvedStatus(checkpoint, runStatus, finished),
     ...detailOf(checkpoint),
   }));
+  return { steps, stepTimes };
 }
 
 function resolvedStatus(

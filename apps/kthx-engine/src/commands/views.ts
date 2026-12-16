@@ -79,6 +79,7 @@ export interface BuildView {
   readonly duration?: string;
   readonly fidelity: LogFidelity;
   readonly steps: readonly ChecklistItem[];
+  readonly stepTimes?: readonly StepTime[];
   readonly log: readonly LogLine[] | null;
   readonly logTotal: number;
   readonly runner: string;
@@ -114,7 +115,32 @@ export interface DriftView {
   readonly detail: string | null;
 }
 
+export interface StepTime {
+  readonly startMs: number;
+  readonly endMs: number | null;
+}
+
+export interface Revision {
+  readonly id: number;
+  readonly buildId: number;
+  readonly phase: DeployPhase;
+  readonly commit: string;
+  readonly message: string | null;
+  readonly artifactDigest: string | null;
+  readonly configVersion: string | null;
+  readonly at: string;
+  readonly url: string | null;
+  readonly faulty: boolean;
+  readonly drifted: boolean;
+  readonly orphaned: boolean;
+  readonly observedDigest: string | null;
+  readonly rollbackable: boolean;
+}
+
 export interface DeployView {
+  readonly evidence?: BuildEvidence;
+  readonly revisions?: readonly Revision[];
+  readonly timeline?: readonly { id: number; phase: string; at: string }[];
   readonly id: number | null;
   readonly buildId: number;
   readonly componentId: string;
@@ -196,6 +222,7 @@ export interface BuildListItem extends CommitHeadlineView {
   readonly artifactDigest: string | null;
   readonly status: BuildStatus;
   readonly runner: string | null;
+  readonly runnerAdapter?: string | null;
   readonly when: string;
   readonly at: string;
   readonly deployId: number | null;
@@ -335,7 +362,10 @@ export interface WorkspaceView extends CommitHeadlineView {
   readonly latestBuildId?: number;
   readonly releaseBuildId?: number;
   readonly releaseEvidence?: BuildEvidence &
-    Pick<BuildListItem, 'runner' | 'artifactDigest' | 'commit'>;
+    Pick<
+      BuildListItem,
+      'runner' | 'runnerAdapter' | 'artifactDigest' | 'commit'
+    >;
   readonly target: string;
   readonly vessel: string;
   readonly prerequisitesMet: boolean;

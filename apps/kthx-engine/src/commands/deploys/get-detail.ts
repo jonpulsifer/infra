@@ -16,6 +16,7 @@ import {
   isInFlight,
   type LogLine,
 } from '../views.ts';
+import { revisionsOf } from './revisions.ts';
 
 export const getDeployDetailInput = z.object({
   id: z.union([z.number(), z.string()]),
@@ -101,21 +102,6 @@ export const getDeployDetail: Command<
     return failed('NOT_FOUND', `Deploy '${numericId}' not found`);
   }
 
-  const previousLiveDeploy = await context.db.query.deploys.findFirst({
-    where: (deploys, { eq, and, lt }) =>
-      and(
-        eq(deploys.componentId, deploy.componentId),
-        eq(deploys.targetId, deploy.targetId),
-        lt(deploys.id, deploy.id),
-        eq(deploys.phase, 'LIVE'),
-      ),
-    orderBy: (deploys, { desc }) => [desc(deploys.id)],
-  });
-
-  const previousReleaseServing = Boolean(
-    previousLiveDeploy && deploy.phase !== 'LIVE',
-  );
-
   const previousDeploy = await context.db.query.deploys.findFirst({
     where: (deploys, { eq, and, lt }) =>
       and(
@@ -147,39 +133,6 @@ export const getDeployDetail: Command<
     };
   }
 
-  const resourceEvents = await context.db.query.attemptEvents.findMany({
-    where: (events, { eq, and, isNotNull }) =>
-      and(eq(events.deployId, deploy.id), isNotNull(events.resource)),
-  });
-
-  const resources: ChecklistItem[] = resourceEvents.map((e) => ({
-    name: e.resource!,
-    status: e.reason
-      ? 'failed'
-      : e.phase === 'LIVE' || e.phase === 'done'
-        ? 'done'
-        : 'waiting',
-    detail: e.line ?? undefined,
-  }));
-
-  if (resources.length === 0) {
-    resources.push(
-      {
-        name: `Deployment/${deploy.component.name}`,
-        status:
-          deploy.phase === 'LIVE'
-            ? 'done'
-            : deploy.phase === 'FAILED'
-              ? 'failed'
-              : 'waiting',
-      },
-      {
-        name: `Service/${deploy.component.name}`,
-        status: deploy.phase === 'LIVE' ? 'done' : 'waiting',
-      },
-    );
-  }
-
   const { view: build } = await buildViewOf(context, deploy.build);
   const source = sourceViewOf(deploy.component.app, deploy.build);
   const expectedDuration = await expectedDurationOf(context, deploy);
@@ -188,6 +141,46 @@ export const getDeployDetail: Command<
     where: (events, { eq }) => eq(events.deployId, deploy.id),
     orderBy: (events, { asc }) => [asc(events.id)],
   });
+  const revisions = await revisionsOf(
+    context,
+    deploy,
+    desired?.desiredBuildId ?? null,
+  );
+  const lastLive = revisions.find((r) => r.phase === 'LIVE');
+  const previousReleaseServing =
+    !!lastLive &&
+    lastLive.id < deploy.id &&
+    !lastLive.faulty &&
+    !lastLive.drifted &&
+    !lastLive.orphaned &&
+    deploy.phase !== 'LIVE';
+  const timeline = deployLogEvents.flatMap((event) =>
+    event.eventType === 'status' && event.phase
+      ? [
+          {
+            id: event.id,
+            phase: event.phase,
+            at: event.createdAt.toISOString(),
+          },
+        ]
+      : [],
+  );
+  const resources: ChecklistItem[] = deployLogEvents.flatMap((e) =>
+    e.resource
+      ? [
+          {
+            name: e.resource,
+            status:
+              e.reason || e.phase === 'FAILED'
+                ? 'failed'
+                : e.phase === 'LIVE' || e.phase === 'done'
+                  ? 'done'
+                  : 'waiting',
+            detail: e.line ?? undefined,
+          },
+        ]
+      : [],
+  );
   const deployLogs: LogLine[] = deployLogEvents
     .filter((event) => event.eventType === 'log' && event.line)
     .map((event) => ({
@@ -205,11 +198,16 @@ export const getDeployDetail: Command<
 
   const superseded =
     deploy.phase === 'LIVE' &&
-    desired?.desiredDeployId != null &&
-    desired.desiredDeployId !== deploy.id;
+    lastLive !== undefined &&
+    lastLive.id > deploy.id;
   const current = desired?.desiredDeployId === deploy.id;
 
-  let phaseWord = build === null ? 'Releasing' : 'Building';
+  let phaseWord =
+    deploy.phase === 'PENDING'
+      ? 'Queued'
+      : build?.status === 'running'
+        ? 'Building'
+        : 'Releasing';
   if (deploy.phase === 'LIVE') {
     phaseWord = deploy.faultyAt === null ? 'Live' : 'Faulty';
   } else if (deploy.phase === 'FAILED') {
@@ -232,7 +230,7 @@ export const getDeployDetail: Command<
     headline = `Deploying on ${targetRowLabel(deploy.target)}`;
   }
   if (superseded) {
-    headline = `Superseded by Deploy ${desired?.desiredDeployId} on ${targetRowLabel(deploy.target)}`;
+    headline = `Superseded by Deploy ${lastLive?.id} on ${targetRowLabel(deploy.target)}`;
   }
 
   const requestedBy = (await principalLabels(context.db, [deploy.requestedBy]))(
@@ -273,6 +271,8 @@ export const getDeployDetail: Command<
       ? {}
       : { cancelRequestedBy: deploy.cancelRequestedBy }),
     resources,
+    revisions,
+    timeline,
     source,
     build,
     deployLog: deployLogs.length > 0 ? deployLogs : null,

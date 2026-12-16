@@ -287,7 +287,8 @@ export function titleOf(rawPath: string): string {
   if (path.startsWith('/functions')) return pageTitle('Functions');
   if (path.startsWith('/apps/new')) return pageTitle('New App');
   if (path.startsWith('/deploys')) {
-    const deployId = path.replace(/^\/deploys\/?/, '');
+    const [deployId, section] = path.slice('/deploys/'.length).split('/');
+    if (section === 'release') return pageTitle('Live release');
     return deployId ? pageTitle(`Deploy #${deployId}`) : pageTitle('Deploys');
   }
   if (path.startsWith('/builds')) {
@@ -432,10 +433,11 @@ export function Screen({
     );
   }
   if (path.startsWith('/deploys')) {
-    const deployId = path.replace(/^\/deploys\/?/, '');
+    const [deployId, section] = path.slice('/deploys/'.length).split('/');
     return deployId ? (
       <DeployScreen
-        key={deployId}
+        key={path}
+        release={section === 'release'}
         deployId={deployId}
         isAdmin={isAdminPrincipal(principal)}
         onNavigate={onNavigate}

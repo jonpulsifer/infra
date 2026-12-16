@@ -61,6 +61,10 @@ export const listBuilds: Command<ListBuildsInput, ListBuildsResult> = async (
         artifactDigest: row.artifactDigest,
         status: row.status,
         runner: row.runner,
+        runnerAdapter:
+          context.manifest.build.routes.find(
+            (route) => route.name === row.runner,
+          )?.adapter ?? null,
         evidence: buildEvidence(row),
         when: elapsedSince(row.createdAt, now),
         at: row.createdAt.toISOString(),
