@@ -1755,6 +1755,39 @@ describe('the Apps list holds both kinds', () => {
     expect(done).not.toContain('Load more sites');
   });
 
+  test('Apps and Sites filter the loaded rows by kind', () => {
+    for (const lane of ['app', 'site'] as const) {
+      const markup = renderToStaticMarkup(
+        <AppList
+          view={APP_ROWS}
+          deletion={deletion}
+          onNavigate={() => undefined}
+          lane={lane}
+          onLane={() => undefined}
+        />,
+      );
+      const label = lane === 'app' ? 'Apps' : 'Sites';
+      expect(markup).toContain(`aria-pressed="true">${label}`);
+      expect(markup).toContain(`, ${lane}, `);
+      expect(markup).not.toContain(lane === 'app' ? ', site, ' : ', app, ');
+      expect(markup).toContain('Load more sites');
+    }
+  });
+
+  test('the Sites filter also applies text search', () => {
+    const markup = renderToStaticMarkup(
+      <AppList
+        view={APP_ROWS}
+        deletion={deletion}
+        onNavigate={() => undefined}
+        lane="site"
+        filter="pinned-demo"
+      />,
+    );
+    expect(markup).toContain('aria-label="pinned-demo, site, Live"');
+    expect(markup).not.toContain('aria-label="blank, site, Never deployed"');
+  });
+
   test('the filter says it covers the loaded rows only', () => {
     const markup = renderToStaticMarkup(
       <AppList
