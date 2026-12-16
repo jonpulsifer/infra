@@ -131,6 +131,31 @@ describe('conversation view changes', () => {
     ]);
   });
 
+  test('checks folded into one update all start before any failure can count as evidence of a retry', () => {
+    const ids = ['first', 'second'];
+    const calls = entry(1, {
+      ...answer,
+      content: ids.map((id) => ({
+        type: 'toolCall',
+        id,
+        name: 'bash',
+        arguments: { command: 'bun test' },
+      })),
+    });
+    const after = view([
+      calls,
+      ...ids.map((toolCallId, i) =>
+        entry(i + 2, { role: 'toolResult', toolCallId, isError: i === 0 }),
+      ),
+    ]);
+    expect(turnEvents(view([calls]), after)).toMatchObject([
+      { type: 'tool_execution_start', toolCallId: 'first' },
+      { type: 'tool_execution_start', toolCallId: 'second' },
+      { type: 'tool_execution_end', toolCallId: 'first' },
+      { type: 'tool_execution_end', toolCallId: 'second' },
+    ]);
+  });
+
   test('reports nested tool status from its slot when it has no result entry', () => {
     const finished = view([], {
       nestedTools: [

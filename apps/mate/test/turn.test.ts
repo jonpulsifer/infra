@@ -101,7 +101,17 @@ const toolEnd = (
                 role: 'toolResult',
                 toolCallId: id,
                 toolName,
-                content: text ? [{ type: 'text', text }] : [],
+                content: [
+                  ...(text ? [{ type: 'text', text }] : []),
+                  ...(code
+                    ? [
+                        {
+                          type: 'text',
+                          text: '<harness>\n[error] harness failure\n</harness>',
+                        },
+                      ]
+                    : []),
+                ],
                 isError,
               },
             ],
@@ -389,6 +399,7 @@ describe('the translator', () => {
       ['test', 'bun test', summary],
       ['wrong', 'bun test', summary.replace('2 tests', '3 tests')],
       ['pipe', 'bun test | cat', summary],
+      ['stale', 'bun test', `${summary}\nStill running`],
     ] as const) {
       turn.event(toolStart(id, 'bash', { command }));
       turn.event(toolEnd(id, 'bash', false, output));
@@ -396,6 +407,21 @@ describe('the translator', () => {
     expect(
       sink.cards.flatMap((call) => (call.tests ? [call.tests] : [])),
     ).toEqual([{ passed: 1, skipped: 1, failed: 0 }]);
+    turn.event(toolStart('failed', 'bash', { command: 'bun test' }));
+    turn.event(
+      toolEnd(
+        'failed',
+        'bash',
+        true,
+        summary.replace('1 pass', '0 pass').replace('0 fail', '1 fail'),
+        'exit_code',
+      ),
+    );
+    expect(sink.cards.at(-1)?.tests).toEqual({
+      passed: 0,
+      skipped: 1,
+      failed: 1,
+    });
     expect(JSON.stringify(sink.cards)).not.toContain('private output');
   });
 

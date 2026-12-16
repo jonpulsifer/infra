@@ -248,11 +248,11 @@ function verification(name: string, args: unknown) {
   return command;
 }
 
-function testTotals(content: readonly { type: string; text?: string }[]) {
-  const tail = content.at(-1)?.text?.slice(-1024).trimEnd();
+function testTotals(output?: string) {
+  const tail = output?.slice(-1024).trimEnd();
   const match =
     tail &&
-    /^ *(\d{1,8}) pass\n(?: *(\d{1,8}) skip\n)? *(\d{1,8}) fail\n(?: *\d+ expect\(\) calls?\n)?Ran (\d+) tests? across \d+ files?\. \[[^\n]+\]$/m.exec(
+    /(?:^|\n) *(\d{1,8}) pass\n(?: *(\d{1,8}) skip\n)? *(\d{1,8}) fail\n(?: *\d+ expect\(\) calls?\n)?Ran (\d+) tests? across \d+ files?\. \[[^\n]+\]$/.exec(
       tail,
     );
   if (!match) return;
@@ -443,6 +443,10 @@ export class TurnTranslator {
           event.result?.isError ??
           (result?.role === 'toolResult' ? result.isError : undefined);
         const content = result?.role === 'toolResult' ? result.content : [];
+        const hasDiagnostics =
+          ToolResultEntry.is(event.entry) &&
+          event.entry.data?.diagnostics?.length;
+        const output = content.at(hasDiagnostics ? -2 : -1);
         const detail =
           isError === undefined
             ? { failure: 'unknown' as const }
@@ -458,7 +462,11 @@ export class TurnTranslator {
             toolTitle(event.toolName, undefined),
           state: isError === false ? 'complete' : 'error',
           ...detail,
-          ...this.finishAttempt(event.toolCallId, detail.failure, content),
+          ...this.finishAttempt(
+            event.toolCallId,
+            detail.failure,
+            output?.type === 'text' ? output.text : undefined,
+          ),
         });
         return;
       }
@@ -490,7 +498,7 @@ export class TurnTranslator {
   private finishAttempt(
     id: string,
     failure: ToolCall['failure'],
-    content: readonly { type: string; text?: string }[],
+    output?: string,
   ) {
     const attempt = this.attempts.get(id);
     if (!attempt) return {};
@@ -498,7 +506,7 @@ export class TurnTranslator {
     const { check, earlier } = attempt;
     const durationMs = this.clock.now() - attempt.start;
     const tests = check?.startsWith('bun test')
-      ? testTotals(content)
+      ? testTotals(output)
       : undefined;
     let retryOf: string[] | undefined;
     if (check && failure === 'failed') {
