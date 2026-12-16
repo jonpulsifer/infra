@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { diagnostics, running, signals } from './diagnose.js';
+import { diagnostics, followUp, running, signals } from './diagnose.js';
 
 test('a missing API is a gap, not a healthy rollout', () => {
   const d = diagnostics(() => {
@@ -38,4 +38,27 @@ test('require every desired replica to be ready on the exact digest', () => {
   expect(running([pod], 'app', 'sha256:abc', 2)).toBe(false);
   expect(running([pod], 'app', 'sha256:def', 1)).toBe(false);
   expect(running([], 'app', 'sha256:abc', 0)).toBe(false);
+});
+test('PR follow-up never infers permission from passing CI', () => {
+  const pr = {
+    number: 42,
+    state: 'OPEN',
+    mergeable: 'MERGEABLE',
+    mergeStateStatus: 'CLEAN',
+    unresolved: [],
+  };
+  const green = [{ status: 'SUCCESS' }];
+  expect(followUp(pr, green, []).action).toBe(
+    'verify authorization and required plans',
+  );
+  expect(followUp(pr, green, ['review threads']).action).toBe('incomplete');
+  expect(followUp(pr, [{ status: 'IN_PROGRESS' }], []).wake).toEqual({
+    pr: 42,
+  });
+  expect(followUp({ ...pr, unresolved: [{}] }, green, []).action).toBe(
+    'address review',
+  );
+  expect(followUp(pr, [{ status: 'FAILURE' }], []).action).toBe(
+    'investigate checks',
+  );
 });

@@ -231,8 +231,9 @@ export function operatorOverrides(
     vault &&
       'Secrets. `op` reaches 1Password through Connect in this worker. Never print secret values or the token files.',
     'Tools. Tools are baked into the image and mise runs tasks offline. A missing tool is a change to the repo, not an install.',
+    'Prefer mise run repo:context <app> for repository discovery and mise run pr:preflight for local branch and validation impact. Use mise run pr:inspect <number> for PR state.',
     github &&
-      "Follow-through. Credentials and processes end with the turn. To come back to a pull request, call `wake` with its number and a note of what to do, then end the turn: Crew continues the thread once the PR's GitHub Actions runs finish, or at the deadline. Use `wake` with only minutes for any other later check. Otherwise report the link and what is pending.",
+      "Follow-through. Credentials and processes end with the turn. To come back to a pull request, call `wake` with its number (20-minute deadline and PR triage by default; give a note for special instructions), then end the turn: Crew continues the thread once the PR's GitHub Actions runs finish, or at the deadline. Use `wake` with minutes and a note for any other later check. Otherwise report the link and what is pending.",
     'Delegation. Orchestrate durable subagents with `subagent_run` (foreground/parallel), `subagent_spawn` + `subagent_message` + `subagent_wait` + `subagent_manage` (persistent/steerable workers), `worktree` (inspect/integrate/cleanup isolated branches), and `handoff` (fresh-context rollover). Use only the roles in the current tool schema. Follow each role’s routing defaults unless the task needs an override.',
     "Reporting. Keep replies short. End a piece of work with a summary: what changed, what you checked, the PR link and state, and what remains. An assignment's own report layout replaces this summary. Use a table only for a few short rows.",
   ];
