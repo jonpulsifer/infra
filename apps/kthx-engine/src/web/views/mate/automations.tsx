@@ -30,7 +30,7 @@ export function AgentSurfaces({
   showAutomations = true,
   onNavigate,
 }: Navigate & {
-  current: 'roster' | 'subagents' | 'automations';
+  current: 'roster' | 'automations';
   showAutomations?: boolean;
 }) {
   return (
@@ -39,18 +39,13 @@ export function AgentSurfaces({
       current={current}
       items={[
         { id: 'roster', label: 'Roster' },
-        { id: 'subagents', label: 'Subagents' },
         ...(showAutomations
           ? [{ id: 'automations', label: 'Automations' }]
           : []),
       ]}
       onSelect={(id) =>
         onNavigate(
-          id === 'subagents'
-            ? '/settings/mate/agents?section=subagents'
-            : id === 'roster'
-              ? '/settings/mate/agents'
-              : '/mate/automations',
+          id === 'roster' ? '/settings/mate/agents' : '/mate/automations',
         )
       }
     />

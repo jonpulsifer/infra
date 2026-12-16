@@ -625,7 +625,7 @@ test('agent deletion stays disabled until its site is reassigned', async () => {
 });
 
 test('agent saves only customized subagent fields', async () => {
-  const result = await edit(<AgentsTab subagents />, (root) => {
+  const result = await edit(<AgentsTab />, (root) => {
     const field = (label: string) =>
       nodes(root).find((n) => n.getAttribute('aria-label') === label)!;
     const set = (label: string, value: string) =>
@@ -644,6 +644,12 @@ test('agent saves only customized subagent fields', async () => {
     expect(root.textContent).toContain('Check original sources.');
     expect(root.textContent).toContain('Prefers a fast model');
     set('Coordinator flow guidance', 'Plan first');
+    const displayName = nodes(root).find((n) =>
+      n.getAttribute('id')?.endsWith('-name'),
+    )!;
+    act(() =>
+      props(displayName).onChange({ target: { value: 'Coordinator' } }),
+    );
     set('Researcher additional instructions', 'Include citations');
     set('Researcher model', 'route:parent');
     expect(field('Researcher model').parentNode?.textContent).toContain(
@@ -669,6 +675,7 @@ test('agent saves only customized subagent fields', async () => {
     set('Verifier max turns', '80');
   });
   expect(result).toHaveProperty('delegationFlow', 'Plan first');
+  expect(result).toHaveProperty('displayName', 'Coordinator');
   expect(result).toHaveProperty('subagentDefaults', {
     researcher: {
       model: 'fast',
@@ -681,7 +688,7 @@ test('agent saves only customized subagent fields', async () => {
 });
 
 test('resetting all roles omits subagent defaults from the agent save', async () => {
-  const result = await edit(<AgentsTab subagents />, (root) => {
+  const result = await edit(<AgentsTab />, (root) => {
     const model = nodes(root).find(
       (n) => n.getAttribute('aria-label') === 'Reviewer model',
     )!;
@@ -698,7 +705,7 @@ test('resetting all roles omits subagent defaults from the agent save', async ()
   expect(result).not.toHaveProperty('subagentDefaults');
 });
 
-test('workbench links open the coordinator on a separate Subagents tab', async () => {
+test('workbench links open the coordinator with its Subagents row expanded', async () => {
   const dom = installDomShim();
   const container = dom.document.createElement('div');
   const root = createRoot(container as unknown as Element);
@@ -706,14 +713,10 @@ test('workbench links open the coordinator on a separate Subagents tab', async (
   const path = '/settings/mate/agents?agent=operator&section=subagents';
   const render = (path: string) =>
     root.render(<Screen path={path} onNavigate={render} />);
-  const click = (label: string) =>
-    act(async () => {
-      props(
-        nodes(container).find(
-          (n) => n.getAttribute('role') === 'tab' && n.textContent === label,
-        )!,
-      ).onClick();
-    });
+  const row = () =>
+    nodes(container).find(
+      (n) => n.tagName === 'SUMMARY' && n.textContent.startsWith('Subagents'),
+    )?.parentNode;
   try {
     globalThis.fetch = (async (_input) =>
       String(_input).endsWith('/me')
@@ -740,35 +743,34 @@ test('workbench links open the coordinator on a separate Subagents tab', async (
             customTools: [],
           })) as typeof fetch;
     await act(async () => render(path));
-    expect(titleOf(path)).toContain('Subagents');
-    expect(container.textContent).toContain('Save subagents');
-    expect(container.textContent).not.toContain('Delete agent…');
+    expect(titleOf(path)).toContain('Agents');
+    expect(container.textContent).toContain('Save agent');
+    expect(container.textContent).toContain('Display name');
+    expect(row()?.hasAttribute('open')).toBe(true);
+    expect(
+      nodes(container).some(
+        (n) =>
+          n.getAttribute('role') === 'tab' && n.textContent === 'Subagents',
+      ),
+    ).toBe(false);
     const flow = nodes(container).find(
       (n) => n.getAttribute('aria-label') === 'Coordinator flow guidance',
     )!;
     expect(props(flow).value).toBe('Guide operator');
-    await click('Roster');
-    expect(container.textContent).not.toContain('Coordinator flow guidance');
-    expect(container.textContent).toContain('Save agent');
-    expect(container.textContent).not.toContain('Unsaved changes');
-    await click('Subagents');
-    expect(
-      props(
-        nodes(container).find(
-          (n) => n.getAttribute('aria-label') === 'Coordinator flow guidance',
-        )!,
-      ).value,
-    ).toBe('Guide operator');
+    await act(async () => render('/settings/mate/agents'));
+    expect(row()?.hasAttribute('open')).toBe(false);
     globalThis.fetch = (async (_input) =>
       Response.json({
         agents: [{ id: 'helper' }],
         repositories: [],
       })) as typeof fetch;
     await act(async () =>
-      root.render(<AgentsTab key="stale" subagents initialAgent="operator" />),
+      root.render(
+        <AgentsTab key="stale" openSubagents initialAgent="operator" />,
+      ),
     );
     expect(container.textContent).toContain('is unavailable');
-    expect(container.textContent).not.toContain('Save subagents');
+    expect(container.textContent).not.toContain('Save agent');
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = original;
@@ -777,7 +779,7 @@ test('workbench links open the coordinator on a separate Subagents tab', async (
 });
 
 test('disabling all roles preserves independent specialist settings through Reset', async () => {
-  const result = await edit(<AgentsTab subagents />, (root) => {
+  const result = await edit(<AgentsTab />, (root) => {
     const field = (label: string) =>
       nodes(root).find(
         (n) =>
@@ -834,7 +836,7 @@ test('disabling all roles preserves independent specialist settings through Rese
 });
 
 test('re-enabling omits opt-outs and deletion requires confirmation', async () => {
-  const result = await edit(<AgentsTab subagents />, (root) => {
+  const result = await edit(<AgentsTab />, (root) => {
     const field = (label: string) =>
       nodes(root).find(
         (n) =>

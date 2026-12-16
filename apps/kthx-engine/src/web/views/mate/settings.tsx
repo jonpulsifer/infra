@@ -198,7 +198,7 @@ export function MateSettingsPanel({
         {canManageAgents && (
           <AgentSurfaces
             showAutomations={adminAllowed}
-            current={subagents ? 'subagents' : 'roster'}
+            current="roster"
             onNavigate={onNavigate}
           />
         )}
@@ -212,7 +212,8 @@ export function MateSettingsPanel({
           <p role="status">Loading agents…</p>
         ) : canManageAgents ? (
           <AgentsTab
-            subagents={subagents}
+            key={search}
+            openSubagents={subagents}
             initialAgent={query.get('agent')}
             onSchedule={
               adminAllowed
