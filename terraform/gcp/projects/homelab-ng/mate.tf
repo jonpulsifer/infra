@@ -44,6 +44,16 @@ resource "google_storage_bucket" "mate" {
 
 data "google_iam_policy" "gcs_mate" {
   binding {
+    role    = "roles/storage.objectViewer"
+    members = [google_service_account.mate_db_pull.member]
+
+    condition {
+      title      = "crew-postgres-dumps-only"
+      expression = "resource.name.startsWith('projects/_/buckets/${google_storage_bucket.mate.name}/objects/backups/pg/')"
+    }
+  }
+
+  binding {
     role = "roles/storage.admin"
     members = [
       "group:cloud@pulsifer.ca",
@@ -61,4 +71,15 @@ data "google_iam_policy" "gcs_mate" {
 resource "google_storage_bucket_iam_policy" "mate" {
   bucket      = google_storage_bucket.mate.name
   policy_data = data.google_iam_policy.gcs_mate.policy_data
+}
+
+resource "google_service_account" "mate_db_pull" {
+  account_id   = "mate-db-pull"
+  display_name = "Crew standby snapshot reader"
+}
+
+resource "google_service_account_iam_member" "mate_db_pull_folly_workload_identity" {
+  service_account_id = google_service_account.mate_db_pull.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.fml.name}/subject/folly:system:serviceaccount:kthx-standby:mate-db-pull"
 }
