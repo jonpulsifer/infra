@@ -8,6 +8,7 @@ import type { SQL } from 'bun';
 import { Type } from 'typebox';
 import { plain } from './log.ts';
 import { redact } from './redact.ts';
+import { candidate, category } from './tool-usage.ts';
 
 export const RECALL_THREADS_TOOL = 'recall_threads';
 export const RECALL_THREAD_TOOL = 'recall_thread';
@@ -206,93 +207,6 @@ export function pageOf(
   return { text: pages[page - 1] ?? '', pages: pages.length };
 }
 
-function category(name: string, args: Record<string, unknown>) {
-  if (name !== 'bash')
-    return [
-      'read',
-      'edit',
-      'write',
-      'wake',
-      'recall_thread',
-      'recall_threads',
-    ].includes(name)
-      ? name
-      : 'other';
-  const command =
-    typeof args.command === 'string' ? args.command.slice(0, 2048).trim() : '';
-  const segments = command.split(/(?:&&|;|\n)/, 8);
-  for (const part of segments) {
-    const words = part
-      .trim()
-      .replace(/^[({]+\s*/, '')
-      .split(/\s+/, 32);
-    while (
-      words[0] &&
-      (/^[A-Za-z_]\w*=/.test(words[0]) ||
-        ['env', 'command', 'time', 'export'].includes(words[0]))
-    )
-      words.shift();
-    const program = words.shift()?.split('/').pop() ?? '';
-    if (['cd', 'set', 'pwd', ''].includes(program)) continue;
-    if (
-      program === 'gh' &&
-      ['pr', 'run', 'api', 'repo', 'issue'].includes(words[0] ?? '')
-    )
-      return `gh ${words[0]}`;
-    if (program === 'kubectl')
-      return words.includes('logs') ? 'kubectl logs' : 'kubectl';
-    if (['for', 'if', 'while', 'case', 'until'].includes(program))
-      return 'bash control';
-    if (
-      [
-        'git',
-        'mise',
-        'bun',
-        'rg',
-        'cat',
-        'flux',
-        'rex',
-        'ls',
-        'find',
-        'grep',
-        'sed',
-        'awk',
-        'head',
-        'tail',
-        'wc',
-        'jq',
-        'curl',
-        'bash',
-        'sh',
-        'node',
-        'python3',
-        'gh',
-        'diff',
-        'echo',
-        'printf',
-        'mkdir',
-        'cp',
-        'sleep',
-        'tofu',
-        'nix',
-        'go',
-        'cargo',
-        'docker',
-        'helm',
-        'which',
-        'sort',
-        'date',
-        'nl',
-        'cut',
-        'xargs',
-      ].includes(program)
-    )
-      return `bash ${program}`;
-    return 'bash other';
-  }
-  return 'bash setup';
-}
-
 async function toolUsage(source: RecallSource, threads: RecalledThread[]) {
   const counts = new Map<string, number>();
   const pairs = new Map<string, number>();
@@ -338,33 +252,8 @@ async function toolUsage(source: RecallSource, threads: RecalledThread[]) {
         }
         increment(counts, label);
         calls++;
-        if (
-          [previous, label].includes('wake') &&
-          [previous, label].includes('gh pr')
-        )
-          increment(opportunities, 'PR follow-up');
-        if (previous === 'bash git' && label === 'bash git')
-          increment(opportunities, 'pr:preflight');
-        const lookup = [
-          'bash rg',
-          'bash cat',
-          'bash ls',
-          'bash find',
-          'bash grep',
-          'bash sed',
-          'read',
-        ];
-        if (lookup.includes(previous) && lookup.includes(label))
-          increment(opportunities, 'repo:context');
-        if (previous.startsWith('gh ') && label.startsWith('gh '))
-          increment(opportunities, 'pr:inspect');
-        if (previous.startsWith('kubectl') && label.startsWith('kubectl'))
-          increment(opportunities, 'k8s:diagnose');
-        if (
-          [previous, label].includes('bash flux') &&
-          [previous, label].includes('kubectl')
-        )
-          increment(opportunities, 'flux:diagnose');
+        const opportunity = candidate(previous, label);
+        if (opportunity) increment(opportunities, opportunity);
         if (previous) increment(pairs, `${previous} → ${label}`);
         previous = label;
       }
