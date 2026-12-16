@@ -13,7 +13,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from '../../ui/dropdown-menu.tsx';
-import { modelDisplayName, type ModelGroup, modelName } from './lib/models.ts';
+import { type ModelGroup, modelDisplayName, modelName } from './lib/models.ts';
 
 export function ModelPicker({
   value,
