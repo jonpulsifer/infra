@@ -9,12 +9,22 @@ RUN apk add --no-cache bash curl unzip \
 WORKDIR /app
 COPY src ./src
 RUN bun build src/client.ts --target browser --minify --outdir dist
+RUN bun src/build-profile.ts
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:8e275ae10c1e25bad09a33afd15ae38a96fb8c7b7183b3a158a35d58e4dd46da AS tray
+WORKDIR /tray
+COPY windows ./
+COPY --from=base /app/dist/default.json /app/dist/expected.txt ./
+RUN dotnet run -c Release --project checks/Checks.csproj \
+  && dotnet publish Deckhand.csproj -c Release -r win-x64 --self-contained true -o /out \
+  && cd /out && sha256sum Deckhand.exe > Deckhand.exe.sha256
 
 FROM cgr.dev/chainguard/node:latest@sha256:a07f4b39140d6747807c61cfd6e79edd13a05ca24052f49d07ab286a1e96761f
 WORKDIR /app
 ENV PORT=8080
 COPY --from=base /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=base /app/dist ./dist
+COPY --from=tray /out/Deckhand.exe /out/Deckhand.exe.sha256 ./dist/
 COPY src/server.ts ./src/server.ts
 COPY public ./public
 COPY keybow ./keybow

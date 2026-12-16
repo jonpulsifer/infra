@@ -24,7 +24,7 @@ To stop a turn, use the web app's Stop control, Discord's Stop button, or Slack'
 
 Open **All sessions** in the sidebar to search the web sessions, automation, and recent Discord and Slack conversations you can access. Attached pull requests appear beside their sessions. Search by repository or PR number. Crew admins open **Agents → Automations** to see schedules and recent runs, pause a schedule, or run it on demand.
 
-[Helm](../runbooks/connect-crew-helm.md) is a separate kthx app. A Crew admin can share web session status with a virtual keypad or a Pimoroni Keybow 2040.
+[Deckhand](../runbooks/connect-deckhand.md) is a separate kthx app. A Crew admin can share web session status with a virtual keypad or a Pimoroni Keybow 2040.
 
 ## Open a Rex terminal
 

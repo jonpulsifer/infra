@@ -1,4 +1,4 @@
-export interface HelmPort {
+export interface DeckhandPort {
   open(options: { baudRate: number }): Promise<void>;
   setSignals(options: { dataTerminalReady: boolean }): Promise<void>;
   close(): Promise<void>;
@@ -8,12 +8,14 @@ export interface HelmPort {
 
 export function serialAPI() {
   return (
-    navigator as Navigator & { serial?: { requestPort(): Promise<HelmPort> } }
+    navigator as Navigator & {
+      serial?: { requestPort(): Promise<DeckhandPort> };
+    }
   ).serial;
 }
 
-export async function runHelm(
-  port: HelmPort,
+export async function runDeckhand(
+  port: DeckhandPort,
   signal: AbortSignal,
   hooks: {
     ready(): void;
@@ -52,7 +54,7 @@ export async function runHelm(
           if (line.length < 6) line += String.fromCharCode(byte);
           continue;
         }
-        if (line === 'HELM1') {
+        if (line === 'DECK1' || line === 'HELM1') {
           clearTimeout(timer);
           timer = setTimeout(cancel, 4000);
           if (!active) hooks.ready();
@@ -69,7 +71,7 @@ export async function runHelm(
       throw new Error(
         active
           ? 'Keybow disconnected.'
-          : 'No Helm signal. Check the firmware and serial port.',
+          : 'No Deckhand signal. Check the firmware and serial port.',
       );
   } finally {
     clearTimeout(timer);

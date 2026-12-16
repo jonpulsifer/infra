@@ -18,10 +18,35 @@ export const shortcuts = [
   ['Data', '/datastores'],
   ['Functions', '/functions'],
   ['Settings', '/settings/connections'],
+  ['Rex terminal', '/terminal'],
   ['Switch deck', 'switch'],
   ['Edit keys', 'edit'],
   ['Unassigned', ''],
 ] as const;
+
+export const desktop = [
+  ['Lookout', 'lookout'],
+  ['Tailscale', 'tailscale'],
+  ['Sound', 'sound'],
+  ['Volume −', 'quieter'],
+  ['Volume +', 'louder'],
+  ['Mute audio', 'mute'],
+  ['Previous track', 'previous'],
+  ['Play / pause', 'play'],
+  ['Next track', 'next'],
+  ['Steam library', 'steam'],
+  ['Launch CS2', 'cs2'],
+  ['Game captures', 'captures'],
+  ['Follow game', 'auto'],
+  ['API 1', 'api1'],
+  ['API 2', 'api2'],
+  ['API 3', 'api3'],
+  ['API 4', 'api4'],
+] as const;
+
+export function isDesktop(action: string) {
+  return desktop.some(([, id]) => action === id);
+}
 
 export const colors = [
   '#6fe4ff',
@@ -32,9 +57,15 @@ export const colors = [
   '#ff617a',
   '#c4cedf',
 ];
-export const decks = ['Crew', 'Platform'] as const;
+export const decks = ['Desktop', 'Gaming', 'Operations'] as const;
 export type Deck = (typeof decks)[number];
-export type Binding = { action: string; color: string; pulse: boolean };
+export type Binding = {
+  action: string;
+  double?: string;
+  hold?: string;
+  color: string;
+  pulse: boolean;
+};
 export type Layout = Record<Deck, Binding[]>;
 export type Key = Binding & { label: string; detail: string };
 
@@ -45,28 +76,97 @@ export function defaults(): Layout {
       color: colors[Math.floor(i / 4)]!,
       pulse: false,
     }));
-  const routes = shortcuts.slice(0, 12).map(([, action]) => action);
   return {
-    Crew: make([
-      '',
-      '',
-      '',
-      '',
-      ...routes.slice(0, 8),
-      '',
-      '',
+    Desktop: make([
+      '/mate',
+      '/mate/sessions',
+      '/terminal',
+      'lookout',
+      'quieter',
+      'louder',
+      'mute',
+      'sound',
+      'previous',
+      'play',
+      'next',
+      'steam',
+      'tailscale',
+      'auto',
       'switch',
       'edit',
     ]),
-    Platform: make([
-      ...routes.slice(4),
-      ...routes.slice(0, 4),
+    Gaming: make([
+      'steam',
+      'cs2',
+      'captures',
+      'sound',
+      'quieter',
+      'louder',
+      'mute',
+      'play',
+      'previous',
+      'next',
+      'lookout',
+      'tailscale',
       '',
-      '',
+      'auto',
+      'switch',
+      'edit',
+    ]),
+    Operations: make([
+      '/overview',
+      '/apps',
+      '/builds',
+      '/deploys',
+      '/targets',
+      '/datastores',
+      '/functions',
+      '/settings/connections',
+      '/terminal',
+      '/mate/automations',
+      'lookout',
+      'tailscale',
+      '/settings/mate/agents',
+      'auto',
       'switch',
       'edit',
     ]),
   };
+}
+
+function validAction(action: unknown) {
+  return (
+    typeof action === 'string' &&
+    (isDesktop(action) ||
+      shortcuts.some(([, id]) => id === action) ||
+      /^thread:[^\p{Cc}]{1,160}$/u.test(action))
+  );
+}
+
+export function profile(layout: Layout, brightness: number, games: string) {
+  if (!Number.isInteger(brightness) || brightness < 1 || brightness > 40)
+    throw new Error('Brightness must be between 1 and 40.');
+  const names = [
+    ...new Set(
+      games
+        .split(',')
+        .map((name) =>
+          name
+            .trim()
+            .toLowerCase()
+            .replace(/\.exe$/, ''),
+        )
+        .filter(Boolean),
+    ),
+  ];
+  if (
+    names.length > 32 ||
+    names.some((name) => !/^[-a-z0-9_. ]{1,64}$/.test(name))
+  )
+    throw new Error(
+      'Use up to 32 game process names, separated by commas. No paths.',
+    );
+  return { version: 1, brightness, games: names, decks: layout };
 }
 
 export function restore(raw: string | null): Layout {
@@ -80,7 +180,9 @@ export function restore(raw: string | null): Layout {
             saved[deck].length === 16 &&
             saved[deck].every(
               (b: Binding) =>
-                typeof b.action === 'string' &&
+                validAction(b.action) &&
+                (b.double === undefined || validAction(b.double)) &&
+                (b.hold === undefined || validAction(b.hold)) &&
                 colors.includes(b.color) &&
                 typeof b.pulse === 'boolean',
             ),
@@ -94,6 +196,18 @@ export function restore(raw: string | null): Layout {
 
 export function keyFor(binding: Binding, threads: readonly Thread[]): Key {
   const { action } = binding;
+  if (!action && (binding.double || binding.hold)) {
+    const gesture =
+      desktop.find(([, id]) => id === (binding.double || binding.hold)) ??
+      shortcuts.find(([, id]) => id === (binding.double || binding.hold));
+    return {
+      ...binding,
+      label: gesture?.[0] ?? 'Gesture',
+      detail: binding.double ? 'Double tap' : 'Hold',
+    };
+  }
+  const local = desktop.find(([, id]) => id === action);
+  if (local) return { ...binding, label: local[0], detail: 'Windows tray' };
   const shortcut = shortcuts.find(([, value]) => value === action);
   if (shortcut && action)
     return { ...binding, label: shortcut[0], detail: 'Shortcut' };

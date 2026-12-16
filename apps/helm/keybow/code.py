@@ -18,8 +18,14 @@ def press(key):
         port.write(('K%d\n' % order.index(key.number)).encode())
 
 
+def release(key):
+    if port.connected and frame is not None:
+        port.write(('U%d\n' % order.index(key.number)).encode())
+
+
 for switch in pad.keys:
     pad.on_press(switch, press)
+    pad.on_release(switch, release)
 
 
 def parse(line):
@@ -40,7 +46,7 @@ while True:
     now = time.monotonic()
     if port.connected:
         if now - last_ping >= 0.4:
-            port.write(b'HELM1\n')
+            port.write(b'DECK1\n')
             last_ping = now
         if port.in_waiting:
             for byte in port.read(128) or b'':
