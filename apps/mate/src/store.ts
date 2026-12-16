@@ -463,6 +463,19 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     `ALTER TABLE mate_threads ADD COLUMN chat_at BIGINT;
   UPDATE mate_threads SET chat_at = updated_at WHERE surface = 'web'`,
   ],
+  [
+    33,
+    `ALTER TABLE mate_turn_meters ADD COLUMN activity JSONB;
+    CREATE TABLE mate_child_meters (
+      session_id TEXT NOT NULL,
+      conversation_id TEXT NOT NULL,
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL,
+      usage JSONB NOT NULL,
+      PRIMARY KEY (session_id, conversation_id)
+    );
+    CREATE INDEX mate_child_meters_created ON mate_child_meters (created_at)`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {

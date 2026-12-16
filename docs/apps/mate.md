@@ -46,6 +46,8 @@ Crew checks due schedules every minute and catches up later on the same local da
 
 ## Settings and administration
 
+Admins open **Crew → Analytics** to compare [worker memory and CPU](mate/how-it-works.md#turn-meter), tokens by provider and model, tool calls and subagents. Select a bar to narrow the hours. **Export CSV** includes all tabs for the time and profile filters.
+
 Open **Settings** in the web sidebar to manage preferences and administration:
 
 - **General** (every registered person): browser appearance, personal response instructions, and account turn limits.

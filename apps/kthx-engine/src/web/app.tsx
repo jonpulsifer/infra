@@ -26,6 +26,7 @@ import { McpScreen } from './views/developer/mcp.tsx';
 import { SdkScreen } from './views/developer/sdk.tsx';
 import { FunctionScreen } from './views/functions/editor.tsx';
 import { FunctionsScreen } from './views/functions/list.tsx';
+import { AnalyticsScreen } from './views/mate/analytics.tsx';
 import { AutomationsScreen } from './views/mate/automations.tsx';
 import { MateScreen } from './views/mate/index.tsx';
 import { SessionsScreen } from './views/mate/inventory.tsx';
@@ -262,6 +263,7 @@ export function splitPath(raw: string): { pathname: string; search: string } {
 export function titleOf(rawPath: string): string {
   const { pathname: path } = splitPath(rawPath);
   if (path === '/terminal') return pageTitle('Terminal');
+  if (path === '/mate/analytics') return pageTitle('Analytics');
   if (path === '/mate/sessions') return pageTitle('Sessions');
   if (path === '/mate/automations/new') return pageTitle('New Automation');
   if (path.startsWith('/mate/automations/'))
@@ -314,6 +316,8 @@ export function Screen({
   const { pathname: path, search } = splitPath(rawPath);
   if (path === '/terminal')
     return <TerminalScreen admin={isAdminPrincipal(principal)} />;
+  if (path === '/mate/analytics')
+    return <AnalyticsScreen admin={isAdminPrincipal(principal)} />;
   if (path === '/mate/sessions')
     return <SessionsScreen onNavigate={onNavigate} />;
   if (path === '/mate/automations' || path.startsWith('/mate/automations/'))

@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test';
+import type { ConversationId } from '@earendil-works/pi-durable';
+import {
+  ActivityCounter,
+  CrewAnalytics,
+  projectTurns,
+} from '../src/analytics.ts';
 import { benchGroups, benchTable } from '../src/bench.ts';
+import { DEFAULT_SHAPE, shapeKey } from '../src/sandbox-shape.ts';
 import {
   MemoryTurnMeterStore,
   PostgresTurnMeterStore,
@@ -64,6 +71,7 @@ describe('the turn meter', () => {
         cpuUsec: 3_500_000,
         memoryBytes: 150,
         memoryPeakBytes: 900,
+        memoryLimitBytes: 1000,
         ioWriteBytes: 520,
         netRxBytes: 1_030,
       }),
@@ -72,6 +80,7 @@ describe('the turn meter', () => {
       cpuSeconds: 2.5,
       memoryBytes: 150,
       memoryPeakBytes: 900,
+      memoryLimitBytes: 1000,
       ioReadBytes: 0,
       ioWriteBytes: 500,
       netRxBytes: 1_000,
@@ -167,9 +176,93 @@ describe('the turn meter', () => {
   });
 });
 
-describe('the turn meter store', () => {
+describe('analytics', () => {
   const db = withDatabase();
 
+  test('keeps usage but never returns identifiers, legacy card counts or unknown limits', () => {
+    const r = record();
+    const meter = { ...r.meter!, shape: `runc/${shapeKey(DEFAULT_SHAPE)}` };
+    const rows = projectTurns(
+      [
+        r,
+        record({ meter }),
+        record({
+          meter: {
+            ...meter,
+            usage: { ...meter.usage!, memoryLimitBytes: null },
+          },
+        }),
+      ],
+      DEFAULT_SHAPE,
+    );
+    expect(rows.map((t) => t.usage?.memoryLimitBytes)).toEqual([
+      null,
+      4 * 2 ** 30,
+      null,
+    ]);
+    expect(rows.map((t) => t.usage?.limitFromShape)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(rows[0]?.tools).toBeNull();
+    expect(rows[0]?.models[0]?.input).toBe(1000);
+    expect(JSON.stringify(rows)).not.toContain(r.thread);
+    expect(JSON.stringify(rows)).not.toContain(r.sandbox!);
+  });
+
+  test('stores activity and counts each child once even after a stale registry update', async () => {
+    const store = new PostgresTurnMeterStore(db().sql);
+    const analytics = new CrewAnalytics(db().sql, store);
+    const counter = new ActivityCounter();
+    for (const failed of [true, false])
+      counter.tool('read', failed, { category: 'read', textChars: 3 });
+    const now = 100 * 3600000;
+    await store.insert(
+      record({ startedAt: now, activity: counter.snapshot() }),
+    );
+    const child = {
+      conversationId: 1 as ConversationId,
+      createdAt: now - 100,
+      updatedAt: now - 100,
+      role: 'reviewer',
+      mode: 'background',
+      isolation: 'shared',
+      status: 'running',
+      turns: 0,
+      toolCount: 0,
+      model: 'provider/model',
+      title: 'private title',
+    } as const;
+    await analytics.saveChild('private session', 'operator', child);
+    await analytics.saveChild('private session', 'operator', {
+      ...child,
+      updatedAt: now,
+      status: 'idle',
+      turns: 1,
+      toolCount: 2,
+      totalTokens: 42,
+    });
+    await analytics.saveChild('private session', 'operator', child);
+    const report = await analytics.report(1, now, DEFAULT_SHAPE);
+    expect(report.turns).toHaveLength(1);
+    expect(report.turns[0]?.tools).toEqual([
+      { name: 'read', category: 'read', calls: 2, errors: 1, textChars: 6 },
+    ]);
+    expect(report.children).toHaveLength(1);
+    expect(report.children[0]).toMatchObject({
+      status: 'idle',
+      totalTokens: 42,
+    });
+    expect(JSON.stringify(report)).not.toContain('private');
+    expect(
+      (await analytics.report(1, now + 86400000, DEFAULT_SHAPE)).children,
+    ).toHaveLength(0);
+  });
+});
+
+describe('the turn meter store', () => {
+  const db = withDatabase();
   test('round-trips a turn through mate-db', async () => {
     const store = new PostgresTurnMeterStore(db().sql);
     await store.insert(record());

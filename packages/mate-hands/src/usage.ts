@@ -5,6 +5,7 @@ export interface Usage {
   readonly at: number;
   readonly cpuUsec: number | null;
   readonly memoryBytes: number | null;
+  readonly memoryLimitBytes?: number | null;
   readonly memoryPeakBytes: number | null;
   readonly ioReadBytes: number | null;
   readonly ioWriteBytes: number | null;
@@ -78,10 +79,11 @@ export async function readUsage(
   sources: UsageSources = DEFAULT_SOURCES,
   now: () => number = Date.now,
 ): Promise<Usage> {
-  const [cpu, memory, peak, ioStat, netDev] = await Promise.all([
+  const [cpu, memory, peak, limit, ioStat, netDev] = await Promise.all([
     read(join(sources.cgroup, 'cpu.stat')),
     read(join(sources.cgroup, 'memory.current')),
     read(join(sources.cgroup, 'memory.peak')),
+    read(join(sources.cgroup, 'memory.max')),
     read(join(sources.cgroup, 'io.stat')),
     read(sources.netDev),
   ]);
@@ -92,6 +94,7 @@ export async function readUsage(
     cpuUsec: keyed(cpu, 'usage_usec'),
     memoryBytes: count(memory),
     memoryPeakBytes: count(peak),
+    memoryLimitBytes: count(limit),
     ioReadBytes: disk.read,
     ioWriteBytes: disk.write,
     netRxBytes: traffic.rx,

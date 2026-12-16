@@ -1,4 +1,5 @@
 import { command } from '../../../client.ts';
+import type { AnalyticsReport } from './analytics.ts';
 import { asMessage } from './events.ts';
 import type {
   AdminOverview,
@@ -184,6 +185,8 @@ export const api = {
     call<AgentCatalogue>(`/api/mate/admin/agents/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+  analytics: (days: number) =>
+    call<AnalyticsReport>(`/api/mate/admin/analytics?days=${days}`),
   adminOverview: () => call<AdminOverview>('/api/mate/admin/overview'),
   startCodexLogin: async (): Promise<CodexSnapshot> =>
     (

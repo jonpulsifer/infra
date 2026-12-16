@@ -1,5 +1,6 @@
 import type { Usage } from '@repo/mate-hands/protocol';
 import type { SQL } from 'bun';
+import type { TurnActivity } from './analytics.ts';
 import type { Clock } from './clock.ts';
 import type { MintStep, TurnSandboxSource } from './lease.ts';
 import { type Log, plain } from './log.ts';
@@ -8,6 +9,7 @@ export interface SandboxUsage {
   readonly cpuSeconds: number | null;
   readonly memoryBytes: number | null;
   readonly memoryPeakBytes: number | null;
+  readonly memoryLimitBytes?: number | null;
   readonly ioReadBytes: number | null;
   readonly ioWriteBytes: number | null;
   readonly netRxBytes: number | null;
@@ -44,6 +46,7 @@ export interface TurnRecord {
   readonly tokens: TurnTokens;
   readonly costUsd: number;
   readonly tools: number;
+  readonly activity?: TurnActivity;
 }
 
 export interface Quantiles {
@@ -88,6 +91,7 @@ export function usageBetween(before: Usage, after: Usage): SandboxUsage {
     cpuSeconds: cpu === null ? null : cpu / 1_000_000,
     memoryBytes: after.memoryBytes,
     memoryPeakBytes: after.memoryPeakBytes,
+    memoryLimitBytes: after.memoryLimitBytes,
     ioReadBytes: delta(after.ioReadBytes, before.ioReadBytes),
     ioWriteBytes: delta(after.ioWriteBytes, before.ioWriteBytes),
     netRxBytes: delta(after.netRxBytes, before.netRxBytes),
@@ -192,6 +196,7 @@ interface MeterRow {
   tokens: TurnTokens;
   cost_usd: string | number;
   tools: number;
+  activity: TurnActivity | null;
 }
 
 function numeric(value: string | number | null): number | null {
@@ -204,12 +209,13 @@ export class PostgresTurnMeterStore implements TurnMeterStore {
   async insert(r: TurnRecord): Promise<void> {
     await this.sql`INSERT INTO mate_turn_meters (
         thread, profile, model, stop_reason, started_at, duration_ms,
-        first_token_ms, sandbox, source, meter, tokens, cost_usd, tools
+        first_token_ms, sandbox, source, meter, tokens, cost_usd, tools, activity
       ) VALUES (
         ${r.thread}, ${r.profile}, ${r.model}, ${r.stopReason}, ${r.startedAt},
         ${r.durationMs}, ${r.firstTokenMs}, ${r.sandbox}, ${r.source},
         ${r.meter ? JSON.stringify(r.meter) : null}::text::jsonb,
-        ${JSON.stringify(r.tokens)}::text::jsonb, ${r.costUsd}, ${r.tools}
+        ${JSON.stringify(r.tokens)}::text::jsonb, ${r.costUsd}, ${r.tools},
+        ${r.activity ? JSON.stringify(r.activity) : null}::text::jsonb
       )`;
   }
 
@@ -230,6 +236,7 @@ export class PostgresTurnMeterStore implements TurnMeterStore {
       tokens: row.tokens,
       costUsd: Number(row.cost_usd),
       tools: row.tools,
+      ...(row.activity ? { activity: row.activity } : {}),
     }));
   }
 }
