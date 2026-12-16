@@ -5,6 +5,7 @@ import {
   Ellipsis,
   GitFork,
   Globe,
+  Hash,
   Headphones,
   Mic,
   PanelRight,
@@ -13,7 +14,6 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Star,
-  User,
   Users,
   X,
 } from 'lucide-react';
@@ -50,6 +50,7 @@ import { useMessageScroller } from '../../ui/message-scroller.tsx';
 import { cn } from '../../ui/utils.ts';
 import { CallPanel } from './call-panel.tsx';
 import { Composer } from './composer.tsx';
+import { AgentMark } from './crew-studio.tsx';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
 import { isRunning, runningModel, upsertSubagent } from './lib/events.ts';
@@ -278,6 +279,11 @@ function MateWorkspace({
   const [mobilePane, setMobilePane] = useState<'chat' | 'workbench'>('chat');
   const [workbenchPct, setWorkbenchPct] = useState<number | null>(null);
   const spaces = me.spaces ?? defaultSpaces;
+  const displayedProfile = me.profiles.includes(profile)
+    ? profile
+    : profile
+      ? me.profiles[0]
+      : undefined;
   const linkedSpace =
     initialSpace && spaces.includes(initialSpace) ? initialSpace : null;
   const [targetSpace, setTargetSpace] = useState<SpaceId | null>(linkedSpace);
@@ -1237,10 +1243,12 @@ function MateWorkspace({
                           label="Agent"
                           value={profile}
                           icon={
-                            <User
-                              aria-hidden="true"
-                              className="size-3.5 text-muted-foreground"
-                            />
+                            displayedProfile ? (
+                              <AgentMark
+                                name={displayedProfile}
+                                className="size-5 rounded-md [&>svg]:size-3.5"
+                              />
+                            ) : undefined
                           }
                           options={me.profiles.map((p) => ({
                             value: p,
@@ -1252,7 +1260,12 @@ function MateWorkspace({
                       <OptionSelector
                         label="Space"
                         value={targetSpace ?? ''}
-                        icon={<Octopus className="size-4 text-primary" />}
+                        icon={
+                          <Hash
+                            aria-hidden="true"
+                            className="size-4 text-muted-foreground"
+                          />
+                        }
                         options={[
                           { value: '', label: 'Private' },
                           ...spaceOptions(spaces),

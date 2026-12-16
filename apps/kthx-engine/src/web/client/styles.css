@@ -503,25 +503,12 @@
 }
 
 @layer components {
-  .dark .rail-session-fade {
-    --session-fade: min(18dvh, 9rem);
-    padding-bottom: var(--session-fade);
-    scroll-padding-bottom: var(--session-fade);
-    mask-image: linear-gradient(
-      black calc(100% - min(var(--session-fade), 45%)),
-      transparent
-    );
+  .rail-session-list:not(:focus-within) > [data-session-fade="previous"] {
+    opacity: 0.88;
   }
 
-  .dark .rail-session-fade:focus-within {
-    mask-image: none;
-  }
-
-  .dark .rail-reef {
-    background: url("./reef.png") center bottom / 100% auto no-repeat;
-    opacity: 0.3;
-    image-rendering: pixelated;
-    mask-image: linear-gradient(transparent, black 65%);
+  .rail-session-list:not(:focus-within) > [data-session-fade="last"] {
+    opacity: 0.8;
   }
 }
 
