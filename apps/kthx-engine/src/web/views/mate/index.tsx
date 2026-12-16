@@ -591,11 +591,11 @@ function MateWorkspace({
     async ({
       text,
       attachments,
-      image,
+      images,
     }: {
       text: string;
       attachments: Attachment[];
-      image?: UploadImage;
+      images?: UploadImage[];
     }): Promise<boolean> => {
       if (readOnly || sending) return false;
       setSending(true);
@@ -604,7 +604,7 @@ function MateWorkspace({
         const body = {
           text,
           ...(attachments.length ? { attachments } : {}),
-          ...(image ? { image } : {}),
+          ...((images?.length ?? 0) > 1 ? { images } : { image: images?.[0] }),
         };
         if (!current) {
           const created = await api.createThread({

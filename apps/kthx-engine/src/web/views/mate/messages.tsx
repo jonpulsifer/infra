@@ -270,12 +270,12 @@ export function MessageImage({
   readonly thumbnail?: boolean;
 }) {
   if (!message.imageName) return null;
-  return (
-    <span className="flex flex-col gap-1.5">
+  return (message.imageNames ?? [message.imageName]).map((name, index) => (
+    <span key={`${index}:${name}`} className="flex flex-col gap-1.5">
       {threadId && (
         <img
-          src={`/api/mate/threads/${encodeURIComponent(threadId)}/images/${encodeURIComponent(message.id)}`}
-          alt={message.imageName}
+          src={`/api/mate/threads/${encodeURIComponent(threadId)}/images/${encodeURIComponent(message.id)}${index ? `?index=${index}` : ''}`}
+          alt={name}
           loading="lazy"
           className={
             thumbnail
@@ -284,9 +284,9 @@ export function MessageImage({
           }
         />
       )}
-      {!thumbnail && <Badge tone="accent">{message.imageName}</Badge>}
+      {!thumbnail && <Badge tone="accent">{name}</Badge>}
     </span>
-  );
+  ));
 }
 
 function UserBubble({

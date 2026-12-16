@@ -93,7 +93,12 @@ import {
   talkHandlers,
   type WebCalls,
 } from './web-call.ts';
-import { imageBytes, UploadImage, type WebImage } from './web-image.ts';
+import {
+  IMAGE_MAX_BYTES,
+  imageBytes,
+  UploadImage,
+  type WebImage,
+} from './web-image.ts';
 import {
   consoleSockets,
   dialRex,
@@ -264,6 +269,7 @@ const Post = z.strictObject({
   text: z.string().max(TEXT_MAX),
   attachments: z.array(Attachment).max(ATTACHMENTS_MAX).optional(),
   image: UploadImage.optional(),
+  images: z.array(UploadImage).max(ATTACHMENTS_MAX).optional(),
   kind: z.enum(['prompt', 'note']).optional(),
   triggerAgent: z.boolean().optional(),
 });
@@ -396,13 +402,21 @@ function checkFiles(body: PostBody): void {
       throw new Refusal(400, `${file.name} is larger than 256 KiB`);
     }
   }
-  if (body.image) {
-    if ((body.attachments?.length ?? 0) >= ATTACHMENTS_MAX)
-      throw new Refusal(400, `attach at most ${ATTACHMENTS_MAX} files`);
-    if (!imageBytes(body.image))
+  if (body.image && body.images)
+    throw new Refusal(400, 'use image or images, not both');
+  const images = body.images ?? (body.image ? [body.image] : []);
+  if ((body.attachments?.length ?? 0) + images.length > ATTACHMENTS_MAX)
+    throw new Refusal(400, `attach at most ${ATTACHMENTS_MAX} files`);
+  let imageSize = 0;
+  for (const image of images) {
+    const bytes = imageBytes(image);
+    if (!bytes)
       throw new Refusal(400, 'the image is invalid or larger than 4 MiB');
+    imageSize += bytes.length;
   }
-  if (!body.image && !withFiles(body))
+  if (imageSize > IMAGE_MAX_BYTES)
+    throw new Refusal(400, 'images are larger than 4 MiB combined');
+  if (!images.length && !withFiles(body))
     throw new Refusal(400, 'the message is empty');
 }
 
@@ -852,7 +866,10 @@ export class WebApi {
       if (method === 'GET' && imagePath) {
         const [, thread = '', id = ''] = imagePath;
         await this.accessible(who, thread);
-        const image = await this.deps.messages.image(thread, id);
+        const index = new URL(request.url).searchParams.get('index') ?? '0';
+        if (!/^[0-9]$/.test(index) || Number(index) >= ATTACHMENTS_MAX)
+          return failed(404, 'no such image');
+        const image = await this.deps.messages.image(thread, id, Number(index));
         const bytes = image && imageBytes(image);
         if (!image || !bytes) return failed(404, 'no such image');
         return new Response(new Uint8Array(bytes), {
@@ -1906,6 +1923,7 @@ export class WebApi {
       kind: 'prompt',
       text: content,
       ...(body.image ? { image: body.image } : {}),
+      ...(body.images?.length ? { images: body.images } : {}),
     });
     this.deps.metrics.webMessage(person.id, 'thread');
     const llmText =
@@ -1917,7 +1935,7 @@ export class WebApi {
         id,
         message,
         llmText,
-        body.image,
+        body.images ?? body.image,
         undefined,
         undefined,
         !shared && content === body.text
@@ -1931,7 +1949,7 @@ export class WebApi {
       {
         thread: this.view(
           row,
-          content || (body.image ? 'Screenshot' : ''),
+          content || (body.image || body.images?.length ? 'Screenshot' : ''),
           pending,
           {
             role: 'owner',
@@ -1969,6 +1987,7 @@ export class WebApi {
         kind: 'note',
         text: content,
         ...(body.image ? { image: body.image } : {}),
+        ...(body.images?.length ? { images: body.images } : {}),
       });
       this.deps.channel.setTyping(row.ref.thread, person, false);
       return json({ message }, 202);
@@ -2008,6 +2027,7 @@ export class WebApi {
       kind: 'prompt',
       text: content,
       ...(body.image ? { image: body.image } : {}),
+      ...(body.images?.length ? { images: body.images } : {}),
     });
     this.deps.channel.setTyping(row.ref.thread, person, false);
     this.deps.metrics.webMessage(person.id, 'reply');
@@ -2018,7 +2038,7 @@ export class WebApi {
       row.ref.thread,
       message,
       llmText,
-      body.image,
+      body.images ?? body.image,
       body.model,
       body.effort,
       !isShared && content === body.text
@@ -2051,7 +2071,7 @@ export class WebApi {
     const body = await this.body(request, Post);
     checkFiles(body);
     const content = withFiles(body);
-    if (body.image)
+    if (body.image || body.images?.length)
       throw new Refusal(400, 'images can only be sent to web chats');
     if (isSlack) {
       if (escapeSlack(content).length > SLACK_WEB_REPLY_MAX)
@@ -2107,7 +2127,7 @@ export class WebApi {
     threadId: string,
     message: WebMessage,
     content: string,
-    image?: WebImage,
+    image?: WebImage | WebImage[],
     model?: string,
     effort?: ThreadRow['effort'],
     rex?: RexGrant,
@@ -2123,15 +2143,23 @@ export class WebApi {
       content,
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
-      ...(image
+      ...(Array.isArray(image)
         ? {
-            image: {
-              type: 'image',
-              mimeType: image.mimeType,
-              data: image.data,
-            },
+            images: image.map(({ mimeType, data }) => ({
+              type: 'image' as const,
+              mimeType,
+              data,
+            })),
           }
-        : {}),
+        : image
+          ? {
+              image: {
+                type: 'image',
+                mimeType: image.mimeType,
+                data: image.data,
+              },
+            }
+          : {}),
       mentionsMe: false,
     });
   }

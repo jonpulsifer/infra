@@ -708,7 +708,8 @@ export class PiBrain implements Brain {
         await this.configureProfile(tb, profile);
       }
       turn.delegationProfile = profile;
-      if (context.image && !profile.model.input.includes('image')) {
+      const images = context.images ?? (context.image ? [context.image] : []);
+      if (images.length && !profile.model.input.includes('image')) {
         return errorResult(
           'This chat model cannot read images. Open a new chat with an image-capable model.',
         );
@@ -716,8 +717,10 @@ export class PiBrain implements Brain {
       const reset = session.resumed ? tb.workspaceReset : null;
       const said = text.trim()
         ? text
-        : context.image
-          ? 'Please look at the attached image.'
+        : images.length
+          ? images.length === 1
+            ? 'Please look at the attached image.'
+            : 'Please look at the attached images.'
           : NO_TEXT;
       const input = reset ? `${resetNote(reset)}\n\n${said}` : said;
       turn.lease = tb.executor.beginTurn(
@@ -732,7 +735,7 @@ export class PiBrain implements Brain {
       const admitted = await this.admit(
         tb,
         turn,
-        context.image ? [{ type: 'text', text: input }, context.image] : input,
+        images.length ? [{ type: 'text', text: input }, ...images] : input,
         profile,
       );
       if (typeof admitted !== 'number') return admitted;

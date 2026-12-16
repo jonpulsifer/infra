@@ -294,6 +294,7 @@ export const api = {
     visibility?: ThreadVisibility;
     spaceId?: SpaceId | null;
     attachments?: Attachment[];
+    images?: UploadImage[];
     image?: UploadImage;
   }): Promise<Thread> =>
     (
@@ -382,6 +383,7 @@ export const api = {
     body: {
       text: string;
       attachments?: Attachment[];
+      images?: UploadImage[];
       image?: UploadImage;
       model?: string;
       effort?: string;

@@ -421,33 +421,44 @@ describe('a turn', () => {
     expect(ended[0]?.fields?.firstTokenMs).toBeGreaterThanOrEqual(0);
   });
 
-  test('the durable turn hands the attached image to the model', async () => {
-    const image = {
-      type: 'image' as const,
-      mimeType: 'image/png',
-      data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/9uoAAAAASUVORK5CYII=',
-    };
-    let seen: unknown;
-    const model = faux();
-    model.script((context) => {
-      const user = [...context.messages]
-        .reverse()
-        .find((message) => message.role === 'user');
-      seen = user?.content;
-      return fauxAssistantMessage('I see the image');
-    });
-    const built = build(model);
-    const { session } = await opened(built);
-    const result = await built.brain.prompt(session, '', new Recorder(), {
-      ...ASKER,
-      image,
-    });
-    expect(result.stopReason).toBe('end_turn');
-    expect(seen).toEqual([
-      { type: 'text', text: 'Please look at the attached image.' },
-      image,
-    ]);
-  });
+  test.each([1, 2])(
+    'the durable turn hands %i attached images to the model',
+    async (count) => {
+      const image = {
+        type: 'image' as const,
+        mimeType: 'image/png',
+        data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/9uoAAAAASUVORK5CYII=',
+      };
+      const images =
+        count === 1 ? [image] : [image, { ...image, data: 'c2Vjb25k' }];
+      let seen: unknown;
+      const model = faux();
+      model.script((context) => {
+        const user = [...context.messages]
+          .reverse()
+          .find((message) => message.role === 'user');
+        seen = user?.content;
+        return fauxAssistantMessage('I see the image');
+      });
+      const built = build(model);
+      const { session } = await opened(built);
+      const result = await built.brain.prompt(session, '', new Recorder(), {
+        ...ASKER,
+        ...(count === 1 ? { image } : { images }),
+      });
+      expect(result.stopReason).toBe('end_turn');
+      expect(seen).toEqual([
+        {
+          type: 'text',
+          text:
+            count === 1
+              ? 'Please look at the attached image.'
+              : 'Please look at the attached images.',
+        },
+        ...images,
+      ]);
+    },
+  );
 
   test('a message with no text reaches the model as a note saying so', async () => {
     const inputs: string[] = [];

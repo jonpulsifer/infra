@@ -27,7 +27,9 @@ import {
   ACCEPT,
   countRefusal,
   type DraftItem,
+  looksLikeImage,
   MAX_ATTACHMENTS,
+  MAX_IMAGE_BYTES,
   readAttachmentFile,
 } from './lib/attachments.ts';
 import type { Drafts } from './lib/drafts.ts';
@@ -74,7 +76,7 @@ export function Composer({
   onSend(payload: {
     text: string;
     attachments: Attachment[];
-    image?: UploadImage;
+    images: UploadImage[];
   }): Promise<boolean>;
   onStop(): void;
   onError(message: string): void;
@@ -83,6 +85,8 @@ export function Composer({
     () => drafts.read(draftKey) ?? prefill ?? '',
   );
   const [items, setItems] = useState<DraftItem[]>([]);
+  const [reading, setReading] = useState(false);
+  const pendingRead = useRef<symbol | null>(null);
   const [refOpen, setRefOpen] = useState(false);
   const [refUrl, setRefUrl] = useState('');
   const [refError, setRefError] = useState('');
@@ -93,6 +97,10 @@ export function Composer({
   useEffect(() => {
     setText(drafts.read(draftKey) ?? prefill ?? '');
     setItems([]);
+    setReading(false);
+    return () => {
+      pendingRead.current = null;
+    };
   }, [drafts, draftKey, prefill]);
 
   const updateText = (next: string) => {
@@ -103,32 +111,50 @@ export function Composer({
 
   const addFiles = async (files: Iterable<File>) => {
     const incoming = [...files];
-    if (incoming.length === 0) return;
+    if (disabled || sending || pendingRead.current || !incoming.length) return;
     const countProblem = countRefusal(items.length + incoming.length);
     if (countProblem) {
       onError(countProblem);
       return;
     }
 
-    const nextItems: DraftItem[] = [...items];
-    let imageCount = nextItems.filter((item) => item.kind === 'image').length;
+    const nextItems: DraftItem[] = [];
+    const existingBytes = items.reduce(
+      (sum, item) => sum + (item.kind === 'image' ? item.size : 0),
+      0,
+    );
+    const imageBytes = incoming.reduce(
+      (sum, file) => sum + (looksLikeImage(file.type) ? file.size : 0),
+      existingBytes,
+    );
+    if (imageBytes > MAX_IMAGE_BYTES) {
+      onError('Images must be 4 MiB or less combined.');
+      return;
+    }
 
-    for (const file of incoming) {
-      const result = await readAttachmentFile(file);
-      if (!result.ok) {
-        onError(result.message);
-        return;
-      }
-      if (result.item.kind === 'image') {
-        imageCount += 1;
-        if (imageCount > 1) {
-          onError('Attach one image per message.');
+    const token = Symbol();
+    pendingRead.current = token;
+    setReading(true);
+    try {
+      for (const file of incoming) {
+        const result = await readAttachmentFile(file);
+        if (pendingRead.current !== token) return;
+        if (!result.ok) {
+          onError(result.message);
           return;
         }
+        nextItems.push(result.item);
       }
-      nextItems.push(result.item);
+      setItems((prev) => [...prev, ...nextItems]);
+    } catch {
+      if (pendingRead.current === token)
+        onError('The attachment could not be read.');
+    } finally {
+      if (pendingRead.current === token) {
+        pendingRead.current = null;
+        setReading(false);
+      }
     }
-    setItems(nextItems);
   };
 
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -139,24 +165,22 @@ export function Composer({
   };
 
   const submit = async () => {
-    if (disabled || sending) return;
+    if (disabled || sending || pendingRead.current) return;
     const trimmed = text.trim();
     const attachments = items
       .filter((item): item is Extract<DraftItem, { kind: 'text' }> => {
         return item.kind === 'text';
       })
       .map((item) => item.attachment);
-    const imageItem = items.find(
-      (item): item is Extract<DraftItem, { kind: 'image' }> => {
-        return item.kind === 'image';
-      },
+    const images = items.flatMap((item) =>
+      item.kind === 'image' ? [item.image] : [],
     );
-    if (!trimmed && attachments.length === 0 && !imageItem) return;
+    if (!trimmed && attachments.length === 0 && images.length === 0) return;
 
     const sent = await onSend({
       text: trimmed,
       attachments,
-      ...(imageItem ? { image: imageItem.image } : {}),
+      images,
     });
     if (sent) {
       drafts.sent(draftKey, text);
@@ -186,7 +210,10 @@ export function Composer({
   };
 
   const canSubmit =
-    !disabled && !sending && (text.trim().length > 0 || items.length > 0);
+    !disabled &&
+    !sending &&
+    !reading &&
+    (text.trim().length > 0 || items.length > 0);
 
   return (
     <PromptInput
@@ -309,8 +336,9 @@ export function Composer({
             <PromptInputButton
               size="icon-sm"
               className="max-sm:size-11"
-              aria-label="Attach files or screenshot"
-              title="Attach text files or one image (up to 4 MiB)"
+              aria-label="Attach files or screenshots"
+              disabled={reading || sending}
+              title="Attach text files or screenshots (images up to 4 MiB combined)"
               onClick={() => fileInput.current?.click()}
             >
               <Paperclip aria-hidden="true" className="size-4" />

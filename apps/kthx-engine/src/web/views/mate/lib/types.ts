@@ -339,6 +339,7 @@ export type Message = {
   outcome: Outcome | null;
   createdAt: string;
   imageName?: string;
+  imageNames?: string[];
 };
 
 export type UploadImage = { name: string; mimeType: string; data: string };
