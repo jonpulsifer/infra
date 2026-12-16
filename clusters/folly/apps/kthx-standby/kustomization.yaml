@@ -7,3 +7,8 @@ resources:
   - external-secret.yaml
   - object-stores.yaml
   - clusters.yaml
+  - mate-db-pull.yaml
+configMapGenerator:
+  - name: mate-db-pull
+    files:
+      - pull.sh

@@ -27,6 +27,9 @@ Backups write to a Garage S3 store at each site. A CronJob copies each store to 
 | `openbao-snapshot` | 03:30 Halifax |
 | `backup-push` | `BACKUP_PUSH_SCHEDULE`: weekly on folly, because of Starlink, and daily on offsite |
 | `restore-drill` | 06:00 Halifax: the 1st of the month on offsite, the 15th on folly |
+| Crew session snapshot | Offsite uploads at 05:00 Halifax; folly pulls at 06:00 Halifax |
+
+Folly’s `mate-db-pull` job downloads only the current day’s Crew dump. If the transfer fails or the gzip check fails, the previous local file stays in place. The snapshot is a recovery file, not a running replica.
 
 ## Retention
 
