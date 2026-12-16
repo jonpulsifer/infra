@@ -25,11 +25,12 @@ import {
 import { CopyButton } from '../../ui/copy.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
-import { toolStatus, turnActivity } from './lib/activity.ts';
+import { ActivityDetails, ActivityMeter } from './activity.tsx';
+import { actionTools, activityReport, turnActivity } from './lib/activity.ts';
 import { isRunning, runningModel, type ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
 import type { Artifact, Message, Thread, ThreadSnapshot } from './lib/types.ts';
-import { ActivityDetails, messageExcerpt } from './messages.tsx';
+import { messageExcerpt } from './messages.tsx';
 import { SnapshotSection } from './snapshot-panel.tsx';
 import { WorkerDetails } from './turn-header.tsx';
 
@@ -259,44 +260,19 @@ function Exchange({
 function Run({ view, reply }: { view: ThreadView; reply?: Message }) {
   const live = isRunning(view);
   const turn = live ? view.turn : reply;
-  const tools =
-    turn?.tools.filter(
-      (tool) =>
-        tool.id !== 'sandbox' &&
-        tool.id !== 'context' &&
-        !tool.id.startsWith('compression:'),
-    ) ?? [];
-  if (!turn || !tools.length) return null;
-  const statuses = tools.map((tool) => toolStatus(tool, live));
-  const issues = statuses.filter(
-    (status) => status !== 'Done' && status !== 'Running',
-  ).length;
+  if (!turn) return null;
+  const tools = actionTools(turn.tools);
+  if (!tools.length) return null;
+  const { entries, models } = turnActivity(tools, turn.steps, turn.text);
+  const report = activityReport(entries, live);
+  const issues = report.unresolved.length;
   return (
-    <Collapsible className="border-t border-border">
+    <Collapsible className="@container/activity border-t border-border">
       <CollapsibleTrigger className={cn(row, 'group/run flex-wrap')}>
         <Activity aria-hidden="true" className="size-4 text-brand" />
         <span>{live ? 'This run' : 'Last run'}</span>
-        <span
-          className="flex min-w-14 flex-1 justify-end gap-px"
-          aria-hidden="true"
-        >
-          {tools.slice(-32).map((tool) => {
-            const status = toolStatus(tool, live);
-            return (
-              <span
-                key={tool.id}
-                title={status}
-                className={cn(
-                  'h-3 min-w-0 max-w-2 flex-1 rounded-xs',
-                  status === 'Done'
-                    ? 'bg-status-live/75'
-                    : status === 'Running'
-                      ? 'bg-status-building motion-safe:animate-pulse'
-                      : 'bg-status-failed',
-                )}
-              />
-            );
-          })}
+        <span className="ml-auto min-w-0">
+          <ActivityMeter attempts={report.attempts} />
         </span>
         <span className="text-muted-foreground">
           {tools.length} {tools.length === 1 ? 'call' : 'calls'}
@@ -308,10 +284,7 @@ function Run({ view, reply }: { view: ThreadView; reply?: Message }) {
         />
       </CollapsibleTrigger>
       <CollapsibleContent className="px-3 pb-3">
-        <ActivityDetails
-          {...turnActivity(tools, turn.steps, turn.text)}
-          live={live}
-        />
+        <ActivityDetails report={report} models={models} />
       </CollapsibleContent>
     </Collapsible>
   );

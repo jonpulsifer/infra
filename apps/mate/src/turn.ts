@@ -236,10 +236,42 @@ function assistant(message: Message | undefined): AssistantMessage | null {
   return message?.role === 'assistant' ? message : null;
 }
 
+function verification(name: string, args: unknown) {
+  const command = name === 'bash' && field(args, 'command');
+  if (
+    !command ||
+    !/^(?:bun (?:test|run (?:test|typecheck|lint))|mise run (?:format:check|lint|ts:check|docs:check)|git diff --check|gh pr checks \d+)(?: [\w./:=@+-]+)*$/.test(
+      command,
+    )
+  )
+    return;
+  return command;
+}
+
+function testTotals(output?: string) {
+  const tail = output?.slice(-1024).trimEnd();
+  const match =
+    tail &&
+    /(?:^|\n) *(\d{1,8}) pass\n(?: *(\d{1,8}) skip\n)? *(\d{1,8}) fail\n(?: *\d+ expect\(\) calls?\n)?Ran (\d+) tests? across \d+ files?\. \[[^\n]+\]$/.exec(
+      tail,
+    );
+  if (!match) return;
+  const passed = Number(match[1]);
+  const skipped = Number(match[2] ?? 0);
+  const failed = Number(match[3]);
+  if (passed + failed + skipped === Number(match[4]))
+    return { passed, failed, skipped };
+}
+
 export class TurnTranslator {
   sizes?: NonNullable<ToolCall['context']>['sizes'];
   private readonly tools = new Map<string, ToolCall>();
   private readonly seeded = new Map<string, string>();
+  private readonly attempts = new Map<
+    string,
+    { start: number; check?: string; earlier?: string[] }
+  >();
+  private readonly failedChecks = new Map<string, string[]>();
   private readonly card: SandboxCard;
   private readonly startedAt: number;
   private status: string | null = null;
@@ -380,7 +412,13 @@ export class TurnTranslator {
       case 'message_end':
         this.ended(assistant(event.entry.model?.[0]));
         return;
-      case 'tool_execution_start':
+      case 'tool_execution_start': {
+        const check = verification(event.toolName, event.args);
+        this.attempts.set(event.toolCallId, {
+          start: this.clock.now(),
+          check,
+          earlier: check ? this.failedChecks.get(check) : undefined,
+        });
         this.retrying = null;
         this.routing = null;
         this.tool({
@@ -393,6 +431,7 @@ export class TurnTranslator {
           state: 'in_progress',
         });
         return;
+      }
       case 'tool_execution_end': {
         const known = this.tools.get(event.toolCallId);
         const result = event.entry?.model?.find(
@@ -403,14 +442,16 @@ export class TurnTranslator {
         const isError =
           event.result?.isError ??
           (result?.role === 'toolResult' ? result.isError : undefined);
+        const content = result?.role === 'toolResult' ? result.content : [];
+        const hasDiagnostics =
+          ToolResultEntry.is(event.entry) &&
+          event.entry.data?.diagnostics?.length;
+        const output = content.at(hasDiagnostics ? -2 : -1);
         const detail =
           isError === undefined
             ? { failure: 'unknown' as const }
             : isError
-              ? toolFailure(
-                  result?.role === 'toolResult' ? result.content : [],
-                  event.entry,
-                )
+              ? toolFailure(content, event.entry)
               : {};
         this.metrics.toolEnded(event.toolName, isError !== false);
         this.tool({
@@ -421,6 +462,11 @@ export class TurnTranslator {
             toolTitle(event.toolName, undefined),
           state: isError === false ? 'complete' : 'error',
           ...detail,
+          ...this.finishAttempt(
+            event.toolCallId,
+            detail.failure,
+            output?.type === 'text' ? output.text : undefined,
+          ),
         });
         return;
       }
@@ -447,6 +493,41 @@ export class TurnTranslator {
   stop(): void {
     this.stopped = true;
     this.card.end();
+  }
+
+  private finishAttempt(
+    id: string,
+    failure: ToolCall['failure'],
+    output?: string,
+  ) {
+    const attempt = this.attempts.get(id);
+    if (!attempt) return {};
+    this.attempts.delete(id);
+    const { check, earlier } = attempt;
+    const durationMs = this.clock.now() - attempt.start;
+    const tests = check?.startsWith('bun test')
+      ? testTotals(output)
+      : undefined;
+    let retryOf: string[] | undefined;
+    if (check && failure === 'failed') {
+      this.failedChecks.set(check, [
+        ...(this.failedChecks.get(check) ?? []),
+        id,
+      ]);
+    } else if (check && !failure && !tests?.failed && earlier?.length) {
+      const failures = this.failedChecks.get(check) ?? [];
+      const eligible = new Set(earlier);
+      retryOf = failures.filter((previous) => eligible.has(previous));
+      this.failedChecks.set(
+        check,
+        failures.filter((previous) => !eligible.has(previous)),
+      );
+    }
+    return {
+      ...(durationMs > 0 && { durationMs }),
+      ...(retryOf?.length && { retryOf }),
+      ...(tests && { tests }),
+    };
   }
 
   private update(change: MessageChange): void {

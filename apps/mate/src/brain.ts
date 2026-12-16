@@ -493,6 +493,7 @@ export function turnEvents(
   }
   const oldSlots = [...(old.tools ?? []), ...(old.nestedTools ?? [])];
   const newSlots = [...(now.tools ?? []), ...(now.nestedTools ?? [])];
+  const completions: TurnEvent[] = [];
   const prior = new Map(oldSlots.map((slot) => [slot.callId, slot]));
   for (const slot of newSlots) {
     const previous = prior.get(slot.callId);
@@ -510,7 +511,7 @@ export function turnEvents(
       });
     }
     if (slot.status === 'done' && previous?.status !== 'done') {
-      result.push({
+      completions.push({
         type: 'tool_execution_end',
         toolCallId: slot.callId,
         toolName: slot.name,
@@ -522,7 +523,7 @@ export function turnEvents(
   }
   for (const slot of prior.values()) {
     if (slot.status === 'done') continue;
-    result.push({
+    completions.push({
       type: 'tool_execution_end',
       toolCallId: slot.callId,
       toolName: slot.name,
@@ -549,13 +550,14 @@ export function turnEvents(
       toolName: call.name,
       args: call.arguments,
     });
-    result.push({
+    completions.push({
       type: 'tool_execution_end',
       toolCallId: callId,
       toolName: call.name,
       entry,
     });
   }
+  result.push(...completions);
   if (old.run && !now.run) result.push({ type: 'run_end' });
   return result;
 }

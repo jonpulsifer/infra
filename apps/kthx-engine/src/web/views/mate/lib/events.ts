@@ -360,13 +360,18 @@ export function asSubagent(value: unknown): SubagentSummary | null {
   };
 }
 
+function isCount(n: unknown): n is number {
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+}
+
 function asTool(value: unknown): ToolCall | null {
   const v = record(value);
   if (!v || typeof v.id !== 'string') return null;
   const state =
     v.state === 'complete' || v.state === 'error' ? v.state : 'in_progress';
   const diagnostic = state === 'error' ? text(v.diagnostic).trim() : '';
-  const { failure, afterSteps } = v;
+  const { failure, afterSteps, durationMs, retryOf } = v;
+  const tests = record(v.tests);
   const context = record(v.context);
   const subagent = asToolSubagent(v.subagent);
   return {
@@ -397,13 +402,28 @@ function asTool(value: unknown): ToolCall | null {
       : {}),
     state,
     ...(diagnostic && { diagnostic }),
+    ...(state !== 'in_progress' &&
+      isCount(durationMs) &&
+      durationMs > 0 && { durationMs }),
+    ...(state === 'complete' &&
+      Array.isArray(retryOf) &&
+      retryOf.every((id) => typeof id === 'string') && { retryOf }),
+    ...(state !== 'in_progress' &&
+      tests &&
+      isCount(tests.passed) &&
+      isCount(tests.failed) &&
+      isCount(tests.skipped) && {
+        tests: {
+          passed: tests.passed,
+          failed: tests.failed,
+          skipped: tests.skipped,
+        },
+      }),
     ...(state === 'error' &&
       (failure === 'failed' ||
         failure === 'interrupted' ||
         failure === 'unknown') && { failure }),
-    ...(typeof afterSteps === 'number' &&
-      Number.isSafeInteger(afterSteps) &&
-      afterSteps >= 0 && { afterSteps }),
+    ...(isCount(afterSteps) && { afterSteps }),
     ...(typeof v.subagentId === 'string' ? { subagentId: v.subagentId } : {}),
     ...(subagent ? { subagent } : {}),
   };

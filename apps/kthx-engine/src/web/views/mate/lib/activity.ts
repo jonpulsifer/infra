@@ -147,33 +147,187 @@ export function activityTitle(entries: ActivityEntry[], live: boolean) {
     steps.filter((step) => step.calls[0]?.state === 'in_progress').at(-1);
   if (current) {
     if (current.action !== 'Run a command')
-      return active.get(current.action) ?? current.action;
+      return active.get(current.action) ?? taskName(current.action);
     const update = entries.find(
       (entry) =>
         entry.kind === 'update' &&
         entry.index + 1 === current.calls[0]?.afterSteps,
     );
     if (update?.kind === 'update') return update.text;
-    const program = /^\$ (git|gh|kubectl|mise|bun|flux|rg|curl|sed|cat)\b/.exec(
-      current.calls[0]?.title ?? '',
-    );
-    return program ? `Running ${program[1]}` : 'Running commands';
+    const program = commandProgram(current.calls[0]?.title ?? '');
+    return program ? `Running ${program}` : 'Running commands';
   }
   const last = entries.at(-1);
   if (live && last?.kind === 'update') return last.text;
   const first = steps[0];
   if (!first) return 'Agent activity';
   if (steps.length === 1) {
-    if (first.calls[0]?.state !== 'complete') return first.action;
+    if (first.calls[0]?.state !== 'complete')
+      return first.action === 'Run a command'
+        ? 'Shell command'
+        : taskName(first.action);
     return (
       completedAction(first.action, first.calls.length) ??
       (first.calls.length === 1
-        ? first.action
+        ? taskName(first.action)
         : `${first.action} · ${first.calls.length} calls`)
     );
   }
   const count = steps.reduce((total, step) => total + step.calls.length, 0);
   return `${count} actions in ${steps.length} steps`;
+}
+
+export type ActionStatus = ReturnType<typeof toolStatus> | 'Recovered';
+export type Attempt = {
+  call: ToolCall;
+  number: number;
+  label: string;
+  step?: string;
+  status: ActionStatus;
+  proof?: Attempt;
+};
+export type ActivityTask = {
+  title: string;
+  calls: Attempt[];
+};
+
+export function actionTools(tools: readonly ToolCall[]) {
+  return tools.filter(
+    ({ id }) =>
+      id !== 'sandbox' && id !== 'context' && !id.startsWith('compression:'),
+  );
+}
+
+function taskName(action: string) {
+  return action
+    .replaceAll('_', ' ')
+    .replace(/^elevenlabs /, 'ElevenLabs · ')
+    .replace(/^weather /, 'Weather · ');
+}
+
+export function commandProgram(title: string) {
+  return /^\$ (?:cd \/workspace && )?(git|gh|kubectl|mise|bun|flux|rg|curl|sed|cat|ls|grep|find|python3?|tofu|helm|nix|jq|talosctl|rex|kthx)\b/.exec(
+    title,
+  )?.[1];
+}
+
+function commandGroup(title: string) {
+  const program = commandProgram(title);
+  if (program === 'git' || program === 'gh') return 'Git and GitHub commands';
+  if (
+    program === 'kubectl' ||
+    program === 'flux' ||
+    program === 'talosctl' ||
+    program === 'helm'
+  )
+    return 'Cluster commands';
+  if (program === 'bun' || program === 'mise') return 'Project commands';
+  return 'Run a command';
+}
+
+export function unresolvedStatus(status: ActionStatus) {
+  return status !== 'Done' && status !== 'Running' && status !== 'Recovered';
+}
+
+export function activityReport(entries: ActivityEntry[], live: boolean) {
+  const attempts: Attempt[] = [];
+  const tasks = new Map<string, ActivityTask>();
+  const byId = new Map<string, Attempt>();
+  let step: { index: number; task: ActivityTask } | undefined;
+  for (const entry of entries) {
+    if (entry.kind === 'update') {
+      const task = { title: entry.text, calls: [] };
+      step = { index: entry.index, task };
+      tasks.set(`step:${entry.index}`, task);
+      continue;
+    }
+    const label = taskName(entry.action);
+    for (const call of entry.calls) {
+      const current: Attempt = {
+        call,
+        label,
+        number: attempts.length + 1,
+        status: toolStatus(call, live),
+      };
+      if (current.status === 'Done' && !call.tests?.failed) {
+        for (const id of call.retryOf ?? []) {
+          const previous = byId.get(id);
+          if (
+            previous?.status === 'Failed' &&
+            previous.call.title === call.title
+          ) {
+            previous.status = 'Recovered';
+            previous.proof = current;
+          }
+        }
+      }
+      attempts.push(current);
+      byId.set(call.id, current);
+      if (step && call.afterSteps === step.index + 1) {
+        current.step = step.task.title;
+        step.task.calls.push(current);
+      } else {
+        const name =
+          label === 'Run a command' ? commandGroup(call.title) : label;
+        const key = `tool:${name}`;
+        const group = tasks.get(key) ?? { title: name, calls: [] };
+        group.calls.push(current);
+        tasks.set(key, group);
+      }
+    }
+  }
+  const counts = new Map<ActionStatus, number>();
+  for (const { status } of attempts)
+    counts.set(status, (counts.get(status) ?? 0) + 1);
+  const unresolved = attempts.filter(({ status }) => unresolvedStatus(status));
+  const recovered = attempts.filter((row) => row.proof);
+  return {
+    attempts,
+    tasks: [...tasks.values()],
+    unresolved,
+    recovered,
+    counts,
+  };
+}
+export type ActivityReport = ReturnType<typeof activityReport>;
+
+function testCounts(tests: NonNullable<ToolCall['tests']>) {
+  return `${tests.passed} passed · ${tests.failed} failed${tests.skipped ? ` · ${tests.skipped} skipped` : ''}`;
+}
+
+export function taskDetail({ calls, title }: ActivityTask) {
+  const files = new Set<string>();
+  const names = new Set<string>();
+  for (const { call, label } of calls) {
+    const file = /^(?:edit|read|write) (.+)$/.exec(call.title)?.[1];
+    if (file) files.add(file);
+    const name = commandProgram(call.title) ?? label;
+    if (name !== title) names.add(name);
+  }
+  const tests = calls.at(-1)?.call.tests;
+  if (tests) return (calls.length > 1 ? 'Last run: ' : '') + testCounts(tests);
+  const items = files.size ? files : names;
+  return (
+    [...items].slice(0, 3).join(' · ') +
+    (items.size > 3 ? ` +${items.size - 3} more` : '')
+  );
+}
+
+export function matchesAction(row: Attempt, query: string) {
+  const { call, label, number, status } = row;
+  return [
+    `#${number}`,
+    label,
+    row.step,
+    call.title,
+    call.diagnostic,
+    call.subagent?.summary,
+    status,
+    call.tests && testCounts(call.tests),
+  ]
+    .join(' ')
+    .toLowerCase()
+    .includes(query.trim().toLowerCase());
 }
 
 export function idleCheckpoint(text: string) {
