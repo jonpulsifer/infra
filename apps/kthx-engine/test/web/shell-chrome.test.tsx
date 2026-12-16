@@ -1002,6 +1002,13 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
                 (_, index): Thread => ({
                   id: `older-${index}`,
                   title: `Older session ${index}`,
+                  ...(index === 0
+                    ? {
+                        spaceId: 'garden',
+                        summary: 'Plant tomatoes',
+                        favourite: false,
+                      }
+                    : {}),
                   profile: 'operator',
                   state: 'idle',
                   updatedAt: new Date(
@@ -1087,6 +1094,35 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
           });
         });
       };
+      const byLabel = (label: string) =>
+        findNodes(host, (n) => n.getAttribute('aria-label') === label)[0];
+      const press = async (label: string) => {
+        await act(async () => {
+          (reactProps(byLabel(label)!).onClick as () => void)();
+        });
+      };
+      await toggleFilter('Group by space');
+      expect(byLabel('Show only Private')).toBeDefined();
+      await act(async () => reachEnd?.());
+      await press('Show only #garden');
+      expect(oldestSession()).toBeDefined();
+      expect(aside()?.textContent).not.toContain('Deploy triage');
+      await press('Clear #garden filter');
+      await toggleFilter('Live only');
+      expect(aside()?.textContent).toContain('Deploy triage');
+      expect(aside()?.textContent).not.toContain('Older session');
+      await press('Reset session filters');
+      await press('Find in sessions');
+      await act(async () => {
+        (
+          reactProps(byLabel('Search sessions')!).onChange as (
+            e: unknown,
+          ) => void
+        )({ target: { value: 'TOMATOES' } });
+      });
+      expect(oldestSession()).toBeDefined();
+      expect(aside()?.textContent).not.toContain('Deploy triage');
+      await press('Reset session filters');
       await toggleFilter('Archived');
       expect(aside()?.textContent).toContain('Archived rollout');
       expect(aside()?.textContent).toContain('Deploy triage');

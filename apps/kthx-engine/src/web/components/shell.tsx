@@ -18,10 +18,12 @@ import {
   Star,
   Terminal,
   WifiOff,
+  X,
   Zap,
 } from 'lucide-react';
 import type { ComponentType, ReactNode } from 'react';
 import {
+  Fragment,
   useEffect,
   useMemo,
   useRef,
@@ -73,6 +75,7 @@ import { ToastHost } from '../ui/toast.tsx';
 import { cn } from '../ui/utils.ts';
 import { isAutomationThread } from '../views/mate/lib/admin.ts';
 import { useRailSessions } from '../views/mate/lib/sessions-store.ts';
+import { defaultSpaces } from '../views/mate/lib/spaces.ts';
 import type { Thread } from '../views/mate/lib/types.ts';
 import { Breadcrumbs } from './breadcrumbs.tsx';
 import { CommandPalette, metaKeyGlyph } from './command-palette.tsx';
@@ -333,12 +336,91 @@ function AccountMenu({
 }
 
 const SESSION_FILTERS = [
-  { key: 'active', label: 'Unarchived' },
-  { key: 'archived', label: 'Archived' },
-  { key: 'conversation', label: 'Conversations' },
-  { key: 'automation', label: 'Automations' },
+  {
+    label: 'Quick filters',
+    options: [
+      { key: 'favourite', label: 'Favourites only' },
+      { key: 'live', label: 'Live only' },
+    ],
+  },
+  {
+    label: 'Include',
+    options: [
+      { key: 'active', label: 'Unarchived' },
+      { key: 'archived', label: 'Archived' },
+      { key: 'conversation', label: 'Conversations' },
+      { key: 'automation', label: 'Automations' },
+    ],
+  },
 ] as const;
-type SessionFilter = (typeof SESSION_FILTERS)[number]['key'];
+const DEFAULT_FILTERS = {
+  active: true,
+  archived: false,
+  conversation: true,
+  automation: false,
+  favourite: false,
+  live: false,
+  grouped: false,
+  space: '',
+  query: '',
+};
+
+function sessionSpace(thread: Thread) {
+  if (thread.spaceId) return `#${thread.spaceId}`;
+  if (thread.source) return thread.source === 'discord' ? 'Discord' : 'Slack';
+  if (thread.visibility === 'household') return 'Household';
+  if (
+    thread.visibility === 'space' ||
+    thread.memberCount ||
+    thread.role === 'viewer' ||
+    thread.role === 'editor'
+  )
+    return 'Shared';
+  return 'Private';
+}
+
+function filterSessions(
+  threads: readonly Thread[],
+  spaces: readonly string[],
+  filters: typeof DEFAULT_FILTERS,
+) {
+  const query = filters.query.trim().toLowerCase();
+  const groups = new Map<string, Thread[]>();
+  for (const name of ['Private', ...spaces.map((id) => `#${id}`)])
+    groups.set(name, []);
+  const matches: Thread[] = [];
+  for (const thread of threads) {
+    const name = sessionSpace(thread);
+    if (!groups.has(name)) groups.set(name, []);
+    if (
+      !filters[thread.archived ? 'archived' : 'active'] ||
+      !filters[isAutomationThread(thread) ? 'automation' : 'conversation'] ||
+      (filters.favourite && !thread.favourite) ||
+      (filters.live && sessionPriority(thread) === 2)
+    )
+      continue;
+    if (
+      query &&
+      ![
+        thread.title,
+        thread.summary,
+        thread.profile,
+        name,
+        ...(thread.pullLinks ?? []).map((url) => `#${url.split('/').pop()}`),
+        ...(thread.pullLinks ?? []),
+      ].some((value) => value?.toLowerCase().includes(query))
+    )
+      continue;
+    groups.get(name)!.push(thread);
+    matches.push(thread);
+  }
+  const sessions = filters.space
+    ? (groups.get(filters.space) ?? [])
+    : filters.grouped
+      ? [...groups.values()].flat()
+      : matches;
+  return { groups, sessions };
+}
 
 const SESSION_BATCH = 24;
 
@@ -382,6 +464,7 @@ function AppSidebarContents({
   principal,
   apps,
   allSessions,
+  spaces,
   sessionsLoading,
   crewAdmin,
   canUseTerminal,
@@ -398,6 +481,7 @@ function AppSidebarContents({
   readonly path: string;
   readonly principal: Principal;
   readonly apps: readonly AppListItem[] | undefined;
+  readonly spaces: readonly string[];
   readonly allSessions: readonly Thread[];
   readonly sessionsLoading: boolean;
   readonly crewAdmin: boolean;
@@ -416,12 +500,12 @@ function AppSidebarContents({
   const collapsed = state === 'collapsed' && !inMobileSheet;
   const [searchModifier] = useState(metaKeyGlyph);
 
-  const [sessionFilters, setSessionFilters] = useState({
-    active: true,
-    archived: false,
-    conversation: true,
-    automation: false,
-  });
+  const [sessionFilters, setSessionFilters] = useState(DEFAULT_FILTERS);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (searchOpen) searchInput.current?.focus();
+  }, [searchOpen]);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [sessionLimit, setSessionLimit] = useState(SESSION_BATCH);
   const sessionScroll = useRef<HTMLUListElement>(null);
@@ -432,22 +516,20 @@ function AppSidebarContents({
     onNavigate(destination);
   };
 
-  const matchingSessions = useMemo(
-    () =>
-      allSessions.filter(
-        (thread) =>
-          sessionFilters[thread.archived ? 'archived' : 'active'] &&
-          sessionFilters[
-            isAutomationThread(thread) ? 'automation' : 'conversation'
-          ],
-      ),
-    [allSessions, sessionFilters],
+  const { groups, sessions: matchingSessions } = useMemo(
+    () => filterSessions(allSessions, spaces, sessionFilters),
+    [allSessions, spaces, sessionFilters],
   );
-  const changeSessionFilter = (key: SessionFilter, checked: boolean) => {
-    setSessionFilters((filters) => ({ ...filters, [key]: checked }));
+  const filtered = Object.entries(DEFAULT_FILTERS).some(
+    ([key, value]) =>
+      sessionFilters[key as keyof typeof DEFAULT_FILTERS] !== value,
+  );
+  const grouped = sessionFilters.grouped && !sessionFilters.space && !collapsed;
+  function changeFilters(patch: Partial<typeof DEFAULT_FILTERS>) {
+    setSessionFilters((current) => ({ ...current, ...patch }));
     setSessionLimit(SESSION_BATCH);
     if (sessionScroll.current) sessionScroll.current.scrollTop = 0;
-  };
+  }
   const visibleSessions = matchingSessions.slice(0, sessionLimit);
   const hasMoreSessions =
     !sessionsLoading && matchingSessions.length > sessionLimit;
@@ -667,40 +749,107 @@ function AppSidebarContents({
             id="rail-group-sessions"
             trailing={
               !collapsed && (
-                <DropdownMenu
-                  modal={false}
-                  open={filterMenuOpen}
-                  onOpenChange={setFilterMenuOpen}
-                >
-                  <DropdownMenuTrigger asChild>
+                <div className="flex items-center gap-1">
+                  {filtered && (
                     <button
                       type="button"
-                      aria-label="Filter sessions"
-                      className="rounded p-1 hover:bg-sidebar-accent"
+                      className="rounded px-1 text-xs font-medium text-primary hover:bg-sidebar-accent"
+                      aria-label="Reset session filters"
+                      title="Reset session filters"
+                      onClick={() => changeFilters(DEFAULT_FILTERS)}
                     >
-                      <ListFilter className="size-4" />
+                      {matchingSessions.length} ×
                     </button>
-                  </DropdownMenuTrigger>
-                  {filterMenuOpen && (
-                    <DropdownMenuContent
-                      side={inMobileSheet ? 'bottom' : 'right'}
-                      align={inMobileSheet ? 'end' : 'start'}
-                    >
-                      {SESSION_FILTERS.map(({ key, label }) => (
-                        <DropdownMenuCheckboxItem
-                          key={key}
-                          checked={sessionFilters[key]}
-                          onCheckedChange={(checked) =>
-                            changeSessionFilter(key, checked)
-                          }
-                          onSelect={(event) => event.preventDefault()}
-                        >
-                          {label}
-                        </DropdownMenuCheckboxItem>
-                      ))}
-                    </DropdownMenuContent>
                   )}
-                </DropdownMenu>
+                  <button
+                    type="button"
+                    aria-label="Find in sessions"
+                    aria-expanded={searchOpen}
+                    className="rounded p-1 hover:bg-sidebar-accent"
+                    onClick={() => {
+                      if (searchOpen) changeFilters({ query: '' });
+                      setSearchOpen(!searchOpen);
+                    }}
+                  >
+                    <Search className="size-4" />
+                  </button>
+                  <DropdownMenu
+                    modal={false}
+                    open={filterMenuOpen}
+                    onOpenChange={setFilterMenuOpen}
+                  >
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label="Filter sessions"
+                        className={cn(
+                          'rounded p-1 hover:bg-sidebar-accent',
+                          filtered && 'bg-sidebar-accent text-primary',
+                        )}
+                      >
+                        <ListFilter className="size-4" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    {filterMenuOpen && (
+                      <DropdownMenuContent
+                        side={inMobileSheet ? 'bottom' : 'right'}
+                        align={inMobileSheet ? 'end' : 'start'}
+                        className="w-56 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto"
+                      >
+                        {SESSION_FILTERS.map((section) => (
+                          <Fragment key={section.label}>
+                            <DropdownMenuLabel>
+                              {section.label}
+                            </DropdownMenuLabel>
+                            {section.options.map(({ key, label }) => (
+                              <DropdownMenuCheckboxItem
+                                key={key}
+                                checked={sessionFilters[key]}
+                                onCheckedChange={(checked) =>
+                                  changeFilters({ [key]: checked })
+                                }
+                                onSelect={(e) => e.preventDefault()}
+                              >
+                                {label}
+                              </DropdownMenuCheckboxItem>
+                            ))}
+                            <DropdownMenuSeparator />
+                          </Fragment>
+                        ))}
+                        <DropdownMenuCheckboxItem
+                          checked={grouped}
+                          onCheckedChange={(grouped) =>
+                            changeFilters({ grouped, space: '' })
+                          }
+                          onSelect={(e) => e.preventDefault()}
+                        >
+                          Group by space
+                        </DropdownMenuCheckboxItem>
+                        <DropdownMenuLabel>Space</DropdownMenuLabel>
+                        <DropdownMenuCheckboxItem
+                          checked={!sessionFilters.space}
+                          onCheckedChange={() => changeFilters({ space: '' })}
+                        >
+                          All spaces
+                        </DropdownMenuCheckboxItem>
+                        {[...groups].map(([name, items]) => (
+                          <DropdownMenuCheckboxItem
+                            key={name}
+                            checked={sessionFilters.space === name}
+                            onCheckedChange={(checked) =>
+                              changeFilters({ space: checked ? name : '' })
+                            }
+                          >
+                            <span className="truncate">{name}</span>
+                            <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+                              {items.length}
+                            </span>
+                          </DropdownMenuCheckboxItem>
+                        ))}
+                      </DropdownMenuContent>
+                    )}
+                  </DropdownMenu>
+                </div>
               )
             }
           >
@@ -718,6 +867,34 @@ function AppSidebarContents({
             className="flex-1"
             aria-labelledby="rail-group-sessions"
           >
+            {!collapsed && searchOpen && (
+              <input
+                ref={searchInput}
+                type="search"
+                className="mx-1 mb-1 min-w-0 rounded-md border border-border bg-background px-2 py-1 text-xs"
+                placeholder="Title, summary, agent, PR…"
+                aria-label="Search sessions"
+                value={sessionFilters.query}
+                onChange={(e) => changeFilters({ query: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    changeFilters({ query: '' });
+                    setSearchOpen(false);
+                  }
+                }}
+              />
+            )}
+            {!collapsed && sessionFilters.space && (
+              <button
+                type="button"
+                aria-label={`Clear ${sessionFilters.space} filter`}
+                className="mx-1 mb-1 flex items-center justify-between gap-1 rounded-md bg-sidebar-accent px-2 py-1 text-xs text-primary"
+                onClick={() => changeFilters({ space: '' })}
+              >
+                <span className="truncate">{sessionFilters.space}</span>
+                <X className="size-3" />
+              </button>
+            )}
             <div className="relative min-h-16 flex-1">
               <SidebarMenu
                 ref={sessionScroll}
@@ -739,53 +916,80 @@ function AppSidebarContents({
                   ))
                 ) : (
                   <>
-                    {visibleSessions.map((session) => {
+                    {visibleSessions.map((session, index) => {
+                      const name = sessionSpace(session);
+                      const heading =
+                        grouped &&
+                        (index === 0 ||
+                          sessionSpace(visibleSessions[index - 1]!) !== name);
                       const label = session.title || 'Untitled session';
                       const detail = sessionDetail(session);
                       const pull = session.pullLinks?.[0];
                       const pullCount = session.pullLinks?.length ?? 0;
                       return (
-                        <SidebarMenuItem key={session.id}>
-                          <SidebarMenuButton
-                            isActive={winner === `mate:${session.id}`}
-                            tooltip={label}
-                            className={cn(
-                              'h-7 text-xs',
-                              pull && !collapsed && 'h-auto min-h-7 py-1',
-                            )}
-                            aria-label={`${label}, ${detail}${session.favourite ? ', favourite' : ''}${session.spaceId ? `, #${session.spaceId}` : ''}${pullCount ? `, ${pullCount} linked pull requests` : ''}`}
-                            href={`/mate/${encodeURIComponent(session.id)}`}
-                            onClick={followLink(navigateAndClose)}
-                            icon={<SessionIcon thread={session} />}
-                            badge={
-                              !pull && session.spaceId ? (
-                                <SidebarMenuBadge className="max-w-16 truncate">
-                                  #{session.spaceId}
-                                </SidebarMenuBadge>
-                              ) : null
-                            }
-                          >
-                            <span className="flex items-center gap-1">
-                              {session.favourite && (
-                                <Star
-                                  aria-hidden="true"
-                                  className="size-3 shrink-0 fill-current"
-                                />
-                              )}
-                              <span className="truncate">{label}</span>
-                            </span>
-                            {pull && (
-                              <span
-                                aria-hidden="true"
-                                className="flex items-center gap-1 truncate font-mono text-[10px] font-normal text-muted-foreground/80 [&>span]:opacity-60"
+                        <Fragment key={session.id}>
+                          {heading && (
+                            <li>
+                              <button
+                                type="button"
+                                className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+                                aria-label={`Show only ${name}`}
+                                onClick={() => changeFilters({ space: name })}
                               >
-                                <PullMark state={session.pullStates?.[pull]} />#
-                                {pull.split('/').pop()}
-                                {pullCount > 1 && ` +${pullCount - 1}`}
+                                <span className="truncate">{name}</span>
+                                <span className="tabular-nums">
+                                  {groups.get(name)?.length}
+                                </span>
+                              </button>
+                            </li>
+                          )}
+                          <SidebarMenuItem>
+                            <SidebarMenuButton
+                              isActive={winner === `mate:${session.id}`}
+                              tooltip={label}
+                              className={cn(
+                                'h-7 text-xs',
+                                pull && !collapsed && 'h-auto min-h-7 py-1',
+                              )}
+                              aria-label={`${label}, ${detail}${session.favourite ? ', favourite' : ''}${session.spaceId ? `, #${session.spaceId}` : ''}${pullCount ? `, ${pullCount} linked pull requests` : ''}`}
+                              href={`/mate/${encodeURIComponent(session.id)}`}
+                              onClick={followLink(navigateAndClose)}
+                              icon={<SessionIcon thread={session} />}
+                              badge={
+                                !grouped &&
+                                !sessionFilters.space &&
+                                !pull &&
+                                session.spaceId ? (
+                                  <SidebarMenuBadge className="max-w-16 truncate">
+                                    #{session.spaceId}
+                                  </SidebarMenuBadge>
+                                ) : null
+                              }
+                            >
+                              <span className="flex items-center gap-1">
+                                {session.favourite && (
+                                  <Star
+                                    aria-hidden="true"
+                                    className="size-3 shrink-0 fill-current"
+                                  />
+                                )}
+                                <span className="truncate">{label}</span>
                               </span>
-                            )}
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
+                              {pull && (
+                                <span
+                                  aria-hidden="true"
+                                  className="flex items-center gap-1 truncate font-mono text-[10px] font-normal text-muted-foreground/80 [&>span]:opacity-60"
+                                >
+                                  <PullMark
+                                    state={session.pullStates?.[pull]}
+                                  />
+                                  #{pull.split('/').pop()}
+                                  {pullCount > 1 && ` +${pullCount - 1}`}
+                                </span>
+                              )}
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        </Fragment>
                       );
                     })}
                   </>
@@ -931,6 +1135,7 @@ export function AppShell({
           principal={principal}
           apps={apps}
           allSessions={allSessions}
+          spaces={fetchedSessions.me?.spaces ?? defaultSpaces}
           sessionsLoading={sessionsLoading}
           canManageAgents={fetchedSessions.me?.canManageAgents === true}
           crewAdmin={fetchedSessions.me?.person.admin === true}
