@@ -73,6 +73,7 @@ import {
 } from '../ui/sidebar.tsx';
 import { ToastHost } from '../ui/toast.tsx';
 import { cn } from '../ui/utils.ts';
+import { Helm } from '../views/mate/helm.tsx';
 import { isAutomationThread } from '../views/mate/lib/admin.ts';
 import { useRailSessions } from '../views/mate/lib/sessions-store.ts';
 import { defaultSpaces } from '../views/mate/lib/spaces.ts';
@@ -721,6 +722,16 @@ function AppSidebarContents({
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               ))}
+
+              {!inMobileSheet && crewAdmin && isAdminPrincipal(principal) && (
+                <SidebarMenuItem>
+                  <Helm
+                    key={principal.id}
+                    person={principal.id}
+                    onNavigate={onNavigate}
+                  />
+                </SidebarMenuItem>
+              )}
               <SidebarMenuItem>
                 <Collapsible
                   open={expanded}

@@ -24,6 +24,8 @@ To stop a turn, use the web app's Stop control, Discord's Stop button, or Slack'
 
 Open **All sessions** in the sidebar to search the web sessions, automation, and recent Discord and Slack conversations you can access. Attached pull requests appear beside their sessions. Search by repository or PR number. Crew admins open **Agents → Automations** to see schedules and recent runs, pause a schedule, or run it on demand.
 
+[Crew Helm](../runbooks/connect-crew-helm.md) maps the desktop sidebar and session status to a virtual keypad or a Pimoroni Keybow 2040.
+
 ## Open a Rex terminal
 
 **Terminal** sits beside **Agents**. It requires the owner’s operator account with super admin and agent management access. Choose **Rex** for the default server, **Tallboy** for the Windows Rex server, or one of the NixOS fleet hosts (`MATE_REX_FLEET_HOSTS` in `clusters/offsite/apps/mate/deployment.yaml`). **Auto** tries the browser’s Tailscale connection first for `Rex` and `Tallboy` and connects through kthx (**Server**) for fleet `rex-login-server` hosts. Choose **Direct** or **Server** to use only that path. Neither path needs a foreground CLI.
