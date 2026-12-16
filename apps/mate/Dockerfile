@@ -33,6 +33,7 @@ COPY --from=pruner --chmod=755 /app/out/full/packages/mate-voice-speech/src ./pa
 COPY --from=pruner --chmod=755 /app/out/full/packages/pi-store-postgres/src ./packages/pi-store-postgres/src
 COPY --from=pruner --chmod=755 /app/out/full/packages/rex-client/src ./packages/rex-client/src
 COPY --from=pruner --chmod=755 /app/apps/mate/profile/persona.md /app/apps/mate/profile/persona.md
+COPY --from=pruner --chmod=755 /app/apps/mate/profile/repository-persona.md /app/apps/mate/profile/repository-persona.md
 COPY --from=pruner --chmod=755 /app/apps/mate/profile/memory.md /app/apps/mate/profile/memory.md
 COPY --from=pruner --chmod=755 /app/apps/mate/profile/owner-agents.md /app/apps/mate/profile/owner-agents.md
 COPY --from=pruner --chmod=755 /app/apps/mate/profile/skills /app/apps/mate/profile/skills
@@ -48,6 +49,7 @@ RUN test -f /app/apps/mate/src/main.ts \
   && test -f /app/apps/mate/node_modules/@repo/pi-store-postgres/src/index.ts \
   && test -f /app/AGENTS.md \
   && test -s /app/apps/mate/profile/persona.md \
+  && test -s /app/apps/mate/profile/repository-persona.md \
   && test -s /app/apps/mate/profile/memory.md \
   && test -s /app/apps/mate/profile/owner-agents.md \
   && ls /app/apps/mate/profile/skills/*/SKILL.md >/dev/null \

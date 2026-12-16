@@ -426,6 +426,7 @@ export class Crew {
           ...(brainConfig.elevenLabsMcp && db.sql ? ['elevenlabs_'] : []),
         ],
         sandboxPools: poolNames,
+        defaultPersonas: promptSource.defaultPersonas,
       },
     );
     const profiles = new Map<string, BrainProfile>();

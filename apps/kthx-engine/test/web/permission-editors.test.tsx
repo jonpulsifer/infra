@@ -444,17 +444,24 @@ test('create an agent from a prompt starter and schedule it without reselecting 
       if (path.endsWith('/agents/reviewer')) {
         const definition = JSON.parse(String(init?.body));
         writes.push(definition);
-        agents.push({
-          id: 'reviewer',
-          definition,
-          tools: [],
-          builtIn: false,
-          mode: 'interactive',
-        });
+        const existing = agents.find((agent) => agent.id === 'reviewer');
+        if (existing) existing.definition = definition;
+        else
+          agents.push({
+            id: 'reviewer',
+            definition,
+            tools: [],
+            builtIn: false,
+            mode: 'interactive',
+          });
       }
       if (path.includes('/admin/agents'))
         return Response.json({
           agents,
+          defaultPersonas: {
+            deployment: 'Deployment persona.',
+            repositories: 'Repository persona.',
+          },
           customTools: [],
           skills: [],
           repositories: [],
@@ -479,15 +486,36 @@ test('create an agent from a prompt starter and schedule it without reselecting 
         )!,
       ).onChange({ target: { value: 'reviewer' } }),
     );
+    const persona = () =>
+      props(
+        nodes(host).find(
+          (n) =>
+            n.tagName === 'TEXTAREA' &&
+            n.parentNode?.textContent?.includes('Persona'),
+        )!,
+      );
+    expect(persona().value).toBe('Repository persona.');
+    await act(async () =>
+      persona().onChange({ target: { value: 'Careful reviewer.' } }),
+    );
     await click('Reviewer');
     await submit();
     expect(writes[0]).toMatchObject({
+      persona: 'Careful reviewer.',
       prompt: expect.stringContaining('Review changes'),
       repositories: [],
       tools: null,
       skills: null,
     });
     expect(host.textContent).toContain('Agent saved.');
+    await click('Reset to default');
+    expect(persona().value).toBe('Repository persona.');
+    await submit();
+    expect(writes[1]).not.toHaveProperty('persona');
+    expect(writes[1]).toHaveProperty(
+      'prompt',
+      expect.stringContaining('Review changes'),
+    );
     await click('Schedule');
     expect(host.textContent).toContain('New Automation');
     await click('Daily brief');
@@ -497,7 +525,7 @@ test('create an agent from a prompt starter and schedule it without reselecting 
       ).onChange({ target: { value: 'Brief' } }),
     );
     await submit();
-    expect(writes[1]).toMatchObject({
+    expect(writes[2]).toMatchObject({
       profile: 'reviewer',
       title: 'Brief',
       prompt: expect.stringContaining('24 hours'),
@@ -505,7 +533,7 @@ test('create an agent from a prompt starter and schedule it without reselecting 
     await act(async () => render('/mate/automations/new?agent=unavailable'));
     expect(host.textContent).toContain('Choose an agent…');
     await submit();
-    expect(writes).toHaveLength(2);
+    expect(writes).toHaveLength(3);
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = original;

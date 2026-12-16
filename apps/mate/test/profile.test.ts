@@ -11,12 +11,13 @@ import { createModelSetup } from '../src/model.ts';
 import {
   AGENTS_FILE,
   brainProfiles,
-  FALLBACK_PERSONA,
+  loadPromptSource,
   loadSystemPrompts,
   MEMORY_FILE,
   MEMORY_HEADING,
   OWNER_AGENTS_FILE,
   PERSONA_FILE,
+  REPOSITORY_PERSONA_FILE,
   SKILL_DIRS,
 } from '../src/profile.ts';
 import {
@@ -48,6 +49,7 @@ const OPTIONS = {
 };
 const PROFILE_INPUTS = [
   PERSONA_FILE,
+  REPOSITORY_PERSONA_FILE,
   OWNER_AGENTS_FILE,
   AGENTS_FILE,
   MEMORY_FILE,
@@ -64,6 +66,7 @@ async function repoText(file: string): Promise<string> {
 function writeProfileFiles(root: string, without?: string): void {
   const files: Record<string, string> = {
     [PERSONA_FILE]: 'You are Testbutt.\n',
+    [REPOSITORY_PERSONA_FILE]: 'You are the repository test agent.\n',
     [OWNER_AGENTS_FILE]:
       '# Owner\n\nPriority.\n\n## Protect\n\n- Guard.\n\n## Communicate\n\n- Talk.\n',
     [AGENTS_FILE]: 'Rules.\n',
@@ -107,11 +110,39 @@ async function load(
   return { prompts: all.operator as SystemPrompts, all, log };
 }
 
-test('the sharper persona is confined to Discord prompts', async () => {
-  const { prompts } = await load(REPO);
-  expect(prompts.discord).toContain('sharp-witted, slightly gruff');
-  expect(prompts.slack).not.toContain('sharp-witted, slightly gruff');
-  expect(prompts.web).not.toContain('sharp-witted, slightly gruff');
+test('a saved persona replaces just the default on every text surface', async () => {
+  const source = await loadPromptSource({
+    root: REPO,
+    ...OPTIONS,
+    log: new RecordingLog(),
+  });
+  const operator = PROFILES.get('operator')!;
+  const prompt = 'Review before making changes.';
+  for (const workspace of [
+    undefined,
+    { key: 'test', repositories: [], setup: '', skills: [] },
+  ]) {
+    const profile = { ...operator, workspace, prompt };
+    const inherited =
+      source.defaultPersonas[workspace ? 'repositories' : 'deployment'];
+    expect(inherited).not.toBe('');
+    for (const [, text] of each(source.forProfile(profile))) {
+      expect(text).toStartWith(inherited);
+    }
+    for (const [, text] of each(
+      source.forProfile({ ...profile, persona: 'You are a careful editor.' }),
+    )) {
+      expect(text).toStartWith('You are a careful editor.');
+      expect(text).not.toContain(inherited);
+      expect(text).not.toContain('For simple chat');
+      expect(text).not.toContain('sharp-witted, slightly gruff');
+      expect(text).toContain(`# Agent instructions\n\n${prompt}`);
+      expect(text.includes(REPO_HEADING)).toBe(!workspace);
+    }
+    expect(source.forProfile({ ...profile, persona: '  ' }).web).toBe(
+      source.forProfile(profile).web,
+    );
+  }
 });
 
 function locations(prompt: string): string[] {
@@ -245,13 +276,12 @@ describe('loadSystemPrompts', () => {
     }
   });
 
-  test('a missing root gives the fallback persona, the preamble and the overrides, and logs it', async () => {
+  test('a missing root keeps the preamble and overrides and logs missing files', async () => {
     const root = join(tmpdir(), `mate-profile-missing-${Date.now()}`);
     const { all, log } = await load(root);
     for (const prompts of Object.values(all)) {
       for (const [, prompt] of each(prompts)) {
-        expect(prompt.startsWith('You are Crew')).toBe(true);
-        expect(prompt.startsWith(`${FALLBACK_PERSONA}\n\n`)).toBe(true);
+        expect(prompt.startsWith('You are Crew')).toBe(false);
         expect(prompt).not.toContain('# Owner');
         expect(prompt).toContain(OVERRIDES_HEADING);
         expect(prompt).not.toContain('# Repository instructions');
@@ -264,12 +294,12 @@ describe('loadSystemPrompts', () => {
     );
   });
 
-  test('a missing persona gives the fallback, and logs it', async () => {
+  test('a missing persona drops its section and logs it', async () => {
     const root = rootWithout(PERSONA_FILE);
     const { all, log } = await load(root);
     for (const prompts of Object.values(all)) {
       for (const [, prompt] of each(prompts)) {
-        expect(prompt.startsWith(`${FALLBACK_PERSONA}\n\n`)).toBe(true);
+        expect(prompt.startsWith('You are Crew')).toBe(false);
         expect(prompt).toContain(OWNER_HEADING);
         expect(prompt).toContain(`${REPO_HEADING}\n\nRules.`);
       }

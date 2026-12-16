@@ -322,6 +322,10 @@ function AgentEditor({
       : '');
   const deploymentWorkspace =
     agent?.workspace === 'deployment' || agent?.builtIn === true;
+  const defaultPersona =
+    catalogue.defaultPersonas?.[
+      deploymentWorkspace ? 'deployment' : 'repositories'
+    ] ?? '';
   const skills = draft.skills ?? (deploymentWorkspace ? catalogue.skills : []);
   const assigned = workspaceGrants(draft);
   function change(patch: Partial<AgentDefinition>) {
@@ -357,6 +361,10 @@ function AgentEditor({
       }
       const next = await api.saveAgent(id, {
         ...draft,
+        persona:
+          draft.persona?.trim() === defaultPersona
+            ? undefined
+            : draft.persona?.trim() || undefined,
         specialists: draft.specialists ? specialists : undefined,
       });
       setDraft(
@@ -551,6 +559,35 @@ function AgentEditor({
                         }
                       />
                     </label>
+                    <div className="grid gap-1.5">
+                      <label className="grid gap-1.5 text-sm font-medium">
+                        Persona
+                        <textarea
+                          className={inputClass}
+                          rows={5}
+                          maxLength={16_000}
+                          value={draft.persona ?? defaultPersona}
+                          onChange={(event) =>
+                            change({ persona: event.target.value })
+                          }
+                        />
+                      </label>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs text-muted-foreground">
+                          Sets the agent’s identity and style. Leave blank to
+                          use the default.
+                        </p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={draft.persona === undefined}
+                          onClick={() => change({ persona: undefined })}
+                        >
+                          Reset to default
+                        </Button>
+                      </div>
+                    </div>
                     <PromptField
                       kind="agent"
                       value={draft.prompt}

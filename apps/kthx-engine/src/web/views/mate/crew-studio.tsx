@@ -119,7 +119,7 @@ export function PromptField({
   return (
     <div className="grid min-w-0 gap-1.5">
       <label htmlFor={id} className="text-sm font-medium">
-        Prompt
+        {task ? 'Prompt' : 'Additional instructions'}
       </label>
       <textarea
         id={id}

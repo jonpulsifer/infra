@@ -724,7 +724,11 @@ describe('web admin API', () => {
     ).toBe(400);
     const saved = await call(path, {
       method: 'PUT',
-      body: { ...definition, displayName: 'Lab operator' },
+      body: {
+        ...definition,
+        displayName: 'Lab operator',
+        persona: '  You are a field engineer.  ',
+      },
     });
     expect(saved.status).toBe(200);
     expect(await saved.json()).toMatchObject({
@@ -740,9 +744,23 @@ describe('web admin API', () => {
     const reloaded = await settings.load(true);
     expect(reloaded.agentRoster?.entries.operator).toMatchObject({
       capabilities: { grants: { kube: 'admin' } },
-      definition: { displayName: 'Default', prompt: 'Keep this prompt' },
+      definition: {
+        displayName: 'Default',
+        persona: 'You are a field engineer.',
+        prompt: 'Keep this prompt',
+      },
     });
     expect(reloaded.agentRoster?.entries.investigator).toBeUndefined();
+    expect((await call(path, { method: 'PUT', body: definition })).status).toBe(
+      200,
+    );
+    const reset = await settings.load(true);
+    expect(
+      reset.agentRoster?.entries.operator?.definition.persona,
+    ).toBeUndefined();
+    expect(reset.agentRoster?.entries.operator?.definition.prompt).toBe(
+      'Keep this prompt',
+    );
   });
 
   test('migrates the stored preset roster without overwriting legacy data or later edits', async () => {

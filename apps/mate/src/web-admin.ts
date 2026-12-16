@@ -771,6 +771,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                         existing.definition.disabledSubagentRoles,
                       specialists: existing.definition.specialists,
                       subagentDefaults: existing.definition.subagentDefaults,
+                      persona: existing.definition.persona,
                       prompt: existing.definition.prompt,
                     }
                   : {}),
