@@ -13,7 +13,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from '../../ui/dropdown-menu.tsx';
-import { type ModelGroup, modelName } from './lib/models.ts';
+import { type ModelGroup, modelDisplayName, modelName } from './lib/models.ts';
 
 export function ModelPicker({
   value,
@@ -38,7 +38,7 @@ export function ModelPicker({
 }) {
   const picked = useRef(false);
   const listed = groups.some(({ models }) => models.includes(value));
-  const name = modelName(value);
+  const name = modelDisplayName(value);
   const inComposer = threadModel !== undefined;
   const activeLabel = activeModel
     ? `Running on ${modelName(activeModel)}`
@@ -53,23 +53,10 @@ export function ModelPicker({
       <ModelSelectorTrigger
         aria-label={inComposer ? 'Model for the next reply' : 'Model'}
         title={activeLabel ?? (value || undefined)}
-        variant={inComposer ? 'ghost' : 'outline'}
-        className={
-          inComposer
-            ? 'max-sm:size-11 max-sm:gap-0 max-sm:p-0 max-sm:[&>svg:last-child]:hidden'
-            : undefined
-        }
+        className="w-28"
       >
         <Cpu aria-hidden="true" className="size-3.5 text-muted-foreground" />
-        <span
-          className={
-            inComposer
-              ? 'max-sm:sr-only sm:max-w-36 sm:truncate'
-              : 'max-w-36 truncate'
-          }
-        >
-          {name || 'Model'}
-        </span>
+        <span className="truncate">{name || 'Model'}</span>
       </ModelSelectorTrigger>
       <ModelSelectorContent
         onCloseAutoFocus={(event) => {
@@ -109,7 +96,12 @@ export function ModelPicker({
                   title={model}
                   onSelect={() => choose(model)}
                 >
-                  {modelName(model)}
+                  <span className="grid min-w-0">
+                    {modelDisplayName(model)}
+                    <code className="text-[10px] text-muted-foreground [overflow-wrap:anywhere]">
+                      {model}
+                    </code>
+                  </span>
                 </ModelSelectorItem>
               ))}
             </DropdownMenuSubContent>

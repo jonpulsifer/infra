@@ -13,6 +13,13 @@ export function modelName(spec: string): string {
   return spec.slice(spec.indexOf('/') + 1);
 }
 
+export function modelDisplayName(spec: string): string {
+  const id = modelName(spec);
+  const alias = /^gpt-\d+(?:\.\d+)*-(astra|sol|luna|terra)$/.exec(id)?.[1];
+  if (alias) return alias.charAt(0).toUpperCase() + alias.slice(1);
+  return /^deepseek(?:-|$)/i.test(id) ? 'DeepSeek' : id;
+}
+
 export function groupModels(models: readonly string[]): ModelGroup[] {
   const byProvider = new Map<string, string[]>();
   for (const spec of new Set(models)) {

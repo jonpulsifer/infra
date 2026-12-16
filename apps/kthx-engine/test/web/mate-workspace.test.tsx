@@ -484,10 +484,11 @@ describe('MateScreen mounted interactions', () => {
       'Thinking effort for the next reply',
     );
     expect(effortBtn?.getAttribute('aria-description')).toBe('Default');
-    expect(effortBtn?.getAttribute('class')).toContain('size-8');
-    expect(findByAria(controlGroup, 'Ask Crew')).not.toBeNull();
-    expect(findByAria(controlGroup, 'Post human note')).not.toBeNull();
-    expect(controlGroup.parentNode?.parentNode?.getAttribute('data-slot')).toBe(
+    expect(effortBtn?.textContent).toContain('Default');
+    const toolbar = controlGroup.parentNode as typeof host;
+    expect(findByAria(toolbar, 'Ask Crew')).not.toBeNull();
+    expect(findByAria(toolbar, 'Post human note')).not.toBeNull();
+    expect(toolbar.parentNode?.parentNode?.getAttribute('data-slot')).toBe(
       'prompt-input-footer',
     );
 
