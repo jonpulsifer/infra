@@ -10,21 +10,8 @@ import { useState } from 'react';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
+import { formatBytes } from './lib/format-bytes.ts';
 import type { SandboxState, Thread, ThreadSnapshot } from './lib/types.ts';
-
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ['KiB', 'MiB', 'GiB', 'TiB'];
-  let value = bytes;
-  let unit = 'B';
-  for (const next of units) {
-    if (value < 1024) break;
-    value /= 1024;
-    unit = next;
-  }
-  return `${value >= 10 || unit === 'KiB' ? value.toFixed(0) : value.toFixed(1)} ${unit}`;
-}
 
 export function sandboxStateMeta(state: SandboxState): {
   label: string;

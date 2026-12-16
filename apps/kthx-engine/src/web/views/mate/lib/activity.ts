@@ -1,3 +1,4 @@
+import { formatBytes } from './format-bytes.ts';
 import type { ToolCall } from './types.ts';
 
 function action(tool: ToolCall): string {
@@ -346,10 +347,14 @@ export function idleCheckpoint(text: string) {
         : null);
   if (!label) return null;
   return {
-    label,
+    label: label === 'Sandbox snapshotted to S3' ? 'Sandbox archived' : label,
     released: label === 'Sandbox released',
     minutes: match?.[3] ?? null,
-    details,
+    details: details.map((detail) =>
+      detail.replace(/^Snapshot .+ \u00B7 ([\d,]+) bytes$/, (_, bytes) =>
+        formatBytes(Number(bytes.replaceAll(',', ''))),
+      ),
+    ),
   };
 }
 

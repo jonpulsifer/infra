@@ -238,11 +238,10 @@ const lifecycleCopy: Record<string, string> = {
   'Sandbox suspended': 'The worker paused with its workspace on disk.',
   'Sandbox resumed': 'The worker resumed with the same workspace on disk.',
   'Sandbox released': 'The worker was removed.',
-  'Sandbox archived':
-    'The workspace was saved to S3 and the worker was released.',
-  'Snapshot created': 'A copy of the workspace was saved to S3.',
+  'Sandbox archived': 'The workspace was stored and the worker was released.',
+  'Snapshot created': 'A copy of the workspace was stored.',
   'Snapshot selected': 'The next worker will restore this snapshot.',
-  'Snapshot restored': 'The worker loaded the saved workspace files from S3.',
+  'Snapshot restored': 'The worker loaded the stored workspace files.',
   'Snapshot deleted': 'This snapshot was removed from the restore list.',
   'Snapshot expired': 'The snapshot reached the end of its retention period.',
   'Session paused': 'Reply to continue with the same chat history.',
@@ -264,9 +263,7 @@ export function IdleCheckpoint({
       ? Trash2
       : label === 'Sandbox resumed' || label === 'Snapshot restored'
         ? Play
-        : label.startsWith('Snapshot') ||
-            label === 'Sandbox archived' ||
-            label === 'Sandbox snapshotted to S3'
+        : label.startsWith('Snapshot') || label === 'Sandbox archived'
           ? Archive
           : MoonStar;
   const instant = new Date(at);
@@ -303,23 +300,12 @@ export function IdleCheckpoint({
               })}
             </time>
           )}
-          <p>
-            {
-              lifecycleCopy[
-                label === 'Sandbox snapshotted to S3'
-                  ? 'Sandbox archived'
-                  : label
-              ]
-            }
-          </p>
-          {details.map((detail) => (
-            <p
-              className="border-t pt-2 font-mono text-muted-foreground [overflow-wrap:anywhere]"
-              key={detail}
-            >
-              {detail}
+          <p>{lifecycleCopy[label]}</p>
+          {details.length > 0 && (
+            <p className="border-t pt-2 font-mono text-muted-foreground">
+              {details.join(' · ')}
             </p>
-          ))}
+          )}
         </div>
       </TurnPopover>
     </Checkpoint>
