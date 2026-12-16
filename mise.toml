@@ -394,3 +394,19 @@ run = "pwsh -NoProfile -File apps/lookout/windows/Invoke-Lint.ps1"
 [tasks.check]
 description = "Run format check and lint"
 depends = ["format:check", "lint", "lint:ps"]
+
+[tasks."pr:inspect"]
+description = "Read-only pr report: NUMBER [--json]"
+run = "bun scripts/diagnose.js pr"
+
+[tasks."k8s:diagnose"]
+description = "Read-only k8s report: SITE NS KIND/NAME [--json]"
+run = "bun scripts/diagnose.js k8s"
+
+[tasks."flux:diagnose"]
+description = "Read-only flux report: SITE NS KUSTOMIZATION [--json]"
+run = "bun scripts/diagnose.js flux"
+
+[tasks."deploy:verify"]
+description = "Read-only deploy report: SITE NS DEPLOYMENT [--json]"
+run = "bun scripts/diagnose.js deploy"

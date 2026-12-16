@@ -309,6 +309,49 @@ describe('the tools', () => {
     expect(() => run(RECALL_THREAD_TOOL, { page: 0, key: 'k' })).toThrow();
   });
 
+  test('usage reports count visible calls without arguments or output', async () => {
+    const src = fake();
+    const report = await run(
+      RECALL_THREADS_TOOL,
+      { since: '2026-10-12T06:00:00Z', report: 'tool_usage' },
+      src,
+    );
+    const text = JSON.stringify(report.output);
+    expect(text).toContain('kubectl');
+    expect(text).not.toContain('get ks');
+    expect(text).not.toContain('flux-system');
+    expect(src.asked.at(-1)).toBe('slack:C1:p-9');
+  });
+  test('counts retries and duplicate reads only within one thread', async () => {
+    const src = fake();
+    const call = assistant([
+      {
+        type: 'toolCall',
+        name: 'read',
+        arguments: { path: 'private' },
+        id: 'r',
+      },
+    ]);
+    src.messages = async () => [
+      call,
+      result('read', 'failure', true, 'r'),
+      call,
+    ];
+    const report = await run(
+      RECALL_THREADS_TOOL,
+      { since: '2026-10-12T06:00:00Z', report: 'tool_usage' },
+      src,
+    );
+    const block = report.output?.[0];
+    if (block?.type !== 'text') throw new Error('missing report');
+    expect(JSON.parse(block.text).sessions[0]).toMatchObject({
+      calls: 2,
+      retries: 1,
+      duplicateReads: 1,
+      errors: 1,
+    });
+    expect(block.text).not.toContain('private');
+  });
   test('recall_threads bounds the window to now and lists each thread on a line', async () => {
     const src = fake();
     const said = await run(
