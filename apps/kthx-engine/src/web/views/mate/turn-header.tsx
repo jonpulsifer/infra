@@ -235,21 +235,16 @@ export function WakeCheckpoint({ text, at }: { text: string; at: string }) {
 }
 
 const lifecycleCopy: Record<string, string> = {
-  'Sandbox suspended':
-    'The worker paused with its workspace on disk. Suspension itself doesn’t create an S3 snapshot.',
+  'Sandbox suspended': 'The worker paused with its workspace on disk.',
   'Sandbox resumed': 'The worker resumed with the same workspace on disk.',
-  'Sandbox released':
-    'The worker was removed. Running processes ended. Only saved snapshots or pushed changes can be recovered.',
+  'Sandbox released': 'The worker was removed.',
   'Sandbox archived':
-    'The workspace was saved to S3 and the worker was released. A new worker can restore the files, not running processes.',
-  'Snapshot created':
-    'A copy of the workspace was saved to S3 without replacing the current workspace.',
-  'Snapshot selected':
-    'This snapshot was selected for the next worker. Files are restored when the worker starts.',
+    'The workspace was saved to S3 and the worker was released.',
+  'Snapshot created': 'A copy of the workspace was saved to S3.',
+  'Snapshot selected': 'The next worker will restore this snapshot.',
   'Snapshot restored': 'The worker loaded the saved workspace files from S3.',
   'Snapshot deleted': 'This snapshot was removed from the restore list.',
-  'Snapshot expired':
-    'The retention period ended. This snapshot is no longer available for restore.',
+  'Snapshot expired': 'The snapshot reached the end of its retention period.',
   'Session paused': 'Reply to continue with the same chat history.',
 };
 
