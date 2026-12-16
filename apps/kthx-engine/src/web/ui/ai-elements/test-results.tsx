@@ -27,6 +27,7 @@ export interface TestSummary {
   readonly failed: number;
   readonly running?: number;
   readonly skipped?: number;
+  readonly unconfirmed?: number;
   readonly total: number;
   readonly duration?: string;
 }
@@ -98,6 +99,9 @@ export function TestResultsSummary({
       ) : null}
       {(summary.skipped ?? 0) > 0 ? (
         <Badge tone="idle">{summary.skipped} waiting</Badge>
+      ) : null}
+      {(summary.unconfirmed ?? 0) > 0 ? (
+        <Badge tone="idle">{summary.unconfirmed} unconfirmed</Badge>
       ) : null}
       {summary.duration ? (
         <span className="ml-1 font-mono text-muted-foreground">

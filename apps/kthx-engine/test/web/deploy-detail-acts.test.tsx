@@ -288,3 +288,27 @@ test('resource inspection distinguishes an empty report from a healthy service',
     unmount();
   }
 });
+
+test('a settled rollout distinguishes missing evidence from checks still waiting', async () => {
+  answers.getDeployDetail = {
+    deploy: {
+      ...withFailure,
+      resources: [
+        { name: 'web', status: 'done' },
+        { name: 'worker', status: 'unconfirmed' },
+      ],
+    },
+  };
+  const { container, unmount } = await mount(
+    <DeployScreen deployId="92" onNavigate={() => undefined} />,
+  );
+  try {
+    await press(container, 'Resources');
+    expect(container.textContent).toContain('1 passed');
+    expect(container.textContent).toContain('1 unconfirmed');
+    expect(container.textContent).toContain('No final status');
+    expect(container.textContent).not.toContain('waiting');
+  } finally {
+    unmount();
+  }
+});

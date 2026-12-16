@@ -8,7 +8,6 @@ import { buildViewOf, sourceViewOf } from '../builds/view.ts';
 import { principalLabels } from '../principals.ts';
 import { type Command, type CommandContext, failed, ok } from '../types.ts';
 import {
-  type ChecklistItem,
   type DeployPhase,
   type DeployView,
   type Diagnosis,
@@ -17,6 +16,7 @@ import {
   type LogLine,
 } from '../views.ts';
 import { revisionsOf } from './revisions.ts';
+import { rolloutEvidence } from './rollout.ts';
 
 export const getDeployDetailInput = z.object({
   id: z.union([z.number(), z.string()]),
@@ -154,32 +154,9 @@ export const getDeployDetail: Command<
     !lastLive.drifted &&
     !lastLive.orphaned &&
     deploy.phase !== 'LIVE';
-  const timeline = deployLogEvents.flatMap((event) =>
-    event.eventType === 'status' && event.phase
-      ? [
-          {
-            id: event.id,
-            phase: event.phase,
-            at: event.createdAt.toISOString(),
-          },
-        ]
-      : [],
-  );
-  const resources: ChecklistItem[] = deployLogEvents.flatMap((e) =>
-    e.resource
-      ? [
-          {
-            name: e.resource,
-            status:
-              e.reason || e.phase === 'FAILED'
-                ? 'failed'
-                : e.phase === 'LIVE' || e.phase === 'done'
-                  ? 'done'
-                  : 'waiting',
-            detail: e.line ?? undefined,
-          },
-        ]
-      : [],
+  const { timeline, resources } = rolloutEvidence(
+    deployLogEvents,
+    deploy.phase,
   );
   const deployLogs: LogLine[] = deployLogEvents
     .filter((event) => event.eventType === 'log' && event.line)
