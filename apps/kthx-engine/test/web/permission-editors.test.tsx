@@ -516,7 +516,9 @@ test('create an agent from a prompt starter and schedule it without reselecting 
     const close = nodes(dom.document.body).find(
       (n) => n.getAttribute('aria-label') === 'Close',
     )!;
-    await act(async () => props(close).onClick({ defaultPrevented: false }));
+    await act(async () =>
+      Reflect.apply(props(close).onClick, null, [{ defaultPrevented: false }]),
+    );
     await submit();
     expect(writes[0]).toMatchObject({
       persona: 'Careful reviewer.',
