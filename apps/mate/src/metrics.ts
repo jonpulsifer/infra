@@ -20,6 +20,7 @@ import type { Log } from './log.ts';
 import { LANES, type Lane, type Mode } from './profiles.ts';
 import type { Failure, Route, RouteReason } from './route.ts';
 import type { StopReason } from './sandbox.ts';
+import { categories, type ToolSample, tasks } from './tool-usage.ts';
 import type {
   TurnMeterInstruments,
   TurnRecord,
@@ -72,7 +73,7 @@ export interface Instruments
   turnStarted(profile: string, mode: Mode): void;
   turnEnded(reason: TurnEnd, sample: TurnSample): void;
   turnResumed(result: TurnResumeResult): void;
-  toolEnded(tool: string, isError: boolean): void;
+  toolEnded(tool: string, isError: boolean, sample: ToolSample): void;
   providerError(kind: ProviderErrorKind): void;
   storeFailed(op: StoreOp): void;
   inboundDropped(channel: ChannelName, reason: InboundDropReason): void;
@@ -202,6 +203,17 @@ export function getInstruments(): Instruments {
   const drops = meter.createCounter('mate_hands_drops_total');
   const turnSandboxes = meter.createCounter('mate_turn_sandboxes_total');
   const toolCalls = meter.createCounter('mate_tool_calls_total');
+  const usage = meter.createCounter('mate_tool_activity_total');
+  const chars = meter.createCounter('mate_tool_text_characters_total');
+  const opportunities = meter.createCounter('mate_tool_candidates_total');
+  const covered = meter.createCounter('mate_tool_observed_turns_total');
+  covered.add(0);
+  for (const category of categories) {
+    for (const result of ['ok', 'error']) usage.add(0, { category, result });
+    chars.add(0, { category });
+  }
+  for (const workflow of [...tasks, 'PR follow-up'])
+    opportunities.add(0, { workflow });
   const providerErrors = meter.createCounter('mate_provider_errors_total');
   const storeFailures = meter.createCounter('mate_store_failures_total');
   const inboundDrops = meter.createCounter('mate_inbound_dropped_total');
@@ -313,6 +325,7 @@ export function getInstruments(): Instruments {
     mcpCall: (server, result) => mcpCalls.add(1, { server, result }),
     turnStarted: (profile, mode) => turns.add(1, { profile, mode }),
     turnEnded: (reason, sample) => {
+      covered.add(1);
       ended.add(1, { reason });
       if (typeof sample.firstTokenMs === 'number') {
         firstToken.record(sample.firstTokenMs, { reason });
@@ -320,11 +333,19 @@ export function getInstruments(): Instruments {
       if (typeof sample.costUsd === 'number') cost.record(sample.costUsd);
     },
     turnResumed: (result) => resumes.add(1, { result }),
-    toolEnded: (tool, isError) =>
+    toolEnded: (tool, isError, sample) => {
+      usage.add(1, {
+        category: sample.category,
+        result: isError ? 'error' : 'ok',
+      });
+      chars.add(sample.textChars, { category: sample.category });
+      if (sample.candidate)
+        opportunities.add(1, { workflow: sample.candidate });
       toolCalls.add(1, {
         tool: toolLabel(tool),
         result: isError ? 'error' : 'ok',
-      }),
+      });
+    },
     providerError: (kind) => providerErrors.add(1, { kind }),
     storeFailed: (op) => storeFailures.add(1, { op }),
     inboundDropped: (channel, reason) =>
@@ -423,7 +444,7 @@ export function lazyInstruments(): Instruments {
     turnStarted: (profile, mode) => getInstruments().turnStarted(profile, mode),
     turnEnded: (reason, sample) => getInstruments().turnEnded(reason, sample),
     turnResumed: (result) => getInstruments().turnResumed(result),
-    toolEnded: (tool, isError) => getInstruments().toolEnded(tool, isError),
+    toolEnded: (...args) => getInstruments().toolEnded(...args),
     providerError: (kind) => getInstruments().providerError(kind),
     storeFailed: (op) => getInstruments().storeFailed(op),
     inboundDropped: (channel, reason) =>

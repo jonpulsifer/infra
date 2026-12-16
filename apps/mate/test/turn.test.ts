@@ -241,6 +241,32 @@ describe('a tool call has a title a human can read', () => {
 });
 
 describe('the translator', () => {
+  test('reports bounded categories and model text counts in start order, not completion order', () => {
+    const samples: unknown[] = [];
+    const translator = new TurnTranslator({ update: () => {} }, clock, {
+      toolEnded: (_tool, error, sample) => samples.push({ error, ...sample }),
+    });
+    translator.seed('a', 'bash', {
+      command: 'cd private && mise run repo:context private',
+    });
+    translator.event(toolStart('a', 'bash', undefined));
+    translator.event(toolStart('b', 'bash', { command: 'rg private' }));
+    translator.event(toolStart('c', 'bash', { command: 'cat private' }));
+    translator.event(toolEnd('c', 'bash', true, 'private'));
+    translator.event(toolEnd('b', 'bash', false, 'abc'));
+    translator.event(toolEnd('a', 'bash', false, 'abcd'));
+    expect(samples).toEqual([
+      {
+        error: true,
+        category: 'bash cat',
+        candidate: 'repo:context',
+        textChars: 7,
+      },
+      { error: false, category: 'bash rg', textChars: 3 },
+      { error: false, category: 'repo:context', textChars: 4 },
+    ]);
+    expect(JSON.stringify(samples)).not.toContain('private');
+  });
   test('labels model changes and counts usage under the actual model', () => {
     const shown: string[] = [];
     const samples: unknown[][] = [];

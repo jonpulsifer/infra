@@ -1,5 +1,6 @@
 import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
 import { type EntryRecord, ToolResultEntry } from '@earendil-works/pi-durable';
+import { candidate, category } from './tool-usage.ts';
 
 type MessageChange =
   | {
@@ -267,9 +268,11 @@ export class TurnTranslator {
   sizes?: NonNullable<ToolCall['context']>['sizes'];
   private readonly tools = new Map<string, ToolCall>();
   private readonly seeded = new Map<string, string>();
+  private readonly categories = new Map<string, string>();
+  private previousCategory = '';
   private readonly attempts = new Map<
     string,
-    { start: number; check?: string; earlier?: string[] }
+    { start: number; candidate?: string; check?: string; earlier?: string[] }
   >();
   private readonly failedChecks = new Map<string, string[]>();
   private readonly card: SandboxCard;
@@ -347,6 +350,7 @@ export class TurnTranslator {
   seed(id: string, name: string, args: unknown): void {
     const title = toolTitle(name, args);
     this.seeded.set(id, title);
+    this.categories.set(id, category(name, args));
     const running = this.tools.get(id);
     if (running && running.title === toolTitle(name, undefined)) {
       this.tool({ ...running, title });
@@ -414,11 +418,19 @@ export class TurnTranslator {
         return;
       case 'tool_execution_start': {
         const check = verification(event.toolName, event.args);
+        const label =
+          event.args === undefined
+            ? (this.categories.get(event.toolCallId) ??
+              category(event.toolName, undefined))
+            : category(event.toolName, event.args);
+        this.categories.set(event.toolCallId, label);
         this.attempts.set(event.toolCallId, {
           start: this.clock.now(),
+          candidate: candidate(this.previousCategory, label),
           check,
           earlier: check ? this.failedChecks.get(check) : undefined,
         });
+        this.previousCategory = label;
         this.retrying = null;
         this.routing = null;
         this.tool({
@@ -453,7 +465,17 @@ export class TurnTranslator {
             : isError
               ? toolFailure(content, event.entry)
               : {};
-        this.metrics.toolEnded(event.toolName, isError !== false);
+        this.metrics.toolEnded(event.toolName, isError !== false, {
+          category:
+            this.categories.get(event.toolCallId) ??
+            category(event.toolName, undefined),
+          candidate: this.attempts.get(event.toolCallId)?.candidate,
+          textChars: content.reduce(
+            (sum, part) => sum + (part.type === 'text' ? part.text.length : 0),
+            0,
+          ),
+        });
+        this.categories.delete(event.toolCallId);
         this.tool({
           id: event.toolCallId,
           title:
