@@ -142,7 +142,7 @@ export interface ThreadStore {
   setTopic(key: string, topic: ThreadTopic): Promise<void>;
   patch(key: string, patch: ThreadRowPatch): Promise<void>;
   touchChat(key: string): Promise<boolean>;
-  archiveIdleWeb(before: number): Promise<void>;
+  archiveIdleWeb(before: number, key?: string): Promise<void>;
   list(filter: ThreadListFilter): Promise<ThreadRow[]>;
   closedBefore(
     before: number,

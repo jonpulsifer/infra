@@ -551,7 +551,11 @@ export class WebApi {
         const rows = await this.accessibleWeb(who);
         const keys = rows
           .filter(({ row }) => !row.archived)
-          .sort((a, b) => b.row.updatedAt - a.row.updatedAt)
+          .sort(
+            (a, b) =>
+              (b.row.chatAt ?? b.row.createdAt) -
+              (a.row.chatAt ?? a.row.createdAt),
+          )
           .map(({ row }) => ({
             id: row.ref.thread,
             title: row.topic?.title || `Session ${row.ref.thread.slice(0, 8)}`,
@@ -1801,7 +1805,11 @@ export class WebApi {
       ...(activeSnapshotId ? { activeSnapshotId } : {}),
       state: viewState(this.deps.threads.stateOf(row.key), row),
       turns: row.turns,
-      updatedAt: new Date(row.updatedAt).toISOString(),
+      updatedAt: new Date(
+        row.ref.channel === 'web'
+          ? (row.chatAt ?? row.createdAt)
+          : row.updatedAt,
+      ).toISOString(),
       ...(access?.canDrive !== undefined ? { canDrive: access.canDrive } : {}),
       ...(row.ref.channel === 'web'
         ? {

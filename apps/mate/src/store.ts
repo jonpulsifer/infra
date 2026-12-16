@@ -529,6 +529,7 @@ interface Row {
   visibility?: string | null;
   space_id?: string | null;
   created_at: string | number;
+  chat_at: string | number | null;
   updated_at: string | number;
 }
 
@@ -603,6 +604,7 @@ function toRow(row: Row): ThreadRow {
     visibility: asVisibility(row.visibility),
     spaceId: row.space_id ?? null,
     createdAt: int(row.created_at, 'created_at'),
+    ...(row.chat_at == null ? {} : { chatAt: int(row.chat_at, 'chat_at') }),
     updatedAt: int(row.updated_at, 'updated_at'),
   };
 }
@@ -722,9 +724,10 @@ export class PostgresThreadStore implements ThreadStore {
     return rows.length > 0;
   }
 
-  async archiveIdleWeb(before: number): Promise<void> {
+  async archiveIdleWeb(before: number, onlyKey?: string): Promise<void> {
     await this.sql`UPDATE mate_threads t SET archived = TRUE
-      WHERE surface = 'web' AND NOT archived AND automation_id IS NULL
+      WHERE (${onlyKey ?? null}::text IS NULL OR t.key = ${onlyKey ?? null})
+      AND surface = 'web' AND NOT archived AND automation_id IS NULL
       AND state = 'closed' AND turn_started_at IS NULL
       AND COALESCE(chat_at, created_at) <= ${before}
       AND NOT EXISTS (SELECT 1 FROM mate_wakes w WHERE w.key = t.key)`;
@@ -939,9 +942,10 @@ export class MemoryThreadStore implements ThreadStore {
     return true;
   }
 
-  async archiveIdleWeb(before: number): Promise<void> {
+  async archiveIdleWeb(before: number, onlyKey?: string): Promise<void> {
     for (const [key, row] of this.rows) {
       if (
+        (onlyKey === undefined || key === onlyKey) &&
         row.ref.channel === 'web' &&
         !row.archived &&
         !row.automationId &&
