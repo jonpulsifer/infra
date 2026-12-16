@@ -864,11 +864,19 @@ describe('workerTemplate PVC policy and KubeExecutor two-tier lifecycle', () => 
 
       expect(await exec.suspend(WEB_THREAD)).toBe('suspended');
       expect(checkpoints.at(-1)).toContain('Sandbox suspended');
+      await threads.patch(threadKey(WEB_THREAD), { state: 'closed' });
+      await threads.patch(threadKey(SECOND_THREAD), { state: 'closed' });
+      await threads.touchChat(threadKey(WEB_THREAD));
+      const chatAt = clock.now();
       await clock.advance(61 * 60_000);
       await exec.archiveIdleSuspended();
       expect(fake.claims.has(claimName)).toBe(false);
       const webRow = await threads.get(threadKey(WEB_THREAD));
       expect(webRow?.sandboxState).toBe('snapshotted');
+      expect(webRow?.archived).toBe(true);
+      expect(webRow?.chatAt).toBe(chatAt);
+      const otherRow = await threads.get(threadKey(SECOND_THREAD));
+      expect(otherRow?.archived).not.toBe(true);
       expect(webRow?.activeSnapshotId).toBeTruthy();
       expect(checkpoints.at(-1)).toContain('Sandbox archived');
       expect(checkpoints.at(-1)).toContain(String(webRow?.activeSnapshotId));

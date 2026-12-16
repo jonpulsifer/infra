@@ -763,6 +763,27 @@ describe('threads', () => {
     });
   });
 
+  test('archiving a suspended workspace does not bump its session in the list', async () => {
+    const r = await rig();
+    const older = await opened(r, 'older conversation');
+    const key = threadKey(webRef(older.id));
+    await r.rows.patch(key, { state: 'closed', sandboxState: 'suspended' });
+    await clock.advance(1_000);
+    const newer = await opened(r, 'newer conversation');
+    await clock.advance(1_000);
+    await r.rows.patch(key, { sandboxState: 'snapshotted' });
+    await r.rows.archiveIdleWeb(clock.now(), key);
+
+    expect(await (await r.call('/api/threads?scope=web')).json()).toMatchObject(
+      {
+        threads: [
+          { id: newer.id, archived: false },
+          { id: older.id, archived: true, sandboxState: 'snapshotted' },
+        ],
+      },
+    );
+  });
+
   test("lists a person's own threads, newest first, and never another's", async () => {
     const r = await rig();
     const first = await opened(r, 'first');

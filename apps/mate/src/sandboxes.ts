@@ -1062,6 +1062,8 @@ export class KubeExecutor implements Executor {
           activeSnapshotId: snap.id,
           workspaceReset: null,
         });
+        if (ref.channel === 'web')
+          await this.deps.threadStore?.archiveIdleWeb(now, key);
         if (thread)
           thread.tell((hooks) => hooks.onSandboxSuspended?.(null, snap.id));
         else if (ref.channel === 'web')
