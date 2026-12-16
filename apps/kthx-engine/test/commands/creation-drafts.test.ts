@@ -861,3 +861,44 @@ describe('creation drafts', () => {
     if (!read.ok) expect(read.failure.code).toBe('NOT_FOUND');
   });
 });
+
+test('a proxy agent owns its draft without a user row and cannot cross identity boundaries', async () => {
+  await seedCapabilities();
+  const human = await context();
+  const agent = (id: string): CommandContext => ({
+    ...human,
+    principal: { kind: 'agent', id, displayName: id, role: 'admin' },
+  });
+  const owner = agent('helm@example.test');
+  const draft = await startWithRepository(owner);
+  const { id, revision } = draft.value;
+  for (const other of [human, agent('other@example.test')]) {
+    for (const result of [
+      await startCreationDraft({ id }, other),
+      await getCreationDraft({ id }, other),
+      await saveCreationDraft(
+        { id, revision, draft: draft.value.draft },
+        other,
+      ),
+      await completeCreationDraft({ id, revision }, other),
+    ])
+      expect(result).toMatchObject({
+        ok: false,
+        failure: { code: 'NOT_FOUND' },
+      });
+  }
+  const operator = await startCreationDraft({}, human);
+  if (!operator.ok) throw new Error(operator.failure.message);
+  expect(
+    (
+      await getCreationDraft(
+        { id: operator.value.id },
+        agent(human.principal.id),
+      )
+    ).ok,
+  ).toBe(false);
+  expect(
+    await dispatch('completeCreationDraft', { id, revision }, owner),
+  ).toMatchObject({ ok: true, value: { app: { buildStatus: 'PENDING' } } });
+  expect(await productCounts()).toEqual([1, 1, 1, 0]);
+});

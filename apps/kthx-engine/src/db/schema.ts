@@ -478,23 +478,31 @@ export const users = pgTable(
   ],
 );
 
-export const creationDrafts = pgTable('creation_drafts', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  userId: uuid('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  revision: integer('revision').notNull().default(0),
-  draft: jsonbDocument('draft').$type<Draft>().notNull(),
-  completedAppId: uuid('completed_app_id').references(() => apps.id, {
-    onDelete: 'set null',
-  }),
-  createdAt: timestamp('created_at', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+export const creationDrafts = pgTable(
+  'creation_drafts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    agentId: text('agent_id'),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    revision: integer('revision').notNull().default(0),
+    draft: jsonbDocument('draft').$type<Draft>().notNull(),
+    completedAppId: uuid('completed_app_id').references(() => apps.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      'creation_drafts_one_owner',
+      sql`num_nonnulls(${table.userId}, ${table.agentId}) = 1`,
+    ),
+  ],
+);
 
 export const credentials = pgTable(
   'credentials',
