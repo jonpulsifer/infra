@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import type { Principal } from '../commands/types.ts';
 import type { GatewayAuthConfig } from '../config/manifest.ts';
 import { users } from '../db/schema.ts';
@@ -32,6 +32,15 @@ function gatewaySubject(
   return request.headers.get(gateway.subjectHeader)?.trim() || null;
 }
 
+function isProxiedOwner(principal: Principal, login: string): boolean {
+  return (
+    principal.kind === 'human' &&
+    !!principal.personId &&
+    principal.role === 'admin' &&
+    principal.personLogin === login
+  );
+}
+
 export async function authenticateRequest(
   request: Request,
   deps: GatewayDeps,
@@ -40,9 +49,8 @@ export async function authenticateRequest(
   if (proxied !== null) {
     if (
       proxied.kind === 'authenticated' &&
-      proxied.principal.role === 'admin' &&
       deps.owner &&
-      proxied.principal.personLogin?.toLowerCase() === deps.owner.login
+      isProxiedOwner(proxied.principal, deps.owner.login)
     ) {
       return {
         kind: 'authenticated',
@@ -97,9 +105,22 @@ export async function readSessionState(
 ): Promise<SessionState> {
   const authentication = await authenticateRequest(request, deps);
 
+  const principal =
+    authentication.kind === 'authenticated' ? authentication.principal : null;
+  if (deps.owner && principal && isProxiedOwner(principal, deps.owner.login)) {
+    await deps.db
+      .update(users)
+      .set({ displayName: principal.displayName })
+      .where(
+        and(
+          eq(users.id, deps.owner.id),
+          eq(users.ownerLogin, deps.owner.login),
+          ne(users.displayName, principal.displayName),
+        ),
+      );
+  }
   return {
-    principal:
-      authentication.kind === 'authenticated' ? authentication.principal : null,
+    principal,
     claimed: await isClaimed(deps),
     gatewayUnlinked: authentication.kind === 'forbidden',
     ...(deps.ownerSignInUrl ? { ownerSignInUrl: deps.ownerSignInUrl } : {}),

@@ -1221,7 +1221,12 @@ async function createHandoff(
   if (!isPlainObject(read.json)) return refuse('MALFORMED_REQUEST', ctx.id);
 
   const personId = request.headers.get('x-kthx-person-id')?.trim();
-  const personName = request.headers.get('x-kthx-person-name')?.trim();
+  const personName = Buffer.from(
+    request.headers.get('x-kthx-person-name') ?? '',
+    'latin1',
+  )
+    .toString('utf8')
+    .trim();
   if (!personId || !personName) return refuse('MALFORMED_REQUEST', ctx.id);
 
   const rawPersonLogin =

@@ -134,6 +134,8 @@ func TestStripsSpoofedHeadersAndInjectsVerifiedRoles(t *testing.T) {
 	req2, _ := http.NewRequest(http.MethodGet, proxy.URL+"/api/mate/me", nil)
 	req2.Host = "kthx.tailnet.test"
 	req2.Header.Set("Tailscale-User-Login", "alice@example.test")
+	req2.Header.Set("Tailscale-User-Name", "=?utf-8?q?Alice_B=C3=BCller?=")
+	req2.Header.Set("X-Mate-Person-Name", "Spoofed")
 	req2.Header.Set("X-Mate-Person", "bob")
 	resp2, err := http.DefaultClient.Do(req2)
 	if err != nil {
@@ -145,6 +147,8 @@ func TestStripsSpoofedHeadersAndInjectsVerifiedRoles(t *testing.T) {
 	}
 	if mateHeaders.Get("X-Mate-Proxy-Auth") != "Bearer mate-tok" ||
 		mateHeaders.Get("X-Mate-Person") != "alice" ||
+		mateHeaders.Get("X-Mate-Person-Name") != "Alice Büller" ||
+		mateHeaders.Get("Tailscale-User-Name") != "" ||
 		mateHeaders.Get("X-Mate-Login") != "alice@example.test" {
 		t.Fatalf("unexpected mate headers: %+v", mateHeaders)
 	}
@@ -429,7 +433,7 @@ func TestControlHostAuthenticatesBrowserSessionForMateAndSites(t *testing.T) {
 			sessionProxyAuth = append(sessionProxyAuth, r.Header.Get("X-Kthx-Proxy-Auth"))
 			cookie := r.Header.Get("Cookie")
 			if strings.Contains(cookie, "__Host-kthx_session=valid") {
-				_, _ = w.Write([]byte(`{"ok":true,"value":{"principal":{"id":"usr_1","displayName":"Operator","kind":"human"}}}`))
+				_, _ = w.Write([]byte(`{"ok":true,"value":{"principal":{"id":"usr_1","displayName":"Alice Example","kind":"human","role":"admin","personLogin":"alice@example.test"}}}`))
 				return
 			}
 			if strings.Contains(cookie, "__Host-kthx_session=agent") {
@@ -500,6 +504,8 @@ func TestControlHostAuthenticatesBrowserSessionForMateAndSites(t *testing.T) {
 	reqSites, _ := http.NewRequest(http.MethodGet, proxy.URL+"/api/kthx-sites/demo/files", nil)
 	reqSites.Host = "kthx.lolwtf.ca"
 	reqSites.Header.Set("Cookie", "__Host-kthx_session=valid")
+	reqSites.Header.Set("Tailscale-User-Name", "Untrusted")
+	reqSites.Header.Set("X-Kthx-Person-Name", "Spoofed")
 	respSites, err := http.DefaultClient.Do(reqSites)
 	if err != nil {
 		t.Fatal(err)
@@ -511,6 +517,7 @@ func TestControlHostAuthenticatesBrowserSessionForMateAndSites(t *testing.T) {
 	if kthxPath != "/api/internal/sites/demo/files" ||
 		kthxHeaders.Get("X-Kthx-Proxy-Auth") != "Bearer kthx-tok" ||
 		kthxHeaders.Get("X-Kthx-Owner-Login") != "alice@example.test" ||
+		kthxHeaders.Get("X-Kthx-Person-Name") != "Alice Example" ||
 		kthxHeaders.Get("X-Kthx-Role") != "admin" {
 		t.Fatalf("unexpected kthx headers/path: %q %+v", kthxPath, kthxHeaders)
 	}
@@ -540,6 +547,27 @@ func TestControlHostAuthenticatesBrowserSessionForMateAndSites(t *testing.T) {
 	}
 }
 
+func TestTailnetAdminNameIsDisplayOnly(t *testing.T) {
+	h := NewHandler(Config{
+		People:         &stubPeople{reg: mustRegistry(t)},
+		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")},
+	})
+	for _, tc := range []struct{ raw, want string }{
+		{"Alice Example", "Alice Example"},
+		{"=?utf-8?q?Alice=0D=0AInjected?=", "Alice"},
+		{"", "Alice"},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = "127.0.0.1:1234"
+		r.Header.Set("Tailscale-User-Login", "alice@example.test")
+		r.Header.Set("Tailscale-User-Name", tc.raw)
+		c, _, _ := h.authenticateTailnet(r)
+		if c == nil || c.person.ID != "alice" || c.person.Name != tc.want || c.role != "admin" {
+			t.Fatalf("unexpected identity: %+v", c)
+		}
+	}
+}
+
 func TestControlSessionUsesTheBoundLoginNotTheFirstAdmin(t *testing.T) {
 	reg, err := people.Parse([]byte(`{"people":[
 		{"id":"first","name":"First","logins":["first@example.test"],"admin":true},
@@ -555,6 +583,7 @@ func TestControlSessionUsesTheBoundLoginNotTheFirstAdmin(t *testing.T) {
 		status int
 	}{
 		{"owner@example.test", "owner", 0},
+		{"", "", http.StatusForbidden},
 		{"unknown@example.test", "", http.StatusForbidden},
 		{"member@example.test", "", http.StatusForbidden},
 	} {

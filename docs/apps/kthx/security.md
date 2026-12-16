@@ -42,7 +42,9 @@ The engine deletes only namespaces labelled `app.kubernetes.io/managed-by: spind
 
 `kthx-proxy --mode=console` fronts `kthx.<tailnet>`, `kthx-folly.<tailnet>` and `kthx.lolwtf.ca`. The Tailscale Ingress supplies the login, and the proxy looks up the person in Crew's registry (falling back to a mounted `people.json` copy on folly). Admins manage the platform, and members use Crew and their quick sites within their grants.
 
-`KTHX_ENGINE_OWNER_LOGIN` binds the engine's operator account to a household admin login. The account keeps its ID, passkeys and agent tokens. On `kthx.lolwtf.ca`, a fallback passkey opens a browser session for the same login. The proxy checks that login against Crew's registry before it forwards Crew or quick-site requests.
+`KTHX_ENGINE_OWNER_LOGIN` binds the engine's operator account to a household admin login. The account keeps its ID, passkeys and agent tokens. On `kthx.lolwtf.ca`, a fallback passkey opens a browser session for the same login. The proxy checks that login against Crew's registry before it forwards Crew or quick-site requests. A session without a login cannot stand in for an admin.
+
+When the owner opens the tailnet console, the engine saves the display name from Tailscale Serve on the same account. The proxy uses the registry name if Serve supplies no name. Passkeys, Crew and quick-site handoffs use the display name, never as proof of identity.
 
 The proxy strips client identity headers and supplies its own identity and projected ServiceAccount token to each upstream. The engine, Crew and kthx verify the token issuer (`https://oidc.lolwtf.ca/offsite` and `https://oidc.lolwtf.ca/folly`), audience and subject. Crew uses its own token with audience `kthx` for site tools.
 

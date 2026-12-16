@@ -4,6 +4,7 @@ import {
   completeEnrolment,
   type EnrolmentDeps,
 } from '../../src/auth/enrol.ts';
+import { readSessionState } from '../../src/auth/gateway.ts';
 import { bindInstallationOwner } from '../../src/auth/owner.ts';
 import {
   beginSignIn,
@@ -133,6 +134,83 @@ describe('a named installation owner', () => {
     expect(result.completed).toMatchObject({
       ok: true,
       value: { principal: { id: owner.id, personLogin: login } },
+    });
+  });
+
+  test('only a verified session for the bound owner updates the passkey name', async () => {
+    const deps = depsWith();
+    const owner = await bindInstallationOwner(deps, login);
+    const profile = {
+      ...deps,
+      owner,
+      gateway: null,
+      proxy: { verify: async (token: string | null) => token === 'valid' },
+    };
+    const tailnet = (
+      name: string,
+      user = login,
+      role = 'admin',
+      token = 'valid',
+    ) =>
+      readSessionState(
+        new Request(RELYING_PARTY.origin, {
+          headers: {
+            'x-kthx-proxy-auth': 'Bearer ' + token,
+            'x-kthx-person-id': 'owner',
+            'x-kthx-person-login': user,
+            'x-kthx-role': role,
+            'x-kthx-person-name': Buffer.from(name).toString('latin1'),
+          },
+        }),
+        profile,
+      );
+    const name = 'Alex Büller';
+    const common = {
+      id: owner.id,
+      displayName: name,
+      personLogin: login,
+      role: 'admin',
+      kind: 'human',
+    };
+    expect((await tailnet(name, login.toUpperCase())).principal).toMatchObject({
+      ...common,
+      personId: 'owner',
+    });
+    await tailnet('Wrong user', 'other@example.test');
+    await tailnet('Not admin', login, 'member');
+    expect(
+      (await tailnet('Forged', login, 'admin', 'invalid')).principal,
+    ).toBeNull();
+    const { begun, completed, authenticator } = await enrol(profile);
+    expect(begun).toMatchObject({
+      value: { userName: login, displayName: name },
+    });
+    if (!completed?.ok || !authenticator) throw new Error('enrol failed');
+    expect(completed.value.principal).toMatchObject(common);
+    const browser = new Request(RELYING_PARTY.origin, {
+      headers: {
+        cookie: `${SESSION_COOKIE}=${completed.value.token}`,
+        'x-kthx-person-name': 'Spoofed',
+      },
+    });
+    expect((await readSessionState(browser, profile)).principal).toMatchObject(
+      common,
+    );
+    const renamed = 'Alex Smith';
+    await tailnet(renamed);
+    expect((await readSessionState(browser, profile)).principal).toMatchObject({
+      ...common,
+      displayName: renamed,
+    });
+    const challenge = await beginSignIn(profile);
+    if (!challenge.ok) throw new Error('begin sign-in failed');
+    expect(
+      await completeSignIn(
+        profile,
+        await authenticator.assert(challenge.value.challenge),
+      ),
+    ).toMatchObject({
+      value: { principal: { ...common, displayName: renamed } },
     });
   });
 

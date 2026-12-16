@@ -278,9 +278,15 @@ export async function authenticateProxyRequest(
   }
 
   const personId = request.headers.get(PROXY_PERSON_ID_HEADER)?.trim();
-  const personName = request.headers.get(PROXY_PERSON_NAME_HEADER)?.trim();
+  const personName = Buffer.from(
+    request.headers.get(PROXY_PERSON_NAME_HEADER) ?? '',
+    'latin1',
+  )
+    .toString('utf8')
+    .trim();
   const personLogin =
-    request.headers.get(PROXY_PERSON_LOGIN_HEADER)?.trim() || undefined;
+    request.headers.get(PROXY_PERSON_LOGIN_HEADER)?.trim().toLowerCase() ||
+    undefined;
   const rawRole = request.headers.get(PROXY_ROLE_HEADER)?.trim();
   const role: PrincipalRole | null =
     rawRole === 'admin' || rawRole === 'member' ? rawRole : null;

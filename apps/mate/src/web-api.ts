@@ -1347,8 +1347,19 @@ export class WebApi {
       const person =
         (personId ? this.deps.people.get(personId) : undefined) ??
         (login ? this.deps.people.signedIn(login) : undefined);
-      if (!person) return failed(403, 'Crew does not know this person');
-      return person;
+      if (
+        !person ||
+        (personId && person.id !== personId) ||
+        (login && !person.logins.includes(login))
+      )
+        return failed(403, 'Crew does not know this person');
+      const name = Buffer.from(
+        request.headers.get('x-mate-person-name') ?? '',
+        'latin1',
+      )
+        .toString('utf8')
+        .trim();
+      return name ? { ...person, name } : person;
     }
 
     const peer = server.requestIP(request)?.address ?? '';
