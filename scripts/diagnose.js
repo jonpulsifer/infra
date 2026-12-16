@@ -1,6 +1,50 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
+export function followUp(pr, checks, gaps) {
+  if (pr.state === 'MERGED')
+    return { action: 'verify delivery', commit: pr.mergeCommit?.oid };
+  if (pr.state === 'CLOSED') return { action: 'closed' };
+  if (gaps.length || !pr.unresolved) return { action: 'incomplete' };
+  if (pr.mergeable === 'CONFLICTING') return { action: 'resolve conflicts' };
+  if (
+    checks.some((c) =>
+      [
+        'FAILURE',
+        'ERROR',
+        'CANCELLED',
+        'TIMED_OUT',
+        'ACTION_REQUIRED',
+        'STARTUP_FAILURE',
+        'STALE',
+      ].includes(c.status),
+    )
+  )
+    return { action: 'investigate checks' };
+  if (pr.reviewDecision === 'CHANGES_REQUESTED' || pr.unresolved.length)
+    return { action: 'address review' };
+  if (
+    checks.some((c) =>
+      ['PENDING', 'QUEUED', 'IN_PROGRESS', 'WAITING', 'REQUESTED'].includes(
+        c.status,
+      ),
+    )
+  )
+    return { action: 'wait', wake: { pr: pr.number } };
+  if (
+    !checks.length ||
+    checks.some((c) => !['SUCCESS', 'SKIPPED', 'NEUTRAL'].includes(c.status))
+  )
+    return { action: 'verify checks' };
+  if (
+    pr.isDraft ||
+    pr.reviewDecision === 'REVIEW_REQUIRED' ||
+    pr.mergeStateStatus !== 'CLEAN' ||
+    pr.mergeable !== 'MERGEABLE'
+  )
+    return { action: 'inspect blockers' };
+  return { action: 'verify authorization and required plans' };
+}
 export function diagnostics(run) {
   const gaps = [];
   function read(label, args, json = true) {
@@ -19,7 +63,7 @@ export function diagnostics(run) {
       'view',
       number,
       '--json',
-      'number,state,headRefOid,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,files',
+      'number,state,author,isDraft,mergeCommit,headRefOid,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,files',
     ]);
     if (!pr) return {};
     const { statusCheckRollup, files, ...summary } = pr;
@@ -36,6 +80,7 @@ export function diagnostics(run) {
       '-f',
       'query=query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved path line} pageInfo{hasNextPage}}}}}',
     ])?.data?.repository?.pullRequest?.reviewThreads;
+    if (!reviews) gaps.push('review coverage unavailable');
     if (reviews?.pageInfo.hasNextPage) gaps.push('more review threads');
     summary.unresolved = reviews?.nodes.filter((r) => !r.isResolved);
     const checks = statusCheckRollup.map((c) => ({
@@ -60,6 +105,7 @@ export function diagnostics(run) {
     }
     return {
       ...summary,
+      followUp: followUp(summary, checks, gaps),
       files: files.map((f) => f.path),
       checks,
       failures,

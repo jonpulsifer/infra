@@ -380,14 +380,14 @@ const WAKE_PARAMETERS = Type.Object({
     Type.Integer({
       minimum: MIN_WAKE_MINUTES,
       maximum: MAX_WAKE_MINUTES,
-      description: `Minutes from now, ${MIN_WAKE_MINUTES} to ${MAX_WAKE_MINUTES}. With pr, the deadline. Required unless cancel.`,
+      description: `Minutes from now, ${MIN_WAKE_MINUTES} to ${MAX_WAKE_MINUTES}. With pr, the deadline defaults to 20 minutes. Required unless pr or cancel.`,
     }),
   ),
   note: Type.Optional(
     Type.String({
       maxLength: NOTE_LIMIT,
       description:
-        'What to do when woken. The woken turn starts with it and the thread shows it, so name the work, the branch or PR, and what to check, one item to a line. Required unless cancel.',
+        'What to do when woken. The woken turn starts with it and the thread shows it, so name the work, the branch or PR, and what to check, one item to a line. Defaults to PR triage with pr; otherwise required unless cancel.',
     }),
   ),
   pr: Type.Optional(
@@ -433,8 +433,12 @@ export function wakeTool(
         const wake = await wakes.schedule({
           ref,
           asker: who,
-          minutes: args.minutes ?? 0,
-          note: args.note ?? '',
+          minutes: args.minutes ?? (args.pr ? 20 : 0),
+          note:
+            args.note ??
+            (args.pr
+              ? `Run mise run pr:inspect ${args.pr} --json. Follow the original request and permissions, address failing checks and review feedback within scope, and report the result.`
+              : ''),
           pr: args.pr ?? null,
         });
         const at = new Date(wake.dueAt).toISOString();

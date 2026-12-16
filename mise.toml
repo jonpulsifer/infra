@@ -410,3 +410,11 @@ run = "bun scripts/diagnose.js flux"
 [tasks."deploy:verify"]
 description = "Read-only deploy report: SITE NS DEPLOYMENT [--json]"
 run = "bun scripts/diagnose.js deploy"
+
+[tasks."repo:context"]
+description = "List source, tests, docs and deployments: APP [--json]"
+run = "bun scripts/repository.js context"
+
+[tasks."pr:preflight"]
+description = "Inspect branch, main freshness and validation impact without changing Git [--json]"
+run = "bun scripts/repository.js preflight"

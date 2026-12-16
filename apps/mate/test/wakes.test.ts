@@ -352,6 +352,16 @@ describe('the wake tool', () => {
     expect(() => call({ minutes: 3, note: 'n' })).toThrow();
   });
 
+  test('a PR number alone schedules triage with a bounded deadline', async () => {
+    const { wakes, store } = rig({
+      pulls: pullsAnswering(() => ({ settled: false, summary: 'pending' })),
+    });
+    const tool = wakeTool(THREAD, () => OWNER, wakes);
+    await tool.execute({ pr: 42 }, {} as never, {} as never);
+    const [wake] = await store!.list();
+    expect(wake?.note).toContain('pr:inspect 42');
+    expect(wake!.dueAt - wake!.createdAt).toBe(20 * 60000);
+  });
   test('sets a wake as the running turn’s asker, cancels, and refuses between turns', async () => {
     const { wakes, store } = rig();
     let asker: string | null = OWNER;

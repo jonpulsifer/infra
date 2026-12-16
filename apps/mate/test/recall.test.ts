@@ -322,6 +322,39 @@ describe('the tools', () => {
     expect(text).not.toContain('flux-system');
     expect(src.asked.at(-1)).toBe('slack:C1:p-9');
   });
+  test('classifies setup wrappers without returning paths, arguments or unknown executables', async () => {
+    const src = fake();
+    src.messages = async () => [
+      assistant(
+        [
+          'cd private && env A=private /usr/bin/rg private',
+          'set -eu; sed -n private',
+          'private',
+          'gh pr view 1',
+        ].map((command, i) => ({
+          type: 'toolCall' as const,
+          name: 'bash',
+          arguments: { command },
+          id: String(i),
+        })),
+      ),
+    ];
+    const report = await run(
+      RECALL_THREADS_TOOL,
+      { since: '2026-10-12T06:00:00Z', report: 'tool_usage' },
+      src,
+    );
+    const text = JSON.stringify(report.output);
+    for (const label of [
+      'bash rg',
+      'bash sed',
+      'bash other',
+      'repo:context',
+      'gh pr',
+    ])
+      expect(text).toContain(label);
+    expect(text).not.toContain('private');
+  });
   test('counts retries and duplicate reads only within one thread', async () => {
     const src = fake();
     const call = assistant([
