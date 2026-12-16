@@ -77,7 +77,9 @@ Start a web call from an existing web thread to continue with its recent convers
 
 ## Agents
 
-Open **Agents → Roster** or **Settings → Chat → Agents** as an operator admin. Each agent resolves to a dedicated identity (`<agent>-agent@kthx.dev`), shown in the editor for granting quick-site or `kthx-engine` access. Set the display name, prompt, tools, and skills in the roster. Agents with a repository workspace can also set their own checkout and setup script. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
+**Persona** sets the agent’s identity and style across text chats. The roster shows the workspace default until you edit it. **Reset to default** clears the override on save. **Additional instructions** add to the persona; neither field changes tool access or workspace rules. Realtime voice uses its own persona under **Settings → Controls**.
+
+Open **Agents → Roster** or **Settings → Chat → Agents** as an operator admin. Each agent resolves to a dedicated identity (`<agent>-agent@kthx.dev`), shown in the editor for granting quick-site or `kthx-engine` access. Set the display name, persona, additional instructions, tools, and skills in the roster. Agents with a repository workspace can also set their own checkout and setup script. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
 
 **Agents → Roster → MCP tools** lets you search each group and check individual tools. **Select all tools** picks every available tool in the group, even when a search hides some. **Clear all** clears the group. Neither action includes future tools. Where available, **All including future** follows the server as tools change. Clearing one tool from a whole group pins the rest. Save the agent to apply the choices.
 

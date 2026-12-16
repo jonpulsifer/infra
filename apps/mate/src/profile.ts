@@ -9,7 +9,6 @@ import type {
 } from './brain-inputs.ts';
 import type { ChannelName } from './channel.ts';
 import { ConfigError } from './config.ts';
-import { DISCORD_TONE } from './discord-call.ts';
 import { type Log, plain } from './log.ts';
 import { profileModel } from './model.ts';
 import { effectiveGrants, type Profile, turnTimeoutMs } from './profiles.ts';
@@ -29,8 +28,8 @@ export const PERSONA_FILE = 'apps/mate/profile/persona.md';
 export const MEMORY_FILE = 'apps/mate/profile/memory.md';
 export const MEMORY_HEADING = `# What you remember (${MEMORY_FILE})`;
 export const OWNER_AGENTS_FILE = 'apps/mate/profile/owner-agents.md';
-export const FALLBACK_PERSONA =
-  "You are Crew, the owner's coding and operations agent for this homelab.";
+export const REPOSITORY_PERSONA_FILE =
+  'apps/mate/profile/repository-persona.md';
 
 const CHANNELS: Record<ChannelName, string> = {
   discord: 'Discord',
@@ -54,13 +53,19 @@ export async function loadSystemPrompts(
 
 export async function loadPromptSource(options: ProfileOptions) {
   const root = resolve(options.root);
-  const [persona, owner, agents, memory, skills] = await Promise.all([
-    readProfileFile(root, PERSONA_FILE, options.log),
-    readProfileFile(root, OWNER_AGENTS_FILE, options.log),
-    readProfileFile(root, AGENTS_FILE, options.log),
-    options.memory ? null : loadMemorySeed(root, options.log),
-    skillCatalogue(root, options.log),
-  ]);
+  const [persona, repositoryPersona, owner, agents, memory, skills] =
+    await Promise.all([
+      readProfileFile(root, PERSONA_FILE, options.log),
+      readProfileFile(root, REPOSITORY_PERSONA_FILE, options.log),
+      readProfileFile(root, OWNER_AGENTS_FILE, options.log),
+      readProfileFile(root, AGENTS_FILE, options.log),
+      options.memory ? null : loadMemorySeed(root, options.log),
+      skillCatalogue(root, options.log),
+    ]);
+  const defaultPersonas = {
+    deployment: persona ?? '',
+    repositories: repositoryPersona ?? '',
+  };
   const forProfile = (profile: Profile): SystemPrompts => {
     const custom = profile.workspace;
     const selected = [...skills.values()]
@@ -76,14 +81,11 @@ export async function loadPromptSource(options: ProfileOptions) {
     const prompt = (channel: ChannelName) => {
       const currentMemory = options.memory?.() ?? memory;
       return [
-        custom
-          ? 'You are Crew, the owner’s chat agent.'
-          : (persona ?? FALLBACK_PERSONA),
-        channel === 'discord' && DISCORD_TONE,
+        profile.persona?.trim() ||
+          defaultPersonas[custom ? 'repositories' : 'deployment'],
         profile.preamble(CHANNELS[channel], options),
         channel === 'web' &&
           'Before a group of related tool calls, label the task in one short plain-text line (3–6 words, e.g. “Checking the rollout”). Name the purpose, not the command. Skip the label for a trivial action.',
-        'For simple chat, answer in one sentence or two short lines. Skip greetings, recaps, and offers to do more unless useful. Give extra detail only when asked or needed to act safely.',
         rules &&
           `# Owner's standing instructions (global AGENTS.md)\n\n${rules}`,
         !custom &&
@@ -124,7 +126,7 @@ export async function loadPromptSource(options: ProfileOptions) {
       },
     };
   };
-  return { forProfile, skills };
+  return { defaultPersonas, forProfile, skills };
 }
 
 export function brainProfiles(

@@ -91,6 +91,7 @@ export interface PreambleOptions {
 export interface Profile {
   readonly id: string;
   readonly displayName?: string | undefined;
+  readonly persona?: string;
   readonly prompt?: string;
   readonly delegationFlow?: string | undefined;
   readonly disabledSubagentRoles?: AgentDefinition['disabledSubagentRoles'];
@@ -136,7 +137,7 @@ export function runProfile(profile: Profile, automationId?: string): Profile {
 }
 
 const REPLIES =
-  'Your replies post to the thread as Markdown; keep them short. Group commands into meaningful work steps; give one short line for a step rather than narrating each command. What you write between tool calls posts too, unless it is one short line, which only labels the work: report a finding when you have it, and do not repeat it at the end. Put several items, such as pull requests or hosts, in a bulleted list, one to a line, each led by its number or name.';
+  'Your replies post to the thread as Markdown. What you write between tool calls posts too, unless it is one short line, which only labels the work.';
 
 export function operatorPreamble(
   channel: string,
@@ -235,7 +236,7 @@ export function operatorOverrides(
     github &&
       "Follow-through. Credentials and processes end with the turn. To come back to a pull request, call `wake` with its number (20-minute deadline and PR triage by default; give a note for special instructions), then end the turn: Crew continues the thread once the PR's GitHub Actions runs finish, or at the deadline. Use `wake` with minutes and a note for any other later check. Otherwise report the link and what is pending.",
     'Delegation. Orchestrate durable subagents with `subagent_run` (foreground/parallel), `subagent_spawn` + `subagent_message` + `subagent_wait` + `subagent_manage` (persistent/steerable workers), `worktree` (inspect/integrate/cleanup isolated branches), and `handoff` (fresh-context rollover). Use only the roles in the current tool schema. Follow each role’s routing defaults unless the task needs an override.',
-    "Reporting. Keep replies short. End a piece of work with a summary: what changed, what you checked, the PR link and state, and what remains. An assignment's own report layout replaces this summary. Use a table only for a few short rows.",
+    "Reporting. End a piece of work with a summary: what changed, what you checked, the PR link and state, and what remains. An assignment's own report layout replaces this summary.",
   ];
   return `${AMENDS}\n\n${bullets
     .filter(Boolean)

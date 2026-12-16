@@ -548,7 +548,8 @@ test('the Workspace Agents link opens the agent editor in Chat Settings', async 
     for (const label of [
       'New agent',
       'Agent ID',
-      'Prompt',
+      'Persona',
+      'Additional instructions',
       'owner/repo',
       'GitHub access for owner/repo',
       'No access',

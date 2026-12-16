@@ -360,6 +360,7 @@ export type SubagentSettings = {
 };
 
 export type AgentDefinition = {
+  persona?: string;
   delegationFlow?: string;
   disabledSubagentRoles?: SubagentRole[];
   specialists?: Record<
@@ -392,6 +393,7 @@ export type AgentRemoval = {
 };
 
 export type AgentCatalogue = {
+  defaultPersonas?: Record<'deployment' | 'repositories', string>;
   subagentRoles?: Array<{
     id: SubagentRole;
     instructions: string;

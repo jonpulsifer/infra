@@ -105,6 +105,7 @@ export const AgentDefinitionSchema = z.strictObject({
   subagentDefaults: z
     .partialRecord(z.enum(SUBAGENT_ROLE_IDS), RoleSettings)
     .optional(),
+  persona: z.string().trim().max(16_000).optional(),
   prompt: z.string().trim().max(16_000),
   tools: selection(1024),
   skills: selection(100),
@@ -546,6 +547,9 @@ function privateTool(prefixes: readonly string[], name: string) {
 }
 
 export interface AgentCatalogue {
+  readonly defaultPersonas?: Readonly<
+    Record<Capabilities['workspace'], string>
+  >;
   readonly subagentRoles: readonly SubagentRoleSpec[];
   readonly agents: readonly {
     id: string;
@@ -587,6 +591,7 @@ export class AgentRegistry {
       readOnlyPrefixes?: readonly string[];
       ownerPrefixes?: readonly string[];
       sandboxPools?: readonly string[];
+      defaultPersonas?: AgentCatalogue['defaultPersonas'];
     },
   ) {
     this.configuredRepos = github
@@ -913,6 +918,7 @@ export class AgentRegistry {
         disabledSubagentRoles: definition.disabledSubagentRoles,
         specialists: definition.specialists,
         subagentDefaults: definition.subagentDefaults,
+        persona: definition.persona,
         prompt: definition.prompt,
         skills,
         workspace,
@@ -946,6 +952,9 @@ export class AgentRegistry {
           subagentAccess: capabilities.tools.subagents ?? false,
         };
       }),
+      ...(this.inventory?.defaultPersonas
+        ? { defaultPersonas: this.inventory.defaultPersonas }
+        : {}),
       skills: this.skills,
       repositories: this.repositories,
       models: this.models,
