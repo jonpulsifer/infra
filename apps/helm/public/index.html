@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Helm · Keybow 2040</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/client.js"></script>
+</head>
+<body>
+  <header><div class="brand"><i></i>Helm</div><span class="micro">Folly Mountain Laboratories</span>
+    <button type="button" id="setup">Setup</button><button type="button" id="usb" class="primary">Connect Keybow</button>
+  </header>
+  <main>
+    <section class="deck">
+      <div class="row"><div class="switch"><button type="button" id="Crew">Crew</button><button type="button" id="Platform">Platform</button></div><span id="state" role="status" class="micro">Virtual</span></div>
+      <div class="case"><div role="group" id="pad" aria-label="Keybow 2040"></div></div>
+      <div class="row"><span class="micro">RP2040 &nbsp; / &nbsp; 04 × 04</span><label class="light">LED <input id="brightness" type="range" min="1" max="40" value="25"></label></div>
+    </section>
+    <section class="editor">
+      <div class="row"><div class="micro">Key controls</div><div class="switch"><button type="button" id="edit">Edit</button><button type="button" id="play">Play</button></div></div>
+      <article>
+        <div class="row"><span id="position" class="micro"></span><span id="detail"></span></div>
+        <h1 id="title">Key</h1>
+        <label>Action<select id="action"><optgroup id="shortcuts" label="Console &amp; controls"></optgroup><optgroup id="sessions" label="Crew sessions"></optgroup></select></label>
+        <div class="row"><span>Base light</span><label class="pulse"><input type="checkbox" id="pulse"> Pulse</label></div>
+        <div id="colors"></div>
+        <button type="button" class="primary" id="launch">Launch key</button>
+      </article>
+      <div class="row"><strong id="pairState">Crew sessions</strong><button type="button" id="pair">Link Crew</button></div>
+      <p id="help"></p><p id="notice" role="status"></p>
+      <label class="pulse"><input type="checkbox" id="background"> Keep USB keys live in background tabs</label>
+    </section>
+  </main>
+  <dialog id="guide">
+    <form method="dialog"><button type="submit" aria-label="Close">×</button></form>
+    <span class="micro">Helm / Field guide</span><h2>Bring your keys online</h2>
+    <p>Use desktop Chrome or Edge. Try Edit and Play without hardware first. Edit saves changes in this browser. Play launches keys; open the console once so physical keys can reuse its window.</p>
+    <h3>01 &nbsp; Prepare the board</h3>
+    <p>Back up CIRCUITPY and your current firmware before replacing anything. Install <a href="https://circuitpython.org/board/pimoroni_keybow2040/" target="_blank" rel="noreferrer">Keybow CircuitPython</a>. Add <a href="https://github.com/pimoroni/pmk-circuitpython" target="_blank" rel="noreferrer">PMK</a>, adafruit_bus_device and adafruit_is31fl3731 from the matching <a href="https://circuitpython.org/libraries" target="_blank" rel="noreferrer">library bundle</a> to CIRCUITPY/lib.</p>
+    <h3>02 &nbsp; Install Helm</h3>
+    <p>Save both files at the root of CIRCUITPY. This replaces the serial console with a data port. Eject the drive, reconnect USB and choose Connect Keybow.</p>
+    <div class="downloads"><a href="/boot.py" download>boot.py</a><a href="/code.py" download>code.py</a></div>
+    <h3>03 &nbsp; Link Crew</h3>
+    <p>Sign in to the <a href="https://kthx.lolwtf.ca/" target="_blank" rel="noreferrer">console</a> first. Select Link Crew and approve sharing session titles and status. Leave that window open. Blue pulses while running, amber while waiting, pink on a call. Grey means closed.</p>
+    <a href="https://docs.kthx.dev/runbooks/connect-crew-helm/" target="_blank" rel="noreferrer">Setup &amp; recovery guide</a>
+  </dialog>
+</body>
+</html>

@@ -118,6 +118,7 @@
   "ignore": [
     "bashcurljq",
     "clankerbanker",
+    "helm",
     "kthx-engine-demo",
     "slingshot"
   ]

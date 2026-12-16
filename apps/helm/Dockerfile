@@ -1,0 +1,24 @@
+# syntax=docker/dockerfile:1
+FROM cgr.dev/chainguard/node:latest-dev@sha256:bba4022cf28bf11aba10a9eba3c75a19ecfa1409fd564bba53dbdf7887cd693d AS base
+# renovate: datasource=npm depName=bun
+ARG BUN_VERSION=1.4.3
+ENV BUN_INSTALL=/usr/local
+USER root
+RUN apk add --no-cache bash curl unzip \
+  && curl -fsSL https://bun.sh/install | bash -s -- "bun-v${BUN_VERSION}"
+WORKDIR /app
+COPY src ./src
+RUN bun build src/client.ts --target browser --minify --outdir dist
+
+FROM cgr.dev/chainguard/node:latest@sha256:a07f4b39140d6747807c61cfd6e79edd13a05ca24052f49d07ab286a1e96761f
+WORKDIR /app
+ENV PORT=8080
+COPY --from=base /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=base /app/dist ./dist
+COPY src/server.ts ./src/server.ts
+COPY public ./public
+COPY keybow ./keybow
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT []
+CMD ["/usr/local/bin/bun", "run", "src/server.ts"]

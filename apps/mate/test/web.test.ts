@@ -2377,3 +2377,31 @@ describe('thread subagent routes and SSE replay', () => {
     expect(firstChunk).toContain('1-alpha');
   });
 });
+
+test('Helm pairing requires a Crew admin and never embeds session data or allows framing', async () => {
+  const r = await rig({ agents: new AgentRegistry([], null) });
+  const session = await opened(r, 'a private session');
+  await r.rows.create(webRef(crypto.randomUUID()), 'investigator', 'kid');
+  expect((await r.call('/api/helm?owner=kid')).status).toBe(403);
+  expect((await r.call('/api/helm?owner=jo', { login: KID })).status).toBe(403);
+  const feed = await r.call('/api/helm?owner=jo');
+  expect(await feed.json()).toEqual([
+    {
+      id: session.id,
+      title: `Session ${session.id.slice(0, 8)}`,
+      onCall: false,
+      state: expect.any(String),
+    },
+  ]);
+  expect((await r.call('/api/helm', { login: KID })).status).toBe(403);
+  expect((await r.call('/api/helm', { login: null })).status).toBe(403);
+  const response = await r.call('/api/helm');
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-security-policy')).toContain(
+    "frame-ancestors 'none'",
+  );
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  const html = await response.text();
+  expect(html).not.toContain('a private session');
+  expect(html).toContain("'https://helm.lolwtf.dev'");
+});
