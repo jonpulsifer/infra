@@ -206,7 +206,119 @@ export function pageOf(
   return { text: pages[page - 1] ?? '', pages: pages.length };
 }
 
+function category(name: string, args: Record<string, unknown>) {
+  if (name !== 'bash')
+    return [
+      'read',
+      'edit',
+      'write',
+      'wake',
+      'recall_thread',
+      'recall_threads',
+    ].includes(name)
+      ? name
+      : 'other';
+  const words = String(args.command ?? '')
+    .trim()
+    .split(/\s+/);
+  const [program, verb] = words;
+  if (program === 'gh' && ['pr', 'run', 'api'].includes(verb ?? ''))
+    return `gh ${verb}`;
+  if (program === 'kubectl')
+    return words.includes('logs') ? 'kubectl logs' : 'kubectl';
+  return ['git', 'mise', 'bun', 'rg', 'cat', 'flux', 'rex'].includes(
+    program ?? '',
+  )
+    ? `bash ${program}`
+    : 'bash other';
+}
+
+async function toolUsage(source: RecallSource, threads: RecalledThread[]) {
+  const counts = new Map<string, number>();
+  const pairs = new Map<string, number>();
+  const opportunities = new Map<string, number>();
+  const sessions = [];
+  const increment = (map: Map<string, number>, key: string) =>
+    map.set(key, (map.get(key) ?? 0) + 1);
+  let missing = 0;
+  for (const thread of threads) {
+    const messages = await source.messages(thread.key);
+    if (!messages) {
+      missing++;
+      continue;
+    }
+    const reads = new Set<string>();
+    const failures = new Set<string>();
+    const callsById = new Map<string, string>();
+    let previous = '';
+    let calls = 0;
+    let errors = 0;
+    let resultChars = 0;
+    let duplicateReads = 0;
+    let retries = 0;
+    for (const message of messages) {
+      if (message.role === 'toolResult') {
+        resultChars += textOf(message.content).length;
+        if (message.isError) {
+          errors++;
+          const signature = callsById.get(message.toolCallId);
+          if (signature) failures.add(signature);
+        }
+      }
+      if (message.role !== 'assistant') continue;
+      for (const block of message.content) {
+        if (block.type !== 'toolCall') continue;
+        const label = category(block.name, block.arguments);
+        const signature = JSON.stringify([block.name, block.arguments]);
+        callsById.set(block.id, signature);
+        if (failures.delete(signature)) retries++;
+        if (label === 'read') {
+          if (reads.has(signature)) duplicateReads++;
+          reads.add(signature);
+        }
+        increment(counts, label);
+        calls++;
+        if (previous.startsWith('gh ') && label.startsWith('gh '))
+          increment(opportunities, 'pr:inspect');
+        if (previous.startsWith('kubectl') && label.startsWith('kubectl'))
+          increment(opportunities, 'k8s:diagnose');
+        if (
+          [previous, label].includes('bash flux') &&
+          [previous, label].includes('kubectl')
+        )
+          increment(opportunities, 'flux:diagnose');
+        if (previous) increment(pairs, `${previous} → ${label}`);
+        previous = label;
+      }
+    }
+    sessions.push({
+      profile: thread.profile,
+      updatedAt: iso(thread.updatedAt),
+      calls,
+      errors,
+      retries,
+      duplicateReads,
+      resultChars,
+      approxTextTokens: Math.ceil(resultChars / 4),
+    });
+  }
+  const ranked = (map: Map<string, number>) =>
+    [...map].sort((a, b) => b[1] - a[1]).slice(0, 25);
+  return {
+    sessions,
+    missing,
+    commands: ranked(counts),
+    candidateAdjacentCalls: ranked(opportunities),
+    adjacentPairs: ranked(pairs).filter(([, n]) => n > 1),
+  };
+}
 const THREADS_PARAMETERS = Type.Object({
+  report: Type.Optional(
+    Type.Literal('tool_usage', {
+      description:
+        'Aggregate full visible thread histories, not just calls in the window. Adjacent pairs are opportunities, not guaranteed savings.',
+    }),
+  ),
   since: Type.String({
     description:
       'Start of the window, an ISO 8601 instant such as 2026-10-12T03:00:00Z.',
@@ -280,6 +392,15 @@ export function recallTools(
           until,
           args.limit ?? RECALL_LIST_MAX,
         );
+        if (args.report) {
+          const report = await toolUsage(source, found);
+          return said(
+            JSON.stringify({
+              ...report,
+              atLimit: found.length === (args.limit ?? RECALL_LIST_MAX),
+            }),
+          );
+        }
         const window = `from ${iso(since)} to ${iso(until)}`;
         if (found.length === 0) {
           return said(`No thread was active ${window}.`);

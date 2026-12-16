@@ -1,0 +1,41 @@
+import { expect, test } from 'bun:test';
+import { diagnostics, running, signals } from './diagnose.js';
+
+test('a missing API is a gap, not a healthy rollout', () => {
+  const d = diagnostics(() => {
+    throw Error('private');
+  });
+  expect(d.cluster('k8s', 'offsite', 'example', 'deployment/app')).toEqual({});
+  expect(d.gaps).toEqual(['example/deployment/app']);
+});
+test('one log read per failed run, with no raw log output', () => {
+  let reads = 0;
+  const d = diagnostics((args) => {
+    if (args[1] === 'api') return '{}';
+    if (args[1] === 'run') {
+      reads++;
+      return 'error: private';
+    }
+    return JSON.stringify({
+      files: [],
+      statusCheckRollup: Array(2).fill({
+        conclusion: 'FAILURE',
+        detailsUrl: 'https://github.com/example/repo/actions/runs/123/job/4',
+      }),
+    });
+  });
+  expect(d.inspect('1').failures).toEqual([{ id: '123', signals: ['error:'] }]);
+  expect(reads).toBe(1);
+  expect(signals('Cache hit\napps/foo/test.ts:32 TS1234 private')).toEqual([
+    'apps/foo/test.ts:32 TS1234',
+  ]);
+});
+test('require every desired replica to be ready on the exact digest', () => {
+  const pod = {
+    containers: [{ name: 'app', ready: true, imageID: 'example@sha256:abc' }],
+  };
+  expect(running([pod], 'app', 'sha256:abc', 1)).toBe(true);
+  expect(running([pod], 'app', 'sha256:abc', 2)).toBe(false);
+  expect(running([pod], 'app', 'sha256:def', 1)).toBe(false);
+  expect(running([], 'app', 'sha256:abc', 0)).toBe(false);
+});
