@@ -60,6 +60,10 @@ export interface ChecklistItem {
   readonly detail?: string;
 }
 
+export interface ResourceCheck extends Omit<ChecklistItem, 'status'> {
+  readonly status: StepStatus | 'unconfirmed';
+}
+
 export interface LogLine {
   readonly text: string;
   readonly tone?: 'error' | 'muted';
@@ -160,7 +164,7 @@ export interface DeployView {
   readonly drift: DriftView | null;
   readonly faultyAt?: string;
   readonly cancelRequestedBy?: string;
-  readonly resources: readonly ChecklistItem[];
+  readonly resources: readonly ResourceCheck[];
   readonly source: SourceView;
   readonly build: BuildView | null;
   readonly deployLog: readonly LogLine[] | null;

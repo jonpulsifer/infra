@@ -1,4 +1,4 @@
-import type { ChecklistItem, StepStatus } from '../../commands/views.ts';
+import type { ResourceCheck } from '../../commands/views.ts';
 import {
   Test,
   type TestItemStatus,
@@ -14,7 +14,7 @@ import {
 } from '../ui/ai-elements/test-results.tsx';
 import { CardTitle } from '../ui/card.tsx';
 
-function toTestStatus(status: StepStatus): TestItemStatus {
+function toTestStatus(status: ResourceCheck['status']): TestItemStatus {
   switch (status) {
     case 'done':
       return 'passed';
@@ -22,6 +22,8 @@ function toTestStatus(status: StepStatus): TestItemStatus {
       return 'failed';
     case 'running':
       return 'running';
+    case 'unconfirmed':
+      return 'skipped';
     case 'waiting':
       return 'waiting';
   }
@@ -29,7 +31,7 @@ function toTestStatus(status: StepStatus): TestItemStatus {
 
 interface EvidenceSuite {
   readonly name: string;
-  readonly items: readonly ChecklistItem[];
+  readonly items: readonly ResourceCheck[];
 }
 
 export function EvidenceResults({
@@ -43,6 +45,9 @@ export function EvidenceResults({
   const passed = all.filter((item) => item.status === 'done').length;
   const failed = all.filter((item) => item.status === 'failed').length;
   const running = all.filter((item) => item.status === 'running').length;
+  const unconfirmed = all.filter(
+    (item) => item.status === 'unconfirmed',
+  ).length;
   const skipped = all.filter((item) => item.status === 'waiting').length;
 
   return (
@@ -52,6 +57,7 @@ export function EvidenceResults({
         failed,
         running,
         skipped,
+        unconfirmed,
         total: all.length,
       }}
     >
@@ -86,7 +92,11 @@ export function EvidenceResults({
                     key={item.name}
                     name={item.name}
                     status={toTestStatus(item.status)}
-                    detail={item.detail}
+                    detail={
+                      item.status === 'unconfirmed'
+                        ? 'No final status'
+                        : item.detail
+                    }
                   />
                 ))}
               </TestSuiteContent>

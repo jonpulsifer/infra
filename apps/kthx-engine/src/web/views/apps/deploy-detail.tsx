@@ -477,7 +477,8 @@ function DeployInspection({
           className="text-left text-xs text-brand hover:underline"
           onClick={() => select('Resources')}
         >
-          Resources on {view.target} · {view.resources.length} observations
+          Resources on {view.target} · {view.resources.length}{' '}
+          {view.resources.length === 1 ? 'resource' : 'resources'}
         </button>
       ) : null}
       <BuildDrawer view={view} />
