@@ -91,6 +91,7 @@ export interface McpBridgeOptions {
 }
 
 export interface McpStatus {
+  generatedSlug?: boolean;
   disconnected?: boolean;
   localTools?: string[];
   host?: string;

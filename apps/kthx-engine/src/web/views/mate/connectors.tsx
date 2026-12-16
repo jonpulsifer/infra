@@ -11,7 +11,6 @@ import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
 import { Input } from '../../ui/input.tsx';
-import { Logo } from '../../ui/logo.tsx';
 import { ConnectionToggle, CustomMcpForm } from './connection-controls.tsx';
 import { api, type Connector } from './lib/api.ts';
 
@@ -156,26 +155,6 @@ export function Connectors({ result }: { result?: string | undefined }) {
             ))}
           </details>
         )}
-        {data?.github && (
-          <a
-            href="#/settings/mate/agents"
-            className="flex items-center gap-3 p-4 hover:bg-muted"
-          >
-            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-muted">
-              <Logo name="github" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium">GitHub App</div>
-              <p className="text-xs text-muted-foreground">
-                Choose repositories and permissions per agent
-              </p>
-            </div>
-            <ChevronRight
-              aria-hidden="true"
-              className="size-4 text-muted-foreground"
-            />
-          </a>
-        )}
       </div>
     </section>
   );
@@ -288,6 +267,7 @@ function ConnectorRow({
           <p className="mt-1 break-all text-xs text-muted-foreground">
             {description}
             {server.host && ` · ${server.host}`}
+            {server.access && !server.generatedSlug && <code> · {name}_</code>}
           </p>
         </div>
         {manage && server.access && (
@@ -337,6 +317,11 @@ function ConnectorRow({
             </Button>
           ))}
       </div>
+      {manage && server.generatedSlug && (
+        <div className="sm:ml-12">
+          <CustomMcpForm existing={{ name, label }} reload={reload} />
+        </div>
+      )}
       {host && enabled && (
         <p className="mt-2 text-xs text-muted-foreground sm:ml-12">
           Private operator chats only. Generations spend workspace credits.{' '}

@@ -426,6 +426,7 @@ export class Crew {
     const settingsReady = db.ready.then(async () => {
       const load = () =>
         settings.load(true, (roster, loaded) => {
+          customConnections.checkNames(loaded.mcpConnections);
           connections = loaded.mcpConnections;
           agents.loadRoster(roster, (compiled) =>
             validateProfiles(

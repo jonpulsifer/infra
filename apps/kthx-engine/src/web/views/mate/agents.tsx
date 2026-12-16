@@ -801,6 +801,7 @@ function Workspace({
               next use.
             </p>
             <RepositoryGrants
+              limit={12}
               fallback={catalogue.repositories}
               value={workspaceGrants(draft)}
               busy={busy}

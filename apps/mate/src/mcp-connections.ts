@@ -1,12 +1,11 @@
-import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { McpBridge, McpBridgeOptions, McpStatus } from './brain-inputs.ts';
-import type { CustomMcpServer } from './config.ts';
+import { type CustomMcpServer, generatedMcpName, McpSlug } from './config.ts';
 import { createMcpBridge } from './mcp.ts';
 import { publicEndpoint } from './mcp-endpoint.ts';
 import type { RuntimeSettings } from './settings.ts';
 
-export const NewConnection = z.strictObject({
+const Endpoint = z.strictObject({
   label: z
     .string()
     .trim()
@@ -24,17 +23,28 @@ export const NewConnection = z.strictObject({
     .transform((value) => new URL(value).href)
     .pipe(z.string().max(1024)),
 });
-const SavedConnection = NewConnection.extend({
-  name: z.string().regex(/^custom[a-f0-9]{16}$/),
+export const NewConnection = Endpoint.extend({ slug: McpSlug });
+export const UpdateConnection = z.union([
+  z.strictObject({
+    name: z.string().regex(/^[a-z][a-z0-9]{0,30}$/),
+    connected: z.boolean(),
+  }),
+  z.strictObject({ name: z.string().regex(generatedMcpName), slug: McpSlug }),
+]);
+const SavedConnection = Endpoint.extend({
+  name: z.union([z.string().regex(generatedMcpName), McpSlug]),
 });
 export const McpConnectionsSchema = z.strictObject({
-  added: z.array(SavedConnection).max(32),
+  added: z
+    .array(SavedConnection)
+    .max(32)
+    .refine(
+      (rows) => new Set(rows.map((row) => row.name)).size === rows.length,
+    ),
   disabled: z.array(z.string().regex(/^[a-z][a-z0-9]{0,30}$/)).max(128),
 });
 export type McpConnections = z.infer<typeof McpConnectionsSchema>;
-type Change =
-  | z.infer<typeof NewConnection>
-  | { name: string; connected: boolean };
+type Change = z.infer<typeof NewConnection> | z.infer<typeof UpdateConnection>;
 
 export class CustomConnections implements McpBridge {
   private readonly live = new Map<string, McpBridge>();
@@ -66,12 +76,61 @@ export class CustomConnections implements McpBridge {
       ...saved.added.map((s) => ({ ...s, access: 'owner' as const })),
     ];
   }
+  checkNames(saved: McpConnections) {
+    if (
+      saved.added.some((s) =>
+        this.configured.some((other) => other.name === s.name),
+      )
+    )
+      throw new Error(
+        'A configured MCP slug conflicts with a saved connection.',
+      );
+  }
+  private hasGrants(name: string) {
+    const prefix = `${name}_`;
+    return Object.values(this.settings.get().agentRoster?.entries ?? {}).some(
+      ({ capabilities, definition }) =>
+        [...capabilities.tools.mcp, ...(definition.tools ?? [])].some((tool) =>
+          tool.startsWith(prefix),
+        ),
+    );
+  }
   change(input: Change) {
     const request = this.writes.then(async () => {
       const saved = this.saved;
       if (!saved || this.closed) return 'Connections are not ready.';
       const servers = this.servers(saved);
-      if ('url' in input) {
+      if ('slug' in input) {
+        const previous = 'name' in input ? input.name : undefined;
+        const { slug } = input;
+        if (
+          !McpSlug.safeParse(slug).success ||
+          saved.disabled.includes(slug) ||
+          this.hasGrants(slug) ||
+          servers.some(
+            (s) =>
+              s.name === slug ||
+              (s.label?.toLowerCase() === slug && previous !== s.name),
+          )
+        )
+          return 'This tool slug is reserved or already in use.';
+        if ('name' in input) {
+          const { name } = input;
+          if (
+            !generatedMcpName.test(name) ||
+            !saved.added.some((s) => s.name === name)
+          )
+            return 'Only generated tool slugs can be replaced.';
+          if (this.hasGrants(name))
+            return 'Clear this server’s tool grants in Agents before changing its slug.';
+          await this.settings.set('mcpConnections', {
+            added: saved.added.map((s) =>
+              s.name === name ? { ...s, name: slug } : s,
+            ),
+            disabled: saved.disabled.map((n) => (n === name ? slug : n)),
+          });
+          return null;
+        }
         if (!this.canAdd) return 'Public MCP connections are unavailable.';
         if (saved.added.length >= 32) return 'The custom server limit is 32.';
         const label = input.label.toLowerCase();
@@ -86,8 +145,9 @@ export class CustomConnections implements McpBridge {
         )
           return 'This name or URL is already registered.';
         const row = SavedConnection.parse({
-          ...input,
-          name: `custom${randomBytes(8).toString('hex')}`,
+          label: input.label,
+          url: input.url,
+          name: slug,
         });
         await this.settings.set('mcpConnections', {
           ...saved,
@@ -151,7 +211,10 @@ export class CustomConnections implements McpBridge {
       tools: [],
       ...(this.live.get(name)?.status?.()[0] ?? {}),
       ...(this.saved?.added.some((s) => s.name === name)
-        ? { host: new URL(url).host }
+        ? {
+            host: new URL(url).host,
+            generatedSlug: generatedMcpName.test(name),
+          }
         : {}),
       disconnected: this.saved?.disabled.includes(name) === true,
     }));

@@ -190,7 +190,7 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
     const patches: unknown[] = [];
     const changes: unknown[] = [];
     let currentOverview = makeOverview();
-    const currentMe = makeMe();
+    const currentMe = makeMe({ canManageAgents: true });
 
     globalThis.fetch = (async (
       input: string | URL | Request,
@@ -228,7 +228,6 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
         return Response.json({
           canAddMcp: true,
           canManageMcp: true,
-          github: true,
           endpoints: [
             {
               title: 'Team wiki',
@@ -245,6 +244,15 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
               tools: ['weather_forecast'],
             },
             { name: 'kthx', online: true, tools: ['kthx_crewList'] },
+            {
+              name: 'custom0123456789abcdef',
+              label: 'Notes',
+              generatedSlug: true,
+              access: 'owner',
+              disconnected: true,
+              online: false,
+              tools: [],
+            },
             {
               name: 'elevenlabs',
               online: false,
@@ -393,10 +401,34 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
       input('custom-mcp-url').onChange({ target: { value: url } });
     });
     await act(async () => {
+      expect(form.textContent).toContain('tides_search');
+      input('custom-mcp-slug').onChange({ target: { value: 'sea' } });
+    });
+    await act(async () => {
       props(form).onSubmit({ preventDefault() {} });
       await flush();
     });
-    expect(changes[1]).toEqual({ label: 'Tides', url });
+    expect(changes[1]).toEqual({ label: 'Tides', slug: 'sea', url });
+    expect(
+      descendants(container).find(
+        (node) => node.getAttribute('aria-label') === 'MCP connections',
+      )?.textContent,
+    ).not.toContain('GitHub App');
+    await act(async () =>
+      clickNode(findButtonsByText(container, 'Choose tool slug')[0]!),
+    );
+    const rename = descendants(container).find(
+      (node) =>
+        node.tagName === 'FORM' && node.textContent.includes('notes_search'),
+    )!;
+    await act(async () => {
+      props(rename).onSubmit({ preventDefault() {} });
+      await flush();
+    });
+    expect(changes[2]).toEqual({
+      name: 'custom0123456789abcdef',
+      slug: 'notes',
+    });
     await act(async () => {
       clickNode(findButtonsByText(container, 'Continue with a passkey')[0]!);
       await flush();

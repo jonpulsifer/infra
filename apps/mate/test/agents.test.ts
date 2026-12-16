@@ -188,6 +188,28 @@ test('registration is not a grant; preserve legacy defaults without extending th
   expect(registry.profiles.get('shared')?.tools.mcp).toEqual(['tides_today']);
 });
 
+test('GitHub discovery updates selectable workspaces without granting them to the default agent', () => {
+  const agents = new AgentRegistry([], {
+    owner: 'lab',
+    repo: 'infra',
+    extraRepos: [],
+    appId: '1',
+    keyFile: 'unused',
+  });
+  agents.setDiscoveredRepositories(['team/tools']);
+  agents.loadRoster(importAgentRoster({}, []));
+  expect(agents.profiles.get('operator')?.githubPolicy?.repos).toEqual([
+    { repo: 'lab/infra', preset: 'contribute' },
+  ]);
+  const helper = {
+    ...empty,
+    repositories: [{ name: 'team/tools', access: 'read' as const }],
+  };
+  expect(agents.validate('helper', helper)).toBeNull();
+  agents.setDiscoveredRepositories(['team/docs']);
+  expect(agents.validate('helper', helper)).toMatch(/outside Crew/);
+});
+
 test('saved agents compose capabilities without changing existing grants', () => {
   const agents = new AgentRegistry(['reviewer'], null);
   agents.loadRoster(

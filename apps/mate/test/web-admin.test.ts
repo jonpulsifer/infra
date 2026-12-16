@@ -529,7 +529,11 @@ describe('web admin API', () => {
       expect(data.servers.map((s) => s.name)).toEqual(['kthx']);
       expect(data.servers[0]?.tools).toContain('kthx_crewList');
       const url = path + '/custom';
-      const body = { label: 'Tides', url: 'https://tide.example.com/mcp' };
+      const body = {
+        slug: 'sea',
+        label: 'Tides',
+        url: 'https://tide.example.com/mcp',
+      };
       expect(
         (
           await call(url, {
@@ -545,6 +549,7 @@ describe('web admin API', () => {
       const saved = (await settingsStore.readAll()).mcpConnections;
       expect(saved?.added.length ?? 0).toBe(owner ? 1 : 0);
       const name = saved?.added[0]?.name ?? 'weather';
+      if (owner) expect(name).toBe('sea');
       expect(
         (await call(url, { method: 'PUT', body: { name, connected: false } }))
           .status,

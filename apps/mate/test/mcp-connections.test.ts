@@ -1,6 +1,11 @@
 import { expect, test } from 'bun:test';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import { CustomConnections, NewConnection } from '../src/mcp-connections.ts';
+import {
+  CustomConnections,
+  McpConnectionsSchema,
+  NewConnection,
+  UpdateConnection,
+} from '../src/mcp-connections.ts';
 import { relay } from '../src/mcp-relay.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
 import {
@@ -12,7 +17,11 @@ import { eventually } from './crew-support.ts';
 import { FakeMcp } from './fake-mcp.ts';
 import { RecordingLog } from './support.ts';
 
-const custom = { label: 'Tides', url: 'https://tides.example.com/mcp' };
+const custom = {
+  slug: 'sea',
+  label: 'Tides',
+  url: 'https://tides.example.com/mcp',
+};
 const log = new RecordingLog();
 async function load(store: MemorySettingsStore) {
   const settings = new RuntimeSettings(
@@ -118,6 +127,14 @@ test('UI connections go only to the relay, start private, and keep immutable too
     expect(second).toContain('already');
     await eventually(() => mcp.ownerTools().length === 1, 'discover UI tools');
     const name = mcp.ownerTools()[0]!.name;
+    expect(name).toBe('sea_today');
+    expect(
+      await mcp.change({
+        ...custom,
+        label: 'Other',
+        url: 'https://other.example.com/mcp',
+      }),
+    ).toContain('slug');
     expect(mcp.tools()).toEqual([]);
     expect(fake.calls('tools/call')).toHaveLength(0);
     expect(mcp.status()[0]).toMatchObject({
@@ -147,8 +164,67 @@ test('UI connections go only to the relay, start private, and keep immutable too
   }
 });
 
+test('generated slugs can be replaced once without reconnecting or transferring grants', async () => {
+  const store = new MemorySettingsStore();
+  const name = 'custom0123456789abcdef';
+  const saved = McpConnectionsSchema.parse({
+    added: [{ name, label: 'Tides', url: custom.url }],
+    disabled: [name],
+  });
+  await store.write('mcpConnections', saved);
+  const settings = await load(store);
+  const mcp = new CustomConnections(settings, [], { log });
+  mcp.start();
+  try {
+    expect(mcp.status()[0]?.generatedSlug).toBe(true);
+    const change = UpdateConnection.parse({ name, slug: 'tides' });
+    const roster = settings.get().agentRoster!;
+    const operator = roster.entries.operator!;
+    await settings.set('agentRoster', {
+      ...roster,
+      entries: {
+        ...roster.entries,
+        operator: {
+          ...operator,
+          definition: { ...operator.definition, tools: [`${name}_today`] },
+        },
+      },
+    });
+    expect(await mcp.change(change)).toContain('grants');
+    await settings.set('agentRoster', roster);
+    expect(await mcp.change(change)).toBeNull();
+    expect(mcp.status()[0]).toMatchObject({
+      name: 'tides',
+      disconnected: true,
+      generatedSlug: false,
+    });
+    expect((await load(store)).get().mcpConnections).toEqual({
+      added: [{ name: 'tides', label: 'Tides', url: custom.url }],
+      disabled: ['tides'],
+    });
+    expect(
+      UpdateConnection.safeParse({ name: 'tides', slug: 'other' }).success,
+    ).toBe(false);
+  } finally {
+    await mcp.close();
+  }
+});
+
 test('public MCP accepts only credential-free public HTTPS URLs', () => {
   expect(NewConnection.safeParse(custom).success).toBe(true);
+  for (const slug of [
+    'kthx',
+    'github',
+    'elevenlabs',
+    'constructor',
+    'site',
+    'custom0123456789abcdef',
+    'a_b',
+    '7',
+    'Test',
+    'a'.repeat(32),
+  ])
+    expect(NewConnection.safeParse({ ...custom, slug }).success).toBe(false);
   for (const url of [
     'http://example.com',
     'https://server.svc.cluster.local',
