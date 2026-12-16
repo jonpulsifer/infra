@@ -415,6 +415,7 @@ describe('web admin API', () => {
     );
     customConnections.start();
     const api = new WebApi({
+      spaces: () => settings.get().spaces,
       customConnections,
       mcp: customConnections,
       profiles: PROFILES,
@@ -528,7 +529,11 @@ describe('web admin API', () => {
       expect(data.servers.map((s) => s.name)).toEqual(['kthx']);
       expect(data.servers[0]?.tools).toContain('kthx_crewList');
       const url = path + '/custom';
-      const body = { label: 'Tides', url: 'https://tide.example.com/mcp' };
+      const body = {
+        slug: 'sea',
+        label: 'Tides',
+        url: 'https://tide.example.com/mcp',
+      };
       expect(
         (
           await call(url, {
@@ -544,6 +549,7 @@ describe('web admin API', () => {
       const saved = (await settingsStore.readAll()).mcpConnections;
       expect(saved?.added.length ?? 0).toBe(owner ? 1 : 0);
       const name = saved?.added[0]?.name ?? 'weather';
+      if (owner) expect(name).toBe('sea');
       expect(
         (await call(url, { method: 'PUT', body: { name, connected: false } }))
           .status,
@@ -1304,6 +1310,7 @@ describe('web admin API', () => {
         voiceTranscripts: boolean;
         voicePrompt: string;
         defaultVoicePrompt: string;
+        spaces: string[];
         dreamMemory: string;
         maxTurnsPerThread: number | null;
         maxTurnsPerDay: number | null;
@@ -1311,11 +1318,13 @@ describe('web admin API', () => {
         defaultMaxTurnsPerDay: number;
         sandboxShape: unknown;
         defaultSandboxShape: unknown;
+        sandboxPool: string | null;
         turnCap: number | null;
         sandboxCap: number | null;
       };
     };
     expect(body.settings).toEqual({
+      spaces: ['ops', 'household'],
       voiceTranscripts: true,
       voicePrompt: DEFAULT_VOICE_PERSONA,
       defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
@@ -1326,6 +1335,7 @@ describe('web admin API', () => {
       defaultMaxTurnsPerDay: 120,
       sandboxShape: DEFAULT_SHAPE,
       defaultSandboxShape: DEFAULT_SHAPE,
+      sandboxPool: null,
       turnCap: null,
       sandboxCap: null,
     });
@@ -1420,6 +1430,56 @@ describe('web admin API', () => {
       body: { sandboxShape: { ...shape, memoryRequest: '4Gi' } },
     });
     expect(inverted.status).toBe(400);
+  });
+
+  test('admins configure shared spaces for everyone without changing private visibility', async () => {
+    const { call, settingsStore } = await mount();
+    const patch = { method: 'PATCH', body: { spaces: ['garden', 'ops'] } };
+    expect(
+      (await call('/api/admin/settings', { ...patch, login: OTHER_OP })).status,
+    ).toBe(403);
+    expect((await call('/api/admin/settings', patch)).status).toBe(200);
+    expect((await settingsStore.readAll()).spaces).toEqual(patch.body.spaces);
+    expect(
+      (await (await call('/api/me', { login: OTHER_OP })).json()).spaces,
+    ).toEqual(patch.body.spaces);
+    const created = await call('/api/threads', {
+      method: 'POST',
+      body: {
+        text: 'garden plans',
+        profile: 'investigator',
+        spaceId: 'garden',
+      },
+    });
+    expect(created.status).toBe(201);
+    const { thread } = await created.json();
+    expect(thread.spaceId).toBe('garden');
+    expect(
+      (
+        await call(`/api/threads/${thread.id}`, {
+          method: 'PATCH',
+          body: { spaceId: 'missing' },
+        })
+      ).status,
+    ).toBe(400);
+    for (const spaces of [[], ['private'], ['bad name'], ['ops', 'ops']]) {
+      expect(
+        (
+          await call('/api/admin/settings', {
+            method: 'PATCH',
+            body: { spaces },
+          })
+        ).ok,
+      ).toBe(false);
+    }
+    expect(
+      (
+        await call('/api/threads', {
+          method: 'POST',
+          body: { text: 'test', spaceId: 'household' },
+        })
+      ).status,
+    ).toBe(400);
   });
 
   test('only admins can save shared memory and the store holds the new text', async () => {

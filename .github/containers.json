@@ -60,11 +60,13 @@
     ],
     "mate": [
       "clusters/offsite/apps/mate/deployment.yaml",
-      "clusters/offsite/apps/mate/mcp-relay.yaml"
+      "clusters/offsite/apps/mate/mcp-relay.yaml",
+      "clusters/folly/apps/mate/deployment.yaml"
     ],
     "mate-sandbox": [
       "clusters/offsite/apps/mate/sandbox-image.yaml",
-      "clusters/offsite/apps/mate/git-mirror.yaml"
+      "clusters/offsite/apps/mate/git-mirror.yaml",
+      "clusters/folly/apps/mate/git-mirror.yaml"
     ],
     "mate-voice": [
       "clusters/offsite/apps/mate/voice-deployment.yaml"
@@ -109,7 +111,8 @@
       "clusters/folly/tinkerbell/template-image.yaml"
     ],
     "weather": [
-      "clusters/offsite/apps/weather/deployment.yaml"
+      "clusters/offsite/apps/weather/deployment.yaml",
+      "clusters/folly/apps/weather/deployment.yaml"
     ]
   },
   "ignore": [

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { Principal } from '../../../commands/types.ts';
+import { Octopus } from '../../components/identity.tsx';
 import { isAdminPrincipal } from '../../role.ts';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -12,6 +13,7 @@ import {
   Eyebrow,
 } from '../../ui/card.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
+import { Logo } from '../../ui/logo.tsx';
 import { Page } from '../../ui/page.tsx';
 import { parseGfm } from '../../ui/parse-gfm.ts';
 import { Tabs } from '../../ui/tabs.tsx';
@@ -27,6 +29,7 @@ import {
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
 import { publishMateMe } from './lib/sessions-store.ts';
+import { defaultSpaces } from './lib/spaces.ts';
 import type {
   AdminOverview,
   CodexSnapshot,
@@ -51,6 +54,7 @@ export type MateSettingsTab =
   | 'connections'
   | 'controls'
   | 'sandboxes'
+  | 'spaces'
   | 'channels';
 
 const INSTRUCTIONS_LIMIT = 2_000;
@@ -263,6 +267,7 @@ export function MateSettingsPanel({
     ...(canManageAgents ? [{ id: 'agents' as const, label: 'Agents' }] : []),
     ...(adminAllowed
       ? [
+          { id: 'spaces' as const, label: 'Spaces' },
           { id: 'limits' as const, label: 'Limits' },
           { id: 'connections' as const, label: 'Connections' },
           { id: 'controls' as const, label: 'Controls' },
@@ -345,6 +350,20 @@ export function MateSettingsPanel({
                 Loading admin status…
               </p>
             )}
+            {overview && tab === 'spaces' && (
+              <SpacesTab
+                saved={overview.settings.spaces ?? defaultSpaces}
+                onSave={(next) => {
+                  setOverview(next);
+                  const updated = {
+                    ...me,
+                    spaces: next.settings.spaces ?? defaultSpaces,
+                  };
+                  setMe(updated);
+                  publishMateMe(updated);
+                }}
+              />
+            )}
             {overview && tab === 'limits' && (
               <LimitsTab
                 overview={overview}
@@ -356,6 +375,7 @@ export function MateSettingsPanel({
             )}
             {overview && tab === 'connections' && (
               <ConnectionsTab
+                canManageAgents={canManageAgents}
                 result={path.split('/')[4]}
                 overview={overview}
                 onCodexChange={updateCodex}
@@ -1429,6 +1449,7 @@ function LimitsTab({
 }
 
 function ConnectionsTab({
+  canManageAgents,
   result,
   overview,
   onCodexChange,
@@ -1436,6 +1457,7 @@ function ConnectionsTab({
 }: {
   readonly overview: AdminOverview;
   result: string | undefined;
+  canManageAgents: boolean;
   onCodexChange(codex: CodexSnapshot): void;
   onRefresh(): Promise<void>;
 }) {
@@ -1476,6 +1498,20 @@ function ConnectionsTab({
   return (
     <div className="space-y-4">
       <Connectors result={result} />
+      {canManageAgents && overview.system.githubConfigured && (
+        <a
+          href="#/settings/mate/agents"
+          className="flex items-center gap-3 rounded-2xl border bg-card p-4 hover:bg-muted"
+        >
+          <Logo name="github" />
+          <div>
+            <div className="text-sm font-medium">GitHub App</div>
+            <p className="text-xs text-muted-foreground">
+              Choose repositories and permissions per agent
+            </p>
+          </div>
+        </a>
+      )}
       <Eyebrow>Model providers</Eyebrow>
       {actionError && (
         <ErrorState
@@ -2158,10 +2194,20 @@ function SandboxesTab({
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [shapeDraft, setShapeDraft] = useState<SandboxShape | null>(null);
+  const [poolDraft, setPoolDraft] = useState<string | null | undefined>(
+    undefined,
+  );
   const [turnCapDraft, setTurnCapDraft] = useState<string | null>(null);
   const [sandboxCapDraft, setSandboxCapDraft] = useState<string | null>(null);
 
   const shape = shapeDraft ?? settings.sandboxShape;
+  const pools = sandboxes.pools ?? [];
+  const primaryPool =
+    pools.find((pool) => pool.primary)?.name ?? pools[0]?.name ?? '';
+  const savedPool = settings.sandboxPool ?? primaryPool;
+  const selectedPool =
+    poolDraft === undefined ? savedPool : (poolDraft ?? primaryPool);
+  const poolDirty = poolDraft !== undefined && selectedPool !== savedPool;
   const turnCapText = turnCapDraft ?? String(settings.turnCap ?? '');
   const sandboxCapText = sandboxCapDraft ?? String(settings.sandboxCap ?? '');
   const turnCap = parseCap(turnCapText);
@@ -2181,11 +2227,18 @@ function SandboxesTab({
       const next = await api.updateAdminSettings(patch);
       onOverviewChange(next);
       if (label === 'shape') setShapeDraft(null);
+      if (label === 'pool') setPoolDraft(undefined);
       if (label === 'caps') {
         setTurnCapDraft(null);
         setSandboxCapDraft(null);
       }
-      setMessage(label === 'shape' ? 'Worker shape saved.' : 'Caps saved.');
+      setMessage(
+        label === 'shape'
+          ? 'Worker shape saved.'
+          : label === 'pool'
+            ? 'Sandbox pool saved.'
+            : 'Caps saved.',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -2232,6 +2285,85 @@ function SandboxesTab({
         <p role="status" className="text-sm text-success">
           {message}
         </p>
+      )}
+
+      {pools.length > 0 && (
+        <Card>
+          <CardHeader className="flex-col gap-1">
+            <CardTitle>Sandbox pools</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Choose which cluster handles new sandbox leases when an agent does
+              not override its pool. Existing sessions stay on their current
+              pool until released.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="block min-w-48 text-xs text-muted-foreground">
+                Default pool
+                <select
+                  aria-label="Default sandbox pool"
+                  value={selectedPool}
+                  disabled={busy !== null}
+                  onChange={(event) => setPoolDraft(event.target.value)}
+                  className={`mt-1 ${INPUT_CLASS}`}
+                >
+                  {pools.map((pool) => (
+                    <option key={pool.name} value={pool.name}>
+                      {pool.name}
+                      {pool.primary ? ' (primary)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Button
+                type="button"
+                size="sm"
+                disabled={busy !== null || !poolDirty}
+                onClick={() =>
+                  void save(
+                    {
+                      sandboxPool:
+                        selectedPool === primaryPool ? null : selectedPool,
+                    },
+                    'pool',
+                  )
+                }
+              >
+                {busy === 'pool' ? 'Saving…' : 'Save pool'}
+              </Button>
+            </div>
+            <table className="w-full text-left font-mono text-xs">
+              <thead className="text-muted-foreground">
+                <tr>
+                  <th className="py-1 font-normal">Pool</th>
+                  <th className="py-1 font-normal">Egress cap</th>
+                  <th className="py-1 text-right font-normal">Spares</th>
+                  <th className="py-1 font-normal">Runtimes</th>
+                  <th className="py-1 font-normal">Checkout mirror</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {pools.map((pool) => (
+                  <tr key={pool.name}>
+                    <td className="py-1">
+                      {pool.name}
+                      {pool.primary ? ' · primary' : ''}
+                    </td>
+                    <td className="py-1">
+                      {pool.egressBandwidth ?? 'Uncapped'}
+                    </td>
+                    <td className="py-1 text-right">{pool.spares}</td>
+                    <td className="py-1">{pool.runtimes.join(', ')}</td>
+                    <td className="py-1 break-all">
+                      {pool.mirror ?? 'GitHub directly'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
       )}
 
       <Card>
@@ -2550,6 +2682,92 @@ function TurnMeterCard({
             </dl>
           </>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SpacesTab({
+  saved,
+  onSave,
+}: {
+  saved: string[];
+  onSave: (next: AdminOverview) => void;
+}) {
+  const [draft, setDraft] = useState(saved.join(', '));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const ids = draft.split(',').map((s) => s.trim().replace(/^#/, ''));
+  const valid =
+    ids.length <= 32 &&
+    new Set(ids).size === ids.length &&
+    ids.every((id) => id !== 'private' && /^[a-z][a-z0-9-]{0,30}$/.test(id));
+  const removed = saved.filter((id) => !ids.includes(id));
+  async function save() {
+    setBusy(true);
+    setError('');
+    try {
+      onSave(await api.updateAdminSettings({ spaces: ids }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card>
+      <CardHeader className="items-center gap-3">
+        <Octopus className="size-10 text-primary" />
+        <div>
+          <CardTitle>Spaces</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            New chats start in Private. Everyone in the household can read chats
+            in a shared space.
+          </p>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap gap-2">
+          <Badge>Private · default</Badge>
+          {(valid ? ids : saved).map((id) => (
+            <Badge key={id} tone="accent">
+              #{id}
+            </Badge>
+          ))}
+        </div>
+        <label className="block text-sm font-medium">
+          Shared spaces in picker order
+          <input
+            className="mt-2 block w-full rounded-md border border-border bg-background px-3 py-2 font-mono"
+            value={draft}
+            disabled={busy}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+        </label>
+        <p className="text-xs text-muted-foreground">
+          Separate 1–32 unique names with commas. Start with a lowercase letter
+          and use up to 31 lowercase letters, digits or hyphens. Private is
+          reserved.
+        </p>
+        {!valid && <p role="alert">Check the space names before saving.</p>}
+        {valid && removed.length > 0 && (
+          <p>
+            Removing {removed.map((id) => `#${id}`).join(', ')} from the pickers
+            won’t move or hide existing chats. Links to removed spaces open in
+            Private.
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        )}
+        <Button
+          disabled={!valid || busy || ids.join(',') === saved.join(',')}
+          onClick={() => void save()}
+        >
+          {busy ? 'Saving…' : 'Save spaces'}
+        </Button>
       </CardContent>
     </Card>
   );

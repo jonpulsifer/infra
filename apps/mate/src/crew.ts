@@ -21,7 +21,7 @@ import { discordCallRef } from './discord-call.ts';
 import { GithubApp } from './github-app.ts';
 import type { Routes } from './http.ts';
 import { PersonalInstructions, PostgresInstructions } from './instructions.ts';
-import { Kube, type KubeConfig } from './kube.ts';
+import { Kube, type KubeConfig, tokenRequestCredentials } from './kube.ts';
 import { type KubeExecutorDeps, WORKSPACE } from './lease.ts';
 import { createFileLeetifyClient } from './leetify.ts';
 import { type Log, plain } from './log.ts';
@@ -43,6 +43,11 @@ import { brainProfiles, loadMemorySeed, loadPromptSource } from './profile.ts';
 import { lists, validateProfiles } from './profiles.ts';
 import { PostgresRecallSource } from './recall.ts';
 import { fileImage } from './sandbox-image.ts';
+import {
+  PooledExecutor,
+  PoolMetricsAggregator,
+  scopedPoolMetrics,
+} from './sandbox-pools.ts';
 import { DEFAULT_SHAPE, runtimesFor, usableShape } from './sandbox-shape.ts';
 import {
   type ExecutorLayout,
@@ -81,7 +86,7 @@ import {
   PostgresTurnTraceStore,
 } from './store.ts';
 import { readerTalosconfig } from './talosconfig.ts';
-import type { TurnTraceStore } from './thread-store.ts';
+import type { ThreadStore, TurnTraceStore } from './thread-store.ts';
 import { ThreadTopics, topicModel } from './thread-topic.ts';
 import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
 import { PostgresTurnMeterStore, TurnMeter } from './turn-meter.ts';
@@ -89,7 +94,7 @@ import type { VoiceWorkDeps } from './voice.ts';
 import { DEFAULT_VOICE_PERSONA, modelVoiceLane } from './voice-lane.ts';
 import { GithubPullRequests, PostgresWakeStore, Wakes } from './wakes.ts';
 import { webRef } from './web.ts';
-import { createAdminControl } from './web-admin.ts';
+import { createAdminControl, type SandboxPoolOverview } from './web-admin.ts';
 import { type WebListener, type WebSide, busy as webBusy } from './web-api.ts';
 import { MemoryWebStore, PostgresWebStore } from './web-store.ts';
 
@@ -157,8 +162,9 @@ interface Chatgpt {
 }
 
 interface Running {
+  threadStore: ThreadStore;
   threads: Threads;
-  executor: KubeExecutor;
+  executor: KubeExecutor | PooledExecutor;
   executorReady: Promise<boolean>;
   brain: PiBrain;
   mcp: McpBridge | null;
@@ -347,6 +353,43 @@ export class Crew {
         .filter((server) => server.custom?.access === access)
         .map((server) => `${server.name}_`);
     const readOnlyPrefixes = customPrefixes('read-only');
+    const peerEntries: {
+      peer: NonNullable<Config['peerSandboxes']>[number];
+      ca: string;
+    }[] = [];
+    for (const peer of config.peerSandboxes ?? []) {
+      try {
+        peerEntries.push({
+          peer,
+          ca: await Bun.file(peer.caFile).text(),
+        });
+      } catch (error) {
+        log.error('the peer sandbox CA could not be read', {
+          pool: peer.name,
+          caFile: peer.caFile,
+          error: plain(error),
+        });
+      }
+    }
+    const poolOverviews: SandboxPoolOverview[] = [
+      {
+        name: sandbox.kubeContext,
+        primary: true,
+        spares: sandbox.spares,
+        egressBandwidth: sandbox.egressBandwidth ?? null,
+        mirror: sandbox.checkoutMirror,
+        runtimes: runtimesFor(sandbox),
+      },
+      ...peerEntries.map(({ peer }) => ({
+        name: peer.name,
+        primary: false,
+        spares: peer.sandbox.spares,
+        egressBandwidth: peer.sandbox.egressBandwidth ?? null,
+        mirror: peer.sandbox.checkoutMirror,
+        runtimes: runtimesFor(peer.sandbox),
+      })),
+    ];
+    const poolNames = poolOverviews.map((pool) => pool.name);
     const agents = new AgentRegistry(
       [...promptSource.skills.keys()].sort(),
       githubApp ? config.githubApp : null,
@@ -382,6 +425,7 @@ export class Crew {
             : []),
           ...(brainConfig.elevenLabsMcp && db.sql ? ['elevenlabs_'] : []),
         ],
+        sandboxPools: poolNames,
       },
     );
     const profiles = new Map<string, BrainProfile>();
@@ -425,6 +469,7 @@ export class Crew {
     const settingsReady = db.ready.then(async () => {
       const load = () =>
         settings.load(true, (roster, loaded) => {
+          customConnections.checkNames(loaded.mcpConnections);
           connections = loaded.mcpConnections;
           agents.loadRoster(roster, (compiled) =>
             validateProfiles(
@@ -471,40 +516,103 @@ export class Crew {
       ? new S3SnapshotObjectStore(sandbox.snapshots.s3)
       : undefined;
     const { layout, ...executorTuning } = tuning?.executor ?? {};
-    const executor = new KubeExecutor(
+    const hasPeers = peerEntries.length > 0;
+    const poolMetrics = hasPeers ? new PoolMetricsAggregator(metrics) : null;
+    const sharedExecutorDeps = {
+      image: fileImage(sandbox.imageFile, log),
+      guildId: config.guildId,
+      skills: promptSource.skills,
+      profiles: agents.profiles,
+      defaultProfile: () => agents.agentFor('operator'),
+      capacity: () => settings.get().sandboxCap,
+      log,
+      clock,
+      snapshots,
+      threadStore,
+      onDetachedSnapshot: (key: string, id: string | null) =>
+        streams.setSandbox(key, null, null, id ? 'snapshotted' : 'none', id),
+      checkpoint: async (key: string, text: string) => {
+        const message = await webMessages.add(key.slice('web:'.length), {
+          role: 'notice',
+          author: WEB_ME,
+          text,
+        });
+        streams.message(key, message);
+      },
+      githubApp,
+      kthxSites,
+      kthxApiUrl:
+        sandbox.kthx.apiUrl ??
+        sandbox.kthx.origin ??
+        config.kthxSites?.internalUrl ??
+        null,
+      credentialTtlMs: config.credentialTtlMs,
+      githubAllowedRepos: config.githubAllowedRepos,
+      sshKey: await this.readSshKey(config.sshKeyFile),
+      talosconfig: await this.readTalosconfig(config.talosconfigFile),
+      ...executorTuning,
+    };
+    const primaryExecutor = new KubeExecutor(
       {
+        ...sharedExecutorDeps,
         kube,
         config: sandbox,
-        image: fileImage(sandbox.imageFile, log),
-        guildId: config.guildId,
-        skills: promptSource.skills,
-        profiles: agents.profiles,
-        defaultProfile: () => agents.agentFor('operator'),
-        capacity: () => settings.get().sandboxCap,
+        clusterName: sandbox.kubeContext,
+        reconcileThreads: !hasPeers,
         shape: () =>
           usableShape(settings.get().sandboxShape, runtimesFor(sandbox)),
-        log,
-        clock,
-        metrics,
-        snapshots,
+        metrics: poolMetrics
+          ? scopedPoolMetrics(metrics, sandbox.kubeContext, true, poolMetrics)
+          : metrics,
         ...(objects ? { objects } : {}),
-        threadStore,
-        githubApp,
-        kthxSites,
-        kthxApiUrl:
-          sandbox.kthx.apiUrl ??
-          sandbox.kthx.origin ??
-          config.kthxSites?.internalUrl ??
-          null,
-        credentialTtlMs: config.credentialTtlMs,
-        githubAllowedRepos: config.githubAllowedRepos,
         clusterCa: this.edges.kube.ca ?? null,
-        sshKey: await this.readSshKey(config.sshKeyFile),
-        talosconfig: await this.readTalosconfig(config.talosconfigFile),
-        ...executorTuning,
       },
       layout,
     );
+    const peerExecutors = new Map<string, KubeExecutor>();
+    for (const { peer, ca } of peerEntries) {
+      const peerKube = new Kube({
+        server: peer.apiUrl,
+        namespace: peer.sandbox.namespace ?? 'mate',
+        ca,
+        credentials: tokenRequestCredentials(
+          kube,
+          kube.namespace,
+          peer.serviceAccount,
+        ),
+      });
+      peerExecutors.set(
+        peer.name,
+        new KubeExecutor(
+          {
+            ...sharedExecutorDeps,
+            kube: peerKube,
+            tokenKube: kube,
+            tokenNamespace: kube.namespace,
+            clusterName: peer.name,
+            reconcileThreads: false,
+            config: peer.sandbox,
+            clusterCa: ca,
+            shape: () =>
+              usableShape(
+                settings.get().sandboxShape,
+                runtimesFor(peer.sandbox),
+              ),
+            metrics: scopedPoolMetrics(metrics, peer.name, false, poolMetrics!),
+          },
+          layout,
+        ),
+      );
+    }
+    const executor = hasPeers
+      ? new PooledExecutor({
+          primaryName: sandbox.kubeContext,
+          primary: primaryExecutor,
+          peers: peerExecutors,
+          defaultPool: () => settings.get().sandboxPool,
+          log,
+        })
+      : primaryExecutor;
     const inherited: ThreadRef[] = [];
     const executorReady = settingsReady.then(async (loaded) => {
       if (this.stopping || !loaded.agentRoster) return false;
@@ -757,6 +865,7 @@ export class Crew {
           },
           meterSummary: () => meter.summary(),
           snapshotStats: () => snapshots.stats(),
+          sandboxPools: () => poolOverviews,
         })
       : undefined;
     const automations =
@@ -850,6 +959,7 @@ export class Crew {
         kthxSites,
         kthxPublicZone: config.kthxSites?.publicZone ?? 'kthx.dev',
         memory: () => settings.get().dreamMemory,
+        spaces: () => settings.get().spaces,
         voicePrompt: () => settings.get().voicePrompt,
         realtimeVoiceModel,
         limits: () => settings.get(),
@@ -986,6 +1096,7 @@ export class Crew {
         if (ready && !this.stopping) automations.start();
       });
     return {
+      threadStore,
       threads,
       executor,
       executorReady,
@@ -1025,6 +1136,16 @@ export class Crew {
       spares();
     });
 
+    const archive = () => {
+      if (!this.stopping)
+        void running.threadStore
+          .archiveIdleWeb(clock.now() - 2 * DAY_MS)
+          .catch((error) =>
+            log.warn('web archive sweep failed', { error: plain(error) }),
+          );
+    };
+    timers.push(every(clock, 60_000, archive));
+    void running.executorReady.then(archive);
     const retentionDays = config.brain.sessionRetentionDays;
     const snapshotsEnabled = Boolean(config.sandbox.snapshots?.s3);
     const retain = () => {

@@ -6,6 +6,7 @@ metadata:
 data:
   TIMEZONE: America/Halifax
   CERT_CLUSTER_ISSUER: letsencrypt-production
+  OFFSITE_GARAGE_S3_ENDPOINT: http://oldschool.lolwtf.ca:3900
   KTHX_ENGINE_DOMAIN: lolwtf.dev
   REX_FQDN: rex.pirate-musical.ts.net
   TAILNET_DOMAIN: pirate-musical.ts.net

@@ -53,6 +53,7 @@ import {
 } from './brain-port.ts';
 import { type ThreadRef, threadKey } from './channel.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
+import { inputSizes } from './context-size.ts';
 import { type CrewAccess, crewTools } from './crew-mcp.ts';
 import { handoffTool } from './handoff.ts';
 import {
@@ -299,10 +300,10 @@ function isClosed(error: unknown): boolean {
   );
 }
 
-function withSession(
+export function withSession(
   models: Models,
   sessionId: string,
-  preferences: () => string | null,
+  preferences: (context: ModelContext) => string | null,
   getRootProviderId: () => string | null,
   setRootProviderId: (id: string) => void,
 ): Models {
@@ -316,7 +317,7 @@ function withSession(
     return requested === known;
   };
   const personalize = (context: ModelContext): ModelContext => {
-    const note = preferences();
+    const note = preferences(context);
     if (!note) return context;
     let index = context.messages.length - 1;
     while (index >= 0 && context.messages[index]?.role !== 'user') index -= 1;
@@ -347,17 +348,35 @@ function withSession(
           : `${sessionId}:sub:${options?.sessionId ?? ''}`,
       });
     }) satisfies Models['streamSimple'],
-    completeSimple: ((model, context, options) => {
-      const root = isRootRequest(options?.sessionId);
+    completeSimple: (async (model, context, options) => {
+      const request = {
+        ...options,
+        sessionId: `${sessionId}:compact:${options?.sessionId ?? ''}`,
+      };
+      const first = await models.completeSimple(model, context, request);
+      const incomplete =
+        first.stopReason === 'length' ||
+        first.stopReason === 'toolUse' ||
+        (first.stopReason === 'stop' &&
+          (!first.content.some(
+            (block) => block.type === 'text' && block.text.trim(),
+          ) ||
+            first.content.some((block) => block.type === 'toolCall')));
+      if (!incomplete || options?.signal?.aborted) return first;
       return models.completeSimple(
         model,
-        root ? personalize(context) : context,
         {
-          ...options,
-          sessionId: root
-            ? sessionId
-            : `${sessionId}:sub:${options?.sessionId ?? ''}`,
+          ...context,
+          messages: context.messages.map((message, index) =>
+            index === 0 && message.role === 'system'
+              ? {
+                  ...message,
+                  content: `${message.content}\n\nMake the checkpoint concise. Prioritize unfinished work, exact next steps, and verification still owed. Output only the checkpoint.`,
+                }
+              : message,
+          ),
         },
+        { ...request, reasoning: undefined },
       );
     }) satisfies Models['completeSimple'],
   };
@@ -1506,11 +1525,17 @@ export class PiBrain implements Brain {
           models: withSession(
             setup.models,
             row.sessionId,
-            () => {
+            (input) => {
               const thread = this.threads.get(row.key);
-              return thread?.row.sessionId === row.sessionId
-                ? (thread.turn?.preferences ?? null)
-                : null;
+              const turn =
+                thread?.row.sessionId === row.sessionId ? thread.turn : null;
+              if (turn && row.ref.channel === 'web')
+                turn.translator.sizes = inputSizes(
+                  input,
+                  this.deps.mcp?.status?.() ?? [],
+                  turn.preferences,
+                );
+              return turn?.preferences ?? null;
             },
             () =>
               this.threads.get(row.key)?.rootProviderSessionId ??
@@ -1524,6 +1549,7 @@ export class PiBrain implements Brain {
           registry,
           settings: {
             stream: { timeoutMs: PROVIDER_TIMEOUT_MS },
+            compaction: { backgroundTokens: 8192 },
             ...(this.deps.retry ? { retry: this.deps.retry } : {}),
           },
           env: (target, context) =>

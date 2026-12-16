@@ -36,7 +36,7 @@ spec:
                             app.kubernetes.io/name: kthx-engine
                             app.kubernetes.io/component: web
   values:
-    image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:ecbcad293656aa74e34c4a28a3ad4fbbdfa076e7aff07dc95359c1ccf647a2a7
+    image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:49a3e29af336753d512618a0f9898443e0daefa9d0dc15c3db1f37d11949bdc6
     hostname: kthx.${SECRET_DOMAIN}
     env:
       - name: KTHX_ENGINE_PUBLIC_HOSTNAME
@@ -51,9 +51,6 @@ spec:
         value: https://kthx.${SECRET_DOMAIN}
       - name: KTHX_ENGINE_KTHX_ZONE
         value: kthx.dev
-      - name: KTHX_ENGINE_EXTERNAL_MCP_APPS
-        value: >-
-          [{"app":"clankerbanker","host":"clankerbanker.ca","access":"Paid · x402 per call"}]
       - name: KTHX_ENGINE_OWNER_LOGIN
         value: jonathan@pulsifer.ca
       - name: KTHX_ENGINE_TAILNET_HOSTNAME
@@ -81,6 +78,7 @@ spec:
       enabled: false
     database:
       enabled: true
+      instances: 2
       size: 2Gi
       name: spindrift
       migration:

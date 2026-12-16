@@ -91,7 +91,7 @@ const DEFAULT_SNAPSHOT_CONFIG: SnapshotConfig = {
   storageClass: null,
   homeSize: '5Gi',
   workspaceSize: '15Gi',
-  suspendTimeoutMinutes: 15,
+  suspendTimeoutMinutes: 30,
   maxSuspendMinutes: 1440,
   retentionDays: 30,
   maxSnapshotsPerThread: 10,
@@ -201,6 +201,7 @@ export interface SandboxInventoryItem {
   readonly profile: string;
   readonly runtime: string;
   readonly ready: boolean;
+  readonly cluster?: string;
   readonly operatingMode?: 'Running' | 'Suspended';
   readonly storage?: 'pvc' | 'emptyDir';
 }
@@ -473,6 +474,7 @@ export class KubeExecutor implements Executor {
     parentKey: string;
     close(): Promise<void>;
   }>();
+  private readonly liveClaimKeys = new Set<string>();
   private warming: Promise<void> | null = null;
   private again = false;
 
@@ -490,7 +492,9 @@ export class KubeExecutor implements Executor {
     });
     this.credentials = new Credentials({
       kube: deps.kube,
+      ...(deps.tokenKube ? { tokenKube: deps.tokenKube } : {}),
       namespace: this.namespace,
+      ...(deps.tokenNamespace ? { tokenNamespace: deps.tokenNamespace } : {}),
       config: deps.config,
       log: deps.log,
       clock: this.clock,
@@ -780,6 +784,28 @@ export class KubeExecutor implements Executor {
     }
   }
 
+  private async checkpoint(
+    key: string,
+    label: string,
+    snap?: SnapshotRecord,
+    reason?: string,
+  ): Promise<void> {
+    if (!key.startsWith('web:') || !this.deps.checkpoint) return;
+    const details = [
+      reason,
+      snap &&
+        `Snapshot ${snap.id} · ${snap.sizeBytes.toLocaleString('en-US')} bytes`,
+    ].filter(Boolean);
+    try {
+      await this.deps.checkpoint(key, [label, ...details].join('\n'));
+    } catch (error) {
+      this.deps.log.warn('could not record sandbox checkpoint', {
+        key,
+        error: plain(error),
+      });
+    }
+  }
+
   async suspend(ref: ThreadRef): Promise<'suspended' | 'snapshotted' | 'none'> {
     const key = threadKey(ref);
     if (this.isThreadBusy(key)) {
@@ -810,6 +836,7 @@ export class KubeExecutor implements Executor {
       if (thread) thread.holding = null;
       thread?.tell((hooks) => hooks.onSandboxGone('suspended'));
       this.deps.metrics?.teardown('suspended');
+      await this.checkpoint(key, '💤 Sandbox released');
       return 'none';
     }
     this.slots.release(key);
@@ -859,7 +886,7 @@ export class KubeExecutor implements Executor {
         this.namespace,
         activeSandbox,
       );
-      return await this.captureAndStoreSnapshot({
+      const saved = await this.captureAndStoreSnapshot({
         key,
         sandboxName: claim.metadata.name,
         pod,
@@ -867,6 +894,8 @@ export class KubeExecutor implements Executor {
         trigger: opts?.trigger ?? 'manual',
         label: opts?.label?.trim() || null,
       });
+      await this.checkpoint(key, '💾 Snapshot created', saved);
+      return saved;
     } finally {
       if (wasSuspended) {
         await this.patchSandboxOperatingMode(
@@ -917,7 +946,11 @@ export class KubeExecutor implements Executor {
       activeSnapshotId: snap.id,
       workspaceReset: null,
     });
-    thread?.tell((hooks) => hooks.onSandboxSuspended?.(null, snap.id));
+    if (thread)
+      thread.tell((hooks) => hooks.onSandboxSuspended?.(null, snap.id));
+    else if (ref.channel === 'web')
+      this.deps.onDetachedSnapshot?.(key, snap.id);
+    await this.checkpoint(key, '💾 Snapshot selected', snap);
     return snap;
   }
 
@@ -945,12 +978,15 @@ export class KubeExecutor implements Executor {
         activeSnapshotId: next?.id ?? null,
         ...(row.sandbox ? {} : { sandboxState: next ? 'snapshotted' : 'none' }),
       });
-      this.threads
-        .get(key)
-        ?.tell((hooks) =>
+      const thread = this.threads.get(key);
+      if (thread)
+        thread.tell((hooks) =>
           hooks.onSandboxSuspended?.(row.sandbox, next?.id ?? null),
         );
+      else if (!row.sandbox && ref.channel === 'web')
+        this.deps.onDetachedSnapshot?.(key, next?.id ?? null);
     }
+    await this.checkpoint(key, '💾 Snapshot deleted', snap);
     return true;
   }
 
@@ -1026,7 +1062,16 @@ export class KubeExecutor implements Executor {
           activeSnapshotId: snap.id,
           workspaceReset: null,
         });
-        thread?.tell((hooks) => hooks.onSandboxSuspended?.(null, snap.id));
+        if (thread)
+          thread.tell((hooks) => hooks.onSandboxSuspended?.(null, snap.id));
+        else if (ref.channel === 'web')
+          this.deps.onDetachedSnapshot?.(key, snap.id);
+        await this.checkpoint(
+          key,
+          '💾 Sandbox archived',
+          snap,
+          `Suspended for ${Math.floor((now - stamped) / 60000)} min`,
+        );
         log.info('archived deep-idle suspended sandbox to S3', {
           thread: key,
           sandbox: claim.metadata.name,
@@ -1050,10 +1095,14 @@ export class KubeExecutor implements Executor {
       this.clock.now(),
       ARCHIVE_SWEEP_BATCH,
     );
+    const pinned = async (item: SnapshotRecord) =>
+      (await threadStore?.get(item.threadKey))?.activeSnapshotId === item.id;
     const affectedThreads = new Set<string>();
     for (const item of expired) {
+      if (await pinned(item)) continue;
       await snapshots.delete(item.id);
       await objects.delete(item.s3Key).catch(() => {});
+      await this.checkpoint(item.threadKey, '💾 Snapshot expired', item);
       affectedThreads.add(item.threadKey);
       this.deps.metrics?.snapshotOp?.('delete', 'ok', item.sizeBytes);
     }
@@ -1064,8 +1113,15 @@ export class KubeExecutor implements Executor {
         cfg.maxSnapshotsPerThread,
       );
       for (const item of excess) {
+        if (await pinned(item)) continue;
         await snapshots.delete(item.id);
         await objects.delete(item.s3Key).catch(() => {});
+        await this.checkpoint(
+          item.threadKey,
+          '💾 Snapshot deleted',
+          item,
+          'Retention limit',
+        );
         affectedThreads.add(item.threadKey);
         this.deps.metrics?.snapshotOp?.('delete', 'ok', item.sizeBytes);
       }
@@ -1099,8 +1155,26 @@ export class KubeExecutor implements Executor {
     return this.warming;
   }
 
+  claimKeys(): ReadonlySet<string> {
+    return this.liveClaimKeys;
+  }
+
+  hasStanding(key: string): boolean {
+    return (
+      this.standing.has(key) ||
+      this.threads.has(key) ||
+      this.liveClaimKeys.has(key)
+    );
+  }
+
+  async reconcile(extraLiveKeys?: ReadonlySet<string>): Promise<void> {
+    if (!this.deps.threadStore) return;
+    await this.reconcileThreads(extraLiveKeys);
+  }
+
   async start(): Promise<readonly ThreadRef[]> {
     const { log } = this.deps;
+    this.liveClaimKeys.clear();
     let listed: Claim[];
     try {
       listed = await this.within(START_BUDGET_MS, this.claims());
@@ -1138,6 +1212,7 @@ export class KubeExecutor implements Executor {
         continue;
       }
       const key = threadKey(thread);
+      this.liveClaimKeys.add(key);
       const sandbox = await this.boundSandbox(claim).catch(() => null);
       if (sandbox && operatingModeOf(sandbox) === 'Suspended') {
         continue;
@@ -1149,8 +1224,8 @@ export class KubeExecutor implements Executor {
       });
       this.slots.register(key, claimLane(labels, this.deps.profiles));
     }
-    if (this.deps.threadStore) {
-      await this.reconcileThreads(listed);
+    if (this.deps.reconcileThreads !== false && this.deps.threadStore) {
+      await this.reconcileThreads();
     }
     return interrupted;
   }
@@ -1190,6 +1265,7 @@ export class KubeExecutor implements Executor {
         profile: labels[PROFILE_LABEL] ?? DEFAULT_PROFILE,
         runtime: sandbox ? runtimeOf(sandbox) : RUNC,
         ready: Boolean(sandbox && isReady(sandbox) && claimReady(claim)),
+        ...(this.deps.clusterName ? { cluster: this.deps.clusterName } : {}),
         operatingMode: sandbox ? operatingModeOf(sandbox) : 'Running',
         storage:
           sandbox && hasPersistentVolumes(sandbox)
@@ -1205,6 +1281,7 @@ export class KubeExecutor implements Executor {
         profile: this.memberProfile(sandbox) ?? DEFAULT_PROFILE,
         runtime: runtimeOf(sandbox),
         ready: isReady(sandbox),
+        ...(this.deps.clusterName ? { cluster: this.deps.clusterName } : {}),
         operatingMode: operatingModeOf(sandbox),
         storage: hasPersistentVolumes(sandbox)
           ? ('pvc' as const)
@@ -1606,6 +1683,12 @@ export class KubeExecutor implements Executor {
       claims: found.map((c) => c.metadata.name),
     });
     thread?.tell((hooks) => hooks.onSandboxGone('preempted'));
+    await this.checkpoint(
+      key,
+      '💤 Sandbox released',
+      undefined,
+      'Worker needed by another thread',
+    );
     metrics?.teardown('preempted');
     return true;
   }
@@ -1957,7 +2040,10 @@ export class KubeExecutor implements Executor {
     });
     const ready = await this.waitSandboxReady(refClaim, sandbox.metadata.name);
     this.deps.metrics?.snapshotOp?.('resume', 'ok');
-    return this.handle(refClaim, ready, 'reused');
+    const handle = await this.handle(refClaim, ready, 'reused');
+    const ref = threadOf(claim.metadata.labels ?? {});
+    if (ref) await this.checkpoint(threadKey(ref), '💤 Sandbox resumed');
+    return handle;
   }
 
   private async preserveClaim(
@@ -1968,6 +2054,10 @@ export class KubeExecutor implements Executor {
     reason: TeardownReason,
   ): Promise<'suspended' | 'snapshotted' | 'drop'> {
     const cfg = this.snapshotConfig();
+    const cause =
+      reason === 'preempted'
+        ? 'Worker needed by another thread'
+        : 'Manual suspension';
     const thread = this.threads.get(key);
     const refClaim = claimRef(claim);
     if (hasPersistentVolumes(sandbox) && cfg.storageClass) {
@@ -1989,6 +2079,8 @@ export class KubeExecutor implements Executor {
         hooks.onSandboxSuspended?.(claim.metadata.name, null),
       );
       this.deps.metrics?.snapshotOp?.('suspend', 'ok');
+      if (reason !== 'quiet')
+        await this.checkpoint(key, '💤 Sandbox suspended', undefined, cause);
       return 'suspended';
     }
     if (this.deps.snapshots && this.deps.objects) {
@@ -2015,10 +2107,14 @@ export class KubeExecutor implements Executor {
         activeSnapshotId: snap.id,
         workspaceReset: null,
       });
-      thread?.tell((hooks) => hooks.onSandboxSuspended?.(null, snap.id));
+      if (thread)
+        thread.tell((hooks) => hooks.onSandboxSuspended?.(null, snap.id));
+      else if (ref.channel === 'web')
+        this.deps.onDetachedSnapshot?.(key, snap.id);
+      if (reason !== 'quiet')
+        await this.checkpoint(key, '💾 Sandbox archived', snap, cause);
       return 'snapshotted';
     }
-    void ref;
     return 'drop';
   }
 
@@ -2027,14 +2123,17 @@ export class KubeExecutor implements Executor {
     profile: Profile,
   ): Promise<SnapshotRecord | null> {
     if (profile?.mode !== 'interactive') return null;
-    if (!this.deps.snapshots || !this.deps.objects || !this.deps.threadStore) {
-      return null;
-    }
-    const row = await this.deps.threadStore.get(key).catch(() => undefined);
-    if (row?.sandboxState !== 'snapshotted' || !row.activeSnapshotId) {
-      return null;
-    }
-    return (await this.deps.snapshots.get(row.activeSnapshotId)) ?? null;
+    const row = await this.deps.threadStore?.get(key);
+    if (row?.sandboxState !== 'snapshotted') return null;
+    const pending =
+      row.activeSnapshotId &&
+      (await this.deps.snapshots?.get(row.activeSnapshotId));
+    if (!pending || pending.threadKey !== key || !this.deps.objects)
+      throw new SnapshotError(
+        503,
+        'Saved workspace unavailable. Retry before continuing.',
+      );
+    return pending;
   }
 
   private async restorePendingSnapshot(
@@ -2071,10 +2170,13 @@ export class KubeExecutor implements Executor {
           },
         });
       }
-      await threadStore
-        ?.patch(key, { activeSnapshotId: null, workspaceReset: null })
-        .catch(() => {});
+      await threadStore?.patch(key, {
+        sandboxState: 'active',
+        activeSnapshotId: null,
+        workspaceReset: null,
+      });
       metrics?.snapshotOp?.('restore', 'ok', bytes.byteLength);
+      await this.checkpoint(key, '💾 Snapshot restored', pending);
     } catch (error) {
       metrics?.snapshotOp?.('restore', 'error');
       await this.unclaim(claim).catch(() => {});
@@ -2141,6 +2243,12 @@ export class KubeExecutor implements Executor {
         for (const old of excess) {
           await snapshots.delete(old.id);
           await objects.delete(old.s3Key).catch(() => {});
+          await this.checkpoint(
+            opts.key,
+            '💾 Snapshot deleted',
+            old,
+            'Retention limit',
+          );
         }
       }
       metrics?.snapshotOp?.('capture', 'ok', archive.sizeBytes);
@@ -2155,14 +2263,13 @@ export class KubeExecutor implements Executor {
     }
   }
 
-  private async reconcileThreads(listed: readonly Claim[]): Promise<void> {
+  private async reconcileThreads(
+    extraLiveKeys?: ReadonlySet<string>,
+  ): Promise<void> {
     const { threadStore, snapshots } = this.deps;
     if (!threadStore) return;
-    const liveKeys = new Set<string>();
-    for (const claim of listed) {
-      const ref = threadOf(claim.metadata.labels ?? {});
-      if (ref) liveKeys.add(threadKey(ref));
-    }
+    const liveKeys = new Set<string>(this.liveClaimKeys);
+    for (const key of extraLiveKeys ?? []) liveKeys.add(key);
     const rows = await threadStore.list({}).catch(() => []);
     for (const row of rows) {
       const state = row.sandboxState ?? (row.sandbox ? 'active' : 'none');

@@ -168,6 +168,10 @@ export interface KubeExecutorDeps {
   profiles?: ReadonlyMap<string, Profile>;
   defaultProfile?: () => string;
   kube: Kube;
+  tokenKube?: Kube;
+  tokenNamespace?: string;
+  clusterName?: string;
+  reconcileThreads?: boolean;
   config: SandboxConfig;
   image: SandboxImage;
   guildId: string;
@@ -180,6 +184,8 @@ export interface KubeExecutorDeps {
   snapshots?: SnapshotStore;
   objects?: SnapshotObjectStore;
   threadStore?: ThreadStore;
+  onDetachedSnapshot?: (key: string, id: string | null) => void;
+  checkpoint?: (key: string, text: string) => Promise<void>;
   githubApp?: TokenSource | null;
   kthxSites?: KthxSitesClient | null;
   kthxApiUrl?: string | null;

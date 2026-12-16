@@ -1,0 +1,81 @@
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: kthx-engine-offsite
+  namespace: kthx-standby
+  labels:
+    app.kubernetes.io/name: kthx-standby
+    app.kubernetes.io/part-of: kthx
+spec:
+  configuration:
+    destinationPath: s3://cnpg/kthx-engine/
+    endpointURL: ${OFFSITE_GARAGE_S3_ENDPOINT}
+    s3Credentials:
+      accessKeyId:
+        name: garage-offsite-cnpg
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: garage-offsite-cnpg
+        key: ACCESS_SECRET_KEY
+      region:
+        name: garage-offsite-cnpg
+        key: REGION
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: kthx-offsite
+  namespace: kthx-standby
+  labels:
+    app.kubernetes.io/name: kthx-standby
+    app.kubernetes.io/part-of: kthx
+spec:
+  configuration:
+    destinationPath: s3://cnpg/kthx/
+    endpointURL: ${OFFSITE_GARAGE_S3_ENDPOINT}
+    s3Credentials:
+      accessKeyId:
+        name: garage-offsite-cnpg
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: garage-offsite-cnpg
+        key: ACCESS_SECRET_KEY
+      region:
+        name: garage-offsite-cnpg
+        key: REGION
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: mate-offsite
+  namespace: kthx-standby
+  labels:
+    app.kubernetes.io/name: kthx-standby
+    app.kubernetes.io/part-of: kthx
+spec:
+  configuration:
+    destinationPath: s3://cnpg/mate/
+    endpointURL: ${OFFSITE_GARAGE_S3_ENDPOINT}
+    s3Credentials:
+      accessKeyId:
+        name: garage-offsite-cnpg
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: garage-offsite-cnpg
+        key: ACCESS_SECRET_KEY
+      region:
+        name: garage-offsite-cnpg
+        key: REGION
+    wal:
+      compression: gzip
+    data:
+      compression: gzip

@@ -1,0 +1,46 @@
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: garage
+  namespace: mate
+  labels:
+    app.kubernetes.io/name: mate-db
+    app.kubernetes.io/part-of: mate
+spec:
+  retentionPolicy: 30d
+  configuration:
+    destinationPath: s3://cnpg/mate/
+    endpointURL: ${GARAGE_S3_ENDPOINT}
+    s3Credentials:
+      accessKeyId:
+        name: garage-cnpg
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: garage-cnpg
+        key: ACCESS_SECRET_KEY
+      region:
+        name: garage-cnpg
+        key: REGION
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: mate-db
+  namespace: mate
+  labels:
+    app.kubernetes.io/name: mate-db
+    app.kubernetes.io/part-of: mate
+spec:
+  schedule: "0 25 5 * * *"
+  method: plugin
+  immediate: true
+  backupOwnerReference: self
+  cluster:
+    name: mate-db
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

@@ -27,6 +27,7 @@ sections:
       - path: apps/smiirl.md
         children:
           - apps/smiirl/decisions.md
+      - apps/radio-folly.md
       - path: apps/tidbyt.md
         children:
           - apps/tidbyt/decisions.md

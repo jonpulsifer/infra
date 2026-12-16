@@ -18,7 +18,7 @@ spec:
     gateway:
       name: kthx-apps
       namespace: kthx-apps
-    image: ghcr.io/jonpulsifer/kthx:latest@sha256:60b569e05020edd12db68514739b189a1b6056792e6abaddc728b8195c3ca9a5
+    image: ghcr.io/jonpulsifer/kthx:latest@sha256:4dc069c0951b7cbf86cab6ded4c6a8215b5a19558ee76048edb72d7345fc8bde
     zone: kthx.dev
     control:
       host: kthx.${SECRET_DOMAIN}
@@ -48,7 +48,8 @@ spec:
         - https://oidc.lolwtf.ca/folly
       audience: kthx
       subject: system:serviceaccount:kthx-engine:kthx-engine
-    node: oldschool
+    database:
+      instances: 2
     backup:
       endpointURL: ${GARAGE_S3_ENDPOINT}
       item: garage-${CLUSTER_NAME}

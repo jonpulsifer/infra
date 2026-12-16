@@ -81,6 +81,7 @@ const messages = (list: unknown): Message[] =>
     : [];
 
 export type Connector = {
+  generatedSlug?: boolean;
   disconnected?: boolean;
   host?: string;
   localTools?: string[];
@@ -102,11 +103,15 @@ export const api = {
       canGrantPrivateMcp?: boolean;
       canManageMcp?: boolean;
       canAddMcp?: boolean;
-      github: boolean;
       endpoints?: { title: string; access: string; url: string }[];
     }>('/api/mate/admin/connectors'),
-  addMcp: (body: { label: string; url: string }) =>
+  addMcp: (body: { label: string; slug: string; url: string }) =>
     call('/api/mate/admin/connectors/custom', { method: 'POST', body }),
+  setMcpSlug: (name: string, slug: string) =>
+    call('/api/mate/admin/connectors/custom', {
+      method: 'PUT',
+      body: { name, slug },
+    }),
   setMcpConnected: (name: string, connected: boolean) =>
     call('/api/mate/admin/connectors/custom', {
       method: 'PUT',

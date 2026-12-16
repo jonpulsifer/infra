@@ -33,6 +33,14 @@ export interface EdgeConfig {
   readonly mcpServers: readonly CustomMcpServer[];
 }
 
+export interface PeerSandboxConfig {
+  readonly name: string;
+  readonly apiUrl: string;
+  readonly caFile: string;
+  readonly serviceAccount: string;
+  readonly sandbox: SandboxConfig;
+}
+
 export interface Config {
   readonly token: string;
   readonly guildId: string;
@@ -48,6 +56,7 @@ export interface Config {
   readonly maxSandboxes: number | null;
   readonly port: number;
   readonly sandbox: SandboxConfig;
+  readonly peerSandboxes?: readonly PeerSandboxConfig[];
   readonly brain: BrainConfig;
   readonly voice: VoiceConfig;
   readonly leetify?: LeetifyConfig | null;
@@ -204,6 +213,7 @@ export interface SandboxConfig {
   readonly switchboard: SwitchboardConfig | null;
   readonly snapshots?: SnapshotConfig;
   readonly cache?: SandboxCacheConfig;
+  readonly egressBandwidth?: string | null;
 }
 
 export interface KthxConfig {
@@ -497,16 +507,18 @@ const reservedMcpNames = new Set([
   'channel',
   'constructor',
 ]);
+export const generatedMcpName = /^custom[a-f0-9]{16}$/;
+export const McpSlug = z
+  .string()
+  .regex(/^[a-z][a-z0-9]{0,30}$/)
+  .refine(
+    (name) => !reservedMcpNames.has(name) && !generatedMcpName.test(name),
+    'Choose a different tool slug. This one is reserved.',
+  );
 const toolNames = z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(256);
 const customServer = z
   .strictObject({
-    name: z
-      .string()
-      .regex(/^[a-z][a-z0-9]{0,30}$/)
-      .refine(
-        (name) =>
-          !reservedMcpNames.has(name) && !/^custom[a-f0-9]{16}$/.test(name),
-      ),
+    name: McpSlug,
     label: z.string().trim().min(1).max(60).optional(),
     url: z.url({ protocol: /^https?$/ }).refine((value) => {
       const url = new URL(value);
@@ -704,7 +716,24 @@ export function repoSlug(url: string): { owner: string; repo: string } | null {
 }
 
 const KUBE_STORAGE = /^\d+(Ki|Mi|Gi|Ti)$/;
+const BANDWIDTH_QUANTITY = /^\d+(K|M|G|k|m|g)?$/;
 const DEFAULT_MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
+
+function egressBandwidth(
+  env: Env,
+  key: string,
+  fallback: string | null = null,
+): string | null {
+  const raw = env[key]?.trim();
+  if (!raw) return fallback;
+  if (raw.toLowerCase() === 'none') return null;
+  if (!BANDWIDTH_QUANTITY.test(raw)) {
+    throw new ConfigError(
+      `${key} must be a bandwidth quantity such as 3M or none, got ${JSON.stringify(raw)}`,
+    );
+  }
+  return raw;
+}
 
 function kubeStorage(env: Env, key: string, fallback: string): string {
   const value = text(env, key, fallback);
@@ -757,7 +786,7 @@ export function readSnapshotConfig(env: Env): SnapshotConfig {
     storageClass,
     homeSize: kubeStorage(env, 'MATE_SANDBOX_HOME_SIZE', '5Gi'),
     workspaceSize: kubeStorage(env, 'MATE_SANDBOX_WORKSPACE_SIZE', '15Gi'),
-    suspendTimeoutMinutes: integer(env, 'MATE_SNAPSHOT_SUSPEND_MINUTES', 15, 0),
+    suspendTimeoutMinutes: integer(env, 'MATE_SNAPSHOT_SUSPEND_MINUTES', 30, 0),
     maxSuspendMinutes: integer(
       env,
       'MATE_SNAPSHOT_MAX_SUSPEND_MINUTES',
@@ -794,6 +823,7 @@ export function readSandboxConfig(env: Env): SandboxConfig {
       'MATE_SANDBOX_KUBE_READER_SA must differ from MATE_SANDBOX_KUBE_SA',
     );
   }
+  const bandwidth = egressBandwidth(env, 'MATE_SANDBOX_EGRESS_BANDWIDTH');
   return {
     imageFile: required(env, 'MATE_SANDBOX_IMAGE_FILE'),
     runtimeClasses: runtimeClasses(env, 'MATE_SANDBOX_RUNTIME_CLASSES'),
@@ -821,7 +851,67 @@ export function readSandboxConfig(env: Env): SandboxConfig {
     switchboard: switchboard(env),
     snapshots: readSnapshotConfig(env),
     cache: readSandboxCacheConfig(env),
+    ...(bandwidth ? { egressBandwidth: bandwidth } : {}),
   };
+}
+
+export function readPeerSandboxConfig(
+  env: Env,
+  primary: SandboxConfig,
+): PeerSandboxConfig[] {
+  const rawUrl = env.MATE_PEER_SANDBOX_API_URL?.trim();
+  if (!rawUrl) return [];
+  const apiUrl = httpUrl(env, 'MATE_PEER_SANDBOX_API_URL')!.replace(/\/+$/, '');
+  const name = clusterName(env, 'MATE_PEER_SANDBOX_NAME', 'folly');
+  if (name === primary.kubeContext) {
+    throw new ConfigError(
+      `MATE_PEER_SANDBOX_NAME must differ from MATE_SANDBOX_KUBE_CONTEXT (${primary.kubeContext})`,
+    );
+  }
+  const caFile = required(env, 'MATE_PEER_SANDBOX_CA_FILE');
+  const serviceAccount = text(
+    env,
+    'MATE_PEER_SANDBOX_AUTH_SA',
+    primary.kubeServiceAccount ?? 'mate-sandbox-admin',
+  );
+  const snapshots = readSnapshotConfig(env);
+  const storageClass = env.MATE_PEER_SANDBOX_STORAGE_CLASS?.trim() || null;
+  const runtimeList = env.MATE_PEER_SANDBOX_RUNTIME_CLASSES?.trim()
+    ? runtimeClasses(env, 'MATE_PEER_SANDBOX_RUNTIME_CLASSES')
+    : primary.runtimeClasses;
+  const peerSandbox: SandboxConfig = {
+    ...primary,
+    namespace:
+      env.MATE_PEER_SANDBOX_NAMESPACE?.trim() || primary.namespace || 'mate',
+    nodeLabel: nodeLabel(env, 'MATE_PEER_SANDBOX_NODE_LABEL'),
+    runtimeClasses: runtimeList,
+    spares: integer(env, 'MATE_PEER_SANDBOX_SPARES', 0, 0),
+    egressBandwidth: egressBandwidth(
+      env,
+      'MATE_PEER_SANDBOX_EGRESS_BANDWIDTH',
+      '3M',
+    ),
+    kubeContext: name,
+    kubePeers: [primary.kubeContext],
+    checkoutMirror:
+      gitUrl(env, 'MATE_PEER_SANDBOX_CHECKOUT_MIRROR') ??
+      primary.checkoutMirror,
+    snapshots: {
+      ...(primary.snapshots ?? snapshots),
+      storageClass,
+      s3: null,
+    },
+    kthx: { ...primary.kthx, gcp: null },
+  };
+  return [
+    {
+      name,
+      apiUrl,
+      caFile,
+      serviceAccount,
+      sandbox: peerSandbox,
+    },
+  ];
 }
 
 function slack(env: Env): SlackConfig | null {
@@ -1130,6 +1220,7 @@ export function readEdgeConfig(env: Env): EdgeConfig {
 export function readConfig(env: Env): Config {
   refuseRenamed(env);
   const sandbox = readSandboxConfig(env);
+  const peerSandboxes = readPeerSandboxConfig(env, sandbox);
   return {
     token: required(env, 'DISCORD_TOKEN'),
     guildId: required(env, 'MATE_GUILD_ID'),
@@ -1149,6 +1240,7 @@ export function readConfig(env: Env): Config {
     maxSandboxes: cap(env, 'MATE_MAX_SANDBOXES'),
     port: integer(env, 'MATE_PORT', 8080),
     sandbox,
+    ...(peerSandboxes.length > 0 ? { peerSandboxes } : {}),
     brain: readBrainConfig(env),
     voice: readVoiceConfig(env),
     leetify: leetify(env),

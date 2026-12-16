@@ -377,8 +377,8 @@ describe('stopping', () => {
         },
       });
       await eventually(
-        () => clock.armed().filter((ms) => ms === MCP_RETRY_MS).length === 2,
-        'the wakes and the MCP bridge',
+        () => clock.armed().filter((ms) => ms === MCP_RETRY_MS).length === 3,
+        'the wakes, archive sweep and MCP bridge',
       );
       expect(clock.armed()).toContain(SPARE_SWEEP_MS);
       expect(clock.armed()).toContain(RETENTION_SWEEP_MS);
@@ -537,14 +537,14 @@ describe('a degraded start', () => {
 
   test('runs without host access when the SSH key cannot be read', async () => {
     const one = await boot({
-      config: { sshKeyFile: '/nonexistent/ssh/id_ed25519' },
+      config: { sshKeyFile: '/nonexistent/ssh/id_rsa' },
       models: [fauxAssistantMessage('no hosts today')],
     });
     expect(one.log.of('the sandbox SSH key could not be read')).toEqual([
       expect.objectContaining({
         level: 'error',
         fields: expect.objectContaining({
-          keyFile: '/nonexistent/ssh/id_ed25519',
+          keyFile: '/nonexistent/ssh/id_rsa',
         }),
       }),
     ]);

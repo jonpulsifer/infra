@@ -494,6 +494,7 @@ describe('GET /api/me', () => {
     r.fallback = true;
     const res = await r.call('/api/me');
     expect(await res.json()).toEqual({
+      spaces: ['ops', 'household'],
       person: {
         id: 'jo',
         name: 'Jo',
@@ -752,6 +753,11 @@ describe('threads', () => {
     expect((await messagesOf(r, thread.id)).map((m) => m.text)).toContain(
       'keep this history',
     );
+    for (const body of [{ text: 'reply' }, { kind: 'note', text: 'note' }]) {
+      expect(
+        (await r.call(`${path}/messages`, { method: 'POST', body })).status,
+      ).toBe(409);
+    }
     expect(await (await patch({ archived: false })).json()).toMatchObject({
       thread: { archived: false, visibility: 'household' },
     });

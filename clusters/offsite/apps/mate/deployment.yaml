@@ -20,7 +20,7 @@ spec:
         app.kubernetes.io/name: mate
         app.kubernetes.io/part-of: mate
       annotations:
-        secret.reloader.stakater.com/reload: mate-discord,mate-slack,mate-github-app,mate-sandbox-ssh,mate-sandbox-talos,mate-kthx-agent,mate-db-app,mate-db-ca,mate-people
+        secret.reloader.stakater.com/reload: mate-discord,mate-slack,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-kthx-agent,mate-db-app,mate-db-ca,mate-people
     spec:
       terminationGracePeriodSeconds: 45
       serviceAccountName: mate
@@ -33,7 +33,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mate
-          image: ghcr.io/jonpulsifer/mate:latest@sha256:3a2553ac987e3996acd35ae14b74392a7a247f41db5fc71b8fd30b50054cc4c2
+          image: ghcr.io/jonpulsifer/mate:latest@sha256:7b84cd9e1ada326088e24d218b8ce06dad063368f1d60f512db5bdfd38b2926d
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -203,6 +203,22 @@ spec:
               value: offsite
             - name: MATE_SANDBOX_KUBE_PEERS
               value: folly
+            - name: MATE_PEER_SANDBOX_NAME
+              value: folly
+            - name: MATE_PEER_SANDBOX_API_URL
+              value: https://folly.${SECRET_DOMAIN}:6443
+            - name: MATE_PEER_SANDBOX_CA_FILE
+              value: /var/run/mate/folly-ca/ca.crt
+            - name: MATE_PEER_SANDBOX_NAMESPACE
+              value: mate
+            - name: MATE_PEER_SANDBOX_EGRESS_BANDWIDTH
+              value: "3M"
+            - name: MATE_PEER_SANDBOX_SPARES
+              value: "0"
+            - name: MATE_PEER_SANDBOX_RUNTIME_CLASSES
+              value: kata-clh,gvisor
+            - name: MATE_PEER_SANDBOX_STORAGE_CLASS
+              value: local-path
             - name: MATE_SSH_KEY_FILE
               value: /var/run/mate/ssh/private-key
             - name: MATE_TALOSCONFIG_FILE
@@ -300,6 +316,9 @@ spec:
             - name: kthx-engine-token
               mountPath: /var/run/mate/kthx-engine-token
               readOnly: true
+            - name: folly-ca
+              mountPath: /var/run/mate/folly-ca
+              readOnly: true
           readinessProbe:
             httpGet:
               path: /healthz
@@ -329,7 +348,7 @@ spec:
             optional: true
         - name: sandbox-ssh
           secret:
-            secretName: mate-sandbox-ssh
+            secretName: mate-sandbox-ssh-rsa
             optional: true
         - name: sandbox-talos
           secret:
@@ -387,3 +406,6 @@ spec:
                   audience: kthx-engine
                   expirationSeconds: 3600
                   path: token
+        - name: folly-ca
+          configMap:
+            name: mate-folly-ca

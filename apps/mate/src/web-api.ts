@@ -30,7 +30,11 @@ import {
   type SessionLimitsSettings,
 } from './limits.ts';
 import { type Log, plain } from './log.ts';
-import { type CustomConnections, NewConnection } from './mcp-connections.ts';
+import {
+  type CustomConnections,
+  NewConnection,
+  UpdateConnection,
+} from './mcp-connections.ts';
 import type { McpOAuth } from './mcp-oauth.ts';
 import type { Instruments } from './metrics.ts';
 import { PROFILE_UNKNOWN, STORE_DOWN } from './notices.ts';
@@ -46,7 +50,11 @@ import {
   type SessionStreams,
   type SubagentStreamView,
 } from './session-stream.ts';
-import { EditableSettingsSchema } from './settings.ts';
+import {
+  DEFAULT_SPACES,
+  EditableSettingsSchema,
+  SpaceSchema,
+} from './settings.ts';
 import type {
   ArtifactEventPayload,
   ArtifactStore,
@@ -184,6 +192,7 @@ export interface WebCore {
   readonly kthxPublicZone?: string;
   readonly streams?: SessionStreams;
   readonly traces?: TurnTraceStore;
+  readonly spaces?: () => readonly string[];
   readonly limits?: () => SessionLimitsSettings;
   readonly snapshots?: ThreadSnapshotService | null;
   readonly subagents?: ThreadSubagentService | null;
@@ -265,13 +274,13 @@ const Create = Post.extend({
     .enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
     .optional(),
   visibility: z.enum(['private', 'household', 'space']).optional(),
-  spaceId: z.enum(['ops', 'household']).nullable().optional(),
+  spaceId: SpaceSchema.nullable().optional(),
 });
 
 const ThreadPatchBody = z.strictObject({
   archived: z.boolean().optional(),
   visibility: z.enum(['private', 'household', 'space']).optional(),
-  spaceId: z.enum(['ops', 'household']).nullable().optional(),
+  spaceId: SpaceSchema.nullable().optional(),
 });
 
 const MemberPutBody = z.strictObject({
@@ -619,7 +628,7 @@ export class WebApi {
           return ok ? json({ stopped: true }) : failed(404, 'no such subagent');
         }
         if (action === 'message') {
-          if (!access.canDrive) {
+          if (access.row.archived || !access.canDrive) {
             return failed(403, 'viewer access cannot message subagents');
           }
           if (!service) return failed(503, 'subagents are unavailable');
@@ -985,19 +994,11 @@ export class WebApi {
         canGrantPrivateMcp: manage,
         endpoints: [
           {
-            title: 'Homelab wiki',
-            access: 'Public · read only',
-            url: 'https://docs.kthx.dev/mcp',
-          },
-          {
             title: 'Quick sites',
             access: 'Owner only · replace the site name',
             url: `https://<site>.${this.deps.kthxPublicZone ?? 'kthx.dev'}/api/mcp`,
           },
         ],
-        github:
-          !!admin.githubRepositories &&
-          admin.canManageAgents?.(person) === true,
       });
     }
     if (
@@ -1011,13 +1012,7 @@ export class WebApi {
       const input =
         method === 'POST'
           ? await this.body(request, NewConnection)
-          : await this.body(
-              request,
-              z.strictObject({
-                name: z.string().regex(/^[a-z][a-z0-9]{0,30}$/),
-                connected: z.boolean(),
-              }),
-            );
+          : await this.body(request, UpdateConnection);
       const error = await custom.change(input);
       if (error) return failed(409, error);
       return json({ ok: true });
@@ -1321,6 +1316,10 @@ export class WebApi {
     return person;
   }
 
+  private spaces() {
+    return this.deps.spaces?.() ?? DEFAULT_SPACES;
+  }
+
   private async me(person: PersonEntry): Promise<Response> {
     const { rows, clock } = this.deps;
     const defaultVoice = this.deps.defaultVoice?.() === true;
@@ -1333,6 +1332,7 @@ export class WebApi {
         ? resolvePrincipalLimits(person, limits)
         : null;
     return json({
+      spaces: this.spaces(),
       person: {
         id: person.id,
         name: person.name,
@@ -1819,6 +1819,8 @@ export class WebApi {
     const spaceId = body.spaceId ?? null;
     const visibility: ThreadVisibility =
       body.visibility ?? (spaceId ? 'space' : 'private');
+    if (visibility === 'space' && spaceId && !this.spaces().includes(spaceId))
+      throw new Refusal(400, 'Unknown space');
     if (visibility === 'space' && !spaceId) {
       throw new Refusal(400, 'spaceId is required when visibility is space');
     }
@@ -1930,6 +1932,8 @@ export class WebApi {
     const content = withFiles(body);
     const { row } = access;
     const isNote = body.kind === 'note' || body.triggerAgent === false;
+    if (isNote && !(await this.deps.rows.touchChat(row.key)))
+      return failed(409, 'Restore or fork this archived session to reply');
     if (isNote) {
       const message = await this.deps.channel.store(row.ref.thread, {
         role: 'user',
@@ -1968,6 +1972,8 @@ export class WebApi {
       (row.visibility ?? 'private') !== 'private' ||
       membersCount > 0 ||
       row.person !== person.id;
+    if (!(await this.deps.rows.touchChat(row.key)))
+      return failed(409, 'Restore or fork this archived session to reply');
     const message = await this.deps.channel.store(row.ref.thread, {
       role: 'user',
       author: person.id,
@@ -2205,7 +2211,7 @@ export class WebApi {
       if (thread) {
         const access = await this.accessible(who, thread);
         threadProfile = access.row.profile;
-        if (mode === 'talk' && !access.canDrive) {
+        if (mode === 'talk' && (access.row.archived || !access.canDrive)) {
           throw new Refusal(
             403,
             'viewer access can listen in on this call only',
@@ -2320,6 +2326,13 @@ export class WebApi {
       nextVis === 'space'
         ? (patch.spaceId ?? access.row.spaceId ?? null)
         : null;
+    if (
+      sharing &&
+      nextSpace &&
+      nextSpace !== access.row.spaceId &&
+      !this.spaces().includes(nextSpace)
+    )
+      throw new Refusal(400, 'Unknown space');
     if (sharing && nextVis === 'space' && !nextSpace) {
       throw new Refusal(400, 'spaceId is required for space visibility');
     }
@@ -2854,6 +2867,10 @@ export function webSide(options: WebSideOptions): WebSide {
             : undefined;
           return {
             startTask: async (task, onResult) => {
+              if (!(await core.rows.touchChat(threadKey(webRef(thread)))))
+                throw new Error(
+                  'Restore or fork this archived session to reply',
+                );
               const message = await channel.store(thread, {
                 role: 'user',
                 author: person.id,
@@ -2901,12 +2918,17 @@ export function webSide(options: WebSideOptions): WebSide {
           };
         },
         transcript: (person, thread, role, text) => {
-          void channel
-            .store(thread, {
-              role: role === 'agent' ? 'assistant' : 'user',
-              author: role === 'agent' ? 'mate' : person.id,
-              text,
-            })
+          void core.rows
+            .touchChat(threadKey(webRef(thread)))
+            .then((active) =>
+              active
+                ? channel.store(thread, {
+                    role: role === 'agent' ? 'assistant' : 'user',
+                    author: role === 'agent' ? 'mate' : person.id,
+                    text,
+                  })
+                : undefined,
+            )
             .catch((error: unknown) =>
               log.warn('a call line could not be stored', {
                 person: person.id,

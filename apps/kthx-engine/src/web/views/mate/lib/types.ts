@@ -157,7 +157,7 @@ export type SiteUploadItem = {
 };
 
 export type ThreadVisibility = 'private' | 'household' | 'space';
-export type SpaceId = 'ops' | 'household';
+export type SpaceId = string;
 export type ThreadMemberRole = 'owner' | 'editor' | 'viewer';
 
 export type CallPeer = {
@@ -306,7 +306,11 @@ export type ToolCallSubagentSummary = {
 };
 
 export type ToolCall = {
-  context?: { used: number; limit: number };
+  context?: {
+    used: number;
+    limit: number;
+    sizes?: { label: string; tokens: number }[];
+  };
   id: string;
   title: string;
   state: 'in_progress' | 'complete' | 'error';
@@ -371,6 +375,7 @@ export type AgentDefinition = {
   skills: string[] | null;
   repositories: { name: string; access: 'read' | 'read-write' }[];
   setup: string;
+  sandboxPool?: string | null;
   githubPolicy?: GithubPolicy;
   siteAccess?: SiteAccessPolicy;
   enginePolicy?: EngineAccessPolicy;
@@ -429,6 +434,7 @@ export type RexHost = {
   isDefault: boolean;
 };
 export type Me = {
+  spaces?: string[];
   rexHost?: string;
   rexTallboyHost?: string;
   rexTargets?: RexTargetView[];
@@ -555,6 +561,15 @@ export type ModelControl = {
   effective: readonly string[];
 };
 
+export type SandboxPoolOverview = {
+  name: string;
+  primary: boolean;
+  spares: number;
+  egressBandwidth: string | null;
+  mirror: string | null;
+  runtimes: string[];
+};
+
 export type AdminOverview = {
   modelControls?: {
     titles: ModelControl;
@@ -571,6 +586,7 @@ export type AdminOverview = {
   };
   settings: {
     voiceTranscripts: boolean;
+    spaces?: string[];
     voicePrompt: string;
     defaultVoicePrompt: string;
     dreamMemory: string;
@@ -580,6 +596,7 @@ export type AdminOverview = {
     defaultMaxTurnsPerDay?: number;
     sandboxShape: SandboxShape;
     defaultSandboxShape: SandboxShape;
+    sandboxPool?: string | null;
     turnCap: number | null;
     sandboxCap: number | null;
   };
@@ -591,6 +608,7 @@ export type AdminOverview = {
     runtimes: string[];
     mirror: string | null;
     spares: number;
+    pools?: SandboxPoolOverview[];
     meter: TurnMeterSummary | null;
     snapshots?: {
       storageClass: string | null;
@@ -668,6 +686,7 @@ export type EditableAdminSettings = {
   voiceAssistantModel?: string | null;
   realtimeVoiceModel?: string | null;
   voiceTranscripts?: boolean;
+  spaces?: string[];
   voicePrompt?: string;
   dreamMemory?: string;
   maxTurnsPerThread?: number | null;
@@ -675,6 +694,7 @@ export type EditableAdminSettings = {
   principalLimits?: Record<string, PrincipalLimitOverride>;
   profileLimits?: Record<string, ProfileLimitOverride>;
   sandboxShape?: SandboxShape;
+  sandboxPool?: string | null;
   turnCap?: number | null;
   sandboxCap?: number | null;
 };

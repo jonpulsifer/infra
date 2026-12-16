@@ -172,6 +172,7 @@ export class PostgresSnapshotStore implements SnapshotStore {
     const rows: SnapshotRow[] = await this.sql`
       SELECT * FROM mate_snapshots
       WHERE expires_at IS NOT NULL AND expires_at <= ${now}
+      AND NOT EXISTS (SELECT 1 FROM mate_threads t WHERE t.key = mate_snapshots.thread_key AND t.active_snapshot_id = mate_snapshots.id)
       ORDER BY expires_at ASC
       LIMIT ${limit}
     `;

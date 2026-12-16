@@ -1,4 +1,4 @@
-import { FolderGit2, Plus, RefreshCw, X } from 'lucide-react';
+import { FolderGit2, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { RepoSearch } from '../../components/repo-picker.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -40,14 +40,20 @@ export function RepositoryGrants({
   value,
   onChange,
   busy,
+  limit,
   fallback = [],
 }: {
   value: GithubRepoPolicyEntry[];
   onChange(value: GithubRepoPolicyEntry[]): void;
   busy: boolean;
+  limit?: number;
   fallback?: readonly string[];
 }) {
   const [query, setQuery] = useState('');
+  const [owner, setOwner] = useState('');
+  const [scope, setScope] = useState<'All' | 'Selected' | 'Not selected'>(
+    'All',
+  );
   const [revision, refresh] = useState(0);
   const [result, setResult] =
     useState<Awaited<ReturnType<typeof api.githubRepositories>>>();
@@ -78,24 +84,52 @@ export function RepositoryGrants({
   const available = new Map(
     result?.repositories.map((r) => [r.fullName.toLowerCase(), r]),
   );
-  const names = [...new Set(result ? available.keys() : fallback)].sort();
-  const selected = new Set(value.map((r) => r.repo.toLowerCase()));
-  const choices = names.filter(
-    (name) =>
-      !selected.has(name.toLowerCase()) &&
-      name.toLowerCase().includes(query.trim().toLowerCase()),
+  const names = new Set(
+    result ? available.keys() : fallback.map((name) => name.toLowerCase()),
   );
+  const selected = new Map(
+    value.map((entry) => [entry.repo.toLowerCase(), entry]),
+  );
+  const all = [...new Set([...names, ...selected.keys()])].sort();
+  const owners = [...new Set(all.map((name) => name.split('/')[0]!))];
+  const terms = query.toLowerCase().trim().split(/\s+/);
+  const choices = all.filter(
+    (name) =>
+      (!owner || name.startsWith(`${owner}/`)) &&
+      (scope === 'All' || selected.has(name) === (scope === 'Selected')) &&
+      terms.every((term) => name.includes(term)),
+  );
+  function assign(name: string, preset: string) {
+    const entry = selected.get(name);
+    if (!preset) {
+      onChange(value.filter((row) => row !== entry));
+      return;
+    }
+    const choice = githubPresets(names.has(name)).find(
+      (p) => p.value === preset && !p.disabled,
+    );
+    if (!choice || entry?.preset === choice.value) return;
+    const next = { repo: name, preset: choice.value };
+    onChange(
+      entry
+        ? value.map((row) => (row === entry ? next : row))
+        : [...value, next],
+    );
+  }
   return (
     <div
       role="group"
       aria-label="GitHub repository access"
       className="min-w-0 overflow-hidden rounded-xl border bg-card text-sm"
     >
-      <div className="flex items-center gap-2 bg-linear-to-r from-brand/10 to-transparent px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2 bg-linear-to-r from-brand/10 to-transparent px-3 py-2">
         <FolderGit2 aria-hidden="true" className="size-4 text-primary" />
-        <strong className="font-medium">{value.length} selected</strong>
+        <strong className="font-medium">
+          {value.length}
+          {limit ? ` of ${limit}` : null} selected
+        </strong>
         <span className="text-xs text-muted-foreground">
-          {loading ? 'Checking GitHub…' : `${names.length} available`}
+          {loading ? 'Checking GitHub…' : `${names.size} available`}
         </span>
         <Button
           type="button"
@@ -119,46 +153,92 @@ export function RepositoryGrants({
           Discovery unavailable. Showing configured repositories only.
         </p>
       )}
-      {value.length > 0 && (
-        <ul className="max-h-64 divide-y overflow-y-auto border-b">
-          {value.map((entry) => {
-            const assignable = names.includes(entry.repo.toLowerCase());
-            return (
-              <li
-                key={entry.repo}
-                className="flex flex-wrap items-center gap-2 px-3 py-2"
-              >
-                <div className="min-w-0 flex-1 basis-36">
+      <div className="space-y-2 p-2">
+        <RepoSearch value={query} onChange={setQuery} count={choices.length} />
+        <div className="flex flex-wrap items-center gap-1">
+          {(['All', 'Selected', 'Not selected'] as const).map((item) => (
+            <Button
+              type="button"
+              size="xs"
+              key={item}
+              variant={scope === item ? 'secondary' : 'ghost'}
+              aria-pressed={scope === item}
+              onClick={() => setScope(item)}
+            >
+              {item}
+            </Button>
+          ))}
+          {(owners.length > 1 || owner) && (
+            <select
+              aria-label="Repository owner"
+              className="ml-auto h-8 max-w-full rounded-lg border bg-background px-2 text-xs"
+              value={owner}
+              onChange={(e) => setOwner(e.target.value)}
+            >
+              <option value="">All owners</option>
+              {owners.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      </div>
+      <ul className="max-h-80 divide-y overflow-y-auto border-t">
+        {choices.map((name) => {
+          const repo = available.get(name);
+          const entry = selected.get(name);
+          const assignable = names.has(name);
+          const locked =
+            busy ||
+            loading ||
+            (!entry &&
+              (!assignable || (limit !== undefined && value.length >= limit)));
+          return (
+            <li
+              key={name}
+              className="flex flex-wrap items-center gap-2 px-3 py-2 has-checked:bg-brand/5 hover:bg-muted"
+            >
+              <label className="flex min-w-0 flex-1 basis-40 cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  className="accent-primary"
+                  checked={!!entry}
+                  disabled={locked}
+                  onChange={(e) => assign(name, e.target.checked ? 'read' : '')}
+                />
+                <span className="min-w-0">
                   <span className="block break-all font-mono text-xs">
-                    {entry.repo}
+                    {name}
                   </span>
-                  {!assignable && !loading && (
-                    <span className="text-xs text-destructive">
-                      Not in installation
+                  {repo && !result?.fallback && (
+                    <span className="block break-all text-xs text-muted-foreground">
+                      {repo.private ? 'Private' : 'Public'} ·{' '}
+                      {repo.defaultBranch}
                     </span>
                   )}
-                </div>
+                  {!assignable && !loading && (
+                    <span className="text-xs text-destructive">
+                      {error || result?.fallback
+                        ? 'Not verified'
+                        : 'Not in installation'}
+                    </span>
+                  )}
+                </span>
+              </label>
+              <label className="ml-auto max-w-full">
+                <span className="sr-only">GitHub access for {name}</span>
                 <select
-                  className="h-8 max-w-full rounded-lg border bg-background px-2 text-xs"
-                  aria-label={`GitHub access for ${entry.repo}`}
-                  value={entry.preset}
-                  disabled={busy || !assignable}
-                  onChange={(event) => {
-                    const choice = githubPresets().find(
-                      (p) => p.value === event.target.value && !p.disabled,
-                    );
-                    if (choice)
-                      onChange(
-                        value.map((r) =>
-                          r === entry
-                            ? { repo: r.repo, preset: choice.value }
-                            : r,
-                        ),
-                      );
-                  }}
+                  className="h-8 w-32 max-w-full rounded-lg border bg-background px-2 text-xs"
+                  aria-label={`GitHub access for ${name}`}
+                  value={entry?.preset ?? ''}
+                  disabled={locked}
+                  onChange={(e) => assign(name, e.target.value)}
                 >
-                  {githubPresets()
-                    .filter((p) => !p.disabled || p.value === entry.preset)
+                  <option value="">No access</option>
+                  {githubPresets(assignable)
+                    .filter((p) => !p.disabled || p.value === entry?.preset)
                     .map((p) => (
                       <option
                         key={p.value}
@@ -170,64 +250,19 @@ export function RepositoryGrants({
                       </option>
                     ))}
                 </select>
-                <Button
-                  variant="ghost"
-                  type="button"
-                  size="icon-sm"
-                  aria-label={`Remove ${entry.repo}`}
-                  disabled={busy}
-                  onClick={() => onChange(value.filter((r) => r !== entry))}
-                >
-                  <X />
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <div className="m-2">
-        <RepoSearch value={query} onChange={setQuery} count={choices.length} />
-      </div>
-      <ul className="max-h-56 overflow-y-auto px-1 pb-1">
-        {choices.map((name) => {
-          const repo = available.get(name);
-          return (
-            <li key={name}>
-              <button
-                type="button"
-                disabled={busy || loading}
-                aria-label={`Add ${name} with read access`}
-                className="group flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-muted focus-visible:bg-muted disabled:opacity-60"
-                onClick={() =>
-                  onChange([...value, { repo: name, preset: 'read' }])
-                }
-              >
-                <span className="sr-only">
-                  GitHub access for {name}: No access
-                </span>
-                <span className="min-w-0 flex-1 break-all font-mono text-xs">
-                  {name}
-                </span>
-                {repo && (
-                  <span className="text-xs text-muted-foreground">
-                    {repo.private ? 'Private' : 'Public'}
-                  </span>
-                )}
-                <span className="flex items-center gap-1 text-xs font-medium text-primary">
-                  <Plus className="size-3" />
-                  Read
-                </span>
-              </button>
+              </label>
             </li>
           );
         })}
         {!loading && !choices.length && (
           <li className="p-3 text-center text-xs text-muted-foreground">
-            {query
-              ? 'No matching repositories.'
-              : names.length
-                ? 'All repositories selected.'
-                : 'No repositories available.'}
+            {result?.configured === false
+              ? 'GitHub App is not connected.'
+              : !all.length
+                ? 'No repositories available. Check the GitHub App installation and refresh.'
+                : scope === 'Selected' && !value.length
+                  ? 'No repositories selected.'
+                  : 'No repositories match these filters.'}
           </li>
         )}
       </ul>

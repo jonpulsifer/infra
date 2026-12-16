@@ -126,6 +126,51 @@ export async function inClusterConfig(
   };
 }
 
+export function tokenRequestCredentials(
+  kube: Kube,
+  namespace: string,
+  serviceAccount: string,
+  audience = 'api',
+  expirationSeconds = 3600,
+): () => Promise<Credentials> {
+  let cached: { token: string; until: number } | null = null;
+  let pending: Promise<Credentials> | null = null;
+  return async () => {
+    if (cached && Date.now() < cached.until) return { token: cached.token };
+    pending ??= (async () => {
+      try {
+        const response = await kube.json<{
+          status?: { token?: string; expirationTimestamp?: string };
+        }>(
+          `/api/v1/namespaces/${namespace}/serviceaccounts/${serviceAccount}/token`,
+          {
+            method: 'POST',
+            body: {
+              apiVersion: 'authentication.k8s.io/v1',
+              kind: 'TokenRequest',
+              spec: { audiences: [audience], expirationSeconds },
+            },
+          },
+        );
+        const token = response.status?.token;
+        if (!token) throw new Error('TokenRequest answered no token');
+        const parsedExp = response.status?.expirationTimestamp
+          ? Date.parse(response.status.expirationTimestamp)
+          : Number.NaN;
+        const until = Number.isFinite(parsedExp)
+          ? parsedExp - CREDENTIAL_SLACK_MS
+          : Date.now() +
+            Math.max(expirationSeconds * 1000 - CREDENTIAL_SLACK_MS, 0);
+        cached = { token, until };
+        return { token };
+      } finally {
+        pending = null;
+      }
+    })();
+    return pending;
+  };
+}
+
 interface Kubeconfig {
   'current-context'?: string;
   contexts?: { name: string; context: KubeconfigContext }[];

@@ -376,6 +376,24 @@ for (const [kind, storeOf] of stores) {
       thread: crypto.randomUUID(),
     });
 
+    test('idle archive ignores maintenance and gives restores a fresh window', async () => {
+      const clock = new FakeClock();
+      const store = storeOf(clock);
+      const thread = web();
+      const key = `web:${thread.thread}`;
+      await store.create(thread, 'operator', 'jo');
+      const start = clock.now();
+      await clock.advance(10);
+      await store.patch(key, { sandboxState: 'suspended' });
+      await store.archiveIdleWeb(start - 1);
+      expect((await store.get(key))?.archived).not.toBe(true);
+      await store.archiveIdleWeb(start);
+      expect(await store.touchChat(key)).toBe(false);
+      expect((await store.get(key))?.archived).toBe(true);
+      await store.patch(key, { archived: false });
+      await store.archiveIdleWeb(start);
+      expect(await store.touchChat(key)).toBe(true);
+    });
     test('a web row is created closed under its person, who it keeps when it opens', async () => {
       const store = storeOf(new FakeClock());
       const thread = web();

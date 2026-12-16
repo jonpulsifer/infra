@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '../../ui/dialog.tsx';
 import { api } from './lib/api.ts';
+import { defaultSpaces, spaceOptions } from './lib/spaces.ts';
 import type {
   PersonSummary,
   SpaceId,
@@ -21,12 +22,14 @@ import type {
 } from './lib/types.ts';
 
 export function ShareModal({
+  spaces = defaultSpaces,
   thread,
   meId,
   isAdmin,
   onUpdated,
   onClose,
 }: {
+  readonly spaces?: string[];
   readonly thread: Thread;
   readonly meId: string;
   readonly isAdmin: boolean;
@@ -37,7 +40,7 @@ export function ShareModal({
     thread.visibility ?? 'private',
   );
   const [spaceId, setSpaceId] = useState<SpaceId>(
-    thread.spaceId ?? 'household',
+    thread.spaceId ?? (spaces.includes('household') ? 'household' : spaces[0]!),
   );
   const [members, setMembers] = useState<ThreadMember[]>([]);
   const [owner, setOwner] = useState<{
@@ -220,10 +223,9 @@ export function ShareModal({
                       className="size-3.5 text-muted-foreground"
                     />
                   }
-                  options={[
-                    { value: 'household', label: '#household' },
-                    { value: 'ops', label: '#ops' },
-                  ]}
+                  options={spaceOptions(
+                    spaces.includes(spaceId) ? spaces : [spaceId, ...spaces],
+                  )}
                   onValueChange={(next) => {
                     const channel = next as SpaceId;
                     setSpaceId(channel);

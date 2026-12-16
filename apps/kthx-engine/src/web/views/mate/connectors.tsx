@@ -11,7 +11,6 @@ import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
 import { Input } from '../../ui/input.tsx';
-import { Logo } from '../../ui/logo.tsx';
 import { ConnectionToggle, CustomMcpForm } from './connection-controls.tsx';
 import { api, type Connector } from './lib/api.ts';
 
@@ -63,6 +62,16 @@ export function Connectors({ result }: { result?: string | undefined }) {
     return () => clearTimeout(timer);
   }, [data, load]);
   const servers = data?.servers ?? [];
+  const groups = [
+    {
+      label: 'Built-in MCP',
+      servers: servers.filter((s) => s.name === 'kthx'),
+    },
+    {
+      label: 'External MCP',
+      servers: servers.filter((s) => s.name !== 'kthx'),
+    },
+  ];
   const active = servers.filter((s) => !s.disconnected);
   return (
     <section
@@ -99,15 +108,28 @@ export function Connectors({ result }: { result?: string | undefined }) {
         </p>
       )}
       <div className="divide-y">
-        {servers.map((server) => (
-          <ConnectorRow
-            key={server.name}
-            manage={!!data?.canManageMcp}
-            server={server}
-            reload={load}
-            failed={server.name === 'elevenlabs' && result === 'failed'}
-          />
-        ))}
+        {groups
+          .filter((group) => group.servers.length > 0)
+          .map((group) => (
+            <section
+              key={group.label}
+              aria-label={group.label}
+              className="divide-y"
+            >
+              <h4 className="px-4 py-2 text-xs font-medium text-muted-foreground">
+                {group.label}
+              </h4>
+              {group.servers.map((server) => (
+                <ConnectorRow
+                  key={server.name}
+                  manage={!!data?.canManageMcp}
+                  server={server}
+                  reload={load}
+                  failed={server.name === 'elevenlabs' && result === 'failed'}
+                />
+              ))}
+            </section>
+          ))}
         {!!data?.endpoints?.length && (
           <details className="group/other px-4 py-3">
             <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
@@ -115,10 +137,10 @@ export function Connectors({ result }: { result?: string | undefined }) {
                 aria-hidden="true"
                 className="size-4 text-primary group-open/other:rotate-90"
               />
-              Other MCP endpoints
+              Published app MCP endpoints
             </summary>
             <p className="mt-2 text-xs text-muted-foreground">
-              For external clients. Crew does not call these servers.
+              Publishing an endpoint does not connect it to Crew.
             </p>
             {data.endpoints.map(({ title, access, url }) => (
               <div key={title} className="mt-3 flex items-center gap-2 text-xs">
@@ -132,26 +154,6 @@ export function Connectors({ result }: { result?: string | undefined }) {
               </div>
             ))}
           </details>
-        )}
-        {data?.github && (
-          <a
-            href="#/settings/mate/agents"
-            className="flex items-center gap-3 p-4 hover:bg-muted"
-          >
-            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-muted">
-              <Logo name="github" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium">GitHub App</div>
-              <p className="text-xs text-muted-foreground">
-                Choose repositories and permissions per agent
-              </p>
-            </div>
-            <ChevronRight
-              aria-hidden="true"
-              className="size-4 text-muted-foreground"
-            />
-          </a>
         )}
       </div>
     </section>
@@ -192,11 +194,16 @@ function ConnectorRow({
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [query, setQuery] = useState('');
+  const [disabledOnly, setDisabledOnly] = useState(false);
   const [draft, setDraft] = useState<string[] | null>(null);
   const picks = new Set(draft ?? enabled);
   const selected = tools.filter((tool) => picks.has(tool));
-  const matches = tools.filter((tool) =>
-    tool.toLowerCase().includes(query.trim().toLowerCase()),
+  const search = query.trim().toLowerCase();
+  const filterDisabled = !!enabled && disabledOnly;
+  const matches = tools.filter(
+    (tool) =>
+      (!filterDisabled || !picks.has(tool)) &&
+      tool.toLowerCase().includes(search),
   );
   const host = name === 'elevenlabs';
   const signInOrigin = server.signInHost && `https://${server.signInHost}`;
@@ -260,6 +267,7 @@ function ConnectorRow({
           <p className="mt-1 break-all text-xs text-muted-foreground">
             {description}
             {server.host && ` · ${server.host}`}
+            {server.access && !server.generatedSlug && <code> · {name}_</code>}
           </p>
         </div>
         {manage && server.access && (
@@ -309,6 +317,11 @@ function ConnectorRow({
             </Button>
           ))}
       </div>
+      {manage && server.generatedSlug && (
+        <div className="sm:ml-12">
+          <CustomMcpForm existing={{ name, label }} reload={reload} />
+        </div>
+      )}
       {host && enabled && (
         <p className="mt-2 text-xs text-muted-foreground sm:ml-12">
           Private operator chats only. Generations spend workspace credits.{' '}
@@ -342,6 +355,17 @@ function ConnectorRow({
                 onChange={(e) => setQuery(e.target.value)}
               />
             )}
+            {enabled && (
+              <label className="flex w-fit cursor-pointer items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  className="accent-primary"
+                  checked={disabledOnly}
+                  onChange={(e) => setDisabledOnly(e.target.checked)}
+                />
+                Show disabled tools only ({tools.length - selected.length})
+              </label>
+            )}
             {enabled && connected && (
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -363,7 +387,7 @@ function ConnectorRow({
                   Clear all
                 </Button>
                 <span className="text-xs text-muted-foreground">
-                  {query.trim()
+                  {search || filterDisabled
                     ? `Both actions apply to all ${tools.length} tools, including hidden results.`
                     : 'New tools stay off until you select them.'}
                 </span>
@@ -372,7 +396,9 @@ function ConnectorRow({
             <ul className="max-h-64 space-y-1 overflow-y-auto">
               {!matches.length && (
                 <li className="p-2 text-xs text-muted-foreground">
-                  No matching tools.
+                  {filterDisabled && selected.length === tools.length
+                    ? 'No disabled tools.'
+                    : 'No matching tools.'}
                 </li>
               )}
               {matches.map((tool) => (

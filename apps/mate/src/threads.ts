@@ -881,6 +881,8 @@ export class Threads {
       this.beyond(channel, asker, thread.profile)
     )
       return false;
+    if (ref.channel === 'web' && !(await this.deps.store.touchChat(thread.key)))
+      return false;
     await this.say(channel, ref, text);
     this.accept(thread, {
       text,

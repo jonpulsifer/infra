@@ -237,6 +237,7 @@ function assistant(message: Message | undefined): AssistantMessage | null {
 }
 
 export class TurnTranslator {
+  sizes?: NonNullable<ToolCall['context']>['sizes'];
   private readonly tools = new Map<string, ToolCall>();
   private readonly seeded = new Map<string, string>();
   private readonly card: SandboxCard;
@@ -500,7 +501,7 @@ export class TurnTranslator {
           id: 'context',
           state: 'complete',
           title: `${used} / ${limit} tokens`,
-          context: { used, limit },
+          context: { used, limit, ...(this.sizes && { sizes: this.sizes }) },
         },
       });
     this.tokens.input += input;

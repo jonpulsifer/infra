@@ -76,15 +76,31 @@ export function ConnectionToggle({
   );
 }
 
-export function CustomMcpForm({ reload }: { reload(): Promise<void> }) {
+export function CustomMcpForm({
+  reload,
+  existing,
+}: {
+  reload(): Promise<void>;
+  existing?: { name: string; label: string };
+}) {
   const [open, setOpen] = useState(false);
-  const [label, setLabel] = useState('');
+  const [label, setLabel] = useState(existing?.label ?? '');
+  const [chosen, setChosen] = useState<string | null>(null);
+  const slug =
+    chosen ??
+    label
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '')
+      .replace(/^[0-9]+/, '')
+      .slice(0, 31);
+  const valid = /^[a-z][a-z0-9]{0,30}$/.test(slug);
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   function reset() {
     setOpen(false);
-    setLabel('');
+    setLabel(existing?.label ?? '');
+    setChosen(null);
     setUrl('');
     setError('');
   }
@@ -92,7 +108,8 @@ export function CustomMcpForm({ reload }: { reload(): Promise<void> }) {
     setBusy(true);
     setError('');
     try {
-      await api.addMcp({ label: label.trim(), url: url.trim() });
+      if (existing) await api.setMcpSlug(existing.name, slug);
+      else await api.addMcp({ label: label.trim(), slug, url: url.trim() });
       reset();
       await reload();
     } catch (e) {
@@ -111,33 +128,59 @@ export function CustomMcpForm({ reload }: { reload(): Promise<void> }) {
         void save();
       }}
     >
-      <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
-        <Field
-          name="custom-mcp-label"
-          label="Name"
-          required
-          maxLength={60}
-          value={label}
-          placeholder="Tide tables"
-          onChange={(e) => setLabel(e.target.value)}
-        />
-        <Field
-          name="custom-mcp-url"
-          label="MCP endpoint"
-          required
-          type="url"
-          maxLength={1024}
-          value={url}
-          placeholder="https://example.com/mcp"
-          autoComplete="off"
-          onChange={(e) => setUrl(e.target.value)}
-        />
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Public HTTPS · Streamable HTTP. No credentials, query strings or
-        redirects. Connecting discovers tools. Grant individual tools in Agents
-        for private owner chats.
-      </p>
+      {!existing && (
+        <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
+          <Field
+            name="custom-mcp-label"
+            label="Name"
+            required
+            maxLength={60}
+            value={label}
+            placeholder="Tide tables"
+            onChange={(e) => setLabel(e.target.value)}
+          />
+          <Field
+            name="custom-mcp-url"
+            label="MCP endpoint"
+            required
+            type="url"
+            maxLength={1024}
+            value={url}
+            placeholder="https://example.com/mcp"
+            autoComplete="off"
+            onChange={(e) => setUrl(e.target.value)}
+          />
+        </div>
+      )}
+      <Field
+        name={existing ? `slug-${existing.name}` : 'custom-mcp-slug'}
+        label="Tool slug"
+        required
+        maxLength={31}
+        pattern="[a-z][a-z0-9]{0,30}"
+        autoCapitalize="none"
+        spellCheck={false}
+        placeholder="tides"
+        value={slug}
+        hint={
+          valid
+            ? `Example: ${slug}_search · The slug is permanent.`
+            : 'Start with a letter. Use 1–31 lowercase letters or digits.'
+        }
+        onChange={(e) => setChosen(e.target.value.toLowerCase())}
+      />
+      {existing ? (
+        <p className="text-xs text-muted-foreground">
+          Replace the generated prefix for {label}. Clear any grants for this
+          server in Agents first, then grant the new tool names.
+        </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          Public HTTPS · Streamable HTTP. No credentials, query strings or
+          redirects. Connecting discovers tools. Grant individual tools in
+          Agents for private owner chats.
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -147,9 +190,11 @@ export function CustomMcpForm({ reload }: { reload(): Promise<void> }) {
         <Button
           type="submit"
           size="sm"
-          disabled={busy || !label.trim() || !url.trim()}
+          disabled={
+            busy || !valid || (!existing && (!label.trim() || !url.trim()))
+          }
         >
-          {busy ? 'Connecting…' : 'Connect'}
+          {busy ? 'Saving…' : existing ? 'Save slug' : 'Connect'}
         </Button>
         <Button
           type="button"
@@ -162,6 +207,16 @@ export function CustomMcpForm({ reload }: { reload(): Promise<void> }) {
         </Button>
       </div>
     </form>
+  ) : existing ? (
+    <Button
+      type="button"
+      size="xs"
+      variant="outline"
+      className="mt-2"
+      onClick={() => setOpen(true)}
+    >
+      Choose tool slug
+    </Button>
   ) : (
     <div className="border-t p-3">
       <Button

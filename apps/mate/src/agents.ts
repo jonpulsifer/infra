@@ -121,6 +121,11 @@ export const AgentDefinitionSchema = z.strictObject({
       'list each repository once',
     ),
   setup: z.string().max(16_000),
+  sandboxPool: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]{0,62}$/)
+    .nullable()
+    .optional(),
   githubPolicy: GithubPolicySchema.optional(),
   siteAccess: SiteAccessPolicySchema.optional(),
   enginePolicy: EngineAccessPolicySchema.optional(),
@@ -557,6 +562,7 @@ export interface AgentCatalogue {
   readonly skills: readonly string[];
   readonly repositories: readonly string[];
   readonly models: readonly string[];
+  readonly sandboxPools?: readonly string[];
   readonly customTools: readonly string[];
   readonly customMcpPatterns: readonly string[];
   readonly customPrivateMcpPrefixes: readonly string[];
@@ -565,6 +571,7 @@ export interface AgentCatalogue {
 export class AgentRegistry {
   readonly profiles = new Map<string, Profile>();
   private roster?: AgentRoster;
+  private readonly configuredRepos: string[];
   private repositories: string[];
 
   constructor(
@@ -579,19 +586,21 @@ export class AgentRegistry {
       privatePrefixes: readonly string[];
       readOnlyPrefixes?: readonly string[];
       ownerPrefixes?: readonly string[];
+      sandboxPools?: readonly string[];
     },
   ) {
-    this.repositories = github
+    this.configuredRepos = github
       ? [github.repo, ...github.extraRepos].map((repo) =>
           `${github.owner}/${repo}`.toLowerCase(),
         )
       : [];
+    this.repositories = this.configuredRepos;
   }
 
   setDiscoveredRepositories(repos: readonly string[]): void {
     const merged = [
       ...new Set([
-        ...this.repositories,
+        ...this.configuredRepos,
         ...repos
           .map((r) => normalizeRepoName(r))
           .filter((r): r is string => r !== null),
@@ -628,10 +637,10 @@ export class AgentRegistry {
         })),
       };
     }
-    if (defaultGithubAccess !== null && this.repositories.length > 0) {
+    if (defaultGithubAccess !== null && this.configuredRepos.length > 0) {
       return {
         mode: 'selected',
-        repos: this.repositories.map((repo) => ({
+        repos: this.configuredRepos.map((repo) => ({
           repo,
           preset: defaultGithubAccess,
         })),
@@ -797,6 +806,14 @@ export class AgentRegistry {
     }
     if (!this.profiles.has(id) && this.profiles.size >= 30)
       return 'at most 30 agents are allowed';
+    const pools = this.inventory?.sandboxPools ?? [];
+    if (
+      value.sandboxPool &&
+      pools.length > 0 &&
+      !pools.includes(value.sandboxPool)
+    ) {
+      return `sandbox pool must be one of ${pools.join(', ')}`;
+    }
     return null;
   }
 
@@ -862,6 +879,10 @@ export class AgentRegistry {
           };
       profiles.set(id, {
         ...template,
+        sandbox: {
+          ...template.sandbox,
+          ...(definition.sandboxPool ? { pool: definition.sandboxPool } : {}),
+        },
         id,
         displayName: definition.displayName ?? undefined,
         preamble: PREAMBLES[preamble],
@@ -928,6 +949,9 @@ export class AgentRegistry {
       skills: this.skills,
       repositories: this.repositories,
       models: this.models,
+      ...(this.inventory?.sandboxPools?.length
+        ? { sandboxPools: this.inventory.sandboxPools }
+        : {}),
       subagentRoles: Object.values(SUBAGENT_ROLES),
       customTools: toolsFor(CUSTOM),
       customMcpPatterns: custom.mcpPatterns,

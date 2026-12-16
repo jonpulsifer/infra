@@ -108,7 +108,7 @@ spec:
         - alert: CNPGBackupStale
           expr: |
             max by (namespace, cluster) (
-              time() - barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace!="restore-drill"}
+              time() - barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace!~"restore-drill|kthx-standby"}
             ) > 36 * 3600
           for: 30m
           labels:

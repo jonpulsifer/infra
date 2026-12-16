@@ -367,7 +367,7 @@ describe('a turn', () => {
       for (const file of [
         '.github-token',
         '.kube/config',
-        '.ssh/id_ed25519',
+        '.ssh/id_rsa',
         '.ssh/config',
       ]) {
         const path = join(r.home, file);
@@ -673,7 +673,7 @@ describe('profiles', () => {
               'bash',
               {
                 command:
-                  'env; cat ~/.github-token ~/.kube/config ~/.ssh/id_ed25519',
+                  'env; cat ~/.github-token ~/.kube/config ~/.ssh/id_rsa',
               },
               'c-look',
             );
@@ -772,7 +772,7 @@ describe('profiles', () => {
       expect(said).toContain('sa-token-1');
       expect(said).not.toContain('ghs-token');
       expect(said).not.toContain('OPENSSH PRIVATE KEY');
-      for (const file of ['.github-token', '.ssh/id_ed25519', '.ssh/config']) {
+      for (const file of ['.github-token', '.ssh/id_rsa', '.ssh/config']) {
         expect(readFileSync(join(r.home, file), 'utf8')).toBe('');
       }
       expect(heard[0]).toEqual(

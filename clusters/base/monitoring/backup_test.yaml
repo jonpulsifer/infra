@@ -329,6 +329,8 @@ tests:
         values: -144000x60
       - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="restore-drill",cluster="kthx-drill",pod="kthx-drill-1"}'
         values: 0x60
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="kthx-standby",cluster="spindrift-standby",pod="spindrift-standby-1"}'
+        values: 0x60
     alert_rule_test:
       - eval_time: 20m
         alertname: CNPGBackupStale

@@ -25,6 +25,8 @@ export const SHAPE_LABEL = 'lolwtf.ca/shape';
 export const WORKSPACE_LABEL = 'lolwtf.ca/workspace';
 export const EPHEMERAL_PVC_LABEL = 'lolwtf.ca/ephemeral-pvc';
 export const PERSISTENT_VOLUME_ANNOTATION = 'lolwtf.ca/volumes';
+export const EGRESS_BANDWIDTH_ANNOTATION = 'kubernetes.io/egress-bandwidth';
+export const EGRESS_BANDWIDTH_META_ANNOTATION = 'lolwtf.ca/egress-bandwidth';
 export const RUNC = 'runc';
 
 export interface SandboxShape {
@@ -340,7 +342,10 @@ export function persistentVolumesFor(
 
 export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
   podTemplate: {
-    metadata: { labels: Record<string, string> };
+    metadata: {
+      labels: Record<string, string>;
+      annotations?: Record<string, string>;
+    };
     spec: Record<string, unknown>;
   };
   networkPolicyManagement: 'Unmanaged';
@@ -353,6 +358,7 @@ export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
   const { grants } = profile;
   const gcp = grants.kthxSites && !config.kthx.apiUrl ? config.kthx.gcp : null;
   const snapshots = config.snapshots;
+  const egressBandwidth = config.egressBandwidth ?? null;
   const persistent = persistentVolumesFor(config, profile);
   const volumeTag =
     persistent && snapshots?.storageClass
@@ -369,6 +375,9 @@ export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
         [SHAPE_LABEL]: shapeKey(shape),
         [IMAGE_ANNOTATION]: image,
         [PERSISTENT_VOLUME_ANNOTATION]: volumeTag,
+        ...(egressBandwidth
+          ? { [EGRESS_BANDWIDTH_META_ANNOTATION]: egressBandwidth }
+          : {}),
       },
     },
     spec: {
@@ -412,7 +421,16 @@ export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
           }
         : {}),
       podTemplate: {
-        metadata: { labels: { ...labels, [SHAPE_LABEL]: shapeKey(shape) } },
+        metadata: {
+          labels: { ...labels, [SHAPE_LABEL]: shapeKey(shape) },
+          ...(egressBandwidth
+            ? {
+                annotations: {
+                  [EGRESS_BANDWIDTH_ANNOTATION]: egressBandwidth,
+                },
+              }
+            : {}),
+        },
         spec: {
           ...(shape.runtime === RUNC
             ? {}

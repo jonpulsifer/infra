@@ -1,0 +1,118 @@
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: spindrift-standby
+  namespace: kthx-standby
+  labels:
+    app.kubernetes.io/name: kthx-standby
+    app.kubernetes.io/part-of: kthx
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  instances: 1
+  enableSuperuserAccess: false
+  storage:
+    storageClass: local-path
+    size: 2Gi
+  resources:
+    requests:
+      cpu: 25m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  monitoring:
+    enablePodMonitor: true
+  bootstrap:
+    recovery:
+      source: offsite
+  replica:
+    enabled: true
+    source: offsite
+  externalClusters:
+    - name: offsite
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: kthx-engine-offsite
+          serverName: kthx-engine-db
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: kthx-db-standby
+  namespace: kthx-standby
+  labels:
+    app.kubernetes.io/name: kthx-standby
+    app.kubernetes.io/part-of: kthx
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  instances: 1
+  enableSuperuserAccess: false
+  storage:
+    storageClass: local-path
+    size: 20Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  postgresql:
+    parameters:
+      max_connections: "300"
+      shared_buffers: 256MB
+  monitoring:
+    enablePodMonitor: true
+  bootstrap:
+    recovery:
+      source: offsite
+  replica:
+    enabled: true
+    source: offsite
+  externalClusters:
+    - name: offsite
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: kthx-offsite
+          serverName: kthx-db-2
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: mate-db-standby
+  namespace: kthx-standby
+  labels:
+    app.kubernetes.io/name: kthx-standby
+    app.kubernetes.io/part-of: kthx
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  instances: 1
+  enableSuperuserAccess: false
+  storage:
+    storageClass: local-path
+    size: 5Gi
+  resources:
+    requests:
+      cpu: 25m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  monitoring:
+    enablePodMonitor: true
+  bootstrap:
+    recovery:
+      source: offsite
+  replica:
+    enabled: true
+    source: offsite
+  externalClusters:
+    - name: offsite
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: mate-offsite
+          serverName: mate-db

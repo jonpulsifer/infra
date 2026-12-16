@@ -104,6 +104,13 @@ async function edit(
             },
           ],
         });
+      if (String(input).endsWith('/github/repositories'))
+        return Response.json({
+          configured: true,
+          repositories: ['team/notes', 'lab/notes', 'lab/wiki'].map(
+            (fullName) => ({ fullName, private: true, defaultBranch: 'main' }),
+          ),
+        });
       if (String(input).endsWith('/listAppRows'))
         return Response.json({
           ok: true,
@@ -283,10 +290,19 @@ test('Connections can select 300 current tools, clear or reset the draft and sav
         servers: [
           { name: 'elevenlabs', connected: true, online: true, tools, enabled },
           { name: 'weather', online: true, tools: ['weather_current'] },
+          { name: 'kthx', online: true, tools: ['kthx_listApps'] },
         ],
       });
     }) as typeof fetch;
     await act(async () => root.render(<Connectors />));
+    const group = (label: string) =>
+      nodes(host).find((n) => n.getAttribute('aria-label') === label)!
+        .textContent;
+    expect(group('Built-in MCP')).toContain('kthx_listApps');
+    expect(group('Built-in MCP')).not.toContain('weather_current');
+    expect(group('External MCP')).toContain('weather_current');
+    expect(group('External MCP')).toContain('elevenlabs_voice_299');
+    expect(group('External MCP')).not.toContain('kthx_listApps');
     expect(
       nodes(host).filter(
         (n) => n.tagName === 'BUTTON' && n.textContent === 'Select all tools',
@@ -295,14 +311,26 @@ test('Connections can select 300 current tools, clear or reset the draft and sav
     const search = nodes(host).find(
       (n) => n.getAttribute('aria-label') === 'Search ElevenLabs tools',
     )!;
+    const filter = nodes(host).find(
+      (n) =>
+        n.tagName === 'LABEL' &&
+        n.textContent.startsWith('Show disabled tools only'),
+    )!;
+    const toggle = nodes(filter).find((n) => n.tagName === 'INPUT')!;
+    act(() => props(toggle).onChange({ target: { checked: true } }));
+    expect(host.textContent).not.toContain('elevenlabs_voice_0');
+    expect(host.textContent).toContain('elevenlabs_voice_299');
     act(() => props(search).onChange({ target: { value: 'voice_299' } }));
+    expect(host.textContent).not.toContain('elevenlabs_voice_298');
     expect(host.textContent).not.toContain('elevenlabs_voice_0');
     await click('Select all tools');
     expect(host.textContent).toContain('300 of 300 tools selected');
+    expect(host.textContent).toContain('No disabled tools.');
     await click('Clear all');
     expect(host.textContent).toContain('0 of 300 tools selected');
     await click('Reset');
     expect(host.textContent).toContain('1 of 300 tools enabled');
+    expect(host.textContent).toContain('elevenlabs_voice_299');
     expect(button('Save tools').disabled).toBe(true);
     await click('Select all tools');
     expect(writes).toEqual([]);
@@ -316,6 +344,46 @@ test('Connections can select 300 current tools, clear or reset the draft and sav
     globalThis.fetch = original;
     dom.restore();
   }
+});
+
+test('GitHub picker searches selected and available repos and keeps filtered grants', async () => {
+  const result = await edit(<AgentsTab />, async (root) => {
+    const field = (label: string) =>
+      nodes(root).find((n) => n.getAttribute('aria-label') === label);
+    function select(label: string, value: string) {
+      act(() => props(field(label)!).onChange({ target: { value } }));
+    }
+    function filter(label: string) {
+      act(() =>
+        props(
+          nodes(root).find(
+            (n) => n.tagName === 'BUTTON' && n.textContent === label,
+          )!,
+        ).onClick(),
+      );
+    }
+    select('Repository owner', 'lab');
+    expect(field('GitHub access for team/notes')).toBeUndefined();
+    select('GitHub access for lab/notes', 'contribute');
+    filter('Not selected');
+    expect(field('GitHub access for lab/notes')).toBeUndefined();
+    select('GitHub access for lab/wiki', 'read');
+    filter('Selected');
+    select('Filter repositories', 'LAB notes');
+    expect(field('GitHub access for lab/wiki')).toBeUndefined();
+    expect(props(field('GitHub access for lab/notes')!).value).toBe(
+      'contribute',
+    );
+  });
+  expect(result).toMatchObject({
+    githubPolicy: {
+      mode: 'selected',
+      repos: [
+        { repo: 'lab/notes', preset: 'contribute' },
+        { repo: 'lab/wiki', preset: 'read' },
+      ],
+    },
+  });
 });
 
 test('live app and site picks save names without changing the command scope', async () => {

@@ -64,7 +64,7 @@ Velero runs in opt-in mode: `defaultVolumesToFsBackup` is `false`, so it copies 
 | Answer | Claims | Why |
 | --- | --- | --- |
 | Velero | `jellyfin-config`, `prom-stack-grafana`, `smiirl-data`, `tronbyt-data` | The state is not in the repo and cannot be rebuilt. Grafana keeps what the UI adds, such as public dashboard links; its dashboards and data sources come from the repo. |
-| CloudNativePG | `tally-db-*`, `tronbyt-*` | The barman-cloud plugin archives base backups and WAL, so Velero skips them. |
+| CloudNativePG | `tally-db-*`, `tronbyt-*`, `spindrift-standby-*`, `kthx-db-standby-*`, `mate-db-standby-*` | The barman-cloud plugin archives base backups and WAL, or streams warm standby replicas on folly from `OFFSITE_GARAGE_S3_ENDPOINT`, so Velero skips them. |
 | Excluded | Prometheus, VictoriaLogs and Tempo volumes | Metrics, logs and traces history. Losing it costs history only. Rules, alerts and dashboards come from the repo. |
 | Excluded | `valkey-applol-cache-0-0-data` | A cache that the kthx engine owns. |
 | Excluded | `hajimari-config`, `dump-data-dump-nfs-0` | Empty. Hajimari reads its settings from a ConfigMap, and `dump` is scratch space. |
@@ -93,7 +93,8 @@ Velero skips a pod that is not running when the backup starts, and records a war
 - `clusters/base/platform/velero/`, `barman-cloud/`, `backups/`: Velero, the plugin and `backup-push`
 - `clusters/base/platform/kthx-engine-target/backup/`: the store the kthx Datastores archive to
 - `clusters/offsite/apps/restore-drill/`, `clusters/folly/apps/restore-drill/`: the restore drill
-- `clusters/<site>/config/cluster-settings.yaml`: `GARAGE_S3_ENDPOINT`, `BACKUP_PUSH_SCHEDULE`, `BACKUP_PUSH_BUCKETS`
+- `clusters/folly/apps/kthx-standby/`: async CNPG warm-standby replicas on folly pulling base backups and WAL from offsite Garage (`OFFSITE_GARAGE_S3_ENDPOINT`)
+- `clusters/<site>/config/cluster-settings.yaml`: `GARAGE_S3_ENDPOINT`, `OFFSITE_GARAGE_S3_ENDPOINT`, `BACKUP_PUSH_SCHEDULE`, `BACKUP_PUSH_BUCKETS`
 - `terraform/gcp/projects/homelab-ng/backups.tf`: the buckets
 - `clusters/base/monitoring/backup-rules.yaml`, `clusters/base/monitoring/etcd-snapshot-rules.yaml`: the alerts
 

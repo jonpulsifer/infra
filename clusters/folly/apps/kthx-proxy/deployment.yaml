@@ -72,6 +72,8 @@ spec:
               value: http://${KTHX_ENGINE_PEER_VIP}:3000
             - name: MATE_UPSTREAM
               value: http://${MATE_PEER_VIP}:8081
+            - name: DEVICE_VOICE_UPSTREAM
+              value: http://mate.mate.svc.cluster.local:8081
             - name: KTHX_UPSTREAM
               value: http://${KTHX_PEER_VIP}:8080
             - name: PEOPLE_URL
