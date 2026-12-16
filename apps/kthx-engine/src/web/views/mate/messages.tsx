@@ -56,7 +56,6 @@ import {
   checkpointText,
   idleCheckpoint,
   lifecycleSection,
-  toolStatus,
   turnActivity,
 } from './lib/activity.ts';
 import type { LiveTurn, ThreadView } from './lib/events.ts';
@@ -94,26 +93,23 @@ function TurnPulse({ label }: { label: string }) {
   );
 }
 
-function TurnProgress({
-  status,
-  text,
-  steps,
-  tools,
-  hasActivity,
-}: LiveTurn & { hasActivity: boolean }) {
-  if (status && !/^(working|thinking)(…|\.\.\.)?$/i.test(status)) {
-    return tools.some((tool) => status === `${tool.title}…`) ? null : (
-      <TurnPulse label={status} />
-    );
-  }
+function progressLabel({ status, tools }: LiveTurn) {
+  if (
+    !status ||
+    /^(working|thinking)(…|\.\.\.)?$/i.test(status) ||
+    status.startsWith('$ ') ||
+    tools.some((tool) => status === `${tool.title}…`)
+  )
+    return;
+  return status;
+}
+
+function TurnProgress(turn: LiveTurn) {
+  const { status, tools, steps, text } = turn;
+  const label = progressLabel(turn);
+  if (label) return <TurnPulse label={label} />;
   if (tools.some((tool) => tool.state === 'in_progress')) return null;
   if (text) return <TurnPulse label="" />;
-  if (hasActivity)
-    return (
-      <span role="status" className="sr-only">
-        Working
-      </span>
-    );
   return (
     <TurnPulse
       label={
@@ -328,7 +324,6 @@ function UserBubble({
 }
 
 function AssistantTurn({
-  latest = false,
   worker,
   inspect,
   onRetry,
@@ -340,7 +335,6 @@ function AssistantTurn({
   onInspectSubagent,
 }: {
   readonly turn: LiveTurn | Message;
-  readonly latest?: boolean;
   readonly onRetry?: () => void;
   readonly worker?: Worker;
   readonly inspect: boolean;
@@ -359,42 +353,65 @@ function AssistantTurn({
   );
   const sandbox = tools.find((tool) => tool.id === 'sandbox');
   const { entries, models } = turnActivity(actionTools(tools), steps, text);
-  const sandboxStatus = sandbox && toolStatus(sandbox, live);
   const hasActivity = entries.length > 0;
-  const byline =
-    models.length || usage || compressions.length || sandbox ? (
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <ModelByline
-          models={models}
-          live={live}
-          usage={usage}
-          compressions={compressions}
-        />
-        {sandbox && (
-          <SandboxCheckpoint
-            tool={sandbox}
-            live={live}
-            worker={worker}
-            compact={hasActivity && sandboxStatus === 'Done'}
-          />
-        )}
-      </div>
-    ) : null;
-  const header = hasActivity || !!byline;
+  const header =
+    hasActivity || !!(models.length || usage || compressions.length || sandbox);
+  const copy = !!text && !live && !copyInNotice;
   return (
-    <AIMessage from="assistant" className="relative max-w-3xl flex-col sm:pl-9">
+    <AIMessage
+      from="assistant"
+      className={cn(
+        'relative max-w-3xl flex-col sm:pl-9',
+        hasActivity && 'gap-1',
+      )}
+    >
       <Octopus
         className={cn(
           'absolute left-0 size-6',
-          header ? 'top-1' : 'top-0',
+          header ? 'top-1 sm:top-0.5' : 'top-0',
           live && 'ink-swim',
           !header && 'hidden sm:block',
         )}
       />
       {header && (
-        <div className="@container/activity flex min-h-8 min-w-0 flex-wrap items-center justify-between gap-1 pl-8 sm:pl-0">
-          {hasActivity && <span className="text-sm font-semibold">Inky</span>}
-          {byline}
+        <div
+          data-slot="turn-header"
+          className={cn(
+            '@container/activity flex min-w-0 items-center gap-1 pl-8 sm:pl-0',
+            !hasActivity && 'flex-wrap',
+          )}
+        >
+          {hasActivity && (
+            <div className="@container/trace flex min-w-0 flex-1 items-center gap-1">
+              <AgentActivity
+                report={activityReport(entries, live)}
+                live={live}
+                progress={live ? progressLabel(turn) : undefined}
+                onInspectSubagent={onInspectSubagent}
+              />
+              {live && !tools.some((tool) => tool.state === 'in_progress') && (
+                <span role="status" className="sr-only">
+                  {text ? 'Writing reply' : 'Working'}
+                </span>
+              )}
+              {copy && <CopyTextAction text={text} />}
+            </div>
+          )}
+          {!hasActivity && copy && <CopyTextAction text={text} />}
+          <ModelByline
+            models={models}
+            live={live}
+            usage={usage}
+            compressions={compressions}
+          />
+          {sandbox && (
+            <SandboxCheckpoint
+              tool={sandbox}
+              live={live}
+              worker={worker}
+              compact={hasActivity}
+            />
+          )}
         </div>
       )}
       {outcome === 'failed' ? (
@@ -432,18 +449,8 @@ function AssistantTurn({
           onOpenArtifact={onOpenArtifact}
         />
       )}
-      {hasActivity && (
-        <AgentActivity
-          sandboxFailed={sandboxStatus === 'Failed'}
-          latest={live || latest}
-          entries={entries}
-          report={activityReport(entries, live)}
-          live={live}
-          onInspectSubagent={onInspectSubagent}
-        />
-      )}
-      {live && <TurnProgress {...turn} hasActivity={hasActivity} />}
-      {text && !live && !copyInNotice ? <ResponseToolbar text={text} /> : null}
+      {live && !hasActivity && <TurnProgress {...turn} />}
+      {!header && copy && <ResponseToolbar text={text} />}
       {inspect && (
         <details className="max-w-full text-xs text-muted-foreground">
           <summary className="cursor-pointer font-mono">
@@ -667,7 +674,6 @@ export function MessageList({
         return (
           <ConversationItem key={message.id} messageId={message.id}>
             <AssistantTurn
-              latest={!turn && message === rows.at(-1)}
               worker={latestSandbox === message ? worker : undefined}
               inspect={inspect}
               turn={message}

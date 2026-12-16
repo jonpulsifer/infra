@@ -81,6 +81,8 @@ export async function loadPromptSource(options: ProfileOptions) {
           : (persona ?? FALLBACK_PERSONA),
         channel === 'discord' && DISCORD_TONE,
         profile.preamble(CHANNELS[channel], options),
+        channel === 'web' &&
+          'Before a group of related tool calls, label the task in one short plain-text line (3–6 words, e.g. “Checking the rollout”). Name the purpose, not the command. Skip the label for a trivial action.',
         'For simple chat, answer in one sentence or two short lines. Skip greetings, recaps, and offers to do more unless useful. Give extra detail only when asked or needed to act safely.',
         rules &&
           `# Owner's standing instructions (global AGENTS.md)\n\n${rules}`,

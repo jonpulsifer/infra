@@ -82,7 +82,6 @@ export function turnActivity(
 ) {
   const entries: ActivityEntry[] = [];
   const models: string[] = [];
-  const seen = new Set<string>();
   const byStep = new Map<number, ToolCall[]>();
   const answer = reply.trimStart();
   for (const tool of tools) {
@@ -109,73 +108,11 @@ export function turnActivity(
     const step = steps[index]?.trim();
     if (!step) continue;
     if (step.startsWith('Model: ')) models.push(step.slice('Model: '.length));
-    else if (!seen.has(step) && !answer.startsWith(step)) {
-      seen.add(step);
+    else if (!answer.startsWith(step) && !step.startsWith('$ ')) {
       entries.push({ kind: 'update', index, text: step });
     }
   }
   return { entries, models };
-}
-
-export function completedAction(action: string, n: number) {
-  const plural = n === 1 ? '' : 's';
-  if (action === 'Run a command') return `Ran ${n} command${plural}`;
-  if (action === 'Edit files') return `Made ${n} edit${plural}`;
-}
-
-const active = new Map([
-  ['Check CI', 'Checking CI'],
-  ['Run tests', 'Running tests'],
-  ['Verify changes', 'Verifying changes'],
-  ['Inspect live state', 'Checking live state'],
-  ['Gather context', 'Gathering context'],
-  ['Edit files', 'Editing files'],
-  ['Search', 'Searching'],
-  ['Open a pull request', 'Opening a pull request'],
-  ['Commit changes', 'Committing changes'],
-  ['Push changes', 'Pushing changes'],
-  ['Merge a pull request', 'Merging a pull request'],
-  ['Roll out changes', 'Rolling out changes'],
-  ['Delegate subagent', 'Running subagent'],
-  ['Manage worktree', 'Managing worktree'],
-  ['Context handoff', 'Handing off context'],
-]);
-
-export function activityTitle(entries: ActivityEntry[], live: boolean) {
-  const steps = entries.filter((entry) => entry.kind === 'tool');
-  const current =
-    live &&
-    steps.filter((step) => step.calls[0]?.state === 'in_progress').at(-1);
-  if (current) {
-    if (current.action !== 'Run a command')
-      return active.get(current.action) ?? taskName(current.action);
-    const update = entries.find(
-      (entry) =>
-        entry.kind === 'update' &&
-        entry.index + 1 === current.calls[0]?.afterSteps,
-    );
-    if (update?.kind === 'update') return update.text;
-    const program = commandProgram(current.calls[0]?.title ?? '');
-    return program ? `Running ${program}` : 'Running commands';
-  }
-  const last = entries.at(-1);
-  if (live && last?.kind === 'update') return last.text;
-  const first = steps[0];
-  if (!first) return 'Agent activity';
-  if (steps.length === 1) {
-    if (first.calls[0]?.state !== 'complete')
-      return first.action === 'Run a command'
-        ? 'Shell command'
-        : taskName(first.action);
-    return (
-      completedAction(first.action, first.calls.length) ??
-      (first.calls.length === 1
-        ? taskName(first.action)
-        : `${first.action} · ${first.calls.length} calls`)
-    );
-  }
-  const count = steps.reduce((total, step) => total + step.calls.length, 0);
-  return `${count} actions in ${steps.length} steps`;
 }
 
 export type ActionStatus = ReturnType<typeof toolStatus> | 'Recovered';
@@ -188,7 +125,7 @@ export type Attempt = {
   proof?: Attempt;
 };
 export type ActivityTask = {
-  title: string;
+  title?: string;
   calls: Attempt[];
 };
 
@@ -206,40 +143,20 @@ function taskName(action: string) {
     .replace(/^weather /, 'Weather · ');
 }
 
-export function commandProgram(title: string) {
-  return /^\$ (?:cd \/workspace && )?(git|gh|kubectl|mise|bun|flux|rg|curl|sed|cat|ls|grep|find|python3?|tofu|helm|nix|jq|talosctl|rex|kthx)\b/.exec(
-    title,
-  )?.[1];
-}
-
-function commandGroup(title: string) {
-  const program = commandProgram(title);
-  if (program === 'git' || program === 'gh') return 'Git and GitHub commands';
-  if (
-    program === 'kubectl' ||
-    program === 'flux' ||
-    program === 'talosctl' ||
-    program === 'helm'
-  )
-    return 'Cluster commands';
-  if (program === 'bun' || program === 'mise') return 'Project commands';
-  return 'Run a command';
-}
-
 export function unresolvedStatus(status: ActionStatus) {
   return status !== 'Done' && status !== 'Running' && status !== 'Recovered';
 }
 
 export function activityReport(entries: ActivityEntry[], live: boolean) {
   const attempts: Attempt[] = [];
-  const tasks = new Map<string, ActivityTask>();
+  const tasks: ActivityTask[] = [];
   const byId = new Map<string, Attempt>();
   let step: { index: number; task: ActivityTask } | undefined;
   for (const entry of entries) {
     if (entry.kind === 'update') {
       const task = { title: entry.text, calls: [] };
       step = { index: entry.index, task };
-      tasks.set(`step:${entry.index}`, task);
+      tasks.push(task);
       continue;
     }
     const label = taskName(entry.action);
@@ -268,12 +185,7 @@ export function activityReport(entries: ActivityEntry[], live: boolean) {
         current.step = step.task.title;
         step.task.calls.push(current);
       } else {
-        const name =
-          label === 'Run a command' ? commandGroup(call.title) : label;
-        const key = `tool:${name}`;
-        const group = tasks.get(key) ?? { title: name, calls: [] };
-        group.calls.push(current);
-        tasks.set(key, group);
+        tasks.push({ calls: [current] });
       }
     }
   }
@@ -284,7 +196,7 @@ export function activityReport(entries: ActivityEntry[], live: boolean) {
   const recovered = attempts.filter((row) => row.proof);
   return {
     attempts,
-    tasks: [...tasks.values()],
+    tasks,
     unresolved,
     recovered,
     counts,
@@ -292,26 +204,55 @@ export function activityReport(entries: ActivityEntry[], live: boolean) {
 }
 export type ActivityReport = ReturnType<typeof activityReport>;
 
-function testCounts(tests: NonNullable<ToolCall['tests']>) {
+export function testCounts(tests: NonNullable<ToolCall['tests']>) {
   return `${tests.passed} passed · ${tests.failed} failed${tests.skipped ? ` · ${tests.skipped} skipped` : ''}`;
 }
 
-export function taskDetail({ calls, title }: ActivityTask) {
-  const files = new Set<string>();
-  const names = new Set<string>();
-  for (const { call, label } of calls) {
-    const file = /^(?:edit|read|write) (.+)$/.exec(call.title)?.[1];
-    if (file) files.add(file);
-    const name = commandProgram(call.title) ?? label;
-    if (name !== title) names.add(name);
+export function duration(ms: number) {
+  if (ms < 1000) return `${ms}ms`;
+  return `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)}s`;
+}
+
+export function activityNote(
+  { attempts, unresolved, recovered, tasks }: ActivityReport,
+  live: boolean,
+): { status: ActionStatus; text?: string } {
+  const running = attempts.filter((row) => row.status === 'Running').at(-1);
+  if (running?.step) return { status: running.status, text: running.step };
+  const issue =
+    unresolved.find((row) => row.status === 'Interrupted — effects unknown') ??
+    unresolved.find((row) => row.status === 'Outcome unknown') ??
+    unresolved[0];
+  if (issue) {
+    if (issue.status !== 'Failed')
+      return { status: issue.status, text: 'Outcome unknown' };
+    const failed = unresolved.length === 1 && issue.call.tests?.failed;
+    return {
+      status: issue.status,
+      text: failed
+        ? `${failed} test${failed === 1 ? '' : 's'} failed`
+        : `${unresolved.length} failed`,
+    };
   }
-  const tests = calls.at(-1)?.call.tests;
-  if (tests) return (calls.length > 1 ? 'Last run: ' : '') + testCounts(tests);
-  const items = files.size ? files : names;
-  return (
-    [...items].slice(0, 3).join(' · ') +
-    (items.size > 3 ? ` +${items.size - 3} more` : '')
-  );
+  if (live)
+    return {
+      status: 'Running',
+      text: running ? undefined : tasks.at(-1)?.title,
+    };
+  if (recovered.length) return { status: 'Recovered', text: 'Passed on retry' };
+  const timed =
+    attempts.length > 0 && attempts.every((row) => row.call.durationMs);
+  return {
+    status: 'Done',
+    text: timed
+      ? duration(
+          attempts.reduce(
+            (total, row) => total + (row.call.durationMs ?? 0),
+            0,
+          ),
+        )
+      : undefined,
+  };
 }
 
 export function matchesAction(row: Attempt, query: string) {

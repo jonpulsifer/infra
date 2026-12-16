@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import {
+  activityNote,
   activityReport,
-  activityTitle,
   lifecycleSection,
   matchesAction,
   turnActivity,
@@ -89,8 +89,12 @@ test('groups adjacent successes only inside one step and keeps every call in ord
       entry.kind === 'tool' ? entry.calls.map((call) => call.id) : entry.text,
     ),
   ).toEqual([['0', '1'], 'Checking the console', ['2'], ['3'], ['4'], ['5']]);
-  expect(activityTitle(entries, true)).toBe('Checking the console');
-  expect(activityTitle(entries, false)).toBe('6 actions in 5 steps');
+  expect(activityNote(activityReport(entries, true), true).text).toBe(
+    'Checking the console',
+  );
+  expect(activityNote(activityReport(entries, false), false).text).toBe(
+    'Outcome unknown',
+  );
 });
 
 test('describes subagent, worktree, and handoff tool calls clearly', () => {
@@ -160,8 +164,9 @@ test('a named progress step groups different tools without losing any action or 
   ).toEqual([
     ['Update the player', ['1', '2']],
     ['Test playback', ['3', '4']],
-    ['Gather context', ['5']],
+    [undefined, ['5']],
   ]);
+  expect(activityNote(report, false).text).toBe('Passed on retry');
   expect(report.recovered[0]?.proof?.number).toBe(4);
   expect(report.unresolved).toHaveLength(0);
   for (const [query, ids] of [
@@ -212,4 +217,59 @@ test('never treats a similar title, interruption, unknown result, or different s
     'd',
     'later',
   ]);
+});
+
+test('uses only the explicit step at the running action, even across repeated labels and model switches', () => {
+  const task = 'Checking the rollout';
+  const call = {
+    id: '1',
+    title: '$ kubectl get pods',
+    state: 'in_progress',
+  } as const;
+  const steps = [task, 'Model: second', task];
+  const note = (afterSteps?: number, reply = '') =>
+    activityNote(
+      activityReport(
+        turnActivity([{ ...call, afterSteps }], steps, reply).entries,
+        true,
+      ),
+      true,
+    ).text;
+  expect(note(1)).toBe(task);
+  expect(note(3)).toBe(task);
+  expect(note(2)).toBeUndefined();
+  expect(note(3, task)).toBeUndefined();
+  expect(note()).toBeUndefined();
+  const shell = turnActivity([{ ...call, afterSteps: 1 }], [call.title], '');
+  expect(
+    activityNote(activityReport(shell.entries, true), true).text,
+  ).toBeUndefined();
+});
+
+test('only reports combined time with complete timings and prioritizes unresolved evidence', () => {
+  const call = {
+    id: '1',
+    title: '$ bun test',
+    state: 'complete',
+    durationMs: 510,
+  } as const;
+  const note = (last: ToolCall) =>
+    activityNote(
+      activityReport(turnActivity([call, last], [], '').entries, false),
+      false,
+    ).text;
+  const other = { ...call, id: '2' };
+  expect(note(other)).toBe('1.0s');
+  expect(note({ ...other, durationMs: undefined })).toBeUndefined();
+  expect(note({ ...other, state: 'error', failure: 'interrupted' })).toBe(
+    'Outcome unknown',
+  );
+  expect(
+    note({
+      ...other,
+      state: 'error',
+      failure: 'failed',
+      tests: { passed: 1, failed: 2, skipped: 0 },
+    }),
+  ).toBe('2 tests failed');
 });

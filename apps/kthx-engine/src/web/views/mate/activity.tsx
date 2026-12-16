@@ -1,21 +1,18 @@
+import * as Popover from '@radix-ui/react-popover';
 import {
-  Activity,
+  ArrowLeft,
   Check,
+  ChevronDown,
+  ChevronRight,
   CircleAlert,
   CircleHelp,
   CirclePause,
-  FilePenLine,
-  FileSearch,
-  FlaskConical,
-  GitBranch,
   LoaderCircle,
   RotateCcw,
   Search,
-  TerminalIcon,
-  Users,
-  Wrench,
+  X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import {
   TestResults,
   TestResultsHeader,
@@ -28,21 +25,10 @@ import {
   CodeBlockActions,
   CodeBlockContent,
   CodeBlockCopyButton,
-  CodeBlockHeader,
-  CodeBlockTitle,
 } from '../../ui/code-block.tsx';
 import { Input } from '../../ui/input.tsx';
 import {
-  TabsContent,
-  TabsList,
-  TabsRoot,
-  TabsTrigger,
-} from '../../ui/tabs.tsx';
-import {
   Trace,
-  TraceCollapsible,
-  TraceCollapsibleContent,
-  TraceCollapsibleTrigger,
   TraceDescription,
   TraceIcon,
   TraceLine,
@@ -54,12 +40,10 @@ import {
   type ActivityReport,
   type ActivityTask,
   type Attempt,
-  activityTitle,
-  commandProgram,
-  completedAction,
+  activityNote,
+  duration,
   matchesAction,
-  taskDetail,
-  type turnActivity,
+  testCounts,
   unresolvedStatus,
 } from './lib/activity.ts';
 import { subagentUsageLabel } from './lib/events.ts';
@@ -131,7 +115,11 @@ const statuses = {
     icon: Check,
     color: 'text-emerald-700 dark:text-status-live',
   },
-  Recovered: { label: 'recovered', icon: RotateCcw, color: 'text-brand' },
+  Recovered: {
+    label: 'recovered',
+    icon: RotateCcw,
+    color: 'text-blue-700 dark:text-blue-300',
+  },
   Failed: {
     label: 'failed',
     icon: CircleAlert,
@@ -149,37 +137,36 @@ const statuses = {
   },
   Running: { label: 'running', icon: LoaderCircle, color: 'text-brand' },
 };
-const trigger = 'w-full rounded-lg px-2 py-2.5 hover:bg-muted/70';
-const line = 'w-full flex-1 flex-wrap gap-x-2.5 gap-y-1 text-foreground';
-const title =
-  'flex-1 whitespace-normal text-sm font-medium [overflow-wrap:anywhere]';
-
-function Status({ status }: { status: ActionStatus }) {
+function StatusIcon({ status }: { status: ActionStatus }) {
   const { icon: Icon, color } = statuses[status];
   return (
-    <TraceDescription
-      className={cn('inline-flex max-w-full items-center gap-1 text-xs', color)}
-    >
+    <TraceIcon title={status} className={color}>
       <Icon
-        aria-hidden="true"
         className={cn(
-          'size-3.5 shrink-0',
+          'size-3.5',
           status === 'Running' && 'motion-safe:animate-spin',
         )}
       />
-      <span>{status}</span>
-    </TraceDescription>
+    </TraceIcon>
   );
 }
 
 export function ActivityMeter({ attempts }: { attempts: Attempt[] }) {
   return (
-    <span aria-hidden="true" className="flex h-6 min-w-0 items-center gap-0.5">
+    <span
+      aria-hidden="true"
+      className={cn(
+        'flex h-5 max-w-20 shrink-0 items-center gap-0.5 @max-sm/activity:max-w-12 @max-sm/activity:gap-px @max-[14rem]/trace:max-w-12 @max-[14rem]/trace:gap-px',
+        attempts.length > 20 &&
+          'gap-px @max-sm/activity:gap-[0.5px] @max-[14rem]/trace:gap-[0.5px]',
+      )}
+    >
       {attempts.slice(-32).map(({ call, status }) => (
         <span
           key={call.id}
           className={cn(
-            'w-0.5 rounded-full bg-current',
+            'w-0.5 max-h-5 rounded-full bg-current',
+            attempts.length < 4 && 'w-[3px]',
             statuses[status].color,
             status === 'Running' && 'motion-safe:animate-pulse',
           )}
@@ -196,8 +183,6 @@ export function ActivityMeter({ attempts }: { attempts: Attempt[] }) {
 
 function Evidence({ row, onInspectSubagent }: { row: Attempt } & Inspector) {
   const { call } = row;
-  const terminal = call.title.startsWith('$ ');
-  const Icon = terminal ? TerminalIcon : Wrench;
   return (
     <>
       {call.subagent ? (
@@ -208,22 +193,44 @@ function Evidence({ row, onInspectSubagent }: { row: Attempt } & Inspector) {
           variant={call.state === 'error' ? 'destructive' : 'default'}
           className="bg-background/70"
         >
-          <CodeBlockHeader>
-            <CodeBlockTitle className="text-muted-foreground">
-              <Icon aria-hidden="true" />
-              {terminal ? 'Command preview' : 'Tool'} · #{row.number}
-            </CodeBlockTitle>
-            <CodeBlockActions>
-              <CodeBlockCopyButton value={call.title} />
-            </CodeBlockActions>
-          </CodeBlockHeader>
+          <CodeBlockActions className="opacity-100!">
+            <CodeBlockCopyButton value={call.title} />
+          </CodeBlockActions>
           <CodeBlockContent
             wrap
-            className="text-foreground [overflow-wrap:anywhere]"
+            aria-label={
+              call.title.startsWith('$ ') ? 'Command preview' : 'Tool'
+            }
+            className="pr-10! text-foreground [overflow-wrap:anywhere]"
           >
             {call.title}
           </CodeBlockContent>
         </CodeBlock>
+      )}
+      <div
+        className={cn(
+          'flex items-center gap-1.5 text-xs',
+          statuses[row.status].color,
+        )}
+      >
+        <StatusIcon status={row.status} />
+        {row.proof ? 'Failed first attempt' : row.status}
+        {call.durationMs && (
+          <span className="ml-auto tabular-nums text-muted-foreground">
+            {duration(call.durationMs)}
+          </span>
+        )}
+      </div>
+      {row.proof && (
+        <p className="text-xs leading-5 text-emerald-700 dark:text-status-live">
+          Same check succeeded in action #{row.proof.number}
+          {row.proof.call.durationMs && (
+            <> · {duration(row.proof.call.durationMs)}</>
+          )}
+          {row.proof.call.tests && (
+            <span className="block">{testCounts(row.proof.call.tests)}</span>
+          )}
+        </p>
       )}
       {call.diagnostic && (
         <p className="text-sm text-destructive [overflow-wrap:anywhere]">
@@ -246,221 +253,103 @@ function Evidence({ row, onInspectSubagent }: { row: Attempt } & Inspector) {
           </TestResultsHeader>
         </TestResults>
       )}
-      {row.proof && (
-        <>
-          <p className="mt-1 text-xs text-emerald-700 dark:text-status-live">
-            Same check succeeded in action #{row.proof.number}
-          </p>
-          <Evidence row={row.proof} />
-        </>
-      )}
     </>
   );
 }
 
-function ActionRows({
-  rows,
-  onInspectSubagent,
-  issues = false,
-}: { rows: Attempt[]; issues?: boolean } & Inspector) {
+function Entry({
+  label,
+  status,
+  meta,
+  action,
+  onClick,
+}: {
+  label: string;
+  status: ActionStatus;
+  meta?: string;
+  action?: number;
+  onClick: () => void;
+}) {
   return (
-    <Trace className="gap-0">
-      {rows.map((row) => {
-        const { call, status } = row;
-        const name = call.title.startsWith('$ ')
-          ? commandProgram(call.title)
-          : undefined;
+    <button
+      type="button"
+      data-activity-entry=""
+      title={label}
+      aria-label={`${action ? `Action ${action}, ` : ''}${status}: ${label}${meta ? ` · ${meta}` : ''}`}
+      onClick={onClick}
+      className="h-9 w-full! items-center px-2 hover:bg-accent focus-visible:bg-accent sm:h-8"
+    >
+      <TraceLine className="w-full text-[13px] text-foreground">
+        <StatusIcon status={status} />
+        <TraceTitle className={cn('flex-1', action && 'font-mono text-xs')}>
+          {label}
+        </TraceTitle>
+        {meta && (
+          <TraceDescription className="text-xs">{meta}</TraceDescription>
+        )}
+        <ChevronRight
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
+      </TraceLine>
+    </button>
+  );
+}
+
+type Page = { view: 'search' } | { view: 'task' | 'action'; id: string };
+
+function InspectorList({
+  tasks,
+  go,
+}: {
+  tasks: ActivityTask[];
+  go: (page: Page) => void;
+}) {
+  return (
+    <Trace className="gap-0 p-1">
+      {tasks.map(({ title, calls }, index) => {
+        const first = calls[0];
+        if (!first)
+          return (
+            <p
+              key={index}
+              className="px-2 py-1.5 text-[13px] [overflow-wrap:anywhere]"
+            >
+              {title}
+            </p>
+          );
+        const { call, number } = first;
+        if (!title)
+          return (
+            <Entry
+              key={call.id}
+              action={number}
+              label={call.title}
+              status={first.status}
+              meta={call.durationMs ? duration(call.durationMs) : undefined}
+              onClick={() => go({ view: 'action', id: call.id })}
+            />
+          );
+        const issue = calls.find((row) => unresolvedStatus(row.status));
+        const running = calls.find((row) => row.status === 'Running');
+        const recovered = calls.find((row) => row.proof);
+        const target = issue ?? (running ? undefined : recovered);
         return (
-          <TraceCollapsible key={call.id}>
-            <TraceCollapsibleTrigger className={trigger}>
-              <TraceLine
-                status={
-                  status === 'Running'
-                    ? 'running'
-                    : status === 'Failed'
-                      ? 'error'
-                      : undefined
-                }
-                className={line}
-              >
-                <TraceIcon className="w-auto font-mono text-[11px] text-muted-foreground">
-                  {String(row.number).padStart(2, '0')}
-                </TraceIcon>
-                <span className="min-w-32 flex-1">
-                  <TraceTitle className={cn(title, 'block')}>
-                    {(issues && row.step) ||
-                      (row.label === 'Run a command'
-                        ? (name ?? 'Shell command')
-                        : row.label)}
-                  </TraceTitle>
-                  {(!issues || !call.diagnostic) && (
-                    <span className="mt-0.5 block truncate font-mono text-xs text-muted-foreground">
-                      {call.title}
-                    </span>
-                  )}
-                  {issues && call.diagnostic && (
-                    <span className="mt-1 block text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                      {call.diagnostic}
-                    </span>
-                  )}
-                </span>
-                <Status status={status} />
-                {call.durationMs && (
-                  <TraceDescription className="hidden w-12 text-right font-mono text-xs @md/activity:block">
-                    {call.durationMs < 1000
-                      ? `${call.durationMs}ms`
-                      : `${Math.round(call.durationMs / 1000)}s`}
-                  </TraceDescription>
-                )}
-              </TraceLine>
-            </TraceCollapsibleTrigger>
-            <TraceCollapsibleContent className="mt-0 mb-3 ml-2 flex flex-col gap-2 pl-3">
-              <Evidence row={row} onInspectSubagent={onInspectSubagent} />
-            </TraceCollapsibleContent>
-          </TraceCollapsible>
+          <Entry
+            key={call.id}
+            label={title}
+            status={(issue ?? running ?? recovered ?? first).status}
+            meta={String(calls.length)}
+            onClick={() =>
+              go(
+                target || calls.length === 1
+                  ? { view: 'action', id: (target ?? first).call.id }
+                  : { view: 'task', id: call.id },
+              )
+            }
+          />
         );
       })}
-    </Trace>
-  );
-}
-
-function taskIcon(task: ActivityTask) {
-  const first = task.calls[0];
-  if (!first) return Activity;
-  if (first.call.subagent || first.label.includes('subagent')) return Users;
-  if (task.calls.some(({ call, label }) => call.tests || label === 'Run tests'))
-    return FlaskConical;
-  if (task.calls.some(({ label }) => label === 'Edit files'))
-    return FilePenLine;
-  if (first.label === 'Search' || first.label === 'Gather context')
-    return FileSearch;
-  if (/^(git|gh)$/.test(commandProgram(first.call.title) ?? ''))
-    return GitBranch;
-  return first.call.title.startsWith('$ ') ? TerminalIcon : Wrench;
-}
-
-function Task({ task, onInspectSubagent }: { task: ActivityTask } & Inspector) {
-  const { calls } = task;
-  const first = calls[0];
-  const problem = calls.find((c) => unresolvedStatus(c.status));
-  const states = [
-    ...new Set(
-      calls
-        .map((c) => c.status)
-        .filter((s) => s !== 'Done' && s !== 'Recovered'),
-    ),
-  ];
-  const status = problem?.status ?? states[0] ?? 'Done';
-  const Icon = status === 'Running' ? LoaderCircle : taskIcon(task);
-  const detail = taskDetail(task);
-  const recovered = calls.some((c) => c.proof);
-  const summary =
-    first && task.title === first.label && status === 'Done' && !recovered
-      ? completedAction(first.label, calls.length)
-      : undefined;
-  const content = (
-    <TraceLine
-      status={status === 'Running' ? 'running' : undefined}
-      className={line}
-    >
-      <TraceIcon
-        className={cn(
-          'size-8 rounded-lg bg-primary/10 text-primary',
-          Icon === FileSearch && 'bg-sky-500/10 text-sky-700 dark:text-sky-300',
-          Icon === FlaskConical &&
-            'bg-emerald-500/10 text-emerald-700 dark:text-status-live',
-          problem && ['bg-amber-500/10', statuses[problem.status].color],
-        )}
-      >
-        <Icon
-          className={cn(
-            'size-4',
-            status === 'Running' && 'motion-safe:animate-spin',
-          )}
-        />
-      </TraceIcon>
-      <span className="min-w-28 flex-1">
-        <TraceTitle className={cn(title, 'block font-semibold')}>
-          {summary ??
-            (task.title === 'Run a command' ? 'Shell commands' : task.title)}
-        </TraceTitle>
-        {detail && (
-          <span className="mt-0.5 block text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">
-            {detail}
-          </span>
-        )}
-      </span>
-      {first &&
-        (states.length ? (
-          <span className="flex max-w-full flex-wrap gap-2">
-            {states.map((s) => (
-              <Status key={s} status={s} />
-            ))}
-          </span>
-        ) : recovered ? (
-          <Status status="Recovered" />
-        ) : calls.length === 1 ? (
-          <Status status="Done" />
-        ) : (
-          <TraceDescription className="text-xs text-muted-foreground @max-sm/activity:sr-only">
-            {calls.length} calls · Done
-          </TraceDescription>
-        ))}
-    </TraceLine>
-  );
-  if (!first) return <div className={trigger}>{content}</div>;
-  return (
-    <TraceCollapsible>
-      <TraceCollapsibleTrigger className={cn(trigger, 'py-3')}>
-        {content}
-      </TraceCollapsibleTrigger>
-      <TraceCollapsibleContent className="mt-0 mb-3 ml-2 flex flex-col gap-2 pl-2 @sm/activity:ml-6 @sm/activity:pl-3">
-        {calls.length === 1 ? (
-          <Evidence row={first} onInspectSubagent={onInspectSubagent} />
-        ) : (
-          <ActionRows rows={calls} onInspectSubagent={onInspectSubagent} />
-        )}
-      </TraceCollapsibleContent>
-    </TraceCollapsible>
-  );
-}
-
-function Summary({
-  report,
-  onInspectSubagent,
-}: { report: ActivityReport } & Inspector) {
-  const [all, setAll] = useState(false);
-  const { tasks } = report;
-  const visible = all
-    ? tasks
-    : tasks.filter(
-        (task, i) =>
-          i < 4 ||
-          task.calls.some(
-            (c) => c.status !== 'Done' && c.status !== 'Recovered',
-          ),
-      );
-  return (
-    <Trace className="gap-0 divide-y divide-border/70">
-      {visible.map((task) => (
-        <Task
-          key={task.calls[0]?.call.id ?? task.title}
-          task={task}
-          onInspectSubagent={onInspectSubagent}
-        />
-      ))}
-      {tasks.length > 4 && (all || visible.length < tasks.length) && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="my-1 text-muted-foreground"
-          onClick={() => setAll(!all)}
-        >
-          {all
-            ? 'Show fewer tasks'
-            : `Show ${tasks.length - visible.length} more`}
-        </Button>
-      )}
     </Trace>
   );
 }
@@ -468,179 +357,282 @@ function Summary({
 export function ActivityDetails({
   report,
   models,
+  onClose,
   onInspectSubagent,
-}: { report: ActivityReport; models?: string[] } & Inspector) {
+}: {
+  report: ActivityReport;
+  models?: string[];
+  onClose?: () => void;
+} & Inspector) {
   const [query, setQuery] = useState('');
-  const { attempts, unresolved, recovered } = report;
-  const issues = unresolved.length + recovered.length;
-  const rows = query
-    ? attempts.filter((row) => matchesAction(row, query))
-    : attempts;
-  if (!attempts.length) return <Summary report={report} />;
-  const tabs = [
-    { id: 'summary', label: 'Summary' },
-    {
-      id: 'failures',
-      label: unresolved.some((c) => c.status !== 'Failed')
-        ? 'Issues'
-        : 'Failures',
-      count: issues,
-    },
-    { id: 'actions', label: 'All actions', count: attempts.length },
-  ];
+  const [path, setPath] = useState<Page[]>([]);
+  const page = path.at(-1);
+  const { attempts, tasks, recovered } = report;
+  const task =
+    page?.view === 'task'
+      ? tasks.find((t) => t.calls[0]?.call.id === page.id)
+      : undefined;
+  const row =
+    page?.view === 'action'
+      ? attempts.find((r) => r.call.id === page.id)
+      : undefined;
+  const searching = page?.view === 'search';
+  const visible =
+    searching && query
+      ? attempts.filter((r) => matchesAction(r, query))
+      : (task?.calls ?? attempts);
+  const heading = row
+    ? `Action ${row.number} of ${attempts.length}`
+    : (task?.title ?? (searching ? 'All actions' : 'Activity'));
+  const panel = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const go = (next: Page) => setPath((prev) => [...prev, next]);
+  const back = () => setPath((prev) => prev.slice(0, -1));
+  const search = () => {
+    setQuery('');
+    go({ view: 'search' });
+  };
+  const inPopover = !!onClose;
+  useEffect(() => {
+    if (!page && !inPopover) return;
+    const field =
+      page?.view === 'search' &&
+      !window.matchMedia?.('(pointer:coarse)').matches
+        ? input.current
+        : null;
+    (field ?? panel.current)?.focus({ preventScroll: true });
+  }, [page, inPopover]);
+  function onKey(event: KeyboardEvent) {
+    const editing = event.target === input.current;
+    if (event.key === '/' && !editing && attempts.length) {
+      event.preventDefault();
+      if (searching) input.current?.focus();
+      else search();
+    }
+    if (event.key === 'ArrowLeft' && !editing && page) {
+      event.preventDefault();
+      back();
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const items = Array.from(
+        event.currentTarget.querySelectorAll<HTMLButtonElement>(
+          '[data-activity-entry]',
+        ),
+      );
+      if (!items.length) return;
+      event.preventDefault();
+      const index = items.indexOf(event.target as HTMLButtonElement);
+      const up = event.key === 'ArrowUp';
+      items
+        .at(index < 0 ? (up ? -1 : 0) : (index + (up ? -1 : 1)) % items.length)
+        ?.focus();
+    }
+  }
   return (
-    <TabsRoot defaultValue="summary" className="gap-0">
-      <TabsList
-        variant="line"
-        aria-label="Activity views"
-        className="w-full justify-start gap-2 overflow-x-auto px-2 @sm/activity:gap-5 @sm/activity:px-4"
-      >
-        {tabs.map(({ id, label, count }) => {
-          return (
-            <TabsTrigger
-              key={id}
-              value={id}
-              className="rounded-none border-b-2 border-transparent px-0.5 py-2.5 text-xs data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none @sm/activity:text-[13px]"
-            >
-              {label}
-              {count !== undefined && (
-                <span className="rounded bg-muted px-1 text-[11px] tabular-nums">
-                  {count}
-                </span>
-              )}
-            </TabsTrigger>
-          );
-        })}
-      </TabsList>
-      <TabsContent value="summary" className="px-1 @sm/activity:px-2">
-        <Summary report={report} onInspectSubagent={onInspectSubagent} />
-      </TabsContent>
-      <TabsContent value="failures" className="p-2">
-        {!issues && (
-          <p className="p-3 text-center text-sm">No failures recorded.</p>
+    <div
+      ref={panel}
+      tabIndex={-1}
+      role="group"
+      aria-label={heading}
+      onKeyDown={onKey}
+      className="flex min-h-0 flex-col text-[13px] outline-none"
+    >
+      <div className="flex min-h-9 shrink-0 items-center gap-1 border-b px-2 py-1">
+        {page && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Back"
+            onClick={back}
+          >
+            <ArrowLeft />
+          </Button>
         )}
-        {[unresolved, recovered].map(
-          (group, i) =>
-            group.length > 0 && (
-              <div key={i}>
-                <h4 className="px-2 py-1.5 text-xs font-semibold">
-                  {i ? 'Recovered' : 'Unresolved'} · {group.length}
-                </h4>
-                <ActionRows
-                  rows={group}
-                  issues
-                  onInspectSubagent={onInspectSubagent}
-                />
-              </div>
-            ),
+        {!page && attempts.length ? (
+          <button
+            type="button"
+            onClick={search}
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <Search aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="truncate">
+              Search{' '}
+              {attempts.length > 1
+                ? `all ${attempts.length} actions`
+                : 'actions'}
+            </span>
+            <kbd className="ml-auto hidden text-xs sm:block">/</kbd>
+          </button>
+        ) : (
+          <strong title={heading} className="flex-1 truncate font-semibold">
+            {heading}
+          </strong>
         )}
-      </TabsContent>
-      <TabsContent value="actions" className="p-2">
-        <div className="relative mx-1 my-2">
-          <Search aria-hidden="true" className="absolute top-2 left-2 size-4" />
+        {searching && (
+          <span
+            role="status"
+            className="text-xs text-muted-foreground tabular-nums"
+          >
+            {visible.length} / {attempts.length}
+          </span>
+        )}
+        {onClose && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Close activity"
+            onClick={onClose}
+          >
+            <X />
+          </Button>
+        )}
+      </div>
+      {searching && (
+        <div className="relative shrink-0 border-b p-1">
+          <Search
+            className="absolute top-3 left-3 size-3.5"
+            aria-hidden="true"
+          />
           <Input
+            ref={input}
             type="search"
             aria-label="Search actions"
-            placeholder="Search actions, commands or diagnostics"
-            className="pr-16 pl-8"
+            placeholder="Find an action…"
+            className="h-8 border-0 pl-7 text-base shadow-none sm:text-[13px]"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <span
-            role="status"
-            className="pointer-events-none absolute top-2 right-3 text-xs tabular-nums"
-          >
-            {rows.length} of {attempts.length}
-          </span>
         </div>
-        {!rows.length && (
-          <p className="py-4 text-center text-sm">No matching actions.</p>
-        )}
-        <ActionRows rows={rows} onInspectSubagent={onInspectSubagent} />
-      </TabsContent>
-      {!!models?.length && (
-        <p className="p-2 font-mono text-xs [overflow-wrap:anywhere]">
-          Model details: {models.join(' → ')}
-        </p>
       )}
-    </TabsRoot>
+      <div
+        key={page?.view}
+        className="min-h-0 overflow-y-auto overscroll-contain"
+      >
+        {row ? (
+          <div className="flex min-w-0 flex-col gap-1.5 p-2.5 [overflow-wrap:anywhere]">
+            {row.step && (
+              <p className="truncate text-muted-foreground" title={row.step}>
+                {row.step}
+              </p>
+            )}
+            <Evidence row={row} onInspectSubagent={onInspectSubagent} />
+            {recovered
+              .filter((r) => r.proof === row)
+              .map((r) => (
+                <p key={r.call.id} className="text-xs text-muted-foreground">
+                  Successful retry of action #{r.number}
+                </p>
+              ))}
+          </div>
+        ) : searching || task ? (
+          visible.length ? (
+            <InspectorList
+              tasks={visible.map((row) => ({ calls: [row] }))}
+              go={go}
+            />
+          ) : (
+            <p className="p-4 text-center text-muted-foreground">
+              No matching actions.
+            </p>
+          )
+        ) : (
+          <InspectorList tasks={tasks} go={go} />
+        )}
+        {!page && !!models?.length && (
+          <p className="p-2 font-mono text-xs [overflow-wrap:anywhere]">
+            Model details: {models.join(' → ')}
+          </p>
+        )}
+      </div>
+    </div>
   );
 }
 
 export function AgentActivity({
-  entries,
   report,
   live,
-  latest,
-  sandboxFailed,
+  progress,
   onInspectSubagent,
-}: {
-  entries: ReturnType<typeof turnActivity>['entries'];
-  report: ActivityReport;
-  live: boolean;
-  latest: boolean;
-  sandboxFailed: boolean;
-} & Inspector) {
-  const [expanded, setExpanded] = useState<boolean>();
-  const { attempts, unresolved, counts } = report;
-  const startup = sandboxFailed && counts.get('Failed') === attempts.length;
-  const open =
-    expanded ??
-    (!startup && (unresolved.length > 0 || (latest && attempts.length > 1)));
+}: { report: ActivityReport; live: boolean; progress?: string } & Inspector) {
+  const [open, setOpen] = useState(false);
+  const { attempts, counts } = report;
+  const { status, text: note } = activityNote(report, live);
+  const text =
+    status === 'Running' && !counts.has('Running') ? (progress ?? note) : note;
   const totals = [...counts].map(
-    ([status, n]) => `${n} ${statuses[status].label}`,
+    ([state, n]) => `${n} ${statuses[state].label}`,
   );
-  const heading = live
-    ? activityTitle(entries, true)
-    : open || report.tasks.length > 1
-      ? 'Activity'
-      : activityTitle(entries, false);
+  const timing =
+    status === 'Done' && text ? `${text} combined tool time` : undefined;
+  if (timing) totals.push(timing);
+  const close = () => setOpen(false);
   return (
-    <TraceCollapsible
-      open={open}
-      onOpenChange={setExpanded}
-      className="@container/activity my-1 rounded-2xl border border-border bg-card/80"
-    >
-      <TraceCollapsibleTrigger
-        className="w-full rounded-2xl px-3 py-3 hover:bg-muted/50 @sm/activity:px-4"
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger
+        data-slot="activity-trigger"
         aria-description={totals.join(' · ')}
+        title={timing ?? text}
+        className="group/activity -ml-1.5 inline-flex h-8 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] font-medium text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-secondary sm:h-7 @max-sm/activity:gap-1 @max-sm/activity:text-xs"
       >
-        <TraceLine
-          className={`${line} gap-y-2`}
-          status={live ? 'running' : undefined}
+        {!!attempts.length && <ActivityMeter attempts={attempts} />}
+        {status === 'Running' && report.unresolved[0] && (
+          <StatusIcon status={report.unresolved[0].status} />
+        )}
+        <span
+          className={cn(
+            'inline-flex gap-1.5 text-foreground/80 @max-sm/activity:gap-1',
+            attempts.length > 0 &&
+              (text && !(status === 'Done' && attempts.length < 4)
+                ? '@max-[20rem]/trace:sr-only'
+                : '@max-[10rem]/trace:sr-only'),
+          )}
         >
-          {attempts.length > 0 && <ActivityMeter attempts={attempts} />}
-          <TraceTitle
-            aria-live="polite"
-            className={cn(title, 'line-clamp-2 min-w-28 font-semibold')}
-          >
-            {heading}
-          </TraceTitle>
-          <TraceDescription className="flex max-w-full flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            {[...counts].map(([status, count]) =>
-              !open &&
-              live &&
-              (status === 'Running' || status === 'Done') ? null : (
-                <span key={status} className="flex items-center gap-1.5">
-                  <span
-                    className={cn(
-                      'size-1.5 rounded-full bg-current',
-                      statuses[status].color,
-                    )}
-                  />
-                  {count} {statuses[status].label}
-                </span>
-              ),
-            )}
-          </TraceDescription>
-        </TraceLine>
-      </TraceCollapsibleTrigger>
-      <TraceCollapsibleContent className="m-0 border-none p-0 leading-normal">
-        <ActivityDetails
-          report={report}
-          onInspectSubagent={onInspectSubagent}
+          Activity
+          {text && (
+            <span aria-hidden="true" className="text-muted-foreground">
+              ·
+            </span>
+          )}
+        </span>
+        <span
+          aria-live="polite"
+          className={cn(
+            'truncate',
+            status !== 'Done' && statuses[status].color,
+          )}
+        >
+          {text}
+        </span>
+        <ChevronDown
+          aria-hidden="true"
+          className="size-3.5 shrink-0 transition-transform group-aria-expanded/activity:rotate-180"
         />
-      </TraceCollapsibleContent>
-    </TraceCollapsible>
+      </Popover.Trigger>
+      {open && (
+        <Popover.Portal>
+          <Popover.Content
+            side="top"
+            align="start"
+            sideOffset={5}
+            collisionPadding={10}
+            aria-label="Inspect activity"
+            onOpenAutoFocus={(e) => e.preventDefault()}
+            className="z-50 flex max-h-[min(250px,var(--radix-popover-content-available-height))] w-[min(355px,calc(100vw-30px))] flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-xl outline-none"
+          >
+            <ActivityDetails
+              report={report}
+              onClose={close}
+              onInspectSubagent={
+                onInspectSubagent &&
+                ((id) => {
+                  close();
+                  onInspectSubagent(id);
+                })
+              }
+            />
+          </Popover.Content>
+        </Popover.Portal>
+      )}
+    </Popover.Root>
   );
 }
