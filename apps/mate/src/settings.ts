@@ -43,6 +43,7 @@ export interface CrewSettings {
   readonly principalModels: Readonly<Record<string, string>>;
   readonly profileLimits: Readonly<Record<string, ProfileLimitOverride>>;
   readonly sandboxShape: SandboxShape;
+  readonly sandboxPool: string | null;
   readonly turnCap: number | null;
   readonly sandboxCap: number | null;
 }
@@ -119,6 +120,10 @@ const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   principalModels: PrincipalModelsMapSchema,
   profileLimits: ProfileLimitsMapSchema,
   sandboxShape: SandboxShapeSchema,
+  sandboxPool: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]{0,62}$/)
+    .nullable(),
   turnCap: CapSchema,
   sandboxCap: CapSchema,
 };
@@ -136,6 +141,11 @@ export const EditableSettingsSchema = z.strictObject({
   principalLimits: PrincipalLimitsMapSchema.optional(),
   profileLimits: ProfileLimitsMapSchema.optional(),
   sandboxShape: SandboxShapeSchema.optional(),
+  sandboxPool: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]{0,62}$/)
+    .nullable()
+    .optional(),
   turnCap: CapSchema.optional(),
   sandboxCap: CapSchema.optional(),
 });
@@ -269,6 +279,7 @@ export class RuntimeSettings {
     defaults: Omit<
       CrewSettings,
       | 'spaces'
+      | 'sandboxPool'
       | 'agentDefinitions'
       | 'agentRoster'
       | 'retiredAgentIds'
@@ -286,6 +297,7 @@ export class RuntimeSettings {
       agentDefinitions: {},
       agentRoster: null,
       spaces: [...DEFAULT_SPACES],
+      sandboxPool: null,
       retiredAgentIds: [],
       titleModel: null,
       voiceAssistantModel: null,

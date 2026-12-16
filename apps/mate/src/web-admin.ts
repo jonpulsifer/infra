@@ -87,6 +87,15 @@ interface ModelControl {
   readonly effective: readonly string[];
 }
 
+export interface SandboxPoolOverview {
+  readonly name: string;
+  readonly primary: boolean;
+  readonly spares: number;
+  readonly egressBandwidth: string | null;
+  readonly mirror: string | null;
+  readonly runtimes: readonly string[];
+}
+
 export interface AdminOverview {
   readonly modelControls?: {
     readonly titles: ModelControl;
@@ -113,6 +122,7 @@ export interface AdminOverview {
     readonly defaultMaxTurnsPerDay: number;
     readonly sandboxShape: SandboxShape;
     readonly defaultSandboxShape: SandboxShape;
+    readonly sandboxPool: string | null;
     readonly turnCap: number | null;
     readonly sandboxCap: number | null;
   };
@@ -124,6 +134,7 @@ export interface AdminOverview {
     readonly runtimes: readonly string[];
     readonly mirror: string | null;
     readonly spares: number;
+    readonly pools?: readonly SandboxPoolOverview[];
     readonly meter: TurnMeterSummary | null;
     readonly snapshots: {
       readonly storageClass: string | null;
@@ -282,6 +293,7 @@ export interface AdminControlDeps {
   readonly setVoiceTranscripts: (enabled: boolean) => void;
   readonly meterSummary?: () => Promise<TurnMeterSummary | null>;
   readonly snapshotStats?: () => Promise<SnapshotStats>;
+  readonly sandboxPools?: () => readonly SandboxPoolOverview[];
 }
 
 function wrapCodexError(error: unknown): never {
@@ -578,6 +590,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         defaultMaxTurnsPerDay: deps.config.maxTurnsPerDay,
         sandboxShape: current.sandboxShape,
         defaultSandboxShape: DEFAULT_SHAPE,
+        sandboxPool: current.sandboxPool,
         turnCap: current.turnCap,
         sandboxCap: current.sandboxCap,
       },
@@ -589,6 +602,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         runtimes: runtimesFor(deps.config.sandbox),
         mirror: deps.config.sandbox.checkoutMirror,
         spares: deps.config.sandbox.spares,
+        ...(deps.sandboxPools ? { pools: deps.sandboxPools() } : {}),
         meter,
         snapshots: {
           storageClass: snapCfg?.storageClass ?? null,
@@ -969,6 +983,17 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           400,
           `the sandbox runtime must be one of ${runtimes.join(', ')}`,
         );
+      }
+      if (patch.sandboxPool !== undefined && patch.sandboxPool !== null) {
+        const pools = deps.sandboxPools
+          ? deps.sandboxPools().map((pool) => pool.name)
+          : [deps.config.sandbox.kubeContext];
+        if (!pools.includes(patch.sandboxPool)) {
+          throw new AdminError(
+            400,
+            `the sandbox pool must be one of ${pools.join(', ')}`,
+          );
+        }
       }
       const normalized: EditableSettings = {
         ...patch,

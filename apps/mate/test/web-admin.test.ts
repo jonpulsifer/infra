@@ -1313,6 +1313,7 @@ describe('web admin API', () => {
         defaultMaxTurnsPerDay: number;
         sandboxShape: unknown;
         defaultSandboxShape: unknown;
+        sandboxPool: string | null;
         turnCap: number | null;
         sandboxCap: number | null;
       };
@@ -1329,6 +1330,7 @@ describe('web admin API', () => {
       defaultMaxTurnsPerDay: 120,
       sandboxShape: DEFAULT_SHAPE,
       defaultSandboxShape: DEFAULT_SHAPE,
+      sandboxPool: null,
       turnCap: null,
       sandboxCap: null,
     });

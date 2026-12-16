@@ -168,6 +168,10 @@ export interface KubeExecutorDeps {
   profiles?: ReadonlyMap<string, Profile>;
   defaultProfile?: () => string;
   kube: Kube;
+  tokenKube?: Kube;
+  tokenNamespace?: string;
+  clusterName?: string;
+  reconcileThreads?: boolean;
   config: SandboxConfig;
   image: SandboxImage;
   guildId: string;

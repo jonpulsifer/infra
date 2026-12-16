@@ -166,7 +166,9 @@ export function kubeAccount(
 
 export interface CredentialDeps {
   readonly kube: Kube;
+  readonly tokenKube?: Kube;
   readonly namespace: string;
+  readonly tokenNamespace?: string;
   readonly config: SandboxConfig;
   readonly log: Log;
   readonly clock?: Clock;
@@ -887,7 +889,10 @@ export class TurnCredentials {
   }
 
   private async mintCluster(signal: AbortSignal): Promise<string | null> {
-    const { config, kube, log, namespace } = this.creds.deps;
+    const { config, kube, log, namespace, tokenKube, tokenNamespace } =
+      this.creds.deps;
+    const mintKube = tokenKube ?? kube;
+    const mintNamespace = tokenNamespace ?? namespace;
     const account = kubeAccount(config, this.grants.kube);
     if (!account) return null;
     const seconds = Math.max(
@@ -895,8 +900,8 @@ export class TurnCredentials {
       Math.ceil(this.turnMs / 1000) + TOKEN_SLACK_SECONDS,
     );
     try {
-      const minted = await kube.json<{ status?: { token?: string } }>(
-        `/api/v1/namespaces/${namespace}/serviceaccounts/${account}/token`,
+      const minted = await mintKube.json<{ status?: { token?: string } }>(
+        `/api/v1/namespaces/${mintNamespace}/serviceaccounts/${account}/token`,
         {
           method: 'POST',
           body: {

@@ -19,6 +19,7 @@ test('admin field parity: every field is scoped or explicitly human-only', () =>
       'skills',
       'repositories',
       'setup',
+      'sandboxPool',
       'githubPolicy',
       'siteAccess',
       'enginePolicy',
