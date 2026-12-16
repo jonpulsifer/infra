@@ -304,9 +304,12 @@ describe('a turn', () => {
       tool('bash', { command: 'cat notes.txt' }),
       fauxAssistantMessage('the notes say hi'),
     );
+    const clock = new FakeClock();
     const built = build(model, {
+      clock,
       executor: {
         root,
+        hold: (method) => (method === 'exec' ? clock.advance(125) : null),
         events: [
           { kind: 'step', step: 'creating' },
           { kind: 'connecting' },
@@ -323,6 +326,7 @@ describe('a turn', () => {
       id: 'call-bash',
       title: '$ cat notes.txt',
       state: 'complete',
+      durationMs: 125,
     });
     expect(sink.cards.filter((card) => card.id === 'sandbox').at(-1)).toEqual({
       id: 'sandbox',
