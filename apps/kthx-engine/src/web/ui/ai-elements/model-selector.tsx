@@ -269,7 +269,7 @@ export function OptionSelector({
       <ModelSelectorTrigger
         id={id}
         aria-label={label}
-        aria-description={iconOnly ? displayLabel : undefined}
+        aria-description={displayLabel}
         title={iconOnly ? `${label}: ${displayLabel}` : undefined}
         disabled={disabled || options.length === 0}
         className={cn(
