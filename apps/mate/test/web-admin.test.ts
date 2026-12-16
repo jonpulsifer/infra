@@ -654,7 +654,18 @@ describe('web admin API', () => {
         setup: '',
       },
     });
+    await admin.saveAgent!('notes', {
+      ...settings.get().agentRoster!.entries.notes!.definition,
+      webNarration: false,
+      sitePalette: false,
+    });
     await save(operator, 'notes', { prompt: 'Updated notes' });
+    expect(settings.get().agentRoster?.entries.notes?.definition).toMatchObject(
+      {
+        webNarration: false,
+        sitePalette: false,
+      },
+    );
     expect(
       settings.get().agentRoster?.entries.notes?.definition.subagentDefaults,
     ).toEqual(defaults);

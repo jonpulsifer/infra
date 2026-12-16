@@ -809,6 +809,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                       specialists: existing.definition.specialists,
                       subagentDefaults: existing.definition.subagentDefaults,
                       persona: existing.definition.persona,
+                      webNarration: existing.definition.webNarration,
+                      sitePalette: existing.definition.sitePalette,
                       prompt: existing.definition.prompt,
                     }
                   : {}),
