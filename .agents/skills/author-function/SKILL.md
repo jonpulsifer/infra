@@ -1,5 +1,7 @@
 ---
 name: author-function
+requires: [bash, read]
+resources: [serve.ts]
 description: Use when a session drafts, tests, or publishes a kthx HTTP function. Run the draft as a sandbox dev server and publish through the existing kthx function deployer.
 ---
 
