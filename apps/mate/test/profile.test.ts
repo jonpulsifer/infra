@@ -478,7 +478,7 @@ test('compiles exactly five ordered tiers, with only granted tools and scoped po
     communication: { webNarration: false, webHandoff: false },
     requester: 'Jo',
   });
-  expect(text.match(/^# \d\. .+$/gm)).toEqual(
+  expect([...(text.match(/^# \d\. .+$/gm) ?? [])]).toEqual(
     PROMPT_TIERS.map((tier) => `# ${tier}`),
   );
   expect(text).toContain('### Tenant policy');
@@ -524,7 +524,7 @@ test('custom workspace scopes trusted content, skips empty skills and suppresses
       key: 'example',
       setup: '',
       skills: [],
-      repositories: [{ name: 'example/only', access: 'read-only' as const }],
+      repositories: [{ name: 'example/only', access: 'read' as const }],
     },
   };
   const prompt = source.forProfile(profile).compile!('web', {
@@ -537,7 +537,7 @@ test('custom workspace scopes trusted content, skips empty skills and suppresses
   });
   expect(seen).toEqual(['example/only']);
   expect(prompt).toContain('Repository workspace: /isolated.');
-  expect(prompt).toContain('example/only: read-only');
+  expect(prompt).toContain('example/only: read');
   expect(prompt).toContain('read its root AGENTS.md if present');
   expect(prompt).toContain('### Custom title\nScoped rules.');
   expect(prompt).toContain('## Subagent assignment\n\nReview this work only.');
