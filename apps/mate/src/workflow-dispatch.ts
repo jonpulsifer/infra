@@ -10,6 +10,7 @@ import type {
   WorkflowInvocation,
   WorkflowResult,
 } from './workflow.ts';
+import { exportWorkflowYaml } from './workflow.ts';
 
 export const GENERIC_RUN_PREFIX = 'console-run:';
 const COPY = 'copy-handoff@1';
@@ -280,4 +281,38 @@ export function workflowDispatchAdapters(
       );
     },
   };
+}
+
+export function workflowStarters() {
+  function starter(
+    kind: 'agent' | 'task',
+    handler: string,
+    { input, output }: HandlerContract,
+  ) {
+    const yaml = exportWorkflowYaml({
+      format: 1,
+      name: handler.split('@')[0]!,
+      version: 1,
+      entry: 'start',
+      nodes: [
+        {
+          id: 'start',
+          kind,
+          handler,
+          input,
+          output,
+          attempts: 1,
+          retryMs: 1000,
+          leaseMs: kind === 'agent' ? 45000 : 5000,
+          edges: [{ route: 'done', to: null }],
+        },
+      ],
+    });
+    return { kind, handler, input, output, yaml };
+  }
+  return [
+    starter('task', COPY, { input: TEXT, output: TEXT }),
+    ...Array.from(tasks, ([ref, contract]) => starter('task', ref, contract)),
+    ...Array.from(agents, ([ref, contract]) => starter('agent', ref, contract)),
+  ];
 }

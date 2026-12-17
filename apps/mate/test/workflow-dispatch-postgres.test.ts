@@ -271,3 +271,18 @@ nodes:
     await service.stop();
   }
 });
+
+test('registered starters validate without granting agent execution', async () => {
+  const service = setup();
+  try {
+    const { starters } = await service.catalogue('admin');
+    expect(starters.map((s) => s.handler)).toContain('extract-action-items@1');
+    for (const starter of starters) {
+      const validated = service.validate(starter.yaml);
+      expect(validated.name).toBe(starter.handler.split('@')[0]!);
+      expect(starter.yaml).not.toContain('systemPrompt');
+    }
+  } finally {
+    await service.stop();
+  }
+});

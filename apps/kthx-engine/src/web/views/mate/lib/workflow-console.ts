@@ -18,6 +18,13 @@ export type WorkflowRun = {
 };
 
 export type WorkflowCatalogue = {
+  starters?: {
+    kind: string;
+    handler: string;
+    input: string;
+    output: string;
+    yaml: string;
+  }[];
   versions: WorkflowVersion[];
   runs: WorkflowRun[];
   dependencyReportAvailable: boolean;

@@ -30,6 +30,7 @@ import {
   registerDispatchContracts,
   type WorkflowAgentPolicy,
   workflowDispatchAdapters,
+  workflowStarters,
 } from './workflow-dispatch.ts';
 import {
   migrateWorkflowLedger,
@@ -285,6 +286,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
         WHERE r.owner = ${owner} ORDER BY a.sequence DESC LIMIT 50`,
     ]);
     return {
+      starters: workflowStarters(),
       versions: versions.map(({ definition, digest, ...version }) => ({
         ...version,
         digest,
