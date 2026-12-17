@@ -168,6 +168,7 @@ export const dependencyApprovalWorkflow = defineWorkflow({
 
 export function dependencyShadowAdapters(
   options: {
+    authorized?: (owner: string) => boolean;
     ledger?: Pick<PostgresJanitorLedger, 'observe' | 'decisions'>;
     reader?: {
       repository: string;
@@ -318,6 +319,8 @@ export function dependencyShadowAdapters(
               sourceSha === c.evidence.sourceCommit,
           )?.binding ?? null)
         : null;
+    if (options.authorized && !options.authorized(owner))
+      throw new Error('Workflow access revoked');
     return {
       route: 'audited',
       output: input,

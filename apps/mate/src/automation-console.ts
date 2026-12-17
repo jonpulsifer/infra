@@ -1,4 +1,5 @@
 import type { SQL } from 'bun';
+import { z } from 'zod';
 import {
   type AutomationConsole,
   AutomationConsoleError,
@@ -95,6 +96,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
       this.#contracts,
       dependencyShadowAdapters({
         ledger: this.#janitor,
+        authorized: canRun,
         reader: source?.github.withRepositorySession
           ? {
               repository: source.repository,
@@ -106,6 +108,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
             }
           : undefined,
       }),
+      canRun,
     );
     this.schedules = new WorkflowScheduleConsole({
       sql,
@@ -215,6 +218,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
       ORDER BY d.at LIMIT 20`;
     for (const { id, owner, candidate_digest } of reviews) {
       if (this.#stopped) break;
+      if (await this.#engine.blockRevoked(owner, id)) continue;
       await this.#review.resume(owner, id, candidate_digest).catch(() => {
         this.log.warn('A dependency security review will retry.');
       });
@@ -276,6 +280,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
         },
         workflowName,
       ),
+      this.canRun,
     );
   }
 

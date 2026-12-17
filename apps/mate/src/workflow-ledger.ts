@@ -157,6 +157,7 @@ export class PostgresWorkflowEngine {
     private readonly sql: SQL,
     private readonly contracts: WorkflowContracts,
     private readonly adapters: WorkflowAdapters,
+    private readonly authorized: (owner: string) => boolean = () => true,
   ) {}
 
   async publish(raw: unknown) {
@@ -348,7 +349,7 @@ export class PostgresWorkflowEngine {
         nullif((a.details->>'attempt')::integer, 0) AS attempt
       FROM mate_workflow_audit a JOIN mate_workflow_runs r ON r.id = a.run_id
       WHERE r.owner = ${owner} AND r.id = ${runId}
-        AND a.event IN ('started', 'claimed', 'retry_scheduled', 'failed', 'human_signal', 'advanced')
+        AND a.event IN ('started', 'claimed', 'retry_scheduled', 'failed', 'access_revoked', 'human_signal', 'advanced')
       ORDER BY a.sequence`;
   }
 
@@ -366,6 +367,7 @@ export class PostgresWorkflowEngine {
     await this.sql.begin(async (tx) => {
       const run = await this.#lock(tx, owner, runId);
       if (!run) throw new Error('Workflow run not found');
+      if (!this.authorized(owner)) throw new Error('Workflow access revoked');
       const node = nodeById(this.#check(run.definition, run.digest), nodeId);
       if (node.kind !== 'human') throw new Error('Not a human node');
       const response = this.contracts.parse(
@@ -393,10 +395,32 @@ export class PostgresWorkflowEngine {
     });
   }
 
+  async #block(tx: Tx, run: LockedRun, usage?: AttemptUsage) {
+    if (run.status === 'running')
+      await this.#finishAttempt(tx, run, 'access_revoked', usage);
+    await tx`UPDATE mate_workflow_runs SET status='failed', due_at=NULL WHERE id=${run.id}`;
+    await audit(tx, run, 'access_revoked', {});
+  }
+
+  async blockRevoked(owner: string, id: string) {
+    if (this.authorized(owner)) return false;
+    return this.sql.begin(async (tx) => {
+      const run = await this.#lock(tx, owner, id);
+      if (!run || this.authorized(owner)) return false;
+      if (run.status !== 'completed' && run.status !== 'failed')
+        await this.#block(tx, run);
+      return true;
+    });
+  }
+
   async tick(owner: string, runId: string): Promise<WorkflowRun | null> {
     const claim = await this.sql.begin(async (tx): Promise<Claim | null> => {
       const run = await this.#lock(tx, owner, runId);
       if (!run?.due) return null;
+      if (!this.authorized(owner)) {
+        await this.#block(tx, run);
+        return null;
+      }
       const node = nodeById(this.#check(run.definition, run.digest), run.node);
       if (node.kind === 'timer' && run.status === 'timer') {
         await this.#advance(tx, run, node, {
@@ -456,6 +480,8 @@ export class PostgresWorkflowEngine {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
+      if (!this.authorized(run.owner))
+        throw new Error('Workflow access revoked');
       const deadline = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           failure = 'lease_expired';
@@ -509,6 +535,7 @@ export class PostgresWorkflowEngine {
         current.attempt !== attempt
       )
         return;
+      if (!this.authorized(run.owner)) return this.#block(tx, current, usage);
       if (current.due || !result) {
         await this.#failure(
           tx,

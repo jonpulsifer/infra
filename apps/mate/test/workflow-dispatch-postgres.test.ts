@@ -315,3 +315,41 @@ test('registered starters validate without granting agent execution', async () =
     await service.stop();
   }
 });
+
+test('a queued task loses execution authority when the superadmin grant is removed', async () => {
+  let authorized = true;
+  const service = new PostgresAutomationConsole(
+    database().sql,
+    () => true,
+    null,
+    () => authorized,
+    silentLog,
+  );
+  try {
+    await service.publish(yaml);
+    const run = await service.run(
+      'admin',
+      'example',
+      1,
+      { text: 'no execution' },
+      crypto.randomUUID(),
+    );
+    authorized = false;
+    service.start();
+    const deadline = Date.now() + 4000;
+    while (
+      Date.now() < deadline &&
+      (await service.detail('admin', run.id))?.run.status === 'ready'
+    )
+      await Bun.sleep(25);
+    const detail = await service.detail('admin', run.id);
+    expect(detail?.run.status).toBe('failed');
+    expect(detail?.attempts).toHaveLength(0);
+    expect(detail?.trace.map((e) => e.event)).toEqual([
+      'started',
+      'access_revoked',
+    ]);
+  } finally {
+    await service.stop();
+  }
+});

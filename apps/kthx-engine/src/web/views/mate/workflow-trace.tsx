@@ -24,6 +24,7 @@ const events: Record<string, string> = {
   claimed: 'Attempt started',
   retry_scheduled: 'Retry scheduled',
   failed: 'Step failed',
+  access_revoked: 'Access revoked; execution stopped',
   human_signal: 'Human response recorded',
   advanced: 'Step advanced',
 };

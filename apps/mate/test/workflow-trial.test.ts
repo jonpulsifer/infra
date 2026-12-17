@@ -81,7 +81,9 @@ test('one daily slot survives restarts; deletion and expiry stop the trial', asy
       !(await service.catalogue(owner)).runs.some((r) => r.status === 'human')
     )
       await Bun.sleep(30);
-    const runs = (await service.catalogue(owner)).runs;
+    await service.stop();
+    const runs = (await second.catalogue(owner)).runs;
+    expect((await second.catalogue('other')).runs).toHaveLength(0);
     expect(runs).toHaveLength(1);
     expect(events.join()).toContain('Dependency shadow observation');
     expect(events.join()).not.toContain('private-example');
@@ -89,11 +91,10 @@ test('one daily slot survives restarts; deletion and expiry stop the trial', asy
       package: 'private-example',
       target: '1.0.1',
     });
-    const detail = await service.detail(owner, runs[0]!.id);
+    const detail = await second.detail(owner, runs[0]!.id);
     expect(
       detail?.evidence.find((item) => item.key === 'source-observation')?.data,
     ).toMatchObject({ sourceCommit: sha });
-    expect((await service.catalogue('other')).runs).toHaveLength(0);
     await service.stop();
     const prior = reads;
     await sql`UPDATE mate_workflow_schedules SET next_at=clock_timestamp()-interval '2 days',expires_at=clock_timestamp()-interval '1 day'`;
