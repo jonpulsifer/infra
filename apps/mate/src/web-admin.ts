@@ -38,7 +38,12 @@ import {
   runtimesFor,
   type SandboxShape,
 } from './sandbox-shape.ts';
-import type { EditableSettings, RuntimeSettings } from './settings.ts';
+import type {
+  EditableSettings,
+  GuardrailsChange,
+  GuardrailsState,
+  RuntimeSettings,
+} from './settings.ts';
 import type { CallerIdentity, KthxSitesClient } from './site-tools.ts';
 import type { SnapshotStats } from './snapshot-store.ts';
 import type { ThreadStore } from './thread-store.ts';
@@ -185,6 +190,7 @@ export const ScopedAgentSettingsSchema = AgentDefinitionSchema.pick({
   specialists: true,
   subagentDefaults: true,
   prompt: true,
+  communication: true,
 }).partial();
 export type ScopedAgentSettings = z.infer<typeof ScopedAgentSettingsSchema>;
 
@@ -207,6 +213,11 @@ export interface AdminControl {
   isAdmin(person: PersonEntry): boolean;
   isSuperAdmin?(person: PersonEntry): boolean;
   overview(): Promise<AdminOverview>;
+  guardrails?(person: PersonEntry): Promise<GuardrailsState>;
+  changeGuardrails?(
+    person: PersonEntry,
+    change: GuardrailsChange,
+  ): Promise<GuardrailsState>;
   canManageAgents?(person: PersonEntry): boolean;
   agents?(): AgentCatalogue;
   previewAgent?(
@@ -672,6 +683,32 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     isAdmin: (person) => access(person).admin,
     isSuperAdmin: (person) => access(person).superAdmin,
     overview,
+    async guardrails(person) {
+      if (!access(person).superAdmin)
+        throw new AdminError(403, 'Superadmin required');
+      if (!deps.storeUp())
+        throw new AdminError(503, 'Settings store unavailable');
+      return deps.settings.readGuardrails();
+    },
+    async changeGuardrails(person, change) {
+      if (!access(person).superAdmin)
+        throw new AdminError(403, 'Superadmin required');
+      if (!deps.storeUp())
+        throw new AdminError(503, 'Settings store unavailable');
+      const result = await deps.settings.changeGuardrails(
+        change,
+        person.id,
+        clock.now(),
+      );
+      if (result === 'conflict')
+        throw new AdminError(
+          409,
+          'Guardrails changed. Reload before editing or rolling back.',
+        );
+      if (result === 'missing')
+        throw new AdminError(404, 'Guardrails revision not found');
+      return result;
+    },
     canManageAgents,
     ...(registry
       ? {
@@ -821,6 +858,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                       webNarration: existing.definition.webNarration,
                       sitePalette: existing.definition.sitePalette,
                       prompt: existing.definition.prompt,
+                      communication: existing.definition.communication,
                     }
                   : {}),
                 ...parsed.data,

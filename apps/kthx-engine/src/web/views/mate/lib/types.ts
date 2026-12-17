@@ -365,6 +365,7 @@ export type SubagentSettings = {
 };
 
 export type AgentDefinition = {
+  communication?: CommunicationPreferences;
   sprite?: SpriteRecipe;
   webNarration?: boolean;
   sitePalette?: boolean;
@@ -713,4 +714,28 @@ export type EditableAdminSettings = {
   sandboxPool?: string | null;
   turnCap?: number | null;
   sandboxCap?: number | null;
+};
+
+export type GuardrailsState = {
+  revision: number;
+  text: string | null;
+  history: {
+    revision: number;
+    text: string | null;
+    actor: string;
+    at: number;
+    rollbackTo?: number;
+  }[];
+};
+export type GuardrailsChange = { expectedRevision: number } & (
+  | { text: string | null }
+  | { rollbackTo: number }
+);
+export type CommunicationPreferences = {
+  verbosity?: 'brief' | 'balanced' | 'detailed';
+  progress?: 'minimal' | 'milestones' | 'frequent';
+  toolLabels?: 'plain' | 'technical';
+  decisionMarker?: boolean;
+  completionSummary?: boolean;
+  instructions?: string;
 };
