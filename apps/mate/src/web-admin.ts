@@ -32,6 +32,7 @@ import {
 import { isAdmin, type People, type PersonEntry } from './people.ts';
 import type { PromptSection } from './profile.ts';
 import type { Mode, Profile } from './profiles.ts';
+import { DEFAULT_GUARDRAILS } from './prompt-defaults.ts';
 import type { RexRows } from './rex-hosts.ts';
 import {
   DEFAULT_SHAPE,
@@ -209,15 +210,17 @@ export function managesConnectors(admin: AdminControl, person: PersonEntry) {
   );
 }
 
+type GuardrailsView = GuardrailsState & { defaultText: string };
+
 export interface AdminControl {
   isAdmin(person: PersonEntry): boolean;
   isSuperAdmin?(person: PersonEntry): boolean;
   overview(): Promise<AdminOverview>;
-  guardrails?(person: PersonEntry): Promise<GuardrailsState>;
+  guardrails?(person: PersonEntry): Promise<GuardrailsView>;
   changeGuardrails?(
     person: PersonEntry,
     change: GuardrailsChange,
-  ): Promise<GuardrailsState>;
+  ): Promise<GuardrailsView>;
   canManageAgents?(person: PersonEntry): boolean;
   agents?(): AgentCatalogue;
   previewAgent?(
@@ -688,7 +691,10 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         throw new AdminError(403, 'Superadmin required');
       if (!deps.storeUp())
         throw new AdminError(503, 'Settings store unavailable');
-      return deps.settings.readGuardrails();
+      return {
+        ...(await deps.settings.readGuardrails()),
+        defaultText: DEFAULT_GUARDRAILS,
+      };
     },
     async changeGuardrails(person, change) {
       if (!access(person).superAdmin)
@@ -707,7 +713,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         );
       if (result === 'missing')
         throw new AdminError(404, 'Guardrails revision not found');
-      return result;
+      return { ...result, defaultText: DEFAULT_GUARDRAILS };
     },
     canManageAgents,
     ...(registry

@@ -636,6 +636,7 @@ describe('web admin API', () => {
     expect(initial.headers.get('cache-control')).toBe('no-store');
     expect(await initial.json()).toEqual({
       revision: 0,
+      defaultText: expect.any(String),
       text: null,
       history: [],
     });
@@ -669,7 +670,11 @@ describe('web admin API', () => {
     });
     expect(settings.get().agentGuardrails).toBe('Verify results.');
     const restarted = new PostgresSettingsStore(database().sql, clock);
-    expect(await restarted.readGuardrails()).toEqual(state);
+    expect(await restarted.readGuardrails()).toEqual({
+      revision: state.revision,
+      text: state.text,
+      history: state.history,
+    });
     expect((await settingsStore.readAll()).agentGuardrails).toBe(
       'Verify results.',
     );
@@ -725,7 +730,7 @@ describe('web admin API', () => {
       ...settings.get().agentRoster!.entries.notes!.definition,
       sprite,
       communication: {
-        verbosity: 'brief',
+        verbosity: 'concise',
         instructions: 'Lead with the result.',
       },
       webNarration: false,
@@ -741,7 +746,7 @@ describe('web admin API', () => {
     expect(settings.get().agentRoster?.entries.notes?.definition).toMatchObject(
       {
         communication: {
-          verbosity: 'brief',
+          verbosity: 'concise',
           instructions: 'Lead with the result.',
         },
         webNarration: false,

@@ -93,9 +93,9 @@ const Specialist = RoleSettings.safeExtend({
   description: z.string().trim().min(1).max(200),
 });
 export const CommunicationPreferencesSchema = z.strictObject({
-  verbosity: z.enum(['brief', 'balanced', 'detailed']).optional(),
-  progress: z.enum(['minimal', 'milestones', 'frequent']).optional(),
-  toolLabels: z.enum(['plain', 'technical']).optional(),
+  verbosity: z.enum(['minimal', 'concise', 'detailed']).optional(),
+  progress: z.enum(['none', 'milestones', 'frequent']).optional(),
+  toolLabels: z.boolean().optional(),
   decisionMarker: z.boolean().optional(),
   completionSummary: z.boolean().optional(),
   instructions: z.string().trim().max(4000).optional(),

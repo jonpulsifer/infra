@@ -2927,7 +2927,7 @@ function GuardrailsEditor() {
   const [conflict, setConflict] = useState(false);
   const accept = useCallback((next: GuardrailsState) => {
     setState(next);
-    setDraft(next.text ?? '');
+    setDraft(next.text ?? next.defaultText);
     setConflict(false);
   }, []);
   const reload = useCallback(async () => {
@@ -3009,7 +3009,7 @@ function GuardrailsEditor() {
                   busy ||
                   conflict ||
                   !draft.trim() ||
-                  draft.trim() === state.text
+                  draft.trim() === (state.text ?? state.defaultText).trim()
                 }
                 onClick={() =>
                   void save({ expectedRevision: state.revision, text: draft })

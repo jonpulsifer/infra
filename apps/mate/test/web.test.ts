@@ -2416,7 +2416,7 @@ test('an operator admin can save an agent and select it after a restart', async 
     communication: {
       verbosity: 'detailed',
       progress: 'milestones',
-      toolLabels: 'plain',
+      toolLabels: false,
       decisionMarker: false,
       completionSummary: true,
       instructions: 'Lead with the result.',

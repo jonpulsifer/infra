@@ -716,7 +716,15 @@ export type EditableAdminSettings = {
   sandboxCap?: number | null;
 };
 
+export type PromptSection = {
+  tier: number;
+  title: string;
+  source: string;
+  text: string;
+};
+
 export type GuardrailsState = {
+  defaultText: string;
   revision: number;
   text: string | null;
   history: {
@@ -732,9 +740,9 @@ export type GuardrailsChange = { expectedRevision: number } & (
   | { rollbackTo: number }
 );
 export type CommunicationPreferences = {
-  verbosity?: 'brief' | 'balanced' | 'detailed';
-  progress?: 'minimal' | 'milestones' | 'frequent';
-  toolLabels?: 'plain' | 'technical';
+  verbosity?: 'minimal' | 'concise' | 'detailed';
+  progress?: 'none' | 'milestones' | 'frequent';
+  toolLabels?: boolean;
   decisionMarker?: boolean;
   completionSummary?: boolean;
   instructions?: string;
