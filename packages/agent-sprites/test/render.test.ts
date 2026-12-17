@@ -54,3 +54,16 @@ test('the original workshop idle and work loops stay pixel-identical', () => {
     '79a025ae724601d74ba86572b50f3abe05224dec44a3f20e6303718909a65a45',
   );
 });
+
+test('Arcade has a distinct silhouette per class and animated poses', () => {
+  const shapes = new Set<string>();
+  for (const role of roles) {
+    const recipe = { ...preset(role), body: 'Arcade' as const };
+    const idle = frame(recipe);
+    shapes.add(idle.map((pixel) => Number(pixel !== 0)).join(''));
+    expect(idle).not.toEqual(frame(recipe, 'idle', 12));
+    expect(idle).not.toEqual(frame(recipe, 'work'));
+    expect(idle).not.toEqual(frame({ ...recipe, seed: 1 }));
+  }
+  expect(shapes.size).toBe(roles.length);
+});

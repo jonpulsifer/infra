@@ -366,7 +366,7 @@ function AssistantTurn({
     <AIMessage
       from="assistant"
       className={cn(
-        'relative min-h-12 max-w-3xl flex-col pl-14 sm:min-h-14 sm:pl-16',
+        'relative max-w-3xl flex-col sm:min-h-14 sm:pl-16',
         hasActivity && 'gap-1',
       )}
     >
@@ -374,13 +374,16 @@ function AssistantTurn({
         name={agent?.profile}
         sprite={agent?.sprite}
         live={live}
-        className="absolute left-0 top-0 size-12 sm:size-14"
+        className={cn(
+          'absolute left-0 top-0 size-7 sm:size-14',
+          !header && 'hidden sm:block',
+        )}
       />
       {header && (
         <div
           data-slot="turn-header"
           className={cn(
-            '@container/activity flex min-w-0 items-center gap-1',
+            '@container/activity flex min-h-7 min-w-0 items-center gap-1 pl-8 sm:pl-0',
             !hasActivity && 'flex-wrap',
           )}
         >
@@ -658,7 +661,7 @@ export function MessageList({
               <ConversationItem
                 key={message.id}
                 messageId={message.id}
-                className="-mt-4 pl-14 sm:pl-16"
+                className="-mt-4 sm:pl-16"
               >
                 <ResponseToolbar text={previous.text}>
                   <NoticeRow message={message} />
@@ -703,7 +706,7 @@ export function MessageList({
             {handoff && message === latest && !turn && !awaiting && !queued && (
               <div
                 role="status"
-                className="mt-2 text-sm font-medium text-primary pl-14 sm:pl-16"
+                className="mt-2 text-sm font-medium text-primary sm:pl-16"
               >
                 Your move
               </div>

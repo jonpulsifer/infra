@@ -32,7 +32,10 @@ function variants(recipe: SpriteRecipe) {
   return Array.from({ length: 5 }, (_, i) => ({
     ...recipe,
     seed: (recipe.seed + i) >>> 0,
-    body: bodies[(bodies.indexOf(recipe.body) + i) % bodies.length]!,
+    body:
+      recipe.body === 'Arcade'
+        ? 'Arcade'
+        : bodies[(bodies.indexOf(recipe.body) + i) % bodies.length]!,
     color: colors[(colors.indexOf(recipe.color) + 2 * i) % colors.length]!,
   }));
 }
@@ -124,6 +127,11 @@ function Editor({
     setSelection(next);
     setChoices(variants(next));
   }
+  function classSprite(role: SpriteRecipe['role']): SpriteRecipe {
+    return recipe.body === 'Arcade'
+      ? { ...preset(role), body: 'Arcade' }
+      : preset(role);
+  }
   function roll() {
     choose({
       role: random(roles),
@@ -194,9 +202,13 @@ function Editor({
                 key={role}
                 className={`${option} flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] leading-tight`}
                 aria-pressed={current !== 'inky' && role === current.role}
-                onClick={() => choose(preset(role))}
+                onClick={() => choose(classSprite(role))}
               >
-                <AgentMark sprite={preset(role)} still className="size-8" />
+                <AgentMark
+                  sprite={classSprite(role)}
+                  still
+                  className="size-8"
+                />
                 {role}
               </button>
             ))}
@@ -204,7 +216,7 @@ function Editor({
         </fieldset>
         <fieldset>
           <legend className="mb-1.5 text-xs font-medium">Body</legend>
-          <div className="grid grid-cols-4 gap-1 rounded-xl bg-muted/60 p-1">
+          <div className="grid grid-cols-5 gap-1 rounded-xl bg-muted/60 p-1">
             {bodies.map((body) => (
               <button
                 type="button"

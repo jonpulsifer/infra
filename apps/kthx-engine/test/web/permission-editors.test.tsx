@@ -949,6 +949,7 @@ test('the picker stages a class, body and color without changing agent permissio
     };
     await click('Choose avatar');
     await click('Classic Inky');
+    await click('Arcade');
     await click('Wizard');
     await click('Cat');
     await click('Mint');
