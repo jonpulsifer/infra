@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import type { Provider } from '@earendil-works/pi-ai';
 import { AgentRegistry } from './agents.ts';
 import { CrewAnalytics } from './analytics.ts';
+import { PostgresAutomationConsole } from './automation-console.ts';
 import { Automations, PostgresAutomationStore } from './automations.ts';
 import {
   PiBrain,
@@ -179,6 +180,7 @@ interface Running {
   slack: SlackSide | null;
   web: WebListener | null;
   automations: Automations | null;
+  workflowConsole: PostgresAutomationConsole | null;
   wakes: Wakes;
   settings: RuntimeSettings;
   timers: (() => void)[];
@@ -905,6 +907,25 @@ export class Crew {
             log,
           })
         : null;
+    const workflowConsole =
+      db.sql && channels.web && admin
+        ? new PostgresAutomationConsole(
+            db.sql,
+            () => db.up(),
+            githubApp && config.githubApp
+              ? {
+                  github: githubApp,
+                  repository:
+                    `${config.githubApp.owner}/${config.githubApp.repo}`.toLowerCase(),
+                }
+              : null,
+            (owner) => {
+              const person = channels.web?.people.get(owner);
+              return Boolean(person && admin.isSuperAdmin?.(person));
+            },
+            log,
+          )
+        : null;
     const discordCalls = db.sql
       ? new PostgresWebStore(db.sql, clock, (id) =>
           threadKey(discordCallRef(id)),
@@ -938,6 +959,7 @@ export class Crew {
         ...(instructions ? { instructions } : {}),
         ...(admin ? { admin } : {}),
         ...(automations ? { automations } : {}),
+        ...(workflowConsole ? { workflowConsole } : {}),
         sandboxInventory: () => executor.inventory(),
         analytics: analytics
           ? (days) =>
@@ -1115,6 +1137,10 @@ export class Crew {
           },
         )
       : null;
+    if (workflowConsole && webUp)
+      void db.ready.then(() => {
+        if (!this.stopping) workflowConsole.start();
+      });
     if (automations && webUp)
       void executorReady.then((ready) => {
         if (ready && !this.stopping) automations.start();
@@ -1131,6 +1157,7 @@ export class Crew {
       slack,
       web: webUp,
       automations,
+      workflowConsole,
       wakes,
       settings,
       timers: [],
@@ -1216,12 +1243,22 @@ export class Crew {
     const running = await this.starting?.catch(() => null);
     if (!running) return;
     const { log, database, channels, tuning } = this.edges;
-    const { threads, executor, chatgpt, slack, web, automations, wakes, mcp } =
-      running;
+    const {
+      threads,
+      executor,
+      chatgpt,
+      slack,
+      web,
+      automations,
+      workflowConsole,
+      wakes,
+      mcp,
+    } = running;
     slack?.listener.stop();
     web?.stop();
     channels.discord.stop();
     automations?.stop();
+    const workflowStopped = workflowConsole?.stop();
     wakes.stop();
     for (const cancel of running.timers) cancel();
     await threads
@@ -1237,6 +1274,7 @@ export class Crew {
     }
     await slack?.listener.close();
     await web?.close();
+    await workflowStopped;
     await mcp?.close().catch(() => {});
     await chatgpt?.credentials.close().catch(() => {});
     await database

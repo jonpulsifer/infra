@@ -4,6 +4,11 @@ import { connectRex, REX_PROTOCOL } from '@repo/rex-client';
 import { z } from 'zod';
 import { AgentDefinitionSchema } from './agents.ts';
 import type { AnalyticsReport } from './analytics.ts';
+import {
+  type AutomationConsole,
+  isWorkflowConsolePath,
+  workflowConsoleRoute,
+} from './automation-console-rest.ts';
 import { AutomationInput, type Automations } from './automations.ts';
 import type { McpBridge } from './brain-inputs.ts';
 import type { SubagentDetailView } from './brain-port.ts';
@@ -174,6 +179,7 @@ export interface WebCore {
   readonly instructions?: PersonalInstructions;
   readonly admin?: AdminControl;
   readonly automations?: Automations;
+  readonly workflowConsole?: AutomationConsole;
   readonly sandboxInventory?: () => Promise<readonly SandboxInventoryItem[]>;
   fallback(): boolean;
   readonly models?: readonly string[];
@@ -668,6 +674,16 @@ export class WebApi {
             ...(this.deps.admin?.isSuperAdmin?.(p) ? { superAdmin: true } : {}),
           })),
         });
+      }
+      if (isWorkflowConsolePath(pathname)) {
+        return await workflowConsoleRoute(
+          request,
+          pathname,
+          who.id,
+          this.deps.admin?.isSuperAdmin?.(who) === true,
+          this.stopped,
+          this.deps.workflowConsole,
+        );
       }
       if (pathname.startsWith('/api/admin/')) {
         return await this.adminRoute(who, method, pathname, request);
