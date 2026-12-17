@@ -509,3 +509,29 @@ test('listRepositories discovers repos across installations and scopedToken scop
     github.stop();
   }
 });
+
+test('broker repository session scopes its token and revokes it on denial', async () => {
+  const { app, github } = build();
+  try {
+    await expect(
+      app.withRepositorySession(
+        'jonpulsifer/infra',
+        { pull_requests: 'read' },
+        async (session) => {
+          expect(await session.request('/pulls/1')).toEqual({ number: 1 });
+          await session.request('/%2e%2e/../installation/repositories');
+        },
+      ),
+    ).rejects.toThrow('invalid repository endpoint');
+    expect(
+      github
+        .of('/app/installations/42/access_tokens')
+        .map((c) => JSON.parse(c.body)),
+    ).toEqual([
+      { repositories: ['infra'], permissions: { pull_requests: 'read' } },
+    ]);
+    expect(github.revoked).toEqual(['ghs_token_1']);
+  } finally {
+    github.stop();
+  }
+});

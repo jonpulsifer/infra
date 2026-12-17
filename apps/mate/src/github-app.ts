@@ -14,6 +14,12 @@ interface TokenScope {
   readonly permissions: Readonly<Record<string, 'read' | 'write' | 'admin'>>;
 }
 
+const READ_PERMISSIONS = {
+  contents: 'read',
+  pull_requests: 'read',
+  actions: 'read',
+} as const;
+
 const TOKEN_PERMISSIONS = {
   contents: 'write',
   pull_requests: 'write',
@@ -50,6 +56,16 @@ export interface DiscoveredRepo {
   readonly installationId: number;
   readonly private: boolean;
   readonly defaultBranch: string;
+}
+
+export interface GithubRepositorySession {
+  request(
+    path: string,
+    method?: 'GET' | 'POST' | 'PUT',
+    body?: object,
+  ): Promise<unknown>;
+  /** Broker-internal git transport only. Never serialize or pass to a worker. */
+  gitAuthorization(): string;
 }
 
 export interface GithubAppOptions {
@@ -168,7 +184,10 @@ export class GithubApp {
   ): Promise<InstallationToken> {
     const normalized = repoFullName.trim().toLowerCase();
     const slash = normalized.indexOf('/');
-    if (slash <= 0 || slash === normalized.length - 1) {
+    if (
+      !/^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/.test(normalized) ||
+      ['.', '..'].includes(normalized.slice(slash + 1))
+    ) {
       throw new GithubAppError(0, `invalid repository name: ${repoFullName}`);
     }
     const owner = normalized.slice(0, slash);
@@ -196,9 +215,14 @@ export class GithubApp {
         repoName: repo,
       });
     }
-    const filtered: Record<string, 'read' | 'write' | 'admin'> = {};
+    const filtered: Record<string, 'read' | 'write' | 'admin'> =
+      Object.create(null);
+    if (!Object.keys(permissions).length)
+      throw new GithubAppError(0, 'permissions must be scoped');
     for (const [k, v] of Object.entries(permissions)) {
-      if (v === 'read' || v === 'write' || v === 'admin') filtered[k] = v;
+      if (v !== 'read' && v !== 'write' && v !== 'admin')
+        throw new GithubAppError(0, 'invalid permission level');
+      filtered[k] = v;
     }
     try {
       return await this.mintOn(id, {
@@ -210,6 +234,50 @@ export class GithubApp {
         this.repoInstallations.delete(normalized);
       }
       throw error;
+    }
+  }
+
+  /** Server-side only: neither this callback nor its token handling belongs in a worker. */
+  async withRepositorySession<T>(
+    repo: string,
+    permissions: Readonly<Record<string, 'read' | 'write'>>,
+    use: (session: GithubRepositorySession) => Promise<T>,
+  ): Promise<T> {
+    const repository = repo.trim().toLowerCase();
+    const { token } = await this.scopedToken(repository, permissions);
+    const prefix = `/repos/${repository}`;
+    try {
+      return await use({
+        request: async (path, requestedMethod, body) => {
+          const method = requestedMethod ?? 'GET';
+          if (
+            path !== '' &&
+            (!path.startsWith('/') ||
+              path.includes('\\') ||
+              path.startsWith('//') ||
+              path.includes('#') ||
+              !new URL(prefix + path, this.apiBase).pathname.startsWith(
+                `${prefix}/`,
+              ))
+          ) {
+            throw new GithubAppError(0, 'invalid repository endpoint');
+          }
+          const response = await this.call(prefix + path, token, {
+            method,
+            body: body === undefined ? undefined : JSON.stringify(body),
+          });
+          if (!response.ok)
+            throw await this.failure(response, `repository ${method}`);
+          const text = await response.text();
+          return text ? (JSON.parse(text) as unknown) : null;
+        },
+        gitAuthorization: () =>
+          `Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`,
+      });
+    } finally {
+      await this.revoke(token).catch(() =>
+        this.options.log.warn('could not revoke GitHub broker token'),
+      );
     }
   }
 
@@ -314,7 +382,10 @@ export class GithubApp {
     if (held && held.expiresAt - this.options.clock.now() > this.reuseFloorMs) {
       return held;
     }
-    this.held = await this.mint();
+    this.held = await this.mint({
+      repositories: [this.options.repo],
+      permissions: READ_PERMISSIONS,
+    });
     return this.held;
   }
 
@@ -344,7 +415,7 @@ export class GithubApp {
   }
 
   async preflight(): Promise<GithubAppStatus> {
-    const minted = await this.mint();
+    const minted = await this.readToken();
     this.held = minted;
     return {
       installationId: this.installationId ?? 0,
@@ -490,6 +561,7 @@ export class GithubApp {
     try {
       return await fetch(`${this.apiBase}${path}`, {
         method: init.method ?? 'GET',
+        redirect: 'error',
         headers,
         body: init.body,
         signal: AbortSignal.timeout(this.timeoutMs),
