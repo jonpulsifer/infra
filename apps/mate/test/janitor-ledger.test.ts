@@ -56,6 +56,7 @@ test('trusted PR bindings are immutable and scoped to owner, run, and candidate 
   const ledger = new PostgresJanitorLedger(sql);
   const binding = {
     repository: 'crew/repo',
+    sourceSha: 'b'.repeat(40),
     repositoryId: 1,
     number: 2,
     botUserId: 3,
@@ -70,7 +71,12 @@ test('trusted PR bindings are immutable and scoped to owner, run, and candidate 
     await ledger.attest('owner', 'run', digest, { ...binding, number: 8 }),
   ).toBe(false);
   const resumed = new PostgresJanitorLedger(sql);
+  expect(await resumed.binding('owner', 'run', digest)).toBeNull();
+  await ledger.pinSource('owner', 'run', digest, binding.sourceSha);
   expect(await resumed.binding('owner', 'run', digest)).toEqual(binding);
+  await ledger.pinSource('owner', 'wrong-pin', digest, 'c'.repeat(40));
+  await ledger.attest('owner', 'wrong-pin', digest, binding);
+  expect(await resumed.binding('owner', 'wrong-pin', digest)).toBeNull();
   expect(await resumed.binding('owner', 'other', digest)).toBeNull();
   expect(await resumed.binding('other', 'run', digest)).toBeNull();
   expect(await resumed.binding('owner', 'run', 'e'.repeat(64))).toBeNull();

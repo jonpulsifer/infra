@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { githubId, githubRef, githubSha } from './github-action-policy.ts';
+import {
+  githubId,
+  githubRef,
+  githubRepo,
+  githubSha,
+} from './github-action-policy.ts';
+import type { GithubApp } from './github-app.ts';
+import { GithubBroker } from './github-broker.ts';
 
 const identity = z.object({ id: githubId, full_name: z.string() });
 const side = z.object({
@@ -39,7 +46,8 @@ const run = z.object({
   conclusion: z.string().nullable(),
 });
 export const janitorBinding = z.strictObject({
-  repository: z.string(),
+  repository: githubRepo,
+  sourceSha: githubSha,
   repositoryId: githubId,
   number: githubId,
   botUserId: githubId,
@@ -54,6 +62,46 @@ export const janitorBinding = z.strictObject({
 });
 export type JanitorBinding = z.input<typeof janitorBinding>;
 type Read = (path: string) => Promise<unknown>;
+const brokerPull = z.object({
+  kind: z.literal('pull'),
+  number: githubId,
+  state: z.string(),
+  draft: z.boolean(),
+  merged: z.boolean(),
+  head: githubRef,
+  base: githubRef,
+  headSha: githubSha,
+  baseSha: githubSha,
+});
+export type JanitorReader = <T>(
+  binding: JanitorBinding,
+  use: (read: Read, readPull: () => Promise<unknown>) => Promise<T>,
+) => Promise<T>;
+
+export function githubJanitorReader(
+  app: Pick<GithubApp, 'withRepositorySession'>,
+): JanitorReader {
+  return (binding, use) => {
+    const { repository: repo, repositoryId, number } = binding;
+    const broker = new GithubBroker(app, {
+      policy: [{ repo, repositoryId, read: true }],
+    });
+    return app.withRepositorySession(
+      repo,
+      {
+        contents: 'read',
+        pull_requests: 'read',
+        checks: 'read',
+        actions: 'read',
+      },
+      (session) =>
+        use(
+          (path) => session.request(path, 'GET'),
+          () => broker.execute({ action: 'read-pull', repo, number }),
+        ),
+    );
+  };
+}
 
 const report = (decision: string) => ({
   mode: 'shadow',
@@ -65,7 +113,7 @@ const report = (decision: string) => ({
 export async function inspectJanitor(
   repository: string,
   provenance: unknown,
-  withReader?: <T>(use: (read: Read) => Promise<T>) => Promise<T>,
+  withReader?: JanitorReader,
 ) {
   const parsed = janitorBinding.safeParse(provenance);
   if (!parsed.success || parsed.data.repository !== repository)
@@ -73,12 +121,29 @@ export async function inspectJanitor(
   if (!withReader) return report('read-unavailable');
   const p = parsed.data;
   try {
-    return await withReader(async (read) => {
+    return await withReader(p, async (read, readBrokerPull) => {
       const sameRepo = (repo: z.infer<typeof identity> | null) =>
         repo?.id === p.repositoryId &&
         repo.full_name.toLowerCase() === repository;
       const pullPath = `/pulls/${p.number}`;
-      const readPull = async () => pull.parse(await read(pullPath));
+      const readPull = async () => {
+        const broker = brokerPull.parse(await readBrokerPull());
+        const raw = pull.parse(await read(pullPath));
+        if (
+          !(
+            broker.number === raw.number &&
+            broker.state === raw.state &&
+            broker.draft === raw.draft &&
+            broker.merged === raw.merged &&
+            broker.head === raw.head.ref &&
+            broker.base === raw.base.ref &&
+            broker.headSha === raw.head.sha &&
+            broker.baseSha === raw.base.sha
+          )
+        )
+          return null;
+        return raw;
+      };
       const readRef = async (ref: string) => {
         const path = ref.split('/').map(encodeURIComponent).join('/');
         const found = z
@@ -103,7 +168,7 @@ export async function inspectJanitor(
         pr.base.ref === p.base &&
         pr.head.sha === p.headSha;
       const pr = await readPull();
-      if (!sameRepo(identity.parse(await read(''))) || !current(pr))
+      if (!pr || !sameRepo(identity.parse(await read(''))) || !current(pr))
         return report('pr-provenance-mismatch');
       const pinsMatch = async () => {
         const [head, base] = await Promise.all([
@@ -176,6 +241,7 @@ export async function inspectJanitor(
       }
       const final = await readPull();
       if (
+        !final ||
         !current(final) ||
         final.base.sha !== pr.base.sha ||
         final.mergeable_state !== pr.mergeable_state ||
@@ -186,6 +252,7 @@ export async function inspectJanitor(
       return {
         ...report(decision),
         pull: pr.number,
+        sourceSha: p.sourceSha,
         headSha: pr.head.sha,
         baseSha: pr.base.sha,
         checks: checksState,

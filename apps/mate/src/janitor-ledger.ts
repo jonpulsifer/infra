@@ -1,4 +1,5 @@
 import type { SQL } from 'bun';
+import { githubSha } from './github-action-policy.ts';
 import { type JanitorBinding, janitorBinding } from './janitor.ts';
 
 export type DependencyAlternative = 'subtraction' | 'stdlib';
@@ -19,6 +20,11 @@ export async function migrateJanitorLedger(sql: SQL) {
       first_run text NOT NULL,
       kept_by text, keep_reason text, kept_at timestamptz,
       PRIMARY KEY (owner, repository, package, alternative)
+    )`;
+    await tx`
+    CREATE TABLE IF NOT EXISTS mate_janitor_sources (
+      owner text NOT NULL, run_id text NOT NULL, candidate_digest text NOT NULL,
+      source_sha text NOT NULL, PRIMARY KEY (owner, run_id, candidate_digest)
     )`;
     await tx`
     CREATE TABLE IF NOT EXISTS mate_janitor_pr_bindings (
@@ -66,6 +72,18 @@ export class PostgresJanitorLedger {
     return rows.length === 1;
   }
 
+  async pinSource(
+    owner: string,
+    runId: string,
+    digest: string,
+    sourceSha: string,
+  ) {
+    await this.sql`
+      INSERT INTO mate_janitor_sources (owner, run_id, candidate_digest, source_sha)
+      VALUES (${owner}, ${runId}, ${digest}, ${githubSha.parse(sourceSha)})
+      ON CONFLICT DO NOTHING`;
+  }
+
   async binding(
     owner: string,
     runId: string,
@@ -73,7 +91,8 @@ export class PostgresJanitorLedger {
   ): Promise<unknown> {
     const [row] = await this.sql<{ binding: unknown }[]>`
       SELECT binding FROM mate_janitor_pr_bindings
-      WHERE owner = ${owner} AND run_id = ${runId} AND candidate_digest = ${digest}`;
+      JOIN mate_janitor_sources USING (owner, run_id, candidate_digest)
+      WHERE binding->>'sourceSha' = source_sha AND owner = ${owner} AND run_id = ${runId} AND candidate_digest = ${digest}`;
     return row?.binding ?? null;
   }
 

@@ -6,6 +6,7 @@ import {
 } from './automation-console-rest.ts';
 import { observeDependencyCandidate } from './automation-console-source.ts';
 import type { GithubApp } from './github-app.ts';
+import { githubJanitorReader } from './janitor.ts';
 import {
   migrateJanitorLedger,
   PostgresJanitorLedger,
@@ -15,6 +16,7 @@ import {
   exportWorkflowYaml,
   importWorkflowYaml,
   type WorkflowDefinition,
+  workflowDigest,
   workflowSnapshot,
 } from './workflow.ts';
 import {
@@ -46,6 +48,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
     dependencyShadowWorkflow,
     this.#contracts,
   );
+  readonly #janitor: PostgresJanitorLedger;
   readonly #engine: PostgresWorkflowEngine;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #active: Promise<void> | undefined;
@@ -63,28 +66,20 @@ export class PostgresAutomationConsole implements AutomationConsole {
     private readonly canRun: (owner: string) => boolean,
     private readonly log: Log,
   ) {
+    this.#janitor = new PostgresJanitorLedger(sql);
     this.#engine = new PostgresWorkflowEngine(
       sql,
       this.#contracts,
       dependencyShadowAdapters({
-        ledger: new PostgresJanitorLedger(sql),
-        reader: source
+        ledger: this.#janitor,
+        reader: source?.github.withRepositorySession
           ? {
               repository: source.repository,
-              withReader: (use) => {
-                if (!source.github.withRepositorySession)
-                  return use((path) => source.github.read(path));
-                return source.github.withRepositorySession(
-                  source.repository,
-                  {
-                    contents: 'read',
-                    pull_requests: 'read',
-                    checks: 'read',
-                    actions: 'read',
-                  },
-                  (session) => use((path) => session.request(path, 'GET')),
-                );
-              },
+              withReader: githubJanitorReader({
+                withRepositorySession: source.github.withRepositorySession.bind(
+                  source.github,
+                ),
+              }),
             }
           : undefined,
       }),
@@ -357,6 +352,14 @@ export class PostgresAutomationConsole implements AutomationConsole {
         version,
         input: observed.candidate,
       });
+      // The source adapter returns the immutable commit as observed.commit.
+      // A missing pin (including an interrupted start) fails Janitor closed.
+      await this.#janitor.pinSource(
+        owner,
+        run.id,
+        workflowDigest(observed.candidate),
+        observed.commit,
+      );
       return { id: run.id, name, version, status: run.status };
     } catch (error) {
       if (
