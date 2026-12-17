@@ -39,6 +39,7 @@ import type {
   AgentCatalogue,
   AgentDefinition,
   AgentRemoval,
+  CommunicationPreferences,
   SiteGrantRole,
   SubagentRole,
   SubagentSettings,
@@ -587,6 +588,10 @@ function AgentEditor({
                   kind="agent"
                   value={draft.prompt}
                   onChange={(prompt) => change({ prompt })}
+                />
+                <CommunicationFields
+                  value={draft.communication}
+                  onChange={(communication) => change({ communication })}
                 />
                 <label className="flex items-center gap-2 text-sm">
                   <input
@@ -1531,5 +1536,95 @@ function PromptSections({
         </details>
       ))}
     </div>
+  );
+}
+
+function CommunicationFields({
+  value = {},
+  onChange,
+}: {
+  value?: CommunicationPreferences;
+  onChange: (next: CommunicationPreferences | undefined) => void;
+}) {
+  function set<K extends keyof CommunicationPreferences>(
+    key: K,
+    field: CommunicationPreferences[K],
+  ) {
+    const next = { ...value };
+    if (field === undefined) delete next[key];
+    else next[key] = field;
+    onChange(Object.keys(next).length ? next : undefined);
+  }
+  const choices = [
+    ['verbosity', 'Verbosity', ['brief', 'balanced', 'detailed']],
+    ['progress', 'Progress updates', ['minimal', 'milestones', 'frequent']],
+    ['toolLabels', 'Tool label style', ['plain', 'technical']],
+  ] as const;
+  const switches = [
+    ['decisionMarker', 'Decision marker'],
+    ['completionSummary', 'Completion summary'],
+  ] as const;
+  return (
+    <fieldset className="space-y-3 rounded-md border p-3">
+      <legend className="px-1 text-sm font-medium">Communication</legend>
+      <p className="text-xs text-muted-foreground">
+        Guides responses without changing the agent’s permissions.
+      </p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {choices.map(([key, label, options]) => (
+          <label key={key} className="grid gap-1 text-sm">
+            {label}
+            <select
+              className={inputClass}
+              value={value[key] ?? ''}
+              onChange={(event) =>
+                set(
+                  key,
+                  options.find((option) => option === event.target.value),
+                )
+              }
+            >
+              <option value="">Default</option>
+              {options.map((option) => (
+                <option key={option}>{option}</option>
+              ))}
+            </select>
+          </label>
+        ))}
+        {switches.map(([key, label]) => (
+          <label key={key} className="grid gap-1 text-sm">
+            {label}
+            <select
+              className={inputClass}
+              value={value[key] === undefined ? '' : String(value[key])}
+              onChange={(event) =>
+                set(
+                  key,
+                  event.target.value === ''
+                    ? undefined
+                    : event.target.value === 'true',
+                )
+              }
+            >
+              <option value="">Default</option>
+              <option value="true">Include</option>
+              <option value="false">Omit</option>
+            </select>
+          </label>
+        ))}
+      </div>
+      <label className="grid gap-1 text-sm">
+        Additional communication preferences
+        <textarea
+          className={inputClass}
+          rows={3}
+          maxLength={4000}
+          value={value.instructions ?? ''}
+          onChange={(event) =>
+            set('instructions', event.target.value || undefined)
+          }
+        />
+      </label>
+    </fieldset>
   );
 }

@@ -16,6 +16,8 @@ import type {
   DiscordVoice,
   DiscoveredRepository,
   EditableAdminSettings,
+  GuardrailsChange,
+  GuardrailsState,
   Me,
   Message,
   PersonSummary,
@@ -237,6 +239,13 @@ export const api = {
     }),
   analytics: (days: number) =>
     call<AnalyticsReport>(`/api/mate/admin/analytics?days=${days}`),
+  guardrails: () =>
+    call<GuardrailsState>('/api/mate/admin/settings/guardrails'),
+  changeGuardrails: (body: GuardrailsChange) =>
+    call<GuardrailsState>('/api/mate/admin/settings/guardrails', {
+      method: 'PATCH',
+      body,
+    }),
   adminOverview: () => call<AdminOverview>('/api/mate/admin/overview'),
   startCodexLogin: async (): Promise<CodexSnapshot> =>
     (

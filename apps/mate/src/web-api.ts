@@ -62,6 +62,7 @@ import {
 import {
   DEFAULT_SPACES,
   EditableSettingsSchema,
+  GuardrailsChangeSchema,
   SpaceSchema,
 } from './settings.ts';
 import type {
@@ -1327,6 +1328,20 @@ export class WebApi {
         return failed(400, 'Unknown destination');
       await admin.saveRexHosts(rows);
       return json({ ok: true });
+    }
+    if (pathname === '/api/admin/settings/guardrails') {
+      if (!admin.isSuperAdmin?.(person))
+        return failed(403, 'Superadmin required');
+      const headers = { 'Cache-Control': 'no-store' };
+      if (method === 'GET' && admin.guardrails) {
+        return Response.json(await admin.guardrails(person), { headers });
+      }
+      if (method === 'PATCH' && admin.changeGuardrails) {
+        const change = await this.body(request, GuardrailsChangeSchema);
+        return Response.json(await admin.changeGuardrails(person, change), {
+          headers,
+        });
+      }
     }
     if (pathname === '/api/admin/settings' && method === 'PATCH') {
       const patch = await this.body(request, EditableSettingsSchema);
