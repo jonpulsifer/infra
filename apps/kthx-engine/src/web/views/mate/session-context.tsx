@@ -355,6 +355,7 @@ export function SessionContext({
               name={thread.profile}
               sprite={thread.sprite}
               live={isRunning(view)}
+              className="size-16"
             />
             <div className="min-w-0 flex-1">
               <h2 className="sr-only">Session summary</h2>
