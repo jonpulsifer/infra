@@ -30,6 +30,11 @@ const candidate = z.strictObject({
   update: z.enum(['patch', 'minor', 'major', 'unknown']),
   advisory: z.enum(['none', 'present', 'unknown']),
   evidence: z.strictObject({
+    // Existing durable runs predate source observation.
+    sourceCommit: z
+      .string()
+      .regex(/^[0-9a-f]{40}$/)
+      .optional(),
     manifest: hash.nullable(),
     lockfile: hash.nullable(),
     provenance: hash.nullable(),
