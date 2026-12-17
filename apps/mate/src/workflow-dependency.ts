@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { inspectJanitor } from './janitor.ts';
+import type { PostgresJanitorLedger } from './janitor-ledger.ts';
 import {
   defineWorkflow,
   type WorkflowAdapter,
@@ -130,7 +132,15 @@ export const dependencyShadowWorkflow = defineWorkflow({
   ],
 });
 
-export function dependencyShadowAdapters(): WorkflowAdapters {
+export function dependencyShadowAdapters(
+  options: {
+    ledger?: Pick<PostgresJanitorLedger, 'observe' | 'binding'>;
+    reader?: {
+      repository: string;
+      withReader: NonNullable<Parameters<typeof inspectJanitor>[2]>;
+    };
+  } = {},
+): WorkflowAdapters {
   const triage: WorkflowAdapter = ({ input }) => {
     const c = candidate.parse(input);
     const reasons: string[] = [];
@@ -193,7 +203,7 @@ export function dependencyShadowAdapters(): WorkflowAdapters {
       ],
     };
   };
-  const necessity: WorkflowAdapter = ({ input }) => {
+  const necessity: WorkflowAdapter = async ({ input, owner, runId }) => {
     const s = state.parse(input);
     const alternative = s.candidate.alternative;
     const outcome = {
@@ -203,22 +213,52 @@ export function dependencyShadowAdapters(): WorkflowAdapters {
       unknown: ['human-only', 'missing-necessity-evidence'],
     } as const;
     const [disposition, reason] = outcome[alternative];
+    const decision =
+      options.ledger &&
+      (alternative === 'subtraction' || alternative === 'stdlib')
+        ? await options.ledger.observe(
+            {
+              owner,
+              repository: s.candidate.repository,
+              package: s.candidate.package,
+              alternative,
+            },
+            runId,
+          )
+        : null;
+    const recordedReason =
+      decision === 'KEEP_DEPENDENCY'
+        ? 'keep-dependency'
+        : decision === 'ALREADY_REPORTED'
+          ? 'alternative-already-reported'
+          : reason;
     return {
       route: alternative === 'unknown' ? 'human' : 'finish',
-      output: { ...s, disposition, reasons: [...s.reasons, reason] },
-      evidence: [{ key: 'necessity', data: { alternative, disposition } }],
+      output: { ...s, disposition, reasons: [...s.reasons, recordedReason] },
+      evidence: [
+        { key: 'necessity', data: { alternative, disposition, decision } },
+      ],
     };
   };
-  const janitor: WorkflowAdapter = ({ input }) => ({
-    route: 'audited',
-    output: input,
-    evidence: [
-      {
-        key: 'janitor',
-        data: { mode: 'shadow', cleanup: 'report-only', mutations: 0 },
-      },
-    ],
-  });
+  const janitor: WorkflowAdapter = async ({ input, owner, runId }) => {
+    const { candidate: c } = state.parse(input);
+    const reader =
+      options.reader?.repository === c.repository ? options.reader : undefined;
+    const binding =
+      reader && options.ledger
+        ? await options.ledger.binding(owner, runId, workflowDigest(c))
+        : null;
+    return {
+      route: 'audited',
+      output: input,
+      evidence: [
+        {
+          key: 'janitor',
+          data: await inspectJanitor(c.repository, binding, reader?.withReader),
+        },
+      ],
+    };
+  };
   const audit: WorkflowAdapter = ({ owner, input }): WorkflowResult => {
     const s = state.parse(input);
     if (s.disposition === 'pending')

@@ -98,7 +98,12 @@ test('resumes a shadow report after restart, records human-only evidence, and is
       evidence: expect.arrayContaining([
         expect.objectContaining({
           key: 'janitor',
-          data: { mode: 'shadow', cleanup: 'report-only', mutations: 0 },
+          data: {
+            mode: 'shadow',
+            cleanup: 'report-only',
+            mutations: 0,
+            decision: 'no-trusted-pr-provenance',
+          },
         }),
       ]),
     });
