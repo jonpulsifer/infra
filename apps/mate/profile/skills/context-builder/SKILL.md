@@ -1,5 +1,6 @@
 ---
 name: context-builder
+requires: [read, write]
 description: Use before planning or implementing anything non-trivial in an unfamiliar codebase, when a task spans multiple files, when the user asks "how does X work", or when a downstream agent (planner, reviewer) will need source-backed context. Explores the repo, reads relevant files with line ranges, asks only consequential questions, and writes a context handoff file.
 ---
 

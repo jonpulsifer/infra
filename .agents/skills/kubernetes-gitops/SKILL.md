@@ -1,5 +1,6 @@
 ---
 name: kubernetes-gitops
+requires: [bash]
 description: >-
   Change or inspect Kubernetes state on the folly and offsite clusters through
   Flux. Use when editing anything under clusters/, forcing a Flux sync, or

@@ -1,5 +1,6 @@
 ---
 name: delete-comment
+requires: [read, edit, bash]
 description: >-
   Delete code comments under a path, after sorting each into tautology, stale,
   excuse or decision record: file a ticket for each excuse and move each decision

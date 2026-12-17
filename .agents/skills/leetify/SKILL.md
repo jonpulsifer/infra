@@ -1,5 +1,6 @@
 ---
 name: leetify
+requires: [leetify_profile, leetify_matches, leetify_match]
 description: >-
   Query Counter-Strike 2 player profiles, Premier and Faceit ranks, Aim/Positioning/Utility
   ratings, mechanics, and recent match details through the Leetify Public CS API.
