@@ -1,6 +1,5 @@
 ---
 name: reviewer
-requires: [read]
 description: Use after making code changes, before opening a PR, when the user says "review this" or "check my work", or to evaluate a plan or proposed solution. Reviews diffs, plans, or proposals for correctness, edge cases, test coverage, repo conventions, and obvious security smells. Cites file and line. Does not auto-fix unless asked.
 ---
 

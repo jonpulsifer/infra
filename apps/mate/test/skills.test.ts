@@ -322,6 +322,13 @@ test('profile selection uses exact runtime tools and configured grants for shipp
   expect(
     selectSkillsForProfile(
       skills,
+      { skills: ['submit-pr'], grants: { ...grants, github: true } },
+      ['bash'],
+    ).map(({ name }) => name),
+  ).toEqual(['submit-pr']);
+  expect(
+    selectSkillsForProfile(
+      skills,
       { ...profile, grants: { ...grants, kube: 'admin' } },
       ['bash'],
     )[0]?.resources,

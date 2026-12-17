@@ -1,6 +1,5 @@
 ---
 name: submit-pr
-requires: [bash, grant:github]
 description: Use when the user says "open a PR", "submit a PR", "ship it", or after implementation+review is done. Creates a feature branch when needed, commits relevant changes in sensible signed commits, runs pre-flight checks, seeds PR body from .agent/context/context.md when present, pushes branch, and opens a PR via gh against main. Never commits to main.
 ---
 
