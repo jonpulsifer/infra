@@ -358,8 +358,7 @@ export function resolveChildTools(
   const coreExt = snapshot.extension(coreExtensionName);
   if (!coreExt?.tools) return [];
   const effectiveProfile = agentProfile ?? parentProfile;
-  const restricted =
-    roleSpec.readOnly && !Object.hasOwn(SUBAGENT_ROLES, roleSpec.id);
+  const restricted = roleSpec.readOnly;
   const allowedBase = new Set<string>(
     roleSpec.baseTools.filter((name) => {
       if (restricted && name !== 'read') return false;
@@ -403,16 +402,6 @@ export function resolveChildTools(
       continue;
     }
     if (tool.name === 'attach_image') continue;
-    if (
-      roleSpec.readOnly &&
-      tool.name.startsWith('kthx_') &&
-      !tool.name.endsWith('_get') &&
-      !tool.name.endsWith('_list') &&
-      !tool.name.endsWith('_logs') &&
-      !tool.name.endsWith('_status')
-    ) {
-      continue;
-    }
     if (lists(effectiveProfile, tool.name)) {
       selected.push(tool);
     }
@@ -432,9 +421,6 @@ export function buildChildInstructions(options: {
   const parts: string[] = [roleSpec.instructions];
   if (options.extraInstructions)
     parts.push(`Additional role instructions:\n${options.extraInstructions}`);
-  if (agentProfile?.prompt?.trim()) {
-    parts.push(`Agent instructions:\n${agentProfile.prompt.trim()}`);
-  }
   if (isolation === 'worktree' && worktree) {
     parts.push(
       `Workspace isolation: You are working in an isolated git worktree at \`${worktree.path}\` on branch \`${worktree.branch}\` (base commit \`${worktree.baseSha.slice(0, 12)}\`). Keep all file edits inside \`${worktree.path}\`, run targeted verification commands, and commit your completed changes cleanly to \`${worktree.branch}\` so the coordinator can integrate them.`,

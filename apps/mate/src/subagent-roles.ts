@@ -4,6 +4,7 @@ import {
   type ModelThinkingLevel as ThinkingLevel,
 } from '@earendil-works/pi-ai';
 import type { ModelSetup } from './brain-inputs.ts';
+import { isGithubPolicyWithin } from './github-policy.ts';
 import {
   type BaseTool,
   grantsWithin,
@@ -50,19 +51,19 @@ export const SUBAGENT_ROLES: Readonly<
     id: 'researcher',
     label: 'Codebase Researcher',
     defaultIsolation: 'shared',
-    baseTools: ['read', 'bash'],
+    baseTools: ['read'],
     allowRecall: true,
     defaultMaxTurns: 20,
     modelTier: 'fast',
     readOnly: true,
     instructions:
-      'You are a read-only researcher subagent. Inspect files, search symbols, read git history, or query read-only state without modifying any files or repository state. Cite exact file paths, line ranges, and verified observations. Finish by calling report_handoff with concise structured findings.',
+      'You are a read-only researcher subagent. Inspect the supplied file paths and evidence without modifying any files or repository state. Cite exact file paths, line ranges, and verified observations. Finish by calling report_handoff with concise structured findings.',
   },
   planner: {
     id: 'planner',
     label: 'Implementation Planner',
     defaultIsolation: 'shared',
-    baseTools: ['read', 'bash'],
+    baseTools: ['read'],
     allowRecall: true,
     defaultMaxTurns: 20,
     modelTier: 'strong',
@@ -86,19 +87,19 @@ export const SUBAGENT_ROLES: Readonly<
     id: 'verifier',
     label: 'Verification Runner',
     defaultIsolation: 'shared',
-    baseTools: ['read', 'bash'],
+    baseTools: ['read'],
     allowRecall: false,
     defaultMaxTurns: 20,
     modelTier: 'fast',
     readOnly: true,
     instructions:
-      'You are a verification subagent. Run the requested lint, typecheck, build, and test commands against the assigned working directory without editing code. Report exact commands run, exit statuses, pass/fail counts, and failure details by calling report_handoff.',
+      'You are a verification subagent. Verify supplied lint, typecheck, build and test evidence against the assigned files. Report missing evidence and failure details; never claim to have run commands by calling report_handoff.',
   },
   reviewer: {
     id: 'reviewer',
     label: 'Independent Reviewer',
     defaultIsolation: 'shared',
-    baseTools: ['read', 'bash'],
+    baseTools: ['read'],
     allowRecall: false,
     defaultMaxTurns: 20,
     modelTier: 'cross-family',
@@ -273,6 +274,7 @@ export function needsIsolatedSandbox(
   target: Profile,
 ): boolean {
   return (
+    target.id !== parent.id ||
     target.sandbox.network !== parent.sandbox.network ||
     !sameGrants(parent.grants, target.grants) ||
     (target.workspace?.key ?? null) !== (parent.workspace?.key ?? null)
@@ -295,6 +297,18 @@ export function validateSubagentDelegation(options: {
       return `Agent ${agentProfile.id} exceeds ${parentProfile.id} permission grants`;
     }
   }
+  if (roleSpec.readOnly && requestedIsolation === 'worktree')
+    return 'Read-only roles cannot create writable worktrees';
+  if (
+    agentProfile?.grants.github &&
+    parentProfile.githubPolicy &&
+    (!agentProfile.githubPolicy ||
+      !isGithubPolicyWithin(
+        agentProfile.githubPolicy,
+        parentProfile.githubPolicy,
+      ))
+  )
+    return 'Agent exceeds parent GitHub policy';
   if (access === 'readonly') {
     if (!roleSpec.readOnly) {
       return `Read-only profile ${parentProfile.id} cannot launch ${roleSpec.id} subagents`;

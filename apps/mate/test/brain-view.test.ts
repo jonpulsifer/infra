@@ -13,8 +13,10 @@ import type {
 } from '@earendil-works/pi-durable';
 import {
   createRegistry,
+  defineExtension,
   Harness,
   MemoryStorage,
+  section,
 } from '@earendil-works/pi-durable';
 import { turnEvents, withSession } from '../src/brain.ts';
 
@@ -249,9 +251,15 @@ test.each([true, false])(
         expect(JSON.stringify(context.messages)).toContain(
           'Checkpoint for the next turn',
         );
-        expect(JSON.stringify(context.messages)).toContain(
-          'private preference',
-        );
+        expect(
+          context.messages.some(
+            (m) =>
+              m.role === 'system' && m.sections?.mate === 'private preference',
+          ),
+        ).toBe(true);
+        expect(
+          JSON.stringify(context.messages.filter((m) => m.role === 'user')),
+        ).not.toContain('private preference');
         expect(JSON.stringify(context.messages)).not.toContain(
           'Incomplete summary',
         );
@@ -259,10 +267,17 @@ test.each([true, false])(
       },
     ]);
     let providerId: string | null = null;
+    const registry = createRegistry();
+    registry.install(
+      defineExtension({
+        name: 'test',
+        sections: [section('mate', () => 'public baseline', { tag: false })],
+      }),
+    );
     const harness = await Harness.open(
       new MemoryStorage(),
       {
-        registry: createRegistry(),
+        registry,
         models: withSession(
           models,
           'thread',
@@ -304,6 +319,7 @@ test.each([true, false])(
         expect(settled.detail).toContain('summary is incomplete');
       expect(provider.state.callCount).toBe(recovers ? 4 : 3);
       const page = await root.entries({}, 20, undefined, ctx);
+      expect(JSON.stringify(page.items)).not.toContain('private preference');
       expect(
         page.items.filter((entry) => entry.kind === 'pi.compaction'),
       ).toHaveLength(recovers ? 1 : 0);
