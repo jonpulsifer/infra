@@ -1,5 +1,7 @@
+import { arcade } from './arcade.ts';
 import { figure } from './figure.ts';
 import { gear } from './gear.ts';
+import { pirate } from './pirate.ts';
 import { character, type SpriteRecipe } from './recipe.ts';
 
 export const fps = 24;
@@ -144,6 +146,14 @@ export function frame(recipe: SpriteRecipe, pose: Pose = 'idle', tick = 0) {
     ? ((Math.floor(tick) % frames) + frames) % frames
     : 0;
   const m = motion(s, pose, t);
+  if (recipe.body === 'Pirate') {
+    pirate(g, recipe, m);
+    return g.pixels;
+  }
+  if (recipe.body === 'Arcade') {
+    arcade(g, recipe, m);
+    return g.pixels;
+  }
   figure(g, s, m);
   gear(g, s, m);
   g.flush(false);

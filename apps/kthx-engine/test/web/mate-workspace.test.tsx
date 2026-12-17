@@ -1051,7 +1051,7 @@ test('keeps mixed live issues in the byline and diagnostics behind inspection', 
     );
   const normal = render(false);
   expect(normal).toMatch(
-    /data-slot="turn-header".*data-slot="activity-trigger".*Checking CI next..*aria-description="test".*aria-label="Infrastructure".*Waiting for the sandbox/s,
+    /data-slot="turn-header".*data-slot="activity-trigger".*Checking CI next..*aria-label="Infrastructure".*Waiting for the sandbox/s,
   );
   expect(normal).toContain('1 interrupted');
   expect(normal).toContain('1 unknown');
@@ -1279,7 +1279,7 @@ test('combines a failed turn and its diagnostic into one retry confirmation', ()
   expect(markup).toContain('>Retry<');
 });
 
-test('shows the last actual model and its route above a reply without an empty activity section', () => {
+test('keeps the model route in context details without a visible model label', () => {
   const message = asMessage({
     id: 'm',
     role: 'assistant',
@@ -1301,9 +1301,8 @@ test('shows the last actual model and its route above a reply without an empty a
   expect(markup).toContain(
     'aria-description="openai-codex/first → opencode-go/second"',
   );
-  expect(markup).toMatch(
-    />second<.*stroke-dasharray="81 100".*<\/button>.*All clear/s,
-  );
+  expect(markup).not.toMatch(/>second<|model switch/);
+  expect(markup).toMatch(/stroke-dasharray="81 100".*<\/button>.*All clear/s);
   expect(markup).not.toContain('Context 81%');
   expect(markup).not.toContain('Agent activity');
   expect(markup).not.toContain('Model: ');
@@ -1886,7 +1885,7 @@ test('keeps verified recoveries distinct from open failures without an inline dr
   ]);
 });
 
-test('keeps the authored task, waveform and model together above the live reply', () => {
+test('shows the live task and waveform without a model label', () => {
   const view = {
     ...emptyView(),
     turn: {
@@ -1907,10 +1906,10 @@ test('keeps the authored task, waveform and model together above the live reply'
     <MessageList view={view} threadId="thread" emptyLabel="" />,
   );
   expect(markup).toMatch(
-    /data-slot="turn-header".*activity-trigger.*1 running.*Testing failure cases.*>current<.*Four probes passed\./s,
+    /data-slot="turn-header".*activity-trigger.*1 running.*Testing failure cases.*Four probes passed\./s,
   );
   expect(markup).not.toMatch(
-    /Inky|Running cat|cat &gt;|Copy response|ink-wave|trace-collapsible/,
+    />current<|Inky|Running cat|cat &gt;|Copy response|ink-wave|trace-collapsible/,
   );
 });
 

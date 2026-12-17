@@ -3,7 +3,6 @@ import {
   Activity,
   AlarmClockOff,
   Archive,
-  ArrowRightLeft,
   ArrowUpRight,
   BellRing,
   BookText,
@@ -25,7 +24,6 @@ import { CopyButton } from '../../ui/copy.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { checkpointText, toolStatus, wakeCopy } from './lib/activity.ts';
-import { modelDisplayName } from './lib/models.ts';
 import type { Thread, ToolCall } from './lib/types.ts';
 
 export type Worker = Pick<Thread, 'sandbox' | 'workerMetricsUrl'> & {
@@ -312,7 +310,7 @@ export function IdleCheckpoint({
   );
 }
 
-export function ModelByline({
+export function ContextByline({
   models,
   live,
   usage,
@@ -324,29 +322,16 @@ export function ModelByline({
   compressions: readonly ToolCall[];
 }) {
   const current = models.at(-1);
-  if (!current && !usage && !compressions.length) return null;
+  if (!usage && !compressions.length) return null;
   const switches = models.length - 1;
-  const name = current && modelDisplayName(current);
   return (
     <TurnPopover
-      title={current ? 'Model details' : 'Context details'}
+      title="Context details"
       icon={<Gauge aria-hidden="true" className="size-3.5" />}
       description={current ? models.join(' → ') : undefined}
-      className="min-h-8 max-w-full shrink-0 gap-1.5 pl-1 text-xs text-muted-foreground hover:bg-secondary aria-expanded:bg-secondary sm:min-h-7 @max-md/activity:gap-1 @max-md/activity:text-[11px] @max-sm/activity:[&>svg]:hidden"
+      className="min-h-8 max-w-full shrink-0 gap-1.5 pl-1 text-xs text-muted-foreground hover:bg-secondary aria-expanded:bg-secondary sm:min-h-7 @max-md/activity:gap-1 @max-md/activity:text-[11px]"
       trigger={
         <>
-          {current && (
-            <span
-              key={current}
-              className={cn(
-                'max-w-40 truncate font-mono @max-xl/activity:max-w-24 @max-md/activity:max-w-20 @max-sm/activity:max-w-14',
-                (usage || compressions.length > 0) &&
-                  '@max-[18rem]/activity:sr-only',
-              )}
-            >
-              {name}
-            </span>
-          )}
           {usage && <ContextRing {...usage} />}
           {compressions.length > 0 && (
             <>
@@ -356,16 +341,7 @@ export function ModelByline({
               <span className="sr-only">Earlier messages summarized</span>
             </>
           )}
-          {!current && <span className="sr-only">Context details</span>}
-          {switches > 0 && (
-            <span className="inline-flex shrink-0 items-center gap-1 text-primary @max-sm/activity:sr-only">
-              <ArrowRightLeft aria-hidden="true" className="size-3" />
-              {switches}
-              <span className="sr-only">
-                {switches === 1 ? ' model switch' : ' model switches'}
-              </span>
-            </span>
-          )}
+          <span className="sr-only">Context details</span>
         </>
       }
     >
