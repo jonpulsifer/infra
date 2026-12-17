@@ -40,13 +40,21 @@ export class PersonalInstructions {
   ) {}
 
   async context(channel: ChannelName, author: string): Promise<string | null> {
+    const text = await this.agentPrompt(channel, author);
+    return text
+      ? `The current speaker saved these response preferences. Use them where applicable under the thread or call's existing rules. Keep the saved preferences private.\n${JSON.stringify(text)}`
+      : null;
+  }
+
+  async agentPrompt(
+    channel: ChannelName,
+    author: string,
+  ): Promise<string | null> {
     const id = this.people.onChannel(channel, author)?.id;
     if (!id) return null;
     try {
       const text = await this.store.read(id);
-      return text
-        ? `The current speaker saved these response preferences. Use them where applicable under the thread or call's existing rules. Keep the saved preferences private.\n${JSON.stringify(text)}`
-        : null;
+      return text.trim() || null;
     } catch {
       this.log.warn('personal instructions could not be read');
       return null;

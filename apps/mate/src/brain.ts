@@ -221,7 +221,8 @@ export interface PiBrainDeps {
 interface Turn {
   delegationProfile?: BrainProfile;
   rex?: TurnContext['rex'];
-  preferences: string | null;
+  personalInstructions: string | null;
+  privatePrompt?: string | undefined;
   readonly translator: TurnTranslator;
   readonly asker: string;
   readonly requester?: string;
@@ -307,9 +308,10 @@ function isClosed(error: unknown): boolean {
 export function withSession(
   models: Models,
   sessionId: string,
-  preferences: (context: ModelContext) => string | null,
+  privatePrompt: () => string | undefined,
   getRootProviderId: () => string | null,
   setRootProviderId: (id: string) => void,
+  observe?: (input: ModelContext) => void,
 ): Models {
   const isRootRequest = (requested?: string): boolean => {
     if (!requested) return true;
@@ -321,31 +323,27 @@ export function withSession(
     return requested === known;
   };
   const personalize = (context: ModelContext): ModelContext => {
-    const note = preferences(context);
-    if (!note) return context;
-    let index = context.messages.length - 1;
-    while (index >= 0 && context.messages[index]?.role !== 'user') index -= 1;
-    if (index < 0) return context;
-    const messages = context.messages.map((message, at) => {
-      if (at !== index || message.role !== 'user') return message;
-      const content =
-        typeof message.content === 'string'
-          ? [{ type: 'text' as const, text: message.content }]
-          : message.content;
-      return {
+    const prompt = privatePrompt();
+    if (!prompt) return context;
+    // Durable system entries replay across speakers. Personalize only the provider copy.
+    const messages = context.messages.slice();
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = messages[i];
+      if (message?.role !== 'system' || !message.sections?.mate) continue;
+      messages[i] = {
         ...message,
-        content: [
-          { type: 'text' as const, text: `${note}\n\nCurrent request:` },
-          ...content,
-        ],
+        sections: { ...message.sections, mate: prompt },
       };
-    });
-    return { ...context, messages };
+      return { ...context, messages };
+    }
+    return context;
   };
   const tagged = {
     streamSimple: ((model, context, options) => {
       const root = isRootRequest(options?.sessionId);
-      return models.streamSimple(model, root ? personalize(context) : context, {
+      const input = root ? personalize(context) : context;
+      if (root) observe?.(input);
+      return models.streamSimple(model, input, {
         ...options,
         sessionId: root
           ? sessionId
@@ -949,8 +947,8 @@ export class PiBrain implements Brain {
     let result: PromptResult | null = null;
     try {
       if (tb.profile.profile.mode === 'interactive')
-        turn.preferences =
-          (await this.deps.instructions?.context(
+        turn.personalInstructions =
+          (await this.deps.instructions?.agentPrompt(
             tb.ref.channel,
             context.asker,
           )) ?? null;
@@ -1002,7 +1000,7 @@ export class PiBrain implements Brain {
       asker,
       ...(turnContext ? { turnContext } : {}),
       ...(requester ? { requester } : {}),
-      preferences: null,
+      personalInstructions: null,
       translator: new TurnTranslator(
         sink,
         this.clock,
@@ -1531,17 +1529,11 @@ export class PiBrain implements Brain {
           models: withSession(
             setup.models,
             row.sessionId,
-            (input) => {
+            () => {
               const thread = this.threads.get(row.key);
-              const turn =
-                thread?.row.sessionId === row.sessionId ? thread.turn : null;
-              if (turn && row.ref.channel === 'web')
-                turn.translator.sizes = inputSizes(
-                  input,
-                  this.deps.mcp?.status?.() ?? [],
-                  turn.preferences,
-                );
-              return turn?.preferences ?? null;
+              return thread?.row.sessionId === row.sessionId
+                ? thread.turn?.privatePrompt
+                : undefined;
             },
             () =>
               this.threads.get(row.key)?.rootProviderSessionId ??
@@ -1550,6 +1542,17 @@ export class PiBrain implements Brain {
               rootProviderSessionId = id;
               const thread = this.threads.get(row.key);
               if (thread) thread.rootProviderSessionId = id;
+            },
+            (input) => {
+              const thread = this.threads.get(row.key);
+              const turn =
+                thread?.row.sessionId === row.sessionId ? thread.turn : null;
+              if (turn && row.ref.channel === 'web')
+                turn.translator.sizes = inputSizes(
+                  input,
+                  this.deps.mcp?.status?.() ?? [],
+                  null,
+                );
             },
           ),
           registry,
@@ -1788,15 +1791,34 @@ export class PiBrain implements Brain {
                 input.conversationId,
                 context,
               );
-              return (
-                meta?.instructions || SUBAGENT_ROLES.researcher.instructions
-              );
+              const child = meta?.agent
+                ? this.deps.profiles.get(meta.agent)
+                : profile;
+              if (!child)
+                return 'Agent unavailable. Stop and report the blocker.';
+              return promptForTurn(child, ref.channel, {
+                toolNames: input.agent.tools.map((tool) => tool.name),
+                subagent: {
+                  instructions:
+                    meta?.instructions ||
+                    SUBAGENT_ROLES.researcher.instructions,
+                  workspace: meta?.cwd,
+                },
+              });
             }
-            return promptForTurn(
-              profile,
-              ref.channel,
-              this.threads.get(key)?.turn ?? undefined,
-            );
+            const turn = this.threads.get(key)?.turn;
+            const facts = {
+              requester: turn?.requester,
+              toolNames: input.agent.tools.map((tool) => tool.name),
+            };
+            if (turn)
+              turn.privatePrompt = turn.personalInstructions
+                ? promptForTurn(profile, ref.channel, {
+                    ...facts,
+                    personalInstructions: turn.personalInstructions,
+                  })
+                : undefined;
+            return promptForTurn(profile, ref.channel, facts);
           },
           { tag: false },
         ),

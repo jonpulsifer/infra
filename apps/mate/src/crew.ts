@@ -47,6 +47,7 @@ import {
   previewSections,
 } from './profile.ts';
 import { lists, validateProfiles } from './profiles.ts';
+import { DEFAULT_GUARDRAILS } from './prompt-defaults.ts';
 import { PostgresRecallSource } from './recall.ts';
 import { fileImage } from './sandbox-image.ts';
 import {
@@ -324,6 +325,7 @@ export class Crew {
     const realtimeVoiceModel = () => settings.get().realtimeVoiceModel;
     const promptSource = await loadPromptSource({
       root: profileRoot,
+      guardrails: () => settings.get().agentGuardrails ?? DEFAULT_GUARDRAILS,
       memory: () => settings.get().dreamMemory,
       githubLogin: () => githubApp?.botLogin ?? null,
       workspace: WORKSPACE,

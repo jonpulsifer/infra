@@ -31,13 +31,10 @@ import { MemoryStorage } from '@earendil-works/pi-durable';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { PiBrain, type SessionSource } from '../src/brain.ts';
-import type {
-  BrainProfile,
-  ModelSetup,
-  SystemPrompts,
-} from '../src/brain-inputs.ts';
+import type { BrainProfile, ModelSetup } from '../src/brain-inputs.ts';
 import type { ThreadRef } from '../src/channel.ts';
 import type { PersonalInstructions } from '../src/instructions.ts';
+import { loadSystemPrompts } from '../src/profile.ts';
 import type { Profile } from '../src/profiles.ts';
 import type { PromptSink, Update } from '../src/sandbox.ts';
 import type { SubagentStreamView } from '../src/session-stream.ts';
@@ -251,18 +248,20 @@ function memorySessions(): SessionSource {
 const OPERATOR = PROFILES.get('operator') as Profile;
 const INVESTIGATOR = PROFILES.get('investigator') as Profile;
 
-const PROMPTS: Record<string, SystemPrompts> = {
-  operator: {
-    discord: 'Operator prompt for Discord.',
-    slack: 'Operator prompt for Slack.',
-    web: 'Operator prompt for Web.',
+const PROMPTS = await loadSystemPrompts(
+  {
+    root: join(import.meta.dir, '../../..'),
+    workspace: '/workspace',
+    checkoutRef: 'main',
+    configured: {
+      github: false,
+      vault: false,
+      kube: { admin: false, reader: false },
+    },
+    log: new RecordingLog(),
   },
-  investigator: {
-    discord: 'Investigator prompt for Discord.',
-    slack: 'Investigator prompt for Slack.',
-    web: 'Investigator prompt for Web.',
-  },
-};
+  [OPERATOR, INVESTIGATOR],
+);
 
 function createTestBrain(options: {
   repoRoot: string;
@@ -329,7 +328,7 @@ function toolResultText(call: RecordedModelCall, name: string): string {
 }
 
 function isRootCall(call: RecordedModelCall): boolean {
-  return Boolean(call.systemPrompt?.includes('Operator prompt'));
+  return !call.systemPrompt?.includes('## Subagent assignment');
 }
 
 describe('durable Pi subagents and orchestration', () => {
@@ -875,7 +874,11 @@ describe('durable Pi subagents and orchestration', () => {
         if (call.toolResults.length === 0) {
           expect(call.systemPrompt).toContain('isolated ephemeral sandbox');
           return fauxAssistantMessage(
-            fauxToolCall('bash', { command: 'pwd' }, { id: 'call-eph-bash' }),
+            fauxToolCall(
+              'read',
+              { path: 'README.md' },
+              { id: 'call-eph-bash' },
+            ),
             { stopReason: 'toolUse' },
           );
         }
@@ -963,7 +966,7 @@ describe('durable Pi subagents and orchestration', () => {
     let rootStep = 0;
 
     const instructions = {
-      context: async () => 'Personal user note: keep replies crisp.',
+      agentPrompt: async () => 'Personal user note: keep replies crisp.',
     } as unknown as PersonalInstructions;
 
     const { brain, store } = createTestBrain({
@@ -1004,7 +1007,10 @@ describe('durable Pi subagents and orchestration', () => {
     expect(rootCall).not.toBeNull();
     expect(childCall).not.toBeNull();
     expect(rootCall!.sessionId).toBe(row.sessionId);
-    expect(rootCall!.userTexts.join('\n')).toContain(
+    expect(rootCall!.systemPrompt).toContain(
+      'Personal user note: keep replies crisp.',
+    );
+    expect(rootCall!.userTexts.join('\n')).not.toContain(
       'Personal user note: keep replies crisp.',
     );
     expect(rootCall!.toolNames).toContain('subagent_run');
@@ -1015,7 +1021,9 @@ describe('durable Pi subagents and orchestration', () => {
     expect(childCall!.userTexts.join('\n')).not.toContain(
       'Personal user note: keep replies crisp.',
     );
-    expect(childCall!.systemPrompt).not.toContain('Operator prompt');
+    expect(childCall!.systemPrompt).not.toContain('Personal user note');
+    expect(childCall!.systemPrompt).toContain('# 1. Guardrails');
+    expect(childCall!.toolNames).not.toContain('bash');
     expect(childCall!.systemPrompt).toContain('read-only researcher subagent');
     expect(childCall!.toolNames).toContain('report_handoff');
     for (const forbidden of [
@@ -1065,7 +1073,7 @@ describe('durable Pi subagents and orchestration', () => {
         }
         if (call.toolResults.length === 0) {
           return fauxAssistantMessage(
-            fauxToolCall('bash', { command: 'pwd' }, { id: 'call-bg-bash' }),
+            fauxToolCall('read', { path: 'README.md' }, { id: 'call-bg-bash' }),
             { stopReason: 'toolUse' },
           );
         }
