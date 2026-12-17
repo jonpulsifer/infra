@@ -1557,7 +1557,7 @@ function MateWorkspace({
                     canDrive &&
                     effectiveSendKind === 'prompt' &&
                     me.models?.length ? (
-                      <div className="inline-flex items-center [&>button:first-child:not(:only-child)]:rounded-r-none [&>button+button]:rounded-l-none [&>button+button]:border-l-0">
+                      <div className="inline-flex items-center max-sm:@container/picks max-sm:w-full max-sm:max-w-56 max-sm:[&>button]:h-11 max-sm:[&>button]:min-w-0 max-sm:[&>button]:flex-1 max-sm:[&>button]:px-1 @max-[14rem]/picks:[&>button>svg:last-child]:hidden @min-[8rem]/picks:@max-[11rem]/picks:[&>button>svg:first-child]:hidden @max-[8rem]/picks:[&>button>span]:sr-only [&>button:first-child:not(:only-child)]:rounded-r-none [&>button+button]:rounded-l-none [&>button+button]:border-l-0">
                         <ModelPicker
                           value={replyModel || current.model || ''}
                           groups={modelGroups}

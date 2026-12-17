@@ -318,7 +318,7 @@ export function Composer({
         />
       </PromptInputBody>
 
-      <PromptInputFooter className="flex-wrap max-sm:justify-start max-sm:gap-x-1 max-sm:gap-y-0 max-sm:px-2">
+      <PromptInputFooter className="sm:flex-wrap max-sm:justify-start max-sm:gap-x-1 max-sm:gap-y-0 max-sm:px-2">
         <PromptInputTools className="max-sm:contents">
           <input
             ref={fileInput}
@@ -356,7 +356,7 @@ export function Composer({
             </PromptInputButton>
           )}
           {(onSendKindChange || modelPicker) && (
-            <div className="flex min-w-0 flex-wrap items-center gap-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-1 max-sm:flex-1">
               {onSendKindChange && (
                 <div
                   role="group"
