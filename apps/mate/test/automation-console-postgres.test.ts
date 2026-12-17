@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { PostgresAutomationConsole } from '../src/automation-console.ts';
 import { GithubAppError } from '../src/github-app.ts';
 import { silentLog } from '../src/log.ts';
+import type { WorkflowStatus } from '../src/workflow-ledger.ts';
 import { withDatabase } from './db.ts';
 
 const database = withDatabase();
@@ -44,7 +45,7 @@ function setup() {
 async function waitForStatus(
   console: PostgresAutomationConsole,
   id: string,
-  status: string,
+  status: WorkflowStatus,
 ) {
   const deadline = Date.now() + 8_000;
   do {
