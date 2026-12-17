@@ -1,5 +1,6 @@
 ---
 name: publish-on-kthx
+requires: [site_create, site_write_files]
 description: >-
   Put a directory on the internet as a kthx quick site with the kthx CLI, or
   drive kthx built apps through the kthx MCP tools. Use when asked to publish,

@@ -1,5 +1,6 @@
 ---
 name: terraform
+requires: [bash]
 description: >-
   Change, validate or plan the OpenTofu root modules under terraform/,
   clusters/<site>/bootstrap/ and clusters/<site>/talos/. Use when editing .tf

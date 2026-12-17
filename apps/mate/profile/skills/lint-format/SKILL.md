@@ -1,5 +1,6 @@
 ---
 name: lint-format
+requires: [bash]
 description: Use before committing, before opening a PR, or when the user says "lint" or "format". Inspects the repo's actual tooling manifests (mise.toml, package.json scripts, pyproject.toml, etc.) and runs only what the repo configures. Reports auto-fixes applied and findings that still need manual work. Does not invent tooling.
 ---
 

@@ -1,5 +1,6 @@
 ---
 name: onboard-repo
+requires: [bash, grant:github]
 description: >-
   Vendor an external jonpulsifer GitHub repo into this monorepo with its git
   history, then rewire what consumes it. Use when asked to onboard, merge in,

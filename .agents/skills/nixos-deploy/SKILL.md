@@ -1,5 +1,6 @@
 ---
 name: nixos-deploy
+requires: [bash]
 description: >-
   Build, deploy or roll back the NixOS configuration of a host in this repo.
   Use when rebuilding a host, adding one, or building a host image.

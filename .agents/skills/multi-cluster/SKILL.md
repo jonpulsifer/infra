@@ -1,5 +1,6 @@
 ---
 name: multi-cluster
+requires: [bash]
 description: >-
   Add or change a Kubernetes resource that both the folly and offsite clusters
   run, through clusters/base/. Use when a change should apply to both
