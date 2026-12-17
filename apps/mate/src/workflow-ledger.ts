@@ -150,6 +150,7 @@ export class PostgresWorkflowEngine {
   async start(args: {
     owner: string;
     requestKey: string;
+    observation?: WorkflowJson;
     name: string;
     version: number;
     input: unknown;
@@ -164,7 +165,12 @@ export class PostgresWorkflowEngine {
       const def = this.#check(stored.definition, stored.digest);
       const node = nodeById(def, def.entry);
       const handoff = this.contracts.parse(node.input, input);
-      const digest = workflowDigest({ name, version, handoff });
+      const observation = args.observation;
+      const digest = workflowDigest(
+        observation === undefined
+          ? { name, version, handoff }
+          : { name, version, handoff, observation },
+      );
       const [status, delay] = arrival(node);
       const id = crypto.randomUUID();
       const [inserted] = await tx<WorkflowRun[]>`INSERT INTO mate_workflow_runs
@@ -174,6 +180,10 @@ export class PostgresWorkflowEngine {
         ON CONFLICT (owner, request_key) DO NOTHING RETURNING id, owner, name, version, node, handoff, attempt, status, due_at`;
       if (inserted) {
         await handoffRecord(tx, inserted, 'input', node.input, handoff);
+        if (observation !== undefined) {
+          await tx`INSERT INTO mate_workflow_evidence (run_id,node,key,data,digest)
+            VALUES (${id},${node.id},'source-observation',${JSON.stringify(observation)}::text::jsonb,${workflowDigest(observation)})`;
+        }
         await audit(tx, inserted, 'started', {
           requestDigest: digest,
           versionDigest: stored.digest,

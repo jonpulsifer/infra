@@ -9,6 +9,7 @@ import {
   type WorkflowVersion,
   workflowRequest,
 } from './lib/workflow-console.ts';
+import { WorkflowObservation } from './workflow-observation.tsx';
 
 export function WorkflowConsole({ admin }: { admin: boolean }) {
   const { me, web } = useSessionSnapshot();
@@ -354,12 +355,16 @@ function Console() {
                     aria-pressed={selected === run.id}
                     onClick={() => act(() => inspect(run.id))}
                   >
-                    {run.name} v{run.version} · {run.status} ·{' '}
+                    {run.package
+                      ? `${run.package} → ${run.target}`
+                      : `${run.name} v${run.version}`}{' '}
+                    · {run.startedAt?.slice(0, 10)} · {run.status} ·{' '}
                     {run.id.slice(0, 8)}
                   </Button>
                 </li>
               ))}
             </ul>
+            {detail && <WorkflowObservation detail={detail} />}
             {detail?.acknowledgmentAvailable && (
               <Button
                 disabled={busy}

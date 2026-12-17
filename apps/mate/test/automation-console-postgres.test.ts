@@ -103,6 +103,17 @@ test('resumes a shadow report after restart, records human-only evidence, and is
       run: { handoff: { disposition: 'human-only', mode: 'shadow' } },
       evidence: expect.arrayContaining([
         expect.objectContaining({
+          key: 'source-observation',
+          data: expect.objectContaining({
+            package: 'sample',
+            from: '1.0.0',
+            to: '1.0.1',
+            sourceCommit: sha,
+            advisoryCount: null,
+            missing: ['lockfile', 'provenance', 'advisoryScan', 'necessity'],
+          }),
+        }),
+        expect.objectContaining({
           key: 'janitor',
           data: {
             mode: 'shadow',

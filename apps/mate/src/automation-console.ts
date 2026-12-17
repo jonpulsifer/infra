@@ -269,7 +269,10 @@ export class PostgresAutomationConsole implements AutomationConsole {
       >`
         SELECT name, version, digest, definition FROM mate_workflow_versions ORDER BY name, version DESC LIMIT 100`,
       this.sql<Pick<WorkflowRun, 'id' | 'name' | 'version' | 'status'>[]>`
-        SELECT r.id, r.name, r.version, r.status FROM mate_workflow_runs r
+        SELECT r.id, r.name, r.version, r.status, a.at AS "startedAt",
+          e.data->>'package' AS package, e.data->>'to' AS target
+        FROM mate_workflow_runs r
+        LEFT JOIN mate_workflow_evidence e ON e.run_id = r.id AND e.node = 'triage' AND e.key = 'source-observation' AND r.name = ${name}
         JOIN mate_workflow_audit a ON a.run_id = r.id AND a.event = 'started'
         WHERE r.owner = ${owner} ORDER BY a.sequence DESC LIMIT 50`,
     ]);
@@ -564,6 +567,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
         name,
         version,
         input: observed.candidate,
+        observation: observed.observation,
       });
       await this.#janitor.pinSource(
         owner,

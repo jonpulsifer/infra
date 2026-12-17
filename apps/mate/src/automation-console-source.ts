@@ -320,6 +320,26 @@ export async function observeDependencyCandidate(
     : ([{} as PublicEvidence, null] as const);
   return {
     commit: sha,
+    observation: {
+      package: pkg,
+      from,
+      to,
+      sourceCommit: sha,
+      license: facts.licenseDecision ?? 'unknown',
+      registry: facts.registryDecision ?? 'unknown',
+      hooks: facts.hooks ?? 'unknown',
+      advisoryCount: facts.advisoryCount ?? null,
+      advisoryIds: facts.advisoryIds ?? [],
+      necessity: need?.alternative ?? 'unknown',
+      missing: Object.entries({
+        lockfile,
+        provenance: facts.provenance,
+        advisoryScan: facts.advisoryScan,
+        necessity: need?.digest,
+      })
+        .filter(([, value]) => !value)
+        .map(([key]) => key),
+    },
     candidate: {
       repository,
       package: pkg,

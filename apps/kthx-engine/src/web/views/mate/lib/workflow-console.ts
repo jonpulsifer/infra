@@ -8,6 +8,9 @@ export type WorkflowVersion = {
 };
 
 export type WorkflowRun = {
+  package?: string | null;
+  target?: string | null;
+  startedAt?: string;
   id: string;
   name: string;
   version: number;
