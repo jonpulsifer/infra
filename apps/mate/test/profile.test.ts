@@ -15,19 +15,18 @@ import {
   loadSystemPrompts,
   MEMORY_FILE,
   MEMORY_HEADING,
-  OWNER_AGENTS_FILE,
   PERSONA_FILE,
   previewSections,
   promptForTurn,
   REPOSITORY_PERSONA_FILE,
   SKILL_DIRS,
 } from '../src/profile.ts';
+import type { Profile } from '../src/profiles.ts';
 import {
-  dreamerPreamble,
-  investigatorPreamble,
-  operatorPreamble,
-  type Profile,
-} from '../src/profiles.ts';
+  PROMPT_TIERS,
+  renderPrompt,
+  withPromptHarness,
+} from '../src/prompt-compiler.ts';
 import { RecordingLog } from './support.ts';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
@@ -52,15 +51,10 @@ const OPTIONS = {
 const PROFILE_INPUTS = [
   PERSONA_FILE,
   REPOSITORY_PERSONA_FILE,
-  OWNER_AGENTS_FILE,
   AGENTS_FILE,
   MEMORY_FILE,
   ...SKILL_DIRS,
 ];
-const OWNER_HEADING = "# Owner's standing instructions (global AGENTS.md)";
-const OVERRIDES_HEADING = '# Overrides for this deployment';
-const REPO_HEADING = '# Repository instructions (AGENTS.md)';
-
 async function repoText(file: string): Promise<string> {
   return (await Bun.file(join(REPO, file)).text()).trim();
 }
@@ -69,8 +63,6 @@ function writeProfileFiles(root: string, without?: string): void {
   const files: Record<string, string> = {
     [PERSONA_FILE]: 'You are Testbutt.\n',
     [REPOSITORY_PERSONA_FILE]: 'You are the repository test agent.\n',
-    [OWNER_AGENTS_FILE]:
-      '# Owner\n\nPriority.\n\n## Protect\n\n- Guard.\n\n## Communicate\n\n- Talk.\n',
     [AGENTS_FILE]: 'Rules.\n',
     [MEMORY_FILE]: '# Memory\n\n- 2026-10-13: The lab has two clusters.\n',
   };
@@ -112,60 +104,6 @@ async function load(
   return { prompts: all.operator as SystemPrompts, all, log };
 }
 
-test('a saved persona replaces just the default on every text surface', async () => {
-  const source = await loadPromptSource({
-    root: REPO,
-    ...OPTIONS,
-    log: new RecordingLog(),
-  });
-  const operator = PROFILES.get('operator')!;
-  const prompt = 'Review before making changes.';
-  for (const workspace of [
-    undefined,
-    { key: 'test', repositories: [], setup: '', skills: [] },
-  ]) {
-    const profile = { ...operator, workspace, prompt };
-    const inherited =
-      source.defaultPersonas[workspace ? 'repositories' : 'deployment'];
-    expect(inherited).not.toBe('');
-    for (const channel of ['web', 'discord', 'slack'] as const) {
-      const sections = source.sectionsFor(profile)(channel);
-      expect(sections.map((part) => part.text).join('\n\n')).toBe(
-        source.forProfile(profile)[channel],
-      );
-      expect(sections.find((part) => part.title === 'Persona')?.source).toBe(
-        'Inherited',
-      );
-      expect(sections.some((part) => part.title === 'Web chat guidance')).toBe(
-        channel === 'web',
-      );
-      expect(
-        sections.some((part) => part.title === 'Repository instructions'),
-      ).toBe(!workspace);
-      expect(
-        sections.find((part) => part.title === 'Additional instructions')
-          ?.source,
-      ).toBe('Configured');
-    }
-    for (const [, text] of each(source.forProfile(profile))) {
-      expect(text).toContain(`## Persona\n\n${inherited}`);
-    }
-    for (const [, text] of each(
-      source.forProfile({ ...profile, persona: 'You are a careful editor.' }),
-    )) {
-      expect(text).toContain('## Persona\n\nYou are a careful editor.');
-      expect(text).not.toContain(inherited);
-      expect(text).not.toContain('For simple chat');
-      expect(text).not.toContain('sharp-witted, slightly gruff');
-      expect(text).toContain(`## Additional instructions\n\n${prompt}`);
-      expect(text.includes(REPO_HEADING)).toBe(!workspace);
-    }
-    expect(source.forProfile({ ...profile, persona: '  ' }).web).toBe(
-      source.forProfile(profile).web,
-    );
-  }
-});
-
 function locations(prompt: string): string[] {
   return [...prompt.matchAll(/<location>([^<]*)<\/location>/g)].map(
     (m) => m[1]!,
@@ -181,7 +119,10 @@ function skillFiles(root: string): string[] {
 }
 
 function each(prompts: SystemPrompts): [string, string][] {
-  return Object.entries(prompts);
+  return ['discord', 'slack', 'web'].map((channel) => [
+    channel,
+    prompts[channel as keyof Pick<SystemPrompts, 'discord' | 'slack' | 'web'>],
+  ]);
 }
 
 describe('the profile mate bakes into its image', () => {
@@ -197,12 +138,6 @@ describe('the profile mate bakes into its image', () => {
     const memory = await repoText(MEMORY_FILE);
     expect(memory).toStartWith('# Memory');
     expect(memory.split('\n').length).toBeLessThanOrEqual(120);
-  });
-
-  test("has the owner's instructions with the sections the investigator reads", async () => {
-    const text = await repoText(OWNER_AGENTS_FILE);
-    expect(text).toMatch(/^## Protect$/m);
-    expect(text).toMatch(/^## Communicate$/m);
   });
 
   test.each(PROFILE_INPUTS)(
@@ -251,7 +186,6 @@ describe('loadSystemPrompts', () => {
     }
     expect(log.of('duplicate skill name')).toEqual([]);
     expect(log.of('profile file missing')).toEqual([]);
-    expect(log.of('owner instructions section missing')).toEqual([]);
   });
 
   test('keeps simple chat brief on every surface', async () => {
@@ -269,124 +203,9 @@ describe('loadSystemPrompts', () => {
     for (const [, prompt] of each(prompts)) {
       expect(typeof prompt).toBe('string');
       expect(prompt).toContain(
-        `# Repository instructions (AGENTS.md)\n\n${agents.replace(/^#/gm, '##')}`,
+        `## Repository instructions (AGENTS.md)\n\n${agents.replace(/^(#{1,4})(?= )/gm, '##$1')}`,
       );
     }
-  });
-
-  test('tells the model how its sandbox behaves, on both surfaces', async () => {
-    const { prompts } = await load(REPO);
-    expect(prompts.discord).toContain('answering in a Discord thread');
-    expect(prompts.slack).toContain('answering in a Slack thread');
-    for (const [, prompt] of each(prompts)) {
-      for (const fact of [
-        "this thread's own worker",
-        'checked out at /workspace at `main`',
-        'Crew assigns the worker on your first tool call',
-        'exist only while a turn runs',
-        'Background processes do not survive the end of the turn',
-        'Commit and push work worth keeping before the turn ends',
-        'Crew says so at the start of the next message',
-        'its outcome is unknown, so check what it did before you run it again',
-        'Nix builds run in CI, not here. Open a PR, which CI evaluates; a merge to `main` builds and pushes to Cachix',
-        '`mise run format:check && mise run lint`, not `mise run check`',
-        'The `kthx_*` tools, when listed, act on kthx built apps',
-      ]) {
-        expect(prompt).toContain(fact);
-      }
-    }
-  });
-
-  test('a missing root keeps the preamble and overrides and logs missing files', async () => {
-    const root = join(tmpdir(), `mate-profile-missing-${Date.now()}`);
-    const { all, log } = await load(root);
-    for (const prompts of Object.values(all)) {
-      for (const [, prompt] of each(prompts)) {
-        expect(prompt).not.toContain('## Persona');
-        expect(prompt).not.toContain('# Owner');
-        expect(prompt).toContain(OVERRIDES_HEADING);
-        expect(prompt).not.toContain('# Repository instructions');
-        expect(prompt).not.toContain('<available_skills>');
-      }
-    }
-    const missing = log.of('profile file missing').map((e) => e.fields?.path);
-    expect(missing.sort()).toEqual(
-      PROFILE_INPUTS.map((file) => `${root}/${file}`).sort(),
-    );
-  });
-
-  test('a missing persona drops its section and logs it', async () => {
-    const root = rootWithout(PERSONA_FILE);
-    const { all, log } = await load(root);
-    for (const prompts of Object.values(all)) {
-      for (const [, prompt] of each(prompts)) {
-        expect(prompt).not.toContain('## Persona');
-        expect(prompt).toContain(OWNER_HEADING);
-        expect(prompt).toContain(`${REPO_HEADING}\n\nRules.`);
-      }
-    }
-    expect(log.of('profile file missing').map((e) => e.fields?.path)).toEqual([
-      `${root}/${PERSONA_FILE}`,
-    ]);
-  });
-
-  test("a missing owner's file drops its section and keeps the overrides", async () => {
-    const root = rootWithout(OWNER_AGENTS_FILE);
-    const { all, log } = await load(root);
-    for (const prompts of Object.values(all)) {
-      for (const [, prompt] of each(prompts)) {
-        expect(prompt).toContain('## Persona\n\nYou are Testbutt.');
-        expect(prompt).not.toContain('# Owner');
-        expect(prompt).toContain(OVERRIDES_HEADING);
-        expect(prompt).toContain(`${REPO_HEADING}\n\nRules.`);
-      }
-    }
-    expect(log.of('profile file missing').map((e) => e.fields?.path)).toEqual([
-      `${root}/${OWNER_AGENTS_FILE}`,
-    ]);
-  });
-
-  test('the memory comes last under its own heading, and a missing one drops the heading', async () => {
-    const { all } = await load(rootWithout('nothing'));
-    for (const prompts of Object.values(all)) {
-      for (const [, prompt] of each(prompts)) {
-        expect(prompt).toContain(`${REPO_HEADING}\n\nRules.`);
-        expect(prompt).toEndWith(
-          `${MEMORY_HEADING}\n\n## Memory\n\n- 2026-10-13: The lab has two clusters.`,
-        );
-      }
-    }
-    const root = rootWithout(MEMORY_FILE);
-    const { all: without, log } = await load(root);
-    for (const prompts of Object.values(without)) {
-      for (const [, prompt] of each(prompts)) {
-        expect(prompt).not.toContain(MEMORY_HEADING);
-        expect(prompt).toContain(`${REPO_HEADING}\n\nRules.`);
-      }
-    }
-    expect(log.of('profile file missing').map((e) => e.fields?.path)).toEqual([
-      `${root}/${MEMORY_FILE}`,
-    ]);
-  });
-
-  test("an owner's file without a section the investigator reads is logged", async () => {
-    const root = rootWithout(OWNER_AGENTS_FILE);
-    mkdirSync(dirname(join(root, OWNER_AGENTS_FILE)), { recursive: true });
-    writeFileSync(
-      join(root, OWNER_AGENTS_FILE),
-      '# Owner\n\n## Protect\n\n- Guard.\n\n## Delegate\n\n- Hand off.',
-    );
-    const { all, log } = await load(root);
-    expect(all.investigator?.slack).toContain(
-      `${OWNER_HEADING}\n\n## Owner\n\n### Protect\n\n- Guard.\n\n${OVERRIDES_HEADING}`,
-    );
-    expect(log.of('owner instructions section missing')).toEqual(
-      ['investigator', 'default', 'builder', 'responder'].map((profile) => ({
-        level: 'warn',
-        msg: 'owner instructions section missing',
-        fields: { profile, section: 'Communicate' },
-      })),
-    );
   });
 
   test('a skills directory with no skills is logged, and the other still indexes', async () => {
@@ -428,194 +247,6 @@ describe('loadSystemPrompts', () => {
     expect(prompts.discord).toContain('Deploy from .agents/skills.');
     expect(log.of('duplicate skill name')).toHaveLength(1);
     expect(log.of('profile file missing')).toEqual([]);
-  });
-});
-
-describe('each profile', () => {
-  test('has a prompt for every surface', async () => {
-    const { all } = await load(REPO);
-    expect(Object.keys(all).sort()).toEqual([
-      'builder',
-      'default',
-      'dreamer',
-      'investigator',
-      'operator',
-      'responder',
-    ]);
-    for (const prompts of Object.values(all)) {
-      expect(Object.keys(prompts).sort()).toEqual(['discord', 'slack', 'web']);
-      const label = 'Name the purpose, not the command.';
-      expect(prompts.web).toContain(label);
-      expect(prompts.slack).not.toContain(label);
-      expect(prompts.discord).not.toContain(label);
-    }
-    expect(all.operator?.web).toContain(
-      'You are answering in a web chat thread.',
-    );
-  });
-
-  test('starts with its own preamble and shares AGENTS.md, skills and the inherited persona', async () => {
-    const persona = await repoText(PERSONA_FILE);
-    const source = await loadPromptSource({
-      root: REPO,
-      ...OPTIONS,
-      log: new RecordingLog(),
-    });
-    const shared = (id: string, preamble: string) => {
-      const sections = source.sectionsFor(PROFILES.get(id)!)('slack');
-      expect(sections[0]?.text).toBe(preamble);
-      expect(
-        sections.find((section) => section.title === 'Persona')?.text,
-      ).toBe(`## Persona\n\n${persona}`);
-      expect(
-        sections.some((section) => section.title === 'Site guidance'),
-      ).toBe(id === 'operator');
-      return sections.filter((section) =>
-        [
-          'Repository instructions',
-          'Skills index',
-          'Agent profile',
-          'Persona',
-          'Memory',
-        ].includes(section.title),
-      );
-    };
-    const operator = shared('operator', operatorPreamble('Slack', OPTIONS));
-    const investigator = shared(
-      'investigator',
-      investigatorPreamble('Slack', OPTIONS),
-    );
-    expect(operator).toHaveLength(5);
-    expect(investigator).toEqual(operator);
-    expect(investigator[0]?.text).toStartWith(REPO_HEADING);
-    expect(investigator[1]?.text).toContain('<available_skills>');
-  });
-
-  test('reads the latest shared memory without rebuilding the profile', async () => {
-    let memory = 'A seed fact.';
-    const prompts = await loadSystemPrompts(
-      { ...OPTIONS, root: REPO, log: new RecordingLog(), memory: () => memory },
-      PROFILES.values(),
-    );
-    const prefix = prompts.operator!.web.split(MEMORY_HEADING)[0];
-    expect(prefix).toContain('<available_skills>');
-    expect(prefix).toContain('# Agent profile');
-    expect(prompts.operator?.web).toContain('A seed fact.');
-    memory = 'A reviewed replacement.';
-    expect(prompts.operator?.web).toBe(
-      `${prefix}${MEMORY_HEADING}\n\nA reviewed replacement.`,
-    );
-    expect(prompts.dreamer?.web).not.toContain('A seed fact.');
-    memory = '';
-    expect(prompts.operator?.web).not.toContain(MEMORY_HEADING);
-  });
-
-  test('puts rules before manuals, preferences, profile and volatile memory', async () => {
-    const persona = await repoText(PERSONA_FILE);
-    const { all } = await load(REPO);
-    for (const [id, preamble] of [
-      ['operator', operatorPreamble],
-      ['investigator', investigatorPreamble],
-      ['dreamer', dreamerPreamble],
-    ] as const) {
-      const prompt = all[id]?.discord ?? '';
-      const at = [
-        preamble('Discord', OPTIONS),
-        OWNER_HEADING,
-        OVERRIDES_HEADING,
-        REPO_HEADING,
-        '<available_skills>',
-        '# Owner communication defaults',
-        '## Communicate',
-        '# Agent profile',
-        persona,
-        MEMORY_HEADING,
-      ].map((part) => prompt.indexOf(part));
-      expect(at[0]).toBe(0);
-      for (let i = 1; i < at.length; i++) {
-        expect(at[i]).toBeGreaterThan(at[i - 1] as number);
-      }
-    }
-  });
-
-  test("operator reads all of the owner's instructions", async () => {
-    const owner = await repoText(OWNER_AGENTS_FILE);
-    const { prompts } = await load(REPO);
-    for (const [, prompt] of each(prompts)) {
-      const [policy, style] = owner.split('## Communicate');
-      expect(prompt).toContain(
-        `${OWNER_HEADING}\n\n${policy!.trim().replace(/^#/gm, '##')}\n\n`,
-      );
-      expect(prompt).toContain(
-        `# Owner communication defaults\n\n## Communicate${style}\n\n`,
-      );
-    }
-  });
-
-  test('claims only the access this deployment configures', async () => {
-    const overrides = (prompt: string) =>
-      prompt.slice(
-        prompt.indexOf(OVERRIDES_HEADING),
-        prompt.indexOf(REPO_HEADING),
-      );
-    const full = await load(REPO);
-    for (const id of ['operator']) {
-      const text = overrides(full.all[id]?.slack ?? '');
-      for (const claim of [
-        'merge pull requests',
-        "An assignment's own merge rule replaces the limit to pull requests you opened.",
-        '`atlantis apply`',
-        'push to keep work',
-        'cluster-admin',
-        '`op` reaches 1Password',
-      ]) {
-        expect(text).toContain(claim);
-      }
-    }
-    const bare = await load(REPO, new RecordingLog(), {
-      github: false,
-      vault: false,
-      kube: { admin: false, reader: true },
-    });
-    for (const id of ['operator']) {
-      for (const [, prompt] of each(bare.all[id] as SystemPrompts)) {
-        const text = overrides(prompt);
-        expect(text).toContain('never run `tofu apply`');
-        for (const claim of [
-          'merge pull requests',
-          'merge rule',
-          'atlantis apply',
-          'push',
-          'cluster-admin',
-          '`op`',
-        ]) {
-          expect(text).not.toContain(claim);
-        }
-      }
-    }
-  });
-
-  test("investigator reads only the owner's Protect and Communicate", async () => {
-    const { all } = await load(REPO);
-    for (const [, prompt] of each(all.investigator as SystemPrompts)) {
-      const own = prompt.slice(0, prompt.indexOf(REPO_HEADING));
-      expect(own).toContain('## Protect');
-      expect(own).not.toContain('## Communicate');
-      expect(prompt).toContain(
-        '# Owner communication defaults\n\n## Communicate',
-      );
-      for (const absent of [
-        '## Operate',
-        '## Git and PRs',
-        '## Validate',
-        '## Delegate',
-        'atlantis apply',
-        'cluster-admin',
-      ]) {
-        expect(own).not.toContain(absent);
-      }
-      expect(own.toLowerCase()).not.toContain('merge');
-    }
   });
 });
 
@@ -800,69 +431,128 @@ test('custom prompts list only their configured skill paths, without homelab mem
     { root: rootWithout('nothing'), ...OPTIONS, log: new RecordingLog() },
     agents.profiles.values(),
   );
-  expect(prompts.operator?.web).toContain('Review before integration.');
+  const operator = await loadPromptSource({
+    root: REPO,
+    ...OPTIONS,
+    log: new RecordingLog(),
+  });
+  expect(
+    operator
+      .forProfile(agents.profiles.get('operator')!)
+      .compile?.('web', { toolNames: ['subagent_run'] }),
+  ).toContain('Review before integration.');
   expect(prompts.notes?.web).not.toContain('Review before integration.');
   expect(prompts.notes?.web).toContain('Review release notes.');
   expect(prompts.notes?.web).toContain(
     '/workspace/.mate-skills/deploy/SKILL.md',
   );
-  expect(prompts.notes?.web).not.toContain(REPO_HEADING);
+  expect(prompts.notes?.web).not.toContain(
+    '## Repository instructions (AGENTS.md)',
+  );
   expect(prompts.notes?.web).not.toContain(MEMORY_HEADING);
 });
 
-test('draft profile keeps both fields together without changing fenced Markdown or requiring a migration', async () => {
+test('compiles exactly five ordered tiers, with only granted tools and scoped policy', async () => {
+  let guardrails = '# Tenant policy\n\nCheck scope.';
   const source = await loadPromptSource({
     root: rootWithout('nothing'),
     ...OPTIONS,
+    configured: {
+      github: false,
+      vault: false,
+      kube: { admin: false, reader: false },
+    },
+    guardrails: () => guardrails,
     log: new RecordingLog(),
   });
-  const agent = PROFILES.get('operator')!;
-  const profile = {
-    ...agent,
-    persona: '# FOO',
-    prompt: 'BAR\n\n```sh\n# comment\n```\n\n# Work',
-    delegationFlow: 'Delegate.',
-  };
-  const prompt = source.forProfile(profile).web;
-  expect(prompt).toContain(
-    '## Persona\n\n### FOO\n\n## Additional instructions\n\nBAR\n\n```sh\n# comment\n```\n\n### Work\n\n## Delegation flow\n\nDelegate.',
+  const profile = PROFILES.get('operator')!;
+  const prompt = source.forProfile({
+    ...profile,
+    persona: '# Persona body',
+    prompt: '```sh\n# comment\n```',
+    delegationFlow: 'Review before integration.',
+  });
+  const text = prompt.compile!('web', {
+    toolNames: ['site_create', 'read', 'site_create'],
+    personalInstructions: 'Use tables.',
+    communication: { webNarration: false, webHandoff: false },
+    requester: 'Jo',
+  });
+  expect(text.match(/^# \d\. .+$/gm)).toEqual(
+    PROMPT_TIERS.map((tier) => `# ${tier}`),
   );
-  expect(prompt).toContain('never override Protect');
-  expect(prompt).toContain('Name the purpose');
-  expect(prompt).toContain('Your move');
-  expect(source.forProfile(profile).slack).not.toContain('Your move');
-  expect(prompt).toContain('dark violet');
-  const plain = source.forProfile({
-    ...profile,
-    webNarration: false,
-    sitePalette: false,
-  }).web;
-  expect(plain).not.toContain('Name the purpose');
-  expect(plain).toContain('Your move');
-  expect(plain).not.toContain('dark violet');
-  expect(plain).toContain('site_write_files');
-  expect(plain).toContain('### Protect');
-  const repo = source.forProfile({
-    ...profile,
+  expect(text).toContain('### Tenant policy');
+  expect(text).toContain('Never expose plaintext secrets');
+  expect(text).toContain('`read`, `site_create`');
+  expect(text).toContain('Quick-site artifacts');
+  expect(text).not.toContain('site_write_files');
+  expect(text).not.toContain('subagent_run');
+  expect(text).not.toContain('Review before integration.');
+  expect(text).not.toContain('1Password Connect');
+  expect(text).not.toContain('You may merge');
+  expect(text).not.toContain('Kubernetes credential');
+  expect(text).toContain('### Persona body');
+  expect(text).toContain('```sh\n# comment\n```');
+  expect(text).toContain('dark violet');
+  expect(text).not.toContain('Your move');
+  expect(text).not.toContain('Name the purpose');
+  expect(text.indexOf('Use tables.')).toBeLessThan(
+    text.indexOf(MEMORY_HEADING),
+  );
+  expect(text).toEndWith(
+    'name Jo as the requester in any pull request body you write for them.',
+  );
+  guardrails = '';
+  expect(prompt.web).not.toContain('Tenant policy');
+  expect(prompt.web).toContain('Never expose plaintext secrets');
+});
+
+test('custom workspace scopes trusted content, skips empty skills and suppresses root session details for children', async () => {
+  const seen: string[] = [];
+  const source = await loadPromptSource({
+    root: rootWithout('nothing'),
+    ...OPTIONS,
+    trustedRepositoryInstructions: (repo) => {
+      seen.push(repo);
+      return 'Custom title\n============\nScoped rules.';
+    },
+    log: new RecordingLog(),
+  });
+  const profile = {
+    ...PROFILES.get('operator')!,
     workspace: {
       key: 'example',
       setup: '',
       skills: [],
-      repositories: [{ name: 'example/one', access: 'read-write' }],
+      repositories: [{ name: 'example/only', access: 'read-only' as const }],
     },
-  }).web;
-  expect(repo).toContain(
-    'Before modifying a repository, read its root AGENTS.md if present.',
-  );
-  expect(repo).toContain('example/one: read-write');
-  expect(repo).not.toContain(REPO_HEADING);
-  expect(repo).not.toContain(MEMORY_HEADING);
+  };
+  const prompt = source.forProfile(profile).compile!('web', {
+    toolNames: ['read', 'report_handoff'],
+    subagent: {
+      instructions: 'Review this work only.',
+      workspace: '/isolated',
+    },
+    requester: 'Jo',
+  });
+  expect(seen).toEqual(['example/only']);
+  expect(prompt).toContain('Repository workspace: /isolated.');
+  expect(prompt).toContain('example/only: read-only');
+  expect(prompt).toContain('read its root AGENTS.md if present');
+  expect(prompt).toContain('### Custom title\nScoped rules.');
+  expect(prompt).toContain('## Subagent assignment\n\nReview this work only.');
+  expect(prompt).not.toContain('## Repository instructions (AGENTS.md)');
+  expect(prompt).not.toContain('# 4. Skills');
+  expect(prompt).not.toContain(MEMORY_HEADING);
+  expect(prompt).not.toContain('## Requester');
 });
 
-test('preview shares the runtime requester and shows search guidance only for routed primary requests', async () => {
+test('preview matches runtime with primary search inserted in the harness; fallback omits it', async () => {
+  let memory = 'A seed fact.';
   const source = await loadPromptSource({
     root: rootWithout('nothing'),
     ...OPTIONS,
+    memory: () => memory,
     log: new RecordingLog(),
   });
   const setup = createModelSetup({
@@ -873,50 +563,35 @@ test('preview shares the runtime requester and shows search guidance only for ro
     log: new RecordingLog(),
   });
   const profile = PROFILES.get('operator')!;
-  const turn = { requester: 'Jo' };
-  const sections = previewSections(source, profile, 'web', turn, setup);
-  expect(sections[0]?.title).toBe('Provider web search');
-  expect(sections[0]?.text).toContain('never send secrets');
-  expect(sections.at(-2)?.title).toBe('Memory');
-  expect(sections.at(-1)?.title).toBe('Requester identity');
+  const turn = { requester: 'Jo', toolNames: ['read'] };
   const agent = brainProfiles(
     setup,
     { operator: source.forProfile(profile) },
     60000,
     new Map([[profile.id, profile]]),
   ).get(profile.id)!;
-  const runtime = promptForTurn(agent, 'web', turn);
+  const sections = previewSections(source, profile, 'web', turn, setup);
+  const harness = sections[1]!.text;
+  expect(harness).toStartWith(
+    '# 2. Environment & Harness\n\n## Provider web search',
+  );
+  expect(harness).toContain('never send secrets');
+  const base = promptForTurn(agent, 'web', turn);
+  expect(renderPrompt(sections)).toBe(
+    withPromptHarness(base, harness.split('\n\n').slice(1, 3).join('\n\n')),
+  );
+  expect(base).toContain('A seed fact.');
+  memory = 'A reviewed replacement.';
+  expect(promptForTurn(agent, 'web', turn)).toContain(memory);
   expect(
-    sections
-      .slice(1)
-      .map((s) => s.text)
-      .join('\n\n'),
-  ).toBe(runtime);
-  expect(runtime).toContain('name Jo as the requester');
-  for (const mode of ['automation', 'job'] as const) {
-    expect(
-      promptForTurn({ ...agent, profile: { ...profile, mode } }, 'web', turn),
-    ).not.toContain('# Requester');
-    expect(
-      source
-        .sectionsFor({ ...profile, mode })('web', turn)
-        .some((s) => s.title === 'Requester identity'),
-    ).toBe(false);
-  }
-  expect(
-    previewSections(
-      source,
-      profile,
+    promptForTurn(
+      { ...agent, profile: { ...profile, mode: 'job' } },
       'web',
-      {},
-      setup,
-      'opencode-go/qwen3.8-max',
-    ).some((s) => s.title === 'Provider web search'),
-  ).toBe(false);
+      turn,
+    ),
+  ).not.toContain('## Requester');
   setup.router!.pause(Date.now() + 60000);
   expect(
-    previewSections(source, profile, 'web', { requester: null }, setup)
-      .map((s) => s.text)
-      .join('\n\n'),
-  ).toBe(agent.prompts.web);
+    renderPrompt(previewSections(source, profile, 'web', turn, setup)),
+  ).toBe(promptForTurn(agent, 'web', turn));
 });
