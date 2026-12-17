@@ -88,11 +88,20 @@ export function AutomationsScreen({
             : 'Schedule work for your agents and follow each run in chat.'
         }
         actions={
-          admin && catalogue && !editor ? (
-            <Button onClick={() => onNavigate('/mate/automations/new')}>
-              <Plus aria-hidden="true" />
-              New Automation
-            </Button>
+          admin && !editor && (catalogue || me?.person.superAdmin) ? (
+            <div className="flex flex-wrap gap-2">
+              {me?.person.superAdmin && (
+                <Button onClick={() => onNavigate('/mate/workflows')}>
+                  Workflows
+                </Button>
+              )}
+              {catalogue && (
+                <Button onClick={() => onNavigate('/mate/automations/new')}>
+                  <Plus aria-hidden="true" />
+                  New Automation
+                </Button>
+              )}
+            </div>
           ) : undefined
         }
       />

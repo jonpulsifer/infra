@@ -1199,6 +1199,7 @@ export function AppShell({
     (path === '/mate' || path.startsWith('/mate/')) &&
     path !== '/mate/sessions' &&
     path !== '/mate/analytics' &&
+    path !== '/mate/workflows' &&
     !under(path, '/mate/automations');
   const isTerminal = path === '/terminal';
   const fixedViewport = isChat || isTerminal;
