@@ -46,13 +46,19 @@ test('one daily slot survives restarts; deletion and expiry stop the trial', asy
       throw new GithubAppError(404, 'missing');
     },
   };
+  const events: string[] = [];
   const open = (allowed = true) =>
     new PostgresAutomationConsole(
       sql,
       () => true,
       { repository, github },
       (id) => allowed && id === owner,
-      silentLog,
+      {
+        ...silentLog,
+        info: (msg, fields) => {
+          events.push(JSON.stringify({ msg, fields }));
+        },
+      },
       undefined,
       trial,
     );
@@ -70,10 +76,15 @@ test('one daily slot survives restarts; deletion and expiry stop the trial', asy
     expect(await service.schedules.list(owner)).toHaveLength(1);
     service.start();
     const until = Date.now() + 6000;
-    while (Date.now() < until && !(await service.catalogue(owner)).runs.length)
+    while (
+      Date.now() < until &&
+      !(await service.catalogue(owner)).runs.some((r) => r.status === 'human')
+    )
       await Bun.sleep(30);
     const runs = (await service.catalogue(owner)).runs;
     expect(runs).toHaveLength(1);
+    expect(events.join()).toContain('Dependency shadow observation');
+    expect(events.join()).not.toContain('private-example');
     expect(runs[0]).toMatchObject({
       package: 'private-example',
       target: '1.0.1',

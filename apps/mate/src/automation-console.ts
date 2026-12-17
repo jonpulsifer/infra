@@ -219,17 +219,46 @@ export class PostgresAutomationConsole implements AutomationConsole {
         this.log.warn('A dependency security review will retry.');
       });
     }
-    const due = await this.sql<Pick<WorkflowRun, 'id' | 'owner'>[]>`
-      SELECT r.id, r.owner FROM mate_workflow_runs r
+    const due = await this.sql<
+      (Pick<WorkflowRun, 'id' | 'owner' | 'node'> & { scheduled: boolean })[]
+    >`
+      SELECT r.id, r.owner,r.node,starts_with(r.request_key,'schedule:') AS scheduled FROM mate_workflow_runs r
       JOIN mate_workflow_versions v USING (name, version)
       WHERE r.name = ${name} AND (v.digest = ${this.#shadow.digest} OR v.digest = ${this.#approval.digest})
         AND r.status IN ('ready', 'timer', 'running') AND r.due_at <= clock_timestamp()
       ORDER BY r.due_at, r.id LIMIT 20`;
-    for (const { id, owner } of due) {
+    for (const { id, owner, node, scheduled } of due) {
       if (this.#stopped) break;
-      await this.#engine.tick(owner, id).catch(() => {
+      const run = await this.#engine.tick(owner, id).catch(() => {
         this.log.warn('A shadow workflow transition failed.');
       });
+      if (
+        scheduled &&
+        node === 'triage' &&
+        run &&
+        run.node !== node &&
+        this.trial?.owner === owner
+      ) {
+        const parsed = z
+          .object({ candidate: dependencyCandidate })
+          .safeParse(run.handoff);
+        if (!parsed.success) continue;
+        const c = parsed.data.candidate;
+        const index = this.trial.candidates.findIndex(
+          (target) => target.package === c.package && target.to === c.to,
+        );
+        if (index >= 0 && c.repository === this.trial.repository)
+          this.log.info('Dependency shadow observation', {
+            candidateIndex: index,
+            stage: run.node,
+            report: id,
+            registry: c.registry,
+            license: c.license,
+            hooks: c.hooks,
+            advisory: c.advisory,
+            necessity: c.alternative,
+          });
+      }
     }
   }
 
@@ -679,21 +708,26 @@ export class PostgresAutomationConsole implements AutomationConsole {
         'The shadow report could not be queued.',
       );
     try {
-      const run = await this.#engine.start({
-        owner,
-        requestKey,
-        name,
-        version,
-        input: observed.candidate,
-        observation: observed.observation,
+      return await this.sql.begin(async (tx) => {
+        const run = await this.#engine.start(
+          {
+            owner,
+            requestKey,
+            name,
+            version,
+            input: observed.candidate,
+            observation: observed.observation,
+          },
+          tx,
+        );
+        await new PostgresJanitorLedger(tx).pinSource(
+          owner,
+          run.id,
+          workflowDigest(observed.candidate),
+          observed.commit,
+        );
+        return { id: run.id, name, version, status: run.status };
       });
-      await this.#janitor.pinSource(
-        owner,
-        run.id,
-        workflowDigest(observed.candidate),
-        observed.commit,
-      );
-      return { id: run.id, name, version, status: run.status };
     } catch (error) {
       if (
         error instanceof Error &&
