@@ -118,12 +118,31 @@ export type Connector = {
   signInHost?: string;
   enabled?: string[];
 };
+export type RepoSourceInput = {
+  repo: string;
+  base: string;
+  revision: string;
+  agents: boolean;
+  skills: string[];
+};
+export type RepoSourceSnapshot = {
+  version: string | null;
+  pins: (RepoSourceInput & { repositoryId: number })[];
+};
+const repoSourcePath = '/api/mate/admin/connectors/github/repository-sources';
 export const api = {
+  repoSources: () => call<RepoSourceSnapshot>(repoSourcePath),
+  saveRepoSources: (version: string | null, pins: RepoSourceInput[]) =>
+    call<RepoSourceSnapshot>(repoSourcePath, {
+      method: 'PUT',
+      body: { version, pins },
+    }),
   connectors: () =>
     call<{
       servers: Connector[];
       canGrantPrivateMcp?: boolean;
       canManageMcp?: boolean;
+      canManageRepoSources?: boolean;
       canAddMcp?: boolean;
       endpoints?: { title: string; access: string; url: string }[];
     }>('/api/mate/admin/connectors'),

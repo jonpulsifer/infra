@@ -46,9 +46,14 @@ import {
   loadPromptSource,
   previewSections,
 } from './profile.ts';
-import { lists, validateProfiles } from './profiles.ts';
-import { DEFAULT_GUARDRAILS } from './prompt-defaults.ts';
+import { lists, type Profile, validateProfiles } from './profiles.ts';
 import { PostgresRecallSource } from './recall.ts';
+import {
+  PostgresRepoSourceStore,
+  RepoSources,
+  repositoryContextForProfile,
+} from './repo-source.ts';
+import { githubRepoSourceReader } from './repo-source-github.ts';
 import { fileImage } from './sandbox-image.ts';
 import {
   PooledExecutor,
@@ -248,6 +253,13 @@ export class Crew {
     const githubApp = config.githubApp
       ? await this.openGithubApp(config.githubApp)
       : null;
+    const repoSources =
+      githubApp && db.sql
+        ? new RepoSources(
+            new PostgresRepoSourceStore(db.sql),
+            githubRepoSourceReader(githubApp),
+          )
+        : undefined;
     const kube = new Kube(this.edges.kube);
     const credentials =
       this.chatgptPrimary() && db.sql
@@ -325,7 +337,16 @@ export class Crew {
     const realtimeVoiceModel = () => settings.get().realtimeVoiceModel;
     const promptSource = await loadPromptSource({
       root: profileRoot,
-      guardrails: () => settings.get().agentGuardrails ?? DEFAULT_GUARDRAILS,
+      guardrails: () => settings.get().agentGuardrails,
+      ...(repoSources
+        ? {
+            trustedRepositoryContext: (
+              profile: Profile,
+              capabilities: readonly string[],
+            ) =>
+              repositoryContextForProfile(repoSources, profile, capabilities),
+          }
+        : {}),
       memory: () => settings.get().dreamMemory,
       githubLogin: () => githubApp?.botLogin ?? null,
       workspace: WORKSPACE,
@@ -939,6 +960,7 @@ export class Crew {
         rows: threadStore,
         ...(instructions ? { instructions } : {}),
         ...(admin ? { admin } : {}),
+        ...(repoSources ? { repoSources } : {}),
         ...(automations ? { automations } : {}),
         sandboxInventory: () => executor.inventory(),
         analytics: analytics

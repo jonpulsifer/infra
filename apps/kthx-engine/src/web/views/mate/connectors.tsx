@@ -13,6 +13,7 @@ import { CopyButton } from '../../ui/copy.tsx';
 import { Input } from '../../ui/input.tsx';
 import { ConnectionToggle, CustomMcpForm } from './connection-controls.tsx';
 import { api, type Connector } from './lib/api.ts';
+import { RepositorySources } from './repository-sources.tsx';
 
 const identities = {
   elevenlabs: {
@@ -101,6 +102,7 @@ export function Connectors({ result }: { result?: string | undefined }) {
           <RefreshCw className={busy ? 'motion-safe:animate-spin' : ''} />
         </Button>
       </div>
+      {data?.canManageRepoSources && <RepositorySources />}
       {data?.canAddMcp && <CustomMcpForm reload={load} />}
       {error && (
         <p role="alert" className="p-3 text-sm text-destructive">
