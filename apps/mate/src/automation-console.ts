@@ -144,7 +144,6 @@ export class PostgresAutomationConsole implements AutomationConsole {
 
   async #work() {
     await this.#initialize();
-    // Only the shipped, digest-pinned shadow definition is ever dispatched.
     const due = await this.sql<Pick<WorkflowRun, 'id' | 'owner'>[]>`
       SELECT r.id, r.owner FROM mate_workflow_runs r
       JOIN mate_workflow_versions v USING (name, version)

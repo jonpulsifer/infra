@@ -9,7 +9,6 @@ export const evidenceHash = (data: Buffer | string) =>
   createHash('sha256').update(data).digest('hex');
 export const integrityHash = z.string().regex(/^sha512-[A-Za-z0-9+/]{86}==$/);
 
-// Explicit public names, not scope/prefix rules, environment config, or repo input.
 const publicPackages = new Set(['uqr', 'isbot', 'zod', '@biomejs/biome']);
 const allowedLicenses = new Set([
   'MIT',
@@ -92,7 +91,6 @@ async function registryEvidence(
   prior: LockedRelease,
   to: string,
 ) {
-  // Only the public name is sent; the versions of interest are selected locally.
   const doc = z
     .object({
       name: z.literal(pkg),
@@ -131,8 +129,6 @@ async function registryEvidence(
     JSON.stringify(scripts(old)) !== JSON.stringify(scripts(next)) ||
     (next.gypfile === true && old.gypfile !== true) ||
     (next.hasInstallScript === true && old.hasInstallScript !== true);
-  // Registry metadata can expose changed scripts, but cannot prove that a native
-  // hook is absent (npm can infer node-gyp from binding.gyp) without explicit facts.
   const lifecycle = hasChanged
     ? 'new-or-changed'
     : old.gypfile === false &&
@@ -210,7 +206,6 @@ async function advisoryEvidence(
   from: string,
   to: string,
 ) {
-  // OSV's query is read-only; omit both versions to avoid disclosing deployed versions.
   const raw = await readPublic(
     fetcher,
     'https://api.osv.dev/v1/query',
@@ -234,7 +229,7 @@ async function advisoryEvidence(
         )
         .optional(),
     })
-    .parse(raw); // Pagination and unrecognized response fields are not complete evidence.
+    .parse(raw);
   let match = false;
   for (const advisory of result.vulns ?? []) {
     if (advisory.withdrawn) continue;

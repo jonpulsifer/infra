@@ -19,8 +19,6 @@ const summaryResult = z.strictObject({
   output: text,
 });
 
-// Compile only static workflow-specific text. Never load profile prompts,
-// editable policies, repository context, skills, or personal instructions.
 const summaryPrompt = renderPrompt(
   compilePrompt({
     '1. Guardrails': [
@@ -48,10 +46,6 @@ export interface WorkflowAgentPolicy {
   ) => ReturnType<WorkflowAdapter>;
 }
 
-// This is deliberately not a Crew agent, session, or tool runner. Only the
-// current run's typed handoff (its durable workflow memory) enters the model.
-// MATE_WORKFLOW_AGENT_DIGESTS is a server-only comma-separated list of
-// exact published digests, empty by default. Restart to revoke approvals.
 export function scopedWorkflowAgent(
   models: Pick<Models, 'completeSimple'>,
   model: Model<Api>,
@@ -119,8 +113,6 @@ export function canDispatchWorkflow(
   });
 }
 
-// Unknown persisted task refs resolve to a rejecting adapter so the ledger
-// records an attempt failure rather than leaving the cursor permanently due.
 class DispatchTasks extends Map<string, WorkflowAdapter> {
   override get(ref: string): WorkflowAdapter {
     return (

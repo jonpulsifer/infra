@@ -77,7 +77,13 @@ test('resumes a shadow report after restart, records human-only evidence, and is
   expect(
     await console.dependencyReport('owner', repository, 'sample', '1.0.1', key),
   ).toEqual(run);
-  expect(reads).toHaveLength(4);
+  expect(reads).toEqual([
+    '',
+    '/commits/main',
+    ...['package.json', 'bun.lock', 'package-lock.json'].map(
+      (path) => `/contents/${path}?ref=${sha}`,
+    ),
+  ]);
   await console.stop();
 
   const resumed = setup();

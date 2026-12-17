@@ -71,6 +71,10 @@ A saved automation's thread row names the automation and the profile. The row ru
 
 The Postgres workflow ledger keeps versioned definitions and run state separate from scheduled agent chats. Definitions describe registered handlers, typed inputs and outputs, and explicit routes, including timer and human waits. Publishing a definition does not execute it or register arbitrary code. Adapters run outside ledger transactions and must honor the invocation idempotency key. The ledger stores stable failure codes, not raw provider errors.
 
+A superadmin starts a run explicitly. `copy-handoff@1` copies typed text. `summarize-handoff@1` requires an exact definition digest in `MATE_WORKFLOW_AGENT_DIGESTS` (comma-separated, empty by default). Restart Crew to revoke approval. The model sees only a static prompt and the current typed handoff, with no tools, repository, personal memory or action grants. Unknown handlers fail closed. The API keeps provider and database errors private.
+
+Dependency reports pin the manifest, lockfile and optional `.github/dependency-preflight.json` decisions to one commit. Only explicit public package names go to registry and advisory services; version matching stays local. Incomplete advisory or hook evidence needs human review. Janitor reports on trusted PR bindings and head checks, not author names or PR text. Acknowledgment does not supply provenance or a keep veto.
+
 The dependency-maintenance shadow workflow evaluates supplied candidate evidence. It routes missing or higher-risk evidence to human review and holds eligible candidates for 72 hours before a necessity check. The report records a disposition and audit digest. A `would-propose` disposition is a recommendation. The shadow adapters do not install packages, change repositories, open or merge pull requests, or delete anything during cleanup.
 
 ## Recall

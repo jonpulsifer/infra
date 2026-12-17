@@ -205,7 +205,6 @@ export async function workflowConsoleRoute(
   } catch (error) {
     if (error instanceof AutomationConsoleError)
       return json({ error: error.message }, error.status);
-    // Never serialize SQL errors, repository payloads, or provider errors.
     return json({ error: 'Workflow request could not be completed.' }, 503);
   }
 }

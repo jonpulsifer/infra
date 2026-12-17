@@ -106,8 +106,6 @@ function readManifest(bytes: Buffer) {
   return manifestSchema.parse(JSON.parse(bytes.toString('utf8')));
 }
 
-// Recognize literal paths and whole-segment '*' globs used by this repository.
-// Never interpret arbitrary lockfile text as a URL, query, traversal or ref.
 function workspacePath(path: string, patterns: string[]) {
   const parts = path.split('/');
   const safe = (part: string) => /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(part);
@@ -122,7 +120,6 @@ function workspacePath(path: string, patterns: string[]) {
 }
 
 function satisfies(version: string, spec: string) {
-  // Deliberately reject aliases, workspace links, tags, URLs and complex ranges.
   return (
     /^(?:[~^])?(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(spec) &&
     Bun.semver.satisfies(version, spec)
@@ -167,7 +164,6 @@ async function resolveBun(
       const name = dependencyPackage.safeParse(manifest.name);
       if (!name.success || name.data !== workspace.name) return null;
       const link = lock.packages[name.data];
-      // Workspace-local overrides can use a nested key. Require a proven workspace link.
       if (!Array.isArray(link) || link[0] !== `${name.data}@workspace:${path}`)
         return null;
     }
@@ -230,8 +226,6 @@ async function necessity(
   manifest: string,
   lockfile: string,
 ) {
-  // Optional, operator-maintained policy at the same revision. No automated
-  // inference of unused dependencies, stdlib equivalence, or reviewer clearance.
   const bytes = await optionalFile(
     repo,
     '.github/dependency-preflight.json',

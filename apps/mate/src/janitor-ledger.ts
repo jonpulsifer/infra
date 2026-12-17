@@ -29,7 +29,6 @@ export async function migrateJanitorLedger(sql: SQL) {
   });
 }
 
-/** Server-owned store; never exposed to workflow inputs or to worker tools. */
 export class PostgresJanitorLedger {
   constructor(private readonly sql: SQL) {}
 
@@ -53,7 +52,6 @@ export class PostgresJanitorLedger {
         : 'ALREADY_REPORTED';
   }
 
-  /** Only a trusted operator path may call this. Acknowledging a run is not a keep decision. */
   async recordKeep(subject: AlternativeSubject, actor: string, reason: string) {
     if (!actor.trim() || !reason.trim() || reason.length > 2000)
       throw new Error('A keep decision needs an actor and a bounded rationale');
@@ -77,7 +75,6 @@ export class PostgresJanitorLedger {
     return row?.binding ?? null;
   }
 
-  /** Reserved for externally verified provenance, not GitHub author names or PR text. */
   async attest(
     owner: string,
     runId: string,
