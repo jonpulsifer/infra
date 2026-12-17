@@ -321,7 +321,7 @@ Same-trust writers share the thread sandbox through managed git worktrees under 
 - `clusters/offsite/apps/mate/git-mirror.yaml`: the git mirror
 - `clusters/offsite/apps/mate/npm-cache.yaml`: Verdaccio pull-through npm registry cache (`NPM_CONFIG_REGISTRY`)
 - `clusters/offsite/apps/mate/turbo-cache.yaml`: Turborepo remote cache (`mate-turbo-cache:3000` RW and `mate-turbo-cache-ro:3001` RO)
-- `clusters/offsite/apps/mate/test-db.yaml`: ephemeral RAM-backed Postgres 18 test instance (`mate-test-db:5432`)
+- `clusters/offsite/apps/mate/test-db.yaml` and `clusters/folly/apps/mate/test-db.yaml`: test Postgres (`mate-test-db:5432`) uses a disk-backed `emptyDir` for data and WAL. `max_wal_size` sets a soft checkpoint target, not a storage limit. Replacing the pod clears the test data.
 - `apps/mate/src/sandbox-image.ts`: the reader of the sandbox image file
 - `clusters/offsite/apps/mate/sandbox-image.yaml`: the sandbox image
 - `apps/mate/src/automations.ts`: saved schedules and their dispatch ledger

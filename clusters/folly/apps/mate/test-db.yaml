@@ -53,6 +53,8 @@ spec:
             - -c
             - shared_buffers=256MB
             - -c
+            - max_wal_size=256MB
+            - -c
             - wal_level=minimal
             - -c
             - max_wal_senders=0
@@ -101,8 +103,10 @@ spec:
             requests:
               cpu: 100m
               memory: 256Mi
+              ephemeral-storage: 2Gi
             limits:
               memory: 1536Mi
+              ephemeral-storage: 5Gi
         - name: reaper
           image: docker.io/library/postgres:18.7-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
           imagePullPolicy: IfNotPresent
@@ -146,8 +150,7 @@ spec:
       volumes:
         - name: data
           emptyDir:
-            medium: Memory
-            sizeLimit: 1Gi
+            sizeLimit: 4Gi
         - name: run
           emptyDir:
             medium: Memory
