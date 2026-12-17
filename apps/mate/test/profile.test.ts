@@ -59,7 +59,7 @@ async function repoText(file: string): Promise<string> {
   return (await Bun.file(join(REPO, file)).text()).trim();
 }
 
-function writeProfileFiles(root: string, without?: string): void {
+function writeProfileFiles(root: string): void {
   const files: Record<string, string> = {
     [PERSONA_FILE]: 'You are Testbutt.\n',
     [REPOSITORY_PERSONA_FILE]: 'You are the repository test agent.\n',
@@ -67,23 +67,29 @@ function writeProfileFiles(root: string, without?: string): void {
     [MEMORY_FILE]: '# Memory\n\n- 2026-10-13: The lab has two clusters.\n',
   };
   for (const [file, text] of Object.entries(files)) {
-    if (file === without) continue;
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), text);
   }
 }
 
-function rootWithout(without: string): string {
+function writeSkill(root: string, dir: string, name: string, metadata = '') {
+  mkdirSync(join(root, dir, name), { recursive: true });
+  writeFileSync(
+    join(root, dir, name, 'SKILL.md'),
+    `---\nname: ${name}\ndescription: Instructions for ${name}.\n${metadata}---\n\nPrivate body for ${name}.\n`,
+  );
+}
+
+function skillNames(prompt: string): string[] {
+  return [...prompt.matchAll(/<skill name="([^"]+)">/g)].map((m) => m[1]!);
+}
+
+function profileRoot(): string {
   const root = mkdtempSync(join(tmpdir(), 'mate-profile-'));
   dirs.push(root);
-  writeProfileFiles(root, without);
-  for (const dir of SKILL_DIRS) {
-    mkdirSync(join(root, dir, 'deploy'), { recursive: true });
-    writeFileSync(
-      join(root, dir, 'deploy', 'SKILL.md'),
-      '---\nname: deploy\ndescription: Deploy it.\n---\n\nSteps.\n',
-    );
-  }
+  writeProfileFiles(root);
+  writeSkill(root, SKILL_DIRS[0], 'deploy');
+  writeSkill(root, SKILL_DIRS[1], 'review');
   return root;
 }
 
@@ -102,20 +108,6 @@ async function load(
     PROFILES.values(),
   );
   return { prompts: all.operator as SystemPrompts, all, log };
-}
-
-function locations(prompt: string): string[] {
-  return [...prompt.matchAll(/<location>([^<]*)<\/location>/g)].map(
-    (m) => m[1]!,
-  );
-}
-
-function skillFiles(root: string): string[] {
-  return SKILL_DIRS.flatMap((dir) =>
-    [...new Bun.Glob('*/SKILL.md').scanSync(join(root, dir))].map(
-      (file) => `${dir}/${file}`,
-    ),
-  );
 }
 
 function each(prompts: SystemPrompts): [string, string][] {
@@ -175,17 +167,60 @@ describe('the profile mate bakes into its image', () => {
 });
 
 describe('loadSystemPrompts', () => {
-  test('indexes every skill in both directories once, at its sandbox path', async () => {
-    const { prompts, log } = await load(`${REPO}/`);
-    const expected = skillFiles(REPO)
-      .map((file) => `${WORKSPACE}/${file}`)
-      .sort();
-    expect(expected.length).toBeGreaterThan(0);
-    for (const [, prompt] of each(prompts)) {
-      expect(locations(prompt).sort()).toEqual(expected);
+  test('indexes visible skills from both directories only with skill_load', async () => {
+    const root = profileRoot();
+    writeSkill(
+      root,
+      SKILL_DIRS[0],
+      'manual',
+      'disable-model-invocation: true\n',
+    );
+    const { prompts, log } = await load(`${root}/`);
+    for (const channel of ['discord', 'slack', 'web'] as const) {
+      expect(prompts[channel]).not.toContain('<available_skills>');
+      expect(
+        prompts.compile!(channel, { toolNames: ['read', 'skill_list'] }),
+      ).not.toContain('<available_skills>');
+      const prompt = prompts.compile!(channel, { toolNames: ['skill_load'] });
+      expect(skillNames(prompt)).toEqual(['deploy', 'review']);
+      expect(prompt).toContain(
+        '<skill name="deploy">Instructions for deploy.</skill>',
+      );
+      expect(prompt).not.toContain('SKILL.md');
+      expect(prompt).not.toContain('Private body');
     }
-    expect(log.of('duplicate skill name')).toEqual([]);
+    expect(log.of('skill diagnostic')).toEqual([]);
     expect(log.of('profile file missing')).toEqual([]);
+  });
+
+  test('skill requirements use exact registered tools and effective grants', async () => {
+    const root = profileRoot();
+    writeSkill(
+      root,
+      SKILL_DIRS[0],
+      'inspect',
+      'requires: [kthx_getSite, "grant:github"]\n',
+    );
+    const { prompts } = await load(root);
+    const names = (toolNames: string[]) =>
+      skillNames(prompts.compile!('web', { toolNames }));
+    expect(names(['skill_load', 'kthx_*'])).toEqual(['deploy', 'review']);
+    expect(names(['skill_load', 'kthx_getSite'])).toEqual([
+      'deploy',
+      'inspect',
+      'review',
+    ]);
+    const withoutGitHub = await load(root, new RecordingLog(), {
+      ...CONFIGURED,
+      github: false,
+    });
+    expect(
+      skillNames(
+        withoutGitHub.prompts.compile!('web', {
+          toolNames: ['skill_load', 'kthx_getSite'],
+        }),
+      ),
+    ).toEqual(['deploy', 'review']);
   });
 
   test('keeps simple chat brief on every surface', async () => {
@@ -209,44 +244,32 @@ describe('loadSystemPrompts', () => {
   });
 
   test('a skills directory with no skills is logged, and the other still indexes', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'mate-profile-'));
-    dirs.push(root);
-    writeProfileFiles(root);
-    mkdirSync(join(root, 'apps/mate/profile/skills'), { recursive: true });
-    mkdirSync(join(root, '.agents/skills/deploy'), { recursive: true });
-    writeFileSync(
-      join(root, '.agents/skills/deploy/SKILL.md'),
-      '---\nname: deploy\ndescription: Deploy it.\n---\n\nSteps.\n',
-    );
-
+    const root = profileRoot();
+    rmSync(join(root, SKILL_DIRS[0], 'deploy'), { recursive: true });
     const { prompts, log } = await load(root);
-    expect(locations(prompts.slack)).toEqual([
-      `${WORKSPACE}/.agents/skills/deploy/SKILL.md`,
-    ]);
+    expect(
+      skillNames(prompts.compile!('slack', { toolNames: ['skill_load'] })),
+    ).toEqual(['review']);
     expect(log.of('profile file missing').map((e) => e.fields?.path)).toEqual([
-      `${root}/apps/mate/profile/skills`,
+      join(root, SKILL_DIRS[0]),
     ]);
   });
 
-  test('a skill name in both directories keeps the .agents/skills one, with a warning', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'mate-profile-'));
-    dirs.push(root);
-    for (const dir of SKILL_DIRS) {
-      mkdirSync(join(root, dir, 'deploy'), { recursive: true });
-      writeFileSync(
-        join(root, dir, 'deploy', 'SKILL.md'),
-        `---\nname: deploy\ndescription: Deploy from ${dir}.\n---\n\nSteps.\n`,
-      );
-    }
-    writeProfileFiles(root);
-
+  test('denies both copies of a duplicate skill and diagnoses both paths', async () => {
+    const root = profileRoot();
+    writeSkill(root, SKILL_DIRS[1], 'deploy');
     const { prompts, log } = await load(root);
-    expect(locations(prompts.discord)).toEqual([
-      `${WORKSPACE}/.agents/skills/deploy/SKILL.md`,
-    ]);
-    expect(prompts.discord).toContain('Deploy from .agents/skills.');
-    expect(log.of('duplicate skill name')).toHaveLength(1);
-    expect(log.of('profile file missing')).toEqual([]);
+    const prompt = prompts.compile!('discord', { toolNames: ['skill_load'] });
+    expect(skillNames(prompt)).toEqual(['review']);
+    expect(
+      log
+        .of('skill diagnostic')
+        .filter((entry) => entry.fields?.code === 'duplicate_name')
+        .map((entry) => entry.fields?.path)
+        .sort(),
+    ).toEqual(
+      SKILL_DIRS.map((dir) => join(root, dir, 'deploy', 'SKILL.md')).sort(),
+    );
   });
 });
 
@@ -403,7 +426,7 @@ describe('brainProfiles', () => {
   });
 });
 
-test('custom prompts list only their configured skill paths, without homelab memory', async () => {
+test('custom prompts index only their configured skills, without homelab memory', async () => {
   const agents = new AgentRegistry(['deploy'], null);
   agents.loadRoster(
     importAgentRoster(
@@ -428,7 +451,7 @@ test('custom prompts list only their configured skill paths, without homelab mem
     ),
   );
   const prompts = await loadSystemPrompts(
-    { root: rootWithout('nothing'), ...OPTIONS, log: new RecordingLog() },
+    { root: profileRoot(), ...OPTIONS, log: new RecordingLog() },
     agents.profiles.values(),
   );
   const operator = await loadPromptSource({
@@ -441,21 +464,20 @@ test('custom prompts list only their configured skill paths, without homelab mem
       .forProfile(agents.profiles.get('operator')!)
       .compile?.('web', { toolNames: ['subagent_run'] }),
   ).toContain('Review before integration.');
-  expect(prompts.notes?.web).not.toContain('Review before integration.');
-  expect(prompts.notes?.web).toContain('Review release notes.');
-  expect(prompts.notes?.web).toContain(
-    '/workspace/.mate-skills/deploy/SKILL.md',
-  );
-  expect(prompts.notes?.web).not.toContain(
-    '## Repository instructions (AGENTS.md)',
-  );
-  expect(prompts.notes?.web).not.toContain(MEMORY_HEADING);
+  const notes = prompts.notes!.compile!('web', {
+    toolNames: ['read', 'skill_load'],
+  });
+  expect(notes).not.toContain('Review before integration.');
+  expect(notes).toContain('Review release notes.');
+  expect(skillNames(notes)).toEqual(['deploy']);
+  expect(notes).not.toContain('## Repository instructions (AGENTS.md)');
+  expect(notes).not.toContain(MEMORY_HEADING);
 });
 
 test('compiles exactly five ordered tiers, with only granted tools and scoped policy', async () => {
   let guardrails = '# Tenant policy\n\nCheck scope.';
   const source = await loadPromptSource({
-    root: rootWithout('nothing'),
+    root: profileRoot(),
     ...OPTIONS,
     configured: {
       github: false,
@@ -471,9 +493,13 @@ test('compiles exactly five ordered tiers, with only granted tools and scoped po
     persona: '# Persona body',
     prompt: '```sh\n# comment\n```',
     delegationFlow: 'Review before integration.',
+    communication: {
+      decisionMarker: false,
+      instructions: 'Report verification results.',
+    },
   });
   const text = prompt.compile!('web', {
-    toolNames: ['site_create', 'read', 'site_create'],
+    toolNames: ['site_create', 'read', 'site_create', 'skill_load'],
     personalInstructions: 'Use tables.',
     communication: { webNarration: false, webHandoff: false },
     requester: 'Jo',
@@ -483,7 +509,7 @@ test('compiles exactly five ordered tiers, with only granted tools and scoped po
   );
   expect(text).toContain('### Tenant policy');
   expect(text).toContain('Never expose plaintext secrets');
-  expect(text).toContain('`read`, `site_create`');
+  expect(text).toContain('`read`, `site_create`, `skill_load`');
   expect(text).toContain('Quick-site artifacts');
   expect(text).not.toContain('site_write_files');
   expect(text).not.toContain('subagent_run');
@@ -496,6 +522,12 @@ test('compiles exactly five ordered tiers, with only granted tools and scoped po
   expect(text).toContain('dark violet');
   expect(text).not.toContain('Your move');
   expect(text).not.toContain('Name the purpose');
+  expect(text).toContain('Report verification results.');
+  expect(prompt.web).not.toContain('Your move');
+  expect(
+    prompt.compile!('web', { communication: { webHandoff: true } }),
+  ).toContain('Your move');
+  expect(text.split('# 5. Agent & Session')[1]).toContain('## Agent Prompt');
   expect(text.indexOf('Use tables.')).toBeLessThan(
     text.indexOf(MEMORY_HEADING),
   );
@@ -510,11 +542,22 @@ test('compiles exactly five ordered tiers, with only granted tools and scoped po
 test('custom workspace scopes trusted content, skips empty skills and suppresses root session details for children', async () => {
   const seen: string[] = [];
   const source = await loadPromptSource({
-    root: rootWithout('nothing'),
+    root: profileRoot(),
     ...OPTIONS,
-    trustedRepositoryInstructions: (repo) => {
-      seen.push(repo);
-      return 'Custom title\n============\nScoped rules.';
+    trustedRepositoryContext: async (active, capabilities) => {
+      seen.push(
+        ...(active.workspace?.repositories.map(({ name }) => name) ?? []),
+      );
+      expect(capabilities).toContain('read');
+      return {
+        instructions: [
+          {
+            label: 'Pinned base instructions',
+            text: 'Custom title\n============\nScoped rules.',
+          },
+        ],
+        skills: [],
+      };
     },
     log: new RecordingLog(),
   });
@@ -527,8 +570,12 @@ test('custom workspace scopes trusted content, skips empty skills and suppresses
       repositories: [{ name: 'example/only', access: 'read' as const }],
     },
   };
+  const toolNames = ['read', 'report_handoff', 'skill_load'];
+  const repository = await source.repository(profile, toolNames);
   const prompt = source.forProfile(profile).compile!('web', {
-    toolNames: ['read', 'report_handoff'],
+    repository,
+    toolNames,
+    personalInstructions: 'Private parent preference.',
     subagent: {
       instructions: 'Review this work only.',
       workspace: '/isolated',
@@ -538,19 +585,20 @@ test('custom workspace scopes trusted content, skips empty skills and suppresses
   expect(seen).toEqual(['example/only']);
   expect(prompt).toContain('Repository workspace: /isolated.');
   expect(prompt).toContain('example/only: read');
-  expect(prompt).toContain('read its root AGENTS.md if present');
+  expect(prompt).toContain('Only pinned base instructions below are trusted');
   expect(prompt).toContain('### Custom title\nScoped rules.');
   expect(prompt).toContain('## Subagent assignment\n\nReview this work only.');
   expect(prompt).not.toContain('## Repository instructions (AGENTS.md)');
   expect(prompt).not.toContain('# 4. Skills');
   expect(prompt).not.toContain(MEMORY_HEADING);
   expect(prompt).not.toContain('## Requester');
+  expect(prompt).not.toContain('Private parent preference.');
 });
 
 test('preview matches runtime with primary search inserted in the harness; fallback omits it', async () => {
   let memory = 'A seed fact.';
   const source = await loadPromptSource({
-    root: rootWithout('nothing'),
+    root: profileRoot(),
     ...OPTIONS,
     memory: () => memory,
     log: new RecordingLog(),

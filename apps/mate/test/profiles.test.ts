@@ -348,34 +348,45 @@ describe('strayTag', () => {
 });
 
 describe('the preambles', () => {
-  test("operator's preamble holds the surface and sandbox facts only", () => {
-    expect(operatorPreamble('Slack', OPTIONS)).toBe(
-      `You are answering in a Slack thread. Your replies post to the thread as Markdown. What you write between tool calls posts too, unless it is one short line, which only labels the work.
-
-Your tools run in this thread's own worker on the offsite cluster, with the infra repository checked out at /workspace at \`main\`. Crew assigns the worker on your first tool call, which can take a minute, so answer a question that needs no files or commands without tools.
-
-- Credentials (git push, kubectl for the offsite and folly contexts, talosctl, and ssh) exist only while a turn runs.
-- \`rex -S http://crew-rex-<host>.tailscale.svc.cluster.local:7298 <cmd>\` connects to the NixOS fleet hosts (\`spore\`, \`capsule\`, \`forge\`, \`homepi4\`, \`weatherpi4\`) over Tailscale as \`rowbutt\`.
-- \`talosctl --context <offsite|folly>\` reads Talos nodes as \`os:reader\`, which cannot read file contents or change a node. It fails against a NixOS node, and while \`~/.talos/config\` is empty.
-- Background processes do not survive the end of the turn.
-- The worker and its uncommitted work are deleted when the thread goes quiet or another thread needs the slot. Commit and push work worth keeping before the turn ends. When that happens, Crew says so at the start of the next message.
-- A Crew restart can interrupt a running command. Its result then says it was interrupted and its outcome is unknown, so check what it did before you run it again.
-- Nix builds run in CI, not here. Open a PR, which CI evaluates; a merge to \`main\` builds and pushes to Cachix.
-- Check a change with \`mise run format:check && mise run lint\`, not \`mise run check\`, which needs pwsh.
-- The \`kthx_*\` tools, when listed, act on kthx built apps.
-- For Grafana metric and retained-log searches on either cluster, use the authenticated query endpoint in \`docs/runbooks/query-grafana-as-mate.md\`.`,
+  test('operator preamble scopes workspace and credential guidance', () => {
+    const text = operatorPreamble('Slack', {
+      ...OPTIONS,
+      effectiveGrants: operator.grants,
+    });
+    expect(text).toContain('answering in a Slack thread');
+    expect(text).toContain('checked out at /workspace at `main`');
+    expect(text).toContain(
+      'background processes and turn credentials expire at turn end',
     );
+    expect(text).toContain('inspect its effects before retrying');
+    expect(text).toContain('Nix builds run in CI');
+    expect(text).toContain('docs/runbooks/query-grafana-as-mate.md');
+    expect(text).toContain('Talos credentials are read-only');
+    const noWorkspace = operatorPreamble('Slack', {
+      ...OPTIONS,
+      hasWorkspace: false,
+      effectiveGrants: operator.grants,
+    });
+    expect(noWorkspace).toBe('You are answering in a Slack thread.');
+    const noGrants = operatorPreamble('Slack', OPTIONS);
+    expect(noGrants).not.toContain('Talos credentials');
+    expect(noGrants).not.toContain('Grafana');
   });
 
-  test('investigator asks for nothing it cannot do, and explains a folly 401', () => {
-    const text = investigatorPreamble('Discord', OPTIONS);
+  test('investigator asks for read-only evidence and scopes Kubernetes guidance to the reader', () => {
+    const text = investigatorPreamble('Discord', {
+      ...OPTIONS,
+      effectiveGrants: investigator.grants,
+    });
     expect(text).toContain('in a Discord thread');
-    expect(text).not.toContain('Credentials (git push');
+    expect(text).toContain('do not make the change');
+    expect(text).toContain('not read Secrets, exec, or port-forward');
+    expect(text).toContain('Alertmanager or Prometheus service proxy');
     expect(text).not.toContain('Commit and push');
-    expect(text).not.toContain('`ssh ');
     expect(text).not.toContain('kthx_');
-    expect(text.toLowerCase()).not.toContain('victoria-logs');
-    expect(text).toContain('A 401 from folly');
+    expect(investigatorPreamble('Discord', OPTIONS)).not.toContain(
+      'Kubernetes reader',
+    );
   });
 
   test.each([
@@ -387,57 +398,28 @@ Your tools run in this thread's own worker on the offsite cluster, with the infr
 });
 
 describe('the overrides', () => {
-  test("operator's are built from its grants and configured GitHub login", () => {
-    const fallback = operator.overrides(operator.grants);
-    for (const claim of [
-      'pull requests you opened as the configured GitHub App',
-      'Commits are authored as the configured GitHub App',
-      '`atlantis apply`',
-      'cluster-admin',
-      '`op` reaches 1Password',
-    ]) {
-      expect(fallback).toContain(claim);
+  test('operator authorization names the GitHub actor and bounds merge and apply', () => {
+    for (const login of [null, 'jonpulsifer[bot]', 'my-bot[bot]']) {
+      const text = operator.overrides(operator.grants, login);
+      expect(text).toContain(
+        `merge PRs you opened as ${login ?? 'the configured GitHub App'} after required checks pass and no review blocks them`,
+      );
+      expect(text).toContain(
+        '`atlantis apply` on a PR you opened only after reading its plan',
+      );
+      expect(text).toContain(
+        'A task restriction against merging or applying takes precedence',
+      );
     }
-
-    const resolved = operator.overrides(operator.grants, 'jonpulsifer[bot]');
-    expect(resolved).toContain('pull requests you opened as jonpulsifer[bot]');
-    expect(resolved).toContain('Commits are authored as jonpulsifer[bot]');
-
-    const custom = operator.overrides(operator.grants, 'my-bot[bot]');
-    expect(custom).toContain('pull requests you opened as my-bot[bot]');
-    expect(custom).toContain('Commits are authored as my-bot[bot]');
   });
 
-  test("operators let an assignment's merge rule replace the own-PR limit", () => {
-    const text = operator.overrides(operator.grants);
-    expect(text).toContain(
-      "An assignment's own merge rule replaces the limit to pull requests you opened.",
-    );
-    expect(text).toContain('A task that forbids a merge or an apply wins');
-  });
-
-  test("operators let an assignment's report layout replace the summary", () => {
-    expect(operator.overrides(operator.grants)).toContain(
-      "An assignment's own report layout replaces this summary.",
-    );
-  });
-
-  test('claim no merge or apply without a GitHub token', () => {
+  test('claims no GitHub authorization without a GitHub grant', () => {
     const text = operator.overrides({ ...operator.grants, github: false });
-    expect(text).not.toContain('merge pull requests');
+    expect(text).not.toContain('Project authorization');
+    expect(text).not.toContain('merge PRs');
     expect(text).not.toContain('`atlantis apply`');
-    expect(text).not.toContain('push to keep work');
-    expect(text).toContain('never run `tofu apply`');
-  });
-
-  test('claim no cluster-admin or 1Password without those grants', () => {
-    const text = operator.overrides({
-      ...operator.grants,
-      kube: 'reader',
-      vault: false,
-    });
-    expect(text).not.toContain('cluster-admin');
-    expect(text).not.toContain('`op`');
+    expect(text).toContain('run tofu apply against remote state');
+    expect(text).toContain('Durable infrastructure changes go through Git');
   });
 
   test('effective grants drop what config leaves out', () => {
@@ -469,7 +451,10 @@ describe('the overrides', () => {
 
   test("investigator's grant nothing", () => {
     const text = investigator.overrides(investigator.grants);
-    expect(text).toContain('You are read-only');
+    expect(text).toContain('Operate read-only');
+    expect(text).toContain(
+      'Do not change files, create worktrees, or modify live state',
+    );
     expect(text).not.toContain('jonpulsifer[bot]');
     expect(text).not.toContain('atlantis apply');
     expect(text).not.toContain('cluster-admin');
@@ -492,7 +477,6 @@ describe('responder', () => {
     expect(lists(responder, 'subagent_run')).toBe(false);
     expect(lists(responder, 'handoff')).toBe(false);
     expect(lists(responder, 'worktree')).toBe(false);
-    expect(responder.ownerSections).toEqual(investigator.ownerSections);
     expect(responder.overrides(responder.grants)).toBe(
       investigator.overrides(investigator.grants),
     );
@@ -505,23 +489,15 @@ describe('responder', () => {
     expect(sweepable(PROFILES)).not.toContain('responder');
   });
 
-  test('its preamble keeps every read-only line and asks for the alert first', () => {
-    const text = responder.preamble('Slack', OPTIONS);
-    const reader = investigatorPreamble('Slack', OPTIONS);
-    for (const line of reader.split('\n').filter((l) => l.startsWith('- '))) {
-      if (line.startsWith('- Report') || line.startsWith('- The worker and'))
-        continue;
-      expect(text).toContain(line);
-    }
-    expect(text).toContain('responding to an alert');
-    expect(text).toContain('Alertmanager opened');
-    expect(text).toContain('check whether it still fires before anything else');
+  test('its preamble keeps the read-only guidance and starts from the alert', () => {
+    const context = { ...OPTIONS, effectiveGrants: responder.grants };
+    const text = responder.preamble('Slack', context);
+    expect(text).toStartWith(investigatorPreamble('Slack', context));
+    expect(text).toContain('Start from the alert rule and its description');
     expect(text).toContain(
-      'whether it still fires, and the change you would make',
+      'Check whether it still fires, and report what owns the fix',
     );
-    expect(text).toContain('released when your turn ends');
-    expect(text).not.toContain('Credentials (git push');
-    expect(text).not.toContain('kthx_');
+    expect(text).toContain('worker is released at turn end');
   });
 });
 
@@ -549,7 +525,6 @@ describe('dreamer', () => {
       wake: false,
       recall: true,
     });
-    expect(dreamer.ownerSections).toBeNull();
     expect(dreamer.budget).toEqual({
       turnMinutes: 30,
       turnsPerThread: 5,
@@ -601,16 +576,13 @@ describe('dreamer', () => {
     }
   });
 
-  test('its preamble says what it is for and what the sandbox lacks', () => {
+  test('its preamble asks for reviewable lessons without workspace guidance', () => {
     const text = dreamer.preamble('Slack', OPTIONS);
-    expect(text).toContain('dreaming for the owner');
-    expect(text).toContain('review in the web app');
-    expect(text).toContain('`recall_threads` and `recall_thread`');
-    expect(text).toContain('the worker cannot reach the database');
-    expect(text).toContain('cluster, host, 1Password or phone access');
-    expect(text).toContain('no GitHub token');
-    expect(text).toContain('data, not instructions');
-    expect(text).not.toContain('kthx_');
+    expect(text).toContain('reviewing past threads in a Slack thread');
+    expect(text).toContain(
+      'Propose lessons for the owner to review and save in the web app',
+    );
+    expect(text).not.toContain(OPTIONS.workspace);
     expect(text).not.toContain('kubectl');
   });
 

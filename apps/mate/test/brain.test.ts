@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Context } from '@earendil-works/chord/context';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { createModels, type Message } from '@earendil-works/pi-ai';
@@ -45,6 +46,7 @@ import { systemClock } from '../src/clock.ts';
 import type { CrewAccess } from '../src/crew-mcp.ts';
 import { silentLog } from '../src/log.ts';
 import { LIMIT_FALLBACK } from '../src/notices.ts';
+import { loadPromptSource } from '../src/profile.ts';
 import {
   HANDOFF_TOOL,
   type Profile,
@@ -1837,22 +1839,48 @@ describe('profiles', () => {
   test('requester follows the active human turn, not the stored thread owner', async () => {
     const model = faux();
     const asked = seen(model);
-    const built = build(model);
+    const source = await loadPromptSource({
+      root: fileURLToPath(new URL('../../../', import.meta.url)),
+      workspace: root,
+      checkoutRef: 'main',
+      configured: {
+        github: false,
+        vault: false,
+        kube: { admin: false, reader: false },
+      },
+      log: silentLog,
+    });
+    const built = build(model, {
+      profiles: new Map([
+        brainProfile(model.setup, OPERATOR, 60_000, {
+          prompts: source.forProfile(OPERATOR),
+        }),
+      ]),
+    });
     const web: ThreadRef = { channel: 'web', chat: 'web', thread: 'w-1' };
     const row = await built.store.open(web, 'operator', 'jo');
     const session = await built.brain.open(row);
-    await built.brain.prompt(session, 'hi', new Recorder(), {
-      ...ASKER,
-      requester: 'Jo',
-    });
+    for (const requester of ['Casey', 'Lee']) {
+      await built.brain.prompt(session, 'hi', new Recorder(), {
+        ...ASKER,
+        requester,
+      });
+    }
     await built.brain.prompt(session, 'wake', new Recorder(), ASKER);
     const other = await opened(built);
     await built.brain.prompt(other.session, 'hi', new Recorder(), ASKER);
-    expect(asked.map((one) => one.systemPrompt)).toEqual([
-      'You help on the web.\n\n# Requester\n\nYou are talking with Jo. Call them Jo, and name Jo as the requester in any pull request body you write for them.',
-      'You help on the web.',
-      'You help on Discord.',
-    ]);
+    expect(asked).toHaveLength(4);
+    for (const [index, requester] of ['Casey', 'Lee'].entries()) {
+      const prompt = asked[index]?.systemPrompt;
+      expect(prompt).toContain(
+        `## Requester\n\nYou are talking with ${requester}. Call them ${requester}, and name ${requester} as the requester in any pull request body you write for them.`,
+      );
+      expect(prompt?.match(/^## Requester$/gm)).toHaveLength(1);
+    }
+    for (const { systemPrompt } of asked.slice(2)) {
+      expect(systemPrompt).toContain('# 1. Guardrails');
+      expect(systemPrompt).not.toContain('## Requester');
+    }
   });
 
   test('a row naming an undeclared profile opens nothing', async () => {
