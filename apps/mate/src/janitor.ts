@@ -54,6 +54,7 @@ export const janitorBinding = z.strictObject({
   head: githubRef,
   headSha: githubSha,
   base: githubRef,
+  baseSha: githubSha.optional(),
   checks: z
     .array(z.strictObject({ name: z.string().min(1), appId: githubId }))
     .min(1)
@@ -166,7 +167,8 @@ export async function inspectJanitor(
         sameRepo(pr.base.repo) &&
         pr.head.ref === p.head &&
         pr.base.ref === p.base &&
-        pr.head.sha === p.headSha;
+        pr.head.sha === p.headSha &&
+        (p.baseSha === undefined || pr.base.sha === p.baseSha);
       const pr = await readPull();
       if (!pr || !sameRepo(identity.parse(await read(''))) || !current(pr))
         return report('pr-provenance-mismatch');
@@ -262,4 +264,49 @@ export async function inspectJanitor(
   } catch {
     return report('read-unavailable');
   }
+}
+
+export async function verifyJanitorAttribution(
+  app: Pick<GithubApp, 'withRepositorySession'>,
+  repository: string,
+  sourceSha: string,
+  request: Pick<JanitorBinding, 'number' | 'headSha' | 'checks'>,
+): Promise<JanitorBinding | null> {
+  const binding = await app.withRepositorySession(
+    repository,
+    { contents: 'read', pull_requests: 'read' },
+    async (session) => {
+      const repo = identity.parse(await session.request('', 'GET'));
+      const pr = pull.parse(
+        await session.request(`/pulls/${request.number}`, 'GET'),
+      );
+      if (
+        repo.full_name.toLowerCase() !== repository ||
+        pr.number !== request.number ||
+        pr.head.sha !== request.headSha ||
+        pr.head.sha === sourceSha ||
+        pr.base.sha !== sourceSha
+      )
+        return null;
+      return janitorBinding.parse({
+        repository,
+        repositoryId: repo.id,
+        sourceSha,
+        number: pr.number,
+        botUserId: pr.user.id,
+        head: pr.head.ref,
+        headSha: pr.head.sha,
+        base: pr.base.ref,
+        baseSha: pr.base.sha,
+        checks: request.checks,
+      });
+    },
+  );
+  if (!binding) return null;
+  const verified = await inspectJanitor(
+    repository,
+    binding,
+    githubJanitorReader(app),
+  );
+  return 'headSha' in verified ? binding : null;
 }

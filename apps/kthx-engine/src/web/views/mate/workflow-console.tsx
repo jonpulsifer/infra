@@ -21,6 +21,7 @@ type TraceDetail = WorkflowDetail & {
   attempts: WorkflowAttempt[];
 };
 import { WorkflowSchedules } from './workflow-schedules.tsx';
+import { type DependencyReview, WorkflowReview } from './workflow-review.tsx';
 
 export function WorkflowConsole({ admin }: { admin: boolean }) {
   const { me, web } = useSessionSnapshot();
@@ -48,7 +49,9 @@ function Console() {
   const [yaml, setYaml] = useState('');
   const [result, setResult] = useState<WorkflowVersion>();
   const [selected, setSelected] = useState('');
-  const [detail, setDetail] = useState<TraceDetail | null>(null);
+  const [detail, setDetail] = useState<
+    (TraceDetail & { dependencyReview?: DependencyReview | null }) | null
+  >(null);
   const [launch, setLaunch] = useState<{
     name: string;
     version: number;
@@ -404,6 +407,16 @@ function Console() {
               ))}
             </ul>
             {detail && <WorkflowObservation detail={detail} />}
+            {detail?.dependencyReview && (
+              <WorkflowReview
+                key={detail.run.id}
+                id={detail.run.id}
+                review={detail.dependencyReview}
+                busy={busy}
+                act={act}
+                refresh={() => inspect(detail.run.id)}
+              />
+            )}
             {detail?.acknowledgmentAvailable && (
               <Button
                 disabled={busy}

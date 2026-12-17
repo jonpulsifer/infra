@@ -3,6 +3,10 @@ import {
   dependencyPackage,
   exactRelease,
 } from './automation-console-source.ts';
+import {
+  type DependencyDecision,
+  dependencyDecision,
+} from './workflow-review-contract.ts';
 
 import {
   type ScheduleSpec,
@@ -47,6 +51,11 @@ export interface AutomationConsole {
     key: string,
   ): Promise<unknown>;
   acknowledge(owner: string, id: string, key: string): Promise<unknown>;
+  recordDependencyDecision?(
+    owner: string,
+    id: string,
+    decision: DependencyDecision,
+  ): Promise<unknown>;
   dependencyReport(
     owner: string,
     repository: string,
@@ -222,6 +231,23 @@ export async function workflowConsoleRoute(
           args.node,
           args.output,
           args.requestKey,
+        ),
+        202,
+      );
+    }
+    const decision = /^\/runs\/([^/]+)\/dependency-decisions$/.exec(route);
+    if (
+      decision &&
+      method === 'POST' &&
+      z.uuid().safeParse(decision[1]).success
+    ) {
+      if (!service.recordDependencyDecision)
+        return json({ error: 'Dependency decisions are unavailable.' }, 503);
+      return json(
+        await service.recordDependencyDecision(
+          owner,
+          decision[1]!,
+          await body(request, dependencyDecision),
         ),
         202,
       );
