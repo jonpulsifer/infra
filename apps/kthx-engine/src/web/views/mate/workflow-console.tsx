@@ -20,8 +20,9 @@ type TraceDetail = WorkflowDetail & {
   trace?: WorkflowTraceEvent[];
   attempts: WorkflowAttempt[];
 };
-import { WorkflowSchedules } from './workflow-schedules.tsx';
+
 import { type DependencyReview, WorkflowReview } from './workflow-review.tsx';
+import { WorkflowSchedules } from './workflow-schedules.tsx';
 
 export function WorkflowConsole({ admin }: { admin: boolean }) {
   const { me, web } = useSessionSnapshot();

@@ -10,7 +10,8 @@ type Schedule = {
   id: string;
   target: Target;
   time: string;
-  state: 'active' | 'paused' | 'revoked';
+  state: 'active' | 'paused' | 'revoked' | 'expired';
+  expiresAt: string | null;
   nextAt: string | null;
   lastAt: string | null;
   commit: string | null;
@@ -103,10 +104,11 @@ export function WorkflowSchedules({
                 Pinned source: <code>{schedule.commit}</code>
               </span>
             )}
+            {schedule.expiresAt && <span>Expires: {schedule.expiresAt}</span>}
             {schedule.nextAt && <span>Next: {schedule.nextAt}</span>}
             {schedule.lastAt && <span>Last occurrence: {schedule.lastAt}</span>}
             <div className="flex flex-wrap gap-2">
-              {schedule.state !== 'revoked' && (
+              {schedule.state !== 'expired' && schedule.state !== 'revoked' && (
                 <>
                   <Button disabled={busy} onClick={() => setEditing(schedule)}>
                     Edit

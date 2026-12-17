@@ -9,7 +9,7 @@ import {
   type WorkflowDefinition,
   workflowDigest,
 } from './workflow.ts';
-import { dependencyShadowWorkflow } from './workflow-dependency.ts';
+import { dependencyApprovalWorkflow } from './workflow-dependency.ts';
 import {
   canDispatchWorkflow,
   type WorkflowAgentPolicy,
@@ -22,7 +22,7 @@ import {
   WorkflowSchedules,
 } from './workflow-schedules.ts';
 
-const { name, version } = dependencyShadowWorkflow;
+const { name, version } = dependencyApprovalWorkflow;
 
 export class WorkflowScheduleConsole {
   readonly #schedules: WorkflowSchedules;
@@ -39,7 +39,11 @@ export class WorkflowScheduleConsole {
       engine: PostgresWorkflowEngine;
       initialize: () => Promise<void>;
       stopped: () => boolean;
-      dispatchEngine: (digest: string, owner: string) => PostgresWorkflowEngine;
+      dispatchEngine: (
+        digest: string,
+        owner: string,
+        workflowName: string,
+      ) => PostgresWorkflowEngine;
     },
   ) {
     this.#schedules = new WorkflowSchedules(deps.sql);
@@ -110,6 +114,7 @@ export class WorkflowScheduleConsole {
       digest: this.deps.shadowDigest,
       input: observed.candidate,
       commit: observed.commit,
+      observation: observed.observation,
     };
   }
 
@@ -180,6 +185,7 @@ export class WorkflowScheduleConsole {
                 digest: pin.digest,
                 input: observed.candidate,
                 commit: observed.commit,
+                observation: observed.observation,
               }
             : null;
         } catch (error) {
@@ -214,21 +220,30 @@ export class WorkflowScheduleConsole {
           if (this.deps.stopped())
             throw new Error('Workflow console is restarting.');
           if (!this.deps.canRun(owner)) return null;
-          const run = await this.deps.dispatchEngine(pin.digest, owner).start(
-            {
-              owner,
-              requestKey,
-              name: target.name,
-              version: target.version,
-              input: pin.input,
-            },
-            tx,
-          );
+          const run = await this.deps
+            .dispatchEngine(pin.digest, owner, stored.definition.name)
+            .start(
+              {
+                owner,
+                requestKey,
+                name: target.name,
+                version: target.version,
+                input: pin.input,
+              },
+              tx,
+            );
           return run.id;
         }
         if (!pin.commit) return null;
         const run = await this.deps.engine.start(
-          { owner, requestKey, name, version, input: pin.input },
+          {
+            owner,
+            requestKey,
+            name,
+            version,
+            input: pin.input,
+            ...(pin.observation && { observation: pin.observation }),
+          },
           tx,
         );
         await new PostgresJanitorLedger(tx).pinSource(

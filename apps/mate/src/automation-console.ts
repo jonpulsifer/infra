@@ -39,10 +39,11 @@ import {
   PostgresWorkflowEngine,
   type WorkflowRun,
 } from './workflow-ledger.ts';
-import { migrateWorkflowSchedules } from './workflow-schedules.ts';
-import { WorkflowScheduleConsole } from './workflow-schedules-console.ts';
 import { isDependencyRun, WorkflowReview } from './workflow-review.ts';
 import type { DependencyDecision } from './workflow-review-contract.ts';
+import { migrateWorkflowSchedules } from './workflow-schedules.ts';
+import { WorkflowScheduleConsole } from './workflow-schedules-console.ts';
+import { type DependencyTrial, seedDependencyTrial } from './workflow-trial.ts';
 
 const { name, version } = dependencyApprovalWorkflow;
 const ACK_NODE = 'human';
@@ -86,6 +87,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
     private readonly canRun: (owner: string) => boolean,
     private readonly log: Log,
     private readonly workflowAgent?: WorkflowAgentPolicy,
+    private readonly trial?: DependencyTrial,
   ) {
     this.#janitor = new PostgresJanitorLedger(sql);
     this.#engine = new PostgresWorkflowEngine(
@@ -116,7 +118,8 @@ export class PostgresAutomationConsole implements AutomationConsole {
       engine: this.#engine,
       initialize: () => this.#initialize(),
       stopped: () => this.#stopped,
-      dispatchEngine: (digest, owner, workflowName) => this.#dispatchEngine(digest, owner, workflowName),
+      dispatchEngine: (digest, owner, workflowName) =>
+        this.#dispatchEngine(digest, owner, workflowName),
     });
     this.#review = new WorkflowReview(
       this.#engine,
@@ -154,6 +157,22 @@ export class PostgresAutomationConsole implements AutomationConsole {
       await migrateWorkflowSchedules(this.sql);
       await this.#engine.publish(dependencyShadowWorkflow);
       await this.#engine.publish(dependencyApprovalWorkflow);
+      if (
+        this.trial &&
+        this.trial.repository === this.source?.repository &&
+        !this.#stopped
+      ) {
+        const started = await seedDependencyTrial(
+          this.sql,
+          this.trial,
+          this.#approval.digest,
+          this.canRun,
+        );
+        if (started)
+          this.log.info('Dependency shadow trial started', {
+            schedules: this.trial.candidates.length,
+          });
+      }
     })().catch((error) => {
       this.#initializing = undefined;
       throw error;

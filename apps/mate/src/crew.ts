@@ -113,6 +113,7 @@ import { createAdminControl, type SandboxPoolOverview } from './web-admin.ts';
 import { type WebListener, type WebSide, busy as webBusy } from './web-api.ts';
 import { MemoryWebStore, PostgresWebStore } from './web-store.ts';
 import { scopedWorkflowAgent } from './workflow-dispatch.ts';
+import { dependencyTrial } from './workflow-trial.ts';
 
 const DAY_MS = 86_400_000;
 export const RETENTION_SWEEP_MS = 3_600_000;
@@ -987,6 +988,14 @@ export class Crew {
               setup.model,
               Bun.env.MATE_WORKFLOW_AGENT_DIGESTS,
               scopedMemory ?? undefined,
+            ),
+            dependencyTrial(
+              Bun.env.MATE_DEPENDENCY_TRIAL,
+              channels.web.people.list().find((person) => person.ownerLogin)
+                ?.id,
+              config.githubApp
+                ? `${config.githubApp.owner}/${config.githubApp.repo}`.toLowerCase()
+                : undefined,
             ),
           )
         : null;

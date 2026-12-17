@@ -35,6 +35,7 @@ export type SchedulePin = {
   digest: string;
   input: WorkflowJson;
   commit?: string;
+  observation?: WorkflowJson;
 };
 
 type Schedule = ScheduleSpec & {
@@ -42,6 +43,7 @@ type Schedule = ScheduleSpec & {
   owner: string;
   pin: SchedulePin;
   state: 'active' | 'paused' | 'revoked';
+  expires_at: Date | null;
   next_at: Date;
   last_at: Date | null;
   last_run: string | null;
@@ -68,6 +70,8 @@ export async function migrateWorkflowSchedules(sql: SQL) {
       next_at timestamptz NOT NULL, retry_at timestamptz, claim uuid, last_at timestamptz,
       last_run uuid REFERENCES mate_workflow_runs(id)
     )`;
+    await tx`ALTER TABLE mate_workflow_schedules ADD COLUMN IF NOT EXISTS expires_at timestamptz`;
+    await tx`CREATE TABLE IF NOT EXISTS mate_workflow_trials (id text PRIMARY KEY, started timestamptz NOT NULL DEFAULT clock_timestamp())`;
     await tx`CREATE INDEX IF NOT EXISTS mate_workflow_schedule_due ON mate_workflow_schedules(next_at, id) WHERE state = 'active'`;
     await tx`CREATE INDEX IF NOT EXISTS mate_workflow_schedule_owner ON mate_workflow_schedules(owner, id)`;
   });
@@ -79,6 +83,7 @@ function view({
   target,
   state,
   next_at,
+  expires_at,
   last_at,
   last_run,
   pin,
@@ -87,8 +92,14 @@ function view({
     id,
     time,
     target,
-    state,
-    nextAt: state === 'active' ? next_at : null,
+    state: expires_at && expires_at.getTime() <= Date.now() ? 'expired' : state,
+    expiresAt: expires_at,
+    nextAt:
+      state === 'active' &&
+      (!expires_at ||
+        (expires_at > next_at && expires_at.getTime() > Date.now()))
+        ? next_at
+        : null,
     lastAt: last_at,
     lastRun: last_run,
     digest: pin.digest,
@@ -126,7 +137,7 @@ export class WorkflowSchedules {
 
   async isEditable(owner: string, id: string) {
     const [row] = await this
-      .sql`SELECT id FROM mate_workflow_schedules WHERE owner = ${owner} AND id = ${id} AND state <> 'revoked'`;
+      .sql`SELECT id FROM mate_workflow_schedules WHERE owner = ${owner} AND id = ${id} AND state <> 'revoked' AND (expires_at IS NULL OR expires_at > clock_timestamp())`;
     return Boolean(row);
   }
 
@@ -141,7 +152,7 @@ export class WorkflowSchedules {
       const [current] = await tx<
         Schedule[]
       >`SELECT * FROM mate_workflow_schedules
-        WHERE owner = ${owner} AND id = ${id} AND state <> 'revoked' FOR UPDATE`;
+        WHERE owner = ${owner} AND id = ${id} AND state <> 'revoked' AND (expires_at IS NULL OR expires_at > clock_timestamp()) FOR UPDATE`;
       if (!current) return null;
       const [{ now }] = await tx`SELECT clock_timestamp() AS now`;
       authorize();
@@ -204,6 +215,7 @@ export class WorkflowSchedules {
     const [row] = await this.sql<Schedule[]>`
       WITH due AS (
         SELECT id FROM mate_workflow_schedules WHERE state = 'active'
+          AND (expires_at IS NULL OR expires_at > statement_timestamp())
           AND next_at <= statement_timestamp()
           AND (retry_at IS NULL OR retry_at <= statement_timestamp())
         ORDER BY next_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
@@ -219,7 +231,7 @@ export class WorkflowSchedules {
           { now: Date }[]
         >`SELECT clock_timestamp() AS now
           FROM mate_workflow_schedules WHERE id = ${row.id} AND claim = ${claim}
-            AND state = 'active' FOR UPDATE`;
+            AND state = 'active' AND (expires_at IS NULL OR expires_at > clock_timestamp()) FOR UPDATE`;
         if (!locked) return;
         const { latest, next } = dailySlots(locked.now, row.time);
         const run =
