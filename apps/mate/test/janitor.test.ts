@@ -193,10 +193,17 @@ test('Janitor uses the actual read-pull broker with trusted repository ID', asyn
 });
 
 test('PR attribution independently checks the pinned source, head, repository identity and stable refs using only GETs', async () => {
+  const verified = async () => true;
   const subject = { number: 2, headSha: head, checks: binding.checks };
   const valid = fixture({ defer: true, author: 88 });
   await expect(
-    verifyJanitorAttribution(valid.app, repo.full_name, base, subject),
+    verifyJanitorAttribution(
+      valid.app,
+      repo.full_name,
+      base,
+      subject,
+      verified,
+    ),
   ).resolves.toMatchObject({
     repositoryId: repo.id,
     botUserId: 88,
@@ -204,6 +211,15 @@ test('PR attribution independently checks the pinned source, head, repository id
     baseSha: base,
     headSha: head,
   });
+  await expect(
+    verifyJanitorAttribution(
+      fixture({ defer: true, checkApp: 99 }).app,
+      repo.full_name,
+      base,
+      subject,
+      verified,
+    ),
+  ).resolves.toBeNull();
   expect(valid.sessions).toContainEqual({ pull_requests: 'read' });
   await expect(
     verifyJanitorAttribution(
@@ -211,6 +227,7 @@ test('PR attribution independently checks the pinned source, head, repository id
       repo.full_name,
       changed,
       subject,
+      verified,
     ),
   ).resolves.toBeNull();
   await expect(
@@ -219,6 +236,7 @@ test('PR attribution independently checks the pinned source, head, repository id
       repo.full_name,
       base,
       { ...subject, headSha: changed },
+      verified,
     ),
   ).resolves.toBeNull();
   await expect(
@@ -227,6 +245,7 @@ test('PR attribution independently checks the pinned source, head, repository id
       repo.full_name,
       base,
       subject,
+      verified,
     ),
   ).resolves.toBeNull();
   await expect(
@@ -235,6 +254,7 @@ test('PR attribution independently checks the pinned source, head, repository id
       repo.full_name,
       base,
       subject,
+      verified,
     ),
   ).resolves.toBeNull();
 });

@@ -125,6 +125,14 @@ export class PostgresJanitorLedger {
       ORDER BY d.at, d.kind`;
   }
 
+  async janitorStarted(owner: string, runId: string) {
+    const [row] = await this.sql`
+      SELECT 1 FROM mate_workflow_attempts a
+      JOIN mate_workflow_runs r ON r.id = a.run_id
+      WHERE r.owner = ${owner} AND r.id = ${runId} AND a.node = 'janitor' LIMIT 1`;
+    return Boolean(row);
+  }
+
   async record({
     owner,
     runId,
@@ -135,6 +143,16 @@ export class PostgresJanitorLedger {
   }: DecisionRecord) {
     return this.sql
       .begin(async (tx) => {
+        if (decision.kind === 'TRUSTED_PR') {
+          const [run] = await tx`
+            SELECT id FROM mate_workflow_runs
+            WHERE owner = ${owner} AND id = ${runId} FOR UPDATE`;
+          if (!run) return false;
+          const [attempt] = await tx`
+            SELECT 1 FROM mate_workflow_attempts
+            WHERE run_id = ${runId} AND node = 'janitor' LIMIT 1`;
+          if (attempt) return false;
+        }
         const rows = await tx`
         INSERT INTO mate_dependency_decisions (owner, run_id, candidate_digest, source_sha, kind, actor, decision, binding)
         SELECT owner, run_id, candidate_digest, source_sha, ${decision.kind}, ${owner},

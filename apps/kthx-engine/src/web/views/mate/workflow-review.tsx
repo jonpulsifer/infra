@@ -170,7 +170,8 @@ export function WorkflowReview({
           <label>
             <input type="checkbox" name="attested" required /> I attest that
             this exact PR head belongs to this dependency proposal for the
-            pinned candidate.
+            pinned candidate. Verification compares the dependency at the pinned
+            source and head and confirms the check identities.
           </label>
           {rationale}
           <Button type="submit" disabled={busy}>

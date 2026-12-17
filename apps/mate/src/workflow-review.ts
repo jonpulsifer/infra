@@ -1,4 +1,5 @@
 import { AutomationConsoleError } from './automation-console-rest.ts';
+import { resolvePinnedDependency } from './automation-console-source.ts';
 import type { GithubApp } from './github-app.ts';
 import { verifyJanitorAttribution } from './janitor.ts';
 import type { PostgresJanitorLedger } from './janitor-ledger.ts';
@@ -103,11 +104,17 @@ export class WorkflowReview {
       decisions,
       keep: has('KEEP_DEPENDENCY') ? null : keep,
       security: security && !has('SECURITY_REVIEW'),
-      attest: reviewable && Boolean(this.source?.github) && !has('TRUSTED_PR'),
+      attest:
+        reviewable &&
+        Boolean(this.source?.github) &&
+        !has('TRUSTED_PR') &&
+        !(await this.ledger.janitorStarted(run.owner, run.id)),
     };
   }
 
   async resume(owner: string, id: string, candidateDigest: string) {
+    if (!this.authorized(owner))
+      throw new AutomationConsoleError(403, 'Crew superadmin required.');
     await this.engine.signal({
       owner,
       runId: id,
@@ -163,6 +170,8 @@ export class WorkflowReview {
       );
     let binding: Awaited<ReturnType<typeof verifyJanitorAttribution>> = null;
     if (decision.kind === 'TRUSTED_PR') {
+      if (await this.ledger.janitorStarted(owner, id))
+        throw new AutomationConsoleError(409, 'Janitor has already started.');
       if (!reviewable || !this.source?.github)
         throw new AutomationConsoleError(
           503,
@@ -173,11 +182,35 @@ export class WorkflowReview {
         candidate.repository,
         sourceSha,
         decision,
+        async (read) => {
+          const repo = { read: <T>(path: string) => read(path) as Promise<T> };
+          const base = await resolvePinnedDependency(
+            repo,
+            sourceSha,
+            candidate.package,
+          );
+          if (
+            !base ||
+            base.locked.version !== candidate.from ||
+            base.manifest !== candidate.evidence.manifest ||
+            base.lockfile !== candidate.evidence.lockfile ||
+            base.locked.version === candidate.to
+          )
+            return false;
+          const head = await resolvePinnedDependency(
+            repo,
+            decision.headSha,
+            candidate.package,
+          );
+          return Boolean(
+            head?.lockfile && head.locked.version === candidate.to,
+          );
+        },
       ).catch(() => null);
       if (!binding)
         throw new AutomationConsoleError(
           422,
-          'The PR could not be verified against the pinned source and head.',
+          'The PR could not be verified against the pinned dependency change and check identities.',
         );
     }
     if (!this.authorized(owner))

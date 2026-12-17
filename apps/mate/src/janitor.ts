@@ -115,6 +115,7 @@ export async function inspectJanitor(
   repository: string,
   provenance: unknown,
   withReader?: JanitorReader,
+  verifyDependency?: (read: Read) => Promise<boolean>,
 ) {
   const parsed = janitorBinding.safeParse(provenance);
   if (!parsed.success || parsed.data.repository !== repository)
@@ -197,10 +198,16 @@ export async function inspectJanitor(
         checks.check_runs.some((c) => c.head_sha !== pr.head.sha)
       )
         return report('incomplete-check-evidence');
-      const results = p.checks.map(({ name, appId }) => {
-        const matched = checks.check_runs.filter(
-          (c) => c.name === name && c.app?.id === appId,
-        );
+      const matches = p.checks.map(({ name, appId }) =>
+        checks.check_runs.filter((c) => c.name === name && c.app?.id === appId),
+      );
+      if (verifyDependency) {
+        if (matches.some((matched) => matched.length !== 1))
+          return report('unverified-check-identity');
+        if (!(await verifyDependency(read)))
+          return report('dependency-delta-mismatch');
+      }
+      const results = matches.map((matched) => {
         const first = matched.length === 1 ? matched[0] : undefined;
         return first?.status === 'completed' ? first.conclusion : null;
       });
@@ -271,6 +278,7 @@ export async function verifyJanitorAttribution(
   repository: string,
   sourceSha: string,
   request: Pick<JanitorBinding, 'number' | 'headSha' | 'checks'>,
+  verifyDependency: (read: Read) => Promise<boolean>,
 ): Promise<JanitorBinding | null> {
   const binding = await app.withRepositorySession(
     repository,
@@ -307,6 +315,7 @@ export async function verifyJanitorAttribution(
     repository,
     binding,
     githubJanitorReader(app),
+    verifyDependency,
   );
   return 'headSha' in verified ? binding : null;
 }
