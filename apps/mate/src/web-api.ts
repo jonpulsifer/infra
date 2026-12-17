@@ -42,7 +42,13 @@ import type { Instruments } from './metrics.ts';
 import { PROFILE_UNKNOWN, STORE_DOWN } from './notices.ts';
 import { OidcTokenVerifier, type ProxyTokenVerifier } from './oidc.ts';
 import { type People, type PersonEntry, profilesFor } from './people.ts';
-import { grantsWithin, lists, type Profile, profileTag } from './profiles.ts';
+import {
+  grantsWithin,
+  lists,
+  type Profile,
+  profileIdentities,
+  profileTag,
+} from './profiles.ts';
 import type { RecallSource } from './recall.ts';
 import { RexHosts, registry } from './rex-hosts.ts';
 import { grantRex, type RexGrant } from './rex-tool.ts';
@@ -234,6 +240,7 @@ export function busy(
 }
 
 export type ThreadView = {
+  sprite?: Profile['sprite'];
   id: string;
   title: string;
   summary?: string;
@@ -1522,9 +1529,7 @@ export class WebApi {
           }
         : {}),
       profiles,
-      profileNames: Object.fromEntries(
-        profiles.map((id) => [id, this.profiles.get(id)?.displayName ?? id]),
-      ),
+      ...profileIdentities(profiles, this.profiles),
       ...(this.deps.admin?.canManageAgents?.(person)
         ? { canManageAgents: true }
         : {}),
@@ -1916,6 +1921,7 @@ export class WebApi {
       ...(row.topic ? { summary: row.topic.summary } : {}),
       ...(pending ? { topicPending: true } : {}),
       profile: row.profile,
+      sprite: this.profiles.get(row.profile)?.sprite,
       ...(row.automationId ? { automationId: row.automationId } : {}),
       ...(row.effort ? { effort: row.effort } : {}),
       model: row.model ?? this.deps.modelFor?.(row.profile) ?? null,

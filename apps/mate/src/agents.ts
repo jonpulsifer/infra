@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import {
+  bodies,
+  colors,
+  defaultSprite,
+  roles,
+} from '@repo/agent-sprites/recipe';
 import { z } from 'zod';
 import { LEGACY_PROFILES } from './agent-seeds.ts';
 import type { GithubAppConfig } from './config.ts';
@@ -87,6 +93,14 @@ const Specialist = RoleSettings.safeExtend({
   description: z.string().trim().min(1).max(200),
 });
 export const AgentDefinitionSchema = z.strictObject({
+  sprite: z
+    .strictObject({
+      role: z.enum(roles),
+      body: z.enum(bodies),
+      color: z.enum(colors),
+      seed: z.uint32(),
+    })
+    .optional(),
   displayName: z.string().trim().min(1).max(60).nullable().optional(),
   defaultModel: z.string().min(1).max(200).nullable().optional(),
   delegationFlow: z.string().trim().max(4000).optional(),
@@ -906,6 +920,13 @@ export class AgentRegistry {
         },
         id,
         displayName: definition.displayName ?? undefined,
+        sprite:
+          definition.sprite ??
+          defaultSprite(
+            id,
+            definition.displayName,
+            id === roster.roles.operator,
+          ),
         preamble: PREAMBLES[preamble],
         overrides: OVERRIDES[overrides],
         tools: {

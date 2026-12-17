@@ -12,7 +12,8 @@ import { Button } from '../../ui/button.tsx';
 import { Card, CardContent } from '../../ui/card.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Input } from '../../ui/input.tsx';
-import { AgentMark, Options, PromptField } from './crew-studio.tsx';
+import { AgentMark } from './agent-mark.tsx';
+import { Options, PromptField } from './crew-studio.tsx';
 import { api } from './lib/api.ts';
 import { nextRunDay, useScheduleClock, WEEKDAYS } from './lib/automations.ts';
 import { groupModels, modelName } from './lib/models.ts';
@@ -60,6 +61,7 @@ export function AutomationEditor({
       }
       profiles={catalogue.profiles}
       profileNames={catalogue.profileNames}
+      profileSprites={catalogue.profileSprites}
       models={catalogue.models}
       onNavigate={onNavigate}
     />
@@ -71,12 +73,14 @@ function ScheduleForm({
   initialProfile,
   profiles,
   profileNames,
+  profileSprites,
   models,
   onNavigate,
 }: {
   readonly initialProfile: string;
   readonly saved?: ScheduledAutomation;
   readonly profiles: readonly string[];
+  readonly profileSprites?: AutomationCatalogue['profileSprites'];
   readonly profileNames?: Readonly<Record<string, string>>;
   readonly models?: readonly string[] | undefined;
   readonly onNavigate: (path: string) => void;
@@ -180,7 +184,11 @@ function ScheduleForm({
         <Card className="min-w-0">
           <CardContent className="space-y-4">
             <div className="group flex items-center gap-3">
-              <AgentMark name={profile} className="size-11" />
+              <AgentMark
+                name={profile}
+                sprite={profileSprites?.[profile]}
+                className="size-11"
+              />
               <div className="min-w-0">
                 <h2 className="break-all text-base font-medium">
                   {profiles.includes(profile)
@@ -241,6 +249,13 @@ function ScheduleForm({
                   options={profiles.map((value) => ({
                     value,
                     label: profileNames?.[value] ?? value,
+                    icon: (
+                      <AgentMark
+                        name={value}
+                        sprite={profileSprites?.[value]}
+                        className="size-6"
+                      />
+                    ),
                   }))}
                   disabled={busy}
                   onValueChange={setProfile}

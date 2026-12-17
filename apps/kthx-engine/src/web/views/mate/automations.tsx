@@ -9,8 +9,8 @@ import { ErrorState } from '../../ui/error-state.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { Tabs } from '../../ui/tabs.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
+import { AgentMark } from './agent-mark.tsx';
 import { AutomationEditor } from './automation-editor.tsx';
-import { AgentMark } from './crew-studio.tsx';
 import { SessionList } from './inventory.tsx';
 import { isAutomationThread } from './lib/admin.ts';
 import { ApiError, api } from './lib/api.ts';
@@ -21,7 +21,11 @@ import {
   useScheduleClock,
 } from './lib/automations.ts';
 import { useSessionSnapshot } from './lib/sessions-store.ts';
-import type { ScheduledAutomation, Thread } from './lib/types.ts';
+import type {
+  AutomationCatalogue,
+  ScheduledAutomation,
+  Thread,
+} from './lib/types.ts';
 
 type Navigate = { readonly onNavigate: (path: string) => void };
 
@@ -115,7 +119,11 @@ export function AutomationsScreen({
           onNavigate={onNavigate}
         />
       ) : (
-        <RunBoard automations={catalogue.automations} onNavigate={onNavigate} />
+        <RunBoard
+          automations={catalogue.automations}
+          profileSprites={catalogue.profileSprites}
+          onNavigate={onNavigate}
+        />
       )}
     </Page>
   );
@@ -127,9 +135,11 @@ function active(thread: Thread) {
 
 function RunBoard({
   automations,
+  profileSprites,
   onNavigate,
 }: Navigate & {
   readonly automations: readonly ScheduledAutomation[];
+  readonly profileSprites?: AutomationCatalogue['profileSprites'];
 }) {
   const { threads, web } = useSessionSnapshot();
   const [selected, setSelected] = useState<ScheduledAutomation | null>(null);
@@ -157,6 +167,7 @@ function RunBoard({
   return (
     <div className="grid min-w-0 items-start gap-6 lg:grid-cols-2">
       <SavedSchedules
+        profileSprites={profileSprites}
         automations={automations}
         runs={runs}
         onNavigate={onNavigate}
@@ -246,12 +257,14 @@ function RunBoard({
 
 function SavedSchedules({
   automations,
+  profileSprites,
   runs,
   selected,
   onSelect,
   onNavigate,
 }: Navigate & {
   readonly automations: readonly ScheduledAutomation[];
+  readonly profileSprites?: AutomationCatalogue['profileSprites'];
   readonly runs: readonly Thread[];
   readonly selected: ScheduledAutomation | null;
   readonly onSelect: (schedule: ScheduledAutomation | null) => void;
@@ -320,6 +333,7 @@ function SavedSchedules({
               <div className="group flex items-start gap-3">
                 <AgentMark
                   name={profile}
+                  sprite={profileSprites?.[profile]}
                   live={!!inFlight}
                   className="size-11"
                 />

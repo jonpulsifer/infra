@@ -12,7 +12,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { AppIcon, Octopus } from '../../components/identity.tsx';
+import { AppIcon } from '../../components/identity.tsx';
 import { PullMark } from '../../components/pull-mark.tsx';
 import { MessageResponse } from '../../ui/ai-elements/message.tsx';
 import { Badge, Dot } from '../../ui/badge.tsx';
@@ -26,6 +26,7 @@ import { CopyButton } from '../../ui/copy.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { ActivityDetails, ActivityMeter } from './activity.tsx';
+import { AgentMark } from './agent-mark.tsx';
 import { actionTools, activityReport, turnActivity } from './lib/activity.ts';
 import { isRunning, runningModel, type ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
@@ -200,10 +201,12 @@ function Resources({
 }
 
 function Exchange({
+  agent,
   message,
   onJump,
 }: {
   message: Message;
+  agent?: Thread;
   onJump: (id: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -216,7 +219,11 @@ function Exchange({
         {request ? (
           <UserRound className="size-3.5" aria-hidden="true" />
         ) : (
-          <Octopus className="size-4" />
+          <AgentMark
+            name={agent?.profile}
+            sprite={agent?.sprite}
+            className="size-5"
+          />
         )}
         <h4 className="font-medium text-foreground">{label}</h4>
         <Timestamp className="ml-auto" at={message.createdAt} />
@@ -344,7 +351,11 @@ export function SessionContext({
       <section className="overflow-hidden rounded-xl border border-border bg-linear-to-br from-primary/10 to-transparent">
         <div className="space-y-2.5 p-3">
           <div className="flex items-center gap-2.5">
-            <Octopus className="size-8" />
+            <AgentMark
+              name={thread.profile}
+              sprite={thread.sprite}
+              live={isRunning(view)}
+            />
             <div className="min-w-0 flex-1">
               <h2 className="sr-only">Session summary</h2>
               <div className="font-semibold text-sm capitalize">
@@ -387,6 +398,7 @@ export function SessionContext({
           {latestText && (
             <Exchange
               key={latestText.id}
+              agent={thread}
               message={latestText}
               onJump={onJump}
             />

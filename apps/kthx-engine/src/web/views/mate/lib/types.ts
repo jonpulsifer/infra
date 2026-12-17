@@ -1,3 +1,5 @@
+import type { AgentSprite, SpriteRecipe } from '@repo/agent-sprites/recipe';
+
 export type GithubPreset =
   | 'read'
   | 'triage'
@@ -72,6 +74,7 @@ export type AutomationCatalogue = {
   automations: ScheduledAutomation[];
   profiles: string[];
   profileNames?: Record<string, string>;
+  profileSprites?: Record<string, AgentSprite>;
   models?: string[];
 };
 
@@ -184,6 +187,7 @@ export type Thread = {
   summary?: string;
   topicPending?: boolean;
   profile: string;
+  sprite?: AgentSprite;
   automationId?: string;
   model?: string | null;
   effort?: string;
@@ -361,6 +365,7 @@ export type SubagentSettings = {
 };
 
 export type AgentDefinition = {
+  sprite?: SpriteRecipe;
   webNarration?: boolean;
   sitePalette?: boolean;
   persona?: string;
@@ -459,6 +464,7 @@ export type Me = {
   };
   profiles: string[];
   profileNames?: Record<string, string>;
+  profileSprites?: Record<string, AgentSprite>;
   voices?: { id: string; label: string }[];
   defaultVoice?: string | null;
   models?: string[];

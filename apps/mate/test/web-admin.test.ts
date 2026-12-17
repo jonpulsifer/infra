@@ -657,12 +657,25 @@ describe('web admin API', () => {
         setup: '',
       },
     });
+    const sprite = {
+      role: 'Wizard',
+      body: 'Cat',
+      color: 'Mint',
+      seed: 42,
+    } as const;
     await admin.saveAgent!('notes', {
       ...settings.get().agentRoster!.entries.notes!.definition,
+      sprite,
       webNarration: false,
       sitePalette: false,
     });
+    await expect(
+      save(operator, 'notes', { sprite } as never),
+    ).rejects.toMatchObject({ status: 400 });
     await save(operator, 'notes', { prompt: 'Updated notes' });
+    expect(
+      settings.get().agentRoster?.entries.notes?.definition.sprite,
+    ).toEqual(sprite);
     expect(settings.get().agentRoster?.entries.notes?.definition).toMatchObject(
       {
         webNarration: false,

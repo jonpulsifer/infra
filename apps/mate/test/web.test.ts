@@ -701,6 +701,7 @@ describe('GET /api/me', () => {
       canManageAgents: true,
       profiles: ['operator'],
       profileNames: { operator: 'Default' },
+      profileSprites: { operator: 'inky' },
       models: [],
       modelEfforts: {},
       defaultModel: null,
@@ -712,6 +713,7 @@ describe('GET /api/me', () => {
     expect(kid).toMatchObject({
       person: { id: 'kid', profile: 'investigator', voice: false },
       profiles: [],
+      profileSprites: {},
       turnsToday: 0,
       fallback: true,
     });
@@ -2401,7 +2403,14 @@ test('an operator admin can save an agent and select it after a restart', async 
     }),
   );
   const path = '/api/admin/agents';
+  const sprite = {
+    role: 'Designer',
+    body: 'Cat',
+    color: 'Mint',
+    seed: 4294967295,
+  };
   const body = {
+    sprite,
     defaultModel: CODEX_MODEL,
     prompt: 'Review documentation',
     tools: ['read'],
@@ -2412,6 +2421,19 @@ test('an operator admin can save an agent and select it after a restart', async 
   const save = (id: string, definition: unknown, login = JO) =>
     first.call(`${path}/${id}`, { method: 'PUT', body: definition, login });
   expect((await save('docs', body, KID)).status).toBe(403);
+  for (const bad of [
+    { seed: -1 },
+    { seed: 1.5 },
+    { seed: 4294967296 },
+    { role: 'other' },
+    { body: 'other' },
+    { color: 'red' },
+    { tools: ['write'] },
+  ]) {
+    expect(
+      (await save('docs', { ...body, sprite: { ...sprite, ...bad } })).status,
+    ).toBe(400);
+  }
   expect((await first.call(path, { login: KID })).status).toBe(403);
   expect((await save('operator', { ...body, setup: 'exit 0' })).status).toBe(
     400,
@@ -2464,6 +2486,14 @@ test('an operator admin can save an agent and select it after a restart', async 
   const after = await (await second.call(path)).json();
   expect(after.models).toEqual([CODEX_MODEL]);
   expect(restored.profiles.get('docs')?.defaultModel).toBe(CODEX_MODEL);
+  expect((await (await second.call('/api/me')).json()).profileSprites).toEqual({
+    operator: 'inky',
+    docs: sprite,
+  });
+  expect(
+    (await (await second.call('/api/me', { login: KID })).json())
+      .profileSprites,
+  ).not.toHaveProperty('docs');
   expect(
     after.agents.find((entry: { id: string }) => entry.id === 'docs')
       ?.definition,
@@ -2472,7 +2502,10 @@ test('an operator admin can save an agent and select it after a restart', async 
     body: { profile: 'docs', text: 'Review this' },
   });
   expect(response.status).toBe(201);
-  expect((await response.json()).thread.profile).toBe('docs');
+  expect((await response.json()).thread).toMatchObject({
+    profile: 'docs',
+    sprite,
+  });
 });
 
 describe('thread snapshot and suspend routes', () => {
