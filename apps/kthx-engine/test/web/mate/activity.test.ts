@@ -219,7 +219,7 @@ test('never treats a similar title, interruption, unknown result, or different s
   ]);
 });
 
-test('uses only the explicit step at the running action, even across repeated labels and model switches', () => {
+test('uses the running action label rather than an unrelated step across model switches', () => {
   const task = 'Checking the rollout';
   const call = {
     id: '1',
@@ -237,13 +237,13 @@ test('uses only the explicit step at the running action, even across repeated la
     ).text;
   expect(note(1)).toBe(task);
   expect(note(3)).toBe(task);
-  expect(note(2)).toBeUndefined();
-  expect(note(3, task)).toBeUndefined();
-  expect(note()).toBeUndefined();
+  expect(note(2)).toBe('Inspect live state');
+  expect(note(3, task)).toBe('Inspect live state');
+  expect(note()).toBe('Inspect live state');
   const shell = turnActivity([{ ...call, afterSteps: 1 }], [call.title], '');
-  expect(
-    activityNote(activityReport(shell.entries, true), true).text,
-  ).toBeUndefined();
+  expect(activityNote(activityReport(shell.entries, true), true).text).toBe(
+    'Inspect live state',
+  );
 });
 
 test('only reports combined time with complete timings and prioritizes unresolved evidence', () => {

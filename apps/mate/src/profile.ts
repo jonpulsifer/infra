@@ -208,6 +208,12 @@ export async function loadPromptSource(options: ProfileOptions) {
           'Before a group of related tool calls, label the task in one short plain-text line (3–6 words, e.g. “Checking the rollout”). Name the purpose, not the command. Skip the label for a trivial action.',
       );
       add(
+        'Web chat handoff',
+        'Hardcoded',
+        channel === 'web' &&
+          'When you cannot continue without the user’s answer or decision, ask for it and end with a separate paragraph containing exactly “Your move”. Omit it for optional follow-ups.',
+      );
+      add(
         'Site palette',
         'Hardcoded',
         sites &&

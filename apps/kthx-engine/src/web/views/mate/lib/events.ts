@@ -146,6 +146,15 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
       return { ...view, messages, turn: null, awaiting: false };
     }
     case 'state':
+      if (
+        !event.busy &&
+        !isRunning(view) &&
+        event.sandbox === undefined &&
+        event.sandboxState === undefined &&
+        event.activeSnapshotId === undefined &&
+        event.workerMetricsUrl === undefined
+      )
+        return view;
       return {
         ...view,
         ...(event.busy

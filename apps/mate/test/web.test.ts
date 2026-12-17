@@ -1147,13 +1147,53 @@ test('accepts follow-ups while busy and processes them in order after the curren
 });
 
 describe('the event stream', () => {
-  test('sends observable heartbeats while idle', async () => {
+  test('reasserts idle after the heartbeat in case the end of a turn was missed', async () => {
     const r = await rig();
     const thread = await opened(r, 'warm up');
     const res = await r.call(`/api/threads/${thread.id}/events`);
-    const reading = readEvents(res, 2);
+    const reading = readEvents(res, 3);
     await clock.advance(PING_MS);
-    expect((await reading)[1]?.event).toBe('ping');
+    expect((await reading).slice(1)).toEqual([
+      { id: null, event: 'ping', data: {} },
+      { id: null, event: 'state', data: { busy: false } },
+    ]);
+  });
+
+  test('shows writing instead of draft text and stays active across heartbeats', async () => {
+    const held = Promise.withResolvers<void>();
+    const r = await rig({
+      script: () => [{ text: 'First words' }, { until: held.promise }],
+    });
+    const thread = await opened(r, 'brief answer');
+    const res = await r.call(`/api/threads/${thread.id}/events`);
+    const reading = readEvents(res, 5);
+    await clock.advance(PING_MS * 2);
+    expect(await reading).toEqual([
+      { id: null, event: 'state', data: { busy: true } },
+      { id: null, event: 'working', data: {} },
+      { id: null, event: 'live', data: { text: '', status: 'Writing...' } },
+      { id: null, event: 'ping', data: {} },
+      { id: null, event: 'ping', data: {} },
+    ]);
+    held.resolve();
+    await settle();
+    expect((await messagesOf(r, thread.id)).at(-1)?.text).toBe('First words');
+  });
+
+  test('an idle reconnect preserves notices without reopening a stale turn', async () => {
+    const r = await rig();
+    const thread = await opened(r, 'warm up');
+    const key = threadKey(webRef(thread.id));
+    r.streams.working(key);
+    r.streams.tool(key, { id: 'old', title: 'read', state: 'in_progress' });
+    r.streams.step(key, 'Old step');
+    r.streams.liveUpdate(key, 'old text', 'thinking…');
+    r.streams.notice(key, 'Check your connection');
+    const res = await r.call(`/api/threads/${thread.id}/events`);
+    expect(await readEvents(res, 2)).toEqual([
+      { id: null, event: 'state', data: { busy: false } },
+      { id: null, event: 'notice', data: { text: 'Check your connection' } },
+    ]);
   });
 
   test('reads only the requested frames from a coalesced chunk', async () => {
@@ -1787,17 +1827,36 @@ describe('platform threads', () => {
       thread: '1509024937422356779',
     };
     const key = threadKey(ref);
+    const held = Promise.withResolvers<void>();
     const r = await rig({
+      script: () => [{ until: held.promise }, { text: 'done' }],
       archive: {
         owns: async (_row, person) => person === 'jo',
         title: async () => 'Live check',
         page: async () => ({ messages: [], hasEarlier: false }),
       },
     });
+    const discord = new FakeChannel(
+      'BOT',
+      new Set(['123456789012345678']),
+      new Set(['C1']),
+    );
+    (discord as { name: string }).name = 'discord';
+    await r.threads.add(discord);
     await r.rows.open(ref, 'operator', 'jo');
+    await r.threads.onMessage({
+      channel: 'discord',
+      id: '1509024937422356780',
+      chat: ref.chat,
+      threadId: ref.thread,
+      authorId: '123456789012345678',
+      authorIsBot: false,
+      content: 'check cluster',
+      mentionsMe: false,
+    });
+    await settle();
     const workerMetricsUrl = 'https://grafana.example/d/pod?var-pod=worker-1';
     r.streams.setSandbox(key, 'sb-live-1', workerMetricsUrl);
-    r.streams.working(key);
     r.streams.tool(key, { id: 'c1', title: '$ ls', state: 'in_progress' });
     r.streams.step(key, 'Model: openai-codex/gpt-6-sol');
     r.streams.liveUpdate(key, 'partial answer', 'running');
@@ -1805,11 +1864,13 @@ describe('platform threads', () => {
     const res = await r.call(`/api/threads/${encodeURIComponent(key)}/events`);
     expect(res.status).toBe(200);
     const events = await readEvents(res, 5);
+    held.resolve();
+    await settle();
     expect(events).toEqual([
       {
         id: null,
         event: 'state',
-        data: { busy: false, sandbox: 'sb-live-1', workerMetricsUrl },
+        data: { busy: true, sandbox: 'sb-live-1', workerMetricsUrl },
       },
       { id: null, event: 'working', data: {} },
       {

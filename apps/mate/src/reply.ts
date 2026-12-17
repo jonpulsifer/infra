@@ -230,7 +230,12 @@ export class Reply implements PromptSink {
     this.lastFlushAt = this.clock.now();
     this.stopWorking();
     if (final) await this.canvas.final(this.answer, final);
-    else await this.canvas.live(this.answer, this.status ?? this.runLine);
+    else {
+      const draft = this.runLine
+        ? (this.canvas.draftStatus ?? this.runLine)
+        : null;
+      await this.canvas.live(this.answer, this.status ?? draft);
+    }
   }
 
   private stopTimers(): void {

@@ -134,6 +134,7 @@ export interface ToolCall {
 }
 
 export interface Canvas {
+  readonly draftStatus?: string;
   live(text: string, status: string | null): Promise<void>;
   final(text: string, outcome: Outcome): Promise<void>;
   working?(): Promise<void>;
