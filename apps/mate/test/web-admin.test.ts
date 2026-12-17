@@ -972,7 +972,6 @@ describe('web admin API', () => {
         {
           capabilities: {
             mode: profile.mode,
-            ownerSections: profile.ownerSections,
             model: profile.model,
             tools: profile.tools,
             grants: profile.grants,

@@ -248,7 +248,6 @@ const CapabilitiesSchema = z.strictObject({
   mode: z.enum(['interactive', 'automation', 'job']),
   preamble: z.enum(Object.keys(PREAMBLES) as (keyof typeof PREAMBLES)[]),
   overrides: z.enum(Object.keys(OVERRIDES) as (keyof typeof OVERRIDES)[]),
-  ownerSections: z.array(z.string()).nullable(),
   model: z
     .strictObject({
       spec: z.string(),
@@ -344,7 +343,6 @@ const SUBAGENT_GROUP = 'subagent_*';
 const CUSTOM = {
   mode: 'interactive',
   preamble: 'workspace',
-  ownerSections: ['Protect', 'Communicate'],
   overrides: 'none',
   model: null,
   tools: {
@@ -444,14 +442,12 @@ function convertLegacyRoster(legacy: LegacyAgentRoster) {
         throw new Error(`Unknown legacy capability preset: ${preset}`);
       const [displayName, preamble, overrides] =
         SEED_RENDERING[preset as keyof typeof SEED_RENDERING];
-      const { mode, ownerSections, model, tools, grants, sandbox, budget } =
-        template;
+      const { mode, model, tools, grants, sandbox, budget } = template;
       return [
         id,
         {
           capabilities: {
             mode,
-            ownerSections,
             model,
             tools,
             grants,
@@ -969,7 +965,7 @@ export class AgentRegistry {
         disabledSubagentRoles: definition.disabledSubagentRoles,
         specialists: definition.specialists,
         subagentDefaults: definition.subagentDefaults,
-        ...{ communication: definition.communication },
+        communication: definition.communication,
         webNarration: definition.webNarration,
         sitePalette: definition.sitePalette,
         persona: definition.persona,

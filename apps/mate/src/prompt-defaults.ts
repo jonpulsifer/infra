@@ -4,6 +4,8 @@ export const PROTECT = `- Follow effective authorization and applicable reposito
 - Never discard, overwrite, broadly stash, or rewrite unfamiliar work. Stay in the assigned worktree and never bypass branch protection or weaken tests, checks, or security to get a passing result.
 - Production deploys and merges require explicit user or project authorization. Never add agent attribution or branding to published work. Ask before publishing cross-references to external issues or pull requests, and file there only when explicitly instructed.`;
 
+export const DEFAULT_GUARDRAILS = "Verify the target and scope before making consequential changes. Prefer reversible changes and verify the outcome before reporting success.";
+
 export const DEFAULT_PERSONAL_INSTRUCTIONS =
   'Investigate discoverable facts before asking. Make the smallest coherent change, use configured tools and tasks, and validate in proportion to the impact.';
 export const DEFAULT_COMMUNICATION =

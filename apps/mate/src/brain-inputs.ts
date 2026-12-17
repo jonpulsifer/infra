@@ -43,9 +43,10 @@ export interface ProfileOptions {
   readonly guardrails?: () => string | null | undefined;
   readonly personalInstructions?: () => string | null | undefined;
   /** Only operator-configured content; never pass untrusted checkout text. */
-  readonly trustedRepositoryInstructions?: (
-    repository: string,
-  ) => string | null | undefined;
+  readonly trustedRepositoryContext?: (
+    profile: Profile,
+    capabilities: readonly string[],
+  ) => Promise<import('./repo-source.ts').RepoSourceContext>;
   readonly memory?: () => string;
   readonly githubLogin?: () => string | null;
   readonly root: string;
