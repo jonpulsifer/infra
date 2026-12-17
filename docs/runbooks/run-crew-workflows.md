@@ -18,7 +18,7 @@ An agent step requires the full version digest in the server setting `MATE_WORKF
 
 Choose a daily UTC time and a target. A generic schedule pins a version and its input. A dependency schedule names a package and an exact proposed release. Each occurrence reads fresh evidence from a single default-branch commit. A missed interval yields at most one catch-up run. Pause or delete the schedule to stop future launches. Loss of superadmin access revokes the schedule.
 
-`MATE_DEPENDENCY_TRIAL` in `clusters/offsite/apps/mate/deployment.yaml` seeds daily shadow reports for the deployment owner. Each trial ID starts once. The first slot runs immediately and the schedule expires after seven daily slots. A restart does not undo a pause or deletion. If the target ceases to be an applicable upgrade, the schedule stops.
+The optional `MATE_DEPENDENCY_TRIAL` setting seeds daily shadow reports for the deployment owner. Each trial ID starts once. The first slot runs immediately and the schedule expires after seven daily slots. A restart does not undo a pause or deletion. If the target ceases to be an applicable upgrade, the schedule stops.
 
 ## Review dependency evidence
 
