@@ -42,6 +42,7 @@ const RegistrySchema = z.strictObject({
 });
 
 export interface PersonEntry extends Person {
+  readonly ownerLogin?: string;
   readonly logins: readonly string[];
   readonly voiceId: string | null;
   readonly discordId?: string;
@@ -92,6 +93,7 @@ export class People {
 export function parsePeople(
   raw: unknown,
   profiles?: ReadonlyMap<string, Profile>,
+  ownerLogin?: string,
 ): People {
   const parsed = RegistrySchema.safeParse(raw);
   if (!parsed.success) {
@@ -134,12 +136,22 @@ export function parsePeople(
       fail(`names profile ${person.profile}, which must be one of ${chat}`);
     }
   }
-  return new People(parsed.data.people);
+  if (ownerLogin && !logins.has(ownerLogin)) {
+    throw new ConfigError('MATE_OWNER_LOGIN must identify a registered person');
+  }
+  return new People(
+    parsed.data.people.map((person) =>
+      ownerLogin && person.logins.includes(ownerLogin)
+        ? { ...person, ownerLogin }
+        : person,
+    ),
+  );
 }
 
 export function readPeople(
   path: string,
   profiles?: ReadonlyMap<string, Profile>,
+  ownerLogin?: string,
 ): People {
   let text: string;
   try {
@@ -155,7 +167,7 @@ export function readPeople(
   } catch {
     throw new ConfigError(`MATE_PEOPLE_FILE ${path} is not JSON`);
   }
-  return parsePeople(raw, profiles);
+  return parsePeople(raw, profiles, ownerLogin);
 }
 
 export function profilesFor(
@@ -186,10 +198,11 @@ export function isAdmin(
   people: People,
   owners?: AdminOwners,
 ): boolean {
-  if (person.superAdmin === true) return true;
+  if (person.ownerLogin || person.superAdmin === true) return true;
   if (person.admin !== undefined) return person.admin;
   const all = people.list();
-  if (all.some((entry) => entry.admin === true)) return false;
+  if (all.some((entry) => entry.ownerLogin || entry.admin === true))
+    return false;
   if (person.profile !== 'operator') return false;
   if (all.some((entry) => matchesOwner(entry, owners))) {
     return matchesOwner(person, owners);

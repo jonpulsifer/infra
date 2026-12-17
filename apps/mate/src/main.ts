@@ -90,7 +90,7 @@ function loadPeople(web: WebConfig): People | null {
     );
     return null;
   }
-  return readPeople(web.peopleFile);
+  return readPeople(web.peopleFile, undefined, web.ownerLogin);
 }
 
 function exitAfterFlush(code: number): void {

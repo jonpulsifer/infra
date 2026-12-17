@@ -32,7 +32,7 @@ export function OperatorPasskeys() {
     if (settings === null || busy) return;
     if (
       credentialId !== undefined &&
-      !window.confirm('Remove this passkey from the operator account?')
+      !window.confirm('Remove this passkey from the owner account?')
     )
       return;
     setBusy(true);
@@ -74,13 +74,12 @@ export function OperatorPasskeys() {
     location.origin === settings.passkeyOrigin;
 
   return (
-    <section className="space-y-3" aria-label="Operator passkeys">
-      <h2 className="text-2xl font-semibold tracking-tight">
-        Operator passkeys
-      </h2>
+    <section className="space-y-3" aria-label="Owner passkeys">
+      <h2 className="text-2xl font-semibold tracking-tight">Owner passkeys</h2>
       <p className="text-sm text-muted-foreground">
-        Sign in to the public console without Tailscale. Changes require an
-        existing passkey.
+        Sign in to the public console as the same owner without Tailscale.
+        Passkeys do not grant a separate role. Changes require an existing
+        passkey.
       </p>
       {error !== null && (
         <p role="alert" className="text-sm text-destructive">

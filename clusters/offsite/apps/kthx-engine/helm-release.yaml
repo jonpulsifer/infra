@@ -52,7 +52,7 @@ spec:
       - name: KTHX_ENGINE_KTHX_ZONE
         value: kthx.dev
       - name: KTHX_ENGINE_OWNER_LOGIN
-        value: jonathan@pulsifer.ca
+        value: ${KTHX_OWNER_LOGIN}
       - name: KTHX_ENGINE_TAILNET_HOSTNAME
         value: kthx.pirate-musical.ts.net
       - name: KTHX_ENGINE_EXTRA_TAILNET_HOSTNAMES

@@ -7,7 +7,6 @@ import {
   RefreshCw,
   Rocket,
 } from 'lucide-react';
-
 import { useEffect, useRef, useState } from 'react';
 import {
   type DeployPhase,
@@ -29,6 +28,7 @@ import { BuildProof } from '../../components/release-flow.tsx';
 import { flyover } from '../../components/roflcopter.tsx';
 import { formatDuration, RunningTime } from '../../components/running-time.tsx';
 import { PhasePill, StepGlyph, statusWord } from '../../components/status.tsx';
+import { consolePath } from '../../impersonation.ts';
 import { subscribeAttempt } from '../../stream-client.ts';
 import { ATTEMPT_LOG_TEXT_PATH } from '../../stream-path.ts';
 import {
@@ -1004,7 +1004,7 @@ function PlainTextLink({
   if (deployId !== undefined) query.set('deployId', String(deployId));
   return (
     <a
-      href={`${ATTEMPT_LOG_TEXT_PATH}?${query}`}
+      href={consolePath(`${ATTEMPT_LOG_TEXT_PATH}?${query}`)}
       target="_blank"
       rel="noreferrer noopener"
       className="inline-flex items-center gap-1 self-start text-[12.5px] font-medium text-accent-foreground hover:underline"

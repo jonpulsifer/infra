@@ -5,6 +5,11 @@ import { readSession, signOut } from './auth-client.ts';
 import { pageTitle } from './brand.ts';
 import { command } from './client.ts';
 import { AppShell } from './components/shell.tsx';
+import {
+  matchesMember,
+  memberView,
+  stopImpersonating,
+} from './impersonation.ts';
 import { isAdminPrincipal } from './role.ts';
 import { ELEVENLABS_SIGN_IN, useRoute } from './router.ts';
 import { SESSION_EXPIRED_EVENT } from './session-events.ts';
@@ -20,6 +25,7 @@ import { AppsScreen } from './views/apps/list.tsx';
 import { NewAppScreen } from './views/apps/new/index.tsx';
 import { WorkspaceScreen } from './views/apps/workspace.tsx';
 import { Gate } from './views/auth/gate.tsx';
+import { MemberBanner } from './views/auth/impersonation.tsx';
 import { Onboarding } from './views/auth/onboarding.tsx';
 import { CliScreen } from './views/developer/cli.tsx';
 import { McpScreen } from './views/developer/mcp.tsx';
@@ -86,6 +92,12 @@ export function App() {
     readSession()
       .then(({ principal, claimed, gatewayUnlinked, ownerSignInUrl }) => {
         if (!live) return;
+        if (
+          memberView &&
+          (!matchesMember(memberView, principal) ||
+            Date.now() >= memberView.expiresAt)
+        )
+          throw Error('Member view unavailable');
         setOwnerSignInUrl(ownerSignInUrl);
         setGate(
           principal === null
@@ -111,7 +123,13 @@ export function App() {
     const onExpired = () =>
       setGate({ state: 'anonymous', claimed: true, gatewayUnlinked: false });
     addEventListener(SESSION_EXPIRED_EVENT, onExpired);
-    return () => removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    const timer = memberView
+      ? setTimeout(onExpired, Math.max(0, memberView.expiresAt - Date.now()))
+      : undefined;
+    return () => {
+      clearTimeout(timer);
+      removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    };
   }, []);
 
   useEffect(() => {
@@ -151,6 +169,7 @@ export function App() {
   if (gate.state === 'asking') return null;
 
   if (gate.state === 'anonymous') {
+    if (memberView) return <MemberBanner />;
     return (
       <Gate
         claimed={gate.claimed}
@@ -166,6 +185,7 @@ export function App() {
   }
 
   if (openSite?.[1]) {
+    if (memberView) return <MemberBanner name={gate.principal.displayName} />;
     return (
       <OpenSite
         key={route.path}
@@ -184,6 +204,7 @@ export function App() {
       onNavigate={route.navigate}
       onConfigured={() => setInstallation({ state: 'configured' })}
       onSignOut={() => {
+        if (memberView) return void stopImpersonating();
         void signOut().then(() =>
           setGate({
             state: 'anonymous',

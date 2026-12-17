@@ -29,6 +29,7 @@ import {
   repositoryChoices,
 } from '../../../components/repo-picker.tsx';
 import { SettingSelect } from '../../../components/setting-select.tsx';
+import { consolePath } from '../../../impersonation.ts';
 import { reportSessionExpired } from '../../../session-events.ts';
 import { Badge } from '../../../ui/badge.tsx';
 import { Button } from '../../../ui/button.tsx';
@@ -879,7 +880,7 @@ function uploadArchive(
 ): Promise<ClientResult<UploadValue>> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/internal/upload');
+    xhr.open('POST', consolePath('/internal/upload'));
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) {
         onProgress(Math.round((event.loaded / event.total) * 100));

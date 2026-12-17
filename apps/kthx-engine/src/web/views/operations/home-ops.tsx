@@ -1,5 +1,6 @@
 import { Bot, ExternalLink, Hash, PinOff, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { memberView } from '../../impersonation.ts';
 import { usePoll } from '../../poll.ts';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -35,6 +36,7 @@ function PinnedWidgetCard({
   const src = handoff;
 
   useEffect(() => {
+    if (memberView) return;
     let cancelled = false;
     void api
       .siteHandoff(artifact.site, { next: '/' })
@@ -66,6 +68,13 @@ function PinnedWidgetCard({
     return () => window.removeEventListener('message', renew);
   }, [artifact.site, artifact.url]);
 
+  if (memberView)
+    return (
+      <p className="text-sm text-muted-foreground p-4">
+        Site previews use a separate sign-in and are unavailable during
+        impersonation.
+      </p>
+    );
   const matePath = thread
     ? `/mate/${encodeURIComponent(thread.id)}?site=${encodeURIComponent(artifact.site)}`
     : askMateHref(`Inspect widget "${artifact.site}"`, {

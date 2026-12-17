@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Octopus } from '../../components/identity.tsx';
+import { consolePath } from '../../impersonation.ts';
 import {
   Checkpoint,
   CheckpointIcon,
@@ -265,7 +266,9 @@ export function MessageImage({
     <span key={`${index}:${name}`} className="flex flex-col gap-1.5">
       {threadId && (
         <img
-          src={`/api/mate/threads/${encodeURIComponent(threadId)}/images/${encodeURIComponent(message.id)}${index ? `?index=${index}` : ''}`}
+          src={consolePath(
+            `/api/mate/threads/${encodeURIComponent(threadId)}/images/${encodeURIComponent(message.id)}${index ? `?index=${index}` : ''}`,
+          )}
           alt={name}
           loading="lazy"
           className={

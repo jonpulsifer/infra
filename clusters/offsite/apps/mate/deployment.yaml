@@ -149,6 +149,8 @@ spec:
               value: "8080"
             - name: MATE_WEB_PORT
               value: "8081"
+            - name: MATE_OWNER_LOGIN
+              value: ${KTHX_OWNER_LOGIN}
             - name: MATE_PEOPLE_FILE
               value: /var/run/mate/people/people.json
             - name: MATE_WEB_TRUSTED_PROXIES

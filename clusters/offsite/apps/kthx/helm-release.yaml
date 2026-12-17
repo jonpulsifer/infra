@@ -37,7 +37,7 @@ spec:
       host: kthx.pirate-musical.ts.net
       tag: tag:kthx-ingress
       proxies: ${CILIUM_POD_CIDR}
-      admins: jonathan@pulsifer.ca
+      admins: ${KTHX_OWNER_LOGIN}
     internalSubjects:
       - system:serviceaccount:kthx-engine:kthx-engine
       - system:serviceaccount:mate:mate

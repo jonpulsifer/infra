@@ -39,31 +39,35 @@ const MEMBER_LOGIN = 'alex@example.com';
 const LOCAL = ['127.0.0.1/32', '::1'];
 
 function createPeople(): People {
-  return parsePeople({
-    people: [
-      {
-        id: 'jonathan',
-        name: 'Jonathan',
-        logins: [OWNER_LOGIN],
-        profile: 'operator',
-        voiceId: 'voice-jon',
-        discordId: '308072071949320204',
-        slackId: 'UAR78LSKC',
-        admin: true,
-        dailyTurns: 100,
-      },
-      {
-        id: 'alex',
-        name: 'Alex',
-        logins: [MEMBER_LOGIN],
-        profile: 'operator',
-        voiceId: null,
-        discordId: '999072071949320204',
-        slackId: 'UOTHER',
-        dailyTurns: 2,
-      },
-    ],
-  });
+  return parsePeople(
+    {
+      people: [
+        {
+          id: 'jonathan',
+          name: 'Jonathan',
+          logins: [OWNER_LOGIN],
+          profile: 'operator',
+          voiceId: 'voice-jon',
+          discordId: '308072071949320204',
+          slackId: 'UAR78LSKC',
+          admin: true,
+          dailyTurns: 100,
+        },
+        {
+          id: 'alex',
+          name: 'Alex',
+          logins: [MEMBER_LOGIN],
+          profile: 'operator',
+          voiceId: null,
+          discordId: '999072071949320204',
+          slackId: 'UOTHER',
+          dailyTurns: 2,
+        },
+      ],
+    },
+    undefined,
+    OWNER_LOGIN,
+  );
 }
 
 class NamedChannel extends FakeChannel {
@@ -620,5 +624,27 @@ describe('web admin limits API (in-memory store)', () => {
       headers: { [LOGIN_HEADER]: MEMBER_LOGIN },
     });
     expect(alexOverview.status).toBe(200);
+    const replace = (login: string, principalLimits: unknown) =>
+      fetch(`${origin}/api/admin/settings`, {
+        method: 'PATCH',
+        headers: {
+          [LOGIN_HEADER]: login,
+          origin,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ principalLimits }),
+      });
+    expect((await replace(MEMBER_LOGIN, {})).status).toBe(403);
+    expect(
+      (await replace(OWNER_LOGIN, { jonathan: { superAdmin: false } })).status,
+    ).toBe(403);
+    expect((await replace(OWNER_LOGIN, {})).status).toBe(200);
+    expect(
+      (
+        await fetch(`${origin}/api/admin/overview`, {
+          headers: { [LOGIN_HEADER]: MEMBER_LOGIN },
+        })
+      ).status,
+    ).toBe(403);
   });
 });

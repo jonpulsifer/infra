@@ -1,4 +1,6 @@
 import type { MouseEvent } from 'react';
+import { memberView } from '../../../impersonation.ts';
+import { notify } from '../../../ui/toast.tsx';
 import { api } from './api.ts';
 
 export function siteLink(
@@ -9,6 +11,7 @@ export function siteLink(
 ): string {
   if (!origin || (visibility !== 'household' && visibility !== 'private'))
     return href;
+  if (memberView) return `#/sites/${encodeURIComponent(site)}`;
   const { pathname, search, hash } = new URL(href, origin);
   const next = pathname + search + hash;
   return (
@@ -24,6 +27,14 @@ export function openSiteWithHandoff(
   site: string,
   href: string,
 ): void {
+  if (memberView) {
+    event.preventDefault();
+    notify({
+      tone: 'warning',
+      title: 'Stop impersonating to open a site in another tab.',
+    });
+    return;
+  }
   if (event.currentTarget.getAttribute('href') !== href) return;
   const tab = window.open('', '_blank');
   if (!tab) return;

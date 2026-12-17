@@ -1,4 +1,5 @@
 import { command } from '../../../client.ts';
+import { consolePath } from '../../../impersonation.ts';
 import type { AnalyticsReport } from './analytics.ts';
 import { asMessage } from './events.ts';
 import type {
@@ -63,7 +64,7 @@ async function call<T>(
   let response: Response;
   let body: unknown;
   try {
-    response = await fetch(path, {
+    response = await fetch(consolePath(path), {
       signal,
       method: init?.method ?? 'GET',
       headers:
@@ -447,7 +448,7 @@ export const api = {
     }),
 
   eventsUrl: (thread: string) =>
-    `/api/mate/threads/${encodeURIComponent(thread)}/events`,
+    consolePath(`/api/mate/threads/${encodeURIComponent(thread)}/events`),
 
   artifacts: async (thread: string): Promise<Artifact[]> =>
     (

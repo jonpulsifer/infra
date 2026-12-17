@@ -30,6 +30,7 @@ type Registry struct {
 	people        []Person
 	byLogin       map[string]Person
 	hasExplicitAd bool
+	fileOwner     string
 }
 
 func Parse(data []byte) (*Registry, error) {
@@ -38,11 +39,13 @@ func Parse(data []byte) (*Registry, error) {
 		return nil, fmt.Errorf("parse people json: %w", err)
 	}
 	byLogin := make(map[string]Person)
+	ids := make(map[string]bool)
 	hasExplicit := false
 	for _, p := range doc.People {
-		if p.ID == "" || p.Name == "" || len(p.Logins) == 0 {
+		if p.ID == "" || ids[p.ID] || p.Name == "" || len(p.Logins) == 0 {
 			return nil, fmt.Errorf("invalid person entry %q", p.ID)
 		}
+		ids[p.ID] = true
 		if p.Admin != nil && *p.Admin {
 			hasExplicit = true
 		}
@@ -81,6 +84,10 @@ func (r *Registry) LookupLogin(login string) (Person, bool) {
 }
 
 func (r *Registry) IsAdmin(p Person) bool {
+	if r != nil && r.fileOwner != "" {
+		owner, ok := r.LookupLogin(r.fileOwner)
+		return (ok && owner.ID == p.ID) || (p.Admin != nil && *p.Admin)
+	}
 	if p.Admin != nil {
 		return *p.Admin
 	}
@@ -108,6 +115,7 @@ func normalize(login string) string {
 
 type Store struct {
 	file        string
+	fileOwner   string
 	url         string
 	tokenSource tokens.Source
 	client      *http.Client
@@ -122,6 +130,10 @@ type Store struct {
 }
 
 type StoreOption func(*Store)
+
+func WithFileOwner(login string) StoreOption {
+	return func(s *Store) { s.fileOwner = normalize(login) }
+}
 
 func WithHTTPClient(c *http.Client) StoreOption {
 	return func(s *Store) {
@@ -160,6 +172,9 @@ func (s *Store) Refresh(ctx context.Context) error {
 	if reg == nil && s.file != "" {
 		var fileErr error
 		reg, fileErr = LoadFile(s.file)
+		if reg != nil {
+			reg.fileOwner = s.fileOwner
+		}
 		if fileErr != nil && err == nil {
 			err = fileErr
 		}

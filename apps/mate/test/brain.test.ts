@@ -43,7 +43,6 @@ import {
 import { type ThreadRef, threadKey } from '../src/channel.ts';
 import { systemClock } from '../src/clock.ts';
 import type { CrewAccess } from '../src/crew-mcp.ts';
-import { DEFAULT_SUPER_ADMIN_LOGINS } from '../src/limits.ts';
 import { silentLog } from '../src/log.ts';
 import { LIMIT_FALLBACK } from '../src/notices.ts';
 import {
@@ -1657,7 +1656,8 @@ describe('profiles', () => {
     const access = {
       person: {
         id: 'u1',
-        logins: DEFAULT_SUPER_ADMIN_LOGINS,
+        logins: ['owner@example.test'],
+        ownerLogin: 'owner@example.test',
         profile: 'operator',
       },
       admin: { canManageAgents: () => true, isSuperAdmin: () => true },

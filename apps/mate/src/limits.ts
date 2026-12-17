@@ -1,8 +1,6 @@
 import type { PersonEntry } from './people.ts';
 import type { Profile } from './profiles.ts';
 
-export const DEFAULT_SUPER_ADMIN_LOGINS = ['jonathan@pulsifer.ca'] as const;
-
 export interface PrincipalLimitOverride {
   readonly superAdmin?: boolean;
   readonly unlimited?: boolean;
@@ -63,12 +61,7 @@ export function cleanProfileOverrides(
 }
 
 export function isDefaultSuperAdmin(person: PersonEntry): boolean {
-  if (person.superAdmin === true) return true;
-  return person.logins.some((login) =>
-    (DEFAULT_SUPER_ADMIN_LOGINS as readonly string[]).includes(
-      login.trim().toLowerCase(),
-    ),
-  );
+  return !!person.ownerLogin || person.superAdmin === true;
 }
 
 export function resolvePrincipalLimits(
@@ -78,7 +71,8 @@ export function resolvePrincipalLimits(
   const rawOverride = settings?.principalLimits[person.id];
   const override = cleanEntry(rawOverride);
   const defaultSuperAdmin = isDefaultSuperAdmin(person);
-  const superAdmin = override?.superAdmin ?? defaultSuperAdmin;
+  const superAdmin =
+    !!person.ownerLogin || (override?.superAdmin ?? defaultSuperAdmin);
   const unlimited = superAdmin || override?.unlimited === true;
   const dailyTurns = unlimited
     ? null

@@ -54,7 +54,17 @@ export async function authenticateRequest(
     ) {
       return {
         kind: 'authenticated',
-        principal: { ...proxied.principal, id: deps.owner.id },
+        principal: {
+          ...proxied.principal,
+          id: deps.owner.id,
+          installationOwner: true,
+        },
+      };
+    }
+    if (proxied.kind === 'authenticated' && deps.owner) {
+      return {
+        kind: 'authenticated',
+        principal: { ...proxied.principal, installationOwner: false },
       };
     }
     return proxied;

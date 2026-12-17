@@ -10,6 +10,7 @@ import type { SessionState } from '../auth/gateway.ts';
 import type { AuthFailure } from '../auth/types.ts';
 import type { Principal } from '../commands/types.ts';
 import { AUTH_PATH_PREFIX, type AuthAct } from './auth-path.ts';
+import { consolePath } from './impersonation.ts';
 
 export type AuthClientResult<Value> =
   | { readonly ok: true; readonly value: Value }
@@ -27,7 +28,7 @@ async function callAuth<Value>(
   act: AuthAct,
   init: RequestInit,
 ): Promise<AuthClientResult<Value>> {
-  const response = await fetch(`${AUTH_PATH_PREFIX}/${act}`, {
+  const response = await fetch(consolePath(`${AUTH_PATH_PREFIX}/${act}`), {
     credentials: 'same-origin',
     ...init,
   });

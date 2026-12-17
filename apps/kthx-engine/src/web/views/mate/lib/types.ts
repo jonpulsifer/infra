@@ -453,6 +453,7 @@ export type Me = {
     name: string;
     profile: string;
     voice: boolean;
+    owner?: boolean;
     admin?: boolean;
     superAdmin?: boolean;
   };
@@ -490,6 +491,7 @@ export type PrincipalLimitEntry = {
   profile: string;
   admin: boolean;
   superAdmin: boolean;
+  owner?: boolean;
   defaultSuperAdmin: boolean;
   unlimited: boolean;
   defaultDailyTurns: number;

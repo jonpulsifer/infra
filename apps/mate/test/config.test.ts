@@ -865,11 +865,13 @@ describe('web and optional services', () => {
     });
     const on = readConfig({
       ...minimal,
+      MATE_OWNER_LOGIN: ' Owner@Example.test ',
       MATE_WEB_PORT: '9091',
       MATE_PEOPLE_FILE: ' /var/run/mate/people/people.json ',
       MATE_WEB_TRUSTED_PROXIES: ' 10.101.0.0/20 , ,127.0.0.1 ',
     });
     expect(on.web).toEqual({
+      ownerLogin: 'owner@example.test',
       port: 9091,
       peopleFile: '/var/run/mate/people/people.json',
       trustedProxies: ['10.101.0.0/20', '127.0.0.1'],

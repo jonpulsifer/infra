@@ -4,6 +4,7 @@ import { isAdminPrincipal } from '../../role.ts';
 import { Eyebrow } from '../../ui/card.tsx';
 import { Tabs } from '../../ui/tabs.tsx';
 import { AgentTokens } from '../auth/agent-tokens.tsx';
+import { MemberPicker } from '../auth/impersonation.tsx';
 import { InstallationSettings } from '../auth/installation.tsx';
 import { OperatorPasskeys } from '../auth/operator-passkeys.tsx';
 import { Connectors } from '../mate/connectors.tsx';
@@ -143,8 +144,35 @@ export function SettingsScreen({
         />
       ) : section === 'identity' && admin ? (
         <div className="space-y-8">
-          <OperatorPasskeys />
-          <AgentTokens />
+          <section className="space-y-1">
+            <Eyebrow>Signed in as</Eyebrow>
+            <h2 className="text-2xl font-semibold tracking-tight">
+              {principal?.displayName}
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {principal?.personLogin} ·{' '}
+              {principal?.installationOwner
+                ? 'Owner · Super-admin'
+                : 'Administrator'}{' '}
+              ·{' '}
+              {principal?.personId
+                ? 'Tailscale'
+                : principal?.installationOwner
+                  ? 'Passkey'
+                  : 'Console'}
+            </p>
+          </section>
+          {principal?.installationOwner && <MemberPicker />}
+          {principal?.installationOwner === false ? (
+            <p>
+              Only the installation owner manages passkeys and agent tokens.
+            </p>
+          ) : (
+            <>
+              <OperatorPasskeys />
+              <AgentTokens />
+            </>
+          )}
         </div>
       ) : section === 'installation' && admin ? (
         <InstallationSettings />

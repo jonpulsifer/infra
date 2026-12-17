@@ -25,8 +25,6 @@ import type { TokenSource } from './lease.ts';
 import {
   cleanPrincipalOverrides,
   cleanProfileOverrides,
-  DEFAULT_SUPER_ADMIN_LOGINS,
-  isDefaultSuperAdmin,
   type PrincipalLimitOverride,
   type ProfileLimitOverride,
   resolvePrincipalLimits,
@@ -64,6 +62,7 @@ export interface PrincipalLimitOverview {
   readonly profile: string;
   readonly admin: boolean;
   readonly superAdmin: boolean;
+  readonly owner?: boolean;
   readonly defaultSuperAdmin: boolean;
   readonly unlimited: boolean;
   readonly defaultDailyTurns: number;
@@ -198,7 +197,7 @@ export interface AgentRemoval {
 
 export function managesConnectors(admin: AdminControl, person: PersonEntry) {
   return (
-    DEFAULT_SUPER_ADMIN_LOGINS.some((login) => person.logins.includes(login)) &&
+    !!person.ownerLogin &&
     admin.canManageAgents?.(person) === true &&
     admin.isSuperAdmin?.(person) === true
   );
@@ -251,7 +250,10 @@ export interface AdminControl {
   resumeRouting(): Promise<ChatgptSnapshot>;
   rexHosts?(): RexRows | null;
   saveRexHosts?(rows: RexRows): Promise<void>;
-  updateSettings(patch: EditableSettings): Promise<AdminOverview>;
+  updateSettings(
+    patch: EditableSettings,
+    actor?: PersonEntry,
+  ): Promise<AdminOverview>;
 }
 
 export function disabledCodexSnapshot(model: string): ChatgptSnapshot {
@@ -336,25 +338,30 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
   };
 
   const clock = deps.clock ?? systemClock;
-  const isSuperAdmin = (person: PersonEntry): boolean =>
-    resolvePrincipalLimits(person, deps.settings.get()).superAdmin;
-  const adminCheck = (person: PersonEntry): boolean =>
-    isAdmin(person, deps.people, owners) || isSuperAdmin(person);
-
+  const registered = (person: PersonEntry) =>
+    deps.people.get(person.id) === person &&
+    person.logins.length > 0 &&
+    person.logins.every((login) => deps.people.signedIn(login) === person);
   const registry = deps.agents;
   const agentProfiles = registry?.profiles ?? new Map();
   let agentWrites = Promise.resolve<unknown>(undefined);
-  const canManageAgents = (person: PersonEntry) => {
-    const registered = deps.people.get(person.id);
-    return (
-      registry !== undefined &&
-      registered === person &&
-      person.logins.length > 0 &&
-      person.logins.every((login) => deps.people.signedIn(login) === person) &&
-      person.profile === registry.agentFor('operator') &&
-      (isDefaultSuperAdmin(person) || isAdmin(person, deps.people, owners))
-    );
+  const access = (person: PersonEntry) => {
+    if (!registered(person))
+      return { admin: false, superAdmin: false, canManageAgents: false };
+    const registryAdmin = isAdmin(person, deps.people, owners);
+    const { superAdmin } = resolvePrincipalLimits(person, deps.settings.get());
+    return {
+      admin: registryAdmin || superAdmin,
+      superAdmin,
+      canManageAgents:
+        !!registry &&
+        registryAdmin &&
+        (!!person.ownerLogin ||
+          person.profile === registry.agentFor('operator')),
+    };
   };
+  const canManageAgents = (person: PersonEntry) =>
+    access(person).canManageAgents;
 
   const rosterForWrite = () => {
     const roster = deps.settings.get().agentRoster;
@@ -505,8 +512,9 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           name: person.name,
           logins: person.logins,
           profile: person.profile,
-          admin: adminCheck(person),
+          admin: access(person).admin,
           superAdmin: effective.superAdmin,
+          ...(person.ownerLogin ? { owner: true } : {}),
           defaultSuperAdmin: effective.defaultSuperAdmin,
           unlimited: effective.unlimited,
           defaultDailyTurns: person.dailyTurns,
@@ -661,8 +669,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
   };
 
   return {
-    isAdmin: adminCheck,
-    isSuperAdmin,
+    isAdmin: (person) => access(person).admin,
+    isSuperAdmin: (person) => access(person).superAdmin,
     overview,
     canManageAgents,
     ...(registry
@@ -970,7 +978,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       if (!deps.storeUp()) throw new AdminError(503, 'Settings unavailable');
       await deps.settings.set('rexHosts', rows);
     },
-    async updateSettings(patch: EditableSettings) {
+    async updateSettings(patch: EditableSettings, actor?: PersonEntry) {
       if (!deps.storeUp()) {
         throw new AdminError(
           503,
@@ -1001,6 +1009,25 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         for (const id of Object.keys(principalLimits)) {
           if (!deps.people.get(id)) {
             throw new AdminError(400, `unknown person id: ${id}`);
+          }
+        }
+        const previous = deps.settings.get().principalLimits;
+        for (const person of deps.people.list()) {
+          const next = principalLimits[person.id]?.superAdmin;
+          if (person.ownerLogin && next === false) {
+            throw new AdminError(
+              403,
+              'The installation owner cannot be demoted.',
+            );
+          }
+          if (
+            previous[person.id]?.superAdmin !== next &&
+            !(actor?.ownerLogin && registered(actor))
+          ) {
+            throw new AdminError(
+              403,
+              'Only the installation owner can change super-admin access.',
+            );
           }
         }
         principalLimits = cleanPrincipalOverrides(principalLimits);

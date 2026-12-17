@@ -109,7 +109,11 @@ function sessionPrincipal(user: SessionUser, kind: SessionKind): Principal {
     displayName: user.displayName,
     kind: PRINCIPAL_KIND[kind],
     ...(kind === 'browser' && user.personLogin
-      ? { personLogin: user.personLogin, role: 'admin' as const }
+      ? {
+          personLogin: user.personLogin,
+          role: 'admin' as const,
+          installationOwner: true,
+        }
       : {}),
     ...(kind === 'agent' && user.role ? { role: user.role } : {}),
     ...(kind === 'agent' && user.allowedApps && user.allowedApps.length > 0
