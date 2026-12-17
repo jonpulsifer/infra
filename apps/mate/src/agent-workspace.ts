@@ -1,5 +1,3 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
 import type { AgentWorkspace } from './agents.ts';
 import type { TurnCredentials } from './credentials.ts';
 import type { ExecutorClient } from './executor.ts';
@@ -13,6 +11,11 @@ export async function prepareAgentWorkspace(
   skills: ReadonlyMap<string, Skill>,
   turn: AbortSignal,
 ): Promise<void> {
+  const selected = workspace.skills.map((name) => {
+    const skill = skills.get(name);
+    if (!skill) throw new Error(`skill ${name} is unavailable`);
+    return skill;
+  });
   const cwd = client.hello.cwd;
   const signal = AbortSignal.any([turn, AbortSignal.timeout(180_000)]);
   const marker = `${cwd}/.mate-workspace-${workspace.key}`;
@@ -51,15 +54,25 @@ export async function prepareAgentWorkspace(
       ),
     );
   }
-  for (const name of workspace.skills) {
-    const skill = skills.get(name);
-    if (!skill) throw new Error(`skill ${name} is unavailable`);
-    await copySkill(
-      client,
-      dirname(skill.filePath),
-      `${cwd}/.mate-skills/${name}`,
-      signal,
-    );
+  for (const skill of selected) {
+    for (const { path, content, mode } of skill.files) {
+      signal.throwIfAborted();
+      await client.call(
+        'writeFiles',
+        {
+          files: [
+            {
+              path: `${cwd}/.mate-skills/${skill.name}/${path}`,
+              content,
+              encoding: 'base64',
+              mode,
+            },
+          ],
+          dirMode: 0o700,
+        },
+        { signal },
+      );
+    }
   }
   if (workspace.setup.trim()) {
     await run(
@@ -68,35 +81,4 @@ export async function prepareAgentWorkspace(
     );
   }
   await client.call('writeFile', { path: marker, content: '' }, { signal });
-}
-
-async function copySkill(
-  client: ExecutorClient,
-  from: string,
-  to: string,
-  signal: AbortSignal,
-): Promise<void> {
-  for (const entry of await readdir(from, { withFileTypes: true })) {
-    signal.throwIfAborted();
-    const source = join(from, entry.name);
-    const path = `${to}/${entry.name}`;
-    if (entry.isDirectory()) await copySkill(client, source, path, signal);
-    if (!entry.isFile()) continue;
-    const mode = (await stat(source)).mode & 0o111 ? 0o700 : 0o600;
-    await client.call(
-      'writeFiles',
-      {
-        files: [
-          {
-            path,
-            content: (await readFile(source)).toString('base64'),
-            encoding: 'base64',
-            mode,
-          },
-        ],
-        dirMode: 0o700,
-      },
-      { signal },
-    );
-  }
 }
