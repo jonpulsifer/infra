@@ -6,6 +6,7 @@ import {
   dailySlots,
   type ScheduleSpec,
   scheduleKeys,
+  WorkflowSchedules,
 } from '../src/workflow-schedules.ts';
 import { withDatabase } from './db.ts';
 
@@ -227,3 +228,55 @@ test('dependency occurrences pin freshly observed commits and revoke on reposito
     await service.stop();
   }
 }, 15_000);
+
+test('pausing can fence an in-flight observation without waiting for the network', async () => {
+  const owner = 'paused-owner';
+  const sql = database().sql;
+  const store = new WorkflowSchedules(sql);
+  const schedule = await store.create(
+    owner,
+    generic,
+    { digest: 'fixture', input: generic.target.input },
+    () => {},
+  );
+  await makeOverdue(schedule.id);
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let dispatches = 0;
+  const work = store.work(
+    async ({ pin }) => {
+      entered.resolve();
+      await release.promise;
+      return pin;
+    },
+    async () => {
+      dispatches++;
+      return null;
+    },
+  );
+  try {
+    await entered.promise;
+    expect(
+      await store.work(
+        async () => {
+          throw new Error('Claimed twice');
+        },
+        async () => null,
+      ),
+    ).toBeUndefined();
+    expect(
+      await store.update(
+        owner,
+        schedule.id,
+        { paused: true },
+        undefined,
+        () => {},
+      ),
+    ).toMatchObject({ state: 'paused' });
+  } finally {
+    release.resolve();
+    await work;
+  }
+  expect(dispatches).toBe(0);
+  expect(await runs(owner)).toEqual([]);
+});
