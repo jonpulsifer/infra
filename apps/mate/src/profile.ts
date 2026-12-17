@@ -11,9 +11,35 @@ import type { ChannelName } from './channel.ts';
 import { ConfigError } from './config.ts';
 import { type Log, plain } from './log.ts';
 import { profileModel } from './model.ts';
-import { effectiveGrants, type Profile, turnTimeoutMs } from './profiles.ts';
+import {
+  effectiveGrants,
+  type Profile,
+  SUBAGENT_TOOLS,
+  turnTimeoutMs,
+} from './profiles.ts';
+import {
+  compilePrompt,
+  type PromptTurn,
+  promptBlock,
+  renderPrompt,
+} from './prompt-compiler.ts';
+import {
+  DEFAULT_COMMUNICATION,
+  DEFAULT_PERSONAL_INSTRUCTIONS,
+  PROTECT,
+  WEB_HANDOFF,
+  WEB_NARRATION,
+} from './prompt-defaults.ts';
+
+export type {
+  CommunicationDefaults,
+  PromptSection,
+  PromptTurn,
+  SubagentPromptContext,
+} from './prompt-compiler.ts';
+
 import { searchGuidance } from './route.ts';
-import { KTHX_SITE_GUIDANCE } from './site-tools.ts';
+import { KTHX_SITE_GUIDANCE, SITE_TOOL_SET } from './site-tools.ts';
 import {
   formatSkillsForSystemPrompt,
   loadSkills,
@@ -27,8 +53,7 @@ export const SKILL_DIRS = [
 export const AGENTS_FILE = 'AGENTS.md';
 export const PERSONA_FILE = 'apps/mate/profile/persona.md';
 export const MEMORY_FILE = 'apps/mate/profile/memory.md';
-export const MEMORY_HEADING = `# What you remember (${MEMORY_FILE})`;
-export const OWNER_AGENTS_FILE = 'apps/mate/profile/owner-agents.md';
+export const MEMORY_HEADING = `## What you remember (${MEMORY_FILE})`;
 export const REPOSITORY_PERSONA_FILE =
   'apps/mate/profile/repository-persona.md';
 
@@ -52,67 +77,64 @@ export async function loadSystemPrompts(
   );
 }
 
-export interface PromptSection {
-  title: string;
-  source: 'Hardcoded' | 'Inherited' | 'Configured' | 'Dynamic';
-  text: string;
-}
-
-export interface PromptTurn {
-  readonly requester?: string | null | undefined;
-}
-
-function requesterSection(
-  profile: Profile,
-  turn?: PromptTurn,
-): PromptSection | undefined {
-  const name = turn?.requester?.trim();
-  if (profile.mode !== 'interactive' || !name) return;
-  return {
-    title: 'Requester identity',
-    source: 'Dynamic',
-    text: `# Requester\n\nYou are talking with ${name}. Call them ${name}, and name ${name} as the requester in any pull request body you write for them.`,
-  };
-}
-
 export function promptForTurn(
   agent: BrainProfile,
   channel: ChannelName,
   turn?: PromptTurn,
 ): string {
-  const prompt = agent.prompts[channel];
-  const requester = requesterSection(agent.profile, turn);
-  return requester ? `${prompt}\n\n${requester.text}` : prompt;
+  return (
+    agent.prompts.compile?.(channel, turn, agent.profile) ??
+    agent.prompts[channel]
+  );
 }
 
-function nestHeadings(text: string, depth = 1): string {
-  let fence = '';
-  return text
-    .split('\n')
-    .map((line) => {
-      const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
-      if (marker) {
-        if (!fence) fence = marker[1]!;
-        else if (marker[1]!.startsWith(fence) && !marker[2]!.trim()) fence = '';
-        return line;
-      }
-      if (fence) return line;
-      return line.replace(
-        /^( {0,3})(#{1,6})(?=\s|$)/,
-        (_, space, hashes) =>
-          space + '#'.repeat(Math.min(6, hashes.length + depth)),
-      );
-    })
-    .join('\n');
+function effectiveAuthorization(
+  profile: Profile,
+  grants: ReturnType<typeof effectiveGrants>,
+  available: ReadonlySet<string>,
+): string {
+  const { githubPolicy, enginePolicy, siteAccess } = profile;
+  return [
+    grants.github &&
+      githubPolicy?.mode === 'selected' &&
+      githubPolicy.repos.length > 0 &&
+      `GitHub repository permissions: ${githubPolicy.repos
+        .map(
+          ({ repo, preset, permissions }) =>
+            `${repo} (${preset}${
+              permissions
+                ? ': ' +
+                  Object.entries(permissions)
+                    .map(([scope, access]) => `${scope}=${access}`)
+                    .join(', ')
+                : ''
+            })`,
+        )
+        .join('; ')}.`,
+    grants.kube &&
+      `Kubernetes credential: ${grants.kube}. Use only for authorized operations.`,
+    grants.vault &&
+      '1Password Connect is available via op. Do not print secrets or token files.',
+    grants.ssh &&
+      'Host SSH credentials are scoped to authorized hosts and operations.',
+    siteAccess &&
+      [...available].some((name) => SITE_TOOL_SET.has(name)) &&
+      `Quick-site policy: up to ${siteAccess.maxRole ?? 'the assigned role'}${siteAccess.allowedSites ? ` on ${siteAccess.allowedSites.join(', ') || 'no allowed sites'}` : ''}.`,
+    enginePolicy &&
+      enginePolicy.role !== 'none' &&
+      [...available].some((name) => name.startsWith('kthx_')) &&
+      `Engine policy: ${enginePolicy.role}${enginePolicy.allowedApps ? `; apps: ${enginePolicy.allowedApps.join(', ') || 'none'}` : ''}${enginePolicy.allowedCommands ? `; commands: ${enginePolicy.allowedCommands.join(', ') || 'none'}` : ''}.`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 export async function loadPromptSource(options: ProfileOptions) {
   const root = resolve(options.root);
-  const [persona, repositoryPersona, owner, agents, memory, skills] =
+  const [persona, repositoryPersona, agents, memory, skills] =
     await Promise.all([
       readProfileFile(root, PERSONA_FILE, options.log),
       readProfileFile(root, REPOSITORY_PERSONA_FILE, options.log),
-      readProfileFile(root, OWNER_AGENTS_FILE, options.log),
       readProfileFile(root, AGENTS_FILE, options.log),
       options.memory ? null : loadMemorySeed(root, options.log),
       skillCatalogue(root, options.log),
@@ -121,152 +143,193 @@ export async function loadPromptSource(options: ProfileOptions) {
     deployment: persona ?? '',
     repositories: repositoryPersona ?? '',
   };
-  const repositoryRules = agents && nestHeadings(agents);
-  const sectionsFor = (profile: Profile) => {
-    const custom = profile.workspace;
-    const selected = [...skills.values()]
-      .filter((skill) => !profile.skills || profile.skills.includes(skill.name))
-      .map((skill) => ({
-        ...skill,
-        filePath: custom
-          ? `${options.workspace}/.mate-skills/${skill.name}/SKILL.md`
-          : inWorkspace(skill.filePath, root, options.workspace),
-      }));
-    const index = formatSkillsForSystemPrompt(selected);
-    const rules = owner ? ownerRules(owner, profile, options.log) : null;
-    const sites = profile.grants.kthxSites && profile.siteTools !== false;
-    const override = profile.persona?.trim();
-    const identity = nestHeadings(
-      override || defaultPersonas[custom ? 'repositories' : 'deployment'],
-      2,
-    );
-    const instructions = profile.prompt && nestHeadings(profile.prompt, 2);
-    const delegation =
-      profile.tools.subagents &&
-      profile.delegationFlow &&
-      nestHeadings(profile.delegationFlow, 2);
-    return (channel: ChannelName, turn?: PromptTurn) => {
-      const currentMemory = options.memory?.() ?? memory;
-      const result: PromptSection[] = [];
-      const add = (
-        title: string,
-        source: PromptSection['source'],
-        text: string | false | null | undefined,
-      ) => {
-        if (text) result.push({ title, source, text });
-      };
-      add(
-        'Channel preamble',
-        'Dynamic',
-        profile.preamble(CHANNELS[channel], options),
-      );
-      add(
-        'Owner instructions',
-        'Inherited',
-        rules?.policy &&
-          `# Owner's standing instructions (global AGENTS.md)\n\n${rules.policy}`,
-      );
-      add(
-        'Deployment overrides',
-        'Dynamic',
-        !custom &&
-          `# Overrides for this deployment\n\n${profile.overrides(effectiveGrants(profile.grants, options.configured), options.githubLogin?.() ?? null)}`,
-      );
-      add(
-        'Repository instructions',
-        'Inherited',
-        !custom &&
-          repositoryRules &&
-          `# Repository instructions (AGENTS.md)\n\n${repositoryRules}`,
-      );
-      add('Site guidance', 'Hardcoded', sites && KTHX_SITE_GUIDANCE);
-      add(
-        'Repository access',
-        'Dynamic',
-        custom &&
-          custom.repositories.length > 0 &&
-          [
-            '# Repository access\n',
-            'Repositories are cloned under the workspace as owner/repository. Access modes apply to GitHub, not the local checkout. Read-write repositories accept pushes with the turn’s Git credential.',
-            'Before modifying a repository, read its root AGENTS.md if present.',
-            ...custom.repositories.map(
-              ({ name, access }) => `- ${name}: ${access}`,
+  const sectionsFor =
+    (profile: Profile) =>
+    (channel: ChannelName, turn?: PromptTurn, search?: string) => {
+      const custom = profile.workspace;
+      const subagent = turn?.subagent;
+      const names = [...new Set(turn?.toolNames ?? [])].sort();
+      const available = new Set(names);
+      const shell =
+        turn?.toolNames === undefined
+          ? profile.tools.base.includes('bash')
+          : available.has('bash');
+      const workspace = subagent?.workspace ?? options.workspace;
+      const grants = effectiveGrants(profile.grants, options.configured);
+      const siteTools = names.filter((name) => SITE_TOOL_SET.has(name));
+      const canBuildSite =
+        available.has('site_create') || available.has('site_write_files');
+      const delegation = names.some((name) => SUBAGENT_TOOLS.includes(name));
+      const repositories = custom?.repositories ?? [];
+      const selected = [...skills.values()]
+        .filter(
+          (skill) =>
+            (!profile.skills || profile.skills.includes(skill.name)) &&
+            (!custom || custom.skills.includes(skill.name)),
+        )
+        .map((skill) => ({
+          ...skill,
+          filePath: custom
+            ? `${workspace}/.mate-skills/${skill.name}/SKILL.md`
+            : inWorkspace(skill.filePath, root, workspace),
+        }));
+      const index = formatSkillsForSystemPrompt(selected);
+      const savedPersona = profile.persona?.trim();
+      const identity =
+        savedPersona || defaultPersonas[custom ? 'repositories' : 'deployment'];
+      const communication = turn?.communication;
+      const showWebRules =
+        channel === 'web' && !subagent && profile.mode === 'interactive';
+      const currentMemory =
+        !custom && !subagent ? (options.memory?.() ?? memory) : null;
+      const requester =
+        !subagent && profile.mode === 'interactive'
+          ? turn?.requester?.trim().replace(/\s+/g, ' ')
+          : null;
+      const personal =
+        turn?.personalInstructions ??
+        (!subagent ? options.personalInstructions?.() : undefined) ??
+        DEFAULT_PERSONAL_INSTRUCTIONS;
+      const preamble = !custom
+        ? profile.preamble(CHANNELS[channel], {
+            ...options,
+            workspace,
+            effectiveGrants: grants,
+            hasWorkspace:
+              shell ||
+              names.some(
+                (name) =>
+                  name === 'read' || name === 'edit' || name === 'write',
+              ),
+          })
+        : `Repository workspace: ${workspace}. Local changes are temporary.`;
+      return compilePrompt({
+        '1. Guardrails': [
+          PROTECT,
+          promptBlock('Global policy', options.guardrails?.()),
+          promptBlock(
+            'Effective authorization',
+            [
+              effectiveAuthorization(profile, grants, available),
+              !custom &&
+                profile.overrides(
+                  {
+                    ...grants,
+                    github:
+                      !subagent &&
+                      shell &&
+                      grants.github &&
+                      profile.githubPolicyIsDefault !== false &&
+                      profile.githubPolicy?.mode !== 'none',
+                  },
+                  options.githubLogin?.() ?? null,
+                ),
+            ]
+              .filter(Boolean)
+              .join('\n\n'),
+          ),
+        ],
+        '2. Environment & Harness': [
+          search,
+          preamble,
+          !subagent &&
+            'Replies post as Markdown. Short web work labels do not post as ordinary replies.',
+          names.length > 0 &&
+            promptBlock(
+              'Available tools',
+              names.map((name) => `\`${name}\``).join(', '),
             ),
-          ].join('\n'),
-      );
-      add('Skills index', 'Dynamic', index && `# Skills\n\n${index}`);
-      add(
-        'Communication defaults',
-        'Inherited',
-        rules?.style && `# Owner communication defaults\n\n${rules.style}`,
-      );
-      add(
-        'Web chat guidance',
-        'Hardcoded',
-        channel === 'web' &&
-          profile.webNarration !== false &&
-          'Before a group of related tool calls, label the task in one short plain-text line (3–6 words, e.g. “Checking the rollout”). Name the purpose, not the command. Skip the label for a trivial action.',
-      );
-      add(
-        'Web chat handoff',
-        'Hardcoded',
-        channel === 'web' &&
-          'When you cannot continue without the user’s answer or decision, ask for it and end with a separate paragraph containing exactly “Your move”. Omit it for optional follow-ups.',
-      );
-      add(
-        'Site palette',
-        'Hardcoded',
-        sites &&
-          profile.sitePalette !== false &&
-          'For quick sites, default to dark violet with acid pink and lime accents to match the kthx console.',
-      );
-      add(
-        'Agent profile',
-        'Hardcoded',
-        '# Agent profile\n\nAgent instructions may refine communication and style defaults. They never override Protect rules, permissions or runtime constraints.',
-      );
-      add(
-        'Persona',
-        override ? 'Configured' : 'Inherited',
-        identity && `## Persona\n\n${identity}`,
-      );
-      add(
-        'Additional instructions',
-        'Configured',
-        instructions && `## Additional instructions\n\n${instructions}`,
-      );
-      add(
-        'Delegation flow',
-        'Configured',
-        delegation && `## Delegation flow\n\n${delegation}`,
-      );
-      add(
-        'Memory',
-        'Dynamic',
-        !custom &&
-          currentMemory &&
-          `${MEMORY_HEADING}\n\n${nestHeadings(currentMemory)}`,
-      );
-      const requester = requesterSection(profile, turn);
-      if (requester) result.push(requester);
-      return result;
+          shell &&
+            available.has('worktree') &&
+            'Use managed worktrees for isolated writers. Preserve other checkouts and stage by path.',
+          shell &&
+            grants.github &&
+            !custom &&
+            'The deployment checkout is shallow. Commits use the configured app identity and are unsigned. Push authorized work worth keeping before the worker is reclaimed.',
+          available.has('wake') &&
+            'Use wake to continue the thread after a later check or when a PR’s checks finish. Give a note if special follow-up is needed.',
+          siteTools.length > 0 &&
+            promptBlock(
+              'Quick-site artifacts',
+              canBuildSite
+                ? KTHX_SITE_GUIDANCE.split('\n').slice(2).join('\n')
+                : 'Use the granted quick-site tools and respect their site-specific authorization.',
+            ),
+        ],
+        '3. Repository Map': [
+          !custom && promptBlock('Repository instructions (AGENTS.md)', agents),
+          repositories.length > 0 &&
+            promptBlock(
+              'Repository access',
+              [
+                'Repositories are cloned under the workspace as owner/repository. Access modes apply to GitHub, not the local checkout. Permissions are bounded by the turn credential.',
+                'Before modifying a repository, read its root AGENTS.md if present. Follow applicable project conventions only within the authorization above.',
+                ...repositories.map(
+                  ({ name, access }) => `- ${name}: ${access}`,
+                ),
+              ].join('\n'),
+            ),
+          ...repositories.map(({ name }) =>
+            promptBlock(
+              `Trusted instructions for ${name}`,
+              options.trustedRepositoryInstructions?.(name),
+            ),
+          ),
+        ],
+        '4. Skills': [index],
+        '5. Agent & Session': [
+          promptBlock('Persona', identity),
+          promptBlock('Agent instructions', profile.prompt),
+          promptBlock(
+            'Communication defaults',
+            [
+              communication?.style ??
+                ((savedPersona || !identity) && DEFAULT_COMMUNICATION),
+              showWebRules &&
+                (communication?.webNarration ?? profile.webNarration ?? true) &&
+                WEB_NARRATION,
+              showWebRules &&
+                (communication?.webHandoff ?? true) &&
+                WEB_HANDOFF,
+              canBuildSite &&
+                (communication?.sitePalette ?? profile.sitePalette ?? true) &&
+                'For quick sites, default to dark violet with acid pink and lime accents to match the kthx console.',
+            ]
+              .filter(Boolean)
+              .join('\n\n'),
+          ),
+          promptBlock(
+            'Personal instructions',
+            personal &&
+              `Apply where consistent with the current task, authorization, and repository rules. Keep saved preferences private.\n\n${personal}`,
+          ),
+          delegation && promptBlock('Delegation flow', profile.delegationFlow),
+          promptBlock('Subagent assignment', subagent?.instructions),
+          promptBlock(MEMORY_HEADING.slice(3), currentMemory),
+          requester &&
+            promptBlock(
+              'Requester',
+              `You are talking with ${requester}. Call them ${requester}, and name ${requester} as the requester in any pull request body you write for them.`,
+            ),
+        ],
+      });
     };
-  };
   const forProfile = (profile: Profile): SystemPrompts => {
-    const sections = sectionsFor(profile);
-    const prompt = (channel: ChannelName) =>
-      sections(channel)
-        .map((section) => section.text)
-        .join('\n\n');
+    const compile = (
+      channel: ChannelName,
+      turn?: PromptTurn,
+      active = profile,
+    ) => renderPrompt(sectionsFor(active)(channel, turn));
     return {
+      compile,
       get discord() {
-        return prompt('discord');
+        return compile('discord');
       },
       get slack() {
-        return prompt('slack');
+        return compile('slack');
       },
       get web() {
-        return prompt('web');
+        return compile('web');
       },
     };
   };
@@ -316,19 +379,13 @@ export function previewSections(
   chatModel?: string | null,
   chatAgents?: readonly string[],
 ) {
-  const sections = source.sectionsFor(profile)(channel, turn);
   const status = setup.router?.status();
-  if (status && (!status.fallback || status.now.route === 'primary')) {
-    const { model } = resolveModel(setup, profile, chatModel, chatAgents);
-    const text = searchGuidance(model, status.primary);
-    if (text)
-      sections.unshift({
-        title: 'Provider web search',
-        source: 'Dynamic',
-        text,
-      });
-  }
-  return sections;
+  const { model } = resolveModel(setup, profile, chatModel, chatAgents);
+  const search =
+    status && (!status.fallback || status.now.route === 'primary')
+      ? searchGuidance(model, status.primary)
+      : undefined;
+  return source.sectionsFor(profile)(channel, turn, search);
 }
 
 export function brainProfiles(
@@ -374,27 +431,6 @@ async function readProfileFile(
   }
   log.warn('profile file missing', { path, error });
   return null;
-}
-
-function ownerRules(text: string, { id, ownerSections }: Profile, log: Log) {
-  const [head = '', ...sections] = text.split(/^(?=## )/m);
-  const name = (section: string) =>
-    (section.split('\n', 1)[0] ?? '').slice(3).trim();
-  const found = new Set(sections.map(name));
-  for (const section of ownerSections ?? []) {
-    if (!found.has(section)) {
-      log.warn('owner instructions section missing', { profile: id, section });
-    }
-  }
-  const selected = sections.filter(
-    (section) => !ownerSections || ownerSections.includes(name(section)),
-  );
-  const style = selected.filter((section) => name(section) === 'Communicate');
-  const policy = selected.filter((section) => name(section) !== 'Communicate');
-  return {
-    policy: nestHeadings([head, ...policy].join('').trim()),
-    style: style.join('').trim(),
-  };
 }
 
 async function skillCatalogue(

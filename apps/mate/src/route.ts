@@ -27,13 +27,14 @@ import {
   SIGN_IN_BROKE,
   SIGNED_OUT,
 } from './notices.ts';
+import { withPromptHarness } from './prompt-compiler.ts';
 import { redact } from './redact.ts';
 
 export const CHATGPT_PROVIDER = 'openai-codex';
 export const CODEX_SEARCH_PROBE = 'Run the Codex web search probe.';
 const WEB_SEARCH = { type: 'web_search' };
 const WEB_SEARCH_GUIDANCE =
-  'Use web search when current public information or primary sources would help. Use only public terms in search queries: never send secrets, private URLs, repository context, logs, or personal information to web search. Cite sources you use with direct links.';
+  '## Provider web search\n\nUse web search when current public information or primary sources would help. Use only public terms in search queries: never send secrets, private URLs, repository context, logs, or personal information to web search. Cite sources you use with direct links.';
 
 export function searchGuidance(requested: Model<Api>, primary = requested) {
   return primary.provider === CHATGPT_PROVIDER && same(requested, primary)
@@ -575,9 +576,10 @@ class Router implements ModelRouter {
         : codex
           ? {
               ...primaryContext,
-              systemPrompt: [guidance, primaryContext.systemPrompt]
-                .filter(Boolean)
-                .join('\n\n'),
+              systemPrompt: withPromptHarness(
+                primaryContext.systemPrompt,
+                guidance,
+              ),
             }
           : primaryContext,
       {
