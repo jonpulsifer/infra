@@ -42,6 +42,8 @@ In a private operator web chat, `/rex <command>` lets Crew submit that exact lin
 
 Open **Agents → Automations → New Automation** as a Crew admin. Give the automation a slug, name and prompt, choose an agent within your grants (optionally narrowing its GitHub repository policy or `kthx-engine` role), and set a daily or weekly time and time zone. Optionally choose a **Model** to override the agent’s default for both scheduled and manual runs. Each run opens a private web session under the automation's own agent identity (`automation-<slug>-agent@kthx.dev`) in the automation lane. On **Automations**, edit a saved schedule to pause or resume it, use **Run now** to start a separate session, or open a recent run.
 
+Crew superadmins can open **Workflows** when the workflow service is configured. Use **Validate** to check YAML, **Publish version** to save it without execution, and **Load YAML** to inspect a version. Open a run under **Run history** for details. **Run shadow report** is available when dependency reporting is configured. See [Durable workflows](mate/how-it-works.md#durable-workflows).
+
 Crew checks due schedules every minute and catches up later on the same local day, not on later days. If you save a schedule after its time, it starts at the next occurrence. Crew has no built-in schedules.
 
 ## Settings and administration
@@ -85,7 +87,15 @@ Start a web call from an existing web thread to continue with its recent convers
 
 Open **Agents → Roster** or **Settings → Chat → Agents** as the owner or a registry admin with the operator agent. Each agent resolves to a dedicated identity (`<agent>-agent@kthx.dev`), shown in the editor for granting quick-site or `kthx-engine` access. Set the display name, persona, additional instructions, tools, and skills in the roster. Agents with a repository workspace can also set their own checkout and setup script. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
 
-**Preview effective system prompt** shows each section and its source for the draft, without saving or running the agent. Select a channel or simulate a background turn without a requester. The preview uses the agent’s default model and current route. A chat model override or failover can change provider guidance. The web tool labels and quick-site palette are optional style defaults.
+**Preview effective system prompt** shows the compiled tiers for an agent draft without saving or running it. Choose a channel or simulate a background turn without a requester. The preview uses the agent's default model and current route; an override or failover can change provider guidance.
+
+- **Global agent guardrails** in **Settings → General** is a superadmin control. Review the current revision before saving. Use **Restore source defaults** or roll back from **Revision history**. Built-in protections stay in force.
+- **Personal instructions** in **Settings → General** apply to your supported conversations and do not become policy for the agent or preferences for background runs. Clear the field and save to remove them.
+- **Agent instructions** and communication settings in **Agents → Roster** shape that agent's behavior. Web tool labels, the handoff cue and the quick-site palette are defaults. None of these prompt settings grant tools or serve as approvals.
+
+In **GitHub repository trust** in the connectors panel, pin reviewed documents by repository, trusted base branch and full commit SHA. Opt in to the root `AGENTS.md` or list exact `SKILL.md` paths. Remove the pin to stop trusting its documents. Pins do not grant repository access.
+
+Select skills for the job in the roster. The turn must also have each skill's required capabilities. See [Scoped skills and repository trust](mate/how-it-works.md#scoped-skills-and-repository-trust).
 
 **Agents → Roster → MCP tools** lets you search each group and check individual tools. **Select all tools** picks every available tool in the group, even when a search hides some. **Clear all** clears the group. Neither action includes future tools. Where available, **All including future** follows the server as tools change. Clearing one tool from a whole group pins the rest. Save the agent to apply the choices.
 
