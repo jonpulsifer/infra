@@ -53,6 +53,8 @@ import type { RecallSource } from './recall.ts';
 import { RexHosts, registry } from './rex-hosts.ts';
 import { grantRex, type RexGrant } from './rex-tool.ts';
 import { type SandboxInventoryItem, SnapshotError } from './sandboxes.ts';
+import type { ScopedMemoryStore } from './scoped-memory.ts';
+import { SCOPED_MEMORY_PATH, scopedMemoryRoute } from './scoped-memory-rest.ts';
 import {
   normalizeThreadKey,
   type SessionStreams,
@@ -172,6 +174,7 @@ export interface WebCore {
   readonly discordCalls?: WebStore;
   readonly topics?: ThreadTopics;
   readonly instructions?: PersonalInstructions;
+  readonly scopedMemory?: ScopedMemoryStore;
   readonly admin?: AdminControl;
   readonly automations?: Automations;
   readonly sandboxInventory?: () => Promise<readonly SandboxInventoryItem[]>;
@@ -671,6 +674,15 @@ export class WebApi {
       }
       if (pathname.startsWith('/api/admin/')) {
         return await this.adminRoute(who, method, pathname, request);
+      }
+      if (pathname === SCOPED_MEMORY_PATH) {
+        return await scopedMemoryRoute(request, {
+          personId: who.id,
+          superAdmin: this.deps.admin?.isSuperAdmin?.(who) === true,
+          memberView: viewId !== null,
+          stopped: this.stopped,
+          ...(this.deps.scopedMemory ? { store: this.deps.scopedMemory } : {}),
+        });
       }
       if (pathname === '/api/instructions') {
         const store = this.deps.instructions?.store;

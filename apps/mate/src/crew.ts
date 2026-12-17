@@ -60,6 +60,7 @@ import {
   KubeExecutor,
   SPARE_SWEEP_MS,
 } from './sandboxes.ts';
+import { PostgresScopedMemory } from './scoped-memory.ts';
 import { SessionStreams } from './session-stream.ts';
 import {
   MemorySettingsStore,
@@ -652,6 +653,9 @@ export class Crew {
         }))
       : null;
     const { channels } = this.edges;
+    const scopedMemory = db.sql
+      ? new PostgresScopedMemory(db.sql, () => db.up())
+      : undefined;
     const instructions =
       db.sql && channels.web
         ? new PersonalInstructions(
@@ -936,6 +940,7 @@ export class Crew {
         operatorAgent: () => agents.agentFor('operator'),
         rows: threadStore,
         ...(instructions ? { instructions } : {}),
+        ...(scopedMemory ? { scopedMemory } : {}),
         ...(admin ? { admin } : {}),
         ...(automations ? { automations } : {}),
         sandboxInventory: () => executor.inventory(),
