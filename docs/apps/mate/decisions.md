@@ -8,7 +8,7 @@ These are the constraints behind Crew, each with the file it governs. Break one 
 ## Builds and images
 
 - Renovate pins pi-durable, pi-ai and chord exactly and bumps them as one manual change, because `mate-db` holds sessions in pi-durable's storage format and an open run resumes on the new version. Merge a bump while no turn runs. `.github/renovate.json5`
-- The Crew image copies the agent profile (persona, owner `AGENTS.md`, memory, skills) from the raw build context, because `turbo prune` leaves those files out. `apps/mate/Dockerfile`
+- The Crew image copies the agent profile (persona, memory, and bundled skills) from the raw build context, because `turbo prune` leaves those files out. `apps/mate/Dockerfile`
 - The mate-voice image build runs a smoke check that loads the native DAVE and WASM Opus pieces, so an image whose `davey` binary does not load never ships. `apps/mate-voice/src/smoke.ts`
 - The backup image keeps the same Postgres major as the CNPG server, or `pg_dump` refuses the server. `clusters/offsite/apps/mate/database-backup.yaml`
 
