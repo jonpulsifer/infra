@@ -23,6 +23,13 @@ import {
   dependencyShadowWorkflow,
 } from './workflow-dependency.ts';
 import {
+  canDispatchWorkflow,
+  GENERIC_RUN_PREFIX,
+  registerDispatchContracts,
+  type WorkflowAgentPolicy,
+  workflowDispatchAdapters,
+} from './workflow-dispatch.ts';
+import {
   migrateWorkflowLedger,
   PostgresWorkflowEngine,
   type WorkflowRun,
@@ -41,7 +48,7 @@ const definitionSummary = ({
 });
 
 export class PostgresAutomationConsole implements AutomationConsole {
-  readonly #contracts = dependencyShadowContracts();
+  readonly #contracts = registerDispatchContracts(dependencyShadowContracts());
   readonly #shadow = workflowSnapshot(
     dependencyShadowWorkflow,
     this.#contracts,
@@ -62,6 +69,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
     } | null,
     private readonly canRun: (owner: string) => boolean,
     private readonly log: Log,
+    private readonly workflowAgent?: WorkflowAgentPolicy,
   ) {
     this.#engine = new PostgresWorkflowEngine(
       sql,
@@ -119,10 +127,13 @@ export class PostgresAutomationConsole implements AutomationConsole {
 
   #schedule(delay: number) {
     this.#timer = setTimeout(() => {
-      this.#active = this.#work()
+      this.#active = Promise.allSettled([this.#work(), this.#workGeneric()])
+        .then((results) => {
+          if (results.some(({ status }) => status === 'rejected'))
+            throw new Error('A workflow worker failed');
+        })
         .catch(() => {
-          if (!this.#stopped)
-            this.log.warn('The shadow workflow worker will retry.');
+          if (!this.#stopped) this.log.warn('A workflow worker will retry.');
         })
         .finally(() => {
           this.#active = undefined;
@@ -148,18 +159,134 @@ export class PostgresAutomationConsole implements AutomationConsole {
     }
   }
 
+  #dispatchEngine(digest: string, owner: string) {
+    const policy = this.workflowAgent;
+    return new PostgresWorkflowEngine(
+      this.sql,
+      this.#contracts,
+      workflowDispatchAdapters(
+        digest,
+        policy && {
+          authorize: (candidate) =>
+            this.canRun(owner) && policy.authorize(candidate),
+          summarize: policy.summarize,
+        },
+      ),
+    );
+  }
+
+  async #workGeneric() {
+    await this.#initialize();
+    const due = await this.sql<
+      (Pick<WorkflowRun, 'id' | 'owner'> & { digest: string })[]
+    >`
+      SELECT r.id, r.owner, v.digest FROM mate_workflow_runs r
+      JOIN mate_workflow_versions v USING (name, version)
+      WHERE starts_with(r.request_key, ${GENERIC_RUN_PREFIX})
+        AND r.status IN ('ready', 'timer', 'running') AND r.due_at <= clock_timestamp()
+      ORDER BY r.due_at, r.id LIMIT 20`;
+    for (const { id, owner, digest } of due) {
+      if (this.#stopped) break;
+      await this.#dispatchEngine(digest, owner)
+        .tick(owner, id)
+        .catch(() => {
+          this.log.warn('A generic workflow transition failed.');
+        });
+    }
+  }
+
+  async run(
+    owner: string,
+    workflow: string,
+    number: number,
+    input: unknown,
+    key: string,
+  ) {
+    if (!this.canRun(owner))
+      throw new AutomationConsoleError(403, 'Crew superadmin required.');
+    await this.#initialize();
+    const stored = await this.#engine.version(workflow, number);
+    if (!stored)
+      throw new AutomationConsoleError(404, 'Workflow version not found.');
+    if (
+      workflow === name ||
+      !canDispatchWorkflow(stored.definition, stored.digest, this.workflowAgent)
+    ) {
+      throw new AutomationConsoleError(
+        422,
+        'This version uses a reserved, unavailable, or unauthorized handler.',
+      );
+    }
+    try {
+      this.#contracts.parse(
+        stored.definition.nodes.find(
+          (node) => node.id === stored.definition.entry,
+        )!.input,
+        input,
+      );
+    } catch {
+      throw new AutomationConsoleError(
+        422,
+        'Input does not match the entry contract.',
+      );
+    }
+    if (this.#stopped || !this.canRun(owner))
+      throw new AutomationConsoleError(
+        403,
+        'Workflow run is no longer authorized.',
+      );
+    try {
+      const run = await this.#dispatchEngine(stored.digest, owner).start({
+        owner,
+        name: workflow,
+        version: number,
+        input,
+        requestKey: `${GENERIC_RUN_PREFIX}${key}`,
+      });
+      return {
+        id: run.id,
+        name: run.name,
+        version: run.version,
+        status: run.status,
+      };
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message === 'Workflow request key reused with different input'
+      )
+        throw new AutomationConsoleError(
+          409,
+          'That request key has already been used.',
+        );
+      throw error;
+    }
+  }
+
   async catalogue(owner: string) {
     await this.#initialize();
     const [versions, runs] = await Promise.all([
-      this.sql<{ name: string; version: number; digest: string }[]>`
-        SELECT name, version, digest FROM mate_workflow_versions ORDER BY name, version DESC LIMIT 100`,
+      this.sql<
+        {
+          name: string;
+          version: number;
+          digest: string;
+          definition: WorkflowDefinition;
+        }[]
+      >`
+        SELECT name, version, digest, definition FROM mate_workflow_versions ORDER BY name, version DESC LIMIT 100`,
       this.sql<Pick<WorkflowRun, 'id' | 'name' | 'version' | 'status'>[]>`
         SELECT r.id, r.name, r.version, r.status FROM mate_workflow_runs r
         JOIN mate_workflow_audit a ON a.run_id = r.id AND a.event = 'started'
         WHERE r.owner = ${owner} ORDER BY a.sequence DESC LIMIT 50`,
     ]);
     return {
-      versions,
+      versions: versions.map(({ definition, digest, ...version }) => ({
+        ...version,
+        digest,
+        runnable:
+          version.name !== name &&
+          canDispatchWorkflow(definition, digest, this.workflowAgent),
+      })),
       runs,
       dependencyReportAvailable: Boolean(this.source),
       repository: this.source?.repository ?? null,
@@ -222,7 +349,15 @@ export class PostgresAutomationConsole implements AutomationConsole {
     >`
       SELECT definition, digest FROM mate_workflow_versions WHERE name = ${workflow} AND version = ${number}`;
     return stored
-      ? { yaml: exportWorkflowYaml(stored.definition), digest: stored.digest }
+      ? {
+          yaml: exportWorkflowYaml(stored.definition),
+          digest: stored.digest,
+          inputSchema: this.#contracts.schema(
+            stored.definition.nodes.find(
+              (node) => node.id === stored.definition.entry,
+            )!.input,
+          ),
+        }
       : null;
   }
 
@@ -235,17 +370,96 @@ export class PostgresAutomationConsole implements AutomationConsole {
       this.#engine.attempts(owner, id),
       this.#engine.evidence(owner, id),
     ]);
+    const [generic] =
+      run.status === 'human'
+        ? await this.sql<{ definition: WorkflowDefinition }[]>`
+      SELECT v.definition FROM mate_workflow_runs r JOIN mate_workflow_versions v USING (name, version)
+      WHERE r.owner = ${owner} AND r.id = ${id} AND starts_with(r.request_key, ${GENERIC_RUN_PREFIX})`
+        : [];
+    const human = generic?.definition.nodes.find(
+      (node) => node.id === run.node,
+    );
     return {
       run,
       history,
       attempts,
       evidence,
+      humanSignal:
+        human?.kind === 'human'
+          ? {
+              node: human.id,
+              schema: this.#contracts.schema(human.signal ?? human.output),
+            }
+          : null,
       acknowledgmentAvailable:
         run.name === name &&
         run.version === version &&
         run.node === ACK_NODE &&
         run.status === 'human',
     };
+  }
+
+  async signal(
+    owner: string,
+    id: string,
+    node: string,
+    output: unknown,
+    requestKey: string,
+  ) {
+    if (!this.canRun(owner))
+      throw new AutomationConsoleError(403, 'Crew superadmin required.');
+    await this.#initialize();
+    const [generic] = await this.sql<
+      { digest: string; definition: WorkflowDefinition }[]
+    >`
+      SELECT v.digest, v.definition FROM mate_workflow_runs r
+      JOIN mate_workflow_versions v USING (name, version)
+      WHERE r.owner = ${owner} AND r.id = ${id} AND starts_with(r.request_key, ${GENERIC_RUN_PREFIX})`;
+    if (!generic)
+      throw new AutomationConsoleError(404, 'Generic workflow run not found.');
+    const target = generic.definition.nodes.find(
+      (candidate) => candidate.id === node,
+    );
+    if (target?.kind !== 'human')
+      throw new AutomationConsoleError(422, 'Unknown human node.');
+    try {
+      this.#contracts.parse(target.signal ?? target.output, output);
+    } catch {
+      throw new AutomationConsoleError(
+        422,
+        'Output does not match the human signal contract.',
+      );
+    }
+    if (this.#stopped || !this.canRun(owner))
+      throw new AutomationConsoleError(
+        403,
+        'Workflow signal is no longer authorized.',
+      );
+    try {
+      await this.#dispatchEngine(generic.digest, owner).signal({
+        owner,
+        runId: id,
+        node,
+        output,
+        requestKey,
+        actor: owner,
+      });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        [
+          'Workflow is not waiting at that human node',
+          'Workflow human node already resolved',
+        ].includes(error.message)
+      ) {
+        throw new AutomationConsoleError(
+          409,
+          'The run is not waiting at that human node.',
+        );
+      }
+      throw error;
+    }
+    return { id };
   }
 
   async acknowledge(owner: string, id: string, requestKey: string) {

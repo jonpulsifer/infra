@@ -4,6 +4,7 @@ export type WorkflowVersion = {
   name: string;
   version: number;
   digest: string;
+  runnable?: boolean;
 };
 
 export type WorkflowRun = {
@@ -22,6 +23,7 @@ export type WorkflowCatalogue = {
 
 export type WorkflowDetail = {
   run: WorkflowRun;
+  humanSignal?: { node: string; schema: unknown } | null;
   acknowledgmentAvailable: boolean;
   history: unknown[];
   attempts: unknown[];

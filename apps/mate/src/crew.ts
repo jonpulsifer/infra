@@ -112,6 +112,7 @@ import { webRef } from './web.ts';
 import { createAdminControl, type SandboxPoolOverview } from './web-admin.ts';
 import { type WebListener, type WebSide, busy as webBusy } from './web-api.ts';
 import { MemoryWebStore, PostgresWebStore } from './web-store.ts';
+import { scopedWorkflowAgent } from './workflow-dispatch.ts';
 
 const DAY_MS = 86_400_000;
 export const RETENTION_SWEEP_MS = 3_600_000;
@@ -981,6 +982,11 @@ export class Crew {
               return Boolean(person && admin.isSuperAdmin?.(person));
             },
             log,
+            scopedWorkflowAgent(
+              setup.direct,
+              setup.model,
+              Bun.env.MATE_WORKFLOW_AGENT_DIGESTS,
+            ),
           )
         : null;
     const discordCalls = db.sql

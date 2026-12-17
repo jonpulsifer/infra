@@ -14,7 +14,21 @@ export interface AutomationConsole {
   validate(yaml: string): unknown;
   publish(yaml: string): Promise<unknown>;
   export(name: string, version: number): Promise<unknown | null>;
+  run(
+    owner: string,
+    name: string,
+    version: number,
+    input: unknown,
+    key: string,
+  ): Promise<unknown>;
   detail(owner: string, id: string): Promise<unknown | null>;
+  signal(
+    owner: string,
+    id: string,
+    node: string,
+    output: unknown,
+    key: string,
+  ): Promise<unknown>;
   acknowledge(owner: string, id: string, key: string): Promise<unknown>;
   dependencyReport(
     owner: string,
@@ -117,12 +131,54 @@ export async function workflowConsoleRoute(
         ? json({ error: 'Workflow version not found.' }, 404)
         : json(result);
     }
+    if (route === '/runs' && method === 'POST') {
+      const args = await body(
+        request,
+        z.strictObject({
+          name: z.string().regex(/^[a-z][a-z0-9_-]{0,79}$/),
+          version: z.number().int().min(1).max(2_147_483_647),
+          input: z.json(),
+          requestKey: z.uuid(),
+        }),
+      );
+      return json(
+        await service.run(
+          owner,
+          args.name,
+          args.version,
+          args.input,
+          args.requestKey,
+        ),
+        202,
+      );
+    }
     const run = /^\/runs\/([^/]+)$/.exec(route);
     if (run && method === 'GET' && z.uuid().safeParse(run[1]).success) {
       const result = await service.detail(owner, run[1]!);
       return result === null
         ? json({ error: 'Workflow run not found.' }, 404)
         : json(result);
+    }
+    const signal = /^\/runs\/([^/]+)\/signal$/.exec(route);
+    if (signal && method === 'POST' && z.uuid().safeParse(signal[1]).success) {
+      const args = await body(
+        request,
+        z.strictObject({
+          node: z.string().regex(/^[a-z][a-z0-9_-]{0,79}$/),
+          output: z.json(),
+          requestKey: z.uuid(),
+        }),
+      );
+      return json(
+        await service.signal(
+          owner,
+          signal[1]!,
+          args.node,
+          args.output,
+          args.requestKey,
+        ),
+        202,
+      );
     }
     const ack = /^\/runs\/([^/]+)\/acknowledge$/.exec(route);
     if (ack && method === 'POST' && z.uuid().safeParse(ack[1]).success) {

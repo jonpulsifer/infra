@@ -37,6 +37,17 @@ function Console() {
   const [result, setResult] = useState<WorkflowVersion>();
   const [selected, setSelected] = useState('');
   const [detail, setDetail] = useState<WorkflowDetail | null>(null);
+  const [launch, setLaunch] = useState<{
+    name: string;
+    version: number;
+    inputSchema: unknown;
+  }>();
+  const [signalOutput, setSignalOutput] = useState('');
+  const pendingSignal = useRef<{ signature: string; key: string } | null>(null);
+  const [input, setInput] = useState('{"text":""}');
+  const pendingGeneric = useRef<{ signature: string; key: string } | null>(
+    null,
+  );
   const [pkg, setPackage] = useState('');
   const [version, setVersion] = useState('');
   const [busy, setBusy] = useState(false);
@@ -89,7 +100,10 @@ function Console() {
             <h2>Definitions</h2>
             <p>
               Validate or publish a versioned YAML definition. Publishing does
-              not execute it.
+              not execute it. Generic runs support the copy-handoff@1 task and,
+              for versions explicitly approved on the server, the
+              summarize-handoff@1 agent. Both use a done route; the summarize
+              agent uses workflow-text@1.
             </p>
             <label htmlFor="workflow-yaml">Workflow YAML</label>
             <textarea
@@ -134,7 +148,7 @@ function Console() {
               </p>
             )}
             <ul>
-              {catalogue.versions.map(({ name, version, digest }) => (
+              {catalogue.versions.map(({ name, version, digest, runnable }) => (
                 <li
                   key={`${name}@${version}`}
                   className="flex flex-wrap items-center gap-2"
@@ -156,10 +170,87 @@ function Console() {
                   >
                     Load YAML
                   </Button>
+                  {runnable && (
+                    <Button
+                      disabled={busy}
+                      onClick={() =>
+                        act(async () => {
+                          const { inputSchema } = await workflowRequest<{
+                            inputSchema: unknown;
+                          }>(
+                            `/versions/${encodeURIComponent(name)}/${version}`,
+                          );
+                          setLaunch({ name, version, inputSchema });
+                        })
+                      }
+                    >
+                      Set up run
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>
           </section>
+          {launch && (
+            <section className="flex flex-col gap-2">
+              <h2>
+                Run {launch.name} v{launch.version}
+              </h2>
+              <details>
+                <summary>Entry input schema</summary>
+                <pre className="overflow-auto">
+                  {JSON.stringify(launch.inputSchema, null, 2)}
+                </pre>
+              </details>
+              <label htmlFor="workflow-input">Input JSON</label>
+              <textarea
+                id="workflow-input"
+                value={input}
+                disabled={busy}
+                rows={5}
+                maxLength={262144}
+                className="w-full rounded border bg-transparent p-2 font-mono"
+                onChange={(event) => setInput(event.target.value)}
+              />
+              <div>
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    act(async () => {
+                      let value: unknown;
+                      try {
+                        value = JSON.parse(input);
+                      } catch {
+                        throw new Error('Enter valid input JSON.');
+                      }
+                      const signature = JSON.stringify([
+                        launch.name,
+                        launch.version,
+                        value,
+                      ]);
+                      if (pendingGeneric.current?.signature !== signature)
+                        pendingGeneric.current = {
+                          signature,
+                          key: crypto.randomUUID(),
+                        };
+                      const run = await workflowRequest<WorkflowRun>('/runs', {
+                        name: launch.name,
+                        version: launch.version,
+                        input: value,
+                        requestKey: pendingGeneric.current.key,
+                      });
+                      pendingGeneric.current = null;
+                      setLaunch(undefined);
+                      await inspect(run.id);
+                      setCatalogue(await workflowRequest());
+                    })
+                  }
+                >
+                  Run published version
+                </Button>
+              </div>
+            </section>
+          )}
           <section className="flex flex-col gap-2">
             <h2>Dependency maintenance</h2>
             <p>
@@ -285,6 +376,69 @@ function Console() {
               >
                 Acknowledge findings (shadow only)
               </Button>
+            )}
+            {detail?.humanSignal && (
+              <div className="flex flex-col gap-2">
+                <label htmlFor="workflow-signal">
+                  Human response JSON ({detail.humanSignal.node})
+                </label>
+                <details>
+                  <summary>Human response schema</summary>
+                  <pre className="overflow-auto">
+                    {JSON.stringify(detail.humanSignal.schema, null, 2)}
+                  </pre>
+                </details>
+                <textarea
+                  id="workflow-signal"
+                  value={signalOutput}
+                  disabled={busy}
+                  rows={5}
+                  maxLength={262144}
+                  className="w-full rounded border bg-transparent p-2 font-mono"
+                  onChange={(event) => setSignalOutput(event.target.value)}
+                />
+                <div>
+                  <Button
+                    disabled={busy}
+                    onClick={() =>
+                      act(async () => {
+                        const node = detail.humanSignal?.node;
+                        if (!node) return;
+                        let output: unknown;
+                        try {
+                          output = JSON.parse(signalOutput);
+                        } catch {
+                          throw new Error('Enter valid response JSON.');
+                        }
+                        const signature = JSON.stringify([
+                          selected,
+                          node,
+                          output,
+                        ]);
+                        if (pendingSignal.current?.signature !== signature)
+                          pendingSignal.current = {
+                            signature,
+                            key: crypto.randomUUID(),
+                          };
+                        await workflowRequest(
+                          `/runs/${encodeURIComponent(selected)}/signal`,
+                          {
+                            node,
+                            output,
+                            requestKey: pendingSignal.current.key,
+                          },
+                        );
+                        pendingSignal.current = null;
+                        setSignalOutput('');
+                        await inspect(selected);
+                        setCatalogue(await workflowRequest());
+                      })
+                    }
+                  >
+                    Submit response
+                  </Button>
+                </div>
+              </div>
             )}
             {detail !== null && (
               <pre className="overflow-auto whitespace-pre-wrap break-all rounded border p-3">
