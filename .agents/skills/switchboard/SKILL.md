@@ -1,5 +1,6 @@
 ---
 name: switchboard
+requires: [bash, grant:switchboard]
 description: >-
   Ring the owner's phone through switchboard, send the mission caller, in the
   owner's voice, to phone a family member and get them to say a word, or edit

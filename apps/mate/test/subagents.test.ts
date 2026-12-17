@@ -31,13 +31,10 @@ import { MemoryStorage } from '@earendil-works/pi-durable';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { PiBrain, type SessionSource } from '../src/brain.ts';
-import type {
-  BrainProfile,
-  ModelSetup,
-  SystemPrompts,
-} from '../src/brain-inputs.ts';
+import type { BrainProfile, ModelSetup } from '../src/brain-inputs.ts';
 import type { ThreadRef } from '../src/channel.ts';
 import type { PersonalInstructions } from '../src/instructions.ts';
+import { loadPromptSource } from '../src/profile.ts';
 import type { Profile } from '../src/profiles.ts';
 import type { PromptSink, Update } from '../src/sandbox.ts';
 import type { SubagentStreamView } from '../src/session-stream.ts';
@@ -251,18 +248,17 @@ function memorySessions(): SessionSource {
 const OPERATOR = PROFILES.get('operator') as Profile;
 const INVESTIGATOR = PROFILES.get('investigator') as Profile;
 
-const PROMPTS: Record<string, SystemPrompts> = {
-  operator: {
-    discord: 'Operator prompt for Discord.',
-    slack: 'Operator prompt for Slack.',
-    web: 'Operator prompt for Web.',
+const source = await loadPromptSource({
+  root: join(import.meta.dir, '../../..'),
+  workspace: '/workspace',
+  checkoutRef: 'main',
+  configured: {
+    github: false,
+    vault: false,
+    kube: { admin: false, reader: false },
   },
-  investigator: {
-    discord: 'Investigator prompt for Discord.',
-    slack: 'Investigator prompt for Slack.',
-    web: 'Investigator prompt for Web.',
-  },
-};
+  log: new RecordingLog(),
+});
 
 function createTestBrain(options: {
   repoRoot: string;
@@ -281,7 +277,7 @@ function createTestBrain(options: {
       'operator',
       {
         profile: { ...OPERATOR, subagentDefaults: options.subagentDefaults },
-        prompts: PROMPTS.operator!,
+        prompts: source.forProfile(OPERATOR),
         model: setup.model,
         thinking: 'medium',
         turnTimeoutMs: 60_000,
@@ -291,7 +287,7 @@ function createTestBrain(options: {
       'investigator',
       {
         profile: INVESTIGATOR,
-        prompts: PROMPTS.investigator!,
+        prompts: source.forProfile(INVESTIGATOR),
         model: setup.direct.getModel('opencode-go', 'qwen3.8-max')!,
         thinking: 'medium',
         turnTimeoutMs: 60_000,
@@ -299,6 +295,11 @@ function createTestBrain(options: {
     ],
   ]);
   const brain = new PiBrain({
+    promptSource: source,
+    scopedMemory: {
+      read: async ({ scope, id }) => `${scope} memory for ${id}`,
+    },
+    activePerson: (_, id) => id,
     db: { up: () => true },
     store,
     sessions: memorySessions(),
@@ -329,7 +330,7 @@ function toolResultText(call: RecordedModelCall, name: string): string {
 }
 
 function isRootCall(call: RecordedModelCall): boolean {
-  return Boolean(call.systemPrompt?.includes('Operator prompt'));
+  return !call.systemPrompt?.includes('## Subagent assignment');
 }
 
 describe('durable Pi subagents and orchestration', () => {
@@ -875,7 +876,11 @@ describe('durable Pi subagents and orchestration', () => {
         if (call.toolResults.length === 0) {
           expect(call.systemPrompt).toContain('isolated ephemeral sandbox');
           return fauxAssistantMessage(
-            fauxToolCall('bash', { command: 'pwd' }, { id: 'call-eph-bash' }),
+            fauxToolCall(
+              'read',
+              { path: 'README.md' },
+              { id: 'call-eph-bash' },
+            ),
             { stopReason: 'toolUse' },
           );
         }
@@ -963,7 +968,7 @@ describe('durable Pi subagents and orchestration', () => {
     let rootStep = 0;
 
     const instructions = {
-      context: async () => 'Personal user note: keep replies crisp.',
+      agentPrompt: async () => 'Personal user note: keep replies crisp.',
     } as unknown as PersonalInstructions;
 
     const { brain, store } = createTestBrain({
@@ -1004,7 +1009,10 @@ describe('durable Pi subagents and orchestration', () => {
     expect(rootCall).not.toBeNull();
     expect(childCall).not.toBeNull();
     expect(rootCall!.sessionId).toBe(row.sessionId);
-    expect(rootCall!.userTexts.join('\n')).toContain(
+    expect(rootCall!.systemPrompt).toContain(
+      'Personal user note: keep replies crisp.',
+    );
+    expect(rootCall!.userTexts.join('\n')).not.toContain(
       'Personal user note: keep replies crisp.',
     );
     expect(rootCall!.toolNames).toContain('subagent_run');
@@ -1015,7 +1023,9 @@ describe('durable Pi subagents and orchestration', () => {
     expect(childCall!.userTexts.join('\n')).not.toContain(
       'Personal user note: keep replies crisp.',
     );
-    expect(childCall!.systemPrompt).not.toContain('Operator prompt');
+    expect(childCall!.systemPrompt).not.toContain('Personal user note');
+    expect(childCall!.systemPrompt).toContain('# 1. Guardrails');
+    expect(childCall!.toolNames).not.toContain('bash');
     expect(childCall!.systemPrompt).toContain('read-only researcher subagent');
     expect(childCall!.toolNames).toContain('report_handoff');
     for (const forbidden of [
@@ -1065,7 +1075,7 @@ describe('durable Pi subagents and orchestration', () => {
         }
         if (call.toolResults.length === 0) {
           return fauxAssistantMessage(
-            fauxToolCall('bash', { command: 'pwd' }, { id: 'call-bg-bash' }),
+            fauxToolCall('read', { path: 'README.md' }, { id: 'call-bg-bash' }),
             { stopReason: 'toolUse' },
           );
         }
@@ -1241,4 +1251,48 @@ test('launch tools follow parent role edits and record the specialist, not its b
   expect(launches.at(-1)).toHaveLength(2);
   expect(launches.at(-1)?.join()).not.toContain('Audit migrations');
   await brain.releaseHarness(row.ref);
+});
+
+test('resolves native skills without a sandbox and isolates speakers on a reused thread', async () => {
+  const { brain, store, calls, executor } = createTestBrain({
+    repoRoot: makeGitRepo(),
+    handler: (call) => {
+      if (!call.toolResults.length && !call.userTexts.includes('second'))
+        return fauxAssistantMessage(
+          fauxToolCall(
+            'skill_load',
+            { name: 'reviewer' },
+            { id: 'native-read' },
+          ),
+          { stopReason: 'toolUse' },
+        );
+      return fauxAssistantMessage('done');
+    },
+  });
+  const row = await store.open(nextRef(), 'operator');
+  const session = await brain.open(row);
+  try {
+    await brain.prompt(session, 'first', new Recorder(), {
+      ...ASKER,
+      requester: 'First',
+    });
+    expect(calls[0]?.systemPrompt).toContain('user memory for u1');
+    expect(calls[0]?.systemPrompt).toContain('agent memory for operator');
+    expect(calls[0]?.toolNames).toContain('skill_load');
+    expect(toolResultText(calls[1]!, 'skill_load')).toContain(
+      '"name":"reviewer"',
+    );
+    await brain.prompt(session, 'second', new Recorder(), {
+      ...ASKER,
+      asker: 'u2',
+      requester: 'Second',
+    });
+    const last = calls.at(-1)!;
+    expect(last.systemPrompt).toContain('user memory for u2');
+    expect(last.systemPrompt).not.toContain('user memory for u1');
+    expect(last.userTexts.join(' ')).not.toContain('user memory');
+    expect(executor.acquisitions).toBe(0);
+  } finally {
+    await brain.releaseHarness(row.ref);
+  }
 });

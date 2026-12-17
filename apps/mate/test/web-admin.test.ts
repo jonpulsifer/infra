@@ -621,6 +621,69 @@ describe('web admin API', () => {
     expect(JSON.stringify(log)).not.toContain('example-access');
   });
 
+  test('guardrails require superadmin and keep audited revisions under concurrent edits', async () => {
+    const { call, settings, settingsStore } = await mount({ owner: true });
+    const path = '/api/admin/settings/guardrails';
+    const change = (body: unknown, login = ADMIN) =>
+      call(path, { method: 'PATCH', body, login });
+    for (const login of [OTHER_OP, KID]) {
+      expect((await call(path, { login })).status).toBe(403);
+      expect(
+        (await change({ expectedRevision: 0, text: 'Blocked' }, login)).status,
+      ).toBe(403);
+    }
+    const initial = await call(path);
+    expect(initial.headers.get('cache-control')).toBe('no-store');
+    expect(await initial.json()).toEqual({
+      revision: 0,
+      defaultText: expect.any(String),
+      text: null,
+      history: [],
+    });
+    expect((await change({ expectedRevision: 0, text: ' ' })).status).toBe(400);
+    expect((await change({ expectedRevision: 0, rollbackTo: 99 })).status).toBe(
+      404,
+    );
+    expect(
+      (await change({ expectedRevision: 0, text: '  Verify results.  ' }))
+        .status,
+    ).toBe(200);
+    const results = await Promise.all([
+      change({ expectedRevision: 1, text: 'Second policy' }),
+      change({ expectedRevision: 1, text: 'Different policy' }),
+    ]);
+    expect(results.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect((await change({ expectedRevision: 1, rollbackTo: 1 })).status).toBe(
+      409,
+    );
+    const rollback = await change({ expectedRevision: 2, rollbackTo: 1 });
+    expect(rollback.status).toBe(200);
+    const state = await rollback.json();
+    expect(state).toMatchObject({ revision: 3, text: 'Verify results.' });
+    expect(
+      state.history.map(({ revision }: { revision: number }) => revision),
+    ).toEqual([3, 2, 1]);
+    expect(state.history[0]).toMatchObject({
+      actor: 'jo',
+      at: expect.any(Number),
+      rollbackTo: 1,
+    });
+    expect(settings.get().agentGuardrails).toBe('Verify results.');
+    const restarted = new PostgresSettingsStore(database().sql, clock);
+    expect(await restarted.readGuardrails()).toEqual({
+      revision: state.revision,
+      text: state.text,
+      history: state.history,
+    });
+    expect((await settingsStore.readAll()).agentGuardrails).toBe(
+      'Verify results.',
+    );
+    expect((await change({ expectedRevision: 3, rollbackTo: 0 })).status).toBe(
+      200,
+    );
+    expect(settings.get().agentGuardrails).toBeNull();
+  });
+
   test('scoped agent writes persist safe defaults and reject privilege changes', async () => {
     const { admin, people, settings } = await mount();
     const operator = people.get('jo')!;
@@ -666,6 +729,10 @@ describe('web admin API', () => {
     await admin.saveAgent!('notes', {
       ...settings.get().agentRoster!.entries.notes!.definition,
       sprite,
+      communication: {
+        verbosity: 'concise',
+        instructions: 'Lead with the result.',
+      },
       webNarration: false,
       sitePalette: false,
     });
@@ -678,6 +745,10 @@ describe('web admin API', () => {
     ).toEqual(sprite);
     expect(settings.get().agentRoster?.entries.notes?.definition).toMatchObject(
       {
+        communication: {
+          verbosity: 'concise',
+          instructions: 'Lead with the result.',
+        },
         webNarration: false,
         sitePalette: false,
       },
@@ -906,7 +977,6 @@ describe('web admin API', () => {
         {
           capabilities: {
             mode: profile.mode,
-            ownerSections: profile.ownerSections,
             model: profile.model,
             tools: profile.tools,
             grants: profile.grants,
@@ -942,7 +1012,13 @@ describe('web admin API', () => {
       },
       retired: ['old'],
     });
-    const original = JSON.stringify(v2);
+    const persisted = (roster: unknown) =>
+      JSON.stringify(roster, (key, value) =>
+        key === 'capabilities'
+          ? { ...value, ownerSections: ['Protect'] }
+          : value,
+      );
+    const original = persisted(v2);
     const { sql } = database();
     await sql`INSERT INTO mate_settings (key, value, updated_at)
       VALUES ('agentRosterV2', ${original}, 42), ('agentRoster', 'ignored legacy row', 41)`;
@@ -991,6 +1067,7 @@ describe('web admin API', () => {
       },
     };
     await store.write('agentRoster', edited);
+    await sql`UPDATE mate_settings SET value = ${persisted(edited)} WHERE key='agentRosterV3'`;
     const before = await sql`SELECT * FROM mate_settings ORDER BY key`;
     const restarted = new PostgresSettingsStore(sql);
     expect(await restarted.initializeAgentRoster(bootstrap)).toEqual(edited);

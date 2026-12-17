@@ -2413,6 +2413,14 @@ test('an operator admin can save an agent and select it after a restart', async 
     sprite,
     defaultModel: CODEX_MODEL,
     prompt: 'Review documentation',
+    communication: {
+      verbosity: 'detailed',
+      progress: 'milestones',
+      toolLabels: false,
+      decisionMarker: false,
+      completionSummary: true,
+      instructions: 'Lead with the result.',
+    },
     tools: ['read'],
     skills: [],
     setup: '',
@@ -2485,7 +2493,10 @@ test('an operator admin can save an agent and select it after a restart', async 
   });
   const after = await (await second.call(path)).json();
   expect(after.models).toEqual([CODEX_MODEL]);
-  expect(restored.profiles.get('docs')?.defaultModel).toBe(CODEX_MODEL);
+  expect(restored.profiles.get('docs')).toMatchObject({
+    defaultModel: CODEX_MODEL,
+    communication: body.communication,
+  });
   expect((await (await second.call('/api/me')).json()).profileSprites).toEqual({
     operator: 'inky',
     docs: sprite,

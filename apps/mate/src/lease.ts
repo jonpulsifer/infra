@@ -177,7 +177,7 @@ export interface KubeExecutorDeps {
   guildId: string;
   capacity?: () => number | null;
   shape?: () => SandboxShape;
-  skills?: ReadonlyMap<string, Skill>;
+  skills?: (profile: Profile) => readonly Skill[];
   log: Log;
   clock?: Clock;
   metrics?: ExecutorInstruments;

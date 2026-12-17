@@ -8,7 +8,7 @@ const OUT = join(import.meta.dir, 'dist');
 
 await rm(OUT, { recursive: true, force: true });
 
-const production = Bun.env.NODE_ENV === 'production';
+const production = Bun.env.NODE_ENV !== 'development';
 
 const result = await Bun.build({
   entrypoints: [join(import.meta.dir, 'src/web/client/index.html')],

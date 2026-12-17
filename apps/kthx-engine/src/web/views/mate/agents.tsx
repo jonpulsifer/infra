@@ -39,6 +39,7 @@ import type {
   AgentCatalogue,
   AgentDefinition,
   AgentRemoval,
+  CommunicationPreferences,
   SiteGrantRole,
   SubagentRole,
   SubagentSettings,
@@ -588,18 +589,18 @@ function AgentEditor({
                   value={draft.prompt}
                   onChange={(prompt) => change({ prompt })}
                 />
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={draft.webNarration !== false}
-                    onChange={(event) =>
-                      change({
-                        webNarration: event.target.checked ? undefined : false,
-                      })
-                    }
-                  />
-                  Label tool use in web chat
-                </label>
+                <CommunicationFields
+                  value={draft.communication}
+                  legacyToolLabels={draft.webNarration}
+                  onChange={(communication, field) =>
+                    change({
+                      communication,
+                      ...(field === 'toolLabels'
+                        ? { webNarration: undefined }
+                        : {}),
+                    })
+                  }
+                />
                 {tools.includes('site_*') && (
                   <label className="flex items-center gap-2 text-sm">
                     <input
@@ -1440,6 +1441,8 @@ function PromptPreview({
             Draft for {id} with the agent’s default model and current route. A
             chat model override or failover can change provider guidance.
             Nothing is saved or run.
+            {interactive &&
+              ' Interactive previews use your saved Agent Prompt.'}
           </DialogDescription>
         </DialogHeader>
         <label className="grid gap-1 text-sm">
@@ -1508,6 +1511,10 @@ function PromptSections({
   }, [id, draft, channel, background]);
   if (error) return <p role="alert">{error}</p>;
   if (!sections) return <p role="status">Loading prompt…</p>;
+  const tiers = [1, 2, 3, 4, 5].map((tier) => ({
+    tier,
+    sections: sections.filter((section) => section.tier === tier),
+  }));
   return (
     <div className="min-w-0 divide-y text-sm">
       <div className="flex items-center justify-between pb-2">
@@ -1517,19 +1524,135 @@ function PromptSections({
           value={sections.map((section) => section.text).join('\n\n')}
         />
       </div>
-      {sections.map(({ title, source, text }) => (
-        <details key={title} className="py-2">
-          <summary className="cursor-pointer font-medium">
-            <span className="float-right text-xs text-muted-foreground">
-              {source}
-            </span>
-            {title}
-          </summary>
-          <pre className="mt-2 whitespace-pre-wrap rounded-md bg-muted p-3 text-xs leading-relaxed [overflow-wrap:anywhere]">
-            {text}
-          </pre>
-        </details>
-      ))}
+      {tiers
+        .filter((group) => group.sections.length)
+        .map((group) => (
+          <section
+            key={group.tier}
+            aria-label={`Tier ${group.tier}`}
+            className="py-2"
+          >
+            <h3 className="text-xs font-semibold text-muted-foreground">
+              Tier {group.tier}
+            </h3>
+            {group.sections.map(({ title, source, text }) => (
+              <details key={title} className="py-2">
+                <summary className="cursor-pointer font-medium">
+                  <span className="float-right text-xs text-muted-foreground">
+                    {source}
+                  </span>
+                  {title}
+                </summary>
+                <pre className="mt-2 whitespace-pre-wrap rounded-md bg-muted p-3 text-xs leading-relaxed [overflow-wrap:anywhere]">
+                  {text}
+                </pre>
+              </details>
+            ))}
+          </section>
+        ))}
     </div>
+  );
+}
+
+function CommunicationFields({
+  value = {},
+  legacyToolLabels,
+  onChange,
+}: {
+  value?: CommunicationPreferences;
+  legacyToolLabels?: boolean;
+  onChange: (
+    next: CommunicationPreferences | undefined,
+    field: keyof CommunicationPreferences,
+  ) => void;
+}) {
+  function set<K extends keyof CommunicationPreferences>(
+    key: K,
+    field: CommunicationPreferences[K],
+  ) {
+    const next = { ...value };
+    if (field === undefined) delete next[key];
+    else next[key] = field;
+    onChange(Object.keys(next).length ? next : undefined, key);
+  }
+  const choices = [
+    ['verbosity', 'Verbosity', ['minimal', 'concise', 'detailed']],
+    ['progress', 'Progress updates', ['none', 'milestones', 'frequent']],
+  ] as const;
+  const effectiveSwitches = {
+    ...value,
+    toolLabels: value.toolLabels ?? legacyToolLabels,
+  };
+  const switches = [
+    ['toolLabels', 'Label tool use in web chat'],
+    ['decisionMarker', 'Decision marker'],
+    ['completionSummary', 'Completion summary'],
+  ] as const;
+  return (
+    <fieldset className="space-y-3 rounded-md border p-3">
+      <legend className="px-1 text-sm font-medium">Communication</legend>
+      <p className="text-xs text-muted-foreground">
+        Guides responses without changing the agent’s permissions.
+      </p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {choices.map(([key, label, options]) => (
+          <label key={key} className="grid gap-1 text-sm">
+            {label}
+            <select
+              className={inputClass}
+              value={value[key] ?? ''}
+              onChange={(event) =>
+                set(
+                  key,
+                  options.find((option) => option === event.target.value),
+                )
+              }
+            >
+              <option value="">Default</option>
+              {options.map((option) => (
+                <option key={option}>{option}</option>
+              ))}
+            </select>
+          </label>
+        ))}
+        {switches.map(([key, label]) => (
+          <label key={key} className="grid gap-1 text-sm">
+            {label}
+            <select
+              className={inputClass}
+              value={
+                effectiveSwitches[key] === undefined
+                  ? ''
+                  : String(effectiveSwitches[key])
+              }
+              onChange={(event) =>
+                set(
+                  key,
+                  event.target.value === ''
+                    ? undefined
+                    : event.target.value === 'true',
+                )
+              }
+            >
+              <option value="">Default</option>
+              <option value="true">Include</option>
+              <option value="false">Omit</option>
+            </select>
+          </label>
+        ))}
+      </div>
+      <label className="grid gap-1 text-sm">
+        Additional communication preferences
+        <textarea
+          className={inputClass}
+          rows={3}
+          maxLength={4000}
+          value={value.instructions ?? ''}
+          onChange={(event) =>
+            set('instructions', event.target.value || undefined)
+          }
+        />
+      </label>
+    </fieldset>
   );
 }

@@ -12,6 +12,7 @@ import type { Clock } from './clock.ts';
 import type { Log } from './log.ts';
 import type { Instruments } from './metrics.ts';
 import type { Configured, Profile } from './profiles.ts';
+import type { PromptTurn } from './prompt-compiler.ts';
 import type { ModelRouter } from './route.ts';
 
 export interface ModelSetupOptions {
@@ -39,6 +40,12 @@ export interface ModelSetup {
 }
 
 export interface ProfileOptions {
+  readonly guardrails?: () => string | null | undefined;
+  readonly personalInstructions?: () => string | null | undefined;
+  readonly trustedRepositoryContext?: (
+    profile: Profile,
+    capabilities: readonly string[],
+  ) => Promise<import('./repo-source.ts').RepoSourceContext>;
   readonly memory?: () => string;
   readonly githubLogin?: () => string | null;
   readonly root: string;
@@ -48,7 +55,13 @@ export interface ProfileOptions {
   readonly log: Log;
 }
 
-export type SystemPrompts = Readonly<Record<ChannelName, string>>;
+export type SystemPrompts = Readonly<Record<ChannelName, string>> & {
+  readonly compile?: (
+    channel: ChannelName,
+    turn?: PromptTurn,
+    profile?: Profile,
+  ) => string;
+};
 
 export type ProfilePrompts = Readonly<Record<string, SystemPrompts>>;
 

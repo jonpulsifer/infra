@@ -16,9 +16,12 @@ import type {
   DiscordVoice,
   DiscoveredRepository,
   EditableAdminSettings,
+  GuardrailsChange,
+  GuardrailsState,
   Me,
   Message,
   PersonSummary,
+  PromptSection,
   RexHost,
   SandboxState,
   ScheduledAutomation,
@@ -118,12 +121,31 @@ export type Connector = {
   signInHost?: string;
   enabled?: string[];
 };
+export type RepoSourceInput = {
+  repo: string;
+  base: string;
+  revision: string;
+  agents: boolean;
+  skills: string[];
+};
+export type RepoSourceSnapshot = {
+  version: string | null;
+  pins: (RepoSourceInput & { repositoryId: number })[];
+};
+const repoSourcePath = '/api/mate/admin/connectors/github/repository-sources';
 export const api = {
+  repoSources: () => call<RepoSourceSnapshot>(repoSourcePath),
+  saveRepoSources: (version: string | null, pins: RepoSourceInput[]) =>
+    call<RepoSourceSnapshot>(repoSourcePath, {
+      method: 'PUT',
+      body: { version, pins },
+    }),
   connectors: () =>
     call<{
       servers: Connector[];
       canGrantPrivateMcp?: boolean;
       canManageMcp?: boolean;
+      canManageRepoSources?: boolean;
       canAddMcp?: boolean;
       endpoints?: { title: string; access: string; url: string }[];
     }>('/api/mate/admin/connectors'),
@@ -196,7 +218,7 @@ export const api = {
     channel: string,
     mockRequester?: string | null,
   ) =>
-    call<{ title: string; source: string; text: string }[]>(
+    call<PromptSection[]>(
       `/api/mate/admin/agents/${encodeURIComponent(id)}/preview`,
       { method: 'POST', body: { definition, channel, mockRequester } },
     ),
@@ -218,6 +240,13 @@ export const api = {
     }),
   analytics: (days: number) =>
     call<AnalyticsReport>(`/api/mate/admin/analytics?days=${days}`),
+  guardrails: () =>
+    call<GuardrailsState>('/api/mate/admin/settings/guardrails'),
+  changeGuardrails: (body: GuardrailsChange) =>
+    call<GuardrailsState>('/api/mate/admin/settings/guardrails', {
+      method: 'PATCH',
+      body,
+    }),
   adminOverview: () => call<AdminOverview>('/api/mate/admin/overview'),
   startCodexLogin: async (): Promise<CodexSnapshot> =>
     (

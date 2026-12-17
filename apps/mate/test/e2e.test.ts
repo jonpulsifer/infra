@@ -579,7 +579,15 @@ describe('Stop', () => {
 
 describe('profiles', () => {
   const ORIGIN = 'https://kthx.example.test';
-  const BASE = ['bash', 'edit', 'read', 'write'];
+  const BASE = [
+    'bash',
+    'edit',
+    'read',
+    'skill_list',
+    'skill_load',
+    'skill_resource',
+    'write',
+  ];
   const INVESTIGATOR_ORCHESTRATION = [HANDOFF_TOOL, ...SUBAGENT_TOOLS];
   const OPERATOR_ORCHESTRATION = [
     HANDOFF_TOOL,

@@ -1,5 +1,6 @@
 ---
 name: validate-build
+requires: [bash]
 description: >-
   Check that a change validates before you commit: Nix evaluation and host
   builds, Kubernetes renders, OpenTofu validation, TypeScript, shell, and the

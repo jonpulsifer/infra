@@ -1,5 +1,6 @@
 ---
 name: sops-secrets
+requires: [bash, grant:vault]
 description: >-
   Work with SOPS files and the age keys that encrypt them, in nix/secrets/ and
   clusters/. Use when adding a SOPS-managed host, creating or rotating a

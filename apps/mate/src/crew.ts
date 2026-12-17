@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import type { Provider } from '@earendil-works/pi-ai';
 import { AgentRegistry } from './agents.ts';
 import { CrewAnalytics } from './analytics.ts';
+import { PostgresAutomationConsole } from './automation-console.ts';
 import { Automations, PostgresAutomationStore } from './automations.ts';
 import {
   PiBrain,
@@ -46,8 +47,15 @@ import {
   loadPromptSource,
   previewSections,
 } from './profile.ts';
-import { lists, validateProfiles } from './profiles.ts';
+import { lists, type Profile, validateProfiles } from './profiles.ts';
+import { DEFAULT_GUARDRAILS } from './prompt-defaults.ts';
 import { PostgresRecallSource } from './recall.ts';
+import {
+  PostgresRepoSourceStore,
+  RepoSources,
+  repositoryContextForProfile,
+} from './repo-source.ts';
+import { githubRepoSourceReader } from './repo-source-github.ts';
 import { fileImage } from './sandbox-image.ts';
 import {
   PooledExecutor,
@@ -60,6 +68,7 @@ import {
   KubeExecutor,
   SPARE_SWEEP_MS,
 } from './sandboxes.ts';
+import { PostgresScopedMemory, readMemoryPreview } from './scoped-memory.ts';
 import { SessionStreams } from './session-stream.ts';
 import {
   MemorySettingsStore,
@@ -103,6 +112,7 @@ import { webRef } from './web.ts';
 import { createAdminControl, type SandboxPoolOverview } from './web-admin.ts';
 import { type WebListener, type WebSide, busy as webBusy } from './web-api.ts';
 import { MemoryWebStore, PostgresWebStore } from './web-store.ts';
+import { scopedWorkflowAgent } from './workflow-dispatch.ts';
 
 const DAY_MS = 86_400_000;
 export const RETENTION_SWEEP_MS = 3_600_000;
@@ -179,6 +189,7 @@ interface Running {
   slack: SlackSide | null;
   web: WebListener | null;
   automations: Automations | null;
+  workflowConsole: PostgresAutomationConsole | null;
   wakes: Wakes;
   settings: RuntimeSettings;
   timers: (() => void)[];
@@ -247,6 +258,13 @@ export class Crew {
     const githubApp = config.githubApp
       ? await this.openGithubApp(config.githubApp)
       : null;
+    const repoSources =
+      githubApp && db.sql
+        ? new RepoSources(
+            new PostgresRepoSourceStore(db.sql),
+            githubRepoSourceReader(githubApp),
+          )
+        : undefined;
     const kube = new Kube(this.edges.kube);
     const credentials =
       this.chatgptPrimary() && db.sql
@@ -324,6 +342,16 @@ export class Crew {
     const realtimeVoiceModel = () => settings.get().realtimeVoiceModel;
     const promptSource = await loadPromptSource({
       root: profileRoot,
+      guardrails: () => settings.get().agentGuardrails ?? DEFAULT_GUARDRAILS,
+      ...(repoSources
+        ? {
+            trustedRepositoryContext: (
+              profile: Profile,
+              capabilities: readonly string[],
+            ) =>
+              repositoryContextForProfile(repoSources, profile, capabilities),
+          }
+        : {}),
       memory: () => settings.get().dreamMemory,
       githubLogin: () => githubApp?.botLogin ?? null,
       workspace: WORKSPACE,
@@ -528,7 +556,13 @@ export class Crew {
     const sharedExecutorDeps = {
       image: fileImage(sandbox.imageFile, log),
       guildId: config.guildId,
-      skills: promptSource.skills,
+      skills: (profile: Profile) =>
+        promptSource.eligible(profile, [
+          ...profile.tools.base,
+          ...(mcp?.tools() ?? [])
+            .map((t) => t.name)
+            .filter((name) => lists(profile, name)),
+        ]),
       profiles: agents.profiles,
       defaultProfile: () => agents.agentFor('operator'),
       capacity: () => settings.get().sandboxCap,
@@ -652,6 +686,9 @@ export class Crew {
         }))
       : null;
     const { channels } = this.edges;
+    const scopedMemory = db.sql
+      ? new PostgresScopedMemory(db.sql, () => db.up())
+      : undefined;
     const instructions =
       db.sql && channels.web
         ? new PersonalInstructions(
@@ -684,6 +721,10 @@ export class Crew {
       log,
     });
     const brain = new PiBrain({
+      promptSource,
+      ...(scopedMemory ? { scopedMemory } : {}),
+      activePerson: (channel, author) =>
+        channels.web?.people.onChannel(channel, author)?.id,
       db: { ...db, up: () => db.up() && turnsReady },
       store: threadStore,
       sessions,
@@ -840,16 +881,35 @@ export class Crew {
           people: channels.web.people,
           settings,
           agents,
-          promptSections: (profile, channel, requester) =>
-            previewSections(
+          promptSections: async (profile, channel, requester, person) => {
+            const toolNames = brain.previewTools(profile, channel, person.id);
+            const repository = await promptSource.repository(
+              profile,
+              toolNames,
+            );
+            const personalInstructions = await instructions?.agentPrompt(
+              'web',
+              person.id,
+            );
+            const scoped = scopedMemory
+              ? await readMemoryPreview(scopedMemory, { agentId: profile.id })
+              : undefined;
+            return previewSections(
               promptSource,
               profile,
               channel,
-              { requester },
+              {
+                requester,
+                toolNames,
+                repository,
+                personalInstructions,
+                scopedMemory: scoped?.agent,
+              },
               setup,
               brainConfig.chatModel,
               [agents.agentFor('operator')],
-            ),
+            );
+          },
           agentRemoval: {
             sites: kthxSites,
             busy: (id) => threads.busyAgent(id),
@@ -905,6 +965,30 @@ export class Crew {
             log,
           })
         : null;
+    const workflowConsole =
+      db.sql && channels.web && admin
+        ? new PostgresAutomationConsole(
+            db.sql,
+            () => db.up(),
+            githubApp && config.githubApp
+              ? {
+                  github: githubApp,
+                  repository:
+                    `${config.githubApp.owner}/${config.githubApp.repo}`.toLowerCase(),
+                }
+              : null,
+            (owner) => {
+              const person = channels.web?.people.get(owner);
+              return Boolean(person && admin.isSuperAdmin?.(person));
+            },
+            log,
+            scopedWorkflowAgent(
+              setup.direct,
+              setup.model,
+              Bun.env.MATE_WORKFLOW_AGENT_DIGESTS,
+            ),
+          )
+        : null;
     const discordCalls = db.sql
       ? new PostgresWebStore(db.sql, clock, (id) =>
           threadKey(discordCallRef(id)),
@@ -936,8 +1020,11 @@ export class Crew {
         operatorAgent: () => agents.agentFor('operator'),
         rows: threadStore,
         ...(instructions ? { instructions } : {}),
+        ...(scopedMemory ? { scopedMemory } : {}),
         ...(admin ? { admin } : {}),
+        ...(repoSources ? { repoSources } : {}),
         ...(automations ? { automations } : {}),
+        ...(workflowConsole ? { workflowConsole } : {}),
         sandboxInventory: () => executor.inventory(),
         analytics: analytics
           ? (days) =>
@@ -1115,6 +1202,10 @@ export class Crew {
           },
         )
       : null;
+    if (workflowConsole && webUp)
+      void db.ready.then(() => {
+        if (!this.stopping) workflowConsole.start();
+      });
     if (automations && webUp)
       void executorReady.then((ready) => {
         if (ready && !this.stopping) automations.start();
@@ -1131,6 +1222,7 @@ export class Crew {
       slack,
       web: webUp,
       automations,
+      workflowConsole,
       wakes,
       settings,
       timers: [],
@@ -1216,12 +1308,22 @@ export class Crew {
     const running = await this.starting?.catch(() => null);
     if (!running) return;
     const { log, database, channels, tuning } = this.edges;
-    const { threads, executor, chatgpt, slack, web, automations, wakes, mcp } =
-      running;
+    const {
+      threads,
+      executor,
+      chatgpt,
+      slack,
+      web,
+      automations,
+      workflowConsole,
+      wakes,
+      mcp,
+    } = running;
     slack?.listener.stop();
     web?.stop();
     channels.discord.stop();
     automations?.stop();
+    const workflowStopped = workflowConsole?.stop();
     wakes.stop();
     for (const cancel of running.timers) cancel();
     await threads
@@ -1237,6 +1339,7 @@ export class Crew {
     }
     await slack?.listener.close();
     await web?.close();
+    await workflowStopped;
     await mcp?.close().catch(() => {});
     await chatgpt?.credentials.close().catch(() => {});
     await database

@@ -1,14 +1,50 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
-import { basename, join } from 'node:path';
-
-const MAX_NAME_LENGTH = 64;
-const MAX_DESCRIPTION_LENGTH = 1024;
+import { createHash } from 'node:crypto';
+import { lstat, readdir, realpath } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
+import type { Grants } from './profiles.ts';
+import {
+  compare,
+  decodeSkillText,
+  legacyResourcePaths,
+  readSkillFile,
+  type SkillFile,
+  snapshotResources,
+  validResourcePath,
+} from './skill-files.ts';
 
 export interface Skill {
   readonly name: string;
   readonly description: string;
   readonly filePath: string;
   readonly disableModelInvocation: boolean;
+  readonly requires: readonly string[];
+  readonly resources: readonly string[];
+  readonly body: string;
+  readonly files: readonly SkillFile[];
+  readonly digest: `sha256:${string}`;
+  readonly source: 'bundled' | 'third-party';
+}
+
+export interface TrustedPinnedSkill {
+  readonly directory: string;
+  readonly name: string;
+  readonly trusted: true;
+  readonly digest: `sha256:${string}`;
+}
+
+const MIRRORED_BUNDLED_REQUIREMENTS: ReadonlyMap<string, readonly string[]> =
+  new Map([
+    ['context-builder', ['read', 'write']],
+    ['lint-format', ['bash']],
+    ['planner', ['read', 'write']],
+    ['reviewer', ['read']],
+    ['submit-pr', ['bash', 'grant:github']],
+    ['triage-pr', ['bash', 'grant:github']],
+  ]);
+
+export interface SkillRegistryOptions {
+  readonly thirdParty?: readonly TrustedPinnedSkill[];
+  readonly bundledRequirements?: ReadonlyMap<string, readonly string[]>;
 }
 
 export type SkillDiagnosticCode =
@@ -16,7 +52,10 @@ export type SkillDiagnosticCode =
   | 'list_failed'
   | 'read_failed'
   | 'parse_failed'
-  | 'invalid_metadata';
+  | 'invalid_metadata'
+  | 'invalid_resources'
+  | 'untrusted_source'
+  | 'duplicate_name';
 
 export interface SkillDiagnostic {
   readonly code: SkillDiagnosticCode;
@@ -26,167 +65,360 @@ export interface SkillDiagnostic {
 
 export async function loadSkills(
   dirs: readonly string[],
+  options: SkillRegistryOptions = {},
 ): Promise<{ skills: Skill[]; diagnostics: SkillDiagnostic[] }> {
-  const skills: Skill[] = [];
+  const candidates: Skill[] = [];
   const diagnostics: SkillDiagnostic[] = [];
-  for (const dir of dirs) await walk(dir, skills, diagnostics);
-  return { skills, diagnostics };
+  const locations = new Map<string, string[]>();
+  const warn = (code: SkillDiagnosticCode, error: unknown, path: string) =>
+    diagnostics.push({
+      code,
+      message: error instanceof Error ? error.message : String(error),
+      path,
+    });
+  const register = async (dir: string, pin?: TrustedPinnedSkill) => {
+    const filePath = join(dir, 'SKILL.md');
+    const name = basename(dir);
+    const seen = locations.get(name) ?? [];
+    seen.push(filePath);
+    locations.set(name, seen);
+    try {
+      candidates.push(await loadSkill(dir, options, pin));
+    } catch (error) {
+      warn(
+        error instanceof SkillError ? error.code : 'read_failed',
+        error,
+        filePath,
+      );
+    }
+  };
+  const walk = async (dir: string): Promise<void> => {
+    let names: string[];
+    try {
+      names = await readdir(dir);
+    } catch (error) {
+      warn('list_failed', error, dir);
+      return;
+    }
+    if (names.includes('SKILL.md')) {
+      await register(dir);
+      return;
+    }
+    for (const name of names.sort(compare)) {
+      if (name.startsWith('.') || name === 'node_modules') continue;
+      const path = join(dir, name);
+      try {
+        if (
+          (await lstat(path)).isDirectory() &&
+          (await realpath(path)) === path
+        )
+          await walk(path);
+      } catch (error) {
+        warn('file_info_failed', error, path);
+      }
+    }
+  };
+  for (const dir of [...new Set(dirs.map((dir) => resolve(dir)))].sort(
+    compare,
+  )) {
+    try {
+      if (!(await lstat(dir)).isDirectory() || (await realpath(dir)) !== dir)
+        throw new Error(
+          'skill root must be a canonical directory without symlinks',
+        );
+      await walk(dir);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+        warn('file_info_failed', error, dir);
+    }
+  }
+  for (const pin of options.thirdParty ?? []) {
+    const dir = resolve(pin.directory);
+    if (
+      pin.trusted !== true ||
+      !validName(pin.name) ||
+      basename(dir) !== pin.name ||
+      !/^sha256:[a-f0-9]{64}$/.test(pin.digest)
+    ) {
+      warn(
+        'untrusted_source',
+        'expected an explicitly trusted local directory, matching name and SHA-256 digest',
+        dir,
+      );
+      continue;
+    }
+    await register(dir, pin);
+  }
+  for (const [name, paths] of locations) {
+    if (paths.length > 1)
+      for (const path of paths)
+        warn('duplicate_name', `conflicting skill name: ${name}`, path);
+  }
+  return {
+    skills: candidates
+      .filter((skill) => locations.get(skill.name)?.length === 1)
+      .sort((a, b) => compare(a.name, b.name)),
+    diagnostics: diagnostics.sort(
+      (a, b) =>
+        compare(a.path, b.path) ||
+        compare(a.code, b.code) ||
+        compare(a.message, b.message),
+    ),
+  };
 }
 
-async function walk(
-  dir: string,
-  skills: Skill[],
-  diagnostics: SkillDiagnostic[],
-): Promise<void> {
-  const warn = (code: SkillDiagnosticCode, error: unknown, path = dir) =>
-    diagnostics.push({ code, message: messageOf(error), path });
-  try {
-    if (!(await stat(dir)).isDirectory()) return;
-  } catch (error) {
-    if (!isMissing(error)) warn('file_info_failed', error);
-    return;
-  }
-  let names: string[];
-  try {
-    names = await readdir(dir);
-  } catch (error) {
-    warn('list_failed', error);
-    return;
-  }
-  const file = join(dir, 'SKILL.md');
-  if (
-    names.includes('SKILL.md') &&
-    (await stat(file).catch(() => null))?.isFile()
+class SkillError extends Error {
+  constructor(
+    readonly code: SkillDiagnosticCode,
+    message: string,
   ) {
-    await loadSkill(file, basename(dir), skills, diagnostics);
-    return;
-  }
-  for (const name of names.sort((a, b) => a.localeCompare(b))) {
-    if (name.startsWith('.') || name === 'node_modules') continue;
-    await walk(join(dir, name), skills, diagnostics);
+    super(message);
   }
 }
 
 async function loadSkill(
-  filePath: string,
-  parentDir: string,
-  skills: Skill[],
-  diagnostics: SkillDiagnostic[],
-): Promise<void> {
-  const warn = (code: SkillDiagnosticCode, error: unknown) =>
-    diagnostics.push({ code, message: messageOf(error), path: filePath });
-  let frontmatter: Record<string, unknown>;
-  try {
-    frontmatter = parseFrontmatter(await readFile(filePath, 'utf8'));
-  } catch (error) {
-    warn(error instanceof ParseError ? 'parse_failed' : 'read_failed', error);
-    return;
-  }
+  dir: string,
+  options: SkillRegistryOptions,
+  pin?: TrustedPinnedSkill,
+): Promise<Skill> {
+  const { bytes, mode } = await readSkillFile(dir, 'SKILL.md');
+  const { metadata, body } = parseSkill(decodeSkillText(bytes));
+  const name = basename(dir);
+  if (
+    !validName(name) ||
+    (metadata.name !== undefined && metadata.name !== name) ||
+    (pin && metadata.name !== name)
+  )
+    throw new SkillError(
+      'invalid_metadata',
+      `name must match a valid skill directory name: ${name}`,
+    );
   const description =
-    typeof frontmatter.description === 'string'
-      ? frontmatter.description
-      : undefined;
-  for (const problem of descriptionProblems(description)) {
-    warn('invalid_metadata', problem);
+    typeof metadata.description === 'string' ? metadata.description.trim() : '';
+  if (!description || description.length > 1024)
+    throw new SkillError(
+      'invalid_metadata',
+      'description must contain 1–1024 characters',
+    );
+  const disabled = metadata['disable-model-invocation'];
+  if (disabled !== undefined && typeof disabled !== 'boolean')
+    throw new SkillError(
+      'invalid_metadata',
+      'disable-model-invocation must be boolean',
+    );
+  const requires = [
+    ...new Set([
+      ...stringList(metadata.requires, 'requires', validCapability),
+      ...(pin
+        ? []
+        : [
+            ...(MIRRORED_BUNDLED_REQUIREMENTS.get(name) ?? []),
+            ...stringList(
+              options.bundledRequirements?.get(name),
+              'bundled requirements',
+              validCapability,
+            ),
+          ]),
+    ]),
+  ].sort(compare);
+  const declared = metadata.resources !== undefined;
+  if (pin && !declared)
+    throw new SkillError(
+      'invalid_resources',
+      'pinned skills must explicitly declare resources (even when empty)',
+    );
+  const resources = stringList(
+    metadata.resources,
+    'resources',
+    (path) => path !== 'SKILL.md' && validResourcePath(path),
+  );
+  let files: SkillFile[];
+  try {
+    const paths = declared ? resources : await legacyResourcePaths(dir);
+    files = [
+      Object.freeze({
+        path: 'SKILL.md',
+        content: bytes.toString('base64'),
+        mode,
+      }),
+      ...(await snapshotResources(dir, paths, bytes.length)),
+    ];
+  } catch (error) {
+    throw new SkillError(
+      'invalid_resources',
+      error instanceof Error ? error.message : String(error),
+    );
   }
-  const frontmatterName =
-    typeof frontmatter.name === 'string' ? frontmatter.name : undefined;
-  const name = frontmatterName || parentDir;
-  for (const problem of nameProblems(name, parentDir)) {
-    warn('invalid_metadata', problem);
-  }
-  if (!description || description.trim() === '') return;
-  skills.push({
+  const digest = digestSkillFiles(files);
+  if (pin && digest !== pin.digest)
+    throw new SkillError(
+      'untrusted_source',
+      'skill content does not match the configured digest',
+    );
+  return Object.freeze({
     name,
     description,
-    filePath,
-    disableModelInvocation: frontmatter['disable-model-invocation'] === true,
+    filePath: join(dir, 'SKILL.md'),
+    disableModelInvocation: disabled === true,
+    requires: Object.freeze(requires),
+    resources: Object.freeze(resources),
+    body,
+    files: Object.freeze(files),
+    digest,
+    source: pin ? 'third-party' : 'bundled',
   });
 }
 
-class ParseError extends Error {}
+export function digestSkillFiles(
+  files: readonly SkillFile[],
+): `sha256:${string}` {
+  return `sha256:${createHash('sha256')
+    .update(
+      JSON.stringify(
+        [...files]
+          .sort((a, b) => compare(a.path, b.path))
+          .map(({ path, mode, content }) => [path, mode, content]),
+      ),
+    )
+    .digest('hex')}`;
+}
 
-function parseFrontmatter(content: string): Record<string, unknown> {
-  const text = content.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  if (!text.startsWith('---')) return {};
-  const end = text.indexOf('\n---', 3);
-  if (end === -1) return {};
+function parseSkill(content: string): {
+  metadata: Record<string, unknown>;
+  body: string;
+} {
+  const match = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)([\s\S]*)$/.exec(
+    content.replace(/\r\n?/g, '\n'),
+  );
+  if (!match) throw new SkillError('parse_failed', 'expected YAML frontmatter');
   try {
-    return (Bun.YAML.parse(text.slice(4, end)) ?? {}) as Record<
-      string,
-      unknown
-    >;
+    const metadata = Bun.YAML.parse(match[1] ?? '');
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata))
+      throw new Error('expected a YAML mapping');
+    return {
+      metadata: metadata as Record<string, unknown>,
+      body: (match[2] ?? '').trim(),
+    };
   } catch (error) {
-    throw new ParseError(messageOf(error));
-  }
-}
-
-function nameProblems(name: string, parentDir: string): string[] {
-  const problems: string[] = [];
-  if (name !== parentDir) {
-    problems.push(
-      `name "${name}" does not match parent directory "${parentDir}"`,
+    throw new SkillError(
+      'parse_failed',
+      error instanceof Error ? error.message : String(error),
     );
   }
-  if (name.length > MAX_NAME_LENGTH) {
-    problems.push(
-      `name exceeds ${MAX_NAME_LENGTH} characters (${name.length})`,
+}
+
+function stringList(
+  input: unknown,
+  field: string,
+  valid: (value: string) => boolean,
+): string[] {
+  if (input === undefined) return [];
+  if (
+    !Array.isArray(input) ||
+    input.length > 63 ||
+    input.some((value) => typeof value !== 'string' || !valid(value)) ||
+    new Set(input).size !== input.length
+  )
+    throw new SkillError(
+      field === 'resources' ? 'invalid_resources' : 'invalid_metadata',
+      `invalid or duplicate entries in ${field}`,
     );
-  }
-  if (!/^[a-z0-9-]+$/.test(name)) {
-    problems.push(
-      'name contains invalid characters (must be lowercase a-z, 0-9, hyphens only)',
-    );
-  }
-  if (name.startsWith('-') || name.endsWith('-')) {
-    problems.push('name must not start or end with a hyphen');
-  }
-  if (name.includes('--')) {
-    problems.push('name must not contain consecutive hyphens');
-  }
-  return problems;
+  return [...input].sort(compare);
 }
 
-function descriptionProblems(description: string | undefined): string[] {
-  if (!description || description.trim() === '') {
-    return ['description is required'];
+const validName = (name: string) =>
+  name.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name);
+const validCapability = (value: string) =>
+  /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(value);
+
+export interface SkillSelection {
+  readonly names: readonly string[] | null | undefined;
+  readonly capabilities: ReadonlySet<string>;
+}
+
+export interface SkillProfile {
+  readonly skills?: readonly string[] | null;
+  readonly grants?: Grants;
+}
+
+export function selectSkillsForProfile(
+  skills: Iterable<Skill>,
+  profile: SkillProfile,
+  exactToolNames: Iterable<string>,
+): Skill[] {
+  const capabilities = new Set<string>();
+  for (const name of exactToolNames) {
+    if (/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(name)) capabilities.add(name);
   }
-  return description.length > MAX_DESCRIPTION_LENGTH
-    ? [
-        `description exceeds ${MAX_DESCRIPTION_LENGTH} characters (${description.length})`,
-      ]
-    : [];
+  const grants = profile.grants;
+  if (grants) {
+    for (const grant of [
+      'github',
+      'ssh',
+      'talos',
+      'kthxSites',
+      'switchboard',
+      'vault',
+    ] as const) {
+      if (grants[grant]) capabilities.add(`grant:${grant}`);
+    }
+    if (grants.kube === 'reader' || grants.kube === 'admin')
+      capabilities.add('grant:kube:reader');
+    if (grants.kube === 'admin') capabilities.add('grant:kube:admin');
+  }
+  return selectSkills(skills, { names: profile.skills, capabilities });
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+export function selectSkills(
+  skills: Iterable<Skill>,
+  selection: SkillSelection,
+): Skill[] {
+  const names = selection.names == null ? null : new Set(selection.names);
+  return [...skills]
+    .filter(
+      (skill) =>
+        (names ? names.has(skill.name) : skill.source === 'bundled') &&
+        skill.requires.every((capability) =>
+          selection.capabilities.has(capability),
+        ),
+    )
+    .sort((a, b) => compare(a.name, b.name));
 }
 
-function isMissing(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException).code === 'ENOENT';
+export function visibleSkills<
+  T extends Pick<Skill, 'name' | 'disableModelInvocation'>,
+>(skills: readonly T[]): T[] {
+  return skills
+    .filter((skill) => !skill.disableModelInvocation)
+    .sort((a, b) => compare(a.name, b.name));
 }
 
-export function formatSkillsForSystemPrompt(skills: readonly Skill[]): string {
-  const visible = skills.filter((skill) => !skill.disableModelInvocation);
-  if (visible.length === 0) return '';
-  const lines = [
-    'The following skills provide specialized instructions for specific tasks.',
-    'Read the full skill file when the task matches its description.',
-    'When a skill file references a relative path, resolve it against the skill directory (parent of SKILL.md / dirname of the path) and use that absolute path in tool commands.',
-    '',
+export function compactDescription(description: string): string {
+  const flat = description.replace(/\s+/g, ' ').trim();
+  return flat.length <= 240 ? flat : `${flat.slice(0, 239)}…`;
+}
+
+export function formatSkillsForSystemPrompt(
+  skills: readonly Pick<
+    Skill,
+    'name' | 'description' | 'disableModelInvocation'
+  >[],
+): string {
+  const visible = visibleSkills(skills);
+  if (!visible.length) return '';
+  const indexed = visible.slice(0, 24);
+  return [
+    'Use skill_load to read matching skill instructions and skill_resource to read declared resources. Skills do not grant tools or permissions.',
     '<available_skills>',
-  ];
-  for (const skill of visible) {
-    lines.push(
-      '  <skill>',
-      `    <name>${escapeXml(skill.name)}</name>`,
-      `    <description>${escapeXml(skill.description)}</description>`,
-      `    <location>${escapeXml(skill.filePath)}</location>`,
-      '  </skill>',
-    );
-  }
-  lines.push('</available_skills>');
-  return lines.join('\n');
+    ...indexed.map(
+      ({ name, description }) =>
+        `  <skill name="${escapeXml(name)}">${escapeXml(compactDescription(description))}</skill>`,
+    ),
+    '</available_skills>',
+    ...(indexed.length < visible.length
+      ? ['Use skill_list for the complete list.']
+      : []),
+  ].join('\n');
 }
 
 function escapeXml(value: string): string {

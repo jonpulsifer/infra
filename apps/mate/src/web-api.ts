@@ -4,6 +4,11 @@ import { connectRex, REX_PROTOCOL } from '@repo/rex-client';
 import { z } from 'zod';
 import { AgentDefinitionSchema } from './agents.ts';
 import type { AnalyticsReport } from './analytics.ts';
+import {
+  type AutomationConsole,
+  isWorkflowConsolePath,
+  workflowConsoleRoute,
+} from './automation-console-rest.ts';
 import { AutomationInput, type Automations } from './automations.ts';
 import type { McpBridge } from './brain-inputs.ts';
 import type { SubagentDetailView } from './brain-port.ts';
@@ -50,9 +55,12 @@ import {
   profileTag,
 } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
+import { type RepoSources, RepoSourcesUpdate } from './repo-source.ts';
 import { RexHosts, registry } from './rex-hosts.ts';
 import { grantRex, type RexGrant } from './rex-tool.ts';
 import { type SandboxInventoryItem, SnapshotError } from './sandboxes.ts';
+import type { ScopedMemoryStore } from './scoped-memory.ts';
+import { SCOPED_MEMORY_PATH, scopedMemoryRoute } from './scoped-memory-rest.ts';
 import {
   normalizeThreadKey,
   type SessionStreams,
@@ -61,6 +69,7 @@ import {
 import {
   DEFAULT_SPACES,
   EditableSettingsSchema,
+  GuardrailsChangeSchema,
   SpaceSchema,
 } from './settings.ts';
 import type {
@@ -163,6 +172,7 @@ export interface WebThreads {
 }
 
 export interface WebCore {
+  readonly repoSources?: RepoSources;
   readonly analytics?: (days: number) => Promise<AnalyticsReport>;
   readonly profiles?: ReadonlyMap<string, Profile>;
   readonly operatorAgent?: () => string;
@@ -172,8 +182,10 @@ export interface WebCore {
   readonly discordCalls?: WebStore;
   readonly topics?: ThreadTopics;
   readonly instructions?: PersonalInstructions;
+  readonly scopedMemory?: ScopedMemoryStore;
   readonly admin?: AdminControl;
   readonly automations?: Automations;
+  readonly workflowConsole?: AutomationConsole;
   readonly sandboxInventory?: () => Promise<readonly SandboxInventoryItem[]>;
   fallback(): boolean;
   readonly models?: readonly string[];
@@ -669,8 +681,27 @@ export class WebApi {
           })),
         });
       }
+      if (isWorkflowConsolePath(pathname)) {
+        return await workflowConsoleRoute(
+          request,
+          pathname,
+          who.id,
+          this.deps.admin?.isSuperAdmin?.(who) === true,
+          this.stopped,
+          this.deps.workflowConsole,
+        );
+      }
       if (pathname.startsWith('/api/admin/')) {
         return await this.adminRoute(who, method, pathname, request);
+      }
+      if (pathname === SCOPED_MEMORY_PATH) {
+        return await scopedMemoryRoute(request, {
+          personId: who.id,
+          superAdmin: this.deps.admin?.isSuperAdmin?.(who) === true,
+          memberView: viewId !== null,
+          stopped: this.stopped,
+          ...(this.deps.scopedMemory ? { store: this.deps.scopedMemory } : {}),
+        });
       }
       if (pathname === '/api/instructions') {
         const store = this.deps.instructions?.store;
@@ -1122,6 +1153,8 @@ export class WebApi {
         canAddMcp: manage && !!this.deps.customConnections?.canAdd,
         canManageMcp: manage && !!this.deps.customConnections,
         canGrantPrivateMcp: manage,
+        canManageRepoSources:
+          admin.isSuperAdmin?.(person) === true && !!this.deps.repoSources,
         endpoints: [
           {
             title: 'Quick sites',
@@ -1324,6 +1357,20 @@ export class WebApi {
       await admin.saveRexHosts(rows);
       return json({ ok: true });
     }
+    if (pathname === '/api/admin/settings/guardrails') {
+      if (!admin.isSuperAdmin?.(person))
+        return failed(403, 'Superadmin required');
+      const headers = { 'Cache-Control': 'no-store' };
+      if (method === 'GET' && admin.guardrails) {
+        return Response.json(await admin.guardrails(person), { headers });
+      }
+      if (method === 'PATCH' && admin.changeGuardrails) {
+        const change = await this.body(request, GuardrailsChangeSchema);
+        return Response.json(await admin.changeGuardrails(person, change), {
+          headers,
+        });
+      }
+    }
     if (pathname === '/api/admin/settings' && method === 'PATCH') {
       const patch = await this.body(request, EditableSettingsSchema);
       return json(await admin.updateSettings(patch, person));
@@ -1365,7 +1412,7 @@ export class WebApi {
           }),
         );
         return Response.json(
-          admin.previewAgent(
+          await admin.previewAgent(
             preview,
             definition,
             channel,
@@ -1394,6 +1441,33 @@ export class WebApi {
             managesConnectors(admin, person),
           ),
         );
+      }
+    }
+    if (pathname === '/api/admin/connectors/github/repository-sources') {
+      if (admin.isSuperAdmin?.(person) !== true)
+        return failed(403, 'This action requires a Crew superadmin');
+      const sources = this.deps.repoSources;
+      if (!sources) return failed(503, 'GitHub repository sources unavailable');
+      const headers = { 'Cache-Control': 'no-store' };
+      if (method === 'GET')
+        return Response.json(await sources.list(), { headers });
+      if (method === 'PUT') {
+        const result = await sources.save(
+          await this.body(request, RepoSourcesUpdate),
+        );
+        if ('conflict' in result)
+          return failed(
+            409,
+            'Repository sources changed. Reload before saving.',
+          );
+        if ('invalid' in result)
+          return failed(
+            400,
+            'Could not verify pinned documents for ' +
+              result.invalid +
+              '. Check repository access, the base branch, revision, and document paths.',
+          );
+        return Response.json(result.snapshot, { headers });
       }
     }
     if (pathname === '/api/admin/github/repositories' && method === 'GET') {

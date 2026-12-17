@@ -28,6 +28,7 @@ export interface CrewSettings {
   readonly rexHosts: RexRows | null;
   readonly agentDefinitions: AgentDefinitions;
   readonly agentRoster: AgentRoster | null;
+  readonly agentGuardrails: string | null;
   readonly titleModel: string | null;
   readonly voiceAssistantModel: string | null;
   readonly realtimeVoiceModel: RealtimeModel | null;
@@ -48,7 +49,7 @@ export interface CrewSettings {
   readonly sandboxCap: number | null;
 }
 
-type ReadSettingKey = keyof CrewSettings;
+type ReadSettingKey = Exclude<keyof CrewSettings, 'agentGuardrails'>;
 export type SettingKey = Exclude<
   ReadSettingKey,
   'agentDefinitions' | 'retiredAgentIds'
@@ -99,6 +100,36 @@ const SpacesSchema = z
   .min(1)
   .max(32)
   .refine((ids) => new Set(ids).size === ids.length);
+
+const GuardrailsText = z.string().trim().min(1).max(16_000);
+const Revision = z.number().int().nonnegative();
+export const GuardrailsChangeSchema = z.union([
+  z.strictObject({
+    expectedRevision: Revision,
+    text: GuardrailsText.nullable(),
+  }),
+  z.strictObject({ expectedRevision: Revision, rollbackTo: Revision }),
+]);
+export type GuardrailsChange = z.infer<typeof GuardrailsChangeSchema>;
+const AuditEntry = z.strictObject({
+  revision: Revision.positive(),
+  text: GuardrailsText.nullable(),
+  at: z.number(),
+  actor: z.string(),
+  rollbackTo: Revision.optional(),
+});
+const GuardrailsStateSchema = z.strictObject({
+  revision: Revision,
+  text: GuardrailsText.nullable(),
+  history: z.array(AuditEntry),
+});
+export type GuardrailsState = z.infer<typeof GuardrailsStateSchema>;
+const GUARDRAILS_KEY = 'agentGuardrailsHistory';
+const EMPTY_GUARDRAILS: GuardrailsState = {
+  revision: 0,
+  text: null,
+  history: [],
+};
 
 const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   mcpConnections: McpConnectionsSchema,
@@ -156,6 +187,8 @@ const ROSTER_KEY = 'agentRosterV3';
 export interface SettingsStore {
   initializeAgentRoster(bootstrap: () => AgentRoster): Promise<AgentRoster>;
   readAll(): Promise<Partial<CrewSettings>>;
+  readGuardrails(): Promise<GuardrailsState>;
+  saveGuardrails(next: GuardrailsState): Promise<boolean>;
   write<K extends SettingKey>(key: K, value: CrewSettings[K]): Promise<void>;
 }
 
@@ -187,9 +220,15 @@ export class PostgresSettingsStore implements SettingsStore {
   async readAll(): Promise<Partial<CrewSettings>> {
     const rows: { key: string; value: string }[] = await this
       .sql`SELECT key, value FROM mate_settings`;
-    const result: Partial<Record<ReadSettingKey, unknown>> = {};
+    const result: Partial<Record<keyof CrewSettings, unknown>> = {};
     for (const row of rows) {
       if (row.key === 'agentRoster') continue;
+      if (row.key === GUARDRAILS_KEY) {
+        result.agentGuardrails = GuardrailsStateSchema.parse(
+          JSON.parse(row.value),
+        ).text;
+        continue;
+      }
       const key = row.key === ROSTER_KEY ? 'agentRoster' : row.key;
       if (!isSettingKey(key)) continue;
       const parsed = parseValue(key, row.value);
@@ -202,6 +241,30 @@ export class PostgresSettingsStore implements SettingsStore {
       else if (key === 'rexHosts') result.rexHosts = [];
     }
     return result as Partial<CrewSettings>;
+  }
+
+  async readGuardrails(): Promise<GuardrailsState> {
+    const [row] = await this
+      .sql`SELECT value FROM mate_settings WHERE key = ${GUARDRAILS_KEY}`;
+    return row
+      ? GuardrailsStateSchema.parse(JSON.parse(row.value))
+      : structuredClone(EMPTY_GUARDRAILS);
+  }
+
+  async saveGuardrails(next: GuardrailsState): Promise<boolean> {
+    const value = JSON.stringify(next);
+    const now = this.clock.now();
+    const changed =
+      next.revision === 1
+        ? await this.sql`INSERT INTO mate_settings (key, value, updated_at)
+          VALUES (${GUARDRAILS_KEY}, ${value}, ${now})
+          ON CONFLICT (key) DO NOTHING RETURNING key`
+        : await this
+            .sql`UPDATE mate_settings SET value = ${value}, updated_at = ${now}
+          WHERE key = ${GUARDRAILS_KEY}
+            AND (value::jsonb->>'revision')::bigint = ${next.revision - 1}
+          RETURNING key`;
+    return changed.length > 0;
   }
 
   async initializeAgentRoster(
@@ -247,6 +310,7 @@ export class PostgresSettingsStore implements SettingsStore {
 }
 
 export class MemorySettingsStore implements SettingsStore {
+  private guardrails = structuredClone(EMPTY_GUARDRAILS);
   private readonly values = new Map<SettingKey, unknown>();
 
   async initializeAgentRoster(
@@ -258,7 +322,20 @@ export class MemorySettingsStore implements SettingsStore {
   }
 
   async readAll(): Promise<Partial<CrewSettings>> {
-    return Object.fromEntries(this.values) as Partial<CrewSettings>;
+    return {
+      ...Object.fromEntries(this.values),
+      agentGuardrails: this.guardrails.text,
+    } as Partial<CrewSettings>;
+  }
+
+  async readGuardrails(): Promise<GuardrailsState> {
+    return structuredClone(this.guardrails);
+  }
+
+  async saveGuardrails(next: GuardrailsState): Promise<boolean> {
+    if (next.revision !== this.guardrails.revision + 1) return false;
+    this.guardrails = structuredClone(next);
+    return true;
   }
 
   async write<K extends SettingKey>(
@@ -282,6 +359,7 @@ export class RuntimeSettings {
       | 'sandboxPool'
       | 'agentDefinitions'
       | 'agentRoster'
+      | 'agentGuardrails'
       | 'retiredAgentIds'
       | 'mcpConnections'
       | 'rexHosts'
@@ -296,6 +374,7 @@ export class RuntimeSettings {
       rexHosts: null,
       agentDefinitions: {},
       agentRoster: null,
+      agentGuardrails: null,
       spaces: [...DEFAULT_SPACES],
       sandboxPool: null,
       retiredAgentIds: [],
@@ -346,6 +425,43 @@ export class RuntimeSettings {
     this.current = { ...this.current, [key]: value };
     this.emit();
     return this.current;
+  }
+
+  readGuardrails(): Promise<GuardrailsState> {
+    return this.store.readGuardrails();
+  }
+
+  async changeGuardrails(
+    input: GuardrailsChange,
+    actor: string,
+    at: number,
+  ): Promise<GuardrailsState | 'conflict' | 'missing'> {
+    const change = GuardrailsChangeSchema.parse(input);
+    const state = await this.store.readGuardrails();
+    if (state.revision !== change.expectedRevision) return 'conflict';
+    const rollback = 'rollbackTo' in change ? change.rollbackTo : undefined;
+    const target = state.history.find(({ revision }) => revision === rollback);
+    if (rollback !== undefined && rollback !== 0 && !target) return 'missing';
+    const text = 'text' in change ? change.text : (target?.text ?? null);
+    const revision = state.revision + 1;
+    const next = {
+      revision,
+      text,
+      history: [
+        {
+          revision,
+          text,
+          actor,
+          at,
+          ...(rollback === undefined ? {} : { rollbackTo: rollback }),
+        },
+        ...state.history,
+      ],
+    };
+    if (!(await this.store.saveGuardrails(next))) return 'conflict';
+    this.current = { ...this.current, agentGuardrails: text };
+    this.emit();
+    return next;
   }
 
   setDefaultModel(person: string, model: string | null): Promise<void> {

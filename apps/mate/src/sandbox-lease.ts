@@ -282,7 +282,7 @@ export class SandboxSlots {
 }
 
 export interface LeaseDeps {
-  readonly skills?: ReadonlyMap<string, Skill>;
+  readonly skills?: (profile: Profile) => readonly Skill[];
   readonly log: Log;
   readonly clock: Clock;
   readonly metrics?: ExecutorInstruments;
@@ -560,7 +560,7 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
             client,
             this.creds,
             workspace,
-            this.deps.skills ?? new Map(),
+            this.deps.skills?.(this.thread.profile) ?? [],
             AbortSignal.any([this.over.signal, this.options.signal]),
           );
         }

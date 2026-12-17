@@ -92,6 +92,18 @@ const Specialist = RoleSettings.safeExtend({
   baseRole: z.enum(SUBAGENT_ROLE_IDS),
   description: z.string().trim().min(1).max(200),
 });
+export const CommunicationPreferencesSchema = z.strictObject({
+  verbosity: z.enum(['minimal', 'concise', 'detailed']).optional(),
+  progress: z.enum(['none', 'milestones', 'frequent']).optional(),
+  toolLabels: z.boolean().optional(),
+  decisionMarker: z.boolean().optional(),
+  completionSummary: z.boolean().optional(),
+  instructions: z.string().trim().max(4000).optional(),
+});
+export type CommunicationPreferences = z.infer<
+  typeof CommunicationPreferencesSchema
+>;
+
 export const AgentDefinitionSchema = z.strictObject({
   sprite: z
     .strictObject({
@@ -120,6 +132,7 @@ export const AgentDefinitionSchema = z.strictObject({
   subagentDefaults: z
     .partialRecord(z.enum(SUBAGENT_ROLE_IDS), RoleSettings)
     .optional(),
+  communication: CommunicationPreferencesSchema.optional(),
   webNarration: z.boolean().optional(),
   sitePalette: z.boolean().optional(),
   persona: z.string().trim().max(16_000).optional(),
@@ -235,7 +248,6 @@ const CapabilitiesSchema = z.strictObject({
   mode: z.enum(['interactive', 'automation', 'job']),
   preamble: z.enum(Object.keys(PREAMBLES) as (keyof typeof PREAMBLES)[]),
   overrides: z.enum(Object.keys(OVERRIDES) as (keyof typeof OVERRIDES)[]),
-  ownerSections: z.array(z.string()).nullable(),
   model: z
     .strictObject({
       spec: z.string(),
@@ -276,7 +288,11 @@ type Capabilities = z.infer<typeof CapabilitiesSchema>;
 const RosterEntries = z.record(
   AgentId,
   z.strictObject({
-    capabilities: CapabilitiesSchema,
+    capabilities: CapabilitiesSchema.safeExtend({
+      ownerSections: z.array(z.string()).nullable().optional(),
+    }).transform(
+      ({ ownerSections: _removed, ...capabilities }) => capabilities,
+    ),
     definition: AgentDefinitionSchema,
   }),
 );
@@ -331,7 +347,6 @@ const SUBAGENT_GROUP = 'subagent_*';
 const CUSTOM = {
   mode: 'interactive',
   preamble: 'workspace',
-  ownerSections: ['Protect', 'Communicate'],
   overrides: 'none',
   model: null,
   tools: {
@@ -431,14 +446,12 @@ function convertLegacyRoster(legacy: LegacyAgentRoster) {
         throw new Error(`Unknown legacy capability preset: ${preset}`);
       const [displayName, preamble, overrides] =
         SEED_RENDERING[preset as keyof typeof SEED_RENDERING];
-      const { mode, ownerSections, model, tools, grants, sandbox, budget } =
-        template;
+      const { mode, model, tools, grants, sandbox, budget } = template;
       return [
         id,
         {
           capabilities: {
             mode,
-            ownerSections,
             model,
             tools,
             grants,
@@ -956,6 +969,7 @@ export class AgentRegistry {
         disabledSubagentRoles: definition.disabledSubagentRoles,
         specialists: definition.specialists,
         subagentDefaults: definition.subagentDefaults,
+        communication: definition.communication,
         webNarration: definition.webNarration,
         sitePalette: definition.sitePalette,
         persona: definition.persona,

@@ -57,7 +57,6 @@ const operator: Profile = {
   id: 'operator',
   mode: 'interactive',
   preamble: operatorPreamble,
-  ownerSections: null,
   overrides: operatorOverrides,
   model: null,
   tools: {
@@ -78,7 +77,6 @@ const investigator: Profile = {
   id: 'investigator',
   mode: 'interactive',
   preamble: investigatorPreamble,
-  ownerSections: ['Protect', 'Communicate'],
   overrides: investigatorOverrides,
   model: { spec: 'opencode-go/qwen3.8-max', thinking: 'medium' },
   tools: {
@@ -101,7 +99,6 @@ const dreamer: Profile = {
   id: DREAMER_PROFILE,
   mode: 'job',
   preamble: dreamerPreamble,
-  ownerSections: null,
   overrides: dreamerOverrides,
   model: null,
   tools: { base: ['read'], mcp: [], wake: false, recall: true },
@@ -128,7 +125,6 @@ const builder: Profile = {
   id: 'builder',
   mode: 'interactive',
   preamble: (channel) => builderPreamble(channel),
-  ownerSections: ['Protect', 'Communicate'],
   overrides: builderOverrides,
   model: null,
   tools: { base: [], mcp: [], wake: false, recall: false },

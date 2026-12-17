@@ -43,11 +43,11 @@ import {
 import { RECALL_TOOLS } from './recall.ts';
 import { redact } from './redact.ts';
 import { spec } from './route.ts';
+import { SKILL_TOOL_NAMES } from './skill-tools.ts';
 import {
   enabledSubagentRoles,
   needsIsolatedSandbox,
   resolveSubagentModel,
-  SUBAGENT_ROLES,
   type SubagentIsolation,
   type SubagentRoleSpec,
   validateSubagentDelegation,
@@ -142,6 +142,7 @@ export const SubagentRegistryDoc = defineDoc<SubagentRegistryState>({
 });
 
 export type SubagentMetaState = {
+  readOnly?: boolean;
   subagentId: string;
   role: string;
   agent?: string;
@@ -358,8 +359,7 @@ export function resolveChildTools(
   const coreExt = snapshot.extension(coreExtensionName);
   if (!coreExt?.tools) return [];
   const effectiveProfile = agentProfile ?? parentProfile;
-  const restricted =
-    roleSpec.readOnly && !Object.hasOwn(SUBAGENT_ROLES, roleSpec.id);
+  const restricted = roleSpec.readOnly;
   const allowedBase = new Set<string>(
     roleSpec.baseTools.filter((name) => {
       if (restricted && name !== 'read') return false;
@@ -381,7 +381,10 @@ export function resolveChildTools(
 
   const selected: ToolRegistration[] = [];
   for (const tool of coreExt.tools) {
-    if (tool.name === REPORT_HANDOFF_TOOL) {
+    if (
+      tool.name === REPORT_HANDOFF_TOOL ||
+      SKILL_TOOL_NAMES.some((name) => name === tool.name)
+    ) {
       selected.push(tool);
       continue;
     }
@@ -389,6 +392,7 @@ export function resolveChildTools(
       if (allowedBase.has(tool.name)) selected.push(tool);
       continue;
     }
+    if (agentProfile && agentProfile.id !== parentProfile.id) continue;
     if (RECALL_TOOLS.includes(tool.name)) {
       if (allowRecall && lists(effectiveProfile, tool.name)) {
         selected.push(tool);
@@ -403,16 +407,6 @@ export function resolveChildTools(
       continue;
     }
     if (tool.name === 'attach_image') continue;
-    if (
-      roleSpec.readOnly &&
-      tool.name.startsWith('kthx_') &&
-      !tool.name.endsWith('_get') &&
-      !tool.name.endsWith('_list') &&
-      !tool.name.endsWith('_logs') &&
-      !tool.name.endsWith('_status')
-    ) {
-      continue;
-    }
     if (lists(effectiveProfile, tool.name)) {
       selected.push(tool);
     }
@@ -432,9 +426,6 @@ export function buildChildInstructions(options: {
   const parts: string[] = [roleSpec.instructions];
   if (options.extraInstructions)
     parts.push(`Additional role instructions:\n${options.extraInstructions}`);
-  if (agentProfile?.prompt?.trim()) {
-    parts.push(`Agent instructions:\n${agentProfile.prompt.trim()}`);
-  }
   if (isolation === 'worktree' && worktree) {
     parts.push(
       `Workspace isolation: You are working in an isolated git worktree at \`${worktree.path}\` on branch \`${worktree.branch}\` (base commit \`${worktree.baseSha.slice(0, 12)}\`). Keep all file edits inside \`${worktree.path}\`, run targeted verification commands, and commit your completed changes cleanly to \`${worktree.branch}\` so the coordinator can integrate them.`,
@@ -1460,6 +1451,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         const meta = await tx.doc(SubagentMetaDoc, childRec.id);
         meta.subagentId = plan.subagentId;
         meta.role = plan.roleSpec.id;
+        meta.readOnly = plan.roleSpec.readOnly;
         if (plan.agentBrainProfile) {
           meta.agent = plan.agentBrainProfile.profile.id;
           meta.ephemeralProfileId = plan.agentBrainProfile.profile.id;
@@ -1639,6 +1631,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         const meta = await tx.doc(SubagentMetaDoc, childRec.id);
         meta.subagentId = plan.subagentId;
         meta.role = plan.roleSpec.id;
+        meta.readOnly = plan.roleSpec.readOnly;
         if (plan.agentBrainProfile) {
           meta.agent = plan.agentBrainProfile.profile.id;
           meta.ephemeralProfileId = plan.agentBrainProfile.profile.id;

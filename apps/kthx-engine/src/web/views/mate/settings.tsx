@@ -35,6 +35,8 @@ import type {
   AdminOverview,
   CodexSnapshot,
   EditableAdminSettings,
+  GuardrailsChange,
+  GuardrailsState,
   Me,
   ModelControl,
   PrincipalLimitEntry,
@@ -45,11 +47,13 @@ import type {
   SandboxShape,
 } from './lib/types.ts';
 import { RexHostsTab } from './rex-hosts.tsx';
+import { ScopedMemory } from './scoped-memory.tsx';
 
 export type MateSettingsTab =
   | 'rex'
   | 'agents'
   | 'general'
+  | 'memory'
   | 'limits'
   | 'connections'
   | 'controls'
@@ -129,7 +133,7 @@ export function MateSettingsPanel({
   const canManageAgents = me?.canManageAgents === true;
   const tab: MateSettingsTab = agentsRequested
     ? 'agents'
-    : adminAllowed
+    : adminAllowed || requestedTab === 'memory'
       ? requestedTab
       : 'general';
 
@@ -152,7 +156,8 @@ export function MateSettingsPanel({
       adminAllowed &&
       tab !== 'rex' &&
       tab !== 'general' &&
-      tab !== 'agents'
+      tab !== 'agents' &&
+      tab !== 'memory'
     ) {
       void loadOverview();
     }
@@ -263,6 +268,7 @@ export function MateSettingsPanel({
 
   const tabs: { id: MateSettingsTab; label: string }[] = [
     { id: 'general', label: 'General' },
+    { id: 'memory', label: 'Memory' },
     ...(adminAllowed && me.rexRegistry
       ? [{ id: 'rex' as const, label: 'Rex Hosts' }]
       : []),
@@ -287,8 +293,8 @@ export function MateSettingsPanel({
           <h2 className="mt-1 text-2xl font-semibold tracking-tight">Chat</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {adminAllowed
-              ? 'Personal response instructions, session and principal limits, model routing, and household controls.'
-              : 'Personal response instructions and daily allowance.'}
+              ? 'Your agent prompt, session and principal limits, model routing, and household controls.'
+              : 'Your agent prompt and daily allowance.'}
           </p>
         </div>
         <Button
@@ -326,6 +332,9 @@ export function MateSettingsPanel({
           }}
         />
       )}
+      {tab === 'general' && me.person.superAdmin === true && (
+        <GuardrailsEditor />
+      )}
       {tab === 'general' && (
         <GeneralTab
           me={me}
@@ -335,7 +344,15 @@ export function MateSettingsPanel({
         />
       )}
 
-      {tab !== 'agents' &&
+      {tab === 'memory' && (
+        <ScopedMemory
+          key={me.person.id}
+          superAdmin={me.person.superAdmin === true}
+        />
+      )}
+
+      {tab !== 'memory' &&
+        tab !== 'agents' &&
         tab !== 'rex' &&
         tab !== 'general' &&
         adminAllowed && (
@@ -460,7 +477,7 @@ function GeneralTab({
     <div className="space-y-4">
       <Card>
         <CardHeader className="flex-col gap-1">
-          <CardTitle>Personal instructions</CardTitle>
+          <CardTitle>Agent Prompt</CardTitle>
           <p className="text-sm text-muted-foreground">
             Applied across web chats, linked Discord and Slack channels, and
             private voice calls.
@@ -475,7 +492,7 @@ function GeneralTab({
             className="space-y-3"
           >
             <textarea
-              aria-label="Personal instructions"
+              aria-label="Agent Prompt"
               value={draft}
               maxLength={INSTRUCTIONS_LIMIT}
               disabled={saved === null || saving}
@@ -518,7 +535,7 @@ function GeneralTab({
                 size="sm"
                 disabled={saving || saved === null || draft.trim() === saved}
               >
-                {saving ? 'Saving…' : 'Save instructions'}
+                {saving ? 'Saving…' : 'Save prompt'}
               </Button>
             </div>
           </form>
@@ -2911,5 +2928,165 @@ function ChannelsTab({
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+function GuardrailsEditor() {
+  const [state, setState] = useState<GuardrailsState | null>(null);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState('');
+  const [conflict, setConflict] = useState(false);
+  const accept = useCallback((next: GuardrailsState) => {
+    setState(next);
+    setDraft(next.text ?? next.defaultText);
+    setConflict(false);
+  }, []);
+  const reload = useCallback(async () => {
+    setBusy(true);
+    setError('');
+    try {
+      accept(await api.guardrails());
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  }, [accept]);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  async function save(change: GuardrailsChange) {
+    setBusy(true);
+    setError('');
+    try {
+      accept(await api.changeGuardrails(change));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) setConflict(true);
+      setError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Global agent guardrails</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-sm text-muted-foreground">
+          Standing prompt guidance for agents. Editing this text does not grant
+          tools or runtime access.
+        </p>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        {(!state || conflict) && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void reload()}
+          >
+            {conflict
+              ? 'Reload and discard draft'
+              : busy
+                ? 'Loading…'
+                : 'Retry'}
+          </Button>
+        )}
+        {state && (
+          <>
+            <label className="grid gap-1 text-sm">
+              {state.text === null
+                ? 'Using source defaults'
+                : `Custom policy · revision ${state.revision}`}
+              <textarea
+                className="w-full rounded-md border bg-background p-2"
+                rows={8}
+                maxLength={16000}
+                disabled={busy}
+                placeholder="Enter replacement guardrails"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                disabled={
+                  busy ||
+                  conflict ||
+                  !draft.trim() ||
+                  draft.trim() === (state.text ?? state.defaultText).trim()
+                }
+                onClick={() =>
+                  void save({ expectedRevision: state.revision, text: draft })
+                }
+              >
+                Save guardrails
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy || conflict || state.text === null}
+                onClick={() =>
+                  void save({ expectedRevision: state.revision, text: null })
+                }
+              >
+                Restore source defaults
+              </Button>
+            </div>
+            {state.history.length > 0 && (
+              <details>
+                <summary className="cursor-pointer text-sm font-medium">
+                  Revision history
+                </summary>
+                <ul className="mt-2 space-y-2">
+                  {state.history.map((entry) => (
+                    <li
+                      key={entry.revision}
+                      className="space-y-2 rounded-md border p-2 text-sm"
+                    >
+                      <p>
+                        Revision {entry.revision} · {entry.actor} ·{' '}
+                        {new Date(entry.at).toLocaleString()}
+                        {entry.rollbackTo !== undefined &&
+                          ` · rolled back to revision ${entry.rollbackTo}`}
+                      </p>
+                      <details>
+                        <summary>View policy</summary>
+                        <p className="whitespace-pre-wrap break-words">
+                          {entry.text ?? 'Source defaults'}
+                        </p>
+                      </details>
+                      {entry.revision !== state.revision && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy || conflict}
+                          onClick={() =>
+                            void save({
+                              expectedRevision: state.revision,
+                              rollbackTo: entry.revision,
+                            })
+                          }
+                        >
+                          Roll back to revision {entry.revision}
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }

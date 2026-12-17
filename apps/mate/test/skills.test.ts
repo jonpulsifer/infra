@@ -1,24 +1,34 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { formatSkillsForSystemPrompt, loadSkills } from '../src/skills.ts';
+import { prepareAgentWorkspace } from '../src/agent-workspace.ts';
+import type { TurnCredentials } from '../src/credentials.ts';
+import type { ExecutorClient } from '../src/executor.ts';
+import { skillTools } from '../src/skill-tools.ts';
+import {
+  formatSkillsForSystemPrompt,
+  loadSkills,
+  selectSkills,
+  selectSkillsForProfile,
+} from '../src/skills.ts';
 
 const dirs: string[] = [];
-
 afterEach(() => {
   for (const dir of dirs.splice(0))
     rmSync(dir, { recursive: true, force: true });
 });
 
-function tree(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), 'mate-skills-'));
+function tree(files: Record<string, string | Buffer>): string {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), 'mate-skills-'));
   dirs.push(root);
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -27,126 +37,336 @@ function tree(files: Record<string, string>): string {
   return root;
 }
 
-const skill = (name: string, description = 'Does it.', extra = '') =>
-  `---\nname: ${name}\ndescription: ${description}\n${extra}---\n\nSteps.\n`;
+const doc = (name: string, extra = '') =>
+  `---\nname: ${name}\ndescription: >-\n  Does <it>,\n  safely & locally.\n${extra}---\n\nSteps for ${name}.\n`;
 
-describe('loadSkills', () => {
-  test('finds each SKILL.md, in name order, and stops below one', async () => {
-    const root = tree({
-      'b/SKILL.md': skill('b'),
-      'a/SKILL.md': skill('a'),
-      'a/inner/SKILL.md': skill('inner'),
-      'group/c/SKILL.md': skill('c'),
-      '.hidden/d/SKILL.md': skill('d'),
-      'node_modules/e/SKILL.md': skill('e'),
-      'README.md': '---\ndescription: Not a skill.\n---\n',
-    });
-    const { skills, diagnostics } = await loadSkills([root]);
-    expect(skills.map((s) => [s.name, s.filePath])).toEqual([
-      ['a', join(root, 'a/SKILL.md')],
-      ['b', join(root, 'b/SKILL.md')],
-      ['c', join(root, 'group/c/SKILL.md')],
-    ]);
-    expect(diagnostics).toEqual([]);
+test('registry validates metadata, sorts names globally and excludes every conflict', async () => {
+  const root = tree({
+    'b/SKILL.md': doc('b'),
+    'a/SKILL.md': doc('a'),
+    'a/inner/SKILL.md': doc('inner'),
+    'group/c/SKILL.md': doc('c'),
+    'group/a/SKILL.md': doc('a'),
+    'mismatch/SKILL.md': doc('other'),
+    'malformed/SKILL.md': '---\nname: [oops\n---\n',
+    'bad-requires/SKILL.md': doc('bad-requires', 'requires: [bash, bash]\n'),
+    '.hidden/d/SKILL.md': doc('d'),
+    'node_modules/e/SKILL.md': doc('e'),
   });
+  const other = tree({ 'aa/SKILL.md': doc('aa') });
+  const { skills, diagnostics } = await loadSkills([
+    other,
+    root,
+    join(root, 'absent'),
+  ]);
+  expect(skills.map(({ name }) => name)).toEqual(['aa', 'b', 'c']);
+  expect(diagnostics.map(({ code }) => code).sort()).toEqual([
+    'duplicate_name',
+    'duplicate_name',
+    'invalid_metadata',
+    'invalid_metadata',
+    'parse_failed',
+  ]);
+  expect(await loadSkills([root, other])).toEqual({ skills, diagnostics });
+});
 
-  test('skips a missing directory without a word, and follows a symlinked skill', async () => {
-    const root = tree({ 'real/SKILL.md': skill('linked') });
-    symlinkSync(join(root, 'real'), join(root, 'linked'));
-    const { skills, diagnostics } = await loadSkills([
-      join(root, 'absent'),
-      join(root, 'linked'),
-    ]);
-    expect(skills.map((s) => s.name)).toEqual(['linked']);
-    expect(diagnostics).toEqual([]);
+test('rejects traversal, invalid and duplicate resources, missing files and symlinks', async () => {
+  const root = tree({
+    'real/SKILL.md': doc('real'),
+    'outside.txt': 'secret',
+    'link-file/README': '',
+    'linked-resource/SKILL.md': doc(
+      'linked-resource',
+      'resources: [notes/readme]\n',
+    ),
+    'linked-resource/notes-placeholder': '',
+    'traverse/SKILL.md': doc('traverse', 'resources: [../outside.txt]\n'),
+    'absolute/SKILL.md': doc('absolute', 'resources: [/etc/passwd]\n'),
+    'duplicate/SKILL.md': doc('duplicate', 'resources: [x, x]\n'),
+    'missing/SKILL.md': doc('missing', 'resources: [nope]\n'),
   });
+  symlinkSync(join(root, 'real'), join(root, 'alias'));
+  symlinkSync(join(root, 'real/SKILL.md'), join(root, 'link-file/SKILL.md'));
+  symlinkSync(root, join(root, 'linked-resource/notes'));
+  const { skills, diagnostics } = await loadSkills([root, join(root, 'alias')]);
+  expect(skills.map(({ name }) => name)).toEqual(['real']);
+  expect(
+    diagnostics.filter(({ code }) => code === 'invalid_resources'),
+  ).toHaveLength(5);
+  expect(diagnostics.some(({ code }) => code === 'read_failed')).toBe(true);
+  expect(diagnostics.some(({ code }) => code === 'file_info_failed')).toBe(
+    true,
+  );
+});
 
-  test('reads folded YAML descriptions and the disable flag', async () => {
-    const root = tree({
-      'deploy/SKILL.md':
-        '---\nname: deploy\ndescription: >\n  Deploys: the app,\n  then checks it.\ndisable-model-invocation: true\n---\n',
-    });
-    const { skills } = await loadSkills([root]);
-    expect(skills).toEqual([
+test('third-party skills need an exact, explicitly trusted pin and explicit selection', async () => {
+  const root = tree({
+    'external/SKILL.md': doc(
+      'external',
+      'requires: [read]\nresources: [notes]\n',
+    ),
+    'external/notes': 'reviewed',
+  });
+  const directory = join(root, 'external');
+  const reviewed = (await loadSkills([root])).skills[0]!;
+  const pin = {
+    directory,
+    name: 'external',
+    trusted: true,
+    digest: reviewed.digest,
+  } as const;
+  const { skills, diagnostics } = await loadSkills([], { thirdParty: [pin] });
+  expect(diagnostics).toEqual([]);
+  expect(skills[0]?.source).toBe('third-party');
+  expect(
+    selectSkills(skills, { names: null, capabilities: new Set(['read']) }),
+  ).toEqual([]);
+  expect(
+    selectSkills(skills, { names: ['external'], capabilities: new Set() }),
+  ).toEqual([]);
+  expect(
+    selectSkills(skills, {
+      names: ['external'],
+      capabilities: new Set(['read']),
+    }),
+  ).toEqual(skills);
+  writeFileSync(join(directory, 'notes'), 'changed after review');
+  const changed = await loadSkills([], { thirdParty: [pin] });
+  expect(changed.skills).toEqual([]);
+  expect(changed.diagnostics[0]?.code).toBe('untrusted_source');
+});
+
+test('native tools enforce effective selection, hidden skills and exact declared text paths without reading files', async () => {
+  const root = tree({
+    'eligible/SKILL.md': doc(
+      'eligible',
+      'requires: [read]\nresources: [binary, notes/guide.md]\n',
+    ),
+    'eligible/notes/guide.md': 'original',
+    'eligible/binary': Buffer.from([0, 255]),
+    'eligible/secret.txt': 'not declared',
+    'hidden/SKILL.md': doc('hidden', 'disable-model-invocation: true\n'),
+    'no-access/SKILL.md': doc('no-access', 'requires: [write]\n'),
+    'not-selected/SKILL.md': doc('not-selected'),
+  });
+  const { skills } = await loadSkills([root], {
+    bundledRequirements: new Map([['eligible', ['sandbox']]]),
+  });
+  expect(
+    selectSkills(skills, {
+      names: ['eligible'],
+      capabilities: new Set(['read']),
+    }),
+  ).toEqual([]);
+  const selected = selectSkills(skills, {
+    names: ['eligible', 'hidden', 'no-access'],
+    capabilities: new Set(['sandbox', 'read']),
+  });
+  expect(selected.map(({ name }) => name)).toEqual(['eligible', 'hidden']);
+  rmSync(root, { recursive: true });
+  const tools = skillTools(selected);
+  expect(tools.map(({ name, replay }) => [name, replay])).toEqual([
+    ['skill_list', 'safe'],
+    ['skill_load', 'safe'],
+    ['skill_resource', 'safe'],
+  ]);
+  const call = async (tool: number, args: Record<string, string>) => {
+    const run = tools[tool]!.execute;
+    return await run(
+      args,
+      {} as Parameters<typeof run>[1],
+      {} as Parameters<typeof run>[2],
+    );
+  };
+  expect(await call(0, {})).toEqual({
+    output: [
       {
-        name: 'deploy',
-        description: 'Deploys: the app, then checks it.\n',
-        filePath: join(root, 'deploy/SKILL.md'),
-        disableModelInvocation: true,
+        type: 'text',
+        text: JSON.stringify({
+          skills: [
+            { name: 'eligible', description: 'Does <it>, safely & locally.' },
+          ],
+          next: null,
+        }),
       },
-    ]);
+    ],
   });
+  expect(JSON.stringify(await call(1, { name: 'eligible' }))).toContain(
+    'Steps for eligible.',
+  );
+  expect(
+    JSON.stringify(await call(2, { name: 'eligible', path: 'notes/guide.md' })),
+  ).toContain('original');
+  for (const name of ['hidden', 'no-access', 'not-selected', '../eligible'])
+    expect((await call(1, { name })).isError).toBe(true);
+  for (const path of [
+    'secret.txt',
+    'SKILL.md',
+    'binary',
+    '/etc/passwd',
+    'notes/../secret.txt',
+    'notes\\guide.md',
+    'notes/%2e%2e/secret.txt',
+  ])
+    expect((await call(2, { name: 'eligible', path })).isError).toBe(true);
+  const prompt = formatSkillsForSystemPrompt(selected);
+  expect(prompt).toContain(
+    '<skill name="eligible">Does &lt;it&gt;, safely &amp; locally.</skill>',
+  );
+  for (const absent of [root, 'Steps for', 'notes/guide', 'hidden'])
+    expect(prompt).not.toContain(absent);
+});
 
-  test('warns about bad metadata, and drops a skill with no description', async () => {
-    const root = tree({
-      'mismatch/SKILL.md': skill('other'),
-      'Bad_Name/SKILL.md': '---\ndescription: Fine.\n---\n',
-      'quiet/SKILL.md': '---\nname: quiet\n---\n',
-      'broken/SKILL.md': '---\nname: [oops\n---\n',
-      'long/SKILL.md': skill('long', 'x'.repeat(1025)),
-    });
-    const { skills, diagnostics } = await loadSkills([root]);
-    expect(skills.map((s) => s.name).sort()).toEqual([
-      'Bad_Name',
-      'long',
-      'other',
-    ]);
-    const byPath = (name: string) =>
-      diagnostics
-        .filter((d) => d.path === join(root, name, 'SKILL.md'))
-        .map((d) => [d.code, d.message]);
-    expect(byPath('mismatch')).toEqual([
-      [
-        'invalid_metadata',
-        'name "other" does not match parent directory "mismatch"',
-      ],
-    ]);
-    expect(byPath('Bad_Name').map(([code]) => code)).toEqual([
-      'invalid_metadata',
-    ]);
-    expect(byPath('quiet')).toEqual([
-      ['invalid_metadata', 'description is required'],
-    ]);
-    expect(byPath('broken').map(([code]) => code)).toEqual(['parse_failed']);
-    expect(byPath('long')).toEqual([
-      ['invalid_metadata', 'description exceeds 1024 characters (1025)'],
-    ]);
+test('legacy resources are sandbox-only and materialized from the checked snapshot with mode intact', async () => {
+  const root = tree({
+    'legacy/SKILL.md': doc('legacy'),
+    'legacy/scripts/check.sh': 'script',
+    'legacy/.secret': 'ignored',
+  });
+  chmodSync(join(root, 'legacy/scripts/check.sh'), 0o755);
+  const { skills } = await loadSkills([root]);
+  const skill = skills[0]!;
+  expect(skill.resources).toEqual([]);
+  rmSync(root, { recursive: true });
+  const writes: unknown[] = [];
+  const client = {
+    hello: { cwd: '/workspace' },
+    async call(method: string, params: unknown) {
+      if (method === 'writeFiles') writes.push(params);
+      return false;
+    },
+  } as unknown as ExecutorClient;
+  await prepareAgentWorkspace(
+    client,
+    {} as TurnCredentials,
+    { key: 'workspace', repositories: [], setup: '', skills: ['legacy'] },
+    [skill],
+    new AbortController().signal,
+  );
+  expect(writes).toHaveLength(2);
+  expect(writes[1]).toEqual({
+    files: [
+      {
+        path: '/workspace/.mate-skills/legacy/scripts/check.sh',
+        content: Buffer.from('script').toString('base64'),
+        encoding: 'base64',
+        mode: 0o700,
+      },
+    ],
+    dirMode: 0o700,
   });
 });
 
-describe('formatSkillsForSystemPrompt', () => {
-  const listed = {
-    name: 'deploy',
-    description: 'Ship <it> & "go"',
-    filePath: '/workspace/skills/deploy/SKILL.md',
-    disableModelInvocation: false,
-  };
-
-  test('is empty without a visible skill', () => {
-    expect(formatSkillsForSystemPrompt([])).toBe('');
-    expect(
-      formatSkillsForSystemPrompt([
-        { ...listed, disableModelInvocation: true },
-      ]),
-    ).toBe('');
-  });
-
-  test('lists each visible skill, escaped', () => {
-    const out = formatSkillsForSystemPrompt([
-      listed,
-      { ...listed, name: 'hidden', disableModelInvocation: true },
-    ]);
-    expect(out).toEndWith(
-      [
-        '<available_skills>',
-        '  <skill>',
-        '    <name>deploy</name>',
-        '    <description>Ship &lt;it&gt; &amp; &quot;go&quot;</description>',
-        '    <location>/workspace/skills/deploy/SKILL.md</location>',
-        '  </skill>',
-        '</available_skills>',
-      ].join('\n'),
+test('index is bounded and list cursor pages through all eligible entries in name order', async () => {
+  const names = Array.from(
+    { length: 26 },
+    (_, i) => `s${String(i).padStart(2, '0')}`,
+  );
+  const root = tree(
+    Object.fromEntries(names.map((name) => [`${name}/SKILL.md`, doc(name)])),
+  );
+  const { skills } = await loadSkills([root]);
+  const index = formatSkillsForSystemPrompt(skills);
+  expect(index.match(/<skill name=/g) ?? []).toHaveLength(24);
+  expect(index).toContain('skill_list');
+  const execute = skillTools(skills)[0]!.execute;
+  const call = async (args: Record<string, string>) => {
+    const result = await execute(
+      args,
+      {} as Parameters<typeof execute>[1],
+      {} as Parameters<typeof execute>[2],
     );
-    expect(out).not.toContain('hidden');
+    const output = result.output?.[0];
+    if (output?.type !== 'text') throw new Error('expected a text result');
+    return JSON.parse(output.text) as {
+      skills: { name: string }[];
+      next: string | null;
+    };
+  };
+  expect((await call({})).next).toBe('s23');
+  const last = await call({ after: 's23' });
+  expect(last.skills.map(({ name }) => name)).toEqual(['s24', 's25']);
+  expect(last.next).toBeNull();
+});
+
+test('profile selection uses exact runtime tools and configured grants for shipped skills', async () => {
+  const { skills, diagnostics } = await loadSkills([
+    new URL('../../../.agents/skills', import.meta.url).pathname,
+    new URL('../profile/skills', import.meta.url).pathname,
+  ]);
+  expect(diagnostics).toEqual([]);
+  const grants = {
+    github: false,
+    ssh: false,
+    talos: false,
+    kthxSites: false,
+    switchboard: false,
+    vault: false,
+    kube: 'reader',
+  } as const;
+  const profile = {
+    skills: ['fleet-reliability', 'submit-pr', 'weather'],
+    grants,
+  };
+  const names = (tools: string[]) =>
+    selectSkillsForProfile(skills, profile, tools).map(({ name }) => name);
+  expect(names(['bash', 'weather_*', 'grant:github'])).toEqual([
+    'fleet-reliability',
+  ]);
+  expect(names(['bash', 'weather_forecast'])).toEqual([
+    'fleet-reliability',
+    'weather',
+  ]);
+  expect(names(['weather_forecast'])).toEqual(['weather']);
+  expect(
+    selectSkillsForProfile(
+      skills,
+      { skills: ['submit-pr'], grants: { ...grants, github: true } },
+      ['bash'],
+    ).map(({ name }) => name),
+  ).toEqual(['submit-pr']);
+  expect(
+    selectSkillsForProfile(
+      skills,
+      { ...profile, grants: { ...grants, kube: 'admin' } },
+      ['bash'],
+    )[0]?.resources,
+  ).toContain('audit.sh');
+});
+
+test('async native selection is resolved for every tool call, with no parent fallback', async () => {
+  const root = tree({
+    'parent/SKILL.md': doc('parent', 'resources: [notes]\n'),
+    'parent/notes': 'parent only',
   });
+  const { skills } = await loadSkills([root]);
+  const seen: number[] = [];
+  const tools = skillTools(async ({ conversationId }) => {
+    seen.push(Number(conversationId));
+    return Number(conversationId) === 1 ? skills : [];
+  });
+  const call = async (
+    index: number,
+    conversationId: string,
+    args: Record<string, string>,
+  ) => {
+    const run = tools[index]!.execute;
+    return await run(
+      args,
+      { conversationId: conversationId === 'parent' ? 1 : 2 } as Parameters<
+        typeof run
+      >[1],
+      {} as Parameters<typeof run>[2],
+    );
+  };
+  expect((await call(1, 'parent', { name: 'parent' })).isError).toBeUndefined();
+  expect((await call(1, 'child', { name: 'parent' })).isError).toBe(true);
+  expect(
+    (await call(2, 'child', { name: 'parent', path: 'notes' })).isError,
+  ).toBe(true);
+  expect(JSON.stringify(await call(0, 'child', {}))).not.toContain('parent');
+  expect(
+    JSON.stringify(await call(2, 'parent', { name: 'parent', path: 'notes' })),
+  ).toContain('parent only');
+  expect(seen).toEqual([1, 2, 2, 2, 1]);
 });

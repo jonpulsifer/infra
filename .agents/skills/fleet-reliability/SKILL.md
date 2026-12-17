@@ -1,5 +1,7 @@
 ---
 name: fleet-reliability
+requires: [bash, grant:kube:reader]
+resources: [audit.sh, test.sh]
 description: Run the report-only fleet reliability watchdog for persistent Flux failures and stalled Deployment rollouts on folly and offsite.
 ---
 
