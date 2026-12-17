@@ -48,6 +48,7 @@ import {
   ItemDescription,
   ItemTitle,
 } from '../../ui/item.tsx';
+import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { AgentActivity } from './activity.tsx';
 import { AgentMark } from './agent-mark.tsx';
@@ -314,6 +315,11 @@ function UserBubble({
           </p>
         )}
         <ReferenceChips text={message.text} />
+        <Timestamp
+          compact
+          at={message.createdAt}
+          className="block text-right text-[10px] leading-none tabular-nums text-muted-foreground"
+        />
       </MessageContent>
     </AIMessage>
   );

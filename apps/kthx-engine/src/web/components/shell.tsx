@@ -73,6 +73,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from '../ui/sidebar.tsx';
+import { Timestamp } from '../ui/timestamp.tsx';
 import { ToastHost } from '../ui/toast.tsx';
 import { cn } from '../ui/utils.ts';
 import { MemberBanner } from '../views/auth/impersonation.tsx';
@@ -993,6 +994,13 @@ function AppSidebarContents({
                       const detail = sessionDetail(session);
                       const pull = session.pullLinks?.[0];
                       const pullCount = session.pullLinks?.length ?? 0;
+                      const age = !collapsed && (
+                        <Timestamp
+                          compact
+                          at={session.updatedAt}
+                          className="ml-auto shrink-0 text-[10px] font-normal tabular-nums text-muted-foreground"
+                        />
+                      );
                       return (
                         <Fragment key={session.id}>
                           {heading && (
@@ -1041,6 +1049,7 @@ function AppSidebarContents({
                                   />
                                 )}
                                 <span className="truncate">{label}</span>
+                                {!pull && age}
                               </span>
                               {pull && (
                                 <span
@@ -1052,6 +1061,7 @@ function AppSidebarContents({
                                   />
                                   #{pull.split('/').pop()}
                                   {pullCount > 1 && ` +${pullCount - 1}`}
+                                  {age}
                                 </span>
                               )}
                             </SidebarMenuButton>
