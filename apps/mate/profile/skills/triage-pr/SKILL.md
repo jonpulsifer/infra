@@ -1,6 +1,5 @@
 ---
 name: triage-pr
-requires: [bash, grant:github]
 description: Monitor a pull request in a loop, autonomously fixing CI failures and addressing review comments until the PR is green and ready to merge. Use when given a PR URL or number to babysit. Escalates to the user when something smells wrong.
 ---
 
