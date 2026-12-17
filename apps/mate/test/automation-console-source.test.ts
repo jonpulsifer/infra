@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { observeDependencyCandidate } from '../src/automation-console-source.ts';
 import { GithubAppError } from '../src/github-app.ts';
+import { dependencyShadowContracts } from '../src/workflow-dependency.ts';
 
 const sha = 'a'.repeat(40);
 function fixture(declared: string, locked?: string) {
@@ -45,7 +46,7 @@ test('pins manifest and lockfile to one observed commit and never claims unknown
     `/contents/package-lock.json?ref=${sha}`,
     `/contents/.github/dependency-preflight.json?ref=${sha}`,
   ]);
-  expect(report).toMatchObject({
+  expect(structuredClone(report)).toMatchObject({
     commit: sha,
     candidate: {
       from: '1.2.0',
@@ -55,6 +56,7 @@ test('pins manifest and lockfile to one observed commit and never claims unknown
       hooks: 'unknown',
       advisory: 'unknown',
       evidence: {
+        sourceCommit: sha,
         manifest: expect.stringMatching(/^[0-9a-f]{64}$/),
         lockfile: expect.stringMatching(/^[0-9a-f]{64}$/),
         provenance: null,
@@ -63,6 +65,20 @@ test('pins manifest and lockfile to one observed commit and never claims unknown
       },
     },
   });
+  const contract = dependencyShadowContracts();
+  expect(contract.parse('dep-shadow-candidate@1', report?.candidate)).toEqual(
+    report?.candidate,
+  );
+  const { sourceCommit: _sourceCommit, ...legacyEvidence } =
+    report!.candidate.evidence;
+  const legacy = { ...report!.candidate, evidence: legacyEvidence };
+  expect(contract.parse('dep-shadow-candidate@1', legacy)).toEqual(legacy);
+  expect(() =>
+    contract.parse('dep-shadow-candidate@1', {
+      ...legacy,
+      evidence: { ...legacyEvidence, sourceCommit: 'main' },
+    }),
+  ).toThrow();
 });
 
 test('rejects missing and unresolved dependencies and non-upgrades', async () => {

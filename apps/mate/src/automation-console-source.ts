@@ -338,6 +338,7 @@ export async function observeDependencyCandidate(
       update: (['major', 'minor', 'patch'] as const)[changed]!,
       advisory: facts.advisory ?? 'unknown',
       evidence: {
+        sourceCommit: sha,
         manifest,
         lockfile,
         provenance: facts.provenance ?? null,
