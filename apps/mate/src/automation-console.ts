@@ -6,6 +6,10 @@ import {
 } from './automation-console-rest.ts';
 import { observeDependencyCandidate } from './automation-console-source.ts';
 import type { GithubApp } from './github-app.ts';
+import {
+  migrateJanitorLedger,
+  PostgresJanitorLedger,
+} from './janitor-ledger.ts';
 import type { Log } from './log.ts';
 import {
   exportWorkflowYaml,
@@ -53,7 +57,8 @@ export class PostgresAutomationConsole implements AutomationConsole {
     private readonly ready: () => boolean,
     private readonly source: {
       repository: string;
-      github: Pick<GithubApp, 'read'>;
+      github: Pick<GithubApp, 'read'> &
+        Partial<Pick<GithubApp, 'withRepositorySession'>>;
     } | null,
     private readonly canRun: (owner: string) => boolean,
     private readonly log: Log,
@@ -61,7 +66,28 @@ export class PostgresAutomationConsole implements AutomationConsole {
     this.#engine = new PostgresWorkflowEngine(
       sql,
       this.#contracts,
-      dependencyShadowAdapters(),
+      dependencyShadowAdapters({
+        ledger: new PostgresJanitorLedger(sql),
+        reader: source
+          ? {
+              repository: source.repository,
+              withReader: (use) => {
+                if (!source.github.withRepositorySession)
+                  return use((path) => source.github.read(path));
+                return source.github.withRepositorySession(
+                  source.repository,
+                  {
+                    contents: 'read',
+                    pull_requests: 'read',
+                    checks: 'read',
+                    actions: 'read',
+                  },
+                  (session) => use((path) => session.request(path, 'GET')),
+                );
+              },
+            }
+          : undefined,
+      }),
     );
   }
 
@@ -80,6 +106,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
       throw new AutomationConsoleError(503, 'Workflow store is unavailable.');
     this.#initializing ??= (async () => {
       await migrateWorkflowLedger(this.sql);
+      await migrateJanitorLedger(this.sql);
       await this.#engine.publish(dependencyShadowWorkflow);
     })().catch((error) => {
       this.#initializing = undefined;
