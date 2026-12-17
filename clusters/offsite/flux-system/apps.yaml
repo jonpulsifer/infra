@@ -12,6 +12,7 @@ spec:
     kind: GitRepository
     name: infra
   dependsOn:
+    - name: config
     - name: cloudnative-pg
     - name: barman-cloud
     - name: agent-sandbox-crds

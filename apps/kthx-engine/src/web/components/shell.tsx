@@ -35,6 +35,7 @@ import type { Principal } from '../../commands/types.ts';
 import { type AppListItem, isInFlight } from '../../commands/views.ts';
 import { PRODUCT_NAME } from '../brand.ts';
 import { isReconnecting, onConnectionChange } from '../connection-status.ts';
+import { memberView } from '../impersonation.ts';
 import { useRead } from '../poll.ts';
 import { isAdminPrincipal } from '../role.ts';
 import { Avatar, AvatarFallback } from '../ui/avatar.tsx';
@@ -74,6 +75,7 @@ import {
 } from '../ui/sidebar.tsx';
 import { ToastHost } from '../ui/toast.tsx';
 import { cn } from '../ui/utils.ts';
+import { MemberBanner } from '../views/auth/impersonation.tsx';
 import { isAutomationThread } from '../views/mate/lib/admin.ts';
 import { useRailSessions } from '../views/mate/lib/sessions-store.ts';
 import { defaultSpaces } from '../views/mate/lib/spaces.ts';
@@ -329,13 +331,15 @@ function AccountMenu({
                 })}
               >
                 <Settings aria-hidden="true" />
-                Agent tokens
+                {principal.installationOwner !== undefined
+                  ? 'Identity'
+                  : 'Agent tokens'}
               </a>
             </DropdownMenuItem>
           )}
           <DropdownMenuItem variant="destructive" onSelect={onSignOut}>
             <LogOut aria-hidden="true" />
-            Sign out
+            {memberView ? 'Stop impersonating' : 'Sign out'}
           </DropdownMenuItem>
         </DropdownMenuContent>
       ) : null}
@@ -1223,10 +1227,12 @@ export function AppShell({
       <SidebarInset
         className={fixedViewport ? 'min-h-0 overflow-hidden' : undefined}
       >
+        <MemberBanner name={principal.displayName} />
         <header
           className={cn(
             isChat && 'md:hidden [&:has(~main_[data-chat-header])]:hidden',
-            'sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-6',
+            !memberView && 'sticky top-0',
+            'z-30 flex h-14 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-6',
           )}
         >
           <SidebarTrigger className="md:hidden" />

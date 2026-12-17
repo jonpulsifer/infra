@@ -169,6 +169,7 @@ describe('a named installation owner', () => {
       id: owner.id,
       displayName: name,
       personLogin: login,
+      installationOwner: true,
       role: 'admin',
       kind: 'human',
     };

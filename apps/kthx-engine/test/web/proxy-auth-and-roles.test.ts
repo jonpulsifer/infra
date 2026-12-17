@@ -19,7 +19,10 @@ import {
   PROXY_ROLE_HEADER,
 } from '../../src/auth/proxy.ts';
 import { authPathFor, authRoutes } from '../../src/auth/routes.ts';
-import { commandRegistry } from '../../src/commands/registry.ts';
+import {
+  commandRegistry,
+  isCommandAllowedForPrincipal,
+} from '../../src/commands/registry.ts';
 import type { Principal } from '../../src/commands/types.ts';
 import type { Database } from '../../src/db/client.ts';
 import { commandRoutes, pathFor } from '../../src/web/dispatch.ts';
@@ -136,13 +139,31 @@ describe('proxy OIDC authentication and member role gating', () => {
     req.headers.set(PROXY_ROLE_HEADER, 'admin');
     expect(await authenticateRequest(req, named)).toMatchObject({
       kind: 'authenticated',
-      principal: { id: 'bob', role: 'admin' },
+      principal: { id: 'bob', role: 'admin', installationOwner: false },
     });
+    const delegated = await authenticateRequest(req, named);
+    if (delegated.kind !== 'authenticated') throw Error('admin expected');
+    expect(isCommandAllowedForPrincipal('listApps', delegated.principal)).toBe(
+      true,
+    );
+    for (const name of [
+      'mintAgentToken',
+      'listAgentTokens',
+      'revokeAgentToken',
+    ] as const)
+      expect(isCommandAllowedForPrincipal(name, delegated.principal)).toBe(
+        false,
+      );
+    const credentials = authRoutes({ ...named, enrolmentToken: null })[
+      authPathFor('credentials')
+    ]!;
+    expect((await credentials(req)).status).toBe(403);
     req.headers.set(PROXY_PERSON_LOGIN_HEADER, 'owner@example.test');
     expect(await authenticateRequest(req, named)).toMatchObject({
       kind: 'authenticated',
       principal: {
         id: 'existing-account',
+        installationOwner: true,
         personId: 'bob',
         personLogin: 'owner@example.test',
         role: 'admin',

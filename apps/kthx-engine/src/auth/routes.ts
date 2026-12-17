@@ -250,12 +250,14 @@ async function withPrincipal(
     return refuse('GATEWAY_IDENTITY_UNLINKED', authentication.message);
   }
   if (
-    authentication.principal.role !== undefined &&
-    authentication.principal.role !== 'admin'
+    (deps.owner && authentication.principal.id !== deps.owner.id) ||
+    authentication.principal.installationOwner === false ||
+    (authentication.principal.role !== undefined &&
+      authentication.principal.role !== 'admin')
   ) {
     return refuse(
       'GATEWAY_IDENTITY_UNLINKED',
-      'credential settings require an admin role',
+      'credential settings require the installation owner',
     );
   }
   return run(authentication.principal);

@@ -52,6 +52,7 @@ import {
 import { SettingSelect } from '../../components/setting-select.tsx';
 import { PhasePill } from '../../components/status.tsx';
 import { Topology } from '../../components/topology.tsx';
+import { consolePath } from '../../impersonation.ts';
 import { useRead } from '../../poll.ts';
 import { subscribeRuntime } from '../../stream-client.ts';
 import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
@@ -3153,7 +3154,7 @@ function AppWorkspace({
   };
 
   const handleStageArchive: StageArchive = async (file) => {
-    const response = await fetch(UPLOAD_PATH, {
+    const response = await fetch(consolePath(UPLOAD_PATH), {
       method: 'POST',
       headers: { 'x-filename': file.name },
       body: file,

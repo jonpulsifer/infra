@@ -3,7 +3,6 @@ import { REX_PROTOCOL } from '@repo/rex-client';
 import RexSocket from 'rex-ws';
 import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { readWebConfig } from '../src/config.ts';
-import { DEFAULT_SUPER_ADMIN_LOGINS } from '../src/limits.ts';
 import { parsePeople } from '../src/people.ts';
 import { type RexRows, registry } from '../src/rex-hosts.ts';
 import { grantRex } from '../src/rex-tool.ts';
@@ -15,18 +14,21 @@ const tallboy = 'tallboy-rex.example.ts.net';
 const fleet = ['spore', 'capsule'];
 const headers = { 'x-mate-person': 'jo', 'x-mate-proxy-auth': 'Bearer valid' };
 function fixture(dial?: (host: string) => RexSocket, allowed = () => true) {
-  const people = parsePeople({
-    people: ['jo', 'second', 'member'].map((id) => ({
-      id,
-      name: id,
-      logins:
-        id === 'jo' ? [...DEFAULT_SUPER_ADMIN_LOGINS] : [`${id}@example.test`],
-      profile: 'operator',
-      superAdmin: id !== 'member',
-      voiceId: null,
-      dailyTurns: 1,
-    })),
-  });
+  const people = parsePeople(
+    {
+      people: ['jo', 'second', 'member'].map((id) => ({
+        id,
+        name: id,
+        logins: id === 'jo' ? ['owner@example.test'] : [`${id}@example.test`],
+        profile: 'operator',
+        superAdmin: id !== 'member',
+        voiceId: null,
+        dailyTurns: 1,
+      })),
+    },
+    undefined,
+    'owner@example.test',
+  );
   let rows: RexRows | null = null;
   const api = new WebApi({
     profiles: PROFILES,

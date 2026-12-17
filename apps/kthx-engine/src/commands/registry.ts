@@ -454,6 +454,13 @@ export function isCommandAllowedForPrincipal(
   name: CommandName,
   principal: Principal,
 ): boolean {
+  if (
+    principal.installationOwner === false &&
+    (name === 'mintAgentToken' ||
+      name === 'listAgentTokens' ||
+      name === 'revokeAgentToken')
+  )
+    return false;
   if (name === 'setExternalMcpConnection' && !canManageExternalMcp(principal))
     return false;
   if (principal.role === 'none') {

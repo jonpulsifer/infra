@@ -42,11 +42,19 @@ The engine deletes only namespaces labelled `app.kubernetes.io/managed-by: spind
 
 `kthx-proxy --mode=console` fronts `kthx.<tailnet>`, `kthx-folly.<tailnet>` and `kthx.lolwtf.ca`. The Tailscale Ingress supplies the login, and the proxy looks up the person in Crew's registry (falling back to a mounted `people.json` copy on folly). Admins manage the platform, and members use Crew and their quick sites within their grants.
 
-`KTHX_ENGINE_OWNER_LOGIN` binds the engine's operator account to a household admin login. The account keeps its ID, passkeys and agent tokens. On `kthx.lolwtf.ca`, a fallback passkey opens a browser session for the same login. The proxy checks that login against Crew's registry before it forwards Crew or quick-site requests. A session without a login cannot stand in for an admin.
+`KTHX_OWNER_LOGIN` in `clusters/base/cluster-settings.yaml` supplies the engine, Crew, quick sites and folly's Rex proxy. Crew binds `MATE_OWNER_LOGIN` to one registry entry. An operator agent assignment alone grants no console role. Only the owner can delegate super-admin access. That access grants administration and unlimited turns, not ownership.
+
+The engine binds `KTHX_ENGINE_OWNER_LOGIN` to one account. Tailscale and a passkey on `kthx.lolwtf.ca` use the same account ID, passkeys and agent tokens. Only the owner manages those credentials. The proxy checks the passkey session's login against Crew's registry for Crew and quick-site requests.
 
 When the owner opens the tailnet console, the engine saves the display name from Tailscale Serve on the same account. The proxy uses the registry name if Serve supplies no name. Passkeys, Crew and quick-site handoffs use the display name, never as proof of identity.
 
 The proxy strips client identity headers and supplies its own identity and projected ServiceAccount token to each upstream. The engine, Crew and kthx verify the token issuer (`https://oidc.lolwtf.ca/offsite` and `https://oidc.lolwtf.ca/folly`), audience and subject. Crew uses its own token with audience `kthx` for site tools.
+
+### Test member access
+
+In **Settings → Identity**, the owner can choose **Impersonate** beside a non-admin member. The banner shows the member and expiry. **Stop impersonating** returns to the owner's account. Messages and edits are real. Other tabs keep their own identity.
+
+Crew holds one view for up to 15 minutes. A new view or Crew restart ends it. The proxy checks the owner and view on every request and forwards only the member's identity to the console, Crew and quick-site APIs. Crew and proxy logs identify both people. The view grants no passkeys, tokens, terminal, voice calls or site sign-ins. An invalid view refuses requests rather than running them as the owner.
 
 ## Quick-site trust
 

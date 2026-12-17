@@ -79,6 +79,7 @@ function registry(joProfile = 'operator'): People {
 }
 
 interface Rig {
+  readonly log: RecordingLog;
   readonly url: string;
   readonly channel: WebChannel;
   readonly threads: Threads;
@@ -302,6 +303,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
   });
   const url = `http://127.0.0.1:${server.port}`;
   const built: Rig = {
+    log,
     url,
     instructions,
     channel,
@@ -409,8 +411,150 @@ async function readEvents(res: Response, count: number): Promise<Sse[]> {
 }
 
 describe('the trust rule', () => {
+  test('only a verified owner can open a time-bound view of a non-admin on the same console', async () => {
+    const owner = 'owner@example.test';
+    const people = parsePeople(
+      {
+        people: [
+          { ...registry().get('jo'), logins: [owner, JO] },
+          registry().get('kid'),
+          {
+            ...registry().get('kid'),
+            id: 'other',
+            logins: ['other@example.test'],
+            superAdmin: true,
+          },
+        ],
+      },
+      undefined,
+      owner,
+    );
+    const r = await rig({ people, agents: new AgentRegistry([], null) });
+    const call = (
+      method: string,
+      body?: unknown,
+      extra: Record<string, string> = {},
+      path = '/api/impersonations',
+    ) =>
+      fetch(r.url + path, {
+        method,
+        headers: {
+          origin: new URL(r.url).origin,
+          'content-type': 'application/json',
+          'x-mate-proxy-auth': 'Bearer valid',
+          'x-mate-login': owner,
+          'x-mate-person': 'jo',
+          'x-mate-person-name': 'Operator',
+          ...extra,
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    const target = { target: 'kid' };
+    expect(
+      await (await call('GET', undefined, {}, '/api/me')).json(),
+    ).toMatchObject({
+      person: {
+        id: 'jo',
+        name: 'Operator',
+        admin: true,
+        superAdmin: true,
+        owner: true,
+      },
+      canManageAgents: true,
+    });
+    expect((await call('GET', undefined, {}, '/api/admin/agents')).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await call(
+          'GET',
+          undefined,
+          { 'x-mate-member-view': 'spoof' },
+          '/api/me',
+        )
+      ).status,
+    ).toBe(403);
+    expect((await r.call('/api/impersonations', { login: owner })).status).toBe(
+      403,
+    );
+    expect(
+      (await call('POST', target, { origin: 'https://other.example' })).status,
+    ).toBe(403);
+    expect((await call('POST', target, { 'x-mate-login': JO })).status).toBe(
+      403,
+    );
+    expect(
+      (await call('POST', target, { 'x-mate-proxy-auth': 'Bearer invalid' }))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await call('POST', target, {
+          'x-mate-login': 'other@example.test',
+          'x-mate-person': 'other',
+        })
+      ).status,
+    ).toBe(403);
+    expect(await (await call('GET')).json()).toEqual({
+      members: [{ id: 'kid', name: 'Kid', profile: 'investigator' }],
+    });
+    for (const id of ['jo', 'missing', 'other'])
+      expect((await call('POST', { target: id })).status).toBe(403);
+    const start = async () => {
+      const result = await call('POST', target);
+      expect(result.status).toBe(201);
+      expect(result.headers.get('cache-control')).toBe('no-store');
+      return (await result.json()).id;
+    };
+    const lookup = (id: string, headers = {}) =>
+      call('GET', undefined, headers, '/api/internal/impersonations/' + id);
+    const meAsKid = (id: string) =>
+      call(
+        'GET',
+        undefined,
+        {
+          'x-mate-login': KID,
+          'x-mate-person': 'kid',
+          'x-mate-person-name': 'Kid',
+          'x-mate-member-view': id,
+        },
+        '/api/me',
+      );
+    const first = await start();
+    expect(await (await meAsKid(first)).json()).toMatchObject({
+      person: { id: 'kid', admin: false, voice: false },
+    });
+    expect(await (await lookup(first)).json()).toMatchObject({
+      id: 'kid',
+      name: 'Kid',
+      login: KID,
+    });
+    expect(
+      (await lookup(first, { 'x-mate-login': KID, 'x-mate-person': 'kid' }))
+        .status,
+    ).toBe(403);
+    expect((await lookup(first, { host: 'other.example' })).status).toBe(403);
+    const second = await start();
+    expect((await lookup(first)).status).toBe(403);
+    expect((await meAsKid(first)).status).toBe(403);
+    expect((await call('DELETE', { id: second })).status).toBe(204);
+    expect((await lookup(second)).status).toBe(403);
+    const third = await start();
+    await clock.advance(15 * 60_000);
+    expect((await lookup(third)).status).toBe(403);
+    expect(r.log.of('console impersonation started')[0]?.fields).toMatchObject({
+      actor: 'jo',
+      target: 'kid',
+      id: first,
+    });
+    expect(
+      r.log.of('console impersonation ended').map((e) => e.fields?.reason),
+    ).toEqual(['replaced', 'stopped', 'expired']);
+  });
+
   test('uses the verified proxy name only for the matching person on that request', async () => {
-    const r = await rig();
+    const r = await rig({ agents: new AgentRegistry([], null) });
     const name = 'Jo Büller';
     const me = (extra: Record<string, string>) =>
       fetch(r.url + '/api/me', {
@@ -424,7 +568,19 @@ describe('the trust rule', () => {
       });
     expect(await (await me({})).json()).toMatchObject({
       person: { id: 'jo', name },
+      canManageAgents: true,
     });
+    const roster = (id: string, login: string) =>
+      fetch(r.url + '/api/admin/agents', {
+        headers: {
+          'x-mate-proxy-auth': 'Bearer valid',
+          'x-mate-person': id,
+          'x-mate-login': login,
+          'x-mate-person-name': 'Jo',
+        },
+      });
+    expect((await roster('jo', JO)).status).toBe(200);
+    expect((await roster('kid', KID)).status).toBe(403);
     expect(
       (await me({ 'x-mate-login': 'different@example.test' })).status,
     ).toBe(403);

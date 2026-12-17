@@ -1,6 +1,7 @@
 import type { commandRegistry } from '../commands/registry.ts';
 import type { CommandResult } from '../commands/types.ts';
 import { pathFor, type TransportFailureCode } from './command-path.ts';
+import { consolePath } from './impersonation.ts';
 import { reportSessionExpired } from './session-events.ts';
 
 type Registry = typeof commandRegistry;
@@ -44,7 +45,7 @@ export async function command<Name extends keyof Registry & string>(
   name: Name,
   input: InputOf<Name>,
 ): Promise<ClientResult<OutputOf<Name>>> {
-  const response = await fetch(pathFor(name), {
+  const response = await fetch(consolePath(pathFor(name)), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     credentials: 'same-origin',

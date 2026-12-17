@@ -65,6 +65,7 @@ func runConsole(logger *slog.Logger) {
 		os.Getenv("PEOPLE_FILE"),
 		os.Getenv("PEOPLE_URL"),
 		mateTok,
+		people.WithFileOwner(os.Getenv("KTHX_OWNER_LOGIN")),
 	)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)

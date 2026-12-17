@@ -22,11 +22,11 @@ import { deckhandPairing } from './deckhand.ts';
 import { DEVICE_TALK_PATH, deviceCall } from './device-call.ts';
 import { DISCORD_WEB_REPLY_MAX } from './discord.ts';
 import { isDiscordCall } from './discord-call.ts';
+import { Impersonations } from './impersonation.ts';
 import { INSTRUCTIONS_MAX, type PersonalInstructions } from './instructions.ts';
 import type { SandboxState } from './lease.ts';
 import type { LeetifyClient } from './leetify.ts';
 import {
-  DEFAULT_SUPER_ADMIN_LOGINS,
   isDefaultSuperAdmin,
   resolvePrincipalLimits,
   type SessionLimitsSettings,
@@ -337,6 +337,15 @@ class Refusal extends Error {
   }
 }
 
+function displayName(request: Request, person: PersonEntry): string {
+  if (!request.headers.has(PROXY_AUTH_HEADER)) return person.name;
+  return (
+    Buffer.from(request.headers.get('x-mate-person-name') ?? '', 'latin1')
+      .toString('utf8')
+      .trim() || person.name
+  );
+}
+
 function json(body: unknown, status = 200): Response {
   return Response.json(body, { status });
 }
@@ -506,16 +515,19 @@ type PullDiff = { files: number; additions: number; deletions: number };
 export class WebApi {
   private readonly profiles: ReadonlyMap<string, Profile>;
   private readonly members: MemberStore;
+  private readonly impersonations: Impersonations;
   private warned = false;
   private stopped = false;
 
   constructor(private readonly deps: WebApiDeps) {
+    this.impersonations = new Impersonations(deps);
     this.profiles = deps.profiles ?? new Map<string, Profile>();
     this.members = deps.members ?? new MemoryMemberStore(deps.clock);
   }
 
   stop(): void {
     this.stopped = true;
+    this.impersonations.shutdown();
   }
 
   async fetch(
@@ -539,9 +551,71 @@ export class WebApi {
     }
     const who = await this.identify(request, server);
     if (who instanceof Response) return who;
+    const viewId = request.headers.get('x-mate-member-view');
+    if (
+      viewId !== null &&
+      (!request.headers.has(PROXY_AUTH_HEADER) ||
+        !this.impersonations.allows(who, new URL(request.url).host, viewId))
+    )
+      return failed(403, 'Member view unavailable');
     if (method !== 'GET' && method !== 'HEAD' && !fromCrew(request))
       return failed(403, 'a change must come from Crew');
     try {
+      const lookup = /^\/api\/internal\/impersonations\/([a-f0-9-]{36})$/.exec(
+        pathname,
+      );
+      if (pathname === '/api/impersonations' || lookup) {
+        if (
+          this.stopped ||
+          !request.headers.has(PROXY_AUTH_HEADER) ||
+          !who.ownerLogin ||
+          request.headers.get(PROXY_LOGIN_HEADER)?.trim().toLowerCase() !==
+            who.ownerLogin ||
+          this.deps.admin?.isSuperAdmin?.(who) !== true
+        ) {
+          return failed(
+            403,
+            'Only the signed-in installation owner can impersonate members.',
+          );
+        }
+        const host = new URL(request.url).host;
+        const headers = { 'cache-control': 'no-store' };
+        if (lookup) {
+          const target =
+            method === 'GET' &&
+            this.impersonations.resolve(who, host, lookup[1]!);
+          return target
+            ? Response.json(target, { headers })
+            : failed(403, 'Member view unavailable');
+        }
+        if (method === 'GET')
+          return Response.json(
+            { members: this.impersonations.choices() },
+            { headers },
+          );
+        if (method === 'POST') {
+          const { target } = await this.body(
+            request,
+            z.strictObject({ target: z.string().min(1).max(31) }),
+          );
+          const view = this.impersonations.start(who, host, target);
+          return view
+            ? Response.json(view, { headers, status: 201 })
+            : failed(
+                403,
+                'Choose a household member without administrator access.',
+              );
+        }
+        if (method === 'DELETE') {
+          const { id } = await this.body(
+            request,
+            z.strictObject({ id: z.uuid() }),
+          );
+          this.impersonations.stop(who, host, id);
+          return new Response(null, { headers, status: 204 });
+        }
+        return failed(405, 'Unsupported method');
+      }
       if (pathname === '/api/deckhand' && method === 'GET') {
         if (!this.deps.admin?.isAdmin(who))
           return failed(403, 'Crew admin required');
@@ -566,7 +640,8 @@ export class WebApi {
           headers: { 'Cache-Control': 'no-store' },
         });
       }
-      if (pathname === '/api/me' && method === 'GET') return await this.me(who);
+      if (pathname === '/api/me' && method === 'GET')
+        return await this.me(who, request);
       if (pathname === '/api/me/model' && method === 'PUT')
         return await this.setModel(who, request);
       if (pathname === '/api/discord/voice' && method === 'GET') {
@@ -951,7 +1026,11 @@ export class WebApi {
         }
         if (action === 'typing' && method === 'POST') {
           const body = await this.body(request, TypingBody);
-          this.deps.channel.setTyping(row.ref.thread, who, body.typing);
+          this.deps.channel.setTyping(
+            row.ref.thread,
+            { ...who, name: displayName(request, who) },
+            body.typing,
+          );
           return json({ ok: true });
         }
       }
@@ -1240,7 +1319,7 @@ export class WebApi {
     }
     if (pathname === '/api/admin/settings' && method === 'PATCH') {
       const patch = await this.body(request, EditableSettingsSchema);
-      return json(await admin.updateSettings(patch));
+      return json(await admin.updateSettings(patch, person));
     }
     if (
       pathname === '/api/admin/agents' ||
@@ -1385,13 +1464,7 @@ export class WebApi {
         (login && !person.logins.includes(login))
       )
         return failed(403, 'Crew does not know this person');
-      const name = Buffer.from(
-        request.headers.get('x-mate-person-name') ?? '',
-        'latin1',
-      )
-        .toString('utf8')
-        .trim();
-      return name ? { ...person, name } : person;
+      return person;
     }
 
     const peer = server.requestIP(request)?.address ?? '';
@@ -1416,7 +1489,7 @@ export class WebApi {
     return this.deps.spaces?.() ?? DEFAULT_SPACES;
   }
 
-  private async me(person: PersonEntry): Promise<Response> {
+  private async me(person: PersonEntry, request: Request): Promise<Response> {
     const { rows, clock } = this.deps;
     const defaultVoice = this.deps.defaultVoice?.() === true;
     const voices = this.deps.voices ?? [];
@@ -1431,11 +1504,16 @@ export class WebApi {
       spaces: this.spaces(),
       person: {
         id: person.id,
-        name: person.name,
+        name: displayName(request, person),
+        ...(person.ownerLogin ? { owner: true } : {}),
         profile: person.profile,
-        voice: person.voiceId !== null || defaultVoice,
+        voice:
+          !request.headers.has('x-mate-member-view') &&
+          (person.voiceId !== null || defaultVoice),
         admin: this.deps.admin?.isAdmin(person) ?? false,
-        ...(effective?.superAdmin ? { superAdmin: true } : {}),
+        ...((this.deps.admin?.isSuperAdmin?.(person) ?? effective?.superAdmin)
+          ? { superAdmin: true }
+          : {}),
       },
       ...(defaultVoice && voices.length > 0
         ? {
@@ -1981,7 +2059,7 @@ export class WebApi {
       role: 'user',
       author: person.id,
       authorId: person.id,
-      authorName: person.name,
+      authorName: displayName(request, person),
       kind: 'prompt',
       text: content,
       ...(body.image ? { image: body.image } : {}),
@@ -1989,7 +2067,9 @@ export class WebApi {
     });
     this.deps.metrics.webMessage(person.id, 'thread');
     const llmText =
-      shared && content ? `[${person.name}]: ${content}` : content;
+      shared && content
+        ? `[${displayName(request, person)}]: ${content}`
+        : content;
     if (refusal) await this.deps.channel.post(ref, refusal);
     else
       await this.deliver(
@@ -2045,7 +2125,7 @@ export class WebApi {
         role: 'user',
         author: person.id,
         authorId: person.id,
-        authorName: person.name,
+        authorName: displayName(request, person),
         kind: 'note',
         text: content,
         ...(body.image ? { image: body.image } : {}),
@@ -2085,7 +2165,7 @@ export class WebApi {
       role: 'user',
       author: person.id,
       authorId: person.id,
-      authorName: person.name,
+      authorName: displayName(request, person),
       kind: 'prompt',
       text: content,
       ...(body.image ? { image: body.image } : {}),
@@ -2094,7 +2174,9 @@ export class WebApi {
     this.deps.channel.setTyping(row.ref.thread, person, false);
     this.deps.metrics.webMessage(person.id, 'reply');
     const llmText =
-      isShared && content ? `[${person.name}]: ${content}` : content;
+      isShared && content
+        ? `[${displayName(request, person)}]: ${content}`
+        : content;
     await this.deliver(
       person,
       row.ref.thread,
@@ -2174,7 +2256,7 @@ export class WebApi {
       id: sent.id,
       role: 'user',
       author: person.id,
-      authorName: person.name,
+      authorName: displayName(request, person),
       text: content,
       createdAt: new Date(createdAtMs).toISOString(),
       tools: [],
@@ -2247,7 +2329,7 @@ export class WebApi {
     return (
       !this.stopped &&
       !!this.deps.rexHost &&
-      DEFAULT_SUPER_ADMIN_LOGINS.some((login) => who.logins.includes(login)) &&
+      !!who.ownerLogin &&
       this.deps.admin?.canManageAgents?.(who) === true &&
       resolvePrincipalLimits(who, this.deps.limits?.()).superAdmin
     );
@@ -2352,7 +2434,13 @@ export class WebApi {
               content: line.text.slice(0, 1_500),
             }))
         : [];
-      return upgrade({ ...who, threadProfile }, thread, voice, history, mode);
+      return upgrade(
+        { ...who, name: displayName(request, who), threadProfile },
+        thread,
+        voice,
+        history,
+        mode,
+      );
     } catch (error) {
       if (error instanceof Refusal) return failed(error.status, error.message);
       this.deps.log.warn('a web call failed', {

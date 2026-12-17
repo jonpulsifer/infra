@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/tokens"
@@ -56,6 +58,31 @@ func TestRegistryImplicitAdminWhenNoExplicitAdmin(t *testing.T) {
 	member, _ := reg.LookupLogin("member@example.test")
 	if reg.IsAdmin(member) {
 		t.Fatal("expected investigator to be non-admin")
+	}
+}
+
+func TestFileFallbackUsesOwnerNotProfile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "people.json")
+	data := []byte(`{"people":[
+		{"id":"a","name":"A","logins":["a@example.test"],"profile":"member"},
+		{"id":"b","name":"B","logins":["b@example.test"],"profile":"operator"},
+		{"id":"c","name":"C","logins":["c@example.test"],"profile":"member","superAdmin":true}
+	]}`)
+	if err := os.WriteFile(file, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(file, "", nil, WithFileOwner("A@example.test"))
+	if err := store.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, admin, ok := store.Lookup(t.Context(), "a@example.test"); !ok || !admin {
+		t.Fatal("owner lost access")
+	}
+	if _, admin, ok := store.Lookup(t.Context(), "b@example.test"); !ok || admin {
+		t.Fatal("operator profile granted admin")
+	}
+	if _, admin, ok := store.Lookup(t.Context(), "c@example.test"); !ok || !admin {
+		t.Fatal("explicit registry grant lost")
 	}
 }
 

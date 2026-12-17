@@ -92,8 +92,10 @@ spec:
               value: tallboy-${REX_FQDN}
             - name: REX_FLEET_HOSTS
               value: spore,capsule,forge,homepi4,weatherpi4
+            - name: KTHX_OWNER_LOGIN
+              value: ${KTHX_OWNER_LOGIN}
             - name: REX_OWNER_LOGINS
-              value: jonathan@pulsifer.ca
+              value: ${KTHX_OWNER_LOGIN}
           readinessProbe:
             httpGet:
               path: /readyz

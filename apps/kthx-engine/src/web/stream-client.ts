@@ -1,5 +1,6 @@
 import { readSession } from './auth-client.ts';
 import { markReconnecting, markSettled } from './connection-status.ts';
+import { consolePath } from './impersonation.ts';
 import { reportSessionExpired } from './session-events.ts';
 import {
   ATTEMPT_STREAM_PATH,
@@ -258,5 +259,5 @@ export function subscribeFunctionLog(
 function streamUrl(path: string): string {
   if (typeof location === 'undefined') return `ws://kthx-engine.invalid${path}`;
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${location.host}${path}`;
+  return `${protocol}//${location.host}${consolePath(path)}`;
 }

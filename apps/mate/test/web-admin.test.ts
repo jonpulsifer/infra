@@ -15,7 +15,6 @@ import {
 import { ChatgptAccount, ChatgptKeeper } from '../src/chatgpt.ts';
 import { readConfig } from '../src/config.ts';
 import { PostgresCredentialStore } from '../src/credential-store.ts';
-import { DEFAULT_SUPER_ADMIN_LOGINS } from '../src/limits.ts';
 import { CustomConnections } from '../src/mcp-connections.ts';
 import { elevenLabs, McpOAuth, postgresGrant } from '../src/mcp-oauth.ts';
 import { chatgptModel, createModelSetup } from '../src/model.ts';
@@ -154,35 +153,39 @@ class FakeOpenAI {
 }
 
 function peopleRegistry(owner = false): People {
-  return parsePeople({
-    people: [
-      {
-        id: 'jo',
-        name: 'Jo',
-        logins: owner ? [ADMIN, ...DEFAULT_SUPER_ADMIN_LOGINS] : [ADMIN],
-        profile: 'operator',
-        voiceId: 'voice-jo',
-        admin: true,
-        dailyTurns: 200,
-      },
-      {
-        id: 'alex',
-        name: 'Alex',
-        logins: [OTHER_OP],
-        profile: 'operator',
-        voiceId: null,
-        dailyTurns: 100,
-      },
-      {
-        id: 'kid',
-        name: 'Kid',
-        logins: [KID],
-        profile: 'investigator',
-        voiceId: null,
-        dailyTurns: 20,
-      },
-    ],
-  });
+  return parsePeople(
+    {
+      people: [
+        {
+          id: 'jo',
+          name: 'Jo',
+          logins: owner ? [ADMIN, 'owner@example.test'] : [ADMIN],
+          profile: 'operator',
+          voiceId: 'voice-jo',
+          admin: true,
+          dailyTurns: 200,
+        },
+        {
+          id: 'alex',
+          name: 'Alex',
+          logins: [OTHER_OP],
+          profile: 'operator',
+          voiceId: null,
+          dailyTurns: 100,
+        },
+        {
+          id: 'kid',
+          name: 'Kid',
+          logins: [KID],
+          profile: 'investigator',
+          voiceId: null,
+          dailyTurns: 20,
+        },
+      ],
+    },
+    undefined,
+    owner ? 'owner@example.test' : undefined,
+  );
 }
 
 const realFetch = globalThis.fetch;

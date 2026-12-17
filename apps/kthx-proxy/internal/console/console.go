@@ -50,6 +50,7 @@ type caller struct {
 
 var strippedInboundHeaders = []string{
 	"X-Mate-Proxy-Auth",
+	"X-Mate-Member-View",
 	"X-Mate-Person",
 	"X-Mate-Person-Name",
 	"X-Mate-Login",
@@ -88,7 +89,7 @@ func NewHandler(cfg Config) *Handler {
 	}
 	sessionClient := cfg.SessionClient
 	if sessionClient == nil {
-		sessionClient = &http.Client{Timeout: 5 * time.Second}
+		sessionClient = &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
 	h := &Handler{
 		cfg:           cfg,
@@ -139,7 +140,8 @@ func NewHandler(cfg Config) *Handler {
 
 func newProxy(target *url.URL, preserveHost bool, logger *slog.Logger) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
-		FlushInterval: -1,
+		FlushInterval:  -1,
+		ModifyResponse: guardMemberResponse,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			origHost := pr.In.Host
 			pr.SetURL(target)
@@ -195,7 +197,26 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		resolved = c
 	}
 
+	req.Header.Del("Tailscale-User-Login")
 	req.Header.Del("Tailscale-User-Name")
+	if strings.HasPrefix(req.URL.Path, viewPrefix) {
+		w.Header().Set("Cache-Control", "no-store")
+		if resolved == nil && h.isControlHost(req.Host) {
+			c, status, msg := h.authenticateControlSession(req)
+			if msg != "" {
+				writeJSONError(w, status, msg)
+				return
+			}
+			resolved = c
+		}
+		view := h.memberView(req, resolved)
+		if view == nil {
+			writeJSONError(w, http.StatusForbidden, "Member view unavailable. Stop impersonating and try again.")
+			return
+		}
+		defer view.cancel()
+		req, resolved = view.request, view.target
+	}
 	requestPath := req.URL.Path
 	switch {
 	case requestPath == "/talk/device" && h.isControlHost(req.Host):
@@ -342,7 +363,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusServiceUnavailable, "kthx upstream not configured")
 			return
 		}
-		req.Header.Del("Tailscale-User-Login")
 		if h.isTailnetHost(req.Host) && h.controlHost != "" {
 			req.Host = h.controlHost
 		}
@@ -354,7 +374,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusServiceUnavailable, "kthx upstream not configured")
 			return
 		}
-		req.Header.Del("Tailscale-User-Login")
 		if h.controlHost != "" && h.kthxPassthroughProxy != nil {
 			req.Host = h.controlHost
 			h.kthxPassthroughProxy.ServeHTTP(w, req)

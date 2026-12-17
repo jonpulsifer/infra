@@ -31,6 +31,7 @@ export interface Principal {
   readonly displayName: string;
   readonly kind?: PrincipalKind;
   readonly role?: PrincipalRole;
+  readonly installationOwner?: boolean;
   readonly personId?: string;
   readonly personLogin?: string;
   readonly allowedApps?: readonly string[];

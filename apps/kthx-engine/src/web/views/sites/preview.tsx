@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { memberView } from '../../impersonation.ts';
 import { cn } from '../../ui/utils.ts';
 import { api } from '../mate/lib/api.ts';
 
@@ -41,6 +42,7 @@ export function SitePreview({
   const [previewSrc, setPreviewSrc] = useState('');
   const reloadNonce = nonce + retry;
   useEffect(() => {
+    if (memberView) return;
     const fallback = directPreviewUrl(url, version, reloadNonce);
     if (!authenticated) {
       setPreviewSrc(fallback);
@@ -75,6 +77,13 @@ export function SitePreview({
     addEventListener('message', renew);
     return () => removeEventListener('message', renew);
   }, [site, url, retry]);
+  if (memberView)
+    return (
+      <p className="text-sm text-muted-foreground p-4">
+        Site previews use a separate sign-in and are unavailable during
+        impersonation.
+      </p>
+    );
   return (
     <iframe
       ref={frame}

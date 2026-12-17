@@ -1,3 +1,5 @@
+import { consolePath } from '../../../impersonation.ts';
+
 export type CallPeer = {
   id: string;
   name: string;
@@ -104,7 +106,7 @@ export function talkUrl(
     query.push(`voice=${encodeURIComponent(voice)}`);
   }
   if (mode === 'listen') query.push('mode=listen');
-  return `${scheme}://${location.host}/talk${query.length ? `?${query.join('&')}` : ''}`;
+  return `${scheme}://${location.host}${consolePath('/talk')}${query.length ? `?${query.join('&')}` : ''}`;
 }
 
 export type Transcript = {

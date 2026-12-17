@@ -83,6 +83,7 @@ export interface WebConfig {
   readonly rexFleetHosts?: readonly string[];
   readonly workerDashboardUrl?: string;
   readonly port: number;
+  readonly ownerLogin?: string;
   readonly peopleFile: string | null;
   readonly deviceVoiceTokenFile?: string | null;
   readonly trustedProxies: readonly string[];
@@ -1121,6 +1122,9 @@ export function readWebConfig(env: Env): WebConfig {
     ...(rexFleetHosts.length > 0 ? { rexFleetHosts } : {}),
     ...(workerDashboardUrl ? { workerDashboardUrl } : {}),
     port: integer(env, 'MATE_WEB_PORT', 8081),
+    ...(env.MATE_OWNER_LOGIN?.trim()
+      ? { ownerLogin: env.MATE_OWNER_LOGIN.trim().toLowerCase() }
+      : {}),
     peopleFile: env.MATE_PEOPLE_FILE?.trim() || null,
     ...(env.MATE_DEVICE_VOICE_TOKEN_FILE?.trim()
       ? { deviceVoiceTokenFile: env.MATE_DEVICE_VOICE_TOKEN_FILE.trim() }

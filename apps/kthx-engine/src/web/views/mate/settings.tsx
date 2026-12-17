@@ -226,7 +226,8 @@ export function MateSettingsPanel({
           />
         ) : (
           <p className="text-sm text-muted-foreground">
-            Only an operator admin can manage agents.
+            Agent management requires the installation owner or an administrator
+            assigned to the operator agent.
           </p>
         )}
       </Page>
@@ -367,6 +368,7 @@ export function MateSettingsPanel({
             )}
             {overview && tab === 'limits' && (
               <LimitsTab
+                owner={me.person.owner === true}
                 overview={overview}
                 onOverviewChange={(next) => {
                   setOverview(next);
@@ -798,9 +800,11 @@ function isProfileCustomized(
 }
 
 function LimitsTab({
+  owner,
   overview,
   onOverviewChange,
 }: {
+  owner: boolean;
   readonly overview: AdminOverview;
   onOverviewChange(next: AdminOverview): void;
 }) {
@@ -1118,8 +1122,9 @@ function LimitsTab({
           <CardTitle>Principal limits</CardTitle>
           <p className="text-sm text-muted-foreground">
             Per-person allowances across web, Discord, Slack, and passkey
-            sessions. Super-admins bypass all thread, agent, and daily turn
-            caps.
+            sessions. Only the owner can delegate super-admin access. It grants
+            administration and unlimited turns, not owner credentials or
+            impersonation.
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -1167,7 +1172,12 @@ function LimitsTab({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        disabled={busy !== null || !customized}
+                        disabled={
+                          busy !== null ||
+                          !customized ||
+                          (!owner &&
+                            entry.superAdmin !== entry.defaultSuperAdmin)
+                        }
                         onClick={() =>
                           updatePrincipal(
                             entry.id,
@@ -1185,7 +1195,9 @@ function LimitsTab({
                           type="checkbox"
                           aria-label={`${entry.name} super-admin`}
                           checked={draft.superAdmin}
-                          disabled={busy === 'principals'}
+                          disabled={
+                            !owner || entry.owner || busy === 'principals'
+                          }
                           onChange={(event) => {
                             const checked = event.target.checked;
                             updatePrincipal(entry.id, {
@@ -1197,7 +1209,9 @@ function LimitsTab({
                           }}
                           className="size-4 accent-primary"
                         />
-                        Super-admin (no limits)
+                        {entry.owner
+                          ? 'Owner (fixed)'
+                          : 'Super-admin (no limits)'}
                       </label>
 
                       <label className="flex items-center gap-2 text-xs text-foreground">

@@ -51,6 +51,17 @@ describe('the people registry', () => {
     expect([...people.ids]).toEqual(['jo', 'kid']);
   });
 
+  test('binds the owner independently of profile and never trusts an owner field from the registry', () => {
+    const entries = { people: [jo, kid] };
+    const people = parsePeople(entries, PROFILES, 'kid@example.com');
+    expect(isAdmin(people.get('jo')!, people)).toBe(false);
+    expect(isAdmin(people.get('kid')!, people)).toBe(true);
+    expect(() => parsePeople(entries, PROFILES, 'unknown@example.com')).toThrow(
+      'MATE_OWNER_LOGIN',
+    );
+    refused({ people: [{ ...jo, ownerLogin: 'jo@example.com' }] }, 'people.0');
+  });
+
   test('refuses a profile that is not interactive, naming the ones that are', () => {
     refused(
       { people: [{ ...jo, profile: 'responder' }] },
