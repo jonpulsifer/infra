@@ -1384,7 +1384,7 @@ export class WebApi {
           }),
         );
         return Response.json(
-          admin.previewAgent(
+          await admin.previewAgent(
             preview,
             definition,
             channel,

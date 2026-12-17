@@ -43,11 +43,11 @@ import {
 import { RECALL_TOOLS } from './recall.ts';
 import { redact } from './redact.ts';
 import { spec } from './route.ts';
+import { SKILL_TOOL_NAMES } from './skill-tools.ts';
 import {
   enabledSubagentRoles,
   needsIsolatedSandbox,
   resolveSubagentModel,
-  SUBAGENT_ROLES,
   type SubagentIsolation,
   type SubagentRoleSpec,
   validateSubagentDelegation,
@@ -380,7 +380,10 @@ export function resolveChildTools(
 
   const selected: ToolRegistration[] = [];
   for (const tool of coreExt.tools) {
-    if (tool.name === REPORT_HANDOFF_TOOL) {
+    if (
+      tool.name === REPORT_HANDOFF_TOOL ||
+      SKILL_TOOL_NAMES.some((name) => name === tool.name)
+    ) {
       selected.push(tool);
       continue;
     }

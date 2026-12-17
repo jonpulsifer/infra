@@ -108,6 +108,7 @@ import {
   type KthxSitesClient,
   siteToolsForThread,
 } from './site-tools.ts';
+import { skillTools } from './skill-tools.ts';
 import { type Database, isStoreUnavailable, storeError } from './store.ts';
 import { SUBAGENT_ROLES } from './subagent-roles.ts';
 import {
@@ -180,6 +181,10 @@ export interface BrainTimeouts {
 }
 
 export interface PiBrainDeps {
+  promptSource?: Pick<
+    Awaited<ReturnType<typeof import('./profile.ts').loadPromptSource>>,
+    'eligible' | 'repository'
+  >;
   instructions?: PersonalInstructions;
   db: Pick<Database, 'up'>;
   store: ThreadStore;
@@ -1686,6 +1691,37 @@ export class PiBrain implements Brain {
     };
   }
 
+  previewTools(
+    profile: Profile,
+    channel: ThreadRef['channel'],
+    person: string,
+  ): string[] {
+    const ref = { channel, chat: 'preview', thread: 'preview' };
+    const active =
+      this.deps.profiles.get(profile.id) ??
+      this.deps.profiles.values().next().value;
+    if (!active) throw Error('No profiles available');
+    return this.extensions(
+      { ...active, profile },
+      {
+        ref,
+        key: threadKey(ref),
+        state: 'open',
+        person,
+        profile: profile.id,
+        sessionId: 'preview',
+        quarantined: [],
+        sandbox: null,
+        workspaceReset: null,
+        turns: 0,
+        turn: null,
+        model: null,
+        createdAt: 0,
+        updatedAt: 0,
+      },
+    ).flatMap((ext) => ext.tools?.map((tool) => tool.name) ?? []);
+  }
+
   private installExtensions(
     registry: Registry,
     profile: BrainProfile,
@@ -1766,6 +1802,32 @@ export class PiBrain implements Brain {
       name: EXTENSION,
       tools: [
         ...this.listedTools(profile.profile, dynamicEngineHeaders),
+        ...(this.deps.promptSource
+          ? skillTools(async (api) => {
+              const agent = await api.agent(CTX);
+              const child = api.conversationId !== ROOT_CONVERSATION_ID;
+              const meta = child
+                ? await api.snapshot(SubagentMetaDoc, api.conversationId, CTX)
+                : null;
+              if (child && !meta?.subagentId) return [];
+              const active = meta?.agent
+                ? this.deps.profiles.get(meta.agent)
+                : profile;
+              if (!active) return [];
+              const names = agent.tools.map((t) => t.name);
+              const eligible = this.deps.promptSource!.eligible(
+                active.profile,
+                names,
+              );
+              if (!meta?.agent) return eligible;
+              const parent = new Set(
+                this.deps
+                  .promptSource!.eligible(profile.profile, names)
+                  .map((s) => s.name),
+              );
+              return eligible.filter((skill) => parent.has(skill.name));
+            })
+          : []),
         ...recalls,
         ...sites,
         reportHandoffTool(),
@@ -1807,9 +1869,14 @@ export class PiBrain implements Brain {
               });
             }
             const turn = this.threads.get(key)?.turn;
+            const toolNames = input.agent.tools.map((tool) => tool.name);
             const facts = {
+              repository: await this.deps.promptSource?.repository(
+                profile.profile,
+                toolNames,
+              ),
               requester: turn?.requester,
-              toolNames: input.agent.tools.map((tool) => tool.name),
+              toolNames,
             };
             if (turn)
               turn.privatePrompt = turn.personalInstructions

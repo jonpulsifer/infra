@@ -128,7 +128,7 @@ export interface Profile {
   readonly enginePolicy?: EngineAccessPolicy;
   readonly mode: Mode;
   readonly preamble: (channel: string, options: PreambleOptions) => string;
-  readonly ownerSections: readonly string[] | null;
+  readonly communication?: AgentDefinition['communication'];
   readonly overrides: (grants: Grants, githubLogin?: string | null) => string;
   readonly model: {
     readonly spec: string;

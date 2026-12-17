@@ -227,7 +227,7 @@ export interface AdminControl {
     person: PersonEntry,
     owner: boolean,
     mockRequester?: string | null,
-  ): PromptSection[];
+  ): PromptSection[] | Promise<PromptSection[]>;
   saveAgent?(
     id: string,
     definition: AgentDefinition,
@@ -289,7 +289,8 @@ export interface AdminControlDeps {
     profile: Profile,
     channel: ChannelName,
     requester: string | null,
-  ) => PromptSection[];
+    person: PersonEntry,
+  ) => PromptSection[] | Promise<PromptSection[]>;
   readonly agentRemoval?: {
     readonly sites: Pick<
       KthxSitesClient,
@@ -733,6 +734,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               profile,
               channel,
               mockRequester === undefined ? person.name : mockRequester,
+              person,
             );
           },
           inspectAgentRemoval,

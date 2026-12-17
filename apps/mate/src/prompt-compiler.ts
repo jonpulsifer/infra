@@ -7,6 +7,7 @@ export const PROMPT_TIERS = [
 ] as const;
 
 export interface PromptSection {
+  tier?: number;
   title: string;
   source: 'Compiled' | 'Hardcoded' | 'Inherited' | 'Configured' | 'Dynamic';
   text: string;
@@ -25,6 +26,10 @@ export interface SubagentPromptContext {
 }
 
 export interface PromptTurn {
+  readonly repository?:
+    | import('./repo-source.ts').RepoSourceContext
+    | undefined;
+  readonly scopedMemory?: string | undefined;
   readonly requester?: string | null | undefined;
   /** Exact registrations available in this conversation, not profile patterns. */
   readonly toolNames?: readonly string[] | undefined;
@@ -40,13 +45,20 @@ export type PromptBlocks = Partial<
 >;
 
 export function compilePrompt(blocks: PromptBlocks): PromptSection[] {
-  return PROMPT_TIERS.flatMap((title) => {
+  return PROMPT_TIERS.flatMap((title, position) => {
     const body = blocks[title]
       ?.map((text) => (text || '').trim())
       .filter(Boolean)
       .join('\n\n');
     return body
-      ? [{ title, source: 'Compiled', text: `# ${title}\n\n${body}` }]
+      ? [
+          {
+            title,
+            tier: position + 1,
+            source: 'Compiled',
+            text: `# ${title}\n\n${body}`,
+          },
+        ]
       : [];
   });
 }

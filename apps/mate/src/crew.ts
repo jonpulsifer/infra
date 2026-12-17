@@ -1,3 +1,4 @@
+import {DEFAULT_GUARDRAILS} from './prompt-defaults.ts';
 import { fileURLToPath } from 'node:url';
 import type { Provider } from '@earendil-works/pi-ai';
 import { AgentRegistry } from './agents.ts';
@@ -337,7 +338,7 @@ export class Crew {
     const realtimeVoiceModel = () => settings.get().realtimeVoiceModel;
     const promptSource = await loadPromptSource({
       root: profileRoot,
-      guardrails: () => settings.get().agentGuardrails,
+      guardrails: () => settings.get().agentGuardrails ?? DEFAULT_GUARDRAILS,
       ...(repoSources
         ? {
             trustedRepositoryContext: (
@@ -707,6 +708,7 @@ export class Crew {
       log,
     });
     const brain = new PiBrain({
+      promptSource,
       db: { ...db, up: () => db.up() && turnsReady },
       store: threadStore,
       sessions,
@@ -863,16 +865,26 @@ export class Crew {
           people: channels.web.people,
           settings,
           agents,
-          promptSections: (profile, channel, requester) =>
-            previewSections(
+          promptSections: async (profile, channel, requester, person) => {
+            const toolNames = brain.previewTools(profile, channel, person.id);
+            const repository = await promptSource.repository(
+              profile,
+              toolNames,
+            );
+            const personalInstructions = await instructions?.agentPrompt(
+              'web',
+              person.id,
+            );
+            return previewSections(
               promptSource,
               profile,
               channel,
-              { requester },
+              { requester, toolNames, repository, personalInstructions },
               setup,
               brainConfig.chatModel,
               [agents.agentFor('operator')],
-            ),
+            );
+          },
           agentRemoval: {
             sites: kthxSites,
             busy: (id) => threads.busyAgent(id),
