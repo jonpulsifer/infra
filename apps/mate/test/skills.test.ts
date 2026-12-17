@@ -18,6 +18,7 @@ import {
   formatSkillsForSystemPrompt,
   loadSkills,
   selectSkills,
+  selectSkillsForProfile,
 } from '../src/skills.ts';
 
 const dirs: string[] = [];
@@ -287,4 +288,79 @@ test('index is bounded and list cursor pages through all eligible entries in nam
   const last = await call({ after: 's23' });
   expect(last.skills.map(({ name }) => name)).toEqual(['s24', 's25']);
   expect(last.next).toBeNull();
+});
+
+test('profile selection uses exact runtime tools and configured grants for shipped skills', async () => {
+  const { skills, diagnostics } = await loadSkills([
+    new URL('../../../.agents/skills', import.meta.url).pathname,
+    new URL('../profile/skills', import.meta.url).pathname,
+  ]);
+  expect(diagnostics).toEqual([]);
+  const grants = {
+    github: false,
+    ssh: false,
+    talos: false,
+    kthxSites: false,
+    switchboard: false,
+    vault: false,
+    kube: 'reader',
+  } as const;
+  const profile = {
+    skills: ['fleet-reliability', 'submit-pr', 'weather'],
+    grants,
+  };
+  const names = (tools: string[]) =>
+    selectSkillsForProfile(skills, profile, tools).map(({ name }) => name);
+  expect(names(['bash', 'weather_*', 'grant:github'])).toEqual([
+    'fleet-reliability',
+  ]);
+  expect(names(['bash', 'weather_forecast'])).toEqual([
+    'fleet-reliability',
+    'weather',
+  ]);
+  expect(names(['weather_forecast'])).toEqual(['weather']);
+  expect(
+    selectSkillsForProfile(
+      skills,
+      { ...profile, grants: { ...grants, kube: 'admin' } },
+      ['bash'],
+    )[0]?.resources,
+  ).toContain('audit.sh');
+});
+
+test('async native selection is resolved for every tool call, with no parent fallback', async () => {
+  const root = tree({
+    'parent/SKILL.md': doc('parent', 'resources: [notes]\n'),
+    'parent/notes': 'parent only',
+  });
+  const { skills } = await loadSkills([root]);
+  const seen: number[] = [];
+  const tools = skillTools(async ({ conversationId }) => {
+    seen.push(Number(conversationId));
+    return Number(conversationId) === 1 ? skills : [];
+  });
+  const call = async (
+    index: number,
+    conversationId: string,
+    args: Record<string, string>,
+  ) => {
+    const run = tools[index]!.execute;
+    return await run(
+      args,
+      { conversationId: conversationId === 'parent' ? 1 : 2 } as Parameters<
+        typeof run
+      >[1],
+      {} as Parameters<typeof run>[2],
+    );
+  };
+  expect((await call(1, 'parent', { name: 'parent' })).isError).toBeUndefined();
+  expect((await call(1, 'child', { name: 'parent' })).isError).toBe(true);
+  expect(
+    (await call(2, 'child', { name: 'parent', path: 'notes' })).isError,
+  ).toBe(true);
+  expect(JSON.stringify(await call(0, 'child', {}))).not.toContain('parent');
+  expect(
+    JSON.stringify(await call(2, 'parent', { name: 'parent', path: 'notes' })),
+  ).toContain('parent only');
+  expect(seen).toEqual([1, 2, 2, 2, 1]);
 });

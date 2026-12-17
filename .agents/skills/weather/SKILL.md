@@ -1,5 +1,6 @@
 ---
 name: weather
+requires: [weather_forecast]
 description: >-
   Answer weather questions for a Canadian place or the family's Tempest
   stations through the Weather API: current conditions, forecasts, alerts,

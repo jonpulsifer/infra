@@ -1,5 +1,7 @@
 ---
 name: net-health
+requires: [bash, grant:vault]
+resources: [net-health.sh, site/index.html]
 description: >-
   Answer "was the internet bad at folly today" from the records the house
   keeps: the Starlink dish's own event log, the gateway's WAN monitor, and one

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
+import type { Grants } from './profiles.ts';
 import {
   compare,
   decodeSkillText,
@@ -328,6 +329,42 @@ export interface SkillSelection {
   readonly names: readonly string[] | null | undefined;
   /** Exact, already-effective capabilities supplied by the caller; no wildcard grants. */
   readonly capabilities: ReadonlySet<string>;
+}
+
+export interface SkillProfile {
+  readonly skills?: readonly string[] | null;
+  /** Supply already configured and conversation-scoped grants; omit if unavailable. */
+  readonly grants?: Grants;
+}
+
+/** Translate only exact exposed tools and effective grants; patterns are not capabilities. */
+export function selectSkillsForProfile(
+  skills: Iterable<Skill>,
+  profile: SkillProfile,
+  exactToolNames: Iterable<string>,
+): Skill[] {
+  const capabilities = new Set<string>();
+  for (const name of exactToolNames) {
+    // Keep the grant namespace separate from tools, and never resolve patterns here.
+    if (/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(name)) capabilities.add(name);
+  }
+  const grants = profile.grants;
+  if (grants) {
+    for (const grant of [
+      'github',
+      'ssh',
+      'talos',
+      'kthxSites',
+      'switchboard',
+      'vault',
+    ] as const) {
+      if (grants[grant]) capabilities.add(`grant:${grant}`);
+    }
+    if (grants.kube === 'reader' || grants.kube === 'admin')
+      capabilities.add('grant:kube:reader');
+    if (grants.kube === 'admin') capabilities.add('grant:kube:admin');
+  }
+  return selectSkills(skills, { names: profile.skills, capabilities });
 }
 
 /** Includes model-hidden skills for operator-selected sandbox materialization only. */

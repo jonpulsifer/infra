@@ -1,5 +1,7 @@
 ---
 name: unifi-network
+requires: [bash, grant:vault]
+resources: [unifi.sh]
 description: >-
   Inspect the live UniFi network without changing it: networks and VLANs,
   WLANs, adopted devices, clients, health and gateway BGP. Use when finding a client or device
