@@ -7,6 +7,7 @@ import type {
   GithubPolicy,
   SiteAccessPolicy,
 } from './github-policy.ts';
+import type { CommunicationDefaults } from './prompt-compiler.ts';
 import { RECALL_TOOLS } from './recall.ts';
 import { SITE_TOOL_SET } from './site-tools.ts';
 import { WAKE_TOOL } from './wakes.ts';
@@ -109,6 +110,7 @@ export interface Profile {
   readonly sprite?: AgentSprite;
   readonly id: string;
   readonly displayName?: string | undefined;
+  readonly communication?: CommunicationDefaults | undefined;
   readonly webNarration?: boolean | undefined;
   readonly sitePalette?: boolean | undefined;
   readonly persona?: string;

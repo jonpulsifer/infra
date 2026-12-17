@@ -24,7 +24,10 @@ import {
   renderPrompt,
 } from './prompt-compiler.ts';
 import {
-  DEFAULT_COMMUNICATION,
+  COMMUNICATION_PROGRESS,
+  COMMUNICATION_VERBOSITY,
+  COMPLETION_SUMMARY,
+  DEFAULT_GUARDRAILS,
   DEFAULT_PERSONAL_INSTRUCTIONS,
   PROTECT,
   WEB_HANDOFF,
@@ -177,7 +180,10 @@ export async function loadPromptSource(options: ProfileOptions) {
       const savedPersona = profile.persona?.trim();
       const identity =
         savedPersona || defaultPersonas[custom ? 'repositories' : 'deployment'];
-      const communication = turn?.communication;
+      const communication = {
+        ...profile.communication,
+        ...turn?.communication,
+      };
       const showWebRules =
         channel === 'web' && !subagent && profile.mode === 'interactive';
       const currentMemory =
@@ -206,7 +212,10 @@ export async function loadPromptSource(options: ProfileOptions) {
       return compilePrompt({
         '1. Guardrails': [
           PROTECT,
-          promptBlock('Global policy', options.guardrails?.()),
+          promptBlock(
+            'Global policy',
+            options.guardrails?.() ?? DEFAULT_GUARDRAILS,
+          ),
           promptBlock(
             'Effective authorization',
             [
@@ -283,16 +292,21 @@ export async function loadPromptSource(options: ProfileOptions) {
           promptBlock(
             'Communication defaults',
             [
-              communication?.style ??
-                ((savedPersona || !identity) && DEFAULT_COMMUNICATION),
+              communication.verbosity &&
+                'Use the selected verbosity in preference to the persona’s style defaults.',
+              (communication.verbosity || savedPersona || !identity) &&
+                COMMUNICATION_VERBOSITY[communication.verbosity ?? 'concise'],
+              COMMUNICATION_PROGRESS[communication.progress ?? 'milestones'],
+              (communication.completionSummary ?? true) && COMPLETION_SUMMARY,
+              communication.instructions,
               showWebRules &&
-                (communication?.webNarration ?? profile.webNarration ?? true) &&
+                (communication.toolLabels ?? profile.webNarration ?? true) &&
                 WEB_NARRATION,
               showWebRules &&
-                (communication?.webHandoff ?? true) &&
+                (communication.decisionMarker ?? true) &&
                 WEB_HANDOFF,
               canBuildSite &&
-                (communication?.sitePalette ?? profile.sitePalette ?? true) &&
+                (profile.sitePalette ?? true) &&
                 'For quick sites, default to dark violet with acid pink and lime accents to match the kthx console.',
             ]
               .filter(Boolean)

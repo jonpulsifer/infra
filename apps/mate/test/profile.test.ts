@@ -471,11 +471,18 @@ test('compiles exactly five ordered tiers, with only granted tools and scoped po
     persona: '# Persona body',
     prompt: '```sh\n# comment\n```',
     delegationFlow: 'Review before integration.',
+    communication: {
+      verbosity: 'detailed',
+      progress: 'none',
+      toolLabels: false,
+      decisionMarker: false,
+      completionSummary: false,
+      instructions: 'Define unfamiliar terms.',
+    },
   });
   const text = prompt.compile!('web', {
     toolNames: ['site_create', 'read', 'site_create'],
     personalInstructions: 'Use tables.',
-    communication: { webNarration: false, webHandoff: false },
     requester: 'Jo',
   });
   expect([...(text.match(/^# \d\. .+$/gm) ?? [])]).toEqual(
@@ -496,6 +503,10 @@ test('compiles exactly five ordered tiers, with only granted tools and scoped po
   expect(text).toContain('dark violet');
   expect(text).not.toContain('Your move');
   expect(text).not.toContain('Name the purpose');
+  expect(text).toContain('relevant trade-offs');
+  expect(text).toContain('Skip routine progress updates');
+  expect(text).not.toContain('close with the result');
+  expect(text).toContain('Define unfamiliar terms.');
   expect(text.indexOf('Use tables.')).toBeLessThan(
     text.indexOf(MEMORY_HEADING),
   );
@@ -571,6 +582,7 @@ test('preview matches runtime with primary search inserted in the harness; fallb
     new Map([[profile.id, profile]]),
   ).get(profile.id)!;
   const sections = previewSections(source, profile, 'web', turn, setup);
+  expect(sections.map(({ tier }) => tier)).toEqual([1, 2, 3, 4, 5]);
   const harness = sections[1]!.text;
   expect(harness).toStartWith(
     '# 2. Environment & Harness\n\n## Provider web search',

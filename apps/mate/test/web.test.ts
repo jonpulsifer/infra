@@ -241,11 +241,17 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
                 {
                   title: 'Requester',
                   source: 'Dynamic' as const,
+                  tier: 5,
                   text: requester,
                 },
               ]
             : []),
-          { title: channel, source: 'Configured', text: profile.prompt ?? '' },
+          {
+            tier: 5,
+            title: channel,
+            source: 'Configured',
+            text: profile.prompt ?? '',
+          },
         ],
         chatgpt: null,
         opencodeModels: [],
@@ -2465,7 +2471,7 @@ test('an operator admin can save an agent and select it after a restart', async 
   const previewResponse = await preview(JO, 'slack', null);
   expect(previewResponse.headers.get('cache-control')).toBe('no-store');
   expect(await previewResponse.json()).toEqual([
-    { title: 'slack', source: 'Configured', text: body.prompt },
+    { tier: 5, title: 'slack', source: 'Configured', text: body.prompt },
   ]);
   expect((await (await first.call('/api/me')).json()).profiles).not.toContain(
     'docs',

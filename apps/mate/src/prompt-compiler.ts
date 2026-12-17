@@ -7,16 +7,19 @@ export const PROMPT_TIERS = [
 ] as const;
 
 export interface PromptSection {
+  tier: number;
   title: string;
   source: 'Compiled' | 'Hardcoded' | 'Inherited' | 'Configured' | 'Dynamic';
   text: string;
 }
 
 export interface CommunicationDefaults {
-  readonly webNarration?: boolean | undefined;
-  readonly webHandoff?: boolean | undefined;
-  readonly sitePalette?: boolean | undefined;
-  readonly style?: string | undefined;
+  readonly verbosity?: 'minimal' | 'concise' | 'detailed' | undefined;
+  readonly progress?: 'none' | 'milestones' | 'frequent' | undefined;
+  readonly toolLabels?: boolean | undefined;
+  readonly decisionMarker?: boolean | undefined;
+  readonly completionSummary?: boolean | undefined;
+  readonly instructions?: string | undefined;
 }
 
 export interface SubagentPromptContext {
@@ -40,13 +43,20 @@ export type PromptBlocks = Partial<
 >;
 
 export function compilePrompt(blocks: PromptBlocks): PromptSection[] {
-  return PROMPT_TIERS.flatMap((title) => {
+  return PROMPT_TIERS.flatMap((title, index) => {
     const body = blocks[title]
       ?.map((text) => (text || '').trim())
       .filter(Boolean)
       .join('\n\n');
     return body
-      ? [{ title, source: 'Compiled', text: `# ${title}\n\n${body}` }]
+      ? [
+          {
+            tier: index + 1,
+            title,
+            source: 'Compiled',
+            text: `# ${title}\n\n${body}`,
+          },
+        ]
       : [];
   });
 }
