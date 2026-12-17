@@ -565,8 +565,6 @@ export class PostgresAutomationConsole implements AutomationConsole {
         version,
         input: observed.candidate,
       });
-      // The source adapter returns the immutable commit as observed.commit.
-      // A missing pin (including an interrupted start) fails Janitor closed.
       await this.#janitor.pinSource(
         owner,
         run.id,

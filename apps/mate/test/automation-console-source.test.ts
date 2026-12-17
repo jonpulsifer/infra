@@ -66,8 +66,8 @@ test('pins manifest and lockfile to one observed commit and never claims unknown
     },
   });
   const contract = dependencyShadowContracts();
-  expect(contract.parse('dep-shadow-candidate@1', report?.candidate)).toEqual(
-    report?.candidate,
+  expect(contract.parse('dep-shadow-candidate@1', report!.candidate)).toEqual(
+    report!.candidate,
   );
   const { sourceCommit: _sourceCommit, ...legacyEvidence } =
     report!.candidate.evidence;

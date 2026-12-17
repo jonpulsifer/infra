@@ -75,7 +75,7 @@ test('approved digest and exact handler are both required; model receives only w
   ).toEqual({ route: 'done', output: { text: 'short' } });
   const [, context, options] = completeSimple.mock.calls[0]!;
   expect(context.tools).toEqual([]);
-  expect(context.systemPrompt?.match(/^# .*$/gm)).toEqual(
+  expect(Array.from(context.systemPrompt?.match(/^# .*$/gm) ?? [])).toEqual(
     PROMPT_TIERS.map((tier) => `# ${tier}`),
   );
   expect(context.messages).toHaveLength(1);
