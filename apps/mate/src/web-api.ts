@@ -527,6 +527,7 @@ export class WebApi {
 
   stop(): void {
     this.stopped = true;
+    this.impersonations.shutdown();
   }
 
   async fetch(
@@ -550,9 +551,11 @@ export class WebApi {
     }
     const who = await this.identify(request, server);
     if (who instanceof Response) return who;
+    const viewId = request.headers.get('x-mate-member-view');
     if (
-      request.headers.has('x-mate-member-view') &&
-      this.deps.admin?.isAdmin(who) !== false
+      viewId !== null &&
+      (!request.headers.has(PROXY_AUTH_HEADER) ||
+        !this.impersonations.allows(who, new URL(request.url).host, viewId))
     )
       return failed(403, 'Member view unavailable');
     if (method !== 'GET' && method !== 'HEAD' && !fromCrew(request))

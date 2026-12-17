@@ -93,6 +93,17 @@ export class Impersonations {
     };
   }
 
+  allows(subject: PersonEntry, host: string, id: string) {
+    const actor = this.view && this.deps.people.get(this.view.actor);
+    return (
+      !!actor?.ownerLogin && this.resolve(actor, host, id)?.id === subject.id
+    );
+  }
+
+  shutdown() {
+    this.end('shutdown');
+  }
+
   stop(actor: PersonEntry, host: string, id: string) {
     if (this.resolve(actor, host, id)) this.end('stopped');
   }

@@ -25,9 +25,18 @@ export function parseView(input: unknown): MemberView | null {
   return { id, target, expiresAt };
 }
 
+export function storedView(raw: string | null): MemberView | null {
+  if (raw === null) return null;
+  try {
+    const view = parseView(JSON.parse(raw));
+    if (view) return view;
+  } catch {}
+  return { id: 'unavailable', target: '', expiresAt: 0 };
+}
+
 function currentView(): MemberView | null {
   try {
-    return parseView(JSON.parse(sessionStorage.getItem(KEY) ?? 'null'));
+    return storedView(sessionStorage.getItem(KEY));
   } catch {
     return null;
   }
@@ -70,6 +79,10 @@ export async function impersonate(target: string) {
 
 export async function stopImpersonating() {
   if (!memberView) return;
+  if (!memberView.target) {
+    sessionStorage.removeItem(KEY);
+    return reload('/settings/identity');
+  }
   const response = await fetch(VIEWS, {
     method: 'DELETE',
     headers: { 'content-type': 'application/json' },

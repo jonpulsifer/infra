@@ -65,7 +65,8 @@ func TestFileFallbackUsesOwnerNotProfile(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "people.json")
 	data := []byte(`{"people":[
 		{"id":"a","name":"A","logins":["a@example.test"],"profile":"member"},
-		{"id":"b","name":"B","logins":["b@example.test"],"profile":"operator"}
+		{"id":"b","name":"B","logins":["b@example.test"],"profile":"operator"},
+		{"id":"c","name":"C","logins":["c@example.test"],"profile":"member","superAdmin":true}
 	]}`)
 	if err := os.WriteFile(file, data, 0600); err != nil {
 		t.Fatal(err)
@@ -79,6 +80,9 @@ func TestFileFallbackUsesOwnerNotProfile(t *testing.T) {
 	}
 	if _, admin, ok := store.Lookup(t.Context(), "b@example.test"); !ok || admin {
 		t.Fatal("operator profile granted admin")
+	}
+	if _, admin, ok := store.Lookup(t.Context(), "c@example.test"); !ok || !admin {
+		t.Fatal("explicit registry grant lost")
 	}
 }
 

@@ -4,6 +4,7 @@ import {
   consolePath,
   matchesMember,
   parseView,
+  storedView,
 } from '../../src/web/impersonation.ts';
 import { SettingsScreen } from '../../src/web/views/settings/layout.tsx';
 
@@ -14,6 +15,13 @@ const view = {
 };
 
 test('a stored view never silently routes requests as the owner, even after expiry', () => {
+  expect(storedView(null)).toBeNull();
+  expect(storedView(JSON.stringify(view))).toEqual(view);
+  for (const corrupt of ['{', 'null', '{}']) {
+    expect(consolePath('/api/mate/me', storedView(corrupt))).toBe(
+      '/member-view/unavailable/api/mate/me',
+    );
+  }
   expect(parseView(view)).toEqual(view);
   expect(parseView({ ...view, id: '../' })).toBeNull();
   for (const path of [

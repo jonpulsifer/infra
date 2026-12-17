@@ -140,7 +140,8 @@ func NewHandler(cfg Config) *Handler {
 
 func newProxy(target *url.URL, preserveHost bool, logger *slog.Logger) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
-		FlushInterval: -1,
+		FlushInterval:  -1,
+		ModifyResponse: guardMemberResponse,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			origHost := pr.In.Host
 			pr.SetURL(target)
@@ -208,15 +209,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			resolved = c
 		}
-		target, deadline := h.memberView(req, resolved)
-		if target == nil {
+		view := h.memberView(req, resolved)
+		if view == nil {
 			writeJSONError(w, http.StatusForbidden, "Member view unavailable. Stop impersonating and try again.")
 			return
 		}
-		ctx, cancel := context.WithDeadline(req.Context(), deadline)
-		defer cancel()
-		req = req.WithContext(ctx)
-		resolved = target
+		defer view.cancel()
+		req, resolved = view.request, view.target
 	}
 	requestPath := req.URL.Path
 	switch {

@@ -509,7 +509,22 @@ describe('the trust rule', () => {
     };
     const lookup = (id: string, headers = {}) =>
       call('GET', undefined, headers, '/api/internal/impersonations/' + id);
+    const meAsKid = (id: string) =>
+      call(
+        'GET',
+        undefined,
+        {
+          'x-mate-login': KID,
+          'x-mate-person': 'kid',
+          'x-mate-person-name': 'Kid',
+          'x-mate-member-view': id,
+        },
+        '/api/me',
+      );
     const first = await start();
+    expect(await (await meAsKid(first)).json()).toMatchObject({
+      person: { id: 'kid', admin: false, voice: false },
+    });
     expect(await (await lookup(first)).json()).toMatchObject({
       id: 'kid',
       name: 'Kid',
@@ -522,6 +537,7 @@ describe('the trust rule', () => {
     expect((await lookup(first, { host: 'other.example' })).status).toBe(403);
     const second = await start();
     expect((await lookup(first)).status).toBe(403);
+    expect((await meAsKid(first)).status).toBe(403);
     expect((await call('DELETE', { id: second })).status).toBe(204);
     expect((await lookup(second)).status).toBe(403);
     const third = await start();

@@ -15,11 +15,12 @@ import (
 )
 
 type Person struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Logins  []string `json:"logins"`
-	Profile string   `json:"profile"`
-	Admin   *bool    `json:"admin,omitempty"`
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Logins     []string `json:"logins"`
+	Profile    string   `json:"profile"`
+	Admin      *bool    `json:"admin,omitempty"`
+	SuperAdmin bool     `json:"superAdmin,omitempty"`
 }
 
 type document struct {
@@ -86,7 +87,7 @@ func (r *Registry) LookupLogin(login string) (Person, bool) {
 func (r *Registry) IsAdmin(p Person) bool {
 	if r != nil && r.fileOwner != "" {
 		owner, ok := r.LookupLogin(r.fileOwner)
-		return (ok && owner.ID == p.ID) || (p.Admin != nil && *p.Admin)
+		return (ok && owner.ID == p.ID) || p.SuperAdmin || (p.Admin != nil && *p.Admin)
 	}
 	if p.Admin != nil {
 		return *p.Admin
