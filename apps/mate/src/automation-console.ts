@@ -153,7 +153,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
     }
   }
 
-  #dispatchEngine(digest: string, owner: string) {
+  #dispatchEngine(digest: string, owner: string, workflowName: string) {
     const policy = this.workflowAgent;
     return new PostgresWorkflowEngine(
       this.sql,
@@ -163,8 +163,9 @@ export class PostgresAutomationConsole implements AutomationConsole {
         policy && {
           authorize: (candidate) =>
             this.canRun(owner) && policy.authorize(candidate),
-          summarize: policy.summarize,
+          invoke: policy.invoke,
         },
+        workflowName,
       ),
     );
   }
@@ -172,16 +173,19 @@ export class PostgresAutomationConsole implements AutomationConsole {
   async #workGeneric() {
     await this.#initialize();
     const due = await this.sql<
-      (Pick<WorkflowRun, 'id' | 'owner'> & { digest: string })[]
+      (Pick<WorkflowRun, 'id' | 'owner'> & {
+        digest: string;
+        definition: WorkflowDefinition;
+      })[]
     >`
-      SELECT r.id, r.owner, v.digest FROM mate_workflow_runs r
+      SELECT r.id, r.owner, v.digest, v.definition FROM mate_workflow_runs r
       JOIN mate_workflow_versions v USING (name, version)
       WHERE starts_with(r.request_key, ${GENERIC_RUN_PREFIX})
         AND r.status IN ('ready', 'timer', 'running') AND r.due_at <= clock_timestamp()
       ORDER BY r.due_at, r.id LIMIT 20`;
-    for (const { id, owner, digest } of due) {
+    for (const { id, owner, digest, definition } of due) {
       if (this.#stopped) break;
-      await this.#dispatchEngine(digest, owner)
+      await this.#dispatchEngine(digest, owner, definition.name)
         .tick(owner, id)
         .catch(() => {
           this.log.warn('A generic workflow transition failed.');
@@ -230,7 +234,11 @@ export class PostgresAutomationConsole implements AutomationConsole {
         'Workflow run is no longer authorized.',
       );
     try {
-      const run = await this.#dispatchEngine(stored.digest, owner).start({
+      const run = await this.#dispatchEngine(
+        stored.digest,
+        owner,
+        stored.definition.name,
+      ).start({
         owner,
         name: workflow,
         version: number,
@@ -433,7 +441,11 @@ export class PostgresAutomationConsole implements AutomationConsole {
         'Workflow signal is no longer authorized.',
       );
     try {
-      await this.#dispatchEngine(generic.digest, owner).signal({
+      await this.#dispatchEngine(
+        generic.digest,
+        owner,
+        generic.definition.name,
+      ).signal({
         owner,
         runId: id,
         node,

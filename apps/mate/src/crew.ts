@@ -986,6 +986,7 @@ export class Crew {
               setup.direct,
               setup.model,
               Bun.env.MATE_WORKFLOW_AGENT_DIGESTS,
+              scopedMemory ?? undefined,
             ),
           )
         : null;

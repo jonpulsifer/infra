@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test';
+import type { Api, Model, Models } from '@earendil-works/pi-ai';
 import { PostgresAutomationConsole } from '../src/automation-console.ts';
 import { silentLog } from '../src/log.ts';
+import { PostgresScopedMemory } from '../src/scoped-memory.ts';
+import { scopedWorkflowAgent } from '../src/workflow-dispatch.ts';
 import { withDatabase } from './db.ts';
 
 const database = withDatabase();
@@ -92,7 +95,7 @@ test('an approved agent queues, but restart without approval fails without calli
   let calls = 0;
   const policy = {
     authorize: () => true,
-    summarize: async () => {
+    invoke: async () => {
       calls++;
       return { route: 'done', output: { text: 'model output' } };
     },
@@ -171,4 +174,100 @@ test('generic human waits accept a typed idempotent response only from the owner
     handoff: { text: 'reviewed' },
   });
   await service.stop();
+});
+
+test('worker loads memory by the pinned workflow name and chains registered typed handlers', async () => {
+  const flow = `format: 1
+name: action-list
+version: 1
+entry: extract
+nodes:
+  - id: extract
+    kind: agent
+    handler: extract-action-items@1
+    input: workflow-text@1
+    output: workflow-items@1
+    attempts: 1
+    retryMs: 1
+    leaseMs: 1000
+    edges:
+      - route: done
+        to: format
+  - id: format
+    kind: task
+    handler: format-items@1
+    input: workflow-items@1
+    output: workflow-text@1
+    attempts: 1
+    retryMs: 1
+    leaseMs: 1000
+    edges:
+      - route: done
+        to: null
+`;
+  const publisher = setup();
+  await publisher.publish(flow);
+  const { digest } = (await publisher.export('action-list', 1))!;
+  await publisher.stop();
+  const { sql } = database();
+  const memory = new PostgresScopedMemory(sql);
+  await memory.write(
+    { scope: 'workflow', id: 'action-list' },
+    'Workflow context',
+  );
+  await memory.write(
+    { scope: 'agent', id: 'action-list' },
+    'Agent private context',
+  );
+  await memory.write({ scope: 'user', id: 'admin' }, 'User private context');
+  const contexts: Parameters<Models['completeSimple']>[1][] = [];
+  const completeSimple: Models['completeSimple'] = async (_model, context) => {
+    contexts.push(context);
+    return {
+      stopReason: 'stop',
+      content: [
+        {
+          type: 'text',
+          text: '{"route":"done","output":{"items":["Check the handoff"]}}',
+        },
+      ],
+    } as Awaited<ReturnType<Models['completeSimple']>>;
+  };
+  const service = new PostgresAutomationConsole(
+    sql,
+    () => true,
+    null,
+    (owner) => owner === 'admin',
+    silentLog,
+    scopedWorkflowAgent({ completeSimple }, {} as Model<Api>, digest, memory),
+  );
+  const run = await service.run(
+    'admin',
+    'action-list',
+    1,
+    { text: 'Check the handoff' },
+    crypto.randomUUID(),
+  );
+  expect(contexts).toEqual([]);
+  service.start();
+  try {
+    const deadline = Date.now() + 5_000;
+    while (
+      Date.now() < deadline &&
+      (await service.detail('admin', run.id))?.run.status !== 'completed'
+    )
+      await Bun.sleep(30);
+    expect(await service.detail('admin', run.id)).toMatchObject({
+      run: { status: 'completed', handoff: { text: '1. Check the handoff' } },
+    });
+    expect(contexts).toHaveLength(1);
+    expect(contexts[0]?.messages).toMatchObject([
+      {
+        content:
+          '{"text":"Check the handoff","workflowMemory":"Workflow context"}',
+      },
+    ]);
+  } finally {
+    await service.stop();
+  }
 });
