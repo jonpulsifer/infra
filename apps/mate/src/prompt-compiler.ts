@@ -29,6 +29,7 @@ export interface PromptTurn {
   readonly repository?:
     | import('./repo-source.ts').RepoSourceContext
     | undefined;
+  readonly privateMemory?: string | undefined;
   readonly scopedMemory?: string | undefined;
   readonly requester?: string | null | undefined;
   /** Exact registrations available in this conversation, not profile patterns. */

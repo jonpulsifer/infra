@@ -241,7 +241,7 @@ test('legacy resources are sandbox-only and materialized from the checked snapsh
     client,
     {} as TurnCredentials,
     { key: 'workspace', repositories: [], setup: '', skills: ['legacy'] },
-    new Map([['legacy', skill]]),
+    [skill],
     new AbortController().signal,
   );
   expect(writes).toHaveLength(2);

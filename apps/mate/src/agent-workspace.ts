@@ -8,14 +8,12 @@ export async function prepareAgentWorkspace(
   client: ExecutorClient,
   creds: TurnCredentials,
   workspace: AgentWorkspace,
-  skills: ReadonlyMap<string, Skill>,
+  skills: readonly Skill[],
   turn: AbortSignal,
 ): Promise<void> {
-  const selected = workspace.skills.map((name) => {
-    const skill = skills.get(name);
-    if (!skill) throw new Error(`skill ${name} is unavailable`);
-    return skill;
-  });
+  const selected = skills.filter((skill) =>
+    workspace.skills.includes(skill.name),
+  );
   const cwd = client.hello.cwd;
   const signal = AbortSignal.any([turn, AbortSignal.timeout(180_000)]);
   const marker = `${cwd}/.mate-workspace-${workspace.key}`;

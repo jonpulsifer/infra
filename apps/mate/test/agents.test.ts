@@ -469,7 +469,7 @@ test('workspace checkout borrows only contents read and restores the agent polic
         client,
         turn,
         profile.workspace!,
-        new Map(),
+        [],
         new AbortController().signal,
       );
     } finally {

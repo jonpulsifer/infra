@@ -34,7 +34,7 @@ import { PiBrain, type SessionSource } from '../src/brain.ts';
 import type { BrainProfile, ModelSetup } from '../src/brain-inputs.ts';
 import type { ThreadRef } from '../src/channel.ts';
 import type { PersonalInstructions } from '../src/instructions.ts';
-import { loadSystemPrompts } from '../src/profile.ts';
+import { loadPromptSource } from '../src/profile.ts';
 import type { Profile } from '../src/profiles.ts';
 import type { PromptSink, Update } from '../src/sandbox.ts';
 import type { SubagentStreamView } from '../src/session-stream.ts';
@@ -248,20 +248,17 @@ function memorySessions(): SessionSource {
 const OPERATOR = PROFILES.get('operator') as Profile;
 const INVESTIGATOR = PROFILES.get('investigator') as Profile;
 
-const PROMPTS = await loadSystemPrompts(
-  {
-    root: join(import.meta.dir, '../../..'),
-    workspace: '/workspace',
-    checkoutRef: 'main',
-    configured: {
-      github: false,
-      vault: false,
-      kube: { admin: false, reader: false },
-    },
-    log: new RecordingLog(),
+const source = await loadPromptSource({
+  root: join(import.meta.dir, '../../..'),
+  workspace: '/workspace',
+  checkoutRef: 'main',
+  configured: {
+    github: false,
+    vault: false,
+    kube: { admin: false, reader: false },
   },
-  [OPERATOR, INVESTIGATOR],
-);
+  log: new RecordingLog(),
+});
 
 function createTestBrain(options: {
   repoRoot: string;
@@ -280,7 +277,7 @@ function createTestBrain(options: {
       'operator',
       {
         profile: { ...OPERATOR, subagentDefaults: options.subagentDefaults },
-        prompts: PROMPTS.operator!,
+        prompts: source.forProfile(OPERATOR),
         model: setup.model,
         thinking: 'medium',
         turnTimeoutMs: 60_000,
@@ -290,7 +287,7 @@ function createTestBrain(options: {
       'investigator',
       {
         profile: INVESTIGATOR,
-        prompts: PROMPTS.investigator!,
+        prompts: source.forProfile(INVESTIGATOR),
         model: setup.direct.getModel('opencode-go', 'qwen3.8-max')!,
         thinking: 'medium',
         turnTimeoutMs: 60_000,
@@ -298,6 +295,11 @@ function createTestBrain(options: {
     ],
   ]);
   const brain = new PiBrain({
+    promptSource: source,
+    scopedMemory: {
+      read: async ({ scope, id }) => `${scope} memory for ${id}`,
+    },
+    activePerson: (_, id) => id,
     db: { up: () => true },
     store,
     sessions: memorySessions(),
@@ -1249,4 +1251,48 @@ test('launch tools follow parent role edits and record the specialist, not its b
   expect(launches.at(-1)).toHaveLength(2);
   expect(launches.at(-1)?.join()).not.toContain('Audit migrations');
   await brain.releaseHarness(row.ref);
+});
+
+test('resolves native skills without a sandbox and isolates speakers on a reused thread', async () => {
+  const { brain, store, calls, executor } = createTestBrain({
+    repoRoot: makeGitRepo(),
+    handler: (call) => {
+      if (!call.toolResults.length && !call.userTexts.includes('second'))
+        return fauxAssistantMessage(
+          fauxToolCall(
+            'skill_load',
+            { name: 'reviewer' },
+            { id: 'native-read' },
+          ),
+          { stopReason: 'toolUse' },
+        );
+      return fauxAssistantMessage('done');
+    },
+  });
+  const row = await store.open(nextRef(), 'operator');
+  const session = await brain.open(row);
+  try {
+    await brain.prompt(session, 'first', new Recorder(), {
+      ...ASKER,
+      requester: 'First',
+    });
+    expect(calls[0]?.systemPrompt).toContain('user memory for u1');
+    expect(calls[0]?.systemPrompt).toContain('agent memory for operator');
+    expect(calls[0]?.toolNames).toContain('skill_load');
+    expect(toolResultText(calls[1]!, 'skill_load')).toContain(
+      '"name":"reviewer"',
+    );
+    await brain.prompt(session, 'second', new Recorder(), {
+      ...ASKER,
+      asker: 'u2',
+      requester: 'Second',
+    });
+    const last = calls.at(-1)!;
+    expect(last.systemPrompt).toContain('user memory for u2');
+    expect(last.systemPrompt).not.toContain('user memory for u1');
+    expect(last.userTexts.join(' ')).not.toContain('user memory');
+    expect(executor.acquisitions).toBe(0);
+  } finally {
+    await brain.releaseHarness(row.ref);
+  }
 });

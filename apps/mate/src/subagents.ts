@@ -142,6 +142,7 @@ export const SubagentRegistryDoc = defineDoc<SubagentRegistryState>({
 });
 
 export type SubagentMetaState = {
+  readOnly?: boolean;
   subagentId: string;
   role: string;
   agent?: string;
@@ -391,6 +392,7 @@ export function resolveChildTools(
       if (allowedBase.has(tool.name)) selected.push(tool);
       continue;
     }
+    if (agentProfile && agentProfile.id !== parentProfile.id) continue;
     if (RECALL_TOOLS.includes(tool.name)) {
       if (allowRecall && lists(effectiveProfile, tool.name)) {
         selected.push(tool);
@@ -1449,6 +1451,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         const meta = await tx.doc(SubagentMetaDoc, childRec.id);
         meta.subagentId = plan.subagentId;
         meta.role = plan.roleSpec.id;
+        meta.readOnly = plan.roleSpec.readOnly;
         if (plan.agentBrainProfile) {
           meta.agent = plan.agentBrainProfile.profile.id;
           meta.ephemeralProfileId = plan.agentBrainProfile.profile.id;
@@ -1628,6 +1631,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         const meta = await tx.doc(SubagentMetaDoc, childRec.id);
         meta.subagentId = plan.subagentId;
         meta.role = plan.roleSpec.id;
+        meta.readOnly = plan.roleSpec.readOnly;
         if (plan.agentBrainProfile) {
           meta.agent = plan.agentBrainProfile.profile.id;
           meta.ephemeralProfileId = plan.agentBrainProfile.profile.id;

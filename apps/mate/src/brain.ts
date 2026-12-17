@@ -101,6 +101,7 @@ import { redact } from './redact.ts';
 import { rexTool } from './rex-tool.ts';
 import { fallbackError, type RouteEvent } from './route.ts';
 import type { PromptResult, PromptSink } from './sandbox.ts';
+import { readTurnMemory, type ScopedMemoryReader } from './scoped-memory.ts';
 import type { SubagentStreamView } from './session-stream.ts';
 import {
   type ArtifactEventPayload,
@@ -181,6 +182,11 @@ export interface BrainTimeouts {
 }
 
 export interface PiBrainDeps {
+  scopedMemory?: ScopedMemoryReader;
+  activePerson?: (
+    channel: ThreadRef['channel'],
+    author: string,
+  ) => string | undefined;
   promptSource?: Pick<
     Awaited<ReturnType<typeof import('./profile.ts').loadPromptSource>>,
     'eligible' | 'repository'
@@ -228,6 +234,8 @@ interface Turn {
   rex?: TurnContext['rex'];
   personalInstructions: string | null;
   privatePrompt?: string | undefined;
+  userMemory?: string;
+  agentMemory?: string;
   readonly translator: TurnTranslator;
   readonly asker: string;
   readonly requester?: string;
@@ -957,6 +965,22 @@ export class PiBrain implements Brain {
             tb.ref.channel,
             context.asker,
           )) ?? null;
+      if (this.deps.scopedMemory) {
+        const personId =
+          tb.profile.profile.mode === 'interactive' && context.requester
+            ? this.deps.activePerson?.(tb.ref.channel, context.asker)
+            : undefined;
+        try {
+          const memory = await readTurnMemory(this.deps.scopedMemory, {
+            agentId: tb.row.profile,
+            ...(personId ? { personId } : {}),
+          });
+          turn.agentMemory = memory.agent;
+          turn.userMemory = memory.privateUser;
+        } catch {
+          this.deps.log.warn('Scoped turn memory unavailable');
+        }
+      }
       result = await body(turn);
     } catch (error) {
       result = await this.failed(tb, turn, error);
@@ -1858,8 +1882,30 @@ export class PiBrain implements Brain {
                 : profile;
               if (!child)
                 return 'Agent unavailable. Stop and report the blocker.';
-              return promptForTurn(child, ref.channel, {
-                toolNames: input.agent.tools.map((tool) => tool.name),
+              const toolNames = input.agent.tools.map((tool) => tool.name);
+              const childProfile =
+                meta?.agent && this.deps.promptSource
+                  ? {
+                      ...child,
+                      profile: {
+                        ...child.profile,
+                        skills: this.deps.promptSource
+                          .eligible(profile.profile, toolNames)
+                          .map((s) => s.name)
+                          .filter(
+                            (name) =>
+                              !child.profile.skills ||
+                              child.profile.skills.includes(name),
+                          ),
+                      },
+                    }
+                  : child;
+              return promptForTurn(childProfile, ref.channel, {
+                toolNames,
+                repository: await this.deps.promptSource?.repository(
+                  child.profile,
+                  toolNames,
+                ),
                 subagent: {
                   instructions:
                     meta?.instructions ||
@@ -1875,16 +1921,19 @@ export class PiBrain implements Brain {
                 profile.profile,
                 toolNames,
               ),
+              scopedMemory: turn?.agentMemory,
               requester: turn?.requester,
               toolNames,
             };
             if (turn)
-              turn.privatePrompt = turn.personalInstructions
-                ? promptForTurn(profile, ref.channel, {
-                    ...facts,
-                    personalInstructions: turn.personalInstructions,
-                  })
-                : undefined;
+              turn.privatePrompt =
+                turn.personalInstructions || turn.userMemory
+                  ? promptForTurn(profile, ref.channel, {
+                      ...facts,
+                      personalInstructions: turn.personalInstructions,
+                      privateMemory: turn.userMemory,
+                    })
+                  : undefined;
             return promptForTurn(profile, ref.channel, facts);
           },
           { tag: false },
@@ -2229,10 +2278,10 @@ export class PiBrain implements Brain {
       target.conversationId,
       context,
     );
-    if (!meta) return executor.env;
+    if (!meta?.subagentId) throw Error('Child execution metadata unavailable');
     if (meta.isolation === 'ephemeral-sandbox') {
       const tb = this.threads.get(row.key);
-      if (!tb) return executor.env;
+      if (!tb) throw Error('Child thread unavailable');
       const existing = tb.ephemerals.get(meta.subagentId);
       if (existing) return existing.env;
       let pending = tb.pendingEphemerals.get(meta.subagentId);
@@ -2242,17 +2291,31 @@ export class PiBrain implements Brain {
             'Executor does not support ephemeral sandboxes for cross-profile subagents',
           );
         }
-        const targetProfile =
-          this.deps.profiles.get(meta.ephemeralProfileId ?? '')?.profile ??
-          rootProfile;
+        const targetProfile = meta.ephemeralProfileId
+          ? this.deps.profiles.get(meta.ephemeralProfileId)?.profile
+          : rootProfile;
+        if (!targetProfile) throw Error('Child profile unavailable');
+        const scoped =
+          meta.readOnly && targetProfile.workspace
+            ? {
+                ...targetProfile,
+                workspace: {
+                  ...targetProfile.workspace,
+                  setup: '',
+                  skills: [],
+                },
+              }
+            : targetProfile;
         pending = this.deps.executor
           .ephemeralSandbox({
             parentRef: row.ref,
             subagentId: meta.subagentId,
-            profile: targetProfile,
-            ...(tb.turn?.turnContext
-              ? { turnContext: tb.turn.turnContext }
-              : {}),
+            profile: scoped,
+            turnContext: this.defaultTurnContext(
+              targetProfile,
+              row,
+              tb.turn?.asker ?? '',
+            ),
             ...(context.abortSignal ? { signal: context.abortSignal } : {}),
           })
           .then((handle) => {

@@ -309,6 +309,20 @@ export function validateSubagentDelegation(options: {
       ))
   )
     return 'Agent exceeds parent GitHub policy';
+  if (agentProfile?.grants.kthxSites && parentProfile.siteAccess) {
+    const limit = parentProfile.siteAccess;
+    const child = agentProfile.siteAccess;
+    const ranks = { viewer: 0, editor: 1, admin: 2 };
+    if (
+      ranks[child?.maxRole ?? 'admin'] > ranks[limit.maxRole ?? 'admin'] ||
+      (limit.allowedSites &&
+        (!child?.allowedSites ||
+          child.allowedSites.some(
+            (name) => !limit.allowedSites?.includes(name),
+          )))
+    )
+      return 'Agent exceeds parent site policy';
+  }
   if (access === 'readonly') {
     if (!roleSpec.readOnly) {
       return `Read-only profile ${parentProfile.id} cannot launch ${roleSpec.id} subagents`;

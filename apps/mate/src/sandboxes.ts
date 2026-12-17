@@ -690,7 +690,7 @@ export class KubeExecutor implements Executor {
           client,
           creds,
           ephemeralProfile.workspace,
-          this.deps.skills ?? new Map(),
+          this.deps.skills?.(ephemeralProfile) ?? [],
           options.signal ?? new AbortController().signal,
         );
       }

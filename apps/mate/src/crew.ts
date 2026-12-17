@@ -1,4 +1,3 @@
-import {DEFAULT_GUARDRAILS} from './prompt-defaults.ts';
 import { fileURLToPath } from 'node:url';
 import type { Provider } from '@earendil-works/pi-ai';
 import { AgentRegistry } from './agents.ts';
@@ -49,6 +48,7 @@ import {
   previewSections,
 } from './profile.ts';
 import { lists, type Profile, validateProfiles } from './profiles.ts';
+import { DEFAULT_GUARDRAILS } from './prompt-defaults.ts';
 import { PostgresRecallSource } from './recall.ts';
 import {
   PostgresRepoSourceStore,
@@ -68,7 +68,7 @@ import {
   KubeExecutor,
   SPARE_SWEEP_MS,
 } from './sandboxes.ts';
-import { PostgresScopedMemory } from './scoped-memory.ts';
+import { PostgresScopedMemory, readMemoryPreview } from './scoped-memory.ts';
 import { SessionStreams } from './session-stream.ts';
 import {
   MemorySettingsStore,
@@ -555,7 +555,13 @@ export class Crew {
     const sharedExecutorDeps = {
       image: fileImage(sandbox.imageFile, log),
       guildId: config.guildId,
-      skills: promptSource.skills,
+      skills: (profile: Profile) =>
+        promptSource.eligible(profile, [
+          ...profile.tools.base,
+          ...(mcp?.tools() ?? [])
+            .map((t) => t.name)
+            .filter((name) => lists(profile, name)),
+        ]),
       profiles: agents.profiles,
       defaultProfile: () => agents.agentFor('operator'),
       capacity: () => settings.get().sandboxCap,
@@ -715,6 +721,9 @@ export class Crew {
     });
     const brain = new PiBrain({
       promptSource,
+      ...(scopedMemory ? { scopedMemory } : {}),
+      activePerson: (channel, author) =>
+        channels.web?.people.onChannel(channel, author)?.id,
       db: { ...db, up: () => db.up() && turnsReady },
       store: threadStore,
       sessions,
@@ -881,11 +890,20 @@ export class Crew {
               'web',
               person.id,
             );
+            const scoped = scopedMemory
+              ? await readMemoryPreview(scopedMemory, { agentId: profile.id })
+              : undefined;
             return previewSections(
               promptSource,
               profile,
               channel,
-              { requester, toolNames, repository, personalInstructions },
+              {
+                requester,
+                toolNames,
+                repository,
+                personalInstructions,
+                scopedMemory: scoped?.agent,
+              },
               setup,
               brainConfig.chatModel,
               [agents.agentFor('operator')],

@@ -21,6 +21,7 @@ import type {
   Me,
   Message,
   PersonSummary,
+  PromptSection,
   RexHost,
   SandboxState,
   ScheduledAutomation,
@@ -217,7 +218,7 @@ export const api = {
     channel: string,
     mockRequester?: string | null,
   ) =>
-    call<{ title: string; source: string; text: string }[]>(
+    call<PromptSection[]>(
       `/api/mate/admin/agents/${encodeURIComponent(id)}/preview`,
       { method: 'POST', body: { definition, channel, mockRequester } },
     ),

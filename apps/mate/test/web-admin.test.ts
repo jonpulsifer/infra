@@ -636,6 +636,7 @@ describe('web admin API', () => {
     expect(initial.headers.get('cache-control')).toBe('no-store');
     expect(await initial.json()).toEqual({
       revision: 0,
+      defaultText: expect.any(String),
       text: null,
       history: [],
     });
@@ -669,7 +670,11 @@ describe('web admin API', () => {
     });
     expect(settings.get().agentGuardrails).toBe('Verify results.');
     const restarted = new PostgresSettingsStore(database().sql, clock);
-    expect(await restarted.readGuardrails()).toEqual(state);
+    expect(await restarted.readGuardrails()).toEqual({
+      revision: state.revision,
+      text: state.text,
+      history: state.history,
+    });
     expect((await settingsStore.readAll()).agentGuardrails).toBe(
       'Verify results.',
     );
@@ -725,7 +730,7 @@ describe('web admin API', () => {
       ...settings.get().agentRoster!.entries.notes!.definition,
       sprite,
       communication: {
-        verbosity: 'brief',
+        verbosity: 'concise',
         instructions: 'Lead with the result.',
       },
       webNarration: false,
@@ -741,7 +746,7 @@ describe('web admin API', () => {
     expect(settings.get().agentRoster?.entries.notes?.definition).toMatchObject(
       {
         communication: {
-          verbosity: 'brief',
+          verbosity: 'concise',
           instructions: 'Lead with the result.',
         },
         webNarration: false,
@@ -1007,7 +1012,13 @@ describe('web admin API', () => {
       },
       retired: ['old'],
     });
-    const original = JSON.stringify(v2);
+    const persisted = (roster: unknown) =>
+      JSON.stringify(roster, (key, value) =>
+        key === 'capabilities'
+          ? { ...value, ownerSections: ['Protect'] }
+          : value,
+      );
+    const original = persisted(v2);
     const { sql } = database();
     await sql`INSERT INTO mate_settings (key, value, updated_at)
       VALUES ('agentRosterV2', ${original}, 42), ('agentRoster', 'ignored legacy row', 41)`;
@@ -1056,6 +1067,7 @@ describe('web admin API', () => {
       },
     };
     await store.write('agentRoster', edited);
+    await sql`UPDATE mate_settings SET value = ${persisted(edited)} WHERE key='agentRosterV3'`;
     const before = await sql`SELECT * FROM mate_settings ORDER BY key`;
     const restarted = new PostgresSettingsStore(sql);
     expect(await restarted.initializeAgentRoster(bootstrap)).toEqual(edited);

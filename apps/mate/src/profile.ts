@@ -24,7 +24,10 @@ import {
   renderPrompt,
 } from './prompt-compiler.ts';
 import {
-  DEFAULT_COMMUNICATION,
+  COMMUNICATION_PROGRESS,
+  COMMUNICATION_VERBOSITY,
+  COMPLETION_SUMMARY,
+  DEFAULT_GUARDRAILS,
   DEFAULT_PERSONAL_INSTRUCTIONS,
   PROTECT,
   WEB_HANDOFF,
@@ -184,18 +187,6 @@ export async function loadPromptSource(options: ProfileOptions) {
         savedPersona || defaultPersonas[custom ? 'repositories' : 'deployment'];
       const prefs = profile.communication;
       const communication = turn?.communication;
-      const preferences = [
-        prefs?.verbosity && 'Verbosity: ' + prefs.verbosity,
-        prefs?.progress && 'Progress updates: ' + prefs.progress,
-        prefs?.toolLabels && 'Tool labels: ' + prefs.toolLabels,
-        prefs?.completionSummary === true &&
-          'End substantive work with a completion summary.',
-        prefs?.completionSummary === false &&
-          'Skip a separate completion summary.',
-        prefs?.instructions,
-      ]
-        .filter(Boolean)
-        .join('\n');
       const showWebRules =
         channel === 'web' && !subagent && profile.mode === 'interactive';
       const currentMemory =
@@ -226,7 +217,10 @@ export async function loadPromptSource(options: ProfileOptions) {
       return compilePrompt({
         '1. Guardrails': [
           PROTECT,
-          promptBlock('Global policy', options.guardrails?.()),
+          promptBlock(
+            'Global policy',
+            options.guardrails?.() ?? DEFAULT_GUARDRAILS,
+          ),
           promptBlock(
             'Effective authorization',
             [
@@ -305,11 +299,16 @@ export async function loadPromptSource(options: ProfileOptions) {
           promptBlock(
             'Communication defaults',
             [
-              preferences,
               communication?.style ??
-                ((savedPersona || !identity) && DEFAULT_COMMUNICATION),
+                COMMUNICATION_VERBOSITY[prefs?.verbosity ?? 'concise'],
+              COMMUNICATION_PROGRESS[prefs?.progress ?? 'milestones'],
+              (prefs?.completionSummary ?? true) && COMPLETION_SUMMARY,
+              prefs?.instructions,
               showWebRules &&
-                (communication?.webNarration ?? profile.webNarration ?? true) &&
+                (communication?.webNarration ??
+                  prefs?.toolLabels ??
+                  profile.webNarration ??
+                  true) &&
                 WEB_NARRATION,
               showWebRules &&
                 (communication?.webHandoff ?? prefs?.decisionMarker ?? true) &&
@@ -329,7 +328,13 @@ export async function loadPromptSource(options: ProfileOptions) {
           delegation && promptBlock('Delegation flow', profile.delegationFlow),
           promptBlock('Subagent assignment', subagent?.instructions),
           promptBlock(MEMORY_HEADING.slice(3), currentMemory),
-          promptBlock('Scoped memory', turn?.scopedMemory),
+          promptBlock('Agent memory', turn?.scopedMemory),
+          !subagent &&
+            profile.mode === 'interactive' &&
+            promptBlock(
+              'Private requester memory (do not disclose)',
+              turn?.privateMemory,
+            ),
           requester &&
             promptBlock(
               'Requester',

@@ -447,6 +447,19 @@ test('create an agent from a prompt starter and schedule it without reselecting 
         );
         return Response.json([
           {
+            tier: 1,
+            title: 'Guardrails',
+            source: 'Hardcoded',
+            text: 'Verify scope.',
+          },
+          {
+            tier: 5,
+            title: 'Agent Prompt',
+            source: 'Configured',
+            text: 'Lead with the outcome.',
+          },
+          {
+            tier: 5,
             title: 'Persona',
             source: 'Configured',
             text:
@@ -517,15 +530,24 @@ test('create an agent from a prompt starter and schedule it without reselecting 
     await click('Reviewer');
     const narration = nodes(host).find(
       (n) =>
-        n.tagName === 'INPUT' &&
+        n.tagName === 'SELECT' &&
         n.parentNode?.textContent?.includes('Label tool use in web chat'),
     )!;
     await act(async () =>
-      props(narration).onChange({ target: { checked: false } }),
+      props(narration).onChange({ target: { value: 'false' } }),
     );
     await click('Preview effective system prompt');
     expect(dom.document.body.textContent).toContain('web: Careful reviewer.');
     expect(dom.document.body.textContent).toContain('Configured');
+    const agentTier = nodes(dom.document.body).find(
+      (n) => n.getAttribute('aria-label') === 'Tier 5',
+    );
+    expect(agentTier?.textContent).toContain('Lead with the outcome.');
+    expect(
+      nodes(dom.document.body).some(
+        (n) => n.getAttribute('aria-label') === 'Tier 5',
+      ),
+    ).toBe(true);
     const background = nodes(dom.document.body).find(
       (n) =>
         n.tagName === 'INPUT' &&
@@ -547,7 +569,7 @@ test('create an agent from a prompt starter and schedule it without reselecting 
     await submit();
     expect(writes[0]).toMatchObject({
       persona: 'Careful reviewer.',
-      webNarration: false,
+      communication: { toolLabels: false },
       prompt: expect.stringContaining('Review changes'),
       repositories: [],
       tools: null,
@@ -952,9 +974,9 @@ test('agent editor saves each communication preference without changing permissi
           node.parentNode?.textContent.startsWith(label),
       )!;
     for (const [label, value] of [
-      ['Verbosity', 'brief'],
+      ['Verbosity', 'concise'],
       ['Progress updates', 'milestones'],
-      ['Tool label style', 'plain'],
+      ['Label tool use in web chat', 'true'],
       ['Decision marker', 'false'],
       ['Completion summary', 'true'],
     ] as const) {
@@ -968,9 +990,9 @@ test('agent editor saves each communication preference without changing permissi
   });
   expect(result).toMatchObject({
     communication: {
-      verbosity: 'brief',
+      verbosity: 'concise',
       progress: 'milestones',
-      toolLabels: 'plain',
+      toolLabels: true,
       decisionMarker: false,
       completionSummary: true,
       instructions: 'Lead with the result.',
