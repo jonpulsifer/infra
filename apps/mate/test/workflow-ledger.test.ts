@@ -1,4 +1,5 @@
 import { beforeAll, expect, test } from 'bun:test';
+import type { Usage } from '@earendil-works/pi-ai';
 import { z } from 'zod';
 import {
   defineWorkflow,
@@ -49,6 +50,28 @@ const definition = defineWorkflow({
 const contracts = new WorkflowContracts().register('number@1', z.number());
 const retry = { owner, name: definition.name, version: 1, input: 1 };
 
+function usage(
+  totalTokens: number,
+  total: number,
+  totalFromProvider = false,
+): Usage {
+  return {
+    input: totalTokens,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens,
+    cost: {
+      input: total,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      total,
+      totalFromProvider,
+    },
+  };
+}
+
 async function makeDue(runId: string) {
   await db()
     .sql`UPDATE mate_workflow_runs SET due_at = clock_timestamp() - interval '1 second' WHERE id = ${runId}`;
@@ -60,10 +83,16 @@ test('immutable versions, idempotent starts, owner isolation, strict results, an
     input,
     idempotencyKey,
     outputSchema,
+    recordUsage,
   }) => {
     expect(input).toBe(1);
     expect(outputSchema).toMatchObject({ type: 'number' });
-    if (attempt === 1) return { route: 'ok', output: 'incorrect' };
+    if (attempt === 1) {
+      recordUsage?.(usage(12, 0));
+      return { route: 'ok', output: 'incorrect' };
+    }
+    recordUsage?.(usage(3, 0.125));
+    recordUsage?.(usage(4, 0.25, true));
     return {
       route: 'ok',
       output: 2,
@@ -100,6 +129,8 @@ test('immutable versions, idempotent starts, owner isolation, strict results, an
   expect(await engine.tick('another-owner', run.id)).toBeNull();
   expect(await engine.history('another-owner', run.id)).toEqual([]);
   expect(await engine.handoffs('another-owner', run.id)).toEqual([]);
+  expect(await engine.attempts('another-owner', run.id)).toEqual([]);
+  expect(await engine.trace('another-owner', run.id)).toEqual([]);
   const withoutAgent = new PostgresWorkflowEngine(db().sql, contracts, {
     tasks: new Map(),
   });
@@ -127,9 +158,41 @@ test('immutable versions, idempotent starts, owner isolation, strict results, an
     status: 'completed',
     handoff: 2,
   });
-  expect((await resumed.attempts(owner, run.id)).map((a) => a.outcome)).toEqual(
-    ['invalid_result', 'completed'],
-  );
+  const attempts = await resumed.attempts(owner, run.id);
+  expect(attempts).toEqual([
+    expect.objectContaining({
+      number: 1,
+      outcome: 'invalid_result',
+      retryDelayMs: 60_000,
+      totalTokens: 12,
+      costUsd: null,
+      costEstimated: null,
+    }),
+    expect.objectContaining({
+      number: 2,
+      outcome: 'completed',
+      retryDelayMs: null,
+      totalTokens: 7,
+      costUsd: 0.375,
+      costEstimated: true,
+    }),
+  ]);
+  for (const attempt of attempts)
+    expect(attempt.latencyMs).toBeGreaterThanOrEqual(0);
+  const trace = await resumed.trace(owner, run.id);
+  expect(trace.map(({ event, attempt }) => [event, attempt])).toEqual([
+    ['started', null],
+    ['claimed', 1],
+    ['retry_scheduled', 1],
+    ['claimed', 2],
+    ['advanced', 2],
+  ]);
+  expect(
+    trace.every(
+      (event) =>
+        Object.keys(event).sort().join() === 'at,attempt,event,node,sequence',
+    ),
+  ).toBe(true);
   expect(await resumed.handoffs(owner, run.id)).toEqual([
     {
       node: 'execute',
@@ -172,10 +235,11 @@ test('fences stale results and records terminal attempt exhaustion', async () =>
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const adapter: WorkflowAdapter = async ({ attempt }) => {
+  const adapter: WorkflowAdapter = async ({ attempt, recordUsage }) => {
     if (attempt === 2) throw new Error('do not persist raw exception');
     entered();
     await gate;
+    recordUsage?.(usage(200, 3));
     return {
       route: 'ok',
       output: 2,
@@ -191,6 +255,14 @@ test('fences stale results and records terminal attempt exhaustion', async () =>
   const first = engine.tick(owner, run.id);
   try {
     await ready;
+    expect(await engine.attempts(owner, run.id)).toEqual([
+      expect.objectContaining({
+        latencyMs: null,
+        outcome: null,
+        totalTokens: null,
+        costUsd: null,
+      }),
+    ]);
     await makeDue(run.id);
     await engine.tick(owner, run.id);
     await makeDue(run.id);
@@ -202,9 +274,17 @@ test('fences stale results and records terminal attempt exhaustion', async () =>
     await first;
   }
   expect(await engine.evidence(owner, run.id)).toEqual([]);
-  expect((await engine.attempts(owner, run.id)).map((a) => a.outcome)).toEqual([
-    'lease_expired',
-    'adapter_failed',
+  expect(await engine.attempts(owner, run.id)).toEqual([
+    expect.objectContaining({
+      outcome: 'lease_expired',
+      totalTokens: null,
+      costUsd: null,
+    }),
+    expect.objectContaining({
+      outcome: 'adapter_failed',
+      totalTokens: null,
+      costUsd: null,
+    }),
   ]);
 });
 

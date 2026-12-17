@@ -372,10 +372,11 @@ export class PostgresAutomationConsole implements AutomationConsole {
     await this.#initialize();
     const run = await this.#engine.get(owner, id);
     if (!run) return null;
-    const [history, attempts, evidence] = await Promise.all([
+    const [history, attempts, evidence, trace] = await Promise.all([
       this.#engine.history(owner, id),
       this.#engine.attempts(owner, id),
       this.#engine.evidence(owner, id),
+      this.#engine.trace(owner, id),
     ]);
     const [generic] =
       run.status === 'human'
@@ -390,6 +391,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
       run,
       history,
       attempts,
+      trace,
       evidence,
       humanSignal:
         human?.kind === 'human'

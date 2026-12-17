@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { Usage } from '@earendil-works/pi-ai';
 import { z } from 'zod';
 
 export type WorkflowJson = z.infer<ReturnType<typeof z.json>>;
@@ -195,6 +196,7 @@ export interface WorkflowInvocation {
   outputSchema: WorkflowJson;
   routes: readonly string[];
   signal: AbortSignal;
+  recordUsage?: (usage: Usage) => void;
 }
 export type WorkflowAdapter = (
   invocation: WorkflowInvocation,

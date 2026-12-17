@@ -10,6 +10,16 @@ import {
   workflowRequest,
 } from './lib/workflow-console.ts';
 import { WorkflowObservation } from './workflow-observation.tsx';
+import {
+  type WorkflowAttempt,
+  WorkflowTrace,
+  type WorkflowTraceEvent,
+} from './workflow-trace.tsx';
+
+type TraceDetail = WorkflowDetail & {
+  trace?: WorkflowTraceEvent[];
+  attempts: WorkflowAttempt[];
+};
 
 export function WorkflowConsole({ admin }: { admin: boolean }) {
   const { me, web } = useSessionSnapshot();
@@ -37,7 +47,7 @@ function Console() {
   const [yaml, setYaml] = useState('');
   const [result, setResult] = useState<WorkflowVersion>();
   const [selected, setSelected] = useState('');
-  const [detail, setDetail] = useState<WorkflowDetail | null>(null);
+  const [detail, setDetail] = useState<TraceDetail | null>(null);
   const [launch, setLaunch] = useState<{
     name: string;
     version: number;
@@ -473,9 +483,10 @@ function Console() {
               </div>
             )}
             {detail !== null && (
-              <pre className="overflow-auto whitespace-pre-wrap break-all rounded border p-3">
-                {JSON.stringify(detail, null, 2)}
-              </pre>
+              <WorkflowTrace
+                trace={detail.trace ?? []}
+                attempts={detail.attempts}
+              />
             )}
           </section>
         </>
