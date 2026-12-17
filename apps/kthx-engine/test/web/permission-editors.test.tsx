@@ -941,3 +941,41 @@ test('the picker stages a class, body and color without changing agent permissio
     enginePolicy: { role: 'viewer', allowedCommands: ['listApps'] },
   });
 });
+
+test('agent editor saves each communication preference without changing permissions', async () => {
+  const result = await edit(<AgentsTab />, (root) => {
+    const field = (label: string, tag: string) =>
+      nodes(root).find(
+        (node) =>
+          node.tagName === tag &&
+          node.parentNode?.textContent.startsWith(label),
+      )!;
+    for (const [label, value] of [
+      ['Verbosity', 'brief'],
+      ['Progress updates', 'milestones'],
+      ['Tool label style', 'plain'],
+      ['Decision marker', 'false'],
+      ['Completion summary', 'true'],
+    ] as const) {
+      act(() => props(field(label, 'SELECT')).onChange({ target: { value } }));
+    }
+    act(() =>
+      props(field('Additional communication preferences', 'TEXTAREA')).onChange(
+        { target: { value: 'Lead with the result.' } },
+      ),
+    );
+  });
+  expect(result).toMatchObject({
+    communication: {
+      verbosity: 'brief',
+      progress: 'milestones',
+      toolLabels: 'plain',
+      decisionMarker: false,
+      completionSummary: true,
+      instructions: 'Lead with the result.',
+    },
+    tools: null,
+    enginePolicy: { role: 'viewer', allowedCommands: ['listApps'] },
+    siteAccess: { maxRole: 'viewer' },
+  });
+});
