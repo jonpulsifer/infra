@@ -5,6 +5,7 @@ import {
   type WorkflowContracts,
   type WorkflowDefinition,
   type WorkflowExecutorNode,
+  type WorkflowInvocation,
   type WorkflowJson,
   type WorkflowNode,
   type WorkflowResult,
@@ -37,6 +38,11 @@ export async function migrateWorkflowLedger(sql: SQL): Promise<void> {
       finished_at timestamptz, outcome text,
       PRIMARY KEY (run_id, node, number)
     )`;
+    await tx`ALTER TABLE mate_workflow_attempts
+      ADD COLUMN IF NOT EXISTS total_tokens double precision,
+      ADD COLUMN IF NOT EXISTS cost_usd double precision,
+      ADD COLUMN IF NOT EXISTS cost_estimated boolean,
+      ADD COLUMN IF NOT EXISTS retry_delay_ms double precision`;
     await tx`CREATE TABLE IF NOT EXISTS mate_workflow_evidence (
       run_id uuid NOT NULL REFERENCES mate_workflow_runs(id), node text NOT NULL,
       key text NOT NULL, data jsonb NOT NULL, digest text NOT NULL,
@@ -86,6 +92,40 @@ interface LockedRun extends WorkflowRun {
 }
 type Tx = SQL;
 type Claim = { run: LockedRun; node: WorkflowExecutorNode; attempt: number };
+type AttemptUsage = {
+  totalTokens: number | null;
+  costUsd: number | null;
+  costEstimated: boolean | null;
+};
+
+function recordAttemptUsage(
+  prior: AttemptUsage | undefined,
+  usage: Parameters<NonNullable<WorkflowInvocation['recordUsage']>>[0],
+): AttemptUsage {
+  const tokens =
+    (prior ? (prior.totalTokens ?? Number.NaN) : 0) +
+    (usage.totalTokens ?? Number.NaN);
+  const reportedCost = usage.cost?.total;
+  const cost =
+    (prior ? (prior.costUsd ?? Number.NaN) : 0) + (reportedCost ?? Number.NaN);
+  const billed = usage.cost?.totalFromProvider === true;
+  const knownCost =
+    Number.isFinite(cost) &&
+    Number.isFinite(reportedCost) &&
+    reportedCost >= 0 &&
+    (reportedCost !== 0 || billed);
+  return {
+    totalTokens:
+      Number.isSafeInteger(tokens) &&
+      Number.isSafeInteger(usage.totalTokens) &&
+      usage.totalTokens >= 0
+        ? tokens
+        : null,
+    costUsd: knownCost ? cost : null,
+    costEstimated: knownCost ? Boolean(prior?.costEstimated || !billed) : null,
+  };
+}
+
 const identity = z
   .string()
   .min(1)
@@ -117,6 +157,7 @@ export class PostgresWorkflowEngine {
     private readonly sql: SQL,
     private readonly contracts: WorkflowContracts,
     private readonly adapters: WorkflowAdapters,
+    private readonly authorized: (owner: string) => boolean = () => true,
   ) {}
 
   async publish(raw: unknown) {
@@ -147,24 +188,33 @@ export class PostgresWorkflowEngine {
     return stored ?? null;
   }
 
-  async start(args: {
-    owner: string;
-    requestKey: string;
-    name: string;
-    version: number;
-    input: unknown;
-  }): Promise<WorkflowRun> {
+  async start(
+    args: {
+      owner: string;
+      requestKey: string;
+      observation?: WorkflowJson;
+      name: string;
+      version: number;
+      input: unknown;
+    },
+    transaction?: Tx,
+  ): Promise<WorkflowRun> {
     const { owner, requestKey, name, version, input } = args;
     identity.parse(owner);
     identity.parse(requestKey);
-    return this.sql.begin(async (tx) => {
+    const insert = async (tx: Tx) => {
       const [stored] =
         await tx`SELECT definition, digest FROM mate_workflow_versions WHERE name = ${name} AND version = ${version}`;
       if (!stored) throw new Error('Workflow version not published');
       const def = this.#check(stored.definition, stored.digest);
       const node = nodeById(def, def.entry);
       const handoff = this.contracts.parse(node.input, input);
-      const digest = workflowDigest({ name, version, handoff });
+      const observation = args.observation;
+      const digest = workflowDigest(
+        observation === undefined
+          ? { name, version, handoff }
+          : { name, version, handoff, observation },
+      );
       const [status, delay] = arrival(node);
       const id = crypto.randomUUID();
       const [inserted] = await tx<WorkflowRun[]>`INSERT INTO mate_workflow_runs
@@ -174,6 +224,10 @@ export class PostgresWorkflowEngine {
         ON CONFLICT (owner, request_key) DO NOTHING RETURNING id, owner, name, version, node, handoff, attempt, status, due_at`;
       if (inserted) {
         await handoffRecord(tx, inserted, 'input', node.input, handoff);
+        if (observation !== undefined) {
+          await tx`INSERT INTO mate_workflow_evidence (run_id,node,key,data,digest)
+            VALUES (${id},${node.id},'source-observation',${JSON.stringify(observation)}::text::jsonb,${workflowDigest(observation)})`;
+        }
         await audit(tx, inserted, 'started', {
           requestDigest: digest,
           versionDigest: stored.digest,
@@ -190,7 +244,8 @@ export class PostgresWorkflowEngine {
         throw new Error('Workflow request key reused with different input');
       const { request_digest: _, ...run } = existing;
       return run;
-    });
+    };
+    return transaction ? insert(transaction) : this.sql.begin(insert);
   }
 
   async get(owner: string, runId: string): Promise<WorkflowRun | null> {
@@ -262,11 +317,40 @@ export class PostgresWorkflowEngine {
         started_at: Date;
         finished_at: Date | null;
         outcome: string | null;
+        latencyMs: number | null;
+        retryDelayMs: number | null;
+        totalTokens: number | null;
+        costUsd: number | null;
+        costEstimated: boolean | null;
       }[]
     >`
-      SELECT a.node, a.number, a.started_at, a.finished_at, a.outcome FROM mate_workflow_attempts a
+      SELECT a.node, a.number, a.started_at, a.finished_at, a.outcome,
+        CASE WHEN a.finished_at IS NOT NULL THEN
+          greatest(0, extract(epoch FROM (a.finished_at - a.started_at)) * 1000)::double precision
+        END AS "latencyMs",
+        a.retry_delay_ms AS "retryDelayMs", a.total_tokens AS "totalTokens",
+        a.cost_usd AS "costUsd", a.cost_estimated AS "costEstimated"
+      FROM mate_workflow_attempts a
       JOIN mate_workflow_runs r ON r.id = a.run_id WHERE r.owner = ${owner} AND r.id = ${runId}
       ORDER BY a.started_at, a.node, a.number`;
+  }
+
+  async trace(owner: string, runId: string) {
+    return this.sql<
+      {
+        sequence: string;
+        node: string;
+        event: string;
+        at: Date;
+        attempt: number | null;
+      }[]
+    >`
+      SELECT a.sequence::text, a.node, a.event, a.at,
+        nullif((a.details->>'attempt')::integer, 0) AS attempt
+      FROM mate_workflow_audit a JOIN mate_workflow_runs r ON r.id = a.run_id
+      WHERE r.owner = ${owner} AND r.id = ${runId}
+        AND a.event IN ('started', 'claimed', 'retry_scheduled', 'failed', 'access_revoked', 'human_signal', 'advanced')
+      ORDER BY a.sequence`;
   }
 
   async signal(args: {
@@ -283,6 +367,7 @@ export class PostgresWorkflowEngine {
     await this.sql.begin(async (tx) => {
       const run = await this.#lock(tx, owner, runId);
       if (!run) throw new Error('Workflow run not found');
+      if (!this.authorized(owner)) throw new Error('Workflow access revoked');
       const node = nodeById(this.#check(run.definition, run.digest), nodeId);
       if (node.kind !== 'human') throw new Error('Not a human node');
       const response = this.contracts.parse(
@@ -310,10 +395,32 @@ export class PostgresWorkflowEngine {
     });
   }
 
+  async #block(tx: Tx, run: LockedRun, usage?: AttemptUsage) {
+    if (run.status === 'running')
+      await this.#finishAttempt(tx, run, 'access_revoked', usage);
+    await tx`UPDATE mate_workflow_runs SET status='failed', due_at=NULL WHERE id=${run.id}`;
+    await audit(tx, run, 'access_revoked', {});
+  }
+
+  async blockRevoked(owner: string, id: string) {
+    if (this.authorized(owner)) return false;
+    return this.sql.begin(async (tx) => {
+      const run = await this.#lock(tx, owner, id);
+      if (!run || this.authorized(owner)) return false;
+      if (run.status !== 'completed' && run.status !== 'failed')
+        await this.#block(tx, run);
+      return true;
+    });
+  }
+
   async tick(owner: string, runId: string): Promise<WorkflowRun | null> {
     const claim = await this.sql.begin(async (tx): Promise<Claim | null> => {
       const run = await this.#lock(tx, owner, runId);
       if (!run?.due) return null;
+      if (!this.authorized(owner)) {
+        await this.#block(tx, run);
+        return null;
+      }
       const node = nodeById(this.#check(run.definition, run.digest), run.node);
       if (node.kind === 'timer' && run.status === 'timer') {
         await this.#advance(tx, run, node, {
@@ -368,9 +475,13 @@ export class PostgresWorkflowEngine {
   async #execute({ run, node, attempt }: Claim) {
     let result: WorkflowResult | undefined;
     let failure = 'adapter_failed';
+    let usage: AttemptUsage | undefined;
+    let collecting = true;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
+      if (!this.authorized(run.owner))
+        throw new Error('Workflow access revoked');
       const deadline = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           failure = 'lease_expired';
@@ -392,6 +503,10 @@ export class PostgresWorkflowEngine {
           outputSchema: this.contracts.schema(node.output),
           routes: node.edges.map((edge) => edge.route),
           signal: controller.signal,
+          recordUsage: (reported) => {
+            if (collecting && !controller.signal.aborted)
+              usage = recordAttemptUsage(usage, reported);
+          },
         }),
       ]);
       failure = 'invalid_result';
@@ -409,6 +524,7 @@ export class PostgresWorkflowEngine {
       };
     } catch {
     } finally {
+      collecting = false;
       clearTimeout(timer);
     }
     await this.sql.begin(async (tx) => {
@@ -419,19 +535,33 @@ export class PostgresWorkflowEngine {
         current.attempt !== attempt
       )
         return;
+      if (!this.authorized(run.owner)) return this.#block(tx, current, usage);
       if (current.due || !result) {
         await this.#failure(
           tx,
           current,
           node,
           current.due ? 'lease_expired' : failure,
+          usage,
         );
         return;
       }
-      await tx`UPDATE mate_workflow_attempts SET outcome = 'completed', finished_at = clock_timestamp()
-        WHERE run_id = ${run.id} AND node = ${node.id} AND number = ${attempt}`;
+      await this.#finishAttempt(tx, current, 'completed', usage);
       await this.#advance(tx, current, node, result);
     });
+  }
+
+  async #finishAttempt(
+    tx: Tx,
+    run: LockedRun,
+    outcome: string,
+    usage?: AttemptUsage,
+    retryDelayMs: number | null = null,
+  ) {
+    await tx`UPDATE mate_workflow_attempts SET outcome = ${outcome}, finished_at = clock_timestamp(),
+      total_tokens = ${usage?.totalTokens ?? null}, cost_usd = ${usage?.costUsd ?? null},
+      cost_estimated = ${usage?.costEstimated ?? null}, retry_delay_ms = ${retryDelayMs}
+      WHERE run_id = ${run.id} AND node = ${run.node} AND number = ${run.attempt}`;
   }
 
   async #failure(
@@ -439,10 +569,16 @@ export class PostgresWorkflowEngine {
     run: LockedRun,
     node: WorkflowExecutorNode,
     reason: string,
+    usage?: AttemptUsage,
   ) {
     const retry = run.attempt < node.attempts;
-    await tx`UPDATE mate_workflow_attempts SET outcome = ${reason}, finished_at = clock_timestamp()
-      WHERE run_id = ${run.id} AND node = ${run.node} AND number = ${run.attempt}`;
+    await this.#finishAttempt(
+      tx,
+      run,
+      reason,
+      usage,
+      retry ? node.retryMs : null,
+    );
     await tx`UPDATE mate_workflow_runs SET status = ${retry ? 'ready' : 'failed'},
       due_at = clock_timestamp() + ${retry ? node.retryMs : null}::bigint * interval '1 millisecond' WHERE id = ${run.id}`;
     await audit(tx, run, retry ? 'retry_scheduled' : 'failed', {

@@ -249,26 +249,13 @@ async function necessity(
     : null;
 }
 
-export async function observeDependencyCandidate(
+export async function resolvePinnedDependency(
   repo: ReadOnlyRepository,
-  repository: string,
+  sha: string,
   pkg: string,
-  to: string,
-  fetcher: typeof fetch = fetch,
 ) {
-  if (
-    !dependencyPackage.safeParse(pkg).success ||
-    !exactRelease.safeParse(to).success
-  )
-    return null;
-  const meta = z
-    .object({ default_branch: z.string().min(1).max(255) })
-    .parse(await repo.read(''));
-  const { sha } = z
-    .object({ sha: revision })
-    .parse(
-      await repo.read(`/commits/${encodeURIComponent(meta.default_branch)}`),
-    );
+  revision.parse(sha);
+  dependencyPackage.parse(pkg);
   const manifestBytes = await readFile(repo, 'package.json', sha);
   const root = readManifest(manifestBytes);
   const bunLock = await optionalFile(repo, 'bun.lock', sha);
@@ -303,13 +290,42 @@ export async function observeDependencyCandidate(
       locked = { version: version.data };
     }
   }
+  return {
+    locked,
+    manifest,
+    lockfile: lockBytes ? evidenceHash(lockBytes) : null,
+  };
+}
+
+export async function observeDependencyCandidate(
+  repo: ReadOnlyRepository,
+  repository: string,
+  pkg: string,
+  to: string,
+  fetcher: typeof fetch = fetch,
+) {
+  if (
+    !dependencyPackage.safeParse(pkg).success ||
+    !exactRelease.safeParse(to).success
+  )
+    return null;
+  const meta = z
+    .object({ default_branch: z.string().min(1).max(255) })
+    .parse(await repo.read(''));
+  const { sha } = z
+    .object({ sha: revision })
+    .parse(
+      await repo.read(`/commits/${encodeURIComponent(meta.default_branch)}`),
+    );
+  const resolution = await resolvePinnedDependency(repo, sha, pkg);
+  if (!resolution) return null;
+  const { locked, manifest, lockfile } = resolution;
   const from = locked.version;
   const prior = from.split('.');
   const next = to.split('.');
   const changed = prior.findIndex((part, index) => part !== next[index]);
   if (changed < 0 || BigInt(next[changed]!) <= BigInt(prior[changed]!))
     return null;
-  const lockfile = lockBytes ? evidenceHash(lockBytes) : null;
   const [facts, need] = lockfile
     ? await Promise.all([
         publicDependencyEvidence(fetcher, pkg, locked, to),
@@ -320,6 +336,26 @@ export async function observeDependencyCandidate(
     : ([{} as PublicEvidence, null] as const);
   return {
     commit: sha,
+    observation: {
+      package: pkg,
+      from,
+      to,
+      sourceCommit: sha,
+      license: facts.licenseDecision ?? 'unknown',
+      registry: facts.registryDecision ?? 'unknown',
+      hooks: facts.hooks ?? 'unknown',
+      advisoryCount: facts.advisoryCount ?? null,
+      advisoryIds: facts.advisoryIds ?? [],
+      necessity: need?.alternative ?? 'unknown',
+      missing: Object.entries({
+        lockfile,
+        provenance: facts.provenance,
+        advisoryScan: facts.advisoryScan,
+        necessity: need?.digest,
+      })
+        .filter(([, value]) => !value)
+        .map(([key]) => key),
+    },
     candidate: {
       repository,
       package: pkg,

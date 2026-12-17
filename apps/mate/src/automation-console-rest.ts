@@ -3,6 +3,17 @@ import {
   dependencyPackage,
   exactRelease,
 } from './automation-console-source.ts';
+import {
+  type DependencyDecision,
+  dependencyDecision,
+} from './workflow-review-contract.ts';
+
+import {
+  type ScheduleSpec,
+  type ScheduleUpdate,
+  scheduleSpec,
+  scheduleUpdate,
+} from './workflow-schedules.ts';
 
 export const WORKFLOW_CONSOLE_PATH = '/api/admin/workflows';
 export const isWorkflowConsolePath = (path: string) =>
@@ -10,6 +21,16 @@ export const isWorkflowConsolePath = (path: string) =>
   path.startsWith(`${WORKFLOW_CONSOLE_PATH}/`);
 
 export interface AutomationConsole {
+  schedules?: {
+    list(owner: string): Promise<unknown>;
+    create(owner: string, spec: ScheduleSpec): Promise<unknown>;
+    update(
+      owner: string,
+      id: string,
+      change: ScheduleUpdate,
+    ): Promise<unknown | null>;
+    delete(owner: string, id: string): Promise<boolean>;
+  };
   catalogue(owner: string): Promise<unknown>;
   validate(yaml: string): unknown;
   publish(yaml: string): Promise<unknown>;
@@ -30,6 +51,11 @@ export interface AutomationConsole {
     key: string,
   ): Promise<unknown>;
   acknowledge(owner: string, id: string, key: string): Promise<unknown>;
+  recordDependencyDecision?(
+    owner: string,
+    id: string,
+    decision: DependencyDecision,
+  ): Promise<unknown>;
   dependencyReport(
     owner: string,
     repository: string,
@@ -112,6 +138,35 @@ export async function workflowConsoleRoute(
   const method = request.method;
   const route = path.slice(WORKFLOW_CONSOLE_PATH.length);
   try {
+    if (service.schedules && route === '/schedules') {
+      if (method === 'GET') return json(await service.schedules.list(owner));
+      if (method === 'POST')
+        return json(
+          await service.schedules.create(
+            owner,
+            await body(request, scheduleSpec),
+          ),
+          201,
+        );
+    }
+    const schedule = /^\/schedules\/([^/]+)$/.exec(route)?.[1];
+    if (service.schedules && schedule && z.uuid().safeParse(schedule).success) {
+      if (method === 'PATCH') {
+        const updated = await service.schedules.update(
+          owner,
+          schedule,
+          await body(request, scheduleUpdate),
+        );
+        return updated === null
+          ? json({ error: 'Editable schedule not found.' }, 404)
+          : json(updated);
+      }
+      if (method === 'DELETE') {
+        return (await service.schedules.delete(owner, schedule))
+          ? json({ id: schedule })
+          : json({ error: 'Schedule not found.' }, 404);
+      }
+    }
     if (route === '' && method === 'GET')
       return json(await service.catalogue(owner));
     if (route === '/validate' && method === 'POST') {
@@ -176,6 +231,23 @@ export async function workflowConsoleRoute(
           args.node,
           args.output,
           args.requestKey,
+        ),
+        202,
+      );
+    }
+    const decision = /^\/runs\/([^/]+)\/dependency-decisions$/.exec(route);
+    if (
+      decision &&
+      method === 'POST' &&
+      z.uuid().safeParse(decision[1]).success
+    ) {
+      if (!service.recordDependencyDecision)
+        return json({ error: 'Dependency decisions are unavailable.' }, 503);
+      return json(
+        await service.recordDependencyDecision(
+          owner,
+          decision[1]!,
+          await body(request, dependencyDecision),
         ),
         202,
       );

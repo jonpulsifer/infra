@@ -9,6 +9,20 @@ import {
   type WorkflowVersion,
   workflowRequest,
 } from './lib/workflow-console.ts';
+import { WorkflowObservation } from './workflow-observation.tsx';
+import {
+  type WorkflowAttempt,
+  WorkflowTrace,
+  type WorkflowTraceEvent,
+} from './workflow-trace.tsx';
+
+type TraceDetail = WorkflowDetail & {
+  trace?: WorkflowTraceEvent[];
+  attempts: WorkflowAttempt[];
+};
+
+import { type DependencyReview, WorkflowReview } from './workflow-review.tsx';
+import { WorkflowSchedules } from './workflow-schedules.tsx';
 
 export function WorkflowConsole({ admin }: { admin: boolean }) {
   const { me, web } = useSessionSnapshot();
@@ -36,7 +50,9 @@ function Console() {
   const [yaml, setYaml] = useState('');
   const [result, setResult] = useState<WorkflowVersion>();
   const [selected, setSelected] = useState('');
-  const [detail, setDetail] = useState<WorkflowDetail | null>(null);
+  const [detail, setDetail] = useState<
+    (TraceDetail & { dependencyReview?: DependencyReview | null }) | null
+  >(null);
   const [launch, setLaunch] = useState<{
     name: string;
     version: number;
@@ -96,14 +112,42 @@ function Console() {
         </Button>
       ) : (
         <>
+          <WorkflowSchedules catalogue={catalogue} />
           <section className="flex flex-col gap-2">
             <h2>Definitions</h2>
             <p>
               Validate or publish a versioned YAML definition. Publishing does
-              not execute it. Generic runs support the copy-handoff@1 task and,
-              for versions explicitly approved on the server, the
-              summarize-handoff@1 agent. Both use a done route; the summarize
-              agent uses workflow-text@1.
+              not execute it. Agents require server approval for the exact
+              version digest.
+            </p>
+            <details>
+              <summary>Start from a registered handler</summary>
+              {catalogue.starters?.map(
+                ({ handler, kind, input, output, yaml: starter }) => (
+                  <div
+                    key={handler}
+                    className="flex flex-wrap items-center gap-2 py-1"
+                  >
+                    <Button
+                      disabled={busy || !!yaml.trim()}
+                      onClick={() => {
+                        setYaml(starter);
+                        setResult(undefined);
+                      }}
+                    >
+                      Use {handler}
+                    </Button>
+                    <span>
+                      {kind} · {input} → {output}
+                    </span>
+                  </div>
+                ),
+              )}
+              {yaml.trim() && <p>Clear the editor to load a starter.</p>}
+            </details>
+            <p className="text-sm">
+              Agent steps can read shared workflow memory by definition name,
+              never personal memory.
             </p>
             <label htmlFor="workflow-yaml">Workflow YAML</label>
             <textarea
@@ -354,12 +398,26 @@ function Console() {
                     aria-pressed={selected === run.id}
                     onClick={() => act(() => inspect(run.id))}
                   >
-                    {run.name} v{run.version} · {run.status} ·{' '}
+                    {run.package
+                      ? `${run.package} → ${run.target}`
+                      : `${run.name} v${run.version}`}{' '}
+                    · {run.startedAt?.slice(0, 10)} · {run.status} ·{' '}
                     {run.id.slice(0, 8)}
                   </Button>
                 </li>
               ))}
             </ul>
+            {detail && <WorkflowObservation detail={detail} />}
+            {detail?.dependencyReview && (
+              <WorkflowReview
+                key={detail.run.id}
+                id={detail.run.id}
+                review={detail.dependencyReview}
+                busy={busy}
+                act={act}
+                refresh={() => inspect(detail.run.id)}
+              />
+            )}
             {detail?.acknowledgmentAvailable && (
               <Button
                 disabled={busy}
@@ -441,9 +499,10 @@ function Console() {
               </div>
             )}
             {detail !== null && (
-              <pre className="overflow-auto whitespace-pre-wrap break-all rounded border p-3">
-                {JSON.stringify(detail, null, 2)}
-              </pre>
+              <WorkflowTrace
+                trace={detail.trace ?? []}
+                attempts={detail.attempts}
+              />
             )}
           </section>
         </>

@@ -204,6 +204,12 @@ test('resolves workspace-local Bun entries and binds necessity to both digests',
     '0.1.4',
     fetcher,
   );
+  expect(first?.observation).toMatchObject({
+    license: 'allowed',
+    registry: 'unchanged',
+    advisoryCount: 0,
+    missing: ['necessity'],
+  });
   expect(first?.candidate).toMatchObject({
     from: '0.1.3',
     registry: 'unchanged',
@@ -293,6 +299,10 @@ test('flags hook, license and registry differences and matches OSV ranges locall
     '0.1.4',
     fetcher,
   );
+  expect(result?.observation).toMatchObject({
+    license: 'changed',
+    advisoryCount: 1,
+  });
   expect(result?.candidate).toMatchObject({
     hooks: 'new-or-changed',
     license: 'changed-or-denied',

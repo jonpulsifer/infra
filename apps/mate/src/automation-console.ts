@@ -20,6 +20,9 @@ import {
   workflowSnapshot,
 } from './workflow.ts';
 import {
+  dependencyApprovalNode,
+  dependencyApprovalWorkflow,
+  dependencyCandidate,
   dependencyShadowAdapters,
   dependencyShadowContracts,
   dependencyShadowWorkflow,
@@ -30,14 +33,20 @@ import {
   registerDispatchContracts,
   type WorkflowAgentPolicy,
   workflowDispatchAdapters,
+  workflowStarters,
 } from './workflow-dispatch.ts';
 import {
   migrateWorkflowLedger,
   PostgresWorkflowEngine,
   type WorkflowRun,
 } from './workflow-ledger.ts';
+import { isDependencyRun, WorkflowReview } from './workflow-review.ts';
+import type { DependencyDecision } from './workflow-review-contract.ts';
+import { migrateWorkflowSchedules } from './workflow-schedules.ts';
+import { WorkflowScheduleConsole } from './workflow-schedules-console.ts';
+import { type DependencyTrial, seedDependencyTrial } from './workflow-trial.ts';
 
-const { name, version } = dependencyShadowWorkflow;
+const { name, version } = dependencyApprovalWorkflow;
 const ACK_NODE = 'human';
 const POLL_MS = 2_000;
 const definitionSummary = ({
@@ -55,8 +64,14 @@ export class PostgresAutomationConsole implements AutomationConsole {
     dependencyShadowWorkflow,
     this.#contracts,
   );
+  readonly #approval = workflowSnapshot(
+    dependencyApprovalWorkflow,
+    this.#contracts,
+  );
+  readonly #review: WorkflowReview;
   readonly #janitor: PostgresJanitorLedger;
   readonly #engine: PostgresWorkflowEngine;
+  readonly schedules: WorkflowScheduleConsole;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #active: Promise<void> | undefined;
   #initializing: Promise<void> | undefined;
@@ -73,6 +88,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
     private readonly canRun: (owner: string) => boolean,
     private readonly log: Log,
     private readonly workflowAgent?: WorkflowAgentPolicy,
+    private readonly trial?: DependencyTrial,
   ) {
     this.#janitor = new PostgresJanitorLedger(sql);
     this.#engine = new PostgresWorkflowEngine(
@@ -80,6 +96,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
       this.#contracts,
       dependencyShadowAdapters({
         ledger: this.#janitor,
+        authorized: canRun,
         reader: source?.github.withRepositorySession
           ? {
               repository: source.repository,
@@ -91,6 +108,36 @@ export class PostgresAutomationConsole implements AutomationConsole {
             }
           : undefined,
       }),
+      canRun,
+    );
+    this.schedules = new WorkflowScheduleConsole({
+      sql,
+      source,
+      canRun,
+      log,
+      workflowAgent,
+      shadowDigest: this.#approval.digest,
+      contracts: this.#contracts,
+      engine: this.#engine,
+      initialize: () => this.#initialize(),
+      stopped: () => this.#stopped,
+      dispatchEngine: (digest, owner, workflowName) =>
+        this.#dispatchEngine(digest, owner, workflowName),
+    });
+    this.#review = new WorkflowReview(
+      this.#engine,
+      this.#janitor,
+      source && {
+        repository: source.repository,
+        github: source.github.withRepositorySession
+          ? {
+              withRepositorySession: source.github.withRepositorySession.bind(
+                source.github,
+              ),
+            }
+          : undefined,
+      },
+      (owner) => !this.#stopped && this.canRun(owner),
     );
   }
 
@@ -110,7 +157,25 @@ export class PostgresAutomationConsole implements AutomationConsole {
     this.#initializing ??= (async () => {
       await migrateWorkflowLedger(this.sql);
       await migrateJanitorLedger(this.sql);
+      await migrateWorkflowSchedules(this.sql);
       await this.#engine.publish(dependencyShadowWorkflow);
+      await this.#engine.publish(dependencyApprovalWorkflow);
+      if (
+        this.trial &&
+        this.trial.repository === this.source?.repository &&
+        !this.#stopped
+      ) {
+        const started = await seedDependencyTrial(
+          this.sql,
+          this.trial,
+          this.#approval.digest,
+          this.canRun,
+        );
+        if (started)
+          this.log.info('Dependency shadow trial started', {
+            schedules: this.trial.candidates.length,
+          });
+      }
     })().catch((error) => {
       this.#initializing = undefined;
       throw error;
@@ -122,7 +187,11 @@ export class PostgresAutomationConsole implements AutomationConsole {
 
   #schedule(delay: number) {
     this.#timer = setTimeout(() => {
-      this.#active = Promise.allSettled([this.#work(), this.#workGeneric()])
+      this.#active = Promise.allSettled([
+        this.#work(),
+        this.#workGeneric(),
+        this.schedules.work(),
+      ])
         .then((results) => {
           if (results.some(({ status }) => status === 'rejected'))
             throw new Error('A workflow worker failed');
@@ -139,21 +208,65 @@ export class PostgresAutomationConsole implements AutomationConsole {
 
   async #work() {
     await this.#initialize();
-    const due = await this.sql<Pick<WorkflowRun, 'id' | 'owner'>[]>`
-      SELECT r.id, r.owner FROM mate_workflow_runs r
+    const reviews = await this.sql<
+      { id: string; owner: string; candidate_digest: string }[]
+    >`
+      SELECT r.id, r.owner, d.candidate_digest FROM mate_workflow_runs r
+      JOIN mate_dependency_decisions d ON d.run_id = r.id::text AND d.owner = r.owner
+      WHERE r.name = ${name} AND r.version = ${version} AND r.node = ${dependencyApprovalNode}
+        AND r.status = 'human' AND d.kind = 'SECURITY_REVIEW'
+      ORDER BY d.at LIMIT 20`;
+    for (const { id, owner, candidate_digest } of reviews) {
+      if (this.#stopped) break;
+      if (await this.#engine.blockRevoked(owner, id)) continue;
+      await this.#review.resume(owner, id, candidate_digest).catch(() => {
+        this.log.warn('A dependency security review will retry.');
+      });
+    }
+    const due = await this.sql<
+      (Pick<WorkflowRun, 'id' | 'owner' | 'node'> & { scheduled: boolean })[]
+    >`
+      SELECT r.id, r.owner,r.node,starts_with(r.request_key,'schedule:') AS scheduled FROM mate_workflow_runs r
       JOIN mate_workflow_versions v USING (name, version)
-      WHERE r.name = ${name} AND r.version = ${version} AND v.digest = ${this.#shadow.digest}
+      WHERE r.name = ${name} AND (v.digest = ${this.#shadow.digest} OR v.digest = ${this.#approval.digest})
         AND r.status IN ('ready', 'timer', 'running') AND r.due_at <= clock_timestamp()
       ORDER BY r.due_at, r.id LIMIT 20`;
-    for (const { id, owner } of due) {
+    for (const { id, owner, node, scheduled } of due) {
       if (this.#stopped) break;
-      await this.#engine.tick(owner, id).catch(() => {
+      const run = await this.#engine.tick(owner, id).catch(() => {
         this.log.warn('A shadow workflow transition failed.');
       });
+      if (
+        scheduled &&
+        node === 'triage' &&
+        run &&
+        run.node !== node &&
+        this.trial?.owner === owner
+      ) {
+        const parsed = z
+          .object({ candidate: dependencyCandidate })
+          .safeParse(run.handoff);
+        if (!parsed.success) continue;
+        const c = parsed.data.candidate;
+        const index = this.trial.candidates.findIndex(
+          (target) => target.package === c.package && target.to === c.to,
+        );
+        if (index >= 0 && c.repository === this.trial.repository)
+          this.log.info('Dependency shadow observation', {
+            candidateIndex: index,
+            stage: run.node,
+            report: id,
+            registry: c.registry,
+            license: c.license,
+            hooks: c.hooks,
+            advisory: c.advisory,
+            necessity: c.alternative,
+          });
+      }
     }
   }
 
-  #dispatchEngine(digest: string, owner: string) {
+  #dispatchEngine(digest: string, owner: string, workflowName: string) {
     const policy = this.workflowAgent;
     return new PostgresWorkflowEngine(
       this.sql,
@@ -163,25 +276,30 @@ export class PostgresAutomationConsole implements AutomationConsole {
         policy && {
           authorize: (candidate) =>
             this.canRun(owner) && policy.authorize(candidate),
-          summarize: policy.summarize,
+          invoke: policy.invoke,
         },
+        workflowName,
       ),
+      this.canRun,
     );
   }
 
   async #workGeneric() {
     await this.#initialize();
     const due = await this.sql<
-      (Pick<WorkflowRun, 'id' | 'owner'> & { digest: string })[]
+      (Pick<WorkflowRun, 'id' | 'owner'> & {
+        digest: string;
+        definition: WorkflowDefinition;
+      })[]
     >`
-      SELECT r.id, r.owner, v.digest FROM mate_workflow_runs r
+      SELECT r.id, r.owner, v.digest, v.definition FROM mate_workflow_runs r
       JOIN mate_workflow_versions v USING (name, version)
       WHERE starts_with(r.request_key, ${GENERIC_RUN_PREFIX})
         AND r.status IN ('ready', 'timer', 'running') AND r.due_at <= clock_timestamp()
       ORDER BY r.due_at, r.id LIMIT 20`;
-    for (const { id, owner, digest } of due) {
+    for (const { id, owner, digest, definition } of due) {
       if (this.#stopped) break;
-      await this.#dispatchEngine(digest, owner)
+      await this.#dispatchEngine(digest, owner, definition.name)
         .tick(owner, id)
         .catch(() => {
           this.log.warn('A generic workflow transition failed.');
@@ -230,7 +348,11 @@ export class PostgresAutomationConsole implements AutomationConsole {
         'Workflow run is no longer authorized.',
       );
     try {
-      const run = await this.#dispatchEngine(stored.digest, owner).start({
+      const run = await this.#dispatchEngine(
+        stored.digest,
+        owner,
+        stored.definition.name,
+      ).start({
         owner,
         name: workflow,
         version: number,
@@ -269,11 +391,15 @@ export class PostgresAutomationConsole implements AutomationConsole {
       >`
         SELECT name, version, digest, definition FROM mate_workflow_versions ORDER BY name, version DESC LIMIT 100`,
       this.sql<Pick<WorkflowRun, 'id' | 'name' | 'version' | 'status'>[]>`
-        SELECT r.id, r.name, r.version, r.status FROM mate_workflow_runs r
+        SELECT r.id, r.name, r.version, r.status, a.at AS "startedAt",
+          e.data->>'package' AS package, e.data->>'to' AS target
+        FROM mate_workflow_runs r
+        LEFT JOIN mate_workflow_evidence e ON e.run_id = r.id AND e.node = 'triage' AND e.key = 'source-observation' AND r.name = ${name}
         JOIN mate_workflow_audit a ON a.run_id = r.id AND a.event = 'started'
         WHERE r.owner = ${owner} ORDER BY a.sequence DESC LIMIT 50`,
     ]);
     return {
+      starters: workflowStarters(),
       versions: versions.map(({ definition, digest, ...version }) => ({
         ...version,
         digest,
@@ -295,7 +421,8 @@ export class PostgresAutomationConsole implements AutomationConsole {
       );
       if (
         snapshot.definition.name === name &&
-        snapshot.digest !== this.#shadow.digest
+        snapshot.digest !== this.#shadow.digest &&
+        snapshot.digest !== this.#approval.digest
       ) {
         throw new AutomationConsoleError(
           409,
@@ -359,10 +486,11 @@ export class PostgresAutomationConsole implements AutomationConsole {
     await this.#initialize();
     const run = await this.#engine.get(owner, id);
     if (!run) return null;
-    const [history, attempts, evidence] = await Promise.all([
+    const [history, attempts, evidence, trace] = await Promise.all([
       this.#engine.history(owner, id),
       this.#engine.attempts(owner, id),
       this.#engine.evidence(owner, id),
+      this.#engine.trace(owner, id),
     ]);
     const [generic] =
       run.status === 'human'
@@ -377,7 +505,11 @@ export class PostgresAutomationConsole implements AutomationConsole {
       run,
       history,
       attempts,
+      trace,
       evidence,
+      dependencyReview: isDependencyRun(run)
+        ? await this.#review.detail(run)
+        : null,
       humanSignal:
         human?.kind === 'human'
           ? {
@@ -386,10 +518,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
             }
           : null,
       acknowledgmentAvailable:
-        run.name === name &&
-        run.version === version &&
-        run.node === ACK_NODE &&
-        run.status === 'human',
+        isDependencyRun(run) && run.node === ACK_NODE && run.status === 'human',
     };
   }
 
@@ -430,7 +559,11 @@ export class PostgresAutomationConsole implements AutomationConsole {
         'Workflow signal is no longer authorized.',
       );
     try {
-      await this.#dispatchEngine(generic.digest, owner).signal({
+      await this.#dispatchEngine(
+        generic.digest,
+        owner,
+        generic.definition.name,
+      ).signal({
         owner,
         runId: id,
         node,
@@ -461,7 +594,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
     if (!this.canRun(owner))
       throw new AutomationConsoleError(403, 'Crew superadmin required.');
     const run = await this.#engine.get(owner, id);
-    if (!run || run.name !== name || run.version !== version)
+    if (!run || !isDependencyRun(run))
       throw new AutomationConsoleError(404, 'Shadow run not found.');
     try {
       await this.#engine.signal({
@@ -490,6 +623,15 @@ export class PostgresAutomationConsole implements AutomationConsole {
     return { id };
   }
 
+  async recordDependencyDecision(
+    owner: string,
+    id: string,
+    decision: DependencyDecision,
+  ) {
+    await this.#initialize();
+    return this.#review.record(owner, id, decision);
+  }
+
   async dependencyReport(
     owner: string,
     repository: string,
@@ -514,16 +656,16 @@ export class PostgresAutomationConsole implements AutomationConsole {
         candidate: unknown;
       })[]
     >`
-      SELECT id, name, version, status,
-        COALESCE(handoff->'candidate', handoff) AS candidate
-      FROM mate_workflow_runs WHERE owner = ${owner} AND request_key = ${requestKey}`;
+      SELECT r.id, r.name, r.version, r.status, h.data AS candidate
+      FROM mate_workflow_runs r LEFT JOIN mate_workflow_handoffs h
+        ON h.run_id = r.id AND h.node = 'triage' AND h.phase = 'input'
+      WHERE r.owner = ${owner} AND r.request_key = ${requestKey}`;
     if (existing) {
-      const candidate = z
-        .object({ repository: z.string(), package: z.string(), to: z.string() })
-        .safeParse(existing.candidate);
+      const candidate = dependencyCandidate.safeParse(existing.candidate);
       if (
         existing.name !== name ||
-        existing.version !== version ||
+        (existing.version !== version &&
+          existing.version !== dependencyShadowWorkflow.version) ||
         !candidate.success ||
         candidate.data.repository !== repository ||
         candidate.data.package !== pkg ||
@@ -534,7 +676,20 @@ export class PostgresAutomationConsole implements AutomationConsole {
           'That request key has already been used.',
         );
       }
-      return { id: existing.id, name, version, status: existing.status };
+      if (candidate.data.evidence.sourceCommit) {
+        await this.#janitor.pinSource(
+          owner,
+          existing.id,
+          workflowDigest(candidate.data),
+          candidate.data.evidence.sourceCommit,
+        );
+      }
+      return {
+        id: existing.id,
+        name,
+        version: existing.version,
+        status: existing.status,
+      };
     }
     const observed = await observeDependencyCandidate(
       this.source.github,
@@ -558,20 +713,26 @@ export class PostgresAutomationConsole implements AutomationConsole {
         'The shadow report could not be queued.',
       );
     try {
-      const run = await this.#engine.start({
-        owner,
-        requestKey,
-        name,
-        version,
-        input: observed.candidate,
+      return await this.sql.begin(async (tx) => {
+        const run = await this.#engine.start(
+          {
+            owner,
+            requestKey,
+            name,
+            version,
+            input: observed.candidate,
+            observation: observed.observation,
+          },
+          tx,
+        );
+        await new PostgresJanitorLedger(tx).pinSource(
+          owner,
+          run.id,
+          workflowDigest(observed.candidate),
+          observed.commit,
+        );
+        return { id: run.id, name, version, status: run.status };
       });
-      await this.#janitor.pinSource(
-        owner,
-        run.id,
-        workflowDigest(observed.candidate),
-        observed.commit,
-      );
-      return { id: run.id, name, version, status: run.status };
     } catch (error) {
       if (
         error instanceof Error &&

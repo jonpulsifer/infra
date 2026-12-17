@@ -8,6 +8,9 @@ export type WorkflowVersion = {
 };
 
 export type WorkflowRun = {
+  package?: string | null;
+  target?: string | null;
+  startedAt?: string;
   id: string;
   name: string;
   version: number;
@@ -15,6 +18,13 @@ export type WorkflowRun = {
 };
 
 export type WorkflowCatalogue = {
+  starters?: {
+    kind: string;
+    handler: string;
+    input: string;
+    output: string;
+    yaml: string;
+  }[];
   versions: WorkflowVersion[];
   runs: WorkflowRun[];
   dependencyReportAvailable: boolean;

@@ -144,6 +144,20 @@ async function registryEvidence(
         ? 'allowed'
         : 'changed-or-denied';
   return {
+    licenseDecision:
+      !old.license || !next.license
+        ? 'missing'
+        : old.license !== next.license
+          ? 'changed'
+          : license === 'allowed'
+            ? 'allowed'
+            : 'not-listed',
+    registryDecision:
+      registry === 'unknown'
+        ? !prior.resolved
+          ? 'origin-missing'
+          : 'integrity-missing'
+        : registry,
     hooks: lifecycle,
     license,
     registry,
@@ -230,9 +244,10 @@ async function advisoryEvidence(
         .optional(),
     })
     .parse(raw);
-  let match = false;
+  const matches = new Set<string>();
   for (const advisory of result.vulns ?? []) {
     if (advisory.withdrawn) continue;
+    let match = false;
     const relevant = advisory.affected.filter(
       (item) => item.package.name === pkg && item.package.ecosystem === 'npm',
     );
@@ -248,9 +263,15 @@ async function advisoryEvidence(
         if (old || next) match = true;
       }
     }
+    if (match) matches.add(advisory.id);
   }
   return {
-    advisory: match ? 'present' : 'none',
+    advisoryCount: matches.size,
+    advisoryIds: [...matches]
+      .filter((id) => /^[a-zA-Z0-9_.-]{1,100}$/.test(id))
+      .sort()
+      .slice(0, 50),
+    advisory: matches.size ? 'present' : 'none',
     advisoryScan: evidenceHash(
       JSON.stringify(['osv-npm@1', pkg, from, to, raw]),
     ),

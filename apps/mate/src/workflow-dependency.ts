@@ -18,7 +18,7 @@ const humanRef = 'dep-shadow-ack@1';
 const digestRef = 'dep-shadow-digest@1';
 const label = z.string().min(1).max(512);
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
-const candidate = z.strictObject({
+export const dependencyCandidate = z.strictObject({
   repository: label,
   package: label,
   from: label,
@@ -49,7 +49,7 @@ const candidate = z.strictObject({
   alternative: z.enum(['none', 'subtraction', 'stdlib', 'unknown']),
 });
 const state = z.strictObject({
-  candidate,
+  candidate: dependencyCandidate,
   disposition: z.enum(['pending', 'human-only', 'veto', 'would-propose']),
   reasons: z.array(label),
 });
@@ -68,7 +68,7 @@ const summary = z.strictObject({
 
 export function dependencyShadowContracts(contracts = new WorkflowContracts()) {
   return contracts
-    .register(candidateRef, candidate)
+    .register(candidateRef, dependencyCandidate)
     .register(stateRef, state)
     .register(
       humanRef,
@@ -136,9 +136,40 @@ export const dependencyShadowWorkflow = defineWorkflow({
   ],
 });
 
+export const dependencyApprovalNode = 'security-approval';
+export const dependencyApprovalWorkflow = defineWorkflow({
+  ...dependencyShadowWorkflow,
+  version: 2,
+  nodes: [
+    ...dependencyShadowWorkflow.nodes.map((node) => {
+      if (node.id === 'triage')
+        return {
+          ...node,
+          edges: node.edges.map((edge) =>
+            edge.route === 'advisory'
+              ? { ...edge, to: dependencyApprovalNode }
+              : edge,
+          ),
+        };
+      if (node.kind === 'task' && node.id === 'security-review')
+        return { ...node, handler: 'dep-shadow-security-review@2' };
+      return node;
+    }),
+    {
+      id: dependencyApprovalNode,
+      kind: 'human',
+      input: stateRef,
+      output: stateRef,
+      signal: humanRef,
+      edges: [{ route: 'recorded', to: 'security-review' }],
+    },
+  ],
+});
+
 export function dependencyShadowAdapters(
   options: {
-    ledger?: Pick<PostgresJanitorLedger, 'observe' | 'binding'>;
+    authorized?: (owner: string) => boolean;
+    ledger?: Pick<PostgresJanitorLedger, 'observe' | 'decisions'>;
     reader?: {
       repository: string;
       withReader: NonNullable<Parameters<typeof inspectJanitor>[2]>;
@@ -146,7 +177,7 @@ export function dependencyShadowAdapters(
   } = {},
 ): WorkflowAdapters {
   const triage: WorkflowAdapter = ({ input }) => {
-    const c = candidate.parse(input);
+    const c = dependencyCandidate.parse(input);
     const reasons: string[] = [];
     if (c.hooks !== 'unchanged') reasons.push('install-hooks');
     if (c.license !== 'allowed') reasons.push('license');
@@ -179,9 +210,33 @@ export function dependencyShadowAdapters(
       ],
     };
   };
-  const security: WorkflowAdapter = ({ input }) => {
+  const security: WorkflowAdapter = async ({
+    input,
+    owner,
+    runId,
+    handler,
+  }) => {
     const s = state.parse(input);
-    const review = s.candidate.review;
+    const decisions =
+      handler === 'dep-shadow-security-review@2' &&
+      (await options.ledger?.decisions(
+        owner,
+        runId,
+        workflowDigest(s.candidate),
+      ));
+    const operator = decisions
+      ? decisions.find(
+          ({ decision, sourceSha }) =>
+            decision.kind === 'SECURITY_REVIEW' &&
+            sourceSha === s.candidate.evidence.sourceCommit,
+        )
+      : undefined;
+    const review =
+      handler === 'dep-shadow-security-review@1'
+        ? s.candidate.review
+        : operator?.decision.kind === 'SECURITY_REVIEW'
+          ? operator.decision
+          : null;
     const cleared = review?.finding === 'cleared';
     return {
       route: cleared ? 'clear' : 'human',
@@ -202,6 +257,12 @@ export function dependencyShadowAdapters(
             mode: 'read-only',
             report: review?.report ?? null,
             finding: review?.finding ?? 'unavailable',
+            ...(operator
+              ? {
+                  actor: operator.actor,
+                  candidateDigest: operator.decision.candidateDigest,
+                }
+              : {}),
           },
         },
       ],
@@ -250,8 +311,16 @@ export function dependencyShadowAdapters(
       options.reader?.repository === c.repository ? options.reader : undefined;
     const binding =
       reader && options.ledger
-        ? await options.ledger.binding(owner, runId, workflowDigest(c))
+        ? ((
+            await options.ledger.decisions(owner, runId, workflowDigest(c))
+          ).find(
+            ({ decision, sourceSha }) =>
+              decision.kind === 'TRUSTED_PR' &&
+              sourceSha === c.evidence.sourceCommit,
+          )?.binding ?? null)
         : null;
+    if (options.authorized && !options.authorized(owner))
+      throw new Error('Workflow access revoked');
     return {
       route: 'audited',
       output: input,
@@ -290,6 +359,7 @@ export function dependencyShadowAdapters(
     tasks: new Map([
       ['dep-shadow-triage@1', triage],
       ['dep-shadow-security-review@1', security],
+      ['dep-shadow-security-review@2', security],
       ['dep-shadow-necessity@1', necessity],
       ['dep-shadow-janitor@1', janitor],
       ['dep-shadow-audit-digest@1', audit],

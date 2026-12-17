@@ -2,7 +2,7 @@ import { createPrivateKey, createSign, type KeyObject } from 'node:crypto';
 import type { RepositoryAccess } from './agents.ts';
 import type { Clock } from './clock.ts';
 import type { GitAuthor } from './lease.ts';
-import { type Log, plain } from './log.ts';
+import type { Log } from './log.ts';
 
 const GITHUB_API = 'https://api.github.com';
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -33,6 +33,12 @@ export class GithubAppError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly kind: 'rate-limit' | 'access' | 'other' = status === 429
+      ? 'rate-limit'
+      : [401, 404].includes(status)
+        ? 'access'
+        : 'other',
+    readonly retryAfterSeconds = 0,
   ) {
     super(message);
   }
@@ -485,8 +491,7 @@ export class GithubApp {
       if (!response.ok) {
         const failure = await this.failure(response, `lookup ${login}`);
         this.options.log.warn('could not resolve github bot user id', {
-          login,
-          error: failure.message,
+          status: failure.status,
         });
         return;
       }
@@ -498,11 +503,8 @@ export class GithubApp {
       ) {
         this.botUserId = payload.id;
       }
-    } catch (error) {
-      this.options.log.warn('could not resolve github bot user id', {
-        login,
-        error: plain(error),
-      });
+    } catch {
+      this.options.log.warn('could not resolve github bot user id');
     }
   }
 
@@ -564,11 +566,8 @@ export class GithubApp {
         body: init.body,
         signal: AbortSignal.timeout(this.timeoutMs),
       });
-    } catch (error) {
-      throw new GithubAppError(
-        0,
-        `github ${init.method ?? 'GET'} ${path}: ${plain(error)}`,
-      );
+    } catch {
+      throw new GithubAppError(0, 'GitHub request failed.');
     }
   }
 
@@ -576,12 +575,52 @@ export class GithubApp {
     response: Response,
     what: string,
   ): Promise<GithubAppError> {
-    await response.text().catch(() => '');
-    const requestId = response.headers.get('x-github-request-id');
-    const trailer = requestId ? ` (request ${requestId})` : '';
+    const { status, headers } = response;
+    const body: unknown = await response.json().catch(() => null);
+    const message =
+      body &&
+      typeof body === 'object' &&
+      'message' in body &&
+      typeof body.message === 'string'
+        ? body.message
+        : '';
+    const seconds = (header: string) => {
+      const value = headers.get(header) ?? '';
+      return /^\d{1,10}$/.test(value) ? Number(value) : 0;
+    };
+    const exhausted = headers.get('x-ratelimit-remaining') === '0';
+    const throttled =
+      status === 429 ||
+      (status === 403 &&
+        (exhausted ||
+          headers.has('retry-after') ||
+          /rate limit|abuse detection/i.test(message)));
+    const denied =
+      status === 401 ||
+      status === 404 ||
+      (status === 403 &&
+        /^(?:resource not accessible by integration|installation (?:is )?suspended)\b/i.test(
+          message,
+        ));
+    const requestId = headers.get('x-github-request-id') ?? '';
+    const trailer =
+      /^[0-9a-f]+(?::[0-9a-f]+){1,5}$/i.test(requestId) &&
+      requestId.length <= 80
+        ? ` (request ${requestId})`
+        : '';
     return new GithubAppError(
-      response.status,
-      `${what}: github said ${response.status}${trailer}`,
+      status,
+      `${what}: github said ${status}${trailer}`,
+      throttled ? 'rate-limit' : denied ? 'access' : 'other',
+      throttled
+        ? Math.max(
+            seconds('retry-after'),
+            exhausted
+              ? seconds('x-ratelimit-reset') -
+                  Math.floor(this.options.clock.now() / 1000)
+              : 0,
+          )
+        : 0,
     );
   }
 }
