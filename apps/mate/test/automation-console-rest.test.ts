@@ -21,6 +21,8 @@ function fixture() {
     export: mock(async () => null),
     detail: mock(async () => null),
     acknowledge: mock(async () => ({})),
+    signal: mock(async () => ({ id })),
+    run: mock(async () => ({ id })),
     dependencyReport: mock(async () => ({ id })),
   } satisfies AutomationConsole;
   const call = (
@@ -55,7 +57,7 @@ test('rejects non-superadmins and member views before calling workflow services'
   expect(service.dependencyReport).not.toHaveBeenCalled();
 });
 
-test('only exposes owner-scoped history and explicit shadow launch and acknowledgment', async () => {
+test('exposes owner-scoped history, shadow launch and acknowledgment; rejects incomplete generic launches', async () => {
   const { call, service } = fixture();
   const launch = await call('/dependency-report', body);
   expect(launch.status).toBe(202);
@@ -75,7 +77,8 @@ test('only exposes owner-scoped history and explicit shadow launch and acknowled
   expect(service.acknowledge).toHaveBeenCalledWith('signed-in-owner', id, id);
   expect(
     (await call('/runs', { name: 'any-workflow', input: null })).status,
-  ).toBe(404);
+  ).toBe(400);
+  expect(service.run).not.toHaveBeenCalled();
   expect(
     (await call('/dependency-report', { ...body, mode: 'live' })).status,
   ).toBe(400);
