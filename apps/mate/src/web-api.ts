@@ -50,6 +50,7 @@ import {
   profileTag,
 } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
+import { type RepoSources, RepoSourcesUpdate } from './repo-source.ts';
 import { RexHosts, registry } from './rex-hosts.ts';
 import { grantRex, type RexGrant } from './rex-tool.ts';
 import { type SandboxInventoryItem, SnapshotError } from './sandboxes.ts';
@@ -163,6 +164,7 @@ export interface WebThreads {
 }
 
 export interface WebCore {
+  readonly repoSources?: RepoSources;
   readonly analytics?: (days: number) => Promise<AnalyticsReport>;
   readonly profiles?: ReadonlyMap<string, Profile>;
   readonly operatorAgent?: () => string;
@@ -1122,6 +1124,8 @@ export class WebApi {
         canAddMcp: manage && !!this.deps.customConnections?.canAdd,
         canManageMcp: manage && !!this.deps.customConnections,
         canGrantPrivateMcp: manage,
+        canManageRepoSources:
+          admin.isSuperAdmin?.(person) === true && !!this.deps.repoSources,
         endpoints: [
           {
             title: 'Quick sites',
@@ -1394,6 +1398,33 @@ export class WebApi {
             managesConnectors(admin, person),
           ),
         );
+      }
+    }
+    if (pathname === '/api/admin/connectors/github/repository-sources') {
+      if (admin.isSuperAdmin?.(person) !== true)
+        return failed(403, 'This action requires a Crew superadmin');
+      const sources = this.deps.repoSources;
+      if (!sources) return failed(503, 'GitHub repository sources unavailable');
+      const headers = { 'Cache-Control': 'no-store' };
+      if (method === 'GET')
+        return Response.json(await sources.list(), { headers });
+      if (method === 'PUT') {
+        const result = await sources.save(
+          await this.body(request, RepoSourcesUpdate),
+        );
+        if ('conflict' in result)
+          return failed(
+            409,
+            'Repository sources changed. Reload before saving.',
+          );
+        if ('invalid' in result)
+          return failed(
+            400,
+            'Could not verify pinned documents for ' +
+              result.invalid +
+              '. Check repository access, the base branch, revision, and document paths.',
+          );
+        return Response.json(result.snapshot, { headers });
       }
     }
     if (pathname === '/api/admin/github/repositories' && method === 'GET') {
