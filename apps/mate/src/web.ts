@@ -248,6 +248,7 @@ export class WebChannel implements Channel {
 }
 
 class WebCanvas implements Canvas {
+  readonly draftStatus = 'Writing...';
   private readonly tools = new Map<string, ToolCall>();
   private readonly steps: string[] = [];
   private readonly key: string;

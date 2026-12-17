@@ -881,22 +881,24 @@ test('loads uploaded pictures from their thread and leaves Markdown pictures as 
   expect(markup).not.toContain('example.com');
 });
 
-test('Inky follows the stream from queue through tools and stops on final', () => {
+test('shows each phase from queue through tools and stops on final', () => {
   let view = emptyView(true);
   const render = (queued = false) =>
     renderToStaticMarkup(
       <MessageList queued={queued} view={view} threadId="t" emptyLabel="" />,
     );
-  expect(render(true)).toContain('Queued · waiting to start');
-  expect(render()).toContain('Calling Inky');
+  expect(render(true)).toContain('Queued...');
+  expect(render()).toContain('Starting…');
   view = reduce(view, { type: 'working' });
-  expect(render()).toContain('Inky’s on it');
+  expect(render()).toContain('Thinking…');
   expect(render()).toContain('ink-wave');
   for (const status of ['thinking…', 'Working...', 'Thinking…']) {
     view = reduce(view, { type: 'live', text: '', status });
-    expect(render()).toContain('Connecting the dots');
-    expect(render()).not.toContain(status);
+    expect(render()).toContain('Thinking…');
+    if (status !== 'Thinking…') expect(render()).not.toContain(status);
   }
+  view = reduce(view, { type: 'live', text: 'First words', status: null });
+  expect(render()).toMatch(/ink-wave.*Writing\.\.\./s);
   view = reduce(view, { type: 'live', text: '', status: 'Retrying in 5s' });
   expect(render()).toContain('Retrying in 5s');
   const title = '$ gh pr checks 42';
@@ -916,7 +918,8 @@ test('Inky follows the stream from queue through tools and stops on final', () =
   expect(active).toContain('data-slot="activity-trigger"');
   expect(active).not.toContain(title);
   expect(active).toContain('aria-expanded="false"');
-  expect(active).not.toContain('Connecting the dots');
+  expect(active).toContain('Check CI');
+  expect(active).not.toMatch(/Thinking…|Writing\.\.\./);
   view = reduce(view, {
     type: 'tool',
     tool: { id: 'b', title, state: 'complete' },
@@ -930,8 +933,8 @@ test('Inky follows the stream from queue through tools and stops on final', () =
   view = reduce(view, { type: 'live', text: 'All green', status: null });
   const streaming = render();
   expect(streaming).toContain('All green');
-  expect(streaming).toContain('Writing reply');
-  expect(streaming).not.toContain('Connecting the dots');
+  expect(streaming).toMatch(/activity-trigger.*Writing\.\.\..*<\/button>/s);
+  expect(streaming).not.toContain('Thinking…');
   expect(streaming).not.toContain('Copy response');
   const final = asMessage({
     id: 'done',
@@ -944,6 +947,38 @@ test('Inky follows the stream from queue through tools and stops on final', () =
   const history = render();
   expect(history).toContain('Stopped');
   expect(history).not.toMatch(/ink-wave|ink-swim|Thinking…|Working…/i);
+});
+
+test('only the latest explicit request for input gets a static handoff', () => {
+  const answer = asMessage({
+    id: 'answer',
+    role: 'assistant',
+    outcome: 'done',
+    text: 'Which environment?',
+  });
+  if (!answer) throw new Error('Invalid fixture');
+  let view = reduce(emptyView(), { type: 'final', message: answer });
+  const render = () =>
+    renderToStaticMarkup(
+      <MessageList view={view} threadId="t" emptyLabel="" />,
+    );
+  expect(render()).not.toContain('Your move');
+  view = reduce(view, {
+    type: 'final',
+    message: { ...answer, text: 'Which environment?\n\nYour move' },
+  });
+  expect(render()).toMatch(
+    /Which environment\?.*role="status"[^>]*>Your move</s,
+  );
+  expect(render().match(/Your move/g)).toHaveLength(1);
+  expect(render()).not.toMatch(/ink-wave|ink-swim/);
+  view = reduce(view, { type: 'working' });
+  expect(render()).not.toContain('Your move');
+  view = reduce(view, {
+    type: 'final',
+    message: { ...answer, id: 'next', text: 'All set.' },
+  });
+  expect(render()).not.toContain('Your move');
 });
 
 test('keeps mixed live issues in the byline and diagnostics behind inspection', () => {
@@ -1620,7 +1655,7 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
     };
     expect(activity(host)?.getAttribute('aria-expanded')).toBe('false');
     expect(activity(host)?.getAttribute('aria-description')).toBe('1 running');
-    expect(activity(host)?.textContent).toBe('Activity');
+    expect(activity(host)?.textContent).toContain('Inspect live state');
 
     const findByAria = (
       node: typeof host,
@@ -1651,6 +1686,14 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
     expect(stopped).toEqual([
       '/api/mate/threads/discord%3A1509024937422356777/stop',
     ]);
+
+    expect(findByAria(host, 'Queue message')).not.toBeNull();
+    await act(async () => {
+      sourceInstance?.emit('state', { busy: false });
+    });
+    expect(findByAria(host, 'Send')).not.toBeNull();
+    expect(findByAria(host, 'Stop')).toBeNull();
+    expect(host.textContent).not.toContain('Checking pods');
 
     const merged = mergeMessages(
       [

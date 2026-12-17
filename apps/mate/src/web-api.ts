@@ -2845,6 +2845,9 @@ export class WebApi {
         };
         const tick = () => {
           write('event: ping\ndata: {}\n\n');
+          if (!busy(this.deps.threads, row.key)) {
+            write('event: state\ndata: {"busy":false}\n\n');
+          }
           ping = clock.after(this.deps.pingMs ?? PING_MS, tick);
         };
         write(': open\n\n');
@@ -2885,10 +2888,8 @@ export class WebApi {
         write(`event: state\ndata: ${JSON.stringify(stateData)}\n\n`);
         if (header === null) {
           const snap = streams.snapshot(row.key);
-          if (snap) {
-            if (snap.working) {
-              write('event: working\ndata: {}\n\n');
-            }
+          if (isBusy && snap?.working) {
+            write('event: working\ndata: {}\n\n');
             for (const tool of snap.tools) {
               write(`event: tool\ndata: ${JSON.stringify(tool)}\n\n`);
             }
@@ -2900,11 +2901,11 @@ export class WebApi {
                 `event: live\ndata: ${JSON.stringify({ text: snap.text, status: snap.status })}\n\n`,
               );
             }
-            if (snap.notice) {
-              write(
-                `event: notice\ndata: ${JSON.stringify({ text: snap.notice })}\n\n`,
-              );
-            }
+          }
+          if (snap?.notice) {
+            write(
+              `event: notice\ndata: ${JSON.stringify({ text: snap.notice })}\n\n`,
+            );
           }
           for (const sub of streams.subagentsOf(row.key)) {
             write(`event: subagent\ndata: ${JSON.stringify(sub)}\n\n`);

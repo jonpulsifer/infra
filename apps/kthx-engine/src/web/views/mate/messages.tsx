@@ -89,37 +89,21 @@ function TurnPulse({ label }: { label: string }) {
       className="flex min-h-6 items-center gap-2 text-sm text-primary [overflow-wrap:anywhere]"
     >
       <InkWave />
-      {label || <span className="sr-only">Writing reply</span>}
+      {label}
     </div>
   );
 }
 
-function progressLabel({ status, tools }: LiveTurn) {
+function progressLabel({ status, tools, text }: LiveTurn) {
+  if (tools.some((tool) => tool.state === 'in_progress')) return;
+  if (!status) return text ? 'Writing...' : 'Thinking…';
   if (
-    !status ||
     /^(working|thinking)(…|\.\.\.)?$/i.test(status) ||
     status.startsWith('$ ') ||
     tools.some((tool) => status === `${tool.title}…`)
   )
-    return;
+    return 'Thinking…';
   return status;
-}
-
-function TurnProgress(turn: LiveTurn) {
-  const { status, tools, steps, text } = turn;
-  const label = progressLabel(turn);
-  if (label) return <TurnPulse label={label} />;
-  if (tools.some((tool) => tool.state === 'in_progress')) return null;
-  if (text) return <TurnPulse label="" />;
-  return (
-    <TurnPulse
-      label={
-        steps.length || tools.length || status
-          ? 'Connecting the dots'
-          : 'Inky’s on it'
-      }
-    />
-  );
 }
 
 function ReferenceChips({
@@ -354,6 +338,7 @@ function AssistantTurn({
   const { steps, tools } = turn;
   const live = 'status' in turn;
   const outcome = live ? null : turn.outcome;
+  const progress = live ? progressLabel(turn) : undefined;
   const usage = tools.find((tool) => tool.id === 'context')?.context;
   const compressions = tools.filter((tool) =>
     tool.id.startsWith('compression:'),
@@ -393,14 +378,9 @@ function AssistantTurn({
               <AgentActivity
                 report={activityReport(entries, live)}
                 live={live}
-                progress={live ? progressLabel(turn) : undefined}
+                progress={progress}
                 onInspectSubagent={onInspectSubagent}
               />
-              {live && !tools.some((tool) => tool.state === 'in_progress') && (
-                <span role="status" className="sr-only">
-                  {text ? 'Writing reply' : 'Working'}
-                </span>
-              )}
               {copy && <CopyTextAction text={text} />}
             </div>
           )}
@@ -456,7 +436,7 @@ function AssistantTurn({
           onOpenArtifact={onOpenArtifact}
         />
       )}
-      {live && !hasActivity && <TurnProgress {...turn} />}
+      {progress && !hasActivity && <TurnPulse label={progress} />}
       {!header && copy && <ResponseToolbar text={text} />}
       {inspect && (
         <details className="max-w-full text-xs text-muted-foreground">
@@ -624,6 +604,7 @@ export function MessageList({
   const rows = messages.filter(
     (message, index) => !failureNotice(messages[index - 1], message),
   );
+  const latest = rows.filter((row) => row.role !== 'notice').at(-1);
   return (
     <>
       {messages.map((message, index) => {
@@ -678,6 +659,12 @@ export function MessageList({
             </ConversationItem>
           );
         }
+        const handoff =
+          message.outcome === 'done' &&
+          /\r?\n\r?\nYour move\s*$/.exec(message.text);
+        const reply = handoff
+          ? message.text.slice(0, handoff.index)
+          : message.text;
         return (
           <ConversationItem key={message.id} messageId={message.id}>
             <AssistantTurn
@@ -688,7 +675,7 @@ export function MessageList({
               text={
                 failureNotice(message, next)
                   ? [message.text, next?.text].filter(Boolean).join('\n\n')
-                  : message.text
+                  : reply
               }
               onRetry={
                 !turn && !awaiting && !queued && message === rows.at(-1)
@@ -699,6 +686,14 @@ export function MessageList({
               onOpenArtifact={onOpenArtifact}
               onInspectSubagent={onInspectSubagent}
             />
+            {handoff && message === latest && !turn && !awaiting && !queued && (
+              <div
+                role="status"
+                className="mt-2 text-sm font-medium text-primary sm:pl-9"
+              >
+                Your move
+              </div>
+            )}
           </ConversationItem>
         );
       })}
@@ -721,9 +716,7 @@ export function MessageList({
       )}
       {!turn && awaiting && (
         <ConversationItem messageId="awaiting">
-          <TurnPulse
-            label={queued ? 'Queued · waiting to start' : 'Calling Inky'}
-          />
+          <TurnPulse label={queued ? 'Queued...' : 'Starting…'} />
         </ConversationItem>
       )}
       {notice && (

@@ -829,6 +829,8 @@ test('draft profile keeps both fields together without changing fenced Markdown 
   );
   expect(prompt).toContain('never override Protect');
   expect(prompt).toContain('Name the purpose');
+  expect(prompt).toContain('Your move');
+  expect(source.forProfile(profile).slack).not.toContain('Your move');
   expect(prompt).toContain('dark violet');
   const plain = source.forProfile({
     ...profile,
@@ -836,6 +838,7 @@ test('draft profile keeps both fields together without changing fenced Markdown 
     sitePalette: false,
   }).web;
   expect(plain).not.toContain('Name the purpose');
+  expect(plain).toContain('Your move');
   expect(plain).not.toContain('dark violet');
   expect(plain).toContain('site_write_files');
   expect(plain).toContain('### Protect');

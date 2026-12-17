@@ -218,7 +218,8 @@ export function activityNote(
   live: boolean,
 ): { status: ActionStatus; text?: string } {
   const running = attempts.filter((row) => row.status === 'Running').at(-1);
-  if (running?.step) return { status: running.status, text: running.step };
+  if (running)
+    return { status: running.status, text: running.step ?? running.label };
   const issue =
     unresolved.find((row) => row.status === 'Interrupted — effects unknown') ??
     unresolved.find((row) => row.status === 'Outcome unknown') ??
@@ -237,7 +238,7 @@ export function activityNote(
   if (live)
     return {
       status: 'Running',
-      text: running ? undefined : tasks.at(-1)?.title,
+      text: tasks.at(-1)?.title,
     };
   if (recovered.length) return { status: 'Recovered', text: 'Passed on retry' };
   const timed =

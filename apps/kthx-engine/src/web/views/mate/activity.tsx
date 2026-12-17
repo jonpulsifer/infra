@@ -557,8 +557,7 @@ export function AgentActivity({
   const [open, setOpen] = useState(false);
   const { attempts, counts } = report;
   const { status, text: note } = activityNote(report, live);
-  const text =
-    status === 'Running' && !counts.has('Running') ? (progress ?? note) : note;
+  const text = status === 'Running' ? (progress ?? note) : note;
   const totals = [...counts].map(
     ([state, n]) => `${n} ${statuses[state].label}`,
   );
@@ -603,6 +602,11 @@ export function AgentActivity({
         >
           {text}
         </span>
+        {progress && status !== 'Running' && (
+          <span aria-live="polite" className="truncate">
+            {progress}
+          </span>
+        )}
         <ChevronDown
           aria-hidden="true"
           className="size-3.5 shrink-0 transition-transform group-aria-expanded/activity:rotate-180"
