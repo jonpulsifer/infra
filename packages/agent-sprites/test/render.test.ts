@@ -67,3 +67,18 @@ test('Arcade has a distinct silhouette per class and animated poses', () => {
   }
   expect(shapes.size).toBe(roles.length);
 });
+
+test('Pirate variants animate and retain their chosen colors', () => {
+  for (const role of roles) {
+    const recipe = {
+      ...preset(role),
+      body: 'Pirate' as const,
+      color: 'Sky' as const,
+    };
+    const idle = frame(recipe);
+    expect(idle).not.toEqual(frame({ ...recipe, color: 'Mint' }));
+    expect(idle).not.toEqual(frame({ ...recipe, seed: 1 }));
+    expect(idle).not.toEqual(frame(recipe, 'idle', 12));
+    expect(frame(recipe, 'work', 6)).not.toEqual(frame(recipe, 'idle', 6));
+  }
+});

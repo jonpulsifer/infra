@@ -65,8 +65,8 @@ import { siteLink } from './lib/links-handoff.ts';
 import { messageReferences } from './lib/references.ts';
 import type { Artifact, Message, Outcome, Thread } from './lib/types.ts';
 import {
+  ContextByline,
   IdleCheckpoint,
-  ModelByline,
   SandboxCheckpoint,
   WakeCheckpoint,
   type Worker,
@@ -359,8 +359,7 @@ function AssistantTurn({
   const sandbox = tools.find((tool) => tool.id === 'sandbox');
   const { entries, models } = turnActivity(actionTools(tools), steps, text);
   const hasActivity = entries.length > 0;
-  const header =
-    hasActivity || !!(models.length || usage || compressions.length || sandbox);
+  const header = hasActivity || !!(usage || compressions.length || sandbox);
   const copy = !!text && !live && !copyInNotice;
   return (
     <AIMessage
@@ -399,7 +398,7 @@ function AssistantTurn({
             </div>
           )}
           {!hasActivity && copy && <CopyTextAction text={text} />}
-          <ModelByline
+          <ContextByline
             models={models}
             live={live}
             usage={usage}

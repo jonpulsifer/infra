@@ -33,8 +33,8 @@ function variants(recipe: SpriteRecipe) {
     ...recipe,
     seed: (recipe.seed + i) >>> 0,
     body:
-      recipe.body === 'Arcade'
-        ? 'Arcade'
+      recipe.body === 'Arcade' || recipe.body === 'Pirate'
+        ? recipe.body
         : bodies[(bodies.indexOf(recipe.body) + i) % bodies.length]!,
     color: colors[(colors.indexOf(recipe.color) + 2 * i) % colors.length]!,
   }));
@@ -128,8 +128,8 @@ function Editor({
     setChoices(variants(next));
   }
   function classSprite(role: SpriteRecipe['role']): SpriteRecipe {
-    return recipe.body === 'Arcade'
-      ? { ...preset(role), body: 'Arcade' }
+    return recipe.body === 'Arcade' || recipe.body === 'Pirate'
+      ? { ...preset(role), body: recipe.body }
       : preset(role);
   }
   function roll() {
@@ -216,7 +216,7 @@ function Editor({
         </fieldset>
         <fieldset>
           <legend className="mb-1.5 text-xs font-medium">Body</legend>
-          <div className="grid grid-cols-5 gap-1 rounded-xl bg-muted/60 p-1">
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted/60 p-1">
             {bodies.map((body) => (
               <button
                 type="button"

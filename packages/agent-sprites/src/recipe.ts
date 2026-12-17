@@ -12,7 +12,14 @@ export const roles = [
   'Chef',
   'Alchemist',
 ] as const;
-export const bodies = ['Human', 'Cat', 'Robot', 'Inky', 'Arcade'] as const;
+export const bodies = [
+  'Human',
+  'Cat',
+  'Robot',
+  'Inky',
+  'Arcade',
+  'Pirate',
+] as const;
 export const colors = [
   'Pink',
   'Berry',
