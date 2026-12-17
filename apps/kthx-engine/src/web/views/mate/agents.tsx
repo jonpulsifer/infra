@@ -1440,6 +1440,8 @@ function PromptPreview({
           <DialogDescription>
             Draft for {id} with the agent’s default model and current route. A
             chat model override or failover can change provider guidance.
+            {interactive &&
+              ' Interactive previews use your saved Agent Prompt.'}
             Nothing is saved or run.
           </DialogDescription>
         </DialogHeader>

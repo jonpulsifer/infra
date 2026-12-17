@@ -447,6 +447,18 @@ test('create an agent from a prompt starter and schedule it without reselecting 
         );
         return Response.json([
           {
+            tier: 1,
+            title: 'Guardrails',
+            source: 'Hardcoded',
+            text: 'Verify scope.',
+          },
+          {
+            tier: 5,
+            title: 'Agent Prompt',
+            source: 'Configured',
+            text: 'Lead with the outcome.',
+          },
+          {
             tier: 5,
             title: 'Persona',
             source: 'Configured',
@@ -527,6 +539,10 @@ test('create an agent from a prompt starter and schedule it without reselecting 
     await click('Preview effective system prompt');
     expect(dom.document.body.textContent).toContain('web: Careful reviewer.');
     expect(dom.document.body.textContent).toContain('Configured');
+    const agentTier = nodes(dom.document.body).find(
+      (n) => n.getAttribute('aria-label') === 'Tier 5',
+    );
+    expect(agentTier?.textContent).toContain('Lead with the outcome.');
     expect(
       nodes(dom.document.body).some(
         (n) => n.getAttribute('aria-label') === 'Tier 5',

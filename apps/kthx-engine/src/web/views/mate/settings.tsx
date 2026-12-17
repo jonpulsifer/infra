@@ -289,8 +289,8 @@ export function MateSettingsPanel({
           <h2 className="mt-1 text-2xl font-semibold tracking-tight">Chat</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {adminAllowed
-              ? 'Personal response instructions, session and principal limits, model routing, and household controls.'
-              : 'Personal response instructions and daily allowance.'}
+              ? 'Your Agent Prompt, session and principal limits, model routing, and household controls.'
+              : 'Your Agent Prompt and daily allowance.'}
           </p>
         </div>
         <Button
@@ -453,7 +453,7 @@ function GeneralTab({
       drafts.sent('instructions', draft);
       setSaved(text);
       setDraft(text);
-      setStatus(text ? 'Instructions saved.' : 'Instructions cleared.');
+      setStatus(text ? 'Agent Prompt saved.' : 'Agent Prompt cleared.');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -465,7 +465,7 @@ function GeneralTab({
     <div className="space-y-4">
       <Card>
         <CardHeader className="flex-col gap-1">
-          <CardTitle>Personal instructions</CardTitle>
+          <CardTitle>Agent Prompt</CardTitle>
           <p className="text-sm text-muted-foreground">
             Applied across web chats, linked Discord and Slack channels, and
             private voice calls.
@@ -480,7 +480,7 @@ function GeneralTab({
             className="space-y-3"
           >
             <textarea
-              aria-label="Personal instructions"
+              aria-label="Agent Prompt"
               value={draft}
               maxLength={INSTRUCTIONS_LIMIT}
               disabled={saved === null || saving}
@@ -523,7 +523,7 @@ function GeneralTab({
                 size="sm"
                 disabled={saving || saved === null || draft.trim() === saved}
               >
-                {saving ? 'Saving…' : 'Save instructions'}
+                {saving ? 'Saving…' : 'Save Agent Prompt'}
               </Button>
             </div>
           </form>
