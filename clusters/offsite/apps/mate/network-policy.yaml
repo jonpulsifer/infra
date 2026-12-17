@@ -116,6 +116,8 @@ spec:
               protocol: TCP
     - toFQDNs:
         - matchName: api.github.com
+        - matchName: registry.npmjs.org
+        - matchName: api.osv.dev
         - matchName: oidc.lolwtf.ca
       toPorts:
         - ports:
