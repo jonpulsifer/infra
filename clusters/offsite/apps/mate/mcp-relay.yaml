@@ -28,7 +28,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mate-mcp-relay
-          image: ghcr.io/jonpulsifer/mate:latest@sha256:c7804e43719565458cabacab6778910dc0a68f83dd6fb275b825fd499b3d7be5
+          image: ghcr.io/jonpulsifer/mate:latest@sha256:275987abfe6bfcbf44f3d96742c6ede3deea867970c6bbc354f22f2cb0bcb789
           imagePullPolicy: IfNotPresent
           command: [/usr/local/bin/bun, run, src/mcp-relay.ts]
           ports:
