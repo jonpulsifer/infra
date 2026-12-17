@@ -187,18 +187,21 @@ export class PostgresWorkflowEngine {
     return stored ?? null;
   }
 
-  async start(args: {
-    owner: string;
-    requestKey: string;
-    observation?: WorkflowJson;
-    name: string;
-    version: number;
-    input: unknown;
-  }): Promise<WorkflowRun> {
+  async start(
+    args: {
+      owner: string;
+      requestKey: string;
+      observation?: WorkflowJson;
+      name: string;
+      version: number;
+      input: unknown;
+    },
+    transaction?: Tx,
+  ): Promise<WorkflowRun> {
     const { owner, requestKey, name, version, input } = args;
     identity.parse(owner);
     identity.parse(requestKey);
-    return this.sql.begin(async (tx) => {
+    const insert = async (tx: Tx) => {
       const [stored] =
         await tx`SELECT definition, digest FROM mate_workflow_versions WHERE name = ${name} AND version = ${version}`;
       if (!stored) throw new Error('Workflow version not published');
@@ -240,7 +243,8 @@ export class PostgresWorkflowEngine {
         throw new Error('Workflow request key reused with different input');
       const { request_digest: _, ...run } = existing;
       return run;
-    });
+    };
+    return transaction ? insert(transaction) : this.sql.begin(insert);
   }
 
   async get(owner: string, runId: string): Promise<WorkflowRun | null> {

@@ -37,6 +37,8 @@ import {
   PostgresWorkflowEngine,
   type WorkflowRun,
 } from './workflow-ledger.ts';
+import { migrateWorkflowSchedules } from './workflow-schedules.ts';
+import { WorkflowScheduleConsole } from './workflow-schedules-console.ts';
 
 const { name, version } = dependencyShadowWorkflow;
 const ACK_NODE = 'human';
@@ -58,6 +60,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
   );
   readonly #janitor: PostgresJanitorLedger;
   readonly #engine: PostgresWorkflowEngine;
+  readonly schedules: WorkflowScheduleConsole;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #active: Promise<void> | undefined;
   #initializing: Promise<void> | undefined;
@@ -93,6 +96,19 @@ export class PostgresAutomationConsole implements AutomationConsole {
           : undefined,
       }),
     );
+    this.schedules = new WorkflowScheduleConsole({
+      sql,
+      source,
+      canRun,
+      log,
+      workflowAgent,
+      shadowDigest: this.#shadow.digest,
+      contracts: this.#contracts,
+      engine: this.#engine,
+      initialize: () => this.#initialize(),
+      stopped: () => this.#stopped,
+      dispatchEngine: (digest, owner) => this.#dispatchEngine(digest, owner),
+    });
   }
 
   start() {
@@ -111,6 +127,7 @@ export class PostgresAutomationConsole implements AutomationConsole {
     this.#initializing ??= (async () => {
       await migrateWorkflowLedger(this.sql);
       await migrateJanitorLedger(this.sql);
+      await migrateWorkflowSchedules(this.sql);
       await this.#engine.publish(dependencyShadowWorkflow);
     })().catch((error) => {
       this.#initializing = undefined;
@@ -123,7 +140,11 @@ export class PostgresAutomationConsole implements AutomationConsole {
 
   #schedule(delay: number) {
     this.#timer = setTimeout(() => {
-      this.#active = Promise.allSettled([this.#work(), this.#workGeneric()])
+      this.#active = Promise.allSettled([
+        this.#work(),
+        this.#workGeneric(),
+        this.schedules.work(),
+      ])
         .then((results) => {
           if (results.some(({ status }) => status === 'rejected'))
             throw new Error('A workflow worker failed');

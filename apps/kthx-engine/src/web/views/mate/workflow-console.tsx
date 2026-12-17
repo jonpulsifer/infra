@@ -20,6 +20,7 @@ type TraceDetail = WorkflowDetail & {
   trace?: WorkflowTraceEvent[];
   attempts: WorkflowAttempt[];
 };
+import { WorkflowSchedules } from './workflow-schedules.tsx';
 
 export function WorkflowConsole({ admin }: { admin: boolean }) {
   const { me, web } = useSessionSnapshot();
@@ -107,6 +108,7 @@ function Console() {
         </Button>
       ) : (
         <>
+          <WorkflowSchedules catalogue={catalogue} />
           <section className="flex flex-col gap-2">
             <h2>Definitions</h2>
             <p>
