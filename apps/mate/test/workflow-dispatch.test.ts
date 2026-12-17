@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import type { Api, Model, Models } from '@earendil-works/pi-ai';
 import { workflowConsoleRoute } from '../src/automation-console-rest.ts';
+import { PROMPT_TIERS } from '../src/prompt-compiler.ts';
 import { defineWorkflow } from '../src/workflow.ts';
 import {
   canDispatchWorkflow,
@@ -74,6 +75,9 @@ test('approved digest and exact handler are both required; model receives only w
   ).toEqual({ route: 'done', output: { text: 'short' } });
   const [, context, options] = completeSimple.mock.calls[0]!;
   expect(context.tools).toEqual([]);
+  expect(context.systemPrompt?.match(/^# .*$/gm)).toEqual(
+    PROMPT_TIERS.map((tier) => `# ${tier}`),
+  );
   expect(context.messages).toHaveLength(1);
   expect(context.messages[0]).toMatchObject({
     content: '{"text":"workflow memory"}',
