@@ -33,7 +33,6 @@ function image(recipe: SpriteRecipe, pose: Pose, tick: number) {
   return data;
 }
 
-// A conversation can show the same agent dozens of times. Share one loop per visible pose.
 const loops = new Map<string, Set<CanvasRenderingContext2D>>();
 function join(ctx: CanvasRenderingContext2D, recipe: SpriteRecipe, pose: Pose) {
   const key = JSON.stringify([recipe, pose]);
