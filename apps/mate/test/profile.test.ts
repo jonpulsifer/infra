@@ -520,6 +520,8 @@ test('compiles exactly five ordered tiers, with only granted tools and scoped po
   guardrails = '';
   expect(prompt.web).not.toContain('Tenant policy');
   expect(prompt.web).toContain('Never expose plaintext secrets');
+  expect(prompt.web).toContain('Never add AI attribution');
+  expect(prompt.web).toContain('Never publish links or cross-references');
 });
 
 test('custom workspace scopes trusted content, skips empty skills and suppresses root session details for children', async () => {
