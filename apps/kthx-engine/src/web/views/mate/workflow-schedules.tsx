@@ -14,6 +14,7 @@ type Schedule = {
   expiresAt: string | null;
   nextAt: string | null;
   lastAt: string | null;
+  lastFailure: string | null;
   commit: string | null;
 };
 
@@ -107,6 +108,14 @@ export function WorkflowSchedules({
             {schedule.expiresAt && <span>Expires: {schedule.expiresAt}</span>}
             {schedule.nextAt && <span>Next: {schedule.nextAt}</span>}
             {schedule.lastAt && <span>Last occurrence: {schedule.lastAt}</span>}
+            {schedule.lastFailure && (
+              <span>
+                {schedule.state === 'revoked'
+                  ? 'Revocation reason'
+                  : 'Last failure'}
+                : {schedule.lastFailure}
+              </span>
+            )}
             <div className="flex flex-wrap gap-2">
               {schedule.state !== 'expired' && schedule.state !== 'revoked' && (
                 <>
@@ -179,7 +188,12 @@ function ScheduleForm({
   const initial = current?.target;
   const versions = catalogue.versions.filter((version) => version.runnable);
   const [kind, setKind] = useState<Target['kind']>(
-    initial?.kind ?? (versions.length ? 'workflow' : 'dependency'),
+    initial?.kind ??
+      (!versions.length &&
+      catalogue.repository &&
+      catalogue.dependencyReportAvailable
+        ? 'dependency'
+        : 'workflow'),
   );
   const [choice, setChoice] = useState(
     initial?.kind === 'workflow' ? `${initial.name}/${initial.version}` : '',
@@ -279,7 +293,8 @@ function ScheduleForm({
         <>
           <span>
             Repository: {catalogue.repository ?? 'Unavailable'}. Saving pins the
-            current source revision.
+            current commit. Each scheduled run checks the repository again and
+            pins the commit it observes.
           </span>
           <label>
             Package{' '}

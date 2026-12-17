@@ -19,6 +19,7 @@ import {
   type SchedulePin,
   type ScheduleSpec,
   type ScheduleUpdate,
+  scheduleRevocation,
   WorkflowSchedules,
 } from './workflow-schedules.ts';
 
@@ -161,18 +162,19 @@ export class WorkflowScheduleConsole {
     if (this.deps.stopped()) return;
     await this.#schedules.revoke(this.deps.canRun);
     if (this.deps.stopped()) return;
-    const dispatched = await this.#schedules.work(
+    const result = await this.#schedules.work(
       async ({ owner, target, pin }) => {
         if (this.deps.stopped())
           throw new Error('Workflow console is restarting.');
-        if (!this.deps.canRun(owner)) return null;
+        if (!this.deps.canRun(owner))
+          return { revoke: scheduleRevocation.owner };
         if (target.kind === 'workflow') return pin;
         if (
           !this.deps.source ||
           target.repository !== this.deps.source.repository ||
           pin.digest !== this.deps.shadowDigest
         )
-          return null;
+          return { revoke: scheduleRevocation.source };
         try {
           const observed = await observeDependencyCandidate(
             this.deps.source.github,
@@ -187,20 +189,18 @@ export class WorkflowScheduleConsole {
                 commit: observed.commit,
                 observation: observed.observation,
               }
-            : null;
+            : { revoke: scheduleRevocation.candidate };
         } catch (error) {
-          if (
-            error instanceof GithubAppError &&
-            [401, 403, 404].includes(error.status)
-          )
-            return null;
+          if (error instanceof GithubAppError && error.kind === 'access')
+            return { revoke: scheduleRevocation.access };
           throw error;
         }
       },
       async (tx, { owner, target }, pin, requestKey) => {
         if (this.deps.stopped())
           throw new Error('Workflow console is restarting.');
-        if (!this.deps.canRun(owner)) return null;
+        if (!this.deps.canRun(owner))
+          return { revoke: scheduleRevocation.owner };
         if (target.kind === 'workflow') {
           const [stored] = await tx<
             { definition: WorkflowDefinition; digest: string }[]
@@ -216,10 +216,11 @@ export class WorkflowScheduleConsole {
               this.deps.workflowAgent,
             )
           )
-            return null;
+            return { revoke: scheduleRevocation.workflow };
           if (this.deps.stopped())
             throw new Error('Workflow console is restarting.');
-          if (!this.deps.canRun(owner)) return null;
+          if (!this.deps.canRun(owner))
+            return { revoke: scheduleRevocation.owner };
           const run = await this.deps
             .dispatchEngine(pin.digest, owner, stored.definition.name)
             .start(
@@ -234,7 +235,7 @@ export class WorkflowScheduleConsole {
             );
           return run.id;
         }
-        if (!pin.commit) return null;
+        if (!pin.commit) return { revoke: scheduleRevocation.source };
         const run = await this.deps.engine.start(
           {
             owner,
@@ -255,7 +256,7 @@ export class WorkflowScheduleConsole {
         return run.id;
       },
     );
-    if (dispatched === false)
-      this.deps.log.warn('A workflow schedule will retry.');
+    if (result && result !== true)
+      this.deps.log.warn('A workflow schedule will retry.', result);
   }
 }

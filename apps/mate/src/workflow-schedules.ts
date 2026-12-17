@@ -4,6 +4,7 @@ import {
   dependencyPackage,
   exactRelease,
 } from './automation-console-source.ts';
+import { GithubAppError } from './github-app.ts';
 import type { WorkflowJson } from './workflow.ts';
 import { GENERIC_RUN_PREFIX } from './workflow-dispatch.ts';
 
@@ -38,6 +39,18 @@ export type SchedulePin = {
   observation?: WorkflowJson;
 };
 
+export const scheduleRevocation = {
+  owner: 'The schedule owner no longer has permission to run schedules.',
+  source: 'The pinned dependency source is no longer configured.',
+  access: 'The GitHub source is missing or inaccessible.',
+  candidate: 'The dependency no longer qualifies for a report.',
+  workflow: 'The pinned workflow version is no longer runnable.',
+} as const;
+
+type Revocation = {
+  revoke: (typeof scheduleRevocation)[keyof typeof scheduleRevocation];
+};
+
 type Schedule = ScheduleSpec & {
   id: string;
   owner: string;
@@ -47,6 +60,7 @@ type Schedule = ScheduleSpec & {
   next_at: Date;
   last_at: Date | null;
   last_run: string | null;
+  last_failure: string | null;
 };
 
 const day = 86_400_000;
@@ -71,6 +85,7 @@ export async function migrateWorkflowSchedules(sql: SQL) {
       last_run uuid REFERENCES mate_workflow_runs(id)
     )`;
     await tx`ALTER TABLE mate_workflow_schedules ADD COLUMN IF NOT EXISTS expires_at timestamptz`;
+    await tx`ALTER TABLE mate_workflow_schedules ADD COLUMN IF NOT EXISTS last_failure text`;
     await tx`CREATE TABLE IF NOT EXISTS mate_workflow_trials (id text PRIMARY KEY, started timestamptz NOT NULL DEFAULT clock_timestamp())`;
     await tx`CREATE INDEX IF NOT EXISTS mate_workflow_schedule_due ON mate_workflow_schedules(next_at, id) WHERE state = 'active'`;
     await tx`CREATE INDEX IF NOT EXISTS mate_workflow_schedule_owner ON mate_workflow_schedules(owner, id)`;
@@ -86,6 +101,7 @@ function view({
   expires_at,
   last_at,
   last_run,
+  last_failure,
   pin,
 }: Schedule) {
   return {
@@ -102,6 +118,7 @@ function view({
         : null,
     lastAt: last_at,
     lastRun: last_run,
+    lastFailure: last_failure,
     digest: pin.digest,
     commit: pin.commit ?? null,
   };
@@ -196,20 +213,21 @@ export class WorkflowSchedules {
         >`SELECT id FROM mate_workflow_schedules
           WHERE owner = ${owner} AND state <> 'revoked' FOR UPDATE SKIP LOCKED`;
         if (rows.length && !canRun(owner)) {
-          await tx`UPDATE mate_workflow_schedules SET state = 'revoked' WHERE id IN ${tx(rows.map(({ id }) => id))}`;
+          await tx`UPDATE mate_workflow_schedules SET state = 'revoked', claim = NULL, retry_at = NULL,
+            last_failure = ${scheduleRevocation.owner} WHERE id IN ${tx(rows.map(({ id }) => id))}`;
         }
       });
     }
   }
 
   async work(
-    prepare: (schedule: Schedule) => Promise<SchedulePin | null>,
+    prepare: (schedule: Schedule) => Promise<SchedulePin | Revocation>,
     dispatch: (
       tx: SQL,
       schedule: Schedule,
       pin: SchedulePin,
       key: string,
-    ) => Promise<string | null>,
+    ) => Promise<string | Revocation>,
   ) {
     const claim = crypto.randomUUID();
     const [row] = await this.sql<Schedule[]>`
@@ -224,8 +242,10 @@ export class WorkflowSchedules {
         retry_at = clock_timestamp() + interval '2 minutes'
       FROM due WHERE s.id = due.id RETURNING s.*`;
     if (!row) return;
+    let phase: 'prepare' | 'dispatch' = 'prepare';
     try {
       const pin = await prepare(row);
+      phase = 'dispatch';
       return await this.sql.begin(async (tx) => {
         const [locked] = await tx<
           { now: Date }[]
@@ -235,26 +255,50 @@ export class WorkflowSchedules {
         if (!locked) return;
         const { latest, next } = dailySlots(locked.now, row.time);
         const run =
-          pin === null
-            ? null
+          'revoke' in pin
+            ? pin
             : await dispatch(
                 tx,
                 row,
                 pin,
                 scheduleKeys(row.id, latest, row.target.kind === 'workflow'),
               );
-        if (run === null) {
-          await tx`UPDATE mate_workflow_schedules SET state = 'revoked', claim = NULL WHERE id = ${row.id}`;
-        } else {
+        if (typeof run !== 'string') {
+          await tx`UPDATE mate_workflow_schedules SET state = 'revoked', claim = NULL, retry_at = NULL,
+            last_failure = ${run.revoke} WHERE id = ${row.id}`;
+        } else if (!('revoke' in pin)) {
           await tx`UPDATE mate_workflow_schedules SET next_at = ${next}, retry_at = NULL, claim = NULL,
-            last_at = ${latest}, last_run = ${run}, pin = ${JSON.stringify(pin)}::text::jsonb WHERE id = ${row.id}`;
+            last_at = ${latest}, last_run = ${run}, last_failure = NULL, pin = ${JSON.stringify(pin)}::text::jsonb WHERE id = ${row.id}`;
         }
         return true;
       });
-    } catch {
-      await this.sql`UPDATE mate_workflow_schedules SET claim = NULL,
-        retry_at = clock_timestamp() + interval '1 minute' WHERE id = ${row.id} AND claim = ${claim}`;
-      return false;
+    } catch (error) {
+      const github = error instanceof GithubAppError ? error : null;
+      const reason =
+        github?.kind === 'rate-limit'
+          ? 'GitHub rate limit reached.'
+          : github?.status === 403
+            ? 'GitHub refused the request without confirming access loss.'
+            : github
+              ? 'The GitHub source request failed.'
+              : phase === 'prepare'
+                ? 'Schedule preparation failed.'
+                : 'Schedule dispatch failed.';
+      const retrySeconds = Math.max(60, github?.retryAfterSeconds ?? 0);
+      const [updated] = await this
+        .sql`UPDATE mate_workflow_schedules SET claim = NULL,
+        retry_at = clock_timestamp() + ${retrySeconds}::double precision * interval '1 second',
+        last_failure = ${reason} WHERE id = ${row.id} AND claim = ${claim}
+          AND state = 'active' AND (expires_at IS NULL OR expires_at > clock_timestamp())
+        RETURNING id`;
+      if (updated)
+        return {
+          scheduleId: row.id,
+          kind: row.target.kind,
+          phase,
+          reason,
+          retrySeconds,
+        };
     }
   }
 }

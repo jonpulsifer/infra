@@ -6,9 +6,11 @@ import {
   dailySlots,
   type ScheduleSpec,
   scheduleKeys,
+  scheduleRevocation,
   WorkflowSchedules,
 } from '../src/workflow-schedules.ts';
 import { withDatabase } from './db.ts';
+import { RecordingLog } from './support.ts';
 
 const database = withDatabase();
 const yaml = `format: 1
@@ -142,6 +144,9 @@ test('schedule CRUD isolates owners and restart coalesces old slots once across 
     expect(
       await two.schedules.update(owner, schedule.id, { paused: false }),
     ).toBeNull();
+    expect((await two.schedules.list(owner))[0]?.lastFailure).toBe(
+      scheduleRevocation.owner,
+    );
     expect(await two.schedules.delete(owner, schedule.id)).toBe(true);
     expect(await two.schedules.list(owner)).toEqual([]);
     expect(await runs(owner)).toHaveLength(1);
@@ -155,14 +160,15 @@ test('dependency occurrences pin freshly observed commits and revoke on reposito
   const repository = 'crew/repo';
   const commit = 'a'.repeat(40);
   let head = commit;
-  let denied = false;
+  let failure: GithubAppError | null = null;
+  const log = new RecordingLog();
   const paths: string[] = [];
   const source = {
     repository,
     github: {
       async read<T>(path: string): Promise<T> {
         paths.push(path);
-        if (denied) throw new GithubAppError(404, 'Not found');
+        if (failure) throw failure;
         if (!path) return { default_branch: 'main' } as T;
         if (path === '/commits/main') return { sha: head } as T;
         if (path === `/contents/package.json?ref=${head}`) {
@@ -185,7 +191,7 @@ test('dependency occurrences pin freshly observed commits and revoke on reposito
     () => true,
     source,
     (id) => id === owner,
-    silentLog,
+    log,
   );
   const spec = {
     time: '14:10',
@@ -205,8 +211,36 @@ test('dependency occurrences pin freshly observed commits and revoke on reposito
     head = 'b'.repeat(40);
     paths.length = 0;
     await makeOverdue(schedule.id);
-    service.start();
-    await eventually(async () => (await runs(owner)).length === 1);
+    failure = new GithubAppError(
+      403,
+      'private upstream text',
+      'rate-limit',
+      180,
+    );
+    await service.schedules.work();
+    expect((await service.schedules.list(owner))[0]).toMatchObject({
+      state: 'active',
+      lastFailure: 'GitHub rate limit reached.',
+    });
+    expect(log.of('A workflow schedule will retry.')[0]?.fields).toEqual({
+      scheduleId: schedule.id,
+      kind: 'dependency',
+      phase: 'prepare',
+      reason: 'GitHub rate limit reached.',
+      retrySeconds: 180,
+    });
+    expect(JSON.stringify(log.entries)).not.toContain('private upstream text');
+    const [retry] = await database()
+      .sql`SELECT retry_at FROM mate_workflow_schedules WHERE id = ${schedule.id}`;
+    expect(retry.retry_at.getTime()).toBeGreaterThan(Date.now() + 170_000);
+    failure = null;
+    await service.schedules.work();
+    expect(await runs(owner)).toEqual([]);
+    await database()
+      .sql`UPDATE mate_workflow_schedules SET retry_at = NULL WHERE id = ${schedule.id}`;
+    paths.length = 0;
+    await service.schedules.work();
+    expect((await service.schedules.list(owner))[0]?.lastFailure).toBeNull();
     const [run] = await runs(owner);
     const [pin] = await database()
       .sql`SELECT source_sha FROM mate_janitor_sources WHERE owner = ${owner} AND run_id = ${run.id}`;
@@ -218,11 +252,17 @@ test('dependency occurrences pin freshly observed commits and revoke on reposito
         (path) => `/contents/${path}?ref=${head}`,
       ),
     ]);
-    denied = true;
-    await makeOverdue(schedule.id);
-    await eventually(
-      async () => (await service.schedules.list(owner))[0]!.state === 'revoked',
+    failure = new GithubAppError(
+      403,
+      'Resource not accessible by integration',
+      'access',
     );
+    await makeOverdue(schedule.id);
+    await service.schedules.work();
+    expect((await service.schedules.list(owner))[0]).toMatchObject({
+      state: 'revoked',
+      lastFailure: scheduleRevocation.access,
+    });
     expect(await runs(owner)).toHaveLength(1);
   } finally {
     await service.stop();
@@ -251,7 +291,7 @@ test('pausing can fence an in-flight observation without waiting for the network
     },
     async () => {
       dispatches++;
-      return null;
+      return { revoke: scheduleRevocation.workflow };
     },
   );
   try {
@@ -261,7 +301,7 @@ test('pausing can fence an in-flight observation without waiting for the network
         async () => {
           throw new Error('Claimed twice');
         },
-        async () => null,
+        async () => ({ revoke: scheduleRevocation.workflow }),
       ),
     ).toBeUndefined();
     expect(

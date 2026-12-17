@@ -44,6 +44,8 @@ class FakeGitHub {
   revoked: string[] = [];
   hang = false;
   denyWith: number | null = null;
+  denialMessage = 'Bad credentials';
+  denialHeaders: Record<string, string> = {};
 
   constructor(private readonly clock: FakeClock) {
     const fake = this;
@@ -71,10 +73,13 @@ class FakeGitHub {
   private answer(method: string, path: string): Response {
     if (this.denyWith !== null) {
       return Response.json(
-        { message: 'Bad credentials' },
+        { message: this.denialMessage },
         {
           status: this.denyWith,
-          headers: { 'x-github-request-id': 'ABCD:1234' },
+          headers: {
+            'x-github-request-id': 'ABCD:1234',
+            ...this.denialHeaders,
+          },
         },
       );
     }
@@ -405,6 +410,32 @@ describe('every call', () => {
       github.stop();
     }
   });
+
+  test.each([
+    [403, 'Forbidden', { 'x-ratelimit-remaining': '0' }, 'rate-limit', 0],
+    [403, 'Forbidden', { 'retry-after': '120' }, 'rate-limit', 120],
+    [403, 'You have exceeded a secondary rate limit.', {}, 'rate-limit', 0],
+    [429, 'Too many requests', {}, 'rate-limit', 0],
+    [403, 'Resource not accessible by integration', {}, 'access', 0],
+    [403, 'Forbidden', {}, 'other', 0],
+  ] as const)(
+    'classifies GitHub %i (%s)',
+    async (status, message, headers, kind, retryAfterSeconds) => {
+      const { app, github } = build();
+      try {
+        github.denyWith = status;
+        github.denialMessage = message;
+        github.denialHeaders = { ...headers };
+        await expect(app.token()).rejects.toMatchObject({
+          status,
+          kind,
+          retryAfterSeconds,
+        });
+      } finally {
+        github.stop();
+      }
+    },
+  );
 
   test('carries the status and the request id, never the body', async () => {
     const { app, github } = build();
