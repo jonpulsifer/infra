@@ -484,7 +484,7 @@ test('compiles exactly five ordered tiers, with only granted tools and scoped po
     },
   });
   const text = prompt.compile!('web', {
-    toolNames: ['site_create', 'read', 'site_create'],
+    toolNames: ['site_create', 'read', 'site_create', 'skill_load'],
     personalInstructions: 'Use tables.',
     requester: 'Jo',
   });
