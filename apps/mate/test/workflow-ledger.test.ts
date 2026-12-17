@@ -1,0 +1,363 @@
+import { beforeAll, expect, test } from 'bun:test';
+import { z } from 'zod';
+import {
+  defineWorkflow,
+  type WorkflowAdapter,
+  WorkflowContracts,
+  workflowDigest,
+} from '../src/workflow.ts';
+import {
+  DEPENDENCY_QUARANTINE_MS,
+  dependencyShadowAdapters,
+  dependencyShadowContracts,
+  dependencyShadowWorkflow,
+} from '../src/workflow-dependency.ts';
+import {
+  migrateWorkflowLedger,
+  PostgresWorkflowEngine,
+} from '../src/workflow-ledger.ts';
+import { withDatabase } from './db.ts';
+
+const db = withDatabase();
+beforeAll(async () => {
+  await Promise.all([
+    migrateWorkflowLedger(db().sql),
+    migrateWorkflowLedger(db().sql),
+  ]);
+});
+
+const owner = 'crew-owner';
+const definition = defineWorkflow({
+  format: 1,
+  name: 'test-retry',
+  version: 1,
+  entry: 'execute',
+  nodes: [
+    {
+      id: 'execute',
+      kind: 'agent',
+      handler: 'review@1',
+      input: 'number@1',
+      output: 'number@1',
+      attempts: 2,
+      retryMs: 60_000,
+      leaseMs: 60_000,
+      edges: [{ route: 'ok', to: null }],
+    },
+  ],
+});
+const contracts = new WorkflowContracts().register('number@1', z.number());
+const retry = { owner, name: definition.name, version: 1, input: 1 };
+
+async function makeDue(runId: string) {
+  await db()
+    .sql`UPDATE mate_workflow_runs SET due_at = clock_timestamp() - interval '1 second' WHERE id = ${runId}`;
+}
+
+test('immutable versions, idempotent starts, owner isolation, strict results, and retry after restart', async () => {
+  const adapter: WorkflowAdapter = ({
+    attempt,
+    input,
+    idempotencyKey,
+    outputSchema,
+  }) => {
+    expect(input).toBe(1);
+    expect(outputSchema).toMatchObject({ type: 'number' });
+    if (attempt === 1) return { route: 'ok', output: 'incorrect' };
+    return {
+      route: 'ok',
+      output: 2,
+      evidence: [{ key: 'review', data: { idempotencyKey } }],
+    };
+  };
+  const engine = new PostgresWorkflowEngine(db().sql, contracts, {
+    tasks: new Map(),
+    agent: adapter,
+  });
+  const [published] = await Promise.all([
+    engine.publish(definition),
+    engine.publish(definition),
+  ]);
+  expect(await engine.version(definition.name, 1)).toEqual(published);
+  await expect(
+    engine.publish({
+      ...definition,
+      nodes: definition.nodes.map((n) => ({ ...n, leaseMs: 42 })),
+    }),
+  ).rejects.toThrow('different content');
+  const request = { ...retry, requestKey: 'retry-test' };
+  const [run, duplicate] = await Promise.all([
+    engine.start(request),
+    engine.start(request),
+  ]);
+  expect(duplicate.id).toBe(run.id);
+  await expect(engine.start({ ...request, input: 9 })).rejects.toThrow(
+    'reused',
+  );
+  const isolated = await engine.start({ ...request, owner: 'another-owner' });
+  expect(isolated.id).not.toBe(run.id);
+  expect(await engine.get('another-owner', run.id)).toBeNull();
+  expect(await engine.tick('another-owner', run.id)).toBeNull();
+  expect(await engine.history('another-owner', run.id)).toEqual([]);
+  expect(await engine.handoffs('another-owner', run.id)).toEqual([]);
+  const withoutAgent = new PostgresWorkflowEngine(db().sql, contracts, {
+    tasks: new Map(),
+  });
+  await expect(withoutAgent.tick(owner, run.id)).rejects.toThrow(
+    'adapter unavailable',
+  );
+  expect(await engine.attempts(owner, run.id)).toHaveLength(0);
+  await engine.tick(owner, run.id);
+  expect(await engine.due(owner)).not.toContain(run.id);
+  const resumed = new PostgresWorkflowEngine(db().sql, contracts, {
+    tasks: new Map(),
+    agent: adapter,
+  });
+  const drifted = new PostgresWorkflowEngine(
+    db().sql,
+    new WorkflowContracts().register('number@1', z.number().min(0)),
+    { tasks: new Map(), agent: adapter },
+  );
+  await makeDue(run.id);
+  expect(await resumed.due(owner)).toContain(run.id);
+  await expect(drifted.tick(owner, run.id)).rejects.toThrow('contracts differ');
+  await Promise.all([resumed.tick(owner, run.id), resumed.tick(owner, run.id)]);
+  await resumed.tick(owner, run.id);
+  expect(await resumed.get(owner, run.id)).toMatchObject({
+    status: 'completed',
+    handoff: 2,
+  });
+  expect((await resumed.attempts(owner, run.id)).map((a) => a.outcome)).toEqual(
+    ['invalid_result', 'completed'],
+  );
+  expect(await resumed.handoffs(owner, run.id)).toEqual([
+    {
+      node: 'execute',
+      phase: 'input',
+      contract: 'number@1',
+      data: 1,
+      digest: workflowDigest(1),
+    },
+    {
+      node: 'execute',
+      phase: 'output',
+      contract: 'number@1',
+      data: 2,
+      digest: workflowDigest(2),
+    },
+  ]);
+  const data = { idempotencyKey: `${run.id}:execute` };
+  expect(await resumed.evidence(owner, run.id)).toEqual([
+    { node: 'execute', key: 'review', data, digest: workflowDigest(data) },
+  ]);
+  const events = await resumed.history(owner, run.id);
+  expect(events.map((event) => event.event)).toEqual([
+    'started',
+    'claimed',
+    'retry_scheduled',
+    'claimed',
+    'advanced',
+  ]);
+  expect(await resumed.history(owner, run.id, events[3]!.sequence)).toEqual(
+    events.slice(4),
+  );
+});
+
+test('fences stale results and records terminal attempt exhaustion', async () => {
+  let release!: () => void;
+  let entered!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const adapter: WorkflowAdapter = async ({ attempt }) => {
+    if (attempt === 2) throw new Error('do not persist raw exception');
+    entered();
+    await gate;
+    return {
+      route: 'ok',
+      output: 2,
+      evidence: [{ key: 'expired', data: true }],
+    };
+  };
+  const engine = new PostgresWorkflowEngine(db().sql, contracts, {
+    tasks: new Map(),
+    agent: adapter,
+  });
+  await engine.publish(definition);
+  const run = await engine.start({ ...retry, requestKey: 'fencing-test' });
+  const first = engine.tick(owner, run.id);
+  try {
+    await ready;
+    await makeDue(run.id);
+    await engine.tick(owner, run.id);
+    await makeDue(run.id);
+    expect(await engine.tick(owner, run.id)).toMatchObject({
+      status: 'failed',
+    });
+  } finally {
+    release();
+    await first;
+  }
+  expect(await engine.evidence(owner, run.id)).toEqual([]);
+  expect((await engine.attempts(owner, run.id)).map((a) => a.outcome)).toEqual([
+    'lease_expired',
+    'adapter_failed',
+  ]);
+});
+
+const hash = 'a'.repeat(64);
+const basic = {
+  repository: 'example/repo',
+  package: 'library',
+  from: '1.0',
+  to: '1.1',
+  hooks: 'unchanged',
+  license: 'allowed',
+  registry: 'unchanged',
+  sensitivity: 'ordinary',
+  update: 'minor',
+  advisory: 'none',
+  evidence: {
+    manifest: hash,
+    lockfile: hash,
+    provenance: hash,
+    advisoryScan: hash,
+    necessity: hash,
+  },
+  review: null,
+  alternative: 'none',
+};
+const shadow = { owner, name: dependencyShadowWorkflow.name, version: 1 };
+function shadowEngine() {
+  return new PostgresWorkflowEngine(
+    db().sql,
+    dependencyShadowContracts(),
+    dependencyShadowAdapters(),
+  );
+}
+
+test.each([
+  ['hooks', { hooks: 'new-or-changed' }],
+  ['license', { license: 'changed-or-denied' }],
+  ['registry', { registry: 'changed' }],
+  ['sensitive-major', { sensitivity: 'sensitive', update: 'major' }],
+  ['missing-evidence', { evidence: { ...basic.evidence, lockfile: null } }],
+] as const)(
+  'hard block %s takes precedence over advisory, and acknowledgment cannot authorize changes',
+  async (requestKey, patch) => {
+    const engine = shadowEngine();
+    await engine.publish(dependencyShadowWorkflow);
+    const { id } = await engine.start({
+      ...shadow,
+      requestKey,
+      input: { ...basic, advisory: 'present', ...patch },
+    });
+    expect(await engine.tick(owner, id)).toMatchObject({
+      node: 'human',
+      status: 'human',
+      due_at: null,
+    });
+    const answer = {
+      owner,
+      runId: id,
+      node: 'human',
+      actor: 'reviewer',
+      requestKey: 'decision',
+      output: { acknowledgment: 'recorded' },
+    };
+    await expect(engine.signal({ ...answer, owner: 'other' })).rejects.toThrow(
+      'not found',
+    );
+    await expect(
+      engine.signal({
+        ...answer,
+        output: { acknowledgment: 'recorded', approve: true },
+      }),
+    ).rejects.toThrow();
+    const resumed = shadowEngine();
+    await Promise.all([engine.signal(answer), resumed.signal(answer)]);
+    await expect(
+      resumed.signal({ ...answer, actor: 'different' }),
+    ).rejects.toThrow('already resolved');
+    await resumed.tick(owner, id);
+    expect(await resumed.tick(owner, id)).toMatchObject({
+      status: 'completed',
+      handoff: { mode: 'shadow', disposition: 'human-only' },
+    });
+    await resumed.signal(answer);
+    expect(
+      (await resumed.history(owner, id)).filter(
+        (a) => a.event === 'human_signal',
+      ),
+    ).toHaveLength(1);
+    expect((await resumed.evidence(owner, id)).map((e) => e.key)).toEqual([
+      'digest',
+      'human-response',
+      'janitor',
+      'triage',
+    ]);
+  },
+);
+
+test.each([
+  ['subtraction', 'veto'],
+  ['stdlib', 'veto'],
+  ['none', 'would-propose'],
+] as const)(
+  'advisory review leads to durable quarantine, then evaluates %s',
+  async (alternative, disposition) => {
+    const engine = shadowEngine();
+    await engine.publish(dependencyShadowWorkflow);
+    const { id } = await engine.start({
+      ...shadow,
+      requestKey: `quarantine-${alternative}`,
+      input: {
+        ...basic,
+        advisory: 'present',
+        review: { finding: 'cleared', report: hash },
+        alternative,
+      },
+    });
+    expect(await engine.tick(owner, id)).toMatchObject({
+      node: 'security-review',
+    });
+    const now = Date.now();
+    const waiting = await engine.tick(owner, id);
+    expect(waiting).toMatchObject({ status: 'timer', node: 'quarantine' });
+    expect(waiting!.due_at!.getTime() - now).toBeGreaterThanOrEqual(
+      DEPENDENCY_QUARANTINE_MS - 500,
+    );
+    expect(waiting!.due_at!.getTime() - now).toBeLessThan(
+      DEPENDENCY_QUARANTINE_MS + 5000,
+    );
+    const resumed = shadowEngine();
+    expect(await resumed.tick(owner, id)).toEqual(waiting);
+    await makeDue(id);
+    for (let turn = 0; turn < 4; turn++) await resumed.tick(owner, id);
+    expect(await resumed.get(owner, id)).toMatchObject({
+      status: 'completed',
+      handoff: { owner, mode: 'shadow', disposition },
+    });
+    expect(
+      (await resumed.evidence(owner, id)).find((e) => e.key === 'review')?.data,
+    ).toMatchObject({ mode: 'read-only' });
+  },
+);
+
+test('unavailable advisory review fails closed to human', async () => {
+  const engine = shadowEngine();
+  await engine.publish(dependencyShadowWorkflow);
+  const { id } = await engine.start({
+    ...shadow,
+    requestKey: 'advisory-unknown',
+    input: { ...basic, advisory: 'present' },
+  });
+  await engine.tick(owner, id);
+  expect(await engine.tick(owner, id)).toMatchObject({
+    status: 'human',
+    handoff: { reasons: ['missing-security-review'] },
+  });
+});
