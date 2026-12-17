@@ -693,7 +693,7 @@ describe('a request for the primary', () => {
     expect(
       made.codex.calls[0]?.messages.find((message) => message.role === 'system')
         ?.content,
-    ).toEndWith('\n\nYou help.');
+    ).toStartWith('You help.\n\n# 2. Environment & Harness');
   });
 
   test('another model passes straight through, as a step saved before the cutover resumes', async () => {
