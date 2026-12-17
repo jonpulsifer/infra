@@ -225,6 +225,21 @@ nodes:
     contexts.push(context);
     return {
       stopReason: 'stop',
+      usage: {
+        input: 12,
+        output: 3,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 15,
+        cost: {
+          input: 0.01,
+          output: 0.005,
+          cacheRead: 0,
+          cacheWrite: 0,
+          total: 0.015,
+          totalFromProvider: true,
+        },
+      },
       content: [
         {
           type: 'text',
@@ -257,9 +272,23 @@ nodes:
       (await service.detail('admin', run.id))?.run.status !== 'completed'
     )
       await Bun.sleep(30);
-    expect(await service.detail('admin', run.id)).toMatchObject({
+    const completed = await service.detail('admin', run.id);
+    expect(completed).toMatchObject({
       run: { status: 'completed', handoff: { text: '1. Check the handoff' } },
     });
+    expect(completed?.attempts).toEqual([
+      expect.objectContaining({
+        node: 'extract',
+        totalTokens: 15,
+        costUsd: 0.015,
+        costEstimated: false,
+      }),
+      expect.objectContaining({
+        node: 'format',
+        totalTokens: null,
+        costUsd: null,
+      }),
+    ]);
     expect(contexts).toHaveLength(1);
     expect(contexts[0]?.messages).toMatchObject([
       {

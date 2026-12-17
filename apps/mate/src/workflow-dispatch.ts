@@ -198,7 +198,7 @@ export function scopedWorkflowAgent(
         },
         { signal, maxTokens: 1024, timeoutMs: 30_000 },
       );
-      invocation.recordUsage?.(answer.usage);
+      if (answer.usage) invocation.recordUsage?.(answer.usage);
       if (
         answer.stopReason !== 'stop' ||
         answer.content.some((part) => part.type === 'toolCall')
