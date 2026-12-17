@@ -16,7 +16,7 @@ An agent step requires the full version digest in the server setting `MATE_WORKF
 
 ## Schedule a run
 
-Choose a daily UTC time and a target. A generic schedule pins a version and its input. A dependency schedule names a package and an exact proposed release. Each occurrence reads fresh evidence from a single default-branch commit. A missed interval yields at most one catch-up run. Pause or delete the schedule to stop future launches. Loss of superadmin access revokes the schedule.
+Choose a daily UTC time and a target. A generic schedule pins a version and its input. A dependency schedule names a package and an exact proposed release. Each occurrence reads fresh evidence from a single default-branch commit. A missed interval yields at most one catch-up run. Pause or delete the schedule to stop future launches. Loss of superadmin access revokes the schedule. Check its status for retry and revocation reasons.
 
 The optional `MATE_DEPENDENCY_TRIAL` setting seeds daily shadow reports for the deployment owner. Each trial ID starts once. The first slot runs immediately and the schedule expires after seven daily slots. A restart does not undo a pause or deletion. If the target ceases to be an applicable upgrade, the schedule stops.
 
@@ -26,4 +26,4 @@ Open a report and compare its source commit, manifest and lockfile evidence with
 
 For a security review, supply the report digest, finding and rationale. Clearance cannot override a hard block. Eligible candidates wait 72 hours before the necessity check. The optional `.github/dependency-preflight.json` decision must match the package, releases and both file digests. A keep decision records why the dependency stays despite a subtraction or standard-library alternative.
 
-Only attest a PR whose origin you can establish independently. Check the source, head SHA and expected checks with their GitHub App IDs. Crew verifies repository and PR evidence with read-only credentials. Janitor reports recommendations. It cannot update a branch, rerun a check or merge a PR.
+Attest a PR before the Janitor step starts. Establish its origin independently. Check the source, head SHA and expected checks with their GitHub App IDs. Crew verifies the pinned dependency change, repository identity and checks with read-only credentials. Janitor reports recommendations. It cannot update a branch, rerun a check or merge a PR.
