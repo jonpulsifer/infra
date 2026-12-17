@@ -16,7 +16,6 @@ interface Rebase {
   botLogin: string;
 }
 
-/** Run Git with no inherited credentials, configuration, hooks, templates or prompts. */
 export async function rebaseGithubBranch(
   input: Rebase,
   api: GithubRepositorySession,

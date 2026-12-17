@@ -8,7 +8,6 @@ const identity = z.object({
   full_name: z.string(),
 });
 
-/** Server-side only: fixed read permissions and no token crosses this adapter. */
 export function githubRepoSourceReader(app: GithubApp): RepoSourceReader {
   return {
     inspect: (pin, expectedId) =>

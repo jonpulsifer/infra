@@ -42,7 +42,6 @@ export interface ModelSetup {
 export interface ProfileOptions {
   readonly guardrails?: () => string | null | undefined;
   readonly personalInstructions?: () => string | null | undefined;
-  /** Only operator-configured content; never pass untrusted checkout text. */
   readonly trustedRepositoryContext?: (
     profile: Profile,
     capabilities: readonly string[],

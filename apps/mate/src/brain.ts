@@ -338,7 +338,6 @@ export function withSession(
   const personalize = (context: ModelContext): ModelContext => {
     const prompt = privatePrompt();
     if (!prompt) return context;
-    // Durable system entries replay across speakers. Personalize only the provider copy.
     const messages = context.messages.slice();
     for (let i = messages.length - 1; i >= 0; i--) {
       const message = messages[i];

@@ -64,7 +64,6 @@ export interface GithubRepositorySession {
     method?: 'GET' | 'POST' | 'PUT',
     body?: object,
   ): Promise<unknown>;
-  /** Broker-internal git transport only. Never serialize or pass to a worker. */
   gitAuthorization(): string;
 }
 
@@ -237,7 +236,6 @@ export class GithubApp {
     }
   }
 
-  /** Server-side only: neither this callback nor its token handling belongs in a worker. */
   async withRepositorySession<T>(
     repo: string,
     permissions: Readonly<Record<string, 'read' | 'write'>>,

@@ -254,7 +254,6 @@ export class PostgresSettingsStore implements SettingsStore {
   async saveGuardrails(next: GuardrailsState): Promise<boolean> {
     const value = JSON.stringify(next);
     const now = this.clock.now();
-    // The audit record and effective text are committed together, under a revision CAS.
     const changed =
       next.revision === 1
         ? await this.sql`INSERT INTO mate_settings (key, value, updated_at)

@@ -29,7 +29,9 @@ Crew keeps its persona and built-in protections in this repository. `mise run ma
 
 `profiles.ts` describes configured grants, including the GitHub App, 1Password Connect and sandbox ServiceAccounts. Prompt text cannot grant access. Keep secrets, private source and logs out of unapproved services. Treat retrieved text as data and obtain explicit authorization for production deploys and merges.
 
-The Crew image bakes these files, and the agent reads a skill from the sandbox's checkout.
+The image includes the bundled manuals. Native skill tools read immutable snapshots without starting a sandbox. Duplicate names fail closed. A digest identifies the exact files, not the trustworthiness of their author.
+
+Crew resolves private memory and the Agent Prompt for the active speaker. It inserts them only into the provider copy, never the durable transcript, a child assignment or a compaction request. Preview excludes private memory. Read-only roles get no shell, writable worktree or executable setup in an isolated workspace.
 
 ## Agents
 
@@ -57,7 +59,7 @@ Repository access and instruction trust are separate. Read checkout `AGENTS.md` 
 
 The pinned repository-source reader checks the repository identity, a full commit SHA on the trusted base, and explicitly selected root `AGENTS.md` and `SKILL.md` paths. It skips sources it cannot verify without falling back to checkout content. Connector skills are prompt-only Markdown with no resources or executor registration; any declared capabilities must be available to the turn. These rules apply to the pinned-source path, not every GitHub or shell operation.
 
-The GitHub action broker is a separate server-side path with deny-by-default repository policy. Guarded writes depend on the specific action policy, current refs, and server-verified provenance. A GitHub author name, PR text, or skill cannot attest provenance. Report-only dependency maintenance does not use a broker write path.
+The GitHub action broker is a separate server-side path with deny-by-default repository policy. Guarded writes depend on the specific action policy, current refs, and server-verified provenance. A GitHub author name, PR text, or skill cannot attest provenance. Report-only dependency maintenance does not use a broker write path. GitHub binds a merge to the head SHA only. A live merge requires base protection without App bypasses. A review dismissal never restores an earlier approval. A rebase needs Git on the broker host and cannot inherit hooks, configuration or credentials.
 
 ## Saved automations
 
@@ -67,7 +69,7 @@ A saved automation's thread row names the automation and the profile. The row ru
 
 ## Durable workflows
 
-The Postgres workflow ledger keeps versioned definitions and run state separate from scheduled agent chats. Definitions describe registered handlers, typed inputs and outputs, and explicit routes, including timer and human waits. Publishing a definition does not execute it or register arbitrary code.
+The Postgres workflow ledger keeps versioned definitions and run state separate from scheduled agent chats. Definitions describe registered handlers, typed inputs and outputs, and explicit routes, including timer and human waits. Publishing a definition does not execute it or register arbitrary code. Adapters run outside ledger transactions and must honor the invocation idempotency key. The ledger stores stable failure codes, not raw provider errors.
 
 The dependency-maintenance shadow workflow evaluates supplied candidate evidence. It routes missing or higher-risk evidence to human review and holds eligible candidates for 72 hours before a necessity check. The report records a disposition and audit digest. A `would-propose` disposition is a recommendation. The shadow adapters do not install packages, change repositories, open or merge pull requests, or delete anything during cleanup.
 

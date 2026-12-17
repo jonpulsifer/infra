@@ -108,7 +108,6 @@ test('third-party skills need an exact, explicitly trusted pin and explicit sele
     'external/notes': 'reviewed',
   });
   const directory = join(root, 'external');
-  // A trusted reviewer can calculate the digest offline from the staged local bundle.
   const reviewed = (await loadSkills([root])).skills[0]!;
   const pin = {
     directory,

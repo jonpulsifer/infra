@@ -32,9 +32,7 @@ export interface PromptTurn {
   readonly privateMemory?: string | undefined;
   readonly scopedMemory?: string | undefined;
   readonly requester?: string | null | undefined;
-  /** Exact registrations available in this conversation, not profile patterns. */
   readonly toolNames?: readonly string[] | undefined;
-  /** Resolved per-requester preferences; never substitute another person's text. */
   readonly personalInstructions?: string | null | undefined;
   readonly communication?: CommunicationDefaults | undefined;
   readonly subagent?: SubagentPromptContext | undefined;
@@ -68,7 +66,6 @@ export function renderPrompt(sections: readonly PromptSection[]): string {
   return sections.map(({ text }) => text).join('\n\n');
 }
 
-/** Route-specific additions belong at the start of the compiled harness tier. */
 export function withPromptHarness(
   prompt: string | undefined,
   block: string,

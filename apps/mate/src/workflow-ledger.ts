@@ -112,9 +112,6 @@ async function audit(
     VALUES (${run.id}, ${run.node}, ${event}, ${JSON.stringify(details)}::text::jsonb)`;
 }
 
-// Crew authenticates the owner and signal actor. At startup, migrate the ledger and
-// publish immutable versions. A scheduler polls due(owner) and ticks each returned id.
-// Adapters run outside transactions and must honor idempotencyKey for any external effects.
 export class PostgresWorkflowEngine {
   constructor(
     private readonly sql: SQL,
@@ -411,7 +408,6 @@ export class PostgresWorkflowEngine {
         output: this.contracts.parse(node.output, parsed.output),
       };
     } catch {
-      // Persist stable codes only; adapter exceptions can contain private inputs or credentials.
     } finally {
       clearTimeout(timer);
     }

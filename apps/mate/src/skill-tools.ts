@@ -36,10 +36,8 @@ export type SkillToolSelection =
   | readonly Skill[]
   | ((api: ToolExecutionApi) => readonly Skill[] | Promise<readonly Skill[]>);
 
-/** Resolve the effective selection for each execution, including child restrictions. No executor or filesystem access. */
 export function skillTools(
   selected: SkillToolSelection,
-  /** Optional agent-visible directories, never registry host paths. */
   sandboxDirectories?: ReadonlyMap<string, string>,
 ): ToolRegistration[] {
   const fixed =
@@ -50,7 +48,6 @@ export function skillTools(
     try {
       return visibleSkills(await selected(api));
     } catch {
-      // Scope could not be resolved. Never fall back to the parent's selection.
       return [];
     }
   };

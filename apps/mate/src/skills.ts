@@ -15,7 +15,7 @@ import {
 export interface Skill {
   readonly name: string;
   readonly description: string;
-  readonly filePath: string; // diagnostics/operator use only
+  readonly filePath: string;
   readonly disableModelInvocation: boolean;
   readonly requires: readonly string[];
   readonly resources: readonly string[];
@@ -25,9 +25,6 @@ export interface Skill {
   readonly source: 'bundled' | 'third-party';
 }
 
-/** Operator-only configuration. One local skill directory, never fetched or discovered.
- * Trust the author/content separately; the digest only verifies the exact snapshot.
- */
 export interface TrustedPinnedSkill {
   readonly directory: string;
   readonly name: string;
@@ -35,8 +32,6 @@ export interface TrustedPinnedSkill {
   readonly digest: `sha256:${string}`;
 }
 
-// These six manuals mirror the dotfiles upstream verbatim. Keep Mate-only
-// capability requirements here rather than adding frontmatter to the mirror.
 const MIRRORED_BUNDLED_REQUIREMENTS: ReadonlyMap<string, readonly string[]> =
   new Map([
     ['context-builder', ['read', 'write']],
@@ -49,7 +44,6 @@ const MIRRORED_BUNDLED_REQUIREMENTS: ReadonlyMap<string, readonly string[]> =
 
 export interface SkillRegistryOptions {
   readonly thirdParty?: readonly TrustedPinnedSkill[];
-  /** Additional requirements for bundled skills, from trusted deployment configuration. */
   readonly bundledRequirements?: ReadonlyMap<string, readonly string[]>;
 }
 
@@ -75,8 +69,6 @@ export async function loadSkills(
 ): Promise<{ skills: Skill[]; diagnostics: SkillDiagnostic[] }> {
   const candidates: Skill[] = [];
   const diagnostics: SkillDiagnostic[] = [];
-  // Count candidates before full validation so an invalid duplicate cannot silently
-  // make one of the conflicting locations win.
   const locations = new Map<string, string[]>();
   const warn = (code: SkillDiagnosticCode, error: unknown, path: string) =>
     diagnostics.push({
@@ -277,7 +269,6 @@ async function loadSkill(
   });
 }
 
-/** SHA-256 over UTF-8 JSON of path-sorted [relative path, sandbox mode, base64 bytes] tuples. */
 export function digestSkillFiles(
   files: readonly SkillFile[],
 ): `sha256:${string}` {
@@ -342,17 +333,14 @@ const validCapability = (value: string) =>
 
 export interface SkillSelection {
   readonly names: readonly string[] | null | undefined;
-  /** Exact, already-effective capabilities supplied by the caller; no wildcard grants. */
   readonly capabilities: ReadonlySet<string>;
 }
 
 export interface SkillProfile {
   readonly skills?: readonly string[] | null;
-  /** Supply already configured and conversation-scoped grants; omit if unavailable. */
   readonly grants?: Grants;
 }
 
-/** Translate only exact exposed tools and effective grants; patterns are not capabilities. */
 export function selectSkillsForProfile(
   skills: Iterable<Skill>,
   profile: SkillProfile,
@@ -360,7 +348,6 @@ export function selectSkillsForProfile(
 ): Skill[] {
   const capabilities = new Set<string>();
   for (const name of exactToolNames) {
-    // Keep the grant namespace separate from tools, and never resolve patterns here.
     if (/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(name)) capabilities.add(name);
   }
   const grants = profile.grants;
@@ -382,7 +369,6 @@ export function selectSkillsForProfile(
   return selectSkills(skills, { names: profile.skills, capabilities });
 }
 
-/** Includes model-hidden skills for operator-selected sandbox materialization only. */
 export function selectSkills(
   skills: Iterable<Skill>,
   selection: SkillSelection,

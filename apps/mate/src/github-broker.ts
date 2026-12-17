@@ -88,9 +88,7 @@ type Pull = z.infer<typeof pull>;
 type Permissions = Record<string, 'read' | 'write'>;
 
 export interface GithubBrokerOptions {
-  /** Effective server-owned policy for one workflow principal. Default: deny everything. */
   readonly policy?: GithubBrokerPolicy;
-  /** Verify a durable server-owned attestation, not worker input or GitHub author alone. */
   readonly verifyProvenance?: (
     subject: GithubProvenanceSubject,
   ) => Promise<boolean>;
@@ -174,13 +172,6 @@ function botBranch(guard: Guard, branch: string) {
   );
 }
 
-/**
- * Server-only connector. Build it from trusted, principal-specific policy; never
- * accept policy, App sessions or provenance hooks from a workflow. Callers must
- * route worker requests here rather than through the legacy token issuer.
- * Do not enable rebase without Git on the broker host, or merge if the App can
- * bypass the enforced base rules.
- */
 export class GithubBroker {
   private readonly policy: ReadonlyMap<string, RepoPolicy>;
   private readonly verifyProvenance: NonNullable<
@@ -578,7 +569,6 @@ async function verifyMerge(
     !pr.draft && pr.mergeable_state === 'clean',
     'pull request is not ready to merge',
   );
-  // GitHub's merge endpoint binds head SHA only. Require protected base and deploy without App bypasses.
   z.object({
     name: z.literal(grant.base),
     protected: z.literal(true),
@@ -633,10 +623,8 @@ async function verifyMerge(
     'duplicate review page',
   );
   const latest = new Map<number, z.output<typeof review>>();
-  // GitHub returns reviews chronologically; an older pending ID can be submitted later.
   for (const r of reviews) {
     if (!r.user || r.state === 'COMMENTED' || r.state === 'PENDING') continue;
-    // A dismissal cannot restore an earlier approval.
     latest.set(r.user.id, r);
   }
   requireGithub(
@@ -715,7 +703,6 @@ async function verifyRun(
       ),
     })
     .parse(await api.request(`/actions/runs/${action.runId}`));
-  // GitHub returns the workflow path with an optional @ref suffix in run metadata.
   const runPath = run.path.split('@', 1)[0];
   const workflow = z
     .object({ id: githubId, path: z.string() })
@@ -750,5 +737,4 @@ async function verifyRun(
   );
 }
 
-/** This and GithubAction are the only wire types that a worker needs. */
 export type GithubBrokerResult = Awaited<ReturnType<GithubBroker['execute']>>;

@@ -21,7 +21,6 @@ function reply(value: { text: string } | { error: string }, status = 200) {
   });
 }
 
-/** Called only after WebApi authentication and mutation origin checks. */
 export async function scopedMemoryRoute(
   request: Request,
   options: {
@@ -81,7 +80,6 @@ export async function scopedMemoryRoute(
     await store.write(key, parsed.data.text);
     return reply(parsed.data);
   } catch {
-    // SQL or request errors must never send memory text into diagnostics.
     return reply({ error: 'Memory store unavailable.' }, 503);
   }
 }

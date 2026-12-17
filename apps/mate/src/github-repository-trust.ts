@@ -42,7 +42,6 @@ const treeSchema = z.object({
   ),
 });
 
-/** Resolve paths through immutable Git objects; never follow symlinks, submodules or download URLs. */
 export async function readPinnedGithubFile(
   api: GithubRepositorySession,
   pin: { base: string; revision: string; paths: readonly string[] },

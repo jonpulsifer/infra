@@ -72,7 +72,6 @@ export interface RepoSourceStore {
   ): Promise<boolean>;
 }
 
-// Isolated key in the existing settings table; RuntimeSettings ignores unknown keys.
 const KEY = 'githubRepositorySourcesV1';
 export class PostgresRepoSourceStore implements RepoSourceStore {
   constructor(private readonly sql: SQL) {}
@@ -162,7 +161,6 @@ export class RepoSources {
       : ({ conflict: true } as const);
   }
 
-  /** Supply already-authorized repository names and exact effective tool capabilities, never user claims. */
   async context(
     repositories: readonly string[],
     capabilities: ReadonlySet<string>,
@@ -200,14 +198,10 @@ export class RepoSources {
             }
             budget -= Buffer.byteLength(text);
           }
-        } catch {
-          // A lost installation, moved base or invalid pin never falls back to checkout content.
-        }
+        } catch {}
       }
       if ((await this.store.read()).version === snapshot.version) return result;
-    } catch {
-      // No saved settings means no trusted external prompt content.
-    }
+    } catch {}
     return { instructions: [], skills: [] };
   }
 }
@@ -223,7 +217,6 @@ const skillMetadata = z.strictObject({
   'disable-model-invocation': z.boolean().optional(),
 });
 
-/** Connector skills are inert prompt-only Markdown. No checkout, resources, or executor registration. */
 function parseRepoSkill(path: string, text: string | undefined) {
   const match = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*\n([\s\S]*)$/.exec(
     text?.replace(/\r\n?/g, '\n') ?? '',
@@ -242,7 +235,6 @@ function parseRepoSkill(path: string, text: string | undefined) {
   }
 }
 
-/** Default workspaces and profiles with no explicit repository policy never import repository text. */
 export function repositoryContextForProfile(
   sources: RepoSources,
   profile: Pick<

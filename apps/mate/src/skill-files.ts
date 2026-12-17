@@ -8,7 +8,7 @@ const MAX_BUNDLE_BYTES = 1024 * 1024;
 
 export interface SkillFile {
   readonly path: string;
-  readonly content: string; // base64; preserves binary resources for sandbox copies
+  readonly content: string;
   readonly mode: 0o600 | 0o700;
 }
 
@@ -29,7 +29,6 @@ export async function readSkillFile(root: string, path: string) {
   const file = join(root, path);
   if ((await realpath(file)) !== file || !(await lstat(file)).isFile())
     throw new Error(`not a regular skill file: ${path}`);
-  // Nonblocking prevents a replaced FIFO from hanging startup. Never follow a final symlink.
   const handle = await open(
     file,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,

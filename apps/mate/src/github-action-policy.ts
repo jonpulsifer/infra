@@ -62,7 +62,6 @@ export const GithubBrokerPolicySchema = z
       rebase: guard.optional(),
       merge: guard
         .extend({
-          // The rules endpoint does not attest who may bypass these rules.
           appCannotBypassRules: z.literal(true),
           reviewerIds: z.array(githubId).min(1),
           minimumApprovals: githubId,
@@ -112,7 +111,6 @@ export const GithubActionSchema = z.discriminatedUnion('action', [
 ]);
 export type GithubAction = z.infer<typeof GithubActionSchema>;
 
-/** Only the server may attest these identities. Never derive them from worker claims or PR text. */
 export interface GithubProvenanceSubject {
   readonly action: 'rerun-failed' | 'rebase-bot' | 'merge' | 'create-draft';
   readonly repo: string;

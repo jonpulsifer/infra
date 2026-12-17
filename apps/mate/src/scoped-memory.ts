@@ -11,7 +11,6 @@ export interface ScopedMemoryReader {
 }
 
 export interface ScopedMemoryStore extends ScopedMemoryReader {
-  /** An empty value deletes the entry. There is no cross-scope copy or fallback. */
   write(key: ScopedMemoryKey, text: string): Promise<void>;
 }
 
@@ -65,15 +64,11 @@ export class PostgresScopedMemory implements ScopedMemoryStore {
 }
 
 export type TurnMemoryIdentity = Readonly<{
-  /** Authenticated active speaker, never thread owner, last speaker, or run owner. */
   personId?: string;
-  /** Resolved executing agent, not a tag or requested profile. */
   agentId: string;
-  /** Trusted durable workflow definition name; omit for regular turns. */
   workflowName?: string;
 }>;
 
-/** Call per turn, never when building or caching a reusable profile/session prompt. */
 export async function readTurnMemory(
   store: ScopedMemoryReader,
   { personId, agentId, workflowName }: TurnMemoryIdentity,
@@ -86,7 +81,6 @@ export async function readTurnMemory(
   return { privateUser, agent, workflow };
 }
 
-/** Preview must not read or show user memory, even for superadmins. */
 export async function readMemoryPreview(
   store: ScopedMemoryReader,
   identity: Omit<TurnMemoryIdentity, 'personId'>,
