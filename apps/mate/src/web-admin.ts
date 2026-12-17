@@ -810,6 +810,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 ...(existing
                   ? {
                       displayName: existing.definition.displayName,
+                      sprite: existing.definition.sprite,
                       defaultModel: existing.definition.defaultModel,
                       delegationFlow: existing.definition.delegationFlow,
                       disabledSubagentRoles:

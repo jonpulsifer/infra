@@ -202,6 +202,7 @@ export function ModelSelectorMeta({
 }
 
 export interface SelectorOption {
+  readonly icon?: ReactNode;
   readonly value: string;
   readonly label: string;
   readonly meta?: string;
@@ -278,7 +279,7 @@ export function OptionSelector({
           className,
         )}
       >
-        {icon}
+        {icon ?? current?.icon}
         <span
           className={cn(
             'truncate',
@@ -311,6 +312,7 @@ export function OptionSelector({
                     selected={option.value === value}
                     onSelect={() => onValueChange(option.value)}
                   >
+                    {option.icon}
                     <ModelSelectorName>{option.label}</ModelSelectorName>
                     {option.meta ? (
                       <ModelSelectorMeta className="ml-auto">

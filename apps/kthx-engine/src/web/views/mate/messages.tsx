@@ -8,7 +8,6 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { Octopus } from '../../components/identity.tsx';
 import { consolePath } from '../../impersonation.ts';
 import {
   Checkpoint,
@@ -51,6 +50,7 @@ import {
 } from '../../ui/item.tsx';
 import { cn } from '../../ui/utils.ts';
 import { AgentActivity } from './activity.tsx';
+import { AgentMark } from './agent-mark.tsx';
 import {
   actionTools,
   activityReport,
@@ -62,7 +62,7 @@ import {
 import type { LiveTurn, ThreadView } from './lib/events.ts';
 import { siteLink } from './lib/links-handoff.ts';
 import { messageReferences } from './lib/references.ts';
-import type { Artifact, Message, Outcome } from './lib/types.ts';
+import type { Artifact, Message, Outcome, Thread } from './lib/types.ts';
 import {
   IdleCheckpoint,
   ModelByline,
@@ -70,6 +70,8 @@ import {
   WakeCheckpoint,
   type Worker,
 } from './turn-header.tsx';
+
+type TurnAgent = Pick<Thread, 'profile' | 'sprite'>;
 
 function InkWave() {
   return (
@@ -318,6 +320,7 @@ function UserBubble({
 }
 
 function AssistantTurn({
+  agent,
   worker,
   inspect,
   onRetry,
@@ -328,6 +331,7 @@ function AssistantTurn({
   onOpenArtifact,
   onInspectSubagent,
 }: {
+  readonly agent?: TurnAgent;
   readonly turn: LiveTurn | Message;
   readonly onRetry?: () => void;
   readonly worker?: Worker;
@@ -360,11 +364,13 @@ function AssistantTurn({
         hasActivity && 'gap-1',
       )}
     >
-      <Octopus
+      <AgentMark
+        name={agent?.profile}
+        sprite={agent?.sprite}
+        live={live}
         className={cn(
-          'absolute left-0 size-6',
+          'absolute left-0 size-7',
           header ? 'top-1 sm:top-0.5' : 'top-0',
-          live && 'ink-swim',
           !header && 'hidden sm:block',
         )}
       />
@@ -535,6 +541,7 @@ function sharesToolbar(reply?: Message, notice?: Message) {
 }
 
 export function MessageList({
+  agent,
   queued = false,
   inspect = false,
   view,
@@ -547,6 +554,7 @@ export function MessageList({
   viewerId,
   onRetry,
 }: {
+  readonly agent?: TurnAgent;
   readonly queued?: boolean;
   readonly inspect?: boolean;
   readonly view: ThreadView;
@@ -671,6 +679,7 @@ export function MessageList({
         return (
           <ConversationItem key={message.id} messageId={message.id}>
             <AssistantTurn
+              agent={agent}
               worker={latestSandbox === message ? worker : undefined}
               inspect={inspect}
               turn={message}
@@ -708,6 +717,7 @@ export function MessageList({
       {turn && (
         <ConversationItem messageId="live-turn">
           <AssistantTurn
+            agent={agent}
             worker={worker}
             inspect={inspect}
             turn={turn}

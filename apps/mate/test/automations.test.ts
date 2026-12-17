@@ -141,6 +141,12 @@ test('a due automation runs as its owner, retries with the same session, and sto
         },
       },
     });
+  const { profileSprites } = await setup().list(OWNER);
+  expect(profileSprites).toEqual({
+    operator: 'inky',
+    notes: registry.profiles.get('notes')?.sprite,
+  });
+  expect(profileSprites.notes).toHaveProperty('seed');
   await setup().runDue();
   unavailable = false;
   await setup().runDue();

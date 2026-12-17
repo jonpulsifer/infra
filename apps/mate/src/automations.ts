@@ -18,7 +18,7 @@ import {
 } from './identity.ts';
 import type { Log } from './log.ts';
 import type { PersonEntry } from './people.ts';
-import { grantsWithin, type Profile } from './profiles.ts';
+import { grantsWithin, type Profile, profileIdentities } from './profiles.ts';
 import type { Threads } from './threads.ts';
 import { webRef } from './web.ts';
 import { AdminError } from './web-admin.ts';
@@ -265,12 +265,7 @@ export class Automations {
     return {
       automations,
       profiles,
-      profileNames: Object.fromEntries(
-        profiles.map((id) => [
-          id,
-          this.deps.profiles?.get(id)?.displayName ?? id,
-        ]),
-      ),
+      ...profileIdentities(profiles, this.deps.profiles),
       models: this.deps.models ?? [],
     };
   }

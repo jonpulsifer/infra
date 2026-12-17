@@ -4,7 +4,6 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ActivityDetails } from '../../src/web/views/mate/activity.tsx';
 import { CallPanel } from '../../src/web/views/mate/call-panel.tsx';
-import { AgentMark } from '../../src/web/views/mate/crew-studio.tsx';
 import { MateScreen } from '../../src/web/views/mate/index.tsx';
 import {
   activityReport,
@@ -673,18 +672,6 @@ describe('MateScreen mounted interactions', () => {
             .split(/\s+/)
             .includes('lucide-hash'),
       );
-    const expectedMarkClass = (name: string) => {
-      const markup = renderToStaticMarkup(
-        <AgentMark
-          name={name}
-          className="size-5 rounded-md [&>svg]:size-3.5"
-        />,
-      );
-      return (/class="([^"]+)"/.exec(markup)?.[1] ?? '')
-        .replaceAll('&amp;', '&')
-        .replaceAll('&gt;', '>');
-    };
-
     try {
       await act(async () => {
         root.render(
@@ -702,19 +689,18 @@ describe('MateScreen mounted interactions', () => {
       const agent = byAria('Agent');
       const space = byAria('Space');
       expect(agent.textContent).toBe('Crew Operator');
-      expect(markOf(agent).getAttribute('class')).toBe(
-        expectedMarkClass('operator'),
-      );
-      expect(markOf(agent).getAttribute('class')).not.toBe(
-        expectedMarkClass('legacy'),
+      expect(markOf(agent).childNodes[0]?.tagName).toBe('SVG');
+      expect(all(markOf(agent)).some((n) => n.tagName === 'CANVAS')).toBe(
+        false,
       );
       expect(space.textContent).toBe('Private');
       expect(hashOf(space)?.getAttribute('aria-hidden')).toBe('true');
 
       await chooseMenuOption(agent, dom.document.body, 'builder');
       expect(agent.textContent).toBe('builder');
-      expect(markOf(agent).getAttribute('class')).toBe(
-        expectedMarkClass('builder'),
+      expect(markOf(agent).childNodes[0]?.tagName).toBe('CANVAS');
+      expect(markOf(agent).childNodes[0]?.getAttribute('data-pose')).toBe(
+        'idle',
       );
 
       await chooseMenuOption(space, dom.document.body, '#ops');
@@ -947,6 +933,30 @@ test('shows each phase from queue through tools and stops on final', () => {
   const history = render();
   expect(history).toContain('Stopped');
   expect(history).not.toMatch(/ink-wave|ink-swim|Thinking…|Working…/i);
+});
+
+test('a configured sprite works during a live turn and idles in history', () => {
+  const agent = {
+    profile: 'operator',
+    sprite: { role: 'Wizard', body: 'Cat', color: 'Mint', seed: 7 },
+  } as const;
+  let view = reduce(emptyView(), { type: 'working' });
+  const render = () =>
+    renderToStaticMarkup(
+      <MessageList agent={agent} view={view} threadId="t" emptyLabel="" />,
+    );
+  expect(render()).toContain('data-pose="work"');
+  const message = asMessage({
+    id: 'answer',
+    role: 'assistant',
+    text: 'Done',
+    createdAt: '2026-12-01T00:00:00Z',
+    outcome: 'done',
+  });
+  if (!message) throw Error('Invalid fixture');
+  view = reduce(view, { type: 'final', message });
+  expect(render()).toContain('data-pose="idle"');
+  expect(render()).not.toContain('data-pose="work"');
 });
 
 test('only the latest explicit request for input gets a static handoff', () => {

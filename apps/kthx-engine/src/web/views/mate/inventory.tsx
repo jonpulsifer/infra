@@ -8,7 +8,7 @@ import { ErrorState } from '../../ui/error-state.tsx';
 import { Input } from '../../ui/input.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
-import { AgentMark } from './crew-studio.tsx';
+import { AgentMark } from './agent-mark.tsx';
 import { useSessionSnapshot } from './lib/sessions-store.ts';
 import type { Thread } from './lib/types.ts';
 
@@ -164,14 +164,19 @@ export function SessionList({
             className="flex w-full min-w-0 items-center gap-3 px-3 py-2 text-left hover:bg-muted/60 focus-visible:-outline-offset-2"
             onClick={() => onNavigate(sessionHref(thread))}
           >
-            {scheduleTitles ? (
+            <span className="relative shrink-0">
               <AgentMark
                 name={thread.profile}
+                sprite={thread.sprite}
                 live={thread.state === 'running' || thread.state === 'queued'}
               />
-            ) : (
-              <SessionDot thread={thread} />
-            )}
+              {!scheduleTitles && (
+                <SessionDot
+                  thread={thread}
+                  className="absolute right-0 bottom-0 rounded-full ring-2 ring-background"
+                />
+              )}
+            </span>
             <span className="min-w-0 flex-1 text-xs">
               {thread.automationId &&
                 scheduleTitles?.has(thread.automationId) &&
@@ -209,7 +214,7 @@ export function SessionList({
             />
           </button>
           {thread.pullLinks?.length ? (
-            <div className="flex flex-wrap gap-x-4 gap-y-1 px-3 pb-2 pl-8">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 px-3 pb-2 pl-15">
               {thread.pullLinks.map((url) => (
                 <a
                   key={url}

@@ -17,7 +17,7 @@ function props(node: FakeNode) {
   return Reflect.get(node, key) as {
     value: string;
     disabled?: boolean;
-    onClick(): void;
+    onClick(event?: unknown): void;
     onChange(event: unknown): void;
     onSubmit(event: unknown): void;
   };
@@ -909,5 +909,35 @@ test('re-enabling omits opt-outs and deletion requires confirmation', async () =
   expect(result).not.toHaveProperty('disabledSubagentRoles');
   expect(result).toHaveProperty('specialists', {
     notes: { baseRole: 'researcher', description: 'Take notes' },
+  });
+});
+
+test('the picker stages a class, body and color without changing agent permissions', async () => {
+  const result = await edit(<AgentsTab />, async (root, body) => {
+    const click = async (label: string) => {
+      const button = [...nodes(root), ...nodes(body)].find(
+        (n) =>
+          n.tagName === 'BUTTON' &&
+          (n.getAttribute('aria-label') === label || n.textContent === label),
+      );
+      if (!button) throw Error(`Missing button: ${label}`);
+      await act(async () =>
+        props(button).onClick({ currentTarget: button, preventDefault() {} }),
+      );
+    };
+    await click('Choose avatar');
+    await click('Wizard');
+    await click('Cat');
+    await click('Mint');
+    await click('Use avatar');
+    expect(root.textContent).toContain('Unsaved changes');
+  });
+  expect(result).toMatchObject({
+    sprite: { role: 'Wizard', body: 'Cat', color: 'Mint', seed: 0 },
+    tools: null,
+    skills: null,
+    repositories: [],
+    siteAccess: { maxRole: 'viewer' },
+    enginePolicy: { role: 'viewer', allowedCommands: ['listApps'] },
   });
 });

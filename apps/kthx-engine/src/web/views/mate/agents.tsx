@@ -1,3 +1,4 @@
+import { defaultSprite } from '@repo/agent-sprites/recipe';
 import {
   CalendarPlus,
   Check,
@@ -30,7 +31,8 @@ import {
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Input } from '../../ui/input.tsx';
 import { PageHeader } from '../../ui/page.tsx';
-import { AgentMark, Options, PromptField } from './crew-studio.tsx';
+import { AgentMark } from './agent-mark.tsx';
+import { Options, PromptField } from './crew-studio.tsx';
 import { api } from './lib/api.ts';
 import { modelName } from './lib/models.ts';
 import type {
@@ -48,6 +50,14 @@ import {
   workspaceGrants,
   workspacePatch,
 } from './repository-grants.tsx';
+import { SpritePicker } from './sprite-picker.tsx';
+
+function avatar(entry: AgentCatalogue['agents'][number]) {
+  return (
+    entry.definition.sprite ??
+    defaultSprite(entry.id, entry.definition.displayName, !!entry.requiredFor)
+  );
+}
 
 const NEW: AgentDefinition = {
   prompt: '',
@@ -409,6 +419,7 @@ function AgentEditor({
             options={catalogue.agents.map((entry) => ({
               value: entry.id,
               label: entry.definition.displayName ?? entry.id,
+              icon: <AgentMark sprite={avatar(entry)} className="size-6" />,
               meta:
                 entry.workspace === 'deployment' || entry.builtIn
                   ? 'Deployment workspace'
@@ -431,7 +442,7 @@ function AgentEditor({
               onClick={() => select(entry.id)}
               className="group flex shrink-0 items-center gap-2.5 rounded-xl border border-transparent px-2 py-2 text-left hover:bg-muted aria-pressed:border-brand/25 aria-pressed:bg-brand/10"
             >
-              <AgentMark name={entry.id} />
+              <AgentMark sprite={avatar(entry)} />
               <span className="min-w-0">
                 <span className="block truncate text-sm font-medium">
                   {entry.definition.displayName ?? entry.id}
@@ -448,7 +459,16 @@ function AgentEditor({
         </div>
         <Card className="min-w-0 gap-0 pt-0 pb-0">
           <CardHeader className="group flex-wrap items-center rounded-t-xl border-b bg-linear-to-r from-brand/10 to-transparent py-4">
-            <AgentMark name={id} className="size-10 sm:size-12" />
+            <SpritePicker
+              automatic={defaultSprite(
+                id,
+                draft.displayName,
+                !!agent?.requiredFor,
+              )}
+              value={draft.sprite}
+              disabled={busy}
+              onChange={(sprite) => change({ sprite })}
+            />
             <div className="min-w-0 flex-1">
               <CardTitle className="break-all">
                 {agent

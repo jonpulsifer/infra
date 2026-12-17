@@ -1,49 +1,6 @@
 import { ChevronRight, type LucideIcon, Sparkles } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
-import { Octopus } from '../../components/identity.tsx';
 import { Button } from '../../ui/button.tsx';
-import { cn } from '../../ui/utils.ts';
-
-const inks = [
-  'text-brand',
-  'text-teal-600 dark:text-teal-300',
-  'text-pink-600 dark:text-pink-300',
-  'text-sky-600 dark:text-sky-300',
-  'text-orange-600 dark:text-orange-300',
-  'text-indigo-600 dark:text-indigo-300',
-  'text-rose-600 dark:text-rose-300',
-  'text-emerald-600 dark:text-emerald-300',
-];
-
-export function AgentMark({
-  name,
-  live,
-  className,
-}: {
-  name: string;
-  live?: boolean;
-  className?: string;
-}) {
-  let hash = 0;
-  for (const ch of name) hash = (31 * hash + ch.charCodeAt(0)) >>> 0;
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        'inline-grid size-9 shrink-0 place-items-center rounded-xl bg-current/10',
-        inks[hash % inks.length],
-        className,
-      )}
-    >
-      <Octopus
-        className={cn(
-          'size-3/5 text-current',
-          live ? 'ink-swim' : 'motion-safe:group-hover:animate-wink',
-        )}
-      />
-    </span>
-  );
-}
 
 export function Options({
   icon: Icon,

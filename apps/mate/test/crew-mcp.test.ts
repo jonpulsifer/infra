@@ -18,6 +18,7 @@ test('admin field parity: every field is scoped or explicitly human-only', () =>
       'persona',
       'webNarration',
       'sitePalette',
+      'sprite',
       'tools',
       'skills',
       'repositories',

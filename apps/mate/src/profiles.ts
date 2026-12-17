@@ -1,4 +1,5 @@
 import type { ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai';
+import type { AgentSprite } from '@repo/agent-sprites/recipe';
 import type { AgentDefinition, AgentWorkspace } from './agents.ts';
 import { ConfigError } from './config.ts';
 import type {
@@ -88,7 +89,22 @@ export interface PreambleOptions {
   readonly checkoutRef: string;
 }
 
+export function profileIdentities(
+  ids: readonly string[],
+  profiles?: ReadonlyMap<string, Profile>,
+) {
+  return {
+    profileNames: Object.fromEntries(
+      ids.map((id) => [id, profiles?.get(id)?.displayName ?? id]),
+    ),
+    profileSprites: Object.fromEntries(
+      ids.map((id) => [id, profiles?.get(id)?.sprite]),
+    ),
+  };
+}
+
 export interface Profile {
+  readonly sprite?: AgentSprite;
   readonly id: string;
   readonly displayName?: string | undefined;
   readonly webNarration?: boolean | undefined;
