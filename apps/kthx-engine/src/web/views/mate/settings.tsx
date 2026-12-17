@@ -47,11 +47,13 @@ import type {
   SandboxShape,
 } from './lib/types.ts';
 import { RexHostsTab } from './rex-hosts.tsx';
+import { ScopedMemory } from './scoped-memory.tsx';
 
 export type MateSettingsTab =
   | 'rex'
   | 'agents'
   | 'general'
+  | 'memory'
   | 'limits'
   | 'connections'
   | 'controls'
@@ -131,7 +133,7 @@ export function MateSettingsPanel({
   const canManageAgents = me?.canManageAgents === true;
   const tab: MateSettingsTab = agentsRequested
     ? 'agents'
-    : adminAllowed
+    : adminAllowed || requestedTab === 'memory'
       ? requestedTab
       : 'general';
 
@@ -154,7 +156,8 @@ export function MateSettingsPanel({
       adminAllowed &&
       tab !== 'rex' &&
       tab !== 'general' &&
-      tab !== 'agents'
+      tab !== 'agents' &&
+      tab !== 'memory'
     ) {
       void loadOverview();
     }
@@ -265,6 +268,7 @@ export function MateSettingsPanel({
 
   const tabs: { id: MateSettingsTab; label: string }[] = [
     { id: 'general', label: 'General' },
+    { id: 'memory', label: 'Memory' },
     ...(adminAllowed && me.rexRegistry
       ? [{ id: 'rex' as const, label: 'Rex Hosts' }]
       : []),
@@ -340,7 +344,15 @@ export function MateSettingsPanel({
         />
       )}
 
-      {tab !== 'agents' &&
+      {tab === 'memory' && (
+        <ScopedMemory
+          key={me.person.id}
+          superAdmin={me.person.superAdmin === true}
+        />
+      )}
+
+      {tab !== 'memory' &&
+        tab !== 'agents' &&
         tab !== 'rex' &&
         tab !== 'general' &&
         adminAllowed && (
