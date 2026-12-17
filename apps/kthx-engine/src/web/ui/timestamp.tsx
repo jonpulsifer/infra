@@ -34,9 +34,11 @@ function serverNow(): number | null {
 export function Timestamp({
   at,
   when,
+  compact = false,
   className,
 }: {
   readonly at: string;
+  readonly compact?: boolean;
   readonly when?: string;
   readonly className?: string;
 }) {
@@ -50,8 +52,8 @@ export function Timestamp({
   const instant = new Date(parsed);
   const label =
     clock === null
-      ? (when ?? instant.toISOString())
-      : elapsedSince(instant, new Date(clock));
+      ? (when ?? (compact ? '' : instant.toISOString()))
+      : elapsedSince(instant, new Date(clock), compact);
 
   return (
     <time
