@@ -33,7 +33,6 @@ export interface PromptTurn {
   readonly toolNames?: readonly string[] | undefined;
   /** Resolved per-requester preferences; never substitute another person's text. */
   readonly personalInstructions?: string | null | undefined;
-  readonly communication?: CommunicationDefaults | undefined;
   readonly subagent?: SubagentPromptContext | undefined;
 }
 

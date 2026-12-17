@@ -45,6 +45,7 @@ import { systemClock } from '../src/clock.ts';
 import type { CrewAccess } from '../src/crew-mcp.ts';
 import { silentLog } from '../src/log.ts';
 import { LIMIT_FALLBACK } from '../src/notices.ts';
+import { loadPromptSource } from '../src/profile.ts';
 import {
   HANDOFF_TOOL,
   type Profile,
@@ -1837,7 +1838,23 @@ describe('profiles', () => {
   test('requester follows the active human turn, not the stored thread owner', async () => {
     const model = faux();
     const asked = seen(model);
-    const built = build(model);
+    const source = await loadPromptSource({
+      root,
+      workspace: root,
+      checkoutRef: 'main',
+      configured: {
+        github: false,
+        vault: false,
+        kube: { admin: false, reader: false },
+      },
+      log: silentLog,
+    });
+    const profiles = new Map(profilesFor(model.setup));
+    profiles.set(OPERATOR.id, {
+      ...profiles.get(OPERATOR.id)!,
+      prompts: source.forProfile(OPERATOR),
+    });
+    const built = build(model, { profiles });
     const web: ThreadRef = { channel: 'web', chat: 'web', thread: 'w-1' };
     const row = await built.store.open(web, 'operator', 'jo');
     const session = await built.brain.open(row);
@@ -1848,11 +1865,14 @@ describe('profiles', () => {
     await built.brain.prompt(session, 'wake', new Recorder(), ASKER);
     const other = await opened(built);
     await built.brain.prompt(other.session, 'hi', new Recorder(), ASKER);
-    expect(asked.map((one) => one.systemPrompt)).toEqual([
-      'You help on the web.\n\n# Requester\n\nYou are talking with Jo. Call them Jo, and name Jo as the requester in any pull request body you write for them.',
-      'You help on the web.',
-      'You help on Discord.',
-    ]);
+    expect(asked).toHaveLength(3);
+    const [active, wake, discord] = asked.map((one) => one.systemPrompt);
+    expect(active).toContain('# 5. Agent & Session');
+    expect(active).toContain('## Requester\n\nYou are talking with Jo.');
+    expect(wake).toContain('a web chat thread');
+    expect(wake).not.toContain('## Requester');
+    expect(discord).toContain('a Discord thread');
+    expect(discord).not.toContain('## Requester');
   });
 
   test('a row naming an undeclared profile opens nothing', async () => {

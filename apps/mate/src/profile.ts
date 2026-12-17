@@ -47,6 +47,7 @@ import {
   formatSkillsForSystemPrompt,
   loadSkills,
   type Skill,
+  selectSkillsForProfile,
 } from './skills.ts';
 
 export const SKILL_DIRS = [
@@ -164,26 +165,18 @@ export async function loadPromptSource(options: ProfileOptions) {
         available.has('site_create') || available.has('site_write_files');
       const delegation = names.some((name) => SUBAGENT_TOOLS.includes(name));
       const repositories = custom?.repositories ?? [];
-      const selected = [...skills.values()]
-        .filter(
-          (skill) =>
-            (!profile.skills || profile.skills.includes(skill.name)) &&
-            (!custom || custom.skills.includes(skill.name)),
-        )
-        .map((skill) => ({
-          ...skill,
-          filePath: custom
-            ? `${workspace}/.mate-skills/${skill.name}/SKILL.md`
-            : inWorkspace(skill.filePath, root, workspace),
-        }));
-      const index = formatSkillsForSystemPrompt(selected);
+      const index = formatSkillsForSystemPrompt(
+        selectSkillsForProfile(
+          skills.values(),
+          { skills: custom?.skills ?? profile.skills ?? null, grants },
+          available,
+        ),
+        available,
+      );
       const savedPersona = profile.persona?.trim();
       const identity =
         savedPersona || defaultPersonas[custom ? 'repositories' : 'deployment'];
-      const communication = {
-        ...profile.communication,
-        ...turn?.communication,
-      };
+      const communication = profile.communication ?? {};
       const showWebRules =
         channel === 'web' && !subagent && profile.mode === 'interactive';
       const currentMemory =
@@ -194,8 +187,9 @@ export async function loadPromptSource(options: ProfileOptions) {
           : null;
       const personal =
         turn?.personalInstructions ??
-        (!subagent ? options.personalInstructions?.() : undefined) ??
-        DEFAULT_PERSONAL_INSTRUCTIONS;
+        (!subagent && profile.mode === 'interactive'
+          ? (options.personalInstructions?.() ?? DEFAULT_PERSONAL_INSTRUCTIONS)
+          : undefined);
       const preamble = !custom
         ? profile.preamble(CHANNELS[channel], {
             ...options,
@@ -288,7 +282,7 @@ export async function loadPromptSource(options: ProfileOptions) {
         '4. Skills': [index],
         '5. Agent & Session': [
           promptBlock('Persona', identity),
-          promptBlock('Agent instructions', profile.prompt),
+          promptBlock('Agent Prompt', profile.prompt),
           promptBlock(
             'Communication defaults',
             [
@@ -489,10 +483,4 @@ async function skillCatalogue(
       byName.set(skill.name, skill);
   }
   return byName;
-}
-
-function inWorkspace(path: string, root: string, workspace: string): string {
-  return path.startsWith(`${root}/`)
-    ? `${workspace}${path.slice(root.length)}`
-    : path;
 }

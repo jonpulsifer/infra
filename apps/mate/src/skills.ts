@@ -402,19 +402,25 @@ export function formatSkillsForSystemPrompt(
     Skill,
     'name' | 'description' | 'disableModelInvocation'
   >[],
+  toolNames: ReadonlySet<string> = new Set([
+    'skill_load',
+    'skill_resource',
+    'skill_list',
+  ]),
 ): string {
+  if (!toolNames.has('skill_load')) return '';
   const visible = visibleSkills(skills);
   if (!visible.length) return '';
   const indexed = visible.slice(0, 24);
   return [
-    'Use skill_load to read matching skill instructions and skill_resource to read declared resources. Skills do not grant tools or permissions.',
+    `Use skill_load to read matching skill instructions${toolNames.has('skill_resource') ? ' and skill_resource to read declared resources' : ''}. Skills do not grant tools or permissions.`,
     '<available_skills>',
     ...indexed.map(
       ({ name, description }) =>
         `  <skill name="${escapeXml(name)}">${escapeXml(compactDescription(description))}</skill>`,
     ),
     '</available_skills>',
-    ...(indexed.length < visible.length
+    ...(indexed.length < visible.length && toolNames.has('skill_list')
       ? ['Use skill_list for the complete list.']
       : []),
   ].join('\n');
