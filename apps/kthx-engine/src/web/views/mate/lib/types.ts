@@ -1,4 +1,4 @@
-import type { AgentSprite, SpriteRecipe } from '@repo/agent-sprites/recipe';
+import type { AgentSprite } from '@repo/agent-sprites/recipe';
 
 export type GithubPreset =
   | 'read'
@@ -365,7 +365,7 @@ export type SubagentSettings = {
 };
 
 export type AgentDefinition = {
-  sprite?: SpriteRecipe;
+  sprite?: AgentSprite;
   webNarration?: boolean;
   sitePalette?: boolean;
   persona?: string;

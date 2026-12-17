@@ -708,3 +708,12 @@ test('specialists and disabled roles belong only to their coordinator', () => {
         .success,
     ).toBe(false);
 });
+
+test('classic Inky is the only named avatar', () => {
+  expect(AgentDefinitionSchema.parse({ ...empty, sprite: 'inky' }).sprite).toBe(
+    'inky',
+  );
+  expect(
+    AgentDefinitionSchema.safeParse({ ...empty, sprite: 'other' }).success,
+  ).toBe(false);
+});

@@ -100,6 +100,7 @@ export const AgentDefinitionSchema = z.strictObject({
       color: z.enum(colors),
       seed: z.uint32(),
     })
+    .or(z.literal('inky'))
     .optional(),
   displayName: z.string().trim().min(1).max(60).nullable().optional(),
   defaultModel: z.string().min(1).max(200).nullable().optional(),

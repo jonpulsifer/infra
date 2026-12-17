@@ -29,7 +29,6 @@ import {
   useState,
 } from 'react';
 import type { Principal } from '../../../commands/types.ts';
-import { Octopus } from '../../components/identity.tsx';
 import { Roflcopter } from '../../components/roflcopter.tsx';
 import { SessionDot, UsageDot } from '../../components/status.tsx';
 import { Wordmark } from '../../components/wordmark.tsx';
@@ -1158,7 +1157,11 @@ function MateWorkspace({
                   <Roflcopter hover />
                 </div>
                 <div className="flex items-center gap-2">
-                  <Octopus className="size-7 sm:size-10" />
+                  <AgentMark
+                    name={profile}
+                    sprite={me.profileSprites?.[profile]}
+                    className="size-12 sm:size-16"
+                  />
                   <Wordmark
                     setting="hero"
                     word="CREW"

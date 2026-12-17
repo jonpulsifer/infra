@@ -39,8 +39,8 @@ function variants(recipe: SpriteRecipe) {
 
 type PickerProps = {
   automatic: AgentSprite;
-  value?: SpriteRecipe;
-  onChange: (recipe?: SpriteRecipe) => void;
+  value?: AgentSprite;
+  onChange: (recipe?: AgentSprite) => void;
 };
 export function SpritePicker({
   disabled,
@@ -175,6 +175,18 @@ function Editor({
       <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-4 py-3">
         <fieldset>
           <legend className="mb-1.5 text-xs font-medium">Class</legend>
+          <button
+            type="button"
+            className={`${option} mb-2 flex w-full items-center justify-center gap-2 py-1`}
+            aria-pressed={current === 'inky'}
+            onClick={() => {
+              setSelection('inky');
+              setChoices(variants(editable('inky')));
+            }}
+          >
+            <AgentMark sprite="inky" still className="size-8" />
+            Classic Inky
+          </button>
           <div className="grid grid-cols-4 gap-1">
             {roles.map((role) => (
               <button
@@ -197,7 +209,7 @@ function Editor({
               <button
                 type="button"
                 key={body}
-                aria-pressed={recipe.body === body}
+                aria-pressed={current !== 'inky' && recipe.body === body}
                 onClick={() => choose({ ...recipe, body })}
                 className={`${option} h-8`}
               >
