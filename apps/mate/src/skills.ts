@@ -35,6 +35,18 @@ export interface TrustedPinnedSkill {
   readonly digest: `sha256:${string}`;
 }
 
+// These six manuals mirror the dotfiles upstream verbatim. Keep Mate-only
+// capability requirements here rather than adding frontmatter to the mirror.
+const MIRRORED_BUNDLED_REQUIREMENTS: ReadonlyMap<string, readonly string[]> =
+  new Map([
+    ['context-builder', ['read', 'write']],
+    ['lint-format', ['bash']],
+    ['planner', ['read', 'write']],
+    ['reviewer', ['read']],
+    ['submit-pr', ['bash', 'grant:github']],
+    ['triage-pr', ['bash', 'grant:github']],
+  ]);
+
 export interface SkillRegistryOptions {
   readonly thirdParty?: readonly TrustedPinnedSkill[];
   /** Additional requirements for bundled skills, from trusted deployment configuration. */
@@ -207,11 +219,14 @@ async function loadSkill(
       ...stringList(metadata.requires, 'requires', validCapability),
       ...(pin
         ? []
-        : stringList(
-            options.bundledRequirements?.get(name),
-            'bundled requirements',
-            validCapability,
-          )),
+        : [
+            ...(MIRRORED_BUNDLED_REQUIREMENTS.get(name) ?? []),
+            ...stringList(
+              options.bundledRequirements?.get(name),
+              'bundled requirements',
+              validCapability,
+            ),
+          ]),
     ]),
   ].sort(compare);
   const declared = metadata.resources !== undefined;

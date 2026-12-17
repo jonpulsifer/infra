@@ -1,6 +1,5 @@
 ---
 name: planner
-requires: [read, write]
 description: Use before editing when a change touches 3+ files, when implementation order matters, when the user says "plan this out", or after running context-builder. Reads existing context, names exact files and changes, sequences tasks with dependencies and validation, and writes a plan handoff file. Does not edit code.
 ---
 
