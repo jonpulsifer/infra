@@ -5,11 +5,17 @@ import {
   AnalyticsScreen,
 } from '../../src/web/views/mate/analytics.tsx';
 import {
+  AgentOperations,
+  ModelOperations,
+} from '../../src/web/views/mate/analytics-operations.tsx';
+import {
   analyticsCSV,
   HOUR,
   intervals,
   type MeterTurn,
+  measure,
   provider,
+  publicationSplit,
   resources,
   summary,
 } from '../../src/web/views/mate/lib/analytics.ts';
@@ -171,4 +177,105 @@ test('the overview shows CPU and memory together and no invented calls on histor
   expect(renderToStaticMarkup(<AnalyticsScreen admin={false} />)).toContain(
     'Crew admin access required',
   );
+});
+
+test('optional telemetry preserves measured zero and explicitly counts partial coverage', () => {
+  const rows = [
+    { ...turn, costUsd: 0, retries: 0 },
+    turn,
+    { ...turn, costUsd: null, retries: 2 },
+  ];
+  expect(measure(rows, (r) => r.costUsd)).toMatchObject({
+    value: 0,
+    total: 3,
+    readings: [{ value: 0 }],
+  });
+  expect(measure(rows, (r) => r.retries).value).toBe(2);
+  expect(measure([turn], (r) => r.retries).value).toBeNull();
+});
+
+test('publication comparison honors exact classifications within the same hour, and hides an out-of-window revision', () => {
+  const before: MeterTurn = {
+    ...turn,
+    publication: { revision: 2, hour: HOUR, side: 'before' },
+  };
+  const after: MeterTurn = {
+    ...turn,
+    publication: { revision: 2, hour: HOUR, side: 'after' },
+  };
+  const rows = [before, after, turn];
+  expect(publicationSplit(rows, rows, { from: HOUR, to: 2 * HOUR })).toEqual({
+    revision: 2,
+    hour: HOUR,
+    before: [before],
+    after: [after],
+  });
+  expect(
+    publicationSplit(rows, [after], { from: 2 * HOUR, to: 3 * HOUR }),
+  ).toBeNull();
+  expect(
+    publicationSplit([turn], [turn], { from: HOUR, to: 2 * HOUR }),
+  ).toBeNull();
+});
+
+test('CSV never includes thread identifiers or publication metadata', () => {
+  const csv = analyticsCSV(
+    [
+      {
+        ...turn,
+        threadId: 'thread-secret',
+        publication: { revision: 31, hour: HOUR, side: 'after' },
+      },
+    ],
+    [],
+  );
+  for (const value of ['threadId', 'thread-secret', 'publication', 'revision'])
+    expect(csv).not.toContain(value);
+});
+
+test('agent breakdown handles legacy and inactive windows', () => {
+  const range = { from: HOUR, to: 2 * HOUR };
+  const legacy = renderToStaticMarkup(
+    <AgentOperations
+      turns={[{ ...turn, tools: null }]}
+      reportTurns={[turn]}
+      childRecords={[]}
+      range={range}
+    />,
+  );
+  expect(legacy).toContain('0 of 1 turns measured');
+  expect(legacy).toContain('No latest publication marked');
+  expect(legacy).not.toContain('href="/mate/');
+  expect(
+    renderToStaticMarkup(
+      <AgentOperations
+        turns={[]}
+        reportTurns={[turn]}
+        childRecords={[]}
+        range={range}
+      />,
+    ),
+  ).toContain('No agent activity');
+});
+
+test('model breakdown filters model rows and never assigns turn cost or latency to a model', () => {
+  const html = renderToStaticMarkup(
+    <ModelOperations
+      turns={[
+        {
+          ...turn,
+          costUsd: 80,
+          models: [
+            { ...turn.models[0]!, costUsd: 0 },
+            { ...turn.models[0]!, model: 'two/model', costUsd: 50 },
+          ],
+        },
+      ]}
+      include={(model) => model.model === 'one/model'}
+    />,
+  );
+  expect(html).toContain('$0.00');
+  expect(html).not.toContain('two/model');
+  expect(html).not.toContain('$80.00');
+  expect(html).not.toContain('Turn duration p90');
 });

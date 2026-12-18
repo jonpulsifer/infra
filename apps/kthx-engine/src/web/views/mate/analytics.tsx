@@ -19,6 +19,7 @@ import { ErrorState } from '../../ui/error-state.tsx';
 import { Input } from '../../ui/input.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { Tabs } from '../../ui/tabs.tsx';
+import { AgentOperations, ModelOperations } from './analytics-operations.tsx';
 import {
   Chart,
   colors,
@@ -463,6 +464,10 @@ function Models({
       <TokenChart {...plot} rows={list} include={include} by={by} />
       <ModelsTable models={list} select={setSelected} />
       <ModelsTable models={list} providers select={changeProvider} />
+      <ModelOperations
+        turns={plot.periods.flatMap((p) => p.turns)}
+        include={include}
+      />
       <p className={muted}>
         Model filters apply to this breakdown only. Cache hit is the share of
         prompt tokens read from cache, excluding output. A dash means the
@@ -1174,6 +1179,14 @@ export function AnalyticsDashboard({ report }: { report: AnalyticsReport }) {
             <Sandboxes {...plot} s={s} select={inspect} />
           )}
         </>
+      )}
+      {tab === 'agents' && (
+        <AgentOperations
+          turns={s.turns}
+          reportTurns={report.turns}
+          childRecords={children}
+          range={range}
+        />
       )}
       <p className={muted}>
         Select a bar to zoom. Turns are grouped by start hour, including the
