@@ -196,7 +196,7 @@ export interface WorkflowInvocation {
   outputSchema: WorkflowJson;
   routes: readonly string[];
   signal: AbortSignal;
-  recordUsage?: (usage: Usage) => void;
+  recordUsage?: (usage: Usage, model?: string) => void;
 }
 export type WorkflowAdapter = (
   invocation: WorkflowInvocation,

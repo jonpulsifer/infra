@@ -355,7 +355,12 @@ export function Screen({
   if (path === '/terminal')
     return <TerminalScreen admin={isAdminPrincipal(principal)} />;
   if (path === '/mate/analytics')
-    return <AnalyticsScreen admin={isAdminPrincipal(principal)} />;
+    return (
+      <AnalyticsScreen
+        admin={isAdminPrincipal(principal)}
+        workflowOperator={isAdminPrincipal(principal) && !memberView}
+      />
+    );
   if (path === '/mate/sessions')
     return <SessionsScreen onNavigate={onNavigate} />;
   if (path === '/mate/workflows')

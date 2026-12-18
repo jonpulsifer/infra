@@ -8,6 +8,10 @@ import {
   workflowDigest,
 } from '../src/workflow.ts';
 import {
+  readWorkflowAnalytics,
+  readWorkflowAnalyticsTrace,
+} from '../src/workflow-analytics.ts';
+import {
   DEPENDENCY_QUARANTINE_MS,
   dependencyShadowAdapters,
   dependencyShadowContracts,
@@ -91,8 +95,8 @@ test('immutable versions, idempotent starts, owner isolation, strict results, an
       recordUsage?.(usage(12, 0));
       return { route: 'ok', output: 'incorrect' };
     }
-    recordUsage?.(usage(3, 0.125));
-    recordUsage?.(usage(4, 0.25, true));
+    recordUsage?.(usage(3, 0.125), 'provider/actual');
+    recordUsage?.(usage(4, 0.25, true), 'provider/actual');
     return {
       route: 'ok',
       output: 2,
@@ -213,6 +217,25 @@ test('immutable versions, idempotent starts, owner isolation, strict results, an
   expect(await resumed.evidence(owner, run.id)).toEqual([
     { node: 'execute', key: 'review', data, digest: workflowDigest(data) },
   ]);
+  const analytics = await readWorkflowAnalytics(db().sql, owner, 1);
+  expect(analytics.runs.map((r) => r.id)).toEqual([run.id]);
+  expect(analytics.overview).toMatchObject({
+    completed: 1,
+    retries: 1,
+    reportedPerCompletion: null,
+    estimatedPerCompletion: 0.375,
+  });
+  expect(
+    await readWorkflowAnalyticsTrace(db().sql, 'another-owner', run.id),
+  ).toBeNull();
+  const redacted = await readWorkflowAnalyticsTrace(db().sql, owner, run.id);
+  expect(redacted?.attempts.map((a) => a.model)).toEqual([
+    null,
+    'provider/actual',
+  ]);
+  expect(JSON.stringify(redacted)).not.toContain('idempotencyKey');
+  expect(JSON.stringify(redacted)).not.toContain('requestDigest');
+  expect(JSON.stringify(redacted)).not.toContain('handoff');
   const events = await resumed.history(owner, run.id);
   expect(events.map((event) => event.event)).toEqual([
     'started',
@@ -358,7 +381,26 @@ test.each([
       }),
     ).rejects.toThrow();
     const resumed = shadowEngine();
+    expect(
+      (await readWorkflowAnalyticsTrace(db().sql, owner, id))?.waits,
+    ).toEqual([
+      expect.objectContaining({
+        node: 'human',
+        signaledAt: null,
+        waitMs: expect.any(Number),
+      }),
+    ]);
     await Promise.all([engine.signal(answer), resumed.signal(answer)]);
+    const signaled = await readWorkflowAnalyticsTrace(db().sql, owner, id);
+    expect(signaled?.waits).toEqual([
+      expect.objectContaining({
+        node: 'human',
+        signaledAt: expect.any(String),
+        waitMs: expect.any(Number),
+      }),
+    ]);
+    expect(JSON.stringify(signaled)).not.toContain('reviewer');
+    expect(JSON.stringify(signaled)).not.toContain('acknowledgment');
     await expect(
       resumed.signal({ ...answer, actor: 'different' }),
     ).rejects.toThrow('already resolved');

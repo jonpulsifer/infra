@@ -138,7 +138,7 @@ export function registerDispatchContracts(contracts: WorkflowContracts) {
 }
 
 type AgentInvocation = Pick<WorkflowInvocation, 'input' | 'signal'> & {
-  recordUsage?: (usage: Usage) => void;
+  recordUsage?: (usage: Usage, model?: string) => void;
 };
 
 export interface WorkflowAgentPolicy {
@@ -200,7 +200,13 @@ export function scopedWorkflowAgent(
         },
         { signal, maxTokens: 1024, timeoutMs: 30_000 },
       );
-      if (answer.usage) invocation.recordUsage?.(answer.usage);
+      if (answer.usage)
+        invocation.recordUsage?.(
+          answer.usage,
+          answer.provider && answer.model
+            ? `${answer.provider}/${answer.model}`
+            : undefined,
+        );
       if (
         answer.stopReason !== 'stop' ||
         answer.content.some((part) => part.type === 'toolCall')

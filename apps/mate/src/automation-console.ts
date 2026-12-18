@@ -20,6 +20,10 @@ import {
   workflowSnapshot,
 } from './workflow.ts';
 import {
+  readWorkflowAnalytics,
+  readWorkflowAnalyticsTrace,
+} from './workflow-analytics.ts';
+import {
   dependencyApprovalNode,
   dependencyApprovalWorkflow,
   dependencyCandidate,
@@ -376,6 +380,24 @@ export class PostgresAutomationConsole implements AutomationConsole {
         );
       throw error;
     }
+  }
+
+  async #awaitAnalyticsStore() {
+    if (this.#stopped || !this.ready() || !this.#initializing)
+      throw new AutomationConsoleError(503, 'Workflow store is unavailable.');
+    await this.#initializing;
+    if (this.#stopped || !this.ready())
+      throw new AutomationConsoleError(503, 'Workflow store is unavailable.');
+  }
+
+  async analytics(owner: string, days: number) {
+    await this.#awaitAnalyticsStore();
+    return readWorkflowAnalytics(this.sql, owner, days);
+  }
+
+  async analyticsTrace(owner: string, id: string) {
+    await this.#awaitAnalyticsStore();
+    return readWorkflowAnalyticsTrace(this.sql, owner, id);
   }
 
   async catalogue(owner: string) {

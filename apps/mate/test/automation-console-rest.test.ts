@@ -16,6 +16,8 @@ const body = {
 function fixture() {
   const service = {
     catalogue: mock(async () => ({})),
+    analytics: mock(async () => ({})),
+    analyticsTrace: mock(async () => null),
     validate: mock(() => ({})),
     publish: mock(async () => ({})),
     export: mock(async () => null),
@@ -39,7 +41,7 @@ function fixture() {
     });
     return workflowConsoleRoute(
       request,
-      path,
+      new URL(request.url).pathname,
       'signed-in-owner',
       superAdmin,
       false,
@@ -88,4 +90,28 @@ test('exposes owner-scoped history, shadow launch and acknowledgment; rejects in
   expect(
     (await call('/validate', { yaml: 'x'.repeat(1_600_001) })).status,
   ).toBe(413);
+});
+
+test('workflow analytics is read-only, owner scoped and unavailable in member view', async () => {
+  const { call, service } = fixture();
+  expect((await call('/analytics', undefined, false)).status).toBe(403);
+  expect(
+    (await call(`/analytics/runs/${id}`, undefined, true, true)).status,
+  ).toBe(403);
+  expect((await call('/analytics', {})).status).toBe(404);
+  expect((await call('/analytics?days=90')).status).toBe(400);
+  expect((await call('/analytics/runs/not-a-uuid')).status).toBe(404);
+  expect(service.analytics).not.toHaveBeenCalled();
+  expect(service.analyticsTrace).not.toHaveBeenCalled();
+  const result = await call('/analytics?days=7');
+  expect(result.status).toBe(200);
+  expect(result.headers.get('cache-control')).toBe('no-store');
+  expect(service.analytics).toHaveBeenCalledWith('signed-in-owner', 7);
+  for (const days of [1, 3, 30]) {
+    expect((await call(`/analytics?days=${days}`)).status).toBe(200);
+    expect(service.analytics).toHaveBeenCalledWith('signed-in-owner', days);
+  }
+  expect((await call(`/analytics/runs/${id}`)).status).toBe(404);
+  expect(service.analyticsTrace).toHaveBeenCalledWith('signed-in-owner', id);
+  expect(service.detail).not.toHaveBeenCalled();
 });

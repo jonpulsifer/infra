@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -11,6 +11,10 @@ import {
   ModelOperations,
   WorkerSpend,
 } from '../../src/web/views/mate/analytics-operations.tsx';
+import {
+  WorkflowAnalytics,
+  WorkflowReportView,
+} from '../../src/web/views/mate/analytics-workflows.tsx';
 import {
   analyticsCSV,
   HOUR,
@@ -542,4 +546,132 @@ test('subscription day windows clip to the selected whole hours and exclude thei
     [22, 24, 1],
     [24, 27, 2],
   ]);
+});
+
+function emptyWorkflowReport() {
+  const date = '2026-12-18T00:00:00Z';
+  const unknownTotal = { samples: 0, value: null };
+  const unknownTiming = { samples: 0, p90Ms: null };
+  return {
+    from: date,
+    to: date,
+    limit: 500,
+    truncated: false,
+    overview: {
+      runs: 0,
+      completed: 0,
+      failed: 0,
+      open: 0,
+      retries: 0,
+      terminalCompletionRate: null,
+      attempts: 0,
+      duration: unknownTiming,
+      tokens: unknownTotal,
+      reported: unknownTotal,
+      estimated: unknownTotal,
+      reportedPerCompletion: null,
+      estimatedPerCompletion: null,
+    },
+    trends: [],
+    workflows: [],
+    steps: [],
+    attribution: [],
+    runs: [],
+    approvals: {
+      signals: 0,
+      pending: 0,
+      resolved: unknownTiming,
+      oldestPendingMs: null,
+      rejections: null,
+    },
+  };
+}
+
+test('workflow analytics renders independent coverage and cost labels even without metered turns', () => {
+  const markup = renderToStaticMarkup(
+    <WorkflowReportView report={emptyWorkflowReport()} inspect={() => {}} />,
+  );
+  expect(markup).toContain('Workflow overview');
+  expect(markup).toContain('Daily trends by start');
+  expect(markup).toContain('Workflow comparison');
+  expect(markup).toContain('Step bottlenecks');
+  expect(markup).toContain('Approvals and human waits');
+  expect(markup).toContain('Agent and model attribution');
+  expect(markup).toContain('Unknown (0/0)');
+  expect(markup).toContain('Known estimates / completion');
+  expect(markup).toContain('Known reported / completion');
+  expect(markup).toContain('Executions');
+  const member = renderToStaticMarkup(<AnalyticsScreen admin />);
+  expect(member).not.toContain('Analytics section');
+  const operator = renderToStaticMarkup(
+    <AnalyticsScreen admin workflowOperator />,
+  );
+  expect(operator).toContain('Workflows');
+});
+
+test('workflow run drilldown uses a separate read-only trace request', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const startedAt = '2026-12-17T00:00:00Z';
+  const run = {
+    id: 'run-id',
+    name: 'example',
+    version: 2,
+    status: 'human',
+    startedAt,
+  };
+  const requests: [string, string | undefined][] = [];
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(
+    Object.assign(
+      async (...[url, init]: Parameters<typeof globalThis.fetch>) => {
+        requests.push([String(url), init?.method]);
+        return Response.json(
+          String(url).endsWith('/runs/run-id')
+            ? {
+                ...run,
+                events: [
+                  {
+                    node: 'review',
+                    event: 'started',
+                    at: startedAt,
+                    target: null,
+                    status: 'human',
+                  },
+                ],
+                attempts: [],
+                waits: [],
+              }
+            : { ...emptyWorkflowReport(), runs: [run] },
+        );
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  const nodes = (n: FakeNode): FakeNode[] => [
+    n,
+    ...n.childNodes.flatMap(nodes),
+  ];
+  try {
+    await act(async () =>
+      root.render(<WorkflowAnalytics days={7} refresh={0} retry={() => {}} />),
+    );
+    const inspect = nodes(host).find(
+      (n) => n.getAttribute?.('aria-label') === 'Inspect example run run-id',
+    )!;
+    const props = Object.keys(inspect).find((k) =>
+      k.startsWith('__reactProps$'),
+    )!;
+    await act(async () => Reflect.get(inspect, props).onClick());
+    expect(host.textContent).toContain('Ledger timeline');
+    expect(host.textContent).toContain('review');
+    expect(requests).toEqual([
+      ['/api/mate/admin/workflows/analytics?days=7', 'GET'],
+      ['/api/mate/admin/workflows/analytics/runs/run-id', 'GET'],
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    fetch.mockRestore();
+    dom.restore();
+  }
 });

@@ -138,3 +138,20 @@ test('resumes a shadow report after restart, records human-only evidence, and is
     await resumed.console.stop();
   }
 }, 12000);
+
+test('analytics waits for workflow schema initialization without initializing on read', async () => {
+  const { console, reads } = setup();
+  await expect(console.analytics('owner', 3)).rejects.toMatchObject({
+    status: 503,
+  });
+  await expect(
+    console.analyticsTrace('owner', crypto.randomUUID()),
+  ).rejects.toMatchObject({ status: 503 });
+  const initializing = console.catalogue('owner');
+  const report = await console.analytics(`analytics-${crypto.randomUUID()}`, 3);
+  await initializing;
+  expect(report.runs).toEqual([]);
+  expect(report.overview.terminalCompletionRate).toBeNull();
+  expect(await console.analyticsTrace('owner', crypto.randomUUID())).toBeNull();
+  expect(reads).toHaveLength(0);
+});
