@@ -7,6 +7,10 @@ import {
   makeAgentBlock,
   readAgentBlock,
 } from '../../src/web/views/mate/lib/agent-blocks.ts';
+import {
+  blockImpacts,
+  linkedBlockPatch,
+} from '../../src/web/views/mate/lib/agent-links.ts';
 import type { AgentDefinition } from '../../src/web/views/mate/lib/types.ts';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
 
@@ -192,4 +196,144 @@ test('roster and import previews require explicit apply and render text literall
     await act(() => root.unmount());
     dom.restore();
   }
+});
+
+function rosterAgent(id: string, definition: AgentDefinition) {
+  return { id, definition, mode: 'test', tools: [] };
+}
+
+const initialSource = rosterAgent('source', {
+  ...draft,
+  prompt: 'Pinned prompt',
+  persona: 'Pinned persona',
+});
+const updatedSource = rosterAgent('source', {
+  ...draft,
+  prompt: 'Updated prompt',
+  persona: undefined,
+});
+
+test('reports only changed whitelisted fields of live direct links', () => {
+  const linked = {
+    ...draft,
+    ...linkedBlockPatch(draft, 'instructions', initialSource),
+  };
+  const indirect = {
+    ...draft,
+    ...linkedBlockPatch(draft, 'instructions', rosterAgent('linked', linked)),
+  };
+  const agents = [
+    initialSource,
+    rosterAgent('linked', linked),
+    rosterAgent('indirect', indirect),
+  ];
+  expect(blockImpacts('source', updatedSource.definition, agents)).toEqual([
+    { id: 'linked', kind: 'instructions', fields: ['prompt', 'persona'] },
+  ]);
+  expect(
+    blockImpacts(
+      'source',
+      { ...initialSource.definition, setup: 'changed' },
+      agents,
+    ),
+  ).toEqual([]);
+  expect(blockImpacts('missing', draft, agents)).toEqual([]);
+});
+
+test('links following preview and reviews removals without adopting local overrides by default', async () => {
+  const dom = installDomShim();
+  const container = dom.document.createElement('div');
+  const root = createRoot(container as unknown as Element);
+  let current = {
+    ...draft,
+    ...linkedBlockPatch(draft, 'communication', initialSource),
+  };
+  let source = initialSource;
+  const calls: Partial<AgentDefinition>[] = [];
+  const render = () =>
+    root.render(
+      <AgentLibrary
+        agentId="self"
+        draft={current}
+        change={(patch) => {
+          calls.push(patch);
+          current = { ...current, ...patch };
+          render();
+        }}
+        agents={[source, rosterAgent('self', draft)]}
+      />,
+    );
+  const button = (text: string) =>
+    descendants(container).find(
+      (node) => node.tagName === 'BUTTON' && node.textContent === text,
+    );
+  const click = (text: string) => act(() => props(button(text)!).onClick());
+  const choose = (value: string) =>
+    act(() =>
+      props(
+        descendants(container).filter((node) => node.tagName === 'SELECT')[1]!,
+      ).onChange({ target: { value } }),
+    );
+  try {
+    await act(render);
+    await choose('self');
+    await click('Preview roster block');
+    expect(button('Link to roster source in draft')).toBeUndefined();
+    await choose('source');
+    await click('Preview roster block');
+    expect(calls).toEqual([]);
+    await click('Link to roster source in draft');
+    expect(current.links?.instructions).toEqual({
+      source: 'source',
+      base: { prompt: 'Pinned prompt', persona: 'Pinned persona' },
+    });
+    current = { ...current, prompt: 'My override' };
+    source = updatedSource;
+    await act(render);
+    expect(container.textContent).toContain('Source changed');
+    expect(container.textContent).toContain('Local overrides: prompt');
+    await click('Review linked block');
+    expect(container.textContent).toContain('Updated prompt');
+    expect(container.textContent).toContain('Unset');
+    await click('Apply review to draft');
+    expect(current.prompt).toBe('My override');
+    expect(current.persona).toBeUndefined();
+    expect(current.links?.instructions?.base).toEqual({
+      prompt: 'Updated prompt',
+      persona: undefined,
+    });
+    expect(current.links?.communication?.source).toBe('source');
+    await click('Review linked block');
+    await click('Reset block to source');
+    expect(current.prompt).toBe('Updated prompt');
+    source = rosterAgent('replacement', draft);
+    await act(render);
+    expect(container.textContent).toContain('Source missing');
+    await act(() => props(button('Unlink and keep values')!).onClick());
+    expect(current.prompt).toBe('Updated prompt');
+    expect(current.links?.instructions).toBeUndefined();
+    expect(current.links?.communication?.source).toBe('source');
+  } finally {
+    await act(() => root.unmount());
+    dom.restore();
+  }
+});
+
+test('selective adoption applies only selected fields while refreshing the full pin', () => {
+  const pinned = {
+    ...draft,
+    ...linkedBlockPatch(draft, 'instructions', initialSource),
+  };
+  const next = {
+    ...pinned,
+    ...linkedBlockPatch(pinned, 'instructions', updatedSource, ['prompt']),
+  };
+  expect(next.prompt).toBe('Updated prompt');
+  expect(next.persona).toBe('Pinned persona');
+  expect(next.links?.instructions?.base).toEqual({
+    prompt: 'Updated prompt',
+    persona: undefined,
+  });
+  expect(initialSource.definition.prompt).toBe('Pinned prompt');
+  expect(updatedSource.definition.links).toBeUndefined();
 });
