@@ -26,11 +26,11 @@ export function ContextInspectorSummary({ data }: { data: ContextInspector }) {
     ['Delegation offered', data.delegation],
   ] as const;
   return (
-    <div className="space-y-1.5 text-xs">
+    <div className="space-y-1.5 text-xs [overflow-wrap:anywhere]">
       <p className="font-medium">Last coordinator input</p>
       <dl className="space-y-0.5">
         {rows.map(([label, value]) => (
-          <div className="flex justify-between gap-2" key={label}>
+          <div className="flex flex-wrap justify-between gap-x-2" key={label}>
             <dt className="text-muted-foreground">{label}</dt>
             <dd className="text-right tabular-nums">
               {typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value}

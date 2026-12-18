@@ -231,6 +231,12 @@
   }
 }
 
+.turn-detail {
+  max-height: calc(100dvh - 1.5rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
 @supports (position-area: top) {
   .turn-detail {
     position-area: top span-all;
@@ -238,8 +244,7 @@
     position-try-order: most-height;
     justify-self: anchor-center;
     margin: 6px 12px;
-    max-height: calc(100% - 12px);
-    overflow: auto;
+    max-height: min(calc(100% - 12px), calc(100dvh - 1.5rem));
   }
 }
 

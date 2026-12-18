@@ -309,6 +309,9 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       );
     expect(render()).toContain('Context Inspector');
     expect(render()).toContain('Indexed skills');
+    expect(render(reduce(view, { type: 'working' }))).not.toContain(
+      'Context Inspector',
+    );
     expect(
       render({
         ...view,
