@@ -259,6 +259,8 @@ export function analyticsCSV(turns: MeterTurn[], children: ChildUsage[]) {
       source,
       durationMs,
       firstTokenMs,
+      coordinatorCostUsd: turn.costUsd,
+      modelRetries: turn.retries,
       toolCoverage: turn.tools !== null,
       ...usage,
     });
@@ -273,6 +275,7 @@ export function analyticsCSV(turns: MeterTurn[], children: ChildUsage[]) {
         cacheRead: m.cacheRead,
         cacheWrite: m.cacheWrite,
         messages: m.messages,
+        modelCostUsd: m.costUsd,
       });
     for (const tool of turn.tools ?? [])
       rows.push({ ...common(turn), kind: 'tool', ...tool });
@@ -290,6 +293,8 @@ export function analyticsCSV(turns: MeterTurn[], children: ChildUsage[]) {
       turns: child.turns,
       totalTokens: child.totalTokens,
       toolCount: child.toolCount,
+      workerCostUsd: child.costUsd,
+      workerCostEstimated: child.costEstimated,
     });
   }
   const fields = [...new Set(rows.flatMap((r) => Object.keys(r)))];

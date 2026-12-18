@@ -50,6 +50,10 @@ Crew checks due schedules every minute and catches up later on the same local da
 
 Admins open **Crew → Analytics** to compare [worker memory and CPU](mate/how-it-works.md#turn-meter), tokens by provider and model, tool calls and subagents. Select a bar to narrow the hours. **Export CSV** includes all tabs for the time and profile filters.
 
+Open **Agents** for turn duration, first token latency, tool errors, retries and delegation. **Inspect turns** ranks individual readings and links to web chats you can open. Agent managers can compare turns around the latest publication in the report window. The split uses turn start time, not proof of which version ran. Different workloads and sample sizes can change the results.
+
+**Models** shows cost and tokens by model. Its latency figures cover whole turns that use one known model, including time in tools. **Subagents** reports worker costs separately by peer and role. Pricing coverage varies; these figures do not measure subscription bills. CSV omits conversation links and publication details.
+
 Open **Settings** in the web sidebar to manage preferences and administration:
 
 - **General** (every registered person): browser appearance, personal response instructions, and account turn limits.

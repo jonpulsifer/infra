@@ -631,7 +631,10 @@ export class TurnTranslator {
     this.activity.message(
       model,
       tokens,
-      knownCost(total) && (total > 0 || message.provider === CHATGPT_PROVIDER)
+      knownCost(total) &&
+        (total > 0 ||
+          cost.totalFromProvider ||
+          message.provider === CHATGPT_PROVIDER)
         ? total
         : null,
     );

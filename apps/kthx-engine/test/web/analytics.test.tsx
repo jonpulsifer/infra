@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   AnalyticsDashboard,
@@ -20,6 +22,7 @@ import {
   resources,
   summary,
 } from '../../src/web/views/mate/lib/analytics.ts';
+import { type FakeNode, installDomShim } from '../harness/dom.ts';
 
 const turn: MeterTurn = {
   hour: HOUR,
@@ -318,4 +321,85 @@ test('worker spend separates named peers and roles, preserving zero and flagging
     'No matching children',
   );
   expect(analyticsCSV([], children)).not.toContain('named-peer');
+});
+
+test('model latency counts only complete single-model attribution; overview and export keep costs separate', () => {
+  const rows = [
+    { ...turn, costUsd: 0.1234, retries: 1, firstTokenMs: 700 },
+    {
+      ...turn,
+      durationMs: 88000,
+      models: [{ ...turn.models[0]!, messages: null }],
+    },
+    {
+      ...turn,
+      durationMs: 99000,
+      models: [...turn.models, { ...turn.models[0]!, model: 'two/model' }],
+    },
+  ];
+  const html = renderToStaticMarkup(
+    <ModelOperations turns={rows} include={(m) => m.model === 'one/model'} />,
+  );
+  expect(html).toContain('2.05 s');
+  expect(html).toContain('0.7 s');
+  expect(html).not.toContain('99 s');
+  expect(html).not.toContain('88 s');
+  const overview = renderToStaticMarkup(
+    <AnalyticsDashboard
+      report={{ turns: rows, from: HOUR, to: 2 * HOUR, children: [] }}
+    />,
+  );
+  for (const value of [
+    'Coordinator cost',
+    '$0.1234',
+    '1 of 3 turns priced',
+    'Model retries',
+  ])
+    expect(overview).toContain(value);
+  const csv = analyticsCSV(rows, []);
+  for (const field of ['coordinatorCostUsd', 'modelRetries', 'modelCostUsd'])
+    expect(csv).toContain(field);
+});
+
+test('drilling into tool errors links only readable chats and drops links when the report changes', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  function nodes(n: FakeNode): FakeNode[] {
+    return [n, ...n.childNodes.flatMap(nodes)];
+  }
+  const draw = (rows: MeterTurn[]) =>
+    act(async () => {
+      root.render(
+        <AgentOperations
+          turns={rows}
+          reportTurns={rows}
+          range={{ from: HOUR, to: 2 * HOUR }}
+          childRecords={[]}
+        />,
+      );
+    });
+  try {
+    await draw([{ ...turn, threadId: 'allowed' }, turn]);
+    const button = nodes(host).find(
+      (n) => n.getAttribute?.('aria-label') === 'Inspect turns: Tool errors',
+    )!;
+    const key = Object.keys(button).find((name) =>
+      name.startsWith('__reactProps$'),
+    )!;
+    await act(async () => {
+      Reflect.get(button, key).onClick();
+    });
+    expect(
+      nodes(host)
+        .filter((n) => n.tagName === 'A')
+        .map((n) => n.getAttribute('href')),
+    ).toEqual(['/mate/allowed']);
+    expect(host.textContent).toContain('Tool errors: read');
+    await draw([turn]);
+    expect(nodes(host).some((n) => n.tagName === 'A')).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    dom.restore();
+  }
 });

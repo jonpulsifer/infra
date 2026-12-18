@@ -67,8 +67,7 @@ function Metric({
   const [limit, setLimit] = useState(10);
   const id = useId();
   const { readings, value, total } = data;
-  const relevant = readings.filter((r) => r.value > 0);
-  const rows = relevant.length ? relevant : readings;
+  const rows = readings;
   return (
     <div className="min-w-0 rounded-lg border p-3">
       <div className={note}>{label}</div>
@@ -95,13 +94,22 @@ function Metric({
           <ul className="space-y-2">
             {[...rows]
               .reverse()
-              .sort((a, b) => b.row.hour - a.row.hour)
+              .sort((a, b) => b.value - a.value || b.row.hour - a.row.hour)
               .slice(0, limit)
               .map(({ row, value }, i) => (
                 <li className={text} key={i}>
                   {stamp(row.hour)} UTC · {format(value)}
                   <div className={note}>
                     {row.profile} · {row.reason}
+                    {row.tools?.some((t) => t.errors > 0) && (
+                      <div>
+                        Tool errors:{' '}
+                        {row.tools
+                          .filter((t) => t.errors > 0)
+                          .map((t) => t.name)
+                          .join(', ')}
+                      </div>
+                    )}
                   </div>
                   {row.threadId && (
                     <a
@@ -262,12 +270,19 @@ export function ModelOperations({
   return (
     <Panel title="Model cost and token details">
       <p className={note}>
-        Only matching coordinator model records are shown. Latency, tool errors,
-        retries and delegation are whole-turn metrics in Agents, not attributed
-        to models.
+        Latency covers the whole turn, including tool time, only when one model
+        handled every recorded message. Mixed and last-model-only turns are
+        excluded from latency. Costs are metered USD, not subscription bills.
       </p>
       {!groups.length && <p className={note}>No matching model activity.</p>}
       {groups.map(([name, entries]) => {
+        const exclusive = entries.flatMap(({ row, model }) =>
+          row.models.length === 1 &&
+          model.messages !== null &&
+          model.messages > 0
+            ? [row]
+            : [],
+        );
         const tokenData = measure(entries, ({ model }) => tokens(model));
         const costData = measure(entries, ({ model }) => model.costUsd);
         return (
@@ -306,6 +321,16 @@ export function ModelOperations({
                   })),
                 }}
                 format={price}
+              />
+              <Metric
+                label="Single-model duration p90"
+                data={measure(exclusive, (t) => t.durationMs, 'p90')}
+                format={seconds}
+              />
+              <Metric
+                label="Single-model first token p90"
+                data={measure(exclusive, (t) => t.firstTokenMs, 'p90')}
+                format={seconds}
               />
             </div>
           </details>

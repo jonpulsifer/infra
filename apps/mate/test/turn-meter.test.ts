@@ -232,12 +232,12 @@ describe('analytics', () => {
     expect(rows.map((row) => row.costUsd)).toEqual([
       0.01,
       null,
-      null,
       0.01,
-      null,
+      0.01,
+      0.01,
     ]);
     expect(rows.map((row) => row.models.map((m) => m.costUsd))).toEqual([
-      [0.01],
+      [null],
       [null],
       [null],
       [0.01],
@@ -290,6 +290,9 @@ describe('analytics', () => {
       toolCount: 0,
       model: 'provider/model',
       title: 'private title',
+      agent: 'reviewer-agent',
+      costUsd: 0.125,
+      costEstimated: true,
     } as const;
     await analytics.saveChild('private session', 'operator', child);
     await analytics.saveChild('private session', 'operator', {
@@ -310,6 +313,9 @@ describe('analytics', () => {
     ]);
     expect(report.children).toHaveLength(1);
     expect(report.children[0]).toMatchObject({
+      agent: 'reviewer-agent',
+      costUsd: 0.125,
+      costEstimated: true,
       status: 'idle',
       totalTokens: 42,
     });
@@ -328,5 +334,60 @@ describe('the turn meter store', () => {
     await store.insert(record({ startedAt: 50, meter: null }));
     const read = await store.since(500);
     expect(read).toEqual([record()]);
+  });
+});
+
+describe('scoped analytics metadata', () => {
+  const db = withDatabase();
+  test('separates same-hour turns at publication and omits hidden identifiers and private settings', async () => {
+    const sql = db().sql;
+    const now = 100 * 3600000 + 1000;
+    const store = new MemoryTurnMeterStore();
+    const analytics = new CrewAnalytics(sql, store);
+    const history = [
+      { kind: 'draft', revision: 5, at: now },
+      { kind: 'published', revision: 4, at: now - 5 },
+      { kind: 'published', revision: 3, at: now - 8 },
+    ].map((item) => ({
+      ...item,
+      actor: 'sensitive',
+      label: 'sensitive',
+      definition: { prompt: 'sensitive' },
+    }));
+    await sql`INSERT INTO mate_settings (key,value,updated_at) VALUES ('agentVersions:operator',${JSON.stringify({ history })},${now}),('agentVersions:other',${JSON.stringify(
+      {
+        history: [
+          { revision: 1, kind: 'published', at: now - 10 },
+          { revision: 2, kind: 'draft', at: now - 2 },
+        ],
+      },
+    )},${now}),('someSetting','not json',${now})`;
+    await store.insert(record({ thread: 'web:visible', startedAt: now - 6 }));
+    await store.insert(record({ thread: 'web:sensitive', startedAt: now - 5 }));
+    await store.insert(
+      record({ profile: 'other', thread: 'web:sensitive', startedAt: now }),
+    );
+    const threads = new Map([['web:visible', 'visible']]);
+    const report = await analytics.report(1, now, DEFAULT_SHAPE, {
+      threads,
+      publications: true,
+    });
+    expect(report.turns.map((t) => t.threadId)).toEqual([
+      'visible',
+      undefined,
+      undefined,
+    ]);
+    expect(report.turns.map((t) => t.publication)).toEqual([
+      { revision: 4, hour: now - 1000, side: 'before' },
+      { revision: 4, hour: now - 1000, side: 'after' },
+      undefined,
+    ]);
+    expect(JSON.stringify(report)).not.toContain('sensitive');
+    const limited = await analytics.report(1, now, DEFAULT_SHAPE, {
+      threads: new Map(),
+      publications: false,
+    });
+    expect(JSON.stringify(limited)).not.toContain('visible');
+    expect(JSON.stringify(limited)).not.toContain('publication');
   });
 });

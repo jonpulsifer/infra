@@ -204,6 +204,23 @@ const AgentVersionsSchema = z.strictObject({
     .max(AGENT_VERSION_LIMIT),
 });
 export type AgentVersions = z.infer<typeof AgentVersionsSchema>;
+
+export async function publicationMarkers(sql: SQL, from: number, to: number) {
+  const rows = await sql<
+    { key: string; revision: number; at: string }[]
+  >`SELECT DISTINCT ON (s.key) s.key, (item->>'revision')::bigint AS revision, (item->>'at')::bigint AS at
+ FROM (SELECT key,value FROM mate_settings WHERE key LIKE ${`${AGENT_VERSIONS_PREFIX}%`} AND updated_at>=${from}) s
+ CROSS JOIN LATERAL jsonb_array_elements(s.value::jsonb->'history') item
+ WHERE item->>'kind'='published' AND (item->>'revision')::bigint>1
+ AND (item->>'at')::bigint BETWEEN ${from} AND ${to}
+ ORDER BY s.key,revision DESC`;
+  return new Map(
+    rows.map((row) => [
+      row.key.slice(AGENT_VERSIONS_PREFIX.length),
+      { revision: Number(row.revision), at: Number(row.at) },
+    ]),
+  );
+}
 type AgentVersionEntry = {
   actor: string;
   label: string;
