@@ -89,7 +89,7 @@ Open **Agents → Roster** as the owner or a registry admin with the operator ag
 
 For an existing agent, choose **Save draft** to keep a snapshot without changing live behavior. **Versions** lets agent managers label the next save, compare fields and restore a snapshot into the editor. The newest 20 snapshots include drafts and publications. Select **Publish** and confirm to apply the draft. If another manager saves first, the editor rejects stale changes. Creating an agent makes it live immediately; deleting it clears its version history.
 
-Use the **Inspector** to search settings and compare choices. **Library** copies a block into the draft, not a live link. **Evals** compares the current roster snapshot with the draft across channels. It checks prompt sections, not model responses, and runs no tools. Export a suite to keep its cases.
+Use the **Inspector** to search settings and compare choices. **Library** copies a block once or links it to another roster agent. Links pin a snapshot, never permissions. Publishing a source shows which agents can review the change. Review and apply updates in each consumer’s draft, then publish that agent separately. Unlink to keep local values without tracking the source. **Evals** compares the current roster snapshot with the draft across channels. It checks prompt sections, not model responses, and runs no tools. Export a suite to keep its cases.
 
 **Source → Preview effective system prompt** shows the compiled tiers for an agent draft without saving or running it. Choose a channel or simulate a background turn without a requester. The preview uses the agent's default model and current route; an override or failover can change provider guidance.
 

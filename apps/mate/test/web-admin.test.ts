@@ -787,6 +787,114 @@ describe('web admin API', () => {
     expect(settings.get().agentRoster?.entries.another).toBeUndefined();
   });
 
+  test('linked blocks pin published values without propagating writes or granting tools', async () => {
+    const { call, settings } = await mount({ importAgents: true });
+    const source = settings.get().agentRoster!.entries.operator!.definition;
+    const version = async () =>
+      (await (await call('/api/admin/agents')).json()).linksRevision as string;
+    const first = await version();
+    expect(first).toMatch(/^[a-f0-9]{64}$/);
+    const target = {
+      prompt: source.prompt,
+      setup: '',
+      repositories: [],
+      tools: [],
+      skills: [],
+    };
+    const link = (prompt: string) => ({
+      ...target,
+      links: { instructions: { source: 'operator', base: { prompt } } },
+    });
+    const post = (
+      id: string,
+      definition: unknown,
+      linksRevision: string,
+      expected?: number,
+    ) =>
+      call(`/api/admin/agents/${id}/versions`, {
+        method: 'POST',
+        body: {
+          action: expected === undefined ? 'create' : 'publish',
+          definition,
+          expected,
+          linksRevision,
+        },
+      });
+    const pinned = link(source.prompt);
+    expect((await post('notes', link('invented'), first)).status).toBe(409);
+    expect(
+      (
+        await post(
+          'notes',
+          {
+            ...target,
+            links: {
+              instructions: {
+                source: 'operator',
+                base: { prompt: source.prompt, tools: ['read'] },
+              },
+            },
+          },
+          first,
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await post(
+          'notes',
+          {
+            ...target,
+            links: {
+              instructions: {
+                source: 'notes',
+                base: { prompt: source.prompt },
+              },
+            },
+          },
+          first,
+        )
+      ).status,
+    ).toBe(409);
+    expect((await post('notes', pinned, first)).status).toBe(200);
+    const second = await version();
+    expect(second).not.toEqual(first);
+    const updated = { ...source, prompt: 'A new shared instruction' };
+    expect((await post('operator', updated, first, 0)).status).toBe(409);
+    expect((await post('operator', updated, second, 0)).status).toBe(200);
+    expect(settings.get().agentRoster!.entries.notes!.definition).toMatchObject(
+      pinned,
+    );
+    expect((await post('second', pinned, second)).status).toBe(409);
+    expect(
+      (await post('notes', { ...pinned, prompt: 'local edit' }, second, 1))
+        .status,
+    ).toBe(200);
+    expect(
+      (
+        await post(
+          'notes',
+          { ...link(updated.prompt), prompt: 'local edit' },
+          second,
+          2,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (await settings.load(true)).agentRoster!.entries.notes!.definition,
+    ).toMatchObject({
+      prompt: 'local edit',
+      tools: [],
+      links: {
+        instructions: { source: 'operator', base: { prompt: updated.prompt } },
+      },
+    });
+    expect((await post('notes', target, second, 3)).status).toBe(200);
+    expect(await version()).toEqual(first);
+    expect(
+      settings.get().agentRoster!.entries.operator!.definition.prompt,
+    ).toBe(updated.prompt);
+  });
   test('draft history is private to managers and publishing requires a fresh revision', async () => {
     const { call, settings } = await mount({ importAgents: true });
     const path = '/api/admin/agents/operator/versions';
