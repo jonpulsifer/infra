@@ -361,6 +361,7 @@ export function asSubagent(value: unknown): SubagentSummary | null {
       : {}),
     ...(typeof v.liveText === 'string' ? { liveText: v.liveText } : {}),
     toolCount: typeof v.toolCount === 'number' ? v.toolCount : 0,
+    ...(isCount(v.maxTurns) && v.maxTurns > 0 ? { maxTurns: v.maxTurns } : {}),
     turns: typeof v.turns === 'number' ? v.turns : 0,
     ...usageFields(v),
     costUsd: typeof v.costUsd === 'number' ? v.costUsd : 0,

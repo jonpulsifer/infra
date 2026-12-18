@@ -471,8 +471,11 @@ export function SubagentPanel({
                 <Badge tone="idle">{shown.mode}</Badge>
               </div>
               <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                {shown.id} · {shown.model} · turns {shown.turns} · tools{' '}
+                {shown.id} · {shown.model} · total turns {shown.turns} · tools{' '}
                 {shown.toolCount}
+                {shown.maxTurns
+                  ? ` · limit ${shown.maxTurns} per run`
+                  : ' · per-run limit unknown'}
                 {shown.branch ? ` · ${shown.branch}` : ''}
               </p>
             </div>

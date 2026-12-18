@@ -604,6 +604,7 @@ describe('durable Pi subagents and orchestration', () => {
     expect(subs).toHaveLength(1);
     expect(subs[0]?.status).toBe('done');
     expect(subs[0]?.model).toBe('opencode-go/qwen3.8-max');
+    expect(subs[0]?.maxTurns).toBe(3);
     expect(subs[0]?.handoff?.source).toBe('text-fallback');
     expect(subs[0]?.handoff?.summary).toBe('Found 3 files in the repo.');
     expect(subs[0]?.handoff?.rawText).toContain('All verified.');
@@ -807,6 +808,7 @@ describe('durable Pi subagents and orchestration', () => {
           fauxToolCall('subagent_spawn', {
             role: 'researcher',
             prompt: 'First attempt',
+            max_turns: 7,
             notify_on_done: true,
           }),
           { stopReason: 'toolUse' },
@@ -820,6 +822,7 @@ describe('durable Pi subagents and orchestration', () => {
       const [worker] = await brain.listSubagents(row);
       expect(worker?.status).toBe('failed');
       expect(worker?.retryRun).toBe(1);
+      expect(worker?.maxTurns).toBe(7);
       const retry = (n?: number) =>
         brain.messageSubagent(
           row,
@@ -864,6 +867,7 @@ describe('durable Pi subagents and orchestration', () => {
       const [after] = await brain.listSubagents(row);
       expect(after?.status).toBe('idle');
       expect(after?.retryRun).toBeUndefined();
+      expect(after?.maxTurns).toBe(7);
       expect(await retry(1)).toBe(false);
       expect(inputs).toHaveLength(2);
       expect(inputs[1]?.at(-1)).toContain('Inspect partial progress');

@@ -3111,6 +3111,7 @@ function toSubagentStreamView(
     mode: record.mode,
     status: record.status,
     retryRun: retryableRun(record),
+    maxTurns: record.maxTurns,
     ...(record.worktree
       ? {
           branch: record.worktree.branch,

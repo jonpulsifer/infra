@@ -110,6 +110,7 @@ export type SubagentRecord = {
   status: SubagentStatus;
   notifyParentOnDone: boolean;
   reporterRunSeq: number;
+  maxTurns?: number;
   messageRun?: number;
   activeSubmissionId?: SubmissionId;
   createdAt: number;
@@ -1600,6 +1601,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
           status: 'running',
           notifyParentOnDone: false,
           reporterRunSeq: 0,
+          maxTurns,
           createdAt: now,
           updatedAt: now,
           turns: 0,
@@ -1789,6 +1791,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
           status: 'running',
           notifyParentOnDone,
           reporterRunSeq: 1,
+          maxTurns,
           createdAt: now,
           updatedAt: now,
           turns: 0,
