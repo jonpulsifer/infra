@@ -45,7 +45,7 @@ export function AgentsScreen({
   const canSchedule = me?.person.admin === true && isAdminPrincipal(principal);
   const query = new URLSearchParams(search);
   return (
-    <Page>
+    <Page className="max-w-none">
       {!me?.canManageAgents && (
         <PageHeader
           title="Agents"

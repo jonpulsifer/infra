@@ -509,6 +509,12 @@ test('create an agent from a prompt starter and schedule it without reselecting 
     expect(titleOf(path)).toContain('Agents');
     expect(host.textContent).not.toContain('Administration');
     expect(host.textContent).not.toContain('Chat settings tabs');
+    expect(
+      nodes(host)
+        .filter((node) => node.tagName === 'H1')
+        .map((node) => node.textContent),
+    ).toEqual(['Agents']);
+    expect(host.childNodes[0]?.classList.contains('max-w-none')).toBe(true);
     await act(async () =>
       props(
         nodes(host).find(
