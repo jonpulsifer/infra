@@ -103,27 +103,6 @@ export interface RepositoryWriter {
       readonly base: string;
     },
   ): Promise<number>;
-  findOpenPullRequest?(
-    ref: RepositoryRef,
-    fullName: string,
-    branch: string,
-  ): Promise<number | null>;
-}
-
-export async function pullRequestBranch(
-  host: RepositoryWriter,
-  ref: RepositoryRef,
-  fullName: string,
-  branches: { readonly branch: string; readonly legacyBranch: string },
-): Promise<string> {
-  const standing = await host.findOpenPullRequest?.(
-    ref,
-    fullName,
-    branches.legacyBranch,
-  );
-  return standing === undefined || standing === null
-    ? branches.branch
-    : branches.legacyBranch;
 }
 
 export interface RepositoryHost extends RepositoryReader, RepositoryWriter {

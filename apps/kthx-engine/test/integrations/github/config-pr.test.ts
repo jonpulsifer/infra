@@ -11,7 +11,6 @@ import {
   CONFIG_BRANCH,
   configurationTransaction,
   isCorrelatedRunName,
-  LEGACY_CONFIG_BRANCH,
   openConfigurationPullRequest,
   RUN_NAME_PREFIX,
   serializeKthxFile,
@@ -368,65 +367,33 @@ describe('opening it against the repository API', () => {
     expect(second.opened.number).toBe(first.opened.number);
   });
 
-  test('a pull request still open on the legacy branch is rewritten there', async () => {
-    const fake = new FakeGitHub();
-    fake.commitFiles(LEGACY_CONFIG_BRANCH, {
-      'README.md': 'an older proposal',
-    });
-    fake.pulls.push({
-      number: 7,
-      title: 'an older proposal',
-      body: 'an older proposal',
-      head: LEGACY_CONFIG_BRANCH,
-      base: 'main',
-      state: 'open',
-    });
-
-    const { opened, transaction } = await open(fake);
-
-    expect(opened.number).toBe(7);
-    expect(opened.branch).toBe(LEGACY_CONFIG_BRANCH);
-    expect(fake.head(LEGACY_CONFIG_BRANCH)).toBe(opened.commit);
-    expect(fake.head(CONFIG_BRANCH)).toBeUndefined();
-    expect(fake.pulls).toHaveLength(1);
-    expect(fake.pulls[0]?.title).toBe(transaction.title);
-  });
-
-  test('a closed pull request on the legacy branch leaves it alone', async () => {
-    const fake = new FakeGitHub();
-    const stale = fake.commitFiles(LEGACY_CONFIG_BRANCH, {
-      'README.md': 'an older proposal',
-    });
-    fake.pulls.push({
-      number: 7,
-      title: 'an older proposal',
-      body: 'an older proposal',
-      head: LEGACY_CONFIG_BRANCH,
-      base: 'main',
-      state: 'closed',
-    });
-
-    const { opened } = await open(fake);
-
-    expect(opened.branch).toBe(CONFIG_BRANCH);
-    expect(opened.number).not.toBe(7);
-    expect(fake.head(LEGACY_CONFIG_BRANCH)).toBe(stale);
-  });
-
-  test('a failed lookup of the legacy branch opens nothing', async () => {
-    const fake = new FakeGitHub();
-    const failingLookup = (async (request: Request) => {
-      const url = new URL(request.url);
-      if (request.method === 'GET' && url.pathname.endsWith('/pulls')) {
-        return new Response('{}', { status: 502 });
-      }
-      return fake.fetch(request);
-    }) as typeof fetch;
-
-    await expect(open(fake, failingLookup)).rejects.toThrow('502');
-    expect(fake.pulls).toHaveLength(0);
-    expect(fake.head(CONFIG_BRANCH)).toBeUndefined();
-  });
+  test.each(['open', 'closed'] as const)(
+    'ignores a %s proposal on the retired branch without a lookup',
+    async (state) => {
+      const fake = new FakeGitHub();
+      const stale = fake.commitFiles('spindrift/configure', {
+        'README.md': 'older',
+      });
+      fake.pulls.push({
+        number: 7,
+        title: 'older',
+        body: 'older',
+        head: 'spindrift/configure',
+        base: 'main',
+        state,
+      });
+      const { opened } = await open(fake);
+      expect(opened.branch).toBe(CONFIG_BRANCH);
+      expect(opened.number).not.toBe(7);
+      expect(fake.head('spindrift/configure')).toBe(stale);
+      expect(fake.pulls[0]?.title).toBe('older');
+      expect(
+        fake.requests.some(
+          (r) => r.method === 'GET' && r.path.includes('/pulls'),
+        ),
+      ).toBe(false);
+    },
+  );
 
   test('presents the installation authorization without exposing it to callers', async () => {
     const fake = new FakeGitHub();
