@@ -1,0 +1,207 @@
+import { beforeEach, describe, expect, test } from 'bun:test';
+import { type AgentRoster, agentEntry } from '../src/agents.ts';
+import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
+import {
+  DEFAULT_LIMIT_SETTINGS,
+  MemorySettingsStore,
+  PostgresSettingsStore,
+  RuntimeSettings,
+  type SettingsStore,
+} from '../src/settings.ts';
+import { withDatabase } from './db.ts';
+import { FakeClock, NOON_UTC, RecordingLog } from './support.ts';
+
+const id = 'version-test';
+const edit = { actor: 'operator', label: 'Edit' };
+const definition = {
+  prompt: '',
+  tools: [],
+  skills: [],
+  repositories: [],
+  setup: '',
+};
+const original = { ...definition, displayName: 'Original' };
+const draft = { ...definition, displayName: 'Draft' };
+const published = { ...definition, displayName: 'Published' };
+const clock = new FakeClock(NOON_UTC);
+
+async function load(store: SettingsStore) {
+  const settings = new RuntimeSettings(
+    store,
+    {
+      ...DEFAULT_LIMIT_SETTINGS,
+      principalModels: {},
+      voiceTranscripts: false,
+      voicePrompt: '',
+      dreamMemory: '',
+      chatgptPausedUntil: null,
+      sandboxShape: DEFAULT_SHAPE,
+      turnCap: null,
+      sandboxCap: null,
+    },
+    new RecordingLog(),
+  );
+  await settings.load(true);
+  return settings;
+}
+
+function replace(roster: AgentRoster, name: string) {
+  return {
+    ...roster,
+    entries: {
+      ...roster.entries,
+      [id]: agentEntry({ ...definition, displayName: name }),
+    },
+  };
+}
+
+function behavior(store: () => SettingsStore) {
+  test('drafts preserve live state; publication uses the next roster; deletion purges history', async () => {
+    const settings = await load(store());
+    const roster = replace(settings.get().agentRoster!, original.displayName);
+    await settings.set('agentRoster', roster);
+    expect(await settings.readAgentVersions(id)).toEqual({
+      revision: 0,
+      history: [],
+    });
+    const events: unknown[] = [];
+    settings.onChange((value) => events.push(value.agentRoster));
+    expect(await settings.commitAgentVersion(id, 0, { ...edit, draft })).toBe(
+      true,
+    );
+    expect(events).toEqual([]);
+    expect((await load(store())).get().agentRoster).toEqual(roster);
+    expect(await settings.readAgentVersions(id)).toEqual({
+      revision: 2,
+      history: [
+        {
+          ...edit,
+          kind: 'draft',
+          revision: 2,
+          at: NOON_UTC,
+          definition: draft,
+        },
+        {
+          ...edit,
+          label: 'Baseline',
+          kind: 'published',
+          revision: 1,
+          at: NOON_UTC,
+          definition: original,
+        },
+      ],
+    });
+    const next = replace(roster, published.displayName);
+    expect(await settings.commitAgentVersion(id, 1, edit, next)).toBe(false);
+    expect(await settings.commitAgentVersion(id, 2, edit, next)).toBe(true);
+    const restarted = await load(store());
+    expect(restarted.get().agentRoster).toEqual(next);
+    expect((await restarted.readAgentVersions(id)).history[0]).toEqual({
+      ...edit,
+      kind: 'published',
+      revision: 3,
+      at: NOON_UTC,
+      definition: published,
+    });
+    const entries: AgentRoster['entries'] = { ...next.entries };
+    delete entries[id];
+    const deleted = { ...next, entries, retired: [...next.retired, id] };
+    expect(await settings.commitAgentVersion(id, 3, edit, deleted)).toBe(true);
+    expect(events).toEqual([next, deleted]);
+    await expect(restarted.readAgentVersions(id)).resolves.toEqual({
+      revision: 0,
+      history: [],
+    });
+    expect((await load(store())).get().agentRoster).toEqual(deleted);
+  });
+
+  test('replicas compare both the full roster and history revision', async () => {
+    const first = await load(store());
+    const second = await load(store());
+    const results = await Promise.all([
+      first.commitAgentVersion(id, 0, { ...edit, draft }),
+      second.commitAgentVersion(id, 0, { ...edit, draft }),
+    ]);
+    expect(results.sort()).toEqual([false, true]);
+    const next = replace(first.get().agentRoster!, original.displayName);
+    expect(await first.commitAgentVersion(id, undefined, edit, next)).toBe(
+      true,
+    );
+    const revision = (await first.readAgentVersions(id)).revision;
+    expect(
+      await second.commitAgentVersion('different-agent', 0, { ...edit, draft }),
+    ).toBe(false);
+    expect(
+      await second.commitAgentVersion(id, revision, { ...edit, draft }),
+    ).toBe(false);
+    expect((await first.readAgentVersions(id)).revision).toBe(revision);
+    expect(await second.readAgentVersions('different-agent')).toEqual({
+      revision: 0,
+      history: [],
+    });
+  });
+
+  test('keeps only the newest twenty entries without resetting revisions', async () => {
+    const settings = await load(store());
+    const next = replace(settings.get().agentRoster!, original.displayName);
+    expect(await settings.commitAgentVersion(id, 0, edit, next)).toBe(true);
+    for (let revision = 1; revision < 25; revision++) {
+      expect(
+        await settings.commitAgentVersion(id, revision, { ...edit, draft }),
+      ).toBe(true);
+    }
+    const versions = await settings.readAgentVersions(id);
+    expect(versions.revision).toBe(25);
+    expect(versions.history.map(({ revision }) => revision)).toEqual(
+      Array.from({ length: 20 }, (_, index) => 25 - index),
+    );
+  });
+}
+
+describe('memory agent versions', () => {
+  let store: MemorySettingsStore;
+  beforeEach(() => {
+    store = new MemorySettingsStore(clock);
+  });
+  behavior(() => store);
+});
+
+describe('Postgres agent versions', () => {
+  const database = withDatabase();
+  const store = () => new PostgresSettingsStore(database().sql, clock);
+  beforeEach(async () => {
+    await database().sql`DELETE FROM mate_settings`;
+  });
+  behavior(store);
+
+  test('normalizes stored V3 before CAS and rolls the roster back if history fails', async () => {
+    const settings = await load(store());
+    const sql = database().sql;
+    const roster = settings.get().agentRoster!;
+    const raw = structuredClone(roster);
+    Object.assign(raw.entries[raw.roles.operator]!.capabilities, {
+      ownerSections: ['legacy'],
+    });
+    const serialized = JSON.stringify(raw);
+    await sql`UPDATE mate_settings SET value = ${serialized} WHERE key = 'agentRosterV3'`;
+    const next = replace(roster, original.displayName);
+    await sql`ALTER TABLE mate_settings ADD CONSTRAINT reject_history CHECK (key NOT LIKE 'agentVersions:%')`;
+    try {
+      await expect(
+        settings.commitAgentVersion(id, 0, edit, next),
+      ).rejects.toThrow('reject_history');
+      const [saved] =
+        await sql`SELECT value FROM mate_settings WHERE key = 'agentRosterV3'`;
+      expect(saved.value).toBe(serialized);
+      expect(settings.get().agentRoster).toEqual(roster);
+      expect(await settings.readAgentVersions(id)).toEqual({
+        revision: 0,
+        history: [],
+      });
+    } finally {
+      await sql`ALTER TABLE mate_settings DROP CONSTRAINT reject_history`;
+    }
+    expect(await settings.commitAgentVersion(id, 0, edit, next)).toBe(true);
+    expect((await store().readAll()).agentRoster).toEqual(next);
+  });
+});

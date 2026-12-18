@@ -1,7 +1,10 @@
+import { isDeepStrictEqual } from 'node:util';
 import { REALTIME_MODELS, type RealtimeModel } from '@repo/mate-voice-speech';
 import type { SQL } from 'bun';
 import { z } from 'zod';
 import {
+  type AgentDefinition,
+  AgentDefinitionSchema,
   type AgentDefinitions,
   AgentDefinitionsSchema,
   type AgentRoster,
@@ -183,12 +186,106 @@ export const EditableSettingsSchema = z.strictObject({
 
 export type EditableSettings = z.infer<typeof EditableSettingsSchema>;
 
+const AGENT_VERSION_LIMIT = 20;
+const AGENT_VERSIONS_PREFIX = 'agentVersions:';
+const AgentVersionsSchema = z.strictObject({
+  revision: Revision,
+  history: z
+    .array(
+      z.strictObject({
+        revision: Revision.positive(),
+        kind: z.enum(['draft', 'published']),
+        label: z.string(),
+        actor: z.string(),
+        at: z.number(),
+        definition: AgentDefinitionSchema,
+      }),
+    )
+    .max(AGENT_VERSION_LIMIT),
+});
+export type AgentVersions = z.infer<typeof AgentVersionsSchema>;
+type AgentVersionEntry = {
+  actor: string;
+  label: string;
+  draft?: AgentDefinition;
+};
+type AgentVersionCommit = {
+  id: string;
+  roster: AgentRoster | null;
+  expected: number | undefined;
+  entry: AgentVersionEntry;
+  next?: AgentRoster;
+};
+
+function emptyAgentVersions(): AgentVersions {
+  return { revision: 0, history: [] };
+}
+
+function normalizeAgentRoster(roster: unknown) {
+  return AgentRosterSchema.nullable().parse(JSON.parse(JSON.stringify(roster)));
+}
+
+function rosterDefinition(roster: AgentRoster | null, id: string) {
+  return roster && Object.hasOwn(roster.entries, id)
+    ? roster.entries[id]?.definition
+    : undefined;
+}
+
+function appendAgentVersion(
+  change: AgentVersionCommit,
+  versions: AgentVersions,
+  at: number,
+): AgentVersions | null {
+  const { id, roster, entry, next } = change;
+  const definition = next ? rosterDefinition(next, id) : entry.draft;
+  if (!definition) return null;
+  const { actor, label } = entry;
+  const baseline =
+    versions.revision === 0 ? rosterDefinition(roster, id) : undefined;
+  const revision = versions.revision + (baseline ? 2 : 1);
+  const history = baseline
+    ? [
+        {
+          revision: 1,
+          kind: 'published',
+          label: 'Baseline',
+          actor,
+          at,
+          definition: baseline,
+        },
+      ]
+    : versions.history.slice(0, AGENT_VERSION_LIMIT - 1);
+  return AgentVersionsSchema.parse({
+    revision,
+    history: [
+      {
+        revision,
+        kind: next ? 'published' : 'draft',
+        label,
+        actor,
+        at,
+        definition,
+      },
+      ...history,
+    ],
+  });
+}
+
+function matchesAgentVersion(
+  change: AgentVersionCommit,
+  versions: AgentVersions,
+) {
+  return change.expected === undefined || change.expected === versions.revision;
+}
+
 const ROSTER_KEY = 'agentRosterV3';
 export interface SettingsStore {
   initializeAgentRoster(bootstrap: () => AgentRoster): Promise<AgentRoster>;
   readAll(): Promise<Partial<CrewSettings>>;
   readGuardrails(): Promise<GuardrailsState>;
   saveGuardrails(next: GuardrailsState): Promise<boolean>;
+  readAgentVersions?(id: string): Promise<AgentVersions>;
+  commitAgentVersion?(change: AgentVersionCommit): Promise<boolean>;
   write<K extends SettingKey>(key: K, value: CrewSettings[K]): Promise<void>;
 }
 
@@ -219,7 +316,7 @@ export class PostgresSettingsStore implements SettingsStore {
 
   async readAll(): Promise<Partial<CrewSettings>> {
     const rows: { key: string; value: string }[] = await this
-      .sql`SELECT key, value FROM mate_settings`;
+      .sql`SELECT key, value FROM mate_settings WHERE key NOT LIKE ${`${AGENT_VERSIONS_PREFIX}%`}`;
     const result: Partial<Record<keyof CrewSettings, unknown>> = {};
     for (const row of rows) {
       if (row.key === 'agentRoster') continue;
@@ -267,6 +364,54 @@ export class PostgresSettingsStore implements SettingsStore {
     return changed.length > 0;
   }
 
+  async readAgentVersions(id: string): Promise<AgentVersions> {
+    const [row] = await this
+      .sql`SELECT value FROM mate_settings WHERE key = ${AGENT_VERSIONS_PREFIX + id}`;
+    return row
+      ? AgentVersionsSchema.parse(JSON.parse(row.value))
+      : emptyAgentVersions();
+  }
+
+  async commitAgentVersion(change: AgentVersionCommit): Promise<boolean> {
+    const key = AGENT_VERSIONS_PREFIX + change.id;
+    return this.sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtext('mate:agentRosterV3')::bigint)`;
+      const [saved] =
+        await tx`SELECT value FROM mate_settings WHERE key = ${ROSTER_KEY} FOR UPDATE`;
+      const roster = saved
+        ? AgentRosterSchema.parse(JSON.parse(saved.value))
+        : null;
+      if (!isDeepStrictEqual(roster, change.roster)) return false;
+      const [row] =
+        await tx`SELECT value FROM mate_settings WHERE key = ${key}`;
+      const versions = row
+        ? AgentVersionsSchema.parse(JSON.parse(row.value))
+        : emptyAgentVersions();
+      if (!matchesAgentVersion(change, versions)) return false;
+      const at = this.clock.now();
+      const updated = appendAgentVersion(change, versions, at);
+      if (change.next) {
+        const value = JSON.stringify(change.next);
+        if (saved) {
+          await tx`UPDATE mate_settings SET value = ${value}, updated_at = ${at} WHERE key = ${ROSTER_KEY}`;
+        } else {
+          const inserted =
+            await tx`INSERT INTO mate_settings (key, value, updated_at)
+            VALUES (${ROSTER_KEY}, ${value}, ${at}) ON CONFLICT (key) DO NOTHING RETURNING key`;
+          if (!inserted.length) return false;
+        }
+      }
+      if (updated) {
+        await tx`INSERT INTO mate_settings (key, value, updated_at)
+          VALUES (${key}, ${JSON.stringify(updated)}, ${at}) ON CONFLICT (key) DO UPDATE
+          SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`;
+      } else {
+        await tx`DELETE FROM mate_settings WHERE key = ${key}`;
+      }
+      return true;
+    });
+  }
+
   async initializeAgentRoster(
     bootstrap: () => AgentRoster,
   ): Promise<AgentRoster> {
@@ -312,6 +457,26 @@ export class PostgresSettingsStore implements SettingsStore {
 export class MemorySettingsStore implements SettingsStore {
   private guardrails = structuredClone(EMPTY_GUARDRAILS);
   private readonly values = new Map<SettingKey, unknown>();
+  private readonly versions = new Map<string, AgentVersions>();
+
+  constructor(private readonly clock: Clock = systemClock) {}
+
+  async readAgentVersions(id: string): Promise<AgentVersions> {
+    return structuredClone(this.versions.get(id) ?? emptyAgentVersions());
+  }
+
+  async commitAgentVersion(change: AgentVersionCommit): Promise<boolean> {
+    const roster = normalizeAgentRoster(this.values.get('agentRoster') ?? null);
+    if (!isDeepStrictEqual(roster, change.roster)) return false;
+    const versions = this.versions.get(change.id) ?? emptyAgentVersions();
+    if (!matchesAgentVersion(change, versions)) return false;
+    const updated = appendAgentVersion(change, versions, this.clock.now());
+    if (change.next)
+      this.values.set('agentRoster', structuredClone(change.next));
+    if (updated) this.versions.set(change.id, updated);
+    else this.versions.delete(change.id);
+    return true;
+  }
 
   async initializeAgentRoster(
     bootstrap: () => AgentRoster,
@@ -425,6 +590,46 @@ export class RuntimeSettings {
     this.current = { ...this.current, [key]: value };
     this.emit();
     return this.current;
+  }
+
+  readAgentVersions(id: string): Promise<AgentVersions> {
+    return (
+      this.store.readAgentVersions?.(id) ??
+      Promise.resolve(emptyAgentVersions())
+    );
+  }
+
+  async commitAgentVersion(
+    id: string,
+    expected: number | undefined,
+    entry: AgentVersionEntry,
+    next?: AgentRoster,
+  ): Promise<boolean> {
+    if ((entry.draft === undefined) === (next === undefined)) {
+      throw new Error('Provide exactly one of a draft or a next agent roster');
+    }
+    if (!this.store.commitAgentVersion) {
+      throw new Error(
+        'The settings store does not support agent version writes',
+      );
+    }
+    const roster = normalizeAgentRoster(this.current.agentRoster);
+    const normalized = normalizeAgentRoster(next ?? null) ?? undefined;
+    if (
+      !(await this.store.commitAgentVersion({
+        id,
+        roster,
+        expected,
+        entry,
+        next: normalized,
+      }))
+    )
+      return false;
+    if (normalized) {
+      this.current = { ...this.current, agentRoster: normalized };
+      this.emit();
+    }
+    return true;
   }
 
   readGuardrails(): Promise<GuardrailsState> {
