@@ -1227,6 +1227,42 @@ describe('the profile ceiling', () => {
     expect(r.brain.prompts).toEqual([]);
   });
 
+  test('an unavailable assignment blocks creation and forks before model selection without logging request data', async () => {
+    const r = await rig({
+      agents: new AgentRegistry([], null),
+      models: [CODEX_MODEL],
+    });
+    const id = crypto.randomUUID();
+    await r.rows.create(webRef(id), 'investigator', 'kid');
+    for (const model of [CODEX_MODEL, 'untrusted model']) {
+      const res = await r.call('/api/threads', {
+        login: KID,
+        body: { text: 'private text', model, profile: 'operator' },
+      });
+      expect(res.status).toBe(403);
+      expect(await res.text()).toContain('Ask an admin');
+    }
+    const fork = await r.call(`/api/threads/${id}/fork`, {
+      login: KID,
+      body: {},
+    });
+    expect(fork.status).toBe(403);
+    expect(
+      r.log
+        .of('web chat refused: assigned agent unavailable')
+        .map((e) => e.fields),
+    ).toEqual(
+      ['create', 'create', 'fork'].map((operation) => ({
+        person: 'kid',
+        profile: 'investigator',
+        mode: 'missing',
+        operation,
+      })),
+    );
+    expect(await r.rows.list({ person: 'kid' })).toHaveLength(1);
+    expect(r.brain.prompts).toEqual([]);
+  });
+
   test('a registry that narrows a person refuses their wider thread at its next turn', async () => {
     const rows = new MemoryThreadStore(clock);
     const messages = new MemoryWebStore(clock);

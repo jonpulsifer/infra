@@ -115,6 +115,38 @@ test('instructions persist across store instances and clear independently', asyn
 });
 
 describe('a thread row', () => {
+  test('assignment diagnostics report only the last owned web chat by chat activity', async () => {
+    const clock = new FakeClock();
+    const store = storeAt(clock);
+    const person = 'chat-status';
+    const web = (thread: string): ThreadRef => ({
+      channel: 'web',
+      chat: 'web',
+      thread,
+    });
+    expect(await store.latestWebChatStatus(person)).toBeNull();
+    await store.create(web('first-chat'), 'investigator', person);
+    await clock.advance(10);
+    await store.create(web('second-chat'), 'investigator', person);
+    await clock.advance(10);
+    await store.touchChat('web:first-chat');
+    const at = new Date(clock.now()).toISOString();
+    await clock.advance(10);
+    await store.patch('web:second-chat', { turns: 2 });
+    await store.open(ref(), 'investigator', person);
+    await store.create(web('other-chat'), 'operator', 'other');
+    await store.open(web('run'), 'operator', person, {
+      id: 'run',
+      title: 'private title',
+    });
+    expect(await store.latestWebChatStatus(person)).toEqual({
+      at,
+      state: 'closed',
+      turns: 0,
+      archived: false,
+    });
+  });
+
   test('keeps a scheduled session’s origin when it reopens', async () => {
     const store = storeAt(new FakeClock());
     const thread: ThreadRef = {

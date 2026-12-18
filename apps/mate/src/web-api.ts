@@ -2205,10 +2205,20 @@ export class WebApi {
   private choose(
     person: PersonEntry,
     asked: string | null,
+    operation: 'create' | 'fork',
   ): { profile: string; refusal: string | null } {
     const ceiling = this.profiles.get(person.profile);
     if (ceiling?.mode !== 'interactive') {
-      throw new Refusal(403, 'your assigned chat agent is unavailable');
+      this.deps.log.warn('web chat refused: assigned agent unavailable', {
+        person: person.id,
+        profile: person.profile,
+        mode: ceiling?.mode ?? 'missing',
+        operation,
+      });
+      throw new Refusal(
+        403,
+        'Your assigned chat agent is unavailable. Ask an admin to assign an active chat agent. Changing models won’t help.',
+      );
     }
     const own = { profile: person.profile, refusal: null };
     if (!asked) return own;
@@ -2262,7 +2272,7 @@ export class WebApi {
         'shared threads require an explicit non-default agent',
       );
     }
-    const { profile, refusal } = this.choose(person, askedProfile);
+    const { profile, refusal } = this.choose(person, askedProfile, 'create');
     if (shared && refusal) throw new Refusal(403, refusal);
     const id = crypto.randomUUID();
     const ref = webRef(id);
@@ -2897,7 +2907,7 @@ export class WebApi {
       throw new Refusal(400, 'invalid fork request');
     }
     const asked = parsed.data.profile ?? source.profile;
-    const { profile, refusal } = this.choose(person, asked);
+    const { profile, refusal } = this.choose(person, asked, 'fork');
     if (refusal) throw new Refusal(403, refusal);
     const id = crypto.randomUUID();
     const ref = webRef(id);
