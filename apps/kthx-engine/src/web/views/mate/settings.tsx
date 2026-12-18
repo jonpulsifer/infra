@@ -567,6 +567,7 @@ type PrincipalDraft = {
   unlimited: boolean;
   dailyTurns: string;
   turnsPerThread: string;
+  profile: string;
 };
 
 type ProfileDraft = {
@@ -614,6 +615,7 @@ function initialPrincipalDraft(entry: PrincipalLimitEntry): PrincipalDraft {
       override?.turnsPerThread !== undefined && override.turnsPerThread !== null
         ? String(override.turnsPerThread)
         : '',
+    profile: entry.profileOverride ?? '',
   };
 }
 
@@ -623,6 +625,7 @@ function defaultPrincipalDraft(entry: PrincipalLimitEntry): PrincipalDraft {
     unlimited: entry.defaultSuperAdmin,
     dailyTurns: entry.defaultSuperAdmin ? '' : String(entry.defaultDailyTurns),
     turnsPerThread: '',
+    profile: '',
   };
 }
 
@@ -740,7 +743,8 @@ function isPrincipalCustomized(
     draft.superAdmin !== base.superAdmin ||
     draft.unlimited !== base.unlimited ||
     draft.dailyTurns.trim() !== base.dailyTurns ||
-    draft.turnsPerThread.trim() !== base.turnsPerThread
+    draft.turnsPerThread.trim() !== base.turnsPerThread ||
+    draft.profile !== base.profile
   );
 }
 
@@ -823,7 +827,8 @@ function LimitsTab({
       (draft.superAdmin !== saved.superAdmin ||
         draft.unlimited !== saved.unlimited ||
         draft.dailyTurns.trim() !== saved.dailyTurns ||
-        draft.turnsPerThread.trim() !== saved.turnsPerThread)
+        draft.turnsPerThread.trim() !== saved.turnsPerThread ||
+        draft.profile !== saved.profile)
     );
   });
 
@@ -899,8 +904,25 @@ function LimitsTab({
       setError(built.error);
       return;
     }
+    const personProfiles: Record<string, string> = {};
+    const assignmentsChanged =
+      owner &&
+      principals.some(
+        (entry) =>
+          activePrincipals[entry.id]?.profile !== (entry.profileOverride ?? ''),
+      );
+    if (assignmentsChanged) {
+      for (const entry of principals) {
+        const draft =
+          activePrincipals[entry.id] ?? initialPrincipalDraft(entry);
+        if (draft.profile) personProfiles[entry.id] = draft.profile;
+      }
+    }
     void savePatch(
-      { principalLimits: built.value },
+      {
+        principalLimits: built.value,
+        ...(assignmentsChanged ? { personProfiles } : {}),
+      },
       'principals',
       'Principal limits saved.',
     );
@@ -1146,6 +1168,36 @@ function LimitsTab({
                     </div>
 
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <label className="flex flex-col gap-1 text-xs text-foreground">
+                        <span className="text-muted-foreground">
+                          Chat agent
+                        </span>
+                        <select
+                          aria-label={`${entry.name} chat agent`}
+                          className="w-full rounded-sm border border-input bg-background p-1.5"
+                          value={draft.profile}
+                          disabled={!owner || busy === 'principals'}
+                          onChange={(event) =>
+                            updatePrincipal(entry.id, {
+                              profile: event.target.value,
+                            })
+                          }
+                        >
+                          <option value="">
+                            Registry default (
+                            {entry.registryProfile ?? entry.profile})
+                          </option>
+                          {profiles
+                            .filter((agent) => agent.mode === 'interactive')
+                            .map((agent) => (
+                              <option key={agent.id} value={agent.id}>
+                                {agent.id === 'operator'
+                                  ? 'Default (operator access)'
+                                  : agent.id}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
                       <label className="flex items-center gap-2 text-xs text-foreground">
                         <input
                           type="checkbox"

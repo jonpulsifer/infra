@@ -62,6 +62,20 @@ describe('the people registry', () => {
     refused({ people: [{ ...jo, ownerLogin: 'jo@example.com' }] }, 'people.0');
   });
 
+  test('runtime overrides replace the assigned profile until cleared', () => {
+    const people = parseTestPeople({ people: [jo, kid] });
+    people.applyProfileOverrides({ kid: 'operator', ghost: 'operator' });
+    expect(people.get('kid')?.profile).toBe('operator');
+    expect(people.signedIn('kid@github')?.profile).toBe('operator');
+    expect(people.list().find((p) => p.id === 'kid')?.profile).toBe('operator');
+    expect(people.get('jo')?.profile).toBe('operator');
+    expect(people.registryProfileOf('kid')).toBe('investigator');
+    expect(people.get('ghost')).toBeUndefined();
+    people.applyProfileOverrides({});
+    expect(people.get('kid')?.profile).toBe('investigator');
+    expect(people.signedIn('kid@example.com')?.profile).toBe('investigator');
+  });
+
   test('refuses a profile that is not interactive, naming the ones that are', () => {
     refused(
       { people: [{ ...jo, profile: 'responder' }] },

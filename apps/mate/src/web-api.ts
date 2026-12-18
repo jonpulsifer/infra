@@ -1439,6 +1439,14 @@ export class WebApi {
     }
     if (pathname === '/api/admin/settings' && method === 'PATCH') {
       const patch = await this.body(request, EditableSettingsSchema);
+      if (
+        patch.personProfiles !== undefined &&
+        request.headers.has('x-mate-member-view')
+      )
+        return failed(
+          403,
+          'Agent assignments cannot be changed in member view.',
+        );
       return json(await admin.updateSettings(patch, person));
     }
     if (

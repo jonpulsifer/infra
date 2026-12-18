@@ -557,6 +557,8 @@ export type PrincipalLimitEntry = {
   name: string;
   logins: string[];
   profile: string;
+  registryProfile?: string;
+  profileOverride?: string | null;
   admin: boolean;
   superAdmin: boolean;
   owner?: boolean;
@@ -770,6 +772,7 @@ export type EditableAdminSettings = {
   maxTurnsPerThread?: number | null;
   maxTurnsPerDay?: number | null;
   principalLimits?: Record<string, PrincipalLimitOverride>;
+  personProfiles?: Record<string, string>;
   profileLimits?: Record<string, ProfileLimitOverride>;
   sandboxShape?: SandboxShape;
   sandboxPool?: string | null;
