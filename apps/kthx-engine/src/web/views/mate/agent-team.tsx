@@ -6,8 +6,10 @@ export function AgentTeam({
   agent,
   agents,
   change,
+  limit,
 }: {
   draft: AgentDefinition;
+  limit?: number;
   agent: AgentCatalogue['agents'][number];
   agents: AgentCatalogue['agents'];
   change: (patch: Partial<AgentDefinition>) => void;
@@ -40,6 +42,7 @@ export function AgentTeam({
           <Button
             type="button"
             variant="outline"
+            disabled={limit !== undefined && eligible.length > limit}
             onClick={() => change({ teammates: eligible })}
           >
             Keep only current eligible peers
@@ -64,6 +67,7 @@ export function AgentTeam({
         )}
       </div>
       <p className="text-muted-foreground">
+        {limit !== undefined && `Select up to ${limit} peers. `}
         Roles shown use the published profile. Team edits apply only after
         publication.
       </p>
@@ -92,7 +96,10 @@ export function AgentTeam({
                     className="mt-0.5 size-4 shrink-0 accent-primary"
                     checked={checked}
                     disabled={
-                      selected === undefined || (!available && !checked)
+                      selected === undefined ||
+                      (!checked &&
+                        (!available ||
+                          (limit !== undefined && selected.length >= limit)))
                     }
                     onChange={(event) => {
                       if (selected === undefined) return;

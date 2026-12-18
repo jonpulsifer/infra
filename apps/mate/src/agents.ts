@@ -48,12 +48,14 @@ import {
 } from './prompt-defaults.ts';
 import { RECALL_THREAD_TOOL } from './recall.ts';
 import {
+  enabledSubagentRoles,
   SUBAGENT_ROLE_IDS,
   SUBAGENT_ROLES,
   SUBAGENT_ROUTING_STRATEGIES,
   SUBAGENT_THINKING_LEVELS,
   SUBAGENT_TURN_LIMITS,
   type SubagentRoleSpec,
+  validateSubagentDelegation,
 } from './subagent-roles.ts';
 import { WAKE_TOOL } from './wakes.ts';
 
@@ -118,6 +120,8 @@ export type CommunicationPreferences = z.infer<
   typeof CommunicationPreferencesSchema
 >;
 
+const MAX_TEAMMATES = 32;
+
 const AgentFields = z.strictObject({
   sprite: z
     .strictObject({
@@ -131,6 +135,7 @@ const AgentFields = z.strictObject({
   displayName: z.string().trim().min(1).max(60).nullable().optional(),
   defaultModel: z.string().min(1).max(200).nullable().optional(),
   delegationFlow: z.string().trim().max(4000).optional(),
+  teammates: z.array(AgentId).max(MAX_TEAMMATES).refine(distinct).optional(),
   disabledSubagentRoles: z
     .array(z.enum(SUBAGENT_ROLE_IDS))
     .max(SUBAGENT_ROLE_IDS.length)
@@ -661,6 +666,12 @@ const AGENT_SETTINGS = {
     description:
       'Describe when to delegate, which roles to use, and how to combine their results. Guidance applies when delegation is available and cannot enable tools or widen grants.',
   },
+  teammates: {
+    max: MAX_TEAMMATES,
+    label: 'Team',
+    description:
+      'Choose independent roster agents this coordinator may call by name. Unrestricted follows all eligible agents, including future ones. An empty selection turns off named peers, not ordinary roles. Each launch must still fit the parent’s permissions and role constraints.',
+  },
   disabledSubagentRoles: {
     label: 'Disabled built-in roles',
     description:
@@ -909,6 +920,7 @@ export interface AgentCatalogue {
     identityEmail: string;
     mode: Mode;
     workspace: Capabilities['workspace'];
+    peerOptions?: Array<{ id: string; roles: string[]; reason?: string }>;
     subagentAccess: NonNullable<Profile['tools']['subagents']>;
     requiredFor?: string;
     definition: AgentDefinition;
@@ -1115,6 +1127,14 @@ export class AgentRegistry {
     ) {
       return 'this agent uses the deployment workspace; create an agent with a repository workspace for a different checkout or setup script';
     }
+    for (const peer of value.teammates ?? []) {
+      if (peer === id) return 'An agent cannot be its own teammate.';
+      if (
+        !this.profiles.has(peer) &&
+        !this.profiles.get(id)?.teammates?.includes(peer)
+      )
+        return 'Choose a current roster agent as a teammate.';
+    }
     if (value.defaultModel && !this.models.includes(value.defaultModel))
       return 'this model is not available';
     for (const [role, defaults] of Object.entries({
@@ -1289,6 +1309,7 @@ export class AgentRegistry {
           (model) => model === definition.defaultModel,
         ),
         delegationFlow: definition.delegationFlow,
+        teammates: definition.teammates,
         disabledSubagentRoles: definition.disabledSubagentRoles,
         specialists: definition.specialists,
         subagentDefaults: definition.subagentDefaults,
@@ -1312,10 +1333,37 @@ export class AgentRegistry {
     }
   }
 
+  private peerOptions(profile: Profile) {
+    const parentProfile = { ...profile, teammates: undefined };
+    const roles = enabledSubagentRoles(parentProfile);
+    return [...this.profiles.values()]
+      .filter((peer) => peer.id !== profile.id)
+      .map((agentProfile) => {
+        const allowed: string[] = [];
+        let reason = profile.tools.subagents
+          ? 'No roles are enabled.'
+          : 'Enable delegation tools first.';
+        for (const { roleSpec } of roles) {
+          const denial = validateSubagentDelegation({
+            parentProfile,
+            roleSpec,
+            agentProfile,
+          });
+          if (denial) reason = denial;
+          else allowed.push(roleSpec.id);
+        }
+        return {
+          id: agentProfile.id,
+          roles: allowed,
+          ...(!allowed.length ? { reason } : {}),
+        };
+      });
+  }
   catalogue(): AgentCatalogue {
     const custom = this.mcpAccess(CUSTOM, false);
     return {
-      agents: [...this.profiles.values()].map(({ id, mode }) => {
+      agents: [...this.profiles.values()].map((profile) => {
+        const { id, mode } = profile;
         const capabilities = this.capabilitiesFor(id) ?? CUSTOM;
         return {
           id,
@@ -1326,6 +1374,7 @@ export class AgentRegistry {
           definition: this.roster?.entries[id]?.definition ?? EMPTY,
           tools: toolsFor(capabilities),
           ...this.mcpAccess(capabilities, id === this.agentFor('operator')),
+          peerOptions: this.peerOptions(profile),
           subagentAccess: capabilities.tools.subagents ?? false,
         };
       }),

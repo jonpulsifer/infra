@@ -114,6 +114,7 @@ export interface Profile {
   readonly persona?: string;
   readonly prompt?: string;
   readonly delegationFlow?: string | undefined;
+  readonly teammates?: readonly string[];
   readonly disabledSubagentRoles?: AgentDefinition['disabledSubagentRoles'];
   readonly specialists?: AgentDefinition['specialists'];
   readonly subagentDefaults?: AgentDefinition['subagentDefaults'];

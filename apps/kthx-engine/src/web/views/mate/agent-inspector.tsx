@@ -8,6 +8,7 @@ export const areas = {
   Communication: ['communication', 'webNarration', 'sitePalette'],
   Workspace: ['repositories', 'setup', 'sandboxPool', 'githubPolicy'],
   Capabilities: ['tools', 'skills', 'enginePolicy', 'siteAccess'],
+  Team: ['teammates'],
   Delegation: [
     'delegationFlow',
     'routing',

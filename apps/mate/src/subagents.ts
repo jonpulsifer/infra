@@ -930,7 +930,7 @@ const ISOLATION_ENUM = Type.Union([
   Type.Literal('ephemeral-sandbox'),
 ]);
 
-function launchParameters(ids: string[]) {
+function launchParameters(ids: string[], team: string) {
   const role = Type.Union(ids.map((id) => Type.Literal(id)));
   const run = Type.Object({
     role,
@@ -941,7 +941,8 @@ function launchParameters(ids: string[]) {
     agent: Type.Optional(
       Type.String({
         description:
-          'Optional Crew teammate ID. Omit to delegate to an ordinary role on your own profile. Unavailable launches can suggest eligible names for explicit teams.',
+          'Optional Crew teammate ID. Omit to delegate to an ordinary role on your own profile.' +
+          team,
       }),
     ),
     model: Type.Optional(
@@ -1072,12 +1073,12 @@ function errorToolResult(message: string): ToolExecutionResult {
   };
 }
 
-function namedLaunchError(
+function eligibleTeammates(
   parentProfile: Profile,
   profiles: ReadonlyMap<string, BrainProfile>,
   roleSpec: SubagentRoleSpec,
-  requestedIsolation: SubagentIsolation | 'auto' | undefined,
-): string {
+  requestedIsolation?: SubagentIsolation | 'auto',
+): string[] {
   const eligible = new Set<string>();
   for (const id of parentProfile.teammates ?? []) {
     if (id === parentProfile.id || !/^[a-z][a-z0-9-]{0,30}$/.test(id)) continue;
@@ -1092,12 +1093,9 @@ function namedLaunchError(
       })
     ) {
       eligible.add(id);
-      if (eligible.size === 10) break;
     }
   }
-  return eligible.size > 0
-    ? `Named agent unavailable. Eligible teammates: ${[...eligible].join(', ')}.`
-    : 'Named agent unavailable.';
+  return [...eligible];
 }
 
 async function resolveLaunchPlan(
@@ -1157,14 +1155,17 @@ async function resolveLaunchPlan(
     peerId !== undefined &&
     (agentBrainProfile?.profile.id !== peerId || denial)
   ) {
+    const names = eligibleTeammates(
+      parent.profile,
+      deps.profiles,
+      roleSpec,
+      args.isolation,
+    ).slice(0, 10);
     return {
       ok: false,
-      error: namedLaunchError(
-        parent.profile,
-        deps.profiles,
-        roleSpec,
-        args.isolation,
-      ),
+      error: names.length
+        ? `Named agent unavailable. Eligible teammates: ${names.join(', ')}.`
+        : 'Named agent unavailable.',
     };
   }
   if (denial) return { ok: false, error: denial };
@@ -1313,7 +1314,20 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
   const choices = roles
     .map(({ roleSpec }) => `${roleSpec.id}: ${roleSpec.label}`)
     .join('; ');
-  const parameters = launchParameters(roles.map(({ roleSpec }) => roleSpec.id));
+  const available = roles.flatMap(({ roleSpec }) => {
+    const names = eligibleTeammates(parent, deps.profiles, roleSpec);
+    return names.length ? [`${roleSpec.id}: ${names.join(', ')}`] : [];
+  });
+  const team =
+    parent.teammates === undefined
+      ? ''
+      : available.length
+        ? ` Eligible teammates by role: ${available.join('; ')}`
+        : ' No named peers available.';
+  const parameters = launchParameters(
+    roles.map(({ roleSpec }) => roleSpec.id),
+    team,
+  );
   const runTool: ToolRegistration<typeof parameters.run> = {
     name: SUBAGENT_RUN_TOOL,
     description:
