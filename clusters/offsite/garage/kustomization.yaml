@@ -7,3 +7,10 @@ resources:
   - external-secret.yaml
   - config-map.yaml
   - stateful-set.yaml
+configMapGenerator:
+  - name: garage
+    files:
+      - garage.toml
+    options:
+      labels:
+        app.kubernetes.io/name: garage
