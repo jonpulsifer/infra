@@ -210,3 +210,58 @@ test('the editor gates Playground on the catalogue GET and keeps it after saving
     await ui.close();
   }
 });
+
+test('replay keeps original answers and future turns local, sending only reviewed text on demand', async () => {
+  const ui = mount();
+  const requests: unknown[] = [];
+  try {
+    globalThis.fetch = (async (_path, init) => {
+      requests.push(JSON.parse(String(init?.body)));
+      return Response.json(reply);
+    }) as typeof fetch;
+    await ui.render();
+    await ui.change('TEXTAREA', 'Preserve my input');
+    await ui.click('Replay conversation');
+    const history = [
+      { role: 'user', text: 'first' },
+      { role: 'assistant', text: 'first reply' },
+    ];
+    const transcript = [
+      ...history,
+      { role: 'user', text: 'next' },
+      { role: 'assistant', text: 'original answer' },
+      { role: 'user', text: 'future turn' },
+    ];
+    for (const bad of [
+      'bad',
+      JSON.stringify([{ ...history[0], metadata: 'x' }]),
+      JSON.stringify(history.slice(1)),
+      JSON.stringify(transcript),
+    ]) {
+      await ui.change('TEXTAREA', bad);
+      expect(ui.host.textContent).toContain('Use a JSON array');
+    }
+    await ui.change('TEXTAREA', JSON.stringify(transcript.slice(0, 4)));
+    await ui.click('Review turn 2');
+    expect(requests).toHaveLength(0);
+    expect(ui.host.textContent).toContain('original answer');
+    await ui.click('Send (paid)');
+    expect(requests).toEqual([
+      {
+        definition: draft,
+        model: 'first',
+        messages: [...history, { role: 'user', text: 'next' }],
+      },
+    ]);
+    expect(ui.host.textContent).toContain(reply.text);
+    await ui.click('Change turn');
+    await ui.click('Review turn 1');
+    await ui.click('Send (paid)');
+    expect(requests[1]).toMatchObject({ messages: history.slice(0, 1) });
+    await ui.click('Exit replay');
+    expect(ui.props('TEXTAREA').value).toBe('Preserve my input');
+    expect(ui.host.textContent).not.toContain('original answer');
+  } finally {
+    await ui.close();
+  }
+});
