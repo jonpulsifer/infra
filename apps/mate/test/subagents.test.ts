@@ -876,6 +876,102 @@ describe('durable Pi subagents and orchestration', () => {
     }
   });
 
+  for (const action of ['resume', 'stop'])
+    test(`Mission Control holds a background tool until ${action}`, async () => {
+      const started = Promise.withResolvers<void>();
+      const proceed = Promise.withResolvers<void>();
+      let launched = false;
+      let completed = 0;
+      const { brain, store, profiles } = createTestBrain({
+        repoRoot: makeGitRepo(),
+        handler: async (call) => {
+          if (isRootCall(call)) {
+            if (launched) return fauxAssistantMessage('Launched');
+            launched = true;
+            return fauxAssistantMessage(
+              fauxToolCall('subagent_spawn', {
+                role: 'researcher',
+                prompt: 'Inspect file',
+                ...(action === 'stop' ? { agent: 'investigator' } : {}),
+                notify_on_done: true,
+              }),
+              { stopReason: 'toolUse' },
+            );
+          }
+          if (call.toolResults.length) {
+            if (!call.toolResults[0]?.isError) completed++;
+            return fauxAssistantMessage('Finished');
+          }
+          started.resolve();
+          await proceed.promise;
+          return fauxAssistantMessage(
+            fauxToolCall('read', { path: 'README.md' }),
+            { stopReason: 'toolUse' },
+          );
+        },
+      });
+      const row = await store.open(nextRef(), 'operator');
+      const session = await brain.open(row);
+      try {
+        const turn = brain.prompt(session, 'Launch', new Recorder(), ASKER);
+        await started.promise;
+        const [worker] = await brain.listSubagents(row);
+        const id = worker!.id;
+        expect(worker?.toolGate).toEqual({ run: 1, revision: 0, held: false });
+        const target = {
+          createdAt: worker!.createdAt,
+          run: 1,
+          revision: 0,
+          held: true,
+        };
+        expect(await brain.setWorkerGate(row, id, { ...target, run: 2 })).toBe(
+          false,
+        );
+        expect(
+          await brain.setWorkerGate(row, id, { ...target, createdAt: 'old' }),
+        ).toBe(false);
+        expect(await brain.setWorkerGate(row, id, target)).toBe(true);
+        expect(await brain.setWorkerGate(row, id, target)).toBe(false);
+        expect(await brain.messageSubagent(row, id, 'Proceed')).toBe(false);
+        proceed.resolve();
+        await Bun.sleep(1200);
+        expect((await brain.listSubagents(row))[0]?.toolGate).toEqual({
+          run: 1,
+          revision: 1,
+          held: true,
+        });
+        expect(completed).toBe(0);
+        if (action === 'resume')
+          expect(
+            await brain.setWorkerGate(row, id, {
+              ...target,
+              revision: 1,
+              held: false,
+            }),
+          ).toBe(true);
+        else {
+          profiles.delete('investigator');
+          expect(
+            await brain.setWorkerGate(row, id, {
+              ...target,
+              revision: 1,
+              held: false,
+            }),
+          ).toBe(false);
+          expect(await brain.stopSubagent(row, id)).toBe(true);
+        }
+        await turn;
+        const [after] = await brain.listSubagents(row);
+        expect(after?.status).toBe(action === 'resume' ? 'idle' : 'aborted');
+        expect(after?.toolGate).toBeUndefined();
+        expect(completed).toBe(action === 'resume' ? 1 : 0);
+      } finally {
+        proceed.resolve();
+        await brain.cancel(session);
+        await brain.releaseHarness(row.ref);
+      }
+    }, 15000);
+
   test('Mission Control stops a running worker only once in its own session', async () => {
     let launched = false;
     const started = Promise.withResolvers<void>();

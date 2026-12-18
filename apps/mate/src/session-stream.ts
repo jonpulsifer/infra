@@ -22,7 +22,14 @@ export type WebEventName =
   | 'state'
   | 'reset';
 
+export interface WorkerToolGate {
+  readonly run: number;
+  readonly revision: number;
+  readonly held: boolean;
+}
+
 export interface SubagentStreamView {
+  readonly toolGate?: WorkerToolGate;
   readonly retryRun?: number;
   readonly maxTurns?: number;
   readonly id: string;

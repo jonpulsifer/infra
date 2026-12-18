@@ -12,6 +12,7 @@ import {
   type FormEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -223,6 +224,7 @@ export function SubagentPanel({
       setError(null);
     } catch (err) {
       if (request !== latestRequest.current) return;
+      setDetail(null);
       setError(
         err instanceof Error ? err.message : 'Could not load subagent detail.',
       );
@@ -239,7 +241,113 @@ export function SubagentPanel({
     selected?.status,
     selected?.turns,
     selected?.retryRun,
+    selected?.toolGate?.run,
+    selected?.toolGate?.revision,
   ]);
+
+  const shown =
+    detail &&
+    selected &&
+    Date.parse(detail.subagent.updatedAt) > Date.parse(selected.updatedAt)
+      ? detail.subagent
+      : selected;
+  const selectedGate =
+    selected?.mode === 'background' && selected.status === 'running'
+      ? selected.toolGate
+      : undefined;
+  const detailWorker = detail?.subagent;
+  const detailGate =
+    detailWorker?.createdAt === selected?.createdAt &&
+    detailWorker?.mode === 'background' &&
+    detailWorker.status === 'running'
+      ? detailWorker.toolGate
+      : undefined;
+  const gateMatches =
+    selected &&
+    selectedGate &&
+    detailGate &&
+    detailGate.run === selectedGate.run &&
+    detailGate.revision === selectedGate.revision &&
+    detailGate.held === selectedGate.held;
+  const shownGate =
+    shown?.createdAt === selected?.createdAt &&
+    shown?.mode === 'background' &&
+    shown.status === 'running'
+      ? selectedGate && detailGate?.run === selectedGate.run
+        ? detailGate.revision > selectedGate.revision
+          ? detailGate
+          : selectedGate
+        : shown.toolGate
+      : undefined;
+  const held = shownGate?.held === true;
+  const gateKey =
+    canDrive &&
+    gateMatches &&
+    !loading &&
+    Number.isFinite(Date.parse(selected.createdAt))
+      ? JSON.stringify([
+          threadId,
+          selected.id,
+          selected.createdAt,
+          selectedGate.run,
+          selectedGate.revision,
+          selectedGate.held,
+        ])
+      : null;
+  const activeGate = useRef<string | null>(null);
+  const gatePending = useRef(false);
+  const submittedGate = useRef<string | null>(null);
+  const [changingGate, setChangingGate] = useState(false);
+  const [gateError, setGateError] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
+  useLayoutEffect(() => {
+    activeGate.current = gateKey;
+    return () => {
+      activeGate.current = null;
+    };
+  }, [gateKey]);
+
+  const changeGate = async () => {
+    if (
+      !selected ||
+      !selectedGate ||
+      !gateKey ||
+      activeGate.current !== gateKey ||
+      gatePending.current ||
+      submittedGate.current === gateKey ||
+      actionPending.current
+    )
+      return;
+    gatePending.current = true;
+    setChangingGate(true);
+    setGateError(null);
+    try {
+      const result = await api.setSubagentToolGate(threadId, selected.id, {
+        createdAt: selected.createdAt,
+        run: selectedGate.run,
+        revision: selectedGate.revision,
+        held: !selectedGate.held,
+      });
+      if (result.updated !== true)
+        throw new Error('Tool gate change was not accepted.');
+      submittedGate.current = gateKey;
+    } catch (err) {
+      setGateError({
+        key: gateKey,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Could not change worker tool gate.',
+      });
+    } finally {
+      onRefresh();
+      if (activeGate.current === gateKey) void loadDetail();
+      gatePending.current = false;
+      setChangingGate(false);
+    }
+  };
 
   const configure = configureProfile ? (
     <a
@@ -305,7 +413,14 @@ export function SubagentPanel({
 
   const handleSend = async (event: FormEvent) => {
     event.preventDefault();
-    if (!selected || !canDrive || actionPending.current || !messageText.trim())
+    if (
+      !selected ||
+      !canDrive ||
+      held ||
+      gatePending.current ||
+      actionPending.current ||
+      !messageText.trim()
+    )
       return;
     actionPending.current = true;
     setActing(true);
@@ -329,12 +444,6 @@ export function SubagentPanel({
     }
   };
 
-  const shown =
-    detail &&
-    selected &&
-    Date.parse(detail.subagent.updatedAt) > Date.parse(selected.updatedAt)
-      ? detail.subagent
-      : selected;
   const run = selected?.retryRun;
   const retryRun =
     selected?.mode === 'background' &&
@@ -421,6 +530,11 @@ export function SubagentPanel({
                       {item.agent ? ` · Agent: ${item.agent}` : ''}
                     </span>
                     <Badge tone={itemMeta.tone}>{itemMeta.label}</Badge>
+                    {item.mode === 'background' &&
+                      item.status === 'running' &&
+                      item.toolGate?.held && (
+                        <Badge tone="warning">Tools held</Badge>
+                      )}
                   </div>
                   <span className="font-mono text-[11px] text-muted-foreground">
                     {subagentUsageLabel(item)}
@@ -492,6 +606,37 @@ export function SubagentPanel({
               </Button>
             )}
           </div>
+
+          {shownGate && (
+            <div className="space-y-2 border-b border-border px-3 py-2 text-xs">
+              <p role="status">{held ? 'Tools held' : 'Tools not held'}</p>
+              <p className="text-muted-foreground">
+                Holding blocks future tools only. In-flight work, model charges,
+                and deadlines continue. Select Resume tools to lift the hold.
+              </p>
+              {canDrive && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={
+                    !gateKey ||
+                    acting ||
+                    changingGate ||
+                    submittedGate.current === gateKey
+                  }
+                  onClick={() => void changeGate()}
+                >
+                  {held ? 'Resume tools' : 'Hold tools'}
+                </Button>
+              )}
+              {gateError && gateError.key === gateKey && (
+                <p role="alert" className="text-destructive">
+                  {gateError.message}
+                </p>
+              )}
+            </div>
+          )}
 
           {error && (
             <div className="border-b border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
@@ -668,6 +813,7 @@ export function SubagentPanel({
                   <input
                     type="text"
                     value={messageText}
+                    disabled={held || changingGate}
                     onChange={(event) => setMessageText(event.target.value)}
                     placeholder={
                       shown.status === 'running'
@@ -680,6 +826,7 @@ export function SubagentPanel({
                     <input
                       type="checkbox"
                       checked={steer}
+                      disabled={held || changingGate}
                       onChange={(event) => setSteer(event.target.checked)}
                     />
                     Steer
@@ -687,7 +834,9 @@ export function SubagentPanel({
                   <Button
                     type="submit"
                     size="xs"
-                    disabled={acting || !messageText.trim()}
+                    disabled={
+                      acting || held || changingGate || !messageText.trim()
+                    }
                   >
                     <Send aria-hidden="true" className="size-3" />
                     Send

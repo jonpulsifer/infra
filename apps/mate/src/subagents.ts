@@ -111,6 +111,9 @@ export type SubagentRecord = {
   notifyParentOnDone: boolean;
   reporterRunSeq: number;
   maxTurns?: number;
+  toolsHeld?: boolean;
+  gateRevision?: number;
+  waitingMessage?: boolean;
   messageRun?: number;
   activeSubmissionId?: SubmissionId;
   createdAt: number;
@@ -768,11 +771,17 @@ export const SubagentReporterTask = defineTask<
       let matchingWaiters: SubagentWaiter[] = [];
       await runtime.commit(async (tx) => {
         const reg = await tx.doc(SubagentRegistryDoc);
-        matchingWaiters = clonePlain(Object.values(reg.waiters));
         const current = reg.items[subagentId];
+        if (
+          current &&
+          (current.reporterRunSeq !== nextSeq || current.waitingMessage)
+        )
+          return;
+        matchingWaiters = clonePlain(Object.values(reg.waiters));
         if (current) {
           if (current.status === 'aborted') nextStatus = 'aborted';
           current.status = nextStatus;
+          delete current.toolsHeld;
           current.handoff = handoff;
           current.turns = turns;
           current.toolCount = toolCount;
@@ -842,6 +851,7 @@ export const SubagentReporterTask = defineTask<
       const item = reg.items[subagentId];
       if (item && (item.status === 'running' || item.status === 'idle')) {
         item.status = 'aborted';
+        delete item.toolsHeld;
         item.currentTool = null;
         item.updatedAt = now;
         item.finishedAt = now;
@@ -1055,6 +1065,7 @@ const WORKTREE_PARAMETERS = Type.Object({
 });
 
 type RunCheckpoint = {
+  messageRun?: number;
   subagentId: string;
   conversationId: ConversationId;
   notifyKey: string;
@@ -1823,7 +1834,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
       await api.commit(async (tx) => {
         const reg = await tx.doc(SubagentRegistryDoc);
         const item = reg.items[plan.subagentId];
-        if (item) {
+        if (item?.status === 'running' && !item.messageRun) {
           item.activeSubmissionId = submission.id;
           item.updatedAt = api.now();
         }
@@ -1914,11 +1925,17 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         let waiters: SubagentWaiter[] = [];
         await api.commit(async (tx) => {
           const reg = await tx.doc(SubagentRegistryDoc);
-          waiters = clonePlain(Object.values(reg.waiters));
           const item = reg.items[checkpoint.subagentId];
+          if (
+            checkpoint.messageRun !== undefined &&
+            item?.messageRun !== checkpoint.messageRun
+          )
+            return;
+          waiters = clonePlain(Object.values(reg.waiters));
           if (item) {
             if (item.status === 'aborted') nextStatus = 'aborted';
             item.status = nextStatus;
+            delete item.toolsHeld;
             item.handoff = handoff;
             item.turns = turns;
             item.toolCount = toolCount;
@@ -1996,6 +2013,9 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
             return denied;
           }
         }
+        if (item.toolsHeld)
+          return { ok: false as const, error: 'Worker tools are on hold' };
+        item.waitingMessage = wait;
         item.messageRun = (item.messageRun ?? item.reporterRunSeq) + 1;
         if (!wait) {
           item.reporterRunSeq += 1;
@@ -2035,7 +2055,10 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         await api.commit(async (tx) => {
           const reg = await tx.doc(SubagentRegistryDoc);
           const item = reg.items[args.id];
-          if (item) {
+          if (
+            item?.status === 'running' &&
+            item.messageRun === lookup.record.messageRun
+          ) {
             item.activeSubmissionId = submission.id;
             item.updatedAt = api.now();
           }
@@ -2069,7 +2092,10 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
       await api.commit(async (tx) => {
         const reg = await tx.doc(SubagentRegistryDoc);
         const item = reg.items[args.id];
-        if (item) {
+        if (
+          item?.status === 'running' &&
+          item.messageRun === lookup.record.messageRun
+        ) {
           item.activeSubmissionId = submission.id;
           item.updatedAt = api.now();
         }
@@ -2079,6 +2105,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         : undefined;
       const nextCheckpoint: RunCheckpoint = {
         subagentId: args.id,
+        messageRun: lookup.record.messageRun,
         conversationId: lookup.record.conversationId,
         notifyKey,
         isolation: lookup.record.isolation,
@@ -2313,6 +2340,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         const item = currentReg.items[args.id!];
         if (item) {
           item.status = 'aborted';
+          delete item.toolsHeld;
           item.currentTool = null;
           item.updatedAt = now;
           item.finishedAt = now;

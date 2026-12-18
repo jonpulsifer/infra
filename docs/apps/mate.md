@@ -175,6 +175,8 @@ In the kthx web console, each subagent streams live status, cost, active tool, a
 
 Mission Control shows total worker turns separately from the turn limit for each run. A launch override takes precedence over the role default. A retry starts a new run with the same limit. Older records without a limit show it as unknown. The turn limit is not a spending cap.
 
+On a running background worker, **Hold tools** keeps new tool calls waiting until a thread driver chooses **Resume tools** or **Stop**. The hold survives a restart. It does not interrupt calls already in progress, pause model charges or extend timeouts. While the hold is active, the worker cannot accept new messages. Resume checks current permissions again.
+
 After a background worker fails, a thread driver can review its transcript and confirm new retry instructions in **Mission Control**. The retry continues the same conversation and may incur costs or repeat side effects. It does not replay the original prompt automatically. Crew checks the worker, run and current peer permissions before accepting the retry. Stopped workers cannot restart.
 
 ## Wakes
