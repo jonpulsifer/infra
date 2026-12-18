@@ -562,3 +562,27 @@
   --term-color-14: #8aeaf6;
   --term-color-15: var(--foreground);
 }
+
+@keyframes inky-paddle {
+  from {
+    transform: rotate(-9deg);
+  }
+  to {
+    transform: rotate(9deg);
+  }
+}
+@keyframes inky-dive {
+  50% {
+    transform: translateY(-3%) rotate(3deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .inky-hd-live {
+    animation: inky-dive 2.4s ease-in-out infinite;
+  }
+  .inky-hd-live .inky-arm {
+    transform-box: fill-box;
+    transform-origin: center top;
+    animation: inky-paddle 0.85s ease-in-out infinite alternate;
+  }
+}

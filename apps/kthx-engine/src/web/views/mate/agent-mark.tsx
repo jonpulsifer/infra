@@ -14,6 +14,7 @@ import {
 import { useEffect, useRef } from 'react';
 import { Octopus } from '../../components/identity.tsx';
 import { cn } from '../../ui/utils.ts';
+import { InkyHD } from './inky-hd.tsx';
 
 const rgba = palette.map((hex) =>
   hex
@@ -79,7 +80,7 @@ function Sprite({
     const recipe = { role, body, color, seed };
     const first = image(recipe, pose, 0);
     ctx.putImageData(first, 0, 0);
-    if (still) return;
+    if (still || pose === 'idle') return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     let visible = false;
     let leave: (() => void) | undefined;
@@ -141,6 +142,8 @@ export function AgentMark({
               (live ? 'ink-swim' : 'motion-safe:group-hover:animate-wink'),
           )}
         />
+      ) : typeof sprite === 'string' ? (
+        <InkyHD design={sprite} working={live && !still} />
       ) : (
         <Sprite recipe={sprite} pose={live ? 'work' : 'idle'} still={still} />
       )}

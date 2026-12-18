@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ActivityDetails } from '../../src/web/views/mate/activity.tsx';
+import { AgentMark } from '../../src/web/views/mate/agent-mark.tsx';
 import { CallPanel } from '../../src/web/views/mate/call-panel.tsx';
 import { MateScreen } from '../../src/web/views/mate/index.tsx';
 import {
@@ -2007,5 +2008,23 @@ test('drills into exact retry evidence, returns to task labels and keeps subagen
   } finally {
     await act(async () => root.unmount());
     dom.restore();
+  }
+});
+
+test('HD Inky only swims while working and gives each copy its own gradient', () => {
+  for (const sprite of ['aurora', 'abyss', 'captain'] as const) {
+    const markup = renderToStaticMarkup(
+      <>
+        <AgentMark sprite={sprite} />
+        <AgentMark sprite={sprite} live />
+        <AgentMark sprite={sprite} live still />
+      </>,
+    );
+    expect(markup.match(/inky-hd-live/g)).toHaveLength(1);
+    const gradients = [...markup.matchAll(/<radialGradient id="([^"]+)"/g)].map(
+      (match) => match[1],
+    );
+    expect(new Set(gradients).size).toBe(3);
+    for (const id of gradients) expect(markup).toContain(`url(#${id})`);
   }
 });

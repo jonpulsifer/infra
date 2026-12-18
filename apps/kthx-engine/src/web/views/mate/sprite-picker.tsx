@@ -4,6 +4,7 @@ import {
   type AgentSprite,
   bodies,
   colors,
+  inkys,
   preset,
   roles,
   type SpriteRecipe,
@@ -20,13 +21,21 @@ import {
 } from '../../ui/dialog.tsx';
 import { AgentMark } from './agent-mark.tsx';
 
+const names = {
+  inky: 'Classic Inky',
+  aurora: 'Aurora',
+  abyss: 'Abyss',
+  captain: 'Captain',
+};
 const option =
   'rounded-lg border border-transparent text-xs text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-ring aria-pressed:border-brand/40 aria-pressed:bg-brand/10 aria-pressed:text-foreground';
 function random<T>(list: readonly T[]) {
   return list[Math.floor(Math.random() * list.length)]!;
 }
 function editable(sprite: AgentSprite): SpriteRecipe {
-  return sprite === 'inky' ? { ...preset('Coder'), body: 'Inky' } : sprite;
+  return typeof sprite === 'string'
+    ? { ...preset('Coder'), body: 'Inky' }
+    : sprite;
 }
 function variants(recipe: SpriteRecipe) {
   return Array.from({ length: 5 }, (_, i) => ({
@@ -163,7 +172,9 @@ function Editor({
         />
         <div className="min-w-0 space-y-2">
           <div className="text-sm font-semibold" aria-live="polite">
-            {current === 'inky' ? 'Inky' : `${current.role} · ${current.body}`}
+            {typeof current === 'string'
+              ? names[current]
+              : `${current.role} · ${current.body}`}
           </div>
           <div className="flex rounded-lg border bg-background p-0.5">
             {['Idle', 'Working'].map((label) => (
@@ -182,26 +193,36 @@ function Editor({
       </div>
       <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-4 py-3">
         <fieldset>
-          <legend className="mb-1.5 text-xs font-medium">Class</legend>
-          <button
-            type="button"
-            className={`${option} mb-2 flex w-full items-center justify-center gap-2 py-1`}
-            aria-pressed={current === 'inky'}
-            onClick={() => {
-              setSelection('inky');
-              setChoices(variants(editable('inky')));
-            }}
-          >
-            <AgentMark sprite="inky" still className="size-8" />
-            Classic Inky
-          </button>
+          <legend className="mb-1.5 text-xs font-medium">Inky</legend>
+          <div className="grid grid-cols-4 gap-1">
+            {inkys.map((design) => (
+              <button
+                type="button"
+                key={design}
+                className={`${option} flex flex-col items-center gap-1 py-1 text-[11px]`}
+                aria-pressed={current === design}
+                onClick={() => {
+                  setSelection(design);
+                  setChoices(variants(editable(design)));
+                }}
+              >
+                <AgentMark sprite={design} still className="size-12" />
+                {names[design]}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend className="mb-1.5 text-xs font-medium">Pixel class</legend>
           <div className="grid grid-cols-4 gap-1">
             {roles.map((role) => (
               <button
                 type="button"
                 key={role}
                 className={`${option} flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] leading-tight`}
-                aria-pressed={current !== 'inky' && role === current.role}
+                aria-pressed={
+                  typeof current !== 'string' && role === current.role
+                }
                 onClick={() => choose(classSprite(role))}
               >
                 <AgentMark
@@ -221,7 +242,9 @@ function Editor({
               <button
                 type="button"
                 key={body}
-                aria-pressed={current !== 'inky' && recipe.body === body}
+                aria-pressed={
+                  typeof current !== 'string' && recipe.body === body
+                }
                 onClick={() => choose({ ...recipe, body })}
                 className={`${option} h-8`}
               >
@@ -240,14 +263,16 @@ function Editor({
                 key={color}
                 title={color}
                 aria-label={color}
-                aria-pressed={current !== 'inky' && recipe.color === color}
+                aria-pressed={
+                  typeof current !== 'string' && recipe.color === color
+                }
                 onClick={() => choose({ ...recipe, color })}
               >
                 <span
                   className="grid size-6 place-items-center rounded-full border border-black/15 [[aria-pressed=true]>&]:ring-2 [[aria-pressed=true]>&]:ring-foreground [[aria-pressed=true]>&]:ring-offset-2 [[aria-pressed=true]>&]:ring-offset-popover"
                   style={{ backgroundColor: swatch(color) }}
                 >
-                  {current !== 'inky' && recipe.color === color && (
+                  {typeof current !== 'string' && recipe.color === color && (
                     <Check
                       aria-hidden="true"
                       className={
@@ -278,7 +303,7 @@ function Editor({
                 className={`${option} grid place-items-center bg-muted/40 py-1`}
                 aria-label={`Variant ${i + 1}: ${variant.color} ${variant.body}`}
                 aria-pressed={
-                  current !== 'inky' &&
+                  typeof current !== 'string' &&
                   current.seed === variant.seed &&
                   current.role === variant.role &&
                   current.body === variant.body &&

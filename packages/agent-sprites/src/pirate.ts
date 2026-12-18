@@ -1,4 +1,4 @@
-import { roles, type SpriteRecipe } from './recipe.ts';
+import { type Role, roles, type SpriteRecipe } from './recipe.ts';
 import type { Drawing, Motion } from './render.ts';
 
 const hats = [
@@ -7,10 +7,81 @@ const hats = [
   '...n........n.../..nnn..YY..nnn../..nnnnnnnnnnnn../..nnnwwwwwwnnn../...nnnnnnnnnn.../..333333333333..',
   '......wwww....../...wwwwwwwwww.../..wwwwwwwwwwww../..wwwwwwwwwwww../...wwwwwwwwww.../...3333333333...',
 ];
+type Equipment = { side: 'left' | 'right'; top: number; pixels: string };
+
+const equipment = {
+  Cleaner: {
+    side: 'left',
+    top: -11,
+    pixels:
+      '........Y/........y/........y/.......oy/.......y/.......y/......oy/......y/......y/......y/.....oy/.....YY/....YYY/...YYYY/...oYYo',
+  },
+  Coder: {
+    side: 'right',
+    top: -6,
+    pixels: '.dddddd/.dAAbbd/.dAaabd/.dAbbbd/.dddddd/ddsdsdddd/.nnnnnnn',
+  },
+  Hacker: {
+    side: 'left',
+    top: -9,
+    pixels: '..C/..t/..t/..t/.nnnn/.nCCn/.nddn/.nCdn/.nnnn/.nddnnnn/.nnnn',
+  },
+  Designer: {
+    side: 'left',
+    top: -5,
+    pixels: '..yyyy/.yFyyY/yypryyy/yywyyoy/yyoyyoyy/.yyoyyy/..yyyy',
+  },
+  'Music Maker': {
+    side: 'right',
+    top: -4,
+    pixels: '.VV...VV/VVwnwnVV/VVsnwnVV/VVwnwnVVV/VVsnwnVV/.VV...VV',
+  },
+  Sysadmin: {
+    side: 'left',
+    top: -6,
+    pixels:
+      '.....YY/.....ss/.....bb/.bbbbbb/bb...bb/bb....b/bb....bb/.bb..bb/..bbbb',
+  },
+  Maintenance: {
+    side: 'right',
+    top: -11,
+    pixels:
+      '...s...s/...s...w/...sd.dw/...sddsw/....ssw/.....sw/.....sw/.....sw/......sw/......sw/......sw/......sw',
+  },
+  Wizard: {
+    side: 'left',
+    top: -10,
+    pixels: '..Y/..Y/YYYYY/.YwY/..Yy/...yy/....y/....yy/.....y/.....yy/......y',
+  },
+  Astronaut: {
+    side: 'right',
+    top: -8,
+    pixels:
+      '....s/....d/AbAbdddAbAb/aAaAwYwaAaA/AbAbsssAbAb/....dd/.....dd/......d/......d',
+  },
+  Gardener: {
+    side: 'left',
+    top: -4,
+    pixels:
+      '.....tttt/....tt..t/t...t...t/tt.tttttt/.tttCGGtt/..ttGGGtt/...ttttt',
+  },
+  Chef: {
+    side: 'right',
+    top: -2,
+    pixels: '.ssss/ssssss/dddddndddd/.nnnn/..nn',
+  },
+  Alchemist: {
+    side: 'left',
+    top: -7,
+    pixels:
+      '...YY/...ww/...ww/..wsdw/..wddw/.wCCCCw/.wCtCCww/wCtCCCtw/wCCCCCCw/.wwwwww',
+  },
+} as const satisfies Record<Role, Equipment>;
+
 export function pirate(
-  { box, flush }: Drawing,
+  { box, stamp, flush }: Pick<Drawing, 'box' | 'stamp' | 'flush'>,
   recipe: SpriteRecipe,
-  m: Motion,
+  m: Pick<Motion, 'work' | 'action' | 'wave' | 'blink'>,
 ) {
   const role = roles.indexOf(recipe.role);
   const hat = recipe.role === 'Chef' ? 3 : (role + recipe.seed) % 3;
@@ -36,11 +107,15 @@ export function pirate(
   ];
   const edge = (n: number) => Math.round(n * 1.5);
   const bob = Math.round(m.wave(m.work ? 2 : 1));
+  const tool = equipment[recipe.role];
+  const left = tool.side === 'left';
+  const handLift = (onLeft: boolean) =>
+    m.work ? Math.round(m.action * (onLeft ? 2 : -2)) : 0;
   for (const [y, row] of rows.entries())
     for (const [x, c] of [...row].entries()) {
       if (c === '.') continue;
       const hand = y >= 14 && y <= 16 && (x < 4 || x >= 12);
-      const lift = hand && m.work ? Math.round(m.action * (x < 4 ? 2 : -2)) : 0;
+      const lift = hand ? handLift(x < 4) : 0;
       const blink =
         m.blink &&
         y === 8 &&
@@ -54,5 +129,11 @@ export function pirate(
         edge(y + 1) - edge(y),
       );
     }
+  const toolY = 1 + edge(16) + bob + handLift(left);
+  for (const [y, row] of tool.pixels.split('/').entries()) {
+    const pixels = left ? row : [...row].reverse().join('');
+    stamp(left ? 1 : 31 - row.length, toolY + tool.top + y, pixels);
+  }
+  box(left ? 7 : 22, toolY, skin, 3, 1);
   flush();
 }
