@@ -405,6 +405,13 @@ function MateWorkspace({
     [refreshThreads],
   );
 
+  const workerThread = useRef<string | null>(null);
+  useEffect(() => {
+    workerThread.current = threadId ?? null;
+    return () => {
+      workerThread.current = null;
+    };
+  }, [threadId]);
   const handleSubagentEvent = useCallback((incoming: SubagentSummary) => {
     setSubagents((prev) => upsertSubagent(prev, incoming));
     setSelectedSubagentId((prev) => prev ?? incoming.id);
@@ -1658,6 +1665,7 @@ function MateWorkspace({
                   }
                   subagentsNode={
                     <SubagentPanel
+                      key={current.id}
                       configureProfile={
                         me.canManageAgents ? current.profile : undefined
                       }
@@ -1669,7 +1677,10 @@ function MateWorkspace({
                       onRefresh={() => {
                         void api
                           .subagents(current.id)
-                          .then(setSubagents)
+                          .then((list) => {
+                            if (workerThread.current === current.id)
+                              setSubagents(list);
+                          })
                           .catch(() => {});
                       }}
                     />

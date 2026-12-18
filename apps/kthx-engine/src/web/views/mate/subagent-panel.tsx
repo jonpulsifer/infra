@@ -20,6 +20,7 @@ import { Button } from '../../ui/button.tsx';
 import { cn } from '../../ui/utils.ts';
 import { api } from './lib/api.ts';
 import { subagentUsageLabel } from './lib/events.ts';
+import { missionSummary, needsAttention } from './lib/mission.ts';
 import type {
   SubagentDetail,
   SubagentStatus,
@@ -74,6 +75,8 @@ export function SubagentPanel({
   readonly canDrive: boolean;
   readonly onRefresh: () => void;
 }) {
+  const { groups, usage } = missionSummary(subagents);
+  const [filter, setFilter] = useState<keyof typeof groups>('All');
   const selected =
     subagents.find((item) => item.id === selectedId) ?? subagents[0] ?? null;
   const [loaded, setDetail] = useState<{
@@ -93,7 +96,14 @@ export function SubagentPanel({
   const [messageText, setMessageText] = useState('');
   const [steer, setSteer] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const activeWorker = useRef(selected?.id);
 
+  useEffect(() => {
+    activeWorker.current = selected?.id;
+    setMessageText('');
+    setSteer(false);
+    setError(null);
+  }, [threadId, selected?.id]);
   const latestRequest = useRef(0);
   const loadDetail = useCallback(async () => {
     const request = ++latestRequest.current;
@@ -165,6 +175,7 @@ export function SubagentPanel({
         text: messageText.trim(),
         steer,
       });
+      if (activeWorker.current !== selected.id) return;
       setMessageText('');
       onRefresh();
       void loadDetail();
@@ -177,7 +188,12 @@ export function SubagentPanel({
     }
   };
 
-  const shown = detail?.subagent ?? selected;
+  const shown =
+    detail &&
+    selected &&
+    Date.parse(detail.subagent.updatedAt) >= Date.parse(selected.updatedAt)
+      ? detail.subagent
+      : selected;
   const meta = shown ? STATUS_META[shown.status] : STATUS_META.idle;
 
   return (
@@ -190,14 +206,47 @@ export function SubagentPanel({
             ({subagents.length} subagent{subagents.length === 1 ? '' : 's'})
           </span>
         </div>
+        <p className="text-xs text-muted-foreground">
+          Reported worker usage · {subagentUsageLabel(usage)}
+          {usage.costUsd > 0 && usage.totalTokens > 0
+            ? ` · ${usage.totalTokens.toLocaleString('en-US')} tokens`
+            : ''}{' '}
+          · {usage.toolCount} tool calls
+        </p>
         {configure}
-        <div className="max-h-[32vh] space-y-1.5 overflow-y-auto pl-3 border-l border-border">
-          {subagents.map((item) => {
+        <div
+          role="group"
+          aria-label="Filter workers"
+          className="my-2 flex flex-wrap gap-1"
+        >
+          {(Object.keys(groups) as (keyof typeof groups)[]).map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={name === filter}
+              onClick={() => setFilter(name)}
+              className="rounded border px-2 py-1 text-xs hover:bg-muted aria-pressed:border-primary aria-pressed:text-primary"
+            >
+              {name} {groups[name].length}
+            </button>
+          ))}
+        </div>
+        {groups[filter].length === 0 && (
+          <p className="text-xs text-muted-foreground">No matching workers.</p>
+        )}
+        {selected && !groups[filter].includes(selected) && (
+          <p className="text-xs text-muted-foreground">
+            Inspector selection is outside this filter.
+          </p>
+        )}
+        <div className="max-h-[26vh] space-y-1.5 overflow-y-auto pl-3 border-l border-border">
+          {groups[filter].map((item) => {
             const itemMeta = STATUS_META[item.status];
             const active = selected?.id === item.id;
             return (
               <button
                 key={item.id}
+                aria-pressed={active}
                 type="button"
                 onClick={() => onSelect(item.id)}
                 className={cn(
@@ -223,6 +272,16 @@ export function SubagentPanel({
                   </span>
                 </div>
                 <p className="mt-1 truncate text-foreground">{item.title}</p>
+                {item.status === 'running' && item.currentTool && (
+                  <p className="truncate text-primary">
+                    Running: {item.currentTool}
+                  </p>
+                )}
+                {needsAttention(item) && (
+                  <p className="text-destructive">
+                    Needs attention · {item.handoff?.status ?? item.status}
+                  </p>
+                )}
                 <Started createdAt={item.createdAt} />
                 <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
                   <span>{item.model}</span>
@@ -308,6 +367,30 @@ export function SubagentPanel({
                 <p className="whitespace-pre-wrap text-foreground">
                   {shown.handoff.summary}
                 </p>
+                {(['findings', 'artifacts', 'nextSteps'] as const).map(
+                  (key) => {
+                    const values = shown.handoff?.[key];
+                    if (!values?.length) return null;
+                    return (
+                      <div className="mt-2" key={key}>
+                        <h4 className="font-semibold">
+                          {
+                            {
+                              findings: 'Findings',
+                              artifacts: 'Artifacts',
+                              nextSteps: 'Next steps',
+                            }[key]
+                          }
+                        </h4>
+                        <ul className="list-disc pl-4 [overflow-wrap:anywhere]">
+                          {values.map((text, index) => (
+                            <li key={index}>{text}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  },
+                )}
                 {shown.handoff.filesChanged &&
                   shown.handoff.filesChanged.length > 0 && (
                     <p className="mt-1.5 font-mono text-[11px] text-muted-foreground">
