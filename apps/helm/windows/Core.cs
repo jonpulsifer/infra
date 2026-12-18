@@ -1,10 +1,16 @@
+using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Deckhand;
 
-internal record Binding(string Action, string Color, bool Pulse, string Double = "", string Hold = "");
+internal record Binding(string Action, string Color, bool Pulse, string Double = "", string Hold = "")
+{
+    public string Light(Func<string, string?> status) =>
+        status(Action) ?? (Action == "" && Hold == "" && Double == "" ? "#000000" : Color);
+}
+
 internal record Profile(int Version, int Brightness, string[] Games, Dictionary<string, Binding[]> Decks)
 {
     public static readonly string[] Names = ["Desktop", "Gaming", "Operations"];
@@ -37,7 +43,7 @@ internal record Profile(int Version, int Brightness, string[] Games, Dictionary<
         var line = new StringBuilder("L");
         foreach (var key in Decks[deck])
         {
-            var color = status(key.Action) ?? (key.Action == "" && key.Hold == "" && key.Double == "" ? "#000000" : key.Color);
+            var color = key.Light(status);
             line.Append(key.Pulse ? 'P' : 'S');
             foreach (var channel in new[] { 1, 3, 5 })
                 line.Append(((Convert.ToInt32(color.Substring(channel, 2), 16) * Brightness + 50) / 100).ToString("x2"));

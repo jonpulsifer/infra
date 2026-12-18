@@ -1,10 +1,11 @@
 # Lookout
 
-The lab's monitoring agent for a Windows desktop, installed from an MSI. The
+Run the portable Lookout.Tray.exe for read-only process monitoring or install
+Lookout.msi for the service and automatic startup. Both offer opt-in Deckhand
+controls in the tray. The default profile lives in `../helm/src/default.json`. The
 agent, a Windows service, keeps windows_exporter, OhmGraphite and Vector at
 the versions and configuration `policy/policy.json` declares, and reports its
-own health through windows_exporter's textfile collector. The tray shows the
-state and offers a sync or a pause.
+own health through windows_exporter's textfile collector. The service enables sync and pause in the tray.
 
 | Directory | What it is |
 | --- | --- |
@@ -18,6 +19,7 @@ state and offers a sync or a pause.
 ```sh
 mise run lookout:test      # anywhere
 dotnet build apps/lookout  # anywhere; WPF compiles on Linux and runs on Windows
+dotnet publish apps/lookout/src/Lookout.Tray -c Release -o apps/lookout/out/portable
 pwsh apps/lookout/packaging/Build-Package.ps1   # Windows, with the wix dotnet tool
 ```
 

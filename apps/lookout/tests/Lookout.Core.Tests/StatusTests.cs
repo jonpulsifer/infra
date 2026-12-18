@@ -14,6 +14,15 @@ public class StatusTests
         => new("0.1.0", "tallboy", Now, Now.AddMinutes(-1), syncOk, policyOk, "git", pausedUntil, reboot, components, [], []);
 
     [Fact]
+    public void ProcessWatchMatchesWholeImageNamesAndCountsEachAgentOnce()
+    {
+        var watch = ProcessSnapshot.From(["Vector", "vector", "OhmGraphiteHelper", "windows_exporter"]);
+        Assert.Equal(["windows_exporter", "vector"], watch.Running);
+        Assert.Equal(["OhmGraphite"], watch.Missing);
+        Assert.Equal("0 of 3 processes running", ProcessSnapshot.From([]).Summary);
+    }
+
+    [Fact]
     public void OverallIsTheWorstComponent()
     {
         Assert.Equal(Overall.Healthy, Report([Component("a"), Component("b")]).Overall);
