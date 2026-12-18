@@ -15,7 +15,7 @@ import {
   Timer,
   Users,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { usePoll } from '../../poll.ts';
 import { Button } from '../../ui/button.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
@@ -27,6 +27,7 @@ import {
   ModelOperations,
   WorkerSpend,
 } from './analytics-operations.tsx';
+import { SubscriptionValue } from './analytics-subscription.tsx';
 import {
   Chart,
   colors,
@@ -461,43 +462,59 @@ function ModelsTable({
     />
   );
 }
+function ModelFilters({
+  rows,
+  model,
+  company,
+  setModel,
+  changeProvider,
+}: {
+  rows: ModelUsage[];
+  model: string;
+  company: string;
+  setModel: (name: string) => void;
+  changeProvider: (name: string) => void;
+}) {
+  return (
+    <div className="flex min-w-0 flex-wrap gap-2">
+      <Filter
+        label="All providers"
+        options={rows.map((m) => provider(m.model))}
+        value={company}
+        choose={changeProvider}
+      />
+      <Filter
+        label="All models"
+        options={rows
+          .filter((m) => !company || provider(m.model) === company)
+          .map((m) => m.model)}
+        value={model}
+        choose={setModel}
+      />
+    </div>
+  );
+}
 function Models({
   rows,
-  selected,
+  include,
   setSelected,
+  changeProvider,
+  filters,
   ...plot
 }: PlotProps & {
   rows: ModelUsage[];
-  selected: string;
+  include: (m: ModelUsage) => boolean;
   setSelected: (m: string) => void;
+  changeProvider: (p: string) => void;
+  filters: ReactNode;
 }) {
-  const [company, setCompany] = useState('');
   const [by, setBy] = useState('model');
-  const allowed = rows.filter((m) => !company || provider(m.model) === company);
-  const include = (m: ModelUsage) =>
-    (!company || provider(m.model) === company) &&
-    (!selected || m.model === selected);
   const list = rows.filter(include);
   const t = modelTotals(list);
-  function changeProvider(p: string) {
-    setCompany(p);
-    setSelected('');
-  }
   return (
     <>
       <div className="flex flex-wrap gap-2">
-        <Filter
-          label="All providers"
-          options={rows.map((m) => provider(m.model))}
-          value={company}
-          choose={changeProvider}
-        />
-        <Filter
-          label="All models"
-          options={allowed.map((m) => m.model)}
-          value={selected}
-          choose={setSelected}
-        />
+        {filters}
         <Tabs
           label="Group token volume"
           variant="pill"
@@ -537,9 +554,10 @@ function Models({
         include={include}
       />
       <p className={muted}>
-        Model filters apply to this breakdown only. Cache hit is the share of
-        prompt tokens read from cache, excluding output. A dash means the
-        message count is unavailable for part or all of the range.
+        Model filters apply to this breakdown and subscription estimates. Cache
+        hit is the share of prompt tokens read from cache, excluding output. A
+        dash means the message count is unavailable for part or all of the
+        range.
       </p>
     </>
   );
@@ -1137,6 +1155,7 @@ export function AnalyticsDashboard({ report }: { report: AnalyticsReport }) {
   const [tab, go] = useState('overview');
   const [profile, setProfile] = useState('');
   const [model, setModel] = useState('');
+  const [company, setCompany] = useState('');
   const [tool, setTool] = useState('');
   const [zoomed, zoom] = useState<WindowHours | null>(null);
   const bounds = {
@@ -1161,8 +1180,33 @@ export function AnalyticsDashboard({ report }: { report: AnalyticsReport }) {
   function choose(p: string) {
     setProfile(p);
     setTool('');
+    changeProvider('');
+  }
+  function changeProvider(p: string) {
+    setCompany(p);
     setModel('');
   }
+  const include = (m: ModelUsage) =>
+    (!company || provider(m.model) === company) &&
+    (!model || m.model === model);
+  const filters = (
+    <ModelFilters
+      rows={s.models}
+      model={model}
+      company={company}
+      setModel={setModel}
+      changeProvider={changeProvider}
+    />
+  );
+  const subscription = (overview: boolean) => (
+    <SubscriptionValue
+      turns={s.turns}
+      range={range}
+      include={include}
+      zoom={zoom}
+      actions={overview ? filters : undefined}
+    />
+  );
   function inspect(p: string) {
     choose(p);
     go('models');
@@ -1208,7 +1252,10 @@ export function AnalyticsDashboard({ report }: { report: AnalyticsReport }) {
       {tab === 'children' ? (
         <Children records={children} />
       ) : !s.turns.length ? (
-        <p role="status">No metered turns in this range.</p>
+        <>
+          <p role="status">No metered turns in this range.</p>
+          {(tab === 'overview' || tab === 'models') && subscription(true)}
+        </>
       ) : (
         <>
           <Totals s={s} periods={periods} go={go} records={children} />
@@ -1230,6 +1277,7 @@ export function AnalyticsDashboard({ report }: { report: AnalyticsReport }) {
                   models={s.models}
                   overview
                   select={(m) => {
+                    setCompany('');
                     setModel(m);
                     go('models');
                   }}
@@ -1245,6 +1293,7 @@ export function AnalyticsDashboard({ report }: { report: AnalyticsReport }) {
                   brief
                 />
               </div>
+              {subscription(true)}
               <PeriodTable
                 periods={intervals(
                   s.turns,
@@ -1256,13 +1305,18 @@ export function AnalyticsDashboard({ report }: { report: AnalyticsReport }) {
             </>
           )}
           {tab === 'models' && (
-            <Models
-              key={profile}
-              rows={s.models}
-              {...plot}
-              selected={model}
-              setSelected={setModel}
-            />
+            <>
+              <Models
+                key={profile}
+                rows={s.models}
+                {...plot}
+                include={include}
+                setSelected={setModel}
+                changeProvider={changeProvider}
+                filters={filters}
+              />
+              {subscription(false)}
+            </>
           )}
           {tab === 'agents' && <Agents {...plot} s={s} select={inspect} />}
           {tab === 'tools' && (

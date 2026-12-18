@@ -143,13 +143,13 @@ export function Dot({ color }: { color: string }) {
     />
   );
 }
-export type Series = {
+export type Series<T = Period> = {
   label: string;
   color: string;
-  value: (p: Period) => number | null;
+  value: (p: T) => number | null;
 };
 export type Zoom = (window: WindowHours) => void;
-export function Chart({
+export function Chart<T extends WindowHours>({
   title,
   periods,
   series,
@@ -157,14 +157,18 @@ export function Chart({
   format = compact,
   actions,
   maximum,
+  bucketLabel,
+  describePeriod,
 }: {
   title: string;
-  periods: Period[];
-  series: Series[];
+  periods: T[];
+  series: Series<T>[];
   zoom: Zoom;
   format?: (n: number) => string;
   actions?: ReactNode;
   maximum?: number;
+  bucketLabel?: string;
+  describePeriod?: (period: T) => string;
 }) {
   const [active, setActive] = useState<number | null>(null);
   const data = periods.map((period) => {
@@ -183,11 +187,12 @@ export function Chart({
   const current = active === null ? null : data[active];
   function describe(i: number) {
     const d = data[i]!;
+    if (describePeriod) return describePeriod(d.period);
     return `${stamp(d.period.from)} UTC · ${d.known ? d.values.map((v, j) => `${series[j]!.label}: ${v === null ? '—' : format(v)}`).join(' · ') : 'No sample'}`;
   }
   return (
     <Panel title={title} actions={actions}>
-      {data.some((d) => d.known) ? (
+      {(describePeriod ? data.length > 0 : data.some((d) => d.known)) ? (
         <>
           <div className="relative mt-2 flex h-44 gap-[0.55%] border-y border-dashed border-border bg-[linear-gradient(to_bottom,transparent_49.5%,var(--border)_50%,transparent_50.5%)]">
             {data.map(({ period, values, known }, i) => (
@@ -234,7 +239,8 @@ export function Chart({
           <div className="-mt-2 flex justify-between gap-1 text-[11px] text-muted-foreground">
             <span>{stamp(periods[0]!.from)}</span>
             <span>
-              {step}h · scale {format(max)}
+              {bucketLabel ?? `${step}h`}
+              {data.some((d) => d.known) && ` · scale ${format(max)}`}
             </span>
             <span>{stamp(periods.at(-1)!.to)}</span>
           </div>
