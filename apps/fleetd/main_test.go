@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"io"
 	"log/slog"
 	"math/big"
@@ -34,7 +35,15 @@ func TestBootNativeStartsWithoutTinkerbellCredentials(t *testing.T) {
 		}
 		return path
 	}
-	t.Setenv("FLEET_CLASSES", "../../clusters/folly/fleet/classes.json")
+	t.Setenv("FLEET_CLASSES", write("classes.json", `{
+		"test-worker": {
+			"os": "talos",
+			"workload": "worker",
+			"template": "test",
+			"policy_profile": "test",
+			"payload_kind": "talos-machineconfig"
+		}
+	}`))
 	t.Setenv("FLEET_NETBOX_URL", "http://netbox.invalid")
 	t.Setenv("FLEET_NETBOX_TOKEN_FILE", write("token", "test-token"))
 	t.Setenv("FLEET_HOOKOS_URL", "http://boot.invalid/hookos.efi")
@@ -51,8 +60,8 @@ func TestBootNativeStartsWithoutTinkerbellCredentials(t *testing.T) {
 	if r.Kube.Client != nil || r.Kube.Workflows != attempts || r.BMC == nil {
 		t.Fatal("boot/native must use local attempts and native BMC without a Tinkerbell client")
 	}
-	if _, err := newFleet(nil); err == nil {
-		t.Fatal("the Tinkerbell executor must still require its API credentials")
+	if _, err := newFleet(nil); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the Tinkerbell executor must still require its API credentials, got %v", err)
 	}
 }
 
