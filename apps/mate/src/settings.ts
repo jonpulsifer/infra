@@ -248,8 +248,8 @@ function appendAgentVersion(
         {
           revision: 1,
           kind: 'published',
-          label: 'Baseline',
-          actor,
+          label: 'Baseline at first edit',
+          actor: 'system',
           at,
           definition: baseline,
         },

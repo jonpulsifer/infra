@@ -83,7 +83,8 @@ function behavior(store: () => SettingsStore) {
         },
         {
           ...edit,
-          label: 'Baseline',
+          label: 'Baseline at first edit',
+          actor: 'system',
           kind: 'published',
           revision: 1,
           at: NOON_UTC,
@@ -113,6 +114,23 @@ function behavior(store: () => SettingsStore) {
       history: [],
     });
     expect((await load(store())).get().agentRoster).toEqual(deleted);
+  });
+
+  test('optional undefined keys in cached rosters do not cause conflicts', async () => {
+    const settings = await load(store());
+    const roster = replace(settings.get().agentRoster!, original.displayName);
+    Object.assign(roster.entries[id].definition, { defaultModel: undefined });
+    await settings.set('agentRoster', roster);
+
+    const next = replace(roster, published.displayName);
+    Object.assign(next.entries[id].definition, { defaultModel: undefined });
+    expect(await settings.commitAgentVersion(id, 0, edit, next)).toBe(true);
+    expect(settings.get().agentRoster?.entries[id]?.definition).toEqual(
+      published,
+    );
+    expect(await settings.commitAgentVersion(id, 2, { ...edit, draft })).toBe(
+      true,
+    );
   });
 
   test('replicas compare both the full roster and history revision', async () => {
