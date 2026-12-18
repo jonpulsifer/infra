@@ -1711,7 +1711,8 @@ function MateWorkspace({
                   }
                   subagentsNode={
                     <SubagentPanel
-                      key={current.id}
+                      key={JSON.stringify([me.person.id, current.id])}
+                      drafts={drafts}
                       configureProfile={
                         me.canManageAgents ? current.profile : undefined
                       }
