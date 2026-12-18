@@ -9,6 +9,7 @@ import {
   enabledSubagentRoles,
   modelFamily,
   needsIsolatedSandbox,
+  peerToolBoundaryFingerprint,
   resolveSubagentModel,
   SUBAGENT_ROLE_IDS,
   SUBAGENT_ROLES,
@@ -426,4 +427,68 @@ test('explicit teams constrain cross-profile delegation without replacing scope 
       },
     ),
   ).toMatch(/sandbox network/);
+});
+
+describe('peer tool boundary fingerprint', () => {
+  const parent = PROFILES.get('operator')!;
+  const peer = PROFILES.get('investigator')!;
+  const role = SUBAGENT_ROLES.researcher;
+  const launch = peerToolBoundaryFingerprint(parent, peer, role);
+
+  test('is stable across object key order and non-tool settings', () => {
+    const reordered = <T extends object>(value: T) =>
+      Object.fromEntries(Object.entries(value).reverse()) as T;
+    expect(launch).toMatch(/^v1:[0-9a-f]{64}$/);
+    expect(
+      peerToolBoundaryFingerprint(
+        { ...parent, tools: reordered(parent.tools), displayName: 'Renamed' },
+        {
+          ...peer,
+          grants: reordered(peer.grants),
+          defaultModel: 'another/model',
+        },
+        { ...role, instructions: 'Updated instructions', defaultMaxTurns: 10 },
+      ),
+    ).toBe(launch);
+  });
+
+  test('changes on parent or peer tool, grant, or access policy drift', () => {
+    const changes = (profile: Profile): Profile[] => [
+      { ...profile, tools: { ...profile.tools, base: [] } },
+      { ...profile, tools: { ...profile.tools, mcp: ['example_*'] } },
+      { ...profile, grants: { ...profile.grants, ssh: !profile.grants.ssh } },
+      {
+        ...profile,
+        githubPolicy: {
+          mode: 'selected',
+          repos: [{ repo: 'example/repo', preset: 'read' }],
+        },
+      },
+      { ...profile, siteAccess: { maxRole: 'viewer', allowedSites: [] } },
+      {
+        ...profile,
+        enginePolicy: { role: 'viewer', allowedCommands: ['listApps'] },
+      },
+    ];
+    for (const changed of changes(parent)) {
+      expect(peerToolBoundaryFingerprint(changed, peer, role)).not.toBe(launch);
+    }
+    for (const changed of changes(peer)) {
+      expect(peerToolBoundaryFingerprint(parent, changed, role)).not.toBe(
+        launch,
+      );
+    }
+  });
+
+  test('changes when a role keeps its ID but selects different tools', () => {
+    for (const changed of [
+      { ...role, baseTools: [] },
+      { ...role, allowRecall: !role.allowRecall },
+      { ...role, readOnly: !role.readOnly },
+    ]) {
+      expect(peerToolBoundaryFingerprint(parent, peer, changed)).not.toBe(
+        launch,
+      );
+    }
+  });
 });

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Api, Model } from '@earendil-works/pi-ai';
 import {
   clampThinkingLevel,
@@ -317,6 +318,51 @@ function githubPolicy(profile: Profile): GithubPolicy | null {
   return profile.grants.github ? null : emptyGithubPolicy();
 }
 
+export function peerToolBoundaryFingerprint(
+  parentProfile: Profile,
+  peerProfile: Profile,
+  roleSpec: SubagentRoleSpec,
+): string {
+  const boundary = (profile: Profile) => ({
+    id: profile.id,
+    mode: profile.mode,
+    tools: profile.tools,
+    grants: profile.grants,
+    githubPolicy: githubPolicy(profile),
+    githubPolicyIsDefault: profile.githubPolicyIsDefault,
+    enginePolicy: profile.enginePolicy,
+    siteAccess: profile.siteAccess,
+    siteTools: profile.siteTools,
+    privateMcp: profile.privateMcp,
+    skills: profile.skills,
+    network: profile.sandbox.network,
+    workspaceKey: profile.workspace?.key,
+    workspaceRepositories: profile.workspace?.repositories,
+    workspaceSkills: profile.workspace?.skills,
+  });
+  const canonical = JSON.stringify(
+    [
+      boundary(parentProfile),
+      boundary(peerProfile),
+      {
+        id: roleSpec.id,
+        readOnly: roleSpec.readOnly,
+        allowRecall: roleSpec.allowRecall,
+        baseTools: roleSpec.baseTools,
+      },
+    ],
+    (_key, value) =>
+      value !== null && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(
+            Object.keys(value)
+              .sort()
+              .map((key) => [key, value[key]]),
+          )
+        : value,
+  );
+  return `v1:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
 function githubPolicyWithin(child: Profile, parent: Profile): boolean {
   const requested = githubPolicy(child);
   const limit = githubPolicy(parent);
@@ -358,6 +404,16 @@ export function validateSubagentDelegation(options: {
     return `Profile ${parentProfile.id} cannot launch subagents`;
   }
   if (agentProfile) {
+    if (parentProfile.delegationLimits?.length) {
+      const { delegationLimits, ...base } = parentProfile;
+      for (const limit of delegationLimits) {
+        const denial = validateSubagentDelegation({
+          ...options,
+          parentProfile: { ...base, ...limit },
+        });
+        if (denial) return denial;
+      }
+    }
     if (
       agentProfile.id !== parentProfile.id &&
       parentProfile.teammates !== undefined &&

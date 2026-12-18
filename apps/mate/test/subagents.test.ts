@@ -40,7 +40,11 @@ import type { PromptSink, Update } from '../src/sandbox.ts';
 import type { SubagentStreamView } from '../src/session-stream.ts';
 import { MemoryThreadStore } from '../src/store.ts';
 import { SUBAGENT_ROLE_IDS } from '../src/subagent-roles.ts';
-import { subagentUsage } from '../src/subagents.ts';
+import {
+  SubagentMetaDoc,
+  subagentTools,
+  subagentUsage,
+} from '../src/subagents.ts';
 import { listWorktrees } from '../src/worktrees.ts';
 import { LocalExecutor } from './local-executor.ts';
 import { RecordingInstruments, RecordingLog } from './support.ts';
@@ -923,6 +927,8 @@ describe('durable Pi subagents and orchestration', () => {
 
   test.each([
     'parent removed',
+    'parent tools narrowed',
+    'team removed',
     'peer removed',
     'role disabled',
     'grants narrowed',
@@ -951,6 +957,21 @@ describe('durable Pi subagents and orchestration', () => {
           attempted = true;
           expect(executor.ephemerals).toHaveLength(1);
           if (revocation === 'parent removed') profiles.delete('operator');
+          if (
+            revocation === 'parent tools narrowed' ||
+            revocation === 'team removed'
+          ) {
+            const parent = profiles.get('operator')!;
+            profiles.set('operator', {
+              ...parent,
+              profile: {
+                ...parent.profile,
+                ...(revocation === 'team removed'
+                  ? { teammates: [] }
+                  : { tools: { ...parent.profile.tools, base: [] } }),
+              },
+            });
+          }
           if (revocation === 'peer removed') profiles.delete('investigator');
           if (
             revocation === 'role disabled' ||
@@ -1637,3 +1658,179 @@ test('named same-profile delegation preserves the agent on an empty team', async
     await brain.releaseHarness(row.ref);
   }
 });
+
+test.each(['turn', 'automation'] as const)(
+  'a narrower %s engine scope blocks peer discovery and launch',
+  async (source) => {
+    const repoRoot = makeGitRepo();
+    let step = 0;
+    const { brain, store, profiles, executor } = createTestBrain({
+      repoRoot,
+      handler: (call, context) => {
+        expect(isRootCall(call)).toBe(true);
+        if (step++ === 0) {
+          const tool = getCurrentTools(context.messages).find(
+            (t) => t.name === 'subagent_run',
+          );
+          expect(tool).toBeDefined();
+          expect(tool?.description).not.toContain('investigator');
+          return fauxAssistantMessage(
+            fauxToolCall(
+              'subagent_run',
+              { role: 'researcher', agent: 'investigator', prompt: 'Check' },
+              { id: 'restricted-peer' },
+            ),
+            { stopReason: 'toolUse' },
+          );
+        }
+        expect(
+          call.toolResults.find((r) => r.name === 'subagent_run')?.text,
+        ).toBe('Named agent unavailable.');
+        return fauxAssistantMessage('Done');
+      },
+    });
+    const parent = profiles.get('operator')!;
+    profiles.set('operator', {
+      ...parent,
+      profile: { ...parent.profile, teammates: ['investigator'] },
+    });
+    const enginePolicy = { role: 'none' as const };
+    const row = {
+      ...(await store.open(nextRef(), 'operator')),
+      ...(source === 'automation'
+        ? { automationOrigin: { id: 'test', title: 'Test', enginePolicy } }
+        : {}),
+    };
+    try {
+      const session = await brain.open(row);
+      const result = await brain.prompt(session, 'Delegate', new Recorder(), {
+        ...ASKER,
+        ...(source === 'turn'
+          ? {
+              turnContext: {
+                identity: {
+                  kind: 'agent' as const,
+                  email: 'test@example.org',
+                  displayName: 'Test',
+                },
+                enginePolicy,
+              },
+            }
+          : {}),
+      });
+      expect(result.stopReason, result.error ?? '').toBe('end_turn');
+      expect(step).toBe(2);
+      expect(executor.ephemerals).toHaveLength(0);
+    } finally {
+      await brain.releaseHarness(row.ref);
+    }
+  },
+);
+
+test.each([
+  { scenario: 'missing checker', steer: false, wait: false },
+  { scenario: 'revoked peer', steer: true, wait: false },
+  { scenario: 'mismatched metadata', steer: true, wait: true },
+  { scenario: 'null peer', steer: false, wait: true },
+  { scenario: 'authorized peer', steer: true, wait: false },
+  { scenario: 'same profile', steer: true, wait: false },
+])(
+  'revalidates named-peer message admission: $scenario',
+  async ({ scenario, steer, wait }) => {
+    const { setup } = createScriptedSetup(() => fauxAssistantMessage('Unused'));
+    const parent = {
+      profile: OPERATOR,
+      prompts: source.forProfile(OPERATOR),
+    } as BrainProfile;
+    const sameProfile = scenario === 'same profile';
+    const item = {
+      id: 'sub-1',
+      conversationId: 'child',
+      mode: 'background',
+      reporterTaskId: 'reporter',
+      role: 'researcher',
+      agent: sameProfile ? OPERATOR.id : INVESTIGATOR.id,
+      ephemeralProfileId: sameProfile ? undefined : INVESTIGATOR.id,
+      isolation: sameProfile ? 'shared' : 'ephemeral-sandbox',
+      status: 'idle',
+      reporterRunSeq: 1,
+      updatedAt: 1,
+    };
+    const original = { ...item };
+    const meta = {
+      ...item,
+      ephemeralProfileId: item.agent,
+      subagentId: scenario === 'mismatched metadata' ? '' : item.id,
+    };
+    let checks = 0;
+    let hints = 0;
+    const submissions: unknown[] = [];
+    const tool = subagentTools({
+      parentProfile: () => parent,
+      profiles: new Map(),
+      setup,
+      coreExtensionName: 'test',
+      onRegistryHint: () => {
+        hints += 1;
+      },
+      ...(scenario === 'missing checker' || sameProfile
+        ? {}
+        : {
+            currentPeer: (candidate) => {
+              checks += 1;
+              expect(candidate).toBe(meta as never);
+              expect(item).toEqual(original);
+              if (scenario === 'revoked peer') throw new Error('revoked');
+              return scenario === 'null peer' ? null : INVESTIGATOR;
+            },
+          }),
+    }).find(({ name }) => name === 'subagent_message')!;
+    const api = {
+      now: () => 2,
+      commit: (fn: (tx: unknown) => unknown) =>
+        fn({
+          doc: (definition: unknown, id?: string) => {
+            if (definition !== SubagentMetaDoc)
+              return { items: { [item.id]: item } };
+            expect(id).toBe(item.conversationId);
+            return meta;
+          },
+        }),
+      conversation: () => ({
+        submit: (submission: unknown) => {
+          submissions.push(submission);
+          return { id: 'submission' };
+        },
+      }),
+    };
+    const result = await tool.execute(
+      { id: item.id, message: 'Continue', steer, wait },
+      api as never,
+      BACKGROUND_CONTEXT,
+    );
+    if (scenario === 'authorized peer' || sameProfile) {
+      expect(checks).toBe(sameProfile ? 0 : 1);
+      expect(hints).toBe(1);
+      expect(submissions).toEqual([
+        {
+          type: 'input',
+          content: 'Continue',
+          whenBusy: 'steer',
+          notify: { taskId: 'reporter', key: 'run-2' },
+        },
+      ]);
+      expect(item).toMatchObject({
+        status: 'running',
+        activeSubmissionId: 'submission',
+      });
+    } else {
+      expect(result).toMatchObject({ isError: true });
+      expect(checks).toBe(
+        ['revoked peer', 'null peer'].includes(scenario) ? 1 : 0,
+      );
+      expect(item).toEqual(original);
+      expect(hints).toBe(0);
+      expect(submissions).toEqual([]);
+    }
+  },
+);

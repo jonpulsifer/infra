@@ -113,6 +113,7 @@ import { skillTools } from './skill-tools.ts';
 import { type Database, isStoreUnavailable, storeError } from './store.ts';
 import {
   enabledSubagentRoles,
+  peerToolBoundaryFingerprint,
   SUBAGENT_ROLES,
   validateSubagentDelegation,
 } from './subagent-roles.ts';
@@ -1999,11 +2000,15 @@ export class PiBrain implements Brain {
         ...(profile.profile.tools.subagents
           ? subagentTools({
               installedProfile: profile.profile,
+              currentPeer: (meta) => this.currentPeer(row, meta),
               parentProfile: () => {
                 const thread = this.threads.get(key);
-                return (
-                  thread?.turn?.delegationProfile ?? thread?.profile ?? profile
-                );
+                const active =
+                  thread?.turn?.delegationProfile ?? thread?.profile ?? profile;
+                return {
+                  ...active,
+                  profile: this.delegationProfile(row, active.profile),
+                };
               },
               profiles: this.deps.profiles,
               setup: this.deps.setup,
@@ -2286,6 +2291,27 @@ export class PiBrain implements Brain {
     await Promise.allSettled([...(this.writes.get(key) ?? [])]);
   }
 
+  private delegationProfile(row: ThreadRow, profile: Profile): Profile {
+    const turn = this.threads.get(row.key)?.turn;
+    const delegationLimits = [row.automationOrigin, turn?.turnContext].flatMap(
+      (scope) =>
+        scope
+          ? [
+              {
+                ...(scope.githubPolicy
+                  ? { githubPolicy: scope.githubPolicy }
+                  : {}),
+                ...(scope.siteAccess ? { siteAccess: scope.siteAccess } : {}),
+                ...(scope.enginePolicy
+                  ? { enginePolicy: scope.enginePolicy }
+                  : {}),
+              },
+            ]
+          : [],
+    );
+    return delegationLimits.length ? { ...profile, delegationLimits } : profile;
+  }
+
   private currentPeer(
     row: ThreadRow,
     meta: Readonly<SubagentMetaState>,
@@ -2309,7 +2335,10 @@ export class PiBrain implements Brain {
     ) {
       throw new ChildDelegationDenied('Child delegation unavailable');
     }
-    const parentProfile = runProfile(parent, row.automationId);
+    const parentProfile = this.delegationProfile(
+      row,
+      runProfile(parent, row.automationId),
+    );
     const role = enabledSubagentRoles(parentProfile).find(
       ({ roleSpec }) => roleSpec.id === meta.role,
     )?.roleSpec;
@@ -2318,6 +2347,13 @@ export class PiBrain implements Brain {
         'Child delegation role is no longer valid',
       );
     }
+    if (
+      meta.peerToolBoundaryFingerprint !==
+      peerToolBoundaryFingerprint(parentProfile, peer, role)
+    )
+      throw new ChildDelegationDenied(
+        'Child tool permissions changed; launch a new worker',
+      );
     const denial = validateSubagentDelegation({
       parentProfile,
       roleSpec: role,

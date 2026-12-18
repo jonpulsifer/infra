@@ -91,6 +91,8 @@ For an existing agent, choose **Save draft** to keep a snapshot without changing
 
 **Team** controls which independent agents a coordinator can call by name. Allow any eligible peer, select specific IDs, or turn named peers off. Ordinary roles still work. An unrestricted team includes future eligible agents. A missing ID stays on the list and can become eligible again if you reuse the ID. Remove it to prevent that. The editor shows roles against the live roster. Publish to change the team. Cross-profile work requires an isolated sandbox, and the peer must fit the coordinator’s permissions.
 
+A named peer needs a new launch if its tool permissions change or if its record lacks a permission snapshot. Removing a teammate blocks new follow-ups and worker access. It does not cancel work already in flight.
+
 Use the **Inspector** to search settings and compare choices. **Library** copies a block once or links it to another roster agent. Links pin a snapshot, never permissions. Publishing a source shows which agents can review the change. Review and apply updates in each consumer’s draft, then publish that agent separately. Unlink to keep local values without tracking the source. **Evals** compares the current roster snapshot with the draft across channels. It checks prompt sections, not model responses, and runs no tools. Export a suite to keep its cases.
 
 **Source → Preview effective system prompt** shows the compiled tiers for an agent draft without saving or running it. Choose a channel or simulate a background turn without a requester. The preview uses the agent's default model and current route; an override or failover can change provider guidance.

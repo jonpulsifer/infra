@@ -114,6 +114,10 @@ export interface Profile {
   readonly persona?: string;
   readonly prompt?: string;
   readonly delegationFlow?: string | undefined;
+  readonly delegationLimits?: readonly Pick<
+    Profile,
+    'githubPolicy' | 'siteAccess' | 'enginePolicy'
+  >[];
   readonly teammates?: readonly string[];
   readonly disabledSubagentRoles?: AgentDefinition['disabledSubagentRoles'];
   readonly specialists?: AgentDefinition['specialists'];

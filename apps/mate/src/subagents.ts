@@ -48,6 +48,7 @@ import { SKILL_TOOL_NAMES } from './skill-tools.ts';
 import {
   enabledSubagentRoles,
   needsIsolatedSandbox,
+  peerToolBoundaryFingerprint,
   resolveSubagentModel,
   SUBAGENT_THINKING_LEVELS,
   SUBAGENT_TURN_LIMITS,
@@ -154,6 +155,7 @@ export type SubagentMetaState = {
   cwd: string;
   worktree?: SubagentWorktreeRef;
   ephemeralProfileId?: string;
+  peerToolBoundaryFingerprint?: string;
   instructions: string;
   latestHandoff?: SubagentHandoff;
 };
@@ -369,7 +371,7 @@ export function resolveChildTools(
       if (roleSpec.readOnly && (name === 'write' || name === 'edit')) {
         return false;
       }
-      return lists(effectiveProfile, name);
+      return lists(parentProfile, name) && lists(effectiveProfile, name);
     }),
   );
   const allowRecall =
@@ -1056,6 +1058,7 @@ type WaitCheckpoint = {
 export interface SubagentToolsDeps {
   readonly installedProfile?: Profile;
   readonly parentProfile: () => BrainProfile;
+  readonly currentPeer?: (meta: Readonly<SubagentMetaState>) => Profile | null;
   readonly profiles: ReadonlyMap<string, BrainProfile>;
   readonly setup: ModelSetup;
   readonly availableModels?: readonly string[];
@@ -1127,6 +1130,7 @@ async function resolveLaunchPlan(
       readonly worktree: WorktreeInfo | null;
       readonly instructions: string;
       readonly allowedTools: ToolRegistration[];
+      readonly peerToolBoundaryFingerprint: string | undefined;
     }
   | { readonly ok: false; readonly error: string }
 > {
@@ -1276,6 +1280,35 @@ async function resolveLaunchPlan(
     worktree,
   });
 
+  const fingerprint =
+    agentBrainProfile && agentBrainProfile.profile.id !== parent.profile.id
+      ? peerToolBoundaryFingerprint(
+          parent.profile,
+          agentBrainProfile.profile,
+          roleSpec,
+        )
+      : undefined;
+  if (fingerprint && agentBrainProfile) {
+    const agent = agentBrainProfile.profile.id;
+    try {
+      const current = deps.currentPeer?.({
+        subagentId,
+        role: roleSpec.id,
+        readOnly: roleSpec.readOnly,
+        agent,
+        title,
+        isolation,
+        cwd,
+        ephemeralProfileId: agent,
+        instructions,
+        peerToolBoundaryFingerprint: fingerprint,
+      });
+      if (current !== agentBrainProfile.profile)
+        return { ok: false, error: 'Named agent unavailable.' };
+    } catch {
+      return { ok: false, error: 'Named agent unavailable.' };
+    }
+  }
   return {
     ok: true,
     roleSpec: defaults?.maxTurns
@@ -1295,6 +1328,7 @@ async function resolveLaunchPlan(
     worktree,
     instructions,
     allowedTools,
+    peerToolBoundaryFingerprint: fingerprint,
   };
 }
 
@@ -1519,6 +1553,9 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
           meta.agent = plan.agentBrainProfile.profile.id;
           meta.ephemeralProfileId = plan.agentBrainProfile.profile.id;
         }
+        if (plan.peerToolBoundaryFingerprint) {
+          meta.peerToolBoundaryFingerprint = plan.peerToolBoundaryFingerprint;
+        }
         meta.title = plan.title;
         meta.isolation = plan.isolation;
         meta.cwd = plan.cwd;
@@ -1702,6 +1739,9 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         if (plan.agentBrainProfile) {
           meta.agent = plan.agentBrainProfile.profile.id;
           meta.ephemeralProfileId = plan.agentBrainProfile.profile.id;
+        }
+        if (plan.peerToolBoundaryFingerprint) {
+          meta.peerToolBoundaryFingerprint = plan.peerToolBoundaryFingerprint;
         }
         meta.title = plan.title;
         meta.isolation = plan.isolation;
@@ -1920,6 +1960,32 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
             ok: false as const,
             error: `Subagent ${args.id} was stopped and cannot accept new messages`,
           };
+        }
+        const meta = await tx.doc(SubagentMetaDoc, item.conversationId);
+        const denied = {
+          ok: false as const,
+          error: `Child delegation unavailable for subagent ${args.id}`,
+        };
+        if (
+          meta.subagentId !== item.id ||
+          meta.role !== item.role ||
+          meta.agent !== item.agent ||
+          meta.ephemeralProfileId !== item.agent ||
+          item.ephemeralProfileId !==
+            (item.isolation === 'ephemeral-sandbox' ? item.agent : undefined) ||
+          meta.isolation !== item.isolation
+        ) {
+          return denied;
+        }
+        if (item.agent !== undefined && item.agent !== parent.id) {
+          if (!item.agent || item.isolation !== 'ephemeral-sandbox') {
+            return denied;
+          }
+          try {
+            if (deps.currentPeer?.(meta)?.id !== item.agent) return denied;
+          } catch {
+            return denied;
+          }
         }
         if (!wait) {
           item.reporterRunSeq += 1;
