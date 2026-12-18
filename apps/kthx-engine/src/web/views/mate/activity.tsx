@@ -156,16 +156,16 @@ export function ActivityMeter({ attempts }: { attempts: Attempt[] }) {
     <span
       aria-hidden="true"
       className={cn(
-        'flex h-5 max-w-20 shrink-0 items-center gap-0.5 @max-sm/activity:max-w-12 @max-sm/activity:gap-px @max-[14rem]/trace:max-w-12 @max-[14rem]/trace:gap-px',
-        attempts.length > 20 &&
-          'gap-px @max-sm/activity:gap-[0.5px] @max-[14rem]/trace:gap-[0.5px]',
+        'flex h-5 max-w-20 shrink-0 items-center gap-0.5 @max-[20rem]/trace:max-w-[min(40cqw,6rem)] @max-[20rem]/trace:gap-1',
+        attempts.length > 10 && '@max-[20rem]/trace:gap-px',
+        attempts.length > 20 && 'gap-px @max-[20rem]/trace:gap-[0.5px]',
       )}
     >
       {attempts.slice(-32).map(({ call, status }) => (
         <span
           key={call.id}
           className={cn(
-            'w-0.5 max-h-5 rounded-full bg-current',
+            'w-0.5 max-h-5 rounded-full bg-current @max-[20rem]/trace:w-1',
             attempts.length < 4 && 'w-[3px]',
             statuses[status].color,
             status === 'Running' && 'motion-safe:animate-pulse',

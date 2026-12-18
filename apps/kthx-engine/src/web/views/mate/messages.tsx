@@ -68,6 +68,7 @@ import {
   ContextByline,
   IdleCheckpoint,
   SandboxCheckpoint,
+  SandboxControls,
   WakeCheckpoint,
   type Worker,
 } from './turn-header.tsx';
@@ -328,6 +329,7 @@ function UserBubble({
 function AssistantTurn({
   agent,
   worker,
+  sandboxControls,
   inspect,
   onRetry,
   turn,
@@ -341,6 +343,7 @@ function AssistantTurn({
   readonly turn: LiveTurn | Message;
   readonly onRetry?: () => void;
   readonly worker?: Worker;
+  readonly sandboxControls?: ReactNode;
   readonly inspect: boolean;
   readonly copyInNotice?: boolean;
   readonly text?: string;
@@ -359,7 +362,9 @@ function AssistantTurn({
   const sandbox = tools.find((tool) => tool.id === 'sandbox');
   const { entries, models } = turnActivity(actionTools(tools), steps, text);
   const hasActivity = entries.length > 0;
-  const header = hasActivity || !!(usage || compressions.length || sandbox);
+  const header =
+    hasActivity ||
+    !!(usage || compressions.length || sandbox || sandboxControls);
   const copy = !!text && !live && !copyInNotice;
   return (
     <AIMessage
@@ -404,14 +409,15 @@ function AssistantTurn({
             usage={usage}
             compressions={compressions}
           />
-          {sandbox && (
-            <SandboxCheckpoint
-              tool={sandbox}
-              live={live}
-              worker={worker}
-              compact={hasActivity}
-            />
-          )}
+          {sandboxControls ??
+            (sandbox && (
+              <SandboxCheckpoint
+                tool={sandbox}
+                live={live}
+                worker={worker}
+                compact={hasActivity}
+              />
+            ))}
         </div>
       )}
       {outcome === 'failed' ? (
@@ -546,6 +552,7 @@ function sharesToolbar(reply?: Message, notice?: Message) {
 
 export function MessageList({
   agent,
+  checkpoints,
   queued = false,
   inspect = false,
   view,
@@ -559,6 +566,7 @@ export function MessageList({
   onRetry,
 }: {
   readonly agent?: TurnAgent;
+  readonly checkpoints?: ReactNode;
   readonly queued?: boolean;
   readonly inspect?: boolean;
   readonly view: ThreadView;
@@ -609,6 +617,18 @@ export function MessageList({
     if (row?.role === 'assistant' && !row.imageName && hasSandbox(row))
       latestSandbox ??= row;
   }
+  const controlsTurn = checkpoints
+    ? (turn ??
+      messages
+        .filter((row) => row.role === 'assistant' && !row.imageName)
+        .at(-1))
+    : undefined;
+  const startup = controlsTurn
+    ? controlsTurn.tools.find((tool) => tool.id === 'sandbox')
+    : undefined;
+  const showControls =
+    controlsTurn && (!startup || startup.state === 'complete');
+  if (showControls && active) latestSandbox = controlsTurn;
   const worker = active
     ? {
         sandbox: view.sandbox,
@@ -616,6 +636,14 @@ export function MessageList({
         release,
       }
     : undefined;
+  const controls = showControls ? (
+    <SandboxControls
+      state={view.sandboxState ?? (active ? 'active' : 'none')}
+      worker={worker}
+    >
+      {checkpoints}
+    </SandboxControls>
+  ) : null;
   const rows = messages.filter(
     (message, index) => !failureNotice(messages[index - 1], message),
   );
@@ -685,6 +713,7 @@ export function MessageList({
             <AssistantTurn
               agent={agent}
               worker={latestSandbox === message ? worker : undefined}
+              sandboxControls={controlsTurn === message ? controls : null}
               inspect={inspect}
               turn={message}
               copyInNotice={sharesToolbar(message, next)}
@@ -723,6 +752,7 @@ export function MessageList({
           <AssistantTurn
             agent={agent}
             worker={worker}
+            sandboxControls={controls}
             inspect={inspect}
             turn={turn}
             artifacts={artifacts}
