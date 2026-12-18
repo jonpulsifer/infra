@@ -44,19 +44,19 @@ Use this runbook to take a worker out of folly for good. You drain the node and 
 
 1. In NetBox, set the device's status to `decommissioning`.
 
-   Result: within two minutes, `last_workflow` names `retire-<node>-<unix seconds>`. When another run of the node is going, such as an install, fleetd first has the BMC power the machine off, through the Rufio Job `stop-<run>` or, in fleetd's `native` [BMC mode](../apps/fleetd/lifecycle.md#bmc-mode), at its own request, and the journal then says `the retirement ends Workflow <run> (<action>) and starts retire-<node>-<unix seconds>: the BMC powered the machine off`. fleetd drops the config it rendered for the install.
+   Result: within two minutes, `last_workflow` names `retire-<node>-<unix seconds>`. If a run is in progress, fleetd uses native BMC control to power the machine off before starting retirement and drops the old install config.
 
-2. Watch the `Workflow`.
+2. Watch fleetd on spore and the machine console.
 
    ```bash
-   ssh spore.lolwtf.ca sudo kubectl --kubeconfig /etc/tinkerbell/kubeconfig -n tinkerbell get workflows -w
+   ssh spore.lolwtf.ca sudo journalctl -fu fleetd
    ```
 
-   Result: `RUNNING` through `wipe-disk`, `next-boot` and `reboot`, then `SUCCESS`. `wipe-disk` clears the signatures and then erases the whole disk, so it runs longer than a wipe: an NVMe sanitize or format takes seconds to minutes, a discard seconds, and a zeroing as long as the disk takes to write, up to the action's 900 second limit. `next-boot` deletes the firmware's boot entries for the fleet's OSes, which name the erased disk.
+   Result: the console shows disk erase progress. Check the fleetd journal for the attempt result; a missing report does not establish that the disk is erased.
 
 3. Make sure that NetBox shows the device as `offline`.
 
-   Result: the device's journal says that fleetd cordoned and drained the node and deleted its `Node`, the CSRs of its kubelet and its bootstrap token, and that the device is offline and its Tinkerbell objects are gone.
+   Result: the device's journal says that fleetd cordoned and drained the node and deleted its `Node`, the CSRs of its kubelet and its bootstrap token, and that the device is offline.
 
 4. Make sure that the cluster holds no `Node` and no bootstrap token for the node.
 
@@ -88,7 +88,6 @@ Use this runbook to take a worker out of folly for good. You drain the node and 
 | SPIRE | At `decommissioning`, fleetd lists the node as revoked, and the applier on spore bans its agents, by LDevID or EK hash, within minutes. A banned agent cannot attest again, and SPIRE has no other revocation of an LDevID. The applier deletes the node's `fleet-*` aliases, so no workload entry names it. fleetd renews no LDevID for a `decommissioning` or `offline` device, so the LDevID lapses at its expiry |
 | Kubernetes | fleetd deletes its `Node`, its kubelet's CSRs and its bootstrap token. A disk image from before the wipe still holds the kubelet's client certificate, which nothing revokes |
 | Talos | The Talos root stops managing the node |
-| Tinkerbell | fleetd deletes its `Hardware` and `Machine` |
 | fleetd attest | fleetd marks its record `retired` before it sets the device `offline`. The record stays for audit, serves no LDevID even while NetBox is down, and leaves the expiry metrics |
 | Disk | The whole disk is erased, the `data` volume included. [What the erase guarantees](#what-the-erase-guarantees) says how |
 | NetBox | The apply deletes the device with its history. To use the machine again, follow [Provision a node](provision-a-node.md) |
@@ -107,6 +106,8 @@ A disk that ignores discard and is too large to zero before the deadline fails t
 The `data` volume is not encrypted, so only the erase destroys it. Encrypting it with a TPM-sealed key, as STATE and EPHEMERAL are, would let the loss of the key erase it too. That change belongs in the node's Talos configuration and needs each node reinstalled.
 
 ## If something goes wrong
+
+Spore uses [fleet-boot](../platform/nixos/fleet-boot.md) and native BMC control. For current attempts use the fleetd journal and boot console. References to Tinkerbell Workflows, Rufio and HookOS actions below apply only to legacy records.
 
 | Symptom | Cause | Action |
 | --- | --- | --- |

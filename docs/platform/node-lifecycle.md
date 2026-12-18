@@ -8,11 +8,11 @@ A folly node is an entry in `clusters/folly/inventory/nodes.yaml`, which `terraf
 ## At a glance
 
 1. The owner adds the node to the nodes file in a pull request. Atlantis creates a `planned` device with no MAC address.
-2. The owner connects the machine to its node port. Firmware PXE loads signed iPXE from spore, then signed HookOS.
-3. HookOS proves its TPM identity and boot state to fleetd. fleetd records the MAC against the device's serial.
+2. The owner connects the machine to its node port. Firmware PXE loads signed iPXE from spore, then signed fleet-boot.
+3. fleet-boot proves its TPM identity and boot state to fleetd. fleetd records the MAC against the device's serial.
 4. fleetd checks every approved EK, or without a binding, a manufacturer certificate on every EK, then issues the LDevID and LAK certificates. A machine that has neither waits.
-5. The signed confirmation triggers admission. fleetd checks the reported switch port, starts a Tinkerbell `provision` Workflow and renders the Talos configuration.
-6. fleetd returns an install code wrapped to the TPM. The Workflow wipes the system disk, installs Talos and stores the code in META.
+5. The signed confirmation triggers admission. fleetd checks the reported switch port, authorizes a `provision` attempt and renders the Talos configuration.
+6. fleetd returns an install code wrapped to the TPM. fleet-boot wipes the system disk, installs Talos and stores the code in META.
 7. Talos boots from disk and fetches its configuration from `/talos/config` with the UUID and code. The configuration supplies its static address.
 8. After the complete response, fleetd deletes the configuration and sets the device `active`.
 9. fleetd approves the worker's initial kubelet certificate only when its per-node bootstrap token and requested node name match. Kubernetes readiness remains separate.
@@ -22,20 +22,20 @@ An unknown serial also waits. A machine must prove every EK that its inventory e
 
 ## Actions after installation
 
-The owner requests an action through NetBox. Rufio uses the node's AMT address to boot it into HookOS when needed.
+The owner requests an action through NetBox. fleetd uses the node’s AMT address to network-boot it when needed.
 
 | Request | Result |
 | --- | --- |
-| `desired_action: provision` | Reinstalls an eligible node. HookOS attestation obtains the install code. |
-| `desired_action: attest` | Boots HookOS and attests the node. |
+| `desired_action: provision` | Reinstalls an eligible node. fleet-boot attestation obtains the install code. |
+| `desired_action: attest` | Boots fleet-boot and attests the node. |
 | `desired_action: wipe` | Erases the disk. |
 | Status `decommissioning` | Starts retirement: wipes and erases the entire disk, powers off the node and sets it `offline`. |
 
 Retirement also cordons the Kubernetes node, evicts its pods and deletes its cluster records before fleetd marks it `offline`.
 
-A provision for an unsupported node, such as a TPM 1.2 node, wipes the disk and leaves it in HookOS. Control-plane installation additionally requires `homelab.fleetd.controlPlanes`; it is disabled by default.
+A provision for an unsupported node, such as a TPM 1.2 node, wipes the disk and leaves it in the boot environment. Control-plane installation additionally requires `homelab.fleetd.controlPlanes`; it is disabled by default.
 
-See [Identity](identity.md#terms) for the credential terms and [Tinkerbell](nixos/tinkerbell.md) for the Workflow components.
+See [Identity](identity.md#terms) for the credential terms and [fleet-boot](nixos/fleet-boot.md) for the provisioning components.
 
 ## Who owns what
 
@@ -44,15 +44,14 @@ See [Identity](identity.md#terms) for the credential terms and [Tinkerbell](nixo
 | Nodes file | Each node's name, serial, model, class, switch port, address, BMC type and optional approved EK binding | `clusters/folly/inventory/nodes.yaml` |
 | `terraform/netbox/folly` | The device, its address and cable, its declared custom fields, the custom field definitions, fleetd's webhook | Atlantis on offsite |
 | NetBox | Status, `desired_action`, verdicts, MACs | capsule |
-| fleetd | Attestation, the LDevID and LAK, install codes, renewal, `Hardware`, `Machine`, `Workflow`, the rendered config, retirement | spore |
-| [Boot plane](nixos/talos-boot.md) | dnsmasq, nginx, the signed iPXE and HookOS, at `SPORE_BOOTSTRAP_IP` | spore |
-| Tinkerbell | The Tink server and Rufio, which run each `Workflow` | spore |
+| fleetd | Attestation, the LDevID and LAK, install codes, renewal, provisioning attempts, the rendered config, retirement | spore |
+| [Boot plane](nixos/talos-boot.md) | dnsmasq, nginx, the signed iPXE and fleet-boot images, at `SPORE_BOOTSTRAP_IP` | spore |
 | [SPIRE](identity.md) | The server, the agents, and `tpm-reattest` | server on spore, agents on the folly nodes |
 | [UniFi network](network/routing-and-firewall.md#node-ports) | Node ports, each the Kubernetes network untagged, and that network's DHCP pool for netbooting machines | `terraform/network/unifi/folly/bootstrap.tf`, `k8s.tf` |
 
 ## Trust
 
-- Firmware checks images against its Secure Boot database, which also contains Microsoft certificates. After the event-log separator, the node's class picks a policy profile in `apps/fleetd/attest/policy/`: `talos` accepts only the lab's signing authorities, and `ubuntu` also accepts Microsoft's UEFI CA and Canonical's Master CA. Intake requires HookOS. No profile pins an exact image digest.
+- Firmware checks images against its Secure Boot database, which also contains Microsoft certificates. After the event-log separator, the node's class picks a policy profile in `apps/fleetd/attest/policy/`: `talos` accepts only the lab's signing authorities, and `ubuntu` also accepts Microsoft's UEFI CA and Canonical's Master CA. Intake requires the signed boot environment. No profile pins an exact image digest.
 - The LDevID key stays in the TPM. fleetd signs every LDevID with spore's YubiKey CA, and the bundle keeps the LDevIDs capsule's and the software CA issued trusted until they renew.
 - A provision's wipe waits for the boot's pass and the install code, so a refused machine keeps its disk.
 - The running node renews its LDevID with a quote that its LAK signs. A `decommissioning` or `offline` device gets no renewal.

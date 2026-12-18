@@ -3,7 +3,7 @@ title: Talos boot
 description: The boot server on spore that serves folly's signed iPXE, HookOS, fleet-boot and SecureBoot ISO on the bootstrap VLAN, beside fleetd's enrollment name.
 ---
 
-Talos boot is the part of [spore](../../hosts/spore.md) that serves folly's signed iPXE, HookOS UKI, [fleet-boot](fleet-boot.md) UKI and SecureBoot ISO to machines on the Kubernetes network, from spore's address on the `bootstrap` VLAN. [fleetd](../../apps/fleetd.md) serves the enrollment name's HTTPS at the same address, and [Tinkerbell](tinkerbell.md), also on spore, decides which machine boots what.
+Talos boot is the part of [spore](../../hosts/spore.md) that serves folly's signed iPXE, HookOS UKI, [fleet-boot](fleet-boot.md) UKI and SecureBoot ISO to machines on the Kubernetes network, from spore's address on the `bootstrap` VLAN. [fleetd](../../apps/fleetd.md) serves the enrollment name's HTTPS at the same address. fleetd authorizes each attempt and controls the BMC.
 
 The site is the NixOS option `homelab.site`, declared in `nix/profiles/anchor.nix` and set to `folly`. The boot services take their state paths, metric labels, release tag and committed per-site files from it, so the paths in this page read `<site>` where they say `folly`.
 
@@ -24,7 +24,7 @@ The boot check passes when dnsmasq is active and nginx serves HookOS at spore's 
 
 ## Boot path
 
-The UDM relays the Kubernetes network's DHCP to [Kea](kea.md) on spore, whose offer names `SPORE_BOOTSTRAP_IP` as the TFTP and boot server, so every machine on a node port netboots there, known or not. Firmware PXE loads the signed iPXE from it, and iPXE shows its menu, whose default chains HookOS from nginx at the same address. HookOS attests against fleetd before its agent waits for a Workflow. [Tinkerbell](tinkerbell.md#boot-path) has the details. HookOS is about 200 MB, too large for TFTP, so it goes over HTTP.
+The UDM relays the Kubernetes network's DHCP to [Kea](kea.md) on spore, whose offer names `SPORE_BOOTSTRAP_IP` as the TFTP and boot server, so every machine on a node port netboots there, known or not. Firmware PXE loads the signed iPXE from it, and iPXE shows its menu, whose default fetches fleet-boot from nginx over HTTP. fleet-boot attests against fleetd before acting; see [fleet-boot](fleet-boot.md#boot).
 
 The bootstrap network has no DHCP: it holds spore's boot address. The Kubernetes network's DHCP names the anchors' DNS addresses, and folly's Talos nodes take time from them. CoreDNS and chrony answer on every interface of each anchor.
 
@@ -102,7 +102,6 @@ The cluster cannot reach the bootstrap VLAN, so spore's node exporter carries `t
 - `nix/services/talos-boot.nix`: the VLAN, firewall, dnsmasq, nginx paths, the checks and the mirror
 - `nix/services/fleetd.nix`: the enrollment name's listener and certificate, and the `netboot-not-allowed` links
 - `nix/services/hookos-syslog.nix`: HookOS's syslog receiver
-- `nix/services/tinkerbell.nix`: Tinkerbell, with Smee behind `homelab.tinkerbell.smee.enable`
 - `clusters/folly/config/anchor-topology.json`: `BOOTSTRAP_CIDR`, `BOOTSTRAP_VLAN`, `SPORE_BOOTSTRAP_IP`
 - `terraform/network/unifi/folly/bootstrap.tf`: the bootstrap network, the boot option and the switch ports
 - `terraform/network/unifi/folly/k8s.tf`: the Kubernetes network's DHCP

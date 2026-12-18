@@ -18,6 +18,7 @@ let
   cordon = sealed "folly-cordon-token";
   workerSecrets = sealed "worker-secrets";
   nativeBmc = cfg.bmc == "native";
+  needsTinkerbell = cfg.executor != "boot" || !nativeBmc;
   cluster = (import ../lib/networks.nix).${site};
   topology = (lib.importJSON ../../clusters/${site}/config/cluster-topology.json).data;
 
@@ -176,7 +177,7 @@ in
   config = lib.mkIf cfg.enable {
     assertions = [
       {
-        assertion = config.sops.secrets ? "tinkerbell/admin-crt";
+        assertion = !needsTinkerbell || config.sops.secrets ? "tinkerbell/admin-crt";
         message = "fleetd.nix reaches Tinkerbell's API with the certificates that tinkerbell.nix declares.";
       }
       {
@@ -236,25 +237,25 @@ in
         credentialFiles.CLOUDFLARE_DNS_API_TOKEN_FILE = config.sops.secrets."acme/cloudflare-token".path;
         group = "fleetd";
         keyType = "ec384";
-        reloadServices = [ "tinkerbell.service" ];
+        reloadServices = lib.optional needsTinkerbell "tinkerbell.service";
       };
     };
 
     systemd.tmpfiles.rules = lib.mkAfter [ "a+ ${metricsDir} - - - - g:fleetd:rwx,m::rwx" ];
 
     systemd.services.fleetd = {
-      description = "Folly's attestation, LDevID issuance, Tinkerbell installs and first-boot configs";
+      description = "Folly's attestation, LDevID issuance, installs and first-boot configs";
       wantedBy = [ "multi-user.target" ];
       wants = [
         "network-online.target"
-        "tinkerbell.service"
         "acme-${host}.service"
-      ];
+      ]
+      ++ lib.optional needsTinkerbell "tinkerbell.service";
       after = [
         "network-online.target"
-        "tinkerbell.service"
         "acme-${host}.service"
-      ];
+      ]
+      ++ lib.optional needsTinkerbell "tinkerbell.service";
       environment = {
         FLEETD_BOOT_ADDR = "${bootstrapIp}:443";
         FLEETD_TLS_CERT = "${acmeDir}/fullchain.pem";
@@ -280,13 +281,8 @@ in
         ATTEST_BINDING_AUTHOR = lib.mkIf (cfg.bindingAuthor != null) cfg.bindingAuthor;
 
         FLEET_SITE = site;
-        FLEET_NAMESPACE = "tinkerbell";
         FLEET_NETBOX_URL = "http://${lab.hosts.capsule}:8080";
         FLEET_NETBOX_TOKEN_FILE = "%d/netbox-token";
-        FLEET_KUBE_SERVER = "https://localhost:6443";
-        FLEET_KUBE_CA_FILE = "%d/ca-crt";
-        FLEET_KUBE_CERT_FILE = "%d/admin-crt";
-        FLEET_KUBE_KEY_FILE = "%d/admin-key";
         FLEET_HOOKOS_URL = "http://${bootstrapIp}/talos/${site}/hookos-amd64-secureboot-uki.efi";
         FLEET_HOOKOS_CMDLINE = hookosCmdline;
         FLEET_WEBHOOK_ADDR = ":${toString cfg.webhookPort}";
@@ -309,6 +305,13 @@ in
         FLEET_SEED_URL = lib.mkIf cfg.seeds.enable "https://${host}/seed";
         FLEET_BOOTSTRAP_ADDRESS = topology.API_SERVER_IP;
         HOME = "/tmp";
+      }
+      // lib.optionalAttrs needsTinkerbell {
+        FLEET_NAMESPACE = "tinkerbell";
+        FLEET_KUBE_SERVER = "https://localhost:6443";
+        FLEET_KUBE_CA_FILE = "%d/ca-crt";
+        FLEET_KUBE_CERT_FILE = "%d/admin-crt";
+        FLEET_KUBE_KEY_FILE = "%d/admin-key";
       }
       // lib.optionalAttrs webhook { FLEET_WEBHOOK_SECRET_FILE = "%d/webhook-secret"; }
       // lib.optionalAttrs cordon {
@@ -339,7 +342,7 @@ in
           "netbox-token:${config.sops.secrets."fleetd/netbox-token".path}"
           "devid-ca-pin:${yubikey.pinFile}"
         ]
-        ++ map (name: "${name}:${config.sops.secrets."tinkerbell/${name}".path}") kubeCredentials
+        ++ lib.optionals needsTinkerbell (map (name: "${name}:${config.sops.secrets."tinkerbell/${name}".path}") kubeCredentials)
         ++ lib.optional webhook "webhook-secret:${config.sops.secrets."fleetd/webhook-secret".path}"
         ++ lib.optional cordon "folly-cordon-token:${config.sops.secrets."fleetd/folly-cordon-token".path}"
         ++ lib.optional workerSecrets "worker-secrets:${config.sops.secrets."fleetd/worker-secrets".path}"

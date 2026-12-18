@@ -36,7 +36,6 @@ in
     ../services/spire-server.nix
     ../services/spore-native-boot.nix
     ../services/talos-boot.nix
-    ../services/tinkerbell.nix
     ../services/tsidp.nix
     ../services/tsidp-tripwires.nix
     ../system/sops.nix
@@ -48,7 +47,6 @@ in
 
   homelab.fleetd.executor = "boot";
 
-  homelab.tinkerbell.smee.enable = false;
   homelab.hookosSyslog.enable = true;
 
   homelab.kea.enable = true;
