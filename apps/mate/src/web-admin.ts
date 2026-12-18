@@ -71,6 +71,8 @@ export interface PrincipalLimitOverview {
   readonly name: string;
   readonly logins: readonly string[];
   readonly profile: string;
+  readonly registryProfile: string;
+  readonly profileOverride: string | null;
   readonly admin: boolean;
   readonly superAdmin: boolean;
   readonly owner?: boolean;
@@ -566,6 +568,9 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           name: person.name,
           logins: person.logins,
           profile: person.profile,
+          registryProfile:
+            deps.people.registryProfileOf(person.id) ?? person.profile,
+          profileOverride: current.personProfiles[person.id] ?? null,
           admin: access(person).admin,
           superAdmin: effective.superAdmin,
           ...(person.ownerLogin ? { owner: true } : {}),
@@ -1275,6 +1280,27 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         }
         principalLimits = cleanPrincipalOverrides(principalLimits);
       }
+      const personProfiles = patch.personProfiles;
+      if (personProfiles !== undefined) {
+        if (!(actor?.ownerLogin && registered(actor))) {
+          throw new AdminError(
+            403,
+            'Only the installation owner can change agent assignments.',
+          );
+        }
+        for (const [id, profile] of Object.entries(personProfiles)) {
+          if (deps.settings.get().personProfiles[id] === profile) continue;
+          if (!deps.people.get(id)) {
+            throw new AdminError(400, `unknown person id: ${id}`);
+          }
+          if (agentProfiles.get(profile)?.mode !== 'interactive') {
+            throw new AdminError(
+              400,
+              `not an available chat agent: ${profile}`,
+            );
+          }
+        }
+      }
       let profileLimits = patch.profileLimits;
       if (profileLimits !== undefined) {
         for (const id of Object.keys(profileLimits)) {
@@ -1313,9 +1339,13 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             }
           : {}),
         ...(principalLimits !== undefined ? { principalLimits } : {}),
+        ...(personProfiles !== undefined ? { personProfiles } : {}),
         ...(profileLimits !== undefined ? { profileLimits } : {}),
       };
       const next = await deps.settings.update(normalized);
+      if (personProfiles !== undefined) {
+        deps.people.applyProfileOverrides(next.personProfiles);
+      }
       if (patch.voiceTranscripts !== undefined) {
         deps.setVoiceTranscripts(next.voiceTranscripts);
       }

@@ -44,6 +44,7 @@ export interface CrewSettings {
   readonly maxTurnsPerThread: number | null;
   readonly maxTurnsPerDay: number | null;
   readonly principalLimits: Readonly<Record<string, PrincipalLimitOverride>>;
+  readonly personProfiles: Readonly<Record<string, string>>;
   readonly principalModels: Readonly<Record<string, string>>;
   readonly profileLimits: Readonly<Record<string, ProfileLimitOverride>>;
   readonly sandboxShape: SandboxShape;
@@ -75,6 +76,10 @@ const ProfileLimitOverrideSchema = z.strictObject({
 const PrincipalLimitsMapSchema = z.record(
   z.string(),
   PrincipalLimitOverrideSchema,
+);
+const PersonProfilesMapSchema = z.record(
+  z.string().regex(/^[a-z][a-z0-9-]{0,30}$/),
+  z.string().regex(/^[a-z][a-z0-9-]{0,30}$/),
 );
 const ProfileLimitsMapSchema = z.record(z.string(), ProfileLimitOverrideSchema);
 const PrincipalModelsMapSchema = z.record(z.string(), z.string());
@@ -151,6 +156,7 @@ const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   maxTurnsPerThread: PositiveLimitSchema,
   maxTurnsPerDay: DailyLimitSchema,
   principalLimits: PrincipalLimitsMapSchema,
+  personProfiles: PersonProfilesMapSchema,
   principalModels: PrincipalModelsMapSchema,
   profileLimits: ProfileLimitsMapSchema,
   sandboxShape: SandboxShapeSchema,
@@ -173,6 +179,7 @@ export const EditableSettingsSchema = z.strictObject({
   maxTurnsPerThread: PositiveLimitSchema.optional(),
   maxTurnsPerDay: DailyLimitSchema.optional(),
   principalLimits: PrincipalLimitsMapSchema.optional(),
+  personProfiles: PersonProfilesMapSchema.optional(),
   profileLimits: ProfileLimitsMapSchema.optional(),
   sandboxShape: SandboxShapeSchema.optional(),
   sandboxPool: z
@@ -543,6 +550,7 @@ export class RuntimeSettings {
       | 'agentRoster'
       | 'agentGuardrails'
       | 'retiredAgentIds'
+      | 'personProfiles'
       | 'mcpConnections'
       | 'rexHosts'
       | 'titleModel'
@@ -560,6 +568,7 @@ export class RuntimeSettings {
       spaces: [...DEFAULT_SPACES],
       sandboxPool: null,
       retiredAgentIds: [],
+      personProfiles: {},
       titleModel: null,
       voiceAssistantModel: null,
       realtimeVoiceModel: null,
