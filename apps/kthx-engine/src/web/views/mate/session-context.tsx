@@ -27,6 +27,7 @@ import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { ActivityDetails, ActivityMeter } from './activity.tsx';
 import { AgentMark } from './agent-mark.tsx';
+import { ContextInspectorSummary } from './context-inspector.tsx';
 import { actionTools, activityReport, turnActivity } from './lib/activity.ts';
 import { isRunning, runningModel, type ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
@@ -322,6 +323,13 @@ export function SessionContext({
   const latestText = newest.find(
     (m) => m.role === 'assistant' && !m.imageName && m.text.trim(),
   );
+  const contextUsage = (turn?: { tools: Message['tools'] } | null) =>
+    turn?.tools.find((tool) => tool.id === 'context')?.context;
+  let latestUsage = contextUsage(view.turn);
+  for (const message of newest) {
+    if (latestUsage) break;
+    if (message.role === 'assistant') latestUsage = contextUsage(message);
+  }
   const model = runningModel(view) || thread.model;
   const state = view.turn
     ? 'running'
@@ -381,6 +389,14 @@ export function SessionContext({
         </div>
         <Run view={view} reply={reply} />
       </section>
+      {latestUsage?.inspector && (
+        <section className="space-y-2">
+          <h3 className={heading}>Context Inspector</h3>
+          <div className={cn(box, 'px-3 py-2')}>
+            <ContextInspectorSummary data={latestUsage.inspector} />
+          </div>
+        </section>
+      )}
       <PullRequests thread={thread} />
       {(request || latestText) && (
         <section className={box}>

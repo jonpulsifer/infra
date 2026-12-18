@@ -23,6 +23,7 @@ import { Button } from '../../ui/button.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
+import { ContextInspectorSummary } from './context-inspector.tsx';
 import { checkpointText, toolStatus, wakeCopy } from './lib/activity.ts';
 import type { SandboxState, Thread, ToolCall } from './lib/types.ts';
 import { sandboxStateMeta } from './snapshot-panel.tsx';
@@ -387,6 +388,11 @@ export function ContextByline({
       {usage && (
         <div className={current ? 'mt-2 border-t pt-2' : undefined}>
           <ContextDetails {...usage} />
+          {usage.inspector && (
+            <div className="mt-2 border-t pt-2">
+              <ContextInspectorSummary data={usage.inspector} />
+            </div>
+          )}
         </div>
       )}
       {compressions.length > 0 && (

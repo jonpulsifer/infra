@@ -310,10 +310,25 @@ export type ToolCallSubagentSummary = {
   summary?: string | null;
 };
 
+export type ContextInspector = {
+  tiers: (1 | 2 | 3 | 4 | 5)[];
+  skills: number;
+  repositoryInstructions: number;
+  repositorySkills: number;
+  agentMemory: boolean;
+  sharedMemory: boolean;
+  customPersona: boolean;
+  agentInstructions: boolean;
+  tools: number;
+  shell: boolean;
+  delegation: boolean;
+};
+
 export type ToolCall = {
   context?: {
     used: number;
     limit: number;
+    inspector?: ContextInspector;
     sizes?: { label: string; tokens: number }[];
   };
   id: string;
