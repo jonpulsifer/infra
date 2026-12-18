@@ -191,6 +191,7 @@ export function ContextByline({
 }
 
 const phases = new Map([
+  ["resuming this thread's suspended worker", 'Resuming worker'],
   ["waking this thread's worker", 'Waking sandbox'],
   ['grabbing a warm worker', 'Claiming warm sandbox'],
   ['updating its checkout', 'Refreshing checkout'],
