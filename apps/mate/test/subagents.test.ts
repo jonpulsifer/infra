@@ -786,6 +786,59 @@ describe('durable Pi subagents and orchestration', () => {
     await brain.releaseHarness(row.ref);
   }, 15_000);
 
+  test('Mission Control stops a running worker only once in its own session', async () => {
+    let launched = false;
+    const started = Promise.withResolvers<void>();
+    const { brain, store } = createTestBrain({
+      repoRoot: makeGitRepo(),
+      handler: async (call, _ctx, opts) => {
+        if (!isRootCall(call)) {
+          started.resolve();
+          await new Promise<void>((resolve) => {
+            if (opts?.signal?.aborted) resolve();
+            else
+              opts?.signal?.addEventListener('abort', () => resolve(), {
+                once: true,
+              });
+          });
+          return fauxAssistantMessage('Interrupted', { stopReason: 'aborted' });
+        }
+        if (launched) return fauxAssistantMessage('Launched');
+        launched = true;
+        return fauxAssistantMessage(
+          fauxToolCall('subagent_spawn', {
+            role: 'researcher',
+            prompt: 'Wait',
+            notify_on_done: false,
+          }),
+          { stopReason: 'toolUse' },
+        );
+      },
+    });
+    const row = await store.open(nextRef(), 'operator');
+    const session = await brain.open(row);
+    try {
+      const turn = brain.prompt(session, 'Launch', new Recorder(), ASKER);
+      await started.promise;
+      const [worker] = await brain.listSubagents(row);
+      expect(worker?.status).toBe('running');
+      expect(
+        await brain.stopSubagent({ ...row, sessionId: 'stale' }, worker!.id),
+      ).toBe(false);
+      expect((await brain.listSubagents(row))[0]?.status).toBe('running');
+      const results = await Promise.all([
+        brain.stopSubagent(row, worker!.id),
+        brain.stopSubagent(row, worker!.id),
+      ]);
+      await turn;
+      expect(results.sort()).toEqual([false, true]);
+      expect((await brain.listSubagents(row))[0]?.status).toBe('aborted');
+    } finally {
+      await brain.cancel(session);
+      await brain.releaseHarness(row.ref);
+    }
+  });
+
   test('background notify_on_done=true delivers update before root turn finishes', async () => {
     const repoRoot = makeGitRepo();
     let rootStep = 0;
@@ -845,6 +898,8 @@ describe('durable Pi subagents and orchestration', () => {
     ).toBe(true);
     const subs = await brain.listSubagents(row);
     expect(subs[0]?.status).toBe('idle');
+    expect(await brain.stopSubagent(row, subs[0]!.id)).toBe(false);
+    expect((await brain.listSubagents(row))[0]?.status).toBe('idle');
     await brain.releaseHarness(row.ref);
   }, 15_000);
 
