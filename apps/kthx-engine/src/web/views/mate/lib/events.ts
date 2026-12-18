@@ -344,6 +344,12 @@ export function asSubagent(value: unknown): SubagentSummary | null {
     isolation: isolationOf(v.isolation),
     mode: v.mode === 'background' ? 'background' : 'foreground',
     status: subagentStatusOf(v.status),
+    ...(v.mode === 'background' &&
+    v.status === 'failed' &&
+    isCount(v.retryRun) &&
+    v.retryRun > 0
+      ? { retryRun: v.retryRun }
+      : {}),
     ...(v.branch === null || typeof v.branch === 'string'
       ? { branch: v.branch }
       : {}),

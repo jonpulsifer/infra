@@ -281,3 +281,28 @@ describe('parseEvent', () => {
     });
   });
 });
+
+test('worker events expose only positive run numbers for failed background workers', () => {
+  const worker = {
+    id: 'worker',
+    role: 'reviewer',
+    mode: 'background',
+    status: 'failed',
+  };
+  expect(
+    parseEvent('subagent', JSON.stringify({ ...worker, retryRun: 2 })),
+  ).toMatchObject({
+    type: 'subagent',
+    subagent: { retryRun: 2 },
+  });
+  for (const fields of [
+    { retryRun: 0 },
+    { retryRun: -1 },
+    { retryRun: 1.5 },
+    { retryRun: '2' },
+    { retryRun: 2, status: 'aborted' },
+    { retryRun: 2, mode: 'foreground' },
+  ]) {
+    expect(asSubagent({ ...worker, ...fields })?.retryRun).toBeUndefined();
+  }
+});

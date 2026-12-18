@@ -173,6 +173,8 @@ Delegation stays single-hop: child subagents end turns with `report_handoff` (or
 
 In the kthx web console, each subagent streams live status, cost, active tool, and handoff cards in the turn trace, and the **Mission Control** workbench tab displays the subagent tree, start times, initial assignment, transcript inspector, Stop control, and steer/follow-up composer. Filter workers by running status, attention or artifacts. Usage covers all workers in this thread, not the coordinator. Discord and Slack show concise nested status and summary lines per subagent.
 
+After a background worker fails, a thread driver can review its transcript and confirm new retry instructions in **Mission Control**. The retry continues the same conversation and may incur costs or repeat side effects. It does not replay the original prompt automatically. Crew checks the worker, run and current peer permissions before accepting the retry. Stopped workers cannot restart.
+
 ## Wakes
 
 Under `operator`, the agent's `wake` tool continues the thread later in a new turn. A wake fires after 5 to 1,440 minutes. A wake for a pull request fires once the PR is merged or closed, or every GitHub Actions run on its head has finished, or at the deadline. Crew polls GitHub each minute with the App's token and spends no model turn while it waits.

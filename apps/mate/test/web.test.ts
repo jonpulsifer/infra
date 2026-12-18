@@ -2706,8 +2706,10 @@ describe('thread subagent routes and SSE replay', () => {
           stopped.push(id);
           return true;
         },
-        message: async (_row, id, text, steer) => {
+        message: async (_row, id, text, steer, retryRun, retryCreatedAt) => {
           if (id !== subView.id) return false;
+          if (retryRun !== undefined)
+            return retryRun === 1 && retryCreatedAt === subView.createdAt;
           messaged.push({ id, text, steer });
           return true;
         },
@@ -2778,6 +2780,30 @@ describe('thread subagent routes and SSE replay', () => {
       { id: '1-alpha', text: 'check tests too', steer: true },
     ]);
 
+    for (const [body, status] of [
+      [{ text: 'Review', retryRun: 1 }, 400],
+      [{ text: 'Review', retryCreatedAt: subView.createdAt, retryRun: 1 }, 202],
+      [{ text: 'Review', retryCreatedAt: subView.createdAt, retryRun: 2 }, 409],
+      [{ text: 'Review', retryCreatedAt: subView.createdAt, retryRun: 0 }, 400],
+      [
+        {
+          text: 'Review',
+          retryCreatedAt: subView.createdAt,
+          retryRun: 1,
+          steer: true,
+        },
+        400,
+      ],
+    ] as const) {
+      expect(
+        (
+          await r.call(
+            `/api/threads/${thread.id}/subagents/${subView.id}/message`,
+            { method: 'POST', body },
+          )
+        ).status,
+      ).toBe(status);
+    }
     const stopRes = await r.call(
       `/api/threads/${thread.id}/subagents/${subView.id}/stop`,
       { method: 'POST' },

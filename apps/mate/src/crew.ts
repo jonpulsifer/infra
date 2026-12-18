@@ -1071,8 +1071,15 @@ export class Crew {
           transcript: (row, subagentId) =>
             brain.subagentTranscript(row, subagentId),
           stop: (row, subagentId) => brain.stopSubagent(row, subagentId),
-          message: (row, subagentId, text, steer) =>
-            brain.messageSubagent(row, subagentId, text, steer),
+          message: (row, subagentId, text, steer, retryRun, retryCreatedAt) =>
+            brain.messageSubagent(
+              row,
+              subagentId,
+              text,
+              steer,
+              retryRun,
+              retryCreatedAt,
+            ),
         },
         snapshots: {
           list: (key) => snapshots.listForThread(key),

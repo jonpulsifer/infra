@@ -545,7 +545,10 @@ export const api = {
   messageSubagent: (
     thread: string,
     subagentId: string,
-    body: { text: string; steer?: boolean },
+    body: { text: string } & (
+      | { steer?: boolean; retryRun?: never; retryCreatedAt?: never }
+      | { retryRun: number; retryCreatedAt?: string; steer?: never }
+    ),
   ) =>
     call<{ sent: boolean }>(
       `/api/mate/threads/${encodeURIComponent(thread)}/subagents/${encodeURIComponent(subagentId)}/message`,
