@@ -645,6 +645,24 @@ export class PostgresThreadStore implements ThreadStore {
     private readonly clock: Clock = systemClock,
   ) {}
 
+  async latestWebChatStatus(person: string) {
+    const [row] = await this.sql`
+      SELECT COALESCE(chat_at, created_at) AS activity, state, turns, archived
+      FROM mate_threads
+      WHERE person = ${person} AND surface = 'web' AND automation_id IS NULL
+      ORDER BY COALESCE(chat_at, created_at) DESC, created_at DESC, key DESC
+      LIMIT 1
+    `;
+    return row
+      ? {
+          at: new Date(int(row.activity, 'chat_at')).toISOString(),
+          state: row.state,
+          turns: row.turns,
+          archived: row.archived,
+        }
+      : null;
+  }
+
   async get(key: string): Promise<ThreadRow | undefined> {
     const [row]: Row[] = await this
       .sql`SELECT * FROM mate_threads WHERE key = ${key}`;

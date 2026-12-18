@@ -502,6 +502,9 @@ export class Crew {
     ].filter((name) => availableWebModels.includes(name));
     syncVoiceModel();
     settings.onChange(syncVoiceModel);
+    const threadStore = db.sql
+      ? new PostgresThreadStore(db.sql)
+      : new MemoryThreadStore();
     let turnsReady = false;
     const settingsReady = db.ready.then(async () => {
       const load = () =>
@@ -525,12 +528,27 @@ export class Crew {
       }
       if (loaded.agentRoster) {
         for (const person of this.edges.channels.web?.people.list() ?? []) {
-          if (agents.profiles.get(person.profile)?.mode !== 'interactive') {
+          const profile = agents.profiles.get(person.profile);
+          if (profile?.mode === 'interactive') continue;
+          const reason = profile
+            ? 'non-interactive'
+            : loaded.agentRoster.retired.includes(person.profile)
+              ? 'retired'
+              : 'missing';
+          const latest =
+            threadStore instanceof PostgresThreadStore
+              ? threadStore
+                  .latestWebChatStatus(person.id)
+                  .catch(() => 'lookup failed' as const)
+              : Promise.resolve(null);
+          void latest.then((lastChat) =>
             log.warn('person names an unavailable chat agent', {
               person: person.id,
               profile: person.profile,
-            });
-          }
+              reason,
+              lastChat,
+            }),
+          );
         }
       }
       return loaded;
@@ -543,9 +561,6 @@ export class Crew {
     const kthxSites = config.kthxSites
       ? createHttpKthxSitesClient(config.kthxSites)
       : null;
-    const threadStore = db.sql
-      ? new PostgresThreadStore(db.sql)
-      : new MemoryThreadStore();
     const snapshots: SnapshotStore = db.sql
       ? new PostgresSnapshotStore(db.sql)
       : new MemorySnapshotStore();
