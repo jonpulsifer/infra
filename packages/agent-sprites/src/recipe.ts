@@ -38,7 +38,9 @@ export type SpriteRecipe = {
   readonly color: (typeof colors)[number];
   readonly seed: number;
 };
-export type AgentSprite = SpriteRecipe | 'inky';
+export const inkys = ['inky', 'aurora', 'abyss', 'captain'] as const;
+export type Inky = (typeof inkys)[number];
+export type AgentSprite = SpriteRecipe | Inky;
 const classes = {
   Cleaner: {
     body: 'Human',

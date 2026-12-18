@@ -4,6 +4,7 @@ import {
   bodies,
   colors,
   defaultSprite,
+  inkys,
   roles,
 } from '@repo/agent-sprites/recipe';
 import { z } from 'zod';
@@ -112,7 +113,7 @@ export const AgentDefinitionSchema = z.strictObject({
       color: z.enum(colors),
       seed: z.uint32(),
     })
-    .or(z.literal('inky'))
+    .or(z.enum(inkys))
     .optional(),
   displayName: z.string().trim().min(1).max(60).nullable().optional(),
   defaultModel: z.string().min(1).max(200).nullable().optional(),
