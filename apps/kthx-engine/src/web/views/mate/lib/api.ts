@@ -1,7 +1,7 @@
 import { command } from '../../../client.ts';
 import { consolePath } from '../../../impersonation.ts';
 import type { AnalyticsReport } from './analytics.ts';
-import { asMessage } from './events.ts';
+import { asMessage, asSubagent } from './events.ts';
 import type {
   AdminOverview,
   AgentCatalogue,
@@ -524,16 +524,41 @@ export const api = {
       )
     ).artifacts ?? [],
 
-  subagents: async (thread: string): Promise<SubagentSummary[]> =>
-    (
-      await call<{ subagents?: SubagentSummary[] }>(
-        `/api/mate/threads/${encodeURIComponent(thread)}/subagents`,
-      )
-    ).subagents ?? [],
+  subagents: async (thread: string): Promise<SubagentSummary[]> => {
+    const { subagents } = await call<{ subagents?: unknown[] }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/subagents`,
+    );
+    return (subagents ?? [])
+      .map(asSubagent)
+      .filter((worker) => worker !== null);
+  },
 
-  subagentDetail: (thread: string, subagentId: string) =>
-    call<SubagentDetail>(
+  subagentDetail: async (
+    thread: string,
+    subagentId: string,
+  ): Promise<SubagentDetail> => {
+    const detail = await call<SubagentDetail>(
       `/api/mate/threads/${encodeURIComponent(thread)}/subagents/${encodeURIComponent(subagentId)}`,
+    );
+    const subagent = asSubagent(detail.subagent);
+    if (!subagent || subagent.id !== subagentId)
+      throw new Error('Invalid worker detail.');
+    return { ...detail, subagent };
+  },
+
+  setSubagentToolGate: (
+    thread: string,
+    subagentId: string,
+    {
+      createdAt,
+      run,
+      revision,
+      held,
+    }: { createdAt: string; run: number; revision: number; held: boolean },
+  ) =>
+    call<{ updated: true }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/subagents/${encodeURIComponent(subagentId)}/tool-gate`,
+      { method: 'POST', body: { createdAt, run, revision, held } },
     ),
 
   stopSubagent: (thread: string, subagentId: string) =>

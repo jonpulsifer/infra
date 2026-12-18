@@ -151,6 +151,11 @@ export interface ThreadSnapshotService {
 }
 
 export interface ThreadSubagentService {
+  setGate(
+    row: ThreadRow,
+    id: string,
+    target: z.infer<typeof WorkerGateBody>,
+  ): Promise<boolean>;
   list(row: ThreadRow): Promise<SubagentStreamView[]>;
   transcript(
     row: ThreadRow,
@@ -518,7 +523,13 @@ const THREAD_SANDBOX_SUSPEND_PATH =
 const THREAD_SUBAGENTS_PATH = /^\/api\/threads\/([^/]+)\/subagents$/;
 const THREAD_SUBAGENT_PATH = /^\/api\/threads\/([^/]+)\/subagents\/([^/]+)$/;
 const THREAD_SUBAGENT_ACTION_PATH =
-  /^\/api\/threads\/([^/]+)\/subagents\/([^/]+)\/(stop|message)$/;
+  /^\/api\/threads\/([^/]+)\/subagents\/([^/]+)\/(stop|message|tool-gate)$/;
+const WorkerGateBody = z.strictObject({
+  createdAt: z.string().datetime(),
+  run: z.number().int().positive(),
+  revision: z.number().int().nonnegative(),
+  held: z.boolean(),
+});
 const SubagentMessageBody = z.strictObject({
   text: z.string().trim().min(1).max(TEXT_MAX),
   steer: z.boolean().optional(),
@@ -782,6 +793,18 @@ export class WebApi {
         const access = await this.resolveAccess(who, id);
         if (access.isCall) return failed(404, 'no such subagent');
         const service = this.deps.subagents;
+        if (action === 'tool-gate') {
+          if (!access.canDrive || access.row.archived)
+            return failed(403, 'worker control unavailable');
+          if (!service) return failed(503, 'subagents are unavailable');
+          const target = await this.body(request, WorkerGateBody);
+          return (await service.setGate(access.row, subagentId, target))
+            ? json({ updated: true })
+            : failed(
+                409,
+                'Worker changed or unavailable. Refresh and try again.',
+              );
+        }
         if (action === 'stop') {
           if (!access.canDrive) {
             return failed(403, 'viewer access cannot stop subagents');
