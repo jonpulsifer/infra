@@ -627,14 +627,12 @@ export class TurnTranslator {
     this.tokens.cacheRead += cacheRead;
     this.tokens.cacheWrite += cacheWrite;
     this.tokens.output += output;
-    const total = cost?.total;
+    const subscription = message.provider === CHATGPT_PROVIDER;
+    const total = subscription ? 0 : cost?.total;
     this.activity.message(
       model,
       tokens,
-      knownCost(total) &&
-        (total > 0 ||
-          cost.totalFromProvider ||
-          message.provider === CHATGPT_PROVIDER)
+      knownCost(total) && (total > 0 || cost?.totalFromProvider || subscription)
         ? total
         : null,
     );

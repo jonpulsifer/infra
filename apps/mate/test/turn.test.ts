@@ -299,7 +299,7 @@ describe('the translator', () => {
         cacheRead: 2,
         cacheWrite: 3,
         output: 5,
-        cost: { total: 0 },
+        cost: { total: 0.25 },
       },
     });
     translator.event(event({ type: 'message_start', message }));
@@ -309,6 +309,7 @@ describe('the translator', () => {
         ...message,
         provider: 'opencode-go',
         model: 'deepseek-v4.1-flash',
+        usage: { ...message.usage, cost: { ...message.usage.cost, total: 0 } },
       }),
     );
     expect(shown).toEqual([
@@ -325,6 +326,7 @@ describe('the translator', () => {
         costUsd: index === 0 ? 0 : null,
       })),
     );
+    expect(translator.costUsd).toBe(0);
     expect(translator.tokens).toEqual({
       input: 20,
       cacheRead: 4,
