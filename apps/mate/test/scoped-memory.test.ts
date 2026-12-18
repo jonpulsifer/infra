@@ -229,6 +229,7 @@ test('WebApi binds private memory to the authenticated user and requires same-or
 });
 
 const emptySnapshot = {
+  maxLength: SCOPED_MEMORY_MAX,
   text: '',
   revision: null,
   updatedAt: null,
@@ -261,7 +262,10 @@ test('inspector serializes concurrent creates, attributes legacy writes, and rej
         stopped: false,
       },
     );
-  expect(await (await call()).json()).toEqual(emptySnapshot);
+  expect(await (await call()).json()).toEqual({
+    ...emptySnapshot,
+    contextLimit: 4000,
+  });
   const responses = await Promise.all([
     call(inspectorWrite('first', null), 'alice'),
     call(inspectorWrite('second', null), 'bob', true, stores[1]),
@@ -285,7 +289,7 @@ test('inspector serializes concurrent creates, attributes legacy writes, and rej
   expect((await call(inspectorWrite('', winner.revision))).status).toBe(409);
   expect(
     await (await call(inspectorWrite(' ', legacy.revision))).json(),
-  ).toEqual(emptySnapshot);
+  ).toEqual({ ...emptySnapshot, contextLimit: 4000 });
   expect(
     await sql`SELECT text FROM mate_scoped_memory WHERE scope = 'workflow' AND subject = 'inspector'`,
   ).toEqual([]);

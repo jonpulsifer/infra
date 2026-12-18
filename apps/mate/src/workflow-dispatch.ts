@@ -1,7 +1,10 @@
 import type { Api, Model, Models, Usage } from '@earendil-works/pi-ai';
 import { z } from 'zod';
 import { compilePrompt, renderPrompt } from './prompt-compiler.ts';
-import type { ScopedMemoryReader } from './scoped-memory.ts';
+import {
+  type ScopedMemoryReader,
+  WORKFLOW_MEMORY_LIMIT,
+} from './scoped-memory.ts';
 import type {
   WorkflowAdapter,
   WorkflowAdapters,
@@ -17,7 +20,6 @@ const COPY = 'copy-handoff@1';
 const TEXT = 'workflow-text@1';
 const ITEMS = 'workflow-items@1';
 const COUNTS = 'workflow-text-counts@1';
-const MEMORY_LIMIT = 4_000;
 const text = z.strictObject({ text: z.string().min(1).max(8_000) });
 const items = z.strictObject({
   items: z.array(z.string().min(1).max(240)).max(20),
@@ -175,7 +177,7 @@ export function scopedWorkflowAgent(
         workflowName && memory
           ? (await memory.read({ scope: 'workflow', id: workflowName })).slice(
               0,
-              MEMORY_LIMIT,
+              WORKFLOW_MEMORY_LIMIT,
             )
           : '';
       signal.throwIfAborted();

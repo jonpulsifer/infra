@@ -1,6 +1,7 @@
 import type { SQL } from 'bun';
 
 export const SCOPED_MEMORY_MAX = 16_000;
+export const WORKFLOW_MEMORY_LIMIT = 4_000;
 export type ScopedMemoryKey = Readonly<{
   scope: 'user' | 'agent' | 'workflow';
   id: string;

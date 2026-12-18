@@ -4,6 +4,7 @@ import {
   type ScopedMemoryKey,
   type ScopedMemorySnapshot,
   type ScopedMemoryStore,
+  WORKFLOW_MEMORY_LIMIT,
 } from './scoped-memory.ts';
 
 export const SCOPED_MEMORY_PATH = '/api/memory';
@@ -74,6 +75,11 @@ export async function scopedMemoryRoute(
     key = { scope, id };
   } else return reply({ error: 'Invalid memory scope.' }, 400);
 
+  const inspected = (note: ScopedMemorySnapshot) => ({
+    ...note,
+    maxLength: SCOPED_MEMORY_MAX,
+    ...(scope === 'workflow' ? { contextLimit: WORKFLOW_MEMORY_LIMIT } : {}),
+  });
   const { method } = request;
   if (method !== 'GET' && method !== 'PUT')
     return reply({ error: 'Unsupported method.' }, 405);
@@ -83,7 +89,9 @@ export async function scopedMemoryRoute(
   try {
     if (method === 'GET')
       return reply(
-        inspect ? await store.inspect(key) : { text: await store.read(key) },
+        inspect
+          ? inspected(await store.inspect(key))
+          : { text: await store.read(key) },
       );
     const input: unknown = await request.json().catch(() => null);
     if (inspect) {
@@ -97,7 +105,7 @@ export async function scopedMemoryRoute(
         options.personId,
       );
       return result
-        ? reply(result)
+        ? reply(inspected(result))
         : reply({ error: 'Memory revision is stale.' }, 409);
     }
     const parsed = body.safeParse(input);
