@@ -362,6 +362,7 @@ const SESSION_FILTERS = [
       { key: 'active', label: 'Unarchived' },
       { key: 'archived', label: 'Archived' },
       { key: 'conversation', label: 'Conversations' },
+      { key: 'external', label: 'Slack and Discord' },
       { key: 'automation', label: 'Automations' },
     ],
   },
@@ -370,6 +371,7 @@ const DEFAULT_FILTERS = {
   active: true,
   archived: false,
   conversation: true,
+  external: false,
   automation: false,
   favourite: false,
   live: false,
@@ -403,6 +405,7 @@ function filterSessions(
     groups.set(name, []);
   const matches: Thread[] = [];
   for (const thread of threads) {
+    if (thread.source && !filters.external) continue;
     const name = sessionSpace(thread);
     if (!groups.has(name)) groups.set(name, []);
     if (
@@ -928,7 +931,7 @@ function AppSidebarContents({
               aria-current={winner === 'mate:sessions' ? 'page' : undefined}
               className="hover:underline aria-[current=page]:text-foreground"
             >
-              Sessions
+              All sessions
             </a>
           </SidebarGroupLabel>
           <SidebarGroupContent
