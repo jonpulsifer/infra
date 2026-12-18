@@ -125,6 +125,12 @@ In the agent editor, **Delete agent** checks every kthx quick site, including pr
 
 Both clusters' Alertmanagers post directly to Slack `#alerts` through `clusters/base/monitoring/alertmanager-slack.yaml`. Mention the bot in a reply to an alert and include your request: the mention opens an `operator` turn in that alert's thread, with the access to investigate and make a fix through GitOps. A reply without a mention does not open a turn until Crew owns the thread. [Alerting](../platform/observability/alerting.md) describes the route.
 
+## Context Inspector
+
+Open **Context** in the web workbench for the latest turn or open an individual turn’s context details. The inspector shows which prompt tiers, agent and shared memory indicators, and tool categories the coordinator has on its last model call. Skill counts describe the index, not skill loads. Tool availability does not grant credentials or prove a tool ran.
+
+The inspector stores counts and flags, not instruction text, private memory or requester preferences. It requires a matching prompt and model usage data. Older turns without a snapshot do not use current settings as a substitute.
+
 ## Scoped memory
 
 Open **Settings → Memory** to inspect your private note. Crew uses it for interactive turns when it identifies you as the speaker. Other people cannot open your note, but an answer in a shared thread can reflect it. Superadmins can also open a note by agent ID or workflow definition name. Agent memory can inform answers to anyone who uses that agent. An authorized workflow model step receives only the start of the workflow note, up to the limit the editor shows.

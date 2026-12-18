@@ -47,8 +47,10 @@ import { KTHX_SITE_GUIDANCE, SITE_TOOL_SET } from './site-tools.ts';
 import {
   formatSkillsForSystemPrompt,
   loadSkills,
+  SKILL_INDEX_LIMIT,
   type Skill,
   selectSkillsForProfile,
+  visibleSkills,
 } from './skills.ts';
 
 export const SKILL_DIRS = [
@@ -180,9 +182,10 @@ export async function loadPromptSource(options: ProfileOptions) {
         available.has('site_create') || available.has('site_write_files');
       const delegation = names.some((name) => SUBAGENT_TOOLS.includes(name));
       const repositories = custom?.repositories ?? [];
-      const index = available.has('skill_load')
-        ? formatSkillsForSystemPrompt(eligible(profile, names))
-        : '';
+      const indexedSkills = available.has('skill_load')
+        ? eligible(profile, names)
+        : [];
+      const index = formatSkillsForSystemPrompt(indexedSkills);
       const savedPersona = profile.persona?.trim();
       const identity =
         savedPersona || defaultPersonas[custom ? 'repositories' : 'deployment'];
@@ -215,7 +218,7 @@ export async function loadPromptSource(options: ProfileOptions) {
               ),
           })
         : `Repository workspace: ${workspace}. Local changes are temporary.`;
-      return compilePrompt({
+      const sections = compilePrompt({
         '1. Guardrails': [
           PROTECT,
           promptBlock(
@@ -351,6 +354,24 @@ export async function loadPromptSource(options: ProfileOptions) {
             ),
         ],
       });
+      turn?.observeFacts?.({
+        tiers: sections.map((section) => section.tier!),
+        skills: Math.min(
+          SKILL_INDEX_LIMIT,
+          visibleSkills(indexedSkills).length,
+        ),
+        repositoryInstructions:
+          turn.repository?.instructions.filter((block) => block.text.trim())
+            .length ?? 0,
+        repositorySkills:
+          turn.repository?.skills.filter((block) => block.text.trim()).length ??
+          0,
+        agentMemory: Boolean(turn.scopedMemory?.trim()),
+        sharedMemory: Boolean(currentMemory?.trim()),
+        customPersona: Boolean(savedPersona),
+        agentInstructions: Boolean(profile.prompt?.trim()),
+      });
+      return sections;
     };
   const forProfile = (profile: Profile): SystemPrompts => {
     const compile = (

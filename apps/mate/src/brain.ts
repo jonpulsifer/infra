@@ -54,7 +54,7 @@ import {
 } from './brain-port.ts';
 import { type ThreadRef, threadKey } from './channel.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
-import { inputSizes } from './context-size.ts';
+import { inspectInput, type PromptObservation } from './context-size.ts';
 import { type CrewAccess, crewTools } from './crew-mcp.ts';
 import { handoffTool } from './handoff.ts';
 import {
@@ -240,6 +240,7 @@ interface Turn {
   rex?: TurnContext['rex'];
   personalInstructions: string | null;
   privatePrompt?: string | undefined;
+  observation?: PromptObservation | undefined;
   userMemory?: string;
   agentMemory?: string;
   readonly translator: TurnTranslator;
@@ -1585,12 +1586,16 @@ export class PiBrain implements Brain {
               const thread = this.threads.get(row.key);
               const turn =
                 thread?.row.sessionId === row.sessionId ? thread.turn : null;
-              if (turn && row.ref.channel === 'web')
-                turn.translator.sizes = inputSizes(
+              if (turn && row.ref.channel === 'web') {
+                const { sizes, inspector } = inspectInput(
                   input,
                   this.deps.mcp?.status?.() ?? [],
                   null,
+                  turn.observation,
                 );
+                turn.translator.sizes = sizes;
+                turn.translator.inspector = inspector;
+              }
             },
           ),
           registry,
@@ -1953,16 +1958,30 @@ export class PiBrain implements Brain {
               requester: turn?.requester,
               toolNames,
             };
-            if (turn)
+            let observed: PromptObservation['facts'] | undefined;
+            const observeFacts = (value: PromptObservation['facts']) => {
+              observed = value;
+            };
+            const prompt = promptForTurn(profile, ref.channel, {
+              ...facts,
+              observeFacts,
+            });
+            if (turn) {
               turn.privatePrompt =
                 turn.personalInstructions || turn.userMemory
                   ? promptForTurn(profile, ref.channel, {
                       ...facts,
                       personalInstructions: turn.personalInstructions,
                       privateMemory: turn.userMemory,
+                      observeFacts,
                     })
                   : undefined;
-            return promptForTurn(profile, ref.channel, facts);
+              turn.observation =
+                observed && ref.channel === 'web'
+                  ? { prompt: turn.privatePrompt ?? prompt, facts: observed }
+                  : undefined;
+            }
+            return prompt;
           },
           { tag: false },
         ),

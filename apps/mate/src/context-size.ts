@@ -1,10 +1,28 @@
 import type { Context, Tool } from '@earendil-works/pi-ai';
 import type { McpStatus } from './brain-inputs.ts';
+import { SUBAGENT_RUN_TOOL, SUBAGENT_SPAWN_TOOL } from './profiles.ts';
+import type { PromptFacts } from './prompt-compiler.ts';
+
+export type PromptObservation = { prompt: string; facts: PromptFacts };
+export type ContextInspector = PromptFacts & {
+  tools: number;
+  shell: boolean;
+  delegation: boolean;
+};
 
 export function inputSizes(
   context: Context,
   servers: McpStatus[],
   preferences: string | null,
+) {
+  return inspectInput(context, servers, preferences).sizes;
+}
+
+export function inspectInput(
+  context: Context,
+  servers: McpStatus[],
+  preferences: string | null,
+  observation?: PromptObservation,
 ) {
   const owners = new Map(
     servers.flatMap((s) => s.tools.map((name) => [name, s.name] as const)),
@@ -47,7 +65,20 @@ export function inputSizes(
         JSON.stringify({ name, description, parameters }).length,
     );
   }
-  return [...sizes]
-    .sort((a, b) => b[1] - a[1])
-    .map(([label, n]) => ({ label, tokens: Math.ceil(n / 4) }));
+  const inspector: ContextInspector | undefined =
+    observation && sections.get('mate') === observation.prompt
+      ? {
+          ...observation.facts,
+          tools: tools.size,
+          shell: tools.has('bash'),
+          delegation:
+            tools.has(SUBAGENT_RUN_TOOL) || tools.has(SUBAGENT_SPAWN_TOOL),
+        }
+      : undefined;
+  return {
+    inspector,
+    sizes: [...sizes]
+      .sort((a, b) => b[1] - a[1])
+      .map(([label, n]) => ({ label, tokens: Math.ceil(n / 4) })),
+  };
 }

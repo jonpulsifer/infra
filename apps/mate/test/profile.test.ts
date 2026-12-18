@@ -643,3 +643,35 @@ test('preview matches runtime with primary search inserted in the harness; fallb
     renderPrompt(previewSections(source, profile, 'web', turn, setup)),
   ).toBe(promptForTurn(agent, 'web', turn));
 });
+
+test('compiled facts count nonempty blocks and indexed skills without recording requester data', async () => {
+  const { prompts } = await load(profileRoot());
+  const reports: unknown[] = [];
+  for (const privateMemory of ['', 'private detail'])
+    prompts.compile!('web', {
+      privateMemory,
+      personalInstructions: 'private preference',
+      requester: 'private name',
+      scopedMemory: 'shared agent note',
+      toolNames: ['skill_load'],
+      repository: {
+        instructions: [
+          { label: 'private label', text: 'trusted file' },
+          { label: 'empty', text: ' ' },
+        ],
+        skills: [{ label: 'private skill', text: 'trusted skill' }],
+      },
+      observeFacts: (facts) => reports.push(facts),
+    });
+  const expected = {
+    tiers: [1, 2, 3, 4, 5],
+    skills: 2,
+    repositoryInstructions: 1,
+    repositorySkills: 1,
+    agentMemory: true,
+    sharedMemory: true,
+    customPersona: false,
+    agentInstructions: false,
+  };
+  expect(reports).toEqual([expected, expected]);
+});
