@@ -1514,6 +1514,25 @@ describe('web admin API', () => {
     ).toBe(400);
   });
 
+  test('analytics limits links to readable web conversations, even for the owner', async () => {
+    const { call, rows } = await mount({
+      importAgents: true,
+      owner: true,
+      analytics: async (_days, viewer) => {
+        expect(viewer.publications).toBe(true);
+        expect([...viewer.threads]).toEqual([['web:mine', 'mine']]);
+        return { from: 0, to: 1, turns: [], children: [] };
+      },
+    });
+    await rows.create(webRef('mine'), 'operator', 'jo');
+    await rows.create(webRef('hidden'), 'operator', 'alex');
+    await rows.create(
+      { channel: 'discord', thread: 'external', chat: 'channel' },
+      'operator',
+      'jo',
+    );
+    expect((await call('/api/admin/analytics')).status).toBe(200);
+  });
   test('only Crew admins can read a bounded, uncached usage report', async () => {
     const reads: number[] = [];
     const { call } = await mount({

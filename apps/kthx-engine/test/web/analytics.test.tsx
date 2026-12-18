@@ -1,18 +1,28 @@
 import { expect, test } from 'bun:test';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   AnalyticsDashboard,
   AnalyticsScreen,
 } from '../../src/web/views/mate/analytics.tsx';
 import {
+  AgentOperations,
+  ModelOperations,
+  WorkerSpend,
+} from '../../src/web/views/mate/analytics-operations.tsx';
+import {
   analyticsCSV,
   HOUR,
   intervals,
   type MeterTurn,
+  measure,
   provider,
+  publicationSplit,
   resources,
   summary,
 } from '../../src/web/views/mate/lib/analytics.ts';
+import { type FakeNode, installDomShim } from '../harness/dom.ts';
 
 const turn: MeterTurn = {
   hour: HOUR,
@@ -171,4 +181,225 @@ test('the overview shows CPU and memory together and no invented calls on histor
   expect(renderToStaticMarkup(<AnalyticsScreen admin={false} />)).toContain(
     'Crew admin access required',
   );
+});
+
+test('optional telemetry preserves measured zero and explicitly counts partial coverage', () => {
+  const rows = [
+    { ...turn, costUsd: 0, retries: 0 },
+    turn,
+    { ...turn, costUsd: null, retries: 2 },
+  ];
+  expect(measure(rows, (r) => r.costUsd)).toMatchObject({
+    value: 0,
+    total: 3,
+    readings: [{ value: 0 }],
+  });
+  expect(measure(rows, (r) => r.retries).value).toBe(2);
+  expect(measure([turn], (r) => r.retries).value).toBeNull();
+});
+
+test('publication comparison honors exact classifications within the same hour, and hides an out-of-window revision', () => {
+  const before: MeterTurn = {
+    ...turn,
+    publication: { revision: 2, hour: HOUR, side: 'before' },
+  };
+  const after: MeterTurn = {
+    ...turn,
+    publication: { revision: 2, hour: HOUR, side: 'after' },
+  };
+  const rows = [before, after, turn];
+  expect(publicationSplit(rows, rows, { from: HOUR, to: 2 * HOUR })).toEqual({
+    revision: 2,
+    hour: HOUR,
+    before: [before],
+    after: [after],
+  });
+  expect(
+    publicationSplit(rows, [after], { from: 2 * HOUR, to: 3 * HOUR }),
+  ).toBeNull();
+  expect(
+    publicationSplit([turn], [turn], { from: HOUR, to: 2 * HOUR }),
+  ).toBeNull();
+});
+
+test('CSV never includes thread identifiers or publication metadata', () => {
+  const csv = analyticsCSV(
+    [
+      {
+        ...turn,
+        threadId: 'thread-secret',
+        publication: { revision: 31, hour: HOUR, side: 'after' },
+      },
+    ],
+    [],
+  );
+  for (const value of ['threadId', 'thread-secret', 'publication', 'revision'])
+    expect(csv).not.toContain(value);
+});
+
+test('agent breakdown handles legacy and inactive windows', () => {
+  const range = { from: HOUR, to: 2 * HOUR };
+  const legacy = renderToStaticMarkup(
+    <AgentOperations
+      turns={[{ ...turn, tools: null }]}
+      reportTurns={[turn]}
+      childRecords={[]}
+      range={range}
+    />,
+  );
+  expect(legacy).toContain('0 of 1 turns measured');
+  expect(legacy).toContain('No latest publication marked');
+  expect(legacy).not.toContain('href="/mate/');
+  expect(
+    renderToStaticMarkup(
+      <AgentOperations
+        turns={[]}
+        reportTurns={[turn]}
+        childRecords={[]}
+        range={range}
+      />,
+    ),
+  ).toContain('No agent activity');
+});
+
+test('model breakdown filters model rows and never assigns turn cost or latency to a model', () => {
+  const html = renderToStaticMarkup(
+    <ModelOperations
+      turns={[
+        {
+          ...turn,
+          costUsd: 80,
+          models: [
+            { ...turn.models[0]!, costUsd: 0 },
+            { ...turn.models[0]!, model: 'two/model', costUsd: 50 },
+          ],
+        },
+      ]}
+      include={(model) => model.model === 'one/model'}
+    />,
+  );
+  expect(html).toContain('$0.00');
+  expect(html).not.toContain('two/model');
+  expect(html).not.toContain('$80.00');
+  expect(html).not.toContain('Turn duration p90');
+});
+
+test('worker spend separates named peers and roles, preserving zero and flagging estimates and missing costs', () => {
+  const child = {
+    hour: HOUR,
+    profile: 'operator',
+    model: 'child/a',
+    mode: 'background',
+    role: 'reviewer',
+    turns: 1,
+    totalTokens: null,
+    toolCount: 0,
+    status: 'idle',
+    isolation: 'shared',
+  };
+  const children = [
+    { ...child, agent: 'named-peer', costUsd: 0 },
+    { ...child, role: 'implementer', costUsd: 0.12, costEstimated: true },
+    child,
+    { ...child, costUsd: null, costEstimated: true },
+  ];
+  const html = renderToStaticMarkup(<WorkerSpend records={children} />);
+  for (const label of [
+    '$0.12 (partial, includes estimates)',
+    '2 of 4 children priced · 1 estimated',
+    'named-peer',
+    'No named peer',
+    '$0.00',
+    'reviewer',
+    'implementer',
+  ])
+    expect(html).toContain(label);
+  expect(renderToStaticMarkup(<WorkerSpend records={[child]} />)).toContain(
+    'Unavailable',
+  );
+  expect(renderToStaticMarkup(<WorkerSpend records={[]} />)).toContain(
+    'No matching children',
+  );
+  expect(analyticsCSV([], children)).not.toContain('named-peer');
+});
+
+test('model latency counts only complete single-model attribution; overview and export keep costs separate', () => {
+  const rows = [
+    { ...turn, costUsd: 0.1234, retries: 1, firstTokenMs: 700 },
+    {
+      ...turn,
+      durationMs: 88000,
+      models: [{ ...turn.models[0]!, messages: null }],
+    },
+    {
+      ...turn,
+      durationMs: 99000,
+      models: [...turn.models, { ...turn.models[0]!, model: 'two/model' }],
+    },
+  ];
+  const html = renderToStaticMarkup(
+    <ModelOperations turns={rows} include={(m) => m.model === 'one/model'} />,
+  );
+  expect(html).toContain('2.05 s');
+  expect(html).toContain('0.7 s');
+  expect(html).not.toContain('99 s');
+  expect(html).not.toContain('88 s');
+  const overview = renderToStaticMarkup(
+    <AnalyticsDashboard
+      report={{ turns: rows, from: HOUR, to: 2 * HOUR, children: [] }}
+    />,
+  );
+  for (const value of [
+    'Coordinator cost',
+    '$0.1234',
+    '1 of 3 turns priced',
+    'Model retries',
+  ])
+    expect(overview).toContain(value);
+  const csv = analyticsCSV(rows, []);
+  for (const field of ['coordinatorCostUsd', 'modelRetries', 'modelCostUsd'])
+    expect(csv).toContain(field);
+});
+
+test('drilling into tool errors links only readable chats and drops links when the report changes', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  function nodes(n: FakeNode): FakeNode[] {
+    return [n, ...n.childNodes.flatMap(nodes)];
+  }
+  const draw = (rows: MeterTurn[]) =>
+    act(async () => {
+      root.render(
+        <AgentOperations
+          turns={rows}
+          reportTurns={rows}
+          range={{ from: HOUR, to: 2 * HOUR }}
+          childRecords={[]}
+        />,
+      );
+    });
+  try {
+    await draw([{ ...turn, threadId: 'allowed' }, turn]);
+    const button = nodes(host).find(
+      (n) => n.getAttribute?.('aria-label') === 'Inspect turns: Tool errors',
+    )!;
+    const key = Object.keys(button).find((name) =>
+      name.startsWith('__reactProps$'),
+    )!;
+    await act(async () => {
+      Reflect.get(button, key).onClick();
+    });
+    expect(
+      nodes(host)
+        .filter((n) => n.tagName === 'A')
+        .map((n) => n.getAttribute('href')),
+    ).toEqual(['/mate/allowed']);
+    expect(host.textContent).toContain('Tool errors: read');
+    await draw([turn]);
+    expect(nodes(host).some((n) => n.tagName === 'A')).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    dom.restore();
+  }
 });

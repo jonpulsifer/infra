@@ -1045,8 +1045,13 @@ export class Crew {
         ...(workflowConsole ? { workflowConsole } : {}),
         sandboxInventory: () => executor.inventory(),
         analytics: analytics
-          ? (days) =>
-              analytics.report(days, clock.now(), settings.get().sandboxShape)
+          ? (days, viewer) =>
+              analytics.report(
+                days,
+                clock.now(),
+                settings.get().sandboxShape,
+                viewer,
+              )
           : undefined,
         messages: webMessages,
         discordCalls,

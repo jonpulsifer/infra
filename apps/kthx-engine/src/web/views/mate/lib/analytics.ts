@@ -5,6 +5,7 @@ export interface ModelUsage {
   cacheRead: number;
   cacheWrite: number;
   messages: number | null;
+  costUsd?: number | null;
 }
 export interface ToolUsage {
   name: string;
@@ -25,7 +26,12 @@ interface Resources {
   netRxBytes: number | null;
   netTxBytes: number | null;
 }
+type Publication = { revision: number; hour: number; side: 'before' | 'after' };
 export interface MeterTurn {
+  costUsd?: number | null;
+  retries?: number | null;
+  threadId?: string;
+  publication?: Publication;
   profile: string;
   hour: number;
   reason: string;
@@ -37,6 +43,9 @@ export interface MeterTurn {
   usage: Resources | null;
 }
 export interface ChildUsage {
+  agent?: string;
+  costUsd?: number | null;
+  costEstimated?: boolean;
   profile: string;
   hour: number;
   role: string;
@@ -90,6 +99,52 @@ function distribution(values: (number | null | undefined)[]) {
     p50: a[Math.ceil(a.length * 0.5) - 1] ?? null,
     p90: a[Math.ceil(a.length * 0.9) - 1] ?? null,
     max: a.at(-1) ?? null,
+  };
+}
+export function measure<T>(
+  rows: T[],
+  read: (row: T) => number | null | undefined,
+  aggregate: 'sum' | 'p90' = 'sum',
+) {
+  const readings = rows.flatMap((row) => {
+    const value = read(row);
+    return typeof value === 'number' && Number.isFinite(value)
+      ? [{ row, value }]
+      : [];
+  });
+  const values = readings.map((r) => r.value);
+  return {
+    readings,
+    total: rows.length,
+    value: aggregate === 'p90' ? distribution(values).p90 : measuredSum(values),
+  };
+}
+export function publicationSplit(
+  reportTurns: MeterTurn[],
+  turns: MeterTurn[],
+  window: WindowHours,
+) {
+  let latest: Publication | undefined;
+  for (const { publication } of reportTurns) {
+    if (
+      publication &&
+      (!latest ||
+        publication.hour > latest.hour ||
+        (publication.hour === latest.hour &&
+          publication.revision > latest.revision))
+    )
+      latest = publication;
+  }
+  if (!latest || latest.hour < window.from || latest.hour >= window.to)
+    return null;
+  const { revision, hour } = latest;
+  const matches = (t: MeterTurn) =>
+    t.publication?.revision === revision && t.publication.hour === hour;
+  return {
+    revision,
+    hour,
+    before: turns.filter((t) => matches(t) && t.publication?.side === 'before'),
+    after: turns.filter((t) => matches(t) && t.publication?.side === 'after'),
   };
 }
 export function resources(turns: MeterTurn[]) {
@@ -204,6 +259,8 @@ export function analyticsCSV(turns: MeterTurn[], children: ChildUsage[]) {
       source,
       durationMs,
       firstTokenMs,
+      coordinatorCostUsd: turn.costUsd,
+      modelRetries: turn.retries,
       toolCoverage: turn.tools !== null,
       ...usage,
     });
@@ -212,18 +269,32 @@ export function analyticsCSV(turns: MeterTurn[], children: ChildUsage[]) {
         ...common(turn),
         kind: 'model',
         provider: provider(m.model),
-        ...m,
+        model: m.model,
+        input: m.input,
+        output: m.output,
+        cacheRead: m.cacheRead,
+        cacheWrite: m.cacheWrite,
+        messages: m.messages,
+        modelCostUsd: m.costUsd,
       });
     for (const tool of turn.tools ?? [])
       rows.push({ ...common(turn), kind: 'tool', ...tool });
   }
   for (const child of children) {
-    const { hour: _hour, profile: _profile, ...data } = child;
     rows.push({
       ...common(child),
       kind: 'subagent',
-      provider: provider(data.model),
-      ...data,
+      provider: provider(child.model),
+      role: child.role,
+      model: child.model,
+      mode: child.mode,
+      isolation: child.isolation,
+      status: child.status,
+      turns: child.turns,
+      totalTokens: child.totalTokens,
+      toolCount: child.toolCount,
+      workerCostUsd: child.costUsd,
+      workerCostEstimated: child.costEstimated,
     });
   }
   const fields = [...new Set(rows.flatMap((r) => Object.keys(r)))];

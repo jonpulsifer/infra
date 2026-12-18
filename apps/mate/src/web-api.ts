@@ -3,7 +3,7 @@ import type { RealtimeModel } from '@repo/mate-voice-speech';
 import { connectRex, REX_PROTOCOL } from '@repo/rex-client';
 import { z } from 'zod';
 import { AgentDefinitionSchema } from './agents.ts';
-import type { AnalyticsReport } from './analytics.ts';
+import type { AnalyticsReport, AnalyticsViewer } from './analytics.ts';
 import {
   type AutomationConsole,
   isWorkflowConsolePath,
@@ -174,7 +174,10 @@ export interface WebThreads {
 
 export interface WebCore {
   readonly repoSources?: RepoSources;
-  readonly analytics?: (days: number) => Promise<AnalyticsReport>;
+  readonly analytics?: (
+    days: number,
+    viewer: AnalyticsViewer,
+  ) => Promise<AnalyticsReport>;
   readonly profiles?: ReadonlyMap<string, Profile>;
   readonly operatorAgent?: () => string;
   readonly threads: WebThreads;
@@ -1278,7 +1281,27 @@ export class WebApi {
       if (![1, 3, 7, 30].includes(days))
         return failed(400, 'Choose 1, 3, 7 or 30 days');
       if (!this.deps.analytics) return failed(503, STORE_DOWN);
-      return Response.json(await this.deps.analytics(days), {
+      const memberView = request.headers.has('x-mate-member-view');
+      const publications =
+        !memberView && admin.canManageAgents?.(person) === true;
+      const threads = new Map<string, string>();
+      if (!memberView) {
+        for (const { row } of await this.accessibleWeb(person)) {
+          if (
+            row.ref.channel === 'web' &&
+            row.key === threadKey(row.ref) &&
+            /^[a-zA-Z0-9_-]+$/.test(row.ref.thread)
+          )
+            threads.set(row.key, row.ref.thread);
+        }
+      }
+      const report = await this.deps.analytics(days, { threads, publications });
+      if (
+        !admin.isAdmin(person) ||
+        (publications && !admin.canManageAgents?.(person))
+      )
+        return failed(403, 'Access changed.');
+      return Response.json(report, {
         headers: { 'Cache-Control': 'no-store' },
       });
     }

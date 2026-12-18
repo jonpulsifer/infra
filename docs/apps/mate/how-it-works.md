@@ -213,7 +213,7 @@ At the end of each turn `apps/mate/src/turn-meter.ts` records a row in `mate_tur
 
 **Crew → Analytics** groups turns by start hour in UTC. CPU is the difference between samples. Memory utilization divides each turn-end reading by its cgroup limit before ranking. For older workers without a limit field, Crew uses the current limit only if the shape matches. A missing reading is not zero.
 
-`apps/mate/src/analytics.ts` counts tokens per model message and calls per tool execution. Older turns attribute tokens to the last model and lack call detail. A child registry update replaces one summary in `mate_child_meters`. The admin report shows child totals by creation hour, separate from parent usage. It omits thread identifiers, messages, arguments and tool output.
+`apps/mate/src/analytics.ts` counts tokens and cost per model message, automatic model retry starts and calls per tool execution. Older turns attribute tokens to the last model and lack call detail. A child registry update replaces one summary in `mate_child_meters`. The admin report shows child totals by creation hour, separate from parent usage. It includes a web thread identifier only when the viewer has access to the chat outside member view. Messages, arguments and tool output stay out of the report.
 
 The same record feeds `mate_turn_duration_milliseconds`, `mate_mint_step_milliseconds`, `mate_turn_sandbox_cpu_seconds`, `mate_turn_sandbox_memory_peak_bytes`, `mate_turn_sandbox_io_bytes` and `mate_turn_sandbox_network_bytes`. **Settings → Worker config** shows the last seven days. `bun run bench` in `apps/mate` prints percentiles by shape, profile or source from mate-db, read-only, with `MATE_BENCH_DATABASE_URL`.
 

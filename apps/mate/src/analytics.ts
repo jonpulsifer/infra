@@ -1,24 +1,48 @@
 import type { SQL } from 'bun';
 import { bytesOf, type SandboxShape, shapeKey } from './sandbox-shape.ts';
+import { publicationMarkers } from './settings.ts';
 import type { SubagentRecord } from './subagents.ts';
 import type { ToolSample } from './tool-usage.ts';
 import type { TurnMeterStore, TurnRecord, TurnTokens } from './turn-meter.ts';
 
-type ModelUsage = TurnTokens & { model: string; messages: number | null };
+type ModelUsage = TurnTokens & {
+  model: string;
+  messages: number | null;
+  costUsd?: number | null;
+};
 type ToolUsage = ToolSample & { name: string; calls: number; errors: number };
 export interface TurnActivity {
   models: ModelUsage[];
   tools: ToolUsage[];
+  retries?: number;
+}
+
+export function knownCost(cost: unknown): cost is number {
+  return typeof cost === 'number' && Number.isFinite(cost) && cost >= 0;
 }
 
 export class ActivityCounter {
-  private readonly models = new Map<string, ModelUsage>();
+  private readonly models = new Map<
+    string,
+    ModelUsage & { costUsd: number | null }
+  >();
   private readonly tools = new Map<string, ToolUsage>();
 
-  message(model: string, tokens: TurnTokens) {
+  private retries = 0;
+
+  retry() {
+    this.retries++;
+  }
+
+  message(model: string, tokens: TurnTokens, costUsd: number | null) {
     const previous = this.models.get(model);
+    const total = (previous?.costUsd ?? 0) + (costUsd ?? 0);
     this.models.set(model, {
       model,
+      costUsd:
+        previous?.costUsd !== null && knownCost(costUsd) && knownCost(total)
+          ? total
+          : null,
       messages: (previous?.messages ?? 0) + 1,
       input: (previous?.input ?? 0) + tokens.input,
       output: (previous?.output ?? 0) + tokens.output,
@@ -40,10 +64,11 @@ export class ActivityCounter {
     });
   }
 
-  snapshot(): TurnActivity {
+  snapshot() {
     return {
       models: [...this.models.values()],
       tools: [...this.tools.values()],
+      retries: this.retries,
     };
   }
 }
@@ -54,6 +79,28 @@ const bucket = (at: number) => Math.floor(at / HOUR) * HOUR;
 export function projectTurns(records: TurnRecord[], shape: SandboxShape) {
   const key = `${shape.runtime}/${shapeKey(shape)}`;
   return records.map((r) => {
+    const usageModels: ModelUsage[] = r.activity?.models ?? [
+      { model: r.model ?? 'unknown', messages: null, ...r.tokens },
+    ];
+    const legacyCost =
+      usageModels.every((m) => m.costUsd === undefined) &&
+      knownCost(r.costUsd) &&
+      r.costUsd > 0
+        ? r.costUsd
+        : null;
+    const models = usageModels.map((m) => ({
+      ...m,
+      costUsd: knownCost(m.costUsd)
+        ? m.costUsd
+        : r.activity &&
+            usageModels.length === 1 &&
+            m.model !== 'unknown' &&
+            (r.model == null || r.model === m.model)
+          ? legacyCost
+          : null,
+    }));
+    const total = models.reduce((sum, m) => sum + (m.costUsd ?? 0), 0);
+    const retries = r.activity?.retries;
     const u = r.meter?.usage;
     const limitFromShape =
       u?.memoryLimitBytes === undefined && r.meter?.shape === key;
@@ -79,12 +126,22 @@ export function projectTurns(records: TurnRecord[], shape: SandboxShape) {
             netTxBytes: u.netTxBytes,
           }
         : null,
-      models: r.activity?.models ?? [
-        { model: r.model ?? 'unknown', messages: null, ...r.tokens },
-      ],
+      costUsd:
+        models.length > 0 &&
+        models.every((m) => m.costUsd !== null) &&
+        knownCost(total)
+          ? total
+          : legacyCost,
+      retries: knownCost(retries) && Number.isInteger(retries) ? retries : null,
+      models,
       tools: r.activity?.tools ?? null,
     };
   });
+}
+
+export interface AnalyticsViewer {
+  readonly threads: ReadonlyMap<string, string>;
+  readonly publications: boolean;
 }
 
 type ChildFields =
@@ -98,11 +155,17 @@ type ChildFields =
 type ChildUsage = Pick<SubagentRecord, ChildFields> & {
   profile: string;
   totalTokens: number | null;
+  agent?: string;
+  costUsd?: number | null;
+  costEstimated?: boolean;
 };
 export type AnalyticsReport = {
   from: number;
   to: number;
-  turns: ReturnType<typeof projectTurns>;
+  turns: (ReturnType<typeof projectTurns>[number] & {
+    threadId?: string;
+    publication?: { revision: number; hour: number; side: 'before' | 'after' };
+  })[];
   children: (ChildUsage & { hour: number })[];
 };
 
@@ -118,7 +181,8 @@ export class CrewAnalytics {
     child: Pick<
       SubagentRecord,
       'conversationId' | 'createdAt' | 'updatedAt' | 'totalTokens' | ChildFields
-    >,
+    > &
+      Partial<Pick<SubagentRecord, 'costUsd' | 'costEstimated' | 'agent'>>,
   ) {
     const usage: ChildUsage = {
       profile,
@@ -130,6 +194,10 @@ export class CrewAnalytics {
       turns: child.turns,
       toolCount: child.toolCount,
       totalTokens: child.totalTokens ?? null,
+      ...(child.agent ? { agent: child.agent } : {}),
+      costUsd:
+        knownCost(child.costUsd) && child.costUsd > 0 ? child.costUsd : null,
+      costEstimated: child.costEstimated === true,
     };
     await this
       .sql`INSERT INTO mate_child_meters (session_id,conversation_id,created_at,updated_at,usage)
@@ -144,21 +212,34 @@ export class CrewAnalytics {
     days: number,
     now: number,
     shape: SandboxShape,
+    viewer?: AnalyticsViewer,
   ): Promise<AnalyticsReport> {
     const from = bucket(now) - (days * 24 - 1) * HOUR;
-    const [turns, children] = await Promise.all([
+    const [turns, children, publications] = await Promise.all([
       this.store.since(from),
       this.sql<
         { created_at: string | number; usage: ChildUsage }[]
       >`SELECT created_at,usage FROM mate_child_meters WHERE created_at >= ${from} AND created_at <= ${now} ORDER BY created_at`,
+      viewer?.publications ? publicationMarkers(this.sql, from, now) : null,
     ]);
+    const records = turns.filter((r) => r.startedAt <= now);
+    const projected: AnalyticsReport['turns'] = projectTurns(records, shape);
+    for (const [index, turn] of projected.entries()) {
+      const record = records[index]!;
+      const id = viewer?.threads.get(record.thread);
+      if (id) turn.threadId = id;
+      const marker = publications?.get(turn.profile);
+      if (marker)
+        turn.publication = {
+          revision: marker.revision,
+          hour: bucket(marker.at),
+          side: record.startedAt < marker.at ? 'before' : 'after',
+        };
+    }
     return {
       from,
       to: now,
-      turns: projectTurns(
-        turns.filter((r) => r.startedAt <= now),
-        shape,
-      ),
+      turns: projected,
       children: children.map((r) => ({
         hour: bucket(Number(r.created_at)),
         ...r.usage,

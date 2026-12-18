@@ -5,11 +5,14 @@ import {
   ChartColumn,
   CodeXml,
   Cpu,
+  DollarSign,
   Download,
   GitFork,
   Layers,
   MemoryStick,
   RefreshCw,
+  RotateCw,
+  Timer,
   Users,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -19,6 +22,11 @@ import { ErrorState } from '../../ui/error-state.tsx';
 import { Input } from '../../ui/input.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { Tabs } from '../../ui/tabs.tsx';
+import {
+  AgentOperations,
+  ModelOperations,
+  WorkerSpend,
+} from './analytics-operations.tsx';
 import {
   Chart,
   colors,
@@ -44,6 +52,7 @@ import {
   intervals,
   type MeterTurn,
   type ModelUsage,
+  measure,
   measuredSum,
   modelTotals,
   type Period,
@@ -113,6 +122,30 @@ function exportReport(turns: MeterTurn[], children: ChildUsage[]) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
+const dollars = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 4,
+});
+function spend(value: number | null) {
+  return value === null
+    ? '—'
+    : value > 0 && value < 0.0001
+      ? '< $0.0001'
+      : dollars.format(value);
+}
+function performanceStats(turns: MeterTurn[]) {
+  const cost = measure(turns, (t) => t.costUsd);
+  const retries = measure(turns, (t) => t.retries);
+  const duration = measure(turns, (t) => t.durationMs, 'p90').value;
+  return {
+    cost: cost.value,
+    priced: cost.readings.length,
+    retries: retries.value,
+    tracked: retries.readings.length,
+    seconds: duration === null ? null : duration / 1000,
+  };
+}
 function Totals({
   records,
   s,
@@ -124,78 +157,114 @@ function Totals({
   periods: Period[];
   go: (name: string) => void;
 }) {
+  const stats = useMemo(() => performanceStats(s.turns), [s.turns]);
+  const trend = useMemo(
+    () => periods.map((p) => performanceStats(p.turns)),
+    [periods],
+  );
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
-      <Stat
-        title="Memory · p90"
-        icon={<MemoryStick />}
-        value={memory(s.memory.p90)}
-        color={rose}
-        note={
-          s.load.samples
-            ? `${percent(s.load.p90)} of limit · p90`
-            : `${s.memory.samples} turn-end samples`
-        }
-        values={periods.map((p) => p.memory.p90)}
-        onClick={() => go('sandboxes')}
-      />
-      <Stat
-        title="Sandbox CPU"
-        icon={<Cpu />}
-        value={cpu(s.cpu)}
-        color={gold}
-        note={`${count(s.cpuSamples)} turn samples`}
-        values={periods.map((p) => p.cpu)}
-        onClick={() => go('sandboxes')}
-      />
-      <Stat
-        title="Total tokens"
-        icon={<Layers />}
-        value={compact(s.total)}
-        color={purple}
-        note={`${percent(ratio(s.cacheRead, s.total))} cache reads`}
-        values={periods.map((p) => p.total)}
-        onClick={() => go('models')}
-      />
-      <Stat
-        title="Tool calls"
-        icon={<CodeXml />}
-        value={s.covered ? count(s.calls) : '—'}
-        color={mint}
-        note={
-          s.covered !== s.turns.length
-            ? `${s.covered} of ${s.turns.length} turns covered`
-            : `${count(s.errors)} errors · ${percent(ratio(s.errors, s.calls))}`
-        }
-        values={periods.map((p) => (p.covered ? p.calls : null))}
-        onClick={() => go('tools')}
-      />
-      <Stat
-        title="Turns ended"
-        icon={<Activity />}
-        value={count(s.turns.length)}
-        color={blue}
-        note={`${count(s.turns.filter((t) => t.reason === 'end_turn').length)} normal ends`}
-        values={periods.map((p) => p.turns.length)}
-        onClick={() => go('agents')}
-      />
-      <Stat
-        title="Subagents"
-        icon={<GitFork />}
-        value={records.length ? count(records.length) : '—'}
-        color={colors[5]}
-        note={
-          records.length
-            ? `${count(records.filter((c) => c.mode === 'background').length)} background`
-            : 'No child records'
-        }
-        values={periods.map(
-          (p) =>
-            records.filter((c) => c.hour >= p.from && c.hour < p.to).length,
-        )}
-        onClick={() => go('children')}
-      />
-    </div>
+    <>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Stat
+          title="Coordinator cost"
+          icon={<DollarSign />}
+          value={spend(stats.cost)}
+          color={mint}
+          note={`USD · ${stats.priced} of ${s.turns.length} turns priced`}
+          values={trend.map((p) => p.cost)}
+          onClick={() => go('agents')}
+        />
+        <Stat
+          title="Turn duration · p90"
+          icon={<Timer />}
+          value={cpu(stats.seconds)}
+          color={purple}
+          note="Start to finish · coordinator"
+          values={trend.map((p) => p.seconds)}
+          onClick={() => go('agents')}
+        />
+        <Stat
+          title="Model retries"
+          icon={<RotateCw />}
+          value={count(stats.retries)}
+          color={gold}
+          note={`${stats.tracked} of ${s.turns.length} turns tracked`}
+          values={trend.map((p) => p.retries)}
+          onClick={() => go('agents')}
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
+        <Stat
+          title="Memory · p90"
+          icon={<MemoryStick />}
+          value={memory(s.memory.p90)}
+          color={rose}
+          note={
+            s.load.samples
+              ? `${percent(s.load.p90)} of limit · p90`
+              : `${s.memory.samples} turn-end samples`
+          }
+          values={periods.map((p) => p.memory.p90)}
+          onClick={() => go('sandboxes')}
+        />
+        <Stat
+          title="Sandbox CPU"
+          icon={<Cpu />}
+          value={cpu(s.cpu)}
+          color={gold}
+          note={`${count(s.cpuSamples)} turn samples`}
+          values={periods.map((p) => p.cpu)}
+          onClick={() => go('sandboxes')}
+        />
+        <Stat
+          title="Total tokens"
+          icon={<Layers />}
+          value={compact(s.total)}
+          color={purple}
+          note={`${percent(ratio(s.cacheRead, s.total))} cache reads`}
+          values={periods.map((p) => p.total)}
+          onClick={() => go('models')}
+        />
+        <Stat
+          title="Tool calls"
+          icon={<CodeXml />}
+          value={s.covered ? count(s.calls) : '—'}
+          color={mint}
+          note={
+            s.covered !== s.turns.length
+              ? `${s.covered} of ${s.turns.length} turns covered`
+              : `${count(s.errors)} errors · ${percent(ratio(s.errors, s.calls))}`
+          }
+          values={periods.map((p) => (p.covered ? p.calls : null))}
+          onClick={() => go('tools')}
+        />
+        <Stat
+          title="Turns ended"
+          icon={<Activity />}
+          value={count(s.turns.length)}
+          color={blue}
+          note={`${count(s.turns.filter((t) => t.reason === 'end_turn').length)} normal ends`}
+          values={periods.map((p) => p.turns.length)}
+          onClick={() => go('agents')}
+        />
+        <Stat
+          title="Subagents"
+          icon={<GitFork />}
+          value={records.length ? count(records.length) : '—'}
+          color={colors[5]}
+          note={
+            records.length
+              ? `${count(records.filter((c) => c.mode === 'background').length)} background`
+              : 'No child records'
+          }
+          values={periods.map(
+            (p) =>
+              records.filter((c) => c.hour >= p.from && c.hour < p.to).length,
+          )}
+          onClick={() => go('children')}
+        />
+      </div>
+    </>
   );
 }
 function modelRows(rows: ModelUsage[], by: (m: ModelUsage) => string) {
@@ -463,6 +532,10 @@ function Models({
       <TokenChart {...plot} rows={list} include={include} by={by} />
       <ModelsTable models={list} select={setSelected} />
       <ModelsTable models={list} providers select={changeProvider} />
+      <ModelOperations
+        turns={plot.periods.flatMap((p) => p.turns)}
+        include={include}
+      />
       <p className={muted}>
         Model filters apply to this breakdown only. Cache hit is the share of
         prompt tokens read from cache, excluding output. A dash means the
@@ -690,6 +763,7 @@ function Children({ records: children }: { records: ChildUsage[] }) {
         {table('model', 'Child models')}
         {table('isolation', 'By isolation')}
       </div>
+      <WorkerSpend records={filtered} />
     </>
   );
 }
@@ -701,7 +775,11 @@ function AgentTable({
   select: (name: string) => void;
 }) {
   const profiles = group(turns, (t) => t.profile)
-    .map(([name, list]) => ({ name, ...summary(list) }))
+    .map(([name, list]) => ({
+      name,
+      ...summary(list),
+      ops: performanceStats(list),
+    }))
     .sort((a, b) => b.total - a.total);
   return (
     <ReportTable
@@ -710,6 +788,10 @@ function AgentTable({
         'Agent',
         'Turns',
         'Tokens',
+        'Cost (USD)',
+        'Duration p90',
+        'Retries',
+        'Tool errors',
         'Calls',
         'Memory p90',
         'Limit p90',
@@ -722,6 +804,10 @@ function AgentTable({
           s.name,
           s.turns.length,
           s.total,
+          s.ops.cost,
+          s.ops.seconds,
+          s.ops.retries,
+          s.covered ? s.errors : null,
           s.covered ? s.calls : null,
           s.memory.p90,
           s.load.p90,
@@ -739,6 +825,18 @@ function AgentTable({
               <ArrowRight size={13} />
             </button>
           ),
+          'Cost (USD)':
+            spend(s.ops.cost) +
+            (s.ops.priced && s.ops.priced < s.turns.length ? ' (partial)' : ''),
+          'Duration p90': cpu(s.ops.seconds),
+          Retries:
+            count(s.ops.retries) +
+            (s.ops.tracked && s.ops.tracked < s.turns.length
+              ? ' (partial)'
+              : ''),
+          'Tool errors': s.covered
+            ? count(s.errors) + (s.covered < s.turns.length ? ' (partial)' : '')
+            : '—',
           'Memory p90': memory(s.memory.p90),
           'Limit p90': percent(s.load.p90),
           'CPU time': cpu(s.cpu),
@@ -1174,6 +1272,14 @@ export function AnalyticsDashboard({ report }: { report: AnalyticsReport }) {
             <Sandboxes {...plot} s={s} select={inspect} />
           )}
         </>
+      )}
+      {tab === 'agents' && (
+        <AgentOperations
+          turns={s.turns}
+          reportTurns={report.turns}
+          childRecords={children}
+          range={range}
+        />
       )}
       <p className={muted}>
         Select a bar to zoom. Turns are grouped by start hour, including the
