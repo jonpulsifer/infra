@@ -339,3 +339,91 @@ test('read-only parents can enable a specialist independently of its base', () =
     'audit',
   );
 });
+
+test('explicit teams constrain cross-profile delegation without replacing scope checks', () => {
+  const operator = PROFILES.get('operator')!;
+  const investigator = PROFILES.get('investigator')!;
+  const roleSpec = SUBAGENT_ROLES.researcher;
+  const validate = (parentProfile: Profile, agentProfile?: Profile) =>
+    validateSubagentDelegation({
+      parentProfile,
+      roleSpec,
+      agentProfile,
+    });
+  expect(validate(operator, investigator)).toBeNull();
+  expect(validate({ ...operator, teammates: [] })).toBeNull();
+  expect(validate({ ...operator, teammates: [] }, investigator)).toMatch(
+    /not on the parent team/,
+  );
+  const parent: Profile = { ...operator, teammates: [investigator.id] };
+  expect(validate(parent, investigator)).toBeNull();
+  expect(
+    validateSubagentDelegation({
+      parentProfile: parent,
+      agentProfile: investigator,
+      roleSpec,
+      requestedIsolation: 'shared',
+    }),
+  ).toMatch(/requires ephemeral-sandbox/);
+  expect(
+    validate({ ...parent, enginePolicy: { role: 'none' } }, investigator),
+  ).toMatch(/engine policy/);
+  const scopedParent: Profile = {
+    ...parent,
+    enginePolicy: {
+      role: 'deployer',
+      allowedApps: ['one'],
+      allowedCommands: ['listApps'],
+    },
+  };
+  expect(validate(scopedParent, investigator)).toMatch(/engine policy/);
+  const scopedPeer: Profile = {
+    ...investigator,
+    enginePolicy: {
+      role: 'viewer',
+      allowedApps: ['one'],
+      allowedCommands: ['listApps'],
+    },
+  };
+  expect(validate(scopedParent, scopedPeer)).toBeNull();
+  expect(
+    validate(scopedParent, {
+      ...scopedPeer,
+      enginePolicy: {
+        ...scopedPeer.enginePolicy!,
+        allowedCommands: ['deployApp'],
+      },
+    }),
+  ).toMatch(/engine policy/);
+  expect(
+    validate(
+      { ...parent, githubPolicy: { mode: 'none', repos: [] } },
+      {
+        ...investigator,
+        grants: { ...investigator.grants, github: true },
+      },
+    ),
+  ).toMatch(/GitHub policy/);
+  expect(
+    validate(
+      { ...parent, githubPolicy: { mode: 'none', repos: [] } },
+      {
+        ...investigator,
+        githubPolicy: {
+          mode: 'selected',
+          repos: [{ repo: 'example/private', preset: 'read' }],
+        },
+      },
+    ),
+  ).toMatch(/GitHub policy/);
+  expect(
+    validate(
+      { ...investigator, teammates: ['peer'] },
+      {
+        ...investigator,
+        id: 'peer',
+        sandbox: operator.sandbox,
+      },
+    ),
+  ).toMatch(/sandbox network/);
+});

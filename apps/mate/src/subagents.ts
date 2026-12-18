@@ -37,6 +37,7 @@ import {
   SUBAGENT_MESSAGE_TOOL,
   SUBAGENT_RUN_TOOL,
   SUBAGENT_SPAWN_TOOL,
+  SUBAGENT_TOOLS,
   SUBAGENT_WAIT_TOOL,
   WORKTREE_TOOL,
 } from './profiles.ts';
@@ -383,6 +384,7 @@ export function resolveChildTools(
 
   const selected: ToolRegistration[] = [];
   for (const tool of coreExt.tools) {
+    if (SUBAGENT_TOOLS.includes(tool.name)) continue;
     if (
       tool.name === REPORT_HANDOFF_TOOL ||
       SKILL_TOOL_NAMES.some((name) => name === tool.name)
@@ -938,7 +940,8 @@ function launchParameters(ids: string[]) {
     title: Type.Optional(Type.String({ description: 'Short label for UI.' })),
     agent: Type.Optional(
       Type.String({
-        description: 'Optional Crew agent ID within your grants.',
+        description:
+          'Optional Crew teammate ID. Omit to delegate to an ordinary role on your own profile. Unavailable launches can suggest eligible names for explicit teams.',
       }),
     ),
     model: Type.Optional(
@@ -1069,6 +1072,34 @@ function errorToolResult(message: string): ToolExecutionResult {
   };
 }
 
+function namedLaunchError(
+  parentProfile: Profile,
+  profiles: ReadonlyMap<string, BrainProfile>,
+  roleSpec: SubagentRoleSpec,
+  requestedIsolation: SubagentIsolation | 'auto' | undefined,
+): string {
+  const eligible = new Set<string>();
+  for (const id of parentProfile.teammates ?? []) {
+    if (id === parentProfile.id || !/^[a-z][a-z0-9-]{0,30}$/.test(id)) continue;
+    const candidate = profiles.get(id)?.profile;
+    if (
+      candidate?.id === id &&
+      !validateSubagentDelegation({
+        parentProfile,
+        roleSpec,
+        agentProfile: candidate,
+        ...(requestedIsolation ? { requestedIsolation } : {}),
+      })
+    ) {
+      eligible.add(id);
+      if (eligible.size === 10) break;
+    }
+  }
+  return eligible.size > 0
+    ? `Named agent unavailable. Eligible teammates: ${[...eligible].join(', ')}.`
+    : 'Named agent unavailable.';
+}
+
 async function resolveLaunchPlan(
   deps: SubagentToolsDeps,
   api: ToolExecutionApi,
@@ -1109,21 +1140,34 @@ async function resolveLaunchPlan(
     return { ok: false, error: `Unknown subagent role ${args.role}` };
   }
   const { defaults, roleSpec } = selected;
-  const agentBrainProfile = args.agent
-    ? (deps.profiles.get(args.agent) ?? null)
-    : null;
-  if (args.agent && !agentBrainProfile) {
-    return { ok: false, error: `Unknown agent ${args.agent}` };
-  }
+  const peerId = args.agent === parent.profile.id ? undefined : args.agent;
+  const agentBrainProfile =
+    peerId !== undefined &&
+    (parent.profile.teammates === undefined ||
+      parent.profile.teammates.includes(peerId))
+      ? (deps.profiles.get(peerId) ?? null)
+      : null;
   const denial = validateSubagentDelegation({
     parentProfile: parent.profile,
     roleSpec,
     agentProfile: agentBrainProfile?.profile ?? null,
     requestedIsolation: args.isolation,
   });
-  if (denial) {
-    return { ok: false, error: denial };
+  if (
+    peerId !== undefined &&
+    (agentBrainProfile?.profile.id !== peerId || denial)
+  ) {
+    return {
+      ok: false,
+      error: namedLaunchError(
+        parent.profile,
+        deps.profiles,
+        roleSpec,
+        args.isolation,
+      ),
+    };
   }
+  if (denial) return { ok: false, error: denial };
 
   let resolvedModel: {
     readonly model: BrainProfile['model'];
@@ -1154,12 +1198,6 @@ async function resolveLaunchPlan(
     : false;
   let isolation: SubagentIsolation;
   if (crossBoundary) {
-    if (args.isolation === 'shared' || args.isolation === 'worktree') {
-      return {
-        ok: false,
-        error: `Delegating to agent ${agentBrainProfile!.profile.id} requires ephemeral-sandbox isolation because its grants/network/workspace differ from ${parent.profile.id}`,
-      };
-    }
     isolation = 'ephemeral-sandbox';
   } else if (args.isolation && args.isolation !== 'auto') {
     if (

@@ -1296,3 +1296,112 @@ test('resolves native skills without a sandbox and isolates speakers on a reused
     await brain.releaseHarness(row.ref);
   }
 });
+
+for (const tool of ['subagent_run', 'subagent_spawn']) {
+  test.each(['explicit', 'empty', 'legacy'] as const)(
+    `${tool} protects teammate discovery for %s teams`,
+    async (team) => {
+      const repoRoot = makeGitRepo();
+      let step = 0;
+      const { brain, store, executor, profiles } = createTestBrain({
+        repoRoot,
+        handler: (call) => {
+          expect(isRootCall(call)).toBe(true);
+          if (step++ === 0) {
+            return fauxAssistantMessage(
+              (team === 'legacy'
+                ? ['missing', 'too-powerful']
+                : ['missing', 'unlisted', 'too-powerful', 'investigator']
+              ).map((agent, i) =>
+                fauxToolCall(
+                  tool,
+                  {
+                    role: 'researcher',
+                    agent,
+                    prompt: 'Probe named delegation',
+                    ...(i === 3 ? { isolation: 'shared' } : {}),
+                  },
+                  { id: `team-probe-${i}` },
+                ),
+              ),
+              { stopReason: 'toolUse' },
+            );
+          }
+          const errors = call.toolResults.filter(
+            (result) => result.name === tool,
+          );
+          expect(errors).toHaveLength(team === 'legacy' ? 2 : 4);
+          expect(errors.every((result) => result.isError)).toBe(true);
+          const names = [
+            'investigator',
+            ...Array.from({ length: 9 }, (_, i) => `peer-${i}`),
+          ];
+          const expected =
+            team === 'explicit'
+              ? `Named agent unavailable. Eligible teammates: ${names.join(', ')}.`
+              : 'Named agent unavailable.';
+          expect(errors.map((error) => error.text)).toEqual([
+            expected,
+            expected,
+            ...(team === 'legacy'
+              ? []
+              : [expected, 'Named agent unavailable.']),
+          ]);
+          return fauxAssistantMessage('Done');
+        },
+      });
+      const parent = profiles.get('operator')!;
+      const peer = profiles.get('investigator')!;
+      const peerIds = Array.from({ length: 12 }, (_, i) => `peer-${i}`);
+      profiles.set('operator', {
+        ...parent,
+        profile: {
+          ...parent.profile,
+          enginePolicy: { role: 'viewer' },
+          ...(team === 'legacy'
+            ? {}
+            : {
+                teammates:
+                  team === 'empty'
+                    ? []
+                    : [
+                        'missing',
+                        'too-powerful',
+                        'investigator',
+                        'investigator',
+                        ...peerIds,
+                      ],
+              }),
+        },
+      });
+      for (const id of [...peerIds, 'unlisted', 'too-powerful']) {
+        profiles.set(id, {
+          ...peer,
+          profile: {
+            ...peer.profile,
+            id,
+            ...(id === 'too-powerful'
+              ? { enginePolicy: { role: 'admin' as const } }
+              : {}),
+          },
+        });
+      }
+      const row = await store.open(nextRef(), 'operator');
+      try {
+        const session = await brain.open(row);
+        const result = await brain.prompt(
+          session,
+          'Check team',
+          new Recorder(),
+          ASKER,
+        );
+        expect(result.stopReason).toBe('end_turn');
+        expect(step).toBe(2);
+        expect(await brain.listSubagents(row)).toEqual([]);
+        expect(executor.ephemerals).toHaveLength(0);
+      } finally {
+        await brain.releaseHarness(row.ref);
+      }
+    },
+  );
+}

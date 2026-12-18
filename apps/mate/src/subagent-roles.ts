@@ -4,9 +4,15 @@ import {
   type ModelThinkingLevel as ThinkingLevel,
 } from '@earendil-works/pi-ai';
 import type { ModelSetup } from './brain-inputs.ts';
-import { isGithubPolicyWithin } from './github-policy.ts';
+import {
+  EngineRoleSchema,
+  emptyGithubPolicy,
+  type GithubPolicy,
+  isGithubPolicyWithin,
+} from './github-policy.ts';
 import {
   type BaseTool,
+  DEFAULT_PROFILE,
   grantsWithin,
   type Profile,
   sameGrants,
@@ -297,6 +303,49 @@ export function needsIsolatedSandbox(
   );
 }
 
+function githubPolicy(profile: Profile): GithubPolicy | null {
+  if (profile.githubPolicy) return profile.githubPolicy;
+  if (profile.workspace) {
+    return {
+      mode: 'selected',
+      repos: profile.workspace.repositories.map((repo) => ({
+        repo: repo.name.toLowerCase(),
+        preset: repo.access === 'read-write' ? 'contribute' : 'read',
+      })),
+    };
+  }
+  return profile.grants.github ? null : emptyGithubPolicy();
+}
+
+function githubPolicyWithin(child: Profile, parent: Profile): boolean {
+  const requested = githubPolicy(child);
+  const limit = githubPolicy(parent);
+  if (!requested) return !limit;
+  return isGithubPolicyWithin(requested, limit ?? emptyGithubPolicy());
+}
+
+function enginePolicyWithin(child: Profile, parent: Profile): boolean {
+  const role = (profile: Profile) =>
+    profile.enginePolicy?.role ??
+    (profile.id === DEFAULT_PROFILE ? 'admin' : 'viewer');
+  const childRole = role(child);
+  if (childRole === 'none') return true;
+  const ranks = EngineRoleSchema.options;
+  const within = (scope: 'allowedApps' | 'allowedCommands') => {
+    const limit = parent.enginePolicy?.[scope];
+    if (!limit) return true;
+    const requested = child.enginePolicy?.[scope];
+    return Boolean(
+      requested?.length && requested.every((entry) => limit.includes(entry)),
+    );
+  };
+  return (
+    ranks.indexOf(childRole) <= ranks.indexOf(role(parent)) &&
+    within('allowedApps') &&
+    within('allowedCommands')
+  );
+}
+
 export function validateSubagentDelegation(options: {
   readonly parentProfile: Profile;
   readonly roleSpec: SubagentRoleSpec;
@@ -308,23 +357,34 @@ export function validateSubagentDelegation(options: {
   if (!access) {
     return `Profile ${parentProfile.id} cannot launch subagents`;
   }
-  if (agentProfile) {
+  if (agentProfile && agentProfile.id !== parentProfile.id) {
+    if (
+      parentProfile.teammates !== undefined &&
+      !parentProfile.teammates.includes(agentProfile.id)
+    ) {
+      return 'Agent is not on the parent team';
+    }
     if (!grantsWithin(agentProfile.grants, parentProfile.grants)) {
       return `Agent ${agentProfile.id} exceeds ${parentProfile.id} permission grants`;
+    }
+    if (
+      parentProfile.sandbox.network === 'mate-sandbox-reader' &&
+      agentProfile.sandbox.network !== parentProfile.sandbox.network
+    ) {
+      return 'Agent exceeds parent sandbox network';
+    }
+    if (!githubPolicyWithin(agentProfile, parentProfile)) {
+      return 'Agent exceeds parent GitHub policy';
+    }
+    if (!enginePolicyWithin(agentProfile, parentProfile)) {
+      return 'Agent exceeds parent engine policy';
+    }
+    if (requestedIsolation === 'shared' || requestedIsolation === 'worktree') {
+      return 'Cross-profile delegation requires ephemeral-sandbox isolation';
     }
   }
   if (roleSpec.readOnly && requestedIsolation === 'worktree')
     return 'Read-only roles cannot create writable worktrees';
-  if (
-    agentProfile?.grants.github &&
-    parentProfile.githubPolicy &&
-    (!agentProfile.githubPolicy ||
-      !isGithubPolicyWithin(
-        agentProfile.githubPolicy,
-        parentProfile.githubPolicy,
-      ))
-  )
-    return 'Agent exceeds parent GitHub policy';
   if (agentProfile?.grants.kthxSites && parentProfile.siteAccess) {
     const limit = parentProfile.siteAccess;
     const child = agentProfile.siteAccess;
