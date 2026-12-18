@@ -24,7 +24,8 @@ import { CopyButton } from '../../ui/copy.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { checkpointText, toolStatus, wakeCopy } from './lib/activity.ts';
-import type { Thread, ToolCall } from './lib/types.ts';
+import type { SandboxState, Thread, ToolCall } from './lib/types.ts';
+import { sandboxStateMeta } from './snapshot-panel.tsx';
 
 export type Worker = Pick<Thread, 'sandbox' | 'workerMetricsUrl'> & {
   release?: { text: string; createdAt: string };
@@ -85,6 +86,7 @@ function TurnPopover({
   icon,
   description,
   trigger,
+  interactive = false,
   children,
   className,
 }: {
@@ -92,6 +94,7 @@ function TurnPopover({
   icon: ReactNode;
   description?: string;
   trigger: ReactNode;
+  interactive?: boolean;
   children: ReactNode;
   className?: string;
 }) {
@@ -127,7 +130,7 @@ function TurnPopover({
         )}
         onPointerEnter={(event) => {
           clearTimeout(timer.current);
-          if (!open && event.pointerType === 'mouse') {
+          if (!interactive && !open && event.pointerType === 'mouse') {
             hoverOnly.current = true;
             setOpen(true);
           }
@@ -149,7 +152,14 @@ function TurnPopover({
           style={{ positionAnchor: anchor }}
           onPointerEnter={() => clearTimeout(timer.current)}
           onPointerLeave={leave}
-          onOpenAutoFocus={preserveFocus}
+          onOpenAutoFocus={
+            interactive
+              ? (event) => {
+                  event.preventDefault();
+                  (event.target as HTMLElement).focus();
+                }
+              : preserveFocus
+          }
           onCloseAutoFocus={preserveFocus}
           className="turn-detail fixed z-50 w-fit max-w-[calc(100vw-1.5rem)] rounded-xl border bg-popover p-3 text-popover-foreground shadow-xl motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95"
         >
@@ -438,6 +448,56 @@ function SandboxStack({ ready, live }: { ready: boolean; live: boolean }) {
   );
 }
 
+function SandboxDetails({ worker }: { worker: Worker }) {
+  return (
+    <div className="grid w-[25rem] max-w-[calc(100vw-3.25rem)] grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5">
+      <WorkerDetails {...worker} expanded />
+      {worker.release && (
+        <div className="col-span-2 border-t pt-2 text-xs text-muted-foreground">
+          {worker.release.text} · <Timestamp at={worker.release.createdAt} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SandboxControls({
+  state,
+  worker,
+  children,
+}: {
+  state: SandboxState;
+  worker?: Worker;
+  children: ReactNode;
+}) {
+  const label = `Sandbox controls · ${sandboxStateMeta(state).label}`;
+  const Icon = state === 'suspended' ? MoonStar : Archive;
+  return (
+    <TurnPopover
+      interactive
+      title="Sandbox controls"
+      icon={<Server className="size-3.5" aria-hidden="true" />}
+      description={worker?.sandbox ?? undefined}
+      className="ml-auto min-h-9 shrink-0 gap-0.5 pl-1.5 text-muted-foreground hover:bg-secondary aria-expanded:bg-secondary"
+      trigger={
+        <>
+          {state === 'active' ? (
+            <SandboxStack ready live={false} />
+          ) : (
+            <Icon aria-hidden="true" className="size-5 text-primary" />
+          )}
+          <span className="sr-only">{label}</span>
+        </>
+      }
+    >
+      <div className="w-[25rem] max-w-[calc(100vw-3.25rem)] space-y-3 text-xs [overflow-wrap:anywhere]">
+        {children}
+        {worker && <SandboxDetails worker={worker} />}
+      </div>
+    </TurnPopover>
+  );
+}
+
 export function SandboxCheckpoint({
   compact = false,
   tool,
@@ -544,15 +604,7 @@ export function SandboxCheckpoint({
               description={worker.sandbox ?? undefined}
               trigger={content}
             >
-              <div className="grid w-[25rem] max-w-[calc(100vw-3.25rem)] grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5">
-                <WorkerDetails {...worker} expanded />
-                {worker.release && (
-                  <div className="col-span-2 border-t pt-2 text-xs text-muted-foreground">
-                    {worker.release.text} ·{' '}
-                    <Timestamp at={worker.release.createdAt} />
-                  </div>
-                )}
-              </div>
+              <SandboxDetails worker={worker} />
             </TurnPopover>
           ) : (
             content

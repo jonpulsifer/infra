@@ -81,6 +81,7 @@ import { ModelPicker } from './model-picker.tsx';
 import { SessionContext } from './session-context.tsx';
 import { SessionTimeline } from './session-timeline.tsx';
 import { ShareModal } from './share-modal.tsx';
+import { SnapshotSection } from './snapshot-panel.tsx';
 import { SubagentPanel } from './subagent-panel.tsx';
 import { Call, type CallState } from './voice/call.ts';
 import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
@@ -503,6 +504,36 @@ function MateWorkspace({
     view.activeSnapshotId !== undefined
       ? view.activeSnapshotId
       : (current?.activeSnapshotId ?? null);
+  const checkpoints =
+    current && !current.source ? (
+      <SnapshotSection
+        key={current.id}
+        thread={{ ...current, ...worker, sandboxState, activeSnapshotId }}
+        disabled={running || busy}
+        snapshots={snapshots}
+        onSuspend={async () => {
+          await api.suspendSandbox(current.id);
+          await refreshThreads();
+        }}
+        onCapture={async (label) => {
+          const created = await api.createSnapshot(current.id, label);
+          setSnapshots((prev) => [
+            created,
+            ...prev.filter((item) => item.id !== created.id),
+          ]);
+        }}
+        onRestore={async (snapshotId) => {
+          const result = await api.restoreSnapshot(current.id, snapshotId);
+          upsertMateThread(result.thread);
+          await refreshThreads();
+        }}
+        onDelete={async (snapshotId) => {
+          await api.deleteSnapshot(current.id, snapshotId);
+          setSnapshots((prev) => prev.filter((item) => item.id !== snapshotId));
+          await refreshThreads();
+        }}
+      />
+    ) : null;
   const navigatorRef = useRef<ReturnType<typeof useMessageScroller>>(null);
   function jumpToMessage(id: string) {
     setMobilePane('chat');
@@ -1400,6 +1431,11 @@ function MateWorkspace({
                     queued={current.state === 'queued'}
                     inspect={inspect}
                     view={{ ...view, ...worker, sandboxState }}
+                    checkpoints={
+                      sandboxState !== 'none' || snapshots.length
+                        ? checkpoints
+                        : null
+                    }
                     threadId={threadId}
                     emptyLabel={current.title || 'Chat'}
                     artifacts={artifacts}
@@ -1685,36 +1721,7 @@ function MateWorkspace({
                       view={view}
                       version={version}
                       artifacts={artifacts}
-                      snapshots={snapshots}
-                      onSuspend={async () => {
-                        await api.suspendSandbox(current.id);
-                        await refreshThreads();
-                      }}
-                      onCaptureSnapshot={async (label) => {
-                        const created = await api.createSnapshot(
-                          current.id,
-                          label,
-                        );
-                        setSnapshots((prev) => [
-                          created,
-                          ...prev.filter((item) => item.id !== created.id),
-                        ]);
-                      }}
-                      onRestoreSnapshot={async (snapshotId) => {
-                        const result = await api.restoreSnapshot(
-                          current.id,
-                          snapshotId,
-                        );
-                        upsertMateThread(result.thread);
-                        await refreshThreads();
-                      }}
-                      onDeleteSnapshot={async (snapshotId) => {
-                        await api.deleteSnapshot(current.id, snapshotId);
-                        setSnapshots((prev) =>
-                          prev.filter((item) => item.id !== snapshotId),
-                        );
-                        await refreshThreads();
-                      }}
+                      checkpoints={checkpoints}
                       onPreview={(site) => {
                         setSelectedSite(site);
                         setWorkbench('preview');

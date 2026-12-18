@@ -1416,9 +1416,60 @@ test('only the newest saved sandbox checkpoint offers the current worker', () =>
   expect(render(null)).not.toContain('aria-haspopup="dialog"');
 });
 
+test('the latest reply offers sandbox controls even without a new startup event', () => {
+  const saved = asMessage({
+    id: 'first',
+    role: 'assistant',
+    text: 'Ready.',
+    tools: [{ id: 'sandbox', state: 'complete', title: 'worker ready' }],
+  });
+  const reused = asMessage({
+    id: 'second',
+    role: 'assistant',
+    text: 'Checked.',
+    tools: [
+      { id: 'read', title: 'read file', state: 'complete' },
+      {
+        id: 'context',
+        title: 'Context',
+        state: 'complete',
+        context: { used: 39, limit: 100 },
+      },
+    ],
+  });
+  if (!saved || !reused) throw new Error('Expected saved replies');
+  const render = (sandboxState: 'active' | 'suspended' | 'snapshotted') =>
+    renderToStaticMarkup(
+      <MessageList
+        threadId="one"
+        emptyLabel=""
+        checkpoints={<div>Checkpoints</div>}
+        view={{
+          ...emptyView(),
+          sandbox: 'crew-current',
+          sandboxState,
+          messages: [saved, reused],
+        }}
+      />,
+    );
+  const active = render('active');
+  expect(active.match(/Sandbox controls/g)).toHaveLength(1);
+  expect(active).toMatch(
+    /data-message-id="second".*activity-trigger.*Context details.*aria-description="crew-current".*Sandbox controls · Active/s,
+  );
+  expect(active).not.toContain('Sandbox attached');
+  expect(active.split('data-message-id="second"')[0]).not.toContain(
+    'crew-current',
+  );
+  expect(render('suspended')).toContain('Sandbox controls · Worker paused');
+  expect(render('snapshotted')).toContain('Sandbox controls · Snapshotted');
+  expect(render('suspended')).not.toContain('crew-current');
+});
+
 test('a failed sandbox keeps its diagnostic instead of offering a ready worker', () => {
   const markup = renderToStaticMarkup(
     <MessageList
+      checkpoints={<div>Checkpoints</div>}
       threadId="one"
       emptyLabel=""
       view={{
