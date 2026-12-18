@@ -357,8 +357,9 @@ export function validateSubagentDelegation(options: {
   if (!access) {
     return `Profile ${parentProfile.id} cannot launch subagents`;
   }
-  if (agentProfile && agentProfile.id !== parentProfile.id) {
+  if (agentProfile) {
     if (
+      agentProfile.id !== parentProfile.id &&
       parentProfile.teammates !== undefined &&
       !parentProfile.teammates.includes(agentProfile.id)
     ) {
@@ -379,8 +380,11 @@ export function validateSubagentDelegation(options: {
     if (!enginePolicyWithin(agentProfile, parentProfile)) {
       return 'Agent exceeds parent engine policy';
     }
-    if (requestedIsolation === 'shared' || requestedIsolation === 'worktree') {
-      return 'Cross-profile delegation requires ephemeral-sandbox isolation';
+    if (
+      (requestedIsolation === 'shared' || requestedIsolation === 'worktree') &&
+      needsIsolatedSandbox(parentProfile, agentProfile)
+    ) {
+      return 'This delegation requires ephemeral-sandbox isolation';
     }
   }
   if (roleSpec.readOnly && requestedIsolation === 'worktree')

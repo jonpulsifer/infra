@@ -930,7 +930,7 @@ const ISOLATION_ENUM = Type.Union([
   Type.Literal('ephemeral-sandbox'),
 ]);
 
-function launchParameters(ids: string[], team: string) {
+function launchParameters(ids: string[]) {
   const role = Type.Union(ids.map((id) => Type.Literal(id)));
   const run = Type.Object({
     role,
@@ -941,8 +941,7 @@ function launchParameters(ids: string[], team: string) {
     agent: Type.Optional(
       Type.String({
         description:
-          'Optional Crew teammate ID. Omit to delegate to an ordinary role on your own profile.' +
-          team,
+          'Optional Crew teammate ID. Omit to delegate to an ordinary role on your own profile. Unavailable launches can suggest eligible names for explicit teams.',
       }),
     ),
     model: Type.Optional(
@@ -1093,6 +1092,7 @@ function eligibleTeammates(
       })
     ) {
       eligible.add(id);
+      if (eligible.size === 10) break;
     }
   }
   return [...eligible];
@@ -1138,10 +1138,11 @@ async function resolveLaunchPlan(
     return { ok: false, error: `Unknown subagent role ${args.role}` };
   }
   const { defaults, roleSpec } = selected;
-  const peerId = args.agent === parent.profile.id ? undefined : args.agent;
+  const peerId = args.agent;
   const agentBrainProfile =
     peerId !== undefined &&
-    (parent.profile.teammates === undefined ||
+    (peerId === parent.profile.id ||
+      parent.profile.teammates === undefined ||
       parent.profile.teammates.includes(peerId))
       ? (deps.profiles.get(peerId) ?? null)
       : null;
@@ -1155,17 +1156,18 @@ async function resolveLaunchPlan(
     peerId !== undefined &&
     (agentBrainProfile?.profile.id !== peerId || denial)
   ) {
-    const names = eligibleTeammates(
+    const eligible = eligibleTeammates(
       parent.profile,
       deps.profiles,
       roleSpec,
       args.isolation,
-    ).slice(0, 10);
+    );
     return {
       ok: false,
-      error: names.length
-        ? `Named agent unavailable. Eligible teammates: ${names.join(', ')}.`
-        : 'Named agent unavailable.',
+      error:
+        eligible.length > 0
+          ? `Named agent unavailable. Eligible teammates: ${eligible.join(', ')}.`
+          : 'Named agent unavailable.',
     };
   }
   if (denial) return { ok: false, error: denial };
@@ -1314,25 +1316,37 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
   const choices = roles
     .map(({ roleSpec }) => `${roleSpec.id}: ${roleSpec.label}`)
     .join('; ');
-  const available = roles.flatMap(({ roleSpec }) => {
-    const names = eligibleTeammates(parent, deps.profiles, roleSpec);
-    return names.length ? [`${roleSpec.id}: ${names.join(', ')}`] : [];
-  });
-  const team =
-    parent.teammates === undefined
-      ? ''
-      : available.length
-        ? ` Eligible teammates by role: ${available.join('; ')}`
-        : ' No named peers available.';
-  const parameters = launchParameters(
-    roles.map(({ roleSpec }) => roleSpec.id),
-    team,
-  );
+  const roleIds = roles.map(({ roleSpec }) => roleSpec.id);
+  const parameters = launchParameters(roleIds);
+  const teammateDescription = () => {
+    const current = deps.parentProfile().profile;
+    if (!current.teammates?.length) return '';
+    const groups = new Map<string, string[]>();
+    for (const { roleSpec } of enabledSubagentRoles(current)) {
+      if (!roleIds.includes(roleSpec.id)) continue;
+      const names = eligibleTeammates(current, deps.profiles, roleSpec);
+      if (!names.length) continue;
+      const label = names.join(', ');
+      const group = groups.get(label) ?? [];
+      group.push(roleSpec.id);
+      groups.set(label, group);
+      if (group.length === 10 || groups.size === 10) break;
+    }
+    if (!groups.size) return '';
+    const byRole = [...groups].map(
+      ([names, ids]) => `${ids.join(', ')}: ${names}`,
+    );
+    return ` Eligible teammates by role (ephemeral-sandbox): ${byRole.join('; ')}.`;
+  };
   const runTool: ToolRegistration<typeof parameters.run> = {
     name: SUBAGENT_RUN_TOOL,
-    description:
-      'Delegate a task to a durable child subagent and wait for its structured handoff. Safe to call in parallel for multiple independent subtasks. Roles: ' +
-      choices,
+    get description() {
+      return (
+        'Delegate a task to a durable child subagent and wait for its structured handoff. Safe to call in parallel for multiple independent subtasks. Roles: ' +
+        choices +
+        teammateDescription()
+      );
+    },
     parameters: parameters.run,
     replay: 'safe',
     execute: async (args, api, context) => {
@@ -1610,9 +1624,13 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
 
   const spawnTool: ToolRegistration<typeof parameters.spawn> = {
     name: SUBAGENT_SPAWN_TOOL,
-    description:
-      'Spawn a persistent background subagent that stays alive across turns so you can steer, follow up, wait, or stop it. Roles: ' +
-      choices,
+    get description() {
+      return (
+        'Spawn a persistent background subagent that stays alive across turns so you can steer, follow up, wait, or stop it. Roles: ' +
+        choices +
+        teammateDescription()
+      );
+    },
     parameters: parameters.spawn,
     replay: 'unsafe',
     execute: async (args, api, context) => {

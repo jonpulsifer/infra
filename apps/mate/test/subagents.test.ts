@@ -1456,9 +1456,29 @@ for (const tool of ['subagent_run', 'subagent_spawn']) {
       let step = 0;
       const { brain, store, executor, profiles } = createTestBrain({
         repoRoot,
-        handler: (call) => {
+        handler: (call, context) => {
           expect(isRootCall(call)).toBe(true);
           if (step++ === 0) {
+            const description = getCurrentTools(context.messages).find(
+              (candidate) => candidate.name === tool,
+            )?.description;
+            expect(description).toBeDefined();
+            if (team === 'explicit') {
+              expect(description).toMatch(
+                /Eligible teammates by role.*researcher.*: investigator, peer-0/,
+              );
+            } else {
+              expect(description).not.toContain('investigator');
+            }
+            for (const hidden of [
+              'missing',
+              'unlisted',
+              'too-powerful',
+              'peer-9',
+              'peer-10',
+            ]) {
+              expect(description).not.toContain(hidden);
+            }
             return fauxAssistantMessage(
               (team === 'legacy'
                 ? ['missing', 'too-powerful']
@@ -1546,7 +1566,7 @@ for (const tool of ['subagent_run', 'subagent_spawn']) {
           new Recorder(),
           ASKER,
         );
-        expect(result.stopReason).toBe('end_turn');
+        expect(result.stopReason, result.error ?? '').toBe('end_turn');
         expect(step).toBe(2);
         expect(await brain.listSubagents(row)).toEqual([]);
         expect(executor.ephemerals).toHaveLength(0);
@@ -1556,3 +1576,64 @@ for (const tool of ['subagent_run', 'subagent_spawn']) {
     },
   );
 }
+
+test('named same-profile delegation preserves the agent on an empty team', async () => {
+  const repoRoot = makeGitRepo();
+  let launched = false;
+  const { brain, store, profiles } = createTestBrain({
+    repoRoot,
+    handler: (call) => {
+      if (!isRootCall(call)) {
+        return fauxAssistantMessage(
+          fauxToolCall(
+            'report_handoff',
+            { summary: 'Self named' },
+            { id: 'self-handoff' },
+          ),
+          { stopReason: 'toolUse' },
+        );
+      }
+      if (launched) return fauxAssistantMessage('Done');
+      launched = true;
+      return fauxAssistantMessage(
+        fauxToolCall(
+          'subagent_run',
+          {
+            role: 'researcher',
+            agent: 'operator',
+            isolation: 'shared',
+            prompt: 'Named self',
+          },
+          { id: 'self-run' },
+        ),
+        { stopReason: 'toolUse' },
+      );
+    },
+  });
+  const parent = profiles.get('operator')!;
+  profiles.set('operator', {
+    ...parent,
+    profile: { ...parent.profile, teammates: [] },
+  });
+  const row = await store.open(nextRef(), 'operator');
+  try {
+    const session = await brain.open(row);
+    const result = await brain.prompt(
+      session,
+      'Delegate',
+      new Recorder(),
+      ASKER,
+    );
+    expect(result.stopReason).toBe('end_turn');
+    expect(await brain.listSubagents(row)).toMatchObject([
+      {
+        agent: 'operator',
+        role: 'researcher',
+        isolation: 'shared',
+        status: 'done',
+      },
+    ]);
+  } finally {
+    await brain.releaseHarness(row.ref);
+  }
+});
