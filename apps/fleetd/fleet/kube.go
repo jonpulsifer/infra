@@ -88,6 +88,9 @@ func (k *Kube) path(r Resource, name string) string {
 }
 
 func (k *Kube) do(ctx context.Context, method, path, contentType string, body []byte, out any) error {
+	if k.Client == nil {
+		return fmt.Errorf("%s %s: Tinkerbell API is not configured", method, path)
+	}
 	req, err := http.NewRequestWithContext(ctx, method, k.Server+path, bytes.NewReader(body))
 	if err != nil {
 		return err
