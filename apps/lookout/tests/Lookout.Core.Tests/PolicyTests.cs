@@ -3,6 +3,22 @@ namespace Lookout.Tests;
 public class PolicyTests
 {
     [Fact]
+    public void CommittedDownloadsMatchThePinnedVersions()
+    {
+        var policy = Policy.Parse(Fixtures.PolicyJson);
+        var windows = policy.WindowsExporter.Version;
+        var ohm = policy.OhmGraphite.Version;
+        var vector = policy.Vector.Version;
+        Assert.Equal($"https://github.com/prometheus-community/windows_exporter/releases/download/v{windows}/windows_exporter-{windows}-amd64.msi", policy.WindowsExporter.Url);
+        Assert.Equal($"https://github.com/nickbabcock/OhmGraphite/releases/download/v{ohm}/OhmGraphite-{ohm}.zip", policy.OhmGraphite.Url);
+        Assert.Equal($"https://github.com/vectordotdev/vector/releases/download/v{vector}/vector-{vector}-x64.msi", policy.Vector.Url);
+        if (policy.Agent is { } agent)
+        {
+            Assert.Equal($"https://github.com/jonpulsifer/infra/releases/download/lookout-v{agent.Version}/Lookout.msi", agent.Url);
+        }
+    }
+
+    [Fact]
     public void ParsesTheCommittedPolicy()
     {
         var policy = Policy.Parse(Fixtures.PolicyJson);
@@ -31,11 +47,20 @@ public class PolicyTests
     }
 
     [Theory]
+    [InlineData("windowsExporter", "sha256", "abc", "64 hex")]
+    [InlineData("vector", "url", "http://example.test/vector.msi", "https URL")]
+    public void RejectsInvalidDownloadPins(string component, string field, string value, string message)
+    {
+        var policy = System.Text.Json.Nodes.JsonNode.Parse(Fixtures.PolicyJson)!;
+        policy[component]![field] = value;
+        var error = Assert.Throws<PolicyException>(() => Policy.Parse(policy.ToJsonString()));
+        Assert.Contains(message, error.Message);
+    }
+
+    [Theory]
     [InlineData("\"schema\": 1", "\"schema\": 2", "schema 2")]
     [InlineData("\"intervalMinutes\": 360", "\"intervalMinutes\": 1", "at least 5")]
     [InlineData("[defaults],gpu,cpu_info,diskdrive,textfile", "[defaults],gpu", "must include textfile")]
-    [InlineData("0AADCE6AFB20182B678BFCA9E8F2E8464EF48C469B28B4CF02E99D82158F5D40", "abc", "64 hex")]
-    [InlineData("https://packages.timber.io", "http://packages.timber.io", "https URL")]
     public void RejectsABadPolicy(string from, string to, string message)
     {
         var json = Fixtures.PolicyJson.Replace(from, to);

@@ -109,6 +109,17 @@
       depNameTemplate: 'tinkerbell/hook',
       datasourceTemplate: 'github-release-attachments',
     },
+    {
+      customType: 'regex',
+      description: 'Lookout: use the full release tag for asset lookup and bare versions in the policy and filenames',
+      managerFilePatterns: ['/^apps/lookout/policy/policy\\.json$/'],
+      matchStrings: [
+        '"version":\\s*"[0-9.]+",\\s*"url":\\s*"https://github.com/(?<depName>[^/]+/[^/]+)/releases/download/(?<currentValue>(?:lookout-)?v[0-9.]+)/[^"/]+",\\s*"sha256":\\s*"(?<currentDigest>[a-f0-9]{64})"',
+      ],
+      datasourceTemplate: 'github-release-attachments',
+      versioningTemplate: 'regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$',
+      autoReplaceStringTemplate: '{{#if newDigest}}{{{replace currentDigest newDigest (replace "[0-9]+[.][0-9]+[.][0-9]+" (replace "^(lookout-)?v" "" newValue) replaceString)}}}{{else}}{{{replaceString}}}{{/if}}',
+    },
   ],
   customDatasources: {
     'cnpg-operator': {
@@ -504,6 +515,17 @@
         '/^docker\\.io\\/jonpulsifer\\//',
       ],
       enabled: false,
+    },
+    {
+      description: 'Lookout installs as SYSTEM: review each release and its checksum',
+      matchFileNames: ['apps/lookout/policy/policy.json'],
+      automerge: false,
+      minimumReleaseAge: '3 days',
+    },
+    {
+      matchFileNames: ['apps/lookout/policy/policy.json'],
+      matchDepNames: ['jonpulsifer/infra'],
+      versioning: 'regex:^lookout-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$',
     },
   ],
 }
