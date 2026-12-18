@@ -2690,6 +2690,8 @@ describe('thread subagent routes and SSE replay', () => {
 
     const r = await rig({
       subagents: {
+        setGate: async (_row, id, target) =>
+          id === subView.id && target.revision === 0,
         list: async () => [subView],
         transcript: async (_row, id) =>
           id === subView.id
@@ -2768,6 +2770,32 @@ describe('thread subagent routes and SSE replay', () => {
       ).status,
     ).toBe(400);
 
+    const gatePath = `/api/threads/${thread.id}/subagents/${subView.id}/tool-gate`;
+    const gate = {
+      createdAt: subView.createdAt,
+      run: 1,
+      revision: 0,
+      held: true,
+    };
+    expect(
+      (await r.call(gatePath, { method: 'POST', login: KID, body: gate }))
+        .status,
+    ).toBe(403);
+    expect(
+      (await r.call(gatePath, { method: 'POST', body: { ...gate, run: 0 } }))
+        .status,
+    ).toBe(400);
+    expect(
+      (
+        await r.call(gatePath, {
+          method: 'POST',
+          body: { ...gate, revision: 1 },
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (await r.call(gatePath, { method: 'POST', body: gate })).status,
+    ).toBe(200);
     const msgRes = await r.call(
       `/api/threads/${thread.id}/subagents/${subView.id}/message`,
       {

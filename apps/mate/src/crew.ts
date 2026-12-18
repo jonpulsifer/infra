@@ -1070,6 +1070,7 @@ export class Crew {
           list: (row) => brain.listSubagents(row),
           transcript: (row, subagentId) =>
             brain.subagentTranscript(row, subagentId),
+          setGate: (row, id, target) => brain.setWorkerGate(row, id, target),
           stop: (row, subagentId) => brain.stopSubagent(row, subagentId),
           message: (row, subagentId, text, steer, retryRun, retryCreatedAt) =>
             brain.messageSubagent(
