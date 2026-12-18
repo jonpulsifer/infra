@@ -110,12 +110,10 @@ function stepInHash(): number {
 }
 
 const HELD = 'kthx-engine.setup';
-const OLD_HELD = 'spindrift.setup';
 
 function restored(): unknown {
   try {
-    const held =
-      sessionStorage.getItem(HELD) ?? sessionStorage.getItem(OLD_HELD);
+    const held = sessionStorage.getItem(HELD);
     const document: unknown = held === null ? null : JSON.parse(held);
     return typeof document === 'object' && document !== null
       ? document
@@ -128,7 +126,6 @@ function restored(): unknown {
 function remember(document: unknown): void {
   try {
     sessionStorage.setItem(HELD, JSON.stringify(document));
-    sessionStorage.removeItem(OLD_HELD);
   } catch {}
 }
 

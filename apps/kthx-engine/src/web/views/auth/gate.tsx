@@ -224,12 +224,9 @@ function SignIn({
             >
               <p className="text-xs text-muted-foreground">
                 Rotate{' '}
-                <code className="font-mono">KTHX_ENGINE_ENROLMENT_TOKEN</code>,
-                or{' '}
-                <code className="font-mono">KTHX_ENGINE_ENROLMENT_TOKEN</code>,
-                its old name, in this installation&apos;s Secret first.
-                Enrolling with the new value replaces every passkey and ends
-                every existing session.
+                <code className="font-mono">KTHX_ENGINE_ENROLMENT_TOKEN</code>{' '}
+                in this installation&apos;s Secret first. Enrolling with the new
+                value replaces every passkey and ends every existing session.
               </p>
               <Field
                 name="recovery-token"

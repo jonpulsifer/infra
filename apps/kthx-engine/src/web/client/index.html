@@ -22,14 +22,7 @@
     -->
     <script>
       try {
-        let choice = localStorage.getItem("kthx-engine.theme");
-        if (choice === null) {
-          choice = localStorage.getItem("spindrift.theme");
-          if (choice !== null) {
-            localStorage.setItem("kthx-engine.theme", choice);
-            localStorage.removeItem("spindrift.theme");
-          }
-        }
+        const choice = localStorage.getItem("kthx-engine.theme");
         const isDark =
           choice === "system"
             ? window.matchMedia("(prefers-color-scheme: dark)").matches
