@@ -1404,6 +1404,10 @@ export class WebApi {
             request,
             z.strictObject({
               action: z.enum(['draft', 'publish', 'create']),
+              linksRevision: z
+                .string()
+                .regex(/^[0-9a-f]{64}$/)
+                .optional(),
               expected: z.number().int().nonnegative().optional(),
               label: z.string().trim().max(80).optional(),
               definition: AgentDefinitionSchema,
@@ -1421,6 +1425,7 @@ export class WebApi {
             {
               person,
               expected: body.expected,
+              linksRevision: body.linksRevision,
               draft: body.action === 'draft',
               createOnly: body.action === 'create',
               label: body.label,

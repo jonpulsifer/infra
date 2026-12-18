@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   Wrench,
 } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import {
   resources,
   ScopePicker,
@@ -43,6 +43,8 @@ import { AgentLibrary } from './agent-library.tsx';
 import { AgentMark } from './agent-mark.tsx';
 import { AgentVersionsPanel } from './agent-versions.tsx';
 import { Options, PromptField } from './crew-studio.tsx';
+import { linksForReview } from './lib/agent-link-status.ts';
+import { blockImpacts } from './lib/agent-links.ts';
 import { api } from './lib/api.ts';
 import { modelName } from './lib/models.ts';
 import type {
@@ -351,6 +353,10 @@ function AgentEditor({
   const [label, setLabel] = useState('');
   const [snapshot, setSnapshot] = useState<AgentDefinition>();
   const versioning = catalogue.versioning === true;
+  const pendingLinks = useMemo(
+    () => linksForReview(catalogue.agents),
+    [catalogue.agents],
+  );
   useEffect(() => {
     if (!versioning || !agent) return;
     let active = true;
@@ -433,13 +439,24 @@ function AgentEditor({
     draft.persona?.trim() === defaultPersona
       ? undefined
       : draft.persona?.trim() || undefined;
+  const impacts =
+    agent && dirty && catalogue.linksRevision
+      ? blockImpacts(id, { ...draft, persona }, catalogue.agents)
+      : [];
+  const impactSummary = impacts
+    .map((item) => `${item.id} · ${item.kind} (${item.fields.join(', ')})`)
+    .join('\n');
   async function save(asDraft = false) {
     if (busy || (versioning && agent && !versions)) return;
     if (
       versioning &&
       agent &&
       !asDraft &&
-      !window.confirm('Publish this definition to the live agent?')
+      !window.confirm(
+        impactSummary
+          ? `Publish this agent? These links will have changes available for review. No other agent will be updated.\n\n${impactSummary}`
+          : 'Publish this definition to the live agent?',
+      )
     )
       return;
     if (!agent && catalogue.agents.some((other) => other.id === id)) {
@@ -474,6 +491,7 @@ function AgentEditor({
             definition,
             versions?.revision,
             label.trim() || undefined,
+            catalogue.linksRevision,
           )
         : await api.saveAgent(id, definition);
       if (versioning) {
@@ -531,8 +549,9 @@ function AgentEditor({
               value: entry.id,
               label: entry.definition.displayName ?? entry.id,
               icon: <AgentMark sprite={avatar(entry)} className="size-6" />,
-              meta:
-                entry.workspace === 'deployment' || entry.builtIn
+              meta: pendingLinks.has(entry.id)
+                ? 'Review linked blocks'
+                : entry.workspace === 'deployment' || entry.builtIn
                   ? 'Deployment workspace'
                   : 'Repository workspace',
             }))}
@@ -563,6 +582,9 @@ function AgentEditor({
                     ? 'Deployment workspace'
                     : 'Repository workspace'}{' '}
                   · {entry.mode}
+                  {pendingLinks.has(entry.id) && (
+                    <span className="block text-primary">Review links</span>
+                  )}
                 </span>
               </span>
             </button>
@@ -643,6 +665,41 @@ function AgentEditor({
                   </button>
                 ))}
             </nav>
+            {pendingLinks.has(id) && area !== 'Library' && (
+              <Button
+                type="button"
+                variant="outline"
+                className="mb-3"
+                onClick={() => setArea('Library')}
+              >
+                Review source changes in Library
+              </Button>
+            )}
+            {impacts.length > 0 && (
+              <section
+                aria-label="Publication impact"
+                className="mb-4 space-y-2 rounded-lg border bg-muted p-3 text-sm"
+              >
+                <h3 className="font-medium">
+                  Linked agents · {new Set(impacts.map((item) => item.id)).size}
+                </h3>
+                <p>
+                  Publishing makes these fields available for review. Each agent
+                  keeps its current values until you publish its own update.
+                </p>
+                <ul className="max-h-40 overflow-auto text-xs">
+                  {impacts.map((item) => (
+                    <li
+                      key={`${item.id}:${item.kind}`}
+                      className="py-1 break-words"
+                    >
+                      <strong>{item.id}</strong> · {item.kind} ·{' '}
+                      {item.fields.join(', ')}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {versioning && agent && (
               <div className="mb-4 space-y-2 text-sm">
                 {historyError ? (
@@ -725,6 +782,9 @@ function AgentEditor({
             )}
             {area === 'Library' && !busy && (
               <AgentLibrary
+                agentId={
+                  versioning && catalogue.linksRevision ? agent?.id : undefined
+                }
                 draft={draft}
                 change={change}
                 agents={catalogue.agents}

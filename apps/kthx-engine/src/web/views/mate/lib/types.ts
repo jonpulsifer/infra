@@ -1,4 +1,5 @@
 import type { AgentSprite } from '@repo/agent-sprites/recipe';
+import type { AgentBlock, AgentBlockKind } from './agent-blocks.ts';
 
 export type GithubPreset =
   | 'read'
@@ -365,6 +366,9 @@ export type SubagentSettings = {
 };
 
 export type AgentDefinition = {
+  links?: Partial<
+    Record<AgentBlockKind, { source: string; base: AgentBlock['values'] }>
+  >;
   communication?: CommunicationPreferences;
   sprite?: AgentSprite;
   webNarration?: boolean;
@@ -414,6 +418,7 @@ export type AgentVersions = {
 };
 export type AgentCatalogue = {
   versioning?: boolean;
+  linksRevision?: string;
   settings?: Record<
     string,
     {

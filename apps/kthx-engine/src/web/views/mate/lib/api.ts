@@ -233,10 +233,14 @@ export const api = {
     definition: AgentDefinition,
     expected?: number,
     label?: string,
+    linksRevision?: string,
   ) =>
     call<AgentCatalogue>(
       `/api/mate/admin/agents/${encodeURIComponent(id)}/versions`,
-      { method: 'POST', body: { action, definition, expected, label } },
+      {
+        method: 'POST',
+        body: { action, definition, expected, label, linksRevision },
+      },
     ),
   saveAgent: (id: string, body: AgentDefinition) =>
     call<AgentCatalogue>(`/api/mate/admin/agents/${encodeURIComponent(id)}`, {

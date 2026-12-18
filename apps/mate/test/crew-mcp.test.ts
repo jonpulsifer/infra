@@ -16,6 +16,7 @@ test('admin field parity: every field is scoped or explicitly human-only', () =>
     [
       ...Object.keys(ScopedAgentSettingsSchema.shape),
       'persona',
+      'links',
       'webNarration',
       'sitePalette',
       'sprite',

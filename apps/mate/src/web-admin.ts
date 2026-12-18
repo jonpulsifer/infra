@@ -7,6 +7,8 @@ import {
   AgentDefinitionSchema,
   type AgentRegistry,
   agentEntry,
+  checkBlockPins,
+  linksRevision,
 } from './agents.ts';
 import type { ChannelName } from './channel.ts';
 import {
@@ -214,6 +216,7 @@ export function managesConnectors(admin: AdminControl, person: PersonEntry) {
 type GuardrailsView = GuardrailsState & { defaultText: string };
 
 type AgentChange = {
+  linksRevision?: string;
   person: PersonEntry;
   expected?: number;
   draft?: boolean;
@@ -897,6 +900,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                   ? {
                       displayName: existing.definition.displayName,
                       sprite: existing.definition.sprite,
+                      links: existing.definition.links,
                       defaultModel: existing.definition.defaultModel,
                       delegationFlow: existing.definition.delegationFlow,
                       disabledSubagentRoles:
@@ -978,6 +982,33 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               const existing = Object.hasOwn(entries, id)
                 ? entries[id]
                 : undefined;
+              if (
+                change?.linksRevision !== undefined &&
+                change.linksRevision !== linksRevision(roster)
+              )
+                throw conflict();
+              if (
+                (existing?.definition.links || definition.links) &&
+                !change?.linksRevision
+              )
+                throw conflict();
+              if (!checkBlockPins(id, definition, roster)) {
+                const versions = await deps.settings.readAgentVersions(id);
+                if (
+                  !checkBlockPins(
+                    id,
+                    definition,
+                    roster,
+                    versions.history.map((item) => item.definition),
+                  )
+                )
+                  throw new AdminError(
+                    409,
+                    'The source block is missing or changed. Reload the roster and review the link.',
+                  );
+                if (change && !canManageAgents(change.person))
+                  throw new AdminError(403, 'Operator admin required.');
+              }
               const saved = {
                 ...roster,
                 entries: {

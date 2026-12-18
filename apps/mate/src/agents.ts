@@ -118,7 +118,7 @@ export type CommunicationPreferences = z.infer<
   typeof CommunicationPreferencesSchema
 >;
 
-export const AgentDefinitionSchema = z.strictObject({
+const AgentFields = z.strictObject({
   sprite: z
     .strictObject({
       role: z.enum(roles),
@@ -174,6 +174,27 @@ export const AgentDefinitionSchema = z.strictObject({
   githubPolicy: GithubPolicySchema.optional(),
   siteAccess: SiteAccessPolicySchema.optional(),
   enginePolicy: EngineAccessPolicySchema.optional(),
+});
+const blockSchemas = {
+  instructions: AgentFields.pick({ prompt: true, persona: true }),
+  'model-delegation': AgentFields.pick({
+    defaultModel: true,
+    delegationFlow: true,
+    subagentDefaults: true,
+  }),
+  communication: AgentFields.pick({ communication: true, webNarration: true }),
+};
+function pinned<T extends z.ZodType>(base: T) {
+  return z.strictObject({ source: AgentId, base }).optional();
+}
+export const AgentDefinitionSchema = AgentFields.extend({
+  links: z
+    .strictObject({
+      instructions: pinned(blockSchemas.instructions),
+      'model-delegation': pinned(blockSchemas['model-delegation']),
+      communication: pinned(blockSchemas.communication),
+    })
+    .optional(),
 });
 export const AgentDefinitionsSchema = z.record(AgentId, AgentDefinitionSchema);
 export type AgentDefinition = z.infer<typeof AgentDefinitionSchema>;
@@ -615,6 +636,11 @@ function settingOptions<T extends string>(
 }
 
 const AGENT_SETTINGS = {
+  links: {
+    label: 'Linked blocks',
+    description:
+      'Track a published roster block in Library. Values stay pinned until you review an update, stage it in the draft and publish. Unlinking keeps the current values. A link never transfers access or follows another link at runtime.',
+  },
   sprite: {
     label: 'Avatar',
     description:
@@ -825,7 +851,54 @@ const AGENT_SETTINGS = {
   },
 } satisfies Record<AgentSettingKey, AgentSetting>;
 
+export function linksRevision(roster: AgentRoster | undefined | null) {
+  const edges = Object.entries(roster?.entries ?? {})
+    .flatMap(([id, entry]) =>
+      Object.entries(entry.definition.links ?? {}).map(([kind, link]) =>
+        [id, kind, link?.source].join(':'),
+      ),
+    )
+    .sort();
+  return createHash('sha256').update(JSON.stringify(edges)).digest('hex');
+}
+export function checkBlockPins(
+  id: string,
+  definition: AgentDefinition,
+  roster: AgentRoster,
+  history: AgentDefinition[] = [],
+) {
+  const existing = Object.hasOwn(roster.entries, id)
+    ? roster.entries[id]?.definition
+    : undefined;
+  for (const kind of Object.keys(
+    blockSchemas,
+  ) as (keyof typeof blockSchemas)[]) {
+    const link = definition.links?.[kind];
+    if (!link) continue;
+    if (link.source === id) return false;
+    if (
+      [existing, ...history].some((item) =>
+        isDeepStrictEqual(item?.links?.[kind], link),
+      )
+    )
+      continue;
+    const source = Object.hasOwn(roster.entries, link.source)
+      ? roster.entries[link.source]?.definition
+      : undefined;
+    if (!source) return false;
+    const fields = Object.keys(
+      blockSchemas[kind].shape,
+    ) as (keyof AgentDefinition)[];
+    const base = Object.fromEntries(
+      fields.map((field) => [field, source[field]]),
+    );
+    if (!isDeepStrictEqual(JSON.parse(JSON.stringify(base)), link.base))
+      return false;
+  }
+  return true;
+}
 export interface AgentCatalogue {
+  readonly linksRevision?: string;
   readonly settings?: Record<string, AgentSetting>;
   readonly defaultPersonas?: Readonly<
     Record<Capabilities['workspace'], string>
@@ -1267,6 +1340,7 @@ export class AgentRegistry {
         : {}),
       subagentRoles: Object.values(SUBAGENT_ROLES),
       settings: AGENT_SETTINGS,
+      linksRevision: linksRevision(this.roster),
       customTools: toolsFor(CUSTOM),
       customMcpPatterns: custom.mcpPatterns,
       customPrivateMcpPrefixes: custom.privateMcpPrefixes,
