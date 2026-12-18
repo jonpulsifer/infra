@@ -7,7 +7,7 @@ import {
   roles,
 } from '@repo/agent-sprites/recipe';
 import { z } from 'zod';
-import { LEGACY_PROFILES } from './agent-seeds.ts';
+import { OPERATOR } from './agent-seeds.ts';
 import type { GithubAppConfig } from './config.ts';
 import {
   EngineAccessPolicySchema,
@@ -161,11 +161,9 @@ export const AgentDefinitionSchema = z.strictObject({
   siteAccess: SiteAccessPolicySchema.optional(),
   enginePolicy: EngineAccessPolicySchema.optional(),
 });
-export const AgentDefinitionsSchema = z.record(AgentId, AgentDefinitionSchema);
 export type AgentDefinition = z.infer<typeof AgentDefinitionSchema>;
 export type RepositoryAccess =
   AgentDefinition['repositories'][number]['access'];
-export type AgentDefinitions = Readonly<Record<string, AgentDefinition>>;
 export interface AgentWorkspace {
   readonly key: string;
   readonly repositories: AgentDefinition['repositories'];
@@ -180,49 +178,6 @@ const EMPTY: AgentDefinition = {
   repositories: [],
   setup: '',
 };
-const SEED_ROLES = {
-  operator: DEFAULT_PROFILE,
-  household: 'default',
-  sharedChat: 'builder',
-  alertResponse: 'responder',
-  memory: DREAMER_PROFILE,
-} as const;
-type LegacyAgentRole = keyof typeof SEED_ROLES;
-
-const RolesSchema = z.strictObject({
-  operator: AgentId,
-  household: AgentId,
-  sharedChat: AgentId,
-  alertResponse: AgentId,
-  memory: AgentId,
-});
-
-export const LegacyAgentRosterSchema = z
-  .strictObject({
-    entries: z.record(
-      AgentId,
-      z.strictObject({
-        preset: z
-          .string()
-          .refine((id) => LEGACY_PROFILES.has(id))
-          .nullable(),
-        definition: AgentDefinitionSchema,
-      }),
-    ),
-    roles: RolesSchema,
-    retired: z.array(AgentId),
-  })
-  .refine(({ entries, roles, retired }) =>
-    (Object.keys(SEED_ROLES) as LegacyAgentRole[]).every((role) => {
-      const id = roles[role];
-      return (
-        Object.hasOwn(entries, id) &&
-        entries[id]?.preset === SEED_ROLES[role] &&
-        !retired.includes(id)
-      );
-    }),
-  );
-type LegacyAgentRoster = z.infer<typeof LegacyAgentRosterSchema>;
 
 const PREAMBLES = {
   workspace: (
@@ -297,50 +252,28 @@ const RosterEntries = z.record(
   }),
 );
 
-export const AgentRosterV2Schema = z
-  .strictObject({
-    entries: RosterEntries,
-    roles: RolesSchema,
-    retired: z.array(AgentId),
-  })
-  .refine(({ entries, roles, retired }) =>
-    (Object.keys(SEED_ROLES) as LegacyAgentRole[]).every((role) =>
-      validRole(entries, roles[role], retired, role),
-    ),
-  );
-
 export const AgentRosterSchema = z
   .strictObject({
     entries: RosterEntries,
     roles: z.strictObject({ operator: AgentId }),
     retired: z.array(AgentId),
   })
-  .refine(
-    ({ entries, roles, retired }) =>
-      validRole(entries, roles.operator, retired, 'operator') &&
-      entries[roles.operator]?.definition.displayName === 'Default',
-  );
+  .refine(({ entries, roles: { operator }, retired }) => {
+    if (
+      operator === 'custodian' ||
+      retired.includes(operator) ||
+      !Object.hasOwn(entries, operator)
+    )
+      return false;
+    const entry = entries[operator]!;
+    return (
+      entry.definition.displayName === 'Default' &&
+      entry.capabilities.mode === OPERATOR.mode &&
+      grantsWithin(entry.capabilities.grants, OPERATOR.grants) &&
+      entry.capabilities.sandbox.network === OPERATOR.sandbox.network
+    );
+  });
 export type AgentRoster = z.infer<typeof AgentRosterSchema>;
-
-function validRole(
-  entries: z.infer<typeof RosterEntries>,
-  id: string,
-  retired: string[],
-  role: LegacyAgentRole,
-): boolean {
-  const caps = Object.hasOwn(entries, id)
-    ? entries[id]?.capabilities
-    : undefined;
-  const ceiling = ROLE_CEILINGS[role];
-  return Boolean(
-    id !== 'custodian' &&
-      !retired.includes(id) &&
-      caps &&
-      caps.mode === ceiling.mode &&
-      grantsWithin(caps.grants, ceiling.grants) &&
-      caps.sandbox.network === ceiling.sandbox.network,
-  );
-}
 
 const SITE_GROUP = 'site_*';
 const SUBAGENT_GROUP = 'subagent_*';
@@ -373,163 +306,35 @@ const CUSTOM = {
   defaultGithubAccess: null,
 } as const;
 
-const ROLE_CEILINGS = {
-  operator: {
-    mode: 'interactive',
-    sandbox: { network: 'mate-sandbox' },
-    grants: {
-      kube: 'admin',
-      github: true,
-      ssh: true,
-      talos: true,
-      kthxSites: true,
-      switchboard: true,
-      vault: true,
-    },
-  },
-  household: {
-    mode: 'interactive',
-    sandbox: { network: 'mate-sandbox-reader' },
-    grants: {
-      ...CUSTOM.grants,
-      kube: 'reader',
-      github: false,
-    },
-  },
-  sharedChat: {
-    mode: 'interactive',
-    sandbox: { network: 'mate-sandbox-reader' },
-    grants: {
-      ...CUSTOM.grants,
-      github: false,
-      kthxSites: true,
-    },
-  },
-  alertResponse: {
-    mode: 'job',
-    sandbox: { network: 'mate-sandbox-reader' },
-    grants: {
-      ...CUSTOM.grants,
-      kube: 'reader',
-      github: false,
-    },
-  },
-  memory: {
-    mode: 'job',
-    sandbox: { network: 'mate-sandbox-reader' },
-    grants: {
-      ...CUSTOM.grants,
-      github: false,
-    },
-  },
-} as const;
-
-const SEED_RENDERING = {
-  operator: ['Operator', 'infrastructure', 'infrastructure'],
-  investigator: ['Investigator', 'inspection', 'inspection'],
-  default: ['Household Assistant', 'inspection', 'inspection'],
-  builder: ['Site Builder', 'sites', 'sites'],
-  responder: ['Alert Responder', 'alerts', 'inspection'],
-  dreamer: ['Memory Curator', 'recall', 'report'],
-} as const;
-
-export function migrateAgentRoster(legacy: LegacyAgentRoster): AgentRoster {
-  return migrateAgentRosterV2(convertLegacyRoster(legacy));
-}
-
-function convertLegacyRoster(legacy: LegacyAgentRoster) {
-  const entries = Object.fromEntries(
-    Object.entries(legacy.entries).map(([id, { preset, definition }]) => {
-      if (preset === null) return [id, { capabilities: CUSTOM, definition }];
-      const template = LEGACY_PROFILES.get(preset);
-      if (!template || !Object.hasOwn(SEED_RENDERING, preset))
-        throw new Error(`Unknown legacy capability preset: ${preset}`);
-      const [displayName, preamble, overrides] =
-        SEED_RENDERING[preset as keyof typeof SEED_RENDERING];
-      const { mode, model, tools, grants, sandbox, budget } = template;
-      return [
-        id,
-        {
-          capabilities: {
-            mode,
-            model,
-            tools,
-            grants,
-            sandbox,
-            budget,
-            preamble,
-            overrides,
-            workspace: 'deployment',
-            defaultGithubAccess: !grants.github
-              ? null
-              : preset === DEFAULT_PROFILE
-                ? 'contribute'
-                : 'read',
-          },
-          definition: {
-            ...definition,
-            displayName: definition.displayName ?? displayName,
-          },
-        },
-      ];
-    }),
-  );
-  return AgentRosterV2Schema.parse({ ...legacy, entries });
-}
-
-export function migrateAgentRosterV2(
-  previous: z.infer<typeof AgentRosterV2Schema>,
-): AgentRoster {
-  const { operator } = previous.roles;
-  const retired = new Set(previous.retired);
-  const entries = Object.fromEntries(
-    Object.entries(previous.entries).flatMap(([id, entry]) => {
-      if (id === operator) {
-        return [
-          [
-            id,
-            {
-              ...entry,
-              definition: { ...entry.definition, displayName: 'Default' },
-            },
-          ],
-        ];
-      }
-      if (entry.capabilities.workspace === 'deployment' || id === 'custodian') {
-        retired.add(id);
-        return [];
-      }
-      return [[id, entry]];
-    }),
-  );
+export function freshAgentRoster(): AgentRoster {
+  const { id, mode, model, tools, grants, sandbox, budget } = OPERATOR;
   return AgentRosterSchema.parse({
-    entries,
-    roles: { operator },
-    retired: [...retired],
-  });
-}
-
-export function importAgentRoster(
-  definitions: AgentDefinitions,
-  retired: readonly string[],
-): AgentRoster {
-  const roles = { ...SEED_ROLES };
-  const required = new Set<string>(Object.values(roles));
-  const inactive = retired.filter((id) => !required.has(id));
-  const entries = Object.fromEntries(
-    [...new Set([...LEGACY_PROFILES.keys(), ...Object.keys(definitions)])]
-      .filter((id) => id !== 'custodian' && !inactive.includes(id))
-      .map((id) => [
-        id,
-        {
-          preset: LEGACY_PROFILES.has(id) ? id : null,
-          definition: Object.hasOwn(definitions, id)
-            ? (definitions[id] ?? EMPTY)
-            : EMPTY,
+    entries: {
+      [id]: {
+        capabilities: {
+          mode,
+          model,
+          tools,
+          grants,
+          sandbox,
+          budget,
+          preamble: 'infrastructure',
+          overrides: 'infrastructure',
+          workspace: 'deployment',
+          defaultGithubAccess: 'contribute',
         },
-      ]),
-  );
-  return migrateAgentRoster({ entries, roles, retired: inactive });
+        definition: { ...EMPTY, displayName: 'Default' },
+      },
+    },
+    roles: { operator: id },
+    retired: [
+      'investigator',
+      'default',
+      'builder',
+      'responder',
+      DREAMER_PROFILE,
+    ],
+  });
 }
 
 export function agentEntry(

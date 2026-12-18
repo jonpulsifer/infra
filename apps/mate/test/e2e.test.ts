@@ -9,7 +9,7 @@ import {
   fauxToolCall,
 } from '@earendil-works/pi-ai/providers/faux';
 import type { Server } from 'bun';
-import { agentEntry, importAgentRoster } from '../src/agents.ts';
+import { agentEntry } from '../src/agents.ts';
 import { type ThreadRef, threadKey } from '../src/channel.ts';
 import { type McpServerConfig, readBrainConfig } from '../src/config.ts';
 import { Crew } from '../src/crew.ts';
@@ -26,6 +26,7 @@ import { PostgresSettingsStore } from '../src/settings.ts';
 import { PostgresThreadStore } from '../src/store.ts';
 import type { ThreadRow } from '../src/thread-store.ts';
 import { ABANDON_WAIT_MS } from '../src/threads.ts';
+import { testRoster } from './agent-seeds.ts';
 import {
   CHANNEL,
   type ConfigOverrides,
@@ -643,7 +644,7 @@ describe('profiles', () => {
         repositories: [],
         setup: '',
       });
-      const roster = importAgentRoster({}, []);
+      const roster = testRoster();
       roster.entries.operator!.capabilities.tools.mcp.push('weather_*');
       await new PostgresSettingsStore(database().sql).write('agentRoster', {
         ...roster,

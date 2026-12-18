@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
-import { AgentRegistry, importAgentRoster } from '../src/agents.ts';
+import { AgentRegistry } from '../src/agents.ts';
 import type { ChannelName } from '../src/channel.ts';
 import { readConfig } from '../src/config.ts';
 import {
@@ -24,6 +23,7 @@ import { WebChannel } from '../src/web.ts';
 import { createAdminControl } from '../src/web-admin.ts';
 import { busy, LOGIN_HEADER, WebApi } from '../src/web-api.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
+import { PROFILES, testRoster } from './agent-seeds.ts';
 import { FakeChannel } from './fake-channel.ts';
 import { StubBrain } from './stub-brain.ts';
 import {
@@ -437,7 +437,7 @@ describe('web admin limits API (in-memory store)', () => {
     );
     const agents = new AgentRegistry([], null);
     agents.loadRoster(
-      importAgentRoster(
+      testRoster(
         {
           notes: {
             prompt: '',

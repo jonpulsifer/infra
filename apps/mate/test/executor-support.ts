@@ -6,7 +6,6 @@ import {
   BACKGROUND_CONTEXT,
   withAbortSignal,
 } from '@earendil-works/chord/context';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import type { ThreadRef } from '../src/channel.ts';
 import type { SandboxConfig } from '../src/config.ts';
 import { Epochs } from '../src/executor-env.ts';
@@ -38,6 +37,7 @@ import type {
 import { type Lane, type Profile, runProfile } from '../src/profiles.ts';
 import type { TurnLeaseImpl } from '../src/sandbox-lease.ts';
 import { KubeExecutor } from '../src/sandboxes.ts';
+import { PROFILES } from './agent-seeds.ts';
 import { FakeKube } from './fakeapi.ts';
 import { RecordingLog } from './support.ts';
 

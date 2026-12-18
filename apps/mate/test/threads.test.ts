@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import {
   type BrainSession,
   BrainUnavailable,
@@ -56,6 +55,7 @@ import {
 import { assignmentPost } from '../src/transcript.ts';
 import { WebChannel, webRef } from '../src/web.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
+import { PROFILES } from './agent-seeds.ts';
 import { FakeChannel } from './fake-channel.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {

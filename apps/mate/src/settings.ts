@@ -2,15 +2,9 @@ import { REALTIME_MODELS, type RealtimeModel } from '@repo/mate-voice-speech';
 import type { SQL } from 'bun';
 import { z } from 'zod';
 import {
-  type AgentDefinitions,
-  AgentDefinitionsSchema,
   type AgentRoster,
   AgentRosterSchema,
-  AgentRosterV2Schema,
-  importAgentRoster,
-  LegacyAgentRosterSchema,
-  migrateAgentRoster,
-  migrateAgentRosterV2,
+  freshAgentRoster,
 } from './agents.ts';
 import { type Clock, systemClock } from './clock.ts';
 import type { PrincipalLimitOverride, ProfileLimitOverride } from './limits.ts';
@@ -26,13 +20,11 @@ import { VOICE_PROMPT_MAX } from './voice-lane.ts';
 export interface CrewSettings {
   readonly mcpConnections: McpConnections;
   readonly rexHosts: RexRows | null;
-  readonly agentDefinitions: AgentDefinitions;
   readonly agentRoster: AgentRoster | null;
   readonly agentGuardrails: string | null;
   readonly titleModel: string | null;
   readonly voiceAssistantModel: string | null;
   readonly realtimeVoiceModel: RealtimeModel | null;
-  readonly retiredAgentIds: readonly string[];
   readonly voiceTranscripts: boolean;
   readonly voicePrompt: string;
   readonly spaces: string[];
@@ -49,11 +41,7 @@ export interface CrewSettings {
   readonly sandboxCap: number | null;
 }
 
-type ReadSettingKey = Exclude<keyof CrewSettings, 'agentGuardrails'>;
-export type SettingKey = Exclude<
-  ReadSettingKey,
-  'agentDefinitions' | 'retiredAgentIds'
->;
+export type SettingKey = Exclude<keyof CrewSettings, 'agentGuardrails'>;
 
 const DreamMemorySchema = z.string().trim().max(16_000);
 const VoicePromptSchema = z.string().trim().max(VOICE_PROMPT_MAX);
@@ -131,15 +119,13 @@ const EMPTY_GUARDRAILS: GuardrailsState = {
   history: [],
 };
 
-const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
+const SCHEMAS: { [K in SettingKey]: z.ZodType<CrewSettings[K]> } = {
   mcpConnections: McpConnectionsSchema,
   rexHosts: RexHosts.nullable(),
-  agentDefinitions: AgentDefinitionsSchema,
   agentRoster: AgentRosterSchema.nullable(),
   titleModel: ModelOverrideSchema,
   voiceAssistantModel: ModelOverrideSchema,
   realtimeVoiceModel: RealtimeOverrideSchema,
-  retiredAgentIds: z.array(z.string().regex(/^[a-z][a-z0-9-]{0,30}$/)),
   voiceTranscripts: z.boolean(),
   voicePrompt: VoicePromptSchema,
   spaces: SpacesSchema,
@@ -185,18 +171,18 @@ export type EditableSettings = z.infer<typeof EditableSettingsSchema>;
 
 const ROSTER_KEY = 'agentRosterV3';
 export interface SettingsStore {
-  initializeAgentRoster(bootstrap: () => AgentRoster): Promise<AgentRoster>;
+  initializeAgentRoster(): Promise<AgentRoster>;
   readAll(): Promise<Partial<CrewSettings>>;
   readGuardrails(): Promise<GuardrailsState>;
   saveGuardrails(next: GuardrailsState): Promise<boolean>;
   write<K extends SettingKey>(key: K, value: CrewSettings[K]): Promise<void>;
 }
 
-function isSettingKey(key: string): key is ReadSettingKey {
+function isSettingKey(key: string): key is SettingKey {
   return Object.hasOwn(SCHEMAS, key);
 }
 
-function parseValue<K extends ReadSettingKey>(
+function parseValue<K extends SettingKey>(
   key: K,
   raw: string,
 ): { ok: true; value: CrewSettings[K] } | { ok: false } {
@@ -267,25 +253,17 @@ export class PostgresSettingsStore implements SettingsStore {
     return changed.length > 0;
   }
 
-  async initializeAgentRoster(
-    bootstrap: () => AgentRoster,
-  ): Promise<AgentRoster> {
+  async initializeAgentRoster(): Promise<AgentRoster> {
     const [existing] = await this
       .sql`SELECT value FROM mate_settings WHERE key = ${ROSTER_KEY}`;
     if (existing) return AgentRosterSchema.parse(JSON.parse(existing.value));
-    const [v2] = await this
-      .sql`SELECT value FROM mate_settings WHERE key = 'agentRosterV2'`;
-    const [legacy] = v2
-      ? []
-      : await this
-          .sql`SELECT value FROM mate_settings WHERE key = 'agentRoster'`;
-    const roster = v2
-      ? migrateAgentRosterV2(AgentRosterV2Schema.parse(JSON.parse(v2.value)))
-      : legacy
-        ? migrateAgentRoster(
-            LegacyAgentRosterSchema.parse(JSON.parse(legacy.value)),
-          )
-        : bootstrap();
+    const [unsupported] = await this.sql`SELECT key FROM mate_settings
+      WHERE key IN ('agentRoster', 'agentRosterV2', 'agentDefinitions', 'retiredAgentIds') LIMIT 1`;
+    if (unsupported)
+      throw new Error(
+        'Crew requires agentRosterV3; refusing to replace older agent settings',
+      );
+    const roster = freshAgentRoster();
     await this.sql`
       INSERT INTO mate_settings (key, value, updated_at)
       VALUES (${ROSTER_KEY}, ${JSON.stringify(roster)}, ${this.clock.now()})
@@ -313,11 +291,9 @@ export class MemorySettingsStore implements SettingsStore {
   private guardrails = structuredClone(EMPTY_GUARDRAILS);
   private readonly values = new Map<SettingKey, unknown>();
 
-  async initializeAgentRoster(
-    bootstrap: () => AgentRoster,
-  ): Promise<AgentRoster> {
+  async initializeAgentRoster(): Promise<AgentRoster> {
     if (!this.values.has('agentRoster'))
-      this.values.set('agentRoster', bootstrap());
+      this.values.set('agentRoster', freshAgentRoster());
     return AgentRosterSchema.parse(this.values.get('agentRoster'));
   }
 
@@ -357,10 +333,8 @@ export class RuntimeSettings {
       CrewSettings,
       | 'spaces'
       | 'sandboxPool'
-      | 'agentDefinitions'
       | 'agentRoster'
       | 'agentGuardrails'
-      | 'retiredAgentIds'
       | 'mcpConnections'
       | 'rexHosts'
       | 'titleModel'
@@ -372,12 +346,10 @@ export class RuntimeSettings {
     this.current = {
       mcpConnections: { added: [], disabled: [] },
       rexHosts: null,
-      agentDefinitions: {},
       agentRoster: null,
       agentGuardrails: null,
       spaces: [...DEFAULT_SPACES],
       sandboxPool: null,
-      retiredAgentIds: [],
       titleModel: null,
       voiceAssistantModel: null,
       realtimeVoiceModel: null,
@@ -395,16 +367,13 @@ export class RuntimeSettings {
   }
 
   async load(
-    importAgents = false,
     checkRoster?: (roster: AgentRoster, settings: CrewSettings) => void,
   ): Promise<CrewSettings> {
     try {
       const saved = await this.store.readAll();
       const loaded = { ...this.current, ...saved };
-      if (importAgents && !loaded.agentRoster) {
-        loaded.agentRoster = await this.store.initializeAgentRoster(() =>
-          importAgentRoster(loaded.agentDefinitions, loaded.retiredAgentIds),
-        );
+      if (!loaded.agentRoster) {
+        loaded.agentRoster = await this.store.initializeAgentRoster();
       }
       if (loaded.agentRoster) checkRoster?.(loaded.agentRoster, loaded);
       this.current = loaded;

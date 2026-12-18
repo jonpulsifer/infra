@@ -1,12 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
-import {
-  type AgentDefinition,
-  AgentRegistry,
-  AgentRosterV2Schema,
-  agentEntry,
-  importAgentRoster,
-} from '../src/agents.ts';
+import { AgentRegistry, agentEntry, freshAgentRoster } from '../src/agents.ts';
 import {
   type AutomationInput,
   Automations,
@@ -28,6 +21,7 @@ import { WebChannel, webRef } from '../src/web.ts';
 import { type AdminControlDeps, createAdminControl } from '../src/web-admin.ts';
 import { busy, LOGIN_HEADER, WebApi, type WebCore } from '../src/web-api.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
+import { PROFILES } from './agent-seeds.ts';
 import { withDatabase } from './db.ts';
 import { StubBrain } from './stub-brain.ts';
 import {
@@ -217,24 +211,12 @@ describe('web admin API', () => {
     credentials = null;
   });
 
-  async function saveLegacySetting(
-    key: 'agentDefinitions' | 'retiredAgentIds',
-    value: unknown,
-  ) {
-    await database().sql`
-      INSERT INTO mate_settings (key, value, updated_at)
-      VALUES (${key}, ${JSON.stringify(value)}, ${clock.now()})
-      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
-    `;
-  }
-
   async function mount(
     options: {
       storeUp?: boolean;
       oauth?: McpOAuth;
       mcpInventory?: string[];
       owner?: boolean;
-      importAgents?: boolean;
       agentRemoval?: AdminControlDeps['agentRemoval'];
       sandboxInventory?: WebCore['sandboxInventory'];
       analytics?: WebCore['analytics'];
@@ -310,19 +292,7 @@ describe('web admin API', () => {
           }
         : undefined,
     );
-    if (options.importAgents) {
-      await saveLegacySetting('agentDefinitions', {
-        operator: {
-          prompt: 'Keep this prompt',
-          tools: ['read'],
-          skills: null,
-          repositories: [],
-          setup: '',
-        },
-      });
-      await saveLegacySetting('retiredAgentIds', ['investigator']);
-    }
-    const loaded = await settings.load(true);
+    const loaded = await settings.load();
     if (loaded.agentRoster) agents.loadRoster(loaded.agentRoster);
     account = new ChatgptAccount({
       models: setup.direct,
@@ -756,7 +726,7 @@ describe('web admin API', () => {
     expect(
       settings.get().agentRoster?.entries.notes?.definition.subagentDefaults,
     ).toEqual(defaults);
-    const persisted = await settings.load(true);
+    const persisted = await settings.load();
     expect(admin.isScopedAgent?.('notes')).toBe(true);
     expect(persisted.agentRoster?.entries.notes?.definition.prompt).toBe(
       'Updated notes',
@@ -787,10 +757,15 @@ describe('web admin API', () => {
     expect(settings.get().agentRoster?.entries.another).toBeUndefined();
   });
 
-  test('imports the roster once, preserving overrides and retired identities', async () => {
-    const { call, settings } = await mount({
-      importAgents: true,
-    });
+  test('reads the current roster, preserving overrides and retired identities', async () => {
+    const current = freshAgentRoster();
+    current.entries.operator!.definition.prompt = 'Keep this prompt';
+    current.entries.operator!.definition.tools = ['read'];
+    await new PostgresSettingsStore(database().sql).write(
+      'agentRoster',
+      current,
+    );
+    const { call, settings } = await mount();
     const imported = settings.get().agentRoster;
     expect(imported?.entries.operator).toMatchObject({
       capabilities: { grants: { kube: 'admin' }, workspace: 'deployment' },
@@ -840,8 +815,9 @@ describe('web admin API', () => {
         }),
       ]),
     });
-    await saveLegacySetting('agentDefinitions', {});
-    const reloaded = await settings.load(true);
+    await database()
+      .sql`INSERT INTO mate_settings (key, value, updated_at) VALUES ('agentDefinitions', '{}', 42)`;
+    const reloaded = await settings.load();
     expect(reloaded.agentRoster?.entries.operator).toMatchObject({
       capabilities: { grants: { kube: 'admin' } },
       definition: {
@@ -854,7 +830,7 @@ describe('web admin API', () => {
     expect((await call(path, { method: 'PUT', body: definition })).status).toBe(
       200,
     );
-    const reset = await settings.load(true);
+    const reset = await settings.load();
     expect(
       reset.agentRoster?.entries.operator?.definition.persona,
     ).toBeUndefined();
@@ -863,216 +839,79 @@ describe('web admin API', () => {
     );
   });
 
-  test('migrates the stored preset roster without overwriting legacy data or later edits', async () => {
+  test.each([
+    'agentRoster',
+    'agentRosterV2',
+    'agentDefinitions',
+    'retiredAgentIds',
+  ])('refuses to seed a privileged operator over %s', async (key) => {
     const { sql } = database();
-    const previous = importAgentRoster({}, []);
-    const overrides = {
-      ...previous.entries.operator!.definition,
-      displayName: 'On-call Operator',
-      prompt: 'Keep this override',
-      tools: ['read'],
-      skills: [],
-      defaultModel: FALLBACK,
-    };
-    const legacy = {
-      entries: {
-        ...Object.fromEntries(
-          [...PROFILES.keys()].map((id) => [
-            id,
-            { preset: id, definition: previous.entries.operator!.definition },
-          ]),
-        ),
-        'lab-operator': { preset: 'operator', definition: overrides },
-        notes: {
-          preset: null,
-          definition: {
-            ...overrides,
-            setup: 'echo ready',
-            repositories: [{ name: 'lab/notes', access: 'read' as const }],
-          },
-        },
-      },
-      roles: {
-        operator: 'lab-operator',
-        household: 'default',
-        sharedChat: 'builder',
-        alertResponse: 'responder',
-        memory: 'dreamer',
-      },
-      retired: ['old-agent'],
-    };
-    const legacyJson = JSON.stringify(legacy);
-    await sql`INSERT INTO mate_settings (key, value, updated_at) VALUES ('agentRoster', ${legacyJson}, 42)`;
-    await saveLegacySetting('agentDefinitions', {
-      operator: { ...overrides, prompt: 'stale' },
-    });
-    const { call, settings, settingsStore } = await mount();
-    expect((await call('/api/admin/agents')).status).toBe(403);
-    const roster = settings.get().agentRoster!;
-    expect(roster.roles).toEqual({ operator: 'lab-operator' });
-    expect([...roster.retired].sort()).toEqual([
-      'builder',
-      'default',
-      'dreamer',
-      'investigator',
-      'old-agent',
-      'operator',
-      'responder',
-    ]);
-    expect(roster.entries['lab-operator']?.definition).toEqual({
-      ...overrides,
-      displayName: 'Default',
-    });
-    expect(roster.entries['lab-operator']?.capabilities).toEqual(
-      previous.entries.operator?.capabilities,
+    await sql`INSERT INTO mate_settings (key, value, updated_at) VALUES (${key}, '{}', 42)`;
+    const before = await sql`SELECT * FROM mate_settings`;
+    const store = new PostgresSettingsStore(sql);
+    await expect(store.initializeAgentRoster()).rejects.toThrow(
+      'requires agentRosterV3',
     );
-    expect(roster.entries.notes?.definition).toEqual(
-      legacy.entries.notes.definition,
-    );
-    expect(roster.entries.notes?.capabilities.workspace).toBe('repositories');
-    const changed = {
-      ...roster,
-      entries: {
-        ...roster.entries,
-        'lab-operator': {
-          ...roster.entries['lab-operator']!,
-          definition: {
-            ...overrides,
-            displayName: 'Default',
-            prompt: 'Edited after migration',
-          },
-        },
-      },
-    };
-    await settingsStore.write('agentRoster', changed);
-    const restarted = new PostgresSettingsStore(
-      sql,
-      new FakeClock(clock.now() + 1_000),
-    );
-    const before = await sql`SELECT * FROM mate_settings ORDER BY key`;
-    expect(
-      await restarted.initializeAgentRoster(() => {
-        throw new Error('already migrated');
-      }),
-    ).toEqual(changed);
-    expect((await restarted.readAll()).agentRoster).toEqual(changed);
-    expect(await sql`SELECT * FROM mate_settings ORDER BY key`).toEqual(before);
-    const [old] =
-      await sql`SELECT value, updated_at FROM mate_settings WHERE key = 'agentRoster'`;
-    expect(old.value).toBe(legacyJson);
-    expect(Number(old.updated_at)).toBe(42);
+    expect(await sql`SELECT * FROM mate_settings`).toEqual(before);
   });
 
-  test('V2 migration preserves custom IDs, stable operator bindings and grants', async () => {
-    const empty = {
-      prompt: '',
-      tools: null,
-      skills: null,
-      repositories: [],
-      setup: '',
-    };
-    const entries = Object.fromEntries(
-      [...PROFILES].map(([id, profile]) => [
-        id,
-        {
-          capabilities: {
-            mode: profile.mode,
-            model: profile.model,
-            tools: profile.tools,
-            grants: profile.grants,
-            sandbox: profile.sandbox,
-            budget: profile.budget,
-            workspace: 'deployment',
-            preamble: 'infrastructure',
-            overrides: 'none',
-            defaultGithubAccess: null,
-          },
-          definition: empty,
-        },
-      ]),
-    );
-    const saved: AgentDefinition = {
-      ...empty,
-      displayName: 'Saved operator',
-      prompt: 'Keep me',
-    };
-    const v2 = AgentRosterV2Schema.parse({
-      entries: {
-        ...entries,
-        investigator: agentEntry(empty),
-        'defaults-only': entries.default,
-        'lab-operator': { ...entries.operator, definition: saved },
-      },
-      roles: {
-        operator: 'lab-operator',
-        household: 'defaults-only',
-        sharedChat: 'builder',
-        alertResponse: 'responder',
-        memory: 'dreamer',
-      },
-      retired: ['old'],
-    });
-    const persisted = (roster: unknown) =>
-      JSON.stringify(roster, (key, value) =>
-        key === 'capabilities'
-          ? { ...value, ownerSections: ['Protect'] }
-          : value,
-      );
-    const original = persisted(v2);
+  test('concurrent fresh starts persist only the current roster', async () => {
     const { sql } = database();
-    await sql`INSERT INTO mate_settings (key, value, updated_at)
-      VALUES ('agentRosterV2', ${original}, 42), ('agentRoster', 'ignored legacy row', 41)`;
-    const bootstrap = () => {
-      throw new Error('V2 must take precedence');
-    };
     const store = new PostgresSettingsStore(sql);
-    const migrated = await store.initializeAgentRoster(bootstrap);
-    expect(migrated.roles).toEqual({ operator: 'lab-operator' });
-    expect(migrated.entries).toEqual({
-      investigator: v2.entries.investigator!,
-      'lab-operator': {
-        capabilities: v2.entries['lab-operator']!.capabilities,
-        definition: { ...saved, displayName: 'Default' },
-      },
-    });
-    expect([...migrated.retired].sort()).toEqual([
-      'builder',
-      'default',
-      'defaults-only',
-      'dreamer',
-      'old',
-      'operator',
-      'responder',
+    const fresh = freshAgentRoster();
+    expect(
+      await Promise.all([
+        store.initializeAgentRoster(),
+        store.initializeAgentRoster(),
+      ]),
+    ).toEqual([fresh, fresh]);
+    expect(await sql`SELECT key FROM mate_settings`).toEqual([
+      { key: 'agentRosterV3' },
     ]);
-    const legacyRows = () => sql<
-      { key: string; value: string; updated_at: number | string }[]
-    >`SELECT key, value, updated_at FROM mate_settings
-      WHERE key IN ('agentRoster', 'agentRosterV2') ORDER BY key`;
-    expect(await legacyRows()).toEqual([
-      {
-        key: 'agentRoster',
-        value: 'ignored legacy row',
-        updated_at: expect.anything(),
-      },
-      { key: 'agentRosterV2', value: original, updated_at: expect.anything() },
-    ]);
-    expect((await legacyRows()).map((row) => Number(row.updated_at))).toEqual([
-      41, 42,
-    ]);
-    const edited = {
-      ...migrated,
+    expect((await store.readAll()).agentRoster).toEqual(fresh);
+  });
+
+  test('a restart keeps the V3 operator binding, grants, retired IDs and edits over obsolete rows', async () => {
+    const { sql } = database();
+    const fresh = freshAgentRoster();
+    const operator = fresh.entries.operator!;
+    operator.capabilities.grants.kube = 'reader';
+    operator.definition.prompt = 'Keep me';
+    const current = {
+      roles: { operator: 'lab-operator' },
+      retired: [...fresh.retired, 'old-agent', 'operator'],
       entries: {
-        ...migrated.entries,
-        investigator: agentEntry({ ...empty, prompt: 'Later edit' }),
+        'lab-operator': operator,
+        notes: agentEntry({ ...operator.definition, displayName: 'Notes' }),
       },
     };
-    await store.write('agentRoster', edited);
-    await sql`UPDATE mate_settings SET value = ${persisted(edited)} WHERE key='agentRosterV3'`;
+    const persisted = JSON.stringify(current, (key, value) =>
+      key === 'capabilities' ? { ...value, ownerSections: ['Protect'] } : value,
+    );
+    await sql`INSERT INTO mate_settings (key, value, updated_at)
+      VALUES ('agentRoster', '{}', 41), ('agentRosterV2', '{}', 42), ('agentRosterV3', ${persisted}, 43)`;
     const before = await sql`SELECT * FROM mate_settings ORDER BY key`;
-    const restarted = new PostgresSettingsStore(sql);
-    expect(await restarted.initializeAgentRoster(bootstrap)).toEqual(edited);
-    expect((await restarted.readAll()).agentRoster).toEqual(edited);
+    const store = new PostgresSettingsStore(sql);
+    expect(await store.initializeAgentRoster()).toEqual(current);
+    expect((await store.readAll()).agentRoster).toEqual(current);
+    const { call, settings } = await mount();
+    expect(settings.get().agentRoster).toEqual(current);
+    expect((await call('/api/admin/agents')).status).toBe(403);
     expect(await sql`SELECT * FROM mate_settings ORDER BY key`).toEqual(before);
+  });
+
+  test('invalid V3 is never replaced with a fresh operator', async () => {
+    const { sql } = database();
+    const store = new PostgresSettingsStore(sql);
+    const current = freshAgentRoster();
+    current.retired.push(current.roles.operator);
+    await sql`INSERT INTO mate_settings (key, value, updated_at) VALUES ('agentRosterV3', ${JSON.stringify(current)}, 42)`;
+    const before = await sql`SELECT * FROM mate_settings`;
+    await expect(store.readAll()).rejects.toThrow(
+      'saved agent roster is invalid',
+    );
+    await expect(store.initializeAgentRoster()).rejects.toThrow();
+    expect(await sql`SELECT * FROM mate_settings`).toEqual(before);
   });
 
   test('checks ownership on the server, hands off sites, and reserves retired identities', async () => {

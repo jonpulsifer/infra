@@ -3,8 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
-import { AgentRegistry, importAgentRoster } from '../src/agents.ts';
+import { AgentRegistry } from '../src/agents.ts';
 import type { ProfilePrompts, SystemPrompts } from '../src/brain-inputs.ts';
 import { ConfigError } from '../src/config.ts';
 import { createModelSetup } from '../src/model.ts';
@@ -27,6 +26,7 @@ import {
   renderPrompt,
   withPromptHarness,
 } from '../src/prompt-compiler.ts';
+import { PROFILES, testRoster } from './agent-seeds.ts';
 import { RecordingLog } from './support.ts';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
@@ -322,7 +322,7 @@ describe('brainProfiles', () => {
     const model = 'opencode-go/minimax-m3';
     const chat = 'opencode-go/deepseek-v4.1-flash';
     const registry = new AgentRegistry([], null, [model]);
-    registry.loadRoster(importAgentRoster({}, []));
+    registry.loadRoster(testRoster());
     const defaults = registry
       .catalogue()
       .agents.find(({ id }) => id === 'operator')!.definition;
@@ -344,7 +344,7 @@ describe('brainProfiles', () => {
       }),
     ).toBe('this model is not available');
     registry.loadRoster(
-      importAgentRoster(
+      testRoster(
         {
           operator: { ...defaults, defaultModel: model },
           notes: { ...defaults, defaultModel: model },
@@ -357,11 +357,11 @@ describe('brainProfiles', () => {
     expect(resolved().get('notes')?.model.id).toBe('minimax-m3');
     expect(resolved().get('plain')?.model).toBe(made.model);
     registry.loadRoster(
-      importAgentRoster({ operator: { ...defaults, defaultModel: null } }, []),
+      testRoster({ operator: { ...defaults, defaultModel: null } }, []),
     );
     expect(resolved().get('operator')?.model.id).toBe('deepseek-v4.1-flash');
     registry.loadRoster(
-      importAgentRoster(
+      testRoster(
         { operator: { ...defaults, defaultModel: 'retired/model' } },
         [],
       ),
@@ -429,7 +429,7 @@ describe('brainProfiles', () => {
 test('custom prompts index only their configured skills, without homelab memory', async () => {
   const agents = new AgentRegistry(['deploy'], null);
   agents.loadRoster(
-    importAgentRoster(
+    testRoster(
       {
         operator: {
           prompt: '',

@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import type { Inbound, ThreadRef, ToolCall } from '../src/channel.ts';
 import { SANDBOX_CARD_ID } from '../src/lease.ts';
 import { silentLog } from '../src/log.ts';
@@ -43,6 +42,7 @@ import {
 import { MemoryThreadStore } from '../src/store.ts';
 import { Threads } from '../src/threads.ts';
 import { replayPreamble } from '../src/transcript.ts';
+import { PROFILES } from './agent-seeds.ts';
 import { FakeSlack, FakeSocket } from './fake-channel.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {

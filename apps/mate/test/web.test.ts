@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { AgentRegistry } from '../src/agents.ts';
 import { threadKey } from '../src/channel.ts';
 import { readConfig } from '../src/config.ts';
@@ -39,6 +38,7 @@ import {
 import type { WebArchive } from '../src/web-archive.ts';
 import { IMAGE_MAX_BYTES } from '../src/web-image.ts';
 import { MemoryWebStore, type WebMessage } from '../src/web-store.ts';
+import { PROFILES } from './agent-seeds.ts';
 import { FakeChannel } from './fake-channel.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
@@ -193,7 +193,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     log,
   );
   if (opts.agents) {
-    const { agentRoster } = await settings.load(true);
+    const { agentRoster } = await settings.load();
     if (!agentRoster) throw new Error('agent roster did not load');
     opts.agents.loadRoster(agentRoster);
   }

@@ -2,7 +2,6 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { ConfigError } from '../src/config.ts';
 import {
   isAdmin,
@@ -10,6 +9,7 @@ import {
   profilesFor,
   readPeople,
 } from '../src/people.ts';
+import { PROFILES } from './agent-seeds.ts';
 
 const parseTestPeople = (raw: unknown) => parsePeople(raw, PROFILES);
 
