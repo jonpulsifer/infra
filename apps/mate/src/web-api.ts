@@ -1386,7 +1386,47 @@ export class WebApi {
         method === 'GET' &&
         admin.agents
       ) {
-        return json(admin.agents());
+        return json({ ...admin.agents(), versioning: !!admin.agentVersions });
+      }
+      const versionId =
+        /^\/api\/admin\/agents\/([a-z][a-z0-9-]{0,30})\/versions$/.exec(
+          pathname,
+        )?.[1];
+      if (versionId && admin.agentVersions) {
+        const headers = { 'Cache-Control': 'no-store' };
+        if (method === 'GET')
+          return Response.json(await admin.agentVersions(versionId, person), {
+            headers,
+          });
+        if (method === 'POST' && admin.saveAgent) {
+          const body = await this.body(
+            request,
+            z.strictObject({
+              action: z.enum(['draft', 'publish', 'create']),
+              expected: z.number().int().nonnegative().optional(),
+              label: z.string().trim().max(80).optional(),
+              definition: AgentDefinitionSchema,
+            }),
+          );
+          if ((body.action === 'create') !== (body.expected === undefined))
+            return failed(
+              400,
+              'Expected version required for existing agents only.',
+            );
+          const catalogue = await admin.saveAgent(
+            versionId,
+            body.definition,
+            managesConnectors(admin, person),
+            {
+              person,
+              expected: body.expected,
+              draft: body.action === 'draft',
+              createOnly: body.action === 'create',
+              label: body.label,
+            },
+          );
+          return Response.json({ ...catalogue, versioning: true }, { headers });
+        }
       }
       const id = /^\/api\/admin\/agents\/([a-z][a-z0-9-]{0,30})$/.exec(
         pathname,
@@ -1431,7 +1471,10 @@ export class WebApi {
         return json(await admin.reassignAgentSite(id, person, site, recipient));
       }
       if (id && method === 'DELETE' && admin.deleteAgent) {
-        return json(await admin.deleteAgent(id, person));
+        return json({
+          ...(await admin.deleteAgent(id, person)),
+          versioning: !!admin.agentVersions,
+        });
       }
       if (id && method === 'PUT' && admin.saveAgent) {
         return json(
@@ -1439,6 +1482,7 @@ export class WebApi {
             id,
             await this.body(request, AgentDefinitionSchema),
             managesConnectors(admin, person),
+            { person },
           ),
         );
       }

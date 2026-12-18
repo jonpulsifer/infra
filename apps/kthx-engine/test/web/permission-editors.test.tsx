@@ -1037,3 +1037,86 @@ test('studio keeps changes across sections and marks only the active view', asyn
   });
   expect(result).toHaveProperty('subagentDefaults.reviewer.routing', 'fast');
 });
+
+test('saving a draft does not publish, and explicit publish uses the refreshed history revision', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const original = globalThis.fetch;
+  const confirm = window.confirm;
+  const writes: Array<{
+    action: string;
+    expected: number;
+    definition: { displayName: string };
+  }> = [];
+  let live = {
+    displayName: 'Original',
+    prompt: '',
+    setup: '',
+    tools: [],
+    skills: [],
+    repositories: [],
+  };
+  try {
+    globalThis.fetch = (async (input, init) => {
+      const path = String(input);
+      if (path.endsWith('/versions')) {
+        if (init?.method !== 'POST')
+          return Response.json({
+            revision: writes.length + 3,
+            live,
+            history: [],
+          });
+        const body = JSON.parse(String(init.body));
+        writes.push(body);
+        if (body.action === 'publish') live = body.definition;
+      }
+      if (path.endsWith('/versions') || path.endsWith('/admin/agents'))
+        return Response.json({
+          versioning: true,
+          agents: [
+            { id: 'helper', mode: 'interactive', tools: [], definition: live },
+          ],
+          repositories: [],
+          skills: [],
+          customTools: [],
+        });
+      return Response.json({ rows: [], repositories: [], servers: [] });
+    }) as typeof fetch;
+    await act(async () => root.render(<AgentsTab />));
+    const name = nodes(host).find((n) =>
+      n.getAttribute('id')?.endsWith('-name'),
+    )!;
+    act(() => props(name).onChange({ target: { value: 'Candidate' } }));
+    const click = (label: string) =>
+      act(async () =>
+        props(
+          nodes(host).find(
+            (n) => n.tagName === 'BUTTON' && n.textContent === label,
+          )!,
+        ).onClick(),
+      );
+    await click('Save draft');
+    expect(writes).toMatchObject([{ action: 'draft', expected: 3 }]);
+    expect(live.displayName).toBe('Original');
+    expect(host.textContent).toContain('Draft saved · not live');
+    const submit = () =>
+      act(async () =>
+        props(nodes(host).find((n) => n.tagName === 'FORM')!).onSubmit({
+          preventDefault() {},
+        }),
+      );
+    window.confirm = () => false;
+    await submit();
+    expect(writes).toHaveLength(1);
+    window.confirm = () => true;
+    await submit();
+    expect(writes[1]).toMatchObject({ action: 'publish', expected: 4 });
+    expect(live.displayName).toBe('Candidate');
+  } finally {
+    await act(async () => root.unmount());
+    window.confirm = confirm;
+    globalThis.fetch = original;
+    dom.restore();
+  }
+});
