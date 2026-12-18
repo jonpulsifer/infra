@@ -37,6 +37,7 @@ import {
   SUBAGENT_MESSAGE_TOOL,
   SUBAGENT_RUN_TOOL,
   SUBAGENT_SPAWN_TOOL,
+  SUBAGENT_TOOLS,
   SUBAGENT_WAIT_TOOL,
   WORKTREE_TOOL,
 } from './profiles.ts';
@@ -47,6 +48,7 @@ import { SKILL_TOOL_NAMES } from './skill-tools.ts';
 import {
   enabledSubagentRoles,
   needsIsolatedSandbox,
+  peerToolBoundaryFingerprint,
   resolveSubagentModel,
   SUBAGENT_THINKING_LEVELS,
   SUBAGENT_TURN_LIMITS,
@@ -153,6 +155,7 @@ export type SubagentMetaState = {
   cwd: string;
   worktree?: SubagentWorktreeRef;
   ephemeralProfileId?: string;
+  peerToolBoundaryFingerprint?: string;
   instructions: string;
   latestHandoff?: SubagentHandoff;
 };
@@ -368,7 +371,7 @@ export function resolveChildTools(
       if (roleSpec.readOnly && (name === 'write' || name === 'edit')) {
         return false;
       }
-      return lists(effectiveProfile, name);
+      return lists(parentProfile, name) && lists(effectiveProfile, name);
     }),
   );
   const allowRecall =
@@ -383,6 +386,7 @@ export function resolveChildTools(
 
   const selected: ToolRegistration[] = [];
   for (const tool of coreExt.tools) {
+    if (SUBAGENT_TOOLS.includes(tool.name)) continue;
     if (
       tool.name === REPORT_HANDOFF_TOOL ||
       SKILL_TOOL_NAMES.some((name) => name === tool.name)
@@ -938,7 +942,8 @@ function launchParameters(ids: string[]) {
     title: Type.Optional(Type.String({ description: 'Short label for UI.' })),
     agent: Type.Optional(
       Type.String({
-        description: 'Optional Crew agent ID within your grants.',
+        description:
+          'Optional Crew teammate ID. Omit to delegate to an ordinary role on your own profile. Unavailable launches can suggest eligible names for explicit teams.',
       }),
     ),
     model: Type.Optional(
@@ -1053,6 +1058,7 @@ type WaitCheckpoint = {
 export interface SubagentToolsDeps {
   readonly installedProfile?: Profile;
   readonly parentProfile: () => BrainProfile;
+  readonly currentPeer?: (meta: Readonly<SubagentMetaState>) => Profile | null;
   readonly profiles: ReadonlyMap<string, BrainProfile>;
   readonly setup: ModelSetup;
   readonly availableModels?: readonly string[];
@@ -1067,6 +1073,32 @@ function errorToolResult(message: string): ToolExecutionResult {
     output: [{ type: 'text', text: message }],
     isError: true,
   };
+}
+
+function eligibleTeammates(
+  parentProfile: Profile,
+  profiles: ReadonlyMap<string, BrainProfile>,
+  roleSpec: SubagentRoleSpec,
+  requestedIsolation?: SubagentIsolation | 'auto',
+): string[] {
+  const eligible = new Set<string>();
+  for (const id of parentProfile.teammates ?? []) {
+    if (id === parentProfile.id || !/^[a-z][a-z0-9-]{0,30}$/.test(id)) continue;
+    const candidate = profiles.get(id)?.profile;
+    if (
+      candidate?.id === id &&
+      !validateSubagentDelegation({
+        parentProfile,
+        roleSpec,
+        agentProfile: candidate,
+        ...(requestedIsolation ? { requestedIsolation } : {}),
+      })
+    ) {
+      eligible.add(id);
+      if (eligible.size === 10) break;
+    }
+  }
+  return [...eligible];
 }
 
 async function resolveLaunchPlan(
@@ -1098,6 +1130,7 @@ async function resolveLaunchPlan(
       readonly worktree: WorktreeInfo | null;
       readonly instructions: string;
       readonly allowedTools: ToolRegistration[];
+      readonly peerToolBoundaryFingerprint: string | undefined;
     }
   | { readonly ok: false; readonly error: string }
 > {
@@ -1109,21 +1142,39 @@ async function resolveLaunchPlan(
     return { ok: false, error: `Unknown subagent role ${args.role}` };
   }
   const { defaults, roleSpec } = selected;
-  const agentBrainProfile = args.agent
-    ? (deps.profiles.get(args.agent) ?? null)
-    : null;
-  if (args.agent && !agentBrainProfile) {
-    return { ok: false, error: `Unknown agent ${args.agent}` };
-  }
+  const peerId = args.agent;
+  const agentBrainProfile =
+    peerId !== undefined &&
+    (peerId === parent.profile.id ||
+      parent.profile.teammates === undefined ||
+      parent.profile.teammates.includes(peerId))
+      ? (deps.profiles.get(peerId) ?? null)
+      : null;
   const denial = validateSubagentDelegation({
     parentProfile: parent.profile,
     roleSpec,
     agentProfile: agentBrainProfile?.profile ?? null,
     requestedIsolation: args.isolation,
   });
-  if (denial) {
-    return { ok: false, error: denial };
+  if (
+    peerId !== undefined &&
+    (agentBrainProfile?.profile.id !== peerId || denial)
+  ) {
+    const eligible = eligibleTeammates(
+      parent.profile,
+      deps.profiles,
+      roleSpec,
+      args.isolation,
+    );
+    return {
+      ok: false,
+      error:
+        eligible.length > 0
+          ? `Named agent unavailable. Eligible teammates: ${eligible.join(', ')}.`
+          : 'Named agent unavailable.',
+    };
   }
+  if (denial) return { ok: false, error: denial };
 
   let resolvedModel: {
     readonly model: BrainProfile['model'];
@@ -1154,12 +1205,6 @@ async function resolveLaunchPlan(
     : false;
   let isolation: SubagentIsolation;
   if (crossBoundary) {
-    if (args.isolation === 'shared' || args.isolation === 'worktree') {
-      return {
-        ok: false,
-        error: `Delegating to agent ${agentBrainProfile!.profile.id} requires ephemeral-sandbox isolation because its grants/network/workspace differ from ${parent.profile.id}`,
-      };
-    }
     isolation = 'ephemeral-sandbox';
   } else if (args.isolation && args.isolation !== 'auto') {
     if (
@@ -1235,6 +1280,35 @@ async function resolveLaunchPlan(
     worktree,
   });
 
+  const fingerprint =
+    agentBrainProfile && agentBrainProfile.profile.id !== parent.profile.id
+      ? peerToolBoundaryFingerprint(
+          parent.profile,
+          agentBrainProfile.profile,
+          roleSpec,
+        )
+      : undefined;
+  if (fingerprint && agentBrainProfile) {
+    const agent = agentBrainProfile.profile.id;
+    try {
+      const current = deps.currentPeer?.({
+        subagentId,
+        role: roleSpec.id,
+        readOnly: roleSpec.readOnly,
+        agent,
+        title,
+        isolation,
+        cwd,
+        ephemeralProfileId: agent,
+        instructions,
+        peerToolBoundaryFingerprint: fingerprint,
+      });
+      if (current !== agentBrainProfile.profile)
+        return { ok: false, error: 'Named agent unavailable.' };
+    } catch {
+      return { ok: false, error: 'Named agent unavailable.' };
+    }
+  }
   return {
     ok: true,
     roleSpec: defaults?.maxTurns
@@ -1254,6 +1328,7 @@ async function resolveLaunchPlan(
     worktree,
     instructions,
     allowedTools,
+    peerToolBoundaryFingerprint: fingerprint,
   };
 }
 
@@ -1275,12 +1350,37 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
   const choices = roles
     .map(({ roleSpec }) => `${roleSpec.id}: ${roleSpec.label}`)
     .join('; ');
-  const parameters = launchParameters(roles.map(({ roleSpec }) => roleSpec.id));
+  const roleIds = roles.map(({ roleSpec }) => roleSpec.id);
+  const parameters = launchParameters(roleIds);
+  const teammateDescription = () => {
+    const current = deps.parentProfile().profile;
+    if (!current.teammates?.length) return '';
+    const groups = new Map<string, string[]>();
+    for (const { roleSpec } of enabledSubagentRoles(current)) {
+      if (!roleIds.includes(roleSpec.id)) continue;
+      const names = eligibleTeammates(current, deps.profiles, roleSpec);
+      if (!names.length) continue;
+      const label = names.join(', ');
+      const group = groups.get(label) ?? [];
+      group.push(roleSpec.id);
+      groups.set(label, group);
+      if (group.length === 10 || groups.size === 10) break;
+    }
+    if (!groups.size) return '';
+    const byRole = [...groups].map(
+      ([names, ids]) => `${ids.join(', ')}: ${names}`,
+    );
+    return ` Eligible teammates by role (ephemeral-sandbox): ${byRole.join('; ')}.`;
+  };
   const runTool: ToolRegistration<typeof parameters.run> = {
     name: SUBAGENT_RUN_TOOL,
-    description:
-      'Delegate a task to a durable child subagent and wait for its structured handoff. Safe to call in parallel for multiple independent subtasks. Roles: ' +
-      choices,
+    get description() {
+      return (
+        'Delegate a task to a durable child subagent and wait for its structured handoff. Safe to call in parallel for multiple independent subtasks. Roles: ' +
+        choices +
+        teammateDescription()
+      );
+    },
     parameters: parameters.run,
     replay: 'safe',
     execute: async (args, api, context) => {
@@ -1453,6 +1553,9 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
           meta.agent = plan.agentBrainProfile.profile.id;
           meta.ephemeralProfileId = plan.agentBrainProfile.profile.id;
         }
+        if (plan.peerToolBoundaryFingerprint) {
+          meta.peerToolBoundaryFingerprint = plan.peerToolBoundaryFingerprint;
+        }
         meta.title = plan.title;
         meta.isolation = plan.isolation;
         meta.cwd = plan.cwd;
@@ -1558,9 +1661,13 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
 
   const spawnTool: ToolRegistration<typeof parameters.spawn> = {
     name: SUBAGENT_SPAWN_TOOL,
-    description:
-      'Spawn a persistent background subagent that stays alive across turns so you can steer, follow up, wait, or stop it. Roles: ' +
-      choices,
+    get description() {
+      return (
+        'Spawn a persistent background subagent that stays alive across turns so you can steer, follow up, wait, or stop it. Roles: ' +
+        choices +
+        teammateDescription()
+      );
+    },
     parameters: parameters.spawn,
     replay: 'unsafe',
     execute: async (args, api, context) => {
@@ -1632,6 +1739,9 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         if (plan.agentBrainProfile) {
           meta.agent = plan.agentBrainProfile.profile.id;
           meta.ephemeralProfileId = plan.agentBrainProfile.profile.id;
+        }
+        if (plan.peerToolBoundaryFingerprint) {
+          meta.peerToolBoundaryFingerprint = plan.peerToolBoundaryFingerprint;
         }
         meta.title = plan.title;
         meta.isolation = plan.isolation;
@@ -1850,6 +1960,32 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
             ok: false as const,
             error: `Subagent ${args.id} was stopped and cannot accept new messages`,
           };
+        }
+        const meta = await tx.doc(SubagentMetaDoc, item.conversationId);
+        const denied = {
+          ok: false as const,
+          error: `Child delegation unavailable for subagent ${args.id}`,
+        };
+        if (
+          meta.subagentId !== item.id ||
+          meta.role !== item.role ||
+          meta.agent !== item.agent ||
+          meta.ephemeralProfileId !== item.agent ||
+          item.ephemeralProfileId !==
+            (item.isolation === 'ephemeral-sandbox' ? item.agent : undefined) ||
+          meta.isolation !== item.isolation
+        ) {
+          return denied;
+        }
+        if (item.agent !== undefined && item.agent !== parent.id) {
+          if (!item.agent || item.isolation !== 'ephemeral-sandbox') {
+            return denied;
+          }
+          try {
+            if (deps.currentPeer?.(meta)?.id !== item.agent) return denied;
+          } catch {
+            return denied;
+          }
         }
         if (!wait) {
           item.reporterRunSeq += 1;

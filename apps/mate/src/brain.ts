@@ -111,13 +111,19 @@ import {
 } from './site-tools.ts';
 import { skillTools } from './skill-tools.ts';
 import { type Database, isStoreUnavailable, storeError } from './store.ts';
-import { SUBAGENT_ROLES } from './subagent-roles.ts';
+import {
+  enabledSubagentRoles,
+  peerToolBoundaryFingerprint,
+  SUBAGENT_ROLES,
+  validateSubagentDelegation,
+} from './subagent-roles.ts';
 import {
   reportHandoffTool,
   StopAnchorSignal,
   SubagentAnchorTask,
   SubagentDoneSignal,
   SubagentMetaDoc,
+  type SubagentMetaState,
   type SubagentRecord,
   SubagentRegistryDoc,
   type SubagentRegistryState,
@@ -285,8 +291,8 @@ interface ThreadBrain {
   childWatches: Map<string, ConversationWatch>;
   attachingChildWatches: Set<string>;
   liveSubagentText: Map<string, LiveSubagentState>;
-  ephemerals: Map<string, EphemeralSandboxHandle>;
-  pendingEphemerals: Map<string, Promise<EphemeralSandboxHandle>>;
+  ephemerals: Map<string, ProfileEphemeral>;
+  pendingEphemerals: Map<string, Promise<ProfileEphemeral>>;
   open: OpenRun | null;
   interrupted: InterruptedRun | null;
   resumed: boolean;
@@ -302,6 +308,10 @@ interface OpenRun {
   readonly submission: SubmissionId;
   readonly calls: readonly { id: string; name: string; args: unknown }[];
 }
+
+type ProfileEphemeral = { profile: Profile; handle: EphemeralSandboxHandle };
+
+class ChildDelegationDenied extends Error {}
 
 class HarnessFault extends Error {
   override readonly name = 'HarnessFault';
@@ -1833,19 +1843,28 @@ export class PiBrain implements Brain {
                 ? await api.snapshot(SubagentMetaDoc, api.conversationId, CTX)
                 : null;
               if (child && !meta?.subagentId) return [];
-              const active = meta?.agent
-                ? this.deps.profiles.get(meta.agent)
-                : profile;
-              if (!active) return [];
+              let peer: Profile | null;
+              try {
+                peer = meta ? this.currentPeer(row, meta) : null;
+              } catch (error) {
+                if (error instanceof ChildDelegationDenied) return [];
+                throw error;
+              }
+              const active =
+                peer ??
+                (meta?.agent
+                  ? this.deps.profiles.get(meta.agent)?.profile
+                  : profile.profile);
+              const parentProfile = peer
+                ? this.deps.profiles.get(row.profile)?.profile
+                : profile.profile;
+              if (!active || !parentProfile) return [];
               const names = agent.tools.map((t) => t.name);
-              const eligible = this.deps.promptSource!.eligible(
-                active.profile,
-                names,
-              );
+              const eligible = this.deps.promptSource!.eligible(active, names);
               if (!meta?.agent) return eligible;
               const parent = new Set(
                 this.deps
-                  .promptSource!.eligible(profile.profile, names)
+                  .promptSource!.eligible(parentProfile, names)
                   .map((s) => s.name),
               );
               return eligible.filter((skill) => parent.has(skill.name));
@@ -1876,7 +1895,17 @@ export class PiBrain implements Brain {
                 input.conversationId,
                 context,
               );
-              const child = meta?.agent
+              try {
+                if (!meta?.subagentId)
+                  throw new ChildDelegationDenied(
+                    'Child execution metadata unavailable',
+                  );
+                this.currentPeer(row, meta);
+              } catch (error) {
+                if (!(error instanceof ChildDelegationDenied)) throw error;
+                return 'Agent unavailable. Stop and report the blocker.';
+              }
+              const child = meta.agent
                 ? this.deps.profiles.get(meta.agent)
                 : profile;
               if (!child)
@@ -1971,11 +2000,15 @@ export class PiBrain implements Brain {
         ...(profile.profile.tools.subagents
           ? subagentTools({
               installedProfile: profile.profile,
+              currentPeer: (meta) => this.currentPeer(row, meta),
               parentProfile: () => {
                 const thread = this.threads.get(key);
-                return (
-                  thread?.turn?.delegationProfile ?? thread?.profile ?? profile
-                );
+                const active =
+                  thread?.turn?.delegationProfile ?? thread?.profile ?? profile;
+                return {
+                  ...active,
+                  profile: this.delegationProfile(row, active.profile),
+                };
               },
               profiles: this.deps.profiles,
               setup: this.deps.setup,
@@ -2258,6 +2291,87 @@ export class PiBrain implements Brain {
     await Promise.allSettled([...(this.writes.get(key) ?? [])]);
   }
 
+  private delegationProfile(row: ThreadRow, profile: Profile): Profile {
+    const turn = this.threads.get(row.key)?.turn;
+    const delegationLimits = [row.automationOrigin, turn?.turnContext].flatMap(
+      (scope) =>
+        scope
+          ? [
+              {
+                ...(scope.githubPolicy
+                  ? { githubPolicy: scope.githubPolicy }
+                  : {}),
+                ...(scope.siteAccess ? { siteAccess: scope.siteAccess } : {}),
+                ...(scope.enginePolicy
+                  ? { enginePolicy: scope.enginePolicy }
+                  : {}),
+              },
+            ]
+          : [],
+    );
+    return delegationLimits.length ? { ...profile, delegationLimits } : profile;
+  }
+
+  private currentPeer(
+    installed: ThreadRow,
+    meta: Readonly<SubagentMetaState>,
+  ): Profile | null {
+    if (
+      (!meta.agent || meta.agent === installed.profile) &&
+      (!meta.ephemeralProfileId ||
+        meta.ephemeralProfileId === installed.profile)
+    )
+      return null;
+    const row = this.threads.get(installed.key)?.row;
+    if (
+      !row ||
+      row.sessionId !== installed.sessionId ||
+      row.profile !== installed.profile
+    )
+      throw new ChildDelegationDenied('Child thread unavailable');
+    const parent = this.deps.profiles.get(row.profile)?.profile;
+    const peer = meta.agent
+      ? this.deps.profiles.get(meta.agent)?.profile
+      : undefined;
+    if (
+      !parent ||
+      parent.id !== row.profile ||
+      !peer ||
+      peer.id !== meta.agent ||
+      peer.id !== meta.ephemeralProfileId ||
+      meta.isolation !== 'ephemeral-sandbox'
+    ) {
+      throw new ChildDelegationDenied('Child delegation unavailable');
+    }
+    const parentProfile = this.delegationProfile(
+      row,
+      runProfile(parent, row.automationId),
+    );
+    const role = enabledSubagentRoles(parentProfile).find(
+      ({ roleSpec }) => roleSpec.id === meta.role,
+    )?.roleSpec;
+    if (!role || role.readOnly !== meta.readOnly) {
+      throw new ChildDelegationDenied(
+        'Child delegation role is no longer valid',
+      );
+    }
+    if (
+      meta.peerToolBoundaryFingerprint !==
+      peerToolBoundaryFingerprint(parentProfile, peer, role)
+    )
+      throw new ChildDelegationDenied(
+        'Child tool permissions changed; launch a new worker',
+      );
+    const denial = validateSubagentDelegation({
+      parentProfile,
+      roleSpec: role,
+      agentProfile: peer,
+      requestedIsolation: meta.isolation,
+    });
+    if (denial) throw new ChildDelegationDenied(denial);
+    return peer;
+  }
+
   private async resolveEnv(
     row: ThreadRow,
     rootProfile: Profile,
@@ -2278,11 +2392,18 @@ export class PiBrain implements Brain {
       context,
     );
     if (!meta?.subagentId) throw Error('Child execution metadata unavailable');
+    const peer = this.currentPeer(row, meta);
     if (meta.isolation === 'ephemeral-sandbox') {
       const tb = this.threads.get(row.key);
-      if (!tb) throw Error('Child thread unavailable');
+      if (!tb || tb.row.sessionId !== row.sessionId)
+        throw Error('Child thread unavailable');
       const existing = tb.ephemerals.get(meta.subagentId);
-      if (existing) return existing.env;
+      if (existing) {
+        if (peer && existing.profile !== peer) {
+          throw new ChildDelegationDenied('Child sandbox profile has changed');
+        }
+        return existing.handle.env;
+      }
       let pending = tb.pendingEphemerals.get(meta.subagentId);
       if (!pending) {
         if (!this.deps.executor.ephemeralSandbox) {
@@ -2290,9 +2411,11 @@ export class PiBrain implements Brain {
             'Executor does not support ephemeral sandboxes for cross-profile subagents',
           );
         }
-        const targetProfile = meta.ephemeralProfileId
-          ? this.deps.profiles.get(meta.ephemeralProfileId)?.profile
-          : rootProfile;
+        const targetProfile =
+          peer ??
+          (meta.ephemeralProfileId
+            ? this.deps.profiles.get(meta.ephemeralProfileId)?.profile
+            : rootProfile);
         if (!targetProfile) throw Error('Child profile unavailable');
         const scoped =
           meta.readOnly && targetProfile.workspace
@@ -2317,15 +2440,31 @@ export class PiBrain implements Brain {
             ),
             ...(context.abortSignal ? { signal: context.abortSignal } : {}),
           })
-          .then((handle) => {
-            tb.ephemerals.set(meta.subagentId, handle);
-            return handle;
+          .then(async (handle) => {
+            try {
+              const current = this.currentPeer(row, meta);
+              if (current && targetProfile !== current) {
+                throw new ChildDelegationDenied(
+                  'Child sandbox profile has changed',
+                );
+              }
+            } catch (error) {
+              await handle.close().catch(() => {});
+              throw error;
+            }
+            const worker = { profile: targetProfile, handle };
+            tb.ephemerals.set(meta.subagentId, worker);
+            return worker;
           });
         tb.pendingEphemerals.set(meta.subagentId, pending);
       }
       try {
-        const handle = await pending;
-        return handle.env;
+        const worker = await pending;
+        const current = this.currentPeer(row, meta);
+        if (current && worker.profile !== current) {
+          throw new ChildDelegationDenied('Child sandbox profile has changed');
+        }
+        return worker.handle.env;
       } finally {
         if (tb.pendingEphemerals.get(meta.subagentId) === pending) {
           tb.pendingEphemerals.delete(meta.subagentId);
@@ -2346,10 +2485,10 @@ export class PiBrain implements Brain {
     if (pending) {
       await pending.catch(() => {});
     }
-    const handle = tb.ephemerals.get(subagentId);
-    if (!handle) return;
+    const worker = tb.ephemerals.get(subagentId);
+    if (!worker) return;
     tb.ephemerals.delete(subagentId);
-    await handle.close().catch(() => {});
+    await worker.handle.close().catch(() => {});
   }
 
   private async closeEphemerals(tb: ThreadBrain): Promise<void> {
@@ -2358,7 +2497,7 @@ export class PiBrain implements Brain {
     }
     const handles = [...tb.ephemerals.values()];
     tb.ephemerals.clear();
-    await Promise.allSettled(handles.map((handle) => handle.close()));
+    await Promise.allSettled(handles.map(({ handle }) => handle.close()));
   }
 
   private async cleanupSubagentResources(tb: ThreadBrain): Promise<void> {
@@ -2807,7 +2946,7 @@ export class PiBrain implements Brain {
     steer = false,
   ): Promise<boolean> {
     const tb = this.threads.get(row.key);
-    if (!tb || tb.broken) return false;
+    if (!tb || tb.broken || tb.row.sessionId !== row.sessionId) return false;
     const lookup = await tb.harness.commit(async (tx) => {
       const reg = await tx.doc(SubagentRegistryDoc);
       const item = reg.items[subagentId];
@@ -2815,6 +2954,14 @@ export class PiBrain implements Brain {
         return null;
       }
       if (item.status === 'aborted') return null;
+      const meta = await tx.doc(SubagentMetaDoc, item.conversationId);
+      if (meta.subagentId !== item.id) return null;
+      try {
+        this.currentPeer(tb.row, meta);
+      } catch (error) {
+        if (error instanceof ChildDelegationDenied) return null;
+        throw error;
+      }
       item.reporterRunSeq += 1;
       item.status = 'running';
       item.updatedAt = this.clock.now();

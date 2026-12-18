@@ -901,6 +901,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                       displayName: existing.definition.displayName,
                       sprite: existing.definition.sprite,
                       links: existing.definition.links,
+                      teammates: existing.definition.teammates,
                       defaultModel: existing.definition.defaultModel,
                       delegationFlow: existing.definition.delegationFlow,
                       disabledSubagentRoles:

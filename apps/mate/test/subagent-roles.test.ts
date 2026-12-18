@@ -9,6 +9,7 @@ import {
   enabledSubagentRoles,
   modelFamily,
   needsIsolatedSandbox,
+  peerToolBoundaryFingerprint,
   resolveSubagentModel,
   SUBAGENT_ROLE_IDS,
   SUBAGENT_ROLES,
@@ -338,4 +339,156 @@ test('read-only parents can enable a specialist independently of its base', () =
   expect(enabledSubagentRoles(parent).map((r) => r.roleSpec.id)).not.toContain(
     'audit',
   );
+});
+
+test('explicit teams constrain cross-profile delegation without replacing scope checks', () => {
+  const operator = PROFILES.get('operator')!;
+  const investigator = PROFILES.get('investigator')!;
+  const roleSpec = SUBAGENT_ROLES.researcher;
+  const validate = (parentProfile: Profile, agentProfile?: Profile) =>
+    validateSubagentDelegation({
+      parentProfile,
+      roleSpec,
+      agentProfile,
+    });
+  expect(validate(operator, investigator)).toBeNull();
+  expect(validate({ ...operator, teammates: [] })).toBeNull();
+  expect(validate({ ...operator, teammates: [] }, investigator)).toMatch(
+    /not on the parent team/,
+  );
+  const parent: Profile = { ...operator, teammates: [investigator.id] };
+  expect(validate(parent, investigator)).toBeNull();
+  expect(
+    validateSubagentDelegation({
+      parentProfile: parent,
+      agentProfile: investigator,
+      roleSpec,
+      requestedIsolation: 'shared',
+    }),
+  ).toMatch(/requires ephemeral-sandbox/);
+  expect(
+    validate({ ...parent, enginePolicy: { role: 'none' } }, investigator),
+  ).toMatch(/engine policy/);
+  const scopedParent: Profile = {
+    ...parent,
+    enginePolicy: {
+      role: 'deployer',
+      allowedApps: ['one'],
+      allowedCommands: ['listApps'],
+    },
+  };
+  expect(validate(scopedParent, investigator)).toMatch(/engine policy/);
+  const scopedPeer: Profile = {
+    ...investigator,
+    enginePolicy: {
+      role: 'viewer',
+      allowedApps: ['one'],
+      allowedCommands: ['listApps'],
+    },
+  };
+  expect(validate(scopedParent, scopedPeer)).toBeNull();
+  expect(
+    validate(scopedParent, {
+      ...scopedPeer,
+      enginePolicy: {
+        ...scopedPeer.enginePolicy!,
+        allowedCommands: ['deployApp'],
+      },
+    }),
+  ).toMatch(/engine policy/);
+  expect(
+    validate(
+      { ...parent, githubPolicy: { mode: 'none', repos: [] } },
+      {
+        ...investigator,
+        grants: { ...investigator.grants, github: true },
+      },
+    ),
+  ).toMatch(/GitHub policy/);
+  expect(
+    validate(
+      { ...parent, githubPolicy: { mode: 'none', repos: [] } },
+      {
+        ...investigator,
+        githubPolicy: {
+          mode: 'selected',
+          repos: [{ repo: 'example/private', preset: 'read' }],
+        },
+      },
+    ),
+  ).toMatch(/GitHub policy/);
+  expect(
+    validate(
+      { ...investigator, teammates: ['peer'] },
+      {
+        ...investigator,
+        id: 'peer',
+        sandbox: operator.sandbox,
+      },
+    ),
+  ).toMatch(/sandbox network/);
+});
+
+describe('peer tool boundary fingerprint', () => {
+  const parent = PROFILES.get('operator')!;
+  const peer = PROFILES.get('investigator')!;
+  const role = SUBAGENT_ROLES.researcher;
+  const launch = peerToolBoundaryFingerprint(parent, peer, role);
+
+  test('is stable across object key order and non-tool settings', () => {
+    const reordered = <T extends object>(value: T) =>
+      Object.fromEntries(Object.entries(value).reverse()) as T;
+    expect(launch).toMatch(/^v1:[0-9a-f]{64}$/);
+    expect(
+      peerToolBoundaryFingerprint(
+        { ...parent, tools: reordered(parent.tools), displayName: 'Renamed' },
+        {
+          ...peer,
+          grants: reordered(peer.grants),
+          defaultModel: 'another/model',
+        },
+        { ...role, instructions: 'Updated instructions', defaultMaxTurns: 10 },
+      ),
+    ).toBe(launch);
+  });
+
+  test('changes on parent or peer tool, grant, or access policy drift', () => {
+    const changes = (profile: Profile): Profile[] => [
+      { ...profile, tools: { ...profile.tools, base: [] } },
+      { ...profile, tools: { ...profile.tools, mcp: ['example_*'] } },
+      { ...profile, grants: { ...profile.grants, ssh: !profile.grants.ssh } },
+      {
+        ...profile,
+        githubPolicy: {
+          mode: 'selected',
+          repos: [{ repo: 'example/repo', preset: 'read' }],
+        },
+      },
+      { ...profile, siteAccess: { maxRole: 'viewer', allowedSites: [] } },
+      {
+        ...profile,
+        enginePolicy: { role: 'viewer', allowedCommands: ['listApps'] },
+      },
+    ];
+    for (const changed of changes(parent)) {
+      expect(peerToolBoundaryFingerprint(changed, peer, role)).not.toBe(launch);
+    }
+    for (const changed of changes(peer)) {
+      expect(peerToolBoundaryFingerprint(parent, changed, role)).not.toBe(
+        launch,
+      );
+    }
+  });
+
+  test('changes when a role keeps its ID but selects different tools', () => {
+    for (const changed of [
+      { ...role, baseTools: [] },
+      { ...role, allowRecall: !role.allowRecall },
+      { ...role, readOnly: !role.readOnly },
+    ]) {
+      expect(peerToolBoundaryFingerprint(parent, peer, changed)).not.toBe(
+        launch,
+      );
+    }
+  });
 });

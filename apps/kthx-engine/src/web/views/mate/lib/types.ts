@@ -366,6 +366,7 @@ export type SubagentSettings = {
 };
 
 export type AgentDefinition = {
+  teammates?: string[];
   links?: Partial<
     Record<AgentBlockKind, { source: string; base: AgentBlock['values'] }>
   >;
@@ -444,6 +445,7 @@ export type AgentCatalogue = {
     identityEmail?: string;
     mode: string;
     workspace?: 'deployment' | 'repositories';
+    peerOptions?: Array<{ id: string; roles: string[]; reason?: string }>;
     subagentAccess?: false | 'readonly' | 'full';
     builtIn?: boolean;
     requiredFor?: string;

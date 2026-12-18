@@ -729,6 +729,7 @@ describe('web admin API', () => {
     await admin.saveAgent!('notes', {
       ...settings.get().agentRoster!.entries.notes!.definition,
       sprite,
+      teammates: [],
       communication: {
         verbosity: 'concise',
         instructions: 'Lead with the result.',
@@ -738,6 +739,9 @@ describe('web admin API', () => {
     });
     await expect(
       save(operator, 'notes', { sprite } as never),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      save(operator, 'notes', { teammates: ['operator'] } as never),
     ).rejects.toMatchObject({ status: 400 });
     await save(operator, 'notes', { prompt: 'Updated notes' });
     expect(
@@ -757,6 +761,9 @@ describe('web admin API', () => {
       settings.get().agentRoster?.entries.notes?.definition.subagentDefaults,
     ).toEqual(defaults);
     const persisted = await settings.load(true);
+    expect(persisted.agentRoster?.entries.notes?.definition.teammates).toEqual(
+      [],
+    );
     expect(admin.isScopedAgent?.('notes')).toBe(true);
     expect(persisted.agentRoster?.entries.notes?.definition.prompt).toBe(
       'Updated notes',

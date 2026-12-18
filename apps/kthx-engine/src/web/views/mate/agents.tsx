@@ -41,6 +41,7 @@ import {
 } from './agent-inspector.tsx';
 import { AgentLibrary } from './agent-library.tsx';
 import { AgentMark } from './agent-mark.tsx';
+import { AgentTeam } from './agent-team.tsx';
 import { AgentVersionsPanel } from './agent-versions.tsx';
 import { Options, PromptField } from './crew-studio.tsx';
 import { linksForReview } from './lib/agent-link-status.ts';
@@ -649,7 +650,11 @@ function AgentEditor({
               className="mb-4 flex flex-wrap gap-1 border-b pb-3"
             >
               {sections
-                .filter((name) => name !== 'Versions' || (versioning && agent))
+                .filter((name) =>
+                  name === 'Team'
+                    ? settings?.teammates !== undefined
+                    : name !== 'Versions' || (versioning && agent),
+                )
                 .map((name) => (
                   <button
                     key={name}
@@ -779,6 +784,30 @@ function AgentEditor({
                   {JSON.stringify(draft, null, 2)}
                 </pre>
               </div>
+            )}
+            {area === 'Team' && !agent && !busy && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={draft.teammates === undefined}
+                  onChange={(event) =>
+                    change({
+                      teammates: event.currentTarget.checked ? undefined : [],
+                    })
+                  }
+                />{' '}
+                Allow any eligible peer at creation. Leave unchecked to disable
+                named peers. Select individual peers once the agent exists.
+              </label>
+            )}
+            {area === 'Team' && agent && !busy && (
+              <AgentTeam
+                draft={draft}
+                agent={agent}
+                agents={catalogue.agents}
+                change={change}
+                limit={settings?.teammates?.max}
+              />
             )}
             {area === 'Library' && !busy && (
               <AgentLibrary

@@ -40,7 +40,11 @@ import type { PromptSink, Update } from '../src/sandbox.ts';
 import type { SubagentStreamView } from '../src/session-stream.ts';
 import { MemoryThreadStore } from '../src/store.ts';
 import { SUBAGENT_ROLE_IDS } from '../src/subagent-roles.ts';
-import { subagentUsage } from '../src/subagents.ts';
+import {
+  SubagentMetaDoc,
+  subagentTools,
+  subagentUsage,
+} from '../src/subagents.ts';
 import { listWorktrees } from '../src/worktrees.ts';
 import { LocalExecutor } from './local-executor.ts';
 import { RecordingInstruments, RecordingLog } from './support.ts';
@@ -876,11 +880,14 @@ describe('durable Pi subagents and orchestration', () => {
         if (call.toolResults.length === 0) {
           expect(call.systemPrompt).toContain('isolated ephemeral sandbox');
           return fauxAssistantMessage(
-            fauxToolCall(
-              'read',
-              { path: 'README.md' },
-              { id: 'call-eph-bash' },
-            ),
+            [
+              fauxToolCall(
+                'read',
+                { path: 'README.md' },
+                { id: 'call-eph-bash' },
+              ),
+              fauxToolCall('skill_list', {}),
+            ],
             { stopReason: 'toolUse' },
           );
         }
@@ -904,12 +911,177 @@ describe('durable Pi subagents and orchestration', () => {
       ASKER,
     );
     expect(res.stopReason).toBe('end_turn');
+    const [peer] = await brain.listSubagents(row);
+    const transcript = (await brain.subagentTranscript(row, peer!.id))
+      ?.transcript;
+    expect(transcript).toContainEqual(
+      expect.objectContaining({ toolName: 'skill_list', isError: false }),
+    );
     expect(executor.ephemerals).toHaveLength(1);
     expect(executor.ephemerals[0]?.profile).toBe('investigator');
     expect(executor.ephemerals[0]?.closed).toBe(true);
     expect(executor.acquisitions).toBe(0);
     expect(existsSync(executor.ephemerals[0]!.root)).toBe(false);
     await brain.releaseHarness(row.ref);
+  });
+
+  test.each([
+    'parent removed',
+    'parent tools narrowed',
+    'team removed',
+    'peer removed',
+    'role disabled',
+    'grants narrowed',
+    'peer changed',
+  ])(
+    'denies cached worker access when %s without breaking the parent',
+    async (revocation) => {
+      let launched = false;
+      let attempted = false;
+      const { brain, store, executor, profiles } = createTestBrain({
+        repoRoot: makeGitRepo(),
+        handler: (call) => {
+          if (isRootCall(call)) {
+            if (launched) return fauxAssistantMessage('Parent still runs.');
+            launched = true;
+            return fauxAssistantMessage(
+              fauxToolCall('subagent_run', {
+                role: 'researcher',
+                agent: 'investigator',
+                prompt: 'Peer probe',
+              }),
+              { stopReason: 'toolUse' },
+            );
+          }
+          if (attempted) return fauxAssistantMessage('Peer is done.');
+          attempted = true;
+          expect(executor.ephemerals).toHaveLength(1);
+          if (revocation === 'parent removed') profiles.delete('operator');
+          if (
+            revocation === 'parent tools narrowed' ||
+            revocation === 'team removed'
+          ) {
+            const parent = profiles.get('operator')!;
+            profiles.set('operator', {
+              ...parent,
+              profile: {
+                ...parent.profile,
+                ...(revocation === 'team removed'
+                  ? { teammates: [] }
+                  : { tools: { ...parent.profile.tools, base: [] } }),
+              },
+            });
+          }
+          if (revocation === 'peer removed') profiles.delete('investigator');
+          if (
+            revocation === 'role disabled' ||
+            revocation === 'grants narrowed'
+          ) {
+            const parent = profiles.get('operator')!;
+            profiles.set('operator', {
+              ...parent,
+              profile: {
+                ...parent.profile,
+                ...(revocation === 'role disabled'
+                  ? { disabledSubagentRoles: ['researcher'] }
+                  : { grants: { ...parent.profile.grants, kube: null } }),
+              },
+            });
+          }
+          if (revocation === 'peer changed') {
+            const peer = profiles.get('investigator')!;
+            profiles.set('investigator', {
+              ...peer,
+              profile: { ...peer.profile },
+            });
+          }
+          return fauxAssistantMessage(
+            [
+              fauxToolCall('read', { path: 'README.md' }),
+              fauxToolCall('skill_list', {}),
+              fauxToolCall('skill_load', { name: 'reviewer' }),
+              fauxToolCall('skill_resource', {
+                name: 'reviewer',
+                path: 'reference.md',
+              }),
+            ],
+            { stopReason: 'toolUse' },
+          );
+        },
+      });
+      const row = await store.open(nextRef(), 'operator');
+      const session = await brain.open(row);
+      const sink = new Recorder();
+      try {
+        const result = await brain.prompt(session, 'Launch peer', sink, ASKER);
+        expect(result.stopReason).toBe('end_turn');
+        expect(sink.text).toContain('Parent still runs.');
+        expect(attempted).toBe(true);
+        expect(executor.calls).toEqual([]);
+        const [peer] = await brain.listSubagents(row);
+        const results =
+          (await brain.subagentTranscript(row, peer!.id))?.transcript ?? [];
+        for (const name of [
+          'read',
+          'skill_list',
+          'skill_load',
+          'skill_resource',
+        ]) {
+          expect(results).toContainEqual(
+            expect.objectContaining({ toolName: name, isError: true }),
+          );
+        }
+        expect(executor.ephemerals).toHaveLength(1);
+        expect(executor.ephemerals[0]?.closed).toBe(true);
+      } finally {
+        await brain.releaseHarness(row.ref);
+      }
+    },
+  );
+
+  test('refuses follow-up to a durable peer whose profile was removed', async () => {
+    let launched = false;
+    const { brain, store, executor, profiles } = createTestBrain({
+      repoRoot: makeGitRepo(),
+      handler: (call) => {
+        if (!isRootCall(call)) return fauxAssistantMessage('Peer answered.');
+        if (launched) return fauxAssistantMessage('Parent answered.');
+        launched = true;
+        return fauxAssistantMessage(
+          fauxToolCall('subagent_spawn', {
+            role: 'researcher',
+            agent: 'investigator',
+            prompt: 'Peer probe',
+            notify_on_done: true,
+          }),
+          { stopReason: 'toolUse' },
+        );
+      },
+    });
+    const row = await store.open(nextRef(), 'operator');
+    const session = await brain.open(row);
+    try {
+      expect(
+        (await brain.prompt(session, 'Launch peer', new Recorder(), ASKER))
+          .stopReason,
+      ).toBe('end_turn');
+      const [peer] = await brain.listSubagents(row);
+      expect(peer?.status).toBe('idle');
+      await brain.releaseHarness(row.ref);
+      profiles.delete('investigator');
+      const resumed = await brain.open(row);
+      expect(await brain.messageSubagent(row, peer!.id, 'Continue')).toBe(
+        false,
+      );
+      expect((await brain.listSubagents(row))[0]?.status).toBe('idle');
+      expect(executor.ephemerals).toHaveLength(1);
+      expect(
+        (await brain.prompt(resumed, 'Root follow-up', new Recorder(), ASKER))
+          .stopReason,
+      ).toBe('end_turn');
+    } finally {
+      await brain.releaseHarness(row.ref);
+    }
   });
 
   test('handoff tool resets into a fresh context window preserving structured handoff state', async () => {
@@ -1296,3 +1468,381 @@ test('resolves native skills without a sandbox and isolates speakers on a reused
     await brain.releaseHarness(row.ref);
   }
 });
+
+for (const tool of ['subagent_run', 'subagent_spawn']) {
+  test.each(['explicit', 'empty', 'legacy'] as const)(
+    `${tool} protects teammate discovery for %s teams`,
+    async (team) => {
+      const repoRoot = makeGitRepo();
+      let step = 0;
+      const { brain, store, executor, profiles } = createTestBrain({
+        repoRoot,
+        handler: (call, context) => {
+          expect(isRootCall(call)).toBe(true);
+          if (step++ === 0) {
+            const description = getCurrentTools(context.messages).find(
+              (candidate) => candidate.name === tool,
+            )?.description;
+            expect(description).toBeDefined();
+            if (team === 'explicit') {
+              expect(description).toMatch(
+                /Eligible teammates by role.*researcher.*: investigator, peer-0/,
+              );
+            } else {
+              expect(description).not.toContain('investigator');
+            }
+            for (const hidden of [
+              'missing',
+              'unlisted',
+              'too-powerful',
+              'peer-9',
+              'peer-10',
+            ]) {
+              expect(description).not.toContain(hidden);
+            }
+            return fauxAssistantMessage(
+              (team === 'legacy'
+                ? ['missing', 'too-powerful']
+                : ['missing', 'unlisted', 'too-powerful', 'investigator']
+              ).map((agent, i) =>
+                fauxToolCall(
+                  tool,
+                  {
+                    role: 'researcher',
+                    agent,
+                    prompt: 'Probe named delegation',
+                    ...(i === 3 ? { isolation: 'shared' } : {}),
+                  },
+                  { id: `team-probe-${i}` },
+                ),
+              ),
+              { stopReason: 'toolUse' },
+            );
+          }
+          const errors = call.toolResults.filter(
+            (result) => result.name === tool,
+          );
+          expect(errors).toHaveLength(team === 'legacy' ? 2 : 4);
+          expect(errors.every((result) => result.isError)).toBe(true);
+          const names = [
+            'investigator',
+            ...Array.from({ length: 9 }, (_, i) => `peer-${i}`),
+          ];
+          const expected =
+            team === 'explicit'
+              ? `Named agent unavailable. Eligible teammates: ${names.join(', ')}.`
+              : 'Named agent unavailable.';
+          expect(errors.map((error) => error.text)).toEqual([
+            expected,
+            expected,
+            ...(team === 'legacy'
+              ? []
+              : [expected, 'Named agent unavailable.']),
+          ]);
+          return fauxAssistantMessage('Done');
+        },
+      });
+      const parent = profiles.get('operator')!;
+      const peer = profiles.get('investigator')!;
+      const peerIds = Array.from({ length: 12 }, (_, i) => `peer-${i}`);
+      profiles.set('operator', {
+        ...parent,
+        profile: {
+          ...parent.profile,
+          enginePolicy: { role: 'viewer' },
+          ...(team === 'legacy'
+            ? {}
+            : {
+                teammates:
+                  team === 'empty'
+                    ? []
+                    : [
+                        'missing',
+                        'too-powerful',
+                        'investigator',
+                        'investigator',
+                        ...peerIds,
+                      ],
+              }),
+        },
+      });
+      for (const id of [...peerIds, 'unlisted', 'too-powerful']) {
+        profiles.set(id, {
+          ...peer,
+          profile: {
+            ...peer.profile,
+            id,
+            ...(id === 'too-powerful'
+              ? { enginePolicy: { role: 'admin' as const } }
+              : {}),
+          },
+        });
+      }
+      const row = await store.open(nextRef(), 'operator');
+      try {
+        const session = await brain.open(row);
+        const result = await brain.prompt(
+          session,
+          'Check team',
+          new Recorder(),
+          ASKER,
+        );
+        expect(result.stopReason, result.error ?? '').toBe('end_turn');
+        expect(step).toBe(2);
+        expect(await brain.listSubagents(row)).toEqual([]);
+        expect(executor.ephemerals).toHaveLength(0);
+      } finally {
+        await brain.releaseHarness(row.ref);
+      }
+    },
+  );
+}
+
+test('named same-profile delegation preserves the agent on an empty team', async () => {
+  const repoRoot = makeGitRepo();
+  let launched = false;
+  const { brain, store, profiles } = createTestBrain({
+    repoRoot,
+    handler: (call) => {
+      if (!isRootCall(call)) {
+        return fauxAssistantMessage(
+          fauxToolCall(
+            'report_handoff',
+            { summary: 'Self named' },
+            { id: 'self-handoff' },
+          ),
+          { stopReason: 'toolUse' },
+        );
+      }
+      if (launched) return fauxAssistantMessage('Done');
+      launched = true;
+      return fauxAssistantMessage(
+        fauxToolCall(
+          'subagent_run',
+          {
+            role: 'researcher',
+            agent: 'operator',
+            isolation: 'shared',
+            prompt: 'Named self',
+          },
+          { id: 'self-run' },
+        ),
+        { stopReason: 'toolUse' },
+      );
+    },
+  });
+  const parent = profiles.get('operator')!;
+  profiles.set('operator', {
+    ...parent,
+    profile: { ...parent.profile, teammates: [] },
+  });
+  const row = await store.open(nextRef(), 'operator');
+  try {
+    const session = await brain.open(row);
+    const result = await brain.prompt(
+      session,
+      'Delegate',
+      new Recorder(),
+      ASKER,
+    );
+    expect(result.stopReason).toBe('end_turn');
+    expect(await brain.listSubagents(row)).toMatchObject([
+      {
+        agent: 'operator',
+        role: 'researcher',
+        isolation: 'shared',
+        status: 'done',
+      },
+    ]);
+  } finally {
+    await brain.releaseHarness(row.ref);
+  }
+});
+
+test.each(['turn', 'automation'] as const)(
+  'a narrower %s engine scope blocks peer discovery and launch',
+  async (source) => {
+    const repoRoot = makeGitRepo();
+    let step = 0;
+    const { brain, store, profiles, executor } = createTestBrain({
+      repoRoot,
+      handler: (call, context) => {
+        expect(isRootCall(call)).toBe(true);
+        if (step++ === 0) {
+          const tool = getCurrentTools(context.messages).find(
+            (t) => t.name === 'subagent_run',
+          );
+          expect(tool).toBeDefined();
+          expect(tool?.description).not.toContain('investigator');
+          return fauxAssistantMessage(
+            fauxToolCall(
+              'subagent_run',
+              { role: 'researcher', agent: 'investigator', prompt: 'Check' },
+              { id: 'restricted-peer' },
+            ),
+            { stopReason: 'toolUse' },
+          );
+        }
+        expect(
+          call.toolResults.find((r) => r.name === 'subagent_run')?.text,
+        ).toBe('Named agent unavailable.');
+        return fauxAssistantMessage('Done');
+      },
+    });
+    const parent = profiles.get('operator')!;
+    profiles.set('operator', {
+      ...parent,
+      profile: { ...parent.profile, teammates: ['investigator'] },
+    });
+    const enginePolicy = { role: 'none' as const };
+    const row = {
+      ...(await store.open(nextRef(), 'operator')),
+      ...(source === 'automation'
+        ? { automationOrigin: { id: 'test', title: 'Test', enginePolicy } }
+        : {}),
+    };
+    try {
+      const session = await brain.open(row);
+      const result = await brain.prompt(session, 'Delegate', new Recorder(), {
+        ...ASKER,
+        ...(source === 'turn'
+          ? {
+              turnContext: {
+                identity: {
+                  kind: 'agent' as const,
+                  email: 'test@example.org',
+                  displayName: 'Test',
+                },
+                enginePolicy,
+              },
+            }
+          : {}),
+      });
+      expect(result.stopReason, result.error ?? '').toBe('end_turn');
+      expect(step).toBe(2);
+      expect(executor.ephemerals).toHaveLength(0);
+    } finally {
+      await brain.releaseHarness(row.ref);
+    }
+  },
+);
+
+test.each([
+  { scenario: 'missing checker', steer: false, wait: false },
+  { scenario: 'revoked peer', steer: true, wait: false },
+  { scenario: 'mismatched metadata', steer: true, wait: true },
+  { scenario: 'null peer', steer: false, wait: true },
+  { scenario: 'authorized peer', steer: true, wait: false },
+  { scenario: 'same profile', steer: true, wait: false },
+  { scenario: 'ephemeral self', steer: false, wait: false },
+  { scenario: 'ordinary ephemeral', steer: false, wait: false },
+])(
+  'revalidates named-peer message admission: $scenario',
+  async ({ scenario, steer, wait }) => {
+    const { setup } = createScriptedSetup(() => fauxAssistantMessage('Unused'));
+    const parent = {
+      profile: OPERATOR,
+      prompts: source.forProfile(OPERATOR),
+    } as BrainProfile;
+    const sameProfile =
+      scenario === 'same profile' || scenario === 'ephemeral self';
+    const ordinary = scenario === 'ordinary ephemeral';
+    const notPeer = sameProfile || ordinary;
+    const agent = ordinary
+      ? undefined
+      : sameProfile
+        ? OPERATOR.id
+        : INVESTIGATOR.id;
+    const isolation =
+      scenario === 'same profile' ? 'shared' : 'ephemeral-sandbox';
+    const item = {
+      id: 'sub-1',
+      conversationId: 'child',
+      mode: 'background',
+      reporterTaskId: 'reporter',
+      role: 'researcher',
+      agent,
+      ephemeralProfileId: isolation === 'ephemeral-sandbox' ? agent : undefined,
+      isolation,
+      status: 'idle',
+      reporterRunSeq: 1,
+      updatedAt: 1,
+    };
+    const original = { ...item };
+    const meta = {
+      ...item,
+      ephemeralProfileId: item.agent,
+      subagentId: scenario === 'mismatched metadata' ? '' : item.id,
+    };
+    let checks = 0;
+    let hints = 0;
+    const submissions: unknown[] = [];
+    const tool = subagentTools({
+      parentProfile: () => parent,
+      profiles: new Map(),
+      setup,
+      coreExtensionName: 'test',
+      onRegistryHint: () => {
+        hints += 1;
+      },
+      ...(scenario === 'missing checker'
+        ? {}
+        : {
+            currentPeer: (candidate) => {
+              checks += 1;
+              expect(candidate).toBe(meta as never);
+              expect(item).toEqual(original);
+              if (scenario === 'revoked peer') throw new Error('revoked');
+              return notPeer || scenario === 'null peer' ? null : INVESTIGATOR;
+            },
+          }),
+    }).find(({ name }) => name === 'subagent_message')!;
+    const api = {
+      now: () => 2,
+      commit: (fn: (tx: unknown) => unknown) =>
+        fn({
+          doc: (definition: unknown, id?: string) => {
+            if (definition !== SubagentMetaDoc)
+              return { items: { [item.id]: item } };
+            expect(id).toBe(item.conversationId);
+            return meta;
+          },
+        }),
+      conversation: () => ({
+        submit: (submission: unknown) => {
+          submissions.push(submission);
+          return { id: 'submission' };
+        },
+      }),
+    };
+    const result = await tool.execute(
+      { id: item.id, message: 'Continue', steer, wait },
+      api as never,
+      BACKGROUND_CONTEXT,
+    );
+    if (scenario === 'authorized peer' || notPeer) {
+      expect(checks).toBe(notPeer ? 0 : 1);
+      expect(hints).toBe(1);
+      expect(submissions).toEqual([
+        {
+          type: 'input',
+          content: 'Continue',
+          whenBusy: steer ? 'steer' : 'followUp',
+          notify: { taskId: 'reporter', key: 'run-2' },
+        },
+      ]);
+      expect(item).toMatchObject({
+        status: 'running',
+        activeSubmissionId: 'submission',
+      });
+    } else {
+      expect(result).toMatchObject({ isError: true });
+      expect(checks).toBe(
+        ['revoked peer', 'null peer'].includes(scenario) ? 1 : 0,
+      );
+      expect(item).toEqual(original);
+      expect(hints).toBe(0);
+      expect(submissions).toEqual([]);
+    }
+  },
+);

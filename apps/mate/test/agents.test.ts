@@ -783,3 +783,42 @@ test('catalogue provides help for every agent, role, and communication setting',
   expect(settings['communication.verbosity']?.defaultValue).toBe('concise');
   expect(settings['communication.progress']?.defaultValue).toBe('milestones');
 });
+
+test('team choices narrow named peers without granting access or hiding eligible alternatives from the editor', () => {
+  const registry = new AgentRegistry([], null);
+  const parent = { ...empty, tools: ['read', 'subagent_*'], teammates: [] };
+  registry.loadRoster(
+    importAgentRoster(
+      { operator: parent, checker: empty, plain: { ...empty, tools: [] } },
+      [],
+    ),
+  );
+  const options = registry.catalogue().agents;
+  const operator = options.find((a) => a.id === 'operator')!;
+  expect(registry.profiles.get('operator')?.teammates).toEqual([]);
+  expect(registry.profiles.get('checker')?.teammates).toBeUndefined();
+  expect(operator.peerOptions?.map((p) => p.id)).not.toContain('operator');
+  expect(
+    operator.peerOptions?.find((p) => p.id === 'checker')?.roles,
+  ).toContain('reviewer');
+  expect(
+    options
+      .find((a) => a.id === 'plain')
+      ?.peerOptions?.find((p) => p.id === 'operator'),
+  ).toMatchObject({ roles: [], reason: expect.any(String) });
+  expect(
+    registry.validate('operator', { ...parent, teammates: ['operator'] }),
+  ).toMatch(/own teammate/);
+  expect(
+    registry.validate('operator', { ...parent, teammates: ['missing'] }),
+  ).toMatch(/current roster/);
+  expect(
+    registry.validate('operator', { ...parent, teammates: ['checker'] }),
+  ).toBeNull();
+  expect(
+    AgentDefinitionSchema.safeParse({
+      ...parent,
+      teammates: ['checker', 'checker'],
+    }).success,
+  ).toBe(false);
+});
