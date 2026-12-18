@@ -24,6 +24,7 @@ export type WebEventName =
 
 export interface SubagentStreamView {
   readonly retryRun?: number;
+  readonly maxTurns?: number;
   readonly id: string;
   readonly parentId: string | null;
   readonly role: string;

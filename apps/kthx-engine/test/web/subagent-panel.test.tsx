@@ -366,3 +366,14 @@ test('retry confirms new instructions for the current worker and run and sends o
     dom.restore();
   }
 });
+
+test('worker totals can exceed the limit for a single run', () => {
+  const html = renderToStaticMarkup(
+    retryPanel({ ...failed, turns: 12, maxTurns: 7 }),
+  );
+  expect(html).toContain('total turns 12');
+  expect(html).toContain('limit 7 per run');
+  expect(renderToStaticMarkup(retryPanel(failed))).toContain(
+    'per-run limit unknown',
+  );
+});

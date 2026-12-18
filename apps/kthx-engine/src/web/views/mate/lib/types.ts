@@ -263,6 +263,7 @@ export type SubagentSummary = {
   mode: 'foreground' | 'background';
   status: SubagentStatus;
   retryRun?: number;
+  maxTurns?: number;
   branch?: string | null;
   worktreePath?: string | null;
   currentTool?: string | null;

@@ -306,3 +306,10 @@ test('worker events expose only positive run numbers for failed background worke
     expect(asSubagent({ ...worker, ...fields })?.retryRun).toBeUndefined();
   }
 });
+
+test('worker events keep positive per-run turn limits only', () => {
+  const worker = { id: 'w', role: 'reviewer', status: 'running' };
+  expect(asSubagent({ ...worker, maxTurns: 7 })?.maxTurns).toBe(7);
+  for (const maxTurns of [undefined, 0, -1, 1.5, '7'])
+    expect(asSubagent({ ...worker, maxTurns })?.maxTurns).toBeUndefined();
+});
