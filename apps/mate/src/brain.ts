@@ -2313,14 +2313,22 @@ export class PiBrain implements Brain {
   }
 
   private currentPeer(
-    row: ThreadRow,
+    installed: ThreadRow,
     meta: Readonly<SubagentMetaState>,
   ): Profile | null {
     if (
-      (!meta.agent || meta.agent === row.profile) &&
-      (!meta.ephemeralProfileId || meta.ephemeralProfileId === row.profile)
+      (!meta.agent || meta.agent === installed.profile) &&
+      (!meta.ephemeralProfileId ||
+        meta.ephemeralProfileId === installed.profile)
     )
       return null;
+    const row = this.threads.get(installed.key)?.row;
+    if (
+      !row ||
+      row.sessionId !== installed.sessionId ||
+      row.profile !== installed.profile
+    )
+      throw new ChildDelegationDenied('Child thread unavailable');
     const parent = this.deps.profiles.get(row.profile)?.profile;
     const peer = meta.agent
       ? this.deps.profiles.get(meta.agent)?.profile
