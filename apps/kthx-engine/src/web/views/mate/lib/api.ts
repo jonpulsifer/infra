@@ -6,6 +6,8 @@ import type {
   AdminOverview,
   AgentCatalogue,
   AgentDefinition,
+  AgentPlaygroundMessage,
+  AgentPlaygroundResult,
   AgentRemoval,
   AgentVersions,
   Artifact,
@@ -54,11 +56,16 @@ export class ApiError extends Error {
 
 async function call<T>(
   path: string,
-  init?: { method?: string; body?: unknown; timeoutMs?: number },
+  init?: {
+    method?: string;
+    body?: unknown;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  },
 ): Promise<T> {
   const signal = init?.timeoutMs
     ? AbortSignal.timeout(init.timeoutMs)
-    : undefined;
+    : init?.signal;
   const sending =
     init?.method === 'POST' &&
     init.timeoutMs &&
@@ -222,6 +229,17 @@ export const api = {
     call<PromptSection[]>(
       `/api/mate/admin/agents/${encodeURIComponent(id)}/preview`,
       { method: 'POST', body: { definition, channel, mockRequester } },
+    ),
+  agentPlayground: (
+    id: string,
+    definition: AgentDefinition,
+    model: string,
+    messages: AgentPlaygroundMessage[],
+    signal: AbortSignal,
+  ) =>
+    call<AgentPlaygroundResult>(
+      `/api/mate/admin/agents/${encodeURIComponent(id)}/playground`,
+      { method: 'POST', body: { definition, model, messages }, signal },
     ),
   agentVersions: (id: string) =>
     call<AgentVersions & { live: AgentDefinition }>(
