@@ -24,6 +24,12 @@ export const COMMUNICATION_PROGRESS = {
   frequent:
     'Give short progress updates as substantive work advances; do not narrate individual commands.',
 } as const;
+export const COMMUNICATION_DEFAULTS = {
+  verbosity: 'concise',
+  progress: 'milestones',
+  completionSummary: true,
+  decisionMarker: true,
+} as const;
 export const COMPLETION_SUMMARY =
   'For substantive work, close with the result, validation or evidence, and any remaining action.';
 export const WEB_NARRATION =

@@ -787,6 +787,18 @@ describe('web admin API', () => {
     expect(settings.get().agentRoster?.entries.another).toBeUndefined();
   });
 
+  test('serves setting help without copying saved agent configuration into it', async () => {
+    const { call } = await mount({ importAgents: true });
+    const catalogue = await call('/api/admin/agents');
+    expect(catalogue.status).toBe(200);
+    const data = await catalogue.json();
+    expect(data.settings).toMatchObject({
+      maxTurns: { min: 1, max: 80 },
+      githubPolicy: { label: 'GitHub grants' },
+    });
+    expect(JSON.stringify(data.settings)).not.toContain('Keep this prompt');
+  });
+
   test('imports the roster once, preserving overrides and retired identities', async () => {
     const { call, settings } = await mount({
       importAgents: true,

@@ -41,10 +41,18 @@ import {
   SUBAGENT_TOOLS,
   WORKTREE_TOOL,
 } from './profiles.ts';
+import {
+  COMMUNICATION_DEFAULTS,
+  COMMUNICATION_PROGRESS,
+  COMMUNICATION_VERBOSITY,
+} from './prompt-defaults.ts';
 import { RECALL_THREAD_TOOL } from './recall.ts';
 import {
   SUBAGENT_ROLE_IDS,
   SUBAGENT_ROLES,
+  SUBAGENT_ROUTING_STRATEGIES,
+  SUBAGENT_THINKING_LEVELS,
+  SUBAGENT_TURN_LIMITS,
   type SubagentRoleSpec,
 } from './subagent-roles.ts';
 import { WAKE_TOOL } from './wakes.ts';
@@ -69,15 +77,20 @@ const RepoName = z
 const distinct = (values: string[]) => new Set(values).size === values.length;
 const selection = (limit: number) =>
   z.array(z.string().min(1).max(100)).max(limit).refine(distinct).nullable();
+const RoutingSchema = z.enum(SUBAGENT_ROUTING_STRATEGIES);
+const ThinkingSchema = z.enum(SUBAGENT_THINKING_LEVELS);
 const RoleSettings = z
   .strictObject({
     instructions: z.string().trim().max(4000).optional(),
-    routing: z.enum(['parent', 'fast', 'cross-family']).optional(),
+    routing: RoutingSchema.optional(),
     model: z.string().min(1).max(200).optional(),
-    thinking: z
-      .enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+    thinking: ThinkingSchema.optional(),
+    maxTurns: z
+      .number()
+      .int()
+      .min(SUBAGENT_TURN_LIMITS.minimum)
+      .max(SUBAGENT_TURN_LIMITS.maximum)
       .optional(),
-    maxTurns: z.number().int().min(1).max(80).optional(),
   })
   .refine(
     (value) => !(value.model && value.routing),
@@ -577,7 +590,243 @@ function privateTool(prefixes: readonly string[], name: string) {
   );
 }
 
+interface AgentSetting {
+  label: string;
+  description: string;
+  options?: { value: string; label: string; description: string }[];
+  defaultValue?: string;
+  min?: number;
+  max?: number;
+}
+
+type AgentSettingKey =
+  | keyof AgentDefinition
+  | keyof z.infer<typeof RoleSettings>
+  | `communication.${keyof CommunicationPreferences}`;
+
+function settingOptions<T extends string>(
+  values: readonly T[],
+  copy: Record<T, [string, string]>,
+): NonNullable<AgentSetting['options']> {
+  return values.map((value) => {
+    const [label, description] = copy[value];
+    return { value, label, description };
+  });
+}
+
+const AGENT_SETTINGS = {
+  sprite: {
+    label: 'Avatar',
+    description:
+      'Distinguish this agent visually without changing its behavior. Leave unset to use its generated avatar.',
+  },
+  displayName: {
+    label: 'Display name',
+    description:
+      'Give the agent a recognizable name in the UI without changing its stable ID or identity email.',
+  },
+  defaultModel: {
+    label: 'Default model',
+    description:
+      'Prefer a specific available model for this agent. Pin one for consistency, or leave unset to let the normal session routing choose.',
+  },
+  delegationFlow: {
+    label: 'Delegation flow',
+    description:
+      'Describe when to delegate, which roles to use, and how to combine their results. Guidance applies when delegation is available and cannot enable tools or widen grants.',
+  },
+  disabledSubagentRoles: {
+    label: 'Disabled built-in roles',
+    description:
+      'Hide built-in roles that do not fit this agent without deleting their saved settings. Enabled roles still require delegation access; read-only delegation cannot launch writable roles.',
+  },
+  specialists: {
+    label: 'Specialists',
+    description:
+      'Add named variants for recurring assignments. Each inherits its base role’s tool, isolation, and read-only rules; its settings are separate from overrides for the built-in role. Disable a specialist to keep its configuration without offering it for delegation.',
+  },
+  subagentDefaults: {
+    label: 'Built-in role settings',
+    description:
+      'Tune how this agent launches each built-in role without changing the role’s permissions. Unset values follow built-in role behavior; explicit launch arguments can override applicable defaults.',
+  },
+  communication: {
+    label: 'Communication',
+    description:
+      'Set reusable reply and progress preferences. These guide the agent rather than enforcing output; unset preferences use the standard behavior or applicable session defaults.',
+  },
+  webNarration: {
+    label: 'Web tool narration',
+    description:
+      'Label groups of tool calls so readers can follow substantive web-chat work. Turn it off for less chatter. The communication tool-label setting and session overrides take precedence.',
+  },
+  sitePalette: {
+    label: 'Quick-site palette',
+    description:
+      'Use the console’s default colors for new quick sites. Turn this off for neutral or project-specific styling; session overrides take precedence and this does not grant site access.',
+  },
+  persona: {
+    label: 'Persona',
+    description:
+      'Define the agent’s identity and working style. Leave blank for the default persona for its workspace type. Persona text does not replace guardrails or permissions.',
+  },
+  prompt: {
+    label: 'Agent instructions',
+    description:
+      'Give the agent durable task guidance and priorities in addition to its persona. Keep task-specific details in the thread and secrets out of saved instructions.',
+  },
+  tools: {
+    label: 'Tools',
+    description:
+      'Limit which tools this agent can use. An inherited selection uses its assigned defaults; an empty selection disables optional tools. Selecting a tool cannot expand the agent’s permission grants.',
+  },
+  skills: {
+    label: 'Skills',
+    description:
+      'Choose reusable procedures to surface in the workspace. An unset selection inherits deployment skills in a deployment workspace and no skills in a repository workspace; an empty selection explicitly selects none.',
+  },
+  repositories: {
+    label: 'Repository workspace',
+    description:
+      'Choose which repositories to clone and their requested GitHub access. Prefer read access unless the agent needs to publish changes. The turn credential still bounds GitHub access, and deployment workspaces use their own checkout.',
+  },
+  setup: {
+    label: 'Workspace setup',
+    description:
+      'Prepare a repository workspace with repeatable setup commands. Avoid unnecessary work that slows preparation, and never put credentials in the script. Deployment workspaces do not use this setting.',
+  },
+  sandboxPool: {
+    label: 'Sandbox pool',
+    description:
+      'Choose where this agent’s sandbox runs when it needs specific capacity or placement. Leave unset to inherit its assigned pool; pool selection does not change its grants.',
+  },
+  githubPolicy: {
+    label: 'GitHub grants',
+    description:
+      'Restrict GitHub credentials by repository and permission. Without an explicit policy, repository access selects read or contribute grants; without repositories, the agent’s configured GitHub defaults apply if available. Choose no access to block GitHub grants explicitly.',
+  },
+  siteAccess: {
+    label: 'Quick-site grants',
+    description:
+      'Limit accessible sites and cap the role on each. An omitted site list adds no site restriction, while an empty list allows none. The policy only narrows access already granted to the agent or requester.',
+  },
+  enginePolicy: {
+    label: 'Engine grants',
+    description:
+      'Bound engine access by role, app, and command. Use the least privilege needed, and prefer explicit allowlists for agents that can make changes. Policy cannot elevate the turn’s effective grants.',
+  },
+  routing: {
+    label: 'Model routing',
+    description:
+      'Choose a model selection strategy or pin a model, not both. Leave both unset to follow the base role’s model tier. Fast and cross-family routing can fall back to the parent model if no eligible alternative is available.',
+    options: settingOptions(RoutingSchema.options, {
+      parent: ['Parent model', 'Reuse the parent’s model for continuity.'],
+      fast: [
+        'Fast model',
+        'Prefer a fast available model for bounded work where latency matters more than depth.',
+      ],
+      'cross-family': [
+        'Different model family',
+        'Prefer a model from another family for an independent perspective, such as a second review.',
+      ],
+    }),
+  },
+  thinking: {
+    label: 'Thinking',
+    description:
+      'Trade response time and token use for reasoning depth. Leave unset for the routing strategy’s default or the parent’s setting. The chosen model clamps the level to what it supports.',
+    options: settingOptions(ThinkingSchema.options, {
+      off: ['Off', 'Request no extra reasoning for straightforward work.'],
+      minimal: [
+        'Minimal',
+        'Use the smallest nonzero reasoning level for simple checks.',
+      ],
+      low: ['Low', 'Use a small reasoning budget for well-scoped tasks.'],
+      medium: [
+        'Medium',
+        'Balance reasoning depth and latency for multi-step work.',
+      ],
+      high: [
+        'High',
+        'Spend more time reasoning through complex changes or ambiguous evidence.',
+      ],
+      xhigh: [
+        'Extra high',
+        'Request maximum reasoning depth for difficult work at greater time and token cost.',
+      ],
+    }),
+  },
+  maxTurns: {
+    label: 'Turn limit',
+    description:
+      'Cap how many turns a delegated assignment can take. A lower cap bounds work but may end it before verification; leave unset to use the base role’s turn limit.',
+    min: SUBAGENT_TURN_LIMITS.minimum,
+    max: SUBAGENT_TURN_LIMITS.maximum,
+  },
+  model: {
+    label: 'Subagent model',
+    description:
+      'Pin an available model for consistent subagent behavior instead of using a routing strategy. Leave unset to use routing or the role’s model tier; a launch can request its own model.',
+  },
+  instructions: {
+    label: 'Role instructions',
+    description:
+      'Add guidance for this role or specialist, such as review criteria or deliverables. Leaving it blank keeps the base role’s instructions; extra guidance does not change isolation or grants.',
+  },
+  'communication.verbosity': {
+    label: 'Reply length',
+    description:
+      'Set the usual level of detail. Short replies reduce noise; detailed replies make rationale and trade-offs easier to audit. A session can supply its own reply style.',
+    options: settingOptions(
+      CommunicationPreferencesSchema.shape.verbosity.unwrap().options,
+      {
+        minimal: ['Minimal', COMMUNICATION_VERBOSITY.minimal],
+        concise: ['Concise', COMMUNICATION_VERBOSITY.concise],
+        detailed: ['Detailed', COMMUNICATION_VERBOSITY.detailed],
+      },
+    ),
+    defaultValue: COMMUNICATION_DEFAULTS.verbosity,
+  },
+  'communication.progress': {
+    label: 'Progress updates',
+    description:
+      'Choose how often substantive work should interrupt the conversation. Fewer updates reduce noise, while more frequent updates help readers follow long work.',
+    options: settingOptions(
+      CommunicationPreferencesSchema.shape.progress.unwrap().options,
+      {
+        none: ['No routine updates', COMMUNICATION_PROGRESS.none],
+        milestones: ['Milestones', COMMUNICATION_PROGRESS.milestones],
+        frequent: ['Frequent', COMMUNICATION_PROGRESS.frequent],
+      },
+    ),
+    defaultValue: COMMUNICATION_DEFAULTS.progress,
+  },
+  'communication.toolLabels': {
+    label: 'Tool labels',
+    description:
+      'Explain the purpose of related tool calls in web chat before they run. Disable for less narration, or leave unset to inherit the web narration setting unless the session overrides it.',
+  },
+  'communication.decisionMarker': {
+    label: 'Decision marker',
+    description:
+      'Use “Your move” in web chat when work cannot continue without a decision. Omit it for optional follow-ups; session instructions can override this setting.',
+    defaultValue: String(COMMUNICATION_DEFAULTS.decisionMarker),
+  },
+  'communication.completionSummary': {
+    label: 'Completion summary',
+    description:
+      'Close substantive work with results, verification, and remaining action. Keep it on for easier handoffs or turn it off to avoid a routine recap.',
+    defaultValue: String(COMMUNICATION_DEFAULTS.completionSummary),
+  },
+  'communication.instructions': {
+    label: 'Communication instructions',
+    description:
+      'Add reply conventions not covered by the controls, such as how to report uncertainty. Leave blank for no extra guidance; never store secrets here.',
+  },
+} satisfies Record<AgentSettingKey, AgentSetting>;
+
 export interface AgentCatalogue {
+  readonly settings?: Record<string, AgentSetting>;
   readonly defaultPersonas?: Readonly<
     Record<Capabilities['workspace'], string>
   >;
@@ -1017,6 +1266,7 @@ export class AgentRegistry {
         ? { sandboxPools: this.inventory.sandboxPools }
         : {}),
       subagentRoles: Object.values(SUBAGENT_ROLES),
+      settings: AGENT_SETTINGS,
       customTools: toolsFor(CUSTOM),
       customMcpPatterns: custom.mcpPatterns,
       customPrivateMcpPrefixes: custom.privateMcpPrefixes,

@@ -402,6 +402,17 @@ export type AgentRemoval = {
 };
 
 export type AgentCatalogue = {
+  settings?: Record<
+    string,
+    {
+      label: string;
+      description: string;
+      options?: { value: string; label: string; description: string }[];
+      defaultValue?: string;
+      min?: number;
+      max?: number;
+    }
+  >;
   defaultPersonas?: Record<'deployment' | 'repositories', string>;
   subagentRoles?: Array<{
     id: SubagentRole;

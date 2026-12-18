@@ -24,6 +24,7 @@ import {
   renderPrompt,
 } from './prompt-compiler.ts';
 import {
+  COMMUNICATION_DEFAULTS,
   COMMUNICATION_PROGRESS,
   COMMUNICATION_VERBOSITY,
   COMPLETION_SUMMARY,
@@ -300,9 +301,15 @@ export async function loadPromptSource(options: ProfileOptions) {
             'Communication defaults',
             [
               communication?.style ??
-                COMMUNICATION_VERBOSITY[prefs?.verbosity ?? 'concise'],
-              COMMUNICATION_PROGRESS[prefs?.progress ?? 'milestones'],
-              (prefs?.completionSummary ?? true) && COMPLETION_SUMMARY,
+                COMMUNICATION_VERBOSITY[
+                  prefs?.verbosity ?? COMMUNICATION_DEFAULTS.verbosity
+                ],
+              COMMUNICATION_PROGRESS[
+                prefs?.progress ?? COMMUNICATION_DEFAULTS.progress
+              ],
+              (prefs?.completionSummary ??
+                COMMUNICATION_DEFAULTS.completionSummary) &&
+                COMPLETION_SUMMARY,
               prefs?.instructions,
               showWebRules &&
                 (communication?.webNarration ??
@@ -311,7 +318,9 @@ export async function loadPromptSource(options: ProfileOptions) {
                   true) &&
                 WEB_NARRATION,
               showWebRules &&
-                (communication?.webHandoff ?? prefs?.decisionMarker ?? true) &&
+                (communication?.webHandoff ??
+                  prefs?.decisionMarker ??
+                  COMMUNICATION_DEFAULTS.decisionMarker) &&
                 WEB_HANDOFF,
               canBuildSite &&
                 (communication?.sitePalette ?? profile.sitePalette ?? true) &&
