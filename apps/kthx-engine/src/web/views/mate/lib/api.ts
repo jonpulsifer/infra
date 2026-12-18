@@ -7,6 +7,7 @@ import type {
   AgentCatalogue,
   AgentDefinition,
   AgentRemoval,
+  AgentVersions,
   Artifact,
   ArtifactVisibility,
   Attachment,
@@ -221,6 +222,21 @@ export const api = {
     call<PromptSection[]>(
       `/api/mate/admin/agents/${encodeURIComponent(id)}/preview`,
       { method: 'POST', body: { definition, channel, mockRequester } },
+    ),
+  agentVersions: (id: string) =>
+    call<AgentVersions & { live: AgentDefinition }>(
+      `/api/mate/admin/agents/${encodeURIComponent(id)}/versions`,
+    ),
+  recordVersion: (
+    id: string,
+    action: 'create' | 'draft' | 'publish',
+    definition: AgentDefinition,
+    expected?: number,
+    label?: string,
+  ) =>
+    call<AgentCatalogue>(
+      `/api/mate/admin/agents/${encodeURIComponent(id)}/versions`,
+      { method: 'POST', body: { action, definition, expected, label } },
     ),
   saveAgent: (id: string, body: AgentDefinition) =>
     call<AgentCatalogue>(`/api/mate/admin/agents/${encodeURIComponent(id)}`, {

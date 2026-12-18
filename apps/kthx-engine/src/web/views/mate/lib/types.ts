@@ -401,7 +401,19 @@ export type AgentRemoval = {
   recipients: readonly { login: string; label: string }[];
 };
 
+export type AgentVersions = {
+  revision: number;
+  history: Array<{
+    revision: number;
+    kind: 'draft' | 'published';
+    label: string;
+    actor: string;
+    at: number;
+    definition: AgentDefinition;
+  }>;
+};
 export type AgentCatalogue = {
+  versioning?: boolean;
   settings?: Record<
     string,
     {

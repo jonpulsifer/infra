@@ -21,6 +21,7 @@ export const areas = {
   Library: [],
   Evals: [],
   Source: [],
+  Versions: [],
 };
 export type Area = keyof typeof areas;
 export const sections = Object.keys(areas) as Area[];

@@ -40,6 +40,7 @@ import {
   type SandboxShape,
 } from './sandbox-shape.ts';
 import type {
+  AgentVersions,
   EditableSettings,
   GuardrailsChange,
   GuardrailsState,
@@ -212,6 +213,14 @@ export function managesConnectors(admin: AdminControl, person: PersonEntry) {
 
 type GuardrailsView = GuardrailsState & { defaultText: string };
 
+type AgentChange = {
+  person: PersonEntry;
+  expected?: number;
+  draft?: boolean;
+  label?: string;
+  createOnly?: boolean;
+};
+
 export interface AdminControl {
   isAdmin(person: PersonEntry): boolean;
   isSuperAdmin?(person: PersonEntry): boolean;
@@ -231,10 +240,15 @@ export interface AdminControl {
     owner: boolean,
     mockRequester?: string | null,
   ): PromptSection[] | Promise<PromptSection[]>;
+  agentVersions?(
+    id: string,
+    person: PersonEntry,
+  ): Promise<AgentVersions & { live: AgentDefinition }>;
   saveAgent?(
     id: string,
     definition: AgentDefinition,
     owner?: boolean,
+    change?: AgentChange,
   ): Promise<AgentCatalogue>;
   isScopedAgent?(id: string): boolean;
   saveScopedAgent?(
@@ -385,6 +399,11 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     }
     return roster;
   };
+  const conflict = () =>
+    new AdminError(
+      409,
+      'The roster or version history changed. Reload before editing again.',
+    );
   const custom = agentEntry({
     prompt: '',
     tools: ['read', 'subagent_*'],
@@ -720,6 +739,20 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     ...(registry
       ? {
           agents: () => registry.catalogue(),
+          async agentVersions(id: string, person: PersonEntry) {
+            if (!canManageAgents(person))
+              throw new AdminError(403, 'Operator admin required.');
+            const roster = rosterForWrite();
+            const live = Object.hasOwn(roster.entries, id)
+              ? roster.entries[id]?.definition
+              : undefined;
+            if (!live) throw new AdminError(404, 'Agent unavailable.');
+            const versions = await deps.settings.readAgentVersions(id);
+            if (!canManageAgents(person))
+              throw new AdminError(403, 'Operator admin required.');
+            if (roster !== rosterForWrite()) throw conflict();
+            return { ...versions, live };
+          },
           previewAgent(
             id: string,
             definition: AgentDefinition,
@@ -816,7 +849,15 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                   entries,
                   retired: [...roster.retired, id],
                 };
-                await deps.settings.set('agentRoster', saved);
+                if (
+                  !(await deps.settings.commitAgentVersion(
+                    id,
+                    undefined,
+                    { actor: person.id, label: 'Remove agent' },
+                    saved,
+                  ))
+                )
+                  throw conflict();
                 registry.loadRoster(saved);
                 return registry.catalogue();
               });
@@ -883,14 +924,27 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                   [id]: { capabilities, definition: checked.data },
                 },
               };
-              await deps.settings.set('agentRoster', saved);
+              if (
+                !(await deps.settings.commitAgentVersion(
+                  id,
+                  undefined,
+                  { actor: person.id, label: 'Scoped settings' },
+                  saved,
+                ))
+              )
+                throw conflict();
               registry.loadRoster(saved);
               return registry.catalogue();
             });
             agentWrites = write.catch(() => {});
             return write;
           },
-          saveAgent(id: string, definition: AgentDefinition, owner = false) {
+          saveAgent(
+            id: string,
+            definition: AgentDefinition,
+            owner = false,
+            change?: AgentChange,
+          ) {
             const write = agentWrites.then(async () => {
               const roster = rosterForWrite();
               if (deps.githubApp?.listRepositories) {
@@ -901,7 +955,24 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                   );
                 } catch {}
               }
-              const error = registry.validate(id, definition, owner);
+              if (change && !canManageAgents(change.person))
+                throw new AdminError(403, 'Operator admin required.');
+              if (change?.createOnly && Object.hasOwn(roster.entries, id))
+                throw conflict();
+              if (
+                change?.expected !== undefined &&
+                !Object.hasOwn(roster.entries, id)
+              )
+                throw new AdminError(404, 'Agent unavailable.');
+              if (roster !== rosterForWrite()) throw conflict();
+              const error = registry.validate(
+                id,
+                definition,
+                owner &&
+                  (!change ||
+                    (access(change.person).superAdmin &&
+                      !!change.person.ownerLogin)),
+              );
               if (error) throw new AdminError(400, error);
               const { entries } = roster;
               const existing = Object.hasOwn(entries, id)
@@ -919,7 +990,21 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                   ),
                 },
               };
-              await deps.settings.set('agentRoster', saved);
+              if (
+                !(await deps.settings.commitAgentVersion(
+                  id,
+                  change?.expected,
+                  {
+                    actor: change?.person.id ?? 'system',
+                    label:
+                      change?.label || (change?.draft ? 'Draft' : 'Publish'),
+                    ...(change?.draft ? { draft: definition } : {}),
+                  },
+                  change?.draft ? undefined : saved,
+                ))
+              )
+                throw conflict();
+              if (change?.draft) return registry.catalogue();
               registry.loadRoster(saved);
               return registry.catalogue();
             });

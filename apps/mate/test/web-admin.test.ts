@@ -787,6 +787,65 @@ describe('web admin API', () => {
     expect(settings.get().agentRoster?.entries.another).toBeUndefined();
   });
 
+  test('draft history is private to managers and publishing requires a fresh revision', async () => {
+    const { call, settings } = await mount({ importAgents: true });
+    const path = '/api/admin/agents/operator/versions';
+    const current = () =>
+      settings.get().agentRoster!.entries.operator!.definition;
+    const live = current();
+    const definition = { ...live, prompt: 'Proposed instructions' };
+    const change = (action: string, expected?: number) =>
+      call(path, {
+        method: 'POST',
+        body: { action, expected, label: 'Review 1', definition },
+      });
+    expect((await call(path, { login: KID })).status).toBe(403);
+    expect(
+      (
+        await call(path, {
+          method: 'POST',
+          login: KID,
+          body: { action: 'draft', expected: 0, definition },
+        })
+      ).status,
+    ).toBe(403);
+    expect((await call(path)).headers.get('cache-control')).toBe('no-store');
+    expect((await change('publish')).status).toBe(400);
+    expect((await change('create')).status).toBe(409);
+    const results = await Promise.all([change('draft', 0), change('draft', 0)]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(current()).toEqual(live);
+    const draft = await (await call(path)).json();
+    expect(draft.live.prompt).toBe(live.prompt);
+    expect(draft.history[0]).toMatchObject({
+      kind: 'draft',
+      label: 'Review 1',
+      definition: { prompt: definition.prompt },
+    });
+    expect(draft.history[1]).toMatchObject({
+      kind: 'published',
+      definition: { prompt: live.prompt },
+    });
+    expect((await change('publish', 0)).status).toBe(409);
+    expect((await change('publish', draft.revision)).status).toBe(200);
+    expect(current().prompt).toBe(definition.prompt);
+    const published = await (await call(path)).json();
+    expect(published.history[0].kind).toBe('published');
+    expect((await change('draft', draft.revision)).status).toBe(409);
+    expect(
+      (
+        await call(path, {
+          method: 'POST',
+          body: {
+            action: 'publish',
+            expected: published.revision,
+            definition: { ...definition, setup: 'echo denied' },
+          },
+        })
+      ).status,
+    ).toBe(400);
+    expect((await (await call(path)).json()).revision).toBe(published.revision);
+  });
   test('serves setting help without copying saved agent configuration into it', async () => {
     const { call } = await mount({ importAgents: true });
     const catalogue = await call('/api/admin/agents');

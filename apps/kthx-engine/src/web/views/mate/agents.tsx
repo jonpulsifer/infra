@@ -41,6 +41,7 @@ import {
 } from './agent-inspector.tsx';
 import { AgentLibrary } from './agent-library.tsx';
 import { AgentMark } from './agent-mark.tsx';
+import { AgentVersionsPanel } from './agent-versions.tsx';
 import { Options, PromptField } from './crew-studio.tsx';
 import { api } from './lib/api.ts';
 import { modelName } from './lib/models.ts';
@@ -48,6 +49,7 @@ import type {
   AgentCatalogue,
   AgentDefinition,
   AgentRemoval,
+  AgentVersions,
   CommunicationPreferences,
   SiteGrantRole,
   SubagentRole,
@@ -343,6 +345,36 @@ function AgentEditor({
   const [deleting, setDeleting] = useState(false);
   const agentId = useId();
   const [draft, setDraft] = useState(agent?.definition ?? NEW);
+  const [versions, setVersions] = useState<AgentVersions>();
+  const [historyError, setHistoryError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const [label, setLabel] = useState('');
+  const [snapshot, setSnapshot] = useState<AgentDefinition>();
+  const versioning = catalogue.versioning === true;
+  useEffect(() => {
+    if (!versioning || !agent) return;
+    let active = true;
+    setVersions(undefined);
+    setHistoryError('');
+    void api
+      .agentVersions(agent.id)
+      .then((result) => {
+        if (!active) return;
+        if (changedFields(agent.definition, result.live).length) {
+          setHistoryError(
+            'Live settings changed. Reload the page before publishing.',
+          );
+          return;
+        }
+        setVersions(result);
+      })
+      .catch(() => {
+        if (active) setHistoryError('Cannot load version history.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [versioning, agent, refresh]);
   const { data, error: loadError } = useChoices(resources);
   const engineRole =
     draft.enginePolicy?.role ?? (agent?.id === 'operator' ? 'admin' : 'viewer');
@@ -352,18 +384,23 @@ function AgentEditor({
     id !== (agent?.id ?? '') || draft !== (agent?.definition ?? NEW);
   function select(next: string | null) {
     if (next === (agent?.id ?? null)) return;
-    if (dirty && !window.confirm('Discard unsaved agent changes?')) return;
+    if (
+      dirty &&
+      draft !== snapshot &&
+      !window.confirm('Discard unsaved agent changes?')
+    )
+      return;
     onSelect(next);
   }
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty || snapshot === draft) return;
     function protect(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = true;
     }
     window.addEventListener('beforeunload', protect);
     return () => window.removeEventListener('beforeunload', protect);
-  }, [dirty]);
+  }, [dirty, snapshot, draft]);
   const tools = agent?.tools ?? catalogue.customTools;
   const privatePrefixes =
     (agent ? agent.privateMcpPrefixes : catalogue.customPrivateMcpPrefixes) ??
@@ -396,7 +433,15 @@ function AgentEditor({
     draft.persona?.trim() === defaultPersona
       ? undefined
       : draft.persona?.trim() || undefined;
-  async function save() {
+  async function save(asDraft = false) {
+    if (busy || (versioning && agent && !versions)) return;
+    if (
+      versioning &&
+      agent &&
+      !asDraft &&
+      !window.confirm('Publish this definition to the live agent?')
+    )
+      return;
     if (!agent && catalogue.agents.some((other) => other.id === id)) {
       setError('An agent with that ID already exists.');
       return;
@@ -417,11 +462,30 @@ function AgentEditor({
           description,
         };
       }
-      const next = await api.saveAgent(id, {
+      const definition = {
         ...draft,
         persona,
         specialists: draft.specialists ? specialists : undefined,
-      });
+      };
+      const next = versioning
+        ? await api.recordVersion(
+            id,
+            !agent ? 'create' : asDraft ? 'draft' : 'publish',
+            definition,
+            versions?.revision,
+            label.trim() || undefined,
+          )
+        : await api.saveAgent(id, definition);
+      if (versioning) {
+        setVersions(undefined);
+        setLabel('');
+        setRefresh((n) => n + 1);
+        setSnapshot(asDraft ? draft : undefined);
+      }
+      if (asDraft) {
+        setArea('Versions');
+        return;
+      }
       setDraft(
         next.agents.find((entry) => entry.id === id)?.definition ?? draft,
       );
@@ -562,21 +626,65 @@ function AgentEditor({
               aria-label="Agent sections"
               className="mb-4 flex flex-wrap gap-1 border-b pb-3"
             >
-              {sections.map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  aria-current={area === name ? 'page' : undefined}
-                  className="rounded-md px-2.5 py-1.5 text-sm font-medium hover:bg-muted aria-[current=page]:bg-brand/15 aria-[current=page]:text-primary"
-                  onClick={() => {
-                    setArea(name);
-                    setField('');
-                  }}
-                >
-                  {name}
-                </button>
-              ))}
+              {sections
+                .filter((name) => name !== 'Versions' || (versioning && agent))
+                .map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    aria-current={area === name ? 'page' : undefined}
+                    className="rounded-md px-2.5 py-1.5 text-sm font-medium hover:bg-muted aria-[current=page]:bg-brand/15 aria-[current=page]:text-primary"
+                    onClick={() => {
+                      setArea(name);
+                      setField('');
+                    }}
+                  >
+                    {name}
+                  </button>
+                ))}
             </nav>
+            {versioning && agent && (
+              <div className="mb-4 space-y-2 text-sm">
+                {historyError ? (
+                  <p role="alert" className="text-destructive">
+                    {historyError}{' '}
+                    <Button
+                      variant="outline"
+                      onClick={() => setRefresh((n) => n + 1)}
+                    >
+                      Retry
+                    </Button>
+                  </p>
+                ) : !versions ? (
+                  <p role="status">Loading version history…</p>
+                ) : area === 'Versions' ? (
+                  <AgentVersionsPanel
+                    versions={versions}
+                    draft={draft}
+                    disabled={busy}
+                    restore={(definition) => {
+                      setDraft(definition);
+                      setSnapshot(undefined);
+                      setError('');
+                      setArea('Source');
+                    }}
+                  />
+                ) : null}
+                {area === 'Versions' && (
+                  <label className="grid gap-1">
+                    Version label
+                    <input
+                      value={label}
+                      disabled={busy}
+                      maxLength={80}
+                      placeholder="Optional · visible to agent managers"
+                      className="rounded-md border bg-background p-2"
+                      onChange={(e) => setLabel(e.target.value)}
+                    />
+                  </label>
+                )}
+              </div>
+            )}
             {area === 'Source' && (
               <div className="mb-4 space-y-3">
                 <h3 className="text-sm font-medium">
@@ -1017,7 +1125,9 @@ function AgentEditor({
                     </p>
                   ) : dirty ? (
                     <Badge tone="idle" className="mr-auto">
-                      Unsaved changes
+                      {snapshot === draft
+                        ? 'Draft saved · not live'
+                        : 'Unsaved changes'}
                     </Badge>
                   ) : (
                     saved && (
@@ -1030,8 +1140,27 @@ function AgentEditor({
                       </p>
                     )
                   )}
-                  <Button type="submit">
-                    {busy ? 'Saving…' : agent ? 'Save agent' : 'Create agent'}
+                  {versioning && agent && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!versions || !dirty || snapshot === draft}
+                      onClick={() => void save(true)}
+                    >
+                      Save draft
+                    </Button>
+                  )}
+                  <Button
+                    type="submit"
+                    disabled={!!(versioning && agent && (!versions || !dirty))}
+                  >
+                    {busy
+                      ? 'Saving…'
+                      : agent
+                        ? versioning
+                          ? 'Publish'
+                          : 'Save agent'
+                        : 'Create agent'}
                   </Button>
                 </div>
               </fieldset>

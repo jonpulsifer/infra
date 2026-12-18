@@ -87,6 +87,8 @@ Start a web call from an existing web thread to continue with its recent convers
 
 Open **Agents → Roster** as the owner or a registry admin with the operator agent. Each agent resolves to a dedicated identity (`<agent>-agent@kthx.dev`), shown in the editor for granting quick-site or `kthx-engine` access. Set the display name, persona, additional instructions, tools, and skills in the roster. Agents with a repository workspace can also set their own checkout and setup script. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
 
+For an existing agent, choose **Save draft** to keep a snapshot without changing live behavior. **Versions** lets agent managers label the next save, compare fields and restore a snapshot into the editor. The newest 20 snapshots include drafts and publications. Select **Publish** and confirm to apply the draft. If another manager saves first, the editor rejects stale changes. Creating an agent makes it live immediately; deleting it clears its version history.
+
 Use the **Inspector** to search settings and compare choices. **Library** copies a block into the draft, not a live link. **Evals** compares the current roster snapshot with the draft across channels. It checks prompt sections, not model responses, and runs no tools. Export a suite to keep its cases.
 
 **Source → Preview effective system prompt** shows the compiled tiers for an agent draft without saving or running it. Choose a channel or simulate a background turn without a requester. The preview uses the agent's default model and current route; an override or failover can change provider guidance.
