@@ -285,6 +285,7 @@ export function MateSettingsPanel({
 
       {tab === 'memory' && (
         <ScopedMemory
+          profiles={me.profiles}
           key={me.person.id}
           superAdmin={me.person.superAdmin === true}
         />

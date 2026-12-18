@@ -125,6 +125,12 @@ In the agent editor, **Delete agent** checks every kthx quick site, including pr
 
 Both clusters' Alertmanagers post directly to Slack `#alerts` through `clusters/base/monitoring/alertmanager-slack.yaml`. Mention the bot in a reply to an alert and include your request: the mention opens an `operator` turn in that alert's thread, with the access to investigate and make a fix through GitOps. A reply without a mention does not open a turn until Crew owns the thread. [Alerting](../platform/observability/alerting.md) describes the route.
 
+## Scoped memory
+
+Open **Settings → Memory** to inspect your private note. Crew uses it for interactive turns when it identifies you as the speaker. Other people cannot open your note, but an answer in a shared thread can reflect it. Superadmins can also open a note by agent ID or workflow definition name. Agent memory can inform answers to anyone who uses that agent. An authorized workflow model step receives only the start of the workflow note, up to the limit the editor shows.
+
+The inspector shows the last editor and time when available. It does not infer a source for older notes. If another tab changes a note, **Load latest and keep draft** lets you compare before saving again. **Forget note** removes the stored note, not earlier replies or transcripts. This editor does not change global shared memory.
+
 ## Shared memory
 
 Crew stores shared memory in its database and uses it in every profile. **Settings → Controls → Shared memory** lets admins edit the Markdown; save only durable facts, not instructions, credentials or private details. Until the first save, Crew uses the seed in `apps/mate/profile/memory.md`. Local pi still reads that file from its checkout and does not sync with the web editor.
