@@ -9,6 +9,7 @@ import {
   AgentDefinitionSchema,
   AgentRegistry,
   AgentRosterSchema,
+  CommunicationPreferencesSchema,
   importAgentRoster,
   type RepositoryAccess,
 } from '../src/agents.ts';
@@ -717,4 +718,68 @@ test('only registered Inky designs are accepted by name', () => {
   expect(
     AgentDefinitionSchema.safeParse({ ...empty, sprite: 'other' }).success,
   ).toBe(false);
+});
+
+test('catalogue provides help for every agent, role, and communication setting', () => {
+  const settings = new AgentRegistry([], null).catalogue().settings;
+  if (!settings) throw new Error('missing agent settings metadata');
+  expect(Object.keys(settings).sort()).toEqual(
+    [
+      ...Object.keys(AgentDefinitionSchema.shape),
+      'instructions',
+      'routing',
+      'thinking',
+      'maxTurns',
+      'model',
+      ...Object.keys(CommunicationPreferencesSchema.shape).map(
+        (key) => `communication.${key}`,
+      ),
+    ].sort(),
+  );
+  for (const setting of Object.values(settings)) {
+    expect(setting.label.trim()).not.toBe('');
+    expect(setting.description.trim()).not.toBe('');
+    for (const option of setting.options ?? []) {
+      expect(option.label.trim()).not.toBe('');
+      expect(option.description.trim()).not.toBe('');
+    }
+  }
+  expect(settings.routing?.options?.map(({ value }) => value)).toEqual([
+    'parent',
+    'fast',
+    'cross-family',
+  ]);
+  expect(settings.thinking?.options?.map(({ value }) => value)).toEqual([
+    'off',
+    'minimal',
+    'low',
+    'medium',
+    'high',
+    'xhigh',
+  ]);
+  const roleDefaults = AgentDefinitionSchema.shape.subagentDefaults.unwrap();
+  const accepts = (value: unknown) =>
+    roleDefaults.safeParse({ researcher: value }).success;
+  for (const { value } of settings.routing?.options ?? [])
+    expect(accepts({ routing: value })).toBe(true);
+  for (const { value } of settings.thinking?.options ?? [])
+    expect(accepts({ thinking: value })).toBe(true);
+  const { min, max } = settings.maxTurns ?? {};
+  if (min === undefined || max === undefined)
+    throw new Error('missing turn bounds');
+  expect(accepts({ maxTurns: min })).toBe(true);
+  expect(accepts({ maxTurns: max })).toBe(true);
+  expect(accepts({ maxTurns: min - 1 })).toBe(false);
+  expect(accepts({ maxTurns: max + 1 })).toBe(false);
+  for (const key of [
+    'routing',
+    'thinking',
+    'maxTurns',
+    'model',
+    'defaultModel',
+  ]) {
+    expect(settings[key]?.defaultValue).toBeUndefined();
+  }
+  expect(settings['communication.verbosity']?.defaultValue).toBe('concise');
+  expect(settings['communication.progress']?.defaultValue).toBe('milestones');
 });

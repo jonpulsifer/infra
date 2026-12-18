@@ -14,11 +14,8 @@ import {
 } from '../../ui/card.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Logo } from '../../ui/logo.tsx';
-import { Page } from '../../ui/page.tsx';
 import { parseGfm } from '../../ui/parse-gfm.ts';
 import { Tabs } from '../../ui/tabs.tsx';
-import { AgentsTab } from './agents.tsx';
-import { AgentSurfaces } from './automations.tsx';
 import { Connectors } from './connectors.tsx';
 import {
   codexBadge,
@@ -51,7 +48,6 @@ import { ScopedMemory } from './scoped-memory.tsx';
 
 export type MateSettingsTab =
   | 'rex'
-  | 'agents'
   | 'general'
   | 'memory'
   | 'limits'
@@ -89,13 +85,11 @@ function StatusPill({ badge }: { readonly badge: StatusBadge }) {
 }
 
 export function MateSettingsPanel({
-  search = '',
   principal,
   path = '/settings/mate',
   onNavigate,
 }: {
   readonly principal?: Principal;
-  readonly search?: string;
   readonly path?: string;
   readonly onNavigate: (path: string) => void;
 }) {
@@ -129,13 +123,9 @@ export function MateSettingsPanel({
   const adminAllowed =
     me?.person.admin === true &&
     (principal === undefined || isAdminPrincipal(principal));
-  const agentsRequested = path === '/settings/mate/agents';
   const canManageAgents = me?.canManageAgents === true;
-  const tab: MateSettingsTab = agentsRequested
-    ? 'agents'
-    : adminAllowed || requestedTab === 'memory'
-      ? requestedTab
-      : 'general';
+  const tab: MateSettingsTab =
+    adminAllowed || requestedTab === 'memory' ? requestedTab : 'general';
 
   const loadOverview = useCallback(async () => {
     if (!adminAllowed) return;
@@ -156,7 +146,6 @@ export function MateSettingsPanel({
       adminAllowed &&
       tab !== 'rex' &&
       tab !== 'general' &&
-      tab !== 'agents' &&
       tab !== 'memory'
     ) {
       void loadOverview();
@@ -195,50 +184,6 @@ export function MateSettingsPanel({
     [me?.person.id],
   );
 
-  if (agentsRequested) {
-    const query = new URLSearchParams(search);
-    const subagents = query.get('section') === 'subagents';
-    return (
-      <Page width="reading">
-        {canManageAgents && (
-          <AgentSurfaces
-            showAutomations={adminAllowed}
-            current="roster"
-            onNavigate={onNavigate}
-          />
-        )}
-        {loadError ? (
-          <ErrorState
-            title="Agents unavailable"
-            message={loadError}
-            onRetry={() => void loadMe()}
-          />
-        ) : !me ? (
-          <p role="status">Loading agents…</p>
-        ) : canManageAgents ? (
-          <AgentsTab
-            key={search}
-            openSubagents={subagents}
-            initialAgent={query.get('agent')}
-            onSchedule={
-              adminAllowed
-                ? (agent) =>
-                    onNavigate(
-                      `/mate/automations/new?agent=${encodeURIComponent(agent)}`,
-                    )
-                : undefined
-            }
-          />
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            Agent management requires the installation owner or an administrator
-            assigned to the operator agent.
-          </p>
-        )}
-      </Page>
-    );
-  }
-
   if (loadError) {
     return (
       <section>
@@ -272,7 +217,6 @@ export function MateSettingsPanel({
     ...(adminAllowed && me.rexRegistry
       ? [{ id: 'rex' as const, label: 'Rex Hosts' }]
       : []),
-    ...(canManageAgents ? [{ id: 'agents' as const, label: 'Agents' }] : []),
     ...(adminAllowed
       ? [
           { id: 'spaces' as const, label: 'Spaces' },
@@ -311,12 +255,7 @@ export function MateSettingsPanel({
         label="Chat settings tabs"
         items={tabs}
         current={tab}
-        onSelect={(id) => {
-          if (id === 'agents') onNavigate('/settings/mate/agents');
-          else {
-            setRequestedTab(id as MateSettingsTab);
-          }
-        }}
+        onSelect={(id) => setRequestedTab(id as MateSettingsTab)}
       />
 
       {tab === 'rex' && adminAllowed && me.rexRegistry && (
@@ -352,7 +291,6 @@ export function MateSettingsPanel({
       )}
 
       {tab !== 'memory' &&
-        tab !== 'agents' &&
         tab !== 'rex' &&
         tab !== 'general' &&
         adminAllowed && (
@@ -1532,7 +1470,7 @@ function ConnectionsTab({
       <Connectors result={result} />
       {canManageAgents && overview.system.githubConfigured && (
         <a
-          href="#/settings/mate/agents"
+          href="#/agents"
           className="flex items-center gap-3 rounded-2xl border bg-card p-4 hover:bg-muted"
         >
           <Logo name="github" />

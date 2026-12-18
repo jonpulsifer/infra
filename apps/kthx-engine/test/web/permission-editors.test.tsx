@@ -504,10 +504,17 @@ test('create an agent from a prompt starter and schedule it without reselecting 
       }
       return new Response(null, { status: 404 });
     }) as typeof fetch;
-    const path = '/settings/mate/agents';
+    const path = '/agents';
     await act(async () => render(path));
     expect(titleOf(path)).toContain('Agents');
     expect(host.textContent).not.toContain('Administration');
+    expect(host.textContent).not.toContain('Chat settings tabs');
+    expect(
+      nodes(host)
+        .filter((node) => node.tagName === 'H1')
+        .map((node) => node.textContent),
+    ).toEqual(['Agents']);
+    expect(host.childNodes[0]?.classList.contains('max-w-none')).toBe(true);
     await act(async () =>
       props(
         nodes(host).find(
@@ -825,7 +832,7 @@ test('workbench links open the coordinator with its Subagents row expanded', asy
       (n) => n.getAttribute('aria-label') === 'Coordinator flow guidance',
     )!;
     expect(props(flow).value).toBe('Guide operator');
-    await act(async () => render('/settings/mate/agents'));
+    await act(async () => render('/agents'));
     expect(row()?.hasAttribute('open')).toBe(false);
     globalThis.fetch = (async (_input) =>
       Response.json({
@@ -1004,4 +1011,29 @@ test('agent editor saves each communication preference without changing permissi
     enginePolicy: { role: 'viewer', allowedCommands: ['listApps'] },
     siteAccess: { maxRole: 'viewer' },
   });
+});
+
+test('studio keeps changes across sections and marks only the active view', async () => {
+  const result = await edit(<AgentsTab />, (root) => {
+    const open = (name: string) => {
+      const button = nodes(root).find(
+        (node) => node.tagName === 'BUTTON' && node.textContent === name,
+      )!;
+      act(() => props(button).onClick());
+      expect(button.getAttribute('aria-current')).toBe('page');
+    };
+    open('Delegation');
+    const model = nodes(root).find(
+      (node) => node.getAttribute('aria-label') === 'Reviewer model',
+    )!;
+    act(() => props(model).onChange({ target: { value: 'route:fast' } }));
+    open('Evals');
+    expect(root.textContent).toContain('Run suite');
+    open('Source');
+    expect(root.textContent).toContain('Changed: subagentDefaults');
+    open('Identity');
+    open('Delegation');
+    expect(props(model).value).toBe('route:fast');
+  });
+  expect(result).toHaveProperty('subagentDefaults.reviewer.routing', 'fast');
 });

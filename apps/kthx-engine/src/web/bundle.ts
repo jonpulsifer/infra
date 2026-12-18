@@ -1,5 +1,6 @@
 import { readdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
+import { AGENTS_PATH, LEGACY_AGENTS_PATH } from './agents-path.ts';
 import { MONACO_BASE } from './monaco-path.ts';
 
 export class BundleMissingError extends Error {
@@ -45,7 +46,8 @@ export async function bundleRoutes(
       document ? NEVER : IMMUTABLE,
     );
   }
-  routes['/mate'] = fileResponse(join(directory, DOCUMENT), NEVER);
+  for (const path of ['/mate', AGENTS_PATH, LEGACY_AGENTS_PATH])
+    routes[path] = fileResponse(join(directory, DOCUMENT), NEVER);
   return { ...routes, ...(await monacoRoutes(join(directory, MONACO_BASE))) };
 }
 

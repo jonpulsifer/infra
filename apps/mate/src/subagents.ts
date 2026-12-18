@@ -48,6 +48,8 @@ import {
   enabledSubagentRoles,
   needsIsolatedSandbox,
   resolveSubagentModel,
+  SUBAGENT_THINKING_LEVELS,
+  SUBAGENT_TURN_LIMITS,
   type SubagentIsolation,
   type SubagentRoleSpec,
   validateSubagentDelegation,
@@ -915,14 +917,9 @@ export function reportHandoffTool(): ToolRegistration<
   };
 }
 
-const THINKING_ENUM = Type.Union([
-  Type.Literal('off'),
-  Type.Literal('minimal'),
-  Type.Literal('low'),
-  Type.Literal('medium'),
-  Type.Literal('high'),
-  Type.Literal('xhigh'),
-]);
+const THINKING_ENUM = Type.Union(
+  SUBAGENT_THINKING_LEVELS.map((level) => Type.Literal(level)),
+);
 
 const ISOLATION_ENUM = Type.Union([
   Type.Literal('auto'),
@@ -954,7 +951,7 @@ function launchParameters(ids: string[]) {
     cwd: Type.Optional(
       Type.String({ description: 'Working directory inside /workspace.' }),
     ),
-    max_turns: Type.Optional(Type.Integer({ minimum: 1, maximum: 80 })),
+    max_turns: Type.Optional(Type.Integer(SUBAGENT_TURN_LIMITS)),
     timeout_seconds: Type.Optional(
       Type.Integer({ minimum: 10, maximum: 2_400 }),
     ),
@@ -974,7 +971,7 @@ function launchParameters(ids: string[]) {
     thinking: Type.Optional(THINKING_ENUM),
     isolation: Type.Optional(ISOLATION_ENUM),
     cwd: Type.Optional(Type.String()),
-    max_turns: Type.Optional(Type.Integer({ minimum: 1, maximum: 80 })),
+    max_turns: Type.Optional(Type.Integer(SUBAGENT_TURN_LIMITS)),
     base_ref: Type.Optional(Type.String()),
     notify_on_done: Type.Optional(Type.Boolean()),
   });

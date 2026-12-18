@@ -13,6 +13,22 @@ import {
 } from './profiles.ts';
 import { spec } from './route.ts';
 
+export const SUBAGENT_ROUTING_STRATEGIES = [
+  'parent',
+  'fast',
+  'cross-family',
+] as const;
+export type SubagentRouting = (typeof SUBAGENT_ROUTING_STRATEGIES)[number];
+export const SUBAGENT_THINKING_LEVELS = [
+  'off',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+] as const satisfies readonly ThinkingLevel[];
+export const SUBAGENT_TURN_LIMITS = { minimum: 1, maximum: 80 } as const;
+
 export type SubagentRoleId =
   | 'researcher'
   | 'planner'
@@ -182,7 +198,7 @@ function lookupModel(
 
 export function resolveSubagentModel(options: {
   readonly roleSpec: SubagentRoleSpec;
-  readonly routing?: 'parent' | 'fast' | 'cross-family' | undefined;
+  readonly routing?: SubagentRouting | undefined;
   readonly requestedModel?: string | null;
   readonly requestedThinking?: ThinkingLevel | null;
   readonly agentDefaultModel?: string | null;

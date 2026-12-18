@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Screen } from '../../src/web/app.tsx';
 import type { AdminOverview, Me } from '../../src/web/views/mate/lib/types.ts';
 import {
   workspaceGrants,
@@ -511,7 +512,7 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
   });
 });
 
-test('the Workspace Agents link opens the agent editor in Chat Settings', async () => {
+test('the Workspace Agents link opens the standalone agent editor', async () => {
   const dom = installDomShim();
   const realFetch = globalThis.fetch;
   const container = dom.document.createElement('div');
@@ -534,12 +535,7 @@ test('the Workspace Agents link opens the agent editor in Chat Settings', async 
   }) as typeof fetch;
   try {
     await act(async () => {
-      root.render(
-        <MateSettingsPanel
-          path="/settings/mate/agents"
-          onNavigate={() => {}}
-        />,
-      );
+      root.render(<Screen path="/agents" onNavigate={() => {}} />);
       await flush();
     });
     await act(async () => {
@@ -598,3 +594,38 @@ test('selecting another repository preserves custom permissions and removing the
     repositories: [],
   });
 });
+
+test.each([200, 403])(
+  'Agents does not load the editor when membership denies access (%i)',
+  async (status) => {
+    const dom = installDomShim();
+    const realFetch = globalThis.fetch;
+    const container = dom.document.createElement('div');
+    const root = createRoot(container as unknown as Element);
+    const requests: string[] = [];
+    globalThis.fetch = (async (input) => {
+      requests.push(String(input));
+      return status === 200
+        ? Response.json(makeMe({ canManageAgents: false }))
+        : new Response(null, { status });
+    }) as typeof fetch;
+    try {
+      await act(async () => {
+        root.render(<Screen path="/agents" onNavigate={() => {}} />);
+        await flush();
+      });
+      expect(requests).toEqual(['/api/mate/me']);
+      expect(container.textContent).toContain(
+        status === 200
+          ? 'Agent management access required'
+          : 'You are not on mate’s household list.',
+      );
+      expect(container.textContent).not.toContain('New agent');
+      expect(container.textContent).not.toContain('Automations');
+    } finally {
+      await act(async () => root.unmount());
+      globalThis.fetch = realFetch;
+      dom.restore();
+    }
+  },
+);

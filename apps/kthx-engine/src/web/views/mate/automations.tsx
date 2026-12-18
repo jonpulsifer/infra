@@ -31,11 +31,9 @@ type Navigate = { readonly onNavigate: (path: string) => void };
 
 export function AgentSurfaces({
   current,
-  showAutomations = true,
   onNavigate,
 }: Navigate & {
   current: 'roster' | 'automations';
-  showAutomations?: boolean;
 }) {
   return (
     <Tabs
@@ -43,14 +41,10 @@ export function AgentSurfaces({
       current={current}
       items={[
         { id: 'roster', label: 'Roster' },
-        ...(showAutomations
-          ? [{ id: 'automations', label: 'Automations' }]
-          : []),
+        { id: 'automations', label: 'Automations' },
       ]}
       onSelect={(id) =>
-        onNavigate(
-          id === 'roster' ? '/settings/mate/agents' : '/mate/automations',
-        )
+        onNavigate(id === 'roster' ? '/agents' : '/mate/automations')
       }
     />
   );
