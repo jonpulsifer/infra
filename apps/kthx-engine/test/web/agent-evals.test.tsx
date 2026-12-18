@@ -221,3 +221,61 @@ test('a draft edit drops completed results and stops an obsolete run after its i
     dom.restore();
   }
 });
+
+test('visual editor adds, validates, edits and removes bounded cases', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  function nodes(node: FakeNode): FakeNode[] {
+    return [node, ...node.childNodes.flatMap(nodes)];
+  }
+  function props(node: FakeNode) {
+    const key = Object.keys(node).find((name) =>
+      name.startsWith('__reactProps$'),
+    )!;
+    return Reflect.get(node, key) as {
+      onChange(event: { target: { value: string } }): void;
+      onClick(): void;
+    };
+  }
+  const click = (label: string) =>
+    act(async () =>
+      props(
+        nodes(host).find(
+          (node) => node.tagName === 'BUTTON' && node.textContent === label,
+        )!,
+      ).onClick(),
+    );
+  const change = (selector: (node: FakeNode) => boolean, value: string) =>
+    act(async () =>
+      props(nodes(host).find(selector)!).onChange({ target: { value } }),
+    );
+  const picker = (node: FakeNode) =>
+    node.tagName === 'SELECT' && node.textContent?.includes('web-chat');
+  const name = (node: FakeNode) => node.tagName === 'INPUT';
+  const expectField = (node: FakeNode) =>
+    node.tagName === 'SELECT' && !!node.getAttribute('id')?.endsWith('-expect');
+  try {
+    await act(async () =>
+      root.render(<AgentEvals id="crew" live={live} draft={draft} />),
+    );
+    await change((node) => !!picker(node), '-1');
+    await change(name, 'web-chat');
+    await click('Add case');
+    expect(host.textContent).toContain('That case name is already in use');
+    await change(name, 'web-regression');
+    await change(expectField, 'different');
+    await click('Add case');
+    expect(host.textContent).toContain('5 cases ready');
+    expect(host.textContent).toContain('Expect a difference');
+    await change(name, 'renamed');
+    await click('Save case');
+    expect(host.textContent).toContain('renamed');
+    expect(host.textContent).not.toContain('web-regression');
+    await click('Remove case');
+    expect(host.textContent).toContain('4 cases ready');
+  } finally {
+    await act(async () => root.unmount());
+    dom.restore();
+  }
+});

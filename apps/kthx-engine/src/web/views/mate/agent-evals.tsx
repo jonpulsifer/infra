@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { z } from 'zod';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
+import { Input } from '../../ui/input.tsx';
 import { Textarea } from '../../ui/textarea.tsx';
 import { ApiError, api } from './lib/api.ts';
 import type { AgentDefinition, PromptSection } from './lib/types.ts';
@@ -193,16 +194,13 @@ export function AgentEvals({
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
 
-  function replaceCases(cases: EvalCase[]) {
-    setSuite((previous) => ({
-      suite: { version: 1, cases },
-      revision: previous.revision + 1,
-    }));
+  function updateSuite(next: Suite) {
+    setSuite(({ revision }) => ({ suite: next, revision: revision + 1 }));
   }
+
   function importSuite() {
     try {
-      const next = parseEvalSuite(input);
-      setSuite(({ revision }) => ({ suite: next, revision: revision + 1 }));
+      updateSuite(parseEvalSuite(input));
       setInput('');
       setError('');
     } catch (cause) {
@@ -237,82 +235,6 @@ export function AgentEvals({
           match does not verify behavior or permissions.
         </p>
       </header>
-      <details className="space-y-3 border-y py-3">
-        <summary className="cursor-pointer font-medium">Edit cases</summary>
-        <p className="text-xs text-muted-foreground">
-          Choose where the agent runs and whether the draft should change the
-          assembled instructions. Editing resets results. Export to keep these
-          cases.
-        </p>
-        {suite.cases.map((entry, index) => (
-          <fieldset
-            key={entry.name}
-            className="flex flex-wrap items-end gap-2 text-xs"
-          >
-            <legend className="pb-1 font-medium break-all">{entry.name}</legend>
-            {(['channel', 'requester', 'expect'] as const).map((field) => (
-              <label className="grid gap-1" key={field}>
-                {field === 'expect'
-                  ? 'Expected sections'
-                  : field === 'requester'
-                    ? 'Requester'
-                    : 'Channel'}
-                <select
-                  className="rounded-md border bg-background p-2"
-                  value={entry[field]}
-                  onChange={(e) =>
-                    replaceCases(
-                      suite.cases.map((item) =>
-                        item === entry
-                          ? { ...item, [field]: e.target.value }
-                          : item,
-                      ),
-                    )
-                  }
-                >
-                  {evalCase.shape[field].options.map((option) => (
-                    <option value={option} key={option}>
-                      {option}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={suite.cases.length === 1}
-              onClick={() =>
-                replaceCases(suite.cases.filter((_, i) => i !== index))
-              }
-            >
-              Remove
-            </Button>
-          </fieldset>
-        ))}
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={suite.cases.length >= MAX_CASES}
-          onClick={() => {
-            let n = 1;
-            while (suite.cases.some((c) => c.name === `case-${n}`)) n++;
-            replaceCases([
-              ...suite.cases,
-              {
-                name: `case-${n}`,
-                channel: 'web',
-                requester: 'mock',
-                expect: 'same',
-              },
-            ]);
-          }}
-        >
-          Add case
-        </Button>
-      </details>
       <Comparison
         key={JSON.stringify([id, live, draft, revision])}
         id={id}
@@ -320,14 +242,15 @@ export function AgentEvals({
         draft={draft}
         suite={suite}
       />
+      <CaseEditor suite={suite} revision={revision} onChange={updateSuite} />
       <details className="space-y-3 border-t pt-3">
         <summary className="cursor-pointer rounded-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
           Import / export suite
         </summary>
         <p className="text-xs text-muted-foreground">
           Export saves case settings only, never prompts or results. Suites are
-          not stored here. To customize cases, edit the exported JSON and paste
-          it below.
+          not stored here. Paste exported JSON below to replace the current
+          suite.
         </p>
         <label htmlFor={importId} className="grid gap-1 text-xs font-medium">
           Suite JSON (up to 8 KiB)
@@ -474,5 +397,207 @@ function Comparison({
         })}
       </ul>
     </div>
+  );
+}
+
+const caseSelect =
+  'h-8 w-full rounded-lg border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring';
+const caseLabel = 'grid gap-1 text-xs font-medium';
+
+function CaseEditor({
+  suite,
+  revision,
+  onChange,
+}: {
+  suite: Suite;
+  revision: number;
+  onChange: (next: Suite) => void;
+}) {
+  const pickerId = useId();
+  const picker = useRef<HTMLSelectElement>(null);
+  function apply(cases: EvalCase[]) {
+    onChange({ version: 1, cases });
+    picker.current?.focus();
+  }
+  const [selection, setSelection] = useState(0);
+  const canAdd = suite.cases.length < MAX_CASES;
+  const index =
+    selection === -1 && canAdd
+      ? -1
+      : Math.min(Math.max(0, selection), suite.cases.length - 1);
+  const selected = suite.cases[index];
+  return (
+    <details className="space-y-3 border-t pt-3">
+      <summary className="cursor-pointer rounded-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
+        Customize cases
+      </summary>
+      <p className="text-xs text-muted-foreground">
+        Keep 1–{MAX_CASES} cases. Saved edits apply to the next run and to
+        exports.
+      </p>
+      <label htmlFor={pickerId} className={`${caseLabel} max-w-sm`}>
+        Choose a case
+        <select
+          id={pickerId}
+          ref={picker}
+          className={caseSelect}
+          value={index}
+          onChange={(event) => setSelection(Number(event.target.value))}
+        >
+          {suite.cases.map(({ name }, position) => (
+            <option key={name} value={position}>
+              {name}
+            </option>
+          ))}
+          {canAdd && <option value={-1}>New case…</option>}
+        </select>
+      </label>
+      <CaseFields
+        key={`${revision}:${index}`}
+        initial={selected}
+        names={suite.cases
+          .filter((_, position) => position !== index)
+          .map(({ name }) => name)}
+        onSave={(entry) => {
+          apply(
+            index === -1
+              ? [...suite.cases, entry]
+              : suite.cases.map((existing, position) =>
+                  index === position ? entry : existing,
+                ),
+          );
+          if (index === -1) setSelection(suite.cases.length);
+        }}
+        onRemove={
+          selected && suite.cases.length > 1
+            ? () =>
+                apply(suite.cases.filter((_, position) => index !== position))
+            : undefined
+        }
+      />
+    </details>
+  );
+}
+
+function CaseFields({
+  initial,
+  names,
+  onSave,
+  onRemove,
+}: {
+  initial: EvalCase | undefined;
+  names: string[];
+  onSave: (entry: EvalCase) => void;
+  onRemove: (() => void) | undefined;
+}) {
+  const id = useId();
+  const [entry, setEntry] = useState<EvalCase>(
+    initial ?? { name: '', channel: 'web', requester: 'mock', expect: 'same' },
+  );
+  const [error, setError] = useState('');
+  function save() {
+    const parsed = evalCase.safeParse(entry);
+    if (!parsed.success) {
+      setError(
+        'Use a lowercase name with letters or numbers separated by single hyphens (up to 48 characters).',
+      );
+    } else if (names.includes(entry.name)) {
+      setError('That case name is already in use. Choose a unique name.');
+    } else {
+      onSave(parsed.data);
+    }
+  }
+  return (
+    <fieldset className="space-y-3 rounded-md border p-3">
+      <legend className="px-1 text-xs font-medium">
+        {initial ? 'Case settings' : 'New case'}
+      </legend>
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <label htmlFor={`${id}-case-title`} className={caseLabel}>
+          Case name
+          <Input
+            id={`${id}-case-title`}
+            value={entry.name}
+            maxLength={48}
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={!!error}
+            aria-describedby={error ? `${id}-error` : undefined}
+            onChange={(event) => {
+              setEntry({ ...entry, name: event.target.value });
+              setError('');
+            }}
+          />
+        </label>
+        <label htmlFor={`${id}-channel`} className={caseLabel}>
+          Channel
+          <select
+            id={`${id}-channel`}
+            className={caseSelect}
+            value={entry.channel}
+            onChange={(event) => {
+              const parsed = evalCase.shape.channel.safeParse(
+                event.target.value,
+              );
+              if (parsed.success) setEntry({ ...entry, channel: parsed.data });
+            }}
+          >
+            <option value="web">Web</option>
+            <option value="discord">Discord</option>
+            <option value="slack">Slack</option>
+          </select>
+        </label>
+        <label htmlFor={`${id}-requester`} className={caseLabel}>
+          Requester
+          <select
+            id={`${id}-requester`}
+            className={caseSelect}
+            value={entry.requester}
+            onChange={(event) =>
+              setEntry({
+                ...entry,
+                requester: event.target.value === 'none' ? 'none' : 'mock',
+              })
+            }
+          >
+            <option value="mock">Mock requester</option>
+            <option value="none">No requester</option>
+          </select>
+        </label>
+        <label htmlFor={`${id}-expect`} className={caseLabel}>
+          Expected result
+          <select
+            id={`${id}-expect`}
+            className={caseSelect}
+            value={entry.expect}
+            onChange={(event) =>
+              setEntry({
+                ...entry,
+                expect:
+                  event.target.value === 'different' ? 'different' : 'same',
+              })
+            }
+          >
+            <option value="same">Match</option>
+            <option value="different">Difference</option>
+          </select>
+        </label>
+      </div>
+      {error && (
+        <p id={`${id}-error`} role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" variant="secondary" onClick={save}>
+          {initial ? 'Save case' : 'Add case'}
+        </Button>
+        {onRemove && (
+          <Button type="button" variant="outline" size="sm" onClick={onRemove}>
+            Remove case
+          </Button>
+        )}
+      </div>
+    </fieldset>
   );
 }
