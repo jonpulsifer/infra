@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../ui/button.tsx';
+import { AgentProposal } from './agent-proposal.tsx';
 import { ReplaySource, type ReplayTurn } from './agent-replay.tsx';
 import { api } from './lib/api.ts';
 import type {
@@ -10,6 +11,7 @@ import type {
 } from './lib/types.ts';
 
 type Props = {
+  onApply?: ((prompt: string) => void) | undefined;
   id: string;
   draft: AgentDefinition;
   limits: NonNullable<AgentCatalogue['playground']>;
@@ -18,7 +20,7 @@ type Props = {
 const inputClass =
   'w-full min-w-0 rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm';
 
-export function AgentPlayground({ id, draft, limits }: Props) {
+export function AgentPlayground({ id, draft, limits, onApply }: Props) {
   const [selected, setSelected] = useState('');
   const model = limits.models.includes(selected)
     ? selected
@@ -48,6 +50,7 @@ export function AgentPlayground({ id, draft, limits }: Props) {
         </select>
       </label>
       <PlaygroundChat
+        onApply={onApply}
         key={JSON.stringify([id, draft, model])}
         id={id}
         draft={draft}
@@ -64,12 +67,14 @@ function PlaygroundChat({
   limits,
   model,
   turn,
+  onApply,
 }: Props & { model: string; turn?: ReplayTurn }) {
   const [messages, setMessages] = useState<AgentPlaygroundMessage[]>(
     turn?.history ?? [],
   );
   const [input, setInput] = useState(turn?.question ?? '');
   const [replay, setReplay] = useState<ReplayTurn | null | false>(false);
+  const [target, setTarget] = useState<number | null>(null);
   const [usage, setUsage] = useState<Omit<
     AgentPlaygroundResult,
     'text'
@@ -134,6 +139,20 @@ function PlaygroundChat({
     setError(false);
   }
 
+  const selectedReply = target === null ? undefined : messages[target];
+  if (onApply && target !== null && selectedReply?.role === 'assistant')
+    return (
+      <AgentProposal
+        id={id}
+        draft={draft}
+        model={model}
+        history={messages.slice(0, target)}
+        original={selectedReply.text}
+        maxCharacters={limits.maxCharacters}
+        onApply={onApply}
+        onDiscard={() => setTarget(null)}
+      />
+    );
   if (replay !== false)
     return (
       <>
@@ -161,6 +180,7 @@ function PlaygroundChat({
               This branch leaves the original chat unchanged.
             </p>
             <PlaygroundChat
+              onApply={onApply}
               id={id}
               model={model}
               draft={draft}
@@ -187,6 +207,16 @@ function PlaygroundChat({
               <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {text}
               </p>
+              {role === 'assistant' && onApply && (
+                <Button
+                  variant="outline"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setTarget(index)}
+                >
+                  Improve this reply
+                </Button>
+              )}
             </li>
           ))}
         </ol>

@@ -312,10 +312,13 @@ test('improving an earlier reply isolates paid requests and applies only the edi
     await ui.click('Send (paid)');
     await answer(1, 'Later answer');
     expect(
-      ui.nodes().filter(
-        (node) =>
-          node.tagName === 'BUTTON' && node.textContent === 'Improve this reply',
-      ),
+      ui
+        .nodes()
+        .filter(
+          (node) =>
+            node.tagName === 'BUTTON' &&
+            node.textContent === 'Improve this reply',
+        ),
     ).toHaveLength(2);
 
     await ui.click('Improve this reply', 0);
@@ -330,13 +333,16 @@ test('improving an earlier reply isolates paid requests and applies only the edi
     expect(applied).toEqual([]);
     await ui.click('Suggest instruction (paid)');
     expect(calls).toHaveLength(3);
-    const body = calls[2]!.body as { messages: { role: string; text: string }[] };
+    const body = calls[2]!.body as {
+      messages: { role: string; text: string }[];
+    };
     expect(body).toMatchObject({ definition: draft, model: 'first' });
     expect(body.messages).toHaveLength(1);
     expect(body.messages[0]!.role).toBe('user');
-    for (const text of [feedback, question, reply.text]) {
-      expect(body.messages[0]!.text).toContain(text);
-    }
+    expect(JSON.parse(body.messages[0]!.text.split('\n').at(-1)!)).toEqual({
+      example: { question, reply: reply.text },
+      reviewerFeedback: feedback,
+    });
     expect(body.messages[0]!.text).not.toContain('Later question');
     expect(body.messages[0]!.text).not.toContain('Later answer');
     await answer(2, suggestion);
@@ -411,3 +417,33 @@ for (const reset of ['draft reset', 'discard'] as const) {
     });
   }
 }
+
+test('manual proposals do not send feedback and editing invalidates a comparison', async () => {
+  const applied: string[] = [];
+  const ui = mount((prompt) => applied.push(prompt));
+  const { calls, answer } = captureProposalRequests();
+  try {
+    await ui.render();
+    await ui.change('TEXTAREA', question);
+    await ui.click('Send (paid)');
+    await answer(0, reply.text);
+    await ui.click('Improve this reply');
+    await ui.change('TEXTAREA', feedback);
+    await ui.click('Write instruction');
+    expect(calls).toHaveLength(1);
+    await ui.change('TEXTAREA', 'x'.repeat(16000));
+    expect(ui.props('BUTTON', 'Apply to draft').disabled).toBe(true);
+    expect(ui.props('BUTTON', 'Compare (paid)').disabled).toBe(true);
+    await ui.change('TEXTAREA', editedSuggestion);
+    await ui.click('Compare (paid)');
+    await answer(1, comparison);
+    expect(ui.host.textContent).toContain(comparison);
+    await ui.change('TEXTAREA', 'Another edit');
+    expect(ui.host.textContent).not.toContain(comparison);
+    await ui.click('Discard');
+    expect(applied).toEqual([]);
+    expect(calls).toHaveLength(2);
+  } finally {
+    await ui.close();
+  }
+});
