@@ -211,12 +211,69 @@ describe('analytics', () => {
     expect(JSON.stringify(rows)).not.toContain(r.sandbox!);
   });
 
+  test('only attributes a positive legacy total to an unambiguous model', () => {
+    const r = record();
+    const legacy = { model: r.model!, messages: 1, ...r.tokens };
+    const rows = projectTurns(
+      [
+        r,
+        record({ costUsd: 0 }),
+        record({ model: null }),
+        record({ activity: { models: [legacy], tools: [] } }),
+        record({
+          activity: {
+            models: [legacy, { ...legacy, model: 'other/model' }],
+            tools: [],
+          },
+        }),
+      ],
+      DEFAULT_SHAPE,
+    );
+    expect(rows.map((row) => row.costUsd)).toEqual([
+      0.01,
+      null,
+      null,
+      0.01,
+      null,
+    ]);
+    expect(rows.map((row) => row.models.map((m) => m.costUsd))).toEqual([
+      [0.01],
+      [null],
+      [null],
+      [0.01],
+      [null, null],
+    ]);
+    expect(rows.every((row) => row.retries === null)).toBe(true);
+  });
+
+  test('does not report partial spend across models or messages', () => {
+    const counter = new ActivityCounter();
+    const { tokens } = record();
+    counter.message('paid/model', tokens, 0.25);
+    counter.message('paid/model', tokens, 0.5);
+    counter.message('free/model', tokens, 0);
+    const report = () =>
+      projectTurns(
+        [record({ activity: counter.snapshot() })],
+        DEFAULT_SHAPE,
+      )[0];
+    expect(report()).toMatchObject({ costUsd: 0.75, retries: 0 });
+    expect(report()?.models.map((m) => m.costUsd)).toEqual([0.75, 0]);
+    for (const cost of [null, -1, Number.POSITIVE_INFINITY, Number.NaN, 0.25])
+      counter.message('free/model', tokens, cost);
+    expect(report()?.models.map((m) => m.costUsd)).toEqual([0.75, null]);
+    expect(report()?.costUsd).toBeNull();
+  });
+
   test('stores activity and counts each child once even after a stale registry update', async () => {
     const store = new PostgresTurnMeterStore(db().sql);
     const analytics = new CrewAnalytics(db().sql, store);
     const counter = new ActivityCounter();
     for (const failed of [true, false])
       counter.tool('read', failed, { category: 'read', textChars: 3 });
+    counter.message('paid/model', record().tokens, 0.25);
+    counter.message('free/model', record().tokens, 0);
+    counter.retry();
     const now = 100 * 3600000;
     await store.insert(
       record({ startedAt: now, activity: counter.snapshot() }),
@@ -246,6 +303,8 @@ describe('analytics', () => {
     await analytics.saveChild('private session', 'operator', child);
     const report = await analytics.report(1, now, DEFAULT_SHAPE);
     expect(report.turns).toHaveLength(1);
+    expect(report.turns[0]).toMatchObject({ costUsd: 0.25, retries: 1 });
+    expect(report.turns[0]?.models.map((m) => m.costUsd)).toEqual([0.25, 0]);
     expect(report.turns[0]?.tools).toEqual([
       { name: 'read', category: 'read', calls: 2, errors: 1, textChars: 6 },
     ]);

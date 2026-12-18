@@ -1,6 +1,6 @@
 import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
 import { type EntryRecord, ToolResultEntry } from '@earendil-works/pi-durable';
-import { ActivityCounter } from './analytics.ts';
+import { ActivityCounter, knownCost } from './analytics.ts';
 import { candidate, category } from './tool-usage.ts';
 
 type MessageChange =
@@ -52,7 +52,12 @@ import {
 } from './notices.ts';
 import { redact } from './redact.ts';
 import { oneLine } from './reply.ts';
-import { REASONS, type Route, type RouteEvent } from './route.ts';
+import {
+  CHATGPT_PROVIDER,
+  REASONS,
+  type Route,
+  type RouteEvent,
+} from './route.ts';
 import type { PromptSink, Update } from './sandbox.ts';
 
 export const THINKING = 'thinking…';
@@ -498,6 +503,7 @@ export class TurnTranslator {
         return;
       }
       case 'auto_retry_start':
+        this.activity.retry();
         this.retrying = `⏳ the model stumbled — retrying (${event.attempt}/${Math.max(event.attempt, this.maxRetries)})`;
         this.refresh();
         return;
@@ -621,9 +627,16 @@ export class TurnTranslator {
     this.tokens.cacheRead += cacheRead;
     this.tokens.cacheWrite += cacheWrite;
     this.tokens.output += output;
-    this.activity.message(model, tokens);
+    const total = cost?.total;
+    this.activity.message(
+      model,
+      tokens,
+      knownCost(total) && (total > 0 || message.provider === CHATGPT_PROVIDER)
+        ? total
+        : null,
+    );
     if (this.profile) this.metrics.modelUsage?.(model, this.profile, tokens);
-    this.costUsd += cost.total;
+    if (knownCost(total)) this.costUsd += total;
     if (message.stopReason !== 'aborted' || this.shown) this.rest(message);
     this.shown = '';
   }

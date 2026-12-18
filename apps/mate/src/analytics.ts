@@ -4,21 +4,44 @@ import type { SubagentRecord } from './subagents.ts';
 import type { ToolSample } from './tool-usage.ts';
 import type { TurnMeterStore, TurnRecord, TurnTokens } from './turn-meter.ts';
 
-type ModelUsage = TurnTokens & { model: string; messages: number | null };
+type ModelUsage = TurnTokens & {
+  model: string;
+  messages: number | null;
+  costUsd?: number | null;
+};
 type ToolUsage = ToolSample & { name: string; calls: number; errors: number };
 export interface TurnActivity {
   models: ModelUsage[];
   tools: ToolUsage[];
+  retries?: number;
+}
+
+export function knownCost(cost: unknown): cost is number {
+  return typeof cost === 'number' && Number.isFinite(cost) && cost >= 0;
 }
 
 export class ActivityCounter {
-  private readonly models = new Map<string, ModelUsage>();
+  private readonly models = new Map<
+    string,
+    ModelUsage & { costUsd: number | null }
+  >();
   private readonly tools = new Map<string, ToolUsage>();
 
-  message(model: string, tokens: TurnTokens) {
+  private retries = 0;
+
+  retry() {
+    this.retries++;
+  }
+
+  message(model: string, tokens: TurnTokens, costUsd: number | null) {
     const previous = this.models.get(model);
+    const total = (previous?.costUsd ?? 0) + (costUsd ?? 0);
     this.models.set(model, {
       model,
+      costUsd:
+        previous?.costUsd !== null && knownCost(costUsd) && knownCost(total)
+          ? total
+          : null,
       messages: (previous?.messages ?? 0) + 1,
       input: (previous?.input ?? 0) + tokens.input,
       output: (previous?.output ?? 0) + tokens.output,
@@ -40,10 +63,11 @@ export class ActivityCounter {
     });
   }
 
-  snapshot(): TurnActivity {
+  snapshot() {
     return {
       models: [...this.models.values()],
       tools: [...this.tools.values()],
+      retries: this.retries,
     };
   }
 }
@@ -54,6 +78,24 @@ const bucket = (at: number) => Math.floor(at / HOUR) * HOUR;
 export function projectTurns(records: TurnRecord[], shape: SandboxShape) {
   const key = `${shape.runtime}/${shapeKey(shape)}`;
   return records.map((r) => {
+    const usageModels: ModelUsage[] = r.activity?.models ?? [
+      { model: r.model ?? 'unknown', messages: null, ...r.tokens },
+    ];
+    const models = usageModels.map((m) => ({
+      ...m,
+      costUsd: knownCost(m.costUsd)
+        ? m.costUsd
+        : m.costUsd === undefined &&
+            usageModels.length === 1 &&
+            m.model !== 'unknown' &&
+            (r.model == null || r.model === m.model) &&
+            knownCost(r.costUsd) &&
+            r.costUsd > 0
+          ? r.costUsd
+          : null,
+    }));
+    const total = models.reduce((sum, m) => sum + (m.costUsd ?? 0), 0);
+    const retries = r.activity?.retries;
     const u = r.meter?.usage;
     const limitFromShape =
       u?.memoryLimitBytes === undefined && r.meter?.shape === key;
@@ -79,9 +121,14 @@ export function projectTurns(records: TurnRecord[], shape: SandboxShape) {
             netTxBytes: u.netTxBytes,
           }
         : null,
-      models: r.activity?.models ?? [
-        { model: r.model ?? 'unknown', messages: null, ...r.tokens },
-      ],
+      costUsd:
+        models.length > 0 &&
+        models.every((m) => m.costUsd !== null) &&
+        knownCost(total)
+          ? total
+          : null,
+      retries: knownCost(retries) && Number.isInteger(retries) ? retries : null,
+      models,
       tools: r.activity?.tools ?? null,
     };
   });

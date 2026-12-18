@@ -318,7 +318,12 @@ describe('the translator', () => {
     const tokens = { input: 10, cacheRead: 2, cacheWrite: 3, output: 5 };
     expect(samples).toEqual(shown.map((model) => [model, 'operator', tokens]));
     expect(translator.activity.snapshot().models).toEqual(
-      shown.map((model) => ({ model, ...tokens, messages: 1 })),
+      shown.map((model, index) => ({
+        model,
+        ...tokens,
+        messages: 1,
+        costUsd: index === 0 ? 0 : null,
+      })),
     );
     expect(translator.tokens).toEqual({
       input: 20,
@@ -640,6 +645,9 @@ describe('the translator', () => {
       }),
     );
     expect(sink.statuses.at(-1)).toBe('⏳ the model stumbled — retrying (1/3)');
+    expect(turn.activity.snapshot().retries).toBe(1);
+    turn.event(event({ type: 'auto_retry_start', attempt: 3 }));
+    expect(turn.activity.snapshot().retries).toBe(2);
     turn.event(delta('text_delta', 'ok'));
     expect(sink.statuses.at(-1)).toBeNull();
   });
