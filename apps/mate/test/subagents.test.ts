@@ -1734,6 +1734,8 @@ test.each([
   { scenario: 'null peer', steer: false, wait: true },
   { scenario: 'authorized peer', steer: true, wait: false },
   { scenario: 'same profile', steer: true, wait: false },
+  { scenario: 'ephemeral self', steer: false, wait: false },
+  { scenario: 'ordinary ephemeral', steer: false, wait: false },
 ])(
   'revalidates named-peer message admission: $scenario',
   async ({ scenario, steer, wait }) => {
@@ -1742,16 +1744,26 @@ test.each([
       profile: OPERATOR,
       prompts: source.forProfile(OPERATOR),
     } as BrainProfile;
-    const sameProfile = scenario === 'same profile';
+    const sameProfile =
+      scenario === 'same profile' || scenario === 'ephemeral self';
+    const ordinary = scenario === 'ordinary ephemeral';
+    const notPeer = sameProfile || ordinary;
+    const agent = ordinary
+      ? undefined
+      : sameProfile
+        ? OPERATOR.id
+        : INVESTIGATOR.id;
+    const isolation =
+      scenario === 'same profile' ? 'shared' : 'ephemeral-sandbox';
     const item = {
       id: 'sub-1',
       conversationId: 'child',
       mode: 'background',
       reporterTaskId: 'reporter',
       role: 'researcher',
-      agent: sameProfile ? OPERATOR.id : INVESTIGATOR.id,
-      ephemeralProfileId: sameProfile ? undefined : INVESTIGATOR.id,
-      isolation: sameProfile ? 'shared' : 'ephemeral-sandbox',
+      agent,
+      ephemeralProfileId: isolation === 'ephemeral-sandbox' ? agent : undefined,
+      isolation,
       status: 'idle',
       reporterRunSeq: 1,
       updatedAt: 1,
@@ -1773,7 +1785,7 @@ test.each([
       onRegistryHint: () => {
         hints += 1;
       },
-      ...(scenario === 'missing checker' || sameProfile
+      ...(scenario === 'missing checker'
         ? {}
         : {
             currentPeer: (candidate) => {
@@ -1781,7 +1793,7 @@ test.each([
               expect(candidate).toBe(meta as never);
               expect(item).toEqual(original);
               if (scenario === 'revoked peer') throw new Error('revoked');
-              return scenario === 'null peer' ? null : INVESTIGATOR;
+              return notPeer || scenario === 'null peer' ? null : INVESTIGATOR;
             },
           }),
     }).find(({ name }) => name === 'subagent_message')!;
@@ -1808,14 +1820,14 @@ test.each([
       api as never,
       BACKGROUND_CONTEXT,
     );
-    if (scenario === 'authorized peer' || sameProfile) {
-      expect(checks).toBe(sameProfile ? 0 : 1);
+    if (scenario === 'authorized peer' || notPeer) {
+      expect(checks).toBe(notPeer ? 0 : 1);
       expect(hints).toBe(1);
       expect(submissions).toEqual([
         {
           type: 'input',
           content: 'Continue',
-          whenBusy: 'steer',
+          whenBusy: steer ? 'steer' : 'followUp',
           notify: { taskId: 'reporter', key: 'run-2' },
         },
       ]);
