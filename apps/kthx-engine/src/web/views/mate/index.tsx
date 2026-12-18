@@ -1,7 +1,6 @@
 import {
   Archive,
   ArchiveRestore,
-  Brain,
   Ellipsis,
   GitFork,
   Globe,
@@ -53,7 +52,6 @@ import { Composer } from './composer.tsx';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
 import { isRunning, runningModel, upsertSubagent } from './lib/events.ts';
-import { groupModels } from './lib/models.ts';
 import {
   publishMateMe,
   publishMateThreads,
@@ -305,7 +303,7 @@ function MateWorkspace({
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const callRef = useRef<Call | null>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
-  const modelGroups = useMemo(() => groupModels(me.models ?? []), [me.models]);
+  const pickerModels = useMemo(() => [...new Set(me.models)], [me.models]);
 
   const drafts = useMemo(() => new Drafts(me.person.id), [me.person.id]);
 
@@ -1335,38 +1333,25 @@ function MateWorkspace({
                     <div
                       id="new-chat-model-options"
                       className={cn(
-                        'mt-1.5 inline-flex items-center [&>button:first-child:not(:only-child)]:rounded-r-none [&>button+button]:rounded-l-none [&>button+button]:border-l-0 text-muted-foreground',
+                        'mt-1.5 inline-flex items-center text-muted-foreground',
                         !chatOptionsOpen && 'max-sm:hidden',
                       )}
                     >
                       <ModelPicker
                         value={selectedModel}
-                        groups={modelGroups}
-                        onPick={(value) => {
+                        models={pickerModels}
+                        modelEfforts={me.modelEfforts}
+                        textOnlyModels={me.textOnlyModels}
+                        effort={selectedEffort}
+                        onPick={(value, level) => {
                           setModel(value);
-                          setEffort('');
+                          setEffort(level);
                         }}
                         defaultModel={defaultModel}
                         savingDefault={savingDefault}
                         onSaveDefault={(next) => void saveDefaultModel(next)}
                         inputRef={composerInput}
                       />
-                      {efforts.length > 0 && (
-                        <OptionSelector
-                          label="Thinking effort"
-                          icon={<Brain aria-hidden="true" />}
-                          className="w-28 capitalize"
-                          value={selectedEffort}
-                          options={[
-                            { value: '', label: 'Default' },
-                            ...efforts.map((level) => ({
-                              value: level,
-                              label: level,
-                            })),
-                          ]}
-                          onValueChange={setEffort}
-                        />
-                      )}
                     </div>
                   )}
                 </div>
@@ -1557,16 +1542,20 @@ function MateWorkspace({
                     canDrive &&
                     effectiveSendKind === 'prompt' &&
                     me.models?.length ? (
-                      <div className="inline-flex items-center max-sm:@container/picks max-sm:w-full max-sm:max-w-56 max-sm:[&>button]:h-11 max-sm:[&>button]:min-w-0 max-sm:[&>button]:flex-1 max-sm:[&>button]:px-1 @max-[14rem]/picks:[&>button>svg:last-child]:hidden @min-[8rem]/picks:@max-[11rem]/picks:[&>button>svg:first-child]:hidden @max-[8rem]/picks:[&>button>span]:sr-only [&>button:first-child:not(:only-child)]:rounded-r-none [&>button+button]:rounded-l-none [&>button+button]:border-l-0">
+                      <div className="inline-flex items-center max-sm:@container/picks max-sm:w-full max-sm:max-w-40 max-sm:[&>button]:h-11 max-sm:[&>button]:min-w-0 max-sm:[&>button]:flex-1 max-sm:[&>button]:px-1 @max-[9rem]/picks:[&>button>svg:last-child]:hidden @max-[6rem]/picks:[&>button>svg:first-child]:hidden">
                         <ModelPicker
                           value={replyModel || current.model || ''}
-                          groups={modelGroups}
+                          models={pickerModels}
+                          modelEfforts={me.modelEfforts}
+                          textOnlyModels={me.textOnlyModels}
+                          effort={replyEffort}
+                          threadEffort={current.effort}
                           threadModel={current.model ?? ''}
-                          onPick={(value) =>
+                          onPick={(value, effort) =>
                             setReplyChoice({
                               thread: current.id,
                               model: value === current.model ? '' : value,
-                              effort: '',
+                              effort,
                             })
                           }
                           defaultModel={defaultModel}
@@ -1575,35 +1564,6 @@ function MateWorkspace({
                           activeModel={running ? turnModel : undefined}
                           inputRef={composerInput}
                         />
-                        {replyEfforts.length > 0 && (
-                          <OptionSelector
-                            label="Thinking effort for the next reply"
-                            icon={<Brain aria-hidden="true" />}
-                            className="w-28 capitalize"
-                            value={replyEffort}
-                            options={[
-                              {
-                                value: '',
-                                label:
-                                  !replyModel && current.effort
-                                    ? current.effort
-                                    : 'Default',
-                                meta: 'Thread default',
-                              },
-                              ...replyEfforts.map((level) => ({
-                                value: level,
-                                label: level,
-                              })),
-                            ]}
-                            onValueChange={(effort) =>
-                              setReplyChoice({
-                                thread: current.id,
-                                model: replyModel ?? '',
-                                effort,
-                              })
-                            }
-                          />
-                        )}
                       </div>
                     ) : null
                   }

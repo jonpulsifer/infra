@@ -1,4 +1,5 @@
-import { Cpu } from 'lucide-react';
+import { Portal } from '@radix-ui/react-dropdown-menu';
+import { Check, Cpu } from 'lucide-react';
 import { type RefObject, useRef } from 'react';
 import {
   ModelSelector,
@@ -13,11 +14,15 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from '../../ui/dropdown-menu.tsx';
-import { type ModelGroup, modelDisplayName, modelName } from './lib/models.ts';
+import { modelDisplayName, modelName } from './lib/models.ts';
 
 export function ModelPicker({
   value,
-  groups,
+  models,
+  modelEfforts,
+  textOnlyModels,
+  effort,
+  threadEffort,
   threadModel,
   activeModel,
   onPick,
@@ -27,25 +32,30 @@ export function ModelPicker({
   inputRef,
 }: {
   readonly value: string;
-  readonly groups: readonly ModelGroup[];
+  readonly models: readonly string[];
+  readonly modelEfforts?: Readonly<Record<string, readonly string[]>>;
+  readonly textOnlyModels?: readonly string[];
+  readonly effort: string;
+  readonly threadEffort?: string | null;
   readonly threadModel?: string;
   readonly activeModel?: string | null;
-  readonly onPick: (model: string) => void;
+  readonly onPick: (model: string, effort: string) => void;
   readonly defaultModel: string | null;
   readonly savingDefault: boolean;
   readonly onSaveDefault: (model: string | null) => void;
   readonly inputRef: RefObject<HTMLTextAreaElement | null>;
 }) {
   const picked = useRef(false);
-  const listed = groups.some(({ models }) => models.includes(value));
+  const listed = models.includes(value);
   const name = modelDisplayName(value);
   const inComposer = threadModel !== undefined;
   const activeLabel = activeModel
     ? `Running on ${modelName(activeModel)}`
     : null;
-  const choose = (model: string) => {
+  const level = effort || (value === threadModel ? threadEffort : null);
+  const choose = (model: string, nextEffort = '') => {
     picked.current = true;
-    onPick(model);
+    onPick(model, nextEffort);
   };
 
   return (
@@ -53,12 +63,19 @@ export function ModelPicker({
       <ModelSelectorTrigger
         aria-label={inComposer ? 'Model for the next reply' : 'Model'}
         title={activeLabel ?? (value || undefined)}
-        className="w-28"
+        aria-description={`${value} · ${level || 'Default'}`}
+        className="max-w-40"
       >
         <Cpu aria-hidden="true" className="size-3.5 text-muted-foreground" />
         <span className="truncate">{name || 'Model'}</span>
+        {level && (
+          <span className="shrink-0 text-xs text-muted-foreground">
+            {level}
+          </span>
+        )}
       </ModelSelectorTrigger>
       <ModelSelectorContent
+        className="max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto"
         onCloseAutoFocus={(event) => {
           if (!picked.current) return;
           picked.current = false;
@@ -77,34 +94,49 @@ export function ModelPicker({
         ) : null}
         {threadModel ? (
           <ModelSelectorItem
-            selected={value === threadModel}
+            selected={value === threadModel && !effort}
             onSelect={() => choose('')}
           >
             Thread default: {modelName(threadModel)}
           </ModelSelectorItem>
         ) : null}
-        {groups.map(({ provider, label, models }) => (
-          <DropdownMenuSub key={provider}>
-            <DropdownMenuSubTrigger className="text-xs">
-              {label}
+        {models.map((model) => (
+          <DropdownMenuSub key={model}>
+            <DropdownMenuSubTrigger className="gap-2 text-xs">
+              <span className="grid min-w-0">
+                <span>
+                  {modelDisplayName(model)}{' '}
+                  {textOnlyModels?.includes(model) && (
+                    <span className="text-[10px] text-muted-foreground">
+                      Text only
+                    </span>
+                  )}
+                </span>
+                <code className="text-[10px] text-muted-foreground [overflow-wrap:anywhere]">
+                  {model}
+                </code>
+              </span>
+              {value === model && (
+                <Check aria-label="Selected" className="size-3.5 shrink-0" />
+              )}
             </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="max-h-64 w-52 overflow-y-auto">
-              {models.map((model) => (
-                <ModelSelectorItem
-                  key={model}
-                  selected={value === model && value !== threadModel}
-                  title={model}
-                  onSelect={() => choose(model)}
-                >
-                  <span className="grid min-w-0">
-                    {modelDisplayName(model)}
-                    <code className="text-[10px] text-muted-foreground [overflow-wrap:anywhere]">
-                      {model}
-                    </code>
-                  </span>
-                </ModelSelectorItem>
-              ))}
-            </DropdownMenuSubContent>
+            <Portal>
+              <DropdownMenuSubContent className="min-w-28 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto">
+                {['', ...(modelEfforts?.[model] ?? [])].map((option) => (
+                  <ModelSelectorItem
+                    key={option}
+                    className="capitalize"
+                    selected={value === model && effort === option}
+                    onSelect={() => choose(model, option)}
+                  >
+                    {option ||
+                      (model === threadModel && threadEffort
+                        ? `Default (${threadEffort})`
+                        : 'Default')}
+                  </ModelSelectorItem>
+                ))}
+              </DropdownMenuSubContent>
+            </Portal>
           </DropdownMenuSub>
         ))}
         <ModelSelectorSeparator />

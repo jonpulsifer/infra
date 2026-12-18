@@ -492,6 +492,7 @@ export type Me = {
   voices?: { id: string; label: string }[];
   defaultVoice?: string | null;
   models?: string[];
+  textOnlyModels?: string[];
   modelEfforts?: Record<string, string[]>;
   defaultModel?: string | null;
   profileModels?: Record<string, string>;

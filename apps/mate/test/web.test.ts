@@ -703,6 +703,7 @@ describe('GET /api/me', () => {
       profileNames: { operator: 'Default' },
       profileSprites: { operator: 'inky' },
       models: [],
+      textOnlyModels: [],
       modelEfforts: {},
       defaultModel: null,
       turnsToday: 1,
