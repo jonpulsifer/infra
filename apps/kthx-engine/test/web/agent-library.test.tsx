@@ -40,7 +40,7 @@ test('round-trips each named block with only its own fields', () => {
     'communication',
   ] as const) {
     const block = makeAgentBlock(kind, 'Reusable block', draft);
-    expect(block).toEqual({
+    expect<Record<string, unknown>>(block).toEqual({
       version: 1,
       kind,
       name: 'Reusable block',

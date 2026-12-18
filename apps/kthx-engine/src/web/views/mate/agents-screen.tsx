@@ -45,11 +45,13 @@ export function AgentsScreen({
   const canSchedule = me?.person.admin === true && isAdminPrincipal(principal);
   const query = new URLSearchParams(search);
   return (
-    <Page width="reading">
-      <PageHeader
-        title="Agents"
-        description="Manage your agent roster, permissions, and delegation."
-      />
+    <Page>
+      {!me?.canManageAgents && (
+        <PageHeader
+          title="Agents"
+          description="Manage your agent roster, permissions, and delegation."
+        />
+      )}
       {error !== null ? (
         <ErrorState
           title="Agents unavailable"

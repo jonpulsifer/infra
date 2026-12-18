@@ -1006,3 +1006,28 @@ test('agent editor saves each communication preference without changing permissi
     siteAccess: { maxRole: 'viewer' },
   });
 });
+
+test('studio keeps changes across sections and marks only the active view', async () => {
+  const result = await edit(<AgentsTab />, (root) => {
+    const open = (name: string) => {
+      const button = nodes(root).find(
+        (node) => node.tagName === 'BUTTON' && node.textContent === name,
+      )!;
+      act(() => props(button).onClick());
+      expect(button.getAttribute('aria-current')).toBe('page');
+    };
+    open('Delegation');
+    const model = nodes(root).find(
+      (node) => node.getAttribute('aria-label') === 'Reviewer model',
+    )!;
+    act(() => props(model).onChange({ target: { value: 'route:fast' } }));
+    open('Evals');
+    expect(root.textContent).toContain('Run suite');
+    open('Source');
+    expect(root.textContent).toContain('Changed: subagentDefaults');
+    open('Identity');
+    open('Delegation');
+    expect(props(model).value).toBe('route:fast');
+  });
+  expect(result).toHaveProperty('subagentDefaults.reviewer.routing', 'fast');
+});

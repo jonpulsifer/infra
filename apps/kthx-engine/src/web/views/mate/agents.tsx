@@ -31,6 +31,15 @@ import {
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Input } from '../../ui/input.tsx';
 import { PageHeader } from '../../ui/page.tsx';
+import { AgentEvals } from './agent-evals.tsx';
+import {
+  type Area,
+  areaFor,
+  changedFields,
+  Inspector,
+  sections,
+} from './agent-inspector.tsx';
+import { AgentLibrary } from './agent-library.tsx';
 import { AgentMark } from './agent-mark.tsx';
 import { Options, PromptField } from './crew-studio.tsx';
 import { api } from './lib/api.ts';
@@ -302,6 +311,34 @@ function AgentEditor({
   readonly onDelete: (next: AgentCatalogue) => void;
 }) {
   const [id, setId] = useState(agent?.id ?? '');
+  const [area, setArea] = useState<Area>(
+    openSubagents ? 'Delegation' : 'Identity',
+  );
+  const [field, setField] = useState('');
+  const settings = catalogue.settings;
+  function inspect(key: string) {
+    setField(key);
+    setArea(areaFor(key));
+    requestAnimationFrame(() => {
+      const section = document.getElementById(`${agentId}-editor`);
+      const target = Array.from(
+        section?.querySelectorAll<HTMLElement>('[data-setting]') ?? [],
+      ).find((el) => el.dataset.setting === key);
+      if (target) {
+        for (
+          let p: HTMLElement | null = target;
+          p && p !== section;
+          p = p.parentElement
+        ) {
+          if (p.tagName === 'DETAILS') p.setAttribute('open', '');
+        }
+        const input = target.matches('input,select,textarea')
+          ? target
+          : target.querySelector<HTMLElement>('input,select,textarea');
+        input?.focus();
+      } else section?.scrollIntoView({ block: 'nearest' });
+    });
+  }
   const [preview, setPreview] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const agentId = useId();
@@ -318,6 +355,15 @@ function AgentEditor({
     if (dirty && !window.confirm('Discard unsaved agent changes?')) return;
     onSelect(next);
   }
+  useEffect(() => {
+    if (!dirty) return;
+    function protect(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener('beforeunload', protect);
+    return () => window.removeEventListener('beforeunload', protect);
+  }, [dirty]);
   const tools = agent?.tools ?? catalogue.customTools;
   const privatePrefixes =
     (agent ? agent.privateMcpPrefixes : catalogue.customPrivateMcpPrefixes) ??
@@ -408,7 +454,7 @@ function AgentEditor({
           )
         }
       />
-      <div className="grid items-start gap-4 md:grid-cols-[13rem_minmax(0,1fr)]">
+      <div className="grid items-start gap-4 md:grid-cols-[11rem_minmax(0,1fr)] xl:grid-cols-[11rem_minmax(0,1fr)_17rem]">
         {catalogue.agents.length > 0 && (
           <OptionSelector
             fullWidth
@@ -512,309 +558,454 @@ function AgentEditor({
             )}
           </CardHeader>
           <CardContent className="pt-4">
+            <nav
+              aria-label="Agent sections"
+              className="mb-4 flex flex-wrap gap-1 border-b pb-3"
+            >
+              {sections.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-current={area === name ? 'page' : undefined}
+                  className="rounded-md px-2.5 py-1.5 text-sm font-medium hover:bg-muted aria-[current=page]:bg-brand/15 aria-[current=page]:text-primary"
+                  onClick={() => {
+                    setArea(name);
+                    setField('');
+                  }}
+                >
+                  {name}
+                </button>
+              ))}
+            </nav>
+            {area === 'Source' && (
+              <div className="mb-4 space-y-3">
+                <h3 className="text-sm font-medium">
+                  Draft definition · read only
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Stored settings only. Runtime policies and inherited
+                  instructions are applied separately.
+                </p>
+                {agent && dirty && (
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="flex-1 break-words">
+                      Changed:{' '}
+                      {changedFields(agent.definition, draft).join(', ') ||
+                        'No field differences'}
+                    </span>
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => {
+                        if (
+                          agent &&
+                          window.confirm('Discard all draft changes?')
+                        ) {
+                          setDraft(agent.definition);
+                          setError('');
+                        }
+                      }}
+                    >
+                      Discard changes
+                    </Button>
+                  </div>
+                )}
+                <pre className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs">
+                  {JSON.stringify(draft, null, 2)}
+                </pre>
+              </div>
+            )}
+            {area === 'Library' && !busy && (
+              <AgentLibrary
+                draft={draft}
+                change={change}
+                agents={catalogue.agents}
+              />
+            )}
+            <div hidden={area !== 'Evals'}>
+              <AgentEvals id={id} draft={draft} live={agent?.definition} />
+            </div>
             <form
+              id={`${agentId}-editor`}
+              onFocusCapture={(event) => {
+                const key = event.target
+                  .closest('[data-setting]')
+                  ?.getAttribute('data-setting');
+                if (key) setField(key);
+              }}
+              onInvalidCapture={(event) => {
+                const parent = (event.target as HTMLElement).closest(
+                  '[data-area]',
+                );
+                if (parent) {
+                  const name = parent.getAttribute('data-area') as Area;
+                  setArea(name);
+                  const input = event.target as HTMLElement;
+                  requestAnimationFrame(() => {
+                    input.closest('details')?.setAttribute('open', '');
+                    input.focus();
+                  });
+                }
+              }}
               onSubmit={(event) => {
                 event.preventDefault();
                 void save();
               }}
             >
               <fieldset disabled={busy} className="min-w-0 space-y-4">
-                {!agent && (
+                <div
+                  data-area="Identity"
+                  hidden={area !== 'Identity'}
+                  className="space-y-4"
+                >
+                  {!agent && (
+                    <label
+                      htmlFor={agentId}
+                      className="block space-y-1 text-sm font-medium"
+                    >
+                      <span>Agent ID</span>
+                      <Input
+                        id={agentId}
+                        required
+                        value={id}
+                        pattern="[a-z][a-z0-9\-]{0,30}"
+                        maxLength={31}
+                        title="Start with a lowercase letter. Use lowercase letters, digits and hyphens."
+                        onChange={(event) => {
+                          setId(event.target.value);
+                          setError('');
+                        }}
+                        placeholder="docs-reviewer"
+                      />
+                    </label>
+                  )}
                   <label
-                    htmlFor={agentId}
+                    data-setting="displayName"
+                    htmlFor={`${agentId}-name`}
                     className="block space-y-1 text-sm font-medium"
                   >
-                    <span>Agent ID</span>
+                    <span>Display name</span>
                     <Input
-                      id={agentId}
-                      required
-                      value={id}
-                      pattern="[a-z][a-z0-9\-]{0,30}"
-                      maxLength={31}
-                      title="Start with a lowercase letter. Use lowercase letters, digits and hyphens."
-                      onChange={(event) => {
-                        setId(event.target.value);
-                        setError('');
-                      }}
-                      placeholder="docs-reviewer"
-                    />
-                  </label>
-                )}
-                <label
-                  htmlFor={`${agentId}-name`}
-                  className="block space-y-1 text-sm font-medium"
-                >
-                  <span>Display name</span>
-                  <Input
-                    id={`${agentId}-name`}
-                    value={draft.displayName ?? ''}
-                    maxLength={60}
-                    placeholder={id || 'Optional'}
-                    onChange={(event) =>
-                      change({ displayName: event.target.value || null })
-                    }
-                  />
-                </label>
-                <div className="grid gap-1.5">
-                  <label className="grid gap-1.5 text-sm font-medium">
-                    Persona
-                    <textarea
-                      className={inputClass}
-                      rows={5}
-                      maxLength={16_000}
-                      value={draft.persona ?? defaultPersona}
+                      id={`${agentId}-name`}
+                      value={draft.displayName ?? ''}
+                      maxLength={60}
+                      placeholder={id || 'Optional'}
                       onChange={(event) =>
-                        change({ persona: event.target.value })
+                        change({ displayName: event.target.value || null })
                       }
                     />
                   </label>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs text-muted-foreground">
-                      Sets the agent’s identity and style. Leave blank to use
-                      the default.
-                    </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={draft.persona === undefined}
-                      onClick={() => change({ persona: undefined })}
+                  <div className="grid gap-1.5">
+                    <label
+                      data-setting="persona"
+                      className="grid gap-1.5 text-sm font-medium"
                     >
-                      Reset to default
-                    </Button>
+                      Persona
+                      <textarea
+                        className={inputClass}
+                        rows={5}
+                        maxLength={16_000}
+                        value={draft.persona ?? defaultPersona}
+                        onChange={(event) =>
+                          change({ persona: event.target.value })
+                        }
+                      />
+                    </label>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs text-muted-foreground">
+                        Sets the agent’s identity and style. Leave blank to use
+                        the default.
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={draft.persona === undefined}
+                        onClick={() => change({ persona: undefined })}
+                      >
+                        Reset to default
+                      </Button>
+                    </div>
+                  </div>
+                  <div data-setting="prompt">
+                    <PromptField
+                      kind="agent"
+                      value={draft.prompt}
+                      onChange={(prompt) => change({ prompt })}
+                    />
                   </div>
                 </div>
-                <PromptField
-                  kind="agent"
-                  value={draft.prompt}
-                  onChange={(prompt) => change({ prompt })}
-                />
-                <CommunicationFields
-                  value={draft.communication}
-                  legacyToolLabels={draft.webNarration}
-                  onChange={(communication, field) =>
-                    change({
-                      communication,
-                      ...(field === 'toolLabels'
-                        ? { webNarration: undefined }
-                        : {}),
-                    })
-                  }
-                />
-                {tools.includes('site_*') && (
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={draft.sitePalette !== false}
-                      onChange={(event) =>
-                        change({
-                          sitePalette: event.target.checked ? undefined : false,
-                        })
-                      }
-                    />
-                    Use the kthx palette for quick sites
-                  </label>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={!id || busy}
-                  onClick={() => setPreview(true)}
+                <div
+                  data-area="Communication"
+                  hidden={area !== 'Communication'}
+                  className="space-y-4"
                 >
-                  Preview effective system prompt
-                </Button>
-                {preview && (
-                  <PromptPreview
-                    id={id}
-                    draft={{ ...draft, persona }}
-                    interactive={!agent || agent.mode === 'interactive'}
-                    close={() => setPreview(false)}
-                  />
-                )}
-                {catalogue.models && (
-                  <label className="block space-y-1 text-sm font-medium">
-                    <span>Default model</span>
-                    <select
-                      className={inputClass}
-                      value={draft.defaultModel ?? ''}
-                      onChange={(event) =>
-                        change({ defaultModel: event.target.value || null })
-                      }
-                    >
-                      <option value="">Use deployment default</option>
-                      {draft.defaultModel &&
-                        !catalogue.models.includes(draft.defaultModel) && (
-                          <option value={draft.defaultModel} disabled>
-                            {modelName(draft.defaultModel)} (unavailable)
-                          </option>
-                        )}
-                      {catalogue.models.map((model) => (
-                        <option key={model} value={model}>
-                          {modelName(model)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                <div>
-                  <Options
-                    icon={FolderGit2}
-                    title="Workspace"
-                    hint={
-                      deploymentWorkspace
-                        ? 'Managed'
-                        : `${assigned.length} ${assigned.length === 1 ? 'repo' : 'repos'}${draft.setup ? ' · Setup script' : ''}`
+                  <CommunicationFields
+                    settings={settings}
+                    value={draft.communication}
+                    legacyToolLabels={draft.webNarration}
+                    onChange={(communication, field) =>
+                      change({
+                        communication,
+                        ...(field === 'toolLabels'
+                          ? { webNarration: undefined }
+                          : {}),
+                      })
                     }
+                  />
+                  {tools.includes('site_*') && (
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        data-setting="sitePalette"
+                        checked={draft.sitePalette !== false}
+                        onChange={(event) =>
+                          change({
+                            sitePalette: event.target.checked
+                              ? undefined
+                              : false,
+                          })
+                        }
+                      />
+                      Use the kthx palette for quick sites
+                    </label>
+                  )}
+                </div>
+                <div
+                  data-area="Source"
+                  hidden={area !== 'Source'}
+                  className="space-y-4"
+                >
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!id || busy}
+                    onClick={() => setPreview(true)}
                   >
-                    <Workspace
-                      deploymentWorkspace={deploymentWorkspace}
-                      catalogue={catalogue}
-                      draft={draft}
-                      busy={busy}
-                      change={change}
-                    />
-                  </Options>
-                  <Options
-                    icon={ShieldCheck}
-                    title="Permissions"
-                    hint={`Engine: ${engineRole} · Sites: ${draft.siteAccess?.maxRole ?? 'admin'} ceiling`}
-                  >
-                    <fieldset className="grid min-w-0 items-start gap-3 sm:grid-cols-2">
-                      <legend className="mb-2 text-sm font-medium">
-                        Control-plane & site permissions
-                      </legend>
-                      <SettingSelect
-                        label="Engine role"
-                        value={engineRole}
-                        options={engineRoles}
-                        disabled={busy}
-                        onChange={(role) =>
-                          change({
-                            enginePolicy: { ...draft.enginePolicy, role },
-                          })
-                        }
-                      />
-                      <ScopePicker
-                        label="apps"
-                        options={data?.apps ?? []}
-                        value={draft.enginePolicy?.allowedApps ?? null}
-                        disabled={busy}
-                        onChange={(allowedApps) =>
-                          change({
-                            enginePolicy: {
-                              ...draft.enginePolicy,
-                              role: engineRole,
-                              allowedApps,
-                            },
-                          })
-                        }
-                      />
-                      <SettingSelect<SiteGrantRole>
-                        label="Site role ceiling"
-                        value={draft.siteAccess?.maxRole ?? 'admin'}
-                        disabled={busy}
-                        options={[
-                          {
-                            value: 'viewer',
-                            title: 'Viewer',
-                            icon: <Globe />,
-                          },
-                          {
-                            value: 'editor',
-                            title: 'Editor',
-                            icon: <Globe />,
-                          },
-                          {
-                            value: 'admin',
-                            title: 'Admin · owned or granted',
-                            icon: <ShieldCheck />,
-                          },
-                        ]}
-                        onChange={(maxRole) =>
-                          change({
-                            siteAccess: { ...draft.siteAccess, maxRole },
-                          })
-                        }
-                      />
-                      <ScopePicker
-                        label="sites"
-                        allowNone
-                        options={data?.sites ?? []}
-                        value={draft.siteAccess?.allowedSites ?? null}
-                        disabled={busy}
-                        onChange={(allowedSites) =>
-                          change({
-                            siteAccess: {
-                              ...draft.siteAccess,
-                              allowedSites,
-                            },
-                          })
-                        }
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        {loadError ||
-                          data?.error ||
-                          (!data
-                            ? 'Loading choices…'
-                            : 'Site limits only narrow access. Grant access on the site itself.')}
-                      </p>
-                    </fieldset>
-                  </Options>
-                  {hasMcp && (
-                    <McpGrants
-                      defaults={tools}
-                      patterns={patterns}
-                      privatePrefixes={privatePrefixes}
-                      value={draft.tools}
-                      disabled={busy}
-                      onChange={(tools) => change({ tools })}
+                    Preview effective system prompt
+                  </Button>
+                  {preview && (
+                    <PromptPreview
+                      id={id}
+                      draft={{ ...draft, persona }}
+                      interactive={!agent || agent.mode === 'interactive'}
+                      close={() => setPreview(false)}
                     />
                   )}
-                  <Options
-                    icon={Wrench}
-                    title="Tools & skills"
-                    hint={`${localSelected.length} tools · ${skills.length} skills`}
+                </div>
+                <div
+                  data-area="Intelligence"
+                  hidden={area !== 'Intelligence'}
+                  className="space-y-4"
+                >
+                  {catalogue.models && (
+                    <label className="block space-y-1 text-sm font-medium">
+                      <span>Default model</span>
+                      <select
+                        className={inputClass}
+                        data-setting="defaultModel"
+                        value={draft.defaultModel ?? ''}
+                        onChange={(event) =>
+                          change({ defaultModel: event.target.value || null })
+                        }
+                      >
+                        <option value="">Use deployment default</option>
+                        {draft.defaultModel &&
+                          !catalogue.models.includes(draft.defaultModel) && (
+                            <option value={draft.defaultModel} disabled>
+                              {modelName(draft.defaultModel)} (unavailable)
+                            </option>
+                          )}
+                        {catalogue.models.map((model) => (
+                          <option key={model} value={model}>
+                            {modelName(model)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+                <div>
+                  <div
+                    data-area="Workspace"
+                    hidden={area !== 'Workspace'}
+                    className="space-y-4"
                   >
-                    <Picker
-                      name="Tools"
-                      options={localTools}
-                      value={draft.tools === null ? null : localSelected}
-                      defaults={localTools}
-                      onChange={(next) => {
-                        const mcp = (draft.tools ?? tools).filter(isMcp);
-                        change({
-                          tools:
-                            next === null && !hasMcp
-                              ? null
-                              : [...(next ?? localTools), ...mcp],
-                        });
-                      }}
-                      resetOnly={hasMcp}
+                    <Options
+                      open
+                      icon={FolderGit2}
+                      title="Workspace"
+                      hint={
+                        deploymentWorkspace
+                          ? 'Managed'
+                          : `${assigned.length} ${assigned.length === 1 ? 'repo' : 'repos'}${draft.setup ? ' · Setup script' : ''}`
+                      }
+                    >
+                      <Workspace
+                        deploymentWorkspace={deploymentWorkspace}
+                        catalogue={catalogue}
+                        draft={draft}
+                        busy={busy}
+                        change={change}
+                      />
+                    </Options>
+                  </div>
+                  <div
+                    data-area="Capabilities"
+                    hidden={area !== 'Capabilities'}
+                    className="space-y-4"
+                  >
+                    <Options
+                      open
+                      icon={ShieldCheck}
+                      title="Permissions"
+                      hint={`Engine: ${engineRole} · Sites: ${draft.siteAccess?.maxRole ?? 'admin'} ceiling`}
+                    >
+                      <fieldset className="grid min-w-0 items-start gap-3 sm:grid-cols-2">
+                        <legend className="mb-2 text-sm font-medium">
+                          Control-plane & site permissions
+                        </legend>
+                        <SettingSelect
+                          label="Engine role"
+                          value={engineRole}
+                          options={engineRoles}
+                          disabled={busy}
+                          onChange={(role) =>
+                            change({
+                              enginePolicy: { ...draft.enginePolicy, role },
+                            })
+                          }
+                        />
+                        <ScopePicker
+                          label="apps"
+                          options={data?.apps ?? []}
+                          value={draft.enginePolicy?.allowedApps ?? null}
+                          disabled={busy}
+                          onChange={(allowedApps) =>
+                            change({
+                              enginePolicy: {
+                                ...draft.enginePolicy,
+                                role: engineRole,
+                                allowedApps,
+                              },
+                            })
+                          }
+                        />
+                        <SettingSelect<SiteGrantRole>
+                          label="Site role ceiling"
+                          value={draft.siteAccess?.maxRole ?? 'admin'}
+                          disabled={busy}
+                          options={[
+                            {
+                              value: 'viewer',
+                              title: 'Viewer',
+                              icon: <Globe />,
+                            },
+                            {
+                              value: 'editor',
+                              title: 'Editor',
+                              icon: <Globe />,
+                            },
+                            {
+                              value: 'admin',
+                              title: 'Admin · owned or granted',
+                              icon: <ShieldCheck />,
+                            },
+                          ]}
+                          onChange={(maxRole) =>
+                            change({
+                              siteAccess: { ...draft.siteAccess, maxRole },
+                            })
+                          }
+                        />
+                        <ScopePicker
+                          label="sites"
+                          allowNone
+                          options={data?.sites ?? []}
+                          value={draft.siteAccess?.allowedSites ?? null}
+                          disabled={busy}
+                          onChange={(allowedSites) =>
+                            change({
+                              siteAccess: {
+                                ...draft.siteAccess,
+                                allowedSites,
+                              },
+                            })
+                          }
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          {loadError ||
+                            data?.error ||
+                            (!data
+                              ? 'Loading choices…'
+                              : 'Site limits only narrow access. Grant access on the site itself.')}
+                        </p>
+                      </fieldset>
+                    </Options>
+                    {hasMcp && (
+                      <McpGrants
+                        defaults={tools}
+                        patterns={patterns}
+                        privatePrefixes={privatePrefixes}
+                        value={draft.tools}
+                        disabled={busy}
+                        onChange={(tools) => change({ tools })}
+                      />
+                    )}
+                    <Options
+                      open
+                      icon={Wrench}
+                      title="Tools & skills"
+                      hint={`${localSelected.length} tools · ${skills.length} skills`}
+                    >
+                      <Picker
+                        name="Tools"
+                        options={localTools}
+                        value={draft.tools === null ? null : localSelected}
+                        defaults={localTools}
+                        onChange={(next) => {
+                          const mcp = (draft.tools ?? tools).filter(isMcp);
+                          change({
+                            tools:
+                              next === null && !hasMcp
+                                ? null
+                                : [...(next ?? localTools), ...mcp],
+                          });
+                        }}
+                        resetOnly={hasMcp}
+                      />
+                      <Picker
+                        name="Skills"
+                        options={catalogue.skills}
+                        value={draft.skills}
+                        defaults={deploymentWorkspace ? catalogue.skills : []}
+                        onChange={(skills) => change({ skills })}
+                      />
+                    </Options>
+                  </div>
+                  <div
+                    data-area="Delegation"
+                    hidden={area !== 'Delegation'}
+                    className="space-y-4"
+                  >
+                    <SubagentOptions
+                      open={area === 'Delegation'}
+                      settings={settings}
+                      access={
+                        (draft.tools ?? tools).includes('subagent_*')
+                          ? (agent?.subagentAccess ?? 'full')
+                          : false
+                      }
+                      models={catalogue.models ?? []}
+                      specs={catalogue.subagentRoles}
+                      flow={draft.delegationFlow}
+                      onFlowChange={(delegationFlow) =>
+                        change({ delegationFlow })
+                      }
+                      draft={draft}
+                      change={change}
                     />
-                    <Picker
-                      name="Skills"
-                      options={catalogue.skills}
-                      value={draft.skills}
-                      defaults={deploymentWorkspace ? catalogue.skills : []}
-                      onChange={(skills) => change({ skills })}
-                    />
-                  </Options>
-                  <SubagentOptions
-                    open={openSubagents}
-                    access={
-                      (draft.tools ?? tools).includes('subagent_*')
-                        ? (agent?.subagentAccess ?? 'full')
-                        : false
-                    }
-                    models={catalogue.models ?? []}
-                    specs={catalogue.subagentRoles}
-                    flow={draft.delegationFlow}
-                    onFlowChange={(delegationFlow) =>
-                      change({ delegationFlow })
-                    }
-                    draft={draft}
-                    change={change}
-                  />
+                  </div>
                 </div>
                 <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-end gap-3 rounded-b-xl border-t bg-card px-4 py-3">
                   {error ? (
@@ -847,6 +1038,13 @@ function AgentEditor({
             </form>
           </CardContent>
         </Card>
+        <Inspector
+          area={area}
+          field={field}
+          choose={inspect}
+          draft={draft}
+          settings={settings}
+        />
       </div>
     </>
   );
@@ -976,14 +1174,21 @@ function Picker({
   );
 }
 
-const roles = [
+const fallbackRoles = [
   'researcher',
   'planner',
   'implementer',
   'reviewer',
   'verifier',
 ] as const satisfies readonly SubagentRole[];
-const levels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
+const fallbackLevels = [
+  'off',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+] as const;
 
 const labels = {
   parent: 'Parent model',
@@ -996,9 +1201,10 @@ const routeHelp = {
   'cross-family':
     'Tries a different model family from the parent. If none is available, uses the parent model.',
 };
-const routes = ['parent', 'fast', 'cross-family'] as const;
+const fallbackRoutes = ['parent', 'fast', 'cross-family'] as const;
 
 function SubagentOptions({
+  settings,
   open,
   access,
   specs,
@@ -1012,6 +1218,7 @@ function SubagentOptions({
   },
   change,
 }: {
+  settings: AgentCatalogue['settings'];
   open: boolean;
   models: string[];
   access: false | 'readonly' | 'full';
@@ -1023,6 +1230,19 @@ function SubagentOptions({
 }) {
   const prefix = useId();
   const count = Object.keys(defaults).length;
+  const roles = specs?.length
+    ? [...new Set([...specs.map((spec) => spec.id), ...fallbackRoles])]
+    : fallbackRoles;
+  const routes =
+    settings?.routing?.options?.map(
+      (o) => o.value as NonNullable<SubagentSettings['routing']>,
+    ) ?? fallbackRoutes;
+  const levels =
+    settings?.thinking?.options?.map(
+      (o) => o.value as NonNullable<SubagentSettings['thinking']>,
+    ) ?? fallbackLevels;
+  const routeInfo = (value: string) =>
+    settings?.routing?.options?.find((o) => o.value === value);
   const [id, setId] = useState('');
   const entries = Object.entries(specialists);
   const available = (role: SubagentRole) =>
@@ -1077,7 +1297,9 @@ function SubagentOptions({
       (key ? specialists[key] : defaults[role]) ?? {};
     const tier = spec?.modelTier;
     const auto = tier === 'coding' || tier === 'strong' ? 'parent' : tier;
-    const autoLabel = auto ? `Auto · ${labels[auto]}` : 'Auto';
+    const autoLabel = auto
+      ? `Auto · ${routeInfo(auto)?.label ?? labels[auto]}`
+      : 'Auto';
     const selectedRoute = routing ?? auto;
     const name = key ?? role.charAt(0).toUpperCase() + role.slice(1);
     return (
@@ -1198,6 +1420,7 @@ function SubagentOptions({
             <label className="grid gap-1">
               Additional instructions
               <textarea
+                data-setting="instructions"
                 aria-label={`${name} additional instructions`}
                 className={inputClass}
                 rows={3}
@@ -1213,6 +1436,7 @@ function SubagentOptions({
               <label className="col-span-2 grid min-w-0 gap-1 @lg:col-span-1">
                 Model routing
                 <select
+                  data-setting="routing"
                   aria-label={`${name} model`}
                   className={inputClass}
                   value={routing ? `route:${routing}` : (model ?? '')}
@@ -1230,7 +1454,7 @@ function SubagentOptions({
                   <option value="">{autoLabel}</option>
                   {routes.map((id) => (
                     <option key={id} value={`route:${id}`}>
-                      {labels[id]}
+                      {routeInfo(id)?.label ?? labels[id]}
                     </option>
                   ))}
                   <optgroup label="Fixed model">
@@ -1250,13 +1474,15 @@ function SubagentOptions({
                   {model
                     ? 'Uses the fixed model when available. Otherwise follows Auto.'
                     : selectedRoute
-                      ? routeHelp[selectedRoute]
+                      ? (routeInfo(selectedRoute)?.description ??
+                        routeHelp[selectedRoute])
                       : 'Uses the built-in role’s routing.'}
                 </span>
               </label>
               <label className="grid min-w-0 gap-1">
                 Thinking
                 <select
+                  data-setting="thinking"
                   aria-label={`${name} thinking`}
                   className={inputClass}
                   value={thinking ?? ''}
@@ -1271,12 +1497,15 @@ function SubagentOptions({
                   <option value="">Auto</option>
                   {levels.map((level) => (
                     <option key={level} value={level}>
-                      {level}
+                      {settings?.thinking?.options?.find(
+                        (o) => o.value === level,
+                      )?.label ?? level}
                     </option>
                   ))}
                 </select>
               </label>
               <label
+                data-setting="maxTurns"
                 htmlFor={`${prefix}-${name}`}
                 className="grid min-w-0 gap-1"
               >
@@ -1285,10 +1514,10 @@ function SubagentOptions({
                   id={`${prefix}-${name}`}
                   aria-label={`${name} max turns`}
                   type="number"
-                  min={1}
-                  max={80}
+                  min={settings?.maxTurns?.min ?? 1}
+                  max={settings?.maxTurns?.max ?? 80}
                   step={1}
-                  placeholder="Auto"
+                  placeholder={spec ? String(spec.defaultMaxTurns) : 'Auto'}
                   value={maxTurns ?? ''}
                   onChange={(event) =>
                     update(role, key, {
@@ -1333,6 +1562,7 @@ function SubagentOptions({
             className={inputClass}
             rows={3}
             maxLength={4000}
+            data-setting="delegationFlow"
             aria-label="Coordinator flow guidance"
             value={flow ?? ''}
             onChange={(event) => onFlowChange(event.target.value || undefined)}
@@ -1555,10 +1785,12 @@ function PromptSections({
 }
 
 function CommunicationFields({
+  settings,
   value = {},
   legacyToolLabels,
   onChange,
 }: {
+  settings: AgentCatalogue['settings'];
   value?: CommunicationPreferences;
   legacyToolLabels?: boolean;
   onChange: (
@@ -1596,7 +1828,11 @@ function CommunicationFields({
       </p>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {choices.map(([key, label, options]) => (
-          <label key={key} className="grid gap-1 text-sm">
+          <label
+            data-setting={`communication.${key}`}
+            key={key}
+            className="grid gap-1 text-sm"
+          >
             {label}
             <select
               className={inputClass}
@@ -1604,19 +1840,29 @@ function CommunicationFields({
               onChange={(event) =>
                 set(
                   key,
-                  options.find((option) => option === event.target.value),
+                  (event.target.value ||
+                    undefined) as CommunicationPreferences[typeof key],
                 )
               }
             >
               <option value="">Default</option>
-              {options.map((option) => (
-                <option key={option}>{option}</option>
+              {(
+                settings?.[`communication.${key}`]?.options ??
+                options.map((value) => ({ value, label: value }))
+              ).map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
               ))}
             </select>
           </label>
         ))}
         {switches.map(([key, label]) => (
-          <label key={key} className="grid gap-1 text-sm">
+          <label
+            data-setting={`communication.${key}`}
+            key={key}
+            className="grid gap-1 text-sm"
+          >
             {label}
             <select
               className={inputClass}
@@ -1647,6 +1893,7 @@ function CommunicationFields({
           className={inputClass}
           rows={3}
           maxLength={4000}
+          data-setting="communication.instructions"
           value={value.instructions ?? ''}
           onChange={(event) =>
             set('instructions', event.target.value || undefined)

@@ -193,6 +193,12 @@ export function AgentEvals({
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
 
+  function replaceCases(cases: EvalCase[]) {
+    setSuite((previous) => ({
+      suite: { version: 1, cases },
+      revision: previous.revision + 1,
+    }));
+  }
   function importSuite() {
     try {
       const next = parseEvalSuite(input);
@@ -231,6 +237,82 @@ export function AgentEvals({
           match does not verify behavior or permissions.
         </p>
       </header>
+      <details className="space-y-3 border-y py-3">
+        <summary className="cursor-pointer font-medium">Edit cases</summary>
+        <p className="text-xs text-muted-foreground">
+          Choose where the agent runs and whether the draft should change the
+          assembled instructions. Editing resets results. Export to keep these
+          cases.
+        </p>
+        {suite.cases.map((entry, index) => (
+          <fieldset
+            key={entry.name}
+            className="flex flex-wrap items-end gap-2 text-xs"
+          >
+            <legend className="pb-1 font-medium break-all">{entry.name}</legend>
+            {(['channel', 'requester', 'expect'] as const).map((field) => (
+              <label className="grid gap-1" key={field}>
+                {field === 'expect'
+                  ? 'Expected sections'
+                  : field === 'requester'
+                    ? 'Requester'
+                    : 'Channel'}
+                <select
+                  className="rounded-md border bg-background p-2"
+                  value={entry[field]}
+                  onChange={(e) =>
+                    replaceCases(
+                      suite.cases.map((item) =>
+                        item === entry
+                          ? { ...item, [field]: e.target.value }
+                          : item,
+                      ),
+                    )
+                  }
+                >
+                  {evalCase.shape[field].options.map((option) => (
+                    <option value={option} key={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={suite.cases.length === 1}
+              onClick={() =>
+                replaceCases(suite.cases.filter((_, i) => i !== index))
+              }
+            >
+              Remove
+            </Button>
+          </fieldset>
+        ))}
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={suite.cases.length >= MAX_CASES}
+          onClick={() => {
+            let n = 1;
+            while (suite.cases.some((c) => c.name === `case-${n}`)) n++;
+            replaceCases([
+              ...suite.cases,
+              {
+                name: `case-${n}`,
+                channel: 'web',
+                requester: 'mock',
+                expect: 'same',
+              },
+            ]);
+          }}
+        >
+          Add case
+        </Button>
+      </details>
       <Comparison
         key={JSON.stringify([id, live, draft, revision])}
         id={id}
