@@ -834,6 +834,13 @@ function AgentEditor({
             {catalogue.playground && (
               <div hidden={area !== 'Playground'}>
                 <AgentPlayground
+                  onApply={(prompt) => {
+                    if (!busy) {
+                      change({ prompt });
+                      setArea('Identity');
+                      setField('prompt');
+                    }
+                  }}
                   id={id}
                   draft={draft}
                   limits={catalogue.playground}

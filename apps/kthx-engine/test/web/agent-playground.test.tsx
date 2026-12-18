@@ -21,7 +21,7 @@ const reply = {
   costUsd: null,
 };
 
-function mount() {
+function mount(onApply?: (prompt: string) => void) {
   const dom = installDomShim();
   const host = dom.document.createElement('div');
   const root = createRoot(host as unknown as Element);
@@ -29,12 +29,12 @@ function mount() {
   function nodes(node: FakeNode): FakeNode[] {
     return [node, ...node.childNodes.flatMap(nodes)];
   }
-  function props(tag: string, label?: string) {
-    const node = nodes(host).find(
+  function props(tag: string, label?: string, index = 0) {
+    const node = nodes(host).filter(
       (candidate) =>
         candidate.tagName === tag &&
         (label === undefined || candidate.textContent === label),
-    )!;
+    )[index]!;
     const key = Object.keys(node).find((name) =>
       name.startsWith('__reactProps$'),
     )!;
@@ -59,15 +59,17 @@ function mount() {
           <AgentPlayground
             id={id}
             draft={definition}
+            {...(onApply ? { onApply } : {})}
             limits={{
               models: ['first', 'second'],
               maxMessages: 3,
-              maxCharacters: 64,
+              maxCharacters: onApply ? 16000 : 64,
             }}
           />,
         );
       }),
-    click: (label: string) => act(async () => props('BUTTON', label).onClick()),
+    click: (label: string, index = 0) =>
+      act(async () => props('BUTTON', label, index).onClick()),
     change: (tag: string, value: string) =>
       act(async () => props(tag).onChange({ target: { value } })),
     async close() {
@@ -261,6 +263,186 @@ test('replay keeps original answers and future turns local, sending only reviewe
     await ui.click('Exit replay');
     expect(ui.props('TEXTAREA').value).toBe('Preserve my input');
     expect(ui.host.textContent).not.toContain('original answer');
+  } finally {
+    await ui.close();
+  }
+});
+
+function captureProposalRequests() {
+  const calls: {
+    signal: AbortSignal;
+    body: unknown;
+    resolve(response: Response): void;
+  }[] = [];
+  globalThis.fetch = ((path, init) => {
+    expect(path).toBe('/api/mate/admin/agents/crew/playground');
+    expect(init?.method).toBe('POST');
+    return new Promise<Response>((resolve) => {
+      calls.push({
+        signal: init?.signal as AbortSignal,
+        body: JSON.parse(String(init?.body)),
+        resolve,
+      });
+    });
+  }) as typeof fetch;
+  return {
+    calls,
+    answer: (index: number, text: string) =>
+      act(async () => calls[index]!.resolve(Response.json({ ...reply, text }))),
+  };
+}
+
+const question = 'How do I get there?';
+const feedback = 'Give concrete directions.';
+const suggestion = 'Include a landmark.';
+const editedSuggestion = 'Include two landmarks.';
+const comparison = '<img src="comparison"> [map](https://example.invalid)';
+
+test('improving an earlier reply isolates paid requests and applies only the edited prompt', async () => {
+  const applied: string[] = [];
+  const ui = mount((prompt) => applied.push(prompt));
+  const { calls, answer } = captureProposalRequests();
+  try {
+    await ui.render();
+    expect(ui.props('TEXTAREA').maxLength).toBe(16000);
+    await ui.change('TEXTAREA', question);
+    await ui.click('Send (paid)');
+    await answer(0, reply.text);
+    await ui.change('TEXTAREA', 'Later question');
+    await ui.click('Send (paid)');
+    await answer(1, 'Later answer');
+    expect(
+      ui
+        .nodes()
+        .filter(
+          (node) =>
+            node.tagName === 'BUTTON' &&
+            node.textContent === 'Improve this reply',
+        ),
+    ).toHaveLength(2);
+
+    await ui.click('Improve this reply', 0);
+    expect(ui.host.textContent).not.toContain('Send (paid)');
+    expect(ui.host.textContent).not.toContain('Later answer');
+    expect(
+      ui.nodes().filter((node) => node.tagName === 'TEXTAREA'),
+    ).toHaveLength(1);
+    expect(ui.props('TEXTAREA').value).toBe('');
+    await ui.change('TEXTAREA', feedback);
+    expect(calls).toHaveLength(2);
+    expect(applied).toEqual([]);
+    await ui.click('Suggest instruction (paid)');
+    expect(calls).toHaveLength(3);
+    const body = calls[2]!.body as {
+      messages: { role: string; text: string }[];
+    };
+    expect(body).toMatchObject({ definition: draft, model: 'first' });
+    expect(body.messages).toHaveLength(1);
+    expect(body.messages[0]!.role).toBe('user');
+    expect(JSON.parse(body.messages[0]!.text.split('\n').at(-1)!)).toEqual({
+      example: { question, reply: reply.text },
+      reviewerFeedback: feedback,
+    });
+    expect(body.messages[0]!.text).not.toContain('Later question');
+    expect(body.messages[0]!.text).not.toContain('Later answer');
+    await answer(2, suggestion);
+    expect(
+      ui.nodes().filter((node) => node.tagName === 'TEXTAREA'),
+    ).toHaveLength(1);
+    expect(ui.props('TEXTAREA').value).toBe(suggestion);
+    await ui.change('TEXTAREA', editedSuggestion);
+    expect(calls).toHaveLength(3);
+    expect(applied).toEqual([]);
+
+    const prompt = `${draft.prompt}\n\n${editedSuggestion}`;
+    await ui.click('Compare (paid)');
+    expect(calls).toHaveLength(4);
+    expect(calls[3]!.body).toEqual({
+      definition: { ...draft, prompt },
+      model: 'first',
+      messages: [{ role: 'user', text: question }],
+    });
+    await answer(3, comparison);
+    expect(ui.host.textContent).toContain(comparison);
+    expect(ui.nodes().some((node) => ['A', 'IMG'].includes(node.tagName))).toBe(
+      false,
+    );
+    expect(applied).toEqual([]);
+    await ui.click('Apply to draft');
+    expect(applied).toEqual([prompt]);
+    expect(calls).toHaveLength(4);
+  } finally {
+    await ui.close();
+  }
+});
+
+for (const reset of ['draft reset', 'discard'] as const) {
+  for (const stage of ['suggestion', 'comparison'] as const) {
+    test(`${reset} aborts a pending ${stage} and ignores its late reply`, async () => {
+      const applied: string[] = [];
+      const ui = mount((prompt) => applied.push(prompt));
+      const { calls, answer } = captureProposalRequests();
+      try {
+        await ui.render();
+        await ui.change('TEXTAREA', question);
+        await ui.click('Send (paid)');
+        await answer(0, reply.text);
+        await ui.click('Improve this reply');
+        await ui.change('TEXTAREA', feedback);
+        await ui.click('Suggest instruction (paid)');
+        if (stage === 'comparison') {
+          await answer(1, suggestion);
+          await ui.click('Compare (paid)');
+        }
+        const pendingIndex = stage === 'suggestion' ? 1 : 2;
+        const pending = calls[pendingIndex]!;
+        expect(pending.signal.aborted).toBe(false);
+        if (reset === 'draft reset') {
+          await ui.render('crew', { ...draft, prompt: 'Replacement prompt' });
+        } else {
+          await ui.click('Discard');
+          expect(ui.host.textContent).toContain(reply.text);
+          await ui.click('Improve this reply');
+        }
+        expect(pending.signal.aborted).toBe(true);
+        const stale = 'Obsolete response';
+        await answer(pendingIndex, stale);
+        expect(ui.host.textContent).not.toContain(stale);
+        expect(ui.props('TEXTAREA').value).toBe('');
+        expect(applied).toEqual([]);
+        expect(calls).toHaveLength(pendingIndex + 1);
+      } finally {
+        await ui.close();
+      }
+    });
+  }
+}
+
+test('manual proposals do not send feedback and editing invalidates a comparison', async () => {
+  const applied: string[] = [];
+  const ui = mount((prompt) => applied.push(prompt));
+  const { calls, answer } = captureProposalRequests();
+  try {
+    await ui.render();
+    await ui.change('TEXTAREA', question);
+    await ui.click('Send (paid)');
+    await answer(0, reply.text);
+    await ui.click('Improve this reply');
+    await ui.change('TEXTAREA', feedback);
+    await ui.click('Write instruction');
+    expect(calls).toHaveLength(1);
+    await ui.change('TEXTAREA', 'x'.repeat(16000));
+    expect(ui.props('BUTTON', 'Apply to draft').disabled).toBe(true);
+    expect(ui.props('BUTTON', 'Compare (paid)').disabled).toBe(true);
+    await ui.change('TEXTAREA', editedSuggestion);
+    await ui.click('Compare (paid)');
+    await answer(1, comparison);
+    expect(ui.host.textContent).toContain(comparison);
+    await ui.change('TEXTAREA', 'Another edit');
+    expect(ui.host.textContent).not.toContain(comparison);
+    await ui.click('Discard');
+    expect(applied).toEqual([]);
+    expect(calls).toHaveLength(2);
   } finally {
     await ui.close();
   }
