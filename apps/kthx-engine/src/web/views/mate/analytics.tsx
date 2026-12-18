@@ -44,6 +44,7 @@ import {
   stamp,
   type Zoom,
 } from './analytics-visuals.tsx';
+import { WorkflowAnalytics } from './analytics-workflows.tsx';
 import {
   type AnalyticsReport,
   analyticsCSV,
@@ -1345,14 +1346,22 @@ export function AnalyticsDashboard({ report }: { report: AnalyticsReport }) {
   );
 }
 
-export function AnalyticsScreen({ admin }: { admin: boolean }) {
+export function AnalyticsScreen({
+  admin,
+  workflowOperator = false,
+}: {
+  admin: boolean;
+  workflowOperator?: boolean;
+}) {
+  const [section, setSection] = useState('usage');
+  const workflows = admin && workflowOperator && section === 'workflows';
   const [days, setDays] = useState(3);
   const [refresh, reload] = useState(0);
   const [report, setReport] = useState<AnalyticsReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   usePoll(
     async (signal) => {
-      if (!admin) return;
+      if (!admin || workflows) return;
       try {
         const next = await api.analytics(days);
         if (signal.aborted) return;
@@ -1367,8 +1376,8 @@ export function AnalyticsScreen({ admin }: { admin: boolean }) {
         }
       }
     },
-    admin ? 60000 : null,
-    [admin, days, refresh],
+    admin && !workflows ? 60000 : null,
+    [admin, days, refresh, workflows],
   );
   const retry = () => reload((t) => t + 1);
   return (
@@ -1376,7 +1385,7 @@ export function AnalyticsScreen({ admin }: { admin: boolean }) {
       <PageHeader
         eyebrow="Crew"
         title="Analytics"
-        description="Agent swarm usage · refreshes every minute"
+        description="Agent usage and workflow performance · refreshes every minute"
         actions={
           admin && (
             <>
@@ -1407,10 +1416,28 @@ export function AnalyticsScreen({ admin }: { admin: boolean }) {
           )
         }
       />
+      {admin && workflowOperator && (
+        <Tabs
+          label="Analytics section"
+          current={section}
+          onSelect={setSection}
+          items={[
+            { id: 'usage', label: 'Agent usage' },
+            { id: 'workflows', label: 'Workflows' },
+          ]}
+        />
+      )}
       {!admin ? (
         <ErrorState
           title="Crew admin access required"
           message="Only admins can see swarm usage."
+        />
+      ) : workflows ? (
+        <WorkflowAnalytics
+          key={days}
+          days={days}
+          refresh={refresh}
+          retry={retry}
         />
       ) : error ? (
         <ErrorState

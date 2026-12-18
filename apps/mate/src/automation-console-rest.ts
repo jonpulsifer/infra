@@ -21,6 +21,8 @@ export const isWorkflowConsolePath = (path: string) =>
   path.startsWith(`${WORKFLOW_CONSOLE_PATH}/`);
 
 export interface AutomationConsole {
+  analytics?(owner: string, days: number): Promise<unknown>;
+  analyticsTrace?(owner: string, id: string): Promise<unknown | null>;
   schedules?: {
     list(owner: string): Promise<unknown>;
     create(owner: string, spec: ScheduleSpec): Promise<unknown>;
@@ -138,6 +140,25 @@ export async function workflowConsoleRoute(
   const method = request.method;
   const route = path.slice(WORKFLOW_CONSOLE_PATH.length);
   try {
+    if (method === 'GET' && route === '/analytics') {
+      const days = new URL(request.url).searchParams.get('days') ?? '3';
+      if (!/^(1|3|7|30)$/.test(days))
+        return json({ error: 'Invalid workflow analytics window.' }, 400);
+      if (!service.analytics)
+        return json({ error: 'Workflow analytics is unavailable.' }, 503);
+      return json(await service.analytics(owner, Number(days)));
+    }
+    const trace = /^\/analytics\/runs\/([^/]+)$/.exec(route)?.[1];
+    if (method === 'GET' && trace) {
+      if (!z.uuid().safeParse(trace).success)
+        return json({ error: 'Workflow run not found.' }, 404);
+      if (!service.analyticsTrace)
+        return json({ error: 'Workflow analytics is unavailable.' }, 503);
+      const result = await service.analyticsTrace(owner, trace);
+      return result === null
+        ? json({ error: 'Workflow run not found.' }, 404)
+        : json(result);
+    }
     if (service.schedules && route === '/schedules') {
       if (method === 'GET') return json(await service.schedules.list(owner));
       if (method === 'POST')

@@ -27,3 +27,11 @@ Open a report and compare its source commit, manifest and lockfile evidence with
 For a security review, supply the report digest, finding and rationale. Clearance cannot override a hard block. Eligible candidates wait 72 hours before the necessity check. The optional `.github/dependency-preflight.json` decision must match the package, releases and both file digests. A keep decision records why the dependency stays despite a subtraction or standard-library alternative.
 
 Attest a PR before the Janitor step starts. Establish its origin independently. Check the source, head SHA and expected checks with their GitHub App IDs. Crew verifies the pinned dependency change, repository identity and checks with read-only credentials. Janitor reports recommendations. It cannot update a branch, rerun a check or merge a PR.
+
+## Compare workflow executions
+
+Open **Analytics → Workflows** to compare your workflow versions and see daily UTC trends for runs that start in the selected window. The report caps the cohort at the latest 500 runs and flags truncation. Select an execution for its audit timeline, attempts, and human waits. Analytics is read-only and does not include inputs, outputs, evidence, or reviewer identities.
+
+A completion means the ledger reaches a terminal edge, not that the workflow achieves its business goal. The completed share is completions divided by terminal runs and excludes open runs. Step p90 uses finished attempts; failed attempts exclude unfinished work, retries count attempts after the first, and scheduled backoff is not actual idle time. Cost coverage counts priced attempts against all attempts. Provider-reported spend and estimates stay separate; a mixed attempt belongs to the estimated category. Cost per completion divides each observed spend total, including failed or open work, by the completed runs in the same cohort. It excludes unpriced work. Subscription API equivalents use catalog rates per request and do not count as bills or savings. Model attribution requires a recorded usage response; older records may have no model identity.
+
+Human wait starts when the ledger enters a human step and ends at the signal. The report shows pending waits separately. A signal is not necessarily an approval, and the ledger does not record a generic rejection outcome.

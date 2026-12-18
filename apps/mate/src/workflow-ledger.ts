@@ -1,5 +1,6 @@
 import type { SQL } from 'bun';
 import { z } from 'zod';
+import { subscriptionEstimate } from './subscription-cost.ts';
 import {
   type WorkflowAdapters,
   type WorkflowContracts,
@@ -42,7 +43,9 @@ export async function migrateWorkflowLedger(sql: SQL): Promise<void> {
       ADD COLUMN IF NOT EXISTS total_tokens double precision,
       ADD COLUMN IF NOT EXISTS cost_usd double precision,
       ADD COLUMN IF NOT EXISTS cost_estimated boolean,
-      ADD COLUMN IF NOT EXISTS retry_delay_ms double precision`;
+      ADD COLUMN IF NOT EXISTS retry_delay_ms double precision,
+      ADD COLUMN IF NOT EXISTS api_equivalent_usd double precision,
+      ADD COLUMN IF NOT EXISTS model text`;
     await tx`CREATE TABLE IF NOT EXISTS mate_workflow_evidence (
       run_id uuid NOT NULL REFERENCES mate_workflow_runs(id), node text NOT NULL,
       key text NOT NULL, data jsonb NOT NULL, digest text NOT NULL,
@@ -93,6 +96,8 @@ interface LockedRun extends WorkflowRun {
 type Tx = SQL;
 type Claim = { run: LockedRun; node: WorkflowExecutorNode; attempt: number };
 type AttemptUsage = {
+  apiEquivalentUsd: number | null;
+  model: string | null;
   totalTokens: number | null;
   costUsd: number | null;
   costEstimated: boolean | null;
@@ -101,11 +106,14 @@ type AttemptUsage = {
 function recordAttemptUsage(
   prior: AttemptUsage | undefined,
   usage: Parameters<NonNullable<WorkflowInvocation['recordUsage']>>[0],
+  model: string | undefined,
 ): AttemptUsage {
   const tokens =
     (prior ? (prior.totalTokens ?? Number.NaN) : 0) +
     (usage.totalTokens ?? Number.NaN);
-  const reportedCost = usage.cost?.total;
+  const equivalent = model ? subscriptionEstimate(model, usage) : undefined;
+  const reportedCost =
+    equivalent === undefined ? usage.cost?.total : Number.NaN;
   const cost =
     (prior ? (prior.costUsd ?? Number.NaN) : 0) + (reportedCost ?? Number.NaN);
   const billed = usage.cost?.totalFromProvider === true;
@@ -115,6 +123,11 @@ function recordAttemptUsage(
     reportedCost >= 0 &&
     (reportedCost !== 0 || billed);
   return {
+    apiEquivalentUsd:
+      equivalent == null || prior?.apiEquivalentUsd === null
+        ? null
+        : (prior?.apiEquivalentUsd ?? 0) + equivalent,
+    model: model && (!prior || model === prior.model) ? model : null,
     totalTokens:
       Number.isSafeInteger(tokens) &&
       Number.isSafeInteger(usage.totalTokens) &&
@@ -503,9 +516,9 @@ export class PostgresWorkflowEngine {
           outputSchema: this.contracts.schema(node.output),
           routes: node.edges.map((edge) => edge.route),
           signal: controller.signal,
-          recordUsage: (reported) => {
+          recordUsage: (reported, model) => {
             if (collecting && !controller.signal.aborted)
-              usage = recordAttemptUsage(usage, reported);
+              usage = recordAttemptUsage(usage, reported, model);
           },
         }),
       ]);
@@ -560,7 +573,8 @@ export class PostgresWorkflowEngine {
   ) {
     await tx`UPDATE mate_workflow_attempts SET outcome = ${outcome}, finished_at = clock_timestamp(),
       total_tokens = ${usage?.totalTokens ?? null}, cost_usd = ${usage?.costUsd ?? null},
-      cost_estimated = ${usage?.costEstimated ?? null}, retry_delay_ms = ${retryDelayMs}
+      api_equivalent_usd = ${usage?.apiEquivalentUsd ?? null},
+      cost_estimated = ${usage?.costEstimated ?? null}, retry_delay_ms = ${retryDelayMs}, model = ${usage?.model ?? null}
       WHERE run_id = ${run.id} AND node = ${run.node} AND number = ${run.attempt}`;
   }
 
