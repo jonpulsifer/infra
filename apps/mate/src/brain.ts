@@ -118,6 +118,7 @@ import {
   validateSubagentDelegation,
 } from './subagent-roles.ts';
 import {
+  matchesWorker,
   reportHandoffTool,
   StopAnchorSignal,
   SubagentAnchorTask,
@@ -2964,62 +2965,84 @@ export class PiBrain implements Brain {
     subagentId: string,
     text: string,
     steer = false,
+    retryRun?: number,
+    retryCreatedAt?: string,
   ): Promise<boolean> {
     const tb = this.threads.get(row.key);
-    if (!tb || tb.broken || tb.row.sessionId !== row.sessionId) return false;
-    const lookup = await tb.harness.commit(async (tx) => {
-      const reg = await tx.doc(SubagentRegistryDoc);
-      const item = reg.items[subagentId];
-      if (item?.mode !== 'background' || !item.reporterTaskId) {
+    if (
+      !tb ||
+      tb.broken ||
+      tb.row.sessionId !== row.sessionId ||
+      row.archived ||
+      !text.trim()
+    )
+      return false;
+    const reg = await tb.harness.snapshot(SubagentRegistryDoc, CTX);
+    const prior = reg?.items[subagentId];
+    if (prior?.mode !== 'background' || !prior.reporterTaskId) return false;
+    const child = await tb.harness
+      .conversation(prior.conversationId, CTX)
+      .catch(() => undefined);
+    if (!child) return false;
+    const updated = await tb.harness.commit(async (tx) => {
+      const current = await tx.doc(SubagentRegistryDoc);
+      const item = current.items[subagentId];
+      if (
+        this.threads.get(row.key) !== tb ||
+        tb.broken ||
+        tb.row.sessionId !== row.sessionId ||
+        tb.row.archived ||
+        item?.mode !== 'background' ||
+        !item.reporterTaskId ||
+        item.reporterTaskId !== prior.reporterTaskId ||
+        item.conversationId !== prior.conversationId
+      )
         return null;
-      }
-      if (item.status === 'aborted') return null;
+      if (retryRun !== undefined) {
+        if (
+          steer ||
+          retryRun !== retryableRun(item) ||
+          retryCreatedAt !== new Date(item.createdAt).toISOString()
+        )
+          return null;
+      } else if (item.status !== 'running' && item.status !== 'idle')
+        return null;
       const meta = await tx.doc(SubagentMetaDoc, item.conversationId);
-      if (meta.subagentId !== item.id) return null;
+      if (!matchesWorker(item, meta)) return null;
       try {
         this.currentPeer(tb.row, meta);
       } catch (error) {
         if (error instanceof ChildDelegationDenied) return null;
         throw error;
       }
-      item.reporterRunSeq += 1;
-      item.status = 'running';
-      item.updatedAt = this.clock.now();
-      return JSON.parse(JSON.stringify(item)) as SubagentRecord;
-    }, CTX);
-    if (!lookup) return false;
-    const child = await tb.harness
-      .conversation(lookup.conversationId, CTX)
-      .catch(() => undefined);
-    if (!child) return false;
-    const sub = await child.submit(
-      {
-        type: 'input',
-        content: text,
-        whenBusy: steer ? 'steer' : 'followUp',
-        notify: {
-          taskId: lookup.reporterTaskId!,
-          key: `run-${lookup.reporterRunSeq}`,
-        },
-      },
-      CTX,
-    );
-    const updated = await tb.harness.commit(async (tx) => {
-      const reg = await tx.doc(SubagentRegistryDoc);
-      const item = reg.items[subagentId];
-      if (!item) return null;
-      item.activeSubmissionId = sub.id;
-      item.updatedAt = this.clock.now();
-      return JSON.parse(JSON.stringify(item)) as SubagentRecord;
-    }, CTX);
-    if (updated) {
-      this.emitSubagentUpdate(tb, updated);
-      if (
-        !tb.childWatches.has(updated.id) &&
-        !tb.attachingChildWatches.has(updated.id)
-      ) {
-        void this.watchChildConversation(tb, updated);
+      const seq = item.reporterRunSeq + 1;
+      try {
+        item.activeSubmissionId = await child.admit(tx, {
+          type: 'input',
+          content: text,
+          whenBusy:
+            retryRun !== undefined ? 'reject' : steer ? 'steer' : 'followUp',
+          notify: { taskId: item.reporterTaskId, key: 'run-' + seq },
+        });
+      } catch (error) {
+        if (error instanceof ConversationBusy) return null;
+        throw error;
       }
+      item.messageRun = (item.messageRun ?? item.reporterRunSeq) + 1;
+      item.reporterRunSeq = seq;
+      item.status = 'running';
+      delete item.error;
+      delete item.finishedAt;
+      item.updatedAt = this.clock.now();
+      return JSON.parse(JSON.stringify(item)) as SubagentRecord;
+    }, CTX);
+    if (!updated) return false;
+    this.emitSubagentUpdate(tb, updated);
+    if (
+      !tb.childWatches.has(updated.id) &&
+      !tb.attachingChildWatches.has(updated.id)
+    ) {
+      void this.watchChildConversation(tb, updated);
     }
     return true;
   }
@@ -3054,6 +3077,18 @@ export class PiBrain implements Brain {
   }
 }
 
+function retryableRun(record: SubagentRecord) {
+  const run = record.messageRun ?? record.reporterRunSeq;
+  return record.status === 'failed' &&
+    record.mode === 'background' &&
+    record.reporterTaskId &&
+    !record.activeSubmissionId &&
+    Number.isSafeInteger(run) &&
+    run > 0
+    ? run
+    : undefined;
+}
+
 function toSubagentStreamView(
   record: SubagentRecord,
   liveOverlay?: LiveSubagentState,
@@ -3075,6 +3110,7 @@ function toSubagentStreamView(
     isolation: record.isolation,
     mode: record.mode,
     status: record.status,
+    retryRun: retryableRun(record),
     ...(record.worktree
       ? {
           branch: record.worktree.branch,

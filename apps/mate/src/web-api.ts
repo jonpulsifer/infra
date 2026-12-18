@@ -162,6 +162,8 @@ export interface ThreadSubagentService {
     subagentId: string,
     text: string,
     steer?: boolean,
+    retryRun?: number,
+    retryCreatedAt?: string,
   ): Promise<boolean>;
 }
 
@@ -520,6 +522,8 @@ const THREAD_SUBAGENT_ACTION_PATH =
 const SubagentMessageBody = z.strictObject({
   text: z.string().trim().min(1).max(TEXT_MAX),
   steer: z.boolean().optional(),
+  retryRun: z.number().int().positive().optional(),
+  retryCreatedAt: z.string().datetime().optional(),
 });
 const SLACK_ARCHIVE_KEY = /^slack:[A-Z0-9]+:\d+\.\d+$/;
 const SnapshotCreateBody = z.strictObject({
@@ -792,12 +796,26 @@ export class WebApi {
           }
           if (!service) return failed(503, 'subagents are unavailable');
           const body = await this.body(request, SubagentMessageBody);
+          if (
+            (body.retryRun === undefined) !==
+            (body.retryCreatedAt === undefined)
+          )
+            return failed(400, 'incomplete retry target');
+          if (body.retryRun !== undefined && body.steer)
+            return failed(400, 'cannot steer a retry');
           const ok = await service.message(
             access.row,
             subagentId,
             body.text,
             body.steer,
+            body.retryRun,
+            body.retryCreatedAt,
           );
+          if (!ok && body.retryRun !== undefined)
+            return failed(
+              409,
+              'Retry unavailable. Refresh the worker and check its status.',
+            );
           return ok
             ? json({ sent: true }, 202)
             : failed(404, 'no such subagent');

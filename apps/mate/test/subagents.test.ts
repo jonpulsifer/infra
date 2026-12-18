@@ -786,6 +786,92 @@ describe('durable Pi subagents and orchestration', () => {
     await brain.releaseHarness(row.ref);
   }, 15_000);
 
+  test('failed background retry admits one fresh instruction for the exact run', async () => {
+    let launched = false;
+    const inputs: string[][] = [];
+    const { brain, store } = createTestBrain({
+      repoRoot: makeGitRepo(),
+      handler: (call) => {
+        if (!isRootCall(call)) {
+          inputs.push(call.userTexts);
+          return inputs.length === 1
+            ? fauxAssistantMessage([], {
+                stopReason: 'error',
+                errorMessage: 'invalid input',
+              })
+            : fauxAssistantMessage('Recovered');
+        }
+        if (launched) return fauxAssistantMessage('Launched');
+        launched = true;
+        return fauxAssistantMessage(
+          fauxToolCall('subagent_spawn', {
+            role: 'researcher',
+            prompt: 'First attempt',
+            notify_on_done: true,
+          }),
+          { stopReason: 'toolUse' },
+        );
+      },
+    });
+    const row = await store.open(nextRef(), 'operator');
+    const session = await brain.open(row);
+    try {
+      await brain.prompt(session, 'Launch', new Recorder(), ASKER);
+      const [worker] = await brain.listSubagents(row);
+      expect(worker?.status).toBe('failed');
+      expect(worker?.retryRun).toBe(1);
+      const retry = (n?: number) =>
+        brain.messageSubagent(
+          row,
+          worker!.id,
+          'Inspect partial progress',
+          false,
+          n,
+          n ? worker!.createdAt : undefined,
+        );
+      expect(await retry()).toBe(false);
+      expect(await retry(2)).toBe(false);
+      expect(
+        await brain.messageSubagent(
+          row,
+          worker!.id,
+          'Retry',
+          false,
+          1,
+          '2000-01-01T00:00:00.000Z',
+        ),
+      ).toBe(false);
+      expect(
+        await brain.messageSubagent(
+          { ...row, sessionId: 'old' },
+          worker!.id,
+          'Retry',
+          false,
+          1,
+          worker!.createdAt,
+        ),
+      ).toBe(false);
+      expect((await Promise.all([retry(1), retry(1)])).sort()).toEqual([
+        false,
+        true,
+      ]);
+      for (
+        let i = 0;
+        i < 100 && (await brain.listSubagents(row))[0]?.status === 'running';
+        i++
+      )
+        await Bun.sleep(10);
+      const [after] = await brain.listSubagents(row);
+      expect(after?.status).toBe('idle');
+      expect(after?.retryRun).toBeUndefined();
+      expect(await retry(1)).toBe(false);
+      expect(inputs).toHaveLength(2);
+      expect(inputs[1]?.at(-1)).toContain('Inspect partial progress');
+    } finally {
+      await brain.releaseHarness(row.ref);
+    }
+  });
+
   test('Mission Control stops a running worker only once in its own session', async () => {
     let launched = false;
     const started = Promise.withResolvers<void>();

@@ -23,6 +23,7 @@ export type WebEventName =
   | 'reset';
 
 export interface SubagentStreamView {
+  readonly retryRun?: number;
   readonly id: string;
   readonly parentId: string | null;
   readonly role: string;

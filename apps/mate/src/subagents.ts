@@ -110,6 +110,7 @@ export type SubagentRecord = {
   status: SubagentStatus;
   notifyParentOnDone: boolean;
   reporterRunSeq: number;
+  messageRun?: number;
   activeSubmissionId?: SubmissionId;
   createdAt: number;
   updatedAt: number;
@@ -159,6 +160,18 @@ export type SubagentMetaState = {
   instructions: string;
   latestHandoff?: SubagentHandoff;
 };
+
+export function matchesWorker(item: SubagentRecord, meta: SubagentMetaState) {
+  return (
+    meta.subagentId === item.id &&
+    meta.role === item.role &&
+    meta.agent === item.agent &&
+    meta.ephemeralProfileId === item.agent &&
+    item.ephemeralProfileId ===
+      (item.isolation === 'ephemeral-sandbox' ? item.agent : undefined) &&
+    meta.isolation === item.isolation
+  );
+}
 
 export const SubagentMetaDoc = defineDoc<SubagentMetaState>({
   kind: 'mate.subagent.meta',
@@ -1969,17 +1982,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
           ok: false as const,
           error: `Child delegation unavailable for subagent ${args.id}`,
         };
-        if (
-          meta.subagentId !== item.id ||
-          meta.role !== item.role ||
-          meta.agent !== item.agent ||
-          meta.ephemeralProfileId !== item.agent ||
-          item.ephemeralProfileId !==
-            (item.isolation === 'ephemeral-sandbox' ? item.agent : undefined) ||
-          meta.isolation !== item.isolation
-        ) {
-          return denied;
-        }
+        if (!matchesWorker(item, meta)) return denied;
         if (item.agent !== undefined && item.agent !== parent.id) {
           if (!item.agent || item.isolation !== 'ephemeral-sandbox') {
             return denied;
@@ -1990,6 +1993,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
             return denied;
           }
         }
+        item.messageRun = (item.messageRun ?? item.reporterRunSeq) + 1;
         if (!wait) {
           item.reporterRunSeq += 1;
         }
