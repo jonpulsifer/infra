@@ -334,6 +334,7 @@ function asSubagentHandoff(value: unknown): SubagentHandoff | null {
 export function asSubagent(value: unknown): SubagentSummary | null {
   const v = record(value);
   if (!v || typeof v.id !== 'string' || typeof v.role !== 'string') return null;
+  const gate = record(v.toolGate);
   return {
     id: v.id,
     parentId: typeof v.parentId === 'string' ? v.parentId : null,
@@ -349,6 +350,17 @@ export function asSubagent(value: unknown): SubagentSummary | null {
     isCount(v.retryRun) &&
     v.retryRun > 0
       ? { retryRun: v.retryRun }
+      : {}),
+    ...(v.mode === 'background' &&
+    v.status === 'running' &&
+    gate &&
+    isCount(gate.run) &&
+    gate.run > 0 &&
+    isCount(gate.revision) &&
+    typeof gate.held === 'boolean'
+      ? {
+          toolGate: { run: gate.run, revision: gate.revision, held: gate.held },
+        }
       : {}),
     ...(v.branch === null || typeof v.branch === 'string'
       ? { branch: v.branch }

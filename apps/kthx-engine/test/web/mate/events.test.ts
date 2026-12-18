@@ -313,3 +313,28 @@ test('worker events keep positive per-run turn limits only', () => {
   for (const maxTurns of [undefined, 0, -1, 1.5, '7'])
     expect(asSubagent({ ...worker, maxTurns })?.maxTurns).toBeUndefined();
 });
+
+test('worker events expose a valid tool gate only while a background worker runs', () => {
+  const toolGate = { run: 1, revision: 0, held: false };
+  const worker = {
+    id: 'w',
+    role: 'reviewer',
+    status: 'running',
+    mode: 'background',
+    toolGate,
+  };
+  expect(parseEvent('subagent', JSON.stringify(worker))).toMatchObject({
+    type: 'subagent',
+    subagent: { toolGate },
+  });
+  for (const fields of [
+    { status: 'idle' },
+    { mode: 'foreground' },
+    { toolGate: { ...toolGate, run: 0 } },
+    { toolGate: { ...toolGate, run: 1.5 } },
+    { toolGate: { ...toolGate, revision: -1 } },
+    { toolGate: { ...toolGate, revision: '0' } },
+    { toolGate: { ...toolGate, held: 'false' } },
+  ])
+    expect(asSubagent({ ...worker, ...fields })?.toolGate).toBeUndefined();
+});

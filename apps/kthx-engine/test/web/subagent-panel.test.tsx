@@ -377,3 +377,135 @@ test('worker totals can exceed the limit for a single run', () => {
     'per-run limit unknown',
   );
 });
+
+const running: SubagentSummary = {
+  ...child,
+  mode: 'background',
+  status: 'running',
+  toolGate: { run: 2, revision: 0, held: false },
+};
+
+test('viewers see held status and consequences without worker controls', () => {
+  const html = renderToStaticMarkup(
+    retryPanel(
+      {
+        ...running,
+        toolGate: { run: 2, revision: 1, held: true },
+      },
+      false,
+    ),
+  );
+  expect(html).toContain('Tools held');
+  expect(html).toContain('Holding blocks future tools only');
+  expect(html).toContain('In-flight work, model charges');
+  expect(html).not.toContain('>Resume tools</button>');
+  expect(html).not.toContain('>Stop</button>');
+  expect(html).not.toContain('<form');
+});
+
+test('gate actions require matching fresh detail and wait for authoritative updates', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const originalFetch = globalThis.fetch;
+  const originalDetail = api.subagentDetail;
+  const response = Promise.withResolvers<Response>();
+  const calls: unknown[] = [];
+  let detailWorker = running;
+  function nodes(node: FakeNode): FakeNode[] {
+    return [node, ...node.childNodes.flatMap(nodes)];
+  }
+  function props(tag: string, text?: string) {
+    const node = nodes(host).find(
+      (n) =>
+        n.tagName === tag && (text === undefined || n.textContent === text),
+    )!;
+    return Reflect.get(
+      node,
+      Object.keys(node).find((key) => key.startsWith('__reactProps$'))!,
+    );
+  }
+  const render = (worker: SubagentSummary, drive = true) =>
+    act(async () => root.render(retryPanel(worker, drive, 'thread/1')));
+  const body = (revision: number, held: boolean) => ({
+    createdAt: running.createdAt,
+    run: 2,
+    revision,
+    held,
+  });
+  try {
+    api.subagentDetail = async () => ({
+      subagent: detailWorker,
+      transcript: [],
+    });
+    globalThis.fetch = Object.assign(
+      async (url: RequestInfo | URL, init?: RequestInit) => {
+        calls.push([url, init?.method, JSON.parse(String(init?.body))]);
+        return response.promise.then((res) => res.clone());
+      },
+      { preconnect: () => {} },
+    );
+    await render(running);
+    const hold = props('BUTTON', 'Hold tools').onClick;
+    await render(running, false);
+    act(() => hold());
+    expect(calls).toEqual([]);
+    await render(running);
+    act(() => {
+      props('BUTTON', 'Hold tools').onClick();
+      hold();
+    });
+    const path = '/api/mate/threads/thread%2F1/subagents/a/tool-gate';
+    expect(calls).toEqual([[path, 'POST', body(0, true)]]);
+    expect(host.textContent).toContain('Tools not held');
+    expect(props('BUTTON', 'Stop').disabled).toBe(false);
+    await act(async () => response.resolve(Response.json({ updated: true })));
+    expect(host.textContent).toContain('Tools not held');
+    expect(props('BUTTON', 'Hold tools').disabled).toBe(true);
+    act(() => hold());
+    const held: SubagentSummary = {
+      ...running,
+      toolGate: { run: 2, revision: 1, held: true },
+    };
+    await render(held);
+    expect(props('BUTTON', 'Resume tools').disabled).toBe(true);
+    expect(props('INPUT').disabled).toBe(true);
+    expect(props('BUTTON', 'Send').disabled).toBe(true);
+    expect(props('BUTTON', 'Stop').disabled).toBe(false);
+    detailWorker = held;
+    await render({ ...held, turns: 2 });
+    expect(props('BUTTON', 'Resume tools').disabled).toBe(false);
+    act(() => hold());
+    expect(calls).toHaveLength(1);
+    await act(async () => props('BUTTON', 'Resume tools').onClick());
+    expect(calls).toEqual([
+      [path, 'POST', body(0, true)],
+      [path, 'POST', body(1, false)],
+    ]);
+    expect(host.textContent).toContain('Tools held');
+    detailWorker = {
+      ...running,
+      toolGate: { run: 2, revision: 2, held: false },
+    };
+    await render(detailWorker);
+    expect(props('INPUT').disabled).toBe(false);
+    expect(props('BUTTON', 'Hold tools').disabled).toBe(false);
+    const previousRunClick = props('BUTTON', 'Hold tools').onClick;
+    await render({
+      ...detailWorker,
+      toolGate: { run: 3, revision: 0, held: false },
+    });
+    expect(props('BUTTON', 'Hold tools').disabled).toBe(true);
+    await render({ ...detailWorker, createdAt: '2025-06-05T10:30:00Z' });
+    expect(props('BUTTON', 'Hold tools').disabled).toBe(true);
+    act(() => previousRunClick());
+    expect(calls).toHaveLength(2);
+    await render({ ...detailWorker, status: 'idle' });
+    expect(host.textContent).not.toContain('Hold tools');
+  } finally {
+    globalThis.fetch = originalFetch;
+    api.subagentDetail = originalDetail;
+    await act(async () => root.unmount());
+    dom.restore();
+  }
+});
