@@ -1842,19 +1842,28 @@ export class PiBrain implements Brain {
                 ? await api.snapshot(SubagentMetaDoc, api.conversationId, CTX)
                 : null;
               if (child && !meta?.subagentId) return [];
-              const active = meta?.agent
-                ? this.deps.profiles.get(meta.agent)
-                : profile;
-              if (!active) return [];
+              let peer: Profile | null;
+              try {
+                peer = meta ? this.currentPeer(row, meta) : null;
+              } catch (error) {
+                if (error instanceof ChildDelegationDenied) return [];
+                throw error;
+              }
+              const active =
+                peer ??
+                (meta?.agent
+                  ? this.deps.profiles.get(meta.agent)?.profile
+                  : profile.profile);
+              const parentProfile = peer
+                ? this.deps.profiles.get(row.profile)?.profile
+                : profile.profile;
+              if (!active || !parentProfile) return [];
               const names = agent.tools.map((t) => t.name);
-              const eligible = this.deps.promptSource!.eligible(
-                active.profile,
-                names,
-              );
+              const eligible = this.deps.promptSource!.eligible(active, names);
               if (!meta?.agent) return eligible;
               const parent = new Set(
                 this.deps
-                  .promptSource!.eligible(profile.profile, names)
+                  .promptSource!.eligible(parentProfile, names)
                   .map((s) => s.name),
               );
               return eligible.filter((skill) => parent.has(skill.name));

@@ -876,11 +876,14 @@ describe('durable Pi subagents and orchestration', () => {
         if (call.toolResults.length === 0) {
           expect(call.systemPrompt).toContain('isolated ephemeral sandbox');
           return fauxAssistantMessage(
-            fauxToolCall(
-              'read',
-              { path: 'README.md' },
-              { id: 'call-eph-bash' },
-            ),
+            [
+              fauxToolCall(
+                'read',
+                { path: 'README.md' },
+                { id: 'call-eph-bash' },
+              ),
+              fauxToolCall('skill_list', {}),
+            ],
             { stopReason: 'toolUse' },
           );
         }
@@ -904,6 +907,12 @@ describe('durable Pi subagents and orchestration', () => {
       ASKER,
     );
     expect(res.stopReason).toBe('end_turn');
+    const [peer] = await brain.listSubagents(row);
+    const transcript = (await brain.subagentTranscript(row, peer!.id))
+      ?.transcript;
+    expect(transcript).toContainEqual(
+      expect.objectContaining({ toolName: 'skill_list', isError: false }),
+    );
     expect(executor.ephemerals).toHaveLength(1);
     expect(executor.ephemerals[0]?.profile).toBe('investigator');
     expect(executor.ephemerals[0]?.closed).toBe(true);
@@ -966,7 +975,15 @@ describe('durable Pi subagents and orchestration', () => {
             });
           }
           return fauxAssistantMessage(
-            fauxToolCall('read', { path: 'README.md' }),
+            [
+              fauxToolCall('read', { path: 'README.md' }),
+              fauxToolCall('skill_list', {}),
+              fauxToolCall('skill_load', { name: 'reviewer' }),
+              fauxToolCall('skill_resource', {
+                name: 'reviewer',
+                path: 'reference.md',
+              }),
+            ],
             { stopReason: 'toolUse' },
           );
         },
@@ -980,6 +997,19 @@ describe('durable Pi subagents and orchestration', () => {
         expect(sink.text).toContain('Parent still runs.');
         expect(attempted).toBe(true);
         expect(executor.calls).toEqual([]);
+        const [peer] = await brain.listSubagents(row);
+        const results =
+          (await brain.subagentTranscript(row, peer!.id))?.transcript ?? [];
+        for (const name of [
+          'read',
+          'skill_list',
+          'skill_load',
+          'skill_resource',
+        ]) {
+          expect(results).toContainEqual(
+            expect.objectContaining({ toolName: name, isError: true }),
+          );
+        }
         expect(executor.ephemerals).toHaveLength(1);
         expect(executor.ephemerals[0]?.closed).toBe(true);
       } finally {
