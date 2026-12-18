@@ -193,3 +193,176 @@ test('filtering never retargets the selected transcript', async () => {
     dom.restore();
   }
 });
+
+const failed: SubagentSummary = {
+  ...child,
+  mode: 'background',
+  status: 'failed',
+  retryRun: 3,
+};
+
+function retryPanel(
+  worker: SubagentSummary,
+  canDrive = true,
+  thread = 'thread',
+) {
+  return (
+    <SubagentPanel
+      threadId={thread}
+      subagents={[worker]}
+      selectedId={worker.id}
+      onSelect={() => {}}
+      canDrive={canDrive}
+      onRefresh={() => {}}
+    />
+  );
+}
+
+test('only an eligible failed background worker gets a retry form', () => {
+  expect(renderToStaticMarkup(retryPanel(failed))).toContain('Review retry');
+  for (const html of [
+    renderToStaticMarkup(retryPanel(failed, false)),
+    renderToStaticMarkup(retryPanel({ ...failed, status: 'aborted' })),
+    renderToStaticMarkup(retryPanel({ ...failed, mode: 'foreground' })),
+    renderToStaticMarkup(retryPanel({ ...failed, retryRun: 0 })),
+    renderToStaticMarkup(
+      retryPanel({ ...child, mode: 'background', status: 'failed' }),
+    ),
+  ]) {
+    expect(html).not.toContain('<form');
+  }
+  const ordinary = renderToStaticMarkup(
+    retryPanel({ ...failed, status: 'running' }),
+  );
+  expect(ordinary).toContain('Steer or queue follow-up');
+  expect(ordinary).not.toContain('Review retry');
+});
+
+test('retry confirms new instructions for the current worker and run and sends once', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const originalDetail = api.subagentDetail;
+  const originalMessage = api.messageSubagent;
+  const calls: Parameters<typeof api.messageSubagent>[] = [];
+  const response = Promise.withResolvers<{ sent: boolean }>();
+  let detailWorker = failed;
+  function nodes(node: FakeNode): FakeNode[] {
+    return [node, ...node.childNodes.flatMap(nodes)];
+  }
+  function props(tag: string, text?: string) {
+    const node = nodes(host).find(
+      (n) =>
+        n.tagName === tag && (text === undefined || n.textContent === text),
+    )!;
+    return Reflect.get(
+      node,
+      Object.keys(node).find((key) => key.startsWith('__reactProps$'))!,
+    );
+  }
+  const type = (value: string) =>
+    act(() => props('INPUT').onChange({ target: { value } }));
+  const review = () =>
+    act(() => props('FORM').onSubmit({ preventDefault() {} }));
+  try {
+    api.subagentDetail = async (_, id) => ({
+      subagent: { ...detailWorker, id },
+      transcript: [{ id: 'one', role: 'user', text: 'Original assignment' }],
+    });
+    api.messageSubagent = (...args) => {
+      calls.push(args);
+      return response.promise;
+    };
+    await act(async () => root.render(retryPanel(failed)));
+    expect(props('INPUT').value).toBe('');
+    type('   ');
+    review();
+    expect(host.textContent).not.toContain('Confirm retry');
+    type('old instructions');
+    review();
+    expect(host.textContent).toContain('Review (a), original run #3');
+    expect(host.textContent).toContain(
+      'side effects and incur additional costs',
+    );
+    expect(calls).toEqual([]);
+    act(() => props('BUTTON', 'Cancel').onClick());
+    expect(host.textContent).not.toContain('Confirm retry');
+    review();
+    await act(async () => root.render(retryPanel({ ...failed, retryRun: 4 })));
+    expect(props('INPUT').value).toBe('');
+    expect(host.textContent).not.toContain('Confirm retry');
+    type('for a only');
+    review();
+    const replacement = { ...failed, id: 'b', retryRun: 4 };
+    await act(async () => root.render(retryPanel(replacement)));
+    expect(props('INPUT').value).toBe('');
+    expect(host.textContent).not.toContain('Confirm retry');
+    type('for the previous b');
+    review();
+    const newIdentity = { ...replacement, createdAt: '2025-06-05T10:30:00Z' };
+    await act(async () => root.render(retryPanel(newIdentity)));
+    expect(props('INPUT').value).toBe('');
+    expect(host.textContent).not.toContain('Confirm retry');
+    type('before detail changes');
+    review();
+    detailWorker = {
+      ...newIdentity,
+      createdAt: failed.createdAt,
+      updatedAt: '2025-06-06T12:30:00Z',
+    };
+    await act(async () =>
+      root.render(retryPanel({ ...newIdentity, turns: 2 })),
+    );
+    expect(host.textContent).not.toContain('Review retry');
+    expect(host.textContent).not.toContain('Confirm retry');
+    detailWorker = {
+      ...newIdentity,
+      retryRun: 5,
+      updatedAt: detailWorker.updatedAt,
+    };
+    await act(async () =>
+      root.render(retryPanel({ ...newIdentity, turns: 3 })),
+    );
+    expect(host.textContent).not.toContain('Review retry');
+    detailWorker = newIdentity;
+    await act(async () =>
+      root.render(retryPanel({ ...newIdentity, turns: 4 })),
+    );
+    expect(props('INPUT').value).toBe('');
+    type('before worker stops');
+    review();
+    await act(async () =>
+      root.render(retryPanel({ ...newIdentity, status: 'aborted' })),
+    );
+    expect(host.textContent).not.toContain('Confirm retry');
+    await act(async () => root.render(retryPanel(newIdentity)));
+    expect(props('INPUT').value).toBe('');
+    type('  Use a different input  ');
+    review();
+    expect(host.textContent).toContain('Review (b), original run #4');
+    expect(calls).toEqual([]);
+    act(() => {
+      const { onClick } = props('BUTTON', 'Confirm retry');
+      onClick();
+      onClick();
+    });
+    expect(calls).toEqual([
+      [
+        'thread',
+        'b',
+        {
+          text: 'Use a different input',
+          retryRun: 4,
+          retryCreatedAt: newIdentity.createdAt,
+        },
+      ],
+    ]);
+    await act(async () => response.resolve({ sent: true }));
+    expect(host.textContent).toContain('Retry requested');
+  } finally {
+    api.subagentDetail = originalDetail;
+    api.messageSubagent = originalMessage;
+    await act(async () => root.unmount());
+    dom.restore();
+  }
+});

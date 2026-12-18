@@ -58,6 +58,100 @@ function Started({ createdAt }: { createdAt: string }) {
   );
 }
 
+function RetryForm({
+  worker,
+  retryRun,
+  busy,
+  onRetry,
+}: {
+  worker: SubagentSummary;
+  retryRun: number;
+  busy: boolean;
+  onRetry: (text: string) => Promise<boolean>;
+}) {
+  const [text, setText] = useState('');
+  const [confirmation, setConfirmation] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const confirm = async () => {
+    if (busy || sent || !confirmation) return;
+    setConfirmation(null);
+    setError(null);
+    try {
+      if (await onRetry(confirmation)) {
+        setText('');
+        setSent(true);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to retry worker.');
+    }
+  };
+
+  return (
+    <form
+      className="space-y-2 border-t border-border p-2.5 text-xs"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy && !sent && !confirmation && text.trim()) {
+          setConfirmation(text.trim());
+        }
+      }}
+    >
+      <label className="block">
+        New retry instructions
+        <input
+          type="text"
+          value={text}
+          disabled={busy || sent || confirmation !== null}
+          onChange={(event) => setText(event.target.value)}
+          className="mt-1 h-8 w-full rounded-md border border-input bg-background px-2.5"
+        />
+      </label>
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+      {sent ? (
+        <p role="status">Retry requested.</p>
+      ) : confirmation ? (
+        <div
+          role="group"
+          aria-label="Confirm worker retry"
+          className="space-y-2"
+        >
+          <p>
+            Retry {worker.title} ({worker.id}), original run #{retryRun}? This
+            can repeat side effects and incur additional costs.
+          </p>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              size="xs"
+              disabled={busy}
+              onClick={() => void confirm()}
+            >
+              Confirm retry
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => setConfirmation(null)}
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Button type="submit" size="xs" disabled={busy || !text.trim()}>
+          Review retry
+        </Button>
+      )}
+    </form>
+  );
+}
+
 export function SubagentPanel({
   threadId,
   configureProfile,
@@ -93,17 +187,26 @@ export function SubagentPanel({
   const transcript = detail?.transcript.slice(prompt ? 1 : 0) ?? [];
   const [loading, setLoading] = useState(false);
   const [acting, setActing] = useState(false);
+  const actionPending = useRef(false);
   const [messageText, setMessageText] = useState('');
   const [steer, setSteer] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const activeWorker = useRef(selected?.id);
+  const failed = selected?.status === 'failed';
 
   useEffect(() => {
     activeWorker.current = selected?.id;
     setMessageText('');
     setSteer(false);
     setError(null);
-  }, [threadId, selected?.id]);
+  }, [
+    threadId,
+    selected?.id,
+    selected?.createdAt,
+    selected?.retryRun,
+    failed,
+    canDrive,
+  ]);
   const latestRequest = useRef(0);
   const loadDetail = useCallback(async () => {
     const request = ++latestRequest.current;
@@ -126,11 +229,17 @@ export function SubagentPanel({
     } finally {
       if (request === latestRequest.current) setLoading(false);
     }
-  }, [threadId, selected?.id]);
+  }, [threadId, selected?.id, selected?.createdAt]);
 
   useEffect(() => {
     void loadDetail();
-  }, [loadDetail, selected?.updatedAt, selected?.status, selected?.turns]);
+  }, [
+    loadDetail,
+    selected?.updatedAt,
+    selected?.status,
+    selected?.turns,
+    selected?.retryRun,
+  ]);
 
   const configure = configureProfile ? (
     <a
@@ -151,8 +260,36 @@ export function SubagentPanel({
     );
   }
 
+  const handleRetry = async (text: string) => {
+    if (
+      !canDrive ||
+      !selected ||
+      !retryRun ||
+      !text.trim() ||
+      actionPending.current
+    ) {
+      return false;
+    }
+    actionPending.current = true;
+    setActing(true);
+    try {
+      const { sent } = await api.messageSubagent(threadId, selected.id, {
+        text: text.trim(),
+        retryRun,
+        retryCreatedAt: selected.createdAt,
+      });
+      if (!sent) throw new Error('Worker retry was not accepted.');
+      onRefresh();
+      return true;
+    } finally {
+      actionPending.current = false;
+      setActing(false);
+    }
+  };
+
   const handleStop = async () => {
-    if (!selected || !canDrive || acting) return;
+    if (!selected || !canDrive || actionPending.current) return;
+    actionPending.current = true;
     setActing(true);
     setError(null);
     try {
@@ -161,13 +298,16 @@ export function SubagentPanel({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to stop subagent.');
     } finally {
+      actionPending.current = false;
       setActing(false);
     }
   };
 
   const handleSend = async (event: FormEvent) => {
     event.preventDefault();
-    if (!selected || !canDrive || acting || !messageText.trim()) return;
+    if (!selected || !canDrive || actionPending.current || !messageText.trim())
+      return;
+    actionPending.current = true;
     setActing(true);
     setError(null);
     try {
@@ -184,6 +324,7 @@ export function SubagentPanel({
         err instanceof Error ? err.message : 'Failed to message subagent.',
       );
     } finally {
+      actionPending.current = false;
       setActing(false);
     }
   };
@@ -191,9 +332,23 @@ export function SubagentPanel({
   const shown =
     detail &&
     selected &&
-    Date.parse(detail.subagent.updatedAt) >= Date.parse(selected.updatedAt)
+    Date.parse(detail.subagent.updatedAt) > Date.parse(selected.updatedAt)
       ? detail.subagent
       : selected;
+  const run = selected?.retryRun;
+  const retryRun =
+    selected?.mode === 'background' &&
+    selected.status === 'failed' &&
+    shown?.mode === 'background' &&
+    shown.status === 'failed' &&
+    shown.createdAt === selected.createdAt &&
+    shown.retryRun === run &&
+    Number.isFinite(Date.parse(selected.createdAt)) &&
+    typeof run === 'number' &&
+    Number.isSafeInteger(run) &&
+    run > 0
+      ? run
+      : undefined;
   const meta = shown ? STATUS_META[shown.status] : STATUS_META.idle;
 
   return (
@@ -481,7 +636,25 @@ export function SubagentPanel({
             </div>
           </div>
 
+          {canDrive && retryRun !== undefined && (
+            <RetryForm
+              key={JSON.stringify([
+                threadId,
+                shown.id,
+                shown.createdAt,
+                retryRun,
+              ])}
+              worker={shown}
+              retryRun={retryRun}
+              busy={acting}
+              onRetry={handleRetry}
+            />
+          )}
           {canDrive &&
+            selected?.mode === 'background' &&
+            selected.status !== 'failed' &&
+            selected.status !== 'aborted' &&
+            shown.status !== 'failed' &&
             shown.mode === 'background' &&
             shown.status !== 'aborted' && (
               <form
