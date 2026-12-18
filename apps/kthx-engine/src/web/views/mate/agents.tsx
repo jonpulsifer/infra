@@ -41,6 +41,7 @@ import {
 } from './agent-inspector.tsx';
 import { AgentLibrary } from './agent-library.tsx';
 import { AgentMark } from './agent-mark.tsx';
+import { AgentPlayground } from './agent-playground.tsx';
 import { AgentTeam } from './agent-team.tsx';
 import { AgentVersionsPanel } from './agent-versions.tsx';
 import { Options, PromptField } from './crew-studio.tsx';
@@ -152,12 +153,18 @@ export function AgentsTab({
       }}
       onDelete={(next) => {
         setSaved(false);
-        setCatalogue(next);
+        setCatalogue((current) => ({
+          ...next,
+          playground: current?.playground,
+        }));
         setSelected(next.agents[0]?.id ?? null);
       }}
       onSave={(id, next) => {
         setSaved(true);
-        setCatalogue(next);
+        setCatalogue((current) => ({
+          ...next,
+          playground: current?.playground,
+        }));
         setSelected(id);
       }}
     />
@@ -653,7 +660,9 @@ function AgentEditor({
                 .filter((name) =>
                   name === 'Team'
                     ? settings?.teammates !== undefined
-                    : name !== 'Versions' || (versioning && agent),
+                    : name === 'Playground'
+                      ? catalogue.playground !== undefined
+                      : name !== 'Versions' || (versioning && agent),
                 )
                 .map((name) => (
                   <button
@@ -822,6 +831,15 @@ function AgentEditor({
             <div hidden={area !== 'Evals'}>
               <AgentEvals id={id} draft={draft} live={agent?.definition} />
             </div>
+            {catalogue.playground && (
+              <div hidden={area !== 'Playground'}>
+                <AgentPlayground
+                  id={id}
+                  draft={draft}
+                  limits={catalogue.playground}
+                />
+              </div>
+            )}
             <form
               id={`${agentId}-editor`}
               onFocusCapture={(event) => {

@@ -41,6 +41,7 @@ import {
   webModels,
 } from './model.ts';
 import { WEB_ME } from './people.ts';
+import { createPlayground } from './playground.ts';
 import {
   brainProfiles,
   loadMemorySeed,
@@ -882,6 +883,13 @@ export class Crew {
           people: channels.web.people,
           settings,
           agents,
+          playground: createPlayground(
+            setup.direct,
+            pickerWebModels.filter((model) =>
+              availableWebModels.includes(model),
+            ),
+            () => settings.get().agentGuardrails ?? DEFAULT_GUARDRAILS,
+          ),
           promptSections: async (profile, channel, requester, person) => {
             const toolNames = brain.previewTools(profile, channel, person.id);
             const repository = await promptSource.repository(

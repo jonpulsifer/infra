@@ -22,6 +22,7 @@ export const areas = {
   ],
   Library: ['links'],
   Evals: [],
+  Playground: [],
   Source: [],
   Versions: [],
 };
@@ -165,9 +166,11 @@ export function Inspector({
         <p className="text-muted-foreground">
           {query.trim()
             ? 'No matching settings.'
-            : !Object.keys(settings).length
-              ? 'Setting descriptions unavailable.'
-              : 'Search for a setting to open its editor and see how it works.'}
+            : area === 'Playground'
+              ? 'Playground tests the current draft without changing agent settings.'
+              : !Object.keys(settings).length
+                ? 'Setting descriptions unavailable.'
+                : 'Search for a setting to open its editor and see how it works.'}
         </p>
       )}
     </aside>

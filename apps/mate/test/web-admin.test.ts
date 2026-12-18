@@ -234,6 +234,7 @@ describe('web admin API', () => {
       oauth?: McpOAuth;
       mcpInventory?: string[];
       owner?: boolean;
+      playground?: AdminControlDeps['playground'];
       importAgents?: boolean;
       agentRemoval?: AdminControlDeps['agentRemoval'];
       sandboxInventory?: WebCore['sandboxInventory'];
@@ -360,6 +361,7 @@ describe('web admin API', () => {
       clock,
       chatgpt: account,
       agents,
+      playground: options.playground,
       agentRemoval: options.agentRemoval,
       githubApp,
       opencodeModels: [FALLBACK, 'opencode-go/gpt-6-luna'],
@@ -901,6 +903,133 @@ describe('web admin API', () => {
     expect(
       settings.get().agentRoster!.entries.operator!.definition.prompt,
     ).toBe(updated.prompt);
+  });
+  const playgroundOptions = {
+    models: [FALLBACK],
+    maxMessages: 21,
+    maxCharacters: 16000,
+  };
+  const playgroundPath = '/api/admin/agents/operator/playground';
+  const draftInput = {
+    model: FALLBACK,
+    definition: {
+      prompt: 'Only a test',
+      tools: [],
+      skills: [],
+      repositories: [],
+      setup: '',
+    },
+    messages: [{ role: 'user', text: 'Preview' }],
+  };
+  const playgroundReply = {
+    model: FALLBACK,
+    text: 'Answer',
+    inputTokens: 5,
+    outputTokens: 3,
+    costUsd: null,
+  };
+
+  test('playground is hidden from ordinary operator admins', async () => {
+    let runs = 0;
+    const { call } = await mount({
+      importAgents: true,
+      playground: {
+        options: playgroundOptions,
+        async run() {
+          runs++;
+          return playgroundReply;
+        },
+      },
+    });
+    expect(
+      (await (await call('/api/admin/agents')).json()).playground,
+    ).toBeUndefined();
+    expect(
+      (await call(playgroundPath, { method: 'POST', body: draftInput })).status,
+    ).toBe(403);
+    expect(runs).toBe(0);
+  });
+
+  test('playground requires explicit same-origin superadmin requests, bounds calls and leaves the live roster untouched', async () => {
+    let runs = 0;
+    const { call, settings } = await mount({
+      importAgents: true,
+      owner: true,
+      playground: {
+        options: playgroundOptions,
+        async run() {
+          runs++;
+          return playgroundReply;
+        },
+      },
+    });
+    const before = JSON.stringify(settings.get().agentRoster);
+    expect((await (await call('/api/admin/agents')).json()).playground).toEqual(
+      playgroundOptions,
+    );
+    const send = { method: 'POST', body: draftInput };
+    expect((await call(playgroundPath, { ...send, origin: null })).status).toBe(
+      403,
+    );
+    expect((await call(playgroundPath, { ...send, login: KID })).status).toBe(
+      403,
+    );
+    for (const patch of [
+      { model: 'unknown/forbidden' },
+      { tools: [] },
+      { messages: [{ role: 'system', text: 'no' }] },
+      { definition: { ...draftInput.definition, setup: 'exit 1' } },
+    ]) {
+      expect(
+        (
+          await call(playgroundPath, {
+            ...send,
+            body: { ...draftInput, ...patch },
+          })
+        ).status,
+      ).toBe(400);
+    }
+    expect(runs).toBe(0);
+    for (let i = 0; i < 12; i++) {
+      const result = await call(playgroundPath, send);
+      expect(result.status).toBe(200);
+      expect(result.headers.get('cache-control')).toBe('no-store');
+      expect(await result.json()).toEqual(playgroundReply);
+    }
+    expect((await call(playgroundPath, send)).status).toBe(429);
+    expect(runs).toBe(12);
+    await clock.advance(60001);
+    expect((await call(playgroundPath, send)).status).toBe(200);
+    expect(JSON.stringify(settings.get().agentRoster)).toBe(before);
+  });
+
+  test('playground rejects overlapping runs and does not reflect provider errors', async () => {
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const { call } = await mount({
+      owner: true,
+      importAgents: true,
+      playground: {
+        options: playgroundOptions,
+        async run() {
+          started.resolve();
+          await finish.promise;
+          throw Error('provider diagnostics');
+        },
+      },
+    });
+    const send = { method: 'POST', body: draftInput };
+    const first = call(playgroundPath, send);
+    try {
+      await started.promise;
+      expect((await call(playgroundPath, send)).status).toBe(429);
+    } finally {
+      finish.resolve();
+    }
+    const result = await first;
+    expect(result.status).toBe(503);
+    expect(await result.text()).not.toContain('provider diagnostics');
+    expect((await call(playgroundPath, send)).status).toBe(503);
   });
   test('draft history is private to managers and publishing requires a fresh revision', async () => {
     const { call, settings } = await mount({ importAgents: true });
