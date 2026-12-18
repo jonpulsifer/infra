@@ -21,6 +21,7 @@ const attempt: AnalyticsAttempt = {
   retryDelayMs: null,
   totalTokens: 8,
   costUsd: 0,
+  apiEquivalentUsd: null,
   costEstimated: false,
 };
 const run: RunSample = {
@@ -117,6 +118,8 @@ test('separates cost sources and uses the start cohort for workflow outcomes', (
     rejections: null,
   });
   expect(report.runs[0]).not.toHaveProperty('attempts');
+  expect(report.overview.runIds).toEqual([failed.id, run.id]);
+  expect(report.workflows[0]?.runIds).toEqual([failed.id]);
   expect(report.runs[0]).not.toHaveProperty('events');
 });
 

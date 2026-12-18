@@ -483,3 +483,27 @@ test('unavailable advisory review fails closed to human', async () => {
     handoff: { reasons: ['missing-security-review'] },
   });
 });
+
+test('subscription attempts price individual requests without reporting a bill', async () => {
+  const engine = new PostgresWorkflowEngine(db().sql, contracts, {
+    tasks: new Map(),
+    agent: ({ recordUsage }) => {
+      for (let i = 0; i < 2; i++)
+        recordUsage?.(usage(150000, 9, true), 'openai-codex/gpt-6-sol');
+      return { route: 'ok', output: 2 };
+    },
+  });
+  await engine.publish(definition);
+  const account = 'subscription-owner';
+  const run = await engine.start({
+    ...retry,
+    owner: account,
+    requestKey: 'subscription',
+  });
+  await engine.tick(account, run.id);
+  const report = await readWorkflowAnalytics(db().sql, account, 1);
+  expect(report.overview.reported.value).toBeNull();
+  expect(report.overview.estimated.value).toBeNull();
+  expect(report.overview.equivalentPerCompletion).toBeCloseTo(0.6, 7);
+  expect(report.attribution[0]?.equivalent.samples).toBe(1);
+});

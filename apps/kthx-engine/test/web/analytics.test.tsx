@@ -558,6 +558,7 @@ function emptyWorkflowReport() {
     limit: 500,
     truncated: false,
     overview: {
+      runIds: [],
       runs: 0,
       completed: 0,
       failed: 0,
@@ -569,8 +570,10 @@ function emptyWorkflowReport() {
       tokens: unknownTotal,
       reported: unknownTotal,
       estimated: unknownTotal,
+      equivalent: unknownTotal,
       reportedPerCompletion: null,
       estimatedPerCompletion: null,
+      equivalentPerCompletion: null,
     },
     trends: [],
     workflows: [],
@@ -578,6 +581,7 @@ function emptyWorkflowReport() {
     attribution: [],
     runs: [],
     approvals: {
+      runIds: [],
       signals: 0,
       pending: 0,
       resolved: unknownTiming,
@@ -642,7 +646,17 @@ test('workflow run drilldown uses a separate read-only trace request', async () 
                 attempts: [],
                 waits: [],
               }
-            : { ...emptyWorkflowReport(), runs: [run] },
+            : {
+                ...emptyWorkflowReport(),
+                workflows: [
+                  {
+                    ...emptyWorkflowReport().overview,
+                    workflow: 'example v2',
+                    runIds: [run.id],
+                  },
+                ],
+                runs: [run, { ...run, id: 'other', name: 'other' }],
+              },
         );
       },
       { preconnect: globalThis.fetch.preconnect },
@@ -656,6 +670,15 @@ test('workflow run drilldown uses a separate read-only trace request', async () 
     await act(async () =>
       root.render(<WorkflowAnalytics days={7} refresh={0} retry={() => {}} />),
     );
+    const group = nodes(host).find(
+      (n) =>
+        n.getAttribute?.('aria-label') === 'Show executions for example v2',
+    )!;
+    const groupProps = Object.keys(group).find((k) =>
+      k.startsWith('__reactProps$'),
+    )!;
+    await act(async () => Reflect.get(group, groupProps).onClick());
+    expect(host.textContent).not.toContain('other');
     const inspect = nodes(host).find(
       (n) => n.getAttribute?.('aria-label') === 'Inspect example run run-id',
     )!;

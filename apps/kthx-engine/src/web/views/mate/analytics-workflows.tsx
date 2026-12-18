@@ -31,14 +31,53 @@ const coverage = (value: string, n: number, all: number) =>
   `${value} (${n}/${all})`;
 const cost = (
   row: Summary | Report['steps'][number] | Report['attribution'][number],
-  kind: 'reported' | 'estimated',
+  kind: 'reported' | 'estimated' | 'equivalent',
 ) => coverage(money(row[kind].value), row[kind].samples, row.attempts);
 
+function Executions({
+  runs,
+  inspect,
+}: {
+  runs: Report['runs'];
+  inspect: (id: string) => void;
+}) {
+  return (
+    <ReportTable
+      title="Executions"
+      headers={['Workflow', 'Started', 'Status', 'Run ID']}
+      rows={runs.map((r) => ({
+        key: r.id,
+        values: [
+          `${r.name} v${r.version}`,
+          timestamp(r.startedAt),
+          r.status,
+          r.id,
+        ],
+        cells: {
+          Workflow: (
+            <Button
+              size="xs"
+              variant="link"
+              onClick={() => inspect(r.id)}
+              aria-label={`Inspect ${r.name} run ${r.id}`}
+            >
+              {r.name} v{r.version}
+            </Button>
+          ),
+        },
+      }))}
+    />
+  );
+}
+
+type DrillDown = (label: string, ids: string[]) => React.ReactNode;
 function Outcomes({
+  drill,
   title,
   label,
   rows,
 }: {
+  drill: DrillDown;
   title: string;
   label: string;
   rows: { name: string; summary: Summary }[];
@@ -57,8 +96,10 @@ function Outcomes({
         'Terminal p90',
         'Reported USD',
         'Estimated USD',
+        'Subscription API equivalent (USD)',
         'Known reported / completion',
         'Known estimates / completion',
+        'API equivalent / completion',
       ]}
       rows={rows.map(({ name, summary: s }) => ({
         key: name,
@@ -73,10 +114,13 @@ function Outcomes({
           s.duration.p90Ms,
           s.reported.value,
           s.estimated.value,
+          s.equivalent.value,
           s.reportedPerCompletion,
           s.estimatedPerCompletion,
+          s.equivalentPerCompletion,
         ],
         cells: {
+          [label]: drill(name, s.runIds),
           'Completed share of terminal':
             s.terminalCompletionRate === null
               ? unknown
@@ -91,8 +135,10 @@ function Outcomes({
           ),
           'Reported USD': cost(s, 'reported'),
           'Estimated USD': cost(s, 'estimated'),
+          'Subscription API equivalent (USD)': cost(s, 'equivalent'),
           'Known reported / completion': money(s.reportedPerCompletion),
           'Known estimates / completion': money(s.estimatedPerCompletion),
+          'API equivalent / completion': money(s.equivalentPerCompletion),
         },
       }))}
     />
@@ -175,6 +221,7 @@ function ExecutionTrace({
               'Model',
               'Tokens',
               'USD',
+              'Subscription API equivalent (USD)',
               'Cost source',
               'Scheduled retry delay',
             ]}
@@ -190,6 +237,7 @@ function ExecutionTrace({
                 a.kind === 'agent' ? (a.model ?? unknown) : 'Not applicable',
                 a.totalTokens ?? unknown,
                 money(a.costUsd),
+                money(a.apiEquivalentUsd),
                 a.costEstimated === null
                   ? unknown
                   : a.costEstimated
@@ -226,6 +274,37 @@ export function WorkflowReportView({
   inspect: (id: string) => void;
 }) {
   const approvals = report.approvals;
+  const [cohort, select] = useState<{ label: string; ids: Set<string> } | null>(
+    null,
+  );
+  const drill: DrillDown = (label, ids) =>
+    ids.length ? (
+      <Button
+        variant="link"
+        size="xs"
+        aria-label={`Show executions for ${label}`}
+        onClick={() => select({ label, ids: new Set(ids) })}
+      >
+        {label}
+      </Button>
+    ) : (
+      label
+    );
+  if (cohort)
+    return (
+      <div className="grid min-w-0 gap-3">
+        <div>
+          <Button variant="outline" size="sm" onClick={() => select(null)}>
+            Back to metrics
+          </Button>{' '}
+          {cohort.label} · selected executions in this window
+        </div>
+        <Executions
+          runs={report.runs.filter((r) => cohort.ids.has(r.id))}
+          inspect={inspect}
+        />
+      </div>
+    );
   return (
     <div className="grid min-w-0 gap-5 tabular-nums">
       <p className={muted}>
@@ -237,6 +316,7 @@ export function WorkflowReportView({
         No run inputs, outputs, or evidence are included.
       </p>
       <Outcomes
+        drill={drill}
         title="Workflow overview"
         label="Cohort"
         rows={[{ name: 'All workflows', summary: report.overview }]}
@@ -245,16 +325,19 @@ export function WorkflowReportView({
         Completion means the ledger reached a terminal edge, not that a business
         goal was verified. Cost coverage is priced attempts / all attempts;
         provider-reported and estimated USD are separate and exclude unpriced
-        work. Cost per completion divides all observed spend in each category
+        work. Subscription API equivalents use catalog rates, not bills or
+        savings. Cost per completion divides all observed spend in each category
         (including failed and open runs) by completed runs in the same cohort.
         It is not a fully loaded cost.
       </p>
       <Outcomes
+        drill={drill}
         title="Daily trends by start · UTC"
         label="Day"
         rows={report.trends.map((s) => ({ name: s.day, summary: s }))}
       />
       <Outcomes
+        drill={drill}
         title="Workflow comparison"
         label="Workflow version"
         rows={report.workflows.map((s) => ({ name: s.workflow, summary: s }))}
@@ -271,6 +354,7 @@ export function WorkflowReportView({
           'Scheduled retry delay',
           'Reported USD',
           'Estimated USD',
+          'Subscription API equivalent (USD)',
         ]}
         rows={report.steps.map((s) => ({
           key: s.step,
@@ -284,8 +368,10 @@ export function WorkflowReportView({
             s.retryDelay.value,
             s.reported.value,
             s.estimated.value,
+            s.equivalent.value,
           ],
           cells: {
+            Step: drill(s.step, s.runIds),
             'Attempt p90': coverage(
               duration(s.latency.p90Ms),
               s.latency.samples,
@@ -294,6 +380,7 @@ export function WorkflowReportView({
             'Scheduled retry delay': duration(s.retryDelay.value),
             'Reported USD': cost(s, 'reported'),
             'Estimated USD': cost(s, 'estimated'),
+            'Subscription API equivalent (USD)': cost(s, 'equivalent'),
           },
         }))}
       />
@@ -311,6 +398,7 @@ export function WorkflowReportView({
           'Tokens',
           'Reported USD',
           'Estimated USD',
+          'Subscription API equivalent (USD)',
         ]}
         rows={report.attribution.map((s) => ({
           key: JSON.stringify([s.workflow, s.handler, s.model]),
@@ -322,8 +410,10 @@ export function WorkflowReportView({
             s.tokens.value,
             s.reported.value,
             s.estimated.value,
+            s.equivalent.value,
           ],
           cells: {
+            'Workflow version': drill(s.workflow, s.runIds),
             Tokens: coverage(
               s.tokens.value?.toLocaleString('en-US') ?? unknown,
               s.tokens.samples,
@@ -331,6 +421,7 @@ export function WorkflowReportView({
             ),
             'Reported USD': cost(s, 'reported'),
             'Estimated USD': cost(s, 'estimated'),
+            'Subscription API equivalent (USD)': cost(s, 'equivalent'),
           },
         }))}
       />
@@ -360,6 +451,7 @@ export function WorkflowReportView({
               unknown,
             ],
             cells: {
+              Cohort: drill('All human steps', approvals.runIds),
               'Resolved wait p90': coverage(
                 duration(approvals.resolved.p90Ms),
                 approvals.resolved.samples,
@@ -375,31 +467,7 @@ export function WorkflowReportView({
         classifications are unknown: the ledger does not record generic approval
         or rejection outcomes.
       </p>
-      <ReportTable
-        title="Executions"
-        headers={['Workflow', 'Started', 'Status', 'Run ID']}
-        rows={report.runs.map((r) => ({
-          key: r.id,
-          values: [
-            `${r.name} v${r.version}`,
-            timestamp(r.startedAt),
-            r.status,
-            r.id,
-          ],
-          cells: {
-            Workflow: (
-              <Button
-                size="xs"
-                variant="link"
-                onClick={() => inspect(r.id)}
-                aria-label={`Inspect ${r.name} run ${r.id}`}
-              >
-                {r.name} v{r.version}
-              </Button>
-            ),
-          },
-        }))}
-      />
+      <Executions runs={report.runs} inspect={inspect} />
     </div>
   );
 }

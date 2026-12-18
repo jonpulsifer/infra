@@ -5,8 +5,10 @@ type Usage = {
   tokens: Total;
   reported: Total;
   estimated: Total;
+  equivalent: Total;
 };
 export type WorkflowSummary = Usage & {
+  runIds: string[];
   runs: number;
   completed: number;
   failed: number;
@@ -16,6 +18,7 @@ export type WorkflowSummary = Usage & {
   duration: Timing;
   reportedPerCompletion: number | null;
   estimatedPerCompletion: number | null;
+  equivalentPerCompletion: number | null;
 };
 type Run = {
   id: string;
@@ -33,6 +36,7 @@ export type WorkflowAnalyticsReport = {
   trends: (WorkflowSummary & { day: string })[];
   workflows: (WorkflowSummary & { workflow: string })[];
   steps: (Usage & {
+    runIds: string[];
     step: string;
     kind: string;
     retries: number;
@@ -41,11 +45,13 @@ export type WorkflowAnalyticsReport = {
     retryDelay: Total;
   })[];
   attribution: (Usage & {
+    runIds: string[];
     workflow: string;
     handler: string | null;
     model: string | null;
   })[];
   approvals: {
+    runIds: string[];
     signals: number;
     pending: number;
     resolved: Timing;
@@ -74,6 +80,7 @@ export type WorkflowAnalyticsTrace = Run & {
     retryDelayMs: number | null;
     totalTokens: number | null;
     costUsd: number | null;
+    apiEquivalentUsd: number | null;
     costEstimated: boolean | null;
   }[];
   waits: {

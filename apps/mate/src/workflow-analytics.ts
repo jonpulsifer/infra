@@ -22,6 +22,7 @@ export type AnalyticsAttempt = {
   retryDelayMs: number | null;
   totalTokens: number | null;
   costUsd: number | null;
+  apiEquivalentUsd: number | null;
   costEstimated: boolean | null;
 };
 type Event = {
@@ -64,6 +65,7 @@ async function samples(
         'model', a.model, 'number', a.number, 'startedAt', a.started_at,
         'finishedAt', a.finished_at, 'outcome', a.outcome,
         'retryDelayMs', a.retry_delay_ms, 'totalTokens', a.total_tokens,
+        'apiEquivalentUsd', a.api_equivalent_usd,
         'costUsd', a.cost_usd, 'costEstimated', a.cost_estimated
       ) ORDER BY a.started_at, a.node, a.number) AS rows
       FROM mate_workflow_attempts a
@@ -122,6 +124,7 @@ function usage(attempts: AnalyticsAttempt[]) {
     reported: total(
       attempts.filter((a) => a.costEstimated === false).map((a) => a.costUsd),
     ),
+    equivalent: total(attempts.map((a) => a.apiEquivalentUsd)),
     estimated: total(
       attempts.filter((a) => a.costEstimated === true).map((a) => a.costUsd),
     ),
@@ -172,6 +175,7 @@ function summarize(runs: RunSample[]) {
   const attempts = runs.flatMap((r) => r.attempts);
   const cost = usage(attempts);
   return {
+    runIds: runs.map((r) => r.id),
     runs: runs.length,
     completed,
     failed,
@@ -198,6 +202,10 @@ function summarize(runs: RunSample[]) {
       completed && cost.reported.value !== null
         ? cost.reported.value / completed
         : null,
+    equivalentPerCompletion:
+      completed && cost.equivalent.value !== null
+        ? cost.equivalent.value / completed
+        : null,
     estimatedPerCompletion:
       completed && cost.estimated.value !== null
         ? cost.estimated.value / completed
@@ -221,7 +229,12 @@ export function workflowReport(samples: RunSample[], from: string, to: string) {
   const waits = runs.flatMap((r) => approvals(r, to));
   const completedWaits = waits.filter((w) => w.signaledAt !== null);
   const attempts = runs.flatMap((r) =>
-    r.attempts.map((a) => ({ ...a, workflow: r.name, version: r.version })),
+    r.attempts.map((a) => ({
+      ...a,
+      workflow: r.name,
+      version: r.version,
+      runId: r.id,
+    })),
   );
   return {
     from,
@@ -238,6 +251,7 @@ export function workflowReport(samples: RunSample[], from: string, to: string) {
     steps: groups(attempts, (a) => `${a.workflow} v${a.version} / ${a.node}`)
       .map(([step, rows]) => ({
         step,
+        runIds: [...new Set(rows.map((a) => a.runId))],
         kind: rows[0]!.kind,
         ...usage(rows),
         retries: rows.filter((a) => a.number > 1).length,
@@ -254,12 +268,20 @@ export function workflowReport(samples: RunSample[], from: string, to: string) {
       attempts.filter((a) => a.kind === 'agent'),
       (a) => JSON.stringify([a.workflow, a.version, a.handler, a.model]),
     ).map(([, rows]) => ({
+      runIds: [...new Set(rows.map((a) => a.runId))],
       workflow: `${rows[0]!.workflow} v${rows[0]!.version}`,
       handler: rows[0]!.handler,
       model: rows[0]!.model,
       ...usage(rows),
     })),
     approvals: {
+      runIds: runs
+        .filter(
+          (r) =>
+            r.status === 'human' ||
+            r.events.some((e) => e.event === 'human_signal'),
+        )
+        .map((r) => r.id),
       signals: runs.reduce(
         (n, r) => n + r.events.filter((e) => e.event === 'human_signal').length,
         0,
