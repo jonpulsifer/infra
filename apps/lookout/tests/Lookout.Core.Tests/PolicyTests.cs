@@ -3,6 +3,22 @@ namespace Lookout.Tests;
 public class PolicyTests
 {
     [Fact]
+    public void CommittedDownloadsMatchThePinnedVersions()
+    {
+        var policy = Policy.Parse(Fixtures.PolicyJson);
+        var windows = policy.WindowsExporter.Version;
+        var ohm = policy.OhmGraphite.Version;
+        var vector = policy.Vector.Version;
+        Assert.Equal($"https://github.com/prometheus-community/windows_exporter/releases/download/v{windows}/windows_exporter-{windows}-amd64.msi", policy.WindowsExporter.Url);
+        Assert.Equal($"https://github.com/nickbabcock/OhmGraphite/releases/download/v{ohm}/OhmGraphite-{ohm}.zip", policy.OhmGraphite.Url);
+        Assert.Equal($"https://github.com/vectordotdev/vector/releases/download/v{vector}/vector-{vector}-x64.msi", policy.Vector.Url);
+        if (policy.Agent is { } agent)
+        {
+            Assert.Equal($"https://github.com/jonpulsifer/infra/releases/download/lookout-v{agent.Version}/Lookout.msi", agent.Url);
+        }
+    }
+
+    [Fact]
     public void ParsesTheCommittedPolicy()
     {
         var policy = Policy.Parse(Fixtures.PolicyJson);
