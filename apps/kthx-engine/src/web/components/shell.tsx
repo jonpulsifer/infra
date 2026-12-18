@@ -126,8 +126,8 @@ export const WORKSPACE: readonly (RailDestination & {
     key: 'agents',
     label: 'Agents',
     icon: Bot,
-    path: '/settings/mate/agents',
-    roots: ['/settings/mate/agents', '/mate/automations'],
+    path: '/agents',
+    roots: ['/agents', '/mate/automations'],
   },
   {
     key: 'analytics',
@@ -1289,6 +1289,7 @@ export function AppShell({
       </SidebarInset>
 
       <CommandPalette
+        canManageAgents={fetchedSessions.me?.canManageAgents === true}
         isAdmin={isAdminPrincipal(principal)}
         onNavigate={onNavigate}
         open={paletteOpen}

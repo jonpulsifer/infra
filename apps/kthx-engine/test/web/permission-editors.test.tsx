@@ -504,10 +504,11 @@ test('create an agent from a prompt starter and schedule it without reselecting 
       }
       return new Response(null, { status: 404 });
     }) as typeof fetch;
-    const path = '/settings/mate/agents';
+    const path = '/agents';
     await act(async () => render(path));
     expect(titleOf(path)).toContain('Agents');
     expect(host.textContent).not.toContain('Administration');
+    expect(host.textContent).not.toContain('Chat settings tabs');
     await act(async () =>
       props(
         nodes(host).find(
@@ -825,7 +826,7 @@ test('workbench links open the coordinator with its Subagents row expanded', asy
       (n) => n.getAttribute('aria-label') === 'Coordinator flow guidance',
     )!;
     expect(props(flow).value).toBe('Guide operator');
-    await act(async () => render('/settings/mate/agents'));
+    await act(async () => render('/agents'));
     expect(row()?.hasAttribute('open')).toBe(false);
     globalThis.fetch = (async (_input) =>
       Response.json({

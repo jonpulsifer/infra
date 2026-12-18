@@ -1,0 +1,93 @@
+import { useEffect, useState } from 'react';
+import type { Principal } from '../../../commands/types.ts';
+import { isAdminPrincipal } from '../../role.ts';
+import { ErrorState } from '../../ui/error-state.tsx';
+import { Page, PageHeader } from '../../ui/page.tsx';
+import { AgentsTab } from './agents.tsx';
+import { AgentSurfaces } from './automations.tsx';
+import { ApiError, api } from './lib/api.ts';
+import type { Me } from './lib/types.ts';
+
+export function AgentsScreen({
+  principal,
+  search = '',
+  onNavigate,
+}: {
+  readonly principal: Principal;
+  readonly search?: string;
+  readonly onNavigate: (path: string) => void;
+}) {
+  const [me, setMe] = useState<Me | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void api.me().then(
+      (next) => {
+        if (active) setMe(next);
+      },
+      (cause: unknown) => {
+        if (!active) return;
+        setError(
+          cause instanceof ApiError && cause.status === 403
+            ? 'You are not on mate’s household list.'
+            : cause instanceof Error
+              ? cause.message
+              : String(cause),
+        );
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
+
+  const canSchedule = me?.person.admin === true && isAdminPrincipal(principal);
+  const query = new URLSearchParams(search);
+  return (
+    <Page width="reading">
+      <PageHeader
+        title="Agents"
+        description="Manage your agent roster, permissions, and delegation."
+      />
+      {error !== null ? (
+        <ErrorState
+          title="Agents unavailable"
+          message={error}
+          onRetry={() => {
+            setError(null);
+            setAttempt(attempt + 1);
+          }}
+        />
+      ) : !me ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading agents…
+        </p>
+      ) : me.canManageAgents === true ? (
+        <>
+          {canSchedule && (
+            <AgentSurfaces current="roster" onNavigate={onNavigate} />
+          )}
+          <AgentsTab
+            key={search}
+            openSubagents={query.get('section') === 'subagents'}
+            initialAgent={query.get('agent')}
+            onSchedule={
+              canSchedule
+                ? (agent) =>
+                    onNavigate(
+                      `/mate/automations/new?agent=${encodeURIComponent(agent)}`,
+                    )
+                : undefined
+            }
+          />
+        </>
+      ) : (
+        <ErrorState
+          title="Agent management access required"
+          message="Agent management requires the installation owner or an administrator assigned to the operator agent."
+        />
+      )}
+    </Page>
+  );
+}

@@ -1802,9 +1802,9 @@ test('the empty subagent panel links managers to the current coordinator setting
       />,
     );
   expect(panel('operator')).toContain(
-    '#/settings/mate/agents?agent=operator&amp;section=subagents',
+    '#/agents?agent=operator&amp;section=subagents',
   );
-  expect(panel()).not.toContain('/settings/mate/agents');
+  expect(panel()).not.toContain('/agents');
 });
 
 test('keeps verified recoveries distinct from open failures without an inline drawer', () => {

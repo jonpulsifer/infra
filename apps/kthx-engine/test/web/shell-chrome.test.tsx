@@ -210,6 +210,23 @@ describe('the active-entry rule: the most specific matching root wins', () => {
     expect(activeKey('/mcp', ALL)).toBe('mcp');
   });
 
+  test('Agents owns its roster and automation routes', () => {
+    expect(activeKey('/agents', ALL)).toBe('agents');
+    expect(activeKey('/mate/automations/new', ALL)).toBe('agents');
+    expect(crumbsFor('/agents')).toEqual([{ label: 'Agents' }]);
+    expect(crumbsFor('/mate/automations/new')).toEqual([
+      { label: 'Agents', path: '/agents' },
+      { label: 'Automations', path: '/mate/automations' },
+      { label: 'New Automation' },
+    ]);
+    expect(
+      paletteItems(null, false, true).some(({ path }) => path === '/agents'),
+    ).toBe(true);
+    expect(
+      paletteItems(null, true, false).some(({ path }) => path === '/agents'),
+    ).toBe(false);
+  });
+
   test('every /settings section lights Settings, identity included', () => {
     for (const path of [
       '/settings/identity',
@@ -863,12 +880,12 @@ test('finds attached pull requests in All sessions and opens Automations through
     expect(crumbsFor('/terminal').at(-1)?.label).toBe('Terminal');
     const agents = find('Agents')!;
     expect(agents.tagName).toBe('A');
-    expect(agents.getAttribute('href')).toBe('/settings/mate/agents');
+    expect(agents.getAttribute('href')).toBe('/agents');
     click(agents, true);
     expect(navigated.at(-1)).toBe('/mate/old');
     await act(async () => click(agents));
-    expect(navigated.at(-1)).toBe('/settings/mate/agents');
-    await act(async () => render('/settings/mate/agents'));
+    expect(navigated.at(-1)).toBe('/agents');
+    await act(async () => render('/agents'));
     const automationTab = () =>
       findNodes(
         find('Agent surfaces')!,

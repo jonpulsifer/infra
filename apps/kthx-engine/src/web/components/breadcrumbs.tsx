@@ -30,8 +30,7 @@ function trail(path: string): Crumb[] {
 
   if (path === '/terminal')
     return [{ label: 'Crew', path: '/mate' }, { label: 'Terminal' }];
-  if (path === '/settings/mate/agents')
-    return [{ label: 'Crew', path: '/mate' }, { label: 'Agents' }];
+  if (path === '/agents') return [{ label: 'Agents', path: '/agents' }];
 
   if (SETTINGS_ROOTS.has(head)) {
     const section =
@@ -66,16 +65,13 @@ function trail(path: string): Crumb[] {
   if (head === 'mate') {
     if (rest[0] === 'automations' && rest[1]) {
       return [
-        { label: 'Agents', path: '/settings/mate/agents' },
+        { label: 'Agents', path: '/agents' },
         { label: 'Automations', path: '/mate/automations' },
         { label: rest[1] === 'new' ? 'New Automation' : 'Edit Automation' },
       ];
     }
     if (rest[0] === 'automations')
-      return [
-        { label: 'Agents', path: '/settings/mate/agents' },
-        { label: 'Automations' },
-      ];
+      return [{ label: 'Agents', path: '/agents' }, { label: 'Automations' }];
     if (
       rest.length === 1 &&
       (rest[0] === 'sessions' ||

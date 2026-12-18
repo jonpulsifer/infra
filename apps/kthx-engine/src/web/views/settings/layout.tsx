@@ -97,26 +97,15 @@ export function EmptySettingsSection({
 }
 
 export function SettingsScreen({
-  search = '',
   principal,
   path,
   onNavigate,
 }: {
   readonly principal?: Principal;
-  readonly search?: string;
   readonly path: string;
   readonly onNavigate: (path: string) => void;
 }) {
   const admin = principal === undefined || isAdminPrincipal(principal);
-  if (path === '/settings/mate/agents')
-    return (
-      <MateSettingsPanel
-        search={search}
-        principal={principal}
-        path={path}
-        onNavigate={onNavigate}
-      />
-    );
   const visibleSections = admin
     ? SECTIONS
     : SECTIONS.filter((item) => item.id === 'mate');

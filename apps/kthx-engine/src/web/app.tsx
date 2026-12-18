@@ -11,7 +11,7 @@ import {
   stopImpersonating,
 } from './impersonation.ts';
 import { isAdminPrincipal } from './role.ts';
-import { ELEVENLABS_SIGN_IN, useRoute } from './router.ts';
+import { canonicalAgentsPath, ELEVENLABS_SIGN_IN, useRoute } from './router.ts';
 import { SESSION_EXPIRED_EVENT } from './session-events.ts';
 import { type Theme, useTheme } from './theme.ts';
 import {
@@ -32,6 +32,7 @@ import { McpScreen } from './views/developer/mcp.tsx';
 import { SdkScreen } from './views/developer/sdk.tsx';
 import { FunctionScreen } from './views/functions/editor.tsx';
 import { FunctionsScreen } from './views/functions/list.tsx';
+import { AgentsScreen } from './views/mate/agents-screen.tsx';
 import { AnalyticsScreen } from './views/mate/analytics.tsx';
 import { AutomationsScreen } from './views/mate/automations.tsx';
 import { MateScreen } from './views/mate/index.tsx';
@@ -253,7 +254,7 @@ export function SignedIn({
 
   return (
     <AppShell
-      path={splitPath(path).pathname}
+      path={splitPath(canonicalAgentsPath(path)).pathname}
       onNavigate={onNavigate}
       principal={principal}
       version={version}
@@ -297,7 +298,7 @@ export function splitPath(raw: string): { pathname: string; search: string } {
 }
 
 export function titleOf(rawPath: string): string {
-  const { pathname: path } = splitPath(rawPath);
+  const { pathname: path } = splitPath(canonicalAgentsPath(rawPath));
   if (path === '/terminal') return pageTitle('Terminal');
   if (path === '/mate/analytics') return pageTitle('Analytics');
   if (path === '/mate/sessions') return pageTitle('Sessions');
@@ -307,7 +308,7 @@ export function titleOf(rawPath: string): string {
     return pageTitle('Edit Automation');
   if (path === '/mate/automations') return pageTitle('Automations');
   if (path === '/mate' || path.startsWith('/mate/')) return pageTitle('Chat');
-  if (path === '/settings/mate/agents') return pageTitle('Agents');
+  if (path === '/agents') return pageTitle('Agents');
   if (path.startsWith('/settings')) return pageTitle('Settings');
   if (
     path.startsWith('/targets') ||
@@ -350,7 +351,7 @@ export function Screen({
   path: string;
   onNavigate: (path: string) => void;
 }) {
-  const { pathname: path, search } = splitPath(rawPath);
+  const { pathname: path, search } = splitPath(canonicalAgentsPath(rawPath));
   if (path === '/terminal')
     return <TerminalScreen admin={isAdminPrincipal(principal)} />;
   if (path === '/mate/analytics')
@@ -408,11 +409,18 @@ export function Screen({
       />
     );
   }
+  if (path === '/agents')
+    return (
+      <AgentsScreen
+        principal={principal}
+        search={search}
+        onNavigate={onNavigate}
+      />
+    );
   if (path.startsWith('/settings')) {
     return (
       <SettingsScreen
         principal={principal}
-        search={search}
         path={path}
         onNavigate={onNavigate}
       />

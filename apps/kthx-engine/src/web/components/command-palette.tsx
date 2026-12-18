@@ -57,6 +57,7 @@ const VERBS: readonly PaletteItem[] = [
     hint: 'Settings',
     path: '/settings/mate',
   },
+  { id: 'go:/agents', group: 'Go to', label: 'Agents', path: '/agents' },
   { id: 'go:/apps', group: 'Go to', label: 'Apps', path: '/apps' },
   {
     id: 'go:/apps/new',
@@ -126,13 +127,15 @@ const VERBS: readonly PaletteItem[] = [
 export function paletteItems(
   catalogue: PaletteCatalogue | null,
   isAdmin = true,
+  canManageAgents = isAdmin,
 ): readonly PaletteItem[] {
-  const verbs = isAdmin
-    ? VERBS
-    : VERBS.filter(
-        (item) =>
-          item.path !== '/apps/new' && item.path !== '/settings/identity',
-      );
+  const verbs = VERBS.filter((item) => {
+    if (item.path === '/agents') return canManageAgents;
+    return (
+      isAdmin ||
+      (item.path !== '/apps/new' && item.path !== '/settings/identity')
+    );
+  });
   if (catalogue === null) return verbs;
   return [
     ...verbs,
@@ -249,12 +252,14 @@ export function metaKeyGlyph(): string {
 
 export function CommandPalette({
   isAdmin = true,
+  canManageAgents = false,
   onNavigate,
   open,
   onOpenChange: setOpen,
   threads,
 }: {
   readonly isAdmin?: boolean;
+  readonly canManageAgents?: boolean;
   readonly onNavigate: (path: string) => void;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -319,6 +324,7 @@ export function CommandPalette({
     paletteItems(
       { apps: [], builds: [], deploys: [], targets: [], ...catalogue, threads },
       isAdmin,
+      canManageAgents,
     ),
     query,
   );

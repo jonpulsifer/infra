@@ -125,7 +125,7 @@ export function SubagentPanel({
   const configure = configureProfile ? (
     <a
       className="inline-flex py-1 text-xs font-medium text-primary hover:underline"
-      href={`#/settings/mate/agents?agent=${encodeURIComponent(configureProfile)}&section=subagents`}
+      href={`#/agents?agent=${encodeURIComponent(configureProfile)}&section=subagents`}
       target="_blank"
       rel="noopener noreferrer"
     >

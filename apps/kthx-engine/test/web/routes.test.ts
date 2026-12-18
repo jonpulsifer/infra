@@ -223,10 +223,13 @@ describe('the production client comes from a built bundle', () => {
 
     const routes = await bundleRoutes(dist);
     expect(Object.keys(routes)).toHaveLength(
-      entries.filter((entry) => entry.isFile()).length + 1,
+      entries.filter((entry) => entry.isFile()).length + 3,
     );
     expect(routes['/']).toBeDefined();
-    expect(await routes['/mate']?.text()).toBe(await routes['/']?.text());
+    const document = await routes['/']?.text();
+    for (const path of ['/mate', '/agents', '/settings/mate/agents']) {
+      expect(await routes[path]?.text()).toBe(document);
+    }
     for (const file of files.filter((name) => name !== 'index.html')) {
       expect(routes[`/${file}`]).toBeDefined();
     }
@@ -247,9 +250,12 @@ describe('the production client comes from a built bundle', () => {
     const routes = await bundleRoutes(dist);
     expect(routes['/']!.headers.get('cache-control')).toBe('no-cache');
 
-    expect(routes['/mate']?.headers.get('cache-control')).toBe('no-cache');
+    for (const path of ['/mate', '/agents', '/settings/mate/agents']) {
+      expect(routes[path]?.headers.get('cache-control')).toBe('no-cache');
+    }
     const asset = Object.entries(routes).find(
-      ([path]) => path !== '/' && path !== '/mate',
+      ([path]) =>
+        !['/', '/mate', '/agents', '/settings/mate/agents'].includes(path),
     );
     expect(asset).toBeDefined();
     expect(asset![1].headers.get('cache-control')).toContain('immutable');
@@ -324,4 +330,18 @@ test('Crew bookmarks keep threads and settings through the console redirect', ()
   expect(routePath('/mate', '#settings/controls')).toBe('/settings/mate');
   expect(routePath('/mate', '#/apps')).toBe('/apps');
   expect(routePath('/', '')).toBe('/');
+});
+
+test('agent bookmarks resolve to the workspace without rewriting query values', () => {
+  const query = '?agent=docs%2Freviewer&section=subagents';
+  expect(routePath('/', `#/agents${query}`)).toBe(`/agents${query}`);
+  expect(routePath('/', `#/settings/mate/agents${query}`)).toBe(
+    `/agents${query}`,
+  );
+  expect(routePath('/mate', `#settings/agents${query}`)).toBe(
+    `/agents${query}`,
+  );
+  expect(routePath('/agents', '', query)).toBe(`/agents${query}`);
+  expect(routePath('/settings/mate/agents', '', query)).toBe(`/agents${query}`);
+  expect(routePath('/agents', '#/mate', query)).toBe('/mate');
 });
