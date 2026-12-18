@@ -139,7 +139,7 @@ Under `operator`, the coordinator delegates subtasks with `subagent_run` (foregr
 
 Built-in factory roles (`researcher`, `planner`, `implementer`, `reviewer`, `verifier`) set default tool sets, isolation mode, and model routing (`researcher` and `verifier` prefer fast models; `reviewer` picks a different model family when available).
 
-Open **Agents** → **Subagents** to edit each coordinator’s team. In the workbench, open **Subagents** → **Configure routing & instructions** for the current parent agent. Flow instructions guide the coordinator; they do not enforce a sequence. Role instructions supplement the built-in prompt without changing tool grants or isolation.
+Open **Agents** → **Team** to edit each coordinator’s team. In the workbench, open **Mission Control** → **Configure routing & instructions** for the current parent agent. Flow instructions guide the coordinator; they do not enforce a sequence. Role instructions supplement the built-in prompt without changing tool grants or isolation.
 
 Each coordinator can define up to 12 specialists and switch any role on or off without losing its settings. A specialist inherits the base role’s prompt, tool limits, isolation and routing strategy, not the coordinator’s overrides for that base. For example, turn off the general reviewer and keep a documentation reviewer with its own instructions. Read-only specialists have file reading and permitted recall but no shell. The description tells the coordinator when to choose it. If no roles are available, the coordinator cannot launch new subagents.
 
@@ -147,7 +147,7 @@ An explicit model on a delegation wins, then the target agent’s default, then 
 
 Delegation stays single-hop: child subagents end turns with `report_handoff` (or plain text as a fallback) and hold no orchestration, `wake`, or `rex` tools. When targeting a Crew agent within parent grants that differs in network, grants, or custom workspace, Crew runs the child in an isolated ephemeral pod with empty volumes.
 
-In the kthx web console, each subagent streams live status, cost, active tool, and handoff cards in the turn trace, and the **Subagents** workbench tab displays the subagent tree, start times, initial assignment, transcript inspector, Stop control, and steer/follow-up composer. Discord and Slack show concise nested status and summary lines per subagent.
+In the kthx web console, each subagent streams live status, cost, active tool, and handoff cards in the turn trace, and the **Mission Control** workbench tab displays the subagent tree, start times, initial assignment, transcript inspector, Stop control, and steer/follow-up composer. Filter workers by running status, attention or artifacts. Usage covers all workers in this thread, not the coordinator. Discord and Slack show concise nested status and summary lines per subagent.
 
 ## Wakes
 

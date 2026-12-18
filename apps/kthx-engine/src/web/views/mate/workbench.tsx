@@ -45,7 +45,7 @@ export {
 const WORKBENCH_TABS = [
   { id: 'context', label: 'Context', icon: NotebookTabs },
   { id: 'timeline', label: 'Timeline', icon: History },
-  { id: 'subagents', label: 'Subagents', icon: Bot },
+  { id: 'subagents', label: 'Mission Control', icon: Bot },
   { id: 'preview', label: 'Preview', icon: PanelsTopLeft },
   { id: 'site', label: 'Site', icon: Settings2 },
   ...INSPECTOR_TABS,
