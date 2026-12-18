@@ -47,6 +47,7 @@ import type { Instruments } from './metrics.ts';
 import { PROFILE_UNKNOWN, STORE_DOWN } from './notices.ts';
 import { OidcTokenVerifier, type ProxyTokenVerifier } from './oidc.ts';
 import { type People, type PersonEntry, profilesFor } from './people.ts';
+import { PlaygroundSchema } from './playground.ts';
 import {
   grantsWithin,
   lists,
@@ -1387,7 +1388,47 @@ export class WebApi {
         method === 'GET' &&
         admin.agents
       ) {
-        return json({ ...admin.agents(), versioning: !!admin.agentVersions });
+        const playground = request.headers.has('x-mate-member-view')
+          ? undefined
+          : admin.playgroundOptions?.(person);
+        return Response.json(
+          {
+            ...admin.agents(),
+            versioning: !!admin.agentVersions,
+            ...(playground ? { playground } : {}),
+          },
+          { headers: { 'Cache-Control': 'no-store' } },
+        );
+      }
+      const playgroundId =
+        /^\/api\/admin\/agents\/([a-z][a-z0-9-]{0,30})\/playground$/.exec(
+          pathname,
+        )?.[1];
+      if (playgroundId && method === 'POST') {
+        if (
+          request.headers.has('x-mate-member-view') ||
+          !admin.isSuperAdmin?.(person)
+        )
+          return failed(403, 'Superadmin required.');
+        if (!admin.runPlayground) return failed(503, 'Playground unavailable.');
+        const input = await this.body(request, PlaygroundSchema);
+        if (this.stopped) return failed(503, 'Crew is restarting');
+        const result = await admin.runPlayground(
+          person,
+          playgroundId,
+          input,
+          request.signal,
+        );
+        this.deps.log.info('Playground reply', {
+          person: person.id,
+          model: result.model,
+          inputTokens: result.inputTokens,
+          outputTokens: result.outputTokens,
+          costUsd: result.costUsd,
+        });
+        return Response.json(result, {
+          headers: { 'Cache-Control': 'no-store' },
+        });
       }
       const versionId =
         /^\/api\/admin\/agents\/([a-z][a-z0-9-]{0,30})\/versions$/.exec(

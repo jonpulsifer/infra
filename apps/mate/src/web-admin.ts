@@ -31,7 +31,9 @@ import {
   type ProfileLimitOverride,
   resolvePrincipalLimits,
 } from './limits.ts';
+import { CHATGPT_PROVIDER } from './model.ts';
 import { isAdmin, type People, type PersonEntry } from './people.ts';
+import type { createPlayground, PlaygroundInput } from './playground.ts';
 import type { PromptSection } from './profile.ts';
 import type { Mode, Profile } from './profiles.ts';
 import { DEFAULT_GUARDRAILS } from './prompt-defaults.ts';
@@ -57,7 +59,7 @@ import { DEFAULT_VOICE_PERSONA } from './voice-lane.ts';
 
 export class AdminError extends Error {
   constructor(
-    readonly status: 400 | 403 | 404 | 409 | 503,
+    readonly status: 400 | 403 | 404 | 409 | 429 | 503,
     message: string,
   ) {
     super(message);
@@ -224,7 +226,15 @@ type AgentChange = {
   createOnly?: boolean;
 };
 
+type Playground = ReturnType<typeof createPlayground>;
 export interface AdminControl {
+  playgroundOptions?(person: PersonEntry): Playground['options'] | undefined;
+  runPlayground?(
+    person: PersonEntry,
+    id: string,
+    input: PlaygroundInput,
+    signal: AbortSignal,
+  ): ReturnType<Playground['run']>;
   isAdmin(person: PersonEntry): boolean;
   isSuperAdmin?(person: PersonEntry): boolean;
   overview(): Promise<AdminOverview>;
@@ -301,6 +311,7 @@ export function disabledCodexSnapshot(model: string): ChatgptSnapshot {
 }
 
 export interface AdminControlDeps {
+  readonly playground?: Playground | undefined;
   readonly config: Config;
   readonly people: People;
   readonly settings: RuntimeSettings;
@@ -395,6 +406,12 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
   const canManageAgents = (person: PersonEntry) =>
     access(person).canManageAgents;
 
+  const activePlayground = new Set<string>();
+  const recentPlayground = new Map<string, number[]>();
+  const allowPlayground = (person: PersonEntry) => {
+    const grants = access(person);
+    return grants.superAdmin && grants.canManageAgents;
+  };
   const rosterForWrite = () => {
     const roster = deps.settings.get().agentRoster;
     if (!roster || !deps.storeUp()) {
@@ -742,6 +759,68 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     ...(registry
       ? {
           agents: () => registry.catalogue(),
+          playgroundOptions(person: PersonEntry) {
+            return allowPlayground(person) &&
+              deps.playground?.options.models.length
+              ? deps.playground.options
+              : undefined;
+          },
+          async runPlayground(
+            person: PersonEntry,
+            id: string,
+            input: PlaygroundInput,
+            signal: AbortSignal,
+          ) {
+            if (!allowPlayground(person))
+              throw new AdminError(
+                403,
+                'Superadmin and agent management required.',
+              );
+            const runner = deps.playground;
+            if (!runner || !deps.storeUp() || signal.aborted)
+              throw new AdminError(503, 'Playground unavailable.');
+            if (!runner.options.models.includes(input.model))
+              throw new AdminError(400, 'Choose an available model.');
+            const error = registry.validate(
+              id,
+              input.definition,
+              !!person.ownerLogin,
+            );
+            if (error) throw new AdminError(400, error);
+            const now = clock.now();
+            if (
+              input.model.startsWith(`${CHATGPT_PROVIDER}/`) &&
+              ((deps.settings.get().chatgptPausedUntil ?? 0) > now ||
+                deps.chatgpt?.snapshot().route?.now.route === 'fallback')
+            )
+              throw new AdminError(
+                503,
+                'ChatGPT is unavailable. Choose another model.',
+              );
+            const recent = (recentPlayground.get(person.id) ?? []).filter(
+              (at) => now - at < 60000,
+            );
+            if (activePlayground.has(person.id) || recent.length >= 12)
+              throw new AdminError(
+                429,
+                'Wait for the current request or try again in a minute.',
+              );
+            recentPlayground.set(person.id, [...recent, now]);
+            activePlayground.add(person.id);
+            try {
+              const answer = await runner.run(input, signal);
+              if (signal.aborted || !deps.storeUp() || !allowPlayground(person))
+                throw new Error();
+              return answer;
+            } catch {
+              throw new AdminError(
+                503,
+                'The playground could not return a reply.',
+              );
+            } finally {
+              activePlayground.delete(person.id);
+            }
+          },
           async agentVersions(id: string, person: PersonEntry) {
             if (!canManageAgents(person))
               throw new AdminError(403, 'Operator admin required.');

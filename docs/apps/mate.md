@@ -83,6 +83,8 @@ Start a web call from an existing web thread to continue with its recent convers
 
 ## Agents
 
+**Playground** lets superadmins who manage agents try a draft without saving or publishing it. Each **Send** makes a billable request to the model you select. The provider receives the test conversation, draft persona, additional instructions, communication style and guardrails. Keep secrets out of these fields. No tools, repositories, memory or live threads participate. Crew logs usage, not the conversation. Clear the chat or change the draft or model to start over.
+
 **Persona** sets the agent’s identity and style across text chats. The roster shows the workspace default until you edit it. **Reset to default** clears the override on save. **Additional instructions** add to the persona; neither field changes tool access or workspace rules. Realtime voice uses its own persona under **Settings → Controls**.
 
 Open **Agents → Roster** as the owner or a registry admin with the operator agent. Each agent resolves to a dedicated identity (`<agent>-agent@kthx.dev`), shown in the editor for granting quick-site or `kthx-engine` access. Set the display name, persona, additional instructions, tools, and skills in the roster. Agents with a repository workspace can also set their own checkout and setup script. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
