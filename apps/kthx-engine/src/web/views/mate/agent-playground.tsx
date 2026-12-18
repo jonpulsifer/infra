@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../ui/button.tsx';
+import { ReplaySource, type ReplayTurn } from './agent-replay.tsx';
 import { api } from './lib/api.ts';
 import type {
   AgentCatalogue,
@@ -62,9 +63,13 @@ function PlaygroundChat({
   draft,
   limits,
   model,
-}: Props & { model: string }) {
-  const [messages, setMessages] = useState<AgentPlaygroundMessage[]>([]);
-  const [input, setInput] = useState('');
+  turn,
+}: Props & { model: string; turn?: ReplayTurn }) {
+  const [messages, setMessages] = useState<AgentPlaygroundMessage[]>(
+    turn?.history ?? [],
+  );
+  const [input, setInput] = useState(turn?.question ?? '');
+  const [replay, setReplay] = useState<ReplayTurn | null | false>(false);
   const [usage, setUsage] = useState<Omit<
     AgentPlaygroundResult,
     'text'
@@ -129,6 +134,43 @@ function PlaygroundChat({
     setError(false);
   }
 
+  if (replay !== false)
+    return (
+      <>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setReplay(false)}
+        >
+          Exit replay
+        </Button>
+        <div hidden={!!replay}>
+          <ReplaySource messages={messages} limits={limits} stage={setReplay} />
+        </div>
+        {replay && (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setReplay(null)}
+            >
+              Change turn
+            </Button>
+            <p className="text-sm">
+              Replay · Check the history and edit the question before sending.
+              This branch leaves the original chat unchanged.
+            </p>
+            <PlaygroundChat
+              id={id}
+              model={model}
+              draft={draft}
+              limits={limits}
+              turn={replay}
+            />
+          </>
+        )}
+      </>
+    );
   return (
     <>
       {messages.length > 0 && (
@@ -149,6 +191,14 @@ function PlaygroundChat({
           ))}
         </ol>
       )}
+      {turn?.original && (
+        <details className="text-sm">
+          <summary>Original answer · not sent</summary>
+          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {turn.original}
+          </p>
+        </details>
+      )}
       {usage && (
         <p role="status" className="text-xs text-muted-foreground">
           Last reply · {usage.model} · {usage.inputTokens} input tokens ·{' '}
@@ -163,6 +213,8 @@ function PlaygroundChat({
         <textarea
           className={inputClass}
           rows={3}
+          autoComplete="off"
+          spellCheck={false}
           value={input}
           maxLength={remaining}
           disabled={busy || !canContinue || !model}
@@ -174,7 +226,9 @@ function PlaygroundChat({
           ? 'Enter a valid agent ID to send.'
           : canContinue
             ? `${remaining} characters available in the conversation.`
-            : 'Conversation limit reached. Clear chat to start again.'}
+            : turn
+              ? 'Conversation limit reached. Change turn to start again.'
+              : 'Conversation limit reached. Clear chat to start again.'}
       </p>
       {error && (
         <p role="alert" className="text-sm text-destructive">
@@ -185,9 +239,21 @@ function PlaygroundChat({
         <Button type="button" disabled={!canSend} onClick={() => void send()}>
           {busy ? 'Sending…' : 'Send (paid)'}
         </Button>
-        <Button type="button" variant="outline" onClick={clear}>
-          Clear chat
-        </Button>
+        {!turn && (
+          <>
+            <Button type="button" variant="outline" onClick={clear}>
+              Clear chat
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setReplay(null)}
+            >
+              Replay conversation
+            </Button>
+          </>
+        )}
       </div>
     </>
   );
