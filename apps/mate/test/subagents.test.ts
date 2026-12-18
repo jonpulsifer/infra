@@ -912,6 +912,127 @@ describe('durable Pi subagents and orchestration', () => {
     await brain.releaseHarness(row.ref);
   });
 
+  test.each([
+    'parent removed',
+    'peer removed',
+    'role disabled',
+    'grants narrowed',
+    'peer changed',
+  ])(
+    'denies cached worker access when %s without breaking the parent',
+    async (revocation) => {
+      let launched = false;
+      let attempted = false;
+      const { brain, store, executor, profiles } = createTestBrain({
+        repoRoot: makeGitRepo(),
+        handler: (call) => {
+          if (isRootCall(call)) {
+            if (launched) return fauxAssistantMessage('Parent still runs.');
+            launched = true;
+            return fauxAssistantMessage(
+              fauxToolCall('subagent_run', {
+                role: 'researcher',
+                agent: 'investigator',
+                prompt: 'Peer probe',
+              }),
+              { stopReason: 'toolUse' },
+            );
+          }
+          if (attempted) return fauxAssistantMessage('Peer is done.');
+          attempted = true;
+          expect(executor.ephemerals).toHaveLength(1);
+          if (revocation === 'parent removed') profiles.delete('operator');
+          if (revocation === 'peer removed') profiles.delete('investigator');
+          if (
+            revocation === 'role disabled' ||
+            revocation === 'grants narrowed'
+          ) {
+            const parent = profiles.get('operator')!;
+            profiles.set('operator', {
+              ...parent,
+              profile: {
+                ...parent.profile,
+                ...(revocation === 'role disabled'
+                  ? { disabledSubagentRoles: ['researcher'] }
+                  : { grants: { ...parent.profile.grants, kube: null } }),
+              },
+            });
+          }
+          if (revocation === 'peer changed') {
+            const peer = profiles.get('investigator')!;
+            profiles.set('investigator', {
+              ...peer,
+              profile: { ...peer.profile },
+            });
+          }
+          return fauxAssistantMessage(
+            fauxToolCall('read', { path: 'README.md' }),
+            { stopReason: 'toolUse' },
+          );
+        },
+      });
+      const row = await store.open(nextRef(), 'operator');
+      const session = await brain.open(row);
+      const sink = new Recorder();
+      try {
+        const result = await brain.prompt(session, 'Launch peer', sink, ASKER);
+        expect(result.stopReason).toBe('end_turn');
+        expect(sink.text).toContain('Parent still runs.');
+        expect(attempted).toBe(true);
+        expect(executor.calls).toEqual([]);
+        expect(executor.ephemerals).toHaveLength(1);
+        expect(executor.ephemerals[0]?.closed).toBe(true);
+      } finally {
+        await brain.releaseHarness(row.ref);
+      }
+    },
+  );
+
+  test('refuses follow-up to a durable peer whose profile was removed', async () => {
+    let launched = false;
+    const { brain, store, executor, profiles } = createTestBrain({
+      repoRoot: makeGitRepo(),
+      handler: (call) => {
+        if (!isRootCall(call)) return fauxAssistantMessage('Peer answered.');
+        if (launched) return fauxAssistantMessage('Parent answered.');
+        launched = true;
+        return fauxAssistantMessage(
+          fauxToolCall('subagent_spawn', {
+            role: 'researcher',
+            agent: 'investigator',
+            prompt: 'Peer probe',
+            notify_on_done: true,
+          }),
+          { stopReason: 'toolUse' },
+        );
+      },
+    });
+    const row = await store.open(nextRef(), 'operator');
+    const session = await brain.open(row);
+    try {
+      expect(
+        (await brain.prompt(session, 'Launch peer', new Recorder(), ASKER))
+          .stopReason,
+      ).toBe('end_turn');
+      const [peer] = await brain.listSubagents(row);
+      expect(peer?.status).toBe('idle');
+      await brain.releaseHarness(row.ref);
+      profiles.delete('investigator');
+      const resumed = await brain.open(row);
+      expect(await brain.messageSubagent(row, peer!.id, 'Continue')).toBe(
+        false,
+      );
+      expect((await brain.listSubagents(row))[0]?.status).toBe('idle');
+      expect(executor.ephemerals).toHaveLength(1);
+      expect(
+        (await brain.prompt(resumed, 'Root follow-up', new Recorder(), ASKER))
+          .stopReason,
+      ).toBe('end_turn');
+    } finally {
+      await brain.releaseHarness(row.ref);
+    }
+  });
+
   test('handoff tool resets into a fresh context window preserving structured handoff state', async () => {
     const repoRoot = makeGitRepo();
     let rootStep = 0;
