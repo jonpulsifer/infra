@@ -2,6 +2,7 @@ import type { SQL } from 'bun';
 import { bytesOf, type SandboxShape, shapeKey } from './sandbox-shape.ts';
 import { publicationMarkers } from './settings.ts';
 import type { SubagentRecord } from './subagents.ts';
+import { subscriptionEstimate } from './subscription-cost.ts';
 import type { ToolSample } from './tool-usage.ts';
 import type { TurnMeterStore, TurnRecord, TurnTokens } from './turn-meter.ts';
 
@@ -9,6 +10,7 @@ type ModelUsage = TurnTokens & {
   model: string;
   messages: number | null;
   costUsd?: number | null;
+  apiEquivalentUsd?: number | null;
 };
 type ToolUsage = ToolSample & { name: string; calls: number; errors: number };
 export interface TurnActivity {
@@ -36,8 +38,16 @@ export class ActivityCounter {
 
   message(model: string, tokens: TurnTokens, costUsd: number | null) {
     const previous = this.models.get(model);
+    const estimate = subscriptionEstimate(model, tokens);
+    const equivalent =
+      estimate === undefined
+        ? undefined
+        : estimate === null || previous?.apiEquivalentUsd === null
+          ? null
+          : (previous?.apiEquivalentUsd ?? 0) + estimate;
     const total = (previous?.costUsd ?? 0) + (costUsd ?? 0);
     this.models.set(model, {
+      ...(equivalent !== undefined ? { apiEquivalentUsd: equivalent } : {}),
       model,
       costUsd:
         previous?.costUsd !== null && knownCost(costUsd) && knownCost(total)
@@ -90,6 +100,15 @@ export function projectTurns(records: TurnRecord[], shape: SandboxShape) {
         : null;
     const models = usageModels.map((m) => ({
       ...m,
+      ...(m.apiEquivalentUsd === undefined
+        ? {
+            apiEquivalentUsd: subscriptionEstimate(
+              m.model,
+              m,
+              m.messages ?? null,
+            ),
+          }
+        : {}),
       costUsd: knownCost(m.costUsd)
         ? m.costUsd
         : r.activity &&

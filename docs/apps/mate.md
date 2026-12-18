@@ -54,6 +54,8 @@ Open **Agents** for turn duration, first token latency, tool errors, retries and
 
 **Models** shows cost and tokens by model. Its latency figures cover whole turns that use one known model, including time in tools. **Subagents** reports worker costs separately by peer and role. Pricing coverage varies; these figures do not measure subscription bills. CSV omits conversation links and publication details.
 
+**Overview** and **Models** show what ChatGPT coordinator usage would cost at API rates, by UTC day and model. The estimate counts input, output, cache reads and cache writes. It stays separate from metered cost and does not measure savings. Crew uses the API catalog at request time for new usage. For older records, it uses the current catalog only when the model and price tier are clear. Missing estimates stay out of totals; coverage counts one record per model per turn.
+
 Open **Settings** in the web sidebar to manage preferences and administration:
 
 - **General** (every registered person): browser appearance, personal response instructions, and account turn limits.

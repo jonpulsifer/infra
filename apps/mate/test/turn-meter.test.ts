@@ -391,3 +391,56 @@ describe('scoped analytics metadata', () => {
     expect(JSON.stringify(limited)).not.toContain('publication');
   });
 });
+
+describe('subscription API equivalent', () => {
+  const db = withDatabase();
+  const model = 'openai-codex/gpt-6-sol';
+  const small = { input: 1000, cacheRead: 200, cacheWrite: 100, output: 500 };
+  test('stores a per-request estimate without changing the metered subscription amount', async () => {
+    const store = new PostgresTurnMeterStore(db().sql);
+    const counter = new ActivityCounter();
+    for (const input of [150000, 150000])
+      counter.message(model, { ...small, input }, 0);
+    await store.insert(
+      record({ model, activity: counter.snapshot(), costUsd: 0 }),
+    );
+    const [row] = projectTurns(await store.since(0), DEFAULT_SHAPE);
+    expect(row?.costUsd).toBe(0);
+    expect(row?.models[0]?.costUsd).toBe(0);
+    expect(row?.models[0]?.apiEquivalentUsd).toBeCloseTo(
+      2 * (0.3 + 0.00004 + 0.00025 + 0.005),
+      8,
+    );
+  });
+  test('uses combined input and cache for long-context tiers, leaving ambiguous history unpriced', () => {
+    const estimate = (input: number, messages: number, name = model) =>
+      projectTurns(
+        [
+          record({
+            model: name,
+            activity: {
+              models: [{ ...small, input, model: name, messages }],
+              tools: [],
+            },
+          }),
+        ],
+        DEFAULT_SHAPE,
+      )[0]?.models[0]?.apiEquivalentUsd;
+    expect(estimate(271700, 2)).toBeCloseTo(
+      0.5434 + 0.00004 + 0.00025 + 0.005,
+      8,
+    );
+    expect(estimate(271701, 1)).toBeCloseTo(
+      1.086804 + 0.00008 + 0.0005 + 0.0075,
+      8,
+    );
+    expect(estimate(271701, 2)).toBeNull();
+    expect(estimate(1000, 1, 'openai-codex/unknown')).toBeNull();
+    expect(estimate(1000, 1, 'openai/gpt-6-sol')).toBeUndefined();
+    expect(estimate(-1, 1)).toBeNull();
+    expect(
+      projectTurns([record({ model })], DEFAULT_SHAPE)[0]?.models[0]
+        ?.apiEquivalentUsd,
+    ).toBeNull();
+  });
+});
