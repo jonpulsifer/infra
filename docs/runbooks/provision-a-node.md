@@ -89,13 +89,13 @@ A control plane installs the same way and joins the running cluster. The cluster
 
 ## Watch the run
 
-1. Watch the `Workflow`.
+1. Watch fleetd on spore and the machine console.
 
    ```bash
-   ssh spore.lolwtf.ca sudo kubectl --kubeconfig /etc/tinkerbell/kubeconfig -n tinkerbell get workflows -w
+   ssh spore.lolwtf.ca sudo journalctl -fu fleetd
    ```
 
-   Result: `SUCCESS`.
+   Result: the attempt reaches `SUCCESS`.
 
 2. Watch the console and NetBox.
 
@@ -132,6 +132,8 @@ A binding needs independent evidence: a receiving scan of the machine's TPM, or 
 A replaced TPM, as after a board swap, needs the same change: a binding, the EKs fleetd proved earlier, or an `ek_hash` pin in NetBox refuses the new TPM until the entry names its EKs.
 
 ## If something goes wrong
+
+Spore uses [fleet-boot](../platform/nixos/fleet-boot.md) and native BMC control. For current attempts use the fleetd journal and boot console. References to Tinkerbell Workflows, Rufio and HookOS actions below apply only to legacy records.
 
 | Symptom | Cause | Action |
 | --- | --- | --- |

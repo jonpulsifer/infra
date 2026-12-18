@@ -32,8 +32,12 @@ in
       grow = spore.systemd.services.grow-root-and-partition-storage;
       probe = spore.systemd.services.spore-native-boot-artifact-check;
       fetchScript = rackpi5.boot.initrd.systemd.services.fetch-nix-store.script;
-      smee = "${spore.systemd.services.tinkerbell.serviceConfig.ExecStart} ";
-      smeeOn = spore.homelab.tinkerbell.smee.enable;
+      fleetd = spore.systemd.services.fleetd;
+      firewall = spore.networking.firewall;
+      closed =
+        port:
+        !(lib.elem port firewall.allowedTCPPorts)
+        && lib.all (iface: !(lib.elem port iface.allowedTCPPorts)) (lib.attrValues firewall.interfaces);
       failures = lib.filter (failure: failure != null) [
         (
           if lib.hasInfix "/$expected.squashfs" fetchScript then
@@ -97,49 +101,44 @@ in
             "dnsmasq could hand out leases or answer DHCP beside UniFi's"
         )
         (
-          if lib.hasInfix " --enable-smee=${lib.boolToString smeeOn} " smee then
-            null
-          else
-            "Tinkerbell's flags disagree with homelab.tinkerbell.smee.enable"
-        )
-        (
           if
-            !smeeOn
-            || lib.all (flag: lib.hasInfix flag smee) [
-              " --dhcp-mode=proxy "
-              " --dhcp-bind-interface=bootstrap "
+            !(spore.systemd.services ? tinkerbell)
+            && !(spore.systemd.services ? tinkerbell-rbac)
+            && !(spore.environment.etc ? "tinkerbell/kubeconfig")
+            && lib.all closed [
+              6443
+              42113
             ]
           then
             null
           else
-            "Smee could hand out leases or answer DHCP beyond the bootstrap VLAN"
-        )
-        (
-          if spore.homelab.kea.enable && smeeOn && lib.hasInfix " --dhcp-enabled=true " smee then
-            "Smee and Kea would both answer the relay's DHCP on the bootstrap VLAN"
-          else
-            null
-        )
-        (
-          if !smeeOn || lib.hasInfix " --tftp-server-enabled=false " smee then
-            null
-          else
-            "Smee's TFTP listener would collide with dnsmasq's"
-        )
-        (
-          if smeeOn != spore.homelab.hookosSyslog.enable then
-            null
-          else
-            "HookOS's syslog has ${if smeeOn then "two receivers" else "no receiver"} on the bootstrap VLAN"
+            "spore still exposes the retired Tinkerbell service"
         )
         (
           if
-            !(lib.elem 6443 spore.networking.firewall.allowedTCPPorts)
-            && !(lib.elem 6443 spore.networking.firewall.interfaces.bootstrap.allowedTCPPorts)
+            fleetd.environment.FLEET_EXECUTOR == "boot"
+            && fleetd.environment.FLEET_BMC == "native"
+            && fleetd.restartIfChanged
+            && !(fleetd.environment ? FLEET_KUBE_SERVER)
+            && !(lib.elem "tinkerbell.service" (fleetd.wants ++ fleetd.after))
+            && !(lib.any (credential: lib.hasInfix "/tinkerbell/" credential) fleetd.serviceConfig.LoadCredential)
           then
             null
           else
-            "the Tinkerbell API is open beyond the Anchor network and the tailnet"
+            "fleetd must run boot/native without the retired Tinkerbell API"
+        )
+        (
+          if
+            fleetd.environment ? FLEET_CLUSTER_TOKEN_FILE
+            && fleetd.environment ? FLEETD_TLS_CERT
+            && fleetd.environment ? FLEETD_TLS_KEY
+            && fleetd.environment ? FLEET_TFTP_DIR
+            && fleetd.environment ? FLEET_KEA_SOCKET
+            && spore.homelab.hookosSyslog.enable
+          then
+            null
+          else
+            "fleetd loses folly access, enrollment TLS, Kea or TFTP, or spore loses HookOS syslog"
         )
         (
           if lib.hasInfix "spore_native_boot_artifact_available" probe.script then

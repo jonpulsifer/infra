@@ -3,7 +3,7 @@ title: Tinkerbell decisions
 description: The constraints behind the Tinkerbell provisioning stack on spore, each with the file it governs.
 ---
 
-These are the constraints behind the [Tinkerbell](../tinkerbell.md) provisioning stack, each with the file it governs.
+These are the legacy constraints behind the [Tinkerbell](../tinkerbell.md) provisioning stack, each with the file it governs.
 
 ## Hardware and Workflow objects
 
