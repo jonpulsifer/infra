@@ -51,7 +51,7 @@ Use this runbook to run an installed folly node through [Provision a node](provi
 
    Result: within two minutes, `last_workflow` names `<action>-<node>-<unix seconds>`, and `desired_action` is `none`.
 
-4. If the run wipes the disk, delete the node's `Node` object once HookOS runs. Before the wipe, the old kubelet registers it again.
+4. If the run wipes the disk, delete the node's `Node` object once fleet-boot runs. Before the wipe, the old kubelet registers it again.
 
    ```bash
    kubectl --context folly delete node <node>
@@ -70,6 +70,8 @@ Use this runbook to run an installed folly node through [Provision a node](provi
 7. If the run wiped the disk, restore the node's volumes, as [Restore a volume](restore-a-volume.md) describes.
 
 ## If something goes wrong
+
+Spore uses [fleet-boot](../platform/nixos/fleet-boot.md) and native BMC control. For current attempts use the fleetd journal and boot console. References to Tinkerbell Workflows, Rufio and HookOS actions below apply only to legacy records.
 
 | Symptom | Cause | Action |
 | --- | --- | --- |

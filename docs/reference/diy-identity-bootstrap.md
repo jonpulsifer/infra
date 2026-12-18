@@ -5,7 +5,7 @@ description: A proposed signed bootstrap image, provisioning-time tool, narrow i
 
 The DIY proposal makes TPM-backed device enrollment and workload identity the purpose of the bootstrap system. A small image runs on the new machine, a trusted tool supervises enrollment and installation, and SPIRE supplies runtime workload credentials. A separate, narrow service continues boot verification and certificate renewal.
 
-This is a design for evaluation. The current deployment remains the [Tinkerbell and fleetd path](../platform/node-lifecycle.md). The [overview and replacement glossary](purchase-to-identity.md#glossary-and-diy-replacements) explain the components being replaced.
+This is a design for evaluation. The current deployment uses the [fleet-boot and fleetd path](../platform/node-lifecycle.md). The [overview and replacement glossary](purchase-to-identity.md#glossary-and-diy-replacements) explain the components being replaced.
 
 ## Separate provisioning from runtime identity
 

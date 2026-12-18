@@ -17,7 +17,7 @@ in
   config = lib.mkIf cfg.enable {
     assertions = [
       {
-        assertion = !config.homelab.tinkerbell.smee.enable;
+        assertion = !(lib.attrByPath [ "homelab" "tinkerbell" "smee" "enable" ] false config);
         message = "hookos-syslog.nix and Smee would both listen on ${address}:${toString port}; turn one off.";
       }
       {

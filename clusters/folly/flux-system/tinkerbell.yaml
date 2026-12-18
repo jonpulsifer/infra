@@ -11,10 +11,3 @@ spec:
   sourceRef:
     kind: GitRepository
     name: infra
-  dependsOn:
-    - name: onepassword-connect
-  healthChecks:
-    - apiVersion: external-secrets.io/v1
-      kind: ExternalSecret
-      name: spore-tinkerbell-kubeconfig
-      namespace: flux-system
