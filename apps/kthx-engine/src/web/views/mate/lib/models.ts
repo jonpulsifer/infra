@@ -13,11 +13,26 @@ export function modelName(spec: string): string {
   return spec.slice(spec.indexOf('/') + 1);
 }
 
+const goNames: Readonly<Record<string, string>> = {
+  'deepseek-v4.1-flash': 'DeepSeek V4.1 Flash',
+  'deepseek-v4-pro': 'DeepSeek V4 Pro',
+  'qwen3.8-max': 'Qwen3.8 Max',
+  'claude-haiku-5-5': 'Claude Haiku 5.5',
+  'glm-5.3': 'GLM-5.3',
+  'glm-5.4': 'GLM-5.4',
+  'kimi-k3.1-pro': 'Kimi K3.1 Pro',
+  'step-5': 'Step 5',
+  'hy4-flash': 'Hunyuan 4 Flash',
+};
 export function modelDisplayName(spec: string): string {
   const id = modelName(spec);
-  const alias = /^gpt-\d+(?:\.\d+)*-(astra|sol|luna|terra)$/.exec(id)?.[1];
-  if (alias) return alias.charAt(0).toUpperCase() + alias.slice(1);
-  return /^deepseek(?:-|$)/i.test(id) ? 'DeepSeek' : id;
+  const match = /^gpt-(\d+(?:\.\d+)*)-(astra|sol|luna|terra)$/.exec(id);
+  if (match) {
+    const [, version, alias] = match;
+    if (alias)
+      return `${alias.charAt(0).toUpperCase()}${alias.slice(1)} ${version}`;
+  }
+  return Object.hasOwn(goNames, id) ? (goNames[id] ?? id) : id;
 }
 
 export function groupModels(models: readonly string[]): ModelGroup[] {
