@@ -485,8 +485,8 @@ describe('MateScreen mounted interactions', () => {
       controlGroup,
       'Thinking effort for the next reply',
     );
-    expect(effortBtn?.getAttribute('aria-description')).toBe('Default');
-    expect(effortBtn?.textContent).toContain('Default');
+    expect(effortBtn).toBeNull();
+    expect(modelBtn?.getAttribute('aria-description')).toBe('gpt-5 · Default');
     const toolbar = controlGroup.parentNode as typeof host;
     expect(findByAria(toolbar, 'Ask Crew')).not.toBeNull();
     expect(findByAria(toolbar, 'Post human note')).not.toBeNull();

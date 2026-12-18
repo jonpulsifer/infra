@@ -190,6 +190,7 @@ export interface WebCore {
   fallback(): boolean;
   readonly models?: readonly string[];
   readonly pickerModels?: readonly string[];
+  readonly textOnlyModels?: readonly string[];
   readonly modelEfforts?: Readonly<
     Record<string, readonly ModelThinkingLevel[]>
   >;
@@ -1624,6 +1625,7 @@ export class WebApi {
           }
         : {}),
       models: this.pickerModels,
+      textOnlyModels: this.deps.textOnlyModels ?? [],
       modelEfforts: this.deps.modelEfforts ?? {},
       defaultModel: this.defaultModelOf(person),
       ...(this.deps.modelFor

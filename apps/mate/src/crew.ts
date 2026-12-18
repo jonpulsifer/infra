@@ -37,7 +37,7 @@ import {
   createModelSetup,
   pickerModels,
   profileModel,
-  webModelEfforts,
+  webModelCapabilities,
   webModels,
 } from './model.ts';
 import { WEB_ME } from './people.ts';
@@ -1091,7 +1091,7 @@ export class Crew {
         fallback: () => setup.router?.status().now.route === 'fallback',
         models: availableWebModels,
         pickerModels: pickerWebModels,
-        modelEfforts: webModelEfforts(setup, availableWebModels),
+        ...webModelCapabilities(setup, availableWebModels),
         modelDefaults: () => settings.get().principalModels,
         setModelDefault: (person, model) =>
           settings.setDefaultModel(person, model),

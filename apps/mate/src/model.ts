@@ -277,11 +277,18 @@ export function pickerModels(
   });
 }
 
-export function webModelEfforts(setup: ModelSetup, models: readonly string[]) {
-  return Object.fromEntries(
+export function webModelCapabilities(
+  setup: ModelSetup,
+  models: readonly string[],
+) {
+  const textOnlyModels: string[] = [];
+  const modelEfforts = Object.fromEntries(
     models.map((name) => {
       const model = lookup(setup.direct, 'web model', name);
+      if (model.input.length === 1 && model.input[0] === 'text')
+        textOnlyModels.push(name);
       return [name, getSupportedThinkingLevels(model)];
     }),
   );
+  return { modelEfforts, textOnlyModels };
 }
