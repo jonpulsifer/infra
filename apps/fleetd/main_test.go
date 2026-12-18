@@ -21,7 +21,40 @@ import (
 	"time"
 
 	"github.com/jonpulsifer/infra/apps/fleetd/attest"
+	"github.com/jonpulsifer/infra/apps/fleetd/fleet"
 )
+
+func TestBootNativeStartsWithoutTinkerbellCredentials(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, contents string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	t.Setenv("FLEET_CLASSES", "../../clusters/folly/fleet/classes.json")
+	t.Setenv("FLEET_NETBOX_URL", "http://netbox.invalid")
+	t.Setenv("FLEET_NETBOX_TOKEN_FILE", write("token", "test-token"))
+	t.Setenv("FLEET_HOOKOS_URL", "http://boot.invalid/hookos.efi")
+	t.Setenv("FLEET_HOOKOS_CMDLINE", "test")
+	t.Setenv("FLEET_KUBE_CA_FILE", filepath.Join(dir, "missing-ca"))
+	t.Setenv("FLEET_BMC", "native")
+	t.Setenv("FLEET_BMC_AMT_CREDENTIAL_FILE", write("amt.json", `{"username":"test","password":"test"}`))
+	t.Setenv("FLEET_BMC_STATE_FILE", filepath.Join(dir, "bmc-runs.json"))
+	attempts := &fleet.Attempts{File: filepath.Join(dir, "attempts.json"), Now: time.Now}
+	r, err := newFleet(attempts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Kube.Client != nil || r.Kube.Workflows != attempts || r.BMC == nil {
+		t.Fatal("boot/native must use local attempts and native BMC without a Tinkerbell client")
+	}
+	if _, err := newFleet(nil); err == nil {
+		t.Fatal("the Tinkerbell executor must still require its API credentials")
+	}
+}
 
 func TestBootHandlerRoutes(t *testing.T) {
 	srv := &attest.Server{V: &attest.Verifier{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}

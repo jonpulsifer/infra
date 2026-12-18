@@ -166,15 +166,18 @@ func newFleet(attempts *fleet.Attempts) (*fleet.Reconciler, error) {
 		return nil, fmt.Errorf("NetBox token: %w", err)
 	}
 	netbox := fleet.NewNetBox(netboxURL, token, &http.Client{Timeout: 30 * time.Second})
-	kube, err := fleet.NewKube(
-		env("FLEET_KUBE_SERVER", "https://localhost:6443"),
-		env("FLEET_KUBE_CA_FILE", "/etc/tinkerbell/ca.crt"),
-		env("FLEET_KUBE_CERT_FILE", "/etc/tinkerbell/admin.crt"),
-		env("FLEET_KUBE_KEY_FILE", "/etc/tinkerbell/admin.key"),
-		cfg.Namespace,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("Tinkerbell API client: %w", err)
+	kube := &fleet.Kube{Namespace: cfg.Namespace}
+	if attempts == nil || !cfg.NativeBMC() {
+		kube, err = fleet.NewKube(
+			env("FLEET_KUBE_SERVER", "https://localhost:6443"),
+			env("FLEET_KUBE_CA_FILE", "/etc/tinkerbell/ca.crt"),
+			env("FLEET_KUBE_CERT_FILE", "/etc/tinkerbell/admin.crt"),
+			env("FLEET_KUBE_KEY_FILE", "/etc/tinkerbell/admin.key"),
+			cfg.Namespace,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("Tinkerbell API client: %w", err)
+		}
 	}
 	if attempts != nil {
 		kube.Workflows = attempts

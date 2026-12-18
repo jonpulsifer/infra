@@ -180,10 +180,10 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("%s: %w", d.Name, err))
 		}
 	}
-	if len(devices) > 0 {
-		if r.Installer != nil {
-			r.Installer.WithdrawGone(devices)
-		}
+	if len(devices) > 0 && r.Installer != nil {
+		r.Installer.WithdrawGone(devices)
+	}
+	if len(devices) > 0 && r.Kube.Client != nil {
 		for _, res := range []Resource{HardwareResource, MachineResource} {
 			objs, err := r.Kube.List(ctx, res, ManagedLabel+"="+FieldManager)
 			if err != nil {
@@ -261,6 +261,9 @@ func (r *Reconciler) nodeWorkflows(ctx context.Context, d Device) ([]Object, err
 }
 
 func (r *Reconciler) applyHardware(ctx context.Context, d Device, netboot bool) error {
+	if r.Kube.Client == nil {
+		return nil
+	}
 	if err := r.Kube.Apply(ctx, HardwareResource, r.Config.Hardware(d, netboot)); err != nil {
 		return fmt.Errorf("apply Hardware: %w", err)
 	}
@@ -689,12 +692,15 @@ func (r *Reconciler) retire(ctx context.Context, d Device, hardware bool, workfl
 		if !done {
 			return nil
 		}
-		for _, res := range []Resource{HardwareResource, MachineResource} {
-			if err := r.deleteManaged(ctx, res, d.Name); err != nil {
-				return fmt.Errorf("delete %s: %w", res.Kind, err)
+		comment := fmt.Sprintf("fleetd: %s; %s. The device is offline", claim, removed)
+		if r.Kube.Client != nil {
+			for _, res := range []Resource{HardwareResource, MachineResource} {
+				if err := r.deleteManaged(ctx, res, d.Name); err != nil {
+					return fmt.Errorf("delete %s: %w", res.Kind, err)
+				}
 			}
+			comment += " and its Tinkerbell objects are gone"
 		}
-		comment := fmt.Sprintf("fleetd: %s; %s. The device is offline and its Tinkerbell objects are gone", claim, removed)
 		if err := r.NetBox.Update(ctx, d, "offline", nil, "success", comment); err != nil {
 			return err
 		}
