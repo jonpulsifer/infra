@@ -92,7 +92,7 @@ describe('the shell names where it goes', () => {
     const markup = shell('/');
 
     for (const [id, label] of [
-      ['sessions', 'Sessions'],
+      ['sessions', 'All sessions'],
       ['crew', 'Crew'],
     ] as const) {
       expect(markup).toContain(`id="rail-group-${id}"`);
@@ -1084,6 +1084,15 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
                 updatedAt: new Date().toISOString(),
               },
               {
+                id: 'discord:call',
+                title: 'Voice history',
+                source: 'discord',
+                canDrive: false,
+                profile: 'operator',
+                state: 'idle',
+                updatedAt: new Date().toISOString(),
+              },
+              {
                 id: 's-2',
                 title: 'Archived rollout',
                 profile: 'operator',
@@ -1203,6 +1212,11 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
           (reactProps(byLabel(label)!).onClick as () => void)();
         });
       };
+      expect(aside()?.textContent).not.toContain('Voice history');
+      await toggleFilter('Slack and Discord');
+      expect(aside()?.textContent).toContain('Voice history');
+      await press('Reset session filters');
+      expect(aside()?.textContent).not.toContain('Voice history');
       await toggleFilter('Group by space');
       expect(byLabel('Show only Private')).toBeDefined();
       await act(async () => reachEnd?.());
@@ -1266,7 +1280,7 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
       )[0];
       expect(mobileDrawer).toBeDefined();
       expect(mobileDrawer?.textContent).toContain('Deploy triage');
-      expect(mobileDrawer?.textContent).toContain('Sessions');
+      expect(mobileDrawer?.textContent).toContain('All sessions');
       expect(mobileDrawer?.textContent).toContain('Crew');
       expect(mobileDrawer?.textContent).toContain('Platform');
     } finally {
