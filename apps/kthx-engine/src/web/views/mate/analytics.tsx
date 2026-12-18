@@ -22,7 +22,11 @@ import { ErrorState } from '../../ui/error-state.tsx';
 import { Input } from '../../ui/input.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { Tabs } from '../../ui/tabs.tsx';
-import { AgentOperations, ModelOperations } from './analytics-operations.tsx';
+import {
+  AgentOperations,
+  ModelOperations,
+  WorkerSpend,
+} from './analytics-operations.tsx';
 import {
   Chart,
   colors,
@@ -759,6 +763,7 @@ function Children({ records: children }: { records: ChildUsage[] }) {
         {table('model', 'Child models')}
         {table('isolation', 'By isolation')}
       </div>
+      <WorkerSpend records={filtered} />
     </>
   );
 }

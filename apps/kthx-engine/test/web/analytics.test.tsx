@@ -7,6 +7,7 @@ import {
 import {
   AgentOperations,
   ModelOperations,
+  WorkerSpend,
 } from '../../src/web/views/mate/analytics-operations.tsx';
 import {
   analyticsCSV,
@@ -278,4 +279,43 @@ test('model breakdown filters model rows and never assigns turn cost or latency 
   expect(html).not.toContain('two/model');
   expect(html).not.toContain('$80.00');
   expect(html).not.toContain('Turn duration p90');
+});
+
+test('worker spend separates named peers and roles, preserving zero and flagging estimates and missing costs', () => {
+  const child = {
+    hour: HOUR,
+    profile: 'operator',
+    model: 'child/a',
+    mode: 'background',
+    role: 'reviewer',
+    turns: 1,
+    totalTokens: null,
+    toolCount: 0,
+    status: 'idle',
+    isolation: 'shared',
+  };
+  const children = [
+    { ...child, agent: 'named-peer', costUsd: 0 },
+    { ...child, role: 'implementer', costUsd: 0.12, costEstimated: true },
+    child,
+    { ...child, costUsd: null, costEstimated: true },
+  ];
+  const html = renderToStaticMarkup(<WorkerSpend records={children} />);
+  for (const label of [
+    '$0.12 (partial, includes estimates)',
+    '2 of 4 children priced · 1 estimated',
+    'named-peer',
+    'No named peer',
+    '$0.00',
+    'reviewer',
+    'implementer',
+  ])
+    expect(html).toContain(label);
+  expect(renderToStaticMarkup(<WorkerSpend records={[child]} />)).toContain(
+    'Unavailable',
+  );
+  expect(renderToStaticMarkup(<WorkerSpend records={[]} />)).toContain(
+    'No matching children',
+  );
+  expect(analyticsCSV([], children)).not.toContain('named-peer');
 });

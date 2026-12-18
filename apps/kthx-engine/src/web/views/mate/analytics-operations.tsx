@@ -314,3 +314,89 @@ export function ModelOperations({
     </Panel>
   );
 }
+
+function workerCost(records: ChildUsage[]) {
+  const { readings, total, value } = measure(records, (c) => c.costUsd);
+  return {
+    value,
+    covered: readings.length,
+    total,
+    estimates: readings.filter(({ row }) => row.costEstimated === true).length,
+  };
+}
+
+function workerPrice(cost: ReturnType<typeof workerCost>) {
+  if (cost.value === null) return 'Unavailable';
+  const flags = [
+    cost.covered < cost.total ? 'partial' : '',
+    cost.estimates ? 'includes estimates' : '',
+  ].filter(Boolean);
+  return `${price(cost.value)}${flags.length ? ` (${flags.join(', ')})` : ''}`;
+}
+
+export function WorkerSpend({ records }: { records: ChildUsage[] }) {
+  const cost = workerCost(records);
+  function table(
+    label: string,
+    by: (record: ChildUsage) => string,
+    unnamed?: string,
+  ) {
+    const rows = group(records, by)
+      .map(([name, list]) => ({ name, ...workerCost(list) }))
+      .sort(
+        (a, b) =>
+          (b.value ?? Number.NEGATIVE_INFINITY) -
+            (a.value ?? Number.NEGATIVE_INFINITY) ||
+          a.name.localeCompare(b.name),
+      );
+    return (
+      <ReportTable
+        title={`Worker spend by ${label.toLowerCase()}`}
+        headers={[
+          label,
+          'Spend (USD)',
+          'Children priced',
+          'Estimated children',
+        ]}
+        rows={rows.map((row) => ({
+          key: row.name,
+          values: [
+            row.name || unnamed || '—',
+            row.value,
+            row.covered,
+            row.estimates,
+          ],
+          cells: {
+            'Spend (USD)': workerPrice(row),
+            'Children priced': `${count(row.covered)} of ${count(row.total)}`,
+          },
+        }))}
+      />
+    );
+  }
+  return (
+    <Panel title="Worker spend (USD)">
+      <p className={note}>
+        Separate from coordinator cost. Spend sums the latest reported costs for
+        the filtered children, not a full-window estimate.
+      </p>
+      {records.length ? (
+        <>
+          <div className="rounded-lg border p-3">
+            <p className="text-base font-semibold">{workerPrice(cost)}</p>
+            <p className={note}>
+              {count(cost.covered)} of {count(cost.total)} children priced ·{' '}
+              {count(cost.estimates)} estimated
+            </p>
+          </div>
+          <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+            {table('Named peer', (c) => c.agent ?? '', 'No named peer')}
+            {table('Role', (c) => c.role)}
+          </div>
+        </>
+      ) : (
+        <p className={note}>No matching children to report spend for.</p>
+      )}
+    </Panel>
+  );
+}

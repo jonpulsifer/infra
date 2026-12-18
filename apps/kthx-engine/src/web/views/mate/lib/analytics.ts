@@ -43,6 +43,9 @@ export interface MeterTurn {
   usage: Resources | null;
 }
 export interface ChildUsage {
+  agent?: string;
+  costUsd?: number | null;
+  costEstimated?: boolean;
   profile: string;
   hour: number;
   role: string;
@@ -275,12 +278,18 @@ export function analyticsCSV(turns: MeterTurn[], children: ChildUsage[]) {
       rows.push({ ...common(turn), kind: 'tool', ...tool });
   }
   for (const child of children) {
-    const { hour: _hour, profile: _profile, ...data } = child;
     rows.push({
       ...common(child),
       kind: 'subagent',
-      provider: provider(data.model),
-      ...data,
+      provider: provider(child.model),
+      role: child.role,
+      model: child.model,
+      mode: child.mode,
+      isolation: child.isolation,
+      status: child.status,
+      turns: child.turns,
+      totalTokens: child.totalTokens,
+      toolCount: child.toolCount,
     });
   }
   const fields = [...new Set(rows.flatMap((r) => Object.keys(r)))];
