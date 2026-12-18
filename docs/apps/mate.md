@@ -127,7 +127,7 @@ Edits apply to the next turn. Changing a custom agent’s repositories, skills o
 
 In the agent editor, **Delete agent** checks every kthx quick site, including private ones. Reassign each owned site to another agent or person before confirming. Crew blocks deletion while it cannot verify ownership, while the agent runs a turn, or while a person or automation uses it. The agent ID stays reserved and its chats remain in history.
 
-**Default** is Crew’s only built-in agent. Its stable operator ID and capabilities stay the same; only its name is fixed. Crew keeps custom agents and retires the other built-in agents without rewriting their threads. An unavailable agent cannot run. A person whose assigned agent retires cannot start a chat until an admin assigns an available agent with suitable grants. New household and space chats require an explicit non-default agent within the caller’s grants.
+**Default** is Crew’s only built-in agent. Its stable operator ID and capabilities stay the same; only its name is fixed. Crew keeps custom agents and retires the other built-in agents without rewriting their threads. An unavailable agent cannot run. A person whose assigned agent retires cannot start a chat until an admin assigns an available agent with suitable grants. Household and space chats use your assigned agent unless you choose another within your grants. You can use **Default** wherever your grants allow it.
 
 - Interactive: the owner's threads, which share the turn slots and the daily count.
 - Automation: a trusted trigger's thread, which runs one turn at a time and closes after 30 quiet minutes.
