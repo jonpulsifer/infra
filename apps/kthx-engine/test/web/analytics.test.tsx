@@ -20,6 +20,7 @@ import {
   provider,
   publicationSplit,
   resources,
+  subscriptionDays,
   summary,
 } from '../../src/web/views/mate/lib/analytics.ts';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
@@ -402,4 +403,143 @@ test('drilling into tool errors links only readable chats and drops links when t
     await act(async () => root.unmount());
     dom.restore();
   }
+});
+
+test('subscription estimates count marked model-turn records only and export separately', () => {
+  const model = turn.models[0]!;
+  const entry = {
+    ...turn,
+    costUsd: 90,
+    models: [
+      { ...model, costUsd: 81, apiEquivalentUsd: 1.25 },
+      { ...model, apiEquivalentUsd: null },
+      { ...model, model: 'two/zero', apiEquivalentUsd: 0 },
+      { ...model, model: 'metered/only', costUsd: 3 },
+    ],
+  };
+  const html = renderToStaticMarkup(
+    <AnalyticsDashboard
+      report={{ from: 0, to: 2 * HOUR, turns: [entry], children: [] }}
+    />,
+  );
+  for (const text of [
+    '$1.25 (partial coverage)',
+    '3 model-turn records priced',
+    '1 subscription price',
+    'installed API catalog',
+    '$0.00',
+    '$90.00',
+  ])
+    expect(html).toContain(text);
+  expect(html).not.toContain('$91.25');
+  const table = html.slice(html.indexOf('API-equivalent cost by model'));
+  expect(table).toContain('two/zero');
+  expect(table).not.toContain('metered/only');
+  const [header, turnRow, pricedRow, unknownRow, zeroRow, absentRow, toolRow] =
+    analyticsCSV([entry], []).split('\r\n');
+  const column = header!.split(',').indexOf('apiEquivalentUsd');
+  expect(
+    [turnRow, pricedRow, unknownRow, zeroRow, absentRow, toolRow].map(
+      (row) => row!.split(',')[column],
+    ),
+  ).toEqual(['""', '"1.25"', '"unknown"', '"0"', '""', '""']);
+});
+
+test('UTC day drilldown keeps the filtered subscription selection in Models', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const model = { ...turn.models[0]!, apiEquivalentUsd: 2 };
+  function nodes(n: FakeNode): FakeNode[] {
+    return [n, ...n.childNodes.flatMap(nodes)];
+  }
+  async function interact(node: FakeNode, handler: string, arg?: unknown) {
+    const key = Object.keys(node).find((name) =>
+      name.startsWith('__reactProps$'),
+    )!;
+    await act(async () => Reflect.get(node, key)[handler](arg));
+  }
+  try {
+    await act(async () =>
+      root.render(
+        <AnalyticsDashboard
+          report={{
+            from: 22 * HOUR,
+            to: 26 * HOUR,
+            children: [],
+            turns: [
+              { ...turn, hour: 23 * HOUR, models: [model] },
+              {
+                ...turn,
+                hour: 26 * HOUR,
+                models: [{ ...model, apiEquivalentUsd: null }],
+              },
+              {
+                ...turn,
+                hour: 25 * HOUR,
+                profile: 'other',
+                models: [
+                  { ...model, model: 'other/model', apiEquivalentUsd: 8 },
+                ],
+              },
+            ],
+          }}
+        />,
+      ),
+    );
+    const control = (label: string) =>
+      nodes(host).find((n) => n.getAttribute?.('aria-label') === label)!;
+    const day = (date: string) =>
+      nodes(host).find((n) =>
+        n.getAttribute?.('aria-label')?.startsWith(date),
+      )!;
+    await interact(control('All profiles'), 'onChange', {
+      target: { value: 'operator' },
+    });
+    await interact(control('All providers'), 'onChange', {
+      target: { value: 'one' },
+    });
+    expect(day('1970-01-01').getAttribute('aria-label')).toContain('$2.00');
+    expect(day('1970-01-02').getAttribute('aria-label')).toContain(
+      'Unavailable',
+    );
+    await interact(day('1970-01-02'), 'onClick');
+    expect(host.textContent).toContain('Jan 2, 00:00 – Jan 2, 02:00 UTC');
+    expect(day('1970-01-01')).toBeUndefined();
+    expect(host.textContent).toContain('0 of 1 model-turn records priced');
+    await interact(
+      nodes(host).find(
+        (n) => n.tagName === 'BUTTON' && n.textContent === 'Models',
+      )!,
+      'onClick',
+    );
+    expect(host.textContent).toContain('API-equivalent cost by model');
+    await interact(control('All models'), 'onChange', {
+      target: { value: 'missing/model' },
+    });
+    expect(host.textContent).toContain(
+      'No subscription estimates in this selection.',
+    );
+  } finally {
+    await act(async () => root.unmount());
+    dom.restore();
+  }
+});
+
+test('subscription day windows clip to the selected whole hours and exclude their end', () => {
+  const marked = {
+    ...turn,
+    models: [{ ...turn.models[0]!, apiEquivalentUsd: 1 }],
+  };
+  const days = subscriptionDays(
+    [21, 22, 24, 26, 27].map((hour) => ({ ...marked, hour: hour * HOUR })),
+    { from: 22 * HOUR, to: 27 * HOUR },
+    () => true,
+  );
+  expect(
+    days.map(({ from, to, usd }) => [from / HOUR, to / HOUR, usd]),
+  ).toEqual([
+    [22, 24, 1],
+    [24, 27, 2],
+  ]);
 });

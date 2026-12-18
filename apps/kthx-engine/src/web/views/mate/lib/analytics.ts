@@ -6,6 +6,7 @@ export interface ModelUsage {
   cacheWrite: number;
   messages: number | null;
   costUsd?: number | null;
+  apiEquivalentUsd?: number | null;
 }
 export interface ToolUsage {
   name: string;
@@ -240,6 +241,50 @@ export function intervals(
 }
 export type Period = ReturnType<typeof intervals>[number];
 
+const DAY = 24 * HOUR;
+export function subscriptionEstimate(rows: ModelUsage[]) {
+  const priced = known(rows.map((row) => row.apiEquivalentUsd)).filter(
+    (value) => value >= 0,
+  );
+  const reported = rows.filter(
+    (row) => row.apiEquivalentUsd !== undefined,
+  ).length;
+  return {
+    usd: priced.length ? sum(priced) : null,
+    priced: priced.length,
+    unknown: reported - priced.length,
+    total: reported,
+  };
+}
+export function subscriptionDays(
+  turns: MeterTurn[],
+  range: WindowHours,
+  include: (row: ModelUsage) => boolean,
+) {
+  if (range.from >= range.to) return [];
+  const start = Math.floor(range.from / DAY) * DAY;
+  const days = Array.from(
+    { length: Math.ceil((range.to - start) / DAY) },
+    (_, i) => ({
+      day: start + i * DAY,
+      from: Math.max(range.from, start + i * DAY),
+      to: Math.min(range.to, start + (i + 1) * DAY),
+      models: [] as ModelUsage[],
+    }),
+  );
+  for (const turn of turns) {
+    if (turn.hour < range.from || turn.hour >= range.to) continue;
+    const day = days[Math.floor((turn.hour - start) / DAY)];
+    if (day)
+      for (const model of turn.models)
+        if (include(model)) day.models.push(model);
+  }
+  return days.map(({ models, ...day }) => ({
+    ...day,
+    ...subscriptionEstimate(models),
+  }));
+}
+
 function quote(value: unknown) {
   const raw = String(value ?? '');
   return `"${raw.replace(/^[\s=+@-]/, "'$&").replaceAll('"', '""')}"`;
@@ -276,6 +321,8 @@ export function analyticsCSV(turns: MeterTurn[], children: ChildUsage[]) {
         cacheWrite: m.cacheWrite,
         messages: m.messages,
         modelCostUsd: m.costUsd,
+        apiEquivalentUsd:
+          m.apiEquivalentUsd === null ? 'unknown' : m.apiEquivalentUsd,
       });
     for (const tool of turn.tools ?? [])
       rows.push({ ...common(turn), kind: 'tool', ...tool });

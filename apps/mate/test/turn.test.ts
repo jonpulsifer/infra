@@ -324,6 +324,7 @@ describe('the translator', () => {
         ...tokens,
         messages: 1,
         costUsd: index === 0 ? 0 : null,
+        ...(index === 0 ? { apiEquivalentUsd: 0.0000779 } : {}),
       })),
     );
     expect(translator.costUsd).toBe(0);
