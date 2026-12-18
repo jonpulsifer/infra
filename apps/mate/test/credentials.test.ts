@@ -10,15 +10,12 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import {
-  AgentDefinitionSchema,
-  AgentRegistry,
-  importAgentRoster,
-} from '../src/agents.ts';
+import { AgentDefinitionSchema, AgentRegistry } from '../src/agents.ts';
 import { parsePeer, STAMP_TIMEOUT_MS } from '../src/credentials.ts';
 import { GITHUB_PRESET_PERMISSIONS } from '../src/github-policy.ts';
 import { resolveTurnIdentity } from '../src/identity.ts';
 import { type Profile, runProfile } from '../src/profiles.ts';
+import { testRoster } from './agent-seeds.ts';
 import {
   begin,
   cleanUp,
@@ -591,7 +588,7 @@ describe('on-demand brokered credentials', () => {
     extraRepos: ['wishlist'],
   });
   registry.loadRoster(
-    importAgentRoster(
+    testRoster(
       {
         operator: AgentDefinitionSchema.parse({
           prompt: 'Keep updates short.',

@@ -217,16 +217,26 @@ test('native tools enforce effective selection, hidden skills and exact declared
     expect(prompt).not.toContain(absent);
 });
 
-test('legacy resources are sandbox-only and materialized from the checked snapshot with mode intact', async () => {
+test('a skill with no resources never snapshots undeclared files or changes digest for them', async () => {
+  const root = tree({ 'plain/SKILL.md': doc('plain') });
+  const before = await loadSkills([root]);
+  writeFileSync(join(root, 'plain', 'notes.txt'), 'not a resource');
+  const after = await loadSkills([root]);
+  expect(after).toEqual(before);
+  expect(after.skills[0]?.files.map((file) => file.path)).toEqual(['SKILL.md']);
+  expect(after.skills[0]?.resources).toEqual([]);
+});
+
+test('only declared resources reach the sandbox from the checked snapshot with mode intact', async () => {
   const root = tree({
-    'legacy/SKILL.md': doc('legacy'),
-    'legacy/scripts/check.sh': 'script',
-    'legacy/.secret': 'ignored',
+    'checked/SKILL.md': doc('checked', 'resources: [scripts/check.sh]\n'),
+    'checked/scripts/check.sh': 'script',
+    'checked/scripts/extra.sh': 'ignored',
   });
-  chmodSync(join(root, 'legacy/scripts/check.sh'), 0o755);
+  chmodSync(join(root, 'checked/scripts/check.sh'), 0o755);
   const { skills } = await loadSkills([root]);
   const skill = skills[0]!;
-  expect(skill.resources).toEqual([]);
+  expect(skill.resources).toEqual(['scripts/check.sh']);
   rmSync(root, { recursive: true });
   const writes: unknown[] = [];
   const client = {
@@ -239,7 +249,7 @@ test('legacy resources are sandbox-only and materialized from the checked snapsh
   await prepareAgentWorkspace(
     client,
     {} as TurnCredentials,
-    { key: 'workspace', repositories: [], setup: '', skills: ['legacy'] },
+    { key: 'workspace', repositories: [], setup: '', skills: ['checked'] },
     [skill],
     new AbortController().signal,
   );
@@ -247,7 +257,7 @@ test('legacy resources are sandbox-only and materialized from the checked snapsh
   expect(writes[1]).toEqual({
     files: [
       {
-        path: '/workspace/.mate-skills/legacy/scripts/check.sh',
+        path: '/workspace/.mate-skills/checked/scripts/check.sh',
         content: Buffer.from('script').toString('base64'),
         encoding: 'base64',
         mode: 0o700,

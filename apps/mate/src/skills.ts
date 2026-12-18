@@ -5,7 +5,6 @@ import type { Grants } from './profiles.ts';
 import {
   compare,
   decodeSkillText,
-  legacyResourcePaths,
   readSkillFile,
   type SkillFile,
   snapshotResources,
@@ -221,8 +220,7 @@ async function loadSkill(
           ]),
     ]),
   ].sort(compare);
-  const declared = metadata.resources !== undefined;
-  if (pin && !declared)
+  if (pin && metadata.resources === undefined)
     throw new SkillError(
       'invalid_resources',
       'pinned skills must explicitly declare resources (even when empty)',
@@ -234,14 +232,13 @@ async function loadSkill(
   );
   let files: SkillFile[];
   try {
-    const paths = declared ? resources : await legacyResourcePaths(dir);
     files = [
       Object.freeze({
         path: 'SKILL.md',
         content: bytes.toString('base64'),
         mode,
       }),
-      ...(await snapshotResources(dir, paths, bytes.length)),
+      ...(await snapshotResources(dir, resources, bytes.length)),
     ];
   } catch (error) {
     throw new SkillError(

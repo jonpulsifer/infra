@@ -297,7 +297,7 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
     }
   }
 
-  async findOpenPullRequest(
+  private async findOpenPullRequest(
     ref: InstallationRef,
     fullName: string,
     headBranch: string,

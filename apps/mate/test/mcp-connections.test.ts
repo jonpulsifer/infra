@@ -39,7 +39,7 @@ async function load(store: MemorySettingsStore) {
     },
     log,
   );
-  await settings.load(true);
+  await settings.load();
   return settings;
 }
 

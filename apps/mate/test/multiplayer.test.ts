@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { threadKey } from '../src/channel.ts';
 import { PersonalInstructions } from '../src/instructions.ts';
 import { parsePeople } from '../src/people.ts';
@@ -10,6 +9,7 @@ import { WebChannel, webRef } from '../src/web.ts';
 import { busy, LOGIN_HEADER, WebApi } from '../src/web-api.ts';
 import { WebCalls } from '../src/web-call.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
+import { PROFILES } from './agent-seeds.ts';
 import { StubBrain } from './stub-brain.ts';
 import {
   FakeClock,

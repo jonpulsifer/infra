@@ -8,10 +8,7 @@ import type {
 } from '../../src/commands/types.ts';
 import { targets, vessels } from '../../src/db/schema.ts';
 import { GitHubApp } from '../../src/integrations/github/app.ts';
-import {
-  LEGACY_REMEDIATION_BRANCH_PREFIX,
-  REMEDIATION_BRANCH_PREFIX,
-} from '../../src/integrations/github/remediation-pr.ts';
+import { REMEDIATION_BRANCH_PREFIX } from '../../src/integrations/github/remediation-pr.ts';
 import { withIsolatedDatabase } from '../harness/db.ts';
 import { FakeGitHub } from '../harness/fakes/github-api.ts';
 import { fixtureManifest, targetValues } from '../harness/installation.ts';
@@ -173,11 +170,13 @@ describe('opening the change on a surface', () => {
     );
   });
 
-  test('a pull request still open on the legacy branch is rewritten there', async () => {
+  test('a retired branch is neither queried nor overwritten', async () => {
     await seedBoundary();
     const fake = repository();
-    const legacy = `${LEGACY_REMEDIATION_BRANCH_PREFIX}/${manifest.installation.homeVessel}-cloudrun-platform-api`;
-    fake.commitFiles(legacy, { 'README.md': 'an older proposal' });
+    const legacy = `spindrift/remediate/${manifest.installation.homeVessel}-cloudrun-platform-api`;
+    const stale = fake.commitFiles(legacy, {
+      'README.md': 'an older proposal',
+    });
     fake.pulls.push({
       number: 7,
       title: 'an older proposal',
@@ -198,20 +197,21 @@ describe('opening the change on a surface', () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.branch).toBe(legacy);
-    expect(result.value.pullRequest).toBe(7);
-    expect(fake.pulls.filter((pull) => pull.state === 'open')).toHaveLength(1);
+    expect(result.value.branch).toBe(
+      `${REMEDIATION_BRANCH_PREFIX}/${manifest.installation.homeVessel}-cloudrun-platform-api`,
+    );
+    expect(result.value.pullRequest).not.toBe(7);
+    expect(fake.head(legacy)).toBe(stale);
     expect(
-      fake.filesAt(fake.head(legacy)!)['terraform/projects/cloud/services.tf'],
+      fake.filesAt(fake.head(result.value.branch)!)[
+        'terraform/projects/cloud/services.tf'
+      ],
     ).toContain('"run.googleapis.com"');
     expect(
-      fake.head(
-        legacy.replace(
-          LEGACY_REMEDIATION_BRANCH_PREFIX,
-          REMEDIATION_BRANCH_PREFIX,
-        ),
+      fake.requests.some(
+        (r) => r.method === 'GET' && r.path.includes('/pulls'),
       ),
-    ).toBeUndefined();
+    ).toBe(false);
   });
 
   test('the pull request stands on its own and claims nothing', async () => {

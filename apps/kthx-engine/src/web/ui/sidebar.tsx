@@ -50,35 +50,19 @@ export function useSidebar(): SidebarContextValue {
   return useMemo(() => ({ ...ctx, inMobileSheet }), [ctx, inMobileSheet]);
 }
 
-function readStoredOpen(
-  storageKey: string,
-  legacyStorageKey: string | undefined,
-  fallback: boolean,
-): boolean {
+function readStoredOpen(storageKey: string, fallback: boolean): boolean {
   if (typeof localStorage === 'undefined') return fallback;
   try {
-    let stored = localStorage.getItem(storageKey);
-    if (stored === null && legacyStorageKey) {
-      stored = localStorage.getItem(legacyStorageKey);
-      if (stored !== null) {
-        localStorage.setItem(storageKey, stored);
-        localStorage.removeItem(legacyStorageKey);
-      }
-    }
+    const stored = localStorage.getItem(storageKey);
     if (stored === 'collapsed') return false;
     if (stored === 'expanded') return true;
   } catch {}
   return fallback;
 }
 
-function writeStoredOpen(
-  storageKey: string,
-  legacyStorageKey: string | undefined,
-  open: boolean,
-): void {
+function writeStoredOpen(storageKey: string, open: boolean): void {
   try {
     localStorage.setItem(storageKey, open ? 'expanded' : 'collapsed');
-    if (legacyStorageKey) localStorage.removeItem(legacyStorageKey);
   } catch {}
 }
 
@@ -93,27 +77,25 @@ export function isMobileViewport(): boolean {
 export function SidebarProvider({
   defaultOpen = true,
   storageKey = 'kthx-engine.rail',
-  legacyStorageKey = 'spindrift.rail',
   className,
   children,
 }: {
   readonly defaultOpen?: boolean;
   readonly storageKey?: string;
-  readonly legacyStorageKey?: string;
   readonly className?: string;
   readonly children: ReactNode;
 }) {
   const [open, setOpenState] = useState(() =>
-    readStoredOpen(storageKey, legacyStorageKey, defaultOpen),
+    readStoredOpen(storageKey, defaultOpen),
   );
   const [openMobile, setOpenMobile] = useState(false);
 
   const setOpen = useCallback(
     (next: boolean) => {
       setOpenState(next);
-      writeStoredOpen(storageKey, legacyStorageKey, next);
+      writeStoredOpen(storageKey, next);
     },
-    [storageKey, legacyStorageKey],
+    [storageKey],
   );
 
   const toggleSidebar = useCallback(() => {
@@ -123,10 +105,10 @@ export function SidebarProvider({
     }
     setOpenState((prev) => {
       const next = !prev;
-      writeStoredOpen(storageKey, legacyStorageKey, next);
+      writeStoredOpen(storageKey, next);
       return next;
     });
-  }, [storageKey, legacyStorageKey]);
+  }, [storageKey]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;

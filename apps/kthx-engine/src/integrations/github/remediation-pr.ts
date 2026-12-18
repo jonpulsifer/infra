@@ -1,29 +1,24 @@
 import type { TargetAdapter } from '../../config/manifest.schema.ts';
 import type { GeneratedRemediation } from '../../domain/remediation.ts';
-import {
-  pullRequestBranch,
-  type RepositoryRef,
-  type RepositoryWriter,
+import type {
+  RepositoryRef,
+  RepositoryWriter,
 } from '../../domain/repository.ts';
 
 export const REMEDIATION_BRANCH_PREFIX = 'kthx/remediate';
-
-export const LEGACY_REMEDIATION_BRANCH_PREFIX = 'spindrift/remediate';
 
 export function remediationBranch(
   vessel: string,
   adapter: TargetAdapter | null,
   prerequisite: string,
-  prefix: string = REMEDIATION_BRANCH_PREFIX,
 ): string {
   const row = prerequisite.toLowerCase().replace(/_/g, '-');
   const surface = adapter === null ? '' : `${adapter}-`;
-  return `${prefix}/${vessel}-${surface}${row}`;
+  return `${REMEDIATION_BRANCH_PREFIX}/${vessel}-${surface}${row}`;
 }
 
 export interface RemediationTransaction {
   readonly branch: string;
-  readonly legacyBranch: string;
   readonly title: string;
   readonly body: string;
   readonly commitMessage: string;
@@ -67,12 +62,6 @@ export function remediationTransaction(input: {
   const subject = subjectOf(input.vessel, input.adapter);
   return {
     branch: remediationBranch(input.vessel, input.adapter, input.prerequisite),
-    legacyBranch: remediationBranch(
-      input.vessel,
-      input.adapter,
-      input.prerequisite,
-      LEGACY_REMEDIATION_BRANCH_PREFIX,
-    ),
     title: `${subject}: clear ${input.prerequisite}`,
     body: pullRequestBody({
       subject,
@@ -167,7 +156,7 @@ export async function openRemediationPullRequest(
     tree,
     parent: base,
   });
-  const branch = await pullRequestBranch(host, ref, fullName, transaction);
+  const { branch } = transaction;
   await host.setBranch(ref, fullName, branch, commit);
 
   const number = await host.openPullRequest(ref, fullName, {

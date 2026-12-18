@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { type Channel, type Inbound, threadKey } from '../src/channel.ts';
 import {
   RESUMING,
@@ -10,6 +9,7 @@ import {
 import { sandboxName } from '../src/sandboxes.ts';
 import { MemoryThreadStore } from '../src/store.ts';
 import { Threads, type ThreadsConfig } from '../src/threads.ts';
+import { PROFILES } from './agent-seeds.ts';
 import { FakeChannel } from './fake-channel.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {

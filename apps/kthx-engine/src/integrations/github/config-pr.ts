@@ -1,9 +1,8 @@
 import { declarationPath } from '../../domain/detection/kthx-file.ts';
 import type { DetectionProposal } from '../../domain/detection/ladder.ts';
-import {
-  pullRequestBranch,
-  type RepositoryRef,
-  type RepositoryWriter,
+import type {
+  RepositoryRef,
+  RepositoryWriter,
 } from '../../domain/repository.ts';
 
 export const WORKFLOW_PATH = '.github/workflows/kthx.yml';
@@ -33,8 +32,6 @@ export function isCorrelatedRunName(
 
 export const CONFIG_BRANCH = 'kthx/configure';
 
-export const LEGACY_CONFIG_BRANCH = 'spindrift/configure';
-
 export interface ConfigurationScope {
   readonly scope: string;
   readonly proposal: DetectionProposal;
@@ -48,7 +45,6 @@ export interface ConfigurationFile {
 
 export interface ConfigurationTransaction {
   readonly branch: string;
-  readonly legacyBranch: string;
   readonly title: string;
   readonly body: string;
   readonly commitMessage: string;
@@ -175,7 +171,6 @@ export function configurationTransaction(input: {
     input.scopes.length === 1 ? '1 scope' : `${input.scopes.length} scopes`;
   return {
     branch: CONFIG_BRANCH,
-    legacyBranch: LEGACY_CONFIG_BRANCH,
     title: `Connect this repository to kthx (${scopeCount})`,
     body: pullRequestBody(input.scopes),
     commitMessage: 'Add kthx configuration',
@@ -224,7 +219,7 @@ export async function openConfigurationPullRequest(
     tree,
     parent: base,
   });
-  const branch = await pullRequestBranch(host, ref, fullName, transaction);
+  const { branch } = transaction;
   await host.setBranch(ref, fullName, branch, commit);
 
   const number = await host.openPullRequest(ref, fullName, {

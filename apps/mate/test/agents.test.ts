@@ -3,13 +3,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import type { CredRequest, CredResponse } from '@repo/mate-hands/protocol';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { prepareAgentWorkspace } from '../src/agent-workspace.ts';
 import {
   AgentDefinitionSchema,
   AgentRegistry,
   AgentRosterSchema,
-  importAgentRoster,
   type RepositoryAccess,
 } from '../src/agents.ts';
 import {
@@ -25,6 +23,7 @@ import {
 import { grantsWithin, lists } from '../src/profiles.ts';
 import { WORKSPACE_LABEL } from '../src/sandbox-shape.ts';
 import { sandboxNameFor } from '../src/sandboxes.ts';
+import { PROFILES, testRoster } from './agent-seeds.ts';
 import {
   begin,
   cleanUp,
@@ -67,8 +66,8 @@ test('agent MCP picks pin individual names across discovery, restarts and revoca
     ...empty,
     tools: ['kthx_crewList', 'elevenlabs_voices', 'weather_current'],
   };
-  const roster = importAgentRoster({ helper, operator }, []);
-  agents.loadRoster(importAgentRoster({}, []));
+  const roster = testRoster({ helper, operator }, []);
+  agents.loadRoster(testRoster());
   expect(agents.validate('helper', helper, true)).toBeNull();
   expect(agents.validate('helper', helper)).toMatch(/not available/);
   expect(agents.validate('operator', operator, true)).toBeNull();
@@ -112,7 +111,7 @@ test('agent MCP picks pin individual names across discovery, restarts and revoca
   expect(lists(custom, 'weather_current')).toBe(true);
   expect(lists(custom, 'weather_alerts')).toBe(false);
   expect(lists(custom, 'weather_future')).toBe(false);
-  loaded.loadRoster(importAgentRoster({ helper: { ...empty, tools: [] } }, []));
+  loaded.loadRoster(testRoster({ helper: { ...empty, tools: [] } }, []));
   expect(loaded.profiles.get('helper')?.privateMcp).toEqual([]);
   expect(loaded.profiles.get('helper')?.tools.mcp).toEqual([]);
   expect(loaded.validate('helper', helper, true)).toMatch(/not available/);
@@ -129,7 +128,7 @@ test('individual tool grants fit a large connector and never widen scoped agents
     ['elevenlabs_*'],
     { available: () => names, privatePrefixes: ['elevenlabs_'] },
   );
-  const roster = importAgentRoster({ helper: empty }, []);
+  const roster = testRoster({ helper: empty }, []);
   roster.entries.helper!.capabilities.tools.base = ['read'];
   roster.entries.helper!.capabilities.tools.mcp = [];
   registry.loadRoster(roster);
@@ -149,7 +148,7 @@ test('registration is not a grant; preserve legacy defaults without extending th
     ownerPrefixes: ['notes_'],
     privatePrefixes: [],
   });
-  const roster = importAgentRoster(
+  const roster = testRoster(
     {
       legacy: empty,
       fresh: empty,
@@ -197,7 +196,7 @@ test('GitHub discovery updates selectable workspaces without granting them to th
     keyFile: 'unused',
   });
   agents.setDiscoveredRepositories(['team/tools']);
-  agents.loadRoster(importAgentRoster({}, []));
+  agents.loadRoster(testRoster());
   expect(agents.profiles.get('operator')?.githubPolicy?.repos).toEqual([
     { repo: 'lab/infra', preset: 'contribute' },
   ]);
@@ -213,7 +212,7 @@ test('GitHub discovery updates selectable workspaces without granting them to th
 test('saved agents compose capabilities without changing existing grants', () => {
   const agents = new AgentRegistry(['reviewer'], null);
   agents.loadRoster(
-    importAgentRoster(
+    testRoster(
       {
         operator: {
           ...empty,
@@ -260,7 +259,7 @@ test('saved agents compose capabilities without changing existing grants', () =>
 
 test('fresh bootstrap exposes only Default and saved custom agents', () => {
   const registry = new AgentRegistry([], null);
-  registry.loadRoster(importAgentRoster({ notes: empty }, []));
+  registry.loadRoster(testRoster({ notes: empty }, []));
   expect([...registry.profiles.keys()]).toEqual(['operator', 'notes']);
   expect(registry.profiles.get('operator')?.displayName).toBe('Default');
   expect(registry.validate('builder', empty)).toMatch(/retired/);
@@ -269,9 +268,7 @@ test('fresh bootstrap exposes only Default and saved custom agents', () => {
 test('retired agents stay retired when definitions load after a restart', () => {
   const registry = new AgentRegistry([], null);
   const definitions = { notes: empty };
-  registry.loadRoster(
-    importAgentRoster(definitions, ['notes', 'investigator']),
-  );
+  registry.loadRoster(testRoster(definitions, ['notes', 'investigator']));
   expect(registry.profiles.has('notes')).toBe(false);
   expect(registry.profiles.has('investigator')).toBe(false);
   expect(registry.profiles.has('operator')).toBe(true);
@@ -281,7 +278,7 @@ test('retired agents stay retired when definitions load after a restart', () => 
 test('setup runs once before the first tool and edits replace the claim', async () => {
   const agents = new AgentRegistry([], null);
   const definition = { ...empty, setup: "printf 'one\\n' >> .setup-log" };
-  agents.loadRoster(importAgentRoster({ notes: definition }, []));
+  agents.loadRoster(testRoster({ notes: definition }, []));
   const first = agents.profiles.get('notes')!;
   const r = rig();
   const thread = r.executor.thread(THREAD, new Hooks(), first);
@@ -312,7 +309,7 @@ test('setup runs once before the first tool and edits replace the claim', async 
   expect(readFileSync(join(r.workspace, '.setup-log'), 'utf8')).toBe('one\n');
 
   agents.loadRoster(
-    importAgentRoster(
+    testRoster(
       {
         notes: { ...definition, setup: "printf 'two\\n' >> .setup-log" },
       },
@@ -355,7 +352,7 @@ test('stamps separate Git credential entries and revokes both at the turn bounda
   const scopes: { names: readonly string[]; access: RepositoryAccess }[] = [];
   const agents = new AgentRegistry([], null);
   agents.loadRoster(
-    importAgentRoster(
+    testRoster(
       {
         notes: {
           ...empty,
@@ -423,7 +420,7 @@ test('workspace checkout borrows only contents read and restores the agent polic
   });
   const agents = new AgentRegistry([], null);
   agents.loadRoster(
-    importAgentRoster(
+    testRoster(
       {
         notes: {
           ...empty,
@@ -501,9 +498,7 @@ test('workspace checkout borrows only contents read and restores the agent polic
 
 test('a failed setup keeps tools off the partial workspace', async () => {
   const agents = new AgentRegistry([], null);
-  agents.loadRoster(
-    importAgentRoster({ notes: { ...empty, setup: 'exit 17' } }, []),
-  );
+  agents.loadRoster(testRoster({ notes: { ...empty, setup: 'exit 17' } }, []));
   const profile = agents.profiles.get('notes')!;
   const r = rig();
   const turn = begin(r.executor.thread(THREAD, new Hooks(), profile));
@@ -532,7 +527,7 @@ test('agents resolve @kthx.dev identity emails and persist githubPolicy, siteAcc
     'jonpulsifer/infra',
   ]);
   agents.loadRoster(
-    importAgentRoster(
+    testRoster(
       {
         triage: {
           ...empty,
@@ -587,7 +582,7 @@ test('agents resolve @kthx.dev identity emails and persist githubPolicy, siteAcc
 test('custom agents can enable subagent and handoff tools and enforce worktree constraints', () => {
   const agents = new AgentRegistry([], null);
   agents.loadRoster(
-    importAgentRoster(
+    testRoster(
       {
         orchestrator: {
           ...empty,
@@ -642,7 +637,7 @@ test('role defaults compile only for the configured parent and validate availabl
     },
   });
   expect(agents.validate('operator', definition)).toBeNull();
-  agents.loadRoster(importAgentRoster({ operator: definition }, []));
+  agents.loadRoster(testRoster({ operator: definition }, []));
   expect(agents.profiles.get('operator')?.subagentDefaults).toEqual(
     definition.subagentDefaults,
   );
@@ -676,7 +671,7 @@ test('specialists and disabled roles belong only to their coordinator', () => {
     specialists: { 'docs-reviewer': specialist },
   });
   const registry = new AgentRegistry([], null, [model]);
-  registry.loadRoster(importAgentRoster({ operator: definition }, []));
+  registry.loadRoster(testRoster({ operator: definition }, []));
   expect(registry.validate('operator', definition)).toBeNull();
   expect(registry.profiles.get('operator')).toMatchObject({
     disabledSubagentRoles: ['reviewer'],

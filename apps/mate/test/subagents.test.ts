@@ -29,7 +29,6 @@ import {
 } from '@earendil-works/pi-ai/utils/transcript';
 import { MemoryStorage } from '@earendil-works/pi-durable';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { PiBrain, type SessionSource } from '../src/brain.ts';
 import type { BrainProfile, ModelSetup } from '../src/brain-inputs.ts';
 import type { ThreadRef } from '../src/channel.ts';
@@ -42,6 +41,7 @@ import { MemoryThreadStore } from '../src/store.ts';
 import { SUBAGENT_ROLE_IDS } from '../src/subagent-roles.ts';
 import { subagentUsage } from '../src/subagents.ts';
 import { listWorktrees } from '../src/worktrees.ts';
+import { PROFILES } from './agent-seeds.ts';
 import { LocalExecutor } from './local-executor.ts';
 import { RecordingInstruments, RecordingLog } from './support.ts';
 

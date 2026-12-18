@@ -504,7 +504,7 @@ export class Crew {
     let turnsReady = false;
     const settingsReady = db.ready.then(async () => {
       const load = () =>
-        settings.load(true, (roster, loaded) => {
+        settings.load((roster, loaded) => {
           customConnections.checkNames(loaded.mcpConnections);
           connections = loaded.mcpConnections;
           agents.loadRoster(roster, (compiled) =>

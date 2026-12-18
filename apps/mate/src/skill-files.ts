@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { lstat, open, readdir, realpath } from 'node:fs/promises';
+import { lstat, open, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const MAX_FILE_BYTES = 128 * 1024;
@@ -66,24 +66,6 @@ export async function readSkillFile(root: string, path: string) {
   } finally {
     await handle.close();
   }
-}
-
-export async function legacyResourcePaths(
-  root: string,
-  prefix = '',
-  paths: string[] = [],
-): Promise<string[]> {
-  for (const entry of (
-    await readdir(join(root, prefix), { withFileTypes: true })
-  ).sort((a, b) => compare(a.name, b.name))) {
-    const path = `${prefix}${entry.name}`;
-    if (path === 'SKILL.md' || !validResourcePath(path)) continue;
-    if (entry.isDirectory()) await legacyResourcePaths(root, `${path}/`, paths);
-    else if (entry.isFile()) paths.push(path);
-    if (paths.length >= MAX_SKILL_FILES)
-      throw new Error('too many skill resources');
-  }
-  return paths;
 }
 
 export async function snapshotResources(

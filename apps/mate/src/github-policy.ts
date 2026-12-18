@@ -306,22 +306,3 @@ export function resolveRepoTokenRequest(
   }
   return { repo: entry.repo, permissions };
 }
-
-export function policyFromLegacyGrants(
-  grants: readonly string[],
-  allowedRepositories?: readonly string[] | null,
-): GithubPolicy {
-  const repos = (allowedRepositories ?? [])
-    .map((r) => normalizeRepoName(r))
-    .filter((r): r is string => r !== null);
-  if (repos.length === 0) return emptyGithubPolicy();
-  const hasPush =
-    grants.includes('github.push') || grants.includes('github.branch');
-  const hasRead = hasPush || grants.includes('github.read');
-  if (!hasRead) return emptyGithubPolicy();
-  const preset: GithubPreset = hasPush ? 'contribute' : 'read';
-  return {
-    mode: 'selected',
-    repos: [...new Set(repos)].map((repo) => ({ repo, preset })),
-  };
-}

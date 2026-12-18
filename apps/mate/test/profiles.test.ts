@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { ConfigError } from '../src/config.ts';
 import {
   type BaseTool,
@@ -17,6 +16,7 @@ import {
   validateProfiles,
   withinCeiling,
 } from '../src/profiles.ts';
+import { PROFILES } from './agent-seeds.ts';
 
 const LIMITS = { turnTimeoutMs: 45 * 60_000 };
 const OPTIONS = { workspace: '/workspace', checkoutRef: 'main' };
