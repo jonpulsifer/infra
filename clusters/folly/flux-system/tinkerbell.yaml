@@ -18,26 +18,3 @@ spec:
       kind: ExternalSecret
       name: spore-tinkerbell-kubeconfig
       namespace: flux-system
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: tinkerbell
-  namespace: flux-system
-spec:
-  interval: 1h0m0s
-  path: ./clusters/folly/tinkerbell
-  prune: true
-  sourceRef:
-    kind: GitRepository
-    name: infra
-  dependsOn:
-    - name: tinkerbell-access
-  kubeConfig:
-    secretRef:
-      name: spore-tinkerbell-kubeconfig
-      key: value
-  decryption:
-    provider: sops
-    secretRef:
-      name: sops-age
