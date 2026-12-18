@@ -266,6 +266,7 @@ function testTotals(output?: string) {
 }
 
 export class TurnTranslator {
+  inspector?: NonNullable<ToolCall['context']>['inspector'];
   sizes?: NonNullable<ToolCall['context']>['sizes'];
   readonly activity = new ActivityCounter();
   private readonly tools = new Map<string, ToolCall>();
@@ -608,7 +609,12 @@ export class TurnTranslator {
           id: 'context',
           state: 'complete',
           title: `${used} / ${limit} tokens`,
-          context: { used, limit, ...(this.sizes && { sizes: this.sizes }) },
+          context: {
+            used,
+            limit,
+            ...(this.inspector && { inspector: this.inspector }),
+            ...(this.sizes && { sizes: this.sizes }),
+          },
         },
       });
     this.tokens.input += input;

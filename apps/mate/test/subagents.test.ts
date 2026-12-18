@@ -1846,3 +1846,31 @@ test.each([
     }
   },
 );
+
+test('web turn context reflects the root model input without private text', async () => {
+  const { brain, store, calls } = createTestBrain({
+    repoRoot: makeGitRepo(),
+    handler: () => fauxAssistantMessage('Ready'),
+  });
+  const row = await store.open(nextRef(), 'operator');
+  const session = await brain.open(row);
+  const sink = new Recorder();
+  try {
+    await brain.prompt(session, 'Inspect', sink, {
+      ...ASKER,
+      requester: 'Private speaker',
+    });
+    expect(calls[0]?.systemPrompt).toContain('user memory for u1');
+    const inspector = sink.cards.reverse().find((card) => card.id === 'context')
+      ?.context?.inspector;
+    expect(inspector).toMatchObject({
+      agentMemory: true,
+      delegation: true,
+      tools: calls[0]!.toolNames.length,
+    });
+    expect(JSON.stringify(inspector)).not.toContain('Private speaker');
+    expect(JSON.stringify(inspector)).not.toContain('u1');
+  } finally {
+    await brain.releaseHarness(row.ref);
+  }
+});

@@ -3,15 +3,22 @@ import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MateScreen } from '../../src/web/views/mate/index.tsx';
-import { emptyView, parseEvent } from '../../src/web/views/mate/lib/events.ts';
+import {
+  asMessage,
+  emptyView,
+  parseEvent,
+  reduce,
+} from '../../src/web/views/mate/lib/events.ts';
 import type {
   Artifact,
+  ContextInspector,
   Me,
   Message,
 } from '../../src/web/views/mate/lib/types.ts';
 import { MessageList } from '../../src/web/views/mate/messages.tsx';
 import { SessionContext } from '../../src/web/views/mate/session-context.tsx';
 import { SessionTimeline } from '../../src/web/views/mate/session-timeline.tsx';
+import { ContextByline } from '../../src/web/views/mate/turn-header.tsx';
 import {
   ARTIFACT_IFRAME_ALLOW,
   ARTIFACT_IFRAME_SANDBOX,
@@ -232,6 +239,119 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     globalThis.fetch = origFetch;
     globalThis.EventSource = origEventSource;
     dom.restore();
+  });
+
+  const inspector: ContextInspector = {
+    tiers: [1, 5],
+    skills: 8,
+    repositoryInstructions: 2,
+    repositorySkills: 1,
+    agentMemory: false,
+    sharedMemory: true,
+    customPersona: false,
+    agentInstructions: true,
+    tools: 0,
+    shell: false,
+    delegation: true,
+  };
+  const contextTool = (summary: unknown) => ({
+    id: 'context',
+    title: 'Context',
+    state: 'complete',
+    context: { used: 100, limit: 1000, inspector: summary },
+  });
+
+  test('parses only complete, bounded inspector summaries, preserving legacy usage', () => {
+    const parse = (summary: unknown) => {
+      const event = parseEvent('tool', JSON.stringify(contextTool(summary)));
+      return event?.type === 'tool' ? event.tool.context : undefined;
+    };
+    expect(parse(inspector)?.inspector).toEqual(inspector);
+    for (const invalid of [
+      undefined,
+      null,
+      [],
+      {},
+      { ...inspector, tiers: [0, 6] },
+      { ...inspector, tiers: ['1'] },
+      { ...inspector, tiers: [1.5] },
+      { ...inspector, tiers: [1, 1] },
+      { ...inspector, skills: Number.MAX_SAFE_INTEGER + 1 },
+      { ...inspector, repositoryInstructions: -1 },
+      { ...inspector, repositorySkills: 1.5 },
+      { ...inspector, tools: '0' },
+      { ...inspector, shell: 0 },
+      { ...inspector, sharedMemory: undefined },
+      { ...inspector, presence: 'private-person' },
+    ]) {
+      expect(parse(invalid)).toEqual({ used: 100, limit: 1000 });
+    }
+  });
+
+  test('shows the last root input in Workbench and in turn context details', () => {
+    const stored = asMessage({ ...reply, tools: [contextTool(inspector)] })!;
+    const view = { ...emptyView(), messages: [stored] };
+    const render = (current = view) =>
+      renderToStaticMarkup(
+        <SessionContext
+          thread={{
+            id: 'demo',
+            title: 'Test',
+            profile: 'operator',
+            updatedAt: stored.createdAt,
+            state: 'idle',
+          }}
+          view={current}
+          artifacts={[]}
+          onPreview={() => {}}
+          onJump={() => {}}
+        />,
+      );
+    expect(render()).toContain('Context Inspector');
+    expect(render()).toContain('Indexed skills');
+    expect(render(reduce(view, { type: 'working' }))).not.toContain(
+      'Context Inspector',
+    );
+    expect(
+      render({
+        ...view,
+        messages: [stored, asMessage({ ...reply, id: 'next', tools: [] })!],
+      }),
+    ).not.toContain('Context Inspector');
+    expect(render()).toContain('do not indicate credential grants');
+    expect(render()).toContain('Guardrails, Agent &amp; Session');
+    const live = (summary: unknown) =>
+      reduce(view, parseEvent('tool', JSON.stringify(contextTool(summary)))!);
+    expect(render(live({ ...inspector, tiers: [3] }))).toContain(
+      'Repository Map',
+    );
+    expect(
+      render(live({ ...inspector, presence: 'private-person' })),
+    ).not.toContain('Context Inspector');
+    expect(
+      render({
+        ...view,
+        messages: [asMessage({ ...reply, tools: [contextTool(undefined)] })!],
+      }),
+    ).not.toContain('Context Inspector');
+
+    const turnDetails = (usage: (typeof stored.tools)[number]['context']) => {
+      const byline = ContextByline({
+        models: [],
+        live: false,
+        usage,
+        compressions: [],
+      });
+      return renderToStaticMarkup(<>{byline?.props.children}</>);
+    };
+    expect(turnDetails(stored.tools[0]?.context)).toContain(
+      'Last coordinator input',
+    );
+    for (const summary of [null, undefined]) {
+      const details = turnDetails(live(summary).turn?.tools[0]?.context);
+      expect(details).not.toContain('Last coordinator input');
+      expect(details).toContain('100 / 1,000 tokens');
+    }
   });
 
   test('renders linked Markdown, one reference per URL and only live HTTPS metrics', async () => {

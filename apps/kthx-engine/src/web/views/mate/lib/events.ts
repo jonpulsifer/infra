@@ -1,6 +1,7 @@
 import type {
   ArtifactEvent,
   ArtifactVisibility,
+  ContextInspector,
   Message,
   PresenceState,
   SandboxState,
@@ -373,6 +374,62 @@ function isCount(n: unknown): n is number {
   return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 }
 
+function isPromptTier(
+  value: unknown,
+): value is ContextInspector['tiers'][number] {
+  return (
+    value === 1 || value === 2 || value === 3 || value === 4 || value === 5
+  );
+}
+
+function asContextInspector(value: unknown): ContextInspector | undefined {
+  const data = record(value);
+  if (!data || Object.keys(data).length !== 11) return undefined;
+  const {
+    tiers,
+    skills,
+    repositoryInstructions,
+    repositorySkills,
+    agentMemory,
+    sharedMemory,
+    customPersona,
+    agentInstructions,
+    tools,
+    shell,
+    delegation,
+  } = data;
+  if (!Array.isArray(tiers) || tiers.length > 5) return undefined;
+  const promptTiers = [...tiers];
+  if (
+    !promptTiers.every(isPromptTier) ||
+    new Set(promptTiers).size !== promptTiers.length ||
+    !isCount(skills) ||
+    !isCount(repositoryInstructions) ||
+    !isCount(repositorySkills) ||
+    !isCount(tools) ||
+    typeof agentMemory !== 'boolean' ||
+    typeof sharedMemory !== 'boolean' ||
+    typeof customPersona !== 'boolean' ||
+    typeof agentInstructions !== 'boolean' ||
+    typeof shell !== 'boolean' ||
+    typeof delegation !== 'boolean'
+  )
+    return undefined;
+  return {
+    tiers: promptTiers,
+    skills,
+    repositoryInstructions,
+    repositorySkills,
+    agentMemory,
+    sharedMemory,
+    customPersona,
+    agentInstructions,
+    tools,
+    shell,
+    delegation,
+  };
+}
+
 function asTool(value: unknown): ToolCall | null {
   const v = record(value);
   if (!v || typeof v.id !== 'string') return null;
@@ -382,6 +439,7 @@ function asTool(value: unknown): ToolCall | null {
   const { failure, afterSteps, durationMs, retryOf } = v;
   const tests = record(v.tests);
   const context = record(v.context);
+  const inspector = asContextInspector(context?.inspector);
   const subagent = asToolSubagent(v.subagent);
   return {
     id: v.id,
@@ -395,6 +453,7 @@ function asTool(value: unknown): ToolCall | null {
           context: {
             used: context.used,
             limit: context.limit,
+            ...(inspector && { inspector }),
             ...(Array.isArray(context.sizes) && {
               sizes: context.sizes.flatMap((item) => {
                 const row = record(item);

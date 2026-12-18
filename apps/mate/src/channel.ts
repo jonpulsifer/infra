@@ -121,6 +121,7 @@ export interface ToolCall {
   readonly context?: {
     used: number;
     limit: number;
+    inspector?: import('./context-size.ts').ContextInspector;
     sizes?: { label: string; tokens: number }[];
   };
   readonly failure?: 'failed' | 'interrupted' | 'unknown';

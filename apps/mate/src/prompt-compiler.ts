@@ -25,7 +25,19 @@ export interface SubagentPromptContext {
   readonly workspace?: string | undefined;
 }
 
+export interface PromptFacts {
+  tiers: number[];
+  skills: number;
+  repositoryInstructions: number;
+  repositorySkills: number;
+  agentMemory: boolean;
+  sharedMemory: boolean;
+  customPersona: boolean;
+  agentInstructions: boolean;
+}
+
 export interface PromptTurn {
+  readonly observeFacts?: (facts: PromptFacts) => void;
   readonly repository?:
     | import('./repo-source.ts').RepoSourceContext
     | undefined;

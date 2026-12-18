@@ -398,6 +398,7 @@ export function compactDescription(description: string): string {
   return flat.length <= 240 ? flat : `${flat.slice(0, 239)}…`;
 }
 
+export const SKILL_INDEX_LIMIT = 24;
 export function formatSkillsForSystemPrompt(
   skills: readonly Pick<
     Skill,
@@ -406,7 +407,7 @@ export function formatSkillsForSystemPrompt(
 ): string {
   const visible = visibleSkills(skills);
   if (!visible.length) return '';
-  const indexed = visible.slice(0, 24);
+  const indexed = visible.slice(0, SKILL_INDEX_LIMIT);
   return [
     'Use skill_load to read matching skill instructions and skill_resource to read declared resources. Skills do not grant tools or permissions.',
     '<available_skills>',
