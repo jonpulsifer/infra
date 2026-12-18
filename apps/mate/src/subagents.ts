@@ -686,7 +686,7 @@ export const SubagentReporterTask = defineTask<
       const toolCount = countToolCalls(ctxView.entries);
       const totals = subagentUsage(usage);
       const now = runtime.now();
-      const nextStatus: SubagentStatus =
+      let nextStatus: SubagentStatus =
         settled?.status === 'done'
           ? 'idle'
           : settled?.reason === 'aborted'
@@ -757,6 +757,7 @@ export const SubagentReporterTask = defineTask<
         matchingWaiters = clonePlain(Object.values(reg.waiters));
         const current = reg.items[subagentId];
         if (current) {
+          if (current.status === 'aborted') nextStatus = 'aborted';
           current.status = nextStatus;
           current.handoff = handoff;
           current.turns = turns;
@@ -1428,7 +1429,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
           const toolCount = countToolCalls(entries);
           const totals = subagentUsage(usage);
           const now = api.now();
-          const finalStatus: SubagentStatus = timedOut
+          let finalStatus: SubagentStatus = timedOut
             ? 'aborted'
             : settled?.status === 'done'
               ? 'done'
@@ -1448,6 +1449,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
             const reg = await tx.doc(SubagentRegistryDoc);
             const item = reg.items[checkpoint.subagentId];
             if (item) {
+              if (item.status === 'aborted') finalStatus = 'aborted';
               item.status = finalStatus;
               item.handoff = handoff;
               item.turns = turns;
@@ -1885,7 +1887,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         const toolCount = countToolCalls(entries);
         const totals = subagentUsage(usage);
         const now = api.now();
-        const nextStatus: SubagentStatus = timedOut
+        let nextStatus: SubagentStatus = timedOut
           ? 'aborted'
           : settled?.status === 'done'
             ? 'idle'
@@ -1899,6 +1901,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
           waiters = clonePlain(Object.values(reg.waiters));
           const item = reg.items[checkpoint.subagentId];
           if (item) {
+            if (item.status === 'aborted') nextStatus = 'aborted';
             item.status = nextStatus;
             item.handoff = handoff;
             item.turns = turns;

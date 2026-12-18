@@ -2036,7 +2036,8 @@ export class PiBrain implements Brain {
                 : {}),
               workspaceRoot: this.deps.workspaceRoot ?? WORKSPACE,
               coreExtensionName: EXTENSION,
-              releaseEphemeral: (subId) => this.releaseEphemeral(key, subId),
+              releaseEphemeral: (subId) =>
+                this.releaseEphemeral(this.threads.get(key), subId),
               onRegistryHint: () => {
                 const current = this.threads.get(key);
                 if (current) void this.ensureSubagentWatcher(current);
@@ -2495,10 +2496,9 @@ export class PiBrain implements Brain {
   }
 
   private async releaseEphemeral(
-    key: string,
+    tb: ThreadBrain | undefined,
     subagentId: string,
   ): Promise<void> {
-    const tb = this.threads.get(key);
     if (!tb) return;
     const pending = tb.pendingEphemerals.get(subagentId);
     if (pending) {
@@ -2893,12 +2893,31 @@ export class PiBrain implements Brain {
 
   async stopSubagent(row: ThreadRow, subagentId: string): Promise<boolean> {
     const tb = this.threads.get(row.key);
-    if (!tb || tb.broken) return false;
-    const reg = await tb.harness
-      .snapshot(SubagentRegistryDoc, CTX)
-      .catch(() => undefined);
-    const record = reg?.items[subagentId];
-    if (!record) return false;
+    if (!tb || tb.broken || tb.row.sessionId !== row.sessionId) return false;
+    const stopped = await tb.harness.commit(async (tx) => {
+      const current = await tx.doc(SubagentRegistryDoc);
+      const item = current.items[subagentId];
+      if (
+        item?.status !== 'running' ||
+        this.threads.get(row.key) !== tb ||
+        tb.broken ||
+        tb.row.sessionId !== row.sessionId
+      )
+        return null;
+      item.status = 'aborted';
+      item.currentTool = null;
+      item.updatedAt = this.clock.now();
+      item.finishedAt = item.updatedAt;
+      delete item.activeSubmissionId;
+      return {
+        record: JSON.parse(JSON.stringify(item)) as SubagentRecord,
+        waiters: JSON.parse(
+          JSON.stringify(Object.values(current.waiters)),
+        ) as SubagentWaiter[],
+      };
+    }, CTX);
+    if (!stopped) return false;
+    const { record, waiters } = stopped;
     const child = await tb.harness
       .conversation(record.conversationId, CTX)
       .catch(() => undefined);
@@ -2917,24 +2936,6 @@ export class PiBrain implements Brain {
         )
         .catch(() => {});
     }
-    let waiters: SubagentWaiter[] = [];
-    let updated: SubagentRecord | null = null;
-    const now = this.clock.now();
-    await tb.harness.commit(async (tx) => {
-      const current = await tx.doc(SubagentRegistryDoc);
-      waiters = JSON.parse(
-        JSON.stringify(Object.values(current.waiters)),
-      ) as SubagentWaiter[];
-      const item = current.items[subagentId];
-      if (item) {
-        item.status = 'aborted';
-        item.currentTool = null;
-        item.updatedAt = now;
-        item.finishedAt = now;
-        delete item.activeSubmissionId;
-        updated = JSON.parse(JSON.stringify(item)) as SubagentRecord;
-      }
-    }, CTX);
     for (const waiter of waiters) {
       if (
         waiter.targetIds.length > 0 &&
@@ -2953,8 +2954,8 @@ export class PiBrain implements Brain {
         )
         .catch(() => {});
     }
-    await this.releaseEphemeral(tb.key, subagentId);
-    if (updated) this.emitSubagentUpdate(tb, updated);
+    await this.releaseEphemeral(tb, subagentId);
+    this.emitSubagentUpdate(tb, record);
     return true;
   }
 
