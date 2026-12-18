@@ -18,7 +18,6 @@ import type {
 import { MessageList } from '../../src/web/views/mate/messages.tsx';
 import { SessionContext } from '../../src/web/views/mate/session-context.tsx';
 import { SessionTimeline } from '../../src/web/views/mate/session-timeline.tsx';
-import { ContextByline } from '../../src/web/views/mate/turn-header.tsx';
 import {
   ARTIFACT_IFRAME_ALLOW,
   ARTIFACT_IFRAME_SANDBOX,
@@ -291,9 +290,10 @@ describe('ArtifactWorkbench and live SSE integration', () => {
   test('shows the last root input in Workbench and in turn context details', () => {
     const stored = asMessage({ ...reply, tools: [contextTool(inspector)] })!;
     const view = { ...emptyView(), messages: [stored] };
-    const render = (current = view) =>
+    const render = (current = view, inspect = false) =>
       renderToStaticMarkup(
         <SessionContext
+          target={inspect ? { section: 'turn' } : undefined}
           thread={{
             id: 'demo',
             title: 'Test',
@@ -335,20 +335,9 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       }),
     ).not.toContain('Context Inspector');
 
-    const turnDetails = (usage: (typeof stored.tools)[number]['context']) => {
-      const byline = ContextByline({
-        models: [],
-        live: false,
-        usage,
-        compressions: [],
-      });
-      return renderToStaticMarkup(<>{byline?.props.children}</>);
-    };
-    expect(turnDetails(stored.tools[0]?.context)).toContain(
-      'Last coordinator input',
-    );
+    expect(render(view, true)).toContain('Last coordinator input');
     for (const summary of [null, undefined]) {
-      const details = turnDetails(live(summary).turn?.tools[0]?.context);
+      const details = render(live(summary), true);
       expect(details).not.toContain('Last coordinator input');
       expect(details).toContain('100 / 1,000 tokens');
     }
@@ -668,6 +657,59 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       sources[0]?.emit('artifact', ARTIFACT_V1);
     });
     expect(workbenchTabs(host)[1]?.getAttribute('aria-selected')).toBe('true');
+    const preview = findNodes(host, (n) => n.tagName === 'IFRAME')[0];
+    expect(preview).toBeDefined();
+    await act(async () => {
+      sources[0]?.emit('message', {
+        ...reply,
+        id: 'old',
+        text: 'Original reply',
+        steps: ['Model: first'],
+        tools: [
+          contextTool(inspector),
+          { id: 'compression:1', title: 'Window threshold', state: 'complete' },
+        ],
+      });
+      sources[0]?.emit('message', {
+        ...reply,
+        id: 'new',
+        text: 'Another reply',
+        steps: ['Model: second'],
+        tools: [
+          { ...contextTool(undefined), context: { used: 42, limit: 100 } },
+        ],
+      });
+      sources[0]?.emit('state', {
+        busy: false,
+        sandbox: 'current-worker',
+        sandboxState: 'active',
+        workerMetricsUrl: 'https://grafana.example/?var-pod=pod-name',
+      });
+    });
+    await click(host, (n) => n.getAttribute('aria-description') === 'first');
+    expect(workbenchTabs(host)[0]?.getAttribute('aria-selected')).toBe('true');
+    const context = () =>
+      findNodes(host, (n) => n.getAttribute('aria-label') === 'Turn context')[0]
+        ?.textContent;
+    expect(context()).toContain('100 / 1,000 tokens');
+    expect(context()).toContain('Window threshold');
+    expect(context()).toContain('Last coordinator input');
+    await click(host, (n) => n.textContent === 'Show latest');
+    expect(context()).toContain('42 / 100 tokens');
+    expect(context()).not.toContain('Window threshold');
+    expect(context()).not.toContain('Last coordinator input');
+    await click(host, (n) =>
+      n.textContent.includes('Sandbox controls · Active'),
+    );
+    expect(context()).toBeUndefined();
+    const sandbox = findNodes(
+      host,
+      (n) => n.getAttribute('aria-label') === 'Sandbox and runtime',
+    )[0];
+    expect(sandbox?.textContent).toContain('Checkpoints');
+    expect(sandbox?.textContent).toContain('current-worker');
+    expect(sandbox?.textContent).toContain('pod-name');
+    expect(findNodes(host, (n) => n.tagName === 'IFRAME')[0]).toBe(preview);
     await act(async () => root.unmount());
   });
 

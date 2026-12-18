@@ -137,7 +137,7 @@ Both clusters' Alertmanagers post directly to Slack `#alerts` through `clusters/
 
 ## Context Inspector
 
-Open **Context** in the web workbench for the latest turn or open an individual turn’s context details. The inspector shows which prompt tiers, agent and shared memory indicators, and tool categories the coordinator has on its last model call. Skill counts describe the index, not skill loads. Tool availability does not grant credentials or prove a tool ran.
+Open **Context** in the web workbench for the latest turn. Select a reply’s context ring to inspect that turn in the same tab. **Show latest** returns to the current turn. The sandbox button opens **Checkpoints** and **Runtime**. The inspector shows which prompt tiers, agent and shared memory indicators, and tool categories the coordinator has on its last model call. Skill counts describe the index, not skill loads. Tool availability does not grant credentials or prove a tool ran.
 
 The inspector stores counts and flags, not instruction text, private memory or requester preferences. It requires a matching prompt and model usage data. Older turns without a snapshot do not use current settings as a substitute.
 

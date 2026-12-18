@@ -58,6 +58,7 @@ import {
   checkpointText,
   idleCheckpoint,
   lifecycleSection,
+  toolStatus,
   turnActivity,
 } from './lib/activity.ts';
 import type { LiveTurn, ThreadView } from './lib/events.ts';
@@ -67,10 +68,10 @@ import type { Artifact, Message, Outcome, Thread } from './lib/types.ts';
 import {
   ContextByline,
   IdleCheckpoint,
+  type OpenContext,
   SandboxCheckpoint,
   SandboxControls,
   WakeCheckpoint,
-  type Worker,
 } from './turn-header.tsx';
 
 type TurnAgent = Pick<Thread, 'profile' | 'sprite'>;
@@ -329,6 +330,7 @@ function UserBubble({
 function AssistantTurn({
   agent,
   worker,
+  onOpenContext,
   sandboxControls,
   inspect,
   onRetry,
@@ -342,7 +344,8 @@ function AssistantTurn({
   readonly agent?: TurnAgent;
   readonly turn: LiveTurn | Message;
   readonly onRetry?: () => void;
-  readonly worker?: Worker;
+  readonly worker?: string;
+  readonly onOpenContext?: OpenContext;
   readonly sandboxControls?: ReactNode;
   readonly inspect: boolean;
   readonly copyInNotice?: boolean;
@@ -356,15 +359,18 @@ function AssistantTurn({
   const outcome = live ? null : turn.outcome;
   const progress = live ? progressLabel(turn) : undefined;
   const usage = tools.find((tool) => tool.id === 'context')?.context;
-  const compressions = tools.filter((tool) =>
-    tool.id.startsWith('compression:'),
-  );
+  const compressed = tools.some((tool) => tool.id.startsWith('compression:'));
   const sandbox = tools.find((tool) => tool.id === 'sandbox');
   const { entries, models } = turnActivity(actionTools(tools), steps, text);
-  const hasActivity = entries.length > 0;
+  const update =
+    entries.length === 1 && entries[0]?.kind === 'update'
+      ? entries[0].text
+      : undefined;
+  const hasActivity = entries.length > 0 && !update;
+  const failedStartup = sandbox && toolStatus(sandbox, live) === 'Failed';
   const header =
     hasActivity ||
-    !!(usage || compressions.length || sandbox || sandboxControls);
+    !!(usage || compressed || (sandbox && !failedStartup) || sandboxControls);
   const copy = !!text && !live && !copyInNotice;
   return (
     <AIMessage
@@ -405,13 +411,19 @@ function AssistantTurn({
           {!hasActivity && copy && <CopyTextAction text={text} />}
           <ContextByline
             models={models}
-            live={live}
             usage={usage}
-            compressions={compressions}
+            compressed={compressed}
+            onOpen={() =>
+              onOpenContext?.({
+                section: 'turn',
+                messageId: live ? undefined : turn.id,
+              })
+            }
           />
           {sandboxControls ??
-            (sandbox && (
+            (sandbox && !failedStartup && (
               <SandboxCheckpoint
+                onOpen={onOpenContext}
                 tool={sandbox}
                 live={live}
                 worker={worker}
@@ -420,6 +432,12 @@ function AssistantTurn({
             ))}
         </div>
       )}
+      {update && (
+        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          {update}
+        </p>
+      )}
+      {failedStartup && <SandboxCheckpoint tool={sandbox} live={live} />}
       {outcome === 'failed' ? (
         <Confirmation variant="destructive">
           <ConfirmationTitle>This turn failed</ConfirmationTitle>
@@ -455,7 +473,9 @@ function AssistantTurn({
           onOpenArtifact={onOpenArtifact}
         />
       )}
-      {progress && !hasActivity && <TurnPulse label={progress} />}
+      {progress && progress !== update && !hasActivity && (
+        <TurnPulse label={progress} />
+      )}
       {!header && copy && <ResponseToolbar text={text} />}
       {inspect && (
         <details className="max-w-full text-xs text-muted-foreground">
@@ -552,7 +572,8 @@ function sharesToolbar(reply?: Message, notice?: Message) {
 
 export function MessageList({
   agent,
-  checkpoints,
+  hasCheckpoints,
+  onOpenContext,
   queued = false,
   inspect = false,
   view,
@@ -566,7 +587,8 @@ export function MessageList({
   onRetry,
 }: {
   readonly agent?: TurnAgent;
-  readonly checkpoints?: ReactNode;
+  readonly hasCheckpoints?: boolean;
+  readonly onOpenContext?: OpenContext;
   readonly queued?: boolean;
   readonly inspect?: boolean;
   readonly view: ThreadView;
@@ -605,7 +627,7 @@ export function MessageList({
     const row = messages[i];
     if (row?.role === 'notice') {
       const idle = idleCheckpoint(row.text);
-      if (idle?.released) release = row;
+      if (idle?.released && !idle.details.length) release = row;
       if (
         idle &&
         !['Snapshot created', 'Snapshot deleted', 'Snapshot expired'].includes(
@@ -617,7 +639,7 @@ export function MessageList({
     if (row?.role === 'assistant' && !row.imageName && hasSandbox(row))
       latestSandbox ??= row;
   }
-  const controlsTurn = checkpoints
+  const controlsTurn = hasCheckpoints
     ? (turn ??
       messages
         .filter((row) => row.role === 'assistant' && !row.imageName)
@@ -629,20 +651,13 @@ export function MessageList({
   const showControls =
     controlsTurn && (!startup || startup.state === 'complete');
   if (showControls && active) latestSandbox = controlsTurn;
-  const worker = active
-    ? {
-        sandbox: view.sandbox,
-        workerMetricsUrl: view.workerMetricsUrl,
-        release,
-      }
-    : undefined;
+  const worker = active ? (view.sandbox ?? undefined) : undefined;
   const controls = showControls ? (
     <SandboxControls
       state={view.sandboxState ?? (active ? 'active' : 'none')}
       worker={worker}
-    >
-      {checkpoints}
-    </SandboxControls>
+      onOpen={onOpenContext}
+    />
   ) : null;
   const rows = messages.filter(
     (message, index) => !failureNotice(messages[index - 1], message),
@@ -711,6 +726,7 @@ export function MessageList({
         return (
           <ConversationItem key={message.id} messageId={message.id}>
             <AssistantTurn
+              onOpenContext={onOpenContext}
               agent={agent}
               worker={latestSandbox === message ? worker : undefined}
               sandboxControls={controlsTurn === message ? controls : null}
@@ -744,12 +760,13 @@ export function MessageList({
       })}
       {!latestSandbox && worker && (
         <ConversationItem messageId="sandbox">
-          <SandboxCheckpoint worker={worker} />
+          <SandboxCheckpoint worker={worker} onOpen={onOpenContext} />
         </ConversationItem>
       )}
       {turn && (
         <ConversationItem messageId="live-turn">
           <AssistantTurn
+            onOpenContext={onOpenContext}
             agent={agent}
             worker={worker}
             sandboxControls={controls}

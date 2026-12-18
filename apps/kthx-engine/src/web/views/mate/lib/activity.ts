@@ -324,14 +324,15 @@ export function wakeCopy(text: string) {
   const runs = /^PR (#\d+) at ([a-f\d]+): (.+)$/.exec(line);
   if (runs) {
     const [, pr, commit, result] = runs;
+    const [counts, workflows] = (result ?? '').split(/ \((.*)\)$/s);
     const passed = /^(\d+) success$/.exec(result ?? '');
     return {
       summary: passed
-        ? `Follow-up started: ${passed[1]} GitHub Actions ${passed[1] === '1' ? 'run' : 'runs'} passed for ${pr}`
-        : `Follow-up started: GitHub Actions finished for ${pr}`,
+        ? `Follow-up started: ${pr} · ${passed[1]} ${passed[1] === '1' ? 'run' : 'runs'} passed`
+        : `Follow-up started: ${pr} · ${counts}`,
       detail: [
         `Commit: ${commit}`,
-        !passed && `Workflow results: ${result}`,
+        workflows && `Workflows to check: ${workflows}`,
         ...note,
       ]
         .filter(Boolean)

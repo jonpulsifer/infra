@@ -11,9 +11,10 @@ import {
   Server,
   UserRound,
 } from 'lucide-react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { AppIcon } from '../../components/identity.tsx';
 import { PullMark } from '../../components/pull-mark.tsx';
+import { ContextDetails } from '../../ui/ai-elements/context.tsx';
 import { MessageResponse } from '../../ui/ai-elements/message.tsx';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -33,7 +34,7 @@ import { isRunning, runningModel, type ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
 import type { Artifact, Message, Thread } from './lib/types.ts';
 import { messageExcerpt } from './messages.tsx';
-import { WorkerDetails } from './turn-header.tsx';
+import { type ContextTarget, WorkerDetails } from './turn-header.tsx';
 
 const heading =
   'flex items-center gap-2 text-xs font-semibold [&>svg]:size-3.5 [&>svg]:text-muted-foreground';
@@ -298,6 +299,8 @@ function Run({ view, reply }: { view: ThreadView; reply?: Message }) {
 }
 
 export function SessionContext({
+  target,
+  onLatest,
   thread,
   view,
   version,
@@ -307,6 +310,8 @@ export function SessionContext({
   onJump,
 }: {
   thread: Thread;
+  target?: ContextTarget;
+  onLatest?: () => void;
   view: ThreadView;
   version?: string | null;
   artifacts: readonly Artifact[];
@@ -323,9 +328,26 @@ export function SessionContext({
   const latestText = newest.find(
     (m) => m.role === 'assistant' && !m.imageName && m.text.trim(),
   );
-  const latestUsage = (view.turn ?? reply)?.tools.find(
-    (tool) => tool.id === 'context',
-  )?.context;
+  const turnPanel = useRef<HTMLElement>(null);
+  const sandboxPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!target) return;
+    const panel =
+      target.section === 'turn' ? turnPanel.current : sandboxPanel.current;
+    panel?.focus({ preventScroll: true });
+    panel?.scrollIntoView?.({ block: 'start' });
+  }, [target]);
+  const inspecting = target?.section === 'turn';
+  const messageId = inspecting && target.messageId;
+  const selected = messageId
+    ? messages.find((m) => m.role === 'assistant' && m.id === messageId)
+    : undefined;
+  const turn = messageId ? selected : (view.turn ?? reply);
+  const usage = turn?.tools.find((tool) => tool.id === 'context')?.context;
+  const compressions =
+    turn?.tools.filter((tool) => tool.id.startsWith('compression:')) ?? [];
+  const models =
+    turn && inspecting ? turnActivity([], turn.steps, turn.text).models : [];
   const model = runningModel(view) || thread.model;
   const state = view.turn
     ? 'running'
@@ -385,11 +407,70 @@ export function SessionContext({
         </div>
         <Run view={view} reply={reply} />
       </section>
-      {latestUsage?.inspector && (
-        <section className="space-y-2">
-          <h3 className={heading}>Context Inspector</h3>
-          <div className={cn(box, 'px-3 py-2')}>
-            <ContextInspectorSummary data={latestUsage.inspector} />
+      {(inspecting || usage?.inspector) && (
+        <section
+          ref={turnPanel}
+          tabIndex={-1}
+          aria-label="Turn context"
+          className="scroll-mt-3 space-y-2 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className={heading}>Context Inspector</h3>
+            {selected && (
+              <Timestamp
+                at={selected.createdAt}
+                localTitle
+                className="text-muted-foreground"
+              />
+            )}
+            {messageId && (
+              <Button
+                variant="ghost"
+                size="xs"
+                className="ml-auto"
+                onClick={onLatest}
+              >
+                Show latest
+              </Button>
+            )}
+          </div>
+          <div className={cn(box, '*:px-3 *:py-2')}>
+            {inspecting && (
+              <div className="space-y-2">
+                {selected && (
+                  <button
+                    type="button"
+                    className="line-clamp-2 text-left font-medium hover:underline"
+                    onClick={() => onJump(selected.id)}
+                  >
+                    {messageExcerpt(selected.text, 120) || 'Jump to reply'}
+                  </button>
+                )}
+                {!turn && <p>This turn is no longer available.</p>}
+                {models.length > 0 && (
+                  <p className="font-mono">{models.join(' → ')}</p>
+                )}
+                {usage && <ContextDetails {...usage} />}
+                {compressions.length > 0 && (
+                  <div>
+                    <p className="font-medium">Earlier messages summarized</p>
+                    <ul>
+                      {compressions.map((call) => (
+                        <li key={call.id} className="text-muted-foreground">
+                          {call.title}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {turn && !usage && !compressions.length && (
+                  <p>No context report for this turn.</p>
+                )}
+              </div>
+            )}
+            {usage?.inspector && (
+              <ContextInspectorSummary data={usage.inspector} />
+            )}
           </div>
         </section>
       )}
@@ -414,49 +495,57 @@ export function SessionContext({
         messages={messages}
         onPreview={onPreview}
       />
-      {checkpoints}
-      <section className="space-y-2">
-        <h3 className={heading}>
-          <Cpu aria-hidden="true" />
-          Runtime
-        </h3>
-        <dl className={box}>
-          {thread.sandbox && (
-            <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-              <dt className="inline-flex items-center gap-1 text-muted-foreground">
-                <Server className="size-3.5" aria-hidden="true" />
-                Worker
-              </dt>
-              <dd className="flex min-w-0 flex-1 basis-40 items-center gap-1">
-                <WorkerDetails
-                  sandbox={thread.sandbox}
-                  workerMetricsUrl={thread.workerMetricsUrl}
-                />
-              </dd>
-            </div>
-          )}
-          {Object.entries({
-            'Engine build': version,
-            'Session ID': thread.id,
-          }).map(
-            ([label, value]) =>
-              value && (
-                <div
-                  className="flex items-center justify-between gap-2 px-3 py-1.5"
-                  key={label}
-                >
-                  <dt className="shrink-0 text-muted-foreground">{label}</dt>
-                  <dd className="flex min-w-0 items-center gap-1 font-mono text-[11px]">
-                    <span className="truncate" title={value}>
-                      {value}
-                    </span>
-                    <CopyButton value={value} label={label} />
-                  </dd>
-                </div>
-              ),
-          )}
-        </dl>
-      </section>
+      <div
+        ref={sandboxPanel}
+        tabIndex={-1}
+        role="group"
+        aria-label="Sandbox and runtime"
+        className="scroll-mt-3 space-y-4 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {checkpoints}
+        <section className="space-y-2">
+          <h3 className={heading}>
+            <Cpu aria-hidden="true" />
+            Runtime
+          </h3>
+          <dl className={box}>
+            {thread.sandbox && (
+              <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+                <dt className="inline-flex items-center gap-1 text-muted-foreground">
+                  <Server className="size-3.5" aria-hidden="true" />
+                  Worker
+                </dt>
+                <dd className="grid min-w-0 flex-1 basis-40 grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
+                  <WorkerDetails
+                    sandbox={thread.sandbox}
+                    workerMetricsUrl={thread.workerMetricsUrl}
+                  />
+                </dd>
+              </div>
+            )}
+            {Object.entries({
+              'Engine build': version,
+              'Session ID': thread.id,
+            }).map(
+              ([label, value]) =>
+                value && (
+                  <div
+                    className="flex items-center justify-between gap-2 px-3 py-1.5"
+                    key={label}
+                  >
+                    <dt className="shrink-0 text-muted-foreground">{label}</dt>
+                    <dd className="flex min-w-0 items-center gap-1 font-mono text-[11px]">
+                      <span className="truncate" title={value}>
+                        {value}
+                      </span>
+                      <CopyButton value={value} label={label} />
+                    </dd>
+                  </div>
+                ),
+            )}
+          </dl>
+        </section>
+      </div>
     </div>
   );
 }

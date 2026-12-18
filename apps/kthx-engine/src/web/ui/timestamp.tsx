@@ -35,10 +35,12 @@ export function Timestamp({
   at,
   when,
   compact = false,
+  localTitle = false,
   className,
 }: {
   readonly at: string;
   readonly compact?: boolean;
+  readonly localTitle?: boolean;
   readonly when?: string;
   readonly className?: string;
 }) {
@@ -58,7 +60,14 @@ export function Timestamp({
   return (
     <time
       dateTime={instant.toISOString()}
-      title={instant.toISOString()}
+      title={
+        localTitle && clock !== null
+          ? instant.toLocaleString(undefined, {
+              dateStyle: 'medium',
+              timeStyle: 'long',
+            })
+          : instant.toISOString()
+      }
       className={className}
     >
       {label}
