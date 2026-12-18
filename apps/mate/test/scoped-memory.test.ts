@@ -95,6 +95,20 @@ test('scoped endpoint enforces scope authorization, strict input and no-store', 
     });
   expect((await call('?id=other', undefined, true)).status).toBe(400);
   expect((await call('?scope=user&scope=agent')).status).toBe(400);
+  expect((await call('?inspect=0')).status).toBe(400);
+  expect((await call('?inspect=1&inspect=1')).status).toBe(400);
+  expect((await call('?inspect=1&id=other')).status).toBe(400);
+  expect((await call('?inspect=1', mutation(''))).status).toBe(400);
+  expect(
+    (
+      await call('?inspect=1', {
+        method: 'PUT',
+        body: '{"text":"x","expectedRevision":null,"updatedBy":"other"}',
+      })
+    ).status,
+  ).toBe(400);
+  expect((await call('?inspect=1&scope=agent&id=target')).status).toBe(403);
+  expect((await call('?inspect=1', undefined, true, true)).status).toBe(403);
   expect((await call('', undefined, true, true)).status).toBe(403);
   expect(
     (await call('', mutation('x'.repeat(SCOPED_MEMORY_MAX + 1)))).status,
@@ -168,9 +182,14 @@ test('WebApi binds private memory to the authenticated user and requires same-or
     trustedProxies: ['127.0.0.1/32'],
     scopedMemory: new PostgresScopedMemory(database().sql),
   });
-  const call = (login?: string, init?: RequestInit, writeOrigin = origin) =>
+  const call = (
+    login?: string,
+    init?: RequestInit,
+    writeOrigin = origin,
+    suffix = '',
+  ) =>
     api.fetch(
-      new Request(url, {
+      new Request(`${url}${suffix}`, {
         ...init,
         headers: {
           origin: writeOrigin,
@@ -186,6 +205,120 @@ test('WebApi binds private memory to the authenticated user and requires same-or
   expect((await call('jo', mutation('Jo only'))).status).toBe(200);
   expect(await (await call('kid')).json()).toEqual({ text: '' });
   expect(await (await call('jo')).json()).toEqual({ text: 'Jo only' });
+  expect((await call(undefined, undefined, origin, '?inspect=1')).status).toBe(
+    403,
+  );
+  expect(
+    (
+      await call(
+        'jo',
+        inspectorWrite('x', null),
+        'https://other.example',
+        '?inspect=1',
+      )
+    ).status,
+  ).toBe(403);
+  expect(
+    await (await call('kid', undefined, origin, '?inspect=1')).json(),
+  ).toEqual(emptySnapshot);
+  expect(
+    await (await call('jo', undefined, origin, '?inspect=1')).json(),
+  ).toMatchObject({ text: 'Jo only', updatedBy: 'jo' });
   expect((await call('jo', mutation(''))).status).toBe(200);
   expect(await (await call('jo')).json()).toEqual({ text: '' });
+});
+
+const emptySnapshot = {
+  text: '',
+  revision: null,
+  updatedAt: null,
+  updatedBy: null,
+};
+
+function inspectorWrite(text: string, expectedRevision: string | null) {
+  return { method: 'PUT', body: JSON.stringify({ text, expectedRevision }) };
+}
+
+test('inspector serializes concurrent creates, attributes legacy writes, and rejects old revisions after recreation', async () => {
+  const { sql } = database();
+  const stores = [new PostgresScopedMemory(sql), new PostgresScopedMemory(sql)];
+  const call = (
+    init?: RequestInit,
+    personId = 'alice',
+    inspect = true,
+    store = stores[0],
+  ) =>
+    scopedMemoryRoute(
+      new Request(
+        `${url}?scope=workflow&id=inspector${inspect ? '&inspect=1' : ''}`,
+        init,
+      ),
+      {
+        store,
+        personId,
+        superAdmin: true,
+        memberView: false,
+        stopped: false,
+      },
+    );
+  expect(await (await call()).json()).toEqual(emptySnapshot);
+  const responses = await Promise.all([
+    call(inspectorWrite('first', null), 'alice'),
+    call(inspectorWrite('second', null), 'bob', true, stores[1]),
+  ]);
+  expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
+  const winnerIndex = responses[0].status === 200 ? 0 : 1;
+  const winner = await responses[winnerIndex].json();
+  const loser = responses[winnerIndex === 0 ? 1 : 0];
+  expect(loser.headers.get('cache-control')).toBe('no-store');
+  expect(await loser.json()).toEqual({ error: 'Memory revision is stale.' });
+  expect(winner.text).toBe(winnerIndex === 0 ? 'first' : 'second');
+  expect(winner.updatedBy).toBe(winnerIndex === 0 ? 'alice' : 'bob');
+  expect(new Date(winner.updatedAt).toISOString()).toBe(winner.updatedAt);
+  expect(await (await call()).json()).toEqual(winner);
+  expect(
+    await (await call(mutation(' legacy '), 'carol', false)).json(),
+  ).toEqual({ text: 'legacy' });
+  const legacy = await (await call()).json();
+  expect(legacy).toMatchObject({ text: 'legacy', updatedBy: 'carol' });
+  expect(legacy.revision).not.toBe(winner.revision);
+  expect((await call(inspectorWrite('', winner.revision))).status).toBe(409);
+  expect(
+    await (await call(inspectorWrite(' ', legacy.revision))).json(),
+  ).toEqual(emptySnapshot);
+  expect(
+    await sql`SELECT text FROM mate_scoped_memory WHERE scope = 'workflow' AND subject = 'inspector'`,
+  ).toEqual([]);
+  const recreated = await (
+    await call(inspectorWrite('recreated', null))
+  ).json();
+  expect(recreated.revision).not.toBe(legacy.revision);
+  expect(
+    (await call(inspectorWrite('overwrite', legacy.revision))).status,
+  ).toBe(409);
+  expect(await (await call()).json()).toEqual(recreated);
+});
+
+const oldDatabase = withDatabase();
+
+test('migration gives pre-inspector text a revision without inventing provenance', async () => {
+  const { sql } = oldDatabase();
+  await sql`CREATE TABLE mate_scoped_memory (
+    scope text NOT NULL, subject text COLLATE "C" NOT NULL, text text NOT NULL,
+    PRIMARY KEY (scope, subject)
+  )`;
+  await sql`INSERT INTO mate_scoped_memory (scope, subject, text) VALUES ('agent', 'legacy', 'preexisting')`;
+  const store = new PostgresScopedMemory(sql);
+  const key = { scope: 'agent', id: 'legacy' } as const;
+  const legacy = await store.inspect(key);
+  expect(legacy).toEqual({
+    text: 'preexisting',
+    revision: expect.any(String),
+    updatedAt: null,
+    updatedBy: null,
+  });
+  expect(await store.compareAndWrite(key, 'no', null, 'root')).toBeNull();
+  expect(
+    await store.compareAndWrite(key, 'yes', legacy.revision, 'root'),
+  ).toMatchObject({ text: 'yes', updatedBy: 'root' });
 });

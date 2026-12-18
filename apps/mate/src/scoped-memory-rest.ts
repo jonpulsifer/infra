@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   SCOPED_MEMORY_MAX,
   type ScopedMemoryKey,
+  type ScopedMemorySnapshot,
   type ScopedMemoryStore,
 } from './scoped-memory.ts';
 
@@ -14,7 +15,12 @@ const body = z.strictObject({
     .refine((text) => !text.includes('\0')),
 });
 
-function reply(value: { text: string } | { error: string }, status = 200) {
+const inspectorBody = body.extend({ expectedRevision: z.string().nullable() });
+
+function reply(
+  value: ScopedMemorySnapshot | { text: string } | { error: string },
+  status = 200,
+) {
   return Response.json(value, {
     status,
     headers: { 'Cache-Control': 'no-store' },
@@ -36,10 +42,15 @@ export async function scopedMemoryRoute(
   const query = new URL(request.url).searchParams;
   const scope = query.get('scope') ?? 'user';
   const id = query.get('id');
+  const inspect = query.get('inspect');
   if (
-    [...query.keys()].some((key) => key !== 'scope' && key !== 'id') ||
+    [...query.keys()].some(
+      (key) => key !== 'scope' && key !== 'id' && key !== 'inspect',
+    ) ||
     query.getAll('scope').length > 1 ||
-    query.getAll('id').length > 1
+    query.getAll('id').length > 1 ||
+    query.getAll('inspect').length > 1 ||
+    (inspect !== null && inspect !== '1')
   )
     return reply({ error: 'Invalid memory scope.' }, 400);
 
@@ -70,14 +81,32 @@ export async function scopedMemoryRoute(
   if (!store || (method === 'PUT' && options.stopped))
     return reply({ error: 'Memory store unavailable.' }, 503);
   try {
-    if (method === 'GET') return reply({ text: await store.read(key) });
-    const parsed = body.safeParse(await request.json().catch(() => null));
+    if (method === 'GET')
+      return reply(
+        inspect ? await store.inspect(key) : { text: await store.read(key) },
+      );
+    const input: unknown = await request.json().catch(() => null);
+    if (inspect) {
+      const parsed = inspectorBody.safeParse(input);
+      if (!parsed.success)
+        return reply({ error: 'Invalid memory write.' }, 400);
+      const result = await store.compareAndWrite(
+        key,
+        parsed.data.text,
+        parsed.data.expectedRevision,
+        options.personId,
+      );
+      return result
+        ? reply(result)
+        : reply({ error: 'Memory revision is stale.' }, 409);
+    }
+    const parsed = body.safeParse(input);
     if (!parsed.success)
       return reply(
         { error: `Enter up to ${SCOPED_MEMORY_MAX} characters.` },
         400,
       );
-    await store.write(key, parsed.data.text);
+    await store.write(key, parsed.data.text, options.personId);
     return reply(parsed.data);
   } catch {
     return reply({ error: 'Memory store unavailable.' }, 503);

@@ -6,12 +6,40 @@ export type ScopedMemoryKey = Readonly<{
   id: string;
 }>;
 
+export type ScopedMemorySnapshot = {
+  text: string;
+  revision: string | null;
+  updatedAt: string | null;
+  updatedBy: string | null;
+};
+
+type MemoryRow = Omit<ScopedMemorySnapshot, 'revision' | 'updatedAt'> & {
+  revision: string;
+  updatedAt: Date | null;
+};
+
+function snapshot(row?: MemoryRow): ScopedMemorySnapshot {
+  return {
+    text: row?.text ?? '',
+    revision: row?.revision ?? null,
+    updatedAt: row?.updatedAt?.toISOString() ?? null,
+    updatedBy: row?.updatedBy ?? null,
+  };
+}
+
 export interface ScopedMemoryReader {
   read(key: ScopedMemoryKey): Promise<string>;
 }
 
 export interface ScopedMemoryStore extends ScopedMemoryReader {
-  write(key: ScopedMemoryKey, text: string): Promise<void>;
+  write(key: ScopedMemoryKey, text: string, personId: string): Promise<void>;
+  inspect(key: ScopedMemoryKey): Promise<ScopedMemorySnapshot>;
+  compareAndWrite(
+    key: ScopedMemoryKey,
+    text: string,
+    expectedRevision: string | null,
+    personId: string,
+  ): Promise<ScopedMemorySnapshot | null>;
 }
 
 export class PostgresScopedMemory implements ScopedMemoryStore {
@@ -33,6 +61,10 @@ export class PostgresScopedMemory implements ScopedMemoryStore {
         text text NOT NULL CHECK (char_length(text) BETWEEN 1 AND 16000),
         PRIMARY KEY (scope, subject)
       )`;
+        await tx`ALTER TABLE mate_scoped_memory
+          ADD COLUMN IF NOT EXISTS revision uuid NOT NULL DEFAULT gen_random_uuid(),
+          ADD COLUMN IF NOT EXISTS updated_at timestamptz,
+          ADD COLUMN IF NOT EXISTS updated_by text`;
       })
       .catch((error) => {
         this.migration = undefined;
@@ -49,17 +81,62 @@ export class PostgresScopedMemory implements ScopedMemoryStore {
     return row?.text ?? '';
   }
 
-  async write({ scope, id }: ScopedMemoryKey, text: string): Promise<void> {
+  async inspect({ scope, id }: ScopedMemoryKey): Promise<ScopedMemorySnapshot> {
     await this.ensureTable();
-    if (text === '') {
-      await this
-        .sql`DELETE FROM mate_scoped_memory WHERE scope = ${scope} AND subject = ${id}`;
-    } else {
-      await this.sql`
-        INSERT INTO mate_scoped_memory (scope, subject, text) VALUES (${scope}, ${id}, ${text})
-        ON CONFLICT (scope, subject) DO UPDATE SET text = EXCLUDED.text
+    const [row] = await this.sql<MemoryRow[]>`
+      SELECT text, revision, updated_at AS "updatedAt", updated_by AS "updatedBy"
+      FROM mate_scoped_memory WHERE scope = ${scope} AND subject = ${id}
+    `;
+    return snapshot(row);
+  }
+
+  async write(
+    key: ScopedMemoryKey,
+    text: string,
+    personId?: string,
+  ): Promise<void> {
+    await this.mutate(key, text, personId ?? null, undefined);
+  }
+
+  async compareAndWrite(
+    key: ScopedMemoryKey,
+    text: string,
+    expectedRevision: string | null,
+    personId: string,
+  ): Promise<ScopedMemorySnapshot | null> {
+    return this.mutate(key, text, personId, expectedRevision);
+  }
+
+  private async mutate(
+    { scope, id }: ScopedMemoryKey,
+    text: string,
+    personId: string | null,
+    expectedRevision: string | null | undefined,
+  ): Promise<ScopedMemorySnapshot | null> {
+    await this.ensureTable();
+    return this.sql.begin(async (tx) => {
+      await tx`SET TRANSACTION ISOLATION LEVEL READ COMMITTED`;
+      await tx`SELECT pg_advisory_xact_lock(hashtext(${scope}), hashtext(${id}))`;
+      if (expectedRevision !== undefined) {
+        const [row] = await tx<{ revision: string }[]>`
+          SELECT revision FROM mate_scoped_memory WHERE scope = ${scope} AND subject = ${id}
+        `;
+        if ((row?.revision ?? null) !== expectedRevision) return null;
+      }
+      if (text === '') {
+        await tx`DELETE FROM mate_scoped_memory WHERE scope = ${scope} AND subject = ${id}`;
+        return snapshot();
+      }
+      const [row] = await tx<MemoryRow[]>`
+        INSERT INTO mate_scoped_memory (scope, subject, text, updated_at, updated_by)
+        VALUES (${scope}, ${id}, ${text}, clock_timestamp(), ${personId})
+        ON CONFLICT (scope, subject) DO UPDATE SET
+          text = EXCLUDED.text, revision = EXCLUDED.revision,
+          updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by
+        RETURNING text, revision, updated_at AS "updatedAt", updated_by AS "updatedBy"
       `;
-    }
+      return snapshot(row);
+    });
   }
 }
 
