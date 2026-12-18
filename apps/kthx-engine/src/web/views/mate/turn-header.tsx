@@ -1,4 +1,3 @@
-import * as Dialog from '@radix-ui/react-dialog';
 import {
   Activity,
   AlarmClockOff,
@@ -8,53 +7,39 @@ import {
   BookText,
   ChevronDown,
   CircleAlert,
-  Gauge,
   Hourglass,
   MoonStar,
   Play,
-  Server,
   Trash2,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Checkpoint } from '../../ui/ai-elements/checkpoint.tsx';
-import { ContextDetails, ContextRing } from '../../ui/ai-elements/context.tsx';
-import { Dot } from '../../ui/badge.tsx';
+import { ContextRing } from '../../ui/ai-elements/context.tsx';
 import { Button } from '../../ui/button.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
-import { ContextInspectorSummary } from './context-inspector.tsx';
 import { checkpointText, toolStatus, wakeCopy } from './lib/activity.ts';
 import type { SandboxState, Thread, ToolCall } from './lib/types.ts';
 import { sandboxStateMeta } from './snapshot-panel.tsx';
 
-export type Worker = Pick<Thread, 'sandbox' | 'workerMetricsUrl'> & {
-  release?: { text: string; createdAt: string };
-};
+export type ContextTarget =
+  | { section: 'turn'; messageId?: string }
+  | { section: 'sandbox' };
+export type OpenContext = (target: ContextTarget) => void;
 
 export function WorkerDetails({
   sandbox,
   workerMetricsUrl,
-  expanded = false,
-}: Worker & { expanded?: boolean }) {
+}: Pick<Thread, 'sandbox' | 'workerMetricsUrl'>) {
   if (!sandbox) return null;
   const metrics =
     workerMetricsUrl?.startsWith('https://') && URL.canParse(workerMetricsUrl)
       ? workerMetricsUrl
       : null;
-  const pod =
-    expanded && metrics ? new URL(metrics).searchParams.get('var-pod') : null;
+  const pod = metrics ? new URL(metrics).searchParams.get('var-pod') : null;
   return (
     <>
-      <span
-        className={cn(
-          'font-mono text-[11px]',
-          expanded ? 'break-all' : 'truncate',
-        )}
-        title={sandbox}
-      >
-        {sandbox}
-      </span>
+      <span className="break-all font-mono text-[11px]">{sandbox}</span>
       <CopyButton label="worker name" value={sandbox} />
       {pod && pod !== sandbox && (
         <>
@@ -66,12 +51,7 @@ export function WorkerDetails({
         </>
       )}
       {metrics && (
-        <Button
-          asChild
-          variant="outline"
-          size="xs"
-          className={expanded ? 'col-span-2 mt-1' : undefined}
-        >
+        <Button asChild variant="outline" size="xs" className="col-span-2 mt-1">
           <a href={metrics} target="_blank" rel="noopener noreferrer">
             <Activity aria-hidden="true" /> Grafana{' '}
             <ArrowUpRight aria-hidden="true" />
@@ -79,99 +59,6 @@ export function WorkerDetails({
         </Button>
       )}
     </>
-  );
-}
-
-function TurnPopover({
-  title,
-  icon,
-  description,
-  trigger,
-  interactive = false,
-  children,
-  className,
-}: {
-  title: string;
-  icon: ReactNode;
-  description?: string;
-  trigger: ReactNode;
-  interactive?: boolean;
-  children: ReactNode;
-  className?: string;
-}) {
-  const anchor = `--turn-${useId()}`;
-  const [open, setOpen] = useState(false);
-  const hoverOnly = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  function leave() {
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      if (hoverOnly.current) setOpen(false);
-    }, 180);
-  }
-  function preserveFocus(event: Event) {
-    if (hoverOnly.current) event.preventDefault();
-  }
-  return (
-    <Dialog.Root
-      modal={false}
-      open={open}
-      onOpenChange={(next) => {
-        if (next) hoverOnly.current = false;
-        setOpen(next);
-      }}
-    >
-      <Dialog.Trigger
-        style={{ anchorName: anchor }}
-        aria-description={description}
-        className={cn(
-          'inline-flex min-w-0 items-center gap-1 rounded-full outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:text-foreground',
-          className,
-        )}
-        onPointerEnter={(event) => {
-          clearTimeout(timer.current);
-          if (!interactive && !open && event.pointerType === 'mouse') {
-            hoverOnly.current = true;
-            setOpen(true);
-          }
-        }}
-        onPointerLeave={leave}
-        onClick={(event) => {
-          if (open && hoverOnly.current) {
-            event.preventDefault();
-            hoverOnly.current = false;
-          }
-        }}
-      >
-        {trigger}
-        <ChevronDown aria-hidden="true" className="mr-2 size-3 shrink-0" />
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Content
-          aria-describedby={undefined}
-          style={{ positionAnchor: anchor }}
-          onPointerEnter={() => clearTimeout(timer.current)}
-          onPointerLeave={leave}
-          onOpenAutoFocus={
-            interactive
-              ? (event) => {
-                  event.preventDefault();
-                  (event.target as HTMLElement).focus();
-                }
-              : preserveFocus
-          }
-          onCloseAutoFocus={preserveFocus}
-          className="turn-detail fixed z-50 w-fit max-w-[calc(100vw-1.5rem)] rounded-xl border bg-popover p-3 text-popover-foreground shadow-xl motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95"
-        >
-          <Dialog.Title className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            {icon}
-            {title}
-          </Dialog.Title>
-          {children}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
   );
 }
 
@@ -200,61 +87,34 @@ export function WakeCheckpoint({ text, at }: { text: string; at: string }) {
       className={cn('size-4 shrink-0', !cancelled && 'text-primary')}
     />
   );
+
   const label = (
-    <>
+    <span className="inline-flex min-w-0 items-center gap-2 py-1">
       {icon}
-      <span className="min-w-0 text-left font-medium [overflow-wrap:anywhere]">
+      <span className="min-w-0 text-left font-medium text-pretty [overflow-wrap:anywhere]">
         {summary}
       </span>
-      <Timestamp at={at} className="shrink-0 tabular-nums" />
-    </>
-  );
-  return (
-    <Checkpoint>
-      {detail ? (
-        <TurnPopover
-          title="Follow-up details"
-          description={detail}
-          icon={icon}
-          className="max-w-full gap-2 py-1 pl-2 hover:bg-secondary aria-expanded:bg-secondary"
-          trigger={label}
-        >
-          <div className="max-h-[50dvh] max-w-sm overflow-y-auto text-left text-xs leading-relaxed [overflow-wrap:anywhere]">
-            {detail.split('\n').map((line, i) => (
-              <p
-                key={`${i}:${line}`}
-                className={cn(
-                  'py-1',
-                  line.startsWith('Commit: ') &&
-                    'font-mono text-muted-foreground',
-                )}
-              >
-                {line}
-              </p>
-            ))}
-          </div>
-        </TurnPopover>
-      ) : (
-        <span className="inline-flex min-w-0 items-center gap-2 px-2 py-1">
-          {label}
-        </span>
+      <Timestamp at={at} localTitle className="shrink-0 tabular-nums" />
+      {detail && (
+        <ChevronDown
+          aria-hidden="true"
+          className="size-3 shrink-0 group-open/wake:rotate-180"
+        />
       )}
-    </Checkpoint>
+    </span>
+  );
+  if (!detail) return <Checkpoint>{label}</Checkpoint>;
+  return (
+    <details className="group/wake min-w-0">
+      <summary className="cursor-pointer list-none rounded-sm hover:[&_span]:text-foreground [&::-webkit-details-marker]:hidden">
+        <Checkpoint>{label}</Checkpoint>
+      </summary>
+      <p className="mx-auto w-fit max-w-prose whitespace-pre-wrap px-4 py-1 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+        {detail}
+      </p>
+    </details>
   );
 }
-
-const lifecycleCopy: Record<string, string> = {
-  'Sandbox suspended': 'The worker paused with its workspace on disk.',
-  'Sandbox resumed': 'The worker resumed with the same workspace on disk.',
-  'Sandbox released': 'The worker was removed.',
-  'Sandbox archived': 'The workspace was stored and the worker was released.',
-  'Snapshot created': 'A copy of the workspace was stored.',
-  'Snapshot selected': 'The next worker will restore this snapshot.',
-  'Snapshot restored': 'The worker loaded the stored workspace files.',
-  'Snapshot deleted': 'This snapshot was removed from the restore list.',
-  'Snapshot expired': 'The snapshot reached the end of its retention period.',
-  'Session paused': 'Reply to continue with the same chat history.',
-};
 
 export function IdleCheckpoint({
   label,
@@ -275,142 +135,58 @@ export function IdleCheckpoint({
         : label.startsWith('Snapshot') || label === 'Sandbox archived'
           ? Archive
           : MoonStar;
-  const instant = new Date(at);
-  const valid = Number.isFinite(instant.getTime());
-  const icon = (
-    <Icon aria-hidden="true" className="size-4 shrink-0 text-primary" />
-  );
+
   return (
     <Checkpoint>
-      <TurnPopover
-        title={label}
-        icon={icon}
-        className="flex-wrap justify-center gap-x-2 py-1 pl-2 hover:bg-secondary aria-expanded:bg-secondary"
-        trigger={
-          <>
-            {icon}
-            <span className="font-medium">{label}</span>
-            {minutes && <span>· {minutes} min idle</span>}
-            {valid && (
-              <Timestamp
-                at={at}
-                className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px]"
-              />
-            )}
-          </>
-        }
-      >
-        <div className="max-w-72 space-y-2 text-xs leading-relaxed">
-          {valid && (
-            <time className="block text-muted-foreground" dateTime={at}>
-              {instant.toLocaleString(undefined, {
-                dateStyle: 'medium',
-                timeStyle: 'long',
-              })}
-            </time>
-          )}
-          <p>{lifecycleCopy[label]}</p>
-          {details.length > 0 && (
-            <p className="border-t pt-2 font-mono text-muted-foreground">
-              {details.join(' · ')}
-            </p>
-          )}
-        </div>
-      </TurnPopover>
+      <span className="min-w-0 text-balance [overflow-wrap:anywhere]">
+        <span className="inline-flex items-center gap-1.5 align-bottom font-medium">
+          <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+          {label}
+        </span>
+        {minutes && ` · ${minutes} min idle`}
+        {details.filter(Boolean).map((detail, i) => (
+          <span key={i}> · {detail}</span>
+        ))}{' '}
+        <Timestamp
+          at={at}
+          localTitle
+          className="whitespace-nowrap tabular-nums before:mr-1 before:content-['·']"
+        />
+      </span>
     </Checkpoint>
   );
 }
 
 export function ContextByline({
   models,
-  live,
   usage,
-  compressions,
+  compressed,
+  onOpen,
 }: {
   models: readonly string[];
-  live: boolean;
   usage?: ToolCall['context'];
-  compressions: readonly ToolCall[];
+  compressed: boolean;
+  onOpen: () => void;
 }) {
-  const current = models.at(-1);
-  if (!usage && !compressions.length) return null;
-  const switches = models.length - 1;
+  if (!usage && !compressed) return null;
   return (
-    <TurnPopover
-      title="Context details"
-      icon={<Gauge aria-hidden="true" className="size-3.5" />}
-      description={current ? models.join(' → ') : undefined}
-      className="min-h-8 max-w-full shrink-0 gap-1.5 pl-1 text-xs text-muted-foreground hover:bg-secondary aria-expanded:bg-secondary sm:min-h-7 @max-md/activity:gap-1 @max-md/activity:text-[11px]"
-      trigger={
-        <>
-          {usage && <ContextRing {...usage} />}
-          {compressions.length > 0 && (
-            <>
-              {!usage && (
-                <BookText aria-hidden="true" className="size-4 shrink-0" />
-              )}
-              <span className="sr-only">Earlier messages summarized</span>
-            </>
-          )}
-          <span className="sr-only">Context details</span>
-        </>
-      }
+    <button
+      type="button"
+      onClick={onOpen}
+      title="Inspect turn in Workbench"
+      aria-description={models.length ? models.join(' → ') : undefined}
+      className="inline-flex min-h-8 shrink-0 items-center rounded-md px-1.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:min-h-7 @max-md/activity:text-[11px]"
     >
-      {current && (
-        <ol className="max-h-64 space-y-1.5 overflow-y-auto pt-1 text-xs">
-          {models.map((model, i) => {
-            const last = i === switches;
-            return (
-              <li key={i} className="flex items-center gap-2">
-                <Dot
-                  hollow={!last}
-                  pulse={last && live}
-                  className={last ? 'text-primary' : 'text-muted-foreground'}
-                />
-                <code
-                  className={cn(
-                    'min-w-0 [overflow-wrap:anywhere]',
-                    !last && 'text-muted-foreground',
-                  )}
-                >
-                  {model}
-                </code>
-                {last && (
-                  <span className="ml-auto text-primary">
-                    {live ? 'Active' : 'Last'}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ol>
+      {usage ? (
+        <ContextRing {...usage} />
+      ) : (
+        <BookText aria-hidden="true" className="size-4" />
       )}
-      {usage && (
-        <div className={current ? 'mt-2 border-t pt-2' : undefined}>
-          <ContextDetails {...usage} />
-          {usage.inspector && (
-            <div className="mt-2 border-t pt-2">
-              <ContextInspectorSummary data={usage.inspector} />
-            </div>
-          )}
-        </div>
+      {compressed && (
+        <span className="sr-only">Earlier messages summarized</span>
       )}
-      {compressions.length > 0 && (
-        <div
-          className={cn(
-            'max-w-64 text-xs',
-            (current || usage) && 'mt-2 border-t pt-2',
-          )}
-        >
-          <p className="font-medium">Earlier messages summarized</p>
-          <ul className="mt-1 space-y-1 text-muted-foreground">
-            {compressions.map((call) => (
-              <li key={call.id}>{call.title}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </TurnPopover>
+      <span className="sr-only">Context details</span>
+    </button>
   );
 }
 
@@ -454,53 +230,32 @@ function SandboxStack({ ready, live }: { ready: boolean; live: boolean }) {
   );
 }
 
-function SandboxDetails({ worker }: { worker: Worker }) {
-  return (
-    <div className="grid w-[25rem] max-w-[calc(100vw-3.25rem)] grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5">
-      <WorkerDetails {...worker} expanded />
-      {worker.release && (
-        <div className="col-span-2 border-t pt-2 text-xs text-muted-foreground">
-          {worker.release.text} · <Timestamp at={worker.release.createdAt} />
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function SandboxControls({
   state,
   worker,
-  children,
+  onOpen,
 }: {
   state: SandboxState;
-  worker?: Worker;
-  children: ReactNode;
+  worker?: string;
+  onOpen?: OpenContext;
 }) {
   const label = `Sandbox controls · ${sandboxStateMeta(state).label}`;
   const Icon = state === 'suspended' ? MoonStar : Archive;
   return (
-    <TurnPopover
-      interactive
-      title="Sandbox controls"
-      icon={<Server className="size-3.5" aria-hidden="true" />}
-      description={worker?.sandbox ?? undefined}
-      className="ml-auto min-h-9 shrink-0 gap-0.5 pl-1.5 text-muted-foreground hover:bg-secondary aria-expanded:bg-secondary"
-      trigger={
-        <>
-          {state === 'active' ? (
-            <SandboxStack ready live={false} />
-          ) : (
-            <Icon aria-hidden="true" className="size-5 text-primary" />
-          )}
-          <span className="sr-only">{label}</span>
-        </>
-      }
+    <button
+      type="button"
+      title="Open checkpoints in Workbench"
+      aria-description={worker}
+      onClick={() => onOpen?.({ section: 'sandbox' })}
+      className="ml-auto inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <div className="w-[25rem] max-w-[calc(100vw-3.25rem)] space-y-3 text-xs [overflow-wrap:anywhere]">
-        {children}
-        {worker && <SandboxDetails worker={worker} />}
-      </div>
-    </TurnPopover>
+      {state === 'active' ? (
+        <SandboxStack ready live={false} />
+      ) : (
+        <Icon aria-hidden="true" className="size-5 text-primary" />
+      )}
+      <span className="sr-only">{label}</span>
+    </button>
   );
 }
 
@@ -509,11 +264,13 @@ export function SandboxCheckpoint({
   tool,
   live = false,
   worker,
+  onOpen,
 }: {
   compact?: boolean;
   tool?: ToolCall;
   live?: boolean;
-  worker?: Worker;
+  worker?: string;
+  onOpen?: OpenContext;
 }) {
   const status = tool ? toolStatus(tool, live) : 'Done';
   const running = status === 'Running';
@@ -534,16 +291,28 @@ export function SandboxCheckpoint({
         ? (phases.get(title) ??
           title.replace('waiting for a free worker', 'Waiting for a sandbox'))
         : `${title} · ${status}`;
-  const details = worker?.sandbox && (ready || running);
+
+  if (failed)
+    return (
+      <section aria-label="Infrastructure" className="w-full">
+        <Checkpoint
+          className="text-destructive"
+          aria-live={live ? 'polite' : undefined}
+        >
+          <span className="min-w-0 text-balance [overflow-wrap:anywhere]">
+            <strong className="inline-flex items-center gap-1.5 align-bottom">
+              <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+              {label}
+              {reason && ':'}
+            </strong>
+            {reason && ` ${reason}`}
+          </span>
+        </Checkpoint>
+      </section>
+    );
+  const details = worker && (ready || running);
   const content = (
-    <span
-      title={compact ? label : undefined}
-      className={cn(
-        'inline-flex min-w-0 items-center gap-2 py-0.5 pl-2 font-medium [overflow-wrap:anywhere]',
-        !details && !failed && 'pr-2',
-        compact && 'min-h-7 pl-1.5 sm:min-h-6',
-      )}
-    >
+    <>
       {running || ready ? (
         <SandboxStack ready={ready} live={live} />
       ) : (
@@ -559,7 +328,13 @@ export function SandboxCheckpoint({
       >
         {label}
       </span>
-    </span>
+    </>
+  );
+  const style = cn(
+    'inline-flex min-w-0 max-w-full items-center gap-2 rounded-md px-2 py-0.5 font-medium [overflow-wrap:anywhere]',
+    compact && 'min-h-7 px-1.5 sm:min-h-6',
+    running ? 'bg-primary/10 text-primary' : !ready && 'text-destructive',
+    live && ready && 'motion-safe:animate-sandbox-ready',
   );
   return (
     <section
@@ -569,53 +344,32 @@ export function SandboxCheckpoint({
       <Checkpoint
         className={cn(
           running && 'sandbox-spooling',
-          compact &&
-            'gap-0 py-0 before:hidden after:hidden @max-sm/activity:[&_button>svg]:hidden',
+          compact && 'gap-0 py-0 before:hidden after:hidden',
         )}
         aria-live={live ? 'polite' : undefined}
       >
-        <span
-          className={cn(
-            'inline-flex min-w-0 max-w-full items-center rounded-full border',
-            running
-              ? 'border-primary/30 bg-primary/10 text-primary'
-              : ready
-                ? 'border-transparent'
-                : 'border-destructive/20 bg-destructive/5 text-destructive',
-            (details || failed) &&
-              'hover:border-border hover:bg-secondary has-[[aria-expanded=true]]:border-border has-[[aria-expanded=true]]:bg-secondary',
-            live && ready && 'motion-safe:animate-sandbox-ready',
-          )}
-        >
-          {failed ? (
-            <TurnPopover
-              title="Sandbox startup failed"
-              icon={
-                <CircleAlert
-                  className="size-3.5 text-destructive"
-                  aria-hidden="true"
-                />
-              }
-              description={reason}
-              trigger={content}
-            >
-              <p className="max-w-sm text-sm [overflow-wrap:anywhere]">
-                {reason}
-              </p>
-            </TurnPopover>
-          ) : details ? (
-            <TurnPopover
-              title="Current sandbox"
-              icon={<Server className="size-3.5" aria-hidden="true" />}
-              description={worker.sandbox ?? undefined}
-              trigger={content}
-            >
-              <SandboxDetails worker={worker} />
-            </TurnPopover>
-          ) : (
-            content
-          )}
-        </span>
+        {details ? (
+          <button
+            type="button"
+            className={cn(
+              style,
+              'hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring',
+            )}
+            title={
+              compact
+                ? `${label} · Open runtime in Workbench`
+                : 'Open runtime in Workbench'
+            }
+            aria-description={worker}
+            onClick={() => onOpen?.({ section: 'sandbox' })}
+          >
+            {content}
+          </button>
+        ) : (
+          <span className={style} title={compact ? label : undefined}>
+            {content}
+          </span>
+        )}
       </Checkpoint>
     </section>
   );

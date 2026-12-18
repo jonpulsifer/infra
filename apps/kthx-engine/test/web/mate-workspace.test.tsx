@@ -1067,6 +1067,26 @@ test('keeps mixed live issues in the byline and diagnostics behind inspection', 
   expect(normal).not.toContain('agent.toolcall');
 });
 
+test('a single progress update needs no activity inspector', () => {
+  const markup = renderToStaticMarkup(
+    <MessageList
+      threadId="one"
+      emptyLabel=""
+      view={{
+        ...emptyView(),
+        turn: {
+          text: '',
+          status: null,
+          steps: ['Checking the queue'],
+          tools: [],
+        },
+      }}
+    />,
+  );
+  expect(markup).toContain('Checking the queue');
+  expect(markup).not.toContain('activity-trigger');
+});
+
 test('keeps unlabeled activity quiet and never auto-opens details on failure', () => {
   const tools = Array.from({ length: 15 }, (_, i) => ({
     id: String(i),
@@ -1167,7 +1187,10 @@ test('keeps loaded prompts from anchoring the transcript and wraps long notices'
   );
   expect(markup).toContain('data-message-id="u" data-scroll-anchor="false"');
   expect(markup).toContain('Scheduled follow-up started');
-  expect(markup).toContain('Check progress');
+  expect(markup).toMatch(
+    /<details.*<summary.*Scheduled follow-up started.*<\/summary>.*Check progress.*<\/details>/s,
+  );
+  expect(markup).not.toContain('aria-haspopup="dialog"');
   expect(markup).not.toContain('⏰');
   expect(markup).toContain('[overflow-wrap:anywhere]');
 });
@@ -1223,8 +1246,9 @@ test('keeps compression in context details, even before the next usage report', 
     );
   const waiting = render();
   expect(waiting).toMatch(
-    /aria-haspopup="dialog".*Earlier messages summarized.*Context details/s,
+    /Inspect turn in Workbench.*Earlier messages summarized.*Context details/s,
   );
+  expect(waiting).not.toContain('aria-haspopup="dialog"');
   expect(waiting).not.toContain('Window threshold');
   expect(waiting).not.toContain('trace-collapsible-trigger');
   view = reduce(view, {
@@ -1323,6 +1347,7 @@ test('shows sandbox and session timeouts with a timestamp and no invented histor
     );
   };
   for (const text of [
+    '💤 Sandbox resumed',
     '💤 Sandbox suspended after 17 min idle',
     '💾 Sandbox archived\nSuspended for 60 min',
     '💾 Snapshot deleted\nSnapshot abc · 42 bytes',
@@ -1330,6 +1355,8 @@ test('shows sandbox and session timeouts with a timestamp and no invented histor
     const html = render(text);
     expect(html).toContain(text.slice(3).split(/ after |\n/)[0] ?? '');
     expect(html).toContain(at);
+    expect(html).not.toContain('<button');
+    expect(html).not.toContain('<details');
     expect(html).not.toContain('Sandbox released');
   }
   const oldArchive =
@@ -1338,6 +1365,12 @@ test('shows sandbox and session timeouts with a timestamp and no invented histor
   expect(archived).toContain('Sandbox archived');
   expect(archived).toContain('17 min idle');
   expect(archived).not.toContain('S3');
+  expect(archived).toContain('43 MB');
+  expect(archived).toContain('Suspended for 1442 min');
+  expect(archived).not.toContain('d9216e68');
+  expect(
+    render('💤 Sandbox released\nWorker needed by another thread'),
+  ).toContain('Worker needed by another thread');
   expect(idleCheckpoint(oldArchive)?.details).toEqual([
     'Suspended for 1442 min',
     '43 MB',
@@ -1443,7 +1476,7 @@ test('the latest reply offers sandbox controls even without a new startup event'
       <MessageList
         threadId="one"
         emptyLabel=""
-        checkpoints={<div>Checkpoints</div>}
+        hasCheckpoints
         view={{
           ...emptyView(),
           sandbox: 'crew-current',
@@ -1469,7 +1502,7 @@ test('the latest reply offers sandbox controls even without a new startup event'
 test('a failed sandbox keeps its diagnostic instead of offering a ready worker', () => {
   const markup = renderToStaticMarkup(
     <MessageList
-      checkpoints={<div>Checkpoints</div>}
+      hasCheckpoints
       threadId="one"
       emptyLabel=""
       view={{
@@ -1491,7 +1524,8 @@ test('a failed sandbox keeps its diagnostic instead of offering a ready worker',
       }}
     />,
   );
-  expect(markup).toContain('aria-description="connection timed out"');
+  expect(markup).toContain('Sandbox failed:</strong> connection timed out');
+  expect(markup).not.toContain('aria-haspopup="dialog"');
   expect(markup).toContain('Sandbox failed');
   expect(markup).not.toContain(' · Failed');
   expect(markup).not.toContain('sandbox-spooling');
@@ -1528,7 +1562,9 @@ test('a failed startup keeps repeated action errors collapsed but counted', () =
       }}
     />,
   );
-  expect(markup).toContain('aria-description="could not clone owner/private"');
+  expect(markup).toContain(
+    'Sandbox failed:</strong> could not clone owner/private',
+  );
   expect(markup).toContain('2 failed');
   expect(markup).not.toContain('Gather context');
   expect(markup).not.toContain('Run a command');
@@ -1537,7 +1573,7 @@ test('a failed startup keeps repeated action errors collapsed but counted', () =
 test('sandbox details expose copy actions and only link to HTTPS metrics', () => {
   const render = (url: string) =>
     renderToStaticMarkup(
-      <WorkerDetails expanded sandbox="sb-discord-2" workerMetricsUrl={url} />,
+      <WorkerDetails sandbox="sb-discord-2" workerMetricsUrl={url} />,
     );
   const url = 'https://grafana.example/d/pod?var-pod=worker-2';
   const markup = render(url);
@@ -1643,7 +1679,7 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
     expect(host.textContent).toContain('Sandbox attached');
     const checkpoint = (node: typeof host): typeof host | null => {
       if (
-        node.getAttribute?.('aria-haspopup') === 'dialog' &&
+        node.getAttribute?.('title')?.endsWith('Open runtime in Workbench') &&
         node.textContent.includes('Sandbox')
       )
         return node;

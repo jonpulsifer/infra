@@ -83,6 +83,7 @@ import { SessionTimeline } from './session-timeline.tsx';
 import { ShareModal } from './share-modal.tsx';
 import { SnapshotSection } from './snapshot-panel.tsx';
 import { SubagentPanel } from './subagent-panel.tsx';
+import type { ContextTarget } from './turn-header.tsx';
 import { Call, type CallState } from './voice/call.ts';
 import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
 import { ArtifactWorkbench, type WorkbenchTab } from './workbench.tsx';
@@ -273,6 +274,7 @@ function MateWorkspace({
   const [workbench, setWorkbench] = useState<WorkbenchTab | 'auto' | null>(
     null,
   );
+  const [contextTarget, setContextTarget] = useState<ContextTarget>();
   const workbenchOpen = workbench !== null;
   const [mobilePane, setMobilePane] = useState<'chat' | 'workbench'>('chat');
   const [workbenchPct, setWorkbenchPct] = useState<number | null>(null);
@@ -423,6 +425,7 @@ function MateWorkspace({
     setSnapshots([]);
     setSubagents([]);
     setSelectedSubagentId(null);
+    setContextTarget(undefined);
     setWorkbench(null);
     setMobilePane('chat');
     if (!current) {
@@ -1438,11 +1441,15 @@ function MateWorkspace({
                     queued={current.state === 'queued'}
                     inspect={inspect}
                     view={{ ...view, ...worker, sandboxState }}
-                    checkpoints={
-                      sandboxState !== 'none' || snapshots.length
-                        ? checkpoints
-                        : null
+                    hasCheckpoints={
+                      !!checkpoints &&
+                      (sandboxState !== 'none' || snapshots.length > 0)
                     }
+                    onOpenContext={(target) => {
+                      setContextTarget(target);
+                      setWorkbench('context');
+                      setMobilePane('workbench');
+                    }}
                     threadId={threadId}
                     emptyLabel={current.title || 'Chat'}
                     artifacts={artifacts}
@@ -1693,7 +1700,10 @@ function MateWorkspace({
                           ? 'context'
                           : workbench
                   }
-                  onSelectTab={setWorkbench}
+                  onSelectTab={(tab) => {
+                    setContextTarget(undefined);
+                    setWorkbench(tab);
+                  }}
                   subagentCount={subagents.length}
                   canConfigureSubagents={Boolean(me.canManageAgents)}
                   runningSubagentCount={
@@ -1723,6 +1733,10 @@ function MateWorkspace({
                   }
                   context={
                     <SessionContext
+                      target={
+                        workbench === 'context' ? contextTarget : undefined
+                      }
+                      onLatest={() => setContextTarget({ section: 'turn' })}
                       thread={{
                         ...current,
                         ...worker,

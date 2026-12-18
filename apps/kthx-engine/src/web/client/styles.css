@@ -231,31 +231,6 @@
   }
 }
 
-.turn-detail {
-  max-height: calc(100dvh - 1.5rem);
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
-@supports (position-area: top) {
-  .turn-detail {
-    position-area: top span-all;
-    position-try-fallbacks: flip-block;
-    position-try-order: most-height;
-    justify-self: anchor-center;
-    margin: 6px 12px;
-    max-height: min(calc(100% - 12px), calc(100dvh - 1.5rem));
-  }
-}
-
-@supports not (position-area: top) {
-  .turn-detail {
-    inset: 0;
-    margin: auto;
-    height: fit-content;
-  }
-}
-
 .ink-wave {
   display: inline-flex;
   flex-shrink: 0;
