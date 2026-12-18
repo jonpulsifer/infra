@@ -309,6 +309,12 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       );
     expect(render()).toContain('Context Inspector');
     expect(render()).toContain('Indexed skills');
+    expect(
+      render({
+        ...view,
+        messages: [stored, asMessage({ ...reply, id: 'next', tools: [] })!],
+      }),
+    ).not.toContain('Context Inspector');
     expect(render()).toContain('do not indicate credential grants');
     expect(render()).toContain('Guardrails, Agent &amp; Session');
     const live = (summary: unknown) =>
@@ -336,11 +342,11 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       return renderToStaticMarkup(<>{byline?.props.children}</>);
     };
     expect(turnDetails(stored.tools[0]?.context)).toContain(
-      'Last root model input',
+      'Last coordinator input',
     );
     for (const summary of [null, undefined]) {
       const details = turnDetails(live(summary).turn?.tools[0]?.context);
-      expect(details).not.toContain('Last root model input');
+      expect(details).not.toContain('Last coordinator input');
       expect(details).toContain('100 / 1,000 tokens');
     }
   });

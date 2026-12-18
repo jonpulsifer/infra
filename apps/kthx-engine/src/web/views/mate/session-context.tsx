@@ -323,13 +323,9 @@ export function SessionContext({
   const latestText = newest.find(
     (m) => m.role === 'assistant' && !m.imageName && m.text.trim(),
   );
-  const contextUsage = (turn?: { tools: Message['tools'] } | null) =>
-    turn?.tools.find((tool) => tool.id === 'context')?.context;
-  let latestUsage = contextUsage(view.turn);
-  for (const message of newest) {
-    if (latestUsage) break;
-    if (message.role === 'assistant') latestUsage = contextUsage(message);
-  }
+  const latestUsage = (view.turn ?? reply)?.tools.find(
+    (tool) => tool.id === 'context',
+  )?.context;
   const model = runningModel(view) || thread.model;
   const state = view.turn
     ? 'running'

@@ -27,7 +27,7 @@ export function ContextInspectorSummary({ data }: { data: ContextInspector }) {
   ] as const;
   return (
     <div className="space-y-1.5 text-xs">
-      <p className="font-medium">Last root model input</p>
+      <p className="font-medium">Last coordinator input</p>
       <dl className="space-y-0.5">
         {rows.map(([label, value]) => (
           <div className="flex justify-between gap-2" key={label}>
