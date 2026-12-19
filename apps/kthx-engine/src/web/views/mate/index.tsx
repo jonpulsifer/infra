@@ -1578,10 +1578,9 @@ function MateWorkspace({
               <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
                 <AssignmentProgress key={current.id} controls={controls} />
                 <div className="mb-1 flex min-w-0 items-center gap-0.5">
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    className="size-11 shrink-0 p-0"
+                  <span
+                    role="img"
+                    className="grid size-11 shrink-0 place-items-center"
                     aria-label={
                       current.profile === personalProfile
                         ? (me.personalProfile?.name ?? 'Personal chat')
@@ -1589,8 +1588,6 @@ function MateWorkspace({
                           ? `Team: ${profileLabel(current.profile)}, Coordinator: ${currentTeam.coordinator}`
                           : `Agent: ${profileLabel(current.profile) || 'Agent'}`
                     }
-                    title="Inspect session context"
-                    onClick={controls.context}
                   >
                     <AgentMark
                       name={current.profile}
@@ -1598,7 +1595,7 @@ function MateWorkspace({
                       pose={pose}
                       className="size-8"
                     />
-                  </Button>
+                  </span>
                   <ComposerByline
                     view={view}
                     queued={current.state === 'queued'}

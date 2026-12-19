@@ -538,6 +538,7 @@ describe('MateScreen mounted interactions', () => {
     };
 
     const avatar = findByAria(host, 'Agent: operator');
+    expect(avatar?.getAttribute('role')).toBe('img');
     expect(
       avatar?.childNodes[0]?.childNodes[0]?.getAttribute('data-persona'),
     ).toBe('Claws');
@@ -1162,6 +1163,7 @@ test('shows each phase from queue through tools and stops on final', () => {
   });
   const streaming = render();
   expect(transcript()).toContain('All green');
+  expect(transcript()).not.toContain('turn-header');
   expect(streaming).toMatch(/activity-trigger.*Writing….*<\/button>/s);
   expect(streaming).not.toContain('Thinking…');
   expect(transcript()).not.toContain('Copy response');
@@ -1174,6 +1176,8 @@ test('shows each phase from queue through tools and stops on final', () => {
   if (!final) throw new Error('Invalid fixture');
   view = reduce(view, { type: 'final', message: final });
   const history = transcript();
+  expect(render()).not.toContain('turn-header');
+  expect(history).toContain('turn-header');
   expect(render()).not.toContain('ink-wave');
   expect(history).toContain('Stopped');
   expect(history).not.toMatch(/ink-wave|ink-swim|Thinking…|Working…/i);
@@ -1257,11 +1261,20 @@ test('only the latest explicit request for input gets a static handoff', () => {
   expect(render()).not.toContain('Your move');
 });
 
+function ConversationWithByline(props: Parameters<typeof MessageList>[0]) {
+  return (
+    <>
+      <ComposerByline view={props.view} queued={false} />
+      <MessageList {...props} />
+    </>
+  );
+}
+
 test('keeps mixed live issues in the byline and diagnostics behind inspection', () => {
   const view = emptyView();
   const render = (inspect: boolean) =>
     renderToStaticMarkup(
-      <MessageList
+      <ConversationWithByline
         inspect={inspect}
         view={{
           ...view,
@@ -1360,7 +1373,7 @@ test('keeps unlabeled activity quiet and never auto-opens details on failure', (
   }));
   const render = () =>
     renderToStaticMarkup(
-      <MessageList
+      <ConversationWithByline
         view={{
           ...emptyView(),
           turn: { text: '', steps: [], status: null, tools },
@@ -1381,7 +1394,7 @@ test('keeps unlabeled activity quiet and never auto-opens details on failure', (
     failure: 'failed',
   } as const;
   const blocked = renderToStaticMarkup(
-    <MessageList
+    <ConversationWithByline
       view={{
         ...emptyView(),
         turn: { text: '', steps: [], status: null, tools: [...tools, issue] },
@@ -1506,7 +1519,7 @@ test('keeps compression in context details, even before the next usage report', 
   });
   const render = () =>
     renderToStaticMarkup(
-      <MessageList threadId="one" emptyLabel="" view={view} />,
+      <ConversationWithByline threadId="one" emptyLabel="" view={view} />,
     );
   const waiting = render();
   expect(waiting).toMatch(/Context details.*Context details/s);
@@ -1740,7 +1753,7 @@ test('a failed sandbox keeps its diagnostic instead of offering a ready worker',
 
 test('a failed startup keeps repeated action errors collapsed but counted', () => {
   const markup = renderToStaticMarkup(
-    <MessageList
+    <ConversationWithByline
       threadId="one"
       emptyLabel=""
       view={{
@@ -2176,7 +2189,7 @@ test('shows the live task and waveform without a model label', () => {
     },
   };
   const markup = renderToStaticMarkup(
-    <MessageList view={view} threadId="thread" emptyLabel="" />,
+    <ConversationWithByline view={view} threadId="thread" emptyLabel="" />,
   );
   expect(markup).toMatch(
     /data-slot="turn-header".*activity-trigger.*1 running.*Testing failure cases.*Four probes passed\./s,
