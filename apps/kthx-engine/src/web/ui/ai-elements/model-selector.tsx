@@ -223,6 +223,8 @@ export function OptionSelector({
   fullWidth = false,
   disabled = false,
   searchable,
+  side,
+  variant = 'outline',
   align = 'start',
   className,
 }: {
@@ -238,6 +240,8 @@ export function OptionSelector({
   readonly fullWidth?: boolean;
   readonly disabled?: boolean;
   readonly searchable?: boolean;
+  readonly side?: 'top' | 'bottom';
+  readonly variant?: ComponentProps<typeof Button>['variant'];
   readonly align?: 'start' | 'center' | 'end';
   readonly className?: string;
 }) {
@@ -270,6 +274,7 @@ export function OptionSelector({
       {name ? <input type="hidden" name={name} value={value} /> : null}
       <ModelSelectorTrigger
         id={id}
+        variant={variant}
         aria-label={label}
         aria-description={displayLabel}
         title={iconOnly ? `${label}: ${displayLabel}` : undefined}
@@ -295,6 +300,7 @@ export function OptionSelector({
       {open ? (
         <ModelSelectorContent
           align={align}
+          side={side}
           className={
             current?.description
               ? 'w-[var(--radix-dropdown-menu-trigger-width)]'

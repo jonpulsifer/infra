@@ -908,9 +908,9 @@ function MateWorkspace({
       </Checkpoint>
     ) : null;
   const selectorClass =
-    'h-11 sm:h-7 min-w-0 border-transparent bg-transparent px-1 shadow-none max-sm:w-11 max-sm:[&>span]:hidden max-sm:[&>svg:last-child]:hidden';
+    'h-11 sm:h-7 min-w-0 px-1 max-sm:w-11 max-sm:[&>span]:hidden max-sm:[&>svg:last-child]:hidden';
   const pickerClass =
-    'inline-flex min-w-0 items-center max-sm:w-full [&>button]:min-w-0 [&>button]:border-transparent [&>button]:bg-transparent [&>button]:shadow-none max-sm:[&>button]:h-11 max-sm:[&>button]:w-11 max-sm:[&>button]:px-1';
+    'inline-flex min-w-0 items-center max-sm:w-full [&>button]:min-w-0 max-sm:[&>button]:h-11 max-sm:[&>button]:w-11 max-sm:[&>button]:px-1';
 
   const openContext = (target: ContextTarget) => {
     setContextTarget(target);
@@ -1383,6 +1383,7 @@ function MateWorkspace({
                             ? 'Chat with'
                             : 'Agent'
                         }
+                        side="top"
                         fullWidth
                         className="h-auto min-w-0 gap-3 rounded-lg border-input bg-card px-3 py-2 text-base font-semibold dark:bg-input/30"
                         value={profile}
@@ -1432,15 +1433,11 @@ function MateWorkspace({
                     audience={
                       <OptionSelector
                         label="Space"
+                        variant="ghost"
                         className={selectorClass}
                         align="end"
                         value={targetSpace ?? ''}
-                        icon={
-                          <Hash
-                            aria-hidden="true"
-                            className="size-4 text-muted-foreground"
-                          />
-                        }
+                        icon={<Hash aria-hidden="true" className="size-4" />}
                         options={[
                           { value: '', label: 'Private' },
                           ...spaceOptions(spaces),
