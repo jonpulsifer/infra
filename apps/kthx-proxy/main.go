@@ -22,7 +22,7 @@ import (
 )
 
 func main() {
-	mode := flag.String("mode", envOr("KTHX_PROXY_MODE", "console"), "proxy mode: console or edge")
+	mode := flag.String("mode", envOr("KTHX_PROXY_MODE", "console"), "proxy mode: console, edge, or crew")
 	flag.Parse()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
@@ -32,6 +32,8 @@ func main() {
 		runConsole(logger)
 	case "edge":
 		runEdge(logger)
+	case "crew":
+		runCrew(logger)
 	default:
 		logger.Error("unknown proxy mode", "mode", *mode)
 		os.Exit(2)
