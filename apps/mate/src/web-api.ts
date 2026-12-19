@@ -1886,6 +1886,18 @@ export class WebApi {
       limits || isDefaultSuperAdmin(person)
         ? resolvePrincipalLimits(person, limits)
         : null;
+    const teamTargets: Record<
+      string,
+      { coordinator: string; description: string }
+    > = {};
+    for (const id of profiles) {
+      const team = this.profiles.get(id)?.team;
+      if (team)
+        teamTargets[id] = {
+          coordinator: team.coordinatorName,
+          description: team.description,
+        };
+    }
     const me = json({
       spaces: this.spaces(),
       person: {
@@ -1916,22 +1928,7 @@ export class WebApi {
           }
         : {}),
       ...profileIdentities(profiles, this.profiles),
-      teamTargets: Object.fromEntries(
-        profiles.flatMap((id) => {
-          const team = this.profiles.get(id)?.team;
-          return team
-            ? [
-                [
-                  id,
-                  {
-                    coordinator: team.coordinatorName,
-                    description: team.description,
-                  },
-                ],
-              ]
-            : [];
-        }),
-      ),
+      ...(Object.keys(teamTargets).length ? { teamTargets } : {}),
       ...(this.deps.admin?.canManageAgents?.(person)
         ? { canManageAgents: true }
         : {}),

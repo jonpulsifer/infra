@@ -3344,7 +3344,7 @@ test('Team chat selects a published target, filters by grants and refuses cross-
   });
   const kid = await (await r.call('/api/me', { login: KID })).json();
   expect(kid.profiles).not.toContain('team_ops');
-  expect(kid.teamTargets.team_ops).toBeUndefined();
+  expect(kid.teamTargets?.team_ops).toBeUndefined();
   expect(
     (
       await r.call('/api/threads', {

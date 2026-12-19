@@ -7,6 +7,10 @@ import { scopedMemoryRoute } from '../src/scoped-memory-rest.ts';
 import { SUBAGENT_ROLE_IDS } from '../src/subagent-roles.ts';
 import { type TeamDefinition, TeamRegistry, teamRoute } from '../src/teams.ts';
 
+import { withDatabase } from './db.ts';
+
+const database = withDatabase();
+
 const definition: TeamDefinition = {
   id: 'ops',
   name: 'Operations',
@@ -117,27 +121,7 @@ test('preview has no side effects; drafts and publications share a revision but 
 });
 
 test('a fresh registry restores published state, drafts, and separate approved and pending memory from stored rows', async () => {
-  const rows = new Map<string, string>();
-  const query = (parts: TemplateStringsArray, ...args: string[]) => {
-    const statement = parts.join('?').trim();
-    if (statement.startsWith('INSERT INTO mate_team_state')) {
-      const [scope, id, value] = args;
-      rows.set(`${scope}:${id}`, value!);
-    }
-    if (statement.startsWith('SELECT id, value')) {
-      const value = rows.get('configuration:ops');
-      return value ? [{ id: 'ops', value }] : [];
-    }
-    if (statement.startsWith('SELECT value')) {
-      const key = args.length === 1 ? `memory:${args[0]}` : args.join(':');
-      const value = rows.get(key);
-      return value ? [{ value }] : [];
-    }
-    return [];
-  };
-  const sql = Object.assign(query, {
-    begin: (run: (tx: typeof query) => Promise<unknown>) => run(query),
-  }) as unknown as SQL;
+  const { sql } = database();
   const first = await setup(sql);
   await first.save();
   await first.save({ ...definition, name: 'Draft' }, 1, 'draft');
@@ -153,11 +137,22 @@ test('a fresh registry restores published state, drafts, and separate approved a
     text: 'approved note',
     revision: 1,
   });
-  expect(rows.get('configuration:ops')).not.toContain('note');
-  expect(rows.get('memory:ops')).not.toContain(definition.delegationFlow);
+  const rows = await sql<
+    { scope: string; value: string }[]
+  >`SELECT scope,value FROM mate_team_state WHERE id = 'ops'`;
+  expect(rows.find((r) => r.scope === 'configuration')!.value).not.toContain(
+    'note',
+  );
+  const note = rows.find((r) => r.scope === 'memory')!.value;
+  expect(note).not.toContain(definition.delegationFlow);
   expect((await second.save(definition, 2)).status).toBe(200);
   expect((await first.save(definition, 2)).status).toBe(409);
-  rows.set('configuration:ops', rows.get('memory:ops')!);
+  const race = await Promise.all([
+    first.save(definition, 3),
+    second.save(definition, 3),
+  ]);
+  expect(race.map((r) => r.status).sort()).toEqual([200, 409]);
+  await sql`UPDATE mate_team_state SET value = ${note} WHERE scope = 'configuration' AND id = 'ops'`;
   const listing = await first.call('');
   expect(listing.status).toBe(503);
   expect(await listing.text()).not.toContain('note');
