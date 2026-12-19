@@ -762,3 +762,17 @@ test('legacy preferences join a private SOUL once and cannot return after editin
   expect(await store.identity('new-person')).toEqual(template);
   expect(await store.identity(null)).toEqual(template);
 });
+
+test('legacy text already present stays once; a direct save retires unread preferences', async () => {
+  const { sql } = database();
+  const store = new PostgresInstructions(sql);
+  const value = { name: 'Finch', soul: '# Style\n\nUse examples.' };
+  await store.saveIdentity('overlap', value);
+  await sql`INSERT INTO mate_instructions(person,text) VALUES ('overlap','Use examples.'),('direct','Old text')`;
+  expect(await store.identity('overlap')).toEqual(value);
+  await store.saveIdentity('direct', value);
+  expect(await store.identity('direct')).toEqual(value);
+  const replacement = { ...value, soul: 'Give me the short version.' };
+  await store.saveIdentity('overlap', replacement);
+  expect(await store.identity('overlap')).toEqual(replacement);
+});

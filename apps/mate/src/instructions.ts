@@ -93,7 +93,7 @@ export class PostgresInstructions implements Instructions {
       if (!value) throw new Error('Personal identity unavailable');
       const old = legacy?.text.trim();
       let soul = value.soul;
-      if (old && !soul.includes(old)) {
+      if (old && !`\n${soul}\n`.includes(`\n${old}\n`)) {
         const existing = section(soul)?.text;
         soul = replacePreferences(
           soul,
