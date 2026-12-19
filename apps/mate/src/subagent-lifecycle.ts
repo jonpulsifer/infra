@@ -621,6 +621,8 @@ export async function settleBackground(
   );
   if (result.status === 'failed')
     settleQueue(tx, await detachQueue(tx, item, true), 'pending_review');
+  else if (result.status === 'aborted')
+    settleQueue(tx, await detachQueue(tx, item, false), 'aborted');
   item.updatedAt = now;
   item.currentTool = null;
   delete item.toolsHeld;

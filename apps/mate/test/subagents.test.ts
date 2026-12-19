@@ -43,6 +43,7 @@ import {
   admitMessage,
   confirmWhenIdle,
   SubagentRegistryDoc,
+  settleBackground,
   stopAssignment,
 } from '../src/subagent-lifecycle.ts';
 import { SUBAGENT_ROLE_IDS } from '../src/subagent-roles.ts';
@@ -2503,6 +2504,25 @@ test('failed run preserves unsent messages privately across reopening and retrie
     );
     expect(recovered.run).toBe(2);
     expect(recovered.pendingReview).toEqual(detail?.subagent.pendingReview);
+    await brain.releaseHarness(row.ref);
+    await brain.open(row);
+    expect(
+      await brain.messageSubagent(
+        row,
+        worker.id,
+        'Duplicate',
+        false,
+        failed.retryRun,
+        worker.createdAt,
+      ),
+    ).toBe(false);
+    expect(
+      (await brain.subagentTranscript(row, worker.id, true))?.subagent,
+    ).toMatchObject({
+      run: 2,
+      status: 'idle',
+      pendingReview: detail?.subagent.pendingReview,
+    });
     expect(inputs).toHaveLength(2);
     expect(inputs[1]).toEqual(['Inspect the project', 'Fresh only']);
   } finally {
@@ -2753,6 +2773,10 @@ test('stop closes both admission paths before abort and only signals or releases
   expect(events).toEqual(['activity', 'abort']);
   idle.resolve();
   expect((await confirming)?.status).toBe('aborted');
+  expect(
+    (await confirmWhenIdle(host as never, marked!, caller, BACKGROUND_CONTEXT))
+      ?.status,
+  ).toBe('aborted');
   expect(events).toEqual([
     'activity',
     'abort',
@@ -2959,4 +2983,37 @@ test('a Team role cannot inherit different Coordinator permissions on a later fo
   } finally {
     await brain.releaseHarness(row.ref);
   }
+});
+
+test('an aborted submission without an explicit stop withdraws queued work', async () => {
+  const worker = {
+    status: 'running',
+    mode: 'background',
+    messageRun: 1,
+    queuedSubmissions: ['next'],
+    pendingReview: ['earlier'],
+  };
+  const inbox = {
+    items: [{ mode: 'input', id: 'next', content: 'never send' }],
+  };
+  const settlements: unknown[] = [];
+  const tx = {
+    doc: () => inbox,
+    settleSubmission: (...args: unknown[]) => settlements.push(args),
+  };
+  await settleBackground(
+    tx as never,
+    { waiters: {} } as never,
+    worker as never,
+    { status: 'aborted', turns: 1, toolCount: 0, costUsd: 0 },
+    2,
+  );
+  expect(inbox.items).toEqual([]);
+  expect(settlements).toEqual([
+    ['next', { status: 'unanswered', reason: 'aborted' }],
+  ]);
+  expect(worker).toMatchObject({
+    status: 'aborted',
+    pendingReview: ['earlier'],
+  });
 });

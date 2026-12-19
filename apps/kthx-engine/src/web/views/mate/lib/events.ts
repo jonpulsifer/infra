@@ -227,6 +227,25 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
   }
 }
 
+export function compareAssignment(a: SubagentSummary, b: SubagentSummary) {
+  const created = Date.parse(a.createdAt) - Date.parse(b.createdAt);
+  if (created) return created;
+  if (a.run !== undefined && b.run !== undefined) {
+    if (a.run !== b.run) return a.run - b.run;
+    const phase = (item: SubagentSummary) =>
+      item.status === 'aborted'
+        ? 3
+        : item.stopping
+          ? 2
+          : item.status === 'running'
+            ? 0
+            : 1;
+    const progress = phase(a) - phase(b);
+    if (progress) return progress;
+  }
+  return Date.parse(a.updatedAt) - Date.parse(b.updatedAt) || 0;
+}
+
 export function mergeSubagents(
   current: readonly SubagentSummary[],
   incoming: readonly SubagentSummary[],
@@ -237,8 +256,7 @@ export function mergeSubagents(
   for (const item of incoming) {
     const previous = byId.get(item.id);
     if (previous) {
-      const order =
-        Date.parse(item.updatedAt) - Date.parse(previous.updatedAt) || 0;
+      const order = compareAssignment(item, previous);
       if (order < 0 || (order === 0 && !before.has(previous))) continue;
     }
     byId.set(item.id, item);
