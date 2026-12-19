@@ -716,6 +716,8 @@ describe('MateScreen mounted interactions', () => {
               description: 'Check the docs',
             },
           },
+          profileDescriptions: { reviewer: 'Workspace' },
+          profileModels: { reviewer: 'gpt-5' },
         });
       }
       if (path === '/api/mate/threads') {
@@ -800,19 +802,27 @@ describe('MateScreen mounted interactions', () => {
         false,
       );
       await open();
-      await chooseMenuOption(picker, dom.document.body, 'Docs reviewer');
+      await chooseMenuOption(
+        picker,
+        dom.document.body,
+        'Docs reviewerWorkspacegpt-5',
+      );
       expect(picker.textContent).toBe('Docs reviewer');
       expect(byAria('Default agent: Skipper')).toBeTruthy();
       await send();
       await chooseMenuOption(
         picker,
         dom.document.body,
-        'Team · DocsReviewer · Check the docs',
+        'Team · DocsCoordinator: Reviewer · Check the docsDefault model',
       );
       expect(picker.textContent).toBe('Team · Docs');
       expect(byAria('Default agent: Skipper')).toBeTruthy();
       await send();
-      await chooseMenuOption(picker, dom.document.body, 'Skipper');
+      await chooseMenuOption(
+        picker,
+        dom.document.body,
+        'SkipperYour personal assistantDefault model',
+      );
       await send();
       expect(bodies).toEqual([
         { text: 'Check the docs' },
@@ -895,6 +905,7 @@ describe('MateScreen mounted interactions', () => {
       const agent = byAria('Agent');
       const space = byAria('Space');
       expect(agent.textContent).toBe('Crew Operator');
+      expect(markOf(agent).getAttribute('class')).toContain('size-12');
       expect(markOf(agent).childNodes[0]?.tagName).toBe('CANVAS');
       expect(markOf(agent).childNodes[0]?.getAttribute('data-persona')).toBe(
         'Rust',
@@ -902,7 +913,11 @@ describe('MateScreen mounted interactions', () => {
       expect(space.textContent).toBe('Private');
       expect(hashOf(space)?.getAttribute('aria-hidden')).toBe('true');
 
-      await chooseMenuOption(agent, dom.document.body, 'builder');
+      await chooseMenuOption(
+        agent,
+        dom.document.body,
+        'builderGeneral assistanceDefault model',
+      );
       expect(agent.textContent).toBe('builder');
       expect(markOf(agent).childNodes[0]?.getAttribute('data-persona')).toBe(
         'Claws',

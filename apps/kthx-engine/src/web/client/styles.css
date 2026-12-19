@@ -544,16 +544,11 @@
 }
 
 .ghost-fleet {
-  width: min(40vw, 20dvh, 192px);
+  width: min(54vw, 30dvh, 280px);
   aspect-ratio: 1;
   flex: none;
   margin-bottom: min(1dvh, 10px);
   image-rendering: pixelated;
-}
-@media (width < 40rem) {
-  .ghost-fleet {
-    margin-top: auto;
-  }
 }
 @media (height < 540px) {
   .ghost-fleet {

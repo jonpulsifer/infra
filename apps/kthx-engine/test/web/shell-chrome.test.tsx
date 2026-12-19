@@ -1373,6 +1373,9 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
         );
         expect(footer).toHaveLength(1);
         expect(findNodes(footer[0]!, fleet)).toHaveLength(0);
+        expect(root.textContent.includes('CREW_')).toBe(
+          root !== host || aside()?.getAttribute('data-state') !== 'collapsed',
+        );
       }
       checkLogo(host);
 
