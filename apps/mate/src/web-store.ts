@@ -45,6 +45,7 @@ export interface WebStore {
   add(thread: string, message: NewWebMessage): Promise<WebMessage>;
   page(thread: string, query: WebPage): Promise<WebMessage[]>;
   image(thread: string, id: string, index?: number): Promise<WebImage | null>;
+  waits?(threads: readonly string[]): Promise<Map<string, 'timer' | 'reply'>>;
   pullLinks?(threads: readonly string[]): Promise<Map<string, string[]>>;
   firsts(threads: readonly string[]): Promise<Map<string, string>>;
 }
@@ -161,6 +162,29 @@ export class PostgresWebStore implements WebStore {
       links.set(id, list);
     }
     return links;
+  }
+
+  async waits(threads: readonly string[]) {
+    const waits = new Map<string, 'timer' | 'reply'>();
+    if (!threads.length) return waits;
+    const ids = new Map(threads.map((id) => [this.threadKeyOf(id), id]));
+    const marker = '\r?\n\r?\nYour move\\s*$';
+    const rows: { key: string; timer: boolean; reply: boolean }[] = await this
+      .sql`
+      SELECT t.key, w.key IS NOT NULL AS timer,
+        COALESCE(last_message.role = 'assistant' AND last_message.text ~ ${marker}, false) AS reply
+      FROM mate_threads t LEFT JOIN mate_wakes w ON w.key = t.key
+      LEFT JOIN LATERAL (
+          SELECT role, text FROM mate_web_messages
+          WHERE thread = t.key AND role <> 'notice' AND kind IS DISTINCT FROM 'note'
+          ORDER BY id DESC LIMIT 1
+      ) last_message ON true
+      WHERE t.key IN ${this.sql([...ids.keys()])}`;
+    for (const row of rows) {
+      if (row.timer || row.reply)
+        waits.set(ids.get(row.key)!, row.timer ? 'timer' : 'reply');
+    }
+    return waits;
   }
 
   async firsts(threads: readonly string[]): Promise<Map<string, string>> {

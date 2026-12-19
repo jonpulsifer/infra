@@ -345,6 +345,7 @@ export type ThreadView = {
   canReply: boolean;
   canStop: boolean;
   memberCount?: number;
+  wait?: 'timer' | 'reply';
   callPeers?: CallPeer[];
 };
 
@@ -2235,12 +2236,13 @@ export class WebApi {
     favourites: ReadonlySet<string>,
   ): Promise<ThreadView[]> {
     const accessible = await this.accessibleWeb(person);
-    const [firsts, counts, links] = await Promise.all([
+    const [firsts, counts, links, waits] = await Promise.all([
       this.deps.messages.firsts(accessible.map(({ row }) => row.ref.thread)),
       this.members.countByThreads(accessible.map(({ row }) => row.key)),
       this.deps.messages.pullLinks?.(
         accessible.map(({ row }) => row.ref.thread),
       ),
+      this.deps.messages.waits?.(accessible.map(({ row }) => row.ref.thread)),
     ]);
     return accessible.map(({ row, access }) => {
       const first = firsts.get(row.ref.thread) ?? '';
@@ -2249,6 +2251,7 @@ export class WebApi {
       );
       return {
         favourite: favourites.has(row.key),
+        wait: waits?.get(row.ref.thread),
         pullLinks: links?.get(row.ref.thread),
         ...this.pullStates(links?.get(row.ref.thread) ?? [], person),
         ...this.view(access, first, pending, counts.get(row.key) ?? 0),
