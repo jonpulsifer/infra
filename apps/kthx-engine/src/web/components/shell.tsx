@@ -689,6 +689,7 @@ function AppSidebarContents({
           className={cn(
             'flex items-center gap-2',
             collapsed && 'flex-col gap-1.5',
+            inMobileSheet && 'pr-10',
           )}
         >
           <a
