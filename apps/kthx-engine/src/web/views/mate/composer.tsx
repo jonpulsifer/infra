@@ -31,9 +31,11 @@ import {
   MAX_IMAGE_BYTES,
   readAttachmentFile,
 } from './lib/attachments.ts';
+import type { ChatControls, Steering } from './lib/chat-controls.ts';
 import type { Drafts } from './lib/drafts.ts';
 import { classifyReference } from './lib/references.ts';
 import type { Attachment, UploadImage } from './lib/types.ts';
+import { useSlashPicker } from './slash-picker.tsx';
 
 export function Composer({
   drafts,
@@ -51,7 +53,7 @@ export function Composer({
   placeholder,
   onTyping,
   onSend,
-  onStop,
+  controls,
   onError,
 }: {
   readonly drafts: Drafts;
@@ -73,7 +75,7 @@ export function Composer({
     attachments: Attachment[];
     images: UploadImage[];
   }): Promise<boolean>;
-  onStop(): void;
+  readonly controls?: ChatControls;
   onError(message: string): void;
 }) {
   const [text, setText] = useState(
@@ -103,6 +105,19 @@ export function Composer({
     drafts.write(draftKey, next || null);
     onTyping?.(next.trim().length > 0);
   };
+
+  const slash = useSlashPicker(controls, text, updateText, () =>
+    textarea.current?.focus(),
+  );
+  const steering = controls?.steering;
+  const wasSteering = useRef(false);
+  useEffect(() => {
+    if (steering || wasSteering.current) {
+      slash.close();
+      textarea.current?.focus();
+    }
+    wasSteering.current = Boolean(steering);
+  }, [steering?.target, textarea]);
 
   const addFiles = async (files: Iterable<File>) => {
     const incoming = [...files];
@@ -154,13 +169,16 @@ export function Composer({
 
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const files = [...(event.clipboardData?.files ?? [])];
-    if (files.length === 0) return;
+    if (files.length === 0) {
+      slash.paste();
+      return;
+    }
     event.preventDefault();
     void addFiles(files);
   };
 
   const submit = async () => {
-    if (disabled || sending || pendingRead.current) return;
+    if (disabled || slash.submit() || sending || pendingRead.current) return;
     const trimmed = text.trim();
     const attachments = items
       .filter((item): item is Extract<DraftItem, { kind: 'text' }> => {
@@ -178,6 +196,7 @@ export function Composer({
       images,
     });
     if (sent) {
+      slash.close();
       drafts.sent(draftKey, text);
       setText('');
       setItems([]);
@@ -197,12 +216,23 @@ export function Composer({
       return;
     }
     const next = text ? `${text}\n\n${reference.href}` : reference.href;
+    slash.close();
     updateText(next);
     setRefOpen(false);
     setRefUrl('');
     setRefError('');
     textarea.current?.focus();
   };
+
+  if (steering && controls) {
+    return (
+      <SteeringInput
+        steering={steering}
+        textarea={textarea}
+        controls={controls}
+      />
+    );
+  }
 
   const canSubmit =
     !disabled &&
@@ -215,6 +245,7 @@ export function Composer({
       onSubmit={handleSubmit}
       className={!disabled ? 'opacity-100!' : undefined}
     >
+      {slash.picker}
       {items.length > 0 && (
         <PromptInputHeader>
           <PromptInputAttachments>
@@ -301,14 +332,20 @@ export function Composer({
           placeholder={placeholder ?? 'Ask anything…'}
           aria-label="Message"
           onPaste={handlePaste}
-          onChange={(event) => updateText(event.currentTarget.value)}
+          onChange={slash.change}
+          onCompositionStart={slash.close}
           onKeyDown={(event) => {
+            if (
+              event.nativeEvent?.isComposing ||
+              event.keyCode === 229 ||
+              slash.keyDown(event)
+            )
+              return;
             if (
               event.key !== 'Enter' ||
               event.shiftKey ||
-              window.matchMedia('(max-width: 639px) and (pointer: coarse)')
-                .matches ||
-              event.nativeEvent.isComposing
+              window.matchMedia?.('(max-width: 639px) and (pointer: coarse)')
+                .matches
             ) {
               return;
             }
@@ -318,7 +355,7 @@ export function Composer({
         />
       </PromptInputBody>
 
-      <PromptInputFooter className="sm:flex-wrap max-sm:justify-start max-sm:gap-x-1 max-sm:gap-y-0 max-sm:px-2">
+      <PromptInputFooter className="flex-wrap max-sm:justify-start max-sm:gap-x-1 max-sm:gap-y-0 max-sm:px-2">
         <PromptInputTools className="max-sm:contents">
           <input
             ref={fileInput}
@@ -363,21 +400,9 @@ export function Composer({
           {audience}
         </PromptInputTools>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:ml-auto">
+        <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5 max-sm:ml-auto">
           {toolbarRight}
-          {running && !disabled && (
-            <Button
-              type="button"
-              size="sm"
-              variant="destructive"
-              aria-label="Stop"
-              className="max-sm:size-11 max-sm:p-0"
-              onClick={onStop}
-            >
-              <Square aria-hidden="true" className="size-3.5 fill-current" />
-              <span className="max-sm:sr-only">Stop</span>
-            </Button>
-          )}
+          {!disabled && controls && <TurnStop controls={controls} />}
           <PromptInputSubmit
             size="sm"
             status={sending ? 'submitted' : 'ready'}
@@ -389,6 +414,145 @@ export function Composer({
             <span className="max-sm:sr-only">{running ? 'Queue' : 'Send'}</span>
           </PromptInputSubmit>
         </div>
+      </PromptInputFooter>
+    </PromptInput>
+  );
+}
+
+function TurnStop({ controls }: { controls: ChatControls }) {
+  if (!controls.canDrive || (!controls.canStopTurn && !controls.turnStop))
+    return null;
+  const explicit =
+    controls.steering ||
+    controls.assignments.some((item) => item.status === 'running');
+  const label = explicit ? 'Stop entire Turn' : 'Stop';
+  return (
+    <>
+      {controls.turnStop && (
+        <span className="text-xs" role="status">
+          {controls.turnStop}
+        </span>
+      )}
+      {controls.canStopTurn && (
+        <Button
+          type="button"
+          size="sm"
+          variant="destructive"
+          aria-label={label}
+          title="Stop the entire turn, its background work and pending wake. This does not reverse side effects."
+          className={explicit ? 'max-sm:h-11' : 'max-sm:size-11 max-sm:p-0'}
+          onClick={controls.stopTurn}
+        >
+          <Square aria-hidden="true" className="size-3.5 fill-current" />
+          <span className={explicit ? undefined : 'max-sm:sr-only'}>
+            {label}
+          </span>
+        </Button>
+      )}
+    </>
+  );
+}
+
+function SteeringInput({
+  steering,
+  textarea,
+  controls,
+}: {
+  steering: Steering;
+  textarea: RefObject<HTMLTextAreaElement | null>;
+  controls: ChatControls;
+}) {
+  const [text, setText] = useState('');
+  const { target, pending, active, allowFollowUp } = steering;
+  const submit = () => {
+    if (active && !pending && text.trim()) steering.send(text, 'steer');
+  };
+  return (
+    <PromptInput
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+    >
+      <PromptInputHeader>
+        <div className="min-w-0 flex-1 text-xs">
+          <p className="truncate font-medium">
+            Steering {target.title} ({target.id})
+            {target.run !== undefined && ` · Run #${target.run}`}
+          </p>
+          {!active && (
+            <p role="status">
+              This run is no longer available for steering. Your text is kept
+              here.
+            </p>
+          )}
+          {steering.error && (
+            <p role="alert" className="text-destructive">
+              {steering.error}
+            </p>
+          )}
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          disabled={pending}
+          onClick={steering.cancel}
+        >
+          Cancel steering
+        </Button>
+      </PromptInputHeader>
+      <PromptInputBody>
+        <PromptInputTextarea
+          ref={textarea}
+          rows={2}
+          value={text}
+          disabled={pending}
+          aria-label={`Steer ${target.title}`}
+          placeholder="Redirect this run with text only…"
+          onChange={(event) => setText(event.currentTarget.value)}
+          onPaste={(event) => {
+            if (event.clipboardData?.files?.length) event.preventDefault();
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.nativeEvent?.isComposing ||
+              event.keyCode === 229 ||
+              pending
+            )
+              return;
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              steering.cancel();
+            } else if (
+              event.key === 'Enter' &&
+              !event.shiftKey &&
+              !window.matchMedia?.('(max-width: 639px) and (pointer: coarse)')
+                .matches
+            ) {
+              event.preventDefault();
+              submit();
+            }
+          }}
+        />
+      </PromptInputBody>
+      <PromptInputFooter className="flex-wrap">
+        <TurnStop controls={controls} />
+        {active && (
+          <Button type="submit" size="sm" disabled={pending || !text.trim()}>
+            Send steering
+          </Button>
+        )}
+        {allowFollowUp && (
+          <Button
+            type="button"
+            size="sm"
+            disabled={pending || !text.trim()}
+            onClick={() => steering.send(text, 'follow-up')}
+          >
+            Send as follow-up
+          </Button>
+        )}
       </PromptInputFooter>
     </PromptInput>
   );

@@ -262,6 +262,10 @@ export type SubagentSummary = {
   isolation: SubagentIsolation;
   mode: 'foreground' | 'background';
   status: SubagentStatus;
+  stopping?: boolean;
+  pendingReview?: readonly string[];
+  run?: number;
+  lastIntervention?: string;
   retryRun?: number;
   toolGate?: { run: number; revision: number; held: boolean };
   maxTurns?: number;

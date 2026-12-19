@@ -34,7 +34,6 @@ import {
   ComposerByline,
   MessageList,
 } from '../../src/web/views/mate/messages.tsx';
-import { SubagentPanel } from '../../src/web/views/mate/subagent-panel.tsx';
 import { WorkerDetails } from '../../src/web/views/mate/turn-header.tsx';
 import {
   encodeS16le,
@@ -453,6 +452,7 @@ describe('MateScreen mounted interactions', () => {
             voice: true,
             admin: true,
           },
+          canManageAgents: true,
           profiles: ['operator', 'member'],
           models: ['gpt-5'],
           modelEfforts: { 'gpt-5': ['low', 'high'] },
@@ -545,6 +545,16 @@ describe('MateScreen mounted interactions', () => {
     expect(toolbar.parentNode?.parentNode?.getAttribute('data-slot')).toBe(
       'prompt-input-footer',
     );
+
+    const inspector = findByAria(host, 'Inspector')!;
+    const inspectKey = Object.keys(inspector).find((key) =>
+      key.startsWith('__reactProps$'),
+    )!;
+    await act(async () => Reflect.get(inspector, inspectKey).onClick());
+    expect(host.textContent).toContain(
+      'No subagents have started in this session.',
+    );
+    expect(host.textContent).not.toContain('Configure routing');
 
     const stopBtn = findByAria(host, 'Stop');
     expect(stopBtn).not.toBeNull();
@@ -2014,25 +2024,6 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
     globalThis.EventSource = origEventSource;
     dom.restore();
   }
-});
-
-test('the empty subagent panel links managers to the current coordinator settings', () => {
-  const panel = (configureProfile?: string) =>
-    renderToStaticMarkup(
-      <SubagentPanel
-        threadId="test"
-        configureProfile={configureProfile}
-        subagents={[]}
-        selectedId={null}
-        onSelect={() => {}}
-        canDrive={true}
-        onRefresh={() => {}}
-      />,
-    );
-  expect(panel('operator')).toContain(
-    '#/agents?agent=operator&amp;section=subagents',
-  );
-  expect(panel()).not.toContain('/agents');
 });
 
 test('keeps verified recoveries distinct from open failures without an inline drawer', () => {

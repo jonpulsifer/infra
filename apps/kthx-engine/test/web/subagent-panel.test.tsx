@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { api } from '../../src/web/views/mate/lib/api.ts';
+import { useChatControls } from '../../src/web/views/mate/lib/chat-controls.ts';
 import { Drafts } from '../../src/web/views/mate/lib/drafts.ts';
 import {
   missionSummary,
@@ -11,6 +12,25 @@ import {
 import type { SubagentSummary } from '../../src/web/views/mate/lib/types.ts';
 import { SubagentPanel } from '../../src/web/views/mate/subagent-panel.tsx';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
+
+function TestPanel({
+  canDrive,
+  ...props
+}: Omit<React.ComponentProps<typeof SubagentPanel>, 'actions'> & {
+  canDrive: boolean;
+}) {
+  const actions = useChatControls({
+    thread: props.threadId,
+    assignments: props.subagents,
+    running: false,
+    canDrive,
+    inspect() {},
+    context() {},
+    showChat() {},
+    refreshSubagents: props.onRefresh,
+  });
+  return <SubagentPanel {...props} actions={actions} />;
+}
 
 const child: SubagentSummary = {
   id: 'a',
@@ -30,7 +50,7 @@ const child: SubagentSummary = {
 const other = { ...child, id: 'b', agent: 'Ada', createdAt: child.updatedAt };
 function panel(selectedId: string) {
   return (
-    <SubagentPanel
+    <TestPanel
       threadId="thread"
       subagents={[child, other]}
       selectedId={selectedId}
@@ -125,9 +145,9 @@ test('mission totals include all workers and distinguish unpriced tokens and est
   });
 });
 
-test('Mission Control shows handoff evidence as text and keeps observers read-only', () => {
+test('Inspector shows handoff evidence as text and keeps observers read-only', () => {
   const html = renderToStaticMarkup(
-    <SubagentPanel
+    <TestPanel
       threadId="thread"
       subagents={[
         {
@@ -211,7 +231,7 @@ function retryPanel(
   thread = 'thread',
 ) {
   return (
-    <SubagentPanel
+    <TestPanel
       threadId={thread}
       subagents={[worker]}
       selectedId={worker.id}
@@ -238,7 +258,8 @@ test('only an eligible failed background worker gets a retry form', () => {
   const ordinary = renderToStaticMarkup(
     retryPanel({ ...failed, status: 'running' }),
   );
-  expect(ordinary).toContain('Steer or queue follow-up');
+  expect(ordinary).toContain('Queue follow-up');
+  expect(ordinary).toContain('>Steer</button>');
   expect(ordinary).not.toContain('Review retry');
 });
 
@@ -333,6 +354,13 @@ test('retry confirms new instructions for the current worker and run and sends o
       root.render(retryPanel({ ...newIdentity, turns: 4 })),
     );
     expect(props('INPUT').value).toBe('');
+    type('before permission changes');
+    review();
+    const staleConfirm = props('BUTTON', 'Confirm retry').onClick;
+    await act(async () => root.render(retryPanel(newIdentity, false)));
+    await act(async () => staleConfirm());
+    expect(calls).toEqual([]);
+    await act(async () => root.render(retryPanel(newIdentity)));
     type('before worker stops');
     review();
     await act(async () =>
@@ -474,7 +502,7 @@ test('gate actions require matching fresh detail and wait for authoritative upda
     await render(held);
     expect(props('BUTTON', 'Resume tools').disabled).toBe(true);
     expect(props('INPUT').disabled).toBe(true);
-    expect(props('BUTTON', 'Send').disabled).toBe(true);
+    expect(props('BUTTON', 'Queue follow-up').disabled).toBe(true);
     expect(props('BUTTON', 'Stop').disabled).toBe(false);
     detailWorker = held;
     await render({ ...held, turns: 2 });
@@ -558,7 +586,7 @@ test('a personal spend warning follows live costs and can be cleared', async () 
   const render = (costUsd: number) =>
     act(async () =>
       root.render(
-        <SubagentPanel
+        <TestPanel
           drafts={drafts}
           threadId="t"
           subagents={[{ ...child, costUsd, costEstimated: true }]}
@@ -588,4 +616,28 @@ test('a personal spend warning follows live costs and can be cleared', async () 
     api.subagentDetail = original;
     dom.restore();
   }
+});
+
+test('pending messages stay separate from new retry instructions and the Inspector shows the latest intervention', () => {
+  const worker = {
+    ...failed,
+    pendingReview: ['Check the old branch'],
+    lastIntervention: 'Changed scope',
+  };
+  const html = renderToStaticMarkup(retryPanel(worker));
+  expect(html).toContain('Unsent messages awaiting review');
+  expect(html).toContain('These messages do not run with a retry.');
+  expect(html.match(/Check the old branch/g)).toHaveLength(1);
+  expect(html).toContain('Last intervention: Changed scope');
+  expect(html).toContain('Review retry');
+  expect(
+    renderToStaticMarkup(retryPanel({ ...worker, stopping: true })),
+  ).not.toContain('Review retry');
+  const stopping = renderToStaticMarkup(
+    retryPanel({ ...running, stopping: true }),
+  );
+  expect(stopping).toContain('Stopping');
+  expect(stopping).not.toContain('>Stop</button>');
+  expect(stopping).not.toContain('Hold tools');
+  expect(stopping).not.toContain('<form');
 });

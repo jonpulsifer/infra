@@ -568,6 +568,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     expect(workbenchTabs(host).map((n) => n.textContent)).toEqual([
       'Context',
       'Timeline',
+      'Inspector',
     ]);
     expect(workbenchTabs(host)[0]?.getAttribute('aria-selected')).toBe('true');
     expect(host.textContent).toContain('Session summary');
@@ -607,6 +608,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     expect(workbenchTabs(host).map((n) => n.textContent)).toEqual([
       'Context',
       'Timeline',
+      'Inspector',
       'Preview',
       'Site',
       'Code',
@@ -614,7 +616,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       'Uploads',
       'Console',
     ]);
-    expect(workbenchTabs(host)[2]?.getAttribute('aria-selected')).toBe('true');
+    expect(workbenchTabs(host)[3]?.getAttribute('aria-selected')).toBe('true');
     expect(host.textContent).not.toContain('Session summary');
     expect(host.textContent).not.toContain('Pin to Home Ops');
     expect(iframe1).toBeDefined();
@@ -638,7 +640,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     await click(host, (n) => n === quickSites);
     expect(quickSites?.getAttribute('aria-expanded')).toBe('true');
     await click(dom.document.body, (n) => n.textContent === 'Chore Board · v1');
-    expect(workbenchTabs(host)[2]?.getAttribute('aria-selected')).toBe('true');
+    expect(workbenchTabs(host)[3]?.getAttribute('aria-selected')).toBe('true');
     expect(host.textContent).not.toContain('Session summary');
     expect(findNodes(host, (n) => n.tagName === 'IFRAME')[0]).toBe(iframe1);
     expect(iframe1?.parentNode?.hasAttribute('hidden')).toBe(false);
@@ -670,6 +672,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     expect(workbenchTabs(host).map((n) => n.textContent)).toEqual([
       'Context',
       'Timeline',
+      'Inspector',
     ]);
     expect(host.textContent).toContain('Session summary');
     expect(findNodes(host, (n) => n.tagName === 'IFRAME')).toHaveLength(0);

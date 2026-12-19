@@ -559,9 +559,13 @@ export const api = {
     ),
 
   stop: (thread: string) =>
-    call<object>(`/api/mate/threads/${encodeURIComponent(thread)}/stop`, {
-      method: 'POST',
-    }),
+    call<{ stopped?: boolean; stopping?: boolean }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/stop`,
+      {
+        method: 'POST',
+        timeoutMs: 10_000,
+      },
+    ),
 
   eventsUrl: (thread: string) =>
     consolePath(`/api/mate/threads/${encodeURIComponent(thread)}/events`),
@@ -612,22 +616,28 @@ export const api = {
     ),
 
   stopSubagent: (thread: string, subagentId: string) =>
-    call<{ stopped: boolean }>(
+    call<{ stopped?: boolean; stopping?: boolean }>(
       `/api/mate/threads/${encodeURIComponent(thread)}/subagents/${encodeURIComponent(subagentId)}/stop`,
-      { method: 'POST' },
+      { method: 'POST', timeoutMs: 10_000 },
     ),
 
   messageSubagent: (
     thread: string,
     subagentId: string,
     body: { text: string } & (
-      | { steer?: boolean; retryRun?: never; retryCreatedAt?: never }
-      | { retryRun: number; retryCreatedAt?: string; steer?: never }
+      | { steer?: false; retryRun?: never }
+      | {
+          steer: true;
+          steerRun?: number;
+          steerCreatedAt?: string;
+          retryRun?: never;
+        }
+      | { retryRun: number; retryCreatedAt: string; steer?: never }
     ),
   ) =>
     call<{ sent: boolean }>(
       `/api/mate/threads/${encodeURIComponent(thread)}/subagents/${encodeURIComponent(subagentId)}/message`,
-      { method: 'POST', body },
+      { method: 'POST', body, timeoutMs: 30_000 },
     ),
 
   pinnedArtifacts: async (): Promise<Artifact[]> =>

@@ -3,6 +3,7 @@ import type { Pose } from '@repo/agent-sprites';
 import {
   Archive,
   ArchiveRestore,
+  Bot,
   Ellipsis,
   GitFork,
   Globe,
@@ -45,6 +46,7 @@ import { ErrorState } from '../../ui/error-state.tsx';
 import { useMessageScroller } from '../../ui/message-scroller.tsx';
 import { cn } from '../../ui/utils.ts';
 import { AgentMark } from './agent-mark.tsx';
+import { AssignmentProgress } from './assignment-progress.tsx';
 import { CallPanel } from './call-panel.tsx';
 import { Composer } from './composer.tsx';
 import {
@@ -54,6 +56,7 @@ import {
   profileSprite,
 } from './default-agent.tsx';
 import { ApiError, api } from './lib/api.ts';
+import { useChatControls } from './lib/chat-controls.ts';
 import { Drafts } from './lib/drafts.ts';
 import { isRunning, runningModel } from './lib/events.ts';
 import {
@@ -810,17 +813,6 @@ function MateWorkspace({
     [current, isSharedThread, readOnly],
   );
 
-  const handleStop = useCallback(async () => {
-    if (!current || !canDrive) return;
-    try {
-      await api.stop(current.id);
-    } catch (error) {
-      showFlash(
-        error instanceof Error ? error.message : 'Could not stop the turn.',
-      );
-    }
-  }, [current, canDrive, showFlash]);
-
   const startCall = useCallback(
     (mode: 'talk' | 'listen' = 'talk') => {
       if (callRef.current) return;
@@ -909,11 +901,26 @@ function MateWorkspace({
     setWorkbench('preview');
     setMobilePane('workbench');
   };
-  const inspectSubagent = (id: string) => {
-    setSelectedSubagentId(id);
+  const inspectSubagent = (id?: string) => {
+    if (id) setSelectedSubagentId(id);
     setWorkbench('subagents');
     setMobilePane('workbench');
   };
+  const controls = useChatControls({
+    thread: current?.id ?? null,
+    assignments: subagents,
+    running,
+    canDrive: Boolean(
+      current &&
+        !readOnly &&
+        current.role !== 'viewer' &&
+        threads.includes(current),
+    ),
+    inspect: inspectSubagent,
+    context: () => openContext({ section: 'turn' }),
+    showChat: () => setMobilePane('chat'),
+    refreshSubagents,
+  });
   const [callPickerOpen, setCallPickerOpen] = useState(false);
   const callControls =
     me.person.voice && !call ? (
@@ -1060,6 +1067,22 @@ function MateWorkspace({
               )}
             </div>
 
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="max-lg:size-11 max-lg:p-0 lg:ml-auto"
+              aria-label="Inspector"
+              title="Inspector"
+              aria-expanded={
+                workbench === 'subagents' &&
+                (!mobile || mobilePane === 'workbench')
+              }
+              onClick={() => controls.inspect()}
+            >
+              <Bot aria-hidden="true" />
+              <span className="max-lg:sr-only">Inspector</span>
+            </Button>
             <div className="flex lg:hidden">
               <Button
                 type="button"
@@ -1449,7 +1472,6 @@ function MateWorkspace({
                         : 'Ask anything…'
                     }
                     onSend={handleSend}
-                    onStop={() => void handleStop()}
                     onError={showFlash}
                   />
                 </div>
@@ -1498,7 +1520,7 @@ function MateWorkspace({
                     emptyLabel={current.title || 'Chat'}
                     artifacts={artifacts}
                     shared={isSharedThread}
-                    onInspectSubagent={inspectSubagent}
+                    onInspectSubagent={controls.inspect}
                   />
                   {serviceNotice && (
                     <ConversationItem messageId="crew-service-notice">
@@ -1542,6 +1564,7 @@ function MateWorkspace({
               )}
 
               <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
+                <AssignmentProgress key={current.id} controls={controls} />
                 <div className="mb-1 flex min-w-0 items-center gap-0.5">
                   <Button
                     variant="ghost"
@@ -1558,7 +1581,7 @@ function MateWorkspace({
                           : `Agent: ${profileLabel(current.profile) || 'Agent'}`
                     }
                     title="Inspect session context"
-                    onClick={() => openContext({ section: 'turn' })}
+                    onClick={controls.context}
                   >
                     <AgentMark
                       name={current.profile}
@@ -1573,7 +1596,7 @@ function MateWorkspace({
                     view={view}
                     queued={current.state === 'queued'}
                     onOpenContext={openContext}
-                    onInspectSubagent={inspectSubagent}
+                    onInspectSubagent={controls.inspect}
                   >
                     <ArtifactGlyph
                       artifacts={artifacts}
@@ -1628,6 +1651,7 @@ function MateWorkspace({
                 )}
                 {!readOnly && (
                   <Composer
+                    key={draftKey}
                     audience={
                       !current.source && (
                         <Button
@@ -1698,7 +1722,7 @@ function MateWorkspace({
                             : 'Reply…'
                     }
                     onSend={handleSend}
-                    onStop={() => void handleStop()}
+                    controls={controls}
                     onError={showFlash}
                   />
                 )}
@@ -1759,8 +1783,7 @@ function MateWorkspace({
                         : subagents.length
                           ? 'subagents'
                           : 'context'
-                      : workbench === 'subagents' &&
-                          (subagents.length > 0 || me.canManageAgents)
+                      : workbench === 'subagents'
                         ? 'subagents'
                         : !artifacts.length && workbench !== 'timeline'
                           ? 'context'
@@ -1771,10 +1794,6 @@ function MateWorkspace({
                     setWorkbench(tab);
                   }}
                   subagentCount={subagents.length}
-                  canConfigureSubagents={
-                    Boolean(me.canManageAgents) &&
-                    current.profile !== personalProfile
-                  }
                   runningSubagentCount={
                     subagents.filter((s) => s.status === 'running').length
                   }
@@ -1782,17 +1801,11 @@ function MateWorkspace({
                     <SubagentPanel
                       key={JSON.stringify([me.person.id, current.id])}
                       drafts={drafts}
-                      configureProfile={
-                        me.canManageAgents &&
-                        current.profile !== personalProfile
-                          ? current.profile
-                          : undefined
-                      }
                       threadId={current.id}
                       subagents={subagents}
                       selectedId={selectedSubagentId}
                       onSelect={setSelectedSubagentId}
-                      canDrive={canDrive}
+                      actions={controls}
                       onRefresh={refreshSubagents}
                     />
                   }

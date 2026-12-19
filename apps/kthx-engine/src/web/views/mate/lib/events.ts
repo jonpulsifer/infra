@@ -353,6 +353,7 @@ export function asSubagent(value: unknown): SubagentSummary | null {
   const v = record(value);
   if (!v || typeof v.id !== 'string' || typeof v.role !== 'string') return null;
   const gate = record(v.toolGate);
+  const pendingReview = stringList(v.pendingReview);
   return {
     id: v.id,
     parentId: typeof v.parentId === 'string' ? v.parentId : null,
@@ -363,6 +364,12 @@ export function asSubagent(value: unknown): SubagentSummary | null {
     isolation: isolationOf(v.isolation),
     mode: v.mode === 'background' ? 'background' : 'foreground',
     status: subagentStatusOf(v.status),
+    ...(typeof v.stopping === 'boolean' ? { stopping: v.stopping } : {}),
+    ...(isCount(v.run) && v.run > 0 ? { run: v.run } : {}),
+    ...(pendingReview ? { pendingReview } : {}),
+    ...(typeof v.lastIntervention === 'string'
+      ? { lastIntervention: v.lastIntervention }
+      : {}),
     ...(v.mode === 'background' &&
     v.status === 'failed' &&
     isCount(v.retryRun) &&
