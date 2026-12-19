@@ -5,7 +5,7 @@ metadata:
   name: registrations
 clusterName: offsite
 clusterDomain: cluster.local
-trustDomain: spire-offsite.lolwtf.ca
+trustDomain: offsite.lolwtf.ca
 spireServerSocketPath: /run/spire/private/api.sock
 staticManifestPath: /run/spire/entries
 className: pilot
