@@ -10,7 +10,6 @@ function certificate(san: string, issuer?: { key: string; cert: Buffer }) {
     .privateKey.export({ type: 'pkcs8', format: 'pem' })
     .toString();
   if (issuer) {
-    // Pass PEMs through pipes, never command arguments or temporary files.
     const cert = execFileSync(
       'bash',
       [
