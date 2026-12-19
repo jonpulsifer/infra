@@ -740,8 +740,19 @@ export function scopedCapabilities() {
   };
   return capabilities;
 }
-const scopedSites = ['site_read_files', 'site_create', 'site_write_files'];
-const scopedVoice = [
+export function isScopedCeiling(value: Capabilities | typeof CUSTOM) {
+  const base = scopedCapabilities();
+  return (
+    value.budget.turnsPerDay === null &&
+    isDeepStrictEqual({ ...value, budget: base.budget }, base)
+  );
+}
+export const scopedSites = [
+  'site_read_files',
+  'site_create',
+  'site_write_files',
+];
+export const scopedVoice = [
   'elevenlabs_account_get_usage',
   'elevenlabs_creative_list_voices',
   'elevenlabs_creative_generate_speech',
@@ -1180,6 +1191,12 @@ export class AgentRegistry {
     return emptyGithubPolicy();
   }
 
+  get sandboxPools() {
+    return this.inventory?.sandboxPools ?? [];
+  }
+  availableTool(name: string) {
+    return this.inventory?.available().includes(name) ?? false;
+  }
   defaultAgent(): string {
     return this.roster?.defaultAgent ?? DEFAULT_PROFILE;
   }
@@ -1259,8 +1276,15 @@ export class AgentRegistry {
     };
   }
 
-  validate(id: string, value: AgentDefinition, owner = false): string | null {
-    const capabilities = this.capabilitiesFor(id);
+  validate(
+    id: string,
+    value: AgentDefinition,
+    owner = false,
+    scopedCreate = false,
+  ): string | null {
+    const capabilities =
+      this.capabilitiesFor(id) ??
+      (scopedCreate ? scopedCapabilities() : undefined);
     if (!AgentId.safeParse(id).success || id === 'custodian')
       return 'invalid agent ID';
     const email = agentEmail(id, this.identityDomain);
@@ -1314,7 +1338,7 @@ export class AgentRegistry {
       ? this.roster?.entries[id]?.definition.tools
       : null;
     const available = new Set(this.inventory?.available());
-    if (isDeepStrictEqual(ceiling, scopedCapabilities())) {
+    if (isScopedCeiling(ceiling)) {
       if (value.setup) return 'Scoped agents cannot run workspace setup.';
       const privileged = (name: string) =>
         scopedSites.includes(name) || scopedVoice.includes(name);
@@ -1430,7 +1454,7 @@ export class AgentRegistry {
       } = templateWithConnectors;
       const deployment = workspaceKind === 'deployment';
       const enabled = new Set(definition.tools ?? toolsFor(template));
-      const scoped = isDeepStrictEqual(capabilities, scopedCapabilities());
+      const scoped = isScopedCeiling(capabilities);
       const { mcpPatterns, privateMcpPrefixes: privatePrefixes } =
         this.mcpAccess(templateWithConnectors, id === roster.defaultAgent);
       const skills =
@@ -1577,7 +1601,7 @@ export class AgentRegistry {
             definition: this.roster?.entries[id]?.definition ?? EMPTY,
             tools: toolsFor(capabilities),
             ...this.mcpAccess(capabilities, id === this.defaultAgent()),
-            ...(isDeepStrictEqual(capabilities, scopedCapabilities())
+            ...(isScopedCeiling(capabilities)
               ? {
                   tools: [...toolsFor(capabilities), ...scopedSites],
                   mcpPatterns: [...scopedVoice],

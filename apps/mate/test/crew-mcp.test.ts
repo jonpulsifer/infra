@@ -8,24 +8,28 @@ import { ScopedAgentSettingsSchema } from '../src/web-admin.ts';
 test('admin field parity: every field is scoped or explicitly human-only', () => {
   const tools = crewTools(() => undefined);
   expect(tools.map((t) => t.name)).toEqual([
+    'kthx_crewVerifyAgent',
+    'kthx_crewGrantViewer',
     'kthx_crewList',
     'kthx_crewSaveAgent',
     'kthx_crewSaveAutomation',
   ]);
   expect(Object.keys(AgentDefinitionSchema.shape).sort()).toEqual(
     [
-      ...Object.keys(ScopedAgentSettingsSchema.shape),
-      'persona',
+      ...Object.keys(ScopedAgentSettingsSchema.shape).filter(
+        (k) =>
+          ![
+            'readonlySubagents',
+            'sourceSite',
+            'turnMinutes',
+            'turnsPerThread',
+          ].includes(k),
+      ),
       'links',
-      'teammates',
-      'webNarration',
-      'sitePalette',
       'sprite',
-      'tools',
       'skills',
       'repositories',
       'setup',
-      'sandboxPool',
       'githubPolicy',
       'siteAccess',
       'enginePolicy',
@@ -49,11 +53,16 @@ const schedule = {
 test('MCP binds live operator authorization and delegates only restricted schedules', async () => {
   let authorized = true;
   let saved: unknown;
-  const person = { id: 'jo' };
+  const person = {
+    id: 'jo',
+    profile: 'operator',
+    ownerLogin: 'jo@example.test',
+  };
   const access = {
     person,
     admin: {
       isAdmin: () => true,
+      isSuperAdmin: () => true,
       canManageAgents: () => authorized,
       isScopedAgent: (id: string) => id === 'notes',
     },
@@ -88,6 +97,14 @@ test('MCP binds live operator authorization and delegates only restricted schedu
   ])
     await expect(
       command(access, 'kthx_crewSaveAutomation', { ...schedule, ...patch }),
+    ).rejects.toThrow();
+  for (const patch of [{ ownerLogin: undefined }, { profile: 'notes' }])
+    await expect(
+      command(
+        { ...access, person: { ...access.person, ...patch } },
+        'kthx_crewList',
+        {},
+      ),
     ).rejects.toThrow();
   authorized = false;
   expect((await call()).isError).toBe(true);

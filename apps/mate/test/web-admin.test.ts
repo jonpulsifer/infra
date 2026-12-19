@@ -302,13 +302,14 @@ describe('web admin API', () => {
     const agents = new AgentRegistry(
       [],
       null,
-      [],
+      [FALLBACK],
       undefined,
       [],
-      [],
+      options.mcpInventory ? ['elevenlabs_*'] : [],
       options.mcpInventory
         ? {
             available: () => options.mcpInventory ?? [],
+            sandboxPools: ['primary'],
             privatePrefixes: ['kthx_', 'elevenlabs_'],
             readOnlyPrefixes: ['weather_'],
           }
@@ -495,6 +496,9 @@ describe('web admin API', () => {
     };
     return {
       call,
+      brain,
+      agents,
+      threads,
       admin,
       people,
       settings,
@@ -696,7 +700,7 @@ describe('web admin API', () => {
     expect(settings.get().agentGuardrails).toBeNull();
   });
 
-  test('scoped Crew edits cannot grant integrations or overwrite an owner grant', async () => {
+  test('scoped Crew edits cannot enable unconfigured tools or bypass operator grants', async () => {
     const voice = 'elevenlabs_creative_list_voices';
     const { admin, people, settings } = await mount({
       owner: true,
@@ -717,13 +721,193 @@ describe('web admin API', () => {
       admin.saveAgent!('disco', definition, false),
     ).rejects.toMatchObject({ status: 400 });
     await admin.saveAgent!('disco', definition, true);
-    expect(admin.isScopedAgent?.('disco')).toBe(false);
+    expect(admin.isScopedAgent?.('disco')).toBe(true);
     await expect(
       admin.saveScopedAgent!(person, 'disco', { prompt: 'Replace' }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+  test('a linked alias does not inherit the direct installation owner turn grant', async () => {
+    const { call, brain } = await mount({ owner: true });
+    const seen: boolean[] = [];
+    const prompt = brain.prompt.bind(brain);
+    brain.prompt = (session, text, sink, turn) => {
+      seen.push(!!turn.crewOwner);
+      return prompt(session, text, sink, turn);
+    };
+    for (const login of [ADMIN, 'owner@example.test'])
+      expect(
+        (
+          await call('/api/threads', {
+            method: 'POST',
+            login,
+            body: { text: 'hello' },
+          })
+        ).status,
+      ).toBe(201);
+    expect(seen).toEqual([false, true]);
+  });
+  test('non-owner admin cannot provision', async () => {
+    const { admin, people } = await mount();
+    await expect(
+      admin.saveScopedAgent!(people.get('jo')!, 'notes', {}),
     ).rejects.toMatchObject({ status: 403 });
   });
+  test('owner provisions and verifies a persistent private agent without general tools', async () => {
+    const voice = 'elevenlabs_creative_list_voices';
+    const grants: import('../src/site-tools.ts').SiteGrantRecord[] = [];
+    const { admin, people, settings, agents, threads, log } = await mount({
+      owner: true,
+      mcpInventory: [voice],
+      agentRemoval: {
+        busy: () => false,
+        scheduled: async () => false,
+        pause: (_, f) => f(),
+        sites: {
+          listSites: async () => {
+            throw Error();
+          },
+          setOwner: async () => {
+            throw Error();
+          },
+          revokeToken: async () => {
+            throw Error();
+          },
+          listGrants: async (caller, site) => ({
+            site,
+            owner: caller.ownerLogin,
+            visibility: 'private',
+            items: grants,
+          }),
+          upsertGrant: async (caller, site, subject, role) => {
+            const grant = {
+              site,
+              subject,
+              role,
+              grantedBy: caller.ownerLogin,
+              createdAt: 'now',
+            };
+            grants.push(grant);
+            return { grant };
+          },
+        },
+      },
+    });
+    const { command } = await import('../src/crew-mcp.ts');
+    const automations = new Automations({
+      profiles: agents.profiles,
+      store: new PostgresAutomationStore(database().sql),
+      models: [FALLBACK],
+      threads,
+      clock,
+      log,
+      admin: (id) => people.get(id),
+      isScopedAgent: admin.isScopedAgent,
+    });
+    const access = { admin, person: people.get('jo')!, automations };
+    const create = (id: string, settings: unknown) =>
+      command(access, 'kthx_crewSaveAgent', { id, settings });
+    await create('helper', {});
+    const patch = {
+      tools: [voice, 'site_read_files', 'site_create', 'site_write_files'],
+      sandboxPool: 'primary',
+      sourceSite: 'radio',
+      defaultModel: FALLBACK,
+      teammates: ['helper'],
+      turnMinutes: 1,
+      turnsPerThread: 1,
+      specialists: {
+        music: {
+          description: 'Music',
+          baseRole: 'researcher',
+          model: FALLBACK,
+        },
+      },
+    };
+    await create('disco', patch);
+    await create('disco', { prompt: 'Next' });
+    expect(agents.profiles.get('disco')).toMatchObject({
+      defaultModel: FALLBACK,
+      privateMcp: [voice],
+      teammates: ['helper'],
+      specialists: patch.specialists,
+      budget: { turnMinutes: 1, turnsPerThread: 1 },
+      sandbox: { pool: 'primary' },
+      tools: { mcp: [], subagents: 'readonly' },
+    });
+    const schedule = {
+      title: 'Music',
+      prompt: 'Draft an idea',
+      profile: 'disco',
+      enabled: false,
+      model: FALLBACK,
+      schedule: { time: '08:00', timezone: 'UTC', weekday: null },
+    };
+    const saved = await command(access, 'kthx_crewSaveAutomation', schedule);
+    expect(await command(access, 'kthx_crewList', {})).toMatchObject({
+      automations: [
+        { ...saved, profile: 'disco', model: FALLBACK, enabled: false },
+      ],
+    });
+    const verify = () =>
+      command(access, 'kthx_crewVerifyAgent', { id: 'disco' });
+    expect(await verify()).toMatchObject({
+      settings: { ...patch, prompt: 'Next' },
+      viewer: false,
+      unavailableTools: [],
+    });
+    const grant = (site: string) =>
+      command(access, 'kthx_crewGrantViewer', { id: 'disco', site });
+    await expect(grant('other')).rejects.toThrow();
+    await grant('radio');
+    await grant('radio');
+    expect(grants).toHaveLength(1);
+    expect({ ...grants[0] }).toMatchObject({
+      role: 'viewer',
+      subject: expect.stringMatching(/^disco-agent@/),
+    });
+    expect(await verify()).toMatchObject({ viewer: true });
+    expect(
+      (await settings.load(true)).agentRoster?.entries.disco?.definition,
+    ).toMatchObject({
+      defaultModel: FALLBACK,
+      teammates: ['helper'],
+      specialists: patch.specialists,
+      siteAccess: { maxRole: 'viewer', allowedSites: ['radio'] },
+    });
+    for (const tool of [
+      '*',
+      'elevenlabs_*',
+      'site_*',
+      'subagent_*',
+      'bash',
+      'kthx_crewSaveAgent',
+      'elevenlabs_account_get_usage',
+    ])
+      await expect(create('bad', { tools: [tool] })).rejects.toThrow();
+    for (const input of [
+      {
+        specialists: { bad: { baseRole: 'implementer', description: 'Write' } },
+      },
+      { turnMinutes: 99999 },
+      { sandboxPool: 'admin' },
+      { siteAccess: {} },
+      { tools: ['site_read_files'] },
+      { tools: ['site_write_files'] },
+      { teammates: ['operator'] },
+    ])
+      await expect(create('bad', input)).rejects.toThrow();
+    await create('disco', {
+      tools: [],
+      sourceSite: null,
+      readonlySubagents: false,
+    });
+    expect(admin.scopedSettings?.('disco')).toMatchObject({
+      tools: [],
+      readonlySubagents: false,
+    });
+  });
   test('scoped agent writes persist safe defaults and reject privilege changes', async () => {
-    const { admin, people, settings } = await mount();
+    const { admin, people, settings } = await mount({ owner: true });
     const operator = people.get('jo')!;
     const save = admin.saveScopedAgent!;
     expect(admin.isScopedAgent?.('operator')).toBe(false);

@@ -128,10 +128,12 @@ export type ThreadState =
   | 'rehydrating';
 
 export interface ThreadInput extends Inbound {
+  readonly crewOwner?: true;
   readonly authorize?: (row: ThreadRow) => Promise<boolean>;
 }
 
 interface Prompt {
+  readonly crewOwner?: true;
   readonly authorize?: ThreadInput['authorize'];
   durable?: boolean;
   recovered?: QueuedPrompt;
@@ -634,6 +636,7 @@ export class Threads {
     const prompt: Prompt = {
       human: true,
       authorize: message.authorize,
+      ...(message.crewOwner ? { crewOwner: true } : {}),
       text: tag ? tag.text : stripped,
       raw: message.content,
       ...(message.rex ? { rex: message.rex } : {}),
@@ -1754,6 +1757,7 @@ export class Threads {
         ...(prompt.human && profile.mode === 'interactive' && person?.name
           ? { requester: person.name }
           : {}),
+        ...(prompt.crewOwner ? { crewOwner: true } : {}),
         ...(prompt.rex ? { rex: prompt.rex } : {}),
         asker: prompt.authorId,
         message: prompt.message,

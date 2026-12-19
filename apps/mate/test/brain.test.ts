@@ -1635,6 +1635,69 @@ describe('profiles', () => {
     );
   });
 
+  test('Crew provisioning requires a direct owner turn and rechecks membership and the operator tool grant', async () => {
+    const model = faux();
+    const profiles = new Map(profilesFor(model.setup));
+    const operator = profiles.get('operator')!;
+    const grant = 'kthx_crewSaveAgent';
+    profiles.set('operator', {
+      ...operator,
+      profile: {
+        ...operator.profile,
+        tools: { ...operator.profile.tools, mcp: [grant] },
+      },
+    });
+    let writes = 0;
+    const access = {
+      person: { id: 'u1', ownerLogin: 'jo@example.test', profile: 'operator' },
+      admin: {
+        isAdmin: () => true,
+        isSuperAdmin: () => true,
+        canManageAgents: () => true,
+        saveScopedAgent: async () => {
+          writes++;
+        },
+      },
+    } as unknown as CrewAccess;
+    const members = new MemoryMemberStore();
+    const built = build(model, { profiles, members, crewAccess: () => access });
+    const ref: ThreadRef = { ...thread(), channel: 'web' };
+    await built.store.create(ref, 'operator', 'u1');
+    const { session, row } = await opened(built, ref);
+    const call = async (id: string, human = true) => {
+      model.script(
+        tool(grant, { id: 'notes', settings: { prompt: 'Hi' } }, id),
+        fauxAssistantMessage('done'),
+      );
+      await built.brain.prompt(session, 'save', new Recorder(), {
+        ...ASKER,
+        requester: 'Jo',
+        ...(human ? { crewOwner: true } : {}),
+      });
+    };
+    await call('wake', false);
+    expect(writes).toBe(0);
+    await call('direct');
+    expect(writes).toBe(1);
+    await members.upsert({
+      threadKey: row.key,
+      personId: 'guest',
+      role: 'viewer',
+      addedBy: 'u1',
+    });
+    await call('shared');
+    expect(writes).toBe(1);
+    await members.remove(row.key, 'guest');
+    profiles.set('operator', {
+      ...operator,
+      profile: {
+        ...operator.profile,
+        tools: { ...operator.profile.tools, mcp: [] },
+      },
+    });
+    await call('revoked');
+    expect(writes).toBe(1);
+  });
   test('private preview tools recheck the source before executing a stale call', async () => {
     const model = faux();
     const profiles = new Map(profilesFor(model.setup));
@@ -1654,7 +1717,11 @@ describe('profiles', () => {
         ownerLogin: 'owner@example.test',
         profile: 'operator',
       },
-      admin: { canManageAgents: () => true, isSuperAdmin: () => true },
+      admin: {
+        canManageAgents: () => true,
+        isSuperAdmin: () => true,
+        scopedOptions: () => ({ tools: ['site_read_files'] }),
+      },
     } as unknown as CrewAccess;
     const built = build(model, {
       profiles,
@@ -1677,11 +1744,16 @@ describe('profiles', () => {
         tool('site_read_files', { site: 'radio' }, id),
         fauxAssistantMessage('done'),
       );
-      await built.brain.prompt(session, 'read', new Recorder(), ASKER);
+      await built.brain.prompt(session, 'read', new Recorder(), {
+        ...ASKER,
+        ...(id === 'alias' ? {} : { crewOwner: true }),
+      });
     };
     await built.brain.prompt(session, 'check', new Recorder(), ASKER);
     expect(asked[0]?.tools).toContain('site_read_files');
     expect(asked[0]?.tools).not.toContain('site_create');
+    await run('alias');
+    expect(seenSites).toEqual([]);
     await run('one');
     expect(seenSites).toEqual(['radio']);
     profiles.set('short', {

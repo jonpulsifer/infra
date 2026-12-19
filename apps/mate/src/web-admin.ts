@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { REALTIME_MODELS } from '@repo/mate-voice-speech';
-import type { z } from 'zod';
+import { z } from 'zod';
+import { LEGACY_PROFILES } from './agent-seeds.ts';
 import {
   type AgentCatalogue,
   type AgentDefinition,
@@ -8,8 +9,11 @@ import {
   type AgentRegistry,
   agentEntry,
   checkBlockPins,
+  isScopedCeiling,
   linksRevision,
   scopedCapabilities,
+  scopedSites,
+  scopedVoice,
 } from './agents.ts';
 import type { ChannelName } from './channel.ts';
 import {
@@ -37,7 +41,12 @@ import { CHATGPT_PROVIDER } from './model.ts';
 import { grantKey, isAdmin, type People, type PersonEntry } from './people.ts';
 import type { createPlayground, PlaygroundInput } from './playground.ts';
 import type { PromptSection } from './profile.ts';
-import type { Mode, Profile } from './profiles.ts';
+import {
+  LEGACY_PRIVILEGED_AGENT_ID,
+  lists,
+  type Mode,
+  type Profile,
+} from './profiles.ts';
 import { DEFAULT_GUARDRAILS } from './prompt-defaults.ts';
 import type { RexRows } from './rex-hosts.ts';
 import {
@@ -54,6 +63,7 @@ import type {
 } from './settings.ts';
 import type { CallerIdentity, KthxSitesClient } from './site-tools.ts';
 import type { SnapshotStats } from './snapshot-store.ts';
+import { SUBAGENT_ROLES } from './subagent-roles.ts';
 import type { ThreadStore } from './thread-store.ts';
 import { utcDay } from './threads.ts';
 import type { TurnMeterSummary } from './turn-meter.ts';
@@ -205,7 +215,31 @@ export const ScopedAgentSettingsSchema = AgentDefinitionSchema.pick({
   subagentDefaults: true,
   prompt: true,
   communication: true,
-}).partial();
+  teammates: true,
+  sandboxPool: true,
+  persona: true,
+  webNarration: true,
+  sitePalette: true,
+})
+  .partial()
+  .extend({
+    tools: z
+      .array(z.enum(['read', ...scopedVoice, ...scopedSites]))
+      .max(9)
+      .refine((names) => new Set(names).size === names.length)
+      .optional()
+      .describe(
+        'Replace exact tools. Private integrations run only in private owner chats, never on schedules.',
+      ),
+    readonlySubagents: z.boolean().optional(),
+    sourceSite: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]{0,62}$/)
+      .nullable()
+      .optional(),
+    turnMinutes: z.number().int().positive().nullable().optional(),
+    turnsPerThread: z.number().int().positive().nullable().optional(),
+  });
 export type ScopedAgentSettings = z.infer<typeof ScopedAgentSettingsSchema>;
 
 export interface AgentRemoval {
@@ -273,6 +307,20 @@ export interface AdminControl {
     change?: AgentChange,
   ): Promise<AgentCatalogue>;
   isScopedAgent?(id: string): boolean;
+  scopedOptions?(person: PersonEntry): {
+    tools: string[];
+    sandboxPools: readonly string[];
+    readonlySubagents: boolean;
+    maxTurnMinutes: number;
+    maxTurnsPerThread: number | null;
+  };
+  scopedSettings?(id: string): ScopedAgentSettings;
+  scopedViewer?(
+    person: PersonEntry,
+    id: string,
+    site: string,
+    grant: boolean,
+  ): Promise<boolean>;
   saveScopedAgent?(
     person: PersonEntry,
     id: string,
@@ -335,7 +383,7 @@ export interface AdminControlDeps {
   readonly agentRemoval?: {
     readonly sites: Pick<
       KthxSitesClient,
-      'listSites' | 'revokeToken' | 'setOwner'
+      'listSites' | 'revokeToken' | 'setOwner' | 'listGrants' | 'upsertGrant'
     > | null;
     readonly busy: (id: string) => boolean;
     readonly scheduled: (id: string) => Promise<boolean>;
@@ -438,21 +486,69 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       'The roster or version history changed. Reload before editing again.',
     );
   const capabilities = scopedCapabilities();
+  const scopedOptions = (person: PersonEntry) => {
+    if (
+      person.profile !== LEGACY_PRIVILEGED_AGENT_ID ||
+      registry?.defaultAgent() !== person.profile ||
+      !person.ownerLogin ||
+      !access(person).superAdmin ||
+      !canManageAgents(person)
+    )
+      throw new AdminError(403, 'Owner operator required.');
+    const operator = agentProfiles.get(person.profile)!;
+    const tools = [
+      'read',
+      ...scopedVoice,
+      ...(deps.agentRemoval?.sites ? scopedSites : []),
+    ].filter(
+      (name) =>
+        lists(operator, name) &&
+        (!['site_write_files', 'site_create'].includes(name) ||
+          (!operator.siteAccess?.allowedSites &&
+            operator.siteAccess?.maxRole !== 'viewer')) &&
+        (!scopedVoice.includes(name) || registry.availableTool(name)),
+    );
+    return {
+      tools,
+      sandboxPools: registry.sandboxPools.filter(
+        (pool) => !operator.sandbox.pool || operator.sandbox.pool === pool,
+      ),
+      readonlySubagents: !!operator.tools.subagents,
+      maxTurnMinutes: Math.floor(deps.config.sandbox.turnTimeoutMs / 60000),
+      maxTurnsPerThread: deps.settings.get().maxTurnsPerThread,
+    };
+  };
   const isScopedAgent = (id: string) => {
     const roster = rosterForWrite();
     if (roster.defaultAgent === id || !Object.hasOwn(roster.entries, id))
       return false;
     const entry = roster.entries[id];
-    if (!entry || !isDeepStrictEqual(entry.capabilities, capabilities))
+    if (
+      !entry ||
+      !isScopedCeiling(entry.capabilities) ||
+      roster.retired.includes(id) ||
+      LEGACY_PROFILES.has(id) ||
+      id === 'custodian'
+    )
       return false;
     const d = entry.definition;
     return (
       !d.setup &&
       !d.repositories.length &&
       !d.githubPolicy &&
-      !d.siteAccess &&
       !d.enginePolicy &&
-      isDeepStrictEqual(d.tools, ['read', 'subagent_*']) &&
+      !d.links &&
+      (!d.sandboxPool || !!registry?.sandboxPools.includes(d.sandboxPool)) &&
+      (d.tools?.includes('site_read_files')
+        ? d.siteAccess?.allowedSites?.length === 1 &&
+          /^[a-z0-9][a-z0-9-]{0,62}$/.test(
+            d.siteAccess.allowedSites[0] ?? '',
+          ) &&
+          (!d.siteAccess.maxRole || d.siteAccess.maxRole === 'viewer')
+        : !d.siteAccess) &&
+      !!d.tools?.every((name) =>
+        ['read', 'subagent_*', ...scopedSites, ...scopedVoice].includes(name),
+      ) &&
       isDeepStrictEqual(d.skills, [])
     );
   };
@@ -956,18 +1052,86 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             return write;
           },
           isScopedAgent,
+          scopedOptions,
+          scopedSettings(id: string) {
+            if (!isScopedAgent(id))
+              throw new AdminError(403, 'Restricted agents only.');
+            const {
+              definition,
+              capabilities: { budget },
+            } = rosterForWrite().entries[id]!;
+            return ScopedAgentSettingsSchema.parse({
+              ...Object.fromEntries(
+                Object.entries(definition).filter(([key]) =>
+                  Object.hasOwn(ScopedAgentSettingsSchema.shape, key),
+                ),
+              ),
+              tools: definition.tools!.filter((n) => n !== 'subagent_*'),
+              readonlySubagents: definition.tools!.includes('subagent_*'),
+              sourceSite: definition.siteAccess?.allowedSites?.[0] ?? null,
+              turnMinutes: budget.turnMinutes,
+              turnsPerThread: budget.turnsPerThread,
+            });
+          },
+          async scopedViewer(
+            person: PersonEntry,
+            id: string,
+            site: string,
+            grant: boolean,
+          ) {
+            const sites = removal?.sites;
+            const eligible = () =>
+              scopedOptions(person).tools.includes('site_read_files') &&
+              isScopedAgent(id) &&
+              rosterForWrite().entries[id]?.definition.siteAccess
+                ?.allowedSites?.[0] === site;
+            if (!eligible() || !sites?.listGrants)
+              throw new AdminError(403, 'Source unavailable.');
+            const caller: CallerIdentity = {
+              ownerLogin: person.ownerLogin!,
+              role: 'member',
+              principalKind: 'human',
+            };
+            const subject = agentEmail(id, deps.config.identityDomain);
+            const current = await sites.listGrants(caller, site);
+            const policy = agentProfiles.get(person.profile)?.siteAccess;
+            if (
+              current.site !== site ||
+              current.owner !== caller.ownerLogin ||
+              !eligible() ||
+              (policy?.allowedSites && !policy.allowedSites.includes(site))
+            )
+              throw new AdminError(403, 'Owned source required.');
+            const existing = current.items.find((g) => g.subject === subject);
+            if (existing || !grant) return existing?.role === 'viewer';
+            if (
+              !sites.upsertGrant ||
+              (policy?.maxRole && policy.maxRole !== 'admin')
+            )
+              throw new AdminError(403, 'Site admin required.');
+            const result = await sites.upsertGrant(
+              caller,
+              site,
+              subject,
+              'viewer',
+            );
+            return (
+              result.grant.subject === subject &&
+              result.grant.role === 'viewer' &&
+              result.grant.site === site
+            );
+          },
           async saveScopedAgent(
             person: PersonEntry,
             id: string,
             input: ScopedAgentSettings,
           ) {
-            if (!canManageAgents(person))
-              throw new AdminError(403, 'Qualified administrator required.');
             const write = agentWrites.then(async () => {
+              const options = scopedOptions(person);
               const roster = rosterForWrite();
               if (
-                !canManageAgents(person) ||
                 roster.defaultAgent === id ||
+                LEGACY_PROFILES.has(id) ||
                 roster.retired.includes(id) ||
                 Object.hasOwn(Object.prototype, id) ||
                 (Object.hasOwn(roster.entries, id) && !isScopedAgent(id))
@@ -977,43 +1141,86 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               const parsed = ScopedAgentSettingsSchema.safeParse(input);
               if (!parsed.success)
                 throw new AdminError(400, 'Invalid scoped agent settings.');
+              const {
+                tools,
+                sourceSite,
+                readonlySubagents,
+                turnMinutes,
+                turnsPerThread,
+                ...fields
+              } = parsed.data;
+              const old = existing?.definition;
+              const pool =
+                fields.sandboxPool === undefined
+                  ? (old?.sandboxPool ??
+                    agentProfiles.get(person.profile)?.sandbox.pool)
+                  : fields.sandboxPool;
+              const selected = tools ??
+                old?.tools?.filter((n) => n !== 'subagent_*') ?? ['read'];
+              const delegate =
+                readonlySubagents ?? old?.tools?.includes('subagent_*') ?? true;
+              const source =
+                sourceSite === undefined
+                  ? old?.siteAccess?.allowedSites?.[0]
+                  : sourceSite;
+              const operator = agentProfiles.get(person.profile)!;
+              if (
+                Object.values(fields.specialists ?? {}).some(
+                  (role) => !SUBAGENT_ROLES[role.baseRole].readOnly,
+                ) ||
+                selected.some((n) => !options.tools.includes(n)) ||
+                (pool && !options.sandboxPools.includes(pool)) ||
+                (operator.sandbox.pool && pool !== operator.sandbox.pool) ||
+                (delegate && !options.readonlySubagents) ||
+                selected.includes('site_read_files') !== !!source ||
+                (source &&
+                  operator.siteAccess?.allowedSites &&
+                  !operator.siteAccess.allowedSites.includes(source)) ||
+                (selected.includes('site_write_files') &&
+                  !selected.includes('site_create')) ||
+                (fields.teammates ?? old?.teammates)?.some(
+                  (peer) => !isScopedAgent(peer),
+                )
+              )
+                throw new AdminError(400, 'Unavailable scoped grant.');
+              const budget = {
+                ...(existing?.capabilities.budget ?? capabilities.budget),
+                ...(turnMinutes !== undefined ? { turnMinutes } : {}),
+                ...(turnsPerThread !== undefined ? { turnsPerThread } : {}),
+              };
+              if (
+                (budget.turnMinutes ?? 0) > options.maxTurnMinutes ||
+                (options.maxTurnsPerThread !== null &&
+                  (budget.turnsPerThread ?? 0) > options.maxTurnsPerThread)
+              )
+                throw new AdminError(400, 'Budget exceeds process limits.');
               const definition: AgentDefinition = {
                 prompt: '',
-                tools: ['read', 'subagent_*'],
+                teammates: [],
                 skills: [],
                 repositories: [],
                 setup: '',
-                ...(existing
-                  ? {
-                      displayName: existing.definition.displayName,
-                      sprite: existing.definition.sprite,
-                      links: existing.definition.links,
-                      teammates: existing.definition.teammates,
-                      defaultModel: existing.definition.defaultModel,
-                      delegationFlow: existing.definition.delegationFlow,
-                      disabledSubagentRoles:
-                        existing.definition.disabledSubagentRoles,
-                      specialists: existing.definition.specialists,
-                      subagentDefaults: existing.definition.subagentDefaults,
-                      persona: existing.definition.persona,
-                      webNarration: existing.definition.webNarration,
-                      sitePalette: existing.definition.sitePalette,
-                      prompt: existing.definition.prompt,
-                      communication: existing.definition.communication,
-                    }
-                  : {}),
-                ...parsed.data,
+                ...old,
+                ...fields,
+                sandboxPool: pool,
+                tools: [...selected, ...(delegate ? ['subagent_*'] : [])],
+                siteAccess: source
+                  ? { allowedSites: [source], maxRole: 'viewer' }
+                  : undefined,
               };
               const checked = AgentDefinitionSchema.safeParse(definition);
               if (!checked.success)
                 throw new AdminError(400, 'Invalid agent defaults.');
-              const error = registry.validate(id, checked.data);
+              const error = registry.validate(id, checked.data, true, true);
               if (error) throw new AdminError(400, error);
               const saved = {
                 ...roster,
                 entries: {
                   ...roster.entries,
-                  [id]: { capabilities, definition: checked.data },
+                  [id]: {
+                    capabilities: { ...capabilities, budget },
+                    definition: checked.data,
+                  },
                 },
               };
               if (

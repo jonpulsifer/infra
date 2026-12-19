@@ -2486,6 +2486,7 @@ export class WebApi {
     if (refusal) await this.deps.channel.post(ref, refusal);
     else
       await this.deliver(
+        shared ? null : request,
         person,
         row,
         message,
@@ -2572,6 +2573,7 @@ export class WebApi {
         ? `[${displayName(request, person)}]: ${content}`
         : content;
     await this.deliver(
+      isShared ? null : request,
       person,
       row,
       message,
@@ -2673,6 +2675,7 @@ export class WebApi {
   }
 
   private async deliver(
+    request: Request | null,
     person: PersonEntry,
     row: ThreadRow,
     message: WebMessage,
@@ -2683,7 +2686,24 @@ export class WebApi {
     rex?: RexGrant,
   ): Promise<void> {
     const threadId = row.ref.thread;
+    const login = request?.headers
+      .get(
+        request.headers.has(PROXY_AUTH_HEADER)
+          ? PROXY_LOGIN_HEADER
+          : LOGIN_HEADER,
+      )
+      ?.trim()
+      .toLowerCase();
+    const crewOwner =
+      !!request &&
+      !!person.ownerLogin &&
+      login === person.ownerLogin &&
+      !request.headers.has('x-mate-member-view') &&
+      row.person === person.id &&
+      (row.visibility ?? 'private') === 'private' &&
+      !row.automationId;
     await this.deps.threads.onMessage({
+      ...(crewOwner ? { crewOwner: true as const } : {}),
       authorize: this.authorizeReply(person, row),
       ...(rex ? { rex } : {}),
       channel: 'web',
