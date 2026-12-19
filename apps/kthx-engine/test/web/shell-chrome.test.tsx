@@ -195,13 +195,23 @@ test.each([
 describe('the active-entry rule: the most specific matching root wins', () => {
   const ALL = [...WORKSPACE, ...DEVELOPER, FOOTER_SETTINGS];
 
-  test('/targets lights Targets, not Settings', () => {
-    expect(activeKey('/targets', ALL)).toBe('targets');
-  });
-
-  test('/repos and /storage light Targets too — the same alias', () => {
-    expect(activeKey('/repos', ALL)).toBe('targets');
-    expect(activeKey('/storage', ALL)).toBe('targets');
+  test('Platform no longer lists Targets; the gear owns all settings bookmarks', () => {
+    expect(WORKSPACE.some((item) => item.key === 'targets')).toBe(false);
+    for (const path of [
+      '/targets',
+      '/repos',
+      '/storage',
+      '/settings/build/buckets',
+    ]) {
+      expect(activeKey(path, ALL)).toBe('settings');
+    }
+    for (const principal of [MEMBER, OPERATOR]) {
+      const markup = shell('/targets', [], principal);
+      expect(markup).not.toContain('href="/targets"');
+      expect(markup).toContain(
+        'aria-label="Settings" href="/settings/account"',
+      );
+    }
   });
 
   test('the Developer pages light their own entries', () => {
@@ -452,9 +462,13 @@ describe('the crumb carries the object', () => {
 
   test('the three roots that became Settings sections say so', () => {
     expect(crumbsFor('/repos')).toEqual([
-      { label: 'Settings', path: '/settings/connections' },
-      { label: 'Connections' },
+      { label: 'Settings', path: '/settings/account' },
+      { label: 'Repositories' },
     ]);
+    expect(crumbsFor('/storage').at(-1)?.label).toBe('Build infrastructure');
+    expect(crumbsFor('/targets').at(-1)?.label).toBe('Deployment targets');
+    expect(crumbsFor('/targets', false).at(-1)?.label).toBe('Access required');
+    expect(crumbsFor('/settings/danger').at(-1)?.label).toBe('Not found');
   });
 });
 
@@ -470,10 +484,14 @@ describe('the palette searches what the installation has', () => {
     const items = paletteItems(null);
 
     expect(items.length).toBeGreaterThan(0);
-    expect(items.every((item) => item.group === 'Go to')).toBe(true);
+    expect(
+      items.every(
+        (item) => item.group === 'Go to' || item.group === 'Settings',
+      ),
+    ).toBe(true);
   });
 
-  test('offers Identity settings only to admins', () => {
+  test('offers Agent tokens only to the owner', () => {
     expect(
       paletteItems(null).some((item) => item.path === '/settings/identity'),
     ).toBe(true);
@@ -482,6 +500,37 @@ describe('the palette searches what the installation has', () => {
         (item) => item.path === '/settings/identity',
       ),
     ).toBe(false);
+  });
+
+  test('search filters settings independently of App and Crew permissions', () => {
+    const all = {
+      ...catalogue,
+      buckets: ['source-one'],
+      registries: ['ghcr.io/team/project'],
+    };
+    const user = paletteItems(all, true, true, false);
+    expect(
+      user.filter((item) => item.group === 'Settings').map((item) => item.path),
+    ).toEqual(['/settings/account', '/settings/mate', '/settings/memory']);
+    expect(user.some((item) => item.group === 'Targets')).toBe(false);
+    expect(user.some((item) => item.path === '/apps/new')).toBe(true);
+    expect(user.some((item) => item.path === '/agents')).toBe(true);
+    const limited = paletteItems(all, true, false, true, false);
+    expect(limited.some((item) => item.path === '/settings/limits')).toBe(
+      false,
+    );
+    expect(filterPalette(limited, 'ghcr.io/team')[0]?.path).toBe(
+      '/settings/build/registries/ghcr.io%2Fteam%2Fproject',
+    );
+    expect(filterPalette(limited, 'source-one')[0]?.path).toBe(
+      '/settings/build/buckets/source-one',
+    );
+    expect(filterPalette(limited, 'registry')[0]?.path).toBe(
+      '/settings/build/registries',
+    );
+    expect(filterPalette(limited, 'builders')[0]?.path).toBe(
+      '/settings/build/builders',
+    );
   });
 
   test('loaded rows become entries', () => {
@@ -497,6 +546,9 @@ describe('the palette searches what the installation has', () => {
 
     expect(targets.length).toBe(TARGET_LIST.length);
     for (const target of TARGET_LIST) {
+      expect(
+        targets.find((item) => item.id === `target:${target.id}`)?.path,
+      ).toBe(`/settings/targets/${encodeURIComponent(target.id)}`);
       expect(targets.map((item) => item.label)).toContain(
         `${target.vessel}/${target.adapter}`,
       );

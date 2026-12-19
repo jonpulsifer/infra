@@ -180,11 +180,7 @@ function Group({
       )}
       {sources.some((s) => s.connected !== undefined) && (
         <p className="text-xs text-muted-foreground">
-          Enable tools for private owner chats in{' '}
-          <a className="underline" href="#/settings/connections">
-            Connections
-          </a>{' '}
-          first.
+          The owner must enable these tools in Connections &amp; channels first.
         </p>
       )}
       {sources.map(

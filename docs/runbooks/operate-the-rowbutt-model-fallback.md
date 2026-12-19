@@ -28,7 +28,7 @@ description: Check which model answers Crew, pause ChatGPT from the web app or s
 
 A pause sends every turn to the fallback without a deploy. Crew persists the pause deadline in `mate_settings` in `mate-db`, so it survives pod restarts until the deadline passes or you resume.
 
-1. In **Settings → Connections**, click **Pause 15m**, **Pause 1h**, **Pause 4h**, or **Pause 24h** on the **Model routing** card.
+1. In **Settings → Connections & channels**, click **Pause 15m**, **Pause 1h**, **Pause 4h**, or **Pause 24h** on the **Model routing** card.
 2. To end the pause early, click **Resume ChatGPT**.
 
 On Discord or Slack, `chatgpt pause [minutes]` and `chatgpt resume` adjust the same persisted pause state.
@@ -41,29 +41,29 @@ To turn off ChatGPT sign-in management completely until reverted:
 2. Set `MATE_FALLBACK_MODEL` to `none`.
 3. Merge the change in a pull request.
 
-   Result: after Flux rolls Crew, its `mate starting` log line shows `"chatgpt":false`. Crew stops refreshing the ChatGPT token and shows Codex as **Disabled** in **Settings → Connections**.
+   Result: after Flux rolls Crew, its `mate starting` log line shows `"chatgpt":false`. Crew stops refreshing the ChatGPT token and shows Codex as **Disabled** in **Settings → Connections & channels**.
 
 4. To switch back, revert the change in a pull request.
 
-   Result: Codex returns in **Settings → Connections**. If it shows **Not connected**, do [Sign Crew in to ChatGPT](sign-rowbutt-in-to-chatgpt.md).
+   Result: Codex returns in **Settings → Connections & channels**. If it shows **Not connected**, do [Sign Crew in to ChatGPT](sign-rowbutt-in-to-chatgpt.md).
 
 ## Drill the fallback
 
 A drill shows that the fallback model can continue a thread that ChatGPT started.
 
-1. In **Settings → Connections**, click **Pause 15m**.
+1. In **Settings → Connections & channels**, click **Pause 15m**.
 2. In a thread that ChatGPT answered, ask Crew for a task that runs a command.
 
    Result: the topbar shows **ChatGPT fallback active**, and the fallback model finishes the turn.
 
-3. Return to **Settings → Connections** and click **Resume ChatGPT**.
+3. Return to **Settings → Connections & channels** and click **Resume ChatGPT**.
 
 ## If something goes wrong
 
 | Symptom | Cause | Action |
 | --- | --- | --- |
 | `MateModelPrimaryFailing` fires. | `chatgpt.com` is out of reach or fails, or refuses the request, such as for a model the plan lacks. | Do [Check the route](#check-the-route). Make sure that `chatgpt.com` is in `clusters/offsite/apps/mate/network-policy.yaml` on port 443. Check the plan. |
-| A turn ends with `↪️ ChatGPT's usage limit is reached`. | The plan's usage limit is spent. | Wait for the reset, or pause ChatGPT in **Settings → Connections**. |
+| A turn ends with `↪️ ChatGPT's usage limit is reached`. | The plan's usage limit is spent. | Wait for the reset, or pause ChatGPT in **Settings → Connections & channels**. |
 | A turn ends with `🔑`. | Crew holds no working ChatGPT sign-in. | Do [Sign Crew in to ChatGPT](sign-rowbutt-in-to-chatgpt.md). |
 
 ## Related

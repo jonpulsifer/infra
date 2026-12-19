@@ -18,7 +18,9 @@ export function routePath(pathname = '/', hash = '', search = ''): string {
     const roster = /^settings\/agents\/?(?=\?|$)/;
     if (roster.test(raw)) return raw.replace(roster, AGENTS_PATH);
     if (raw === 'settings' || raw.startsWith('settings/'))
-      return '/settings/mate';
+      return raw === 'settings'
+        ? '/settings/account'
+        : `/settings/mate/${raw.slice('settings/'.length)}`;
     return raw ? `/mate/${raw}` : '/mate';
   }
   if (!raw && canonicalAgentsPath(pathname) === AGENTS_PATH)

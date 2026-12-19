@@ -108,6 +108,7 @@ export function Overview({
   deploysHasMore = false,
   onNavigate,
   isAdmin = true,
+  settingsOwner = isAdmin,
   quickSites,
   datastoreCount,
   pinnedArtifacts,
@@ -121,6 +122,7 @@ export function Overview({
   readonly deploysHasMore?: boolean;
   readonly onNavigate: (path: string) => void;
   readonly isAdmin?: boolean;
+  readonly settingsOwner?: boolean;
   readonly quickSites?: number | null;
   readonly datastoreCount?: number;
   readonly pinnedArtifacts?: readonly Artifact[];
@@ -274,7 +276,7 @@ export function Overview({
       )}
 
       <StandingState
-        isAdmin={isAdmin}
+        settingsOwner={settingsOwner}
         apps={apps}
         targets={targets}
         onNavigate={onNavigate}
@@ -445,12 +447,12 @@ export function Overview({
 }
 
 function StandingState({
-  isAdmin,
+  settingsOwner,
   apps,
   targets,
   onNavigate,
 }: {
-  readonly isAdmin: boolean;
+  readonly settingsOwner: boolean;
   readonly apps: readonly AppListItem[];
   readonly targets: readonly TargetListItem[];
   readonly onNavigate: (path: string) => void;
@@ -538,13 +540,13 @@ function StandingState({
               {targets.filter(healthy).length}/{targets.length} healthy
             </span>
           </h2>
-          {isAdmin && (
+          {settingsOwner && (
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => onNavigate('/settings/connections')}
+              onClick={() => onNavigate('/settings/targets')}
             >
-              {targets.length ? 'Connections' : 'Connect Target'}{' '}
+              {targets.length ? 'Target Settings' : 'Connect Target'}{' '}
               <ArrowUpRight aria-hidden="true" />
             </Button>
           )}
@@ -580,11 +582,15 @@ function StandingState({
               'flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-sm';
             return (
               <li key={target.id}>
-                {isAdmin ? (
+                {settingsOwner ? (
                   <button
                     type="button"
                     className={`${row} hover:bg-muted/50`}
-                    onClick={() => onNavigate('/settings/connections')}
+                    onClick={() =>
+                      onNavigate(
+                        `/settings/targets/${encodeURIComponent(target.id)}`,
+                      )
+                    }
                   >
                     {content}
                   </button>
@@ -624,9 +630,11 @@ function OverviewSkeleton() {
 export function OverviewScreen({
   onNavigate,
   isAdmin = true,
+  settingsOwner = isAdmin,
 }: {
   onNavigate: (path: string) => void;
   isAdmin?: boolean;
+  settingsOwner?: boolean;
 }) {
   const read = useRead(
     [
@@ -662,6 +670,7 @@ export function OverviewScreen({
       deploysHasMore={deploys.nextBefore !== null}
       onNavigate={onNavigate}
       isAdmin={isAdmin}
+      settingsOwner={settingsOwner}
     />
   );
 }

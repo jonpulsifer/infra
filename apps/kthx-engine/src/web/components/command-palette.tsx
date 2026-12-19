@@ -5,8 +5,9 @@ import {
   Rocket,
   Search,
   Server,
+  Settings,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useEffect, useRef, useState } from 'react';
 import type {
   AppRowView,
   BuildListItem,
@@ -14,6 +15,8 @@ import type {
   TargetListItem,
 } from '../../commands/views.ts';
 import { command } from '../client.ts';
+import { visibleSettings } from '../settings-path.ts';
+
 import {
   Dialog,
   DialogContent,
@@ -23,6 +26,8 @@ import {
 import { Kbd } from '../ui/kbd.tsx';
 import { cn } from '../ui/utils.ts';
 import type { Thread } from '../views/mate/lib/types.ts';
+
+export const OpenPalette = createContext<(() => void) | null>(null);
 
 export interface PaletteItem {
   readonly id: string;
@@ -38,6 +43,8 @@ export interface PaletteCatalogue {
   readonly builds: readonly BuildListItem[];
   readonly deploys: readonly DeployLedgerItem[];
   readonly targets: readonly TargetListItem[];
+  readonly buckets?: readonly string[];
+  readonly registries?: readonly string[];
   readonly threads?: readonly Thread[];
 }
 
@@ -49,13 +56,6 @@ const VERBS: readonly PaletteItem[] = [
     label: 'New chat',
     hint: 'Chat',
     path: '/mate',
-  },
-  {
-    id: 'go:/settings/mate',
-    group: 'Go to',
-    label: 'Chat settings',
-    hint: 'Settings',
-    path: '/settings/mate',
   },
   { id: 'go:/agents', group: 'Go to', label: 'Agents', path: '/agents' },
   { id: 'go:/apps', group: 'Go to', label: 'Apps', path: '/apps' },
@@ -88,20 +88,6 @@ const VERBS: readonly PaletteItem[] = [
     path: '/functions',
   },
   {
-    id: 'go:/settings/connections',
-    group: 'Go to',
-    label: 'Connections',
-    hint: 'Settings',
-    path: '/settings/connections',
-  },
-  {
-    id: 'go:/settings/identity',
-    group: 'Go to',
-    label: 'Identity',
-    hint: 'Settings',
-    path: '/settings/identity',
-  },
-  {
     id: 'go:/cli',
     group: 'Go to',
     label: 'CLI',
@@ -128,14 +114,51 @@ export function paletteItems(
   catalogue: PaletteCatalogue | null,
   isAdmin = true,
   canManageAgents = isAdmin,
+  settingsOwner = isAdmin,
+  chatAdmin = true,
 ): readonly PaletteItem[] {
-  const verbs = VERBS.filter((item) => {
-    if (item.path === '/agents') return canManageAgents;
-    return (
-      isAdmin ||
-      (item.path !== '/apps/new' && item.path !== '/settings/identity')
-    );
-  });
+  const verbs: PaletteItem[] = [
+    ...VERBS.filter((item) => {
+      if (item.path === '/agents') return canManageAgents;
+      return isAdmin || item.path !== '/apps/new';
+    }),
+    ...visibleSettings(settingsOwner, chatAdmin).map(
+      ({ id, label, keywords, group }) => ({
+        id: `go:/settings/${id}`,
+        group: 'Settings',
+        label,
+        searchText: `settings ${group} ${keywords}`,
+        path: `/settings/${id}`,
+      }),
+    ),
+  ];
+  if (settingsOwner) {
+    for (const [kind, label, names] of [
+      ['buckets', 'Source buckets', catalogue?.buckets],
+      ['registries', 'Artifact registries', catalogue?.registries],
+      ['builders', 'Builders', []],
+    ] as const) {
+      const path = `/settings/build/${kind}`;
+      verbs.push({
+        id: `go:${path}`,
+        group: 'Settings',
+        label,
+        path,
+        hint: 'Build infrastructure',
+        searchText: kind === 'registries' ? 'registry' : 'build',
+      });
+      for (const name of names ?? []) {
+        const link = `${path}/${encodeURIComponent(name)}`;
+        verbs.push({
+          id: `go:${link}`,
+          group: 'Settings',
+          label: name,
+          hint: label,
+          path: link,
+        });
+      }
+    }
+  }
   if (catalogue === null) return verbs;
   return [
     ...verbs,
@@ -181,12 +204,12 @@ export function paletteItems(
       hint: `${build.component} · ${build.commit}`,
       path: `/builds/${build.id}`,
     })),
-    ...catalogue.targets.map((target) => ({
+    ...(settingsOwner ? catalogue.targets : []).map((target) => ({
       id: `target:${target.id}`,
       group: 'Targets',
       label: `${target.vessel}/${target.adapter}`,
-      hint: 'Connections',
-      path: '/settings/connections',
+      hint: 'Deployment targets',
+      path: `/settings/targets/${encodeURIComponent(target.id)}`,
     })),
   ];
 }
@@ -242,6 +265,7 @@ const GROUP_ICON: Record<string, typeof Boxes> = {
   Builds: Hammer,
   Deploys: Rocket,
   Targets: Server,
+  Settings,
 };
 
 export function metaKeyGlyph(): string {
@@ -253,6 +277,9 @@ export function metaKeyGlyph(): string {
 export function CommandPalette({
   isAdmin = true,
   canManageAgents = false,
+  settingsOwner = isAdmin,
+  chatAdmin = true,
+  settingsOnly = false,
   onNavigate,
   open,
   onOpenChange: setOpen,
@@ -260,6 +287,9 @@ export function CommandPalette({
 }: {
   readonly isAdmin?: boolean;
   readonly canManageAgents?: boolean;
+  readonly settingsOwner?: boolean;
+  readonly chatAdmin?: boolean;
+  readonly settingsOnly?: boolean;
   readonly onNavigate: (path: string) => void;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -287,10 +317,15 @@ export function CommandPalette({
   }, [open, setOpen]);
 
   useEffect(() => {
-    if (!open || catalogue !== null) return;
+    if (!open) {
+      setCatalogue(null);
+      return;
+    }
+    if (catalogue !== null) return;
     let live = true;
     void Promise.all([
       (async () => {
+        if (settingsOnly) return [];
         const rows: AppRowView[] = [];
         let after: string | undefined;
         do {
@@ -301,33 +336,49 @@ export function CommandPalette({
         } while (live && after !== undefined);
         return rows;
       })(),
-      command('listBuilds', { limit: 25 }),
-      command('listAllDeploys', { limit: 25 }),
-      command('listTargets', {}),
+      settingsOnly ? null : command('listBuilds', { limit: 25 }),
+      settingsOnly ? null : command('listAllDeploys', { limit: 25 }),
+      settingsOwner ? command('listTargets', {}) : null,
+      settingsOwner ? command('listSourceBuckets', {}) : null,
+      settingsOwner ? command('listArtifactRegistries', {}) : null,
     ])
-      .then(([apps, builds, deploys, targets]) => {
+      .then(([apps, builds, deploys, targets, buckets, registries]) => {
         if (!live) return;
         setCatalogue({
           apps,
-          builds: builds.ok ? builds.value.builds : [],
-          deploys: deploys.ok ? deploys.value.deploys : [],
-          targets: targets.ok ? targets.value.targets : [],
+          builds: builds?.ok ? builds.value.builds : [],
+          deploys: deploys?.ok ? deploys.value.deploys : [],
+          targets: targets?.ok ? targets.value.targets : [],
+          buckets: buckets?.ok ? buckets.value.buckets : [],
+          registries: registries?.ok
+            ? registries.value.registries.map((row) => row.namespace)
+            : [],
         });
       })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [open, catalogue]);
+  }, [open, catalogue, settingsOwner, settingsOnly]);
 
+  const items = paletteItems(
+    { apps: [], builds: [], deploys: [], targets: [], ...catalogue, threads },
+    isAdmin,
+    canManageAgents,
+    settingsOwner,
+    chatAdmin,
+  );
   const shown = filterPalette(
-    paletteItems(
-      { apps: [], builds: [], deploys: [], targets: [], ...catalogue, threads },
-      isAdmin,
-      canManageAgents,
-    ),
+    settingsOnly
+      ? items.filter(
+          (item) => item.group === 'Settings' || item.group === 'Targets',
+        )
+      : items,
     query,
   );
+  const prompt = settingsOnly
+    ? 'Search settings'
+    : 'Search settings, sessions, apps, deploys and builds';
   const selected = shown[Math.min(active, shown.length - 1)];
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -363,9 +414,7 @@ export function CommandPalette({
         }}
       >
         <DialogTitle className="sr-only">Command palette</DialogTitle>
-        <DialogDescription className="sr-only">
-          Search sessions, apps, deploys, builds, and targets
-        </DialogDescription>
+        <DialogDescription className="sr-only">{prompt}</DialogDescription>
         <div className="flex items-center gap-2 border-b border-border px-3.5 py-3">
           <Search
             aria-hidden="true"
@@ -378,8 +427,8 @@ export function CommandPalette({
               setQuery(event.target.value);
               setActive(0);
             }}
-            aria-label="Search Sessions, Apps, Deploys, Builds and Targets"
-            placeholder="Search Sessions, Apps, Deploys, Builds and Targets…"
+            aria-label={prompt}
+            placeholder={`${prompt}…`}
             className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
           <Kbd>Esc</Kbd>

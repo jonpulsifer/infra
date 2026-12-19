@@ -1,4 +1,3 @@
-import { Monitor, Moon, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Principal } from '../commands/types.ts';
 import { readSession, signOut } from './auth-client.ts';
@@ -10,16 +9,18 @@ import {
   memberView,
   stopImpersonating,
 } from './impersonation.ts';
-import { isAdminPrincipal } from './role.ts';
+import { isAdminPrincipal, isSettingsOwner } from './role.ts';
 import { canonicalAgentsPath, ELEVENLABS_SIGN_IN, useRoute } from './router.ts';
 import { SESSION_EXPIRED_EVENT } from './session-events.ts';
-import { type Theme, useTheme } from './theme.ts';
+import { settingsRoute } from './settings-path.ts';
+import { THEMES, type Theme, useTheme } from './theme.ts';
 import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from './ui/dropdown-menu.tsx';
 import { ErrorState } from './ui/error-state.tsx';
+import { Page } from './ui/page.tsx';
 import { SidebarTrigger } from './ui/sidebar.tsx';
 import { BuildScreen, DeployScreen } from './views/apps/deploy-detail.tsx';
 import { AppsScreen } from './views/apps/list.tsx';
@@ -28,6 +29,7 @@ import { WorkspaceScreen } from './views/apps/workspace.tsx';
 import { Gate } from './views/auth/gate.tsx';
 import { MemberBanner } from './views/auth/impersonation.tsx';
 import { Onboarding } from './views/auth/onboarding.tsx';
+import { OperatorPasskeys } from './views/auth/operator-passkeys.tsx';
 import { CliScreen } from './views/developer/cli.tsx';
 import { McpScreen } from './views/developer/mcp.tsx';
 import { SdkScreen } from './views/developer/sdk.tsx';
@@ -267,6 +269,7 @@ export function SignedIn({
   if (installation.state === 'unconfigured' && isAdminPrincipal(principal)) {
     return (
       <Onboarding
+        settingsOwner={isSettingsOwner(principal)}
         initial={installation.manifest}
         onDone={(next) => {
           onConfigured();
@@ -333,13 +336,8 @@ export function titleOf(rawPath: string): string {
   if (path === '/mate/automations') return pageTitle('Automations');
   if (path === '/mate' || path.startsWith('/mate/')) return pageTitle('Chat');
   if (path === '/agents') return pageTitle('Agents');
-  if (path.startsWith('/settings')) return pageTitle('Settings');
-  if (
-    path.startsWith('/targets') ||
-    path.startsWith('/repos') ||
-    path.startsWith('/storage')
-  )
-    return pageTitle('Settings');
+  if (path === '/auth/passkeys') return pageTitle('Passkeys');
+  if (settingsRoute(path)) return pageTitle('Settings');
   if (path.startsWith('/sources')) return pageTitle('Sources');
   if (path.startsWith('/artifacts')) return pageTitle('Artifacts');
   if (path.startsWith('/datastores')) return pageTitle('Datastores');
@@ -442,28 +440,24 @@ export function Screen({
         onNavigate={onNavigate}
       />
     );
-  if (path.startsWith('/settings')) {
+  if (path === '/auth/passkeys')
+    return (
+      <Page width="focus">
+        {isSettingsOwner(principal) ? (
+          <OperatorPasskeys />
+        ) : (
+          <ErrorState
+            title="Access required"
+            message="Only the owner can manage passkeys."
+          />
+        )}
+      </Page>
+    );
+  if (settingsRoute(path))
     return (
       <SettingsScreen
         principal={principal}
         path={path}
-        onNavigate={onNavigate}
-      />
-    );
-  }
-  if (
-    path.startsWith('/targets') ||
-    path.startsWith('/repos') ||
-    path.startsWith('/storage')
-  )
-    return (
-      <SettingsScreen
-        principal={principal}
-        path={
-          isAdminPrincipal(principal)
-            ? '/settings/connections'
-            : '/settings/mate'
-        }
         onNavigate={onNavigate}
       />
     );
@@ -552,10 +546,16 @@ export function Screen({
   }
   if (path === '/cli') return <CliScreen />;
   if (path === '/sdk') return <SdkScreen />;
-  if (path === '/mcp') return <McpScreen onNavigate={onNavigate} />;
+  if (path === '/mcp')
+    return (
+      <McpScreen
+        onNavigate={isSettingsOwner(principal) ? onNavigate : undefined}
+      />
+    );
   if (path === '/' || path === '/overview' || path === '')
     return (
       <OverviewScreen
+        settingsOwner={isSettingsOwner(principal)}
         onNavigate={onNavigate}
         isAdmin={isAdminPrincipal(principal)}
       />
@@ -571,6 +571,7 @@ export function Screen({
     const appName = path.replace(/^\/apps\//, '');
     return (
       <WorkspaceScreen
+        settingsOwner={isSettingsOwner(principal)}
         key={appName}
         appName={appName}
         isAdmin={isAdminPrincipal(principal)}
@@ -581,6 +582,7 @@ export function Screen({
   const appName = path.slice(1);
   return (
     <WorkspaceScreen
+      settingsOwner={isSettingsOwner(principal)}
       key={appName}
       appName={appName}
       isAdmin={isAdminPrincipal(principal)}
@@ -588,12 +590,6 @@ export function Screen({
     />
   );
 }
-
-const THEMES = [
-  { id: 'system', icon: Monitor, label: 'Follow the system theme' },
-  { id: 'light', icon: Sun, label: 'Light theme' },
-  { id: 'dark', icon: Moon, label: 'Dark theme' },
-] as const satisfies readonly { id: Theme; icon: typeof Sun; label: string }[];
 
 function ThemeOptions({
   theme,

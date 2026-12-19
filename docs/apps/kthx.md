@@ -27,7 +27,11 @@ kthx is the lab's hosting product. The owner and agents use it to put apps on th
 
 `apps/kthx-proxy/` runs in two modes. The console proxy routes household traffic to the engine, Crew and quick sites from both offsite (`clusters/offsite/apps/kthx-engine/proxy.yaml`) and folly (`clusters/folly/apps/kthx-proxy/deployment.yaml`), where it also terminates Rex Server WebSocket connections locally. The edge proxy reads site files from Google Cloud Storage and forwards site API calls to kthx. The kthx engine in the `kthx-engine` namespace builds and deploys built apps. The engine is a `web` process for the console, API and MCP, a `reconciler` that builds and deploys, and their CloudNativePG database. Both `kthx-db` and `spindrift` run two-instance CloudNativePG clusters on offsite (`retrofit` and `oldschool`), with async warm-standby replicas in `clusters/folly/apps/kthx-standby/` pulling base backups and WAL from offsite Garage.
 
-**Settings → Connections** shows the built-in kthx MCP server and external servers. The owner connects public endpoints through **Add custom MCP** in [Crew](mate.md). An installation can also supply a directory of public app endpoints with `KTHX_ENGINE_EXTERNAL_MCP_APPS`. A directory entry gives Crew no tools or payment rights.
+The Settings gear opens **Account**. Every user can change their theme, edit their chat preferences and manage personal memory. The owner manages chat and platform settings. **Overview** shows target health to everyone with access; the owner can open a target there to inspect its checks.
+
+In **Settings → Build infrastructure**, a source bucket check reads bucket metadata. A registry check tests reachability. Neither proves that a build can upload an object or push an image.
+
+**Settings → Connections & channels** shows the built-in kthx MCP server and external servers. The owner connects public endpoints through **Add custom MCP** in [Crew](mate.md). An installation can also supply a directory of public app endpoints with `KTHX_ENGINE_EXTERNAL_MCP_APPS`. A directory entry gives Crew no tools or payment rights.
 
 Quick sites and the engine share the Cloudflare tunnel named `kthx-engine`, called the kthx Apps tunnel, and the `kthx-apps` Gateway on offsite. They also share the archive reader in `packages/archive/` and the bluenose GCP project, and each has its own database and bucket.
 

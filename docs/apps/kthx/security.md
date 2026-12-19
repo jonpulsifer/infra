@@ -60,7 +60,7 @@ The login in the signed `email` claim must match the registry. Crew binds the is
 
 ### Test member access
 
-In **Settings → Identity**, the owner can choose **Impersonate** beside a non-admin member. The banner shows the member and expiry. **Stop impersonating** returns to the owner's account. Messages and edits are real. Other tabs keep their own identity.
+In **Settings → Account**, the owner can choose **Impersonate** beside a non-admin member. The banner shows the member and expiry. **Stop impersonating** returns to the owner's account. Messages and edits are real. Other tabs keep their own identity.
 
 Crew holds one view for up to 15 minutes. A new view or Crew restart ends it. The proxy checks the owner and view on every request and forwards only the member's identity to the console, Crew and quick-site APIs. Crew and proxy logs identify both people. The view grants no passkeys, tokens, terminal, voice calls or site sign-ins. An invalid view refuses requests rather than running them as the owner.
 

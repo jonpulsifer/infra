@@ -288,7 +288,7 @@ describe('mate voice protocol and PCM DSP', () => {
 });
 
 describe('role gating in SettingsScreen and CallPanel rendering', () => {
-  test('keeps only Chat settings for member principals, including from an Identity bookmark', () => {
+  test('keeps personal settings and explicitly denies an Agent tokens bookmark', () => {
     const memberMarkup = renderToStaticMarkup(
       <SettingsScreen
         principal={{ id: 'm1', displayName: 'Sarah', role: 'member' }}
@@ -296,7 +296,10 @@ describe('role gating in SettingsScreen and CallPanel rendering', () => {
         onNavigate={() => undefined}
       />,
     );
+    expect(memberMarkup).toContain('Access required');
+    expect(memberMarkup).toContain('>Account<');
     expect(memberMarkup).toContain('>Chat<');
+    expect(memberMarkup).toContain('>Memory<');
     expect(memberMarkup).not.toContain('>Identity<');
     expect(memberMarkup).not.toContain('Agent tokens');
     expect(memberMarkup).not.toContain('>Connections<');
@@ -310,7 +313,7 @@ describe('role gating in SettingsScreen and CallPanel rendering', () => {
         onNavigate={() => undefined}
       />,
     );
-    expect(adminMarkup).toContain('>Connections<');
+    expect(adminMarkup).toContain('>Connections &amp; channels<');
     expect(adminMarkup).toContain('>Chat<');
     expect(adminMarkup).toContain('>Installation<');
     expect(adminMarkup).toContain('Agent tokens');

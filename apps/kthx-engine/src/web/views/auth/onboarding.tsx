@@ -156,7 +156,9 @@ export function refusalSentence(paths: readonly string[]): string {
 export function Onboarding({
   initial,
   onDone,
+  settingsOwner = true,
 }: {
+  readonly settingsOwner?: boolean;
   readonly initial: unknown;
   onDone(next: string | null): void;
 }) {
@@ -249,6 +251,7 @@ export function Onboarding({
       onFinish={() => void finish()}
       onRestored={setOutcome}
       onDone={onDone}
+      settingsOwner={settingsOwner}
     />
   );
 }
@@ -264,7 +267,9 @@ export function OnboardingView({
   onFinish,
   onRestored,
   onDone,
+  settingsOwner = true,
 }: {
+  readonly settingsOwner?: boolean;
   readonly step: number;
   readonly document: unknown;
   readonly errors: FieldErrors;
@@ -279,7 +284,11 @@ export function OnboardingView({
   if (outcome?.kind === 'saved') {
     return (
       <OnboardingShell>
-        <OnboardingDone targets={outcome.targets} onDone={onDone} />
+        <OnboardingDone
+          settingsOwner={settingsOwner}
+          targets={outcome.targets}
+          onDone={onDone}
+        />
       </OnboardingShell>
     );
   }
@@ -441,7 +450,9 @@ function AskedField({
 function OnboardingDone({
   targets,
   onDone,
+  settingsOwner = true,
 }: {
+  readonly settingsOwner?: boolean;
   readonly targets: readonly string[];
   onDone(next: string | null): void;
 }) {
@@ -456,8 +467,8 @@ function OnboardingDone({
           <CardTitle>This installation is configured.</CardTitle>
           {targets.length === 0 ? (
             <p className="mt-1 text-sm text-muted-foreground">
-              It declares no Targets yet. Connect one from Settings when there
-              is somewhere to deploy.
+              It declares no Targets yet. The owner can connect one in Settings
+              → Deployment targets.
             </p>
           ) : (
             <>
@@ -492,9 +503,14 @@ function OnboardingDone({
           forever.
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" onClick={() => onDone('/settings/connections')}>
-            Connect GitHub
-          </Button>
+          {settingsOwner && (
+            <Button
+              type="button"
+              onClick={() => onDone('/settings/repositories')}
+            >
+              Connect GitHub
+            </Button>
+          )}
           <Button type="button" variant="outline" onClick={() => onDone(null)}>
             Open this installation
           </Button>

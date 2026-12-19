@@ -35,7 +35,7 @@ As a fallback when the web app is unreachable, mentioning Crew with `chatgpt log
 
 ## Check the sign-in
 
-1. Open **Settings → Connections** in Crew's web app.
+1. Open **Settings → Connections & channels** in Crew's web app.
 
    Result: the **OpenAI Codex (ChatGPT)** card shows **Connected** with its token expiry, and **Model routing** shows **Primary**. Click **Test connection** to run a live proof request at any time.
 
@@ -49,7 +49,7 @@ As a fallback when the web app is unreachable, mentioning Crew with `chatgpt log
 
 ## Sign out
 
-1. Open **Settings → Connections** in Crew's web app, click **Disconnect**, and confirm.
+1. Open **Settings → Connections & channels** in Crew's web app, click **Disconnect**, and confirm.
 
    Result: Crew deletes the token from mate-db and switches turns to the fallback model.
 

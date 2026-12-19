@@ -13,7 +13,6 @@ import {
   MessageSquarePlus,
   Rocket,
   Search,
-  Server,
   Settings,
   Sparkles,
   Star,
@@ -37,7 +36,8 @@ import { PRODUCT_NAME } from '../brand.ts';
 import { isReconnecting, onConnectionChange } from '../connection-status.ts';
 import { memberView } from '../impersonation.ts';
 import { useRead } from '../poll.ts';
-import { isAdminPrincipal } from '../role.ts';
+import { isAdminPrincipal, isSettingsOwner } from '../role.ts';
+import { canSeeChatAdministration } from '../settings-path.ts';
 import { Avatar, AvatarFallback } from '../ui/avatar.tsx';
 import { Button } from '../ui/button.tsx';
 import {
@@ -82,7 +82,11 @@ import { useRailSessions } from '../views/mate/lib/sessions-store.ts';
 import { defaultSpaces } from '../views/mate/lib/spaces.ts';
 import type { Thread } from '../views/mate/lib/types.ts';
 import { Breadcrumbs } from './breadcrumbs.tsx';
-import { CommandPalette, metaKeyGlyph } from './command-palette.tsx';
+import {
+  CommandPalette,
+  metaKeyGlyph,
+  OpenPalette,
+} from './command-palette.tsx';
 import { Octopus, RexMark } from './identity.tsx';
 import { PullMark } from './pull-mark.tsx';
 import { Roflcopter } from './roflcopter.tsx';
@@ -175,14 +179,6 @@ export const WORKSPACE: readonly (RailDestination & {
     path: '/functions',
     roots: ['/functions'],
   },
-  {
-    key: 'targets',
-    platform: true,
-    label: 'Targets',
-    icon: Server,
-    path: '/targets',
-    roots: ['/targets', '/repos', '/storage'],
-  },
 ];
 
 export const DEVELOPER: readonly RailDestination[] = [
@@ -195,8 +191,8 @@ export const FOOTER_SETTINGS: RailDestination = {
   key: 'settings',
   label: 'Settings',
   icon: Settings,
-  path: '/settings/connections',
-  roots: ['/settings'],
+  path: '/settings/account',
+  roots: ['/settings', '/targets', '/repos', '/storage'],
 };
 
 function followLink(navigate: (path: string) => void) {
@@ -322,22 +318,27 @@ function AccountMenu({
             </DropdownMenuLabel>
           )}
           {(themeControl || version) && <DropdownMenuSeparator />}
-          {isAdminPrincipal(principal) && (
-            <DropdownMenuItem asChild>
+          {(
+            [
+              ['Account', '/settings/account'],
+              ['Chat settings', '/settings/mate'],
+              ...(isSettingsOwner(principal)
+                ? [['Agent tokens', '/settings/identity'] as const]
+                : []),
+            ] as const
+          ).map(([label, path]) => (
+            <DropdownMenuItem key={path} asChild>
               <a
-                href="/settings/identity"
-                onClick={followLink((path) => {
+                href={path}
+                onClick={followLink((next) => {
                   setOpen(false);
-                  onNavigate(path);
+                  onNavigate(next);
                 })}
               >
-                <Settings aria-hidden="true" />
-                {principal.installationOwner !== undefined
-                  ? 'Identity'
-                  : 'Agent tokens'}
+                {label}
               </a>
             </DropdownMenuItem>
-          )}
+          ))}
           <DropdownMenuItem variant="destructive" onSelect={onSignOut}>
             <LogOut aria-hidden="true" />
             {memberView ? 'Stop impersonating' : 'Sign out'}
@@ -1101,11 +1102,7 @@ function AppSidebarContents({
           aria-current={winner === FOOTER_SETTINGS.key ? 'page' : undefined}
           title={FOOTER_SETTINGS.label}
           aria-label={FOOTER_SETTINGS.label}
-          href={
-            isAdminPrincipal(principal)
-              ? FOOTER_SETTINGS.path
-              : '/settings/mate'
-          }
+          href={FOOTER_SETTINGS.path}
           onClick={followLink(navigateAndClose)}
           className="relative grid size-8 shrink-0 place-items-center rounded-lg text-brand transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring aria-[current=page]:bg-sidebar-accent"
         >
@@ -1147,7 +1144,7 @@ export function AppShell({
     isReconnecting,
     isReconnecting,
   );
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [palette, setPalette] = useState<'all' | 'settings' | null>(null);
   const fetchedApps = useRailApps();
   const apps = appsProp ?? fetchedApps.apps;
   const fetchedSessions = useRailSessions(sessionsProp === undefined);
@@ -1205,6 +1202,7 @@ export function AppShell({
     path !== '/mate/analytics' &&
     path !== '/mate/workflows' &&
     !under(path, '/mate/automations');
+  const chatAdmin = canSeeChatAdministration(fetchedSessions);
   const isTerminal = path === '/terminal';
   const fixedViewport = isChat || isTerminal;
 
@@ -1233,7 +1231,7 @@ export function AppShell({
           usageTitle={usageTitle}
           version={version}
           onSignOut={onSignOut}
-          onSearch={() => setPaletteOpen(true)}
+          onSearch={() => setPalette('all')}
           themeControl={themeControl}
           onNavigate={onNavigate}
         />
@@ -1252,7 +1250,12 @@ export function AppShell({
         >
           <SidebarTrigger className="md:hidden" />
           <Roflcopter flyover />
-          <Breadcrumbs path={path} onNavigate={onNavigate} />
+          <Breadcrumbs
+            path={path}
+            onNavigate={onNavigate}
+            settingsOwner={isSettingsOwner(principal)}
+            chatAdmin={chatAdmin}
+          />
           {WORKSPACE.some(
             (item) =>
               item.path === path &&
@@ -1285,16 +1288,21 @@ export function AppShell({
             isTerminal && 'overflow-y-auto',
           )}
         >
-          {children}
+          <OpenPalette.Provider value={() => setPalette('settings')}>
+            {children}
+          </OpenPalette.Provider>
         </main>
       </SidebarInset>
 
       <CommandPalette
+        settingsOwner={isSettingsOwner(principal)}
+        chatAdmin={chatAdmin}
         canManageAgents={fetchedSessions.me?.canManageAgents === true}
         isAdmin={isAdminPrincipal(principal)}
         onNavigate={onNavigate}
-        open={paletteOpen}
-        onOpenChange={setPaletteOpen}
+        open={palette !== null}
+        settingsOnly={palette === 'settings'}
+        onOpenChange={(open) => setPalette(open ? 'all' : null)}
         threads={allSessions}
       />
       <ToastHost />

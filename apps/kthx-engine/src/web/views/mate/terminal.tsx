@@ -200,7 +200,9 @@ export function TerminalScreen({ admin }: { admin: boolean }) {
       ? targets.find((t) => t.host === rows.find((r) => r.isDefault)?.host)
       : targets[0]);
   if (!selected)
-    return <Page>Choose a default host in Settings → Rex Hosts.</Page>;
+    return (
+      <Page>Choose a default host in Settings → Workers &amp; Rex hosts.</Page>
+    );
   return (
     <RexWorkspace
       key={`${selected.id}:${selected.host}:${attempt}:${mode}`}

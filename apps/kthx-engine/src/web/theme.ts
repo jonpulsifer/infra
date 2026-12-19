@@ -1,6 +1,13 @@
+import { Monitor, Moon, Sun } from 'lucide-react';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
 export type Theme = 'system' | 'light' | 'dark';
+
+export const THEMES = [
+  { id: 'system', icon: Monitor, label: 'Follow the system theme' },
+  { id: 'light', icon: Sun, label: 'Light theme' },
+  { id: 'dark', icon: Moon, label: 'Dark theme' },
+] as const satisfies readonly { id: Theme; icon: typeof Sun; label: string }[];
 
 const KEY = 'kthx-engine.theme';
 const OLD_KEY = 'spindrift.theme';

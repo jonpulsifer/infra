@@ -327,7 +327,9 @@ test('Crew bookmarks keep threads and settings through the console redirect', ()
   expect(routePath('/mate', '')).toBe('/mate');
   expect(routePath('/mate', '#abc')).toBe('/mate/abc');
   expect(routePath('/mate', '#slack%3A123')).toBe('/mate/slack%3A123');
-  expect(routePath('/mate', '#settings/controls')).toBe('/settings/mate');
+  expect(routePath('/mate', '#settings/controls')).toBe(
+    '/settings/mate/controls',
+  );
   expect(routePath('/mate', '#/apps')).toBe('/apps');
   expect(routePath('/', '')).toBe('/');
 });

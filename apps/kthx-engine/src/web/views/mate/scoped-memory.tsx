@@ -14,10 +14,9 @@ type Note = {
 };
 const audience: Record<Scope, string> = {
   user: 'Only you can open this note. Crew uses it for interactive turns when it identifies you as the speaker. Replies in shared threads may reflect these facts.',
-  agent:
-    'Crew superadmins can edit this note. It can inform replies to anyone who uses this agent.',
+  agent: 'This note can inform replies to anyone who uses this agent.',
   workflow:
-    'Crew superadmins can edit this note. Authorized workflow agent steps can read it by definition name, without private memory.',
+    'Authorized workflow steps can read this note by workflow definition name. They cannot read your private memory.',
 };
 class StaleMemory extends Error {}
 
