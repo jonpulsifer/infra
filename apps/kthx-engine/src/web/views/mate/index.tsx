@@ -1056,9 +1056,6 @@ function MateWorkspace({
                   Household
                 </Badge>
               )}
-              {!current.source && sandboxState === 'suspended' && (
-                <Badge tone="warning">Worker paused</Badge>
-              )}
               {!current.source && sandboxState === 'snapshotted' && (
                 <Badge tone="accent">Snapshotted</Badge>
               )}
