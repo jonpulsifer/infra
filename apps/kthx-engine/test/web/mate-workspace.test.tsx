@@ -488,8 +488,8 @@ describe('MateScreen mounted interactions', () => {
     expect(effortBtn).toBeNull();
     expect(modelBtn?.getAttribute('aria-description')).toBe('gpt-5 · Default');
     const toolbar = controlGroup.parentNode as typeof host;
-    expect(findByAria(toolbar, 'Ask Crew')).not.toBeNull();
-    expect(findByAria(toolbar, 'Post human note')).not.toBeNull();
+    expect(findByAria(toolbar, 'Message mode')).toBeNull();
+    expect(findByAria(toolbar, 'Post human note')).toBeNull();
     expect(toolbar.parentNode?.parentNode?.getAttribute('data-slot')).toBe(
       'prompt-input-footer',
     );

@@ -211,8 +211,8 @@ describe('multiplayer workspace & ShareModal integration', () => {
               role: 'user',
               author: 'jon',
               authorName: 'Jon',
-              kind: 'prompt',
-              text: 'Check cluster',
+              kind: 'note',
+              text: 'Historical household note',
               tools: [],
               steps: [],
               outcome: null,
@@ -257,7 +257,9 @@ describe('multiplayer workspace & ShareModal integration', () => {
     });
     await act(async () => new Promise((r) => setTimeout(r, 20)));
 
-    expect(host.textContent).toContain('Read-only on operator turns');
+    expect(host.textContent).toContain('This session is read-only');
+    expect(host.textContent).toContain('Historical household note');
+    expect(findNodes(host, (n) => n.tagName === 'TEXTAREA')).toHaveLength(0);
     expect(host.textContent).toContain('Jon is on a call');
     expect(host.textContent).toContain('Listen in');
 

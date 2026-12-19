@@ -6,6 +6,8 @@ status: live
 
 Crew is a coding and operations assistant in the kthx console, Discord and Slack. It stores each thread’s conversation in a database. The executor runs commands and file edits in the thread’s worker, a sandbox pod on the offsite [Kubernetes](../platform/kubernetes.md) cluster with a clone of this repository. A turn is one prompt and the agent's answer.
 
+Shared web threads accept prompts from people with permission to drive the agent. If you can only read a thread, use **Fork as Builder** to start a private copy you can drive.
+
 ## Use it
 
 | Channel | Address | Who can reach it |

@@ -303,8 +303,6 @@ const Post = z.strictObject({
   attachments: z.array(Attachment).max(ATTACHMENTS_MAX).optional(),
   image: UploadImage.optional(),
   images: z.array(UploadImage).max(ATTACHMENTS_MAX).optional(),
-  kind: z.enum(['prompt', 'note']).optional(),
-  triggerAgent: z.boolean().optional(),
 });
 
 const Create = Post.extend({
@@ -1109,6 +1107,7 @@ export class WebApi {
           return await this.forkThread(who, row, request);
         }
         if (action === 'typing' && method === 'POST') {
+          if (!access.canDrive) return failed(403, 'this thread is read-only');
           const body = await this.body(request, TypingBody);
           this.deps.channel.setTyping(
             row.ref.thread,
@@ -2361,24 +2360,7 @@ export class WebApi {
     checkFiles(body);
     const content = withFiles(body);
     const { row } = access;
-    const isNote = body.kind === 'note' || body.triggerAgent === false;
-    if (isNote && !(await this.deps.rows.touchChat(row.key)))
-      return failed(409, 'Restore or fork this archived session to reply');
-    if (isNote) {
-      const message = await this.deps.channel.store(row.ref.thread, {
-        role: 'user',
-        author: person.id,
-        authorId: person.id,
-        authorName: displayName(request, person),
-        kind: 'note',
-        text: content,
-        ...(body.image ? { image: body.image } : {}),
-        ...(body.images?.length ? { images: body.images } : {}),
-      });
-      this.deps.channel.setTyping(row.ref.thread, person, false);
-      return json({ message }, 202);
-    }
-    if (!access.canDrive && access.role !== 'owner') {
+    if (!access.canDrive) {
       throw new Refusal(
         403,
         'this thread runs outside your agent permissions or you have viewer access',
