@@ -1350,29 +1350,26 @@ function MateWorkspace({
                     className="mb-2 flex items-center gap-2"
                   >
                     {(personalProfile || specialistProfiles.length > 0) && (
-                      <>
-                        <span className="text-sm font-medium">Agent</span>
-                        <OptionSelector
-                          label={personalProfile ? 'Chat with' : 'Agent'}
-                          className="h-11 min-w-0 border-border bg-card px-2 sm:h-9"
-                          value={profile}
-                          options={(personalProfile
-                            ? [personalProfile, ...specialistProfiles]
-                            : specialistProfiles
-                          ).map((p) => ({
-                            value: p,
-                            label: profileLabel(p),
-                            icon: (
-                              <AgentMark
-                                name={p}
-                                sprite={profileSprite(me, p)}
-                                className="size-6"
-                              />
-                            ),
-                          }))}
-                          onValueChange={setProfile}
-                        />
-                      </>
+                      <OptionSelector
+                        label={personalProfile ? 'Chat with' : 'Agent'}
+                        className="h-11 min-w-0 border-border bg-card px-2 sm:h-9"
+                        value={profile}
+                        options={(personalProfile
+                          ? [personalProfile, ...specialistProfiles]
+                          : specialistProfiles
+                        ).map((p) => ({
+                          value: p,
+                          label: profileLabel(p),
+                          icon: (
+                            <AgentMark
+                              name={p}
+                              sprite={profileSprite(me, p)}
+                              className="size-6"
+                            />
+                          ),
+                        }))}
+                        onValueChange={setProfile}
+                      />
                     )}
                   </div>
                   {serviceNotice}
