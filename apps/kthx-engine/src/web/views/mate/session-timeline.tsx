@@ -1,4 +1,4 @@
-import { ArrowUpRight, Bell, Search, UserRound } from 'lucide-react';
+import { ArrowUpRight, Search, UserRound } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -12,6 +12,8 @@ import {
 } from './lib/activity.ts';
 import type { Message, Thread } from './lib/types.ts';
 import { failureNotice, MessageImage, messageExcerpt } from './messages.tsx';
+
+import { noticeStyle } from './turn-header.tsx';
 
 const filters = ['All', 'Requests', 'Issues', 'Images'] as const;
 
@@ -93,6 +95,9 @@ export function SessionTimeline({
       const snippet = needle
         ? hit.slice(start, start + 240)
         : messageExcerpt(hit, 240);
+      const { Icon, tone } = noticeStyle(
+        message.role === 'notice' ? message.text : '',
+      );
       return (
         <button
           key={message.id}
@@ -109,7 +114,7 @@ export function SessionTimeline({
                 className="size-4"
               />
             ) : message.role === 'notice' ? (
-              <Bell aria-hidden="true" className="size-4" />
+              <Icon aria-hidden="true" className={`size-4 ${tone}`} />
             ) : (
               <UserRound aria-hidden="true" className="size-4" />
             )}

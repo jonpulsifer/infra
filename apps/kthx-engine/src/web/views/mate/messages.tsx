@@ -1,5 +1,5 @@
 import * as Popover from '@radix-ui/react-popover';
-import { AppWindow, Brain, Check, Copy, Server, Sparkles } from 'lucide-react';
+import { AppWindow, Check, Copy, Sparkles } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { consolePath } from '../../impersonation.ts';
 import {
@@ -51,6 +51,7 @@ import type { Artifact, Message, Outcome } from './lib/types.ts';
 import {
   ContextByline,
   IdleCheckpoint,
+  noticeStyle,
   type OpenContext,
   SandboxCheckpoint,
   WakeCheckpoint,
@@ -216,7 +217,7 @@ function CopyTextAction({ text }: { readonly text: string }) {
       onClick={() => void copy()}
     >
       {copied ? (
-        <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+        <Check className="size-3.5 text-status-live" />
       ) : (
         <Copy className="size-3.5" />
       )}
@@ -537,30 +538,27 @@ function NoticeRow({ message }: { readonly message: Message }) {
   const section = lifecycleSection(message.text);
   if (section === 'Wake timer')
     return <WakeCheckpoint text={message.text} at={message.createdAt} />;
+  const { Icon, tone } = noticeStyle(message.text);
   if (section)
     return (
       <section aria-label={section} className="w-full">
-        <Checkpoint>
+        <Checkpoint className={tone}>
           <CheckpointIcon>
-            {message.text.startsWith('🔄') ? (
-              <Brain aria-hidden="true" className="size-3.5" />
-            ) : (
-              <Server aria-hidden="true" className="size-3.5" />
-            )}
+            <Icon aria-hidden="true" className="size-3.5" />
           </CheckpointIcon>
-          <span className="shrink-0 font-medium text-foreground">
-            {section}
-          </span>
-          <span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">
+          <span className="shrink-0 font-medium">{section}</span>
+          <span className="min-w-0 text-muted-foreground whitespace-pre-line [overflow-wrap:anywhere]">
             {checkpointText(message.text)}
           </span>
         </Checkpoint>
       </section>
     );
   return (
-    <Checkpoint role="note">
-      <CheckpointIcon />
-      <span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">
+    <Checkpoint role="note" className={tone}>
+      <CheckpointIcon>
+        <Icon aria-hidden="true" className="size-3.5" />
+      </CheckpointIcon>
+      <span className="min-w-0 text-muted-foreground whitespace-pre-line [overflow-wrap:anywhere]">
         {checkpointText(message.text)}
       </span>
     </Checkpoint>

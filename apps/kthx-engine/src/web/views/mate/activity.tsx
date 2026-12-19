@@ -112,7 +112,7 @@ const statuses = {
   Done: {
     label: 'done',
     icon: Check,
-    color: 'text-emerald-700 dark:text-status-live',
+    color: 'text-status-live',
   },
   Recovered: {
     label: 'recovered',
@@ -122,7 +122,7 @@ const statuses = {
   Failed: {
     label: 'failed',
     icon: CircleAlert,
-    color: 'text-amber-700 dark:text-status-building',
+    color: 'text-status-building',
   },
   'Interrupted — effects unknown': {
     label: 'interrupted',
@@ -132,7 +132,7 @@ const statuses = {
   'Outcome unknown': {
     label: 'unknown',
     icon: CircleHelp,
-    color: 'text-amber-700 dark:text-status-building',
+    color: 'text-status-building',
   },
   Running: { label: 'running', icon: LoaderCircle, color: 'text-brand' },
 };
@@ -221,7 +221,7 @@ function Evidence({ row, onInspectSubagent }: { row: Attempt } & Inspector) {
         )}
       </div>
       {row.proof && (
-        <p className="text-xs leading-5 text-emerald-700 dark:text-status-live">
+        <p className="text-xs leading-5 text-status-live">
           Same check succeeded in action #{row.proof.number}
           {row.proof.call.durationMs && (
             <> · {duration(row.proof.call.durationMs)}</>

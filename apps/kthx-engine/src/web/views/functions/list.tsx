@@ -28,7 +28,7 @@ const COLUMNS: readonly Column<FunctionListItem>[] = [
       <span className="flex items-center gap-2 font-semibold">
         <Zap
           aria-hidden="true"
-          className="size-8 rounded-lg bg-amber-500/10 p-1.5 text-status-building"
+          className="size-8 rounded-lg bg-status-building/10 p-1.5 text-status-building"
         />
         {fn.name}
       </span>
@@ -86,7 +86,7 @@ const COLUMNS: readonly Column<FunctionListItem>[] = [
     width: '2.5rem',
     cell: (fn) =>
       fn.error ? (
-        <span className="text-amber-600 dark:text-amber-400" title={fn.error}>
+        <span className="text-status-building" title={fn.error}>
           <Dot />
         </span>
       ) : null,

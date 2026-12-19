@@ -110,7 +110,7 @@ export function RepositoryList({
       ) : null}
 
       {openedPullRequest ? (
-        <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2.5 text-sm">
+        <div className="rounded-md border border-status-live/40 bg-status-live/10 px-3 py-2.5 text-sm">
           Configuration PR opened:{' '}
           <a
             className="font-semibold underline underline-offset-2"
@@ -174,7 +174,7 @@ export function RepositoryList({
         />
       ) : null}
       {openedPullRequest ? (
-        <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2.5 text-sm">
+        <div className="rounded-md border border-status-live/40 bg-status-live/10 px-3 py-2.5 text-sm">
           Configuration PR opened:{' '}
           <a
             className="font-semibold underline underline-offset-2"
@@ -267,7 +267,7 @@ function ConnectorCard({
         <div className="flex flex-wrap items-center gap-2">
           <CheckCircle2
             aria-hidden="true"
-            className="size-4 text-emerald-600 dark:text-emerald-400"
+            className="size-4 text-status-live"
           />
           <p className="text-sm font-semibold">Speaking as {connector.slug}</p>
           <Button variant="ghost" size="sm" className="ml-auto" asChild>
@@ -508,10 +508,10 @@ function ScanPanel({
       ) : null}
 
       {!inspection.canConnect ? (
-        <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
+        <div className="flex items-start gap-2 rounded-md border border-status-building/40 bg-status-building/10 px-3 py-2">
           <AlertTriangle
             aria-hidden="true"
-            className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+            className="mt-0.5 size-4 shrink-0 text-status-building"
           />
           <p className="text-xs">
             This installation has published no reusable build workflow, so
@@ -552,10 +552,7 @@ function DetectedScope({ scope }: { scope: InspectedScope }) {
   return (
     <div className="rounded-md border border-border bg-card px-3 py-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <Check
-          aria-hidden="true"
-          className="size-3.5 text-emerald-600 dark:text-emerald-400"
-        />
+        <Check aria-hidden="true" className="size-3.5 text-status-live" />
         <span className="font-mono text-sm font-medium">{scope.scope}</span>
         <Badge tone="accent">
           <Icon aria-hidden="true" className="size-3" />
@@ -657,10 +654,10 @@ function ConnectedRepositories({
                 </div>
               ) : null}
               {repo.configPullRequest !== null ? (
-                <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+                <div className="flex items-start gap-2 rounded-md border border-status-building/40 bg-status-building/10 px-3 py-2 text-sm">
                   <AlertTriangle
                     aria-hidden="true"
-                    className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                    className="mt-0.5 size-4 shrink-0 text-status-building"
                   />
                   <p>
                     Configuration pull request{' '}
@@ -683,10 +680,10 @@ function ConnectedRepositories({
                 </div>
               ) : null}
               {repo.staleReason ? (
-                <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-600 dark:text-amber-400">
+                <div className="flex items-start gap-2 rounded-md border border-status-building/40 bg-status-building/10 px-3 py-2 text-status-building">
                   <AlertTriangle
                     aria-hidden="true"
-                    className="mt-0.5 size-4 text-amber-600 dark:text-amber-400"
+                    className="mt-0.5 size-4 text-status-building"
                   />
                   <p className="text-sm">
                     This row was not refreshed: {repo.staleReason}

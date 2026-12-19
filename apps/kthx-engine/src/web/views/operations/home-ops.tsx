@@ -313,10 +313,7 @@ export function HomeOpsSection({
                   <div className="flex items-center gap-1.5">
                     {(thread.state === 'running' ||
                       thread.state === 'queued') && (
-                      <Dot
-                        pulse
-                        className="text-amber-600 dark:text-amber-400"
-                      />
+                      <Dot pulse className="text-status-building" />
                     )}
                     <span className="font-mono text-[10px] text-muted-foreground">
                       {ago(thread.updatedAt)}

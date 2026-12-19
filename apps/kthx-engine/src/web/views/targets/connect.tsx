@@ -918,7 +918,7 @@ function Notice({
       className={cn(
         'flex items-start gap-2 rounded-md border px-3 py-2 text-xs',
         tone === 'warning'
-          ? 'border-amber-500/40 bg-amber-500/10'
+          ? 'border-status-building/40 bg-status-building/10'
           : 'border-destructive/40 bg-destructive/10 text-destructive',
       )}
     >

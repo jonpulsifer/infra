@@ -47,7 +47,7 @@ function MemoryDiff({
         {proposed ? (
           <p className="whitespace-pre-wrap">
             {prefix}
-            <ins className="bg-emerald-500/15">
+            <ins className="bg-status-live/15">
               {after.slice(start, after.length - end).join('')}
             </ins>
             {suffix}

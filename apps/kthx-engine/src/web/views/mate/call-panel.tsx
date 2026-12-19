@@ -33,7 +33,7 @@ export function CallPanel({
             pulse
             className={
               state === 'connecting'
-                ? 'text-amber-600 dark:text-amber-400'
+                ? 'text-status-building'
                 : 'text-status-live'
             }
           />
@@ -65,7 +65,7 @@ export function CallPanel({
             </p>
           )}
           {transcript.tool && (
-            <p className="font-mono text-xs text-amber-600 dark:text-amber-400">
+            <p className="font-mono text-xs text-status-building">
               Using {transcript.tool}…
             </p>
           )}

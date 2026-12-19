@@ -2348,6 +2348,8 @@ test('pins only the pending wake across replies and replacements', () => {
     '⏰ watching PR #42; checking back when its checks finish, or at 11:00';
   expect(render()).toBe('');
   expect(render(scheduled, 'Other notice')).toContain('Checking back at 10:00');
+  expect(render(scheduled)).toContain('text-primary');
+  expect(render(scheduled, watching)).toContain('text-status-building');
   expect(render(scheduled, watching)).toContain('Watching PR #42');
   expect(render(scheduled, watching)).not.toContain('10:00');
   expect(render(scheduled, '⏰ wake cancelled')).toBe('');
