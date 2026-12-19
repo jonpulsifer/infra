@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Principal } from '../../../commands/types.ts';
 import { isAdminPrincipal } from '../../role.ts';
 import { ErrorState } from '../../ui/error-state.tsx';
@@ -48,6 +48,29 @@ export function AgentsScreen({
   const query = new URLSearchParams(search);
   const teams = query.get('section') === 'teams';
   const [dirty, setDirty] = useState(false);
+  const confirmed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!dirty) return;
+    let here = window.location?.href;
+    function protect(event: Event) {
+      if (!here || window.location.href === here) return;
+      const accepted = confirmed.current === window.location.hash;
+      confirmed.current = null;
+      if (accepted || window.confirm('Discard unsaved changes?')) {
+        here = window.location.href;
+        return;
+      }
+      event.stopImmediatePropagation();
+      window.history.replaceState(window.history.state, '', here);
+    }
+    window.addEventListener('popstate', protect, true);
+    window.addEventListener('hashchange', protect, true);
+    return () => {
+      window.removeEventListener('popstate', protect, true);
+      window.removeEventListener('hashchange', protect, true);
+      confirmed.current = null;
+    };
+  }, [dirty]);
   return (
     <Page className="max-w-none">
       {!me?.canManageAgents && (
@@ -76,8 +99,9 @@ export function AgentsScreen({
             canSchedule={canSchedule}
             onNavigate={(path) => {
               if (path === (search ? `/agents?${search}` : '/agents')) return;
-              if (!dirty || window.confirm('Discard unsaved changes?'))
-                onNavigate(path);
+              if (dirty && !window.confirm('Discard unsaved changes?')) return;
+              if (dirty) confirmed.current = `#${path}`;
+              onNavigate(path);
             }}
           />
           {teams ? (

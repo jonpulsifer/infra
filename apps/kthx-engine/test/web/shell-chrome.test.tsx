@@ -1366,7 +1366,13 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
         expect(
           findNodes(menus[0]!, fleet)[0]?.getAttribute('aria-hidden'),
         ).toBe('true');
-        expect(findNodes(menus[1]!, fleet)).toHaveLength(0);
+        expect(menus).toHaveLength(1);
+        const footer = findNodes(
+          root,
+          (n) => n.getAttribute('data-slot') === 'sidebar-footer',
+        );
+        expect(footer).toHaveLength(1);
+        expect(findNodes(footer[0]!, fleet)).toHaveLength(0);
       }
       checkLogo(host);
 

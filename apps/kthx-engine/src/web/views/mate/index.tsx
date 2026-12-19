@@ -1380,7 +1380,7 @@ function MateWorkspace({
                         ).map((p) => ({
                           value: p,
                           label: me.teamTargets?.[p]
-                            ? 'Team · ' + profileLabel(p)
+                            ? `Team · ${profileLabel(p)}`
                             : profileLabel(p),
                           ...(me.teamTargets?.[p]
                             ? {
