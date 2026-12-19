@@ -72,7 +72,7 @@ export function WorkerDetails({
   );
 }
 
-export function PendingWake({ messages }: { messages: readonly Message[] }) {
+export function pendingWake(messages: readonly Message[]) {
   let wake: Message | undefined;
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
@@ -83,11 +83,17 @@ export function PendingWake({ messages }: { messages: readonly Message[] }) {
   }
   if (!wake || !/^⏰ (checking back at |watching PR #)/.test(wake.text))
     return null;
+  return wake;
+}
+
+export function PendingWake({ messages }: { messages: readonly Message[] }) {
+  const wake = pendingWake(messages);
+  if (!wake) return null;
   const { Icon, tone } = wakeStyle(wake.text);
   return (
     <div
       role="status"
-      className="flex items-center gap-2 rounded-lg bg-secondary px-3 py-2 text-sm"
+      className="flex min-w-0 items-center gap-1.5 text-xs font-medium [overflow-wrap:anywhere]"
     >
       <Icon aria-hidden="true" className={cn('size-4 shrink-0', tone)} />
       <span className={tone}>{wakeCopy(wake.text).summary}</span>
@@ -136,16 +142,18 @@ export function WakeCheckpoint({ text, at }: { text: string; at: string }) {
       )}
     </span>
   );
-  if (!detail) return <div className="text-muted-foreground">{label}</div>;
+  if (!detail) return <Checkpoint className={tone}>{label}</Checkpoint>;
   return (
-    <details className="group/wake min-w-0">
-      <summary className="cursor-pointer list-none rounded-sm hover:underline [&::-webkit-details-marker]:hidden">
-        {label}
-      </summary>
-      <p className="max-w-prose whitespace-pre-wrap py-1 pl-5 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
-        {detail}
-      </p>
-    </details>
+    <Checkpoint className={tone}>
+      <details className="group/wake min-w-0">
+        <summary className="cursor-pointer list-none rounded-sm hover:underline [&::-webkit-details-marker]:hidden">
+          {label}
+        </summary>
+        <p className="max-w-prose whitespace-pre-wrap py-1 pl-5 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+          {detail}
+        </p>
+      </details>
+    </Checkpoint>
   );
 }
 

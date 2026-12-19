@@ -53,6 +53,8 @@ import {
   IdleCheckpoint,
   noticeStyle,
   type OpenContext,
+  PendingWake,
+  pendingWake,
   SandboxCheckpoint,
   WakeCheckpoint,
 } from './turn-header.tsx';
@@ -322,7 +324,10 @@ export function ComposerByline({
       {children}
     </TurnByline>
   ) : (
-    fallback
+    <>
+      <PendingWake messages={view.messages} />
+      {fallback}
+    </>
   );
 }
 
@@ -595,6 +600,7 @@ export function MessageList({
   readonly onDecision?: (text: string) => void;
 }) {
   const { messages, turn, awaiting, notice } = view;
+  const pinned = !turn && !awaiting ? pendingWake(messages) : null;
 
   if (messages.length === 0 && !turn && !awaiting) {
     return (
@@ -638,6 +644,7 @@ export function MessageList({
     <>
       {messages.map((message, index) => {
         if (
+          message === pinned ||
           message === staleRelease ||
           failureNotice(messages[index - 1], message)
         )

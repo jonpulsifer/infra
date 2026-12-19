@@ -321,6 +321,15 @@ export function checkpointText(text: string) {
 
 export function wakeCopy(text: string) {
   const [line = '', ...note] = text.slice('⏰ '.length).split('\n');
+  const watch =
+    /^watching PR (#\d+); checking back when its checks finish, or at (.+)$/.exec(
+      line,
+    );
+  if (watch)
+    return {
+      summary: `Watching PR ${watch[1]} · Until checks finish or ${watch[2]}`,
+      detail: note.join('\n'),
+    };
   const runs = /^PR (#\d+) at ([a-f\d]+): (.+)$/.exec(line);
   if (runs) {
     const [, pr, commit, result] = runs;
