@@ -201,7 +201,7 @@ and reconcile privately rather than deleting either copy. This is not rotation.
 Offline tests: `python3 -B scripts/test_radio_reader.py`.
 
 After success, confirm the item is available to Connect. In a separate PR
-uncomment `- radio-reader.yaml` in `clusters/offsite/apps/mate/kustomization.yaml`.
+add `- radio-reader.yaml` under `resources:` in `clusters/offsite/apps/mate/kustomization.yaml`.
 Until then Flux requests nothing. ESO writes only the SHA-256 hex digest of the
 ASCII token without a newline to `mate-radio-reader` key `sha256`. After Flux
 syncs, run `kubectl --context offsite -n mate wait --for=condition=Ready externalsecret/mate-radio-reader --timeout=2m`.

@@ -9,7 +9,6 @@ resources:
   - rbac.yaml
   - sandbox-rbac.yaml
   - external-secret.yaml
-  # - radio-reader.yaml
   - folly-ca.yaml
   - people.sops.yaml
   - kthx-deployer.yaml
