@@ -19,6 +19,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from './ui/dropdown-menu.tsx';
+import { ErrorState } from './ui/error-state.tsx';
 import { SidebarTrigger } from './ui/sidebar.tsx';
 import { BuildScreen, DeployScreen } from './views/apps/deploy-detail.tsx';
 import { AppsScreen } from './views/apps/list.tsx';
@@ -53,6 +54,7 @@ import { SourcesScreen } from './views/supply-chain/sources.tsx';
 
 type Gatekeeping =
   | { readonly state: 'asking' }
+  | { readonly state: 'unavailable' }
   | {
       readonly state: 'anonymous';
       readonly claimed: boolean;
@@ -109,11 +111,7 @@ export function App() {
       })
       .catch(() => {
         if (live) {
-          setGate({
-            state: 'anonymous',
-            claimed: false,
-            gatewayUnlinked: false,
-          });
+          setGate({ state: 'unavailable' });
         }
       });
     return () => {
@@ -169,6 +167,21 @@ export function App() {
   }, [gate.state]);
 
   if (gate.state === 'asking') return null;
+
+  if (gate.state === 'unavailable') {
+    if (memberView) return <MemberBanner />;
+    return (
+      <main className="grid min-h-dvh place-items-center p-5">
+        <ErrorState
+          layout="screen"
+          code="SIGN-IN UNAVAILABLE"
+          title="We couldn’t verify your session"
+          message="Check that Tailscale is connected with your household account, then try again."
+          onRetry={() => location.reload()}
+        />
+      </main>
+    );
+  }
 
   if (gate.state === 'anonymous') {
     if (memberView) return <MemberBanner />;
@@ -405,11 +418,7 @@ export function Screen({
           .filter(Boolean)
           .join('\n\n')}
         initialSpace={initialSpace}
-        initialProfile={
-          params.get('profile') === 'operator' && !isAdminPrincipal(principal)
-            ? 'investigator'
-            : params.get('profile')
-        }
+        initialProfile={params.get('profile')}
         initialSite={params.get('site')}
       />
     );

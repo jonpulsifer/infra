@@ -33,6 +33,9 @@ async function callAuth<Value>(
     ...init,
   });
 
+  if (act === 'session' && response.ok === false) {
+    throw new Error('Session lookup failed');
+  }
   const body: unknown = await response.json().catch(() => null);
   if (body === null || typeof body !== 'object' || !('ok' in body)) {
     throw new Error(`${act} answered ${response.status} with no auth result`);
@@ -52,10 +55,21 @@ function postAuth<Value>(
 }
 
 export async function readSession(): Promise<SessionState> {
-  const result = await callAuth<SessionState>('session', { method: 'GET' });
-  return result.ok
-    ? result.value
-    : { principal: null, claimed: false, gatewayUnlinked: false };
+  const result = await callAuth<SessionState>('session', {
+    method: 'GET',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (
+    result.ok !== true ||
+    typeof result.value?.claimed !== 'boolean' ||
+    typeof result.value.gatewayUnlinked !== 'boolean' ||
+    (result.value.principal !== null &&
+      typeof result.value.principal?.id !== 'string')
+  ) {
+    throw new Error('Invalid session response');
+  }
+  return result.value;
 }
 
 export class CeremonyAbandonedError extends Error {

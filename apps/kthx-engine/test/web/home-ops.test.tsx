@@ -74,7 +74,7 @@ test('an Ask Crew link seeds a new member thread with the resource context', asy
           profile: 'builder',
           voice: false,
         },
-        profiles: ['builder', 'investigator'],
+        profiles: ['builder', 'reader'],
       });
     if (url.endsWith('/threads') && init.method === 'POST') {
       posts.push(JSON.parse(String(init.body)));
@@ -84,7 +84,7 @@ test('an Ask Crew link seeds a new member thread with the resource context', asy
           title: 'Check',
           state: 'idle',
           updatedAt: new Date().toISOString(),
-          profile: 'investigator',
+          profile: 'builder',
         },
       });
     }
@@ -125,7 +125,7 @@ test('an Ask Crew link seeds a new member thread with the resource context', asy
     expect(posts).toMatchObject([
       {
         text: 'Inspect quick site\n\nExample & family',
-        profile: 'investigator',
+        profile: 'builder',
         spaceId: 'ops',
       },
     ]);

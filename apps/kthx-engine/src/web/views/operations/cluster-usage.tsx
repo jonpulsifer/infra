@@ -198,7 +198,7 @@ export function ClusterUsage({
           onNavigate(
             askMateHref(
               `Check node readiness, CPU and memory pressure on ${name}.`,
-              { space: 'ops', profile: 'investigator' },
+              { space: 'ops' },
             ),
           )
         }

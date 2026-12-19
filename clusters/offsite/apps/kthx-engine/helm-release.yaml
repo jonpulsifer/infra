@@ -46,7 +46,7 @@ spec:
       - name: KTHX_BUILDS_HOSTNAME
         value: builds.kthx.dev
       - name: KTHX_ENGINE_RESERVED_HOSTNAMES
-        value: kthx.${SECRET_DOMAIN},kthx.dev,hooks.kthx.dev,builds.kthx.dev
+        value: kthx.${SECRET_DOMAIN},kthx.dev,hooks.kthx.dev,builds.kthx.dev,crew.kthx.dev
       - name: KTHX_ENGINE_KTHX_URL
         value: https://kthx.${SECRET_DOMAIN}
       - name: KTHX_ENGINE_KTHX_ZONE

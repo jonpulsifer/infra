@@ -79,6 +79,19 @@ describe('installation sign-in', () => {
     },
   );
 
+  test('a callback without an owner passkey still leads with Tailscale', () => {
+    const markup = renderToStaticMarkup(
+      <Gate
+        claimed={false}
+        localPasskey
+        ownerSignInUrl="https://console.example.test/"
+        onSignedIn={() => undefined}
+      />,
+    );
+    expect(markup).toContain('Continue on Tailscale');
+    expect(markup).not.toContain('name="enrolment-token"');
+  });
+
   test('keeps local passkey sign-in on the callback host', () => {
     const markup = renderToStaticMarkup(
       <Gate
