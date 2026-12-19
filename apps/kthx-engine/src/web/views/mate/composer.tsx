@@ -1,4 +1,4 @@
-import { Bot, House, Link2, Paperclip, Send, Square } from 'lucide-react';
+import { Link2, Paperclip, Send, Square } from 'lucide-react';
 import {
   type ClipboardEvent,
   type FormEvent,
@@ -22,7 +22,6 @@ import {
 } from '../../ui/ai-elements/prompt-input.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Input } from '../../ui/field.tsx';
-import { cn } from '../../ui/utils.ts';
 import {
   ACCEPT,
   countRefusal,
@@ -49,9 +48,6 @@ export function Composer({
   sending,
   disabled,
   placeholder,
-  sendKind,
-  canDrive = true,
-  onSendKindChange,
   onTyping,
   onSend,
   onStop,
@@ -69,9 +65,6 @@ export function Composer({
   readonly sending: boolean;
   readonly disabled: boolean;
   readonly placeholder?: string;
-  readonly sendKind?: 'prompt' | 'note';
-  readonly canDrive?: boolean;
-  readonly onSendKindChange?: (kind: 'prompt' | 'note') => void;
   readonly onTyping?: (typing: boolean) => void;
   onSend(payload: {
     text: string;
@@ -355,49 +348,8 @@ export function Composer({
               <Link2 aria-hidden="true" className="size-4" />
             </PromptInputButton>
           )}
-          {(onSendKindChange || modelPicker) && (
+          {modelPicker && (
             <div className="flex min-w-0 flex-wrap items-center gap-1 max-sm:flex-1">
-              {onSendKindChange && (
-                <div
-                  role="group"
-                  aria-label="Message mode"
-                  className="relative ml-1 inline-flex items-center rounded-lg border border-border bg-muted p-0.5"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      'pointer-events-none absolute left-0.5 size-8 rounded-md bg-background shadow-xs motion-safe:transition-transform',
-                      canDrive && sendKind === 'note' && 'translate-x-full',
-                    )}
-                  />
-                  {canDrive && (
-                    <Button
-                      type="button"
-                      size="icon-sm"
-                      variant="ghost"
-                      className="relative size-8"
-                      aria-label="Ask Crew"
-                      title="Ask Crew"
-                      aria-pressed={sendKind !== 'note'}
-                      onClick={() => onSendKindChange('prompt')}
-                    >
-                      <Bot aria-hidden="true" />
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    className="relative size-8"
-                    aria-label="Post human note"
-                    title="Post human note"
-                    aria-pressed={sendKind === 'note'}
-                    onClick={() => onSendKindChange('note')}
-                  >
-                    <House aria-hidden="true" />
-                  </Button>
-                </div>
-              )}
               {modelPicker}
             </div>
           )}
@@ -421,20 +373,12 @@ export function Composer({
           <PromptInputSubmit
             size="sm"
             status={sending ? 'submitted' : 'ready'}
-            aria-label={
-              sendKind === 'note'
-                ? 'Post note'
-                : running
-                  ? 'Queue message'
-                  : 'Send'
-            }
+            aria-label={running ? 'Queue message' : 'Send'}
             disabled={!canSubmit}
             className="max-sm:size-11 max-sm:p-0"
           >
             <Send aria-hidden="true" className="size-3.5" />
-            <span className="max-sm:sr-only">
-              {sendKind === 'note' ? 'Post note' : running ? 'Queue' : 'Send'}
-            </span>
+            <span className="max-sm:sr-only">{running ? 'Queue' : 'Send'}</span>
           </PromptInputSubmit>
         </div>
       </PromptInputFooter>

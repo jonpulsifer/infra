@@ -990,11 +990,14 @@ describe('threads', () => {
     expect((await messagesOf(r, thread.id)).map((m) => m.text)).toContain(
       'keep this history',
     );
-    for (const body of [{ text: 'reply' }, { kind: 'note', text: 'note' }]) {
-      expect(
-        (await r.call(`${path}/messages`, { method: 'POST', body })).status,
-      ).toBe(409);
-    }
+    expect(
+      (
+        await r.call(`${path}/messages`, {
+          method: 'POST',
+          body: { text: 'reply' },
+        })
+      ).status,
+    ).toBe(409);
     expect(await (await patch({ archived: false })).json()).toMatchObject({
       thread: { archived: false, visibility: 'household' },
     });
@@ -1316,12 +1319,12 @@ describe('the profile ceiling', () => {
     const res = await after.call(`/api/threads/${thread.id}/messages`, {
       body: { text: 'again' },
     });
-    expect(res.status).toBe(202);
+    expect(res.status).toBe(403);
     await settle();
     expect(after.brain.prompts).toEqual([]);
-    const last = (await messagesOf(after, thread.id)).at(-1);
-    expect(last?.role).toBe('notice');
-    expect(last?.text.startsWith(`${PROFILE_CEILING} +operator`)).toBe(true);
+    expect(
+      (await messagesOf(after, thread.id)).map((m) => m.text),
+    ).not.toContain('again');
   });
 });
 

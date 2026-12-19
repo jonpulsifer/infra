@@ -292,7 +292,7 @@ describe('multiplayer threads backend', () => {
     expect(delMember.status).toBe(200);
   });
 
-  test('blocks non-admin from driving operator turn, permits human notes and reader co-driving, and forks cleanly', async () => {
+  test('blocks non-admin from driving operator turn, rejects stale notes, preserves history and permits reader co-driving, and forks cleanly', async () => {
     const rig = setup();
     await rig.threads.add(rig.channel);
 
@@ -326,19 +326,38 @@ describe('multiplayer threads backend', () => {
     expect(kidPromptOnOp.status).toBe(403);
     expect(rig.brain.prompts).toHaveLength(1);
 
-    const kidNoteOnOp = await rig.call(`/api/threads/${op.id}/messages`, {
-      login: KID,
-      body: { text: 'looks healthy to me', kind: 'note' },
-    });
-    expect(kidNoteOnOp.status).toBe(202);
-    const noteBody = (await kidNoteOnOp.json()).message;
-    expect(noteBody).toMatchObject({
+    const path = `/api/threads/${op.id}/messages`;
+    const historicalNote = await rig.messages.add(op.id, {
+      role: 'user',
       author: 'kid',
       authorName: 'Kid',
       kind: 'note',
-      text: 'looks healthy to me',
+      text: 'Historical household note',
     });
+    const before = await rig.messages.page(op.id, { limit: 20 });
+    for (const login of [JO, KID]) {
+      for (const body of [
+        { text: 'stale note', kind: 'note' },
+        { text: 'stale note', triggerAgent: false },
+        { text: 'stale note', kind: 'prompt', triggerAgent: false },
+      ]) {
+        expect((await rig.call(path, { login, body })).status).toBe(400);
+      }
+    }
+    expect(
+      (
+        await rig.call(`/api/threads/${op.id}/typing`, {
+          login: KID,
+          body: { typing: true },
+        })
+      ).status,
+    ).toBe(403);
+    await settle();
     expect(rig.brain.prompts).toHaveLength(1);
+    expect(await rig.messages.page(op.id, { limit: 20 })).toEqual(before);
+    const history = await rig.call(path, { login: KID });
+    expect(history.status).toBe(200);
+    expect((await history.json()).messages).toContainEqual(historicalNote);
 
     await rig.artifacts.upsertOnWrite({
       threadKey: threadKey(webRef(op.id)),
