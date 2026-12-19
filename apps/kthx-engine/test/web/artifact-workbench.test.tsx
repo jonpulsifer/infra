@@ -344,10 +344,10 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       }),
     ).not.toContain('Context Inspector');
 
-    expect(render(view, true)).toContain('Last coordinator input');
+    expect(render(view, true)).toContain('Tools offered');
     for (const summary of [null, undefined]) {
       const details = render(live(summary), true);
-      expect(details).not.toContain('Last coordinator input');
+      expect(details).not.toContain('Tools offered');
       expect(details).toContain('100 / 1,000 tokens');
     }
   });
@@ -743,11 +743,11 @@ describe('ArtifactWorkbench and live SSE integration', () => {
         ?.textContent;
     expect(context()).toContain('100 / 1,000 tokens');
     expect(context()).toContain('Window threshold');
-    expect(context()).toContain('Last coordinator input');
+    expect(context()).toContain('Tools offered');
     await click(host, (n) => n.textContent === 'Show latest');
     expect(context()).toContain('42 / 100 tokens');
     expect(context()).not.toContain('Window threshold');
-    expect(context()).not.toContain('Last coordinator input');
+    expect(context()).not.toContain('Tools offered');
     await click(
       host,
       (n) => n.getAttribute('title') === 'Open runtime in Workbench',

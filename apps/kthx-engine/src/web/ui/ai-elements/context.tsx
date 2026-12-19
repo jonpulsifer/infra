@@ -60,16 +60,8 @@ export function ContextDetails({ used, limit, sizes }: ContextUsage) {
               <span>{tokens.toLocaleString()}</span>
             </div>
           ))}
-          <p className="text-muted-foreground">
-            ~4 characters/token. Excludes images and output. Tool sizes are
-            definitions only.
-          </p>
         </div>
       )}
-      <p className="text-muted-foreground">
-        Includes cached input and output. Compression can start before the
-        window fills.
-      </p>
     </div>
   );
 }

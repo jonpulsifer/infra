@@ -285,9 +285,6 @@ export function ContextByline({
                     <span className="text-status-building">
                       Other {other.toLocaleString()}
                     </span>
-                    <span className="basis-full text-muted-foreground">
-                      Estimated breakdown · Tool definitions only
-                    </span>
                   </div>
                 )}
               </>
