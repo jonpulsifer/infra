@@ -289,15 +289,11 @@ function MateWorkspace({
   const [chatOptionsOpen, setChatOptionsOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  const [sendKind, setSendKind] = useState<'prompt' | 'note'>('prompt');
   const [mobile, setMobile] = useState(false);
   useEffect(() => {
     const query = window.matchMedia?.('(max-width: 767px)');
     if (!query) return;
-    const sync = () => {
-      setMobile(query.matches);
-      if (query.matches) setSendKind('prompt');
-    };
+    const sync = () => setMobile(query.matches);
     sync();
     query.addEventListener('change', sync);
     return () => query.removeEventListener('change', sync);
@@ -339,13 +335,10 @@ function MateWorkspace({
   const canDrive = current?.source
     ? current.canDrive === true
     : current?.canDrive !== false;
-  const readOnly =
-    Boolean(current?.archived) ||
-    ((mobile || Boolean(current?.source)) && !canDrive);
+  const readOnly = Boolean(current?.archived) || !canDrive;
   const isSharedThread =
     (current?.visibility ?? 'private') !== 'private' ||
     (current?.memberCount ?? 0) > 0;
-  const effectiveSendKind: 'prompt' | 'note' = canDrive ? sendKind : 'note';
   const busy = current?.state === 'running' || current?.state === 'queued';
 
   const refreshThreads = useCallback(async () => {
@@ -482,7 +475,6 @@ function MateWorkspace({
 
   useEffect(() => {
     setPresence({ participants: [], typing: [] });
-    setSendKind('prompt');
     setShareOpen(false);
     setActionsOpen(false);
     setChatOptionsOpen(false);
@@ -662,17 +654,11 @@ function MateWorkspace({
           onNavigate(`/mate/${encodeURIComponent(created.id)}`);
           return true;
         }
-        const isNote = effectiveSendKind === 'note';
-        if (!running && !isNote) awaiting(true);
+        if (!running) awaiting(true);
         const sent = await api.send(current.id, {
           ...body,
-          ...(!isNote && !current.source && replyModel
-            ? { model: replyModel }
-            : {}),
-          ...(!isNote && !current.source && replyEffort
-            ? { effort: replyEffort }
-            : {}),
-          ...(isNote ? { kind: 'note' as const } : {}),
+          ...(!current.source && replyModel ? { model: replyModel } : {}),
+          ...(!current.source && replyEffort ? { effort: replyEffort } : {}),
         });
         if (sent) add(sent);
         void refreshThreads();
@@ -698,7 +684,6 @@ function MateWorkspace({
       replyEffort,
       selectedEffort,
       targetSpace,
-      effectiveSendKind,
       onNavigate,
       running,
       awaiting,
@@ -709,12 +694,7 @@ function MateWorkspace({
   );
 
   const sendDecision =
-    canDrive &&
-    !readOnly &&
-    !busy &&
-    !running &&
-    !sending &&
-    effectiveSendKind === 'prompt'
+    !readOnly && !busy && !running && !sending
       ? (text: string) => void handleSend({ text, attachments: [] })
       : undefined;
 
@@ -775,7 +755,7 @@ function MateWorkspace({
 
   const handleTyping = useCallback(
     (typing: boolean) => {
-      if (!current || current.source || !isSharedThread) return;
+      if (!current || current.source || readOnly || !isSharedThread) return;
       if (typingTimerRef.current !== null) {
         clearTimeout(typingTimerRef.current);
         typingTimerRef.current = null;
@@ -787,7 +767,7 @@ function MateWorkspace({
         }, 4_000) as unknown as number;
       }
     },
-    [current, isSharedThread],
+    [current, isSharedThread, readOnly],
   );
 
   const handleStop = useCallback(async () => {
@@ -1524,9 +1504,8 @@ function MateWorkspace({
                   className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-secondary/60 px-4 py-2 text-xs text-muted-foreground sm:px-6"
                 >
                   <span>
-                    Read-only on operator turns —{' '}
-                    {!mobile && 'post a note for the room or '}Fork as Builder
-                    to drive your own copy
+                    This session is read-only. Fork as Builder to drive your own
+                    copy.
                   </span>
                   <Button
                     type="button"
@@ -1551,98 +1530,62 @@ function MateWorkspace({
                 </div>
               )}
 
-              <div
-                hidden={
-                  current.archived || (mobile && !canDrive && !current.source)
-                }
-                className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5"
-              >
-                {!current.source &&
-                  canDrive &&
-                  !readOnly &&
-                  !running &&
-                  sandboxState === 'suspended' &&
-                  effectiveSendKind === 'note' && (
-                    <p
-                      className="mb-2 text-xs text-muted-foreground"
-                      role="status"
-                    >
-                      Notes won’t wake the worker.{' '}
-                      <button
-                        type="button"
-                        className="underline"
-                        onClick={() => {
-                          setSendKind('prompt');
-                          composerInput.current?.focus();
-                        }}
-                      >
-                        Switch to prompt
-                      </button>
-                    </p>
-                  )}
-                <Composer
-                  drafts={drafts}
-                  draftKey={draftKey}
-                  inputRef={composerInput}
-                  prefill={null}
-                  running={running}
-                  sending={sending}
-                  disabled={readOnly}
-                  sendKind={effectiveSendKind}
-                  canDrive={canDrive}
-                  onSendKindChange={
-                    !mobile && !current.source ? setSendKind : undefined
-                  }
-                  modelPicker={
-                    !current.source &&
-                    canDrive &&
-                    effectiveSendKind === 'prompt' &&
-                    me.models?.length ? (
-                      <div className="inline-flex items-center max-sm:@container/picks max-sm:w-full max-sm:max-w-40 max-sm:[&>button]:h-11 max-sm:[&>button]:min-w-0 max-sm:[&>button]:flex-1 max-sm:[&>button]:px-1 @max-[9rem]/picks:[&>button>svg:last-child]:hidden @max-[6rem]/picks:[&>button>svg:first-child]:hidden">
-                        <ModelPicker
-                          value={replyModel || current.model || ''}
-                          models={pickerModels}
-                          modelEfforts={me.modelEfforts}
-                          textOnlyModels={me.textOnlyModels}
-                          effort={replyEffort}
-                          threadEffort={current.effort}
-                          threadModel={current.model ?? ''}
-                          onPick={(value, effort) =>
-                            setReplyChoice({
-                              thread: current.id,
-                              model: value === current.model ? '' : value,
-                              effort,
-                            })
-                          }
-                          defaultModel={defaultModel}
-                          savingDefault={savingDefault}
-                          onSaveDefault={(next) => void saveDefaultModel(next)}
-                          activeModel={running ? turnModel : undefined}
-                          inputRef={composerInput}
-                        />
-                      </div>
-                    ) : null
-                  }
-                  onTyping={handleTyping}
-                  placeholder={
-                    readOnly
-                      ? 'This session is read-only'
-                      : current.source === 'discord'
+              {!readOnly && (
+                <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
+                  <Composer
+                    drafts={drafts}
+                    draftKey={draftKey}
+                    inputRef={composerInput}
+                    prefill={null}
+                    running={running}
+                    sending={sending}
+                    disabled={false}
+                    modelPicker={
+                      !current.source && me.models?.length ? (
+                        <div className="inline-flex items-center max-sm:@container/picks max-sm:w-full max-sm:max-w-40 max-sm:[&>button]:h-11 max-sm:[&>button]:min-w-0 max-sm:[&>button]:flex-1 max-sm:[&>button]:px-1 @max-[9rem]/picks:[&>button>svg:last-child]:hidden @max-[6rem]/picks:[&>button>svg:first-child]:hidden">
+                          <ModelPicker
+                            value={replyModel || current.model || ''}
+                            models={pickerModels}
+                            modelEfforts={me.modelEfforts}
+                            textOnlyModels={me.textOnlyModels}
+                            effort={replyEffort}
+                            threadEffort={current.effort}
+                            threadModel={current.model ?? ''}
+                            onPick={(value, effort) =>
+                              setReplyChoice({
+                                thread: current.id,
+                                model: value === current.model ? '' : value,
+                                effort,
+                              })
+                            }
+                            defaultModel={defaultModel}
+                            savingDefault={savingDefault}
+                            onSaveDefault={(next) =>
+                              void saveDefaultModel(next)
+                            }
+                            activeModel={running ? turnModel : undefined}
+                            inputRef={composerInput}
+                          />
+                        </div>
+                      ) : null
+                    }
+                    onTyping={handleTyping}
+                    placeholder={
+                      current.source === 'discord'
                         ? 'Reply in Discord…'
                         : current.source === 'slack'
                           ? 'Reply in Slack…'
-                          : effectiveSendKind === 'note'
-                            ? 'Post a note to household members…'
-                            : sandboxState === 'suspended' ||
-                                sandboxState === 'snapshotted'
-                              ? 'Reply to resume your workspace…'
-                              : 'Reply…'
-                  }
-                  onSend={handleSend}
-                  onStop={() => void handleStop()}
-                  onError={showFlash}
-                />
-              </div>
+                          : sandboxState === 'suspended' ||
+                              sandboxState === 'snapshotted'
+                            ? 'Reply to resume your workspace…'
+                            : 'Reply…'
+                    }
+                    onSend={handleSend}
+                    onStop={() => void handleStop()}
+                    onError={showFlash}
+                  />
+                </div>
+              )}
             </div>
           )}
 

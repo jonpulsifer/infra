@@ -493,7 +493,6 @@ export const api = {
       image?: UploadImage;
       model?: string;
       effort?: string;
-      kind?: 'prompt' | 'note';
     },
   ): Promise<Message | null> =>
     asMessage(
