@@ -33,6 +33,7 @@ import { PiBrain, type SessionSource } from '../src/brain.ts';
 import type { BrainProfile, ModelSetup } from '../src/brain-inputs.ts';
 import type { ThreadRef } from '../src/channel.ts';
 import type { PersonalInstructions } from '../src/instructions.ts';
+import { liveTool } from '../src/private-inspector.ts';
 import { loadPromptSource } from '../src/profile.ts';
 import type { Profile } from '../src/profiles.ts';
 import type { PromptSink, Update } from '../src/sandbox.ts';
@@ -2322,6 +2323,12 @@ test('web turn context reflects the root model input without private text', asyn
     });
     expect(JSON.stringify(inspector)).not.toContain('Private speaker');
     expect(JSON.stringify(inspector)).not.toContain('u1');
+    const card = sink.cards.find((c) => c.id === 'context')!;
+    expect(liveTool(card, ASKER.asker)).toMatchObject({
+      snapshotDetails: { memory: 'included' },
+    });
+    expect(liveTool(card, 'other')).toBe(card);
+    expect(JSON.stringify(card)).not.toContain('snapshotDetails');
   } finally {
     await brain.releaseHarness(row.ref);
   }
@@ -2329,7 +2336,7 @@ test('web turn context reflects the root model input without private text', asyn
 
 test('personal chat rebases tools on the current owner grant and refuses unknown or different speakers', async () => {
   let assigned = 'operator';
-  const { brain, store, calls } = createTestBrain({
+  const { brain, store, calls, profiles } = createTestBrain({
     repoRoot: makeGitRepo(),
     handler: () => fauxAssistantMessage('Ready'),
     personal: (id) =>
@@ -2341,7 +2348,22 @@ test('personal chat rebases tools on the current owner grant and refuses unknown
     await brain.prompt(session, 'First', new Recorder(), ASKER);
     expect(calls.at(-1)?.toolNames).toContain('rex_run');
     assigned = 'investigator';
-    await brain.prompt(session, 'After reassignment', new Recorder(), ASKER);
+    const peer = profiles.get(assigned)!;
+    profiles.set(assigned, {
+      ...peer,
+      profile: {
+        ...peer.profile,
+        tools: { ...peer.profile.tools, base: ['read'] },
+      },
+    });
+    const sink = new Recorder();
+    await brain.prompt(session, 'After reassignment', sink, ASKER);
+    const card = sink.cards.find((c) => c.id === 'context')!;
+    expect(liveTool(card, ASKER.asker)).toMatchObject({
+      snapshotDetails: {
+        outsideBaseList: ['write', 'edit', 'bash'],
+      },
+    });
     expect(calls.at(-1)?.toolNames).not.toContain('rex_run');
     expect(calls.at(-1)?.systemPrompt).toContain('user memory for u1');
     for (const asker of ['other', 'unknown']) {

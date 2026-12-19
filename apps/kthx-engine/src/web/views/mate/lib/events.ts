@@ -483,6 +483,11 @@ function asContextInspector(value: unknown): ContextInspector | undefined {
   };
 }
 
+type SnapshotDetails = {
+  memory: 'included' | 'not included' | 'unknown';
+  outsideBaseList: string[];
+};
+export const snapshotDetails = new WeakMap<ContextInspector, SnapshotDetails>();
 function asTool(value: unknown): ToolCall | null {
   const v = record(value);
   if (!v || typeof v.id !== 'string') return null;
@@ -493,6 +498,22 @@ function asTool(value: unknown): ToolCall | null {
   const tests = record(v.tests);
   const context = record(v.context);
   const inspector = asContextInspector(context?.inspector);
+  const details = record(v.snapshotDetails);
+  if (inspector && details && Object.keys(details).length === 2) {
+    const { memory, outsideBaseList } = details;
+    if (
+      (memory === 'included' ||
+        memory === 'not included' ||
+        memory === 'unknown') &&
+      Array.isArray(outsideBaseList) &&
+      outsideBaseList.length <= 4 &&
+      new Set(outsideBaseList).size === outsideBaseList.length &&
+      outsideBaseList.every((name) =>
+        ['read', 'write', 'edit', 'bash'].includes(name),
+      )
+    )
+      snapshotDetails.set(inspector, { memory, outsideBaseList });
+  }
   const subagent = asToolSubagent(v.subagent);
   return {
     id: v.id,

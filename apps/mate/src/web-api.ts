@@ -17,7 +17,12 @@ import {
 import { AutomationInput, type Automations } from './automations.ts';
 import type { McpBridge } from './brain-inputs.ts';
 import type { SubagentDetailView } from './brain-port.ts';
-import type { Channel, ChannelListener, ThreadRef } from './channel.ts';
+import type {
+  Channel,
+  ChannelListener,
+  ThreadRef,
+  ToolCall,
+} from './channel.ts';
 import { threadKey } from './channel.ts';
 import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
@@ -62,6 +67,7 @@ import {
   profilesFor,
 } from './people.ts';
 import { PlaygroundSchema } from './playground.ts';
+import { liveTool } from './private-inspector.ts';
 import {
   type Configured,
   effectiveGrants,
@@ -597,6 +603,12 @@ type PullDiff = { files: number; additions: number; deletions: number };
 export class WebApi {
   private readonly profiles: ReadonlyMap<string, Profile>;
   private readonly members: MemberStore;
+  private readonly sharingRevision = new WeakMap<object, symbol>();
+
+  private invalidatePrivateStreams(key: string) {
+    const streams = this.deps.streams ?? this.deps.channel.streams;
+    this.sharingRevision.set(streams.bus(key), Symbol());
+  }
   private readonly access: ThreadAccessPolicy;
   private readonly impersonations: Impersonations;
   private warned = false;
@@ -3030,6 +3042,7 @@ export class WebApi {
       ...(sharing ? { visibility: nextVis, spaceId: nextSpace } : {}),
       ...(patch.archived !== undefined ? { archived: patch.archived } : {}),
     });
+    if (sharing) this.invalidatePrivateStreams(access.row.key);
     const updated = await this.deps.rows.get(access.row.key);
     if (!updated) throw new Refusal(404, 'no such thread');
     const first =
@@ -3097,6 +3110,7 @@ export class WebApi {
       role,
       addedBy: person.id,
     });
+    this.invalidatePrivateStreams(access.row.key);
     return json({
       member: {
         personId: member.personId,
@@ -3416,11 +3430,24 @@ export class WebApi {
     const streams = this.deps.streams ?? this.deps.channel.streams;
     const accessSignal = this.deps.people.accessSignal(person.id);
     const bus = streams.bus(row.key);
-    const frame = (event: WebEvent) => {
-      const data =
+    const revision = this.sharingRevision.get(bus);
+    const frame = (event: WebEvent, live = false) => {
+      let data =
         event.event === 'message' || event.event === 'final'
           ? this.messageFor(person, event.data as WebMessage)
           : event.data;
+      if (live && privateViewer && revision === this.sharingRevision.get(bus)) {
+        if (event.event === 'tool')
+          data = liveTool(data as ToolCall, person.id);
+        if (event.event === 'final') {
+          const message = data as WebMessage;
+          if (message.tools)
+            data = {
+              ...message,
+              tools: message.tools.map((t) => liveTool(t, person.id)),
+            };
+        }
+      }
       const id = event.id > 0 ? `id: ${event.id}\n` : '';
       return `${id}event: ${event.event}\ndata: ${JSON.stringify(data)}\n\n`;
     };
@@ -3430,6 +3457,22 @@ export class WebApi {
       row.ref.channel === 'web' &&
       ((row.visibility ?? 'private') !== 'private' ||
         (await this.members.countByThreads([row.key])).get(row.key)! > 0);
+    const login = request.headers
+      .get(
+        request.headers.has(PROXY_AUTH_HEADER)
+          ? PROXY_LOGIN_HEADER
+          : LOGIN_HEADER,
+      )
+      ?.trim()
+      .toLowerCase();
+    const privateViewer =
+      !shared &&
+      row.ref.channel === 'web' &&
+      !row.automationId &&
+      row.person === person.id &&
+      !request.headers.has('x-mate-member-view') &&
+      login &&
+      person.logins.includes(login);
     let cleanup = () => {};
     const stream = new ReadableStream<Uint8Array>({
       start: (controller) => {
@@ -3532,7 +3575,7 @@ export class WebApi {
             write(`event: subagent\ndata: ${JSON.stringify(sub)}\n\n`);
           }
         }
-        unlisten = bus.listen((event) => write(frame(event)));
+        unlisten = bus.listen((event) => write(frame(event, true)));
         unwatch =
           row.ref.channel === 'web'
             ? this.deps.channel.watchPresence(id, person, shared)

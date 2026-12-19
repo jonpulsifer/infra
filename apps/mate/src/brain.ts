@@ -91,6 +91,8 @@ import { personalChatFor } from './people.ts';
 import { promptForTurn } from './profile.ts';
 import {
   authorizationId,
+  BASE_TOOLS,
+  type BaseTool,
   HANDOFF_TOOL,
   lists,
   type Profile,
@@ -271,6 +273,7 @@ interface Turn {
   privatePrompt?: string | undefined;
   observation?: PromptObservation | undefined;
   userMemory?: string;
+  memoryChecked?: boolean;
   agentMemory?: string;
   teamMemory?: { text: string; revision: number };
   readonly translator: TurnTranslator;
@@ -1085,6 +1088,7 @@ export class PiBrain implements Brain {
           });
           turn.agentMemory = memory.agent;
           turn.userMemory = memory.privateUser;
+          turn.memoryChecked = personId === context.asker;
         } catch {
           this.deps.log.warn('Scoped turn memory unavailable');
         }
@@ -2001,6 +2005,7 @@ export class PiBrain implements Brain {
             onArtifact: (payload) => onArtifact?.(ref, payload),
           })
         : [];
+    const excluded: BaseTool[] = [];
     const core = defineExtension({
       name: EXTENSION,
       hooks: [
@@ -2033,7 +2038,7 @@ export class PiBrain implements Brain {
         }),
       ],
       tools: [
-        ...this.listedTools(profile.profile, dynamicEngineHeaders),
+        ...this.listedTools(profile.profile, excluded, dynamicEngineHeaders),
         ...(this.deps.promptSource
           ? skillTools(async (api) => {
               const agent = await api.agent(CTX);
@@ -2143,7 +2148,11 @@ export class PiBrain implements Brain {
             }
             const turn = this.threads.get(key)?.turn;
             const toolNames = input.agent.tools.map((tool) => tool.name);
+            let included: boolean | undefined;
             const facts = {
+              observePrivateMemory: (value: boolean) => {
+                included = value;
+              },
               repository: await this.deps.promptSource?.repository(
                 profile.profile,
                 toolNames,
@@ -2170,9 +2179,31 @@ export class PiBrain implements Brain {
                       observeFacts,
                     })
                   : undefined;
+              const memory =
+                included === undefined ||
+                (profile.profile.personalChat && !turn.memoryChecked)
+                  ? 'unknown'
+                  : included
+                    ? 'included'
+                    : 'not included';
               turn.observation =
                 observed && ref.channel === 'web'
-                  ? { prompt: turn.privatePrompt ?? prompt, facts: observed }
+                  ? {
+                      prompt: turn.privatePrompt ?? prompt,
+                      facts: observed,
+                      ...(row.person &&
+                      turn.asker === row.person &&
+                      !row.automationId &&
+                      (row.visibility ?? 'private') === 'private'
+                        ? {
+                            decisions: {
+                              owner: row.person,
+                              excluded,
+                              memory,
+                            },
+                          }
+                        : {}),
+                    }
                   : undefined;
             }
             return prompt;
@@ -2491,11 +2522,17 @@ export class PiBrain implements Brain {
 
   private listedTools(
     profile: Profile,
+    excluded: BaseTool[],
     engineHeaders?: () => Record<string, string>,
   ): BridgedTool[] {
     const byName = new Map<string, BridgedTool>();
     for (const tool of [...this.baseTools, ...(this.deps.mcp?.tools() ?? [])]) {
-      if (lists(profile, tool.name) && !byName.has(tool.name)) {
+      if (!lists(profile, tool.name)) {
+        const base = BASE_TOOLS.find((name) => name === tool.name);
+        if (base && this.baseTools.includes(tool)) excluded.push(base);
+        continue;
+      }
+      if (!byName.has(tool.name)) {
         if (engineHeaders && tool.name.startsWith(KTHX_TOOL_PREFIX)) {
           byName.set(tool.name, {
             ...tool,

@@ -88,7 +88,7 @@ Admins edit shared lab memory under Settings → Controls. Deployment agents use
 
 ## Subagents
 
-A Coordinator with delegation access assigns work to [subagents](mate/how-it-works.md#subagents-and-handoffs). Configure roles in Agent Builder. Choose Inspector in the Workbench or type `/inspect`. What’s active shows the chat identity, controls and latest model snapshot, not grants. Assignments shows active work first, with routine results under History. Review transcripts, handoffs and costs there.
+A Coordinator with delegation access assigns work to [subagents](mate/how-it-works.md#subagents-and-handoffs). Configure roles in Agent Builder. Choose Inspector in the Workbench or type `/inspect`. What’s active shows the chat identity, controls and latest model snapshot, not grants. In a private chat, expand Private memory & base tool exclusions to see whether the model receives your memory and which base tools the profile omits. Only the chat owner sees these details live. History and replay show unknown. Assignments shows active work first, with routine results under History. Review transcripts, handoffs and costs there.
 
 - Use `/steer` to redirect an active run. A follow-up waits for the run to end.
 - Hold tools blocks new calls, not running calls, charges or timeouts. Resume tools checks permissions again.
