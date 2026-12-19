@@ -6,12 +6,10 @@ import {
   Globe,
   Hash,
   Headphones,
-  Mic,
   PanelRight,
   PauseCircle,
   Phone,
   RefreshCw,
-  SlidersHorizontal,
   Star,
   Users,
   X,
@@ -46,9 +44,11 @@ import { Button } from '../../ui/button.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { useMessageScroller } from '../../ui/message-scroller.tsx';
 import { cn } from '../../ui/utils.ts';
+import { ActivityMeter } from './activity.tsx';
 import { AgentMark } from './agent-mark.tsx';
 import { CallPanel } from './call-panel.tsx';
 import { Composer } from './composer.tsx';
+import { actionTools, activityReport, turnActivity } from './lib/activity.ts';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
 import { isRunning, runningModel, upsertSubagent } from './lib/events.ts';
@@ -286,7 +286,6 @@ function MateWorkspace({
     participants: [],
     typing: [],
   });
-  const [chatOptionsOpen, setChatOptionsOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [mobile, setMobile] = useState(false);
@@ -477,7 +476,6 @@ function MateWorkspace({
     setPresence({ participants: [], typing: [] });
     setShareOpen(false);
     setActionsOpen(false);
-    setChatOptionsOpen(false);
   }, [threadId]);
 
   const { view, hasEarlier, loadEarlier, awaiting, add } = useThreadView(
@@ -571,9 +569,12 @@ function MateWorkspace({
     me.voices?.some(({ id }) => id === call.transcript.voice)
       ? call.transcript.voice
       : null;
+  const voices = me.voices?.map((v) =>
+    v.label === 'PVC' ? { ...v, label: 'Johnny' } : v,
+  );
   const discordVoiceOption =
     discordVoice.inCall && discordVoice.voice
-      ? (me.voices?.find(({ id }) => id === discordVoice.voice) ?? null)
+      ? (voices?.find(({ id }) => id === discordVoice.voice) ?? null)
       : null;
   const selectedVoice = call
     ? (callVoice ?? localVoice)
@@ -581,7 +582,7 @@ function MateWorkspace({
   const voiceLocked = !call && discordVoiceOption !== null;
   const voiceOptions = [
     ...(me.defaultVoice ? [] : [{ value: '', label: 'Default voice' }]),
-    ...(me.voices?.map((v) => ({
+    ...(voices?.map((v) => ({
       value: v.id,
       label: v.label,
       meta: v.id === selectedVoice ? 'active' : undefined,
@@ -854,6 +855,56 @@ function MateWorkspace({
         {dismissFlash}
       </Checkpoint>
     ) : null;
+  const selectorClass =
+    'h-11 min-w-0 border-transparent bg-transparent px-1 shadow-none';
+  const pickerClass =
+    'inline-flex min-w-0 items-center max-sm:w-full [&>button]:min-w-0 [&>button]:border-transparent [&>button]:bg-transparent [&>button]:shadow-none max-sm:[&>button]:h-11 max-sm:[&>button]:px-1 max-sm:[&>button>svg:first-child]:hidden max-sm:[&>button>span:nth-of-type(2)]:hidden max-sm:[&>button>svg:last-child]:hidden';
+  const attempts = useMemo(() => {
+    const turn =
+      view.turn ??
+      [...view.messages]
+        .reverse()
+        .find((m) => m.role === 'assistant' && !m.imageName);
+    if (!turn) return [];
+    const { entries } = turnActivity(
+      actionTools(turn.tools),
+      turn.steps,
+      turn.text,
+    );
+    return activityReport(entries, running).attempts;
+  }, [view.turn, view.messages, running]);
+  const voiceLabel = voiceOptions.find((v) => v.value === selectedVoice)?.label;
+  const callControls =
+    me.person.voice && !call ? (
+      <div className={cn('flex items-center', running && 'max-sm:hidden')}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="size-11 p-0"
+          aria-label="Call"
+          title={voiceLabel ? `Call · ${voiceLabel}` : 'Call'}
+          onClick={() => startCall('talk')}
+        >
+          <Phone aria-hidden="true" />
+        </Button>
+        {!!voices?.length && (
+          <OptionSelector
+            label="Voice"
+            value={selectedVoice}
+            disabled={voiceLocked}
+            className={cn(
+              selectorClass,
+              'max-w-28 gap-1 max-sm:max-w-20 max-sm:text-xs max-sm:[&>svg]:hidden max-[375px]:max-w-14',
+              voiceLocked && 'border-status-live/50 text-foreground',
+            )}
+            options={voiceOptions}
+            onValueChange={handleVoiceChange}
+            align="end"
+          />
+        )}
+      </div>
+    ) : null;
   const firstName = me.person.name.trim().split(/\s+/)[0] || me.person.name;
   const usage = {
     turnsToday: me.turnsToday,
@@ -974,44 +1025,6 @@ function MateWorkspace({
                 !actionsOpen && 'max-lg:hidden',
               )}
             >
-              {me.person.voice && !call && (me.voices?.length ?? 0) > 0 && (
-                <OptionSelector
-                  label="Voice"
-                  value={selectedVoice}
-                  disabled={voiceLocked}
-                  className={
-                    voiceLocked
-                      ? 'border-status-live/50 text-foreground'
-                      : undefined
-                  }
-                  icon={
-                    <Mic
-                      aria-hidden="true"
-                      className={cn(
-                        'size-3.5',
-                        voiceLocked
-                          ? 'text-status-live'
-                          : 'text-muted-foreground',
-                      )}
-                    />
-                  }
-                  options={voiceOptions}
-                  onValueChange={handleVoiceChange}
-                />
-              )}
-
-              {me.person.voice && !call && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => startCall('talk')}
-                >
-                  <Phone aria-hidden="true" className="size-3.5" />
-                  Call
-                </Button>
-              )}
-
               {current.favourite !== undefined && (
                 <Button
                   type="button"
@@ -1154,7 +1167,7 @@ function MateWorkspace({
             <CallPanel
               state={call.state}
               transcript={call.transcript}
-              voices={me.voices}
+              voices={voices}
               voice={selectedVoice}
               canSwitchVoice={me.person.voice && call.mode === 'talk'}
               onVoiceChange={handleVoiceChange}
@@ -1181,11 +1194,11 @@ function MateWorkspace({
         >
           {!current ? (
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
-              <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center px-3 py-5 sm:justify-center sm:px-6 sm:py-8">
+              <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center px-3 pt-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:justify-center sm:px-6 sm:py-8">
                 <div className="mb-4 hidden sm:block">
                   <Roflcopter hover />
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 max-sm:mt-auto">
                   <AgentMark
                     name={profile}
                     sprite={me.profileSprites?.[profile]}
@@ -1240,110 +1253,77 @@ function MateWorkspace({
                   )}
                 </div>
 
-                <div className="mt-4 w-full sm:mt-6">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="mb-1 min-h-11 text-muted-foreground sm:hidden"
-                    aria-expanded={chatOptionsOpen}
-                    aria-controls={
-                      me.models?.length
-                        ? 'new-chat-options new-chat-model-options'
-                        : 'new-chat-options'
-                    }
-                    onClick={() => setChatOptionsOpen((open) => !open)}
-                  >
-                    <SlidersHorizontal aria-hidden="true" />
-                    Chat options · {targetSpace ? `#${targetSpace}` : 'Private'}
-                  </Button>
+                <div className="mt-auto w-full pt-4 sm:mt-6 sm:pt-0">
                   <div
                     id="new-chat-options"
-                    className={cn(
-                      'mb-2 flex flex-wrap items-center justify-between gap-1.5 max-sm:[&_button]:min-h-9 sm:mb-1',
-                      !chatOptionsOpen && 'max-sm:hidden',
-                    )}
+                    className="mb-1 flex items-center justify-between gap-2"
                   >
-                    <div className="ml-1 flex flex-wrap items-center gap-1.5">
-                      {me.profiles.length > 0 && (
-                        <OptionSelector
-                          label="Agent"
-                          value={profile}
-                          options={me.profiles.map((p) => ({
-                            value: p,
-                            label: me.profileNames?.[p] ?? p,
-                            icon: (
-                              <AgentMark
-                                name={p}
-                                sprite={me.profileSprites?.[p]}
-                                className="size-6"
-                              />
-                            ),
-                          }))}
-                          onValueChange={setProfile}
-                        />
-                      )}
+                    {me.profiles.length > 0 && (
                       <OptionSelector
-                        label="Space"
-                        value={targetSpace ?? ''}
-                        icon={
-                          <Hash
-                            aria-hidden="true"
-                            className="size-4 text-muted-foreground"
-                          />
-                        }
-                        options={[
-                          { value: '', label: 'Private' },
-                          ...spaceOptions(spaces),
-                        ]}
-                        onValueChange={(val) =>
-                          setTargetSpace(spaces.includes(val) ? val : null)
-                        }
+                        label="Agent"
+                        className={selectorClass}
+                        value={profile}
+                        options={me.profiles.map((p) => ({
+                          value: p,
+                          label: me.profileNames?.[p] ?? p,
+                          icon: (
+                            <AgentMark
+                              name={p}
+                              sprite={me.profileSprites?.[p]}
+                              className="size-8"
+                            />
+                          ),
+                        }))}
+                        onValueChange={setProfile}
                       />
-                    </div>
-                    {me.person.voice && !call ? (
-                      <div className="flex items-center gap-1.5">
-                        {(me.voices?.length ?? 0) > 0 && (
-                          <OptionSelector
-                            label="Voice"
-                            value={selectedVoice}
-                            disabled={voiceLocked}
-                            className={
-                              voiceLocked
-                                ? 'border-status-live/50 text-foreground'
-                                : undefined
-                            }
-                            icon={
-                              <Mic
-                                aria-hidden="true"
-                                className={cn(
-                                  'size-3.5',
-                                  voiceLocked
-                                    ? 'text-status-live'
-                                    : 'text-muted-foreground',
-                                )}
-                              />
-                            }
-                            options={voiceOptions}
-                            onValueChange={handleVoiceChange}
-                            align="end"
-                          />
-                        )}
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          onClick={() => startCall('talk')}
-                        >
-                          <Phone aria-hidden="true" />
-                          Call
-                        </Button>
-                      </div>
-                    ) : null}
+                    )}
+                    <OptionSelector
+                      label="Space"
+                      className={selectorClass}
+                      align="end"
+                      value={targetSpace ?? ''}
+                      icon={
+                        <Hash
+                          aria-hidden="true"
+                          className="size-4 text-muted-foreground"
+                        />
+                      }
+                      options={[
+                        { value: '', label: 'Private' },
+                        ...spaceOptions(spaces),
+                      ]}
+                      onValueChange={(val) =>
+                        setTargetSpace(spaces.includes(val) ? val : null)
+                      }
+                    />
                   </div>
                   {serviceNotice}
                   <Composer
                     variant="hero"
+                    toolbarRight={callControls}
+                    modelPicker={
+                      me.models?.length ? (
+                        <div className={pickerClass}>
+                          <ModelPicker
+                            value={selectedModel}
+                            models={pickerModels}
+                            modelEfforts={me.modelEfforts}
+                            textOnlyModels={me.textOnlyModels}
+                            effort={selectedEffort}
+                            onPick={(value, level) => {
+                              setModel(value);
+                              setEffort(level);
+                            }}
+                            defaultModel={defaultModel}
+                            savingDefault={savingDefault}
+                            onSaveDefault={(next) =>
+                              void saveDefaultModel(next)
+                            }
+                            inputRef={composerInput}
+                          />
+                        </div>
+                      ) : null
+                    }
                     drafts={drafts}
                     draftKey={draftKey}
                     inputRef={composerInput}
@@ -1360,31 +1340,6 @@ function MateWorkspace({
                     onStop={() => void handleStop()}
                     onError={showFlash}
                   />
-                  {(me.models?.length ?? 0) > 0 && (
-                    <div
-                      id="new-chat-model-options"
-                      className={cn(
-                        'mt-1.5 inline-flex items-center text-muted-foreground',
-                        !chatOptionsOpen && 'max-sm:hidden',
-                      )}
-                    >
-                      <ModelPicker
-                        value={selectedModel}
-                        models={pickerModels}
-                        modelEfforts={me.modelEfforts}
-                        textOnlyModels={me.textOnlyModels}
-                        effort={selectedEffort}
-                        onPick={(value, level) => {
-                          setModel(value);
-                          setEffort(level);
-                        }}
-                        defaultModel={defaultModel}
-                        savingDefault={savingDefault}
-                        onSaveDefault={(next) => void saveDefaultModel(next)}
-                        inputRef={composerInput}
-                      />
-                    </div>
-                  )}
                 </div>
               </div>
             </div>
@@ -1532,7 +1487,56 @@ function MateWorkspace({
 
               {!readOnly && (
                 <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      className="h-11 min-w-0 overflow-hidden px-1"
+                      title="Session context"
+                      onClick={() => {
+                        setContextTarget({ section: 'turn' });
+                        setWorkbench('context');
+                        setMobilePane('workbench');
+                      }}
+                    >
+                      <AgentMark
+                        name={current.profile}
+                        sprite={
+                          current.sprite ?? me.profileSprites?.[current.profile]
+                        }
+                        live={running}
+                        className="size-8 shrink-0"
+                      />
+                      <span className="truncate">
+                        {me.profileNames?.[current.profile] ??
+                          (current.profile || 'Agent')}
+                      </span>
+                      {!!attempts.length && (
+                        <ActivityMeter attempts={attempts} />
+                      )}
+                    </Button>
+                    {!current.source && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="h-11 min-w-0 px-2 text-muted-foreground"
+                        onClick={() => setShareOpen(true)}
+                      >
+                        <Hash aria-hidden="true" />
+                        <span className="truncate">
+                          {current.visibility === 'space'
+                            ? current.spaceId || 'Space'
+                            : current.visibility === 'household'
+                              ? 'Household'
+                              : isSharedThread
+                                ? 'Shared'
+                                : 'Private'}
+                        </span>
+                      </Button>
+                    )}
+                  </div>
                   <Composer
+                    toolbarRight={callControls}
                     drafts={drafts}
                     draftKey={draftKey}
                     inputRef={composerInput}
@@ -1542,7 +1546,7 @@ function MateWorkspace({
                     disabled={false}
                     modelPicker={
                       !current.source && me.models?.length ? (
-                        <div className="inline-flex items-center max-sm:@container/picks max-sm:w-full max-sm:max-w-40 max-sm:[&>button]:h-11 max-sm:[&>button]:min-w-0 max-sm:[&>button]:flex-1 max-sm:[&>button]:px-1 @max-[9rem]/picks:[&>button>svg:last-child]:hidden @max-[6rem]/picks:[&>button>svg:first-child]:hidden">
+                        <div className={pickerClass}>
                           <ModelPicker
                             value={replyModel || current.model || ''}
                             models={pickerModels}
