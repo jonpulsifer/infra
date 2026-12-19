@@ -537,6 +537,8 @@ describe('MateScreen mounted interactions', () => {
           profileNames: { operator: 'Crew Operator' },
           profileModels: { operator: 'gpt-5' },
           defaultModel: 'claude-4',
+          voices: [{ id: 'pvc', label: 'PVC' }],
+          defaultVoice: 'pvc',
           turnsToday: 7,
           dailyTurns: 400,
         });
@@ -603,29 +605,14 @@ describe('MateScreen mounted interactions', () => {
     );
     expect(findByAttribute(host, 'aria-label', 'Space')).not.toBeNull();
 
-    const toggle = findByAttribute(
-      host,
-      'aria-controls',
-      'new-chat-options new-chat-model-options',
-    )!;
-    const groups = ['new-chat-options', 'new-chat-model-options'].map((id) =>
-      findByAttribute(host, 'id', id),
+    const controls = findByAttribute(host, 'id', 'new-chat-options')!;
+    expect(controls.getAttribute('class')).not.toContain('max-sm:hidden');
+    expect(controls.textContent).toContain('Private');
+    expect(findByAttribute(host, 'aria-label', 'Voice')?.textContent).toBe(
+      'Johnny',
     );
-    expect(toggle.textContent).toContain('Chat options · Private');
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    for (const group of groups) {
-      expect(group?.getAttribute('class')).toContain('max-sm:hidden');
-    }
-    const key = Object.keys(toggle).find((k) => k.startsWith('__reactProps$'))!;
-    const props = toggle as unknown as Record<string, { onClick: () => void }>;
-    await act(async () => props[key]!.onClick());
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    for (const group of groups) {
-      expect(group?.getAttribute('class')).not.toContain('max-sm:hidden');
-    }
-    await act(async () => props[key]!.onClick());
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-
+    expect(findByAttribute(host, 'aria-label', 'Call')).not.toBeNull();
+    expect(host.textContent).not.toContain('Chat options');
     await act(async () => {
       root.unmount();
     });
