@@ -205,6 +205,7 @@ export interface SelectorOption {
   readonly icon?: ReactNode;
   readonly value: string;
   readonly label: string;
+  readonly description?: string;
   readonly meta?: string;
   readonly disabled?: boolean;
 }
@@ -252,7 +253,7 @@ export function OptionSelector({
     const trimmed = query.trim().toLocaleLowerCase();
     if (!trimmed) return options;
     return options.filter((option) =>
-      `${option.label} ${option.meta ?? ''}`
+      `${option.label} ${option.description ?? ''} ${option.meta ?? ''}`
         .toLocaleLowerCase()
         .includes(trimmed),
     );
@@ -292,7 +293,14 @@ export function OptionSelector({
         </span>
       </ModelSelectorTrigger>
       {open ? (
-        <ModelSelectorContent align={align}>
+        <ModelSelectorContent
+          align={align}
+          className={
+            current?.description
+              ? 'w-[var(--radix-dropdown-menu-trigger-width)]'
+              : undefined
+          }
+        >
           {showSearch ? (
             <ModelSelectorInput
               value={query}
@@ -313,8 +321,22 @@ export function OptionSelector({
                     onSelect={() => onValueChange(option.value)}
                   >
                     {option.icon}
-                    <ModelSelectorName>{option.label}</ModelSelectorName>
-                    {option.meta ? (
+                    {option.description ? (
+                      <span className="grid min-w-0 flex-1 gap-0.5 py-1">
+                        <span className="truncate text-base font-semibold">
+                          {option.label}
+                        </span>
+                        <span className="whitespace-normal text-sm text-muted-foreground">
+                          {option.description}
+                        </span>
+                        <span className="truncate font-mono text-xs text-brand">
+                          {option.meta}
+                        </span>
+                      </span>
+                    ) : (
+                      <ModelSelectorName>{option.label}</ModelSelectorName>
+                    )}
+                    {!option.description && option.meta ? (
                       <ModelSelectorMeta className="ml-auto">
                         {option.meta}
                       </ModelSelectorMeta>

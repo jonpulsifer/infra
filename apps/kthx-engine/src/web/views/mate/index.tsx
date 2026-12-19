@@ -1287,18 +1287,9 @@ function MateWorkspace({
           {!current ? (
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
               <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center px-3 pt-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:justify-center sm:px-6 sm:py-8">
-                <GhostFleet />
-                <div className="flex items-center gap-2">
+                <div className="shrink-0 max-sm:mt-auto">
                   <AgentMenu me={me} id={defaultProfile}>
-                    <AgentMark
-                      name={defaultProfile}
-                      sprite={profileSprite(me, defaultProfile)}
-                      pose={pose}
-                      className="size-20 sm:size-28"
-                    />
-                    <span className="truncate text-xl font-semibold">
-                      {profileLabel(defaultProfile)}
-                    </span>
+                    <GhostFleet />
                   </AgentMenu>
                 </div>
                 <h1 className="mt-2 text-center text-xl sm:mt-3 font-semibold tracking-tight text-foreground sm:text-3xl">
@@ -1352,7 +1343,8 @@ function MateWorkspace({
                     {(personalProfile || specialistProfiles.length > 0) && (
                       <OptionSelector
                         label={personalProfile ? 'Chat with' : 'Agent'}
-                        className="h-11 min-w-0 border-border bg-card px-2 sm:h-9"
+                        fullWidth
+                        className="h-auto min-w-0 gap-3 rounded-lg border-input bg-card px-3 py-2 text-base font-semibold dark:bg-input/30"
                         value={profile}
                         options={(personalProfile
                           ? [personalProfile, ...specialistProfiles]
@@ -1360,11 +1352,22 @@ function MateWorkspace({
                         ).map((p) => ({
                           value: p,
                           label: profileLabel(p),
+                          description:
+                            p === personalProfile
+                              ? 'Your personal assistant'
+                              : (me.profileDescriptions?.[p] ??
+                                'General assistance'),
+                          meta:
+                            (p === profile
+                              ? selectedModel
+                              : (defaultModel ??
+                                me.profileModels?.[p] ??
+                                me.models?.[0])) || 'Default model',
                           icon: (
                             <AgentMark
                               name={p}
                               sprite={profileSprite(me, p)}
-                              className="size-6"
+                              className="size-12"
                             />
                           ),
                         }))}
