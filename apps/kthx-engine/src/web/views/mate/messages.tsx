@@ -399,7 +399,20 @@ function AssistantAuthor({ message }: { message: Message }) {
   ) : null;
 }
 
+function sandboxStart(messages: readonly Message[], end: number) {
+  for (let i = end - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message?.role !== 'notice') break;
+    const idle = idleCheckpoint(message.text);
+    if (!idle) continue;
+    if (idle.label === 'Sandbox resumed' || idle.label === 'Snapshot restored')
+      return message;
+    if (idle.released || idle.label === 'Sandbox suspended') break;
+  }
+}
+
 function AssistantTurn({
+  startNotice,
   worker,
   onOpenContext,
   inspect,
@@ -410,6 +423,7 @@ function AssistantTurn({
   onInspectSubagent,
 }: {
   onOpenContext?: OpenContext;
+  startNotice?: Message;
   worker?: string;
   inspect: boolean;
   onRetry?: () => void;
@@ -444,7 +458,7 @@ function AssistantTurn({
       {sandbox &&
         (toolStatus(sandbox, live) === 'Failed' ||
           (live && sandbox.state === 'in_progress') ||
-          sandbox.state === 'complete') && (
+          (sandbox.state === 'complete' && !startNotice)) && (
           <SandboxCheckpoint
             tool={sandbox}
             live={live}
@@ -512,9 +526,25 @@ function AssistantTurn({
   );
 }
 
-function NoticeRow({ message }: { readonly message: Message }) {
+function NoticeRow({
+  message,
+  worker,
+  onOpen,
+}: {
+  readonly message: Message;
+  worker?: string;
+  onOpen?: OpenContext;
+}) {
   const idle = idleCheckpoint(message.text);
-  if (idle) return <IdleCheckpoint {...idle} at={message.createdAt} />;
+  if (idle)
+    return (
+      <IdleCheckpoint
+        worker={worker}
+        onOpen={onOpen}
+        {...idle}
+        at={message.createdAt}
+      />
+    );
   const section = lifecycleSection(message.text);
   if (section === 'Wake timer')
     return <WakeCheckpoint text={message.text} at={message.createdAt} />;
@@ -634,6 +664,15 @@ export function MessageList({
     (message, index) => !failureNotice(messages[index - 1], message),
   );
   const latest = rows.filter((row) => row.role !== 'notice').at(-1);
+  const current = turn ?? latest;
+  const currentStart = current?.tools.some(
+    (tool) => tool.id === 'sandbox' && tool.state === 'complete',
+  )
+    ? sandboxStart(
+        messages,
+        !turn && latest ? messages.lastIndexOf(latest) : messages.length,
+      )
+    : undefined;
   return (
     <>
       {messages.map((message, index) => {
@@ -674,7 +713,11 @@ export function MessageList({
         if (message.role === 'notice') {
           return (
             <ConversationItem key={message.id} messageId={message.id}>
-              <NoticeRow message={message} />
+              <NoticeRow
+                message={message}
+                worker={message === currentStart ? worker : undefined}
+                onOpen={onOpenContext}
+              />
             </ConversationItem>
           );
         }
@@ -693,6 +736,7 @@ export function MessageList({
               onOpenContext={onOpenContext}
               inspect={inspect}
               worker={!turn && message === latest ? worker : undefined}
+              startNotice={sandboxStart(messages, index)}
               turn={message}
               text={
                 failureNotice(message, next)
@@ -730,6 +774,7 @@ export function MessageList({
             onOpenContext={onOpenContext}
             inspect={inspect}
             worker={worker}
+            startNotice={currentStart}
             turn={turn}
             artifacts={artifacts}
             onInspectSubagent={onInspectSubagent}
