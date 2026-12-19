@@ -8,4 +8,4 @@ require (
 	golang.org/x/oauth2 v0.34.0
 )
 
-require github.com/go-jose/go-jose/v4 v4.1.3
+require github.com/go-jose/go-jose/v4 v4.1.6
