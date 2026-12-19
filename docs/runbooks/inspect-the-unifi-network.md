@@ -10,7 +10,7 @@ The API commands only read. `ssh` runs any command as `root` on the gateway. Cha
 ## Before you start
 
 - Run `mise install`. It installs `op`, the 1Password CLI, and `jq`.
-- Use the [task credentials](../platform/secrets.md#task-credentials) for the target vault.
+- The owner can use a signed-in `op` CLI. Automation uses the [task credentials](../platform/secrets.md#task-credentials) for the target vault.
 - For `bgp` and `ssh`, you need `sshpass`, or `nix-shell` to fetch it.
 - Run the commands from the repository root.
 
@@ -18,13 +18,7 @@ The API commands only read. `ssh` runs any command as `root` on the gateway. Cha
 
 ## Read the folly console
 
-1. Make sure that 1Password accepts the token.
-
-   ```bash
-   .agents/skills/credential-readiness/check.sh
-   ```
-
-   Result: the target vault metadata is accessible.
+1. Use the default vault or set `OP_VAULT` to its name or ID. The helper checks metadata only after an automation lookup fails. An item-only grant needs no metadata access.
 
 2. If `unifi.fml.pulsifer.ca` does not resolve, set the console address.
 

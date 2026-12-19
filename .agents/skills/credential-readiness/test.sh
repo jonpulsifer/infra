@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 unset OP_CONNECT_HOST OP_CONNECT_TOKEN OP_SERVICE_ACCOUNT_TOKEN OP_VAULT
 op() { return 1; }
 timeout() {
-  [[ $* == '15 op vault get '* && $* != *canary* ]] || return 1
+  [[ $* == '15 op vault get --format json -- '* && $* != *canary* ]] || return 1
   echo canary >&2
 }
 curl() {
@@ -34,3 +34,7 @@ export OP_SERVICE_ACCOUNT_TOKEN=canary
 expect 1 Mixed
 unset OP_CONNECT_HOST OP_CONNECT_TOKEN
 expect 0 'Service account: vault metadata accessible'
+
+export OP_VAULT='Test Vault'
+expect 0 'Service account: vault metadata accessible'
+bash test-unifi.sh

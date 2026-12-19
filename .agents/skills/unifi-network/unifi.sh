@@ -16,8 +16,16 @@ die() { echo "error: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "missing dependency: $1"; }
 need curl; need jq
 
+lookup_failed() {
+  local check
+  check="$(dirname "${BASH_SOURCE[0]}")/../credential-readiness/check.sh"
+  if [[ -x "$check" && -n "${OP_CONNECT_HOST:-}${OP_CONNECT_TOKEN:-}${OP_SERVICE_ACCOUNT_TOKEN:-}" ]]; then
+    OP_VAULT="$OP_VAULT" "$check" >&2 || true
+  fi
+  die "could not read $1 from op (check sign-in, vault scope and item fields)"
+}
+
 login() {
-  "$(dirname "${BASH_SOURCE[0]}")/../credential-readiness/check.sh" >/dev/null || exit 1
   if [[ -f "$JAR" && -f "$CSRF_FILE" ]]; then
     local age; age=$(( $(date +%s) - $(stat -c %Y "$JAR" 2>/dev/null || echo 0) ))
     [[ $age -lt 3000 ]] && return 0
@@ -25,9 +33,9 @@ login() {
   command -v op >/dev/null 2>&1 || die "op (1Password CLI) not found; needed to fetch UniFi creds"
   local user pass
   user=$(op item get "$OP_UNIFI_ITEM" --vault "$OP_VAULT" --fields username 2>/dev/null) \
-    || die "could not read UniFi username from op (check credential-readiness, vault scope and item fields)"
+    || lookup_failed "UniFi username"
   pass=$(op item get "$OP_UNIFI_ITEM" --vault "$OP_VAULT" --fields password --reveal 2>/dev/null) \
-    || die "could not read UniFi password from op"
+    || lookup_failed "UniFi password"
   local csrf
   csrf=$(printf '%s\0%s' "$user" "$pass" | jq -Rs 'split("\u0000") | {username:.[0],password:.[1]}' | curl -q -sk -c "$JAR" -D - -o /dev/null -X POST "$HOST/api/auth/login" \
     -H 'Content-Type: application/json' \
@@ -46,10 +54,9 @@ get() {
 sget() { get "/s/$SITE$1"; }
 
 udm_ssh() {
-  "$(dirname "${BASH_SOURCE[0]}")/../credential-readiness/check.sh" >/dev/null || exit 1
   command -v op >/dev/null 2>&1 || die "op not found; needed for SSH password"
   local pass; pass=$(op item get "$OP_SSH_ITEM" --vault "$OP_VAULT" --fields password --reveal 2>/dev/null) \
-    || die "could not read UDM SSH password from op"
+    || lookup_failed "UDM SSH password"
   local ssh_cmd="sshpass -e ssh -o PasswordAuthentication=yes -o ChallengeResponseAuthentication=yes \
     -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 root@$SSH_HOST"
   if command -v sshpass >/dev/null 2>&1; then

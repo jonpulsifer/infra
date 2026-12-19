@@ -31,7 +31,7 @@ SOPS encrypts with age, a file-encryption tool. An age recipient is a public key
 
 The owner provisions the task identity and handles key recovery. A task can encrypt a new SOPS file with public recipients from `.sops.yaml`. To edit an existing file or change recipients, it needs a matching private identity. Without one, ask the owner to perform that step. Never retrieve the operator key or borrow a cluster Secret.
 
-Run `.agents/skills/credential-readiness/check.sh` before a vault-dependent step. It checks metadata for `homelab` by default or one explicit `OP_VAULT` ID. Connect uses `OP_CONNECT_HOST` and `OP_CONNECT_TOKEN`; a standalone service account uses `OP_SERVICE_ACCOUNT_TOKEN`. Use only the identity the owner supplies. A Connect response of 403 or 404 means the endpoint answers but the vault is not visible or does not exist. Ask the owner to verify the target and scope, not to add another token. Success proves neither item access nor SOPS decryption.
+Run `.agents/skills/credential-readiness/check.sh` after an automation lookup fails. It checks metadata for `homelab` by default or one explicit `OP_VAULT` (Connect probe: ID only; CLI: name or ID). Connect uses `OP_CONNECT_HOST` and `OP_CONNECT_TOKEN`; a standalone service account uses `OP_SERVICE_ACCOUNT_TOKEN`. Use only the identity the owner supplies. A Connect response of 403 or 404 means the endpoint answers but the vault is not visible or does not exist. Ask the owner to verify the target and scope, not to add another token. An item-only grant can work without metadata access. Success proves neither item access nor SOPS decryption.
 
 ## Stores
 
