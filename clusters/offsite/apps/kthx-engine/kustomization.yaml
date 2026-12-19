@@ -10,6 +10,7 @@ resources:
   - ca-bundle.yaml
   - secret.sops.yaml
   - crew-oidc-secret.yaml
+  - crew-private-certificate.yaml
   - oci-repository.yaml
   - helm-release.yaml
   - peer-service.yaml
