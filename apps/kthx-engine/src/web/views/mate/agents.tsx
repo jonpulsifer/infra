@@ -69,6 +69,7 @@ import {
   workspacePatch,
 } from './repository-grants.tsx';
 import { SpritePicker } from './sprite-picker.tsx';
+import { VoiceEditor } from './voice-editor.tsx';
 
 function avatar(entry: AgentCatalogue['agents'][number]) {
   return (
@@ -114,14 +115,17 @@ export function useUnsavedBuilderDraft(
   }, [dirty, onDirtyChange]);
 }
 
+const VOICE = ':voice';
 const DEFAULT = ':default';
 export function AgentsTab({
+  showVoice = false,
   showDefault = false,
   onSchedule,
   onDirtyChange,
   openSubagents = false,
   initialAgent = null,
 }: BuilderActions & {
+  showVoice?: boolean;
   showDefault?: boolean;
   openSubagents?: boolean;
   initialAgent?: string | null;
@@ -164,7 +168,12 @@ export function AgentsTab({
     ...rawCatalogue,
     agents: rawCatalogue.agents.filter((agent) => !agent.personalChat),
   };
-  if (!showDefault && !catalogue.agents.length && selected === undefined)
+  if (
+    !showVoice &&
+    !showDefault &&
+    !catalogue.agents.length &&
+    selected === undefined
+  )
     return (
       <>
         <PageHeader
@@ -202,6 +211,7 @@ export function AgentsTab({
           <Roster
             catalogue={catalogue}
             showDefault
+            showVoice={showVoice}
             activeId={DEFAULT}
             busy={busy}
             dirty={dirty}
@@ -214,6 +224,28 @@ export function AgentsTab({
               </CardHeader>
               <CardContent>{content}</CardContent>
             </Card>
+          </Roster>
+        )}
+      />
+    );
+  if (
+    showVoice &&
+    (selected === VOICE || (selected === undefined && !catalogue.agents.length))
+  )
+    return (
+      <VoiceEditor
+        layout={(content, busy, dirty) => (
+          <Roster
+            catalogue={catalogue}
+            showDefault={showDefault}
+            showVoice
+            activeId={VOICE}
+            busy={busy}
+            dirty={dirty}
+            onDirtyChange={onDirtyChange}
+            onSelect={onSelect}
+          >
+            {content}
           </Roster>
         )}
       />
@@ -240,6 +272,7 @@ export function AgentsTab({
       saved={saved}
       onSchedule={onSchedule}
       showDefault={showDefault}
+      showVoice={showVoice}
       onDirtyChange={onDirtyChange}
       onSelect={onSelect}
       onDelete={(next) => {
@@ -399,6 +432,7 @@ function Roster({
   catalogue,
   activeId,
   showDefault,
+  showVoice,
   busy,
   dirty,
   onSelect,
@@ -408,6 +442,7 @@ function Roster({
   catalogue: AgentCatalogue;
   activeId: string | null;
   showDefault: boolean;
+  showVoice: boolean;
   busy: boolean;
   dirty: boolean;
   onSelect: (id: string | null) => void;
@@ -434,6 +469,13 @@ function Roster({
       ' · ' +
       entry.mode,
   }));
+  if (showVoice)
+    entries.unshift({
+      value: VOICE,
+      label: 'Voice',
+      sprite: defaultSprite('voice', 'Voice', true),
+      meta: 'Built-in calls',
+    });
   if (showDefault)
     entries.unshift({
       value: DEFAULT,
@@ -512,6 +554,7 @@ function Roster({
 
 function AgentEditor({
   showDefault,
+  showVoice,
   openSubagents,
   catalogue,
   agent,
@@ -523,6 +566,7 @@ function AgentEditor({
   onSelect,
 }: BuilderActions & {
   showDefault: boolean;
+  showVoice: boolean;
   openSubagents: boolean;
   saved: boolean;
   onSelect: (id: string | null) => void;
@@ -743,6 +787,7 @@ function AgentEditor({
         catalogue={catalogue}
         activeId={agent?.id ?? null}
         showDefault={showDefault}
+        showVoice={showVoice}
         busy={busy}
         dirty={dirty && draft !== snapshot}
         onDirtyChange={onDirtyChange}

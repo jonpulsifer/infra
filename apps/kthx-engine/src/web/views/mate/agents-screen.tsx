@@ -3,11 +3,12 @@ import type { Principal } from '../../../commands/types.ts';
 import { isAdminPrincipal } from '../../role.ts';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
-import { AgentsTab } from './agents.tsx';
+import { AgentsTab, useUnsavedBuilderDraft } from './agents.tsx';
 import { AgentSurfaces } from './automations.tsx';
 import { ApiError, api } from './lib/api.ts';
 import type { Me } from './lib/types.ts';
 import { TeamBuilder } from './team-builder.tsx';
+import { VoiceEditor } from './voice-editor.tsx';
 
 export function AgentsScreen({
   principal,
@@ -107,6 +108,7 @@ export function AgentsScreen({
             <TeamBuilder onDirtyChange={setDirty} />
           ) : (
             <AgentsTab
+              showVoice={me.person.admin === true}
               showDefault={me.person.superAdmin === true}
               key={search}
               onDirtyChange={setDirty}
@@ -123,6 +125,14 @@ export function AgentsScreen({
             />
           )}
         </>
+      ) : me.person.admin === true ? (
+        <VoiceEditor
+          layout={(content, _busy, changed) => (
+            <VoiceDraft dirty={changed} setDirty={setDirty}>
+              {content}
+            </VoiceDraft>
+          )}
+        />
       ) : (
         <ErrorState
           title="Agent management access required"
@@ -131,4 +141,16 @@ export function AgentsScreen({
       )}
     </Page>
   );
+}
+function VoiceDraft({
+  dirty,
+  setDirty,
+  children,
+}: {
+  dirty: boolean;
+  setDirty: (dirty: boolean) => void;
+  children: React.ReactNode;
+}) {
+  useUnsavedBuilderDraft(dirty, setDirty);
+  return children;
 }

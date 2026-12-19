@@ -649,6 +649,9 @@ describe('MateSettingsPanel routed pages', () => {
     await act(async () => props(daily).onChange({ target: { value: '19' } }));
     await draw('/settings/controls');
     expect(visibleText(container)).toContain('Shared memory');
+    expect(visibleText(container)).not.toContain(
+      'Copy Discord voice transcripts',
+    );
     expect(visibleText(container)).toContain('Global agent guardrails');
     expect(visibleText(container)).not.toContain('Run now');
     await draw('/settings/spaces');
@@ -801,6 +804,7 @@ test('the Workspace Agents link opens the standalone agent editor', async () => 
       await flush();
     });
     expect(container.textContent).toContain('Starting name');
+    expect(container.textContent).toContain('Built-in calls');
     expect(container.textContent).not.toContain('Legacy name');
     expect(container.textContent).not.toContain('Agent ID');
     const add = visibleNodes(container).find(
@@ -878,7 +882,17 @@ test.each([200, 403])(
     globalThis.fetch = (async (input) => {
       requests.push(String(input));
       return status === 200
-        ? Response.json(makeMe({ canManageAgents: false }))
+        ? Response.json(
+            makeMe({
+              person: {
+                ...makeMe().person,
+                admin: false,
+                superAdmin: false,
+                owner: false,
+              },
+              canManageAgents: false,
+            }),
+          )
         : new Response(null, { status });
     }) as typeof fetch;
     try {
@@ -894,6 +908,96 @@ test.each([200, 403])(
       );
       expect(container.textContent).not.toContain('New agent');
       expect(container.textContent).not.toContain('Automations');
+    } finally {
+      await act(async () => root.unmount());
+      globalThis.fetch = realFetch;
+      dom.restore();
+    }
+  },
+);
+
+test.each([true, false])(
+  'regular admin edits Voice with agent management=%s',
+  async (canManageAgents) => {
+    const dom = installDomShim();
+    const realFetch = globalThis.fetch;
+    const container = dom.document.createElement('div');
+    const root = createRoot(container as unknown as Element);
+    const requests: string[] = [];
+    const patches: unknown[] = [];
+    globalThis.fetch = (async (input, init) => {
+      requests.push(String(input));
+      switch (String(input)) {
+        case '/api/mate/me':
+          return Response.json(
+            makeMe({
+              person: { ...makeMe().person, owner: false, superAdmin: false },
+              canManageAgents,
+            }),
+          );
+        case '/api/mate/admin/agents':
+          return Response.json({ agents: [] });
+        case '/api/mate/admin/overview':
+          return Response.json(makeOverview());
+        case '/api/mate/admin/settings':
+          patches.push(JSON.parse(String(init?.body)));
+          return Response.json(makeOverview({ voicePrompt: 'Short answers' }));
+        default:
+          return new Response(null, { status: 404 });
+      }
+    }) as typeof fetch;
+    function props(node: FakeNode) {
+      const key = Object.keys(node).find((k) => k.startsWith('__reactProps$'))!;
+      return (
+        node as unknown as Record<
+          string,
+          {
+            onClick(): void;
+            onChange(event: { target: { value: string } }): void;
+          }
+        >
+      )[key]!;
+    }
+    try {
+      await act(async () => {
+        root.render(<Screen path="/agents" onNavigate={() => {}} />);
+        await flush();
+      });
+      expect(requests.includes('/api/mate/admin/agents')).toBe(canManageAgents);
+      expect(container.textContent.includes('New agent')).toBe(canManageAgents);
+      expect(container.textContent).not.toContain('Built-in template');
+      const persona = visibleNodes(container).find(
+        (n) => n.getAttribute('aria-label') === 'Realtime voice persona',
+      )!;
+      act(() =>
+        props(persona).onChange({ target: { value: 'Short answers' } }),
+      );
+      if (canManageAgents) {
+        const confirm = window.confirm;
+        let prompted = false;
+        try {
+          window.confirm = () => {
+            prompted = true;
+            return false;
+          };
+          const add = visibleNodes(container).find(
+            (n) => n.tagName === 'BUTTON' && n.textContent === 'New agent',
+          )!;
+          act(() => props(add).onClick());
+          expect(prompted).toBe(true);
+        } finally {
+          window.confirm = confirm;
+        }
+      }
+      const save = visibleNodes(container).find(
+        (n) => n.tagName === 'BUTTON' && n.textContent === 'Save voice persona',
+      )!;
+      await act(async () => {
+        props(save).onClick();
+        await flush();
+      });
+      expect(patches).toEqual([{ voicePrompt: 'Short answers' }]);
+      expect(container.textContent).toContain('Voice persona saved.');
     } finally {
       await act(async () => root.unmount());
       globalThis.fetch = realFetch;
