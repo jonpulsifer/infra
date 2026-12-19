@@ -8,6 +8,9 @@ import { type FakeNode, installDomShim } from '../harness/dom.ts';
 test('members see a separate private memory editor without shared selectors', () => {
   const page = renderToStaticMarkup(<ScopedMemory superAdmin={false} />);
   expect(page).toContain('My private memory');
+  expect(page).toContain('prior transcripts');
+  expect(page).not.toContain('#/agents');
+  expect(page).not.toContain('#/settings/controls');
   expect(page).not.toContain('Agent memory');
   expect(page).not.toContain('Workflow memory');
   expect(page).toContain('textarea');
@@ -129,6 +132,57 @@ test('forget requires confirmation and uses the open note revision, never a pers
     await act(async () => forget());
     expect(writes).toEqual([{ text: '', expectedRevision: 'old' }]);
     expect(host.textContent).toContain('No stored note');
+  } finally {
+    globalThis.fetch = original;
+    await act(async () => root.unmount());
+    dom.restore();
+  }
+});
+
+test('pause and resume send only state and the current revision', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const original = globalThis.fetch;
+  const writes: unknown[] = [];
+  try {
+    globalThis.fetch = Object.assign(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PUT') writes.push(JSON.parse(String(init.body)));
+        return Response.json({
+          text: 'note',
+          revision: String(writes.length),
+          updatedAt: null,
+          updatedBy: null,
+          maxLength: 16000,
+          paused: writes.length === 1,
+          lastIncludedAt: '2026-01-01T00:00:00Z',
+        });
+      },
+      original,
+    );
+    await act(async () =>
+      root.render(
+        <ScopedMemory superAdmin={false} canManageTeams canManageShared />,
+      ),
+    );
+    expect(host.textContent).toContain('Last recorded inclusion');
+    for (const label of ['Pause note', 'Resume note']) {
+      await act(async () =>
+        props(
+          nodes(host).find(
+            (n) => n.tagName === 'BUTTON' && n.textContent === label,
+          )!,
+        ).onClick(),
+      );
+      expect(
+        props(nodes(host).find((n) => n.tagName === 'TEXTAREA')!).value,
+      ).toBe('note');
+    }
+    expect(writes).toEqual([
+      { paused: true, expectedRevision: '0' },
+      { paused: false, expectedRevision: '1' },
+    ]);
   } finally {
     globalThis.fetch = original;
     await act(async () => root.unmount());

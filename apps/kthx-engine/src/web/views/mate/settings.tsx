@@ -298,6 +298,8 @@ export function MateSettingsPanel({
             <ScopedMemory
               key={String(policyAllowed)}
               profiles={me.profiles.filter((id) => !me.teamTargets?.[id])}
+              canManageTeams={me.canManageAgents === true}
+              canManageShared={adminAllowed}
               superAdmin={policyAllowed}
             />
           </VisitedPage>

@@ -234,6 +234,8 @@ const emptySnapshot = {
   revision: null,
   updatedAt: null,
   updatedBy: null,
+  paused: false,
+  lastIncludedAt: null,
 };
 
 function inspectorWrite(text: string, expectedRevision: string | null) {
@@ -320,9 +322,79 @@ test('migration gives pre-inspector text a revision without inventing provenance
     revision: expect.any(String),
     updatedAt: null,
     updatedBy: null,
+    paused: false,
+    lastIncludedAt: null,
   });
   expect(await store.compareAndWrite(key, 'no', null, 'root')).toBeNull();
   expect(
     await store.compareAndWrite(key, 'yes', legacy.revision, 'root'),
   ).toMatchObject({ text: 'yes', updatedBy: 'root' });
+});
+
+test('personal pause is private, revision guarded and independent of edits and inclusion observations', async () => {
+  const { sql } = database();
+  const store = new PostgresScopedMemory(sql);
+  const key = { scope: 'user', id: 'speaker' } as const;
+  const note = await store.compareAndWrite(key, 'fact', null, key.id);
+  const toggle = (
+    personId: string,
+    expectedRevision: string | null,
+    paused: boolean,
+    suffix = '',
+  ) =>
+    scopedMemoryRoute(
+      new Request(`${url}?inspect=1${suffix}`, {
+        method: 'PUT',
+        body: JSON.stringify({ paused, expectedRevision }),
+      }),
+      { personId, store, superAdmin: true, memberView: false, stopped: false },
+    );
+  const record: Array<() => Promise<void>> = [];
+  await readTurnMemory(store, { personId: key.id }, (fn) => record.push(fn));
+  expect((await store.inspect(key)).lastIncludedAt).toBeNull();
+  await record[0]!();
+  const seen = await store.inspect(key);
+  expect(seen.lastIncludedAt).toBeTruthy();
+  expect(seen.revision).toBe(note!.revision);
+  expect((await toggle('other', seen.revision, true)).status).toBe(409);
+  expect(
+    (await toggle('other', seen.revision, true, '&scope=agent&id=speaker'))
+      .status,
+  ).toBe(400);
+  const race = await Promise.all([
+    toggle(key.id, seen.revision, true),
+    toggle(key.id, seen.revision, true),
+  ]);
+  expect(race.map((r) => r.status).sort()).toEqual([200, 409]);
+  const reader = new PostgresScopedMemory(sql);
+  const paused = await reader.inspect(key);
+  expect({ ...paused }).toMatchObject({
+    ...seen,
+    paused: true,
+    revision: expect.any(String),
+  });
+  expect(
+    await reader.compareAndWrite(key, '', seen.revision, key.id),
+  ).toBeNull();
+  const edit = await reader.compareAndWrite(
+    key,
+    'new',
+    paused.revision,
+    key.id,
+  );
+  expect(edit).not.toBeNull();
+  await record[0]!();
+  expect((await reader.inspect(key)).lastIncludedAt).toBeNull();
+  expect((await readTurnMemory(store, { personId: key.id })).privateUser).toBe(
+    '',
+  );
+  expect((await toggle(key.id, edit!.revision, false)).status).toBe(200);
+  expect((await readTurnMemory(reader, { personId: key.id })).privateUser).toBe(
+    'new',
+  );
+  const current = await reader.inspect(key);
+  await reader.compareAndWrite(key, '', current.revision, key.id);
+  await record[0]!();
+  expect(await store.read(key)).toBe('');
+  expect((await toggle(key.id, current.revision, false)).status).toBe(409);
 });

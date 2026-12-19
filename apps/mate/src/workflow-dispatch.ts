@@ -173,17 +173,22 @@ export function scopedWorkflowAgent(
       const { input, signal } = invocation;
       const handoff = text.parse(input);
       signal.throwIfAborted();
+      let record: (() => Promise<void>) | undefined;
       const workflowMemory =
         workflowName && memory
-          ? (await memory.read({ scope: 'workflow', id: workflowName })).slice(
-              0,
-              WORKFLOW_MEMORY_LIMIT,
-            )
+          ? (
+              await memory.read(
+                { scope: 'workflow', id: workflowName },
+                (fn) => {
+                  record = fn;
+                },
+              )
+            ).slice(0, WORKFLOW_MEMORY_LIMIT)
           : '';
       signal.throwIfAborted();
       if (!stillAuthorized())
         throw new Error('Workflow model handler is not authorized');
-      const answer = await models.completeSimple(
+      const pending = models.completeSimple(
         model,
         {
           systemPrompt: handler.systemPrompt,
@@ -200,6 +205,8 @@ export function scopedWorkflowAgent(
         },
         { signal, maxTokens: 1024, timeoutMs: 30_000 },
       );
+      if (workflowMemory) void record?.().catch(() => {});
+      const answer = await pending;
       if (answer.usage)
         invocation.recordUsage?.(
           answer.usage,

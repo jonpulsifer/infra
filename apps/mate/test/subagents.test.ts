@@ -277,6 +277,7 @@ function createTestBrain(options: {
   repoRoot: string;
   handler: ScriptHandler;
   subagentDefaults?: Profile['subagentDefaults'];
+  recordMemory?: () => Promise<void>;
   personal?: (id: string) => string | undefined;
   instructions?: PersonalInstructions;
   onSubagent?: (key: string, view: SubagentStreamView) => void;
@@ -320,7 +321,10 @@ function createTestBrain(options: {
       proposeMemory: async () => {},
     },
     scopedMemory: {
-      read: async ({ scope, id }) => `${scope} memory for ${id}`,
+      read: async ({ scope, id }, capture) => {
+        if (options.recordMemory) capture?.(options.recordMemory);
+        return `${scope} memory for ${id}`;
+      },
     },
     activePerson: (_, id) => id,
     ...(options.personal
@@ -2301,8 +2305,12 @@ test.each([
 );
 
 test('web turn context reflects the root model input without private text', async () => {
+  let records = 0;
   const { brain, store, calls } = createTestBrain({
     repoRoot: makeGitRepo(),
+    recordMemory: async () => {
+      records++;
+    },
     personal: (id) => (id === ASKER.asker ? 'operator' : undefined),
     handler: () => fauxAssistantMessage('Ready'),
   });
@@ -2315,6 +2323,7 @@ test('web turn context reflects the root model input without private text', asyn
       requester: 'Private speaker',
     });
     expect(calls[0]?.systemPrompt).toContain('user memory for u1');
+    expect(records).toBe(1);
     const inspector = sink.cards.reverse().find((card) => card.id === 'context')
       ?.context?.inspector;
     expect(inspector).toMatchObject({
