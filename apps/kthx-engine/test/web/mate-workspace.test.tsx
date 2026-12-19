@@ -973,6 +973,32 @@ test('only the latest explicit request for input gets a static handoff', () => {
     renderToStaticMarkup(
       <MessageList view={view} threadId="t" emptyLabel="" />,
     );
+  const interactive = (text: string, queued = false) =>
+    renderToStaticMarkup(
+      <MessageList
+        view={reduce(emptyView(), {
+          type: 'final',
+          message: { ...answer, text: `${text}\n\nYour move` },
+        })}
+        threadId="t"
+        emptyLabel=""
+        queued={queued}
+        onDecision={() => {}}
+      />,
+    );
+  expect(interactive('Review complete.\n\nConfirm: Deploy staging?')).toMatch(
+    /Review complete.*Deploy staging.*Decline.*Confirm/s,
+  );
+  expect(interactive('Confirm: Deploy staging?', true)).not.toContain(
+    'Decline',
+  );
+  expect(
+    interactive('Question: Which environment?\n- Staging\n- Production'),
+  ).toMatch(/type="radio".*Staging.*Production.*Submit answer/s);
+  expect(interactive('Question: Which branch?')).toContain(
+    'aria-label="Which branch?"',
+  );
+  expect(interactive('Confirm: Deploy?\nNot yet')).toContain('Your move');
   expect(render()).not.toContain('Your move');
   view = reduce(view, {
     type: 'final',

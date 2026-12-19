@@ -708,6 +708,16 @@ function MateWorkspace({
     ],
   );
 
+  const sendDecision =
+    canDrive &&
+    !readOnly &&
+    !busy &&
+    !running &&
+    !sending &&
+    effectiveSendKind === 'prompt'
+      ? (text: string) => void handleSend({ text, attachments: [] })
+      : undefined;
+
   const [starring, setStarring] = useState(false);
   const toggleFavourite = async (thread: Thread) => {
     setStarring(true);
@@ -1425,17 +1435,13 @@ function MateWorkspace({
                   <MessageList
                     agent={current}
                     viewerId={me.person.id}
+                    onDecision={sendDecision}
                     onRetry={
-                      canDrive &&
-                      !busy &&
-                      !running &&
-                      !sending &&
-                      effectiveSendKind === 'prompt'
+                      sendDecision
                         ? () =>
-                            void handleSend({
-                              text: 'Retry the last failed turn. Check for partial work before repeating any actions.',
-                              attachments: [],
-                            })
+                            sendDecision(
+                              'Retry the last failed turn. Check for partial work before repeating any actions.',
+                            )
                         : undefined
                     }
                     queued={current.state === 'queued'}

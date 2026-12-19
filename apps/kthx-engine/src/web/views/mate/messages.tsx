@@ -52,6 +52,7 @@ import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { AgentActivity } from './activity.tsx';
 import { AgentMark } from './agent-mark.tsx';
+import { Decision, parseDecision } from './decision.tsx';
 import {
   actionTools,
   activityReport,
@@ -584,6 +585,7 @@ export function MessageList({
   onInspectSubagent,
   shared = false,
   viewerId,
+  onDecision,
   onRetry,
 }: {
   readonly agent?: TurnAgent;
@@ -600,6 +602,7 @@ export function MessageList({
   readonly onRetry?: () => void;
   readonly shared?: boolean;
   readonly viewerId?: string;
+  readonly onDecision?: (text: string) => void;
 }) {
   const { messages, turn, awaiting, notice } = view;
 
@@ -723,6 +726,9 @@ export function MessageList({
         const reply = handoff
           ? message.text.slice(0, handoff.index)
           : message.text;
+        const pending =
+          handoff && message === latest && !turn && !awaiting && !queued;
+        const decision = pending && onDecision ? parseDecision(reply) : null;
         return (
           <ConversationItem key={message.id} messageId={message.id}>
             <AssistantTurn
@@ -736,7 +742,7 @@ export function MessageList({
               text={
                 failureNotice(message, next)
                   ? [message.text, next?.text].filter(Boolean).join('\n\n')
-                  : reply
+                  : (decision?.context ?? reply)
               }
               onRetry={
                 !turn && !awaiting && !queued && message === rows.at(-1)
@@ -747,13 +753,19 @@ export function MessageList({
               onOpenArtifact={onOpenArtifact}
               onInspectSubagent={onInspectSubagent}
             />
-            {handoff && message === latest && !turn && !awaiting && !queued && (
-              <div
-                role="status"
-                className="mt-2 text-sm font-medium text-primary sm:pl-16"
-              >
-                Your move
+            {decision && onDecision ? (
+              <div className="mt-2 sm:pl-16">
+                <Decision decision={decision} send={onDecision} />
               </div>
+            ) : (
+              pending && (
+                <div
+                  role="status"
+                  className="mt-2 text-sm font-medium text-primary sm:pl-16"
+                >
+                  Your move
+                </div>
+              )
             )}
           </ConversationItem>
         );
