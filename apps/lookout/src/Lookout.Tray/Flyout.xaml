@@ -11,8 +11,8 @@
   </shell:WindowChrome.WindowChrome>
   <Window.Resources>
     <Style x:Key="Card" TargetType="Border">
-      <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+      <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="9" />
       <Setter Property="Padding" Value="12,10" />
@@ -47,6 +47,7 @@
     <Style x:Key="Action" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
       <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
@@ -102,8 +103,18 @@
       </Setter>
     </Style>
   </Window.Resources>
-  <Border x:Name="Backdrop" Padding="16" BorderThickness="1" BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+  <Grid>
+    <Border x:Name="Backdrop" BorderThickness="1" BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}" />
+    <Border x:Name="AccentWash" Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Collapsed"
+            IsHitTestVisible="False" Opacity="0.12">
+      <Border.OpacityMask>
+        <RadialGradientBrush Center="0.9,0" GradientOrigin="0.9,0" RadiusX="0.85" RadiusY="0.56">
+          <GradientStop Color="White" Offset="0" />
+          <GradientStop Color="Transparent" Offset="1" />
+        </RadialGradientBrush>
+      </Border.OpacityMask>
+    </Border>
+    <ScrollViewer Margin="17" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
       <StackPanel>
         <DockPanel Margin="2,0,2,12">
           <Grid Width="42" Height="42" Margin="0,0,12,0">
@@ -129,9 +140,21 @@
             <StackPanel>
               <TextBlock x:Name="Subline" Style="{StaticResource OptionalDetail}" Margin="2,0,2,10" />
               <ItemsControl x:Name="Components">
+                <ItemsControl.Template>
+                  <ControlTemplate TargetType="ItemsControl">
+                    <Border Style="{StaticResource Card}" Padding="12,2">
+                      <ItemsPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="HasItems" Value="False">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ItemsControl.Template>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Border Style="{StaticResource Card}" ToolTip="{Binding Hint}" Padding="12">
+                    <Border ToolTip="{Binding Hint}" Background="Transparent" Padding="0,10">
                       <StackPanel>
                         <DockPanel>
                           <TextBlock DockPanel.Dock="Right" Text="{Binding State}" Style="{StaticResource Secondary}" VerticalAlignment="Center" />
@@ -184,13 +207,13 @@
                   </StackPanel>
                 </UniformGrid>
                 <UniformGrid Rows="1" Margin="0,0,0,6">
-                  <Button x:Name="UsbButton" Click="OnUsb" Margin="0,0,4,0" />
-                  <Button Content="Import profile…" Click="OnImport" Margin="4,0,0,0" />
+                  <Button x:Name="UsbButton" Click="OnUsb" HorizontalAlignment="Stretch" Margin="0,0,4,0" />
+                  <Button Content="Import profile…" Click="OnImport" HorizontalAlignment="Stretch" Margin="4,0,0,0" />
                 </UniformGrid>
                 <Button Style="{StaticResource Action}" Tag="&#xE70F;" Content="Open configurator" Click="OnEditor" />
                 <Button Style="{StaticResource Action}" Tag="&#xE8B7;" Content="Open local folder" Click="OnFolder" />
               </StackPanel>
-              <Button x:Name="EnableButton" Click="OnEnable" Margin="0,6,0,0" />
+              <Button x:Name="EnableButton" Click="OnEnable" HorizontalAlignment="Stretch" Margin="0,6,0,0" />
             </StackPanel>
           </TabItem>
           <TabItem Header="Actions" x:Name="Actions">
@@ -202,10 +225,10 @@
                     <TextBlock x:Name="TrayBuild" Style="{StaticResource Primary}" />
                   </DockPanel>
                   <TextBlock x:Name="UpdateStatus" Style="{StaticResource Secondary}" Margin="0,4,0,10" />
-                  <StackPanel Orientation="Horizontal">
-                    <Button x:Name="CheckButton" Content="Check for updates" Click="OnCheck" />
-                    <Button x:Name="ReleaseButton" Content="Release notes" Click="OnRelease" Margin="8,0,0,0" Visibility="Collapsed" />
-                  </StackPanel>
+                  <DockPanel>
+                    <Button x:Name="ReleaseButton" DockPanel.Dock="Right" Content="Release notes" Click="OnRelease" Margin="8,0,0,0" Visibility="Collapsed" />
+                    <Button x:Name="CheckButton" Content="Check for updates" Click="OnCheck" HorizontalAlignment="Stretch" />
+                  </DockPanel>
                 </StackPanel>
               </Border>
               <Button Style="{StaticResource Action}" Tag="&#xE765;" x:Name="QuickDeck" Click="OnDeckhand" />
@@ -219,11 +242,15 @@
             </StackPanel>
           </TabItem>
         </TabControl>
-        <UniformGrid Rows="1" x:Name="ServiceControls" Visibility="Collapsed" Margin="0,12,0,0">
-          <Button x:Name="SyncButton" Content="Sync now" Style="{DynamicResource AccentButtonStyle}" Click="OnSync" Margin="0,0,4,0" />
-          <Button x:Name="PauseButton" Content="Pause for 1 hour" Click="OnPause" Margin="4,0,0,0" />
-        </UniformGrid>
+        <Border x:Name="ServiceControls" Visibility="Collapsed" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
+                BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,12,0,0">
+          <UniformGrid Rows="1">
+            <Button x:Name="SyncButton" Content="Sync now" Style="{DynamicResource AccentButtonStyle}" Click="OnSync"
+                    HorizontalAlignment="Stretch" Margin="0,0,4,0" />
+            <Button x:Name="PauseButton" Content="Pause for 1 hour" Click="OnPause" HorizontalAlignment="Stretch" Margin="4,0,0,0" />
+          </UniformGrid>
+        </Border>
       </StackPanel>
     </ScrollViewer>
-  </Border>
+  </Grid>
 </Window>

@@ -280,7 +280,9 @@ public partial class Flyout : Window
     private void Dress()
     {
         var dark = TryFindResource("SolidBackgroundFillColorBaseBrush") is SolidColorBrush { Color.R: < 128 };
-        if (Dwm.Dress(new WindowInteropHelper(this).Handle, dark)) Backdrop.Background = System.Windows.Media.Brushes.Transparent;
+        var acrylic = Dwm.Dress(new WindowInteropHelper(this).Handle, dark);
+        AccentWash.Visibility = acrylic ? Visibility.Visible : Visibility.Collapsed;
+        if (acrylic) Backdrop.Background = System.Windows.Media.Brushes.Transparent;
         else if (SystemParameters.HighContrast) Backdrop.Background = System.Windows.SystemColors.WindowBrush;
         else Backdrop.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
     }
