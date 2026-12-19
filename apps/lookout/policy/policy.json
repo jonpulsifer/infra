@@ -23,8 +23,8 @@
     "productCode": "{7FAD6F97-D84E-42CC-A600-5F4EC3460FF5}"
   },
   "agent": {
-    "version": "0.2.0",
-    "url": "https://github.com/jonpulsifer/infra/releases/download/lookout-v0.2.0/Lookout.msi",
-    "sha256": "95d71026486024f07a2b2b40eff864d0a7eb417441a75dae490bfeb713a1cff5"
+    "version": "0.3.3",
+    "url": "https://github.com/jonpulsifer/infra/releases/download/lookout-v0.3.3/Lookout.msi",
+    "sha256": "88e14f5a2574d8f237ca9eb26e835d2ff5869ebc39324f5db35b12d91c33fb1c"
   }
 }
