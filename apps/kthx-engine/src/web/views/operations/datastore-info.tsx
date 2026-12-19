@@ -199,7 +199,6 @@ export function DatastoreCrew({
           onNavigate(
             askMateHref(question, {
               space: 'ops',
-              profile: 'operator',
               context: `Datastore ID: ${store.id} · ${store.engine} · ${store.target} · ${store.phase}${store.appId ? ` · App ID: ${store.appId}` : ''}`,
             }),
           )

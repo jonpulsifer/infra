@@ -77,6 +77,7 @@ import {
   grantsWithin,
   LANES,
   type Lane,
+  LEGACY_PRIVILEGED_AGENT_ID,
   laneOf,
   type Profile,
   profileTag,
@@ -260,7 +261,7 @@ function buildThreadTurnContext(
   const enginePolicy = automation?.enginePolicy
     ? narrowEnginePolicy(
         profile.enginePolicy ?? {
-          role: profile.id === 'operator' ? 'admin' : 'viewer',
+          role: profile.id === LEGACY_PRIVILEGED_AGENT_ID ? 'admin' : 'viewer',
         },
         automation.enginePolicy,
       )

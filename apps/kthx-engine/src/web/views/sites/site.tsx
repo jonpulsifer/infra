@@ -280,7 +280,6 @@ function SiteOverview({
                 onNavigate(
                   askMateHref(prompt, {
                     space: 'household',
-                    profile: isAdmin ? 'operator' : 'builder',
                     context: site.url,
                   }),
                 )
@@ -301,7 +300,6 @@ function SiteOverview({
                         `Graduate quick site "${site.name}" (${site.url}) into a built kthx App`,
                         {
                           space: 'ops',
-                          profile: 'operator',
                           context: `Read the files for ${site.name} at release ${release?.n ?? 'latest'}, then inspect available kthx-engine deployment targets and propose a target for the app.`,
                         },
                       ),

@@ -12,7 +12,7 @@ Shared web threads accept prompts from people with permission to drive the agent
 
 | Channel | Address | Who can reach it |
 | --- | --- | --- |
-| Web (primary) | `https://kthx.<tailnet>.ts.net`, `https://kthx-folly.<tailnet>.ts.net` and `https://kthx.lolwtf.ca` | People registered in `clusters/offsite/apps/mate/people.sops.yaml`, and the enrolled operator on `kthx.lolwtf.ca` |
+| Web (primary) | `https://kthx.<tailnet>.ts.net`, `https://kthx-folly.<tailnet>.ts.net` and `https://kthx.lolwtf.ca` | People registered in `clusters/offsite/apps/mate/people.sops.yaml`, and the enrolled owner on `kthx.lolwtf.ca` |
 | Discord | `#general` in the `homelab` server | The user in `MATE_ALLOWED_USER_IDS` |
 | Slack | `#general` and `#chatops` in the Folly Mountain Laboratories workspace | The user in `MATE_SLACK_ALLOWED_USER_IDS` |
 
@@ -36,7 +36,7 @@ In **Settings → Workers & Rex hosts**, edit names and platforms, choose a defa
 
 Open a session and pick a terminal block, choose **New session**, or enter a command for a fresh shell. **Detach** leaves the shell in Rex. wterm renders VT snapshots with Ghostty and a bounded tail of scrollback. Use a native client for full history.
 
-In a private operator web chat, `/rex <command>` lets Crew submit that exact line once to a new shell on the default host. Use `/rex @<host> <command>` (such as `@tallboy` or `@spore`) for another configured Rex target. Check **Terminal** for the result. Crew receives no terminal output. The command remains in chat history, so keep secrets out of it.
+In an authorized private web chat, `/rex <command>` lets Crew submit that exact line once to a new shell on the default host. Use `/rex @<host> <command>` (such as `@tallboy` or `@spore`) for another configured Rex target. Check **Terminal** for the result. Crew receives no terminal output. The command remains in chat history, so keep secrets out of it.
 
 `nix/images/wsl.nix` runs Rex with embedded Tailscale and admits the console origins, while NixOS fleet hosts run `rex-login-server` (`nix/system/rex.nix`) over Tailscale Serve on port 7297 for direct owner access (`jawn`) and `tailnet://:7298` for tagged cluster proxies. `terraform/network/tailscale/main.tf` checks the owner and address of `rex` and `tallboy-rex`, and `terraform/network/tailscale/policy/rex.tf` scopes `tag:rex-client` to `rex:443` and `tag:rex:7298` while scoping `tag:crew-rex` to `tag:rex:7298`. Both clusters run local Tailscale egress proxies (`clusters/offsite/networking/tailscale-connectors/rex.yaml` for offsite Mate and sandboxes, and `clusters/folly/networking/tailscale-connectors/rex.yaml` for folly `kthx-proxy`). On folly, `kthx-proxy` terminates `/api/mate/rex*` WebSockets directly against the local Tailscale proxies and serves an offline fallback terminal at `/rex` using its mounted `people.json` copy when offsite is unreachable. `apps/mate/src/web-rex.ts` dials `wss://` with TLS host verification for `rex` and `tallboy-rex` and `ws://` over port 7298 for fleet `ProxyGroup` services. Both paths use `packages/rex-client/`.
 
@@ -100,7 +100,7 @@ In **Replay conversation**, start with the Playground chat or paste a JSON array
 
 **Persona** sets the agent’s identity and style across text chats. The roster shows the workspace default until you edit it. **Reset to default** clears the override on save. **Additional instructions** add to the persona; neither field changes tool access or workspace rules. Realtime voice uses its own persona under **Settings → Controls**.
 
-Open **Agents → Roster** as the owner or a registry admin with the operator agent. Each agent resolves to a dedicated identity (`<agent>-agent@kthx.dev`), shown in the editor for granting quick-site or `kthx-engine` access. Set the display name, persona, additional instructions, tools, and skills in the roster. Agents with a repository workspace can also set their own checkout and setup script. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
+Open **Agents → Roster** as the owner or a registry admin assigned to Default. Each agent resolves to a dedicated identity (`<agent>-agent@kthx.dev`), shown in the editor for granting quick-site or `kthx-engine` access. Set the display name, persona, additional instructions, tools, and skills in the roster. Agents with a repository workspace can also set their own checkout and setup script. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
 
 For an existing agent, choose **Save draft** to keep a snapshot without changing live behavior. **Versions** lets agent managers label the next save, compare fields and restore a snapshot into the editor. The newest 20 snapshots include drafts and publications. Select **Publish** and confirm to apply the draft. If another manager saves first, the editor rejects stale changes. Creating an agent makes it live immediately; deleting it clears its version history.
 
@@ -130,7 +130,7 @@ Edits apply to the next turn. Changing a custom agent’s repositories, skills o
 
 In the agent editor, **Delete agent** checks every kthx quick site, including private ones. Reassign each owned site to another agent or person before confirming. Crew blocks deletion while it cannot verify ownership, while the agent runs a turn, or while a person or automation uses it. The agent ID stays reserved and its chats remain in history.
 
-**Default** is Crew’s only built-in agent. Its stable operator ID and capabilities stay the same; only its name is fixed. Crew keeps custom agents and retires the other built-in agents without rewriting their threads. An unavailable agent cannot run. A person whose assigned agent retires cannot start a chat until an admin assigns an available agent with suitable grants. Household and space chats use your assigned agent unless you choose another within your grants. You can use **Default** wherever your grants allow it.
+**Default** is Crew’s only built-in agent. It uses the same tools, workspace, model, instructions and grant primitives as other agents. Crew keeps the existing identity and access; `operator` is the usual stored ID, not a role to select. The retired reader ID `default` does not point to **Default**. Crew keeps custom agents and retires the other built-in agents without rewriting their threads. An unavailable agent cannot run. A person whose assigned agent retires cannot start a chat until an admin assigns an available agent with suitable grants. Household and space chats use your assigned agent unless you choose another within your grants. You can use **Default** wherever your grants allow it.
 
 - Interactive: the owner's threads, which share the turn slots and the daily count.
 - Automation: a trusted trigger's thread, which runs one turn at a time and closes after 30 quiet minutes.
@@ -138,7 +138,7 @@ In the agent editor, **Delete agent** checks every kthx quick site, including pr
 
 ## Alerts
 
-Both clusters' Alertmanagers post directly to Slack `#alerts` through `clusters/base/monitoring/alertmanager-slack.yaml`. Mention the bot in a reply to an alert and include your request: the mention opens an `operator` turn in that alert's thread, with the access to investigate and make a fix through GitOps. A reply without a mention does not open a turn until Crew owns the thread. [Alerting](../platform/observability/alerting.md) describes the route.
+Both clusters' Alertmanagers post directly to Slack `#alerts` through `clusters/base/monitoring/alertmanager-slack.yaml`. Mention the bot in a reply to an alert and include your request: the mention opens a turn with your assigned agent in that alert's thread, with the access to investigate and make a fix through GitOps. A reply without a mention does not open a turn until Crew owns the thread. [Alerting](../platform/observability/alerting.md) describes the route.
 
 ## Context Inspector
 
@@ -162,7 +162,7 @@ The tools read `mate-db` from Crew itself; no sandbox reaches the database. `app
 
 ## Subagents
 
-Under `operator`, the coordinator delegates subtasks with `subagent_run` (foreground and parallel batches) and `subagent_spawn`, `subagent_message`, `subagent_wait`, and `subagent_manage` (persistent background workers that stay active across turns). `worktree` inspects, integrates (`merge`, `squash`, `cherry-pick`), and cleans managed branches under `.mate-worktrees/`. `handoff` records structured state in the session store and rolls the coordinator into a fresh context window.
+With **Default**, the coordinator delegates subtasks with `subagent_run` (foreground and parallel batches) and `subagent_spawn`, `subagent_message`, `subagent_wait`, and `subagent_manage` (persistent background workers that stay active across turns). `worktree` inspects, integrates (`merge`, `squash`, `cherry-pick`), and cleans managed branches under `.mate-worktrees/`. `handoff` records structured state in the session store and rolls the coordinator into a fresh context window.
 
 Built-in factory roles (`researcher`, `planner`, `implementer`, `reviewer`, `verifier`) set default tool sets, isolation mode, and model routing (`researcher` and `verifier` prefer fast models; `reviewer` picks a different model family when available).
 
@@ -186,7 +186,7 @@ After a background worker fails, a thread driver can review its transcript and c
 
 ## Wakes
 
-Under `operator`, the agent's `wake` tool continues the thread later in a new turn. A wake fires after 5 to 1,440 minutes. A wake for a pull request fires once the PR is merged or closed, or every GitHub Actions run on its head has finished, or at the deadline. Crew polls GitHub each minute with the App's token and spends no model turn while it waits.
+With **Default**, the agent's `wake` tool continues the thread later in a new turn. A wake fires after 5 to 1,440 minutes. A wake for a pull request fires once the PR is merged or closed, or every GitHub Actions run on its head has finished, or at the deadline. Crew polls GitHub each minute with the App's token and spends no model turn while it waits.
 
 It reads Actions runs only, not Atlantis's status, and a head with no run 15 minutes after the wake was set counts as finished. A thread holds one wake, and a new one replaces it. Crew posts `⏰` lines when a wake is set, when it fires and when it is cancelled.
 
@@ -194,7 +194,7 @@ The woken turn runs as a reply from whoever set the wake, so it counts toward th
 
 ## What the agent can do
 
-The agent runs every command without approval. The allowlist in [Use it](#use-it) is the only gate on what it can do. Under `operator` it has this access.
+The agent runs every command without approval. The allowlist in [Use it](#use-it) is the only gate on what it can do. With **Default** it has this access.
 
 | Access | Scope |
 | --- | --- |
@@ -277,7 +277,7 @@ Use `read-only` only for trusted, room-safe lookups. The optional `voice` list n
 [Connect an agent to kthx](../runbooks/connect-an-agent-to-kthx.md#give-crew-a-token) gives Crew its built-apps token. [Rotate the Crew Slack token](../runbooks/rotate-the-rowbutt-slack-token.md) replaces the Slack App-Level Token when Crew warns that Slack splits its events.
 
 > [!WARNING]
-> An image from before profiles runs every thread as operator. It never sees a read-only sandbox (`lolwtf.ca/minted-by=mate-reader`, its own name), but a reply in an investigator thread runs as operator in a fresh operator sandbox. Before rolling back, delete the read-only sandboxes with `kubectl --context offsite -n mate delete sandboxes -l lolwtf.ca/minted-by=mate-reader` and leave investigator threads closed.
+> Do not roll back to an image that ignores stored agent IDs: it can route a thread with a retired or restricted agent through the deployment’s privileged identity. V3 and V4 store the roster separately, so an image that reads V3 does not see roster edits made in V4.
 
 ## Reference
 

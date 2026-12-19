@@ -494,7 +494,7 @@ export class Crew {
         sandbox.turnTimeoutMs,
         changed,
         brainConfig.chatModel,
-        [agents.agentFor('operator')],
+        [agents.defaultAgent()],
       )) {
         profiles.set(id, profile);
       }
@@ -519,7 +519,7 @@ export class Crew {
             validateProfiles(
               compiled,
               sandbox,
-              roster.roles.operator,
+              roster.defaultAgent,
               readOnlyPrefixes,
             ),
           );
@@ -585,7 +585,7 @@ export class Crew {
             .filter((name) => lists(profile, name)),
         ]),
       profiles: agents.profiles,
-      defaultProfile: () => agents.agentFor('operator'),
+      defaultProfile: () => agents.defaultAgent(),
       capacity: () => settings.get().sandboxCap,
       log,
       clock,
@@ -702,7 +702,7 @@ export class Crew {
     });
     const recall = db.sql
       ? new PostgresRecallSource(db.sql, () => ({
-          defaultProfile: agents.agentFor('operator'),
+          defaultProfile: agents.defaultAgent(),
           exclude: [],
         }))
       : null;
@@ -833,7 +833,7 @@ export class Crew {
       brain,
       store: threadStore,
       profiles: agents.profiles,
-      defaultProfile: () => agents.agentFor('operator'),
+      defaultProfile: () => agents.defaultAgent(),
       storeReady: executorReady.then(() => {}),
       accepting: () => turnsReady,
       inherited,
@@ -935,7 +935,7 @@ export class Crew {
               },
               setup,
               brainConfig.chatModel,
-              [agents.agentFor('operator')],
+              [agents.defaultAgent()],
             );
           },
           agentRemoval: {
@@ -1055,7 +1055,7 @@ export class Crew {
         ...(db.sql ? { crewSessions: new CrewSessions(db.sql) } : {}),
         threads,
         profiles: agents.profiles,
-        operatorAgent: () => agents.agentFor('operator'),
+        defaultAgent: () => agents.defaultAgent(),
         rows: threadStore,
         ...(instructions ? { instructions } : {}),
         ...(scopedMemory ? { scopedMemory } : {}),

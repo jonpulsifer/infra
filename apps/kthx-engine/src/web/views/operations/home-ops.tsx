@@ -239,7 +239,7 @@ export function HomeOpsSection({
           <Button
             size="sm"
             variant="outline"
-            onClick={() => onNavigate('/mate?space=ops&profile=operator')}
+            onClick={() => onNavigate('/mate?space=ops')}
           >
             <Hash aria-hidden="true" />
             Ask Crew in #ops

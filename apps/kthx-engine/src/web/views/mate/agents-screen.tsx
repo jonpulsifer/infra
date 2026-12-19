@@ -87,7 +87,7 @@ export function AgentsScreen({
       ) : (
         <ErrorState
           title="Agent management access required"
-          message="Agent management requires the installation owner or an administrator assigned to the operator agent."
+          message="Agent management requires the installation owner or an administrator assigned to Default."
         />
       )}
     </Page>

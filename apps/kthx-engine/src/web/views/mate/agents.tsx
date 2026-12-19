@@ -391,7 +391,7 @@ function AgentEditor({
   }, [versioning, agent, refresh]);
   const { data, error: loadError } = useChoices(resources);
   const engineRole =
-    draft.enginePolicy?.role ?? (agent?.id === 'operator' ? 'admin' : 'viewer');
+    draft.enginePolicy?.role ?? agent?.inheritedEngineRole ?? 'viewer';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const dirty =

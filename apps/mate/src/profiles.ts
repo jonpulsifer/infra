@@ -34,7 +34,8 @@ export const REPORT_HANDOFF_TOOL = 'report_handoff';
 export const NETWORKS = ['mate-sandbox', 'mate-sandbox-reader'] as const;
 export type Network = (typeof NETWORKS)[number];
 
-export const DEFAULT_PROFILE = 'operator';
+export const LEGACY_PRIVILEGED_AGENT_ID = 'operator';
+export const DEFAULT_PROFILE = LEGACY_PRIVILEGED_AGENT_ID;
 export const DREAMER_PROFILE = 'dreamer';
 export const AUTOMATION_CONCURRENCY = 1;
 export const PROFILE_LABEL = 'lolwtf.ca/profile';
@@ -161,7 +162,7 @@ export function runProfile(profile: Profile, automationId?: string): Profile {
   return automationId ? { ...profile, mode: 'job' } : profile;
 }
 
-export function operatorPreamble(
+export function deploymentPreamble(
   channel: string,
   {
     workspace,
@@ -176,6 +177,9 @@ export function operatorPreamble(
     hasWorkspace &&
       'A restart can interrupt a running command with unknown outcome; inspect its effects before retrying.',
     hasWorkspace &&
+      effectiveGrants?.kube === 'reader' &&
+      'The Kubernetes reader may inspect both contexts, but not read Secrets, exec, or port-forward.',
+    hasWorkspace &&
       effectiveGrants?.kube &&
       'Use the Grafana query runbook at docs/runbooks/query-grafana-as-mate.md for retained metrics and logs.',
     hasWorkspace &&
@@ -188,36 +192,11 @@ export function operatorPreamble(
     .join('\n\n');
 }
 
-function worker(workspace: string, checkoutRef: string): string {
+export function worker(workspace: string, checkoutRef: string): string {
   return `The deployment is checked out at ${workspace} at \`${checkoutRef}\`. The first workspace operation may take a minute to assign the worker. Answer directly when no tools are needed. Worker files are temporary; background processes and turn credentials expire at turn end.`;
 }
 
-export function investigatorPreamble(
-  channel: string,
-  options: PreambleOptions,
-): string {
-  return [
-    `You are investigating in a ${channel} thread. Report findings, evidence, and the change you recommend; do not make the change.`,
-    options.hasWorkspace !== false &&
-      worker(options.workspace, options.checkoutRef),
-    options.effectiveGrants?.kube === 'reader' &&
-      'The Kubernetes reader may inspect both contexts, but not read Secrets, exec, or port-forward. Use the Alertmanager or Prometheus service proxy, and docs/runbooks/query-grafana-as-mate.md for retained logs and metrics.',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
-}
-
-export function responderPreamble(
-  channel: string,
-  options: PreambleOptions,
-): string {
-  return (
-    investigatorPreamble(channel, options) +
-    '\n\nStart from the alert rule and its description. Check whether it still fires, and report what owns the fix. The worker is released at turn end.'
-  );
-}
-
-export function operatorOverrides(
+export function githubProjectGuidance(
   grants: Grants,
   githubLogin: string | null = null,
 ): string {
@@ -229,26 +208,6 @@ export function operatorOverrides(
   ]
     .filter(Boolean)
     .join('\n\n');
-}
-
-export function investigatorOverrides(): string {
-  return 'Operate read-only. Do not change files, create worktrees, or modify live state. Delegate only to available read-only roles.';
-}
-
-export function dreamerPreamble(channel: string): string {
-  return `You are reviewing past threads in a ${channel} thread. Propose lessons for the owner to review and save in the web app.`;
-}
-
-export function dreamerOverrides(): string {
-  return 'Only report recommendations. Do not edit files, open a pull request, change live state, or save shared memory.';
-}
-
-export function builderPreamble(channel: string): string {
-  return `You are building quick sites in a ${channel} thread.`;
-}
-
-export function builderOverrides(): string {
-  return 'Work only within the quick-site permissions granted for this turn.';
 }
 
 export function laneOf(profile: Profile): Lane {

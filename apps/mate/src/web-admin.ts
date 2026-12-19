@@ -86,6 +86,7 @@ export interface PrincipalLimitOverview {
 }
 
 export interface ProfileLimitOverview {
+  readonly displayName?: string | undefined;
   readonly id: string;
   readonly mode: Mode;
   readonly defaultTurnsPerThread: number | null;
@@ -401,8 +402,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       canManageAgents:
         !!registry &&
         registryAdmin &&
-        (!!person.ownerLogin ||
-          person.profile === registry.agentFor('operator')),
+        (!!person.ownerLogin || person.profile === registry.defaultAgent()),
     };
   };
   const canManageAgents = (person: PersonEntry) =>
@@ -455,10 +455,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
   };
   const isScopedAgent = (id: string) => {
     const roster = rosterForWrite();
-    if (
-      Object.values(roster.roles).includes(id) ||
-      !Object.hasOwn(roster.entries, id)
-    )
+    if (roster.defaultAgent === id || !Object.hasOwn(roster.entries, id))
       return false;
     const entry = roster.entries[id];
     if (!entry || !isDeepStrictEqual(entry.capabilities, capabilities))
@@ -490,7 +487,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     person: PersonEntry,
   ): Promise<AgentRemoval> => {
     if (!canManageAgents(person))
-      throw new AdminError(403, 'Operator admin required.');
+      throw new AdminError(403, 'Qualified administrator required.');
     if (!deps.storeUp())
       throw new AdminError(503, 'Crew’s settings store is unavailable.');
     const agents = registry?.catalogue().agents ?? [];
@@ -594,6 +591,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             : null;
         return {
           id: profile.id,
+          displayName: profile.displayName,
           mode: profile.mode,
           defaultTurnsPerThread: profile.budget.turnsPerThread,
           defaultTurnsPerDay: profile.budget.turnsPerDay,
@@ -828,7 +826,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           },
           async agentVersions(id: string, person: PersonEntry) {
             if (!canManageAgents(person))
-              throw new AdminError(403, 'Operator admin required.');
+              throw new AdminError(403, 'Qualified administrator required.');
             const roster = rosterForWrite();
             const live = Object.hasOwn(roster.entries, id)
               ? roster.entries[id]?.definition
@@ -836,7 +834,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             if (!live) throw new AdminError(404, 'Agent unavailable.');
             const versions = await deps.settings.readAgentVersions(id);
             if (!canManageAgents(person))
-              throw new AdminError(403, 'Operator admin required.');
+              throw new AdminError(403, 'Qualified administrator required.');
             if (roster !== rosterForWrite()) throw conflict();
             return { ...versions, live };
           },
@@ -849,7 +847,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             mockRequester?: string | null,
           ) {
             if (!canManageAgents(person))
-              throw new AdminError(403, 'Operator admin required');
+              throw new AdminError(403, 'Qualified administrator required');
             if (!deps.promptSections)
               throw new AdminError(503, 'Preview unavailable');
             const error = registry.validate(id, definition, owner);
@@ -959,12 +957,12 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             input: ScopedAgentSettings,
           ) {
             if (!canManageAgents(person))
-              throw new AdminError(403, 'Operator admin required.');
+              throw new AdminError(403, 'Qualified administrator required.');
             const write = agentWrites.then(async () => {
               const roster = rosterForWrite();
               if (
                 !canManageAgents(person) ||
-                Object.values(roster.roles).includes(id) ||
+                roster.defaultAgent === id ||
                 roster.retired.includes(id) ||
                 Object.hasOwn(Object.prototype, id) ||
                 (Object.hasOwn(roster.entries, id) && !isScopedAgent(id))
@@ -1045,7 +1043,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 } catch {}
               }
               if (change && !canManageAgents(change.person))
-                throw new AdminError(403, 'Operator admin required.');
+                throw new AdminError(403, 'Qualified administrator required.');
               if (change?.createOnly && Object.hasOwn(roster.entries, id))
                 throw conflict();
               if (
@@ -1092,14 +1090,17 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                     'The source block is missing or changed. Reload the roster and review the link.',
                   );
                 if (change && !canManageAgents(change.person))
-                  throw new AdminError(403, 'Operator admin required.');
+                  throw new AdminError(
+                    403,
+                    'Qualified administrator required.',
+                  );
               }
               const saved = {
                 ...roster,
                 entries: {
                   ...entries,
                   [id]: agentEntry(
-                    id === roster.roles.operator
+                    id === roster.defaultAgent
                       ? { ...definition, displayName: 'Default' }
                       : definition,
                     existing,

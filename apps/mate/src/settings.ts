@@ -10,10 +10,12 @@ import {
   type AgentRoster,
   AgentRosterSchema,
   AgentRosterV2Schema,
+  AgentRosterV3Schema,
   importAgentRoster,
   LegacyAgentRosterSchema,
   migrateAgentRoster,
   migrateAgentRosterV2,
+  migrateAgentRosterV3,
 } from './agents.ts';
 import { type Clock, systemClock } from './clock.ts';
 import type { PrincipalLimitOverride, ProfileLimitOverride } from './limits.ts';
@@ -302,7 +304,7 @@ function matchesAgentVersion(
   return change.expected === undefined || change.expected === versions.revision;
 }
 
-const ROSTER_KEY = 'agentRosterV3';
+const ROSTER_KEY = 'agentRosterV4';
 export interface SettingsStore {
   initializeAgentRoster(bootstrap: () => AgentRoster): Promise<AgentRoster>;
   readAll(): Promise<Partial<CrewSettings>>;
@@ -399,7 +401,7 @@ export class PostgresSettingsStore implements SettingsStore {
   async commitAgentVersion(change: AgentVersionCommit): Promise<boolean> {
     const key = AGENT_VERSIONS_PREFIX + change.id;
     return this.sql.begin(async (tx) => {
-      await tx`SELECT pg_advisory_xact_lock(hashtext('mate:agentRosterV3')::bigint)`;
+      await tx`SELECT pg_advisory_xact_lock(hashtext('mate:agentRosterV4')::bigint)`;
       const [saved] =
         await tx`SELECT value FROM mate_settings WHERE key = ${ROSTER_KEY} FOR UPDATE`;
       const roster = saved
@@ -442,19 +444,26 @@ export class PostgresSettingsStore implements SettingsStore {
     const [existing] = await this
       .sql`SELECT value FROM mate_settings WHERE key = ${ROSTER_KEY}`;
     if (existing) return AgentRosterSchema.parse(JSON.parse(existing.value));
-    const [v2] = await this
-      .sql`SELECT value FROM mate_settings WHERE key = 'agentRosterV2'`;
-    const [legacy] = v2
+    const [v3] = await this
+      .sql`SELECT value FROM mate_settings WHERE key = 'agentRosterV3'`;
+    const [v2] = v3
       ? []
       : await this
-          .sql`SELECT value FROM mate_settings WHERE key = 'agentRoster'`;
-    const roster = v2
-      ? migrateAgentRosterV2(AgentRosterV2Schema.parse(JSON.parse(v2.value)))
-      : legacy
-        ? migrateAgentRoster(
-            LegacyAgentRosterSchema.parse(JSON.parse(legacy.value)),
-          )
-        : bootstrap();
+          .sql`SELECT value FROM mate_settings WHERE key = 'agentRosterV2'`;
+    const [legacy] =
+      v3 || v2
+        ? []
+        : await this
+            .sql`SELECT value FROM mate_settings WHERE key = 'agentRoster'`;
+    const roster = v3
+      ? migrateAgentRosterV3(AgentRosterV3Schema.parse(JSON.parse(v3.value)))
+      : v2
+        ? migrateAgentRosterV2(AgentRosterV2Schema.parse(JSON.parse(v2.value)))
+        : legacy
+          ? migrateAgentRoster(
+              LegacyAgentRosterSchema.parse(JSON.parse(legacy.value)),
+            )
+          : bootstrap();
     await this.sql`
       INSERT INTO mate_settings (key, value, updated_at)
       VALUES (${ROSTER_KEY}, ${JSON.stringify(roster)}, ${this.clock.now()})

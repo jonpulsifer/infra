@@ -140,7 +140,6 @@ export function WorkspaceAside({
             onNavigate(
               askMateHref(prompt, {
                 space: 'ops',
-                profile: 'operator',
                 context,
               }),
             )

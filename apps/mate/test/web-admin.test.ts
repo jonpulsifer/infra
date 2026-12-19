@@ -4,6 +4,7 @@ import {
   type AgentDefinition,
   AgentRegistry,
   AgentRosterV2Schema,
+  AgentRosterV3Schema,
   agentEntry,
   importAgentRoster,
 } from '../src/agents.ts';
@@ -1121,7 +1122,7 @@ describe('web admin API', () => {
         'dreamer',
       ]),
     );
-    expect(imported?.roles).toEqual({ operator: 'operator' });
+    expect(imported?.defaultAgent).toBe('operator');
     const definition = imported?.entries.operator?.definition;
     if (!definition) throw new Error('operator was not imported');
     const path = '/api/admin/agents/operator';
@@ -1224,7 +1225,7 @@ describe('web admin API', () => {
     const { call, settings, settingsStore } = await mount();
     expect((await call('/api/admin/agents')).status).toBe(403);
     const roster = settings.get().agentRoster!;
-    expect(roster.roles).toEqual({ operator: 'lab-operator' });
+    expect(roster.defaultAgent).toBe('lab-operator');
     expect([...roster.retired].sort()).toEqual([
       'builder',
       'default',
@@ -1314,7 +1315,14 @@ describe('web admin API', () => {
     const v2 = AgentRosterV2Schema.parse({
       entries: {
         ...entries,
-        investigator: agentEntry(empty),
+        investigator: {
+          ...agentEntry(empty),
+          capabilities: {
+            ...agentEntry(empty).capabilities,
+            preamble: 'workspace',
+            overrides: 'none',
+          },
+        },
         'defaults-only': entries.default,
         'lab-operator': { ...entries.operator, definition: saved },
       },
@@ -1342,11 +1350,13 @@ describe('web admin API', () => {
     };
     const store = new PostgresSettingsStore(sql);
     const migrated = await store.initializeAgentRoster(bootstrap);
-    expect(migrated.roles).toEqual({ operator: 'lab-operator' });
+    expect(migrated.defaultAgent).toBe('lab-operator');
     expect(migrated.entries).toEqual({
-      investigator: v2.entries.investigator!,
+      investigator: agentEntry(empty),
       'lab-operator': {
-        capabilities: v2.entries['lab-operator']!.capabilities,
+        capabilities: expect.objectContaining({
+          grants: v2.entries['lab-operator']!.capabilities.grants,
+        }),
         definition: { ...saved, displayName: 'Default' },
       },
     });
@@ -1382,7 +1392,6 @@ describe('web admin API', () => {
       },
     };
     await store.write('agentRoster', edited);
-    await sql`UPDATE mate_settings SET value = ${persisted(edited)} WHERE key='agentRosterV3'`;
     const before = await sql`SELECT * FROM mate_settings ORDER BY key`;
     const restarted = new PostgresSettingsStore(sql);
     expect(await restarted.initializeAgentRoster(bootstrap)).toEqual(edited);
@@ -1533,6 +1542,78 @@ describe('web admin API', () => {
     );
     expect((await call('/api/admin/analytics')).status).toBe(200);
   });
+  test('upgrades V3 once without reassigning legacy references or granting Default extra authority', async () => {
+    const empty = agentEntry({
+      prompt: '',
+      tools: null,
+      skills: null,
+      repositories: [],
+      setup: '',
+    }).definition;
+    const prior = importAgentRoster({ notes: empty }, []);
+    const { projectGithubAuthorization: _authorization, ...capabilities } =
+      prior.entries.operator!.capabilities;
+    const legacy = AgentRosterV3Schema.parse({
+      entries: {
+        active: {
+          capabilities: {
+            ...capabilities,
+            preamble: 'infrastructure',
+            overrides: 'infrastructure',
+          },
+          definition: {
+            ...prior.entries.operator!.definition,
+            prompt: 'Keep this',
+            teammates: ['notes'],
+          },
+        },
+        notes: {
+          capabilities: {
+            ...prior.entries.notes!.capabilities,
+            preamble: 'workspace',
+            overrides: 'none',
+          },
+          definition: empty,
+        },
+      },
+      roles: { operator: 'active' },
+      retired: [...prior.retired, 'operator'],
+    });
+    const serialized = JSON.stringify(legacy);
+    const { sql } = database();
+    await sql`INSERT INTO mate_settings (key, value, updated_at)
+      VALUES ('agentRosterV3', ${serialized}, 43), ('agentRosterV2', 'unused', 42)`;
+    const bootstrap = () => {
+      throw new Error('V3 must take precedence');
+    };
+    const store = new PostgresSettingsStore(sql);
+    const [roster, concurrent] = await Promise.all([
+      store.initializeAgentRoster(bootstrap),
+      store.initializeAgentRoster(bootstrap),
+    ]);
+    expect(concurrent).toEqual(roster);
+    expect(roster.defaultAgent).toBe('active');
+    expect(roster.retired).toEqual(legacy.retired);
+    expect(roster.entries.active).toEqual({
+      capabilities: { ...capabilities, projectGithubAuthorization: true },
+      definition: legacy.entries.active!.definition,
+    });
+    expect(roster.entries.notes).toEqual(prior.entries.notes);
+    const agents = new AgentRegistry([], null);
+    agents.loadRoster(roster);
+    expect(
+      agents.catalogue().agents.find(({ id }) => id === 'active')
+        ?.inheritedEngineRole,
+    ).toBe('viewer');
+    expect(agents.profiles.has('default')).toBe(false);
+    expect(agents.profiles.has('investigator')).toBe(false);
+    const [untouched] =
+      await sql`SELECT value, updated_at FROM mate_settings WHERE key = 'agentRosterV3'`;
+    expect(untouched.value).toBe(serialized);
+    expect(Number(untouched.updated_at)).toBe(43);
+    expect((await store.readAll()).agentRoster).toEqual(roster);
+  });
+
   test('only Crew admins can read a bounded, uncached usage report', async () => {
     const reads: number[] = [];
     const { call } = await mount({

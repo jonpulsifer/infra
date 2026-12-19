@@ -192,16 +192,12 @@ describe('Postgres agent versions', () => {
   });
   behavior(store);
 
-  test('normalizes stored V3 before CAS and rolls the roster back if history fails', async () => {
+  test('rolls the roster back if history fails', async () => {
     const settings = await load(store());
     const sql = database().sql;
     const roster = settings.get().agentRoster!;
-    const raw = structuredClone(roster);
-    Object.assign(raw.entries[raw.roles.operator]!.capabilities, {
-      ownerSections: ['legacy'],
-    });
-    const serialized = JSON.stringify(raw);
-    await sql`UPDATE mate_settings SET value = ${serialized} WHERE key = 'agentRosterV3'`;
+    const serialized = JSON.stringify(roster);
+    await sql`UPDATE mate_settings SET value = ${serialized} WHERE key = 'agentRosterV4'`;
     const next = replace(roster, original.displayName);
     await sql`ALTER TABLE mate_settings ADD CONSTRAINT reject_history CHECK (key NOT LIKE 'agentVersions:%')`;
     try {
@@ -209,7 +205,7 @@ describe('Postgres agent versions', () => {
         settings.commitAgentVersion(id, 0, edit, next),
       ).rejects.toThrow('reject_history');
       const [saved] =
-        await sql`SELECT value FROM mate_settings WHERE key = 'agentRosterV3'`;
+        await sql`SELECT value FROM mate_settings WHERE key = 'agentRosterV4'`;
       expect(saved.value).toBe(serialized);
       expect(settings.get().agentRoster).toEqual(roster);
       expect(await settings.readAgentVersions(id)).toEqual({

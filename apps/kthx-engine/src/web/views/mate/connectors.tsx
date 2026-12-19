@@ -326,7 +326,7 @@ function ConnectorRow({
       )}
       {host && enabled && (
         <p className="mt-2 text-xs text-muted-foreground sm:ml-12">
-          Private operator chats only. Generations spend workspace credits.{' '}
+          Authorized private chats only. Generations spend workspace credits.{' '}
           {connected
             ? 'Enable only the tools you need.'
             : switchOrigin
