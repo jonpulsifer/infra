@@ -1,62 +1,51 @@
 ---
 title: Talos Linux
-description: How the Talos roots install and configure each Kubernetes node, which nodes boot a signed image, and which nodes seal their disks to the TPM.
+description: How Atlantis configures Kubernetes nodes and which disks the TPM protects.
 ---
 
-Every Kubernetes node runs Talos Linux. `clusters/<site>/talos/` is an OpenTofu root that calls `terraform/modules/talos-cluster`, and Atlantis applies it over the Talos API. A node's entry in `talos.tf` names its installer, `tpm_nodes` names the nodes whose fresh installs seal their disks to the TPM, and `encrypted_nodes` names the nodes that run encrypted disks now.
+Every Kubernetes node runs Talos Linux. Atlantis applies `clusters/<site>/talos/` over the Talos API, even when Kubernetes is down. An ephemeral 1Password read keeps the Talos secrets bundle out of plans and state.
 
 ## Parts
 
-| Part | Job | Where it runs |
+| Site | Installer | Network |
 | --- | --- | --- |
-| Image Factory installer | Installs a node from the cluster's schematic | Every offsite node |
-| Signed installer | `ghcr.io/jonpulsifer/talos-installer-folly`, a unified kernel image (UKI) signed with the lab’s Secure Boot keys | folly’s `worker-g5` nodes |
-| TPM disk encryption | A fresh install makes `STATE` and `EPHEMERAL` LUKS2 volumes whose key the TPM seals to PCR 7 and a signed PCR 11 policy. The node carries `lolwtf.ca/tpm=true`. | `encrypted_nodes` in `clusters/folly/talos/talos.tf` |
-| Render parity check | Renders folly's nodes with the provider and with `talosctl gen config`, and fails on any byte difference | `.github/workflows/talos-render-parity.yml` |
-| Static addresses | `static_addresses` in the module: a `LinkAliasConfig` names the node's one physical NIC `net0`, and its `LinkConfig` carries the node's address in `K8S_NODE_CIDR`, the default route through `ROUTER_IP`, and the anchors' DNS addresses as resolvers. Talos runs no DHCP on the NIC. fleetd renders the same from `node_network` in the class inputs. | Every folly node. offsite takes its addresses by DHCP. |
+| offsite | Image Factory | DHCP |
+| folly | Signed `talos-installer-folly` | Static `net0`, gateway `ROUTER_IP`, anchor DNS |
 
-The `ETCD` volume and the `data` user volume stay plain. Talos encrypts a volume only when it formats it, at install.
+On folly, `tpm_nodes` sets `lolwtf.ca/tpm`, disables kexec and requests LUKS2 encryption of `STATE` and `EPHEMERAL` at install. Each reboot must pass through systemd-stub for the TPM to unseal the disks. `encrypted_nodes` controls encryption in running configurations.
 
-The folly workers boot the signed UKI with Secure Boot on and encrypted `STATE` and `EPHEMERAL`. [optiplex](../../hosts/optiplex.md) boots with Secure Boot off and plain volumes. `tpm_off` in `clusters/folly/talos/nodes.tf` excludes its TPM.
+[optiplex](../../hosts/optiplex.md) has Secure Boot off and plain volumes. `tpm_off` in `clusters/folly/talos/nodes.tf` excludes it. `ETCD` and `data` stay unencrypted across both clusters.
 
 ## Rules
 
-- Keep the PCR signing key and the Secure Boot keys in the 1Password item `talos-secureboot`. A UKI signed with other keys does not boot under the enrolled `db`, and a policy signed with another key does not unseal the disks.
-- Publish the signed installer for a Talos version before `talos_version` changes in `clusters/folly/talos/talos.tf`. The upgrade pulls the tag that equals `talos_version`.
-- Tag the signed installer with the Talos version alone, with no digest. Any other form makes Create reinstall the node.
-- Change a node's `installer` together with its `generation`. A new generation replaces its `talos_machine`, whose Create applies the config and upgrades only for a new version tag. An `image` change alone upgrades the node at once.
-- Add a node to `encrypted_nodes` only after a reinstall has formatted its volumes encrypted. A running node whose config calls a plain volume encrypted fails its next boot: `EPHEMERAL` reports `block dev type mismatch: xfs != luks` and the kubelet never starts.
-- `tpm_nodes` changes the label, the `kernel.kexec_load_disabled` sysctl and the install render that `install_inputs` and fleetd use. It is safe on a running node and needs no reboot. `tpm_off` in `clusters/folly/talos/nodes.tf` takes out a node whose TPM the node does not expose, so the TPM DaemonSets skip it; NetBox keeps its `tpm_version`.
+- Keep the Secure Boot and PCR signing keys in `talos-secureboot`. Disk unlock depends on PCR 7 and a signed PCR 11 policy.
+- Preserve extension order. It affects the Image Factory schematic ID that install media must match.
+- Publish folly's installer before changing `talos_version`. Use the version tag alone in the root. A digest there can trigger reinstallation.
+- Change `install_generation` (`generation` on offsite) with the installer. The replacement `talos_machine` upgrades only on a version change. Changing `image` alone triggers an immediate upgrade without a drain.
+- Add a node to `encrypted_nodes` only after a reinstall formats encrypted volumes. Declaring a plain volume encrypted prevents the next boot.
+
 ### Bootstrap credentials
 
-On folly, a node's `bootstrap_token` replaces the bundle's token in its configuration.
+On folly, [fleetd](../../apps/fleetd.md) issues a token per install and approves it for one worker. The root gives `fleet_workers` a token that cannot authorize a join. Nodes using the bundle token, including control planes, need [owner approval](../../runbooks/install-talos-on-a-node.md#approve-the-nodes-first-certificate). Offsite approves its own nodes.
 
-The `fleet_workers` installed by [fleetd](../../apps/fleetd.md) receive `nojoin.0000000000000000` from the root. No Kubernetes Secret holds that token, so it cannot authorize a join.
-
-For each installation, fleetd creates a separate token and approves it for that node alone. The root's configuration leaves no lasting bootstrap credential on disk.
-
-The controller manager approves no bootstrap-token certificate request. A node that uses the bundle's token needs the owner's approval. This includes the control planes. See [Install Talos on a node](../../runbooks/install-talos-on-a-node.md#approve-the-nodes-first-certificate).
-
-A running kubelet uses its own client certificate to authenticate and renew. Changing the bootstrap token does not stop it.
-
-A Kubernetes CA rotation deletes that certificate. Fleet workers then need another installation, as [PKI](../pki.md#rejoin-fleetds-workers-after-a-ca-rotation) describes.
+A running kubelet renews its client certificate without the token. A [Kubernetes CA rotation](../pki.md#rejoin-fleetds-workers-after-a-ca-rotation) removes that certificate, so fleet workers need reinstallation.
 
 ### Configuration checks
 
-
-- Run `talosctl apply-config --dry-run` with the render before a `VolumeConfig` change reaches a running node.
-- A network document change applies to a running node without a reboot: `talos_machine` applies its config in Talos's `AUTO` mode, which Talos 1.14 runs as `NO_REBOOT`, and reboots a node only for a new installer image.
-- Before a static address reaches a node, run `talosctl --nodes <addr> get links` and make sure it lists one physical link: type `ether` with an empty kind, since a bond, VLAN or bridge has one. After it reaches the node, `talosctl --nodes <addr> get linkaliasspecs` names `net0` on its NIC and `talosctl --nodes <addr> get addresses` shows the address from the `configuration` layer. A box with two physical NICs gets no alias and keeps DHCP; give it a narrower selector before its DHCP reservation goes.
+- Test `VolumeConfig` changes with `talosctl apply-config --dry-run`.
+- Check that `data` is mounted. Otherwise new local-path claims silently consume `EPHEMERAL`.
+- Before assigning a static address, check `talosctl --nodes <addr> get links`. The `net0` selector must match one physical NIC. Narrow it if necessary.
+- Before removing DHCP, check `get linkaliasspecs` for `net0` and `get addresses` for the address in the `configuration` layer.
+- Limit pod access to the Talos API to `os:etcd:backup` in `backups`.
 
 ## Where it lives
 
-- `terraform/modules/talos-cluster/`: the module. `patches.tf` holds the encryption patch, the `install_inputs` output gives each node's `talosctl gen config` inputs, and `render_inputs` gives fleetd its per-class pieces.
-- `clusters/<site>/talos/talos.tf`: the version pins, the extensions, the node map, `tpm_nodes` and `encrypted_nodes`
-- `.github/scripts/talos-render-parity.sh`: the parity check
+- `terraform/modules/talos-cluster/`: patches, installation and upgrades
+- `clusters/<site>/talos/talos.tf`: versions, extensions and nodes
+- `.github/scripts/talos-render-parity.sh`: compares provider and `talosctl` renders. CI assumes every declared control plane is active. Render class inputs with NetBox in that state.
 
 ## Related
 
 - [Kubernetes](../kubernetes.md)
 - [Install Talos on a node](../../runbooks/install-talos-on-a-node.md)
 - [OpenTofu and Atlantis](../opentofu.md)
-- Decisions: [Talos Linux decisions](talos/decisions.md)

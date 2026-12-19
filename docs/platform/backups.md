@@ -36,7 +36,7 @@ Folly’s `mate-db-pull` job downloads only the current day’s Crew dump. If th
 - Velero keeps a backup 720 hours.
 - Each `ObjectStore` keeps 30 days.
 - The etcd jobs delete snapshots older than 14 days, and `openbao-snapshot` does the same.
-- GCS has object versioning, and keeps a deleted or replaced object 30 days.
+- `backup-push` propagates Garage deletions to GCS with `rclone sync` unless the source bucket is empty. GCS keeps replaced and deleted versions for 30 days.
 
 ## Garage cluster
 
@@ -48,11 +48,13 @@ A node with `homelab.garage.clustered` unset is a standalone store with replicat
 
 ## Credentials
 
-1Password holds the Garage keys in `garage-<site>`, and the crypt and Velero repository passwords in `backup-crypt`. The NixOS hosts read theirs from SOPS under `garage/`. `mise run garage:bucket <name> <host>` adds a bucket to folly's Garage with a key of its own, escrows the key, stores it for the host, and grants the push key; `nix/services/garage.nix` lists the same buckets and keys. The three anchors share one `garage/rpc-secret` in their own SOPS files. `backup-push` reaches GCS through [workload identity](pki.md#workload-identity), as `backups:backup-push`.
+1Password holds Garage keys in `garage-<site>` and the crypt and Velero passwords in `backup-crypt`. The anchors share `garage/rpc-secret` in their host SOPS files.
+
+`mise run garage:bucket <name> <host>` adds a bucket on folly, escrows its key, stores it for the host and grants the push key access. The GCS [workload identity](pki.md#workload-identity) grant names the cluster and ServiceAccount `backups:backup-push`.
 
 ### Velero permissions
 
-Velero's server runs as `velero-server`, which the chart binds to `cluster-admin`. The node agents, one on every node, run as `velero-node-agent` instead. Its role in `clusters/base/platform/velero/node-agent-rbac.yaml` reads pods, claims and volumes, and works only on Velero's own objects in the `velero` namespace, so a token read from a node is not a cluster-admin token. The chart has no value for a second account, so a post-renderer on the HelmRelease sets the DaemonSet's `serviceAccountName`. The server keeps `cluster-admin` because the chart offers no narrower binding.
+The chart binds `velero-server` to `cluster-admin`. The HelmRelease assigns the DaemonSet a separate account, `velero-node-agent`, so a node agent gets no admin token. Its role in `clusters/base/platform/velero/node-agent-rbac.yaml` reads pods, claims and volumes and manages Velero objects only in `velero`.
 
 ## Volumes
 
@@ -62,28 +64,17 @@ Velero skips a PVC bound to a hostPath volume. Migrate any such claim to a `loca
 
 ## Volume coverage
 
-Velero runs in opt-in mode: `defaultVolumesToFsBackup` is `false`, so it copies a volume with kopia only when the running pod names it in `backup.velero.io/backup-volumes`. Every claim on folly has one of three answers.
+Velero copies only volumes that a running pod names in `backup.velero.io/backup-volumes`. A backup can show `Completed` even when Velero skips a volume. Check `VeleroBackupWarnings` for gaps.
 
-| Answer | Claims | Why |
-| --- | --- | --- |
-| Velero | `jellyfin-config`, `prom-stack-grafana`, `smiirl-data`, `tronbyt-data` | The state is not in the repo and cannot be rebuilt. Grafana keeps what the UI adds, such as public dashboard links; its dashboards and data sources come from the repo. |
-| CloudNativePG | `tally-db-*`, `tronbyt-*`, `spindrift-standby-*`, `kthx-db-standby-*`, `mate-db-standby-*` | The barman-cloud plugin archives base backups and WAL, or streams warm standby replicas on folly from `OFFSITE_GARAGE_S3_ENDPOINT`, so Velero skips them. |
-| Excluded | Prometheus, VictoriaLogs and Tempo volumes | Metrics, logs and traces history. Losing it costs history only. Rules, alerts and dashboards come from the repo. |
-| Excluded | `valkey-applol-cache-0-0-data` | A cache that the kthx engine owns. |
-| Excluded | `hajimari-config`, `dump-data-dump-nfs-0` | Empty. Hajimari reads its settings from a ConfigMap, and `dump` is scratch space. |
-| Excluded | `pvc-nfs-provisioner-nfs-subdir-external-provisioner` | A mount handle for the NFS export. The data lives on spore. |
-
-Velero skips a pod that is not running when the backup starts, and records a warning. A volume that the warnings name goes uncovered for that night.
-
-`mise run backup:coverage [context]` lists each claim with its answer and fails when a claim has none. It defaults to folly; pass `offsite` to check offsite's claims. `scripts/backup-coverage.exclusions` holds each excluded claim and its reason.
+`mise run backup:coverage [context]` checks claims on folly by default. It accepts annotated volumes, CloudNativePG claims, ephemeral sandboxes and exclusions in `scripts/backup-coverage.exclusions`. It fails on any other claim. The check verifies configuration, not a successful backup.
 
 ## Rules
 
-- Give a new PVC a pod annotation `backup.velero.io/backup-volumes`, or a line in `scripts/backup-coverage.exclusions` that says why it needs no backup. Run `mise run backup:coverage folly` and `mise run backup:coverage offsite` before you merge.
-
-- Keep `backup-crypt` in 1Password. Without it the GCS copy cannot be read.
-- Label each backup CronJob `lolwtf.ca/backup: "true"`. `BackupJobStale`, `BackupJobMissed` and `BackupJobFailed` watch only those.
+- Annotate each new persistent app volume or document its exclusion. Run `mise run backup:coverage folly` and `mise run backup:coverage offsite` before you merge.
+- Keep `backup-crypt` in 1Password. Losing its passwords makes the GCS copy and Velero file backups unreadable.
+- Label backup CronJobs `lolwtf.ca/backup: "true"` for `BackupJobStale`, `BackupJobMissed` and `BackupJobFailed`. Omit the monthly restore drill, which exceeds the eight-day limit.
 - Give a new database an `ObjectStore` and a `ScheduledBackup`. It has no backup without them.
+- Keep Flux pruning disabled on `tally-pg` and `mate-db`. Deleting a CloudNativePG `Cluster` also deletes its volumes.
 - Give a re-created `Cluster` a new `backup.serverName`. The kthx engine does this for a Datastore: each generation archives under its own prefix, `<name>-<8 hex characters of the row id>`. The plugin refuses a prefix that holds WAL; [Recover a re-created database](../runbooks/recover-a-re-created-database.md) has the steps.
 
 ## Where it lives
@@ -103,7 +94,6 @@ Velero skips a pod that is not running when the backup starts, and records a war
 
 ## Related
 
-- Decisions: [Backups decisions](backups/decisions.md)
 - [Restore a database](../runbooks/restore-a-database.md)
 - [Restore OpenBao](../runbooks/restore-openbao.md)
 - [Recover a re-created database](../runbooks/recover-a-re-created-database.md)

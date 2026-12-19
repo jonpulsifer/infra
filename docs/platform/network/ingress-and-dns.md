@@ -1,75 +1,63 @@
 ---
 title: Ingress and DNS
-description: The Gateways, DNS records, certificates, tunnels and lab resolvers that give cluster services a name and a path from the LAN, tailnet or internet.
+description: How cluster services get names, certificates and routes from the LAN, tailnet or internet.
 ---
 
-Ingress gives a cluster service a Gateway address, a Cloudflare DNS name from external-dns and a Let's Encrypt certificate from cert-manager. On folly, cert-manager also has the ClusterIssuer `openbao`, the lab's own CA in [PKI](../pki.md#chain), for a name only the lab resolves. The lab resolvers, [capsule](../../hosts/capsule.md) and [spore](../../hosts/spore.md), serve DNS and time to the lab networks.
+Ingress gives cluster services a Gateway, a Cloudflare DNS name from external-dns and a Let's Encrypt certificate from cert-manager. Folly's `openbao` issuer uses the [lab CA](../pki.md#chain) for local names.
 
 ## Private names
 
-An app attaches an HTTPRoute to its cluster's shared `cluster-gateway`, or declares its own Gateway. folly's `cluster-gateway` has one `*.lolwtf.ca` wildcard listener that admits routes from any namespace. offsite's has one HTTPS listener for each hostname.
+An HTTPRoute attaches to an app's Gateway or `cluster-gateway`. Folly's shared wildcard listener accepts all namespaces. On offsite, add a listener with the hostname and `allowedRoutes` namespace or the route cannot attach.
 
-external-dns publishes each route's name as an A record at its Gateway's load-balancer address (VIP). The VIP is private, so the name works on the LAN, and over the [tailnet](remote-access.md) for the owner. With policy `sync` and `txtOwnerId` set to `CLUSTER_NAME`, each cluster deletes its own records when their routes go.
+external-dns publishes an A record at the Gateway's private load-balancer address (VIP), reachable from the LAN and the owner's [tailnet](remote-access.md). `txtOwnerId` limits deletion to that cluster's records.
 
-Hosts resolve as `<host>.lolwtf.ca`. The Kubernetes nodes come from folly's [nodes file](../../reference/inventory.md), through `static_records` in `terraform/network/unifi/folly/k8s.tf`, and from `NODE_ADDRESSES` in offsite's [topology file](../../reference/topology.md), through `terraform/network/cloudflare/lolwtf.ca.tf`, which also publishes each cluster's `API_SERVER_HOSTNAME`. Lab hosts come from each `lab` and `rpis` entry with an `ip` in `terraform/network/unifi/folly/clients.yaml`.
+For `<host>.lolwtf.ca`, OpenTofu reads folly's [nodes file](../../reference/inventory.md) and `clients.yaml`, or offsite's `NODE_ADDRESSES` from [topology](../../reference/topology.md).
 
 ## Public names
 
-| Cloudflare Tunnel | Runs on | Serves |
-| --- | --- | --- |
-| folly | folly | `spire.lolwtf.ca` on `/.well-known/openid-configuration` and `/keys`, the SPIRE discovery documents that GCP reads. See [Identity](../identity.md). |
-| offsite | offsite | `tf.lolwtf.ca` for Atlantis, and `voice.lolwtf.ca` on `/speech-engine` for ElevenLabs Speech Engine to reach Crew, which verifies each connection's JWT |
-| kthx Apps | offsite | Public [kthx](../../apps/kthx.md) App names, quick sites at `<name>.kthx.dev`, the kthx GitHub webhook, and the [kthx builds](../../apps/bosun.md) queue at `https://builds.kthx.dev/v1/` |
+| Cloudflare Tunnel | Serves |
+| --- | --- |
+| folly | [SPIRE](../identity.md) discovery and keys at `spire.lolwtf.ca` |
+| offsite | Atlantis at `tf.lolwtf.ca` and Crew's JWT-protected `voice.lolwtf.ca/speech-engine` |
+| [kthx](../../apps/kthx.md) Apps on offsite | Public Apps, quick sites, the GitHub webhook and [build queue](../../apps/bosun.md) |
 
-Each cluster that serves kthx Apps has an Apps Gateway with its own VIP. An App with `reach: private` gets an A record at that VIP, and `reach: public` gets a proxied CNAME to the kthx Apps tunnel.
+Cluster Apps use a separate Apps Gateway. `reach: private` publishes an A record at its VIP. `reach: public` publishes a proxied CNAME to the tunnel.
 
 ## Lab DNS and time
 
-[capsule](../../hosts/capsule.md), [spore](../../hosts/spore.md) and [forge](../../hosts/forge.md) are the three anchors. Each runs CoreDNS and chrony through `nix/profiles/anchor.nix`.
+The anchors [capsule](../../hosts/capsule.md), [spore](../../hosts/spore.md) and [forge](../../hosts/forge.md) run CoreDNS and chrony.
 
 ### Shared service addresses
 
-keepalived runs unicast VRRP on each anchor. It moves shared addresses between healthy anchors, as `nix/services/anchor-vips.nix` declares.
+keepalived moves each VIP to a healthy anchor in `nix/services/anchor-vips.nix` priority order. Keep VIPs on host prefixes (`/32`) so Garage uses the anchor's own address for peer traffic.
 
-| Name | Topology key | Preferred anchors, in order | Health check |
-| --- | --- | --- | --- |
-| `ns1.lolwtf.ca` | `NS1_IP` | capsule, forge, spore | CoreDNS answers |
-| `ns2.lolwtf.ca` | `NS2_IP` | forge, spore, capsule | CoreDNS answers |
-| `s3.lolwtf.ca` | `S3_VIP` | capsule, forge, spore | Garage has quorum and answers S3 requests |
-
-The keys come from `clusters/folly/config/anchor-topology.json`. An unhealthy anchor loses priority to every healthy anchor.
-
-`AnchorVipDown` fires when a DNS address has no holder or CoreDNS is down. `AnchorS3VipDown` fires when no anchor serves S3.
+`AnchorVipDown` reports missing DNS service. `AnchorS3VipDown` reports missing S3 service.
 
 ### DNS and time clients
 
-- DHCP supplies ns1 and ns2 to the Kubernetes, future and iot networks.
-- `dns.lolwtf.ca` and `time.lolwtf.ca` point at those addresses.
-- Folly's Talos nodes use them for time, through `TimeSyncConfig` in `clusters/folly/talos/patches.tf`.
-- NixOS hosts use `networking.timeServers` in `nix/profiles/fleet.nix`.
+For Kubernetes, `future` and `iot` clients at folly, DHCP supplies `NS1_IP` and `NS2_IP` from `clusters/folly/config/anchor-topology.json`. `dns.lolwtf.ca` and `time.lolwtf.ca` share those VIPs.
 
 ### Resolver behavior
 
-CoreDNS blocks the StevenBlack hosts list and forwards other queries over TLS to Cloudflare's malware-blocking resolvers. It answers `api.smiirl.com` with folly's smiirl Gateway address for the [Smiirl counter](../../apps/smiirl.md), and answers `kthx.lolwtf.ca` with folly's `kthx-apps` Gateway address so lab clients and [speechpi2](../../hosts/speechpi2.md) reach folly's local `kthx-proxy`. [cloudpi4](../../hosts/cloudpi4.md) runs the same config as a test resolver.
+CoreDNS blocks the StevenBlack list and forwards over TLS to Cloudflare. Local overrides direct the [Smiirl counter](../../apps/smiirl.md) and [speechpi2](../../hosts/speechpi2.md) to folly's Gateways. [cloudpi4](../../hosts/cloudpi4.md) tests the same configuration.
 
-Chrony syncs from NTS servers and polls the other two anchors.
+Chrony peers with the other anchors. Upstream servers must support Network Time Security on TCP 4460.
 
 ## Rules
 
-- On offsite, an app that shares `cluster-gateway` adds a listener with its hostname and an `allowedRoutes` namespace, or its route does not attach.
-- Each zone that kthx creates App names in needs a `domainFilters` entry in the external-dns HelmRelease, a `dnsZones` entry in each `letsencrypt-production` issuer, a wildcard listener and certificate on each serving Apps Gateway, and, for `reach: public`, a `*.<zone>` rule in `terraform/network/cloudflare/kthx-engine.tf`. Without one, the App deploys but its name does not resolve or answer.
-- Keep `--annotation-prefix` pinned in the external-dns HelmRelease, or external-dns ignores the proxy and controller annotations.
+- For each cluster App zone, configure external-dns `domainFilters`, issuer `dnsZones` and a wildcard listener and certificate on each serving Apps Gateway.
+- Public Apps also need a wildcard tunnel rule. It creates no DNS record and excludes the zone apex. Publish apex names separately. external-dns cannot update or delete them.
+- Keep `--annotation-prefix` pinned until all proxy and controller annotations use both prefixes. A mismatch can expose an unproxied record.
+- Restrict the status wildcard route to `KTHX_ENGINE_DOMAIN`. Cilium splits traffic between matching wildcard routes.
+- Keep `prevent_destroy` on adopted zones. Deletion also removes records outside OpenTofu.
 
 ## Where it lives
 
-- `clusters/base/networking/` and `clusters/<site>/networking/`: `cluster-gateway`, issuers, external-dns and cloudflared
-- `clusters/offsite/apps/kthx-engine/gateway.yaml` and `clusters/folly/apps/kthx-engine-target/gateway.yaml`: the Apps Gateways
-- `clusters/base/cluster-settings.yaml`: `KTHX_ENGINE_DOMAIN`, the default zone for App names
-- `terraform/network/cloudflare/`: the zones, tunnels and tunnel ingress rules
-- `nix/services/coredns-sinkhole.nix` and `nix/services/ntp-server.nix`: the lab resolvers
+- `clusters/base/networking/` and `clusters/<site>/networking/`: ingress and DNS
+- `terraform/network/cloudflare/kthx-engine.tf`: Apps tunnel and wildcard records
+- `nix/services/coredns-sinkhole.nix` and `nix/services/ntp-server.nix`: resolvers and time
 
 ## Related
 
 - [Remote access](remote-access.md)
 - [Built apps](../../apps/kthx/built-apps.md)
-- Decisions: [Ingress and DNS decisions](ingress-and-dns/decisions.md)

@@ -1,64 +1,62 @@
 ---
 title: NixOS
-description: The flake that builds each Linux host and OS image, the fleet baseline each host shares, and the daily upgrade from main.
+description: The flake, fleet baseline and upgrades for the lab's general-purpose Linux hosts.
 ---
 
-NixOS builds the lab's general-purpose Linux hosts from Nix code. Kubernetes nodes run Talos Linux.
-
-One flake builds the NixOS hosts, OS images and Nix-built packages. The registry, `nix/hosts/default.nix`, lists them.
+One Nix flake builds the lab's NixOS hosts, OS images and packages. Kubernetes nodes run Talos Linux.
 
 ## Parts
 
 | Part | Job | Where it runs |
 | --- | --- | --- |
-| Registry | Lists each host, image and package. `flake.nix` derives its outputs from it. | Evaluation |
-| Fleet baseline | The modules each deployable host gets, in `nix/profiles/fleet.nix` | Each `host` entry |
-| sops-nix | Decrypts host secrets with the SSH host key | Hosts that import `nix/system/sops.nix` |
-| [Netboot](nixos/netboot.md) | Serves x86 PXE boot and forge's signed RAM-boot image | spore |
-| [Talos boot](nixos/talos-boot.md) | Serves folly's signed iPXE, HookOS and Talos ISO on the bootstrap VLAN | spore |
-| [fleet-boot](nixos/fleet-boot.md) | The lab's own signed RAM boot image: attests and runs the boot fleetd answers | a netbooted machine |
-| [Kea](nixos/kea.md) | Leases folly's netboot pool and names the signed iPXE, through the gateway's relay | spore |
-| [Build host and cache](nixos/build-host-and-cache.md) | CI builds and the Nix caches | GitHub Actions, Cachix and forge |
+| Fleet baseline | Supplies shared modules from `nix/profiles/fleet.nix` | Deployable hosts |
+| sops-nix | Decrypts secrets with the SSH host key | Hosts importing `nix/system/sops.nix` |
+| [Netboot](nixos/netboot.md) | Serves forge's signed recovery image | spore |
+| [Talos boot](nixos/talos-boot.md) | Serves signed boot files on the bootstrap VLAN | spore |
+| [fleet-boot](nixos/fleet-boot.md) | Attests to fleetd and runs its instructions from RAM | A node booting over the network |
+| [Kea](nixos/kea.md) | Leases addresses and names the signed iPXE file | spore |
+| [Build host and cache](nixos/build-host-and-cache.md) | Builds and caches Nix outputs | GitHub Actions, Cachix and forge |
 
 ## Registry
 
-The header of `nix/hosts/default.nix` defines each field. `kind` sets the default baseline, and `baseline` overrides it, as in `iso` and `netboot`.
+`flake.nix` derives its outputs from `nix/hosts/default.nix`. `kind` selects the baseline unless `baseline` overrides it, as for `iso` and `netboot`.
 
 | `kind` | Default baseline | Result |
 | --- | --- | --- |
-| `host` | Fleet baseline, `nix/profiles/fleet.nix` | A deployable system |
-| `image` | Image baseline, `nix/profiles/base.nix` | A built image, such as `wsl` |
-| `package` | None | A plain derivation, such as `asterisk-image` |
+| `host` | `nix/profiles/fleet.nix` | Deployable system |
+| `image` | `nix/profiles/base.nix` | Image such as `wsl` |
+| `package` | None | Plain derivation |
 
-- A host turns off part of the fleet baseline with an explicit override, or with a `homelab.fleet.*` option that the image baseline declares.
+Keep each deployable host's name equal to its registry key. `nixos-upgrade` uses the hostname to find the flake output.
 
 ## Auto-upgrade
 
-A host with auto-upgrade rebuilds from `main` at 03:37 local time, up to an hour later at random, and switches without a reboot. A failed build keeps the running generation.
+Hosts rebuild from `main` at 03:37 local time plus up to an hour of random delay. They switch without rebooting. A failed build leaves the running generation in place.
 
 | Hosts | Auto-upgrade | Set in |
 | --- | --- | --- |
 | Pi 4 hosts (microSD root) | Off | `nix/hardware/pi4/default.nix` |
 | Pi Zero hosts | Off | `nix/profiles/pi-zero.nix` |
-| Every other host | On | `nix/system/nixos.nix` |
+| Other hosts | On | `nix/system/nixos.nix` |
 
 ## Rules
 
-- If you deploy a host change from a branch, merge it before the next auto-upgrade, or the upgrade removes it.
-- Read addresses and names through `nix/lib/networks.nix`, `nix/lib/anchor.nix` and `nix/lib/fleet.nix`, which project the [topology files](../reference/topology.md). A copied value goes stale when the topology file changes.
-- A new host cannot decrypt its SOPS file until its SSH host key is a recipient, as [Manage SOPS secrets](../runbooks/manage-sops-secrets.md) describes.
-- Run `mise run nix:check` before a PR. It evaluates each configuration and runs the fleet assertions in `nix/lib/checks.nix`, and a failure fails `nix-ci`.
+- Merge branch deployments before the next auto-upgrade or it removes them.
+- Read [topology](../reference/topology.md) through `nix/lib/networks.nix`, `nix/lib/anchor.nix` and `nix/lib/fleet.nix`.
+- Add each host's SSH host key as a [SOPS recipient](../runbooks/manage-sops-secrets.md) before it needs to decrypt secrets.
+- Keep Pi 5 partition labels unique per host. A recovery SD card can otherwise compete with the NVMe drive at boot.
+- Keep the mount check in `nix/images/wsl-home.nix`. If the `/home` disk fails to attach, the shell exits before users write to the root disk.
+- Run `mise run nix:check` before a PR. `nix/lib/checks.nix` evaluates each host without building foreign architectures.
 
 ## Where it lives
 
-- `nix/hosts/`: the registry and one file per host
-- `nix/profiles/`, `nix/hardware/`, `nix/system/` and `nix/services/`: baselines, board support, fleet modules and service modules
+- `nix/hosts/`: registry and hosts
+- `nix/profiles/`, `nix/hardware/`, `nix/system/` and `nix/services/`: shared modules
 - `nix/images/`: image modules
-- `.github/workflows/nix-ci.yaml`: the PR flake check and the builds on `main`
+- `.github/workflows/nix-ci.yaml`: flake checks and builds
 
 ## Related
 
 - [Deploy a NixOS host](../runbooks/deploy-a-nixos-host.md)
 - [Test a change](../runbooks/test-a-change.md)
 - [Secrets](secrets.md)
-- Decisions: [NixOS decisions](nixos/decisions.md)

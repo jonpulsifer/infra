@@ -1,22 +1,22 @@
 ---
 title: Netboot
-description: The network boot service on spore, with TFTP and HTTP for folly's boot files and a signed RAM-boot image that forge falls back to.
+description: How spore serves boot files and forge's signed recovery image.
 ---
 
-Netboot is the network boot service on [spore](../../hosts/spore.md). It serves boot files over TFTP and HTTP, and publishes a signed RAM-boot image for [forge](../../hosts/forge.md), a headless Raspberry Pi 5. [Talos boot](talos-boot.md) serves the signed iPXE, HookOS and Talos ISO on the bootstrap VLAN.
+[spore](../../hosts/spore.md) serves boot files over TFTP and HTTP. [forge](../../hosts/forge.md), a headless Raspberry Pi 5, depends on spore for recovery. [Talos boot](talos-boot.md) covers the separate bootstrap VLAN for x86 nodes.
 
 ## Parts
 
-| Part | Job | Where it runs |
-| --- | --- | --- |
-| dnsmasq | Serves TFTP from `/var/lib/tftpboot`, with no DHCP or DNS, from `nix/services/talos-boot.nix`. It holds only what [Talos boot](talos-boot.md) links there. | every anchor |
-| nginx `spore-pxe` | Serves `/var/lib/tftpboot` and the signed boot files on HTTP port 80, to the Anchor network and the `future` network only. TFTP answers on the bootstrap VLAN only. Neither is open to the Kubernetes network. | spore |
-| `spore-native-boot-rackpi5` (the publisher) | Signs and publishes the boot files | spore |
-| `spore-native-boot-artifact-check` (the artifact check) | Fetches each boot file each minute, and exports `spore_native_boot_artifact_available` | spore |
+| Part on spore | Job |
+| --- | --- |
+| dnsmasq | Serves signed iPXE over TFTP on the bootstrap VLAN, without DHCP or DNS |
+| nginx `spore-pxe` | Serves `/var/lib/tftpboot` and recovery files over HTTP to the Anchor and `future` networks |
+| `spore-native-boot-rackpi5` | Signs and publishes the recovery files |
+| `spore-native-boot-artifact-check` | Fetches each file every minute and exports `spore_native_boot_artifact_available` |
 
 ## Signed HTTP boot
 
-forge's EEPROM boots from NVMe first and falls back to [rackpi5](../../hosts/rackpi5.md), a stateless NixOS image that spore serves over HTTP. The EEPROM settings are outside git. `BOOT_ORDER` digits run right to left: NVMe, HTTP, network, SD, restart. [Change the forge EEPROM](../../runbooks/change-the-forge-eeprom.md) changes them.
+forge's EEPROM tries NVMe first. If that fails, it boots [rackpi5](../../hosts/rackpi5.md), a stateless NixOS image, over HTTP. The EEPROM settings are outside git. `BOOT_ORDER` reads right to left: NVMe, HTTP, network, SD, restart.
 
 ```ini
 BOOT_ORDER=0xf1276
@@ -24,34 +24,33 @@ HTTP_HOST=<SPORE_IP from clusters/folly/config/anchor-topology.json>
 HTTP_PATH=rackpi5-ram
 ```
 
-The publisher signs `boot.img` with `/var/lib/pi-boot-sign/private.pem`, outside the Nix store. It keeps each squashfs under the SHA-256 digest pinned in the signed command line. A rollback on spore publishes that generation's files again.
+The publisher signs `boot.img` with `/var/lib/pi-boot-sign/private.pem`, outside the Nix store. The signed command line pins the squashfs by SHA-256 digest. A rollback on spore republishes that generation's files.
 
 ## Rules
 
-- The fallback is forge's only recovery path. Change forge's EEPROM only as [Change the forge EEPROM](../../runbooks/change-the-forge-eeprom.md) says. Without `HTTP_HOST`, `HTTP_PATH` and the HTTP digit 7 in `BOOT_ORDER`, the fallback fails.
-- The `BOOT_ORDER` comment in `nix/hardware/pi5/nvme-hat.nix` is capsule's value, not forge's.
-- A stock EEPROM update erases the enrolled public key, and HTTP boot then fails.
-- If you change dnsmasq's single-port TFTP, the digest URL or the nginx unit order, change the `spore-reliability` check in `nix/lib/checks.nix` in the same PR, or `mise run nix:check` fails.
+- This fallback is forge's only recovery path. Follow [Change the forge EEPROM](../../runbooks/change-the-forge-eeprom.md). Preserve `HTTP_HOST`, `HTTP_PATH` and digit 7 in `BOOT_ORDER`.
+- A stock EEPROM update erases the enrolled public key and breaks HTTP boot.
+- Treat the initrd SSH host key as public. Anyone who can download `boot.img` can read it. Recovery on port 2222 requires an authorized user key. The console emergency shell stays off.
+- Keep the publisher in nginx's `wants`, outside `requires`. A failed publisher must leave x86 boot available. `spore-reliability` in `nix/lib/checks.nix` checks ordering, digest URLs and single-port TFTP.
 
 ## Alerts
 
 | Alert | Meaning |
 | --- | --- |
-| `SporeTftpDown` | dnsmasq is not active |
+| `SporeTftpDown` | dnsmasq is inactive |
 | `SporePxeHttpDown` | nginx is down |
-| `SporeRackpi5PublisherDown` | The publisher is not active |
-| `SporeNativeBootArtifactUnavailable` | A boot file does not return HTTP 200 |
+| `SporeRackpi5PublisherDown` | Publisher is inactive |
+| `SporeNativeBootArtifactUnavailable` | A file fails its HTTP check |
 
-A failed publisher freezes the fallback at the last published image until spore's 7-day GC removes its squashfs. A fresh spore has no fallback.
+If publishing fails, forge can boot the last image until garbage collection removes its squashfs. A fresh spore has no fallback.
 
 ## Where it lives
 
-- `nix/services/pxe-netboot.nix`: nginx and the firewall
-- `nix/services/spore-native-boot.nix`: the publisher and the artifact check
-- `nix/hosts/rackpi5.nix`: the fallback image
-- `nix/lib/registry.nix`: `crossHostModules` gives spore the `piBootImg` of `rackpi5`
-- `clusters/folly/config/anchor-topology.json`: `SPORE_IP`
-- `clusters/folly/monitoring/spore.yaml`: the alerts
+- `nix/services/pxe-netboot.nix`: nginx and firewall
+- `nix/services/spore-native-boot.nix`: publisher and checks
+- `nix/hosts/rackpi5.nix`: recovery image
+- `nix/lib/registry.nix`: spore's `rackpi5` input
+- `clusters/folly/monitoring/spore.yaml`: alerts
 
 ## Related
 
@@ -59,4 +58,3 @@ A failed publisher freezes the fallback at the last published image until spore'
 - [Talos boot](talos-boot.md)
 - [Change the forge EEPROM](../../runbooks/change-the-forge-eeprom.md)
 - [Lab DNS and time](../network/ingress-and-dns.md#lab-dns-and-time)
-- Decisions: [Netboot decisions](netboot/decisions.md)

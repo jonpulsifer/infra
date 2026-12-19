@@ -9,8 +9,8 @@ where the repo's domain documentation is and how to read it.
 2. The wiki pages in `docs/`. Start at `docs/platform/index.md`, then read the
    page for the area you will change.
 
-This repo has no `CONTEXT.md` and no ADRs. A decision is a present-tense
-statement on the page for the thing it decides.
+This repo has no `CONTEXT.md` or decision records. See
+[what to keep](../reference/style-guide.md#what-to-keep) before adding rationale.
 
 ## Vocabulary
 

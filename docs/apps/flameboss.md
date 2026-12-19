@@ -4,7 +4,7 @@ description: A Go exporter on folly that reads barbecue cooks from Flame Boss's 
 status: live
 ---
 
-The Flame Boss is a barbecue controller. It reads a pit probe and three meat probes, and runs a blower fan to hold the pit at a set temperature. The controller sends its readings only to Flame Boss's cloud. The `flameboss` exporter on the folly [Kubernetes](../platform/kubernetes.md) cluster reads them from that cloud into Prometheus. The owner watches a cook on a Grafana dashboard and the lab's Tidbyt displays, and gets its alerts in Slack `#alerts`.
+The Flame Boss barbecue controller regulates the pit temperature and monitors three meat probes. The exporter on the folly [Kubernetes](../platform/kubernetes.md) cluster reads the cook from Flame Boss's cloud for Prometheus and the Tidbyt displays.
 
 ## Use it
 
@@ -19,24 +19,22 @@ The Flame Boss is a barbecue controller. It reads a pit probe and three meat pro
 
 ## Limits
 
-- The exporter keeps a cook in memory. A restart starts the `/api/cook` graph, the elapsed time and the reached-set latch again, and forgets the lid and alarm events. Probe names and alarm settings return when the controller sends them.
-- The exporter sends no commands. It cannot change the set temperature or silence an alarm on the controller.
-- A cook's series exist while readings arrive. After 5 minutes without a reading, `flameboss_cook_active` is 0. After 30 minutes, the cook's series and its `/api/cook` entry go away, so the dashboard is empty between cooks and the Tidbyt app hides.
-- `FlameBossCookStarted` and `FlameBossMeatProbeAtWrapPoint` have severity `notice`, which the Slack route sends and the `InfoInhibitor` rule of the kube-prometheus-stack chart does not match. `FlameBossVentAdvice` keeps severity `info`, so it reaches Slack only while a warning or critical alert fires in the `monitoring` namespace.
-- Before its first connection, the exporter exports `flameboss_broker_connected` as 0 for the entry server, so `FlameBossCloudUnreachable` fires after 15 minutes if it never connects.
-- The Deployment carries the `reloader.stakater.com/auto` annotation, so a change to the `flameboss-credentials` Secret restarts the exporter, which reads its token only at start.
+- The exporter cannot change the set temperature or silence an alarm. Never cache `/api/cook` between the exporter and the display.
+- Restarts erase the graph, elapsed time, reached-set flag and lid and alarm events. Probe names and settings return with the next controller update.
+- After five minutes without readings, `flameboss_cook_active` drops to zero. After 30 minutes the cook disappears from metrics and the snapshot.
+- Slack receives cook start and wrap point notices. Vent advice reaches Slack only alongside a warning or critical alert in `monitoring`.
 
 ## How it works
 
-The exporter signs in to `myflameboss.com:8883` with the account's `T-<user_id>` username and token. The Flame Boss cloud names the server that each online controller is on. The exporter connects to that server and follows the controller when it moves. `apps/flameboss/README.md` has the protocol and every metric.
+The cloud directs the exporter to the controller's current server. Keep connections within the broker's domain because each login sends account credentials. Subscribe to explicit topics. The broker accepts a wildcard but sends nothing.
 
-The controller sends temperatures in tenths of a degree Celsius, whatever its display shows. `-32767` is an unplugged probe. Every exported temperature is in Fahrenheit.
-
-Flux substitutes `SECRET_FLAMEBOSS_USERNAME` and `SECRET_FLAMEBOSS_PASSWORD` from `clusters/folly/config/cluster-secrets.sops.yaml` into the `flameboss-credentials` Secret.
+Flux supplies `flameboss-credentials` from `clusters/folly/config/cluster-secrets.sops.yaml`. Reloader restarts the exporter on rotation.
 
 ## Operate
 
-The rules watch the pit, the meat probes, the controller's alarms and the exporter. Their thresholds are in Fahrenheit, for a brisket or a pork butt. [Operate the Flame Boss exporter](../runbooks/operate-the-flame-boss-exporter.md) lists each alert and its action.
+Keep service links off. Kubernetes otherwise sets `FLAMEBOSS_PORT` to a URL where the exporter expects a port number.
+
+`FlameBossCloudUnreachable` fires after 15 minutes without a connection. [Operate the Flame Boss exporter](../runbooks/operate-the-flame-boss-exporter.md) covers the alerts and their Fahrenheit thresholds.
 
 ## Reference
 
@@ -45,4 +43,3 @@ The rules watch the pit, the meat probes, the controller's alarms and the export
 - Alerts: `clusters/folly/monitoring/flameboss-rules.yaml`, tested by `clusters/folly/monitoring/flameboss_test.yaml`
 - Dashboard: `clusters/folly/monitoring/grafana-dashboards/flameboss.json`
 - Image: `ghcr.io/jonpulsifer/flameboss`
-- Decisions: [Flame Boss exporter decisions](flameboss/decisions.md)

@@ -3,20 +3,20 @@ title: Workloads
 description: What runs on the folly and offsite Kubernetes clusters, the files that list it, and the workloads that have their own page.
 ---
 
-A workload is an app or controller that Flux runs on one of the two [Kubernetes](kubernetes.md) clusters. Git holds the full list for each cluster.
+Flux runs apps and controllers on both [Kubernetes](kubernetes.md) clusters. offsite handles public and upload-heavy workloads. folly runs household, media, lab and GPU workloads.
 
-offsite runs the public and upload-heavy workloads, because folly's internet link has little upload capacity. folly runs the household, media and lab workloads, and the ones that need riptide's GPU.
+On folly, use node affinity to keep heavy disk writes off the control plane. Workloads there share a disk with etcd. For `kata-clh` pods, budget for `podFixed` in `clusters/base/cluster-runtimeclass.yaml`. The guest kernel and virtual machine monitor consume resources outside the pod.
 
 ## Where it lives
 
 | File or directory | What it lists |
 | --- | --- |
-| `clusters/<site>/apps/kustomization.yaml` | The apps in the `apps` Flux Kustomization. A commented-out line does not run. |
-| `clusters/<site>/flux-system/` | The other Flux Kustomizations of the cluster, such as `networking`, `monitoring`, `arc-runners` and `oauth2-proxy` |
-| `clusters/base/flux-system/` | The shared controllers in `clusters/base/platform/`, which both clusters run |
-| `clusters/base/apps/` | Apps that both clusters include by path |
+| `clusters/<site>/apps/kustomization.yaml` | Apps that Flux applies |
+| `clusters/<site>/flux-system/` | Other cluster Kustomizations |
+| `clusters/base/flux-system/` | Shared controllers under `clusters/base/platform/` |
+| `clusters/base/apps/` | Apps both clusters include by path |
 
-A `.yaml` file in `clusters/folly/apps/` next to a directory of the same name is a Flux Kustomization that applies that directory.
+In `clusters/folly/apps/`, a sibling `<name>.yaml` Kustomization applies the `<name>/` directory.
 
 ## Inspect workloads
 
@@ -48,10 +48,9 @@ The render check reports errors. It does not print the objects.
 | GitHub Actions runners | both | [Build and release](build-and-release.md) |
 | Postgres databases | both | [Operate Postgres](../runbooks/operate-postgres.md) |
 
-Argo CD runs on folly from `clusters/folly/apps/argo/`. Git declares no Argo `Application`. The kthx engine creates Applications in `argo` for a folly `kubernetes` Target that delivers through Argo ([Built apps](../apps/kthx/built-apps.md#targets)).
+Argo CD runs on folly from `clusters/folly/apps/argo/`. The kthx engine owns the `Application` objects in `argo` for [Targets](../apps/kthx/built-apps.md#targets) that use Argo.
 
 ## Related
 
 - [Kubernetes](kubernetes.md)
 - [Apply a Kubernetes change](../runbooks/apply-a-kubernetes-change.md)
-- Decisions: [Workloads decisions](workloads/decisions.md)
