@@ -19,9 +19,11 @@ them.
 
 ## Notes
 
-- Set `SOPS_AGE_KEY_FILE=~/.config/age/keys.txt`, because `sops` looks
-  elsewhere by default. If the file is missing, tell the owner; the runbook
-  restores it from 1Password.
+- New files need only public recipients. Edits and recipient changes need a
+  matching private identity. Use only the task identity. The owner sets
+  `SOPS_AGE_KEY_FILE` on the operator workstation and handles recovery.
+  Stop if no identity is available; never fetch the operator key or borrow
+  a Flux Secret. The credential-readiness skill checks only vault scope.
 - `.sops.yaml` holds the creation rules. A file's path picks its rule, and the
   recipients are fixed when the file is encrypted.
 - Never print a decrypted value. The transcript, the PR and the public repo
@@ -42,7 +44,7 @@ them.
   (`nix/system/sops.nix`). Flux decrypts `clusters/` files with the `sops-age`
   Secret on each cluster.
 - A long-lived secret, such as a harmonia (Nix binary cache) key or a cloud
-  account key, also gets a 1Password item in the homelab vault. Create the
+  account key, also gets a 1Password item in the homelab vault. Have the owner provision the
   item in the same change. Title it `<host> <thing>` when one host uses it,
   such as `forge harmonia cache key`, as `docs/platform/secrets.md` says. A
   short-lived token lives only in its `*.sops.yaml`.
