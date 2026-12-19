@@ -9,6 +9,3 @@ configMapGenerator:
   - name: crew-private-nginx
     files:
       - nginx.conf
-  - name: crew-health-backend
-    files:
-      - backend.conf

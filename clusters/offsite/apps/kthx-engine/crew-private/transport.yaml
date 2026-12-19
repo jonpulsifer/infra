@@ -96,7 +96,7 @@ spec:
               kubernetes.io/metadata.name: kthx
           podSelector:
             matchLabels:
-              app.kubernetes.io/name: crew-health-backend
+              app.kubernetes.io/name: crew-proxy
       ports:
         - protocol: TCP
           port: 8081
