@@ -34,7 +34,10 @@ import {
   ComposerByline,
   MessageList,
 } from '../../src/web/views/mate/messages.tsx';
-import { WorkerDetails } from '../../src/web/views/mate/turn-header.tsx';
+import {
+  PendingWake,
+  WorkerDetails,
+} from '../../src/web/views/mate/turn-header.tsx';
 import {
   encodeS16le,
   Framer,
@@ -474,6 +477,7 @@ describe('MateScreen mounted interactions', () => {
             {
               id: 't1',
               title: 'Cluster check',
+              role: 'owner',
               sprite: 'inky',
               model: 'gpt-5',
               profile: 'operator',
@@ -538,6 +542,7 @@ describe('MateScreen mounted interactions', () => {
     };
 
     const avatar = findByAria(host, 'Agent: operator');
+    expect(avatar?.getAttribute('role')).toBe('img');
     expect(
       avatar?.childNodes[0]?.childNodes[0]?.getAttribute('data-persona'),
     ).toBe('Claws');
@@ -559,11 +564,26 @@ describe('MateScreen mounted interactions', () => {
       'prompt-input-footer',
     );
 
-    const inspector = findByAria(host, 'Inspector')!;
-    const inspectKey = Object.keys(inspector).find((key) =>
+    expect(findByAria(host, 'Inspector')).toBeNull();
+    const bench = findByAria(host, 'Workbench')!;
+    const key = Object.keys(bench).find((key) =>
       key.startsWith('__reactProps$'),
     )!;
-    await act(async () => Reflect.get(inspector, inspectKey).onClick());
+    await act(async () => Reflect.get(bench, key).onClick());
+    expect(host.textContent).toContain('Archive session');
+    expect(host.textContent).toContain('Share');
+    expect(host.textContent).toContain('Inspector');
+    const tab = findByAria(host, 'Inspector')!;
+    const props = Object.keys(tab).find((name) =>
+      name.startsWith('__reactProps$'),
+    )!;
+    await act(async () =>
+      Reflect.get(tab, props).onKeyDown({
+        key: 'Enter',
+        target: tab,
+        currentTarget: tab,
+      }),
+    );
     expect(host.textContent).toContain(
       'No subagents have started in this session.',
     );
@@ -1162,6 +1182,7 @@ test('shows each phase from queue through tools and stops on final', () => {
   });
   const streaming = render();
   expect(transcript()).toContain('All green');
+  expect(transcript()).not.toContain('turn-header');
   expect(streaming).toMatch(/activity-trigger.*Writing….*<\/button>/s);
   expect(streaming).not.toContain('Thinking…');
   expect(transcript()).not.toContain('Copy response');
@@ -1174,6 +1195,8 @@ test('shows each phase from queue through tools and stops on final', () => {
   if (!final) throw new Error('Invalid fixture');
   view = reduce(view, { type: 'final', message: final });
   const history = transcript();
+  expect(render()).not.toContain('turn-header');
+  expect(history).toContain('turn-header');
   expect(render()).not.toContain('ink-wave');
   expect(history).toContain('Stopped');
   expect(history).not.toMatch(/ink-wave|ink-swim|Thinking…|Working…/i);
@@ -1257,11 +1280,20 @@ test('only the latest explicit request for input gets a static handoff', () => {
   expect(render()).not.toContain('Your move');
 });
 
+function ConversationWithByline(props: Parameters<typeof MessageList>[0]) {
+  return (
+    <>
+      <ComposerByline view={props.view} queued={false} />
+      <MessageList {...props} />
+    </>
+  );
+}
+
 test('keeps mixed live issues in the byline and diagnostics behind inspection', () => {
   const view = emptyView();
   const render = (inspect: boolean) =>
     renderToStaticMarkup(
-      <MessageList
+      <ConversationWithByline
         inspect={inspect}
         view={{
           ...view,
@@ -1360,7 +1392,7 @@ test('keeps unlabeled activity quiet and never auto-opens details on failure', (
   }));
   const render = () =>
     renderToStaticMarkup(
-      <MessageList
+      <ConversationWithByline
         view={{
           ...emptyView(),
           turn: { text: '', steps: [], status: null, tools },
@@ -1381,7 +1413,7 @@ test('keeps unlabeled activity quiet and never auto-opens details on failure', (
     failure: 'failed',
   } as const;
   const blocked = renderToStaticMarkup(
-    <MessageList
+    <ConversationWithByline
       view={{
         ...emptyView(),
         turn: { text: '', steps: [], status: null, tools: [...tools, issue] },
@@ -1506,7 +1538,7 @@ test('keeps compression in context details, even before the next usage report', 
   });
   const render = () =>
     renderToStaticMarkup(
-      <MessageList threadId="one" emptyLabel="" view={view} />,
+      <ConversationWithByline threadId="one" emptyLabel="" view={view} />,
     );
   const waiting = render();
   expect(waiting).toMatch(/Context details.*Context details/s);
@@ -1740,7 +1772,7 @@ test('a failed sandbox keeps its diagnostic instead of offering a ready worker',
 
 test('a failed startup keeps repeated action errors collapsed but counted', () => {
   const markup = renderToStaticMarkup(
-    <MessageList
+    <ConversationWithByline
       threadId="one"
       emptyLabel=""
       view={{
@@ -2176,7 +2208,7 @@ test('shows the live task and waveform without a model label', () => {
     },
   };
   const markup = renderToStaticMarkup(
-    <MessageList view={view} threadId="thread" emptyLabel="" />,
+    <ConversationWithByline view={view} threadId="thread" emptyLabel="" />,
   );
   expect(markup).toMatch(
     /data-slot="turn-header".*activity-trigger.*1 running.*Testing failure cases.*Four probes passed\./s,
@@ -2301,4 +2333,24 @@ test('legacy Inky designs resolve to distinct palettes, animate live and respect
         '"',
     );
   }
+});
+
+test('pins only the pending wake across replies and replacements', () => {
+  const render = (...events: string[]) => {
+    const messages = events.map(
+      (text, i) => asMessage({ id: String(i), role: 'notice', text })!,
+    );
+    messages.push(asMessage({ id: 'reply', role: 'user', text: '⏰ wake' })!);
+    return renderToStaticMarkup(<PendingWake messages={messages} />);
+  };
+  const scheduled = '⏰ checking back at 10:00';
+  const watching =
+    '⏰ watching PR #42; checking back when its checks finish, or at 11:00';
+  expect(render()).toBe('');
+  expect(render(scheduled, 'Other notice')).toContain('Checking back at 10:00');
+  expect(render(scheduled, watching)).toContain('Watching PR #42');
+  expect(render(scheduled, watching)).not.toContain('10:00');
+  expect(render(scheduled, '⏰ wake cancelled')).toBe('');
+  expect(render(scheduled, '⏰ wake\nCheck progress')).toBe('');
+  expect(render(watching, '⏰ PR #42 at abc: 1 success')).toBe('');
 });

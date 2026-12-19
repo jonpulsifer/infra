@@ -228,7 +228,7 @@ describe('multiplayer workspace & ShareModal integration', () => {
     expect(screen.host.textContent).toContain('stop active work');
     expect(screen.host.textContent).toContain('can’t reply');
     await act(async () =>
-      (reactProps(screen.label('Inspector')!).onClick as () => void)(),
+      (reactProps(screen.label('Workbench')!).onClick as () => void)(),
     );
     expect(
       findNodes(screen.host, (n) => n.tagName === 'TEXTAREA'),

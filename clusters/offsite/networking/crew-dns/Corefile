@@ -1,0 +1,12 @@
+.:1053 {
+  errors
+  health :8080
+  template IN ANY crew.kthx.dev {
+    match (?i)^crew[.]kthx[.]dev[.]$
+    answer "crew.kthx.dev. 60 IN CNAME kthx-crew-private.${TAILNET_DOMAIN}."
+    fallthrough
+  }
+  template ANY ANY {
+    rcode REFUSED
+  }
+}

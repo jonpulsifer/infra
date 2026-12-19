@@ -66,6 +66,7 @@ import {
   profileIdentities,
   profileTag,
 } from './profiles.ts';
+import type { Radio } from './radio.ts';
 import type { RecallSource } from './recall.ts';
 import { type RepoSources, RepoSourcesUpdate } from './repo-source.ts';
 import { RexHosts, registry } from './rex-hosts.ts';
@@ -97,10 +98,10 @@ import { MemoryMemberStore } from './store.ts';
 import { chatAddress } from './team-chat.ts';
 import { type TeamRegistry, teamRoute } from './teams.ts';
 import {
+  canRunThreadProfile,
   sameThreadSession,
   type ThreadAccess,
   ThreadAccessPolicy,
-  withinThreadCeiling,
 } from './thread-access.ts';
 import type {
   MemberStore,
@@ -218,6 +219,7 @@ export interface WebThreads {
 }
 
 export interface WebCore {
+  readonly radio?: Radio;
   readonly teams?: TeamRegistry;
   readonly crewSessions?: CrewSessions;
   readonly repoSources?: RepoSources;
@@ -610,6 +612,10 @@ export class WebApi {
   ): Promise<Response> {
     const { pathname } = new URL(request.url);
     const { method } = request;
+    if (pathname.startsWith('/api/radio-folly/'))
+      return (
+        this.deps.radio?.feed(request) ?? new Response(null, { status: 404 })
+      );
     if (pathname === '/api/internal/crew-session' && method === 'POST') {
       if (!(await this.verifyProxy(request)))
         return failed(403, 'proxy credential required');
@@ -1583,7 +1589,8 @@ export class WebApi {
     if (pathname === '/api/admin/settings' && method === 'PATCH') {
       const patch = await this.body(request, EditableSettingsSchema);
       if (
-        patch.personProfiles !== undefined &&
+        (patch.principalLimits !== undefined ||
+          patch.agentGrants !== undefined) &&
         request.headers.has('x-mate-member-view')
       )
         return failed(
@@ -1865,7 +1872,12 @@ export class WebApi {
         }
         if (crewRole === 'member') {
           const { ownerLogin: _ownerLogin, ...member } = person;
-          return { ...member, superAdmin: false, admin: false };
+          return {
+            ...member,
+            agentAccess: { all: false, ids: member.agentAccess?.ids ?? [] },
+            superAdmin: false,
+            admin: false,
+          };
         }
       }
       return person;
@@ -1958,7 +1970,7 @@ export class WebApi {
       ...(Object.keys(teamTargets).length ? { teamTargets } : {}),
       profileDescriptions: Object.fromEntries(
         profiles.map((id) => {
-          const agent = this.profiles.get(id);
+          const agent = personal?.id === id ? personal : this.profiles.get(id);
           const areas = [
             agent?.workspace && 'Workspace',
             agent?.siteTools && 'Sites',
@@ -2367,7 +2379,8 @@ export class WebApi {
   ): { profile: string; refusal: string | null } {
     const current = this.deps.people.get(person.id);
     const ceiling = current && this.profiles.get(current.profile);
-    if (!current || ceiling?.mode !== 'interactive') {
+    const personal = personalChatFor(current, this.profiles);
+    if (!current || (!personal && ceiling?.mode !== 'interactive')) {
       this.deps.log.warn('web chat refused: assigned agent unavailable', {
         person: person.id,
         profile: person.profile,
@@ -2376,10 +2389,9 @@ export class WebApi {
       });
       throw new Refusal(
         403,
-        'Your assigned chat agent is unavailable. Ask an admin to assign an active chat agent. Changing models won’t help.',
+        'Your personal assistant is unavailable. Ask an administrator for help.',
       );
     }
-    const personal = personalChatFor(current, this.profiles);
     const own = { profile: personal?.id ?? current.profile, refusal: null };
     if (!asked || asked === personal?.id) return own;
     const wanted = this.profiles.get(asked);
@@ -2392,7 +2404,11 @@ export class WebApi {
         refusal: `${PROFILE_UNKNOWN} +${asked} — open one with ${chat}`,
       };
     }
-    if (!withinThreadCeiling(wanted, ceiling)) {
+    if (
+      !canRunThreadProfile(current, wanted, ceiling) ||
+      (current !== person &&
+        !canRunThreadProfile(person, wanted, this.profiles.get(person.profile)))
+    ) {
       return { ...own, refusal: ceilingRefusal(asked, current.profile) };
     }
     return { profile: asked, refusal: null };
@@ -2423,7 +2439,10 @@ export class WebApi {
     const askedProfile = body.profile ?? tag?.id ?? null;
     const shared = visibility !== 'private';
     const { profile, refusal } = this.choose(person, askedProfile, 'create');
-    if ((shared || askedProfile?.startsWith('team_')) && refusal)
+    if (
+      (shared || person.agentAccess || askedProfile?.startsWith('team_')) &&
+      refusal
+    )
       throw new Refusal(403, refusal);
     const id = crypto.randomUUID();
     const ref = webRef(id);
@@ -2473,6 +2492,7 @@ export class WebApi {
     if (refusal) await this.deps.channel.post(ref, refusal);
     else
       await this.deliver(
+        shared ? null : request,
         person,
         row,
         message,
@@ -2559,6 +2579,7 @@ export class WebApi {
         ? `[${displayName(request, person)}]: ${content}`
         : content;
     await this.deliver(
+      isShared ? null : request,
       person,
       row,
       message,
@@ -2660,6 +2681,7 @@ export class WebApi {
   }
 
   private async deliver(
+    request: Request | null,
     person: PersonEntry,
     row: ThreadRow,
     message: WebMessage,
@@ -2670,7 +2692,24 @@ export class WebApi {
     rex?: RexGrant,
   ): Promise<void> {
     const threadId = row.ref.thread;
+    const login = request?.headers
+      .get(
+        request.headers.has(PROXY_AUTH_HEADER)
+          ? PROXY_LOGIN_HEADER
+          : LOGIN_HEADER,
+      )
+      ?.trim()
+      .toLowerCase();
+    const crewOwner =
+      !!request &&
+      !!person.ownerLogin &&
+      login === person.ownerLogin &&
+      !request.headers.has('x-mate-member-view') &&
+      row.person === person.id &&
+      (row.visibility ?? 'private') === 'private' &&
+      !row.automationId;
     await this.deps.threads.onMessage({
+      ...(crewOwner ? { crewOwner: true as const } : {}),
       authorize: this.authorizeReply(person, row),
       ...(rex ? { rex } : {}),
       channel: 'web',
@@ -2769,7 +2808,10 @@ export class WebApi {
     request: Request,
     server: Bun.Server<unknown>,
     upgrade: (
-      person: PersonEntry & { threadProfile: string },
+      person: PersonEntry & {
+        threadProfile: string;
+        accessSignal: AbortSignal;
+      },
       thread: string,
       voice: string | null,
       history: readonly Turn[],
@@ -2785,6 +2827,7 @@ export class WebApi {
     )
       return failed(426, 'a call needs a WebSocket upgrade');
     if (!fromCrew(request)) return failed(403, 'a call must come from Crew');
+    const accessSignal = this.deps.people.accessSignal(who.id);
     try {
       const params = new URL(request.url).searchParams;
       const rawVoice = params.get('voice');
@@ -2829,8 +2872,14 @@ export class WebApi {
               content: line.text.slice(0, 1_500),
             }))
         : [];
+      if (accessSignal.aborted) return failed(403, 'Access changed');
       return upgrade(
-        { ...who, name: displayName(request, who), threadProfile },
+        {
+          ...who,
+          name: displayName(request, who),
+          threadProfile,
+          accessSignal,
+        },
         thread,
         voice,
         history,
@@ -3294,6 +3343,7 @@ export class WebApi {
     const id = row.ref.thread;
     const { clock } = this.deps;
     const streams = this.deps.streams ?? this.deps.channel.streams;
+    const accessSignal = this.deps.people.accessSignal(person.id);
     const bus = streams.bus(row.key);
     const frame = (event: WebEvent) => {
       const data =
@@ -3324,13 +3374,25 @@ export class WebApi {
             cleanup();
           }
         };
+        const revoke = () => {
+          if (open) {
+            cleanup();
+            controller.close();
+          }
+        };
         cleanup = () => {
           if (!open) return;
+          accessSignal.removeEventListener('abort', revoke);
           open = false;
           unlisten();
           unwatch();
           if (ping) clock.cancel(ping);
         };
+        if (accessSignal.aborted) {
+          revoke();
+          return;
+        }
+        accessSignal.addEventListener('abort', revoke, { once: true });
         const tick = () => {
           write('event: ping\ndata: {}\n\n');
           if (!busy(this.deps.threads, row.key)) {
@@ -3479,11 +3541,13 @@ export function webSide(options: WebSideOptions): WebSide {
             : ceiling;
           const profile = selected?.personalChat
             ? personalChatFor(entry, core.profiles!)
-            : withinThreadCeiling(selected, ceiling)
+            : canRunThreadProfile(entry, selected, ceiling)
               ? selected
               : undefined;
           return {
             startTask: async (task, onResult) => {
+              if (!profile || person.accessSignal?.aborted)
+                throw new Error('Access changed');
               if (!(await core.rows.touchChat(threadKey(webRef(thread)))))
                 throw new Error(
                   'Restore or fork this archived session to reply',
@@ -3524,9 +3588,10 @@ export function webSide(options: WebSideOptions): WebSide {
                 ? personalChatFor(caller, core.profiles!)
                 : selected;
               return (
+                !!caller &&
                 !!assigned &&
                 !!agent &&
-                withinThreadCeiling(agent, assigned) &&
+                canRunThreadProfile(caller, agent, assigned) &&
                 lists(assigned, name) &&
                 lists(agent, name)
               );

@@ -23,7 +23,9 @@ export const CrewSessionRequest = z.discriminatedUnion('action', [
 
 export function hasCrewAdminGrant(person: PersonEntry): boolean {
   return (
-    !!person.ownerLogin || person.superAdmin === true || person.admin === true
+    !!person.ownerLogin ||
+    (person.agentAccess?.all ?? person.superAdmin === true) ||
+    person.admin === true
   );
 }
 

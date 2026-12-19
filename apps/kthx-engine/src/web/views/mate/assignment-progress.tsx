@@ -1,4 +1,4 @@
-import { ChevronDown, Square } from 'lucide-react';
+import { ChevronDown, ChevronRight, Square } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '../../ui/button.tsx';
 import type { AssignmentActions, ChatControls } from './lib/chat-controls.ts';
@@ -51,7 +51,13 @@ export function AssignmentButtons({
   );
 }
 
-export function AssignmentProgress({ controls }: { controls: ChatControls }) {
+export function AssignmentProgress({
+  controls,
+  compact,
+}: {
+  controls: ChatControls;
+  compact?: boolean;
+}) {
   const [expanded, setExpanded] = useState(false);
   const { assignments } = controls;
   if (!assignments.length) return null;
@@ -60,6 +66,26 @@ export function AssignmentProgress({ controls }: { controls: ChatControls }) {
   const stopped = assignments.filter(
     (item) => item.status === 'aborted',
   ).length;
+  const summary = (
+    <>
+      {assignments.length}{' '}
+      {assignments.length === 1 ? 'assignment' : 'assignments'} ·{' '}
+      {running.length} running
+      {stopped > 0 && ` · ${stopped} stopped`}
+      {attention > 0 && ` · ${attention} for review`}
+    </>
+  );
+  if (compact)
+    return (
+      <button
+        type="button"
+        className="flex min-h-11 w-full items-center justify-between gap-1 rounded-lg border bg-card px-2 text-left text-xs font-medium"
+        onClick={() => controls.inspect()}
+      >
+        <span>{summary}</span>
+        <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+      </button>
+    );
   return (
     <section
       aria-label="Assignment progress"
@@ -76,11 +102,7 @@ export function AssignmentProgress({ controls }: { controls: ChatControls }) {
             className={expanded ? 'size-3 rotate-180' : 'size-3'}
             aria-hidden="true"
           />
-          {assignments.length}{' '}
-          {assignments.length === 1 ? 'assignment' : 'assignments'} ·{' '}
-          {running.length} running
-          {stopped > 0 && ` · ${stopped} stopped`}
-          {attention > 0 && ` · ${attention} for review`}
+          {summary}{' '}
         </button>
         <Button
           type="button"

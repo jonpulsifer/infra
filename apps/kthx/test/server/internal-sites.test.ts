@@ -730,3 +730,185 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     expect(blockedPrivate.status).toBe(404);
   });
 });
+
+test('preview writes require current generation, private visibility and original owner', async () => {
+  for (const visibility of ['private', 'public']) {
+    const name = `preview-${visibility}`;
+    const create = internalAsk('/api/internal/sites', BOB, {
+      method: 'POST',
+      body: {
+        name,
+        visibility,
+        files: [{ path: 'index.html', content: 'original' }],
+      },
+    });
+    create.headers.set('x-kthx-principal-kind', 'agent');
+    create.headers.set('x-kthx-created-by', ALICE);
+    const res = await kthx().fetch(create);
+    expect(res.status).toBe(201);
+    const { generation } = (await res.json()) as { generation: string };
+    const write = async (owner: string, version: string) => {
+      const req = internalAsk(
+        `/api/internal/sites/${name}/preview-files`,
+        BOB,
+        {
+          method: 'PUT',
+          body: {
+            generation: version,
+            files: [{ path: 'index.html', content: 'new' }],
+          },
+        },
+      );
+      req.headers.set('x-kthx-principal-kind', 'agent');
+      req.headers.set('x-kthx-created-by', owner);
+      return (await kthx().fetch(req)).status;
+    };
+    expect(await write(ALICE, 'stale')).toBe(403);
+    expect(await write(BOB, generation)).toBe(403);
+    expect(await write(ALICE, generation)).toBe(
+      visibility === 'private' ? 200 : 403,
+    );
+  }
+});
+
+test('Mate private source delegation and preview edits leave no agent grants', async () => {
+  const source = 'radio-source';
+  const bytes = Buffer.alloc(8 * 1024 * 1024, 0xff);
+  const audio = {
+    path: 'clip.mp3',
+    encoding: 'base64',
+    content: bytes.toString('base64'),
+  };
+  const created = await kthx().fetch(
+    internalAsk('/api/internal/sites', ALICE, {
+      method: 'POST',
+      body: { name: source, visibility: 'private', files: [audio] },
+    }),
+  );
+  expect(created.status).toBe(201);
+  const scoped = (
+    name: string,
+    method = 'GET',
+    body?: unknown,
+    human = ALICE,
+    token = MATE_TOKEN,
+  ) => {
+    const req = internalAsk(`/api/internal/sites/${name}`, BOB, {
+      method,
+      body,
+      token,
+    });
+    req.headers.set('x-kthx-principal-kind', 'agent');
+    req.headers.set('x-kthx-created-by', human);
+    req.headers.set('x-kthx-private-preview', source);
+    return kthx().fetch(req);
+  };
+  const path = `${source}/preview-files`;
+  expect((await scoped(path, 'GET', undefined, ADMIN)).status).toBe(403);
+  expect(
+    (await scoped(path, 'GET', undefined, ALICE, PROXY_TOKEN)).status,
+  ).toBe(403);
+  expect((await scoped(path, 'PUT', {})).status).toBe(403);
+  const read = await scoped(path);
+  expect(read.status).toBe(200);
+  const responseText = await read.text();
+  expect(responseText.length).toBeLessThan(1024);
+  const manifest = JSON.parse(responseText) as {
+    generation: string;
+    files: unknown[];
+  };
+  expect(manifest.files).toEqual([
+    {
+      path: audio.path,
+      encoding: 'base64',
+      size: bytes.length,
+      contentType: 'audio/mpeg',
+      omitted: true,
+    },
+  ]);
+  expect(manifest).toMatchObject({ name: source, canWrite: false });
+  const payload = {
+    visibility: 'private',
+    files: [],
+    copyAudioPaths: [audio.path],
+    sourceGeneration: manifest.generation,
+  };
+  expect((await scoped('preview-create', 'POST', payload, ADMIN)).status).toBe(
+    403,
+  );
+  for (const invalid of ['../clip.mp3', 'index.html'])
+    expect(
+      (
+        await scoped('preview-create', 'POST', {
+          ...payload,
+          copyAudioPaths: [invalid],
+        })
+      ).status,
+    ).toBe(400);
+  expect(
+    (
+      await scoped('preview-create', 'POST', {
+        ...payload,
+        sourceGeneration: 'stale',
+      })
+    ).ok,
+  ).toBe(false);
+  expect(
+    (await scoped('preview-create', 'POST', { ...payload, name: 'chosen' }))
+      .status,
+  ).toBe(403);
+  const preview = await scoped('preview-create', 'POST', payload);
+  expect(preview.status).toBe(201);
+  const result = (await preview.json()) as {
+    name: string;
+    generation: string;
+    previewProof: string;
+  };
+  expect({ ...result }).toMatchObject({
+    owner: ALICE,
+    visibility: 'private',
+    url: expect.any(String),
+    generation: expect.any(String),
+  });
+  const copied = await Bun.file(
+    `${kthx().depotDir}/private-sites/${result.name}/${audio.path}`,
+  ).arrayBuffer();
+  expect(bytes.equals(Buffer.from(copied))).toBe(true);
+  const target = `${result.name}/preview-files`;
+  expect((await scoped(target)).status).toBe(403);
+  const update = {
+    generation: result.generation,
+    files: [{ path: 'index.html', content: 'new' }],
+  };
+  expect((await scoped(target, 'PUT', update)).status).toBe(403);
+  const authorized = { ...update, previewProof: result.previewProof };
+  const write = await scoped(target, 'PUT', authorized);
+  expect(write.status).toBe(200);
+  const next = (await write.json()) as { generation: string };
+  expect({ ...next }).toMatchObject({
+    name: result.name,
+    visibility: 'private',
+    generation: expect.any(String),
+  });
+  expect(next.generation).not.toBe(result.generation);
+  expect((await scoped(target, 'PUT', authorized)).status).toBe(403);
+  for (const name of [source, result.name])
+    expect(
+      (
+        await kthx().fetch(
+          internalAsk(`/api/internal/sites/${name}/files`, BOB),
+        )
+      ).status,
+    ).toBe(403);
+  expect(
+    (
+      await kthx().fetch(
+        internalAsk(`/api/internal/sites/${source}/grants`, ALICE, {
+          method: 'PUT',
+          body: { subject: BOB, role: 'viewer' },
+        }),
+      )
+    ).ok,
+  ).toBe(true);
+  expect((await scoped(path, 'GET', undefined, ADMIN)).status).toBe(200);
+});

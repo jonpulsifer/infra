@@ -4,6 +4,8 @@ kind: Deployment
 metadata:
   name: mate
   namespace: mate
+  annotations:
+    secret.reloader.stakater.com/reload: mate-discord,mate-slack,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-kthx-agent,mate-db-app,mate-db-ca,mate-people,mate-radio-reader
   labels:
     app.kubernetes.io/name: mate
     app.kubernetes.io/part-of: mate
@@ -33,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mate
-          image: ghcr.io/jonpulsifer/mate:latest@sha256:19f79c6aa7f3879b5f3641dbd1ed6f88f0534831104ecf62e938b58a5be1d7ea
+          image: ghcr.io/jonpulsifer/mate:latest@sha256:6540ab9c3ee5c95399535ed07427374a80945f1dffb5fb2f96a47f202bf12143
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -270,6 +272,8 @@ spec:
               value: http://switchboard.elevenlabs.svc.cluster.local:8080
             - name: MATE_ELEVENLABS_KEY_FILE
               value: /var/run/mate/elevenlabs/key
+            - name: MATE_RADIO_READER_SHA256_FILE
+              value: /var/run/mate/radio/sha256
             - name: MATE_DEVICE_VOICE_TOKEN_FILE
               value: /var/run/mate/device-voice/token
             - name: MATE_WEB_VOICE_ID
@@ -305,6 +309,9 @@ spec:
               readOnly: true
             - name: elevenlabs
               mountPath: /var/run/mate/elevenlabs
+              readOnly: true
+            - name: radio-reader
+              mountPath: /var/run/mate/radio
               readOnly: true
             - name: device-voice
               mountPath: /var/run/mate/device-voice
@@ -383,6 +390,13 @@ spec:
           secret:
             secretName: mate-voice-elevenlabs
             optional: true
+        - name: radio-reader
+          secret:
+            secretName: mate-radio-reader
+            optional: true
+            items:
+              - key: sha256
+                path: sha256
         - name: device-voice
           secret:
             secretName: mate-device-voice

@@ -21,7 +21,7 @@ import { CopyButton } from '../../ui/copy.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { checkpointText, toolStatus, wakeCopy } from './lib/activity.ts';
-import type { Thread, ToolCall } from './lib/types.ts';
+import type { Message, Thread, ToolCall } from './lib/types.ts';
 
 export type ContextTarget =
   | { section: 'turn'; messageId?: string }
@@ -60,6 +60,28 @@ export function WorkerDetails({
         </Button>
       )}
     </>
+  );
+}
+
+export function PendingWake({ messages }: { messages: readonly Message[] }) {
+  let wake: Message | undefined;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message?.role === 'notice' && message.text.startsWith('⏰ ')) {
+      wake = message;
+      break;
+    }
+  }
+  if (!wake || !/^⏰ (checking back at |watching PR #)/.test(wake.text))
+    return null;
+  return (
+    <div
+      role="status"
+      className="flex items-center gap-2 rounded-lg bg-secondary px-3 py-2 text-sm"
+    >
+      <BellRing aria-hidden="true" className="size-4 shrink-0 text-primary" />
+      {wakeCopy(wake.text).summary}
+    </div>
   );
 }
 

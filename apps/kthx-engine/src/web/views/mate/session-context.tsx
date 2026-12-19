@@ -299,6 +299,7 @@ function Run({ view, reply }: { view: ThreadView; reply?: Message }) {
 }
 
 export function SessionContext({
+  actions,
   target,
   onLatest,
   profileName,
@@ -317,6 +318,7 @@ export function SessionContext({
   view: ThreadView;
   version?: string | null;
   artifacts: readonly Artifact[];
+  actions?: ReactNode;
   checkpoints?: ReactNode;
   onPreview: (site: string) => void;
   onJump: (id: string) => void;
@@ -406,6 +408,7 @@ export function SessionContext({
             </span>
             <Timestamp className="ml-auto" at={thread.updatedAt} />
           </div>
+          {actions}
         </div>
         <Run view={view} reply={reply} />
       </section>

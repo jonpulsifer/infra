@@ -1,26 +1,33 @@
 import type { Person } from './channel.ts';
 import { isDiscordCall } from './discord-call.ts';
-import type { People, PersonEntry } from './people.ts';
 import {
-  composePersonalChat,
-  type Profile,
-  profileWithin,
-  runProfile,
-} from './profiles.ts';
+  mayRun,
+  type People,
+  type PersonEntry,
+  personalChatForSlot,
+} from './people.ts';
+import { type Profile, runProfile } from './profiles.ts';
 import type { ThreadMemberRole, ThreadRow } from './thread-store.ts';
 import type { WebArchive } from './web-archive.ts';
 import type { WebStore } from './web-store.ts';
 
-export function withinThreadCeiling(
-  profile: Profile | undefined,
+export function canRunThreadProfile(
+  person: Person | undefined,
+  declared: Profile | undefined,
   ceiling: Profile | undefined,
   activeTeam?: Profile,
+  automation = false,
 ): boolean {
-  return !!(
-    profile &&
-    ceiling?.mode === 'interactive' &&
-    profileWithin(profile, ceiling) &&
-    (!activeTeam || (profile.team && profileWithin(activeTeam, ceiling)))
+  if (!person || !declared || !mayRun(person, declared, ceiling, automation))
+    return false;
+  return (
+    !activeTeam ||
+    !!(
+      declared.team &&
+      activeTeam.team &&
+      activeTeam.id === declared.id &&
+      mayRun(person, activeTeam, ceiling, automation)
+    )
   );
 }
 
@@ -32,13 +39,8 @@ export function threadProfile(
 ): Profile | undefined {
   if (!declared.personalChat || row?.automationId)
     return runProfile(declared, row?.automationId);
-  if (
-    !person ||
-    (row && row.person !== person.id) ||
-    ceiling?.mode !== 'interactive'
-  )
-    return;
-  return composePersonalChat(declared, ceiling);
+  if (!person || (row && row.person !== person.id)) return;
+  return personalChatForSlot(person, declared, ceiling);
 }
 
 export function sameThreadSession(
@@ -91,12 +93,23 @@ export class ThreadAccessPolicy {
       (!row.automationId && declared.mode !== 'interactive')
     )
       return false;
-    const ceiling = this.deps.profiles?.get(current.profile);
-    return withinThreadCeiling(
-      threadProfile(declared, current, ceiling, row),
-      ceiling,
-      declared.team ? this.deps.subagents?.activeTeamProfile?.(row) : undefined,
-    );
+    const active = declared.team
+      ? this.deps.subagents?.activeTeamProfile?.(row)
+      : undefined;
+    const allowed = (actor: PersonEntry) => {
+      const ceiling = this.deps.profiles?.get(actor.profile);
+      return (
+        !!threadProfile(declared, actor, ceiling, row) &&
+        canRunThreadProfile(
+          actor,
+          declared,
+          ceiling,
+          active,
+          !!row.automationId,
+        )
+      );
+    };
+    return allowed(current) && (current === person || allowed(person));
   }
 
   web(

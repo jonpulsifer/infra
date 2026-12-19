@@ -1192,7 +1192,10 @@ export function AppShell({
     path !== '/mate/analytics' &&
     path !== '/mate/workflows' &&
     !under(path, '/mate/automations');
-  const chatAdmin = canSeeChatAdministration(fetchedSessions);
+  const chatAdmin = canSeeChatAdministration(
+    fetchedSessions,
+    isSettingsOwner(principal),
+  );
   const isTerminal = path === '/terminal';
   const fixedViewport = isChat || isTerminal;
 

@@ -1066,3 +1066,20 @@ describe('a browser call on ElevenLabs Realtime', () => {
     call.end('hangup');
   });
 });
+
+test('access revocation disconnects talkers and listeners without disturbing other people', () => {
+  const h = harness();
+  const access = new AbortController();
+  const person = { ...ANNA, accessSignal: access.signal };
+  const { browser } = h.open(person);
+  const other = h.open(BEN);
+  const listener = new Browser();
+  h.calls.joinListener('t-ben', person, listener);
+  access.abort();
+  expect(browser.closed?.reason).toBe('Access changed');
+  expect(listener.closed?.code).toBe(1008);
+  expect(h.calls.of(ANNA.id)).toBeUndefined();
+  expect(h.calls.peersFor('t-ben').map((p) => p.id)).toEqual([BEN.id]);
+  expect(other.browser.closed).toBeNull();
+  h.calls.stop();
+});

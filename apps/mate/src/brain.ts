@@ -99,6 +99,12 @@ import {
   sweepable,
 } from './profiles.ts';
 import {
+  RADIO_PRINCIPAL,
+  RADIO_PROFILE,
+  RADIO_TOOL,
+  type Radio,
+} from './radio.ts';
+import {
   RECALL_THREAD_TOOL,
   type RecallSource,
   recallTools,
@@ -113,6 +119,7 @@ import {
   type ArtifactEventPayload,
   type ArtifactStore,
   type KthxSitesClient,
+  privatePreviewTools,
   siteToolsForThread,
 } from './site-tools.ts';
 import { skillTools } from './skill-tools.ts';
@@ -148,7 +155,7 @@ import {
 import { currentTeamLimits } from './team-chat.ts';
 import { teamMemoryTool } from './team-memory-tool.ts';
 import type { TeamRegistry } from './teams.ts';
-import { withinThreadCeiling } from './thread-access.ts';
+import { canRunThreadProfile } from './thread-access.ts';
 import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { buildThreadTurnContext } from './threads.ts';
 import { type TurnEvent, TurnTranslator, toolTitle } from './turn.ts';
@@ -208,6 +215,7 @@ export interface PiBrainDeps {
   scopedMemory?: ScopedMemoryReader;
   teams?: Pick<TeamRegistry, 'readMemory' | 'proposeMemory'>;
   resolvePerson?: (id: string) => Person | undefined;
+  accessSignal?: (id: string) => AbortSignal;
   activePerson?: (
     channel: ThreadRef['channel'],
     author: string,
@@ -232,6 +240,7 @@ export interface PiBrainDeps {
   kthxPublicZone?: string;
   identityDomain?: string;
   artifacts?: ArtifactStore | null;
+  radio?: Pick<Radio, 'tool'>;
   crewAccess?: (person: string) => CrewAccess | undefined;
   personLogin?: (person: string) => string | undefined;
   onArtifact?: (ref: ThreadRef, payload: ArtifactEventPayload) => void;
@@ -255,6 +264,7 @@ export interface PiBrainDeps {
 }
 
 interface Turn {
+  readonly crewOwner?: true;
   delegationProfile?: BrainProfile;
   rex?: TurnContext['rex'];
   personalPersona: string | null;
@@ -1036,6 +1046,18 @@ export class PiBrain implements Brain {
     const active = tb.declaredProfile;
     const turn = this.startTurn(tb, sink, context);
     turn.rex = context.rex;
+    const actor = this.deps.activePerson?.(tb.ref.channel, context.asker);
+    const access = actor ? this.deps.accessSignal?.(actor) : undefined;
+    const revoke = () => {
+      if (tb.turn === turn)
+        void this.cancel({
+          key: tb.row.key,
+          ref: tb.ref,
+          resumed: false,
+          interrupted: null,
+        });
+    };
+    access?.addEventListener('abort', revoke, { once: true });
     let result: PromptResult | null = null;
     try {
       if (tb.profile.profile.personalChat) {
@@ -1075,6 +1097,7 @@ export class PiBrain implements Brain {
     } catch (error) {
       result = await this.failed(tb, turn, error);
     } finally {
+      access?.removeEventListener('abort', revoke);
       await this.endTurn(tb, turn, result);
     }
     const notice = turn.translator.fellBack
@@ -1100,7 +1123,7 @@ export class PiBrain implements Brain {
   private startTurn(
     tb: ThreadBrain,
     sink: PromptSink,
-    { asker, turnContext, requester }: TurnContext,
+    { asker, turnContext, requester, crewOwner }: TurnContext,
   ): Turn {
     let resolve = () => {};
     const done = new Promise<void>((settle) => {
@@ -1116,6 +1139,7 @@ export class PiBrain implements Brain {
     });
     poisoned.catch(() => {});
     const turn: Turn = {
+      ...(crewOwner ? { crewOwner } : {}),
       asker,
       ...(turnContext ? { turnContext } : {}),
       ...(requester ? { requester } : {}),
@@ -1287,7 +1311,15 @@ export class PiBrain implements Brain {
       const live = active
         ? this.deps.profiles.get(tb.row.profile)?.profile
         : declared.profile;
-      if (!withinThreadCeiling(live, ceiling, active))
+      if (
+        !canRunThreadProfile(
+          person,
+          live,
+          ceiling,
+          active,
+          !!tb.row.automationId,
+        )
+      )
         throw new BrainUnavailable('Chat exceeds your current permissions');
     }
     if (
@@ -2185,15 +2217,53 @@ export class PiBrain implements Brain {
         ...this.connectorTools(row, profile.profile, dynamicEngineHeaders),
         ...wake,
         ...(ref.channel === 'web' &&
-        authorizationId(profile.profile) === LEGACY_PRIVILEGED_AGENT_ID &&
+        profile.profile.personalChat &&
+        authorizationId(profile.profile) === profile.profile.id &&
         !row.automationId &&
         row.person &&
+        !profile.profile.team &&
+        (row.visibility ?? 'private') === 'private' &&
+        !row.automationOrigin &&
         this.deps.crewAccess
-          ? crewTools(() => {
+          ? crewTools(async (name) => {
+              const turn = this.threads.get(key)?.turn;
+              if (!turn?.crewOwner) return;
+              const [current, members] = await Promise.all([
+                this.deps.store.get(key),
+                this.deps.members?.listForThread(key),
+              ]);
               const asker = this.asker(key);
-              return asker && asker === row.person
-                ? this.deps.crewAccess?.(asker)
-                : undefined;
+              if (
+                !asker ||
+                this.threads.get(key)?.turn !== turn ||
+                asker !== row.person ||
+                !current ||
+                current.person !== asker ||
+                current.ref.channel !== 'web' ||
+                current.profile !== row.profile ||
+                current.sessionId !== row.sessionId ||
+                current.automationId ||
+                current.automationOrigin ||
+                current.archived ||
+                current.turn?.team ||
+                (current.visibility ?? 'private') !== 'private' ||
+                !members ||
+                members.some((m) => m.personId !== asker)
+              )
+                return;
+              const live = this.declaredProfile(current)?.profile;
+              const access = this.deps.crewAccess?.(asker);
+              if (
+                !live ||
+                live.team ||
+                !live.personalChat ||
+                live.id !== access?.person.profile ||
+                authorizationId(live) !== live.id ||
+                !lists(live, name) ||
+                access?.person.id !== asker
+              )
+                return;
+              return access;
             }).filter((tool) => lists(profile.profile, tool.name))
           : []),
         ...(ref.channel === 'web' &&
@@ -2254,11 +2324,90 @@ export class PiBrain implements Brain {
     profile: Profile,
     engineHeaders: () => Record<string, string>,
   ): BridgedTool[] {
+    const source = profile.siteAccess?.allowedSites?.[0];
+    const human = row.person && this.deps.personLogin?.(row.person);
+    const previews =
+      this.deps.kthxSites && human && profile.privateSiteTools?.length
+        ? privatePreviewTools(
+            this.deps.kthxSites,
+            this.identityEmailForRow(profile, row),
+            human,
+            source,
+          )
+        : [];
+    const studio = (
+      current: ThreadRow | undefined,
+      agent: Profile | undefined,
+    ) => {
+      if (
+        !current?.person ||
+        !agent?.radio ||
+        current.profile !== RADIO_PROFILE ||
+        agent.id !== RADIO_PROFILE ||
+        authorizationId(agent) !== RADIO_PROFILE ||
+        current.automationId ||
+        current.automationOrigin ||
+        current.archived ||
+        current.sessionId !== row.sessionId ||
+        current.person !== row.person ||
+        current.ref.channel !== 'web' ||
+        (current.visibility ?? 'private') !== 'private' ||
+        agent.team ||
+        agent.personalChat ||
+        agent.tools.base.length ||
+        agent.tools.subagents ||
+        agent.tools.mcp.length ||
+        agent.privateSiteTools?.length ||
+        this.identityEmailForRow(agent, current) !== RADIO_PRINCIPAL
+      )
+        return false;
+      const access = this.deps.crewAccess?.(current.person);
+      return !!(
+        access &&
+        access.person.id === current.person &&
+        managesConnectors(access.admin, access.person) &&
+        access.admin.isScopedAgent?.(RADIO_PROFILE) &&
+        access.admin.scopedOptions?.(access.person).tools.includes(RADIO_TOOL)
+      );
+    };
+    const radio = profile.radio
+      ? this.deps.radio?.tool(async () => {
+          const turn = this.threads.get(row.key)?.turn;
+          if (
+            !turn?.crewOwner ||
+            turn.abandoned ||
+            this.asker(row.key) !== row.person
+          )
+            return false;
+          const identity = (
+            turn.turnContext ??
+            this.defaultTurnContext(profile, row, turn.asker)
+          ).identity;
+          if (
+            identity.kind !== 'agent' ||
+            identity.email !== RADIO_PRINCIPAL ||
+            identity.agentId !== RADIO_PROFILE ||
+            identity.automationSlug
+          )
+            return false;
+          const current = await this.deps.store.get(row.key);
+          const members = await this.deps.members?.listForThread(row.key);
+          return !!(
+            members?.every((m) => m.personId === row.person) &&
+            current &&
+            this.threads.get(row.key)?.turn === turn &&
+            !turn.stopped &&
+            studio(current, this.declaredProfile(current)?.profile)
+          );
+        })
+      : undefined;
     const allowed = (
       current: ThreadRow | undefined,
       agent: Profile | undefined,
-      name: string,
+      tool: BridgedTool,
     ) => {
+      const { name } = tool;
+      if (name === RADIO_TOOL) return tool === radio && studio(current, agent);
       if (
         current?.ref.channel !== 'web' ||
         current.automationId ||
@@ -2274,12 +2423,20 @@ export class PiBrain implements Brain {
         access &&
         access.person.id === current.person &&
         managesConnectors(access.admin, access.person) &&
-        ((authorizationId(agent) === access.person.profile &&
-          lists(agent, name)) ||
-          agent.privateMcp?.includes(name))
+        (previews.includes(tool)
+          ? agent.privateSiteTools?.includes(name) &&
+            agent.siteAccess?.allowedSites?.[0] === source &&
+            human === this.deps.personLogin?.(current.person) &&
+            this.identityEmailForRow(agent, current) ===
+              this.identityEmailForRow(profile, row)
+          : (authorizationId(agent) === access.person.profile &&
+              lists(agent, name)) ||
+            agent.privateMcp?.includes(name))
       );
     };
     const tools = [
+      ...previews,
+      ...(radio ? [radio] : []),
       ...(this.deps.mcp?.ownerTools?.() ?? []),
       ...(this.deps.mcp?.tools() ?? []).filter(
         (tool) =>
@@ -2288,15 +2445,32 @@ export class PiBrain implements Brain {
       ),
     ];
     return tools
-      .filter((tool) => allowed(row, profile, tool.name))
+      .filter((tool) => allowed(row, profile, tool))
       .map((tool) => ({
         ...tool,
         execute: async (params, api, context) => {
+          const turn = this.threads.get(row.key)?.turn;
           const current = await this.deps.store.get(row.key);
           const members = await this.deps.members?.listForThread(row.key);
+          if (profile.privateSiteTools !== undefined) {
+            const owner = row.person
+              ? this.deps.crewAccess?.(row.person)
+              : undefined;
+            if (
+              !turn?.crewOwner ||
+              this.threads.get(row.key)?.turn !== turn ||
+              current?.sessionId !== row.sessionId ||
+              current?.automationOrigin ||
+              current?.archived ||
+              !owner?.admin
+                .scopedOptions?.(owner.person)
+                .tools.includes(tool.name)
+            )
+              throw Error('Private owner grant required');
+          }
           if (
             api.conversationId !== ROOT_CONVERSATION_ID ||
-            !allowed(current, this.declaredProfile(row)?.profile, tool.name) ||
+            !allowed(current, this.declaredProfile(row)?.profile, tool) ||
             this.asker(row.key) !== row.person ||
             !members ||
             members.some((m) => m.personId !== row.person)

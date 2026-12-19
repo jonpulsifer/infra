@@ -15,6 +15,11 @@ export function threadKey(thread: ThreadRef): string {
 }
 
 export interface Person {
+  readonly admin?: boolean;
+  readonly agentAccess?: {
+    readonly all: boolean;
+    readonly ids: readonly string[];
+  };
   readonly id: string;
   readonly name: string;
   readonly profile: string;

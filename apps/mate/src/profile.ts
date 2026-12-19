@@ -121,7 +121,10 @@ function effectiveAuthorization(
     grants.kube &&
       `Kubernetes credential: ${grants.kube}. Use only for authorized operations.`,
     grants.vault &&
-      '1Password Connect is available via op. Do not print secrets or token files.',
+      '1Password Connect injection is optional. Agent Sandbox only; no homelab or owner credentials. ' +
+        'First verify access via Connect GET /v1/vaults (metadata only). Never list items or put auth in argv or logs. Connect does not support `op vault list`. ' +
+        'Never print secrets or token files, escalate access or fall back to other credentials. ' +
+        'For durable workload credentials, ask the owner to provision the secret. Use GitOps and ESO to sync what the workload needs: only the derived verifier for verifier consumers, the secret itself when required.',
     grants.ssh &&
       'Host SSH credentials are scoped to authorized hosts and operations.',
     siteAccess &&
@@ -270,9 +273,11 @@ export async function loadPromptSource(options: ProfileOptions) {
           siteTools.length > 0 &&
             promptBlock(
               'Quick-site artifacts',
-              canBuildSite
-                ? KTHX_SITE_GUIDANCE.split('\n').slice(2).join('\n')
-                : 'Use the granted quick-site tools and respect their site-specific authorization.',
+              profile.privateSiteTools?.length
+                ? 'Read only the configured source. Create an automatically named private preview and edit only the latest preview in this session. Never publish or modify the source.'
+                : canBuildSite
+                  ? KTHX_SITE_GUIDANCE.split('\n').slice(2).join('\n')
+                  : 'Use the granted quick-site tools and respect their site-specific authorization.',
             ),
         ],
         '3. Repository Map': [

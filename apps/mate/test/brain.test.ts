@@ -1635,6 +1635,221 @@ describe('profiles', () => {
     );
   });
 
+  test('Crew provisioning requires a direct owner turn and rechecks membership and the operator tool grant', async () => {
+    const model = faux();
+    const profiles = new Map(profilesFor(model.setup));
+    const operator = profiles.get('operator')!;
+    const grant = 'kthx_crewSaveAgent';
+    profiles.set('lab-operator', {
+      ...operator,
+      profile: {
+        ...operator.profile,
+        id: 'lab-operator',
+        personalChat: true,
+        tools: { ...operator.profile.tools, mcp: [grant] },
+      },
+    });
+    let writes = 0;
+    const access = {
+      person: {
+        id: 'u1',
+        ownerLogin: 'jo@example.test',
+        profile: 'lab-operator',
+      },
+      admin: {
+        crewOperator: () => 'lab-operator',
+        isAdmin: () => true,
+        isSuperAdmin: () => true,
+        canManageAgents: () => true,
+        saveScopedAgent: async () => {
+          writes++;
+        },
+      },
+    } as unknown as CrewAccess;
+    const members = new MemoryMemberStore();
+    const built = build(model, {
+      profiles,
+      members,
+      activePerson: (_, id) => id,
+      resolvePerson: () => ({ ...access.person, name: 'Jo', dailyTurns: 10 }),
+      crewAccess: () => access,
+    });
+    const ref: ThreadRef = { ...thread(), channel: 'web' };
+    await built.store.create(ref, 'lab-operator', 'u1');
+    const { session, row } = await opened(built, ref, 'lab-operator');
+    const call = async (id: string, human = true) => {
+      model.script(
+        tool(grant, { id: 'notes', settings: { prompt: 'Hi' } }, id),
+        fauxAssistantMessage('done'),
+      );
+      await built.brain.prompt(session, 'save', new Recorder(), {
+        ...ASKER,
+        requester: 'Jo',
+        ...(human ? { crewOwner: true } : {}),
+      });
+    };
+    await call('wake', false);
+    expect(writes).toBe(0);
+    await call('direct');
+    expect(writes).toBe(1);
+    await members.upsert({
+      threadKey: row.key,
+      personId: 'guest',
+      role: 'viewer',
+      addedBy: 'u1',
+    });
+    await call('shared');
+    expect(writes).toBe(1);
+    await members.remove(row.key, 'guest');
+    profiles.set('lab-operator', {
+      ...operator,
+      profile: {
+        ...operator.profile,
+        id: 'lab-operator',
+        personalChat: true,
+        tools: { ...operator.profile.tools, mcp: [] },
+      },
+    });
+    await call('revoked');
+    expect(writes).toBe(1);
+  });
+  test('radio checks the private owner turn, live grant and exact studio principal', async () => {
+    const model = faux();
+    const profiles = new Map(profilesFor(model.setup));
+    const id = 'disco-studio';
+    const { CHAT_ONLY } = await import('../src/profiles.ts');
+    const studio = {
+      ...profiles.get('short')!,
+      profile: { ...CHAT_ONLY, id, radio: true, privateSiteTools: [] },
+    };
+    profiles.set(id, studio);
+    let scoped = true;
+    const access = {
+      person: {
+        id: 'u1',
+        ownerLogin: 'owner@example.test',
+        profile: 'operator',
+      },
+      admin: {
+        canManageAgents: () => true,
+        isSuperAdmin: () => true,
+        isScopedAgent: () => scoped,
+        scopedOptions: () => ({ tools: ['radio_folly'] }),
+      },
+    } as unknown as CrewAccess;
+    let count = 0;
+    const built = build(model, {
+      profiles,
+      members: new MemoryMemberStore(),
+      crewAccess: () => access,
+      radio: {
+        tool: (authorize) => ({
+          name: 'radio_folly',
+          description: 'test',
+          parameters: { type: 'object', properties: {} } as never,
+          execute: async () => {
+            if (await authorize()) count++;
+            return { output: [{ type: 'text', text: 'ok' }] };
+          },
+        }),
+      },
+    });
+    const ref: ThreadRef = { ...thread(), channel: 'web' };
+    await built.store.create(ref, id, 'u1');
+    const { session } = await opened(built, ref, id);
+    const run = async (key: string) => {
+      model.script(tool('radio_folly', {}, key), fauxAssistantMessage('done'));
+      await built.brain.prompt(session, 'program', new Recorder(), {
+        ...ASKER,
+        ...(key === 'alias' ? {} : { crewOwner: true }),
+        ...(key === 'other'
+          ? {
+              turnContext: {
+                identity: {
+                  kind: 'agent' as const,
+                  email: 'wrong@example.test',
+                  agentId: id,
+                  displayName: id,
+                },
+              },
+            }
+          : {}),
+      });
+    };
+    await run('alias');
+    await run('other');
+    expect(count).toBe(0);
+    await run('one');
+    expect(count).toBe(1);
+    scoped = false;
+    await run('revoked');
+    expect(count).toBe(1);
+  });
+  test('private preview tools recheck the source before executing a stale call', async () => {
+    const model = faux();
+    const profiles = new Map(profilesFor(model.setup));
+    const scoped = {
+      ...profiles.get('short')!,
+      profile: {
+        ...SHORT,
+        privateSiteTools: ['site_read_files'],
+        siteAccess: { allowedSites: ['radio'] },
+      },
+    };
+    profiles.set('short', scoped);
+    const seenSites: string[] = [];
+    const access = {
+      person: {
+        id: 'u1',
+        ownerLogin: 'owner@example.test',
+        profile: 'operator',
+      },
+      admin: {
+        canManageAgents: () => true,
+        isSuperAdmin: () => true,
+        scopedOptions: () => ({ tools: ['site_read_files'] }),
+      },
+    } as unknown as CrewAccess;
+    const built = build(model, {
+      profiles,
+      members: new MemoryMemberStore(),
+      crewAccess: () => access,
+      personLogin: () => 'owner@example.test',
+      kthxSites: {
+        readFiles: async (_: unknown, site: string) => {
+          seenSites.push(site);
+          return { files: [] };
+        },
+      } as unknown as PiBrainDeps['kthxSites'],
+    });
+    const ref: ThreadRef = { ...thread(), channel: 'web' };
+    await built.store.create(ref, 'short', 'u1');
+    const { session } = await opened(built, ref, 'short');
+    const asked = seen(model);
+    const run = async (id: string) => {
+      model.script(
+        tool('site_read_files', { site: 'radio' }, id),
+        fauxAssistantMessage('done'),
+      );
+      await built.brain.prompt(session, 'read', new Recorder(), {
+        ...ASKER,
+        ...(id === 'alias' ? {} : { crewOwner: true }),
+      });
+    };
+    await built.brain.prompt(session, 'check', new Recorder(), ASKER);
+    expect(asked[0]?.tools).toContain('site_read_files');
+    expect(asked[0]?.tools).not.toContain('site_create');
+    await run('alias');
+    expect(seenSites).toEqual([]);
+    await run('one');
+    expect(seenSites).toEqual(['radio']);
+    profiles.set('short', {
+      ...scoped,
+      profile: { ...scoped.profile, siteAccess: { allowedSites: ['other'] } },
+    });
+    await run('two');
+    expect(seenSites).toEqual(['radio']);
+  });
   test('custom grants are private to the operator and rechecked when a member joins', async () => {
     const model = faux();
     let calls = 0;

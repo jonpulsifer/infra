@@ -82,6 +82,7 @@ const FromBrowser = z.discriminatedUnion('type', [
 ]);
 
 export interface TalkPerson {
+  readonly accessSignal?: AbortSignal;
   readonly threadProfile?: string;
   readonly id: string;
   readonly name: string;
@@ -922,13 +923,20 @@ export class WebCalls {
       }
     } catch {}
     this.broadcastPeers(thread);
-    return () => {
+    const revoke = () => {
+      leave();
+      socket.close(1008, 'Access changed');
+    };
+    const leave = () => {
+      person.accessSignal?.removeEventListener('abort', revoke);
       const room = this.rooms.get(thread);
       if (!room) return;
       room.delete(peer);
       if (room.size === 0) this.rooms.delete(thread);
       else this.broadcastPeers(thread);
     };
+    person.accessSignal?.addEventListener('abort', revoke, { once: true });
+    return leave;
   }
 
   get size(): number {
@@ -980,6 +988,7 @@ export class WebCalls {
       this.rooms.set(request.thread, set);
     }
     set.add(peer);
+    const revoke = () => call.end('Access changed');
     const call: WebCall = new WebCall({
       ...request,
       socket: fanoutSocket,
@@ -992,6 +1001,7 @@ export class WebCalls {
       onTaskResult: (task, result) =>
         this.calls.get(person.id)?.taskResult(request.thread, task, result),
       onEnd: () => {
+        person.accessSignal?.removeEventListener('abort', revoke);
         if (this.calls.get(person.id) === call) this.calls.delete(person.id);
         const room = this.rooms.get(request.thread);
         if (room) {
@@ -1002,6 +1012,7 @@ export class WebCalls {
       },
       ...(timers ? { timers } : {}),
     });
+    person.accessSignal?.addEventListener('abort', revoke, { once: true });
     this.calls.set(person.id, call);
     call.start();
     if ((this.rooms.get(request.thread)?.size ?? 0) > 1) {
@@ -1130,6 +1141,10 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
           return;
         }
         const { person, thread, mode, voice, history, device } = ws.data;
+        if (person.accessSignal?.aborted) {
+          ws.close(1008, 'Access changed');
+          return;
+        }
         if (mode === 'listen') {
           ws.data.leaveListener = calls.joinListener(thread, person, {
             send: (data) => {

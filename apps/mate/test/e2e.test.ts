@@ -16,6 +16,7 @@ import { Crew } from '../src/crew.ts';
 import { EXECUTOR_BINARY } from '../src/executor.ts';
 import { Epochs } from '../src/executor-env.ts';
 import { HARNESS_FAILED, RESUMING, RUNS_AS } from '../src/notices.ts';
+import { People } from '../src/people.ts';
 import {
   HANDOFF_TOOL,
   SUBAGENT_TOOLS,
@@ -186,6 +187,7 @@ async function boot(
   cluster: Rig,
   steps: FauxResponseStep[],
   overrides: ConfigOverrides & { githubApiBase?: string } = {},
+  web = testPeopleSide(),
 ): Promise<Booted> {
   const { githubApiBase, ...config } = overrides;
   const clock = new RealClock();
@@ -201,7 +203,7 @@ async function boot(
     metrics,
     kube: cluster.fake.config(),
     database: testDatabase(database().sql),
-    channels: { discord: discord.listener, slack: null, web: testPeopleSide() },
+    channels: { discord: discord.listener, slack: null, web },
     providers: [model.provider, model.budgetProvider],
     tuning: {
       threads: { editCadenceMs: 20, runGraceMs: 20 },
@@ -607,6 +609,37 @@ describe('profiles', () => {
     }
     return [...tools].sort();
   }
+
+  test(
+    'a legacy operator profile alone cannot run privileged personal tools',
+    async () => {
+      const web = testPeopleSide();
+      const { ownerLogin: _owner, ...member } = web.people.get('owner')!;
+      const discord = new SnowflakeDiscord(ME);
+      const r = rig();
+      let tools: string[] | undefined;
+      const crew = await boot(
+        discord,
+        r,
+        [
+          (context) => {
+            tools = toolsHeard(context.messages);
+            return tool('bash', { command: 'true' }, 'c-denied');
+          },
+          fauxAssistantMessage('chat only'),
+        ],
+        {},
+        { ...web, people: new People([member]) },
+      );
+      const { message, threadId, key } = await start(crew, 'hi');
+      await settled(discord, { channelId: CHANNEL, message }, key);
+      expect(discord.contentsIn(threadId).at(-1)).toBe('chat only');
+      expect(tools).toEqual(['skill_list', 'skill_load', 'skill_resource']);
+      expect(r.fake.sandboxes.size).toBe(0);
+      expect(r.fake.executorExecs).toHaveLength(0);
+    },
+    SLOW,
+  );
 
   function serving(...names: string[]): FakeMcp {
     const server = new FakeMcp({

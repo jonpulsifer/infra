@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+set +x
+umask 077
 set -euo pipefail
 
 HOST="${UNIFI_HOST:-https://unifi.fml.pulsifer.ca}"
@@ -14,6 +16,15 @@ die() { echo "error: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "missing dependency: $1"; }
 need curl; need jq
 
+lookup_failed() {
+  local check
+  check="$(dirname "${BASH_SOURCE[0]}")/../credential-readiness/check.sh"
+  if [[ -x "$check" && -n "${OP_CONNECT_HOST:-}${OP_CONNECT_TOKEN:-}${OP_SERVICE_ACCOUNT_TOKEN:-}" ]]; then
+    OP_VAULT="$OP_VAULT" "$check" >&2 || true
+  fi
+  die "could not read $1 from op (check sign-in, vault scope and item fields)"
+}
+
 login() {
   if [[ -f "$JAR" && -f "$CSRF_FILE" ]]; then
     local age; age=$(( $(date +%s) - $(stat -c %Y "$JAR" 2>/dev/null || echo 0) ))
@@ -22,13 +33,13 @@ login() {
   command -v op >/dev/null 2>&1 || die "op (1Password CLI) not found; needed to fetch UniFi creds"
   local user pass
   user=$(op item get "$OP_UNIFI_ITEM" --vault "$OP_VAULT" --fields username 2>/dev/null) \
-    || die "could not read UniFi username from op (is OP_SERVICE_ACCOUNT_TOKEN set?)"
+    || lookup_failed "UniFi username"
   pass=$(op item get "$OP_UNIFI_ITEM" --vault "$OP_VAULT" --fields password --reveal 2>/dev/null) \
-    || die "could not read UniFi password from op"
+    || lookup_failed "UniFi password"
   local csrf
-  csrf=$(curl -sk -c "$JAR" -D - -o /dev/null -X POST "$HOST/api/auth/login" \
+  csrf=$(printf '%s\0%s' "$user" "$pass" | jq -Rs 'split("\u0000") | {username:.[0],password:.[1]}' | curl -q -sk -c "$JAR" -D - -o /dev/null -X POST "$HOST/api/auth/login" \
     -H 'Content-Type: application/json' \
-    -d "{\"username\":\"$user\",\"password\":\"$pass\"}" \
+    -d @- \
     | awk 'tolower($1)=="x-csrf-token:"{print $2}' | tr -d '\r')
   [[ -n "$csrf" ]] || die "login failed (no CSRF token returned) — check host/creds"
   printf '%s' "$csrf" > "$CSRF_FILE"
@@ -37,7 +48,7 @@ login() {
 
 get() {
   login
-  curl -sk -b "$JAR" -H "x-csrf-token: $(cat "$CSRF_FILE")" -H 'Accept: application/json' \
+  printf 'x-csrf-token: %s\n' "$(cat "$CSRF_FILE")" | curl -q -sk -b "$JAR" -H @- -H 'Accept: application/json' \
     "$HOST/proxy/network/api$1"
 }
 sget() { get "/s/$SITE$1"; }
@@ -45,7 +56,7 @@ sget() { get "/s/$SITE$1"; }
 udm_ssh() {
   command -v op >/dev/null 2>&1 || die "op not found; needed for SSH password"
   local pass; pass=$(op item get "$OP_SSH_ITEM" --vault "$OP_VAULT" --fields password --reveal 2>/dev/null) \
-    || die "could not read UDM SSH password from op"
+    || lookup_failed "UDM SSH password"
   local ssh_cmd="sshpass -e ssh -o PasswordAuthentication=yes -o ChallengeResponseAuthentication=yes \
     -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 root@$SSH_HOST"
   if command -v sshpass >/dev/null 2>&1; then
@@ -62,7 +73,7 @@ cmd_bgp() { udm_ssh "vtysh -c 'show ip bgp summary'"; }
 cmd_raw()      { get "${1:?usage: raw <api-path, e.g. /s/default/stat/health>}" | jq .; }
 cmd_integ()    {
   [[ -n "${UNIFI_API_KEY:-}" ]] || die "UNIFI_API_KEY not set (see SKILL.md: Integration API)"
-  curl -sk -H "X-API-KEY: $UNIFI_API_KEY" -H 'Accept: application/json' \
+  printf 'X-API-KEY: %s\n' "$UNIFI_API_KEY" | curl -q -sk -H @- -H 'Accept: application/json' \
     "$HOST/proxy/network/integration/v1${1:-/sites}" | jq .
 }
 

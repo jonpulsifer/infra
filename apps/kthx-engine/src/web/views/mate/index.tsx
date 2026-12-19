@@ -3,12 +3,12 @@ import type { Pose } from '@repo/agent-sprites';
 import {
   Archive,
   ArchiveRestore,
-  Bot,
   Ellipsis,
   GitFork,
   Globe,
   Hash,
   Headphones,
+  Lock,
   PanelRight,
   PauseCircle,
   Phone,
@@ -91,7 +91,7 @@ import { SessionTimeline } from './session-timeline.tsx';
 import { ShareModal } from './share-modal.tsx';
 import { SnapshotSection } from './snapshot-panel.tsx';
 import { SubagentPanel } from './subagent-panel.tsx';
-import type { ContextTarget } from './turn-header.tsx';
+import { type ContextTarget, PendingWake } from './turn-header.tsx';
 import { Call, type CallState } from './voice/call.ts';
 import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
 import { ArtifactWorkbench, type WorkbenchTab } from './workbench.tsx';
@@ -253,7 +253,10 @@ function MateWorkspace({
     initialProfile && me.profiles.includes(initialProfile)
       ? initialProfile
       : defaultProfile;
-  const [profile, setProfile] = useState(requestedProfile);
+  const [selection, setProfile] = useState(requestedProfile);
+  const profile = me.profiles.includes(selection)
+    ? selection
+    : requestedProfile;
   const specialistProfiles = me.profiles.filter((id) => id !== personalProfile);
   const profileLabel = (id: string) => agentLabel(me, id);
   const [replyChoice, setReplyChoice] = useState({
@@ -905,9 +908,9 @@ function MateWorkspace({
       </Checkpoint>
     ) : null;
   const selectorClass =
-    'h-11 sm:h-7 min-w-0 border-transparent bg-transparent px-1 shadow-none max-sm:w-11 max-sm:[&>span]:hidden max-sm:[&>svg:last-child]:hidden';
+    'h-11 sm:h-7 min-w-0 px-1 max-sm:w-11 max-sm:[&>span]:hidden max-sm:[&>svg:last-child]:hidden';
   const pickerClass =
-    'inline-flex min-w-0 items-center max-sm:w-full [&>button]:min-w-0 [&>button]:border-transparent [&>button]:bg-transparent [&>button]:shadow-none max-sm:[&>button]:h-11 max-sm:[&>button]:w-11 max-sm:[&>button]:px-1';
+    'inline-flex min-w-0 items-center max-sm:w-full [&>button]:min-w-0 max-sm:[&>button]:h-11 max-sm:[&>button]:w-11 max-sm:[&>button]:px-1';
 
   const openContext = (target: ContextTarget) => {
     setContextTarget(target);
@@ -1055,8 +1058,22 @@ function MateWorkspace({
                   {current.source === 'discord' ? 'Discord' : 'Slack'}
                 </Badge>
               )}
-              {current.visibility === 'space' && current.spaceId && (
-                <Badge tone="accent">#{current.spaceId}</Badge>
+              {!current.source &&
+                current.visibility !== 'space' &&
+                current.visibility !== 'household' &&
+                (isSharedThread ? (
+                  <Badge tone="accent">Shared</Badge>
+                ) : (
+                  <Lock
+                    role="img"
+                    aria-label="Private"
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                  />
+                ))}
+              {current.visibility === 'space' && (
+                <Badge tone="accent">
+                  {current.spaceId ? `#${current.spaceId}` : 'Space'}
+                </Badge>
               )}
               {current.visibility === 'household' && (
                 <Badge tone="accent">
@@ -1086,22 +1103,6 @@ function MateWorkspace({
               )}
             </div>
 
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="max-lg:size-11 max-lg:p-0 lg:ml-auto"
-              aria-label="Inspector"
-              title="Inspector"
-              aria-expanded={
-                workbench === 'subagents' &&
-                (!mobile || mobilePane === 'workbench')
-              }
-              onClick={() => controls.inspect()}
-            >
-              <Bot aria-hidden="true" />
-              <span className="max-lg:sr-only">Inspector</span>
-            </Button>
             <div className="flex lg:hidden">
               <Button
                 type="button"
@@ -1160,28 +1161,6 @@ function MateWorkspace({
                 </Button>
               )}
 
-              {!current.source && current.role === 'owner' && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  title={
-                    current.archived
-                      ? 'Show in active sessions without changing the worker.'
-                      : 'Move to Archived sessions without stopping the worker.'
-                  }
-                  disabled={archiving}
-                  onClick={() => void archiveSession(current)}
-                >
-                  {current.archived ? (
-                    <ArchiveRestore aria-hidden="true" />
-                  ) : (
-                    <Archive aria-hidden="true" />
-                  )}
-                  {current.archived ? 'Unarchive session' : 'Archive session'}
-                </Button>
-              )}
-
               {!current.source &&
                 access.canDrive &&
                 sandboxState === 'active' && (
@@ -1210,18 +1189,6 @@ function MateWorkspace({
                     {suspending ? 'Pausing…' : 'Pause worker'}
                   </Button>
                 )}
-
-              {webThread && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setShareOpen(true)}
-                >
-                  <Users aria-hidden="true" className="size-3.5" />
-                  Share
-                </Button>
-              )}
 
               {current && (
                 <Button
@@ -1380,6 +1347,7 @@ function MateWorkspace({
                             ? 'Chat with'
                             : 'Agent'
                         }
+                        side="top"
                         fullWidth
                         className="h-auto min-w-0 gap-3 rounded-lg border-input bg-card px-3 py-2 text-base font-semibold dark:bg-input/30"
                         value={profile}
@@ -1429,15 +1397,11 @@ function MateWorkspace({
                     audience={
                       <OptionSelector
                         label="Space"
+                        variant="ghost"
                         className={selectorClass}
                         align="end"
                         value={targetSpace ?? ''}
-                        icon={
-                          <Hash
-                            aria-hidden="true"
-                            className="size-4 text-muted-foreground"
-                          />
-                        }
+                        icon={<Hash aria-hidden="true" className="size-4" />}
                         options={[
                           { value: '', label: 'Private' },
                           ...spaceOptions(spaces),
@@ -1576,12 +1540,16 @@ function MateWorkspace({
               )}
 
               <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
-                <AssignmentProgress key={current.id} controls={controls} />
+                <PendingWake messages={view.messages} />
+                <AssignmentProgress
+                  compact={mobile}
+                  key={current.id}
+                  controls={controls}
+                />
                 <div className="mb-1 flex min-w-0 items-center gap-0.5">
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    className="size-11 shrink-0 p-0"
+                  <span
+                    role="img"
+                    className="grid size-11 shrink-0 place-items-center"
                     aria-label={
                       current.profile === personalProfile
                         ? (me.personalProfile?.name ?? 'Personal chat')
@@ -1589,8 +1557,6 @@ function MateWorkspace({
                           ? `Team: ${profileLabel(current.profile)}, Coordinator: ${currentTeam.coordinator}`
                           : `Agent: ${profileLabel(current.profile) || 'Agent'}`
                     }
-                    title="Inspect session context"
-                    onClick={controls.context}
                   >
                     <AgentMark
                       name={current.profile}
@@ -1598,7 +1564,7 @@ function MateWorkspace({
                       pose={pose}
                       className="size-8"
                     />
-                  </Button>
+                  </span>
                   <ComposerByline
                     view={view}
                     queued={current.state === 'queued'}
@@ -1671,27 +1637,6 @@ function MateWorkspace({
                 {canReply && (
                   <Composer
                     key={draftKey}
-                    audience={
-                      !current.source && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="h-11 min-w-0 px-2 text-muted-foreground"
-                          onClick={() => setShareOpen(true)}
-                        >
-                          <Hash aria-hidden="true" />
-                          <span className="truncate">
-                            {current.visibility === 'space'
-                              ? current.spaceId || 'Space'
-                              : current.visibility === 'household'
-                                ? 'Household'
-                                : isSharedThread
-                                  ? 'Shared'
-                                  : 'Private'}
-                          </span>
-                        </Button>
-                      )
-                    }
                     toolbarRight={callControls}
                     drafts={drafts}
                     draftKey={draftKey}
@@ -1830,6 +1775,44 @@ function MateWorkspace({
                   }
                   context={
                     <SessionContext
+                      actions={
+                        <div className="flex flex-wrap gap-2">
+                          {webThread && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setShareOpen(true)}
+                            >
+                              <Users aria-hidden="true" className="size-3.5" />
+                              Share
+                            </Button>
+                          )}
+                          {!current.source && current.role === 'owner' && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              title={
+                                current.archived
+                                  ? 'Show in active sessions without changing the worker.'
+                                  : 'Move to Archived sessions without stopping the worker.'
+                              }
+                              disabled={archiving}
+                              onClick={() => void archiveSession(current)}
+                            >
+                              {current.archived ? (
+                                <ArchiveRestore aria-hidden="true" />
+                              ) : (
+                                <Archive aria-hidden="true" />
+                              )}
+                              {current.archived
+                                ? 'Unarchive session'
+                                : 'Archive session'}
+                            </Button>
+                          )}
+                        </div>
+                      }
                       target={
                         workbench === 'context' ? contextTarget : undefined
                       }

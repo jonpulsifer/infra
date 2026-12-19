@@ -1,5 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import {
+  Brain,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -292,18 +293,18 @@ export function ModelPicker({
         <Button
           data-slot="model-selector-trigger"
           type="button"
-          variant="outline"
+          variant="ghost"
           size="sm"
           aria-label={threadModel === undefined ? 'Model' : title}
           title={running ?? (value || undefined)}
           aria-description={`${value} · ${level || 'Default'}`}
-          className="max-w-40 gap-1.5 font-normal max-sm:[&>svg]:hidden"
+          className="max-w-40 gap-1.5 font-normal"
         >
-          <Cpu aria-hidden="true" className="size-3.5 text-muted-foreground" />
-          <span
+          <Cpu
             aria-hidden="true"
-            className="text-base before:content-['🧠'] sm:hidden"
+            className="hidden size-3.5 text-muted-foreground sm:block"
           />
+          <Brain aria-hidden="true" className="size-4 sm:hidden" />
           <span className="hidden truncate sm:inline">
             {modelDisplayName(value) || 'Model'}
           </span>
@@ -314,7 +315,7 @@ export function ModelPicker({
           )}
           <ChevronDown
             aria-hidden="true"
-            className="size-3.5 shrink-0 text-muted-foreground"
+            className="hidden size-3.5 shrink-0 text-muted-foreground sm:block"
           />
         </Button>
       </Trigger>

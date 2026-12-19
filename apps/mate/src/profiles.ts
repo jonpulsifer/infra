@@ -140,6 +140,8 @@ export interface Profile {
   readonly defaultModel?: string | undefined;
   readonly skills?: readonly string[] | null;
   readonly siteTools?: boolean;
+  readonly radio?: boolean;
+  readonly privateSiteTools?: readonly string[];
   readonly privateMcp?: readonly string[];
   readonly workspace?: AgentWorkspace;
   readonly githubPolicy?: GithubPolicy;
@@ -188,6 +190,26 @@ export function personalChatSlot(
   return [...profiles.values()].find((profile) => profile.personalChat);
 }
 
+export const CHAT_ONLY: Profile = {
+  id: 'personal.chat',
+  mode: 'interactive',
+  preamble: deploymentPreamble,
+  overrides: () => '',
+  model: null,
+  skills: [],
+  tools: { base: [], mcp: [], wake: false, recall: false },
+  grants: {
+    kube: null,
+    github: false,
+    ssh: false,
+    talos: false,
+    kthxSites: false,
+    switchboard: false,
+    vault: false,
+  },
+  sandbox: { network: 'mate-sandbox-reader', spares: false },
+  budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: null },
+};
 const personalProfiles = new WeakMap<Profile, WeakMap<Profile, Profile>>();
 
 export function composePersonalChat(slot: Profile, ceiling: Profile): Profile {

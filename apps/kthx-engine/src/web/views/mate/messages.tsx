@@ -333,13 +333,8 @@ export function ComposerByline({
         {fallback}
       </>
     );
-  const latestReply =
-    view.turn ??
-    [...view.messages]
-      .reverse()
-      .find((message) => message.role === 'assistant' && !message.imageName);
-  return latestReply ? (
-    <TurnByline turn={latestReply} composer {...actions}>
+  return view.turn ? (
+    <TurnByline turn={view.turn} composer {...actions}>
       {children}
     </TurnByline>
   ) : (
@@ -456,13 +451,15 @@ function AssistantTurn({
   return (
     <AIMessage from="assistant" className="max-w-3xl flex-col gap-1">
       {!live && <AssistantAuthor message={turn} />}
-      <TurnByline
-        turn={turn}
-        text={text}
-        copy={!!text && !live}
-        onOpenContext={onOpenContext}
-        onInspectSubagent={onInspectSubagent}
-      />
+      {!live && (
+        <TurnByline
+          turn={turn}
+          text={text}
+          copy={!!text && !live}
+          onOpenContext={onOpenContext}
+          onInspectSubagent={onInspectSubagent}
+        />
+      )}
       {sandbox &&
         (toolStatus(sandbox, live) === 'Failed' ||
           (live && sandbox.state === 'in_progress') ||
