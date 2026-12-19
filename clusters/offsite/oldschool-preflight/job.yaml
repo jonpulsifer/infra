@@ -123,6 +123,7 @@ spec:
                   print('result=PASS')
               except Exception as error:
                   print('result=FAIL', stage, type(error).__name__, getattr(error, 'verify_code', '-'))
+                  raise SystemExit(1)
           volumeMounts:
             - name: kubelet-cert
               mountPath: /run/spire/kubelet.crt
