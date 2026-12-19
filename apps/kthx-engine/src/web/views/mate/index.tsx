@@ -45,7 +45,6 @@ import { ErrorState } from '../../ui/error-state.tsx';
 import { useMessageScroller } from '../../ui/message-scroller.tsx';
 import { cn } from '../../ui/utils.ts';
 import { AgentMark } from './agent-mark.tsx';
-import { AssignmentProgress } from './assignment-progress.tsx';
 import { CallPanel } from './call-panel.tsx';
 import { Composer, TurnStop } from './composer.tsx';
 import {
@@ -92,6 +91,7 @@ import { SubagentPanel } from './subagent-panel.tsx';
 import { type ContextTarget, PendingWake } from './turn-header.tsx';
 import { Call, type CallState } from './voice/call.ts';
 import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
+import { WhatsActive } from './whats-active.tsx';
 import { ArtifactWorkbench, type WorkbenchTab } from './workbench.tsx';
 
 type LoadState =
@@ -485,9 +485,6 @@ function MateWorkspace({
     setPresence,
     handleSnapshotEvent,
   );
-  useEffect(() => {
-    setSelectedSubagentId((prev) => prev ?? subagents[0]?.id ?? null);
-  }, [subagents]);
   const running = isRunning(view);
   const [reaction, setReaction] = useState<Pose>('idle');
   const activeThread = useRef<string | null>(null);
@@ -1578,75 +1575,62 @@ function MateWorkspace({
                     <TurnStop controls={controls} />
                   </div>
                 )}
-                <div
-                  className={
-                    controls.assignments.length
-                      ? 'rounded-xl bg-card ring-1 ring-border'
-                      : undefined
-                  }
-                >
-                  <AssignmentProgress
-                    compact={mobile}
-                    key={current.id}
+                {canReply && (
+                  <Composer
+                    key={draftKey}
+                    toolbarRight={callControls}
+                    drafts={drafts}
+                    draftKey={draftKey}
+                    inputRef={composerInput}
+                    prefill={null}
+                    running={running}
+                    sending={sending}
+                    disabled={false}
+                    modelPicker={
+                      !current.source && me.models?.length ? (
+                        <div className={pickerClass}>
+                          <ModelPicker
+                            value={replyModel || current.model || ''}
+                            models={pickerModels}
+                            modelEfforts={me.modelEfforts}
+                            textOnlyModels={me.textOnlyModels}
+                            effort={replyEffort}
+                            threadEffort={current.effort}
+                            threadModel={current.model ?? ''}
+                            onPick={(value, effort) =>
+                              setReplyChoice({
+                                thread: current.id,
+                                model: value === current.model ? '' : value,
+                                effort,
+                              })
+                            }
+                            defaultModel={defaultModel}
+                            savingDefault={savingDefault}
+                            onSaveDefault={(next) =>
+                              void saveDefaultModel(next)
+                            }
+                            activeModel={running ? turnModel : undefined}
+                            inputRef={composerInput}
+                          />
+                        </div>
+                      ) : null
+                    }
+                    onTyping={handleTyping}
+                    placeholder={
+                      current.source === 'discord'
+                        ? 'Reply in Discord…'
+                        : current.source === 'slack'
+                          ? 'Reply in Slack…'
+                          : sandboxState === 'suspended' ||
+                              sandboxState === 'snapshotted'
+                            ? 'Reply to resume your workspace…'
+                            : 'Reply…'
+                    }
+                    onSend={handleSend}
                     controls={controls}
+                    onError={showFlash}
                   />
-                  {canReply && (
-                    <Composer
-                      key={draftKey}
-                      toolbarRight={callControls}
-                      drafts={drafts}
-                      draftKey={draftKey}
-                      inputRef={composerInput}
-                      prefill={null}
-                      running={running}
-                      sending={sending}
-                      disabled={false}
-                      modelPicker={
-                        !current.source && me.models?.length ? (
-                          <div className={pickerClass}>
-                            <ModelPicker
-                              value={replyModel || current.model || ''}
-                              models={pickerModels}
-                              modelEfforts={me.modelEfforts}
-                              textOnlyModels={me.textOnlyModels}
-                              effort={replyEffort}
-                              threadEffort={current.effort}
-                              threadModel={current.model ?? ''}
-                              onPick={(value, effort) =>
-                                setReplyChoice({
-                                  thread: current.id,
-                                  model: value === current.model ? '' : value,
-                                  effort,
-                                })
-                              }
-                              defaultModel={defaultModel}
-                              savingDefault={savingDefault}
-                              onSaveDefault={(next) =>
-                                void saveDefaultModel(next)
-                              }
-                              activeModel={running ? turnModel : undefined}
-                              inputRef={composerInput}
-                            />
-                          </div>
-                        ) : null
-                      }
-                      onTyping={handleTyping}
-                      placeholder={
-                        current.source === 'discord'
-                          ? 'Reply in Discord…'
-                          : current.source === 'slack'
-                            ? 'Reply in Slack…'
-                            : sandboxState === 'suspended' ||
-                                sandboxState === 'snapshotted'
-                              ? 'Reply to resume your workspace…'
-                              : 'Reply…'
-                      }
-                      onSend={handleSend}
-                      controls={controls}
-                      onError={showFlash}
-                    />
-                  )}
-                </div>
+                )}
               </div>
             </div>
           )}
@@ -1719,16 +1703,24 @@ function MateWorkspace({
                     subagents.filter((s) => s.status === 'running').length
                   }
                   subagentsNode={
-                    <SubagentPanel
-                      key={JSON.stringify([me.person.id, current.id])}
-                      drafts={drafts}
-                      threadId={current.id}
-                      subagents={subagents}
-                      selectedId={selectedSubagentId}
-                      onSelect={setSelectedSubagentId}
-                      actions={controls}
-                      onRefresh={refreshSubagents}
-                    />
+                    <>
+                      <WhatsActive
+                        key={current.id}
+                        thread={listed}
+                        me={me}
+                        view={view}
+                      />
+                      <SubagentPanel
+                        key={JSON.stringify([me.person.id, current.id])}
+                        drafts={drafts}
+                        threadId={current.id}
+                        subagents={subagents}
+                        selectedId={selectedSubagentId}
+                        onSelect={setSelectedSubagentId}
+                        actions={controls}
+                        onRefresh={refreshSubagents}
+                      />
+                    </>
                   }
                   context={
                     <SessionContext

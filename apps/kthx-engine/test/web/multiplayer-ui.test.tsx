@@ -227,6 +227,7 @@ describe('multiplayer workspace & ShareModal integration', () => {
     await screen.open(slack.id);
     expect(screen.host.textContent).toContain('stop active work');
     expect(screen.host.textContent).toContain('can’t reply');
+    expect(screen.host.textContent).not.toContain('Review tests');
     await act(async () =>
       (reactProps(screen.label('Workbench')!).onClick as () => void)(),
     );
@@ -241,9 +242,9 @@ describe('multiplayer workspace & ShareModal integration', () => {
       screen.host,
       (n) => n.getAttribute('title')?.startsWith('Stop Review tests.') === true,
     );
-    expect(stops).toHaveLength(2);
+    expect(stops).toHaveLength(1);
     for (const stop of stops) expect(stop.hasAttribute('disabled')).toBe(false);
-    await act(async () => (reactProps(stops[1]!).onClick as () => void)());
+    await act(async () => (reactProps(stops[0]!).onClick as () => void)());
     await act(async () =>
       (reactProps(screen.label('Stop entire Turn')!).onClick as () => void)(),
     );

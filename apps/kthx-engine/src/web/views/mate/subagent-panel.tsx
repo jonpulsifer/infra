@@ -1,12 +1,4 @@
-import {
-  Bot,
-  CheckCircle2,
-  GitBranch,
-  Send,
-  Shield,
-  Wrench,
-  XCircle,
-} from 'lucide-react';
+import { Bot, CheckCircle2, Send, Wrench, XCircle } from 'lucide-react';
 import {
   type FormEvent,
   useCallback,
@@ -18,7 +10,7 @@ import {
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { cn } from '../../ui/utils.ts';
-import { AssignmentButtons } from './assignment-progress.tsx';
+import { AssignmentButtons } from './assignment-buttons.tsx';
 import { api } from './lib/api.ts';
 import {
   type AssignmentActions,
@@ -152,7 +144,7 @@ function RetryForm({
         </div>
       ) : (
         <Button type="submit" size="xs" disabled={busy || !text.trim()}>
-          Review retry
+          Preview retry
         </Button>
       )}
     </form>
@@ -272,10 +264,26 @@ export function SubagentPanel({
   );
   const { groups, usage, flagged } = missionSummary(subagents, limit);
   const [filter, setFilter] = useState<keyof typeof groups>('All');
+  const focus = [
+    ...groups.Running.filter((item) => item.toolGate?.held),
+    ...groups.Running.filter((item) => !item.toolGate?.held),
+    ...groups.Attention.filter(
+      (item) =>
+        item.status !== 'running' &&
+        (item.status === 'failed' ||
+          item.error ||
+          flagged.has(item) ||
+          (item.handoff && item.handoff.status !== 'complete')),
+    ).reverse(),
+  ];
+  const history = subagents.filter((item) => !focus.includes(item)).reverse();
   const selected =
     selectedId === null
-      ? subagents[0]
+      ? focus[0]
       : subagents.find((item) => item.id === selectedId);
+  useEffect(() => {
+    if (selectedId === null && selected) onSelect(selected.id);
+  }, [selectedId, selected, onSelect]);
   const [loaded, setDetail] = useState<{
     threadId: string;
     data: SubagentDetail;
@@ -519,8 +527,11 @@ export function SubagentPanel({
   if (subagents.length === 0) {
     return (
       <div className="p-4 text-xs text-muted-foreground">
-        <p>No subagents have started in this session.</p>
-        {warning}
+        <p>No assignments yet.</p>
+        <details>
+          <summary className="cursor-pointer py-3">Spend warning</summary>
+          {warning}
+        </details>
       </div>
     );
   }
@@ -593,129 +604,136 @@ export function SubagentPanel({
 
   const meta = shown ? STATUS_META[shown.status] : STATUS_META.idle;
 
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-border p-3">
-        <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-          <Bot aria-hidden="true" className="size-3.5" />
-          <span>Coordinator</span>
-          <span className="font-mono text-[11px]">
-            ({subagents.length} subagent{subagents.length === 1 ? '' : 's'})
-          </span>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Reported worker usage · {subagentUsageLabel(usage)}
-          {usage.costUsd > 0 && usage.totalTokens > 0
-            ? ` · ${usage.totalTokens.toLocaleString('en-US')} tokens`
-            : ''}{' '}
-          · {usage.toolCount} tool calls
-        </p>
-        {warning}
-        <div
-          role="group"
-          aria-label="Filter workers"
-          className="my-2 flex flex-wrap gap-1"
+  const rows = (items: readonly SubagentSummary[]) =>
+    items.map((item) => {
+      const itemMeta = STATUS_META[item.status];
+      const active = selected?.id === item.id;
+      return (
+        <button
+          key={item.id}
+          aria-pressed={active}
+          type="button"
+          onClick={() => onSelect(item.id)}
+          className={cn(
+            'block min-h-11 w-full rounded-md px-2 py-1.5 text-left text-xs transition-colors',
+            active ? 'bg-primary/10' : 'hover:bg-muted/50',
+          )}
         >
-          {(Object.keys(groups) as (keyof typeof groups)[]).map((name) => (
-            <button
-              key={name}
-              type="button"
-              aria-pressed={name === filter}
-              onClick={() => setFilter(name)}
-              className="rounded border px-2 py-1 text-xs hover:bg-muted aria-pressed:border-primary aria-pressed:text-primary"
-            >
-              {name} {groups[name].length}
-            </button>
-          ))}
-        </div>
-        {groups[filter].length === 0 && (
-          <p className="text-xs text-muted-foreground">No matching workers.</p>
-        )}
-        {!selected && (
-          <p role="status" className="text-xs text-muted-foreground">
-            Assignment unavailable. Choose another to inspect.
-          </p>
-        )}
-        {selected && !groups[filter].includes(selected) && (
+          <div className="flex items-center gap-2">
+            {item.status === 'running' && (
+              <Dot pulse className="text-primary" />
+            )}
+            <span className="min-w-0 flex-1 truncate font-medium">
+              {item.title}
+            </span>
+            <Badge tone={itemMeta.tone}>
+              {actions.stopState(item) ??
+                (item.status === 'running' && item.toolGate?.held
+                  ? 'Tools held'
+                  : itemMeta.label)}
+            </Badge>
+          </div>
+          <div className="truncate text-muted-foreground">
+            Role: {item.role}
+            {item.agent ? ` · Agent: ${item.agent}` : ''}
+            {item.status === 'running' &&
+              item.currentTool &&
+              ` · Running: ${item.currentTool}`}
+          </div>
+          {needsAttention(item) && (
+            <p className="text-muted-foreground">
+              {item.status === 'failed' || item.error
+                ? 'Run error'
+                : item.status !== 'running' &&
+                    item.handoff &&
+                    item.handoff.status !== 'complete'
+                  ? `Handoff: ${item.handoff.status}`
+                  : null}
+              {canDrive && !!item.pendingReview?.length && (
+                <span> {item.pendingReview.length} unsent</span>
+              )}
+            </p>
+          )}
+          {flagged.has(item) && <Badge tone="warning">Spend warning</Badge>}
+          <span className="sr-only">
+            <Started createdAt={item.createdAt} />
+          </span>
+        </button>
+      );
+    });
+  return (
+    <div className="min-w-0 [overflow-wrap:anywhere]">
+      <div className="border-b p-3 text-xs">
+        <h3 className="flex items-center gap-2 font-semibold">
+          <Bot aria-hidden="true" className="size-4" />
+          Assignments · {subagents.length}
+        </h3>
+        <details
+          className="text-muted-foreground"
+          open={flagged.size > 0 || filter !== 'All' || undefined}
+        >
+          <summary className="cursor-pointer py-2">
+            Filters &amp; usage{flagged.size > 0 && ' · Spend warning'}
+          </summary>
           <p className="text-xs text-muted-foreground">
-            Inspector selection is outside this filter.
+            Reported worker usage · {subagentUsageLabel(usage)}
+            {usage.costUsd > 0 && usage.totalTokens > 0
+              ? ` · ${usage.totalTokens.toLocaleString('en-US')} tokens`
+              : ''}{' '}
+            · {usage.toolCount} tool calls
           </p>
-        )}
-        <div className="max-h-[26vh] space-y-1.5 overflow-y-auto pl-3 border-l border-border">
-          {groups[filter].map((item) => {
-            const itemMeta = STATUS_META[item.status];
-            const active = selected?.id === item.id;
-            return (
+          {warning}
+          <div
+            role="group"
+            aria-label="Filter workers"
+            className="my-2 flex flex-wrap gap-1"
+          >
+            {(Object.keys(groups) as (keyof typeof groups)[]).map((name) => (
               <button
-                key={item.id}
-                aria-pressed={active}
+                key={name}
                 type="button"
-                onClick={() => onSelect(item.id)}
-                className={cn(
-                  'w-full rounded-md border px-2.5 py-2 text-left text-xs transition-colors',
-                  active
-                    ? 'border-primary/40 bg-primary/5'
-                    : 'border-border bg-background hover:bg-muted/50',
-                )}
+                aria-pressed={name === filter}
+                onClick={() => setFilter(name)}
+                className="rounded border px-2 py-1 text-xs hover:bg-muted aria-pressed:border-primary aria-pressed:text-primary"
               >
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    {item.status === 'running' && (
-                      <Dot pulse className="text-primary" />
-                    )}
-                    <span className="font-semibold text-foreground truncate">
-                      Role: {item.role}
-                      {item.agent ? ` · Agent: ${item.agent}` : ''}
-                    </span>
-                    <Badge tone={itemMeta.tone}>
-                      {actions.stopState(item) ?? itemMeta.label}
-                    </Badge>
-                    {item.mode === 'background' &&
-                      item.status === 'running' &&
-                      item.toolGate?.held && (
-                        <Badge tone="warning">Tools held</Badge>
-                      )}
-                  </div>
-                  <span className="font-mono text-[11px] text-muted-foreground">
-                    {subagentUsageLabel(item)}
-                  </span>
-                </div>
-                <p className="mt-1 truncate text-foreground">{item.title}</p>
-                {item.status === 'running' && item.currentTool && (
-                  <p className="truncate text-primary">
-                    Running: {item.currentTool}
-                  </p>
-                )}
-                {needsAttention(item) && (
-                  <p className="text-destructive">
-                    Needs attention · {item.handoff?.status ?? item.status}
-                  </p>
-                )}
-                {flagged.has(item) && (
-                  <Badge tone="warning">Spend warning</Badge>
-                )}
-                <Started createdAt={item.createdAt} />
-                <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
-                  <span>{item.model}</span>
-                  {item.branch && (
-                    <span className="inline-flex items-center gap-1">
-                      <GitBranch aria-hidden="true" className="size-3" />
-                      {item.branch}
-                    </span>
-                  )}
-                  {item.isolation === 'ephemeral-sandbox' && (
-                    <span className="inline-flex items-center gap-1">
-                      <Shield aria-hidden="true" className="size-3" />
-                      ephemeral
-                    </span>
-                  )}
-                </div>
+                {name} {groups[name].length}
               </button>
-            );
-          })}
+            ))}
+          </div>
+          {groups[filter].length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              No matching workers.
+            </p>
+          )}
+          {!selected && selectedId !== null && (
+            <p role="status" className="text-xs text-muted-foreground">
+              Assignment unavailable. Choose another to inspect.
+            </p>
+          )}
+          {selected && !groups[filter].includes(selected) && (
+            <p className="text-xs text-muted-foreground">
+              Inspector selection is outside this filter.
+            </p>
+          )}
+        </details>
+        <div className="max-h-[30dvh] overflow-y-auto">
+          {filter === 'All' ? (
+            <>
+              {rows(focus)}
+              {history.length > 0 && (
+                <details>
+                  <summary className="cursor-pointer py-3 text-muted-foreground">
+                    History · {history.length}
+                  </summary>
+                  {rows(history)}
+                </details>
+              )}
+            </>
+          ) : (
+            rows(groups[filter])
+          )}
         </div>
       </div>
-
       {shown && (
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
@@ -729,16 +747,23 @@ export function SubagentPanel({
                 )}
                 <Badge tone="idle">{shown.mode}</Badge>
               </div>
-              <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                {shown.id}
-                {shown.run !== undefined && ` · Run #${shown.run}`} ·{' '}
-                {shown.model} · total turns {shown.turns} · tools{' '}
-                {shown.toolCount}
-                {shown.maxTurns
-                  ? ` · limit ${shown.maxTurns} per run`
-                  : ' · per-run limit unknown'}
-                {shown.branch ? ` · ${shown.branch}` : ''}
-              </p>
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer py-2">
+                  Run details · {subagentUsageLabel(shown)}
+                </summary>
+                <Started createdAt={shown.createdAt} />
+                {shown.isolation}
+                <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                  {shown.id}
+                  {shown.run !== undefined && ` · Run #${shown.run}`} ·{' '}
+                  {shown.model} · total turns {shown.turns} · tools{' '}
+                  {shown.toolCount}
+                  {shown.maxTurns
+                    ? ` · limit ${shown.maxTurns} per run`
+                    : ' · per-run limit unknown'}
+                  {shown.branch ? ` · ${shown.branch}` : ''}
+                </p>
+              </details>
             </div>
             {selected && assignmentKey(shown) === assignmentKey(selected) && (
               <AssignmentButtons
@@ -754,7 +779,11 @@ export function SubagentPanel({
               <p role="status">{held ? 'Tools held' : 'Tools not held'}</p>
               <p className="text-muted-foreground">
                 Holding blocks future tools only. In-flight work, model charges,
-                and deadlines continue. Select Resume tools to lift the hold.
+                and deadlines continue.{' '}
+                {held &&
+                  (canDrive && !stopping
+                    ? 'Steering and follow-ups are paused. Resume tools to allow them.'
+                    : 'Steering and follow-ups are paused while tools are held.')}
               </p>
               {canDrive && !stopping && (
                 <Button
@@ -787,6 +816,22 @@ export function SubagentPanel({
           )}
 
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+            {shown.status === 'failed' && (
+              <p className="text-xs">
+                {canDrive && retryRun
+                  ? 'Retry is optional. Check for partial work. Preview retry lets you check new instructions before you confirm.'
+                  : 'This run failed. No retry is available to you here.'}
+              </p>
+            )}
+            {shown.status !== 'running' &&
+              (shown.handoff?.status === 'partial' ||
+                shown.handoff?.status === 'blocked' ||
+                shown.handoff?.status === 'failed') && (
+                <p className="text-xs">
+                  The worker reports {shown.handoff.status} work. Check the
+                  handoff for next steps. This status doesn’t request approval.
+                </p>
+              )}
             {shown.lastIntervention && (
               <p className="text-xs break-words">
                 Last intervention: {shown.lastIntervention}
@@ -794,10 +839,12 @@ export function SubagentPanel({
             )}
             {Boolean(pendingReview?.length) && (
               <section className="rounded-md border p-2 text-xs">
-                <h4 className="font-semibold">
-                  Unsent messages awaiting review
-                </h4>
-                <p>These messages do not run with a retry.</p>
+                <h4 className="font-semibold">Unsent messages</h4>
+                <p>
+                  A run failed before these queued messages could be delivered.
+                  They won’t send on retry. No approval is required. Include
+                  anything still needed in new instructions.
+                </p>
                 <ul className="list-disc pl-4 whitespace-pre-wrap break-words">
                   {pendingReview?.map((text, i) => (
                     <li key={i}>{text}</li>
@@ -806,10 +853,12 @@ export function SubagentPanel({
               </section>
             )}
             {prompt && (
-              <section className="rounded-md border border-primary/20 bg-primary/5 p-2.5 text-xs">
-                <h4 className="mb-1 font-semibold">Initial prompt</h4>
+              <details key={shown.id + shown.createdAt} className="text-xs">
+                <summary className="cursor-pointer py-2 font-semibold">
+                  Initial prompt
+                </summary>
                 <p className="whitespace-pre-wrap break-words">{prompt}</p>
-              </section>
+              </details>
             )}
             {shown.handoff && (
               <section className="rounded-md border border-border bg-secondary/40 p-2.5 text-xs">
@@ -875,10 +924,10 @@ export function SubagentPanel({
               </div>
             )}
 
-            <div className="space-y-2">
-              <div className="text-xs font-medium text-muted-foreground">
+            <details className="space-y-2" key={shown.id}>
+              <summary className="cursor-pointer py-2 text-xs font-medium text-muted-foreground">
                 Transcript {loading ? '· refreshing…' : ''}
-              </div>
+              </summary>
               {transcript.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
                   {shown.status === 'running'
@@ -941,7 +990,7 @@ export function SubagentPanel({
                     Running: {shown.currentTool}
                   </div>
                 )}
-            </div>
+            </details>
           </div>
 
           {canDrive && retryRun !== undefined && (

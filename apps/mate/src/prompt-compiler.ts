@@ -32,6 +32,7 @@ export interface PromptFacts {
   repositorySkills: number;
   agentMemory: boolean;
   sharedMemory: boolean;
+  teamMemory?: boolean;
   customPersona: boolean;
   agentInstructions: boolean;
 }

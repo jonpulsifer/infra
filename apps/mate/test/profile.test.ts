@@ -727,7 +727,17 @@ test('Team context excludes personal, shared and Agent memory; assignments do no
     personalInstructions: 'Private instruction.',
     toolNames: ['subagent_spawn'],
   };
-  const text = prompts.compile!('web', turn);
+  const facts: unknown[] = [];
+  const text = prompts.compile!('web', {
+    ...turn,
+    observeFacts: (data) => facts.push(data),
+  });
+  expect(facts[0]).toMatchObject({
+    teamMemory: true,
+    agentMemory: false,
+    sharedMemory: false,
+  });
+  expect(JSON.stringify(facts)).not.toContain('decision');
   for (const part of [
     'Careful lead.',
     'Read the checklist.',
