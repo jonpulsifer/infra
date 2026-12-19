@@ -254,7 +254,7 @@ describe('TurnCredentials credential broker', () => {
     const set = client.setHostRequestHandler.bind(client);
     client.setHostRequestHandler = (handler) => {
       if (handler) stale ??= handler;
-      set(handler);
+      return set(handler);
     };
     const makeTurn = (agentId: string, repo: string) =>
       creds.turn(OPERATOR, {
@@ -586,6 +586,87 @@ describe('TurnCredentials credential broker', () => {
     expect(writes.join('')).not.toMatch(/ghs_|kthx_st_/);
   });
 
+  test('executor fences late success even when the same handler is reinstalled', async () => {
+    const { client, pair } = await setup();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const handler = async () => {
+      entered.resolve();
+      await release.promise;
+      return { ok: true, token: 'fixture' };
+    };
+    client.setHostRequestHandler(handler);
+    const response = pair.askFromWorker(github);
+    await entered.promise;
+    client.setHostRequestHandler(handler);
+    release.resolve();
+    expect(await response).toEqual(ended);
+  });
+
+  test('moving a turn detaches the previous executor', async () => {
+    const { turn, target, stale, pair, scopedCalls, mintedKthx } =
+      await setup();
+    const other = await setup();
+    await turn.stamp(target, other.client);
+    expect(await pair.askFromWorker(github)).toMatchObject({ ok: false });
+    expect(await stale(site)).toEqual(ended);
+    expect(scopedCalls.length + mintedKthx.length).toBe(0);
+    expect(await other.pair.askFromWorker(site)).toMatchObject({ ok: true });
+    turn.seal();
+    await turn.revoke();
+  });
+
+  test('checkout completion and old cleanup preserve a successor', async () => {
+    const { turn, target, client, pair, makeTurn, mintedKthx } = await setup();
+    const next = makeTurn('reviewer', 'example/other');
+    await turn.withCheckoutCredentials(client, github.repo, async () => {
+      await next.stamp(target, client);
+    });
+    expect(await pair.askFromWorker(github)).toMatchObject({ ok: false });
+    turn.seal();
+    await turn.revoke();
+    expect(await pair.askFromWorker(site)).toMatchObject({ ok: true });
+    expect(mintedKthx).toMatchObject([
+      { caller: { ownerLogin: 'reviewer-agent@kthx.dev' } },
+    ]);
+    next.seal();
+    await next.revoke();
+  });
+
+  for (const request of [github, site]) {
+    test(`handoff revokes pending ${request.kind} before old cleanup`, async () => {
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const {
+        turn,
+        target,
+        client,
+        pair,
+        makeTurn,
+        revokedTokens,
+        revokedKthx,
+        stale,
+      } = await setup(() => {
+        entered.resolve();
+        return release.promise;
+      });
+      const response = pair.askFromWorker(request);
+      await entered.promise;
+      const next = makeTurn('reviewer', 'example/other');
+      await next.stamp(target, client);
+      release.resolve();
+      expect(await response).toEqual(ended);
+      expect(
+        request.kind === 'github' ? revokedTokens : revokedKthx,
+      ).toHaveLength(1);
+      expect(await stale(request)).toEqual(ended);
+      turn.seal();
+      await turn.revoke();
+      expect(await pair.askFromWorker(site)).toMatchObject({ ok: true });
+      next.seal();
+      await next.revoke();
+    });
+  }
   for (const request of [github, site]) {
     test(`seal revokes pending ${request.kind} issuance without returning a token`, async () => {
       const entered = Promise.withResolvers<void>();

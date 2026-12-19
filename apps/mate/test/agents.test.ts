@@ -464,6 +464,7 @@ test('workspace checkout borrows only contents read and restores the agent polic
     hello: { home: r.home, cwd: r.workspace, credSocket: 'socket' },
     setHostRequestHandler(handler: typeof request) {
       request = handler;
+      return () => request === handler;
     },
     async call(method: string, params: { command: string }) {
       if (method === 'exists') return false;
