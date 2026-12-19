@@ -43,7 +43,7 @@ Each row in `mate_threads` names its profile in column `profile`. Crew writes it
 
 Only `Threads.start`, the entry point for trusted triggers, opens an automation or job thread. A row naming a profile this Crew does not declare opens nothing, and its thread says so.
 
-Interactive profiles share the turn cap and the in-memory window of `MATE_MAX_TURNS_PER_DAY`. The turn cap and the sandbox cap are `turnCap` and `sandboxCap` in `mate_settings`, set in **Settings → Worker config**; an empty cap means none, and the scheduler is the limit. `MATE_MAX_CONCURRENT` and `MATE_MAX_SANDBOXES` seed them when no setting is saved, and the deployment sets neither. Automation and job profiles share a second lane of one turn, and each counts its own daily cap in `mate_profile_turns`, by UTC day. An owner reply in an automation or job thread runs in that lane.
+Interactive profiles share the turn cap and the in-memory window of `MATE_MAX_TURNS_PER_DAY`. The turn cap and the sandbox cap are `turnCap` and `sandboxCap` in `mate_settings`, set in **Settings → Workers & Rex hosts**; an empty cap means none, and the scheduler is the limit. `MATE_MAX_CONCURRENT` and `MATE_MAX_SANDBOXES` seed them when no setting is saved, and the deployment sets neither. Automation and job profiles share a second lane of one turn, and each counts its own daily cap in `mate_profile_turns`, by UTC day. An owner reply in an automation or job thread runs in that lane.
 
 `mate_turns_running`, `mate_queue_depth` and `mate_sandbox_waiters` carry a `lane` label, and `mate_turns_total` carries `profile` and `mode`. In the sandbox cap, an interactive waiter goes ahead of an automation one, and an automation waiter never takes an interactive thread's sandbox. A job thread releases its sandbox with reason `finished` and archives itself when its turn ends.
 
@@ -201,7 +201,7 @@ Tier 2 captures run automatically after `MATE_SNAPSHOT_MAX_SUSPEND_MINUTES` (def
 
 ## Worker shape
 
-`apps/mate/src/sandbox-shape.ts` builds the worker template from the runtime, CPU and memory requests and limits, and the size limits of the `home` and `workspace` volumes. Admins edit `sandboxShape` in **Settings → Worker config**. The default runtime is `runc`. The Deployment lists other supported RuntimeClasses in `MATE_SANDBOX_RUNTIME_CLASSES`.
+`apps/mate/src/sandbox-shape.ts` builds the worker template from the runtime, CPU and memory requests and limits, and the size limits of the `home` and `workspace` volumes. Admins edit `sandboxShape` in **Settings → Workers & Rex hosts**. The default runtime is `runc`. The Deployment lists other supported RuntimeClasses in `MATE_SANDBOX_RUNTIME_CLASSES`.
 
 Each worker pod carries its shape in `lolwtf.ca/shape`. Shape changes update the template for new workers. A thread keeps the shape of its bound worker.
 
@@ -215,7 +215,7 @@ At the end of each turn `apps/mate/src/turn-meter.ts` records a row in `mate_tur
 
 `apps/mate/src/analytics.ts` counts tokens and cost per model message, automatic model retry starts and calls per tool execution. Older turns attribute tokens to the last model and lack call detail. A child registry update replaces one summary in `mate_child_meters`. The admin report shows child totals by creation hour, separate from parent usage. It includes a web thread identifier only when the viewer has access to the chat outside member view. Messages, arguments and tool output stay out of the report.
 
-The same record feeds `mate_turn_duration_milliseconds`, `mate_mint_step_milliseconds`, `mate_turn_sandbox_cpu_seconds`, `mate_turn_sandbox_memory_peak_bytes`, `mate_turn_sandbox_io_bytes` and `mate_turn_sandbox_network_bytes`. **Settings → Worker config** shows the last seven days. `bun run bench` in `apps/mate` prints percentiles by shape, profile or source from mate-db, read-only, with `MATE_BENCH_DATABASE_URL`.
+The same record feeds `mate_turn_duration_milliseconds`, `mate_mint_step_milliseconds`, `mate_turn_sandbox_cpu_seconds`, `mate_turn_sandbox_memory_peak_bytes`, `mate_turn_sandbox_io_bytes` and `mate_turn_sandbox_network_bytes`. **Settings → Workers & Rex hosts** shows the last seven days. `bun run bench` in `apps/mate` prints percentiles by shape, profile or source from mate-db, read-only, with `MATE_BENCH_DATABASE_URL`.
 
 Under `kata-clh`, cAdvisor sees the VM, not the guest: host memory counts every page the VM touched and disk writes through virtio-fs count as zero. The turn meter reads the guest's own counters, so compare runtimes with it.
 
@@ -332,7 +332,7 @@ Same-trust writers share the thread sandbox through managed git worktrees under 
 - Run no second Crew against `mate-db`, such as a local run with its `DATABASE_URL`. Both would refresh the one ChatGPT token, and OpenAI refuses a refresh token spent twice. `bun run smoke` in `apps/mate` is the exception: it answers on the fallback model, and opens no thread but its own.
 - Keep the probe readiness-only. `/healthz` returns 503 while Crew waits for Discord's session start limit, so a liveness probe restarts Crew and spends more of it.
 - Keep `MATE_TURN_MINUTES` under 55, or Crew does not start.
-- A sandbox that does not fit on the sandbox node stays `Pending` until its mint times out after five minutes. Set a sandbox cap in **Settings → Worker config** when that happens often.
+- A sandbox that does not fit on the sandbox node stays `Pending` until its mint times out after five minutes. Set a sandbox cap in **Settings → Workers & Rex hosts** when that happens often.
 - Keep `terminationGracePeriodSeconds` at 45 or more. On SIGTERM Crew lets running turns finish, then closes the rest, and the next pod resumes each one in a new message. A resumed command returns as interrupted, with its outcome unknown.
 - Expect background processes to end with the turn, because Crew shuts `mate-hands` down at turn end.
 - Bump `@earendil-works/pi-durable`, `@earendil-works/pi-ai` and `@earendil-works/chord` together, while no turn runs: `mate-db` holds sessions in pi's format, and the new version resumes any open run. pi marks `pi-durable` experimental, so read its changelog before a bump.

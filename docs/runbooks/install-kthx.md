@@ -147,7 +147,7 @@ Use this if you need browser access without Tailscale. An existing passkey still
 2. Select "Set up a fallback passkey" and enter `KTHX_ENGINE_ENROLMENT_TOKEN`.
 3. Select "Enrol a passkey" and register it in the browser.
 
-To add or remove passkeys, sign in to the fallback console and open **Settings → Identity**. Verify with an existing passkey. Add a replacement before removing the last one.
+To add or remove passkeys, open `/#/auth/passkeys` on the fallback console and sign in. Verify with an existing passkey. Add a replacement before removing the last one.
 
 > [!NOTE]
 > The enrolment token works once. Recovery with a new token replaces every passkey and ends every session.
@@ -163,7 +163,7 @@ To add or remove passkeys, sign in to the fallback console and open **Settings �
 > A private GitHub App installs only on its owner account. A public App cannot become private while another account has it installed.
 
 3. If a repository belongs to another account, select "Make public" in the App's Advanced settings.
-4. Select "Install on GitHub". Connect each repository in Repositories and each Target in Targets.
+4. Select "Install on GitHub". Connect each repository in **Settings → Repositories** and each Target in **Settings → Deployment targets**.
 
 ## If something goes wrong
 
