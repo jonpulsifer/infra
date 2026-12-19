@@ -513,6 +513,19 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
   ],
   [38, 'ALTER TABLE mate_snapshots ADD COLUMN team_binding TEXT'],
   [39, 'ALTER TABLE mate_threads ADD COLUMN queued_prompts TEXT'],
+  [
+    40,
+    `CREATE TABLE mate_radio (
+    revision BIGSERIAL PRIMARY KEY,
+    manifest TEXT NOT NULL
+  );
+  CREATE TABLE mate_radio_audio (
+    revision BIGINT NOT NULL REFERENCES mate_radio ON DELETE CASCADE ON UPDATE CASCADE,
+    digest TEXT NOT NULL,
+    audio BYTEA NOT NULL,
+    PRIMARY KEY (revision, digest)
+  )`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {

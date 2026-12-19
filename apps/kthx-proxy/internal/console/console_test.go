@@ -885,3 +885,34 @@ func TestChatStopsWaitingForMissingHeaders(t *testing.T) {
 		t.Fatalf("expected a bounded upstream error, got %d (%v)", rec.Code, ctx.Err())
 	}
 }
+
+func TestRadioFeedForwardsOnlyDeviceReads(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fixture" || r.Header.Get("X-Mate-Proxy-Auth") != "" || r.Header.Get("X-Mate-Person") != "" || r.Header.Get("Cookie") != "" || r.Header.Get("Upgrade") != "" {
+			t.Error("unexpected device credentials")
+		}
+		_, _ = w.Write([]byte(r.URL.Path))
+	}))
+	defer upstream.Close()
+	h := newTestHandler(t, upstream, upstream, upstream)
+	blob := "blobs/" + strings.Repeat("a", 64)
+	for _, tc := range []struct {
+		method, key, auth string
+		want              int
+	}{
+		{"GET", "manifest.json", "Bearer fixture", 200}, {"GET", blob, "Bearer fixture", 200},
+		{"POST", "manifest.json", "Bearer fixture", 404}, {"GET", "manifest.json", "", 404}, {"GET", "manifest.json?q", "Bearer fixture", 404},
+		{"GET", "blobs/xyz", "Bearer fixture", 404}, {"GET", "../internal/people", "Bearer fixture", 404}, {"GET", "%6danifest.json", "Bearer fixture", 404},
+	} {
+		req := httptest.NewRequest(tc.method, "https://kthx.lolwtf.ca/api/mate/radio-folly/"+tc.key, nil)
+		req.Header.Set("Authorization", tc.auth)
+		req.Header.Set("Cookie", "foo=bar")
+		req.Header.Set("X-Mate-Person", "spoof")
+		req.Header.Set("Upgrade", "websocket")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != tc.want || (w.Code == 200 && w.Body.String() != "/api/radio-folly/"+tc.key) {
+			t.Errorf("%s %s: %d", tc.method, tc.key, w.Code)
+		}
+	}
+}

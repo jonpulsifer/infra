@@ -12,8 +12,8 @@ import radio
 import sync_radio
 
 
-# Forty silent MPEG-1 Layer III frames (128 kb/s, 44.1 kHz).
-AUDIO = (b'\xff\xfb\x90\x64' + bytes(413)) * 40
+SILENT_MP3_FRAME = b'\xff\xfb\x90\x64' + bytes(413)
+AUDIO = SILENT_MP3_FRAME * 40
 
 
 def asset(key, kind, data=AUDIO):
@@ -114,6 +114,16 @@ class ContentTest(unittest.TestCase):
         self.assertTrue(sync_radio.update(self.root, rollback=True))
         self.assertEqual(content.active(self.root), first)
         (self.root / 'state.json').write_bytes(b'broken')
+        self.assertIsNone(content.active(self.root))
+
+    def test_incomplete_cache_falls_back_and_retries_without_losing_rollback(self):
+        self.pull()
+        path = next(self.root.glob('*.mp3'))
+        path.write_bytes(b'')
+        self.assertIsNone(content.active(self.root))
+        self.pull()
+        self.assertEqual(content.active(self.root), self.program)
+        self.assertTrue(sync_radio.update(self.root, rollback=True))
         self.assertIsNone(content.active(self.root))
 
     def test_rotation_updates_preserve_controls_and_originals(self):

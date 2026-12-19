@@ -140,6 +140,7 @@ export interface Profile {
   readonly defaultModel?: string | undefined;
   readonly skills?: readonly string[] | null;
   readonly siteTools?: boolean;
+  readonly radio?: boolean;
   readonly privateSiteTools?: readonly string[];
   readonly privateMcp?: readonly string[];
   readonly workspace?: AgentWorkspace;

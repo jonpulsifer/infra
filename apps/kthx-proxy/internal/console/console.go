@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -49,6 +50,8 @@ type caller struct {
 	login  string
 	role   string
 }
+
+var radioFeed = regexp.MustCompile(`^/api/mate/radio-folly/(manifest\.json|blobs/[0-9a-f]{64})$`)
 
 var strippedInboundHeaders = []string{
 	"X-Mate-Proxy-Auth",
@@ -253,6 +256,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	requestPath := req.URL.Path
 	switch {
+	case h.isControlHost(req.Host) && strings.HasPrefix(requestPath, "/api/mate/radio-folly/"):
+		if h.mateProxy == nil || !radioFeed.MatchString(requestPath) || req.URL.RawPath != "" || req.URL.RawQuery != "" ||
+			req.Method != http.MethodGet || req.ContentLength != 0 ||
+			len(req.Header.Values("Authorization")) != 1 || !strings.HasPrefix(req.Header.Get("Authorization"), "Bearer ") {
+			http.NotFound(w, req)
+			return
+		}
+		req.URL.Path = "/api" + strings.TrimPrefix(requestPath, "/api/mate")
+		req.Header = http.Header{"Authorization": {req.Header.Get("Authorization")}}
+		h.mateProxy.ServeHTTP(w, req)
+		return
 	case requestPath == "/talk/device" && h.isControlHost(req.Host):
 		if h.deviceVoiceProxy == nil {
 			writeJSONError(w, http.StatusServiceUnavailable, "mate upstream not configured")

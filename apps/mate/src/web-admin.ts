@@ -43,6 +43,7 @@ import type { createPlayground, PlaygroundInput } from './playground.ts';
 import type { PromptSection } from './profile.ts';
 import { lists, type Mode, type Profile } from './profiles.ts';
 import { DEFAULT_GUARDRAILS } from './prompt-defaults.ts';
+import { RADIO_PROFILE, RADIO_TOOL } from './radio.ts';
 import type { RexRows } from './rex-hosts.ts';
 import {
   DEFAULT_SHAPE,
@@ -219,7 +220,7 @@ export const ScopedAgentSettingsSchema = AgentDefinitionSchema.pick({
   .partial()
   .extend({
     tools: z
-      .array(z.enum(['read', ...scopedVoice, ...scopedSites]))
+      .array(z.enum(['read', ...scopedVoice, ...scopedSites, RADIO_TOOL]))
       .max(9)
       .refine((names) => new Set(names).size === names.length)
       .optional()
@@ -358,6 +359,7 @@ export function disabledCodexSnapshot(model: string): ChatgptSnapshot {
 }
 
 export interface AdminControlDeps {
+  readonly radio?: boolean;
   readonly playground?: Playground | undefined;
   readonly config: Config;
   readonly people: People;
@@ -499,7 +501,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         (!scopedVoice.includes(name) || available.has(name)),
     );
     return {
-      tools,
+      tools: deps.radio ? [...tools, RADIO_TOOL] : tools,
       sandboxPools: registry.sandboxPools.filter(
         (pool) => !operator.sandbox.pool || operator.sandbox.pool === pool,
       ),
@@ -536,8 +538,10 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           ) &&
           (!d.siteAccess.maxRole || d.siteAccess.maxRole === 'viewer')
         : !d.siteAccess) &&
-      !!d.tools?.every((name) =>
-        ['read', 'subagent_*', ...scopedSites, ...scopedVoice].includes(name),
+      !!d.tools?.every(
+        (name) =>
+          (name === RADIO_TOOL && id === RADIO_PROFILE) ||
+          ['read', 'subagent_*', ...scopedSites, ...scopedVoice].includes(name),
       ) &&
       isDeepStrictEqual(d.skills, [])
     );

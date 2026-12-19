@@ -51,6 +51,7 @@ import {
   COMMUNICATION_PROGRESS,
   COMMUNICATION_VERBOSITY,
 } from './prompt-defaults.ts';
+import { RADIO_PRINCIPAL, RADIO_PROFILE, RADIO_TOOL } from './radio.ts';
 import { RECALL_THREAD_TOOL } from './recall.ts';
 import {
   enabledSubagentRoles,
@@ -1334,6 +1335,20 @@ export class AgentRegistry {
     );
     const options = new Set([...toolsFor(ceiling), ...mcpPatterns]);
     const selected = new Set(value.tools);
+    if (
+      selected.has(RADIO_TOOL) &&
+      (!owner ||
+        !isScopedCeiling(ceiling) ||
+        id !== RADIO_PROFILE ||
+        email !== RADIO_PRINCIPAL ||
+        [...selected].some(
+          (n) => n !== RADIO_TOOL && !scopedVoice.includes(n),
+        ) ||
+        value.teammates?.length ||
+        value.siteAccess ||
+        value.repositories.length)
+    )
+      return 'Radio requires a dedicated scoped studio.';
     const previous = capabilities
       ? this.roster?.entries[id]?.definition.tools
       : null;
@@ -1341,13 +1356,16 @@ export class AgentRegistry {
     if (isScopedCeiling(ceiling)) {
       if (value.setup) return 'Scoped agents cannot run workspace setup.';
       const privileged = (name: string) =>
-        scopedSites.includes(name) || scopedVoice.includes(name);
+        scopedSites.includes(name) ||
+        scopedVoice.includes(name) ||
+        name === RADIO_TOOL;
       if (
         !owner &&
         (previous?.some(privileged) || [...selected].some(privileged))
       )
         return 'Only the owner can edit scoped integrations.';
       if (owner) {
+        if (id === RADIO_PROFILE) options.add(RADIO_TOOL);
         for (const name of scopedSites) options.add(name);
         for (const name of scopedVoice)
           if (available.has(name) || previous?.includes(name))
@@ -1524,6 +1542,9 @@ export class AgentRegistry {
         ),
         ...(scoped
           ? {
+              ...(id === RADIO_PROFILE && enabled.has(RADIO_TOOL)
+                ? { radio: true }
+                : {}),
               privateSiteTools: scopedSites.filter((name) => enabled.has(name)),
             }
           : {}),

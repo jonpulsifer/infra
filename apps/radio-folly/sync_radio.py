@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from content import DIGEST, MAX_MANIFEST, ROOT, parse, read_state, require, validate
+from content import DIGEST, MAX_MANIFEST, ROOT, parse, present, read_state, require, validate
 
 HOST = 'kthx.lolwtf.ca'
 PREFIX = '/api/mate/radio-folly/'
@@ -73,7 +73,8 @@ def update(root=ROOT, rollback=False):
             raw = bytearray()
             download('manifest.json', MAX_MANIFEST, raw.extend)
             candidate = validate(parse(raw))
-        if candidate == current:
+        unchanged = candidate == current
+        if unchanged and (not candidate or all(present(root, item) for item in candidate['assets'])):
             return False
 
         keep = {a['sha256'] for p in (current, previous) if p for a in p['assets']}
@@ -86,13 +87,13 @@ def update(root=ROOT, rollback=False):
         for asset in candidate['assets'] if candidate else ():
             key = asset['sha256']
             path = root / (key + '.mp3')
-            if path.exists() or rollback:
+            if present(root, asset) or rollback:
                 verify(path, asset)
             else:
                 save(pending, lambda write: download(key, asset['bytes'], write))
                 verify(pending, asset)
                 pending.replace(path)
-        pair = json.dumps([candidate, current], ensure_ascii=False, separators=(',', ':'))
+        pair = json.dumps([candidate, previous if unchanged else current], ensure_ascii=False, separators=(',', ':'))
         save(pending, lambda write: write(pair.encode('utf-8')))
         directory = os.open(str(root), os.O_DIRECTORY)
         try:

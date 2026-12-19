@@ -6,8 +6,8 @@ from pathlib import Path
 
 ROOT = Path('/var/lib/radio-folly')
 MAX_MANIFEST = 64 * 1024
-MAX_TRACK = 16 * 1024 * 1024
-MAX_TOTAL = 128 * 1024 * 1024
+MAX_TRACK = 2 * 1024 * 1024
+MAX_TOTAL = 32 * 1024 * 1024
 DIGEST = re.compile('[0-9a-f]{64}')
 
 
@@ -77,13 +77,18 @@ def read_state(root):
     return [validate(p) if p is not None else None for p in pair]
 
 
+def present(root, asset):
+    path = root / (asset['sha256'] + '.mp3')
+    return not path.is_symlink() and path.is_file() and path.stat().st_size == asset['bytes']
+
+
 def active(root=ROOT):
     try:
         current, previous = read_state(root)
         for program in (current, previous):
             if program is None:
                 return None
-            if all((root / (item['sha256'] + '.mp3')).is_file() for item in program['assets']):
+            if all(present(root, item) for item in program['assets']):
                 return program
     except (OSError, ValueError, RecursionError):
         return None

@@ -99,6 +99,12 @@ import {
   sweepable,
 } from './profiles.ts';
 import {
+  RADIO_PRINCIPAL,
+  RADIO_PROFILE,
+  RADIO_TOOL,
+  type Radio,
+} from './radio.ts';
+import {
   RECALL_THREAD_TOOL,
   type RecallSource,
   recallTools,
@@ -234,6 +240,7 @@ export interface PiBrainDeps {
   kthxPublicZone?: string;
   identityDomain?: string;
   artifacts?: ArtifactStore | null;
+  radio?: Pick<Radio, 'tool'>;
   crewAccess?: (person: string) => CrewAccess | undefined;
   personLogin?: (person: string) => string | undefined;
   onArtifact?: (ref: ThreadRef, payload: ArtifactEventPayload) => void;
@@ -2328,12 +2335,79 @@ export class PiBrain implements Brain {
             source,
           )
         : [];
+    const studio = (
+      current: ThreadRow | undefined,
+      agent: Profile | undefined,
+    ) => {
+      if (
+        !current?.person ||
+        !agent?.radio ||
+        current.profile !== RADIO_PROFILE ||
+        agent.id !== RADIO_PROFILE ||
+        authorizationId(agent) !== RADIO_PROFILE ||
+        current.automationId ||
+        current.automationOrigin ||
+        current.archived ||
+        current.sessionId !== row.sessionId ||
+        current.person !== row.person ||
+        current.ref.channel !== 'web' ||
+        (current.visibility ?? 'private') !== 'private' ||
+        agent.team ||
+        agent.personalChat ||
+        agent.tools.base.length ||
+        agent.tools.subagents ||
+        agent.tools.mcp.length ||
+        agent.privateSiteTools?.length ||
+        this.identityEmailForRow(agent, current) !== RADIO_PRINCIPAL
+      )
+        return false;
+      const access = this.deps.crewAccess?.(current.person);
+      return !!(
+        access &&
+        access.person.id === current.person &&
+        managesConnectors(access.admin, access.person) &&
+        access.admin.isScopedAgent?.(RADIO_PROFILE) &&
+        access.admin.scopedOptions?.(access.person).tools.includes(RADIO_TOOL)
+      );
+    };
+    const radio = profile.radio
+      ? this.deps.radio?.tool(async () => {
+          const turn = this.threads.get(row.key)?.turn;
+          if (
+            !turn?.crewOwner ||
+            turn.abandoned ||
+            this.asker(row.key) !== row.person
+          )
+            return false;
+          const identity = (
+            turn.turnContext ??
+            this.defaultTurnContext(profile, row, turn.asker)
+          ).identity;
+          if (
+            identity.kind !== 'agent' ||
+            identity.email !== RADIO_PRINCIPAL ||
+            identity.agentId !== RADIO_PROFILE ||
+            identity.automationSlug
+          )
+            return false;
+          const current = await this.deps.store.get(row.key);
+          const members = await this.deps.members?.listForThread(row.key);
+          return !!(
+            members?.every((m) => m.personId === row.person) &&
+            current &&
+            this.threads.get(row.key)?.turn === turn &&
+            !turn.stopped &&
+            studio(current, this.declaredProfile(current)?.profile)
+          );
+        })
+      : undefined;
     const allowed = (
       current: ThreadRow | undefined,
       agent: Profile | undefined,
       tool: BridgedTool,
     ) => {
       const { name } = tool;
+      if (name === RADIO_TOOL) return tool === radio && studio(current, agent);
       if (
         current?.ref.channel !== 'web' ||
         current.automationId ||
@@ -2362,6 +2436,7 @@ export class PiBrain implements Brain {
     };
     const tools = [
       ...previews,
+      ...(radio ? [radio] : []),
       ...(this.deps.mcp?.ownerTools?.() ?? []),
       ...(this.deps.mcp?.tools() ?? []).filter(
         (tool) =>

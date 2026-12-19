@@ -52,6 +52,7 @@ import {
 } from './profile.ts';
 import { lists, type Profile, validateProfiles } from './profiles.ts';
 import { DEFAULT_GUARDRAILS } from './prompt-defaults.ts';
+import { Radio } from './radio.ts';
 import { PostgresRecallSource } from './recall.ts';
 import {
   PostgresRepoSourceStore,
@@ -769,7 +770,16 @@ export class Crew {
       clock,
       log,
     });
+    const radioVerifier = Bun.env.MATE_RADIO_READER_SHA256_FILE?.trim();
+    const radio =
+      db.sql &&
+      kthxSites &&
+      radioVerifier &&
+      (await Bun.file(radioVerifier).exists())
+        ? new Radio(db.sql, kthxSites, () => Bun.file(radioVerifier).text())
+        : undefined;
     const brain = new PiBrain({
+      radio,
       teams,
       promptSource,
       ...(scopedMemory ? { scopedMemory } : {}),
@@ -937,6 +947,7 @@ export class Crew {
       : null;
     const admin = channels.web
       ? createAdminControl({
+          radio: !!radio,
           config,
           people: channels.web.people,
           chatProfiles: chat.profiles,
@@ -1094,6 +1105,7 @@ export class Crew {
       : null;
     web =
       channels.web?.open({
+        radio,
         ...(db.sql ? { crewSessions: new CrewSessions(db.sql) } : {}),
         threads,
         profiles: chat.profiles,

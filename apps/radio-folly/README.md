@@ -44,7 +44,8 @@ The preview lists changed files. Check any unexpected differences before
 running the printed `--apply` command. The hash binds the preview to both
 sets of files. An unchanged release skips both restarts.
 
-The task updates `radio.py`, `programming.py`, `meter.py` and `air/index.html`.
+The task updates `radio.py`, `programming.py`, `content.py`, `sync_radio.py`,
+`meter.py` and `air/index.html`.
 It leaves the service unit, MP3s and CloudEvents receiver alone. Avoid changing
 controls during the release. Playback restarts from a track boundary, with the
 station, volume and play state from the start of the task. The task checks the
@@ -52,16 +53,18 @@ served page from homepi4 before restoring playback and restarting Firefox.
 
 An install or restart-command failure restores the prior files. If a later
 health check fails, inspect `radio-folly.service` and `./radioctl state` before
-retrying. To roll back on radiopi0, copy the three Python files from the printed
-rollback directory into `/opt/radio-folly/` and its `index.html` into `air/`.
+retrying. To roll back on radiopi0, stop the content timer and service if in
+use. Restore the Python files from the printed rollback directory into
+`/opt/radio-folly/` and its `index.html` into `air/`. Remove `content.py` and
+`sync_radio.py` if they are absent from the backup.
 Restart `radio-folly.service`, verify `/studio` from homepi4, then restart
-`cage-tty1.service` on homepi4. A manual restart leaves playback off.
+`cage-tty1.service` on homepi4. A manual restart starts music.
 
 ## First install and household page
 
 Use the Raspbian card on radiopi0, not the NixOS image. The runtime is Python
 3.7 with `audioop`, `RPi.GPIO`, `phatbeat`, `mpg123` and `aplay`. Run `python3
--m unittest` in this directory. Tests open a loopback port and use no GPIO or audio.
+-m unittest` in this directory. Tests use loopback and decode synthetic silence with `mpg123` without GPIO or speakers.
 
 For an authorized install, stage this directory from git under `/opt/radio-folly`.
 Export the `radio-folly` household quick site's current files into `air/` next to
@@ -136,3 +139,97 @@ changes, not a separate break for each alert. The first reading establishes a
 baseline; a failed read plays nothing and does not mean the cluster is clear.
 The radio stays silent when stopped or muted. `/state` exposes the alert level
 and currently playing file stem; no webhook listener or token is needed.
+
+## Optional studio feed for Jonathan
+
+The rack speaker works without the feed. The household site, kiosk page,
+numbered tracks, local rotation and Pip recordings remain independent. The
+studio adds songs before each local rotation, adds spots before local ads and
+links recorded DJ introductions to studio songs. It cannot switch on the
+speaker, run a command or replace anything in `air/`.
+
+### One-time owner setup
+
+1. Release the console proxy and Crew from git. Crew migration 40 stores the
+   latest two programs with their audio in Postgres. The receiver can only
+   GET `/api/mate/radio-folly/manifest.json` and the current program's
+   `blobs/<sha256>` on `https://kthx.lolwtf.ca`. Verify that radiopi0 can
+   resolve and validate that host's TLS certificate. Never disable verification.
+2. Generate an independent 32-byte random reader token in a secret manager,
+   encoded as 64 lowercase hex characters. Through the approved secrets
+   workflow and GitOps, supply only the lowercase SHA-256 hex digest of that
+   ASCII string (no newline) as the `sha256` key of Secret `mate-radio-reader`
+   in offsite's `mate` namespace. The Deployment mounts this optional verifier
+   read-only. Crew checks for it at startup; arrange a rollout through git
+   after provisioning. Never reuse a Crew, site, SSH or voice credential.
+3. Create a **private**, owner-controlled quick site `radio-folly-inbox` for
+   approved MP3s only. Grant `disco-studio-agent@kthx.dev` **viewer** on that
+   site only. Keep all files at most 2 MiB each, including files outside the
+   rotation: the site reader loads the whole site. Use lowercase root-level
+   names like `harbour.mp3`. At 64 kb/s mono, a four-minute song fits.
+   The studio cannot upload or edit the inbox; the owner stages the audio.
+4. Inspect the scoped Crew registry and confirm the intended identity before
+   creating or changing anything. Only the owner can opt the scoped profile
+   `disco-studio` into the exact `radio_folly` tool. Set `tools` to
+   `["radio_folly"]`, `readonlySubagents` to `false`, and no source site,
+   teammates, repositories, setup or other grants. Use a private web thread
+   under the direct owner login. Aliases, shared threads, schedules and
+   subagents cannot publish. Do not grant a shell, site tools or credentials.
+5. Install the player code with the normal preview and approved release above.
+   On radiopi0 create a dedicated system user and group `radio-content` with
+   no login, no home or supplementary groups. Install the reader token via
+   secure transfer at `/etc/radio-folly/reader` (`root:radio-content`, 0640,
+   parent 0750 with the same ownership). Install `radio-content.service` and
+   `radio-content.timer` from this directory as root-owned 0644 files under
+   `/etc/systemd/system/`. Reload systemd. The timer runs independently of the
+   player, first after two minutes and then five minutes after each pull.
+   Do not enable it until the first program is ready.
+
+### Programming and verification
+
+Use `radio_folly` with `action: "status"` for the feed revision, or
+`action: "preview"` with a complete `program`, for example:
+
+```json
+{
+  "assets": [
+    {"id":"harbour","kind":"music","title":"Harbour"},
+    {"id":"mic","kind":"dj","title":"DJ intro"},
+    {"id":"cafe","kind":"ad","title":"Cafe"}
+  ],
+  "stations": [["harbour"], [], []],
+  "links": {"harbour":"mic"},
+  "ads": ["cafe"],
+  "dayOnly": [],
+  "songsPerBreak": 4
+}
+```
+
+IDs start with a lowercase letter and contain up to 48 lowercase letters,
+digits or hyphens. The three station lists use kiosk order. Use `dayOnly` for
+music restricted to 08:00–21:00 Atlantic. Include only referenced assets,
+up to 64 and 32 MiB total; music lasts at most ten minutes and ads and DJ
+clips at most two. Choose 2–12 songs per spot. Preview checks MP3 frames and
+binds the program and media hashes. After review, use `action: "publish"`
+with the **same input program**, `expected` set to the preview's `revision`
+string and `preview` set to its hash. A race or changed recording requires a
+fresh preview. A blank program (empty assets, lists and links, three empty
+station lists and cadence 4) restores the local rotation.
+
+After the first publication, start `radio-content.service` once, check its
+status, then enable and start `radio-content.timer`. The Pi stages bounded,
+digest-named files under `/var/lib/radio-folly`, checks size and SHA-256,
+decodes each recording and atomically replaces `state.json`. Allow at least
+96 MiB plus filesystem headroom. The player reads this local state at tune
+and song boundaries, not between a DJ intro and its song. Verify with
+`./radioctl state` (`on_air` uses the `studio-` prefix). Feed status alone
+does not confirm playback. A failed pull keeps the prior rotation.
+
+For a feed rollback, use `action: "rollback"` and `expected` equal to the
+current revision when `status` lists a previous revision. For offline rollback,
+stop the timer and service and, in `/opt/radio-folly`, run
+`sudo -u radio-content python3 -EsB sync_radio.py --rollback`. This swaps the
+last two local states, including the stock rotation on first install. Keep
+the timer off until the feed is safe. To remove the overlay entirely, disable
+the timer, stop the sync service and move `state.json` aside. Revoke the
+scoped tool, viewer grant and reader verifier if retiring the integration.
