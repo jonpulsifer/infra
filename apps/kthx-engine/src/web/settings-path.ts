@@ -1,7 +1,10 @@
 import type { SessionsState } from './views/mate/lib/sessions-store.ts';
 
-export function canSeeChatAdministration({ me, web }: SessionsState) {
-  return me ? me.person.admin === true : web !== 'refused';
+export function canSeeChatAdministration(
+  { me, web }: SessionsState,
+  owner = false,
+) {
+  return (me ? me.person.admin === true : owner) && web !== 'refused';
 }
 
 export const SETTINGS_GROUPS = [
@@ -34,8 +37,8 @@ export const SETTINGS = [
   },
   {
     id: 'limits',
-    description: 'Manage turn allowances and chat agent assignments.',
-    label: 'People & limits',
+    description: 'Manage roles, agent access and usage limits.',
+    label: 'People & Access',
     group: 'Chat administration',
     keywords: 'quota users turns',
   },
@@ -101,11 +104,11 @@ export const SETTINGS = [
 
 export type SettingsPage = (typeof SETTINGS)[number];
 
-export function visibleSettings(owner: boolean, chatAdmin = true) {
+export function visibleSettings(owner: boolean, chatAdmin = owner) {
   return SETTINGS.filter(
     ({ group }) =>
       group === 'Personal' ||
-      (owner && (group !== 'Chat administration' || chatAdmin)),
+      (group === 'Chat administration' ? chatAdmin : owner),
   );
 }
 

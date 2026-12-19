@@ -254,7 +254,10 @@ function MateWorkspace({
     initialProfile && me.profiles.includes(initialProfile)
       ? initialProfile
       : defaultProfile;
-  const [profile, setProfile] = useState(requestedProfile);
+  const [selection, setProfile] = useState(requestedProfile);
+  const profile = me.profiles.includes(selection)
+    ? selection
+    : requestedProfile;
   const specialistProfiles = me.profiles.filter((id) => id !== personalProfile);
   const profileLabel = (id: string) => agentLabel(me, id);
   const [replyChoice, setReplyChoice] = useState({

@@ -71,7 +71,7 @@ import {
   UNDELIVERED,
   UNRUN,
 } from './notices.ts';
-import { type PersonEntry, personalChatFor, WEB_ME } from './people.ts';
+import { mayRun, type PersonEntry, personalChatFor, WEB_ME } from './people.ts';
 import {
   AUTOMATION_CONCURRENCY,
   authorizationId,
@@ -82,7 +82,6 @@ import {
   laneOf,
   type Profile,
   profileTag,
-  profileWithin,
   runProfile,
   strayTag,
   sweepable,
@@ -307,8 +306,8 @@ function keeps(profile: string, asked: string): string {
   return `${RUNS_AS} ${profile} — a thread keeps the agent it opened with; start a new thread for +${asked}`;
 }
 
-export function ceilingRefusal(asked: string, ceiling: string): string {
-  return `${PROFILE_CEILING} +${asked} — your threads run as ${ceiling} or narrower`;
+export function ceilingRefusal(asked: string, _ceiling: string): string {
+  return `${PROFILE_CEILING} +${asked}`;
 }
 
 export function utcDay(now: number): string {
@@ -517,7 +516,7 @@ export class Threads {
     const profile = runProfile(declared, automation?.id);
     if (
       automation &&
-      (ref.channel !== 'web' || this.beyond(channel, asker, profile))
+      (ref.channel !== 'web' || this.beyond(channel, asker, declared, true))
     ) {
       throw new Error('the automation has no authorized profile');
     }
@@ -678,7 +677,9 @@ export class Threads {
       this.deps.resolveAuthor?.(channel.name, message.authorId);
     if (
       (!person && this.byDefault.personalChat) ||
-      (person && this.profiles.get(person.profile)?.mode !== 'interactive')
+      (person &&
+        !personalChatFor(person, this.profiles) &&
+        this.profiles.get(person.profile)?.mode !== 'interactive')
     ) {
       const line = person ? `${PROFILE_GONE} ${person.profile}` : NOT_A_PERSON;
       await this.say(
@@ -1275,7 +1276,9 @@ export class Threads {
         return await this.refuseProfile(thread, NOT_A_PERSON);
       }
       const profile = selected;
-      const beyond = asker ? this.beyond(thread.channel, asker, profile) : null;
+      const beyond = asker
+        ? this.beyond(thread.channel, asker, declared, !!stored?.automationId)
+        : null;
       if (beyond) return await this.refuseProfile(thread, beyond);
       if (!stored && profile.mode !== 'interactive') {
         if (!sweepable(this.profiles).includes(id)) {
@@ -1651,13 +1654,19 @@ export class Threads {
       return null;
     }
     thread.profile = runProfile(declared, thread.row?.automationId);
-    return this.beyond(thread.channel, asker, thread.profile);
+    return this.beyond(
+      thread.channel,
+      asker,
+      declared,
+      !!thread.row?.automationId,
+    );
   }
 
   private beyond(
     channel: Channel,
     asker: string,
     profile: Profile,
+    automation = false,
   ): string | null {
     const person =
       channel.person?.(asker) ?? this.deps.resolveAuthor?.(channel.name, asker);
@@ -1666,8 +1675,7 @@ export class Threads {
         ? NOT_A_PERSON
         : null;
     const ceiling = this.profiles.get(person.profile);
-    if (ceiling?.mode === 'interactive' && profileWithin(profile, ceiling))
-      return null;
+    if (mayRun(person, profile, ceiling, automation)) return null;
     return ceilingRefusal(profile.id, person.profile);
   }
 

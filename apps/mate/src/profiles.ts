@@ -188,6 +188,26 @@ export function personalChatSlot(
   return [...profiles.values()].find((profile) => profile.personalChat);
 }
 
+export const CHAT_ONLY: Profile = {
+  id: 'personal.chat',
+  mode: 'interactive',
+  preamble: deploymentPreamble,
+  overrides: () => '',
+  model: null,
+  skills: [],
+  tools: { base: [], mcp: [], wake: false, recall: false },
+  grants: {
+    kube: null,
+    github: false,
+    ssh: false,
+    talos: false,
+    kthxSites: false,
+    switchboard: false,
+    vault: false,
+  },
+  sandbox: { network: 'mate-sandbox-reader', spares: false },
+  budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: null },
+};
 const personalProfiles = new WeakMap<Profile, WeakMap<Profile, Profile>>();
 
 export function composePersonalChat(slot: Profile, ceiling: Profile): Profile {

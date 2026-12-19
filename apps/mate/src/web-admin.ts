@@ -72,6 +72,7 @@ export interface PrincipalLimitOverview {
   readonly name: string;
   readonly logins: readonly string[];
   readonly profile: string;
+  readonly agentGrants: string[];
   readonly registryProfile: string;
   readonly profileOverride: string | null;
   readonly admin: boolean;
@@ -404,8 +405,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       superAdmin,
       canManageAgents:
         !!registry &&
-        registryAdmin &&
-        (!!person.ownerLogin || person.profile === registry.defaultAgent()),
+        (superAdmin ||
+          (registryAdmin && person.profile === registry.defaultAgent())),
     };
   };
   const canManageAgents = (person: PersonEntry) =>
@@ -568,6 +569,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           name: person.name,
           logins: person.logins,
           profile: person.profile,
+          agentGrants: current.agentGrants?.[person.id] ?? [],
           registryProfile:
             deps.people.registryProfileOf(person.id) ?? person.profile,
           profileOverride: current.personProfiles[person.id] ?? null,
@@ -1295,24 +1297,18 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         }
         principalLimits = cleanPrincipalOverrides(principalLimits);
       }
-      const personProfiles = patch.personProfiles;
-      if (personProfiles !== undefined) {
-        if (!(actor?.ownerLogin && registered(actor))) {
+      if (patch.agentGrants) {
+        if (!actor?.ownerLogin || !registered(actor))
           throw new AdminError(
             403,
-            'Only the installation owner can change agent assignments.',
+            'Only the installation owner can change access.',
           );
-        }
-        for (const [id, profile] of Object.entries(personProfiles)) {
-          if (deps.settings.get().personProfiles[id] === profile) continue;
-          if (!deps.people.get(id)) {
-            throw new AdminError(400, `unknown person id: ${id}`);
-          }
-          if (agentProfiles.get(profile)?.mode !== 'interactive') {
-            throw new AdminError(
-              400,
-              `not an available chat agent: ${profile}`,
-            );
+        for (const [id, ids] of Object.entries(patch.agentGrants)) {
+          if (!deps.people.get(id)) throw new AdminError(400, 'Unknown person');
+          for (const name of ids) {
+            const profile = agentProfiles.get(name);
+            if (profile?.mode !== 'interactive' || profile.personalChat)
+              throw new AdminError(400, 'Unknown agent');
           }
         }
       }
@@ -1354,13 +1350,10 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             }
           : {}),
         ...(principalLimits !== undefined ? { principalLimits } : {}),
-        ...(personProfiles !== undefined ? { personProfiles } : {}),
         ...(profileLimits !== undefined ? { profileLimits } : {}),
       };
       const next = await deps.settings.update(normalized);
-      if (personProfiles !== undefined) {
-        deps.people.applyProfileOverrides(next.personProfiles);
-      }
+
       if (patch.voiceTranscripts !== undefined) {
         deps.setVoiceTranscripts(next.voiceTranscripts);
       }

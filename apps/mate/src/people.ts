@@ -3,10 +3,12 @@ import { z } from 'zod';
 import type { ChannelName, Person } from './channel.ts';
 import { ConfigError } from './config.ts';
 import {
+  CHAT_ONLY,
   composePersonalChat,
   LEGACY_PRIVILEGED_AGENT_ID,
   type Profile,
   personalChatSlot,
+  profileWithin,
   withinCeiling,
 } from './profiles.ts';
 
@@ -60,6 +62,11 @@ export interface PersonEntry extends Person {
 export class People {
   private byId: ReadonlyMap<string, PersonEntry> = new Map();
   private byLogin: ReadonlyMap<string, PersonEntry> = new Map();
+  private access = new Map<string, Person['agentAccess']>();
+  applyAccess(access: Map<string, Person['agentAccess']>): void {
+    this.access = access;
+    this.rebuild();
+  }
   private overrides: Readonly<Record<string, string>> = {};
 
   constructor(private readonly base: readonly PersonEntry[]) {
@@ -72,7 +79,16 @@ export class People {
         ? this.overrides[person.id]
         : undefined;
       const prior = this.byId.get(person.id);
-      if (prior && prior.profile === (profile ?? person.profile)) return prior;
+      const agentAccess = this.access.get(person.id);
+      if (
+        prior &&
+        prior.profile === (profile ?? person.profile) &&
+        JSON.stringify(prior.agentAccess) === JSON.stringify(agentAccess)
+      )
+        return prior;
+      if (agentAccess)
+        return { ...person, profile: profile ?? person.profile, agentAccess };
+
       return profile && profile !== person.profile
         ? { ...person, profile }
         : person;
@@ -200,17 +216,43 @@ export function readPeople(
   return parsePeople(raw, profiles, ownerLogin);
 }
 
+export function mayRun(
+  person: Person,
+  profile: Profile,
+  legacy: Profile | undefined,
+  automation = false,
+): boolean {
+  if (profile.personalChat && !automation)
+    return !!person.agentAccess || legacy?.mode === 'interactive';
+  if (person.agentAccess && (profile.mode === 'interactive' || automation))
+    return (
+      (person.agentAccess.all && profile.mode === 'interactive') ||
+      (profile.mode === 'interactive' &&
+        !profile.personalChat &&
+        person.agentAccess.ids.includes(profile.id))
+    );
+  return legacy?.mode === 'interactive' && profileWithin(profile, legacy);
+}
 export function profilesFor(
   person: Person,
   profiles: ReadonlyMap<string, Profile>,
 ): string[] {
   const ceiling = profiles.get(person.profile);
-  if (ceiling?.mode !== 'interactive') return [];
+  if (!person.agentAccess && ceiling?.mode !== 'interactive') return [];
   const personal = personalChatSlot(profiles);
-  const ids = withinCeiling(ceiling, profiles)
+  const ids = (
+    person.agentAccess
+      ? [...profiles.values()].filter(
+          (p) => p.mode === 'interactive' && mayRun(person, p, ceiling),
+        )
+      : ceiling
+        ? withinCeiling(ceiling, profiles)
+        : []
+  )
     .filter((profile) => !profile.personalChat)
     .map((profile) => profile.id);
   if (personal) return [personal.id, ...ids];
+  if (person.agentAccess) return ids;
   return [person.profile, ...ids.filter((id) => id !== person.profile)];
 }
 
@@ -220,6 +262,14 @@ export function personalChatFor(
 ): Profile | undefined {
   const slot = personalChatSlot(profiles);
   const ceiling = person && profiles.get(person.profile);
+  if (
+    slot &&
+    person?.agentAccess &&
+    (ceiling?.mode !== 'interactive' ||
+      (!person.agentAccess.all &&
+        (ceiling.personalChat || !person.agentAccess.ids.includes(ceiling.id))))
+  )
+    return composePersonalChat(slot, CHAT_ONLY);
   return slot && ceiling?.mode === 'interactive'
     ? composePersonalChat(slot, ceiling)
     : undefined;
@@ -243,8 +293,13 @@ export function isAdmin(
   people: People,
   owners?: AdminOwners,
 ): boolean {
-  if (person.ownerLogin || person.superAdmin === true) return true;
+  if (
+    person.ownerLogin ||
+    (person.agentAccess?.all ?? person.superAdmin === true)
+  )
+    return true;
   if (person.admin !== undefined) return person.admin;
+  if (person.agentAccess) return false;
   const all = people.list();
   if (all.some((entry) => entry.ownerLogin || entry.admin === true))
     return false;

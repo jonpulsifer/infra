@@ -53,6 +53,7 @@ import type { Instruments } from './metrics.ts';
 import { PROFILE_UNKNOWN, STORE_DOWN } from './notices.ts';
 import { OidcTokenVerifier, type ProxyTokenVerifier } from './oidc.ts';
 import {
+  mayRun,
   type People,
   type PersonEntry,
   personalChatFor,
@@ -66,7 +67,6 @@ import {
   personalChatSlot,
   profileIdentities,
   profileTag,
-  profileWithin,
 } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
 import { type RepoSources, RepoSourcesUpdate } from './repo-source.ts';
@@ -1587,7 +1587,8 @@ export class WebApi {
     if (pathname === '/api/admin/settings' && method === 'PATCH') {
       const patch = await this.body(request, EditableSettingsSchema);
       if (
-        patch.personProfiles !== undefined &&
+        (patch.principalLimits !== undefined ||
+          patch.agentGrants !== undefined) &&
         request.headers.has('x-mate-member-view')
       )
         return failed(
@@ -1869,7 +1870,12 @@ export class WebApi {
         }
         if (crewRole === 'member') {
           const { ownerLogin: _ownerLogin, ...member } = person;
-          return { ...member, superAdmin: false, admin: false };
+          return {
+            ...member,
+            agentAccess: { all: false, ids: member.agentAccess?.ids ?? [] },
+            superAdmin: false,
+            admin: false,
+          };
         }
       }
       return person;
@@ -1962,7 +1968,7 @@ export class WebApi {
       ...(Object.keys(teamTargets).length ? { teamTargets } : {}),
       profileDescriptions: Object.fromEntries(
         profiles.map((id) => {
-          const agent = this.profiles.get(id);
+          const agent = personal?.id === id ? personal : this.profiles.get(id);
           const areas = [
             agent?.workspace && 'Workspace',
             agent?.siteTools && 'Sites',
@@ -2063,14 +2069,13 @@ export class WebApi {
     const ceiling = this.profiles.get(person.profile);
     const active =
       profile?.team && this.deps.subagents?.activeTeamProfile?.(row);
-    if (active && (!ceiling || !profileWithin(active, ceiling))) return false;
+    if (active && !mayRun(person, active, ceiling)) return false;
     if (profile?.personalChat && !row.automationId)
-      return row.person === person.id && ceiling?.mode === 'interactive';
+      return row.person === person.id && mayRun(person, profile, ceiling);
     return Boolean(
       profile &&
-        ceiling?.mode === 'interactive' &&
         (row.automationId || profile.mode === 'interactive') &&
-        profileWithin(profile, ceiling),
+        mayRun(person, profile, ceiling, !!row.automationId),
     );
   }
 
@@ -2441,7 +2446,10 @@ export class WebApi {
     operation: 'create' | 'fork',
   ): { profile: string; refusal: string | null } {
     const ceiling = this.profiles.get(person.profile);
-    if (ceiling?.mode !== 'interactive') {
+    if (
+      !personalChatFor(person, this.profiles) &&
+      ceiling?.mode !== 'interactive'
+    ) {
       this.deps.log.warn('web chat refused: assigned agent unavailable', {
         person: person.id,
         profile: person.profile,
@@ -2450,7 +2458,7 @@ export class WebApi {
       });
       throw new Refusal(
         403,
-        'Your assigned chat agent is unavailable. Ask an admin to assign an active chat agent. Changing models won’t help.',
+        'Your personal assistant is unavailable. Ask an administrator for help.',
       );
     }
     const personal = personalChatFor(person, this.profiles);
@@ -2466,7 +2474,7 @@ export class WebApi {
         refusal: `${PROFILE_UNKNOWN} +${asked} — open one with ${chat}`,
       };
     }
-    if (!profileWithin(wanted, ceiling)) {
+    if (!mayRun(person, wanted, ceiling)) {
       return { ...own, refusal: ceilingRefusal(asked, person.profile) };
     }
     return { profile: asked, refusal: null };
@@ -2497,7 +2505,10 @@ export class WebApi {
     const askedProfile = body.profile ?? tag?.id ?? null;
     const shared = visibility !== 'private';
     const { profile, refusal } = this.choose(person, askedProfile, 'create');
-    if ((shared || askedProfile?.startsWith('team_')) && refusal)
+    if (
+      (shared || person.agentAccess || askedProfile?.startsWith('team_')) &&
+      refusal
+    )
       throw new Refusal(403, refusal);
     const id = crypto.randomUUID();
     const ref = webRef(id);
@@ -3549,9 +3560,7 @@ export function webSide(options: WebSideOptions): WebSide {
             : ceiling;
           const profile = selected?.personalChat
             ? personalChatFor(entry, core.profiles!)
-            : selected &&
-                ceiling?.mode === 'interactive' &&
-                profileWithin(selected, ceiling)
+            : selected && entry && mayRun(entry, selected, ceiling)
               ? selected
               : undefined;
           return {
@@ -3596,8 +3605,10 @@ export function webSide(options: WebSideOptions): WebSide {
                 ? personalChatFor(caller, core.profiles!)
                 : selected;
               return (
+                !!caller &&
                 !!assigned &&
                 !!agent &&
+                mayRun(caller, agent, assigned) &&
                 lists(assigned, name) &&
                 lists(agent, name)
               );

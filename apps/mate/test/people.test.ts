@@ -6,7 +6,9 @@ import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { ConfigError } from '../src/config.ts';
 import {
   isAdmin,
+  mayRun,
   parsePeople,
+  personalChatFor,
   profilesFor,
   readPeople,
 } from '../src/people.ts';
@@ -200,4 +202,37 @@ describe('readPeople', () => {
     writeFileSync(path, '{ people: ');
     expect(() => readPeople(path)).toThrow('is not JSON');
   });
+});
+
+test('agent access is explicit, revocable and independent of personal tools', () => {
+  const people = parseTestPeople({ people: [kid] });
+  const privileged = PROFILES.get('operator')!;
+  const personal = { ...privileged, personalChat: true as const };
+  const future = { ...privileged, id: 'future' };
+  const profiles = new Map([
+    ...PROFILES,
+    ['operator', personal] as const,
+    ['future', future] as const,
+  ]);
+  const set = (all: boolean, ids: string[]) => {
+    people.applyAccess(new Map([[kid.id, { all, ids }]]));
+    return people.get(kid.id)!;
+  };
+  const limited = set(false, []);
+  expect(profilesFor(limited, profiles)).toEqual(['operator']);
+  expect(personalChatFor(limited, profiles)?.tools.base).toEqual([]);
+  expect(
+    personalChatFor({ ...limited, profile: 'operator' }, profiles)?.grants
+      .github,
+  ).toBe(false);
+  expect(
+    personalChatFor({ ...limited, profile: 'retired' }, profiles)?.tools.mcp,
+  ).toEqual([]);
+  expect(mayRun(limited, personal, privileged, true)).toBe(false);
+  expect(profilesFor(set(false, ['future']), profiles)).toEqual([
+    'operator',
+    'future',
+  ]);
+  expect(profilesFor(set(false, []), profiles)).not.toContain('future');
+  expect(profilesFor(set(true, []), profiles)).toContain('future');
 });

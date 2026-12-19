@@ -115,7 +115,7 @@ export function paletteItems(
   isAdmin = true,
   canManageAgents = isAdmin,
   settingsOwner = isAdmin,
-  chatAdmin = true,
+  chatAdmin = settingsOwner,
 ): readonly PaletteItem[] {
   const verbs: PaletteItem[] = [
     ...VERBS.filter((item) => {
@@ -278,7 +278,7 @@ export function CommandPalette({
   isAdmin = true,
   canManageAgents = false,
   settingsOwner = isAdmin,
-  chatAdmin = true,
+  chatAdmin = settingsOwner,
   settingsOnly = false,
   onNavigate,
   open,

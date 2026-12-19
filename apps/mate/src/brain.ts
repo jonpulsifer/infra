@@ -86,7 +86,7 @@ import {
   type ProviderErrorKind,
 } from './metrics.ts';
 import { profileModel, webModels } from './model.ts';
-import { personalChatFor } from './people.ts';
+import { mayRun, personalChatFor } from './people.ts';
 import { promptForTurn } from './profile.ts';
 import {
   authorizationId,
@@ -94,7 +94,6 @@ import {
   LEGACY_PRIVILEGED_AGENT_ID,
   lists,
   type Profile,
-  profileWithin,
   runProfile,
   sweepable,
 } from './profiles.ts';
@@ -1288,8 +1287,8 @@ export class PiBrain implements Brain {
     ) {
       const ceiling = person && this.deps.profiles.get(person.profile)?.profile;
       if (
-        ceiling?.mode !== 'interactive' ||
-        !profileWithin(declared.profile, ceiling)
+        !person ||
+        !mayRun(person, declared.profile, ceiling, !!tb.row.automationId)
       )
         throw new BrainUnavailable('Chat exceeds your current permissions');
     }

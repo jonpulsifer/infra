@@ -125,7 +125,7 @@ function trail(
 export function crumbsFor(
   path: string,
   settingsOwner = true,
-  chatAdmin = true,
+  chatAdmin = settingsOwner,
 ): readonly Crumb[] {
   const crumbs = trail(path, settingsOwner, chatAdmin);
   return crumbs.map((crumb, index) =>

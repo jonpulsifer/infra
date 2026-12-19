@@ -1396,7 +1396,43 @@ describe('threads', () => {
   });
 });
 
-describe('the profile ceiling', () => {
+describe('agent access', () => {
+  test('the picker and existing sessions follow explicit grants after a roster change', async () => {
+    const people = registry();
+    const agents = new AgentRegistry([], null);
+    const r = await rig({ people, agents });
+    const definition = importAgentRoster({}, []).entries.operator!.definition;
+    const notes = { ...definition, tools: ['read'] };
+    agents.loadRoster(importAgentRoster({ notes }, []));
+    const set = (ids: string[]) =>
+      people.applyAccess(new Map([['jo', { all: false, ids }]]));
+    const picker = async () =>
+      (await (await r.call('/api/me')).json()).profiles;
+    set(['notes']);
+    expect(await picker()).toEqual(['operator', 'notes']);
+    const thread = await opened(r, '+notes hello');
+    expect(thread.profile).toBe('notes');
+    agents.loadRoster(importAgentRoster({ notes, future: notes }, []));
+    expect(await picker()).not.toContain('future');
+    set([]);
+    expect(await picker()).toEqual(['operator']);
+    expect(
+      (
+        await r.call(`/api/threads/${thread.id}/messages`, {
+          body: { text: 'again' },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await r.call('/api/threads', {
+          body: { text: 'again', profile: 'notes' },
+        })
+      ).status,
+    ).toBe(403);
+    await settle();
+    expect(r.brain.prompts).toEqual(['hello']);
+  });
   test('a +id within the ceiling opens the thread as that profile', async () => {
     const r = await rig();
     const thread = await opened(r, '+investigator look around');
