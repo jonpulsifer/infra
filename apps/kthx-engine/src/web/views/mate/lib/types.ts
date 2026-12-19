@@ -383,6 +383,44 @@ export type SubagentSettings = {
   maxTurns?: number;
 };
 
+export type TeamDefinition = {
+  id: string;
+  name: string;
+  description: string;
+  coordinator: string;
+  members: string[];
+  delegationFlow: string;
+};
+export type TeamVersion = {
+  revision: number;
+  kind: 'draft' | 'published';
+  at: number;
+  actor: string;
+  definition: TeamDefinition;
+};
+export type TeamRecord = {
+  id: string;
+  revision: number;
+  live: TeamDefinition | null;
+  history: TeamVersion[];
+};
+export type TeamCatalogue = {
+  teams: TeamRecord[];
+  canReviewMemory: boolean;
+};
+type TeamNote = {
+  text: string;
+  revision: number;
+  actor: string;
+  at: number;
+};
+export type TeamMemory = {
+  text: string;
+  revision: number;
+  proposals: Array<TeamNote & { id: string }>;
+  history: TeamNote[];
+};
+
 export type AgentDefinition = {
   teammates?: string[];
   links?: Partial<

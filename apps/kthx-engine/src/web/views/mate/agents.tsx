@@ -89,13 +89,36 @@ const inputClass =
 const rosterDescription =
   'Build named specialists with a role, a workspace and just the access they need.';
 
-type ScheduleAction = { onSchedule?: ((agent: string) => void) | undefined };
+type BuilderActions = {
+  onSchedule?: ((agent: string) => void) | undefined;
+  onDirtyChange?: (dirty: boolean) => void;
+};
+
+export function useUnsavedBuilderDraft(
+  dirty: boolean,
+  onDirtyChange: BuilderActions['onDirtyChange'],
+) {
+  useEffect(() => {
+    if (!dirty) return;
+    onDirtyChange?.(true);
+    function protect(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener('beforeunload', protect);
+    return () => {
+      window.removeEventListener('beforeunload', protect);
+      onDirtyChange?.(false);
+    };
+  }, [dirty, onDirtyChange]);
+}
 
 export function AgentsTab({
   onSchedule,
+  onDirtyChange,
   openSubagents = false,
   initialAgent = null,
-}: ScheduleAction & { openSubagents?: boolean; initialAgent?: string | null }) {
+}: BuilderActions & { openSubagents?: boolean; initialAgent?: string | null }) {
   const [saved, setSaved] = useState(false);
   const [rawCatalogue, setCatalogue] = useState<AgentCatalogue | null>(null);
   const [selected, setSelected] = useState<string | null | undefined>(
@@ -178,6 +201,7 @@ export function AgentsTab({
       agent={agent}
       saved={saved}
       onSchedule={onSchedule}
+      onDirtyChange={onDirtyChange}
       onSelect={(id) => {
         setSelected(id);
         setSaved(false);
@@ -342,9 +366,10 @@ function AgentEditor({
   onSave,
   onDelete,
   onSchedule,
+  onDirtyChange,
   saved,
   onSelect,
-}: ScheduleAction & {
+}: BuilderActions & {
   openSubagents: boolean;
   saved: boolean;
   onSelect: (id: string | null) => void;
@@ -437,15 +462,7 @@ function AgentEditor({
       return;
     onSelect(next);
   }
-  useEffect(() => {
-    if (!dirty || snapshot === draft) return;
-    function protect(event: BeforeUnloadEvent) {
-      event.preventDefault();
-      event.returnValue = true;
-    }
-    window.addEventListener('beforeunload', protect);
-    return () => window.removeEventListener('beforeunload', protect);
-  }, [dirty, snapshot, draft]);
+  useUnsavedBuilderDraft(dirty && snapshot !== draft, onDirtyChange);
   const tools = agent?.tools ?? catalogue.customTools;
   const privatePrefixes =
     (agent ? agent.privateMcpPrefixes : catalogue.customPrivateMcpPrefixes) ??
@@ -706,7 +723,7 @@ function AgentEditor({
                       setField('');
                     }}
                   >
-                    {name}
+                    {name === 'Team' ? 'Peer allowlist' : name}
                   </button>
                 ))}
             </nav>

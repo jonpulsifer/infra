@@ -8,6 +8,7 @@ import { AgentSurfaces } from './automations.tsx';
 import { IdentityEditor } from './identity-editor.tsx';
 import { ApiError, api } from './lib/api.ts';
 import type { Me } from './lib/types.ts';
+import { TeamBuilder } from './team-builder.tsx';
 
 export function AgentsScreen({
   principal,
@@ -45,6 +46,8 @@ export function AgentsScreen({
 
   const canSchedule = me?.person.admin === true && isAdminPrincipal(principal);
   const query = new URLSearchParams(search);
+  const teams = query.get('section') === 'teams';
+  const [dirty, setDirty] = useState(false);
   return (
     <Page className="max-w-none">
       {!me?.canManageAgents && (
@@ -68,23 +71,36 @@ export function AgentsScreen({
         </p>
       ) : me.canManageAgents === true ? (
         <>
-          {canSchedule && (
-            <AgentSurfaces current="roster" onNavigate={onNavigate} />
-          )}
-          {me.person.superAdmin && <IdentityEditor template />}
-          <AgentsTab
-            key={search}
-            openSubagents={query.get('section') === 'subagents'}
-            initialAgent={query.get('agent')}
-            onSchedule={
-              canSchedule
-                ? (agent) =>
-                    onNavigate(
-                      `/mate/automations/new?agent=${encodeURIComponent(agent)}`,
-                    )
-                : undefined
-            }
+          <AgentSurfaces
+            current={teams ? 'teams' : 'roster'}
+            canSchedule={canSchedule}
+            onNavigate={(path) => {
+              if (path === (search ? `/agents?${search}` : '/agents')) return;
+              if (!dirty || window.confirm('Discard unsaved changes?'))
+                onNavigate(path);
+            }}
           />
+          {teams ? (
+            <TeamBuilder onDirtyChange={setDirty} />
+          ) : (
+            <>
+              {me.person.superAdmin && <IdentityEditor template />}
+              <AgentsTab
+                key={search}
+                onDirtyChange={setDirty}
+                openSubagents={query.get('section') === 'subagents'}
+                initialAgent={query.get('agent')}
+                onSchedule={
+                  canSchedule
+                    ? (agent) =>
+                        onNavigate(
+                          `/mate/automations/new?agent=${encodeURIComponent(agent)}`,
+                        )
+                    : undefined
+                }
+              />
+            </>
+          )}
         </>
       ) : (
         <ErrorState
