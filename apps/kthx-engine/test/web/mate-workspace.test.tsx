@@ -1721,6 +1721,58 @@ test('a retained sandbox ID only shows an attachment when active', () => {
   expect(render('active')).not.toContain('Sandbox released');
 });
 
+test('sandbox startup notices replace only the matching ready checkpoint', () => {
+  const notice = asMessage({
+    id: 'n',
+    role: 'notice',
+    text: '💤 Sandbox resumed',
+  });
+  const saved = asMessage({
+    id: 'a',
+    role: 'assistant',
+    text: 'Done',
+    tools: [{ id: 'sandbox', state: 'complete', title: 'worker ready' }],
+  });
+  if (!notice || !saved) throw new Error('Expected timeline');
+  const render = (messages: NonNullable<typeof saved>[]) =>
+    renderToStaticMarkup(
+      <MessageList
+        threadId="one"
+        emptyLabel=""
+        onOpenContext={() => {}}
+        view={{ ...emptyView(), sandbox: 'crew-current', messages }}
+      />,
+    );
+  const paired = render([notice, saved]);
+  expect(paired).toContain('Sandbox resumed');
+  expect(paired).not.toContain('Sandbox ready');
+  expect(paired).toContain('Open runtime in Workbench');
+  const live = (state: 'in_progress' | 'complete') =>
+    renderToStaticMarkup(
+      <MessageList
+        threadId="one"
+        emptyLabel=""
+        view={{
+          ...emptyView(),
+          messages: [{ ...notice, text: '💾 Snapshot restored' }],
+          turn: {
+            text: '',
+            steps: [],
+            status: null,
+            tools: [
+              { id: 'sandbox', title: '⏳ connecting to the worker', state },
+            ],
+          },
+        }}
+      />,
+    );
+  expect(live('in_progress')).toContain('Connecting to sandbox');
+  expect(live('complete')).not.toContain('Sandbox ready');
+  const later = render([notice, saved, { ...saved, id: 'b' }]);
+  expect(later.match(/Sandbox ready/g)).toHaveLength(1);
+  expect(later).not.toContain('basis-64');
+});
+
 test('historical replies do not repeat sandbox controls', () => {
   const saved = asMessage({
     id: '1',
