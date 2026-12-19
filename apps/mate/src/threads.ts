@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   type Brain,
   type BrainSession,
@@ -27,7 +28,7 @@ import {
   narrowGithubPolicy,
   narrowSitePolicy,
 } from './github-policy.ts';
-import { resolveTurnIdentity } from './identity.ts';
+import { agentEmail, resolveTurnIdentity } from './identity.ts';
 import type { PersonalInstructions } from './instructions.ts';
 import type { TeardownReason, TurnIdentityContext } from './lease.ts';
 import {
@@ -226,6 +227,55 @@ export interface ThreadsDeps {
   identityDomain?: string;
 }
 
+function teamTurn(profile: Profile, domain?: string): TurnMark['team'] {
+  const { team, workspace } = profile;
+  if (!team || profile.personalChat) return;
+  const permissions = JSON.stringify(
+    {
+      team: team.id,
+      email: agentEmail(authorizationId(profile), domain),
+      mode: profile.mode,
+      grants: profile.grants,
+      tools: profile.tools,
+      privateMcp: profile.privateMcp,
+      githubPolicy: profile.githubPolicy,
+      githubPolicyIsDefault: profile.githubPolicyIsDefault,
+      siteAccess: profile.siteAccess,
+      siteTools: profile.siteTools,
+      enginePolicy: profile.enginePolicy,
+      skills: profile.skills,
+      network: profile.sandbox.network,
+      workspaceKey: workspace?.key,
+      repositories: workspace?.repositories,
+      workspaceSkills: workspace?.skills,
+      teammates: profile.teammates,
+      delegationLimits: profile.delegationLimits,
+      disabledSubagentRoles: profile.disabledSubagentRoles,
+      specialists: Object.fromEntries(
+        Object.entries(profile.specialists ?? {}).map(([id, role]) => [
+          id,
+          { baseRole: role.baseRole, disabled: role.disabled },
+        ]),
+      ),
+    },
+    (_key, value) =>
+      value !== null && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(
+            Object.keys(value)
+              .sort()
+              .map((key) => [key, value[key]]),
+          )
+        : value,
+  );
+  return {
+    coordinator: {
+      authorId: team.coordinator,
+      authorName: team.coordinatorName,
+    },
+    permissionFingerprint: `v1:${createHash('sha256').update(permissions).digest('hex')}`,
+  };
+}
+
 export function buildThreadTurnContext(
   thread: {
     readonly profile: Profile;
@@ -235,6 +285,7 @@ export function buildThreadTurnContext(
   humanLogin: string | null,
   humanName: string | null,
   domain: string | undefined,
+  coordinatorName?: string,
 ): TurnIdentityContext {
   const automation = thread.automationOrigin ?? thread.row?.automationOrigin;
   const { profile } = thread;
@@ -250,7 +301,7 @@ export function buildThreadTurnContext(
   const identity = resolveTurnIdentity({
     domain,
     agentId: authorizationId(profile),
-    agentName: profile.team?.coordinatorName ?? thread.profile.id,
+    agentName: coordinatorName ?? profile.team?.coordinatorName ?? profile.id,
     automation: resolvedAutomation,
     humanLogin,
     humanName,
@@ -1328,6 +1379,17 @@ export class Threads {
     await this.tell(thread, line);
   }
 
+  private canRunMarkedTurn(thread: Thread, mark: TurnMark): boolean {
+    if (this.refreshAccess(thread, mark.asker)) return false;
+    const live = teamTurn(thread.profile, this.deps.identityDomain);
+    if (!live) return !mark.team;
+    return (
+      mark.team?.coordinator.authorId === live.coordinator.authorId &&
+      authorizationId(thread.profile) === live.coordinator.authorId &&
+      mark.team.permissionFingerprint === live.permissionFingerprint
+    );
+  }
+
   private opened(thread: Thread, session: BrainSession): void {
     thread.session = session;
     thread.replay = !session.resumed;
@@ -1340,7 +1402,7 @@ export class Threads {
       session.interrupted &&
       mark &&
       !thread.row?.workspaceReset &&
-      !this.refreshAccess(thread, mark.asker) &&
+      this.canRunMarkedTurn(thread, mark) &&
       mark.resumes < MAX_RESUMES
     ) {
       thread.task = this.resume(thread, session, mark);
@@ -1406,7 +1468,9 @@ export class Threads {
         error: plain(error),
       }),
     );
-    const reply = this.reply(thread, mark.asker);
+    if (mark.team && !this.canRunMarkedTurn(thread, mark))
+      return this.settleLost(thread, session, mark);
+    const reply = this.reply(thread, mark.asker, mark.team?.coordinator);
     reply.startWorking();
     let result: PromptResult;
     try {
@@ -1418,6 +1482,7 @@ export class Threads {
           this.authorEntry(thread, mark.asker)?.logins[0] ?? null,
           thread.channel.person?.(mark.asker)?.name ?? null,
           this.deps.identityDomain,
+          mark.team?.coordinator.authorName,
         ),
       });
       if (thread.stopRequested) void brain.cancel(session);
@@ -1535,17 +1600,17 @@ export class Threads {
       }
     }
     this.metrics.turnStarted(profile.id, profile.mode);
-    await this.patch(thread, {
-      turns: thread.turns,
-      turn: {
-        asker: prompt.authorId,
-        message: prompt.message,
-        startedAt: clock.now(),
-        resumes: 0,
-      },
-    });
+    const team = teamTurn(profile, this.deps.identityDomain);
+    const turn: TurnMark = {
+      asker: prompt.authorId,
+      message: prompt.message,
+      startedAt: clock.now(),
+      resumes: 0,
+      ...(team ? { team } : {}),
+    };
+    const saved = await this.patch(thread, { turns: thread.turns, turn });
     await this.endProgress(thread, null);
-    const reply = this.reply(thread, prompt.authorId, profile);
+    const reply = this.reply(thread, prompt.authorId, team?.coordinator);
     reply.startWorking();
     let result: PromptResult;
     try {
@@ -1559,6 +1624,9 @@ export class Threads {
         await this.turnDone(thread);
         return;
       }
+      if (team && !saved) throw new BrainUnavailable(STORE_DOWN);
+      if (team && !this.canRunMarkedTurn(thread, turn))
+        throw new Error('Chat permissions changed. Retry this turn.');
       result = await brain.prompt(session, text, reply, {
         ...(prompt.human && profile.mode === 'interactive' && person?.name
           ? { requester: person.name }
@@ -1571,6 +1639,7 @@ export class Threads {
           personEntry?.logins[0] ?? null,
           person?.name ?? null,
           this.deps.identityDomain,
+          team?.coordinator.authorName,
         ),
         ...(prompt.effort ? { effort: prompt.effort } : {}),
         ...(prompt.model ? { model: prompt.model } : {}),
@@ -1651,16 +1720,7 @@ export class Threads {
     return ceilingRefusal(profile.id, person.profile);
   }
 
-  private reply(
-    thread: Thread,
-    asker: string,
-    profile = thread.profile,
-  ): Reply {
-    const team = profile.personalChat ? undefined : profile.team;
-    const author = team && {
-      authorId: team.coordinator,
-      authorName: team.coordinatorName,
-    };
+  private reply(thread: Thread, asker: string, author?: ReplyAuthor): Reply {
     const nativeCanvas = thread.channel.canvas(thread.ref, asker, author);
     const streams = this.deps.streams;
     const canvas: Canvas =
@@ -1892,13 +1952,15 @@ export class Threads {
     }
   }
 
-  private async patch(thread: Thread, patch: ThreadRowPatch): Promise<void> {
-    if (thread.removed) return;
+  private async patch(thread: Thread, patch: ThreadRowPatch): Promise<boolean> {
+    if (thread.removed) return false;
     try {
       await this.deps.store.patch(thread.key, patch);
       if (thread.row) thread.row = { ...thread.row, ...patch } as ThreadRow;
+      return true;
     } catch (error) {
       this.storeFailed(thread, 'rows', error);
+      return false;
     }
   }
 

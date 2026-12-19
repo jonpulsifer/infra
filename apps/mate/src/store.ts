@@ -504,6 +504,13 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     owner_key TEXT PRIMARY KEY, name TEXT NOT NULL, soul TEXT NOT NULL
   )`,
   ],
+  [
+    37,
+    `ALTER TABLE mate_threads
+      ADD COLUMN turn_coordinator_id TEXT,
+      ADD COLUMN turn_coordinator_name TEXT,
+      ADD COLUMN turn_permission_fingerprint TEXT`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
@@ -546,6 +553,9 @@ interface Row {
   turn_message: string | null;
   turn_started_at: string | number | null;
   turn_resumes: number | null;
+  turn_coordinator_id: string | null;
+  turn_coordinator_name: string | null;
+  turn_permission_fingerprint: string | null;
   profile: string | null;
   model: string | null;
   effort: ThreadRow['effort'] | null;
@@ -590,6 +600,18 @@ function asVisibility(raw: string | null | undefined): ThreadVisibility {
 }
 
 function toRow(row: Row): ThreadRow {
+  const team =
+    row.turn_coordinator_id &&
+    row.turn_coordinator_name &&
+    row.turn_permission_fingerprint
+      ? {
+          coordinator: {
+            authorId: row.turn_coordinator_id,
+            authorName: row.turn_coordinator_name,
+          },
+          permissionFingerprint: row.turn_permission_fingerprint,
+        }
+      : undefined;
   const turn: TurnMark | null =
     row.turn_asker !== null &&
     row.turn_channel !== null &&
@@ -600,6 +622,7 @@ function toRow(row: Row): ThreadRow {
           message: { chat: row.turn_channel, id: row.turn_message },
           startedAt: int(row.turn_started_at, 'turn_started_at'),
           resumes: row.turn_resumes ?? 0,
+          ...(team ? { team } : {}),
         }
       : null;
   return {
@@ -663,6 +686,9 @@ function columns(patch: ThreadRowPatch): Record<string, unknown> {
     set.turn_message = turn?.message.id ?? null;
     set.turn_started_at = turn?.startedAt ?? null;
     set.turn_resumes = turn?.resumes ?? null;
+    set.turn_coordinator_id = turn?.team?.coordinator.authorId ?? null;
+    set.turn_coordinator_name = turn?.team?.coordinator.authorName ?? null;
+    set.turn_permission_fingerprint = turn?.team?.permissionFingerprint ?? null;
   }
   return set;
 }

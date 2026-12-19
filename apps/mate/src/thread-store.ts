@@ -53,6 +53,10 @@ export interface TurnMark {
   readonly message: MessageRef;
   readonly startedAt: number;
   readonly resumes: number;
+  readonly team?: {
+    readonly coordinator: ReplyAuthor;
+    readonly permissionFingerprint: string;
+  };
 }
 
 export type AutomationOrigin = {

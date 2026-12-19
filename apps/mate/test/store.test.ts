@@ -306,6 +306,35 @@ describe('a thread row', () => {
     });
   });
 
+  test('a Team turn keeps its Coordinator and permission fingerprint only until it settles', async () => {
+    const clock = new FakeClock();
+    const store = storeAt(clock);
+    const row = await store.open(ref(), 'team_ops');
+    const turn = {
+      asker: 'u1',
+      message: { chat: 'c1', id: 'm1' },
+      startedAt: clock.now(),
+      resumes: 0,
+      team: {
+        coordinator: { authorId: 'operator', authorName: 'Skipper' },
+        permissionFingerprint: `v1:${'a'.repeat(64)}`,
+      },
+    };
+    await store.patch(row.key, { turn });
+    expect((await storeAt(clock).open(row.ref, row.profile)).turn).toEqual(
+      turn,
+    );
+    await store.patch(row.key, { turn: null });
+    const [cleared] = await database().sql`
+      SELECT turn_coordinator_id, turn_coordinator_name, turn_permission_fingerprint
+      FROM mate_threads WHERE key = ${row.key}`;
+    expect(cleared).toEqual({
+      turn_coordinator_id: null,
+      turn_coordinator_name: null,
+      turn_permission_fingerprint: null,
+    });
+  });
+
   test('lists by state and surface', async () => {
     const store = storeAt(new FakeClock());
     const open = await store.open(ref(), 'operator');
