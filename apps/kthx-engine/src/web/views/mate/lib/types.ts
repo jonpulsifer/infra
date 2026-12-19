@@ -724,6 +724,7 @@ export type AdminOverview = {
   settings: {
     voiceTranscripts: boolean;
     spaces?: string[];
+    discordVoiceName: string;
     voicePrompt: string;
     defaultVoicePrompt: string;
     dreamMemory: string;
@@ -826,6 +827,7 @@ export type EditableAdminSettings = {
   realtimeVoiceModel?: string | null;
   voiceTranscripts?: boolean;
   spaces?: string[];
+  discordVoiceName?: string;
   voicePrompt?: string;
   dreamMemory?: string;
   maxTurnsPerThread?: number | null;

@@ -146,7 +146,11 @@ export class Talk {
       }
       this.push({
         role: 'user',
-        content: speaker.owner ? words : `${speaker.name}: ${words}`,
+        content: speaker.owner
+          ? speaker.id && speaker.name !== 'the owner'
+            ? `${speaker.name} (owner): ${words}`
+            : words
+          : `${speaker.name}: ${words}`,
       });
       this.options.transcript?.(
         'user',

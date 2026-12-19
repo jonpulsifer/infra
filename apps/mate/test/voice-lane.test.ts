@@ -9,6 +9,7 @@ import {
 } from '@earendil-works/pi-ai';
 import {
   DEFAULT_VOICE_PERSONA,
+  discordTurnPrompt,
   FILLERS,
   modelVoiceLane,
   realtimeDiscordPrompt,
@@ -377,7 +378,8 @@ describe('the model voice lane', () => {
       memory: 'Lab memory line.',
       canStartTask: true,
     });
-    expect(prompt).toContain('speaking live in Discord voice with Jon');
+    expect(prompt).not.toContain('You are Crew');
+    expect(prompt).toContain('Never assume the speaker is the owner');
     expect(prompt).toContain(DEFAULT_VOICE_PERSONA);
     expect(prompt).toContain('Counter-Strike 2');
     expect(prompt).toContain('Cache');
@@ -392,9 +394,13 @@ describe('the model voice lane', () => {
       ownerName: 'Jon',
       nowMs: Date.parse('2026-12-05T22:00:00Z'),
       channelNote: '',
+      botName: 'Orbit',
       persona: 'Speak like a crisp air-traffic controller.',
       canStartTask: true,
     });
+    expect(custom).toContain('Your name is "Orbit"');
+    expect(discordTurnPrompt('Orbit')).toContain('Your name is "Orbit"');
+    expect(discordTurnPrompt('   ')).toContain('no fixed name');
     expect(custom).toContain('Speak like a crisp air-traffic controller.');
     expect(custom).not.toContain(DEFAULT_VOICE_PERSONA);
     expect(custom).toContain('call start_task immediately');

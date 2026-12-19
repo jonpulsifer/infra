@@ -58,6 +58,7 @@ function makeOverview(
     },
     settings: {
       voiceTranscripts: false,
+      discordVoiceName: '',
       voicePrompt: 'Voice prompt',
       defaultVoicePrompt: 'Voice prompt',
       dreamMemory: '# Memory',

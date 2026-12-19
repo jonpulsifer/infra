@@ -137,6 +137,7 @@ export interface AdminOverview {
   };
   readonly settings: {
     readonly voiceTranscripts: boolean;
+    readonly discordVoiceName: string;
     readonly voicePrompt: string;
     readonly defaultVoicePrompt: string;
     readonly spaces: string[];
@@ -746,6 +747,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         : {}),
       settings: {
         voiceTranscripts: current.voiceTranscripts,
+        discordVoiceName: current.discordVoiceName,
         voicePrompt: current.voicePrompt || DEFAULT_VOICE_PERSONA,
         defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
         spaces: current.spaces,

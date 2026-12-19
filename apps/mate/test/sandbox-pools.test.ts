@@ -362,6 +362,7 @@ describe('AdminControl sandboxPool settings', () => {
       store,
       {
         voiceTranscripts: false,
+        discordVoiceName: '',
         voicePrompt: DEFAULT_VOICE_PERSONA,
         dreamMemory: '',
         chatgptPausedUntil: null,
