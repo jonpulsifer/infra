@@ -34,7 +34,7 @@ import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
-import { AgentActivity, activityRow, InkWave } from './activity.tsx';
+import { AgentActivity } from './activity.tsx';
 import { Decision, parseDecision } from './decision.tsx';
 import {
   actionTools,
@@ -56,15 +56,6 @@ import {
   SandboxCheckpoint,
   WakeCheckpoint,
 } from './turn-header.tsx';
-
-function TurnPulse({ label }: { label: string }) {
-  return (
-    <div role="status" className={cn(activityRow, 'text-brand')}>
-      <InkWave />
-      <span className="truncate">{label}</span>
-    </div>
-  );
-}
 
 function progressLabel({ status, tools, text }: LiveTurn) {
   if (tools.some((tool) => tool.state === 'in_progress')) return;
@@ -318,7 +309,11 @@ export function ComposerByline({
   if (!view.turn && view.awaiting)
     return (
       <>
-        <TurnPulse label={queued ? 'Queued…' : 'Starting…'} />
+        <AgentActivity
+          live
+          report={activityReport([], true)}
+          progress={queued ? 'Queued…' : 'Starting…'}
+        />
         {fallback}
       </>
     );
@@ -356,7 +351,10 @@ function TurnByline({
   const hasActivity =
     !live ||
     entries.some(({ kind }) => kind !== 'update') ||
-    entries.length > 1;
+    entries.length > 1 ||
+    (composer &&
+      progress &&
+      !(entries[0]?.kind === 'update' && entries[0].text === progress));
   return (
     <div
       data-slot="turn-header"
@@ -371,12 +369,6 @@ function TurnByline({
           onInspectSubagent={onInspectSubagent}
         />
       )}
-      {composer &&
-        !hasActivity &&
-        progress &&
-        !(entries[0]?.kind === 'update' && entries[0].text === progress) && (
-          <TurnPulse label={progress} />
-        )}
       {composer && <div className="flex-1" />}
       {children}
       <ContextByline

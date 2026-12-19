@@ -1135,14 +1135,18 @@ test('shows each phase from queue through tools and stops on final', () => {
   expect(render()).toContain('Starting…');
   view = reduce(view, { type: 'working' });
   expect(render()).toContain('Thinking…');
-  expect(render()).toContain('ink-wave');
+  expect(render()).toMatch(
+    /<button[^>]*data-slot="activity-trigger"[^>]*>.*ink-wave.*Thinking….*<\/button>/s,
+  );
   for (const status of ['thinking…', 'Working...', 'Thinking…']) {
     view = reduce(view, { type: 'live', text: '', status });
     expect(render()).toContain('Thinking…');
     if (status !== 'Thinking…') expect(render()).not.toContain(status);
   }
   view = reduce(view, { type: 'live', text: 'First words', status: null });
-  expect(render()).toMatch(/ink-wave.*Writing…/s);
+  expect(render()).toMatch(
+    /<button[^>]*data-slot="activity-trigger"[^>]*>.*ink-wave.*Writing….*<\/button>/s,
+  );
   view = reduce(view, { type: 'live', text: '', status: 'Retrying in 5s' });
   expect(render()).toContain('Retrying in 5s');
   const title = '$ gh pr checks 42';

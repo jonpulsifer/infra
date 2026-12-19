@@ -552,7 +552,7 @@ export function ActivityDetails({
   );
 }
 
-export function InkWave() {
+function InkWave() {
   return (
     <span className="ink-wave" aria-hidden="true">
       <i />
@@ -564,7 +564,7 @@ export function InkWave() {
   );
 }
 
-export const activityRow =
+const activityRow =
   'inline-flex h-11 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] font-medium sm:h-8';
 
 export function AgentActivity({
@@ -583,7 +583,12 @@ export function AgentActivity({
   const { attempts, counts } = report;
   const { status, text: note } = activityNote(report, live);
   const text = status === 'Running' ? (progress ?? note) : note;
-  const pulse = live && (progress === 'Thinking…' || progress === 'Writing…');
+  const pulse =
+    live &&
+    (progress === 'Thinking…' ||
+      progress === 'Writing…' ||
+      progress === 'Queued…' ||
+      progress === 'Starting…');
   const totals = [...counts].map(
     ([state, n]) => `${n} ${statuses[state].label}`,
   );
