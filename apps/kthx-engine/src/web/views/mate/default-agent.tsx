@@ -63,7 +63,7 @@ function Editor({ me, id }: { me: Me; id: string }) {
               }
             />
             <label className="grid min-w-0 flex-1 gap-1">
-              Agent name
+              Name
               <input
                 className="min-w-0 rounded border bg-background p-2"
                 maxLength={64}
