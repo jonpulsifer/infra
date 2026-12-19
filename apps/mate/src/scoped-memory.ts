@@ -12,15 +12,23 @@ export type ScopedMemorySnapshot = {
   revision: string | null;
   updatedAt: string | null;
   updatedBy: string | null;
+  paused: boolean;
+  lastIncludedAt: string | null;
 };
 
-type MemoryRow = Omit<ScopedMemorySnapshot, 'revision' | 'updatedAt'> & {
+type MemoryRow = Omit<
+  ScopedMemorySnapshot,
+  'revision' | 'updatedAt' | 'lastIncludedAt'
+> & {
   revision: string;
+  lastIncludedAt: Date | null;
   updatedAt: Date | null;
 };
 
 function snapshot(row?: MemoryRow): ScopedMemorySnapshot {
   return {
+    paused: row?.paused ?? false,
+    lastIncludedAt: row?.lastIncludedAt?.toISOString() ?? null,
     text: row?.text ?? '',
     revision: row?.revision ?? null,
     updatedAt: row?.updatedAt?.toISOString() ?? null,
@@ -28,11 +36,18 @@ function snapshot(row?: MemoryRow): ScopedMemorySnapshot {
   };
 }
 
+type Capture = (record: () => Promise<void>) => void;
+
 export interface ScopedMemoryReader {
-  read(key: ScopedMemoryKey): Promise<string>;
+  read(key: ScopedMemoryKey, capture?: Capture): Promise<string>;
 }
 
 export interface ScopedMemoryStore extends ScopedMemoryReader {
+  setPaused(
+    personId: string,
+    revision: string,
+    paused: boolean,
+  ): Promise<ScopedMemorySnapshot | null>;
   write(key: ScopedMemoryKey, text: string, personId: string): Promise<void>;
   inspect(key: ScopedMemoryKey): Promise<ScopedMemorySnapshot>;
   compareAndWrite(
@@ -65,7 +80,9 @@ export class PostgresScopedMemory implements ScopedMemoryStore {
         await tx`ALTER TABLE mate_scoped_memory
           ADD COLUMN IF NOT EXISTS revision uuid NOT NULL DEFAULT gen_random_uuid(),
           ADD COLUMN IF NOT EXISTS updated_at timestamptz,
-          ADD COLUMN IF NOT EXISTS updated_by text`;
+          ADD COLUMN IF NOT EXISTS updated_by text,
+          ADD COLUMN IF NOT EXISTS paused boolean NOT NULL DEFAULT false,
+          ADD COLUMN IF NOT EXISTS last_included_at timestamptz`;
       })
       .catch((error) => {
         this.migration = undefined;
@@ -74,18 +91,41 @@ export class PostgresScopedMemory implements ScopedMemoryStore {
     await this.migration;
   }
 
-  async read({ scope, id }: ScopedMemoryKey): Promise<string> {
+  async read(
+    { scope, id }: ScopedMemoryKey,
+    capture?: Capture,
+  ): Promise<string> {
     await this.ensureTable();
-    const [row] = await this.sql<{ text: string }[]>`
-      SELECT text FROM mate_scoped_memory WHERE scope = ${scope} AND subject = ${id}
+    const [row] = await this.sql<{ text: string; revision: string }[]>`
+      SELECT text,revision FROM mate_scoped_memory WHERE NOT paused AND scope = ${scope} AND subject = ${id}
     `;
+    const revision = row?.revision;
+    if (revision)
+      capture?.(async () => {
+        await this
+          .sql`UPDATE mate_scoped_memory SET last_included_at = GREATEST(last_included_at, statement_timestamp())
+        WHERE scope = ${scope} AND subject = ${id} AND revision = ${revision} AND NOT paused`;
+      });
     return row?.text ?? '';
+  }
+
+  async setPaused(personId: string, revision: string, paused: boolean) {
+    await this.ensureTable();
+    return this.sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtext('user'), hashtext(${personId}))`;
+      const [row] = await tx<
+        MemoryRow[]
+      >`UPDATE mate_scoped_memory SET paused = ${paused}, revision = gen_random_uuid()
+        WHERE scope = 'user' AND subject = ${personId} AND revision::text = ${revision}
+        RETURNING text, revision, updated_at AS "updatedAt", updated_by AS "updatedBy", paused, last_included_at AS "lastIncludedAt"`;
+      return row ? snapshot(row) : null;
+    });
   }
 
   async inspect({ scope, id }: ScopedMemoryKey): Promise<ScopedMemorySnapshot> {
     await this.ensureTable();
     const [row] = await this.sql<MemoryRow[]>`
-      SELECT text, revision, updated_at AS "updatedAt", updated_by AS "updatedBy"
+      SELECT text, revision, updated_at AS "updatedAt", updated_by AS "updatedBy", paused, last_included_at AS "lastIncludedAt"
       FROM mate_scoped_memory WHERE scope = ${scope} AND subject = ${id}
     `;
     return snapshot(row);
@@ -133,8 +173,8 @@ export class PostgresScopedMemory implements ScopedMemoryStore {
         VALUES (${scope}, ${id}, ${text}, clock_timestamp(), ${personId})
         ON CONFLICT (scope, subject) DO UPDATE SET
           text = EXCLUDED.text, revision = EXCLUDED.revision,
-          updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by
-        RETURNING text, revision, updated_at AS "updatedAt", updated_by AS "updatedBy"
+          last_included_at = NULL, updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by
+        RETURNING text, revision, updated_at AS "updatedAt", updated_by AS "updatedBy", paused, last_included_at AS "lastIncludedAt"
       `;
       return snapshot(row);
     });
@@ -150,10 +190,11 @@ export type TurnMemoryIdentity = Readonly<{
 export async function readTurnMemory(
   store: ScopedMemoryReader,
   { personId, agentId, workflowName }: TurnMemoryIdentity,
+  capture?: Capture,
 ) {
   const [privateUser, agent, workflow] = await Promise.all([
-    personId ? store.read({ scope: 'user', id: personId }) : '',
-    agentId ? store.read({ scope: 'agent', id: agentId }) : '',
+    personId ? store.read({ scope: 'user', id: personId }, capture) : '',
+    agentId ? store.read({ scope: 'agent', id: agentId }, capture) : '',
     workflowName ? store.read({ scope: 'workflow', id: workflowName }) : '',
   ]);
   return { privateUser, agent, workflow };

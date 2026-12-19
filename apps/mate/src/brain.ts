@@ -275,6 +275,8 @@ interface Turn {
   privatePrompt?: string | undefined;
   observation?: PromptObservation | undefined;
   userMemory?: string;
+  recordMemory?: (() => Promise<void>) | undefined;
+  memoryPrompt?: string | undefined;
   memoryChecked?: boolean;
   agentMemory?: string;
   teamMemory?: { text: string; revision: number };
@@ -1087,12 +1089,18 @@ export class PiBrain implements Brain {
           ? this.deps.activePerson?.(tb.ref.channel, context.asker)
           : undefined;
         try {
-          const memory = await readTurnMemory(this.deps.scopedMemory, {
-            ...(tb.profile.profile.personalChat
-              ? {}
-              : { agentId: tb.row.profile }),
-            ...(personId ? { personId } : {}),
-          });
+          const memory = await readTurnMemory(
+            this.deps.scopedMemory,
+            {
+              ...(tb.profile.profile.personalChat
+                ? {}
+                : { agentId: tb.row.profile }),
+              ...(personId ? { personId } : {}),
+            },
+            (record) => {
+              turn.recordMemory = record;
+            },
+          );
           turn.agentMemory = memory.agent;
           turn.userMemory = memory.privateUser;
           turn.memoryChecked = personId === context.asker;
@@ -1738,6 +1746,18 @@ export class PiBrain implements Brain {
               const thread = this.threads.get(row.key);
               const turn =
                 thread?.row.sessionId === row.sessionId ? thread.turn : null;
+              if (
+                turn?.recordMemory &&
+                turn.memoryPrompt &&
+                input.messages.some(
+                  (m) =>
+                    m.role === 'system' &&
+                    m.sections?.mate === turn.memoryPrompt,
+                )
+              ) {
+                void turn.recordMemory().catch(() => {});
+                turn.recordMemory = undefined;
+              }
               if (turn && row.ref.channel === 'web') {
                 const { sizes, inspector } = inspectInput(
                   input,
@@ -2199,6 +2219,10 @@ export class PiBrain implements Brain {
                       privateMemory: turn.userMemory,
                       observeFacts,
                     })
+                  : undefined;
+              turn.memoryPrompt =
+                included || observed?.agentMemory
+                  ? (turn.privatePrompt ?? prompt)
                   : undefined;
               const memory =
                 included === undefined ||

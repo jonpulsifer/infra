@@ -9,11 +9,13 @@ type Note = {
   revision: string | null;
   updatedAt: string | null;
   updatedBy: string | null;
+  paused: boolean;
+  lastIncludedAt: string | null;
   maxLength: number;
   contextLimit?: number;
 };
 const audience: Record<Scope, string> = {
-  user: 'Only you can open this note. Crew uses it for interactive turns when it identifies you as the speaker. Replies in shared threads may reflect these facts.',
+  user: 'Only you can open this note. When active, it goes into personal chat turns that identify you as the speaker. Replies in shared threads may reflect these facts.',
   agent: 'This note can inform replies to anyone who uses this agent.',
   workflow:
     'Authorized workflow steps can read this note by workflow definition name. They cannot read your private memory.',
@@ -23,7 +25,9 @@ class StaleMemory extends Error {}
 async function requestMemory(
   path: string,
   signal: AbortSignal,
-  update?: { text: string; expectedRevision: string | null },
+  update?:
+    | { text: string; expectedRevision: string | null }
+    | { paused: boolean; expectedRevision: string | null },
 ): Promise<Note> {
   const response = await fetch(consolePath(path), {
     signal,
@@ -51,8 +55,12 @@ async function requestMemory(
 
 export function ScopedMemory({
   superAdmin,
+  canManageTeams = false,
+  canManageShared = false,
   profiles = [],
 }: {
+  canManageTeams?: boolean;
+  canManageShared?: boolean;
   superAdmin: boolean;
   profiles?: readonly string[];
 }) {
@@ -78,8 +86,8 @@ export function ScopedMemory({
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">
-          Save facts, not secrets or instructions. These notes stay separate
-          from global shared memory.
+          Save facts, not secrets or instructions. Source and inclusion apply to
+          the whole note, not individual facts.
         </p>
         <p className="rounded-md border p-3 text-sm">{audience[scope]}</p>
         {superAdmin && (
@@ -102,7 +110,7 @@ export function ScopedMemory({
             </label>
             {scope !== 'user' && (
               <form
-                className="flex items-end gap-2"
+                className="flex flex-wrap items-end gap-2"
                 onSubmit={(event) => {
                   event.preventDefault();
                   if (id.trim() === selected || !leave()) return;
@@ -137,22 +145,51 @@ export function ScopedMemory({
           <MemoryEditor
             key={path}
             onDirty={setDirty}
+            personal={scope === 'user'}
             path={path}
             label={
               scope === 'user' ? 'My private memory' : `${scope}: ${selected}`
             }
           />
         )}
+        <details className="text-sm text-muted-foreground">
+          <summary className="cursor-pointer">Other sources of context</summary>
+          <div className="mt-2 grid gap-2">
+            <p>
+              Agent notes follow the agent. Workflow notes go to authorized
+              steps. Neither draws from your personal note.
+            </p>
+            <p>
+              Teams have their own shared notes and approval process.{' '}
+              {canManageTeams && (
+                <a className="underline" href="#/agents?section=teams">
+                  Manage teams
+                </a>
+              )}
+            </p>
+            <p>
+              Global shared memory applies to eligible built-in agents, not
+              personal chats or teams.{' '}
+              {canManageShared && (
+                <a className="underline" href="#/settings/controls">
+                  Shared memory controls
+                </a>
+              )}
+            </p>
+          </div>
+        </details>
       </CardContent>
     </Card>
   );
 }
 
 function MemoryEditor({
+  personal,
   path,
   label,
   onDirty,
 }: {
+  personal: boolean;
   path: string;
   label: string;
   onDirty: (value: boolean) => void;
@@ -182,8 +219,14 @@ function MemoryEditor({
     return () => active.abort();
   }, [path, controller]);
 
-  async function save(next: string) {
-    if (!saved || busy || conflict || next === saved.text) return;
+  async function save(next: string, paused?: boolean) {
+    if (
+      !saved ||
+      busy ||
+      conflict ||
+      (paused === undefined && next === saved.text)
+    )
+      return;
     if (
       !next &&
       !window.confirm(
@@ -198,14 +241,22 @@ function MemoryEditor({
     setMessage('');
     try {
       const note = await requestMemory(path, signal, {
-        text: next,
+        ...(paused === undefined ? { text: next } : { paused }),
         expectedRevision: saved.revision,
       });
       if (signal.aborted) return;
       setSaved(note);
       setText(note.text);
       setReview(false);
-      setMessage(note.text ? 'Memory saved.' : 'Memory cleared.');
+      setMessage(
+        paused !== undefined
+          ? note.paused
+            ? 'Note paused.'
+            : 'Note resumed.'
+          : note.text
+            ? 'Memory saved.'
+            : 'Memory cleared.',
+      );
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof StaleMemory) {
@@ -239,7 +290,7 @@ function MemoryEditor({
 
   return (
     <form
-      className="grid gap-3"
+      className="grid min-w-0 gap-3 [overflow-wrap:anywhere]"
       onSubmit={(event) => {
         event.preventDefault();
         void save(text.trim());
@@ -252,7 +303,7 @@ function MemoryEditor({
               'No stored note.'
             ) : saved.updatedAt ? (
               <span>
-                Last edit ·{' '}
+                Original source unknown · Last edit ·{' '}
                 <time dateTime={saved.updatedAt}>
                   {new Date(saved.updatedAt).toLocaleString()}
                 </time>
@@ -261,9 +312,29 @@ function MemoryEditor({
                   : ' · editor unknown'}
               </span>
             ) : (
-              'Last edit unknown · no provenance recorded.'
+              'Last edit unknown · origin unknown.'
             )}
           </p>
+          {saved.text && (
+            <>
+              <p>
+                Last recorded inclusion in request context ·{' '}
+                {saved.lastIncludedAt ? (
+                  <time dateTime={saved.lastIncludedAt}>
+                    {new Date(saved.lastIncludedAt).toLocaleString()}
+                  </time>
+                ) : (
+                  'Unknown'
+                )}
+                . This does not show whether it influenced an answer.
+              </p>
+              {personal && (
+                <p className="font-medium text-foreground">
+                  {saved.paused ? 'Paused · edits stay paused' : 'Active'}
+                </p>
+              )}
+            </>
+          )}
           {saved.contextLimit !== undefined && (
             <p>
               Workflow steps use only the first{' '}
@@ -326,6 +397,20 @@ function MemoryEditor({
             Discard draft
           </Button>
         )}
+        {personal &&
+          saved?.text &&
+          typeof saved.paused === 'boolean' &&
+          !dirty &&
+          !conflict && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void save(saved.text, !saved.paused)}
+            >
+              {saved.paused ? 'Resume note' : 'Pause note'}
+            </Button>
+          )}
         {saved?.text && !dirty && !conflict && (
           <Button
             type="button"
@@ -337,6 +422,13 @@ function MemoryEditor({
           </Button>
         )}
       </div>
+      {personal && (
+        <p className="text-xs text-muted-foreground">
+          Pause keeps the note but skips it on new turns. Forget deletes it.
+          Neither changes turns in progress, prior transcripts or separate
+          recall from chat history.
+        </p>
+      )}
       <p role="status" className="text-sm text-muted-foreground">
         {message || (!saved ? 'Loading memory…' : '')}
       </p>

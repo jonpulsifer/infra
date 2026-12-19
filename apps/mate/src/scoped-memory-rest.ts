@@ -16,6 +16,10 @@ const body = z.strictObject({
     .refine((text) => !text.includes('\0')),
 });
 
+const pauseBody = z.strictObject({
+  paused: z.boolean(),
+  expectedRevision: z.string().uuid(),
+});
 const inspectorBody = body.extend({ expectedRevision: z.string().nullable() });
 
 function reply(
@@ -95,6 +99,17 @@ export async function scopedMemoryRoute(
       );
     const input: unknown = await request.json().catch(() => null);
     if (inspect) {
+      const pause = scope === 'user' ? pauseBody.safeParse(input) : null;
+      if (pause?.success) {
+        const result = await store.setPaused(
+          options.personId,
+          pause.data.expectedRevision,
+          pause.data.paused,
+        );
+        return result
+          ? reply(inspected(result))
+          : reply({ error: 'Memory revision is stale.' }, 409);
+      }
       const parsed = inspectorBody.safeParse(input);
       if (!parsed.success)
         return reply({ error: 'Invalid memory write.' }, 400);
