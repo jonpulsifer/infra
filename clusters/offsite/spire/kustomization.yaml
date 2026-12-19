@@ -8,6 +8,7 @@ resources:
   - server.yaml
   - agent.yaml
   - smoke.yaml
+  - sandbox-check.yaml
 configMapGenerator:
   - name: smoke-check
     namespace: spire-smoke
