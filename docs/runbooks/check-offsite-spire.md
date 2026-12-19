@@ -19,7 +19,7 @@ The pilot trusts Kubernetes on offsite, including the node and anyone who can cr
 
    The worker must be Ready, outside the sandbox pool and free of scheduling taints. The single PVC holds SQLite and the CA keys. Node loss can require a new trust root. Agree on disposable storage and a backup coverage exception with the owner before activation. Keep the private keys out of general volume backups.
 3. Verify that `oldschool.lolwtf.ca` resolves to the worker from cluster DNS. Check that the public certificate at `KUBELET_ROOT/pki/kubelet.crt` matches the kubelet on port 10250, covers `oldschool` and is valid. `KUBELET_ROOT` comes from `clusters/offsite/config/cluster-settings.yaml`. Keep TLS verification on. A file mount needs a pod replacement when the certificate changes.
-4. Review the Pod Security Admission exceptions. The agent needs host PIDs for cgroup lookup, a read-only certificate file and a host socket directory. Only the ownership init container runs as root with `CHOWN`. The smoke Job mounts the socket directory read-only. Keep untrusted writers out of both namespaces. Verify that Talos permits these mounts without a privileged container. Keep the server under `restricted`.
+4. Review the Pod Security Admission exceptions. The agent needs host PIDs for cgroup lookup, a read-only certificate file and a host socket directory. Only the ownership init container runs as root with `CHOWN`. Both smoke containers mount the socket directory read-only. Check that the nonroot agent can read the certificate and workload cgroups and write its data and socket directories. Check that UID 1000 can write the server volume and both server containers can reach the private socket. Keep untrusted writers out of both namespaces. Verify that Talos permits these mounts without a privileged container. Keep the server under `restricted`.
 5. Render before opening the activation PR.
 
    ```bash
@@ -39,12 +39,17 @@ The pilot trusts Kubernetes on offsite, including the node and anyone who can cr
    flux --context offsite -n flux-system get kustomization spire
    kubectl --context offsite -n spire-server get deployment,pvc
    kubectl --context offsite -n spire-agent get daemonset
-   kubectl --context offsite -n spire-smoke get job
-   kubectl --context offsite -n spire-smoke logs -l job-name=spire-smoke --tail=-1 --prefix | grep 'SPIFFE ID:'
+   kubectl --context offsite -n spire-agent get cm spire-bundle -o jsonpath='{.data.bundle\.crt}' | openssl x509 -noout -subject -dates
+   job=spire-smoke
+   kubectl --context offsite -n spire-smoke wait --for=condition=complete --timeout=9m job/"$job"
+   kubectl --context offsite -n spire-smoke logs job/"$job" -c fetch
+   kubectl --context offsite -n spire-smoke logs job/"$job" -c unregistered
    ```
 
-   Expect one ready server, a bound claim, one ready agent and a complete Job. Check the successful pod's log. Its only ID must be `spiffe://oldschool.lolwtf.ca/smoke`. To repeat the check, change the Job name in git and use that name in the log selector.
-2. On failure, check bundle publication and TokenReview first. The agent presents a ten-minute token to SPIRE. A separate token authenticates to the kubelet. Check DNS, TLS, `nodes/pods` access and `network-policy.yaml` before comparing the selectors in `agents.yaml` and `smoke-entry.yaml`. Do not grant `nodes/proxy`.
+   Expect one ready server, a bound claim, one ready agent and a complete Job. The server alone mounts the Kubernetes API token and CA. It uses server-side apply to patch the public bundle. The registration controller reads static entries and uses only the private SPIRE socket.
+2. Require both issuance and renewal of only `spiffe://oldschool.lolwtf.ca/smoke`. The CLI verifies the chain against the Workload API bundle. The three-minute smoke lifetime lets the Job check for a later expiry within eight minutes. Never request key output.
+3. Require `Unregistered container denied`. The sibling shares the pod and service account but lacks the container name selector. It waits for issuance and accepts only an explicit no-identity denial. A timeout or socket failure does not count. To repeat or change the test, give the immutable Job a fresh name in git and set `job` to match.
+4. On failure, check bundle publication and TokenReview first. The agent presents a ten-minute token to SPIRE. A separate token authenticates to the kubelet. Check DNS, TLS, `nodes/pods` access and `network-policy.yaml` before comparing the selectors in `agents.yaml` and `smoke-entry.yaml`. Do not grant `nodes/proxy`.
 
 ## Stop the pilot
 
