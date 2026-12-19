@@ -600,7 +600,7 @@ export function MessageList({
   readonly onDecision?: (text: string) => void;
 }) {
   const { messages, turn, awaiting, notice } = view;
-  const pinned = !turn && !awaiting ? pendingWake(messages) : null;
+  const activeWake = pendingWake(messages);
 
   if (messages.length === 0 && !turn && !awaiting) {
     return (
@@ -644,7 +644,10 @@ export function MessageList({
     <>
       {messages.map((message, index) => {
         if (
-          message === pinned ||
+          (message === activeWake
+            ? !turn && !awaiting
+            : message.role === 'notice' &&
+              message.text.startsWith('⏰ watching PR #')) ||
           message === staleRelease ||
           failureNotice(messages[index - 1], message)
         )

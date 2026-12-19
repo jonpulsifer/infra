@@ -2379,7 +2379,15 @@ test('a watch moves between the idle byline and transcript checkpoint', () => {
   for (const [awaiting, messages, pinned] of [
     [false, [watch], true],
     [true, [watch], false],
-    [false, [watch, done], false],
+    [
+      false,
+      [
+        watch,
+        asMessage({ id: 'reply', role: 'user', text: 'Still waiting?' })!,
+        done,
+      ],
+      false,
+    ],
   ] as const) {
     const view = { ...emptyView(false), awaiting, messages: [...messages] };
     const byline = renderToStaticMarkup(
@@ -2389,6 +2397,13 @@ test('a watch moves between the idle byline and transcript checkpoint', () => {
       <MessageList view={view} threadId="t" emptyLabel="" />,
     );
     expect(byline.includes('Watching PR')).toBe(pinned);
+    if (messages.includes(done)) {
+      expect(byline + history).not.toContain('Watching PR');
+      expect(history).toContain('Follow-up started: #42');
+      expect(history).toContain('Still waiting?');
+      expect(history).toContain(`data-slot="checkpoint"`);
+      continue;
+    }
     expect((byline + history).match(/Watching PR #42/g)).toHaveLength(1);
     expect(byline + history).toContain('Until checks finish or 11:00');
     if (!pinned) expect(history).toContain('data-slot="checkpoint"');
