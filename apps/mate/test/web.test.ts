@@ -1540,11 +1540,24 @@ test('accepts follow-ups while busy and processes them in order after the curren
 });
 
 function teamProfile(coordinator: string, coordinatorName: string) {
-  return {
-    ...PROFILES.get(coordinator)!,
-    id: 'team_bridge',
-    team: { id: 'bridge', description: '', coordinator, coordinatorName },
-  };
+  const chat = new ChatTargets();
+  const agents = new Map(PROFILES);
+  agents.set(coordinator, {
+    ...agents.get(coordinator)!,
+    displayName: coordinatorName,
+  });
+  chat.sync(agents, [
+    {
+      id: 'bridge',
+      name: 'Bridge',
+      description: '',
+      coordinator,
+      members: [],
+      delegationFlow: '',
+    },
+  ]);
+  const profile = chat.profiles.get('team_bridge')!;
+  return { ...profile, team: { ...profile.team! } };
 }
 
 describe('Team reply attribution', () => {
