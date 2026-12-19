@@ -722,6 +722,13 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     await click(host, (n) => n.getAttribute('aria-description') === 'first');
     expect(dom.document.body.textContent).toContain('Prompt 31');
     expect(dom.document.body.textContent).toContain('Tools 19');
+    expect(dom.document.body.textContent).toContain('Other 50');
+    expect(
+      findNodes(
+        dom.document.body,
+        (n) => n.getAttribute('class') === 'bg-status-building',
+      )[0]?.parentNode?.style.width,
+    ).toBe('10%');
     await click(
       dom.document.body,
       (n) => n.textContent === 'Inspect in Workbench',
