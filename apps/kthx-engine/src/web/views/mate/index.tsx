@@ -50,8 +50,8 @@ import { Composer } from './composer.tsx';
 import {
   AgentMenu,
   profileLabel as agentLabel,
+  defaultAgent,
   profileSprite,
-  useDefaultAgent,
 } from './default-agent.tsx';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
@@ -246,7 +246,7 @@ function MateWorkspace({
   const { threads, me: snapshot } = useSessionSnapshot();
   const me = snapshot?.person.id === loadedMe.person.id ? snapshot : loadedMe;
   const personalProfile = me.personalProfile?.id;
-  const defaultProfile = useDefaultAgent(me);
+  const defaultProfile = defaultAgent(me);
   const requestedProfile =
     initialProfile && me.profiles.includes(initialProfile)
       ? initialProfile

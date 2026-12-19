@@ -637,8 +637,7 @@ describe('MateScreen mounted interactions', () => {
   });
 
   test('submits personal chat unqualified and names an explicitly chosen specialist', async () => {
-    storage.set('kthx.default-agent:jon', 'revoked');
-    storage.set('kthx.default-agent:ada', 'reviewer');
+    storage.set('kthx.default-agent:jon', 'reviewer');
     const edits: unknown[] = [];
     const bodies: unknown[] = [];
     globalThis.fetch = (async (input, init) => {
@@ -737,18 +736,13 @@ describe('MateScreen mounted interactions', () => {
       );
       expect(edits).toEqual([{ name: 'Skipper', soul: 'Keep me' }]);
       expect(picker.textContent).toBe('Skipper');
-      const select = all(dom.document.body).find(
-        (n) => n.tagName === 'SELECT',
-      )!;
-      await act(async () =>
-        reactProps<{ onChange: (event: unknown) => void }>(select).onChange({
-          target: { value: 'reviewer' },
-        }),
+      expect(all(dom.document.body).some((n) => n.tagName === 'SELECT')).toBe(
+        false,
       );
-      expect(storage.get('kthx.default-agent:jon')).toBe('reviewer');
-      expect(picker.textContent).toBe('Docs reviewer');
-      expect(byAria('Default agent: Docs reviewer')).toBeTruthy();
       await open();
+      await chooseMenuOption(picker, dom.document.body, 'Docs reviewer');
+      expect(picker.textContent).toBe('Docs reviewer');
+      expect(byAria('Default agent: Skipper')).toBeTruthy();
       await send();
       await chooseMenuOption(picker, dom.document.body, 'Skipper');
       await send();
