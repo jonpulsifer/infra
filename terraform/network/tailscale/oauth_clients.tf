@@ -37,6 +37,7 @@ resource "tailscale_oauth_client" "tsidp_enrollment" {
 resource "onepassword_item" "tsidp_tailscale_oauth" {
   vault    = local.vault_id
   title    = "tailscale OAuth (tsidp)"
+  url      = "https://localhost:8080"
   category = "login"
   username = tailscale_oauth_client.tsidp_enrollment.id
 
@@ -44,7 +45,6 @@ resource "onepassword_item" "tsidp_tailscale_oauth" {
   password_wo_version = 1
 
   lifecycle {
-    ignore_changes       = [url]
     replace_triggered_by = [tailscale_oauth_client.tsidp_enrollment]
   }
 
