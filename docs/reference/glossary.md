@@ -28,6 +28,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | `cluster-gateway` | The shared Gateway that apps on a cluster attach routes to | [Ingress and DNS](../platform/network/ingress-and-dns.md#private-names) |
 | Component | A `service`, `website` or `job` in a kthx App | [Built apps](../apps/kthx/built-apps.md#concepts) |
 | Connector | The Tailscale Connector that routes tailnet traffic into a site | [Remote access](../platform/network/remote-access.md) |
+| Coordinator | The Crew agent that answers the user and delegates work to subagents | [Subagents](../apps/mate.md#subagents) |
 | Crew | The coding and operations assistant in the kthx console, Discord and Slack | [Crew](../apps/mate.md) |
 | Datastore | A Postgres or Valkey instance that kthx gives to Apps | [Built apps](../apps/kthx/built-apps.md#concepts) |
 | Deploy | A kthx Artifact and config applied to a Target | [Built apps](../apps/kthx/built-apps.md#concepts) |
@@ -61,6 +62,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Status | A page's state. `live` runs, `experiment` is a trial, `parked` is in the tree and runs nowhere, `unplugged` is powered off, `off-git` runs from config outside git, and `unverified` is unconfirmed. | [Style guide](style-guide.md#sections) |
 | Tailnet | The owner's Tailscale network | [Remote access](../platform/network/remote-access.md) |
 | Target | One runtime on a Vessel, where a kthx Component runs | [Built apps](../apps/kthx/built-apps.md#targets) |
+| Team | In Crew, one coordinator and the roster agents it can call by name. Team membership grants no permissions. | [Agents](../apps/mate.md#agents) |
 | Token signer | The key that signs a cluster's ServiceAccount tokens | [PKI](../platform/pki.md#chain) |
 | Tronbyt | The self-hosted Tidbyt server on folly | [Tidbyt apps](../apps/tidbyt.md) |
 | trusted-builds | The GCP project that holds the kthx signing key and attestor | [Cloud accounts](../platform/cloud.md#google-cloud) |
