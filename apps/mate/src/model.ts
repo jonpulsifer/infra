@@ -10,6 +10,7 @@ import {
 } from '@earendil-works/pi-ai';
 import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex';
 import { opencodeGoProvider } from '@earendil-works/pi-ai/providers/opencode-go';
+import { apertureProvider } from './aperture.ts';
 import type { ModelSetup, ModelSetupOptions } from './brain-inputs.ts';
 import { systemClock } from './clock.ts';
 import { ConfigError } from './config.ts';
@@ -66,6 +67,7 @@ export function defaultProviders(): Provider[] {
           getAllModels: () => [...(go.getAllModels?.() ?? catalog), glm54],
         },
     openaiCodexProvider(),
+    apertureProvider(),
   ];
 }
 
