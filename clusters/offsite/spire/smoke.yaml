@@ -9,7 +9,7 @@ automountServiceAccountToken: false
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: spire-smoke-cold-01
+  name: spire-smoke-local-01
   namespace: spire-smoke
 spec:
   backoffLimit: 0

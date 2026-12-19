@@ -55,7 +55,7 @@ The single server stops briefly under `Recreate`. Require Flux Ready, one ready 
    kubectl --context offsite -n spire-server get deployment,pvc
    kubectl --context offsite -n spire-agent get daemonset
    kubectl --context offsite -n spire-agent get cm spire-bundle -o jsonpath='{.data.bundle\.crt}' | openssl x509 -noout -subject -dates
-   job=spire-smoke-cold-01
+   job=spire-smoke-local-01
    kubectl --context offsite -n spire-smoke wait --for=condition=complete --timeout=9m job/"$job"
    kubectl --context offsite -n spire-smoke logs job/"$job" -c fetch
    kubectl --context offsite -n spire-smoke logs job/"$job" -c unregistered
