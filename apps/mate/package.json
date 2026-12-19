@@ -33,13 +33,13 @@
     "@repo/pi-store-postgres": "workspace:*",
     "@repo/rex-client": "workspace:*",
     "discord-api-types": "0.38.62",
-    "rex-ws": "npm:ws@8.23.1",
-    "typebox": "1.4.8",
+    "rex-ws": "npm:ws@8.23.2",
+    "typebox": "1.4.9",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
-    "@types/bun": "1.4.3",
+    "@types/bun": "1.4.5",
     "@types/rex-ws": "npm:@types/ws@8.18.2",
     "typescript": "7.0.2"
   }
