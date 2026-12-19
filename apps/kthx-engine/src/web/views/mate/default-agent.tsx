@@ -4,6 +4,7 @@ import { type ReactNode, useState } from 'react';
 import { memberView } from '../../impersonation.ts';
 import { Button } from '../../ui/button.tsx';
 import { AgentMark } from './agent-mark.tsx';
+import { GhostFleet } from './ghost-fleet.tsx';
 import { api } from './lib/api.ts';
 import {
   patchPersonalAgent,
@@ -63,7 +64,7 @@ function Editor({ me, id }: { me: Me; id: string }) {
               }
             />
             <label className="grid min-w-0 flex-1 gap-1">
-              Agent name
+              Name
               <input
                 className="min-w-0 rounded border bg-background p-2"
                 maxLength={64}
@@ -141,11 +142,20 @@ export function AgentMenu({
     </Popover.Root>
   );
 }
-function RailAgent({ me, label }: { me: Me; label: boolean }) {
+type DefaultAgentProps = { label?: boolean; header?: boolean };
+function RailAgent({ me, label, header }: DefaultAgentProps & { me: Me }) {
   const id = defaultAgent(me);
   return (
     <AgentMenu me={me} id={id}>
-      <AgentMark name={id} sprite={profileSprite(me, id)} className="size-8" />
+      {header ? (
+        <GhostFleet compact />
+      ) : (
+        <AgentMark
+          name={id}
+          sprite={profileSprite(me, id)}
+          className="size-8"
+        />
+      )}
       {label && (
         <span className="truncate text-sm font-medium">
           {profileLabel(me, id)}
@@ -154,7 +164,7 @@ function RailAgent({ me, label }: { me: Me; label: boolean }) {
     </AgentMenu>
   );
 }
-export function DefaultAgent({ label = false }: { label?: boolean }) {
+export function DefaultAgent(props: DefaultAgentProps) {
   const { me } = useSessionSnapshot();
-  return me?.profiles ? <RailAgent me={me} label={label} /> : null;
+  return me?.profiles ? <RailAgent me={me} {...props} /> : null;
 }

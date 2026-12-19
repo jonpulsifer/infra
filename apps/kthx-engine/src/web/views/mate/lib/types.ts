@@ -535,6 +535,7 @@ export type Me = {
   textOnlyModels?: string[];
   modelEfforts?: Record<string, string[]>;
   defaultModel?: string | null;
+  profileDescriptions?: Record<string, string>;
   profileModels?: Record<string, string>;
   personalProfile?: { id: string; personalChat: true; name?: string };
   turnsToday?: number;
