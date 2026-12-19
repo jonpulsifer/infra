@@ -3153,8 +3153,8 @@ describe('thread subagent routes and SSE replay', () => {
     expect(await listRes.json()).toEqual({
       subagents: [{ ...subView, pendingReview: ['private draft'] }],
     });
-    const base = '/api/threads/' + thread.id + '/subagents';
-    for (const path of [base, base + '/' + subView.id]) {
+    const base = `/api/threads/${thread.id}/subagents`;
+    for (const path of [base, `${base}/${subView.id}`]) {
       const viewer = await r.call(path, { login: KID });
       expect(viewer.status).toBe(200);
       expect(await viewer.text()).not.toContain('private draft');
@@ -3288,7 +3288,7 @@ describe('thread subagent routes and SSE replay', () => {
     );
     expect(stopRes.status).toBe(200);
     expect(stopped).toEqual(['1-alpha']);
-    const stopping = await r.call(base + '/' + subView.id + '/stop', {
+    const stopping = await r.call(`${base}/${subView.id}/stop`, {
       method: 'POST',
     });
     expect(stopping.status).toBe(202);
@@ -3414,4 +3414,57 @@ test('Team chat selects a published target, filters by grants and refuses cross-
     ).status,
   ).toBe(403);
   expect((await r.call('/api/admin/teams', { login: KID })).status).toBe(403);
+});
+
+test('sharing a Team with a new Coordinator never grants control over the previous Coordinator’s active work', async () => {
+  const chat = new ChatTargets();
+  const team = {
+    id: 'ops',
+    name: 'Ops',
+    description: '',
+    coordinator: 'operator',
+    members: [],
+    delegationFlow: '',
+  };
+  chat.sync(PROFILES, [team]);
+  let active = chat.profiles.get('team_ops');
+  const r = await rig({
+    profiles: chat.profiles,
+    subagents: {
+      activeTeamProfile: () => active,
+      list: async () => [],
+      transcript: async () => null,
+      setGate: async () => false,
+      stop: async () => false,
+      message: async (
+        _row,
+        _id,
+        _text,
+        _steer,
+        _retryRun,
+        _retryTime,
+        _run,
+        _time,
+        authorize,
+      ) => authorize?.() === true,
+    },
+  });
+  const thread = await opened(r, '+team:ops hello');
+  const path = `/api/threads/${thread.id}`;
+  expect(
+    (await r.call(path, { method: 'PATCH', body: { visibility: 'household' } }))
+      .ok,
+  ).toBe(true);
+  chat.sync(PROFILES, [{ ...team, coordinator: 'investigator' }]);
+  const send = async (login: string) =>
+    (
+      await r.call(`${path}/subagents/1-reader/message`, {
+        login,
+        body: { text: 'Review' },
+      })
+    ).status;
+  expect(await send(KID)).toBe(403);
+  expect(await send(JO)).toBe(202);
+  active = undefined;
+  expect(await send(KID)).toBe(202);
 });

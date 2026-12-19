@@ -2544,16 +2544,24 @@ export class PiBrain implements Brain {
     return delegationLimits.length ? { ...profile, delegationLimits } : profile;
   }
 
+  activeTeamProfile(row: ThreadRow) {
+    const thread = this.threads.get(row.key);
+    return thread?.row.sessionId === row.sessionId &&
+      thread.turn &&
+      thread.declaredProfile.team
+      ? thread.declaredProfile
+      : undefined;
+  }
+
   private currentPeer(
     installed: ThreadRow,
     meta: Readonly<SubagentMetaState>,
   ): Profile | null {
-    if (
+    const local =
       (!meta.agent || meta.agent === installed.profile) &&
       (!meta.ephemeralProfileId ||
-        meta.ephemeralProfileId === installed.profile)
-    )
-      return null;
+        meta.ephemeralProfileId === installed.profile);
+    if (local && !installed.profile.startsWith('team_')) return null;
     const row = this.threads.get(installed.key)?.row;
     if (
       !row ||
@@ -2561,25 +2569,24 @@ export class PiBrain implements Brain {
       row.profile !== installed.profile
     )
       throw new ChildDelegationDenied('Child thread unavailable');
-    const thread = this.threads.get(installed.key);
-    const installedParent =
-      thread?.turn && thread.profile.profile.team
-        ? thread.profile.profile
-        : undefined;
+    const installedParent = this.activeTeamProfile(row);
     const live = this.declaredProfile(row)?.profile;
     const parent = installedParent
       ? currentTeamLimits(installedParent, live)
       : live;
-    const peer = meta.agent
-      ? this.deps.profiles.get(meta.agent)?.profile
-      : undefined;
+    const peer = local
+      ? parent
+      : meta.agent
+        ? this.deps.profiles.get(meta.agent)?.profile
+        : undefined;
     if (
       !parent ||
       parent.id !== row.profile ||
       !peer ||
-      peer.id !== meta.agent ||
-      peer.id !== meta.ephemeralProfileId ||
-      meta.isolation !== 'ephemeral-sandbox'
+      (!local &&
+        (peer.id !== meta.agent ||
+          peer.id !== meta.ephemeralProfileId ||
+          meta.isolation !== 'ephemeral-sandbox'))
     ) {
       throw new ChildDelegationDenied('Child delegation unavailable');
     }
@@ -2602,6 +2609,7 @@ export class PiBrain implements Brain {
       throw new ChildDelegationDenied(
         'Child tool permissions changed; launch a new worker',
       );
+    if (local) return null;
     const denial = validateSubagentDelegation({
       parentProfile,
       roleSpec: role,
@@ -3152,6 +3160,7 @@ export class PiBrain implements Brain {
     row: ThreadRow,
     id: string,
     target: WorkerToolGate & { createdAt: string },
+    authorize?: () => boolean,
   ): Promise<boolean> {
     const tb = this.threads.get(row.key);
     if (!tb || tb.broken || row.archived || tb.row.sessionId !== row.sessionId)
@@ -3177,7 +3186,7 @@ export class PiBrain implements Brain {
       )
         return null;
       const meta = await tx.doc(SubagentMetaDoc, item.conversationId);
-      if (!matchesWorker(item, meta)) return null;
+      if (!matchesWorker(item, meta) || authorize?.() === false) return null;
       try {
         this.currentPeer(tb.row, meta);
       } catch (error) {
@@ -3197,6 +3206,7 @@ export class PiBrain implements Brain {
   async stopSubagent(
     row: ThreadRow,
     subagentId: string,
+    authorize?: () => boolean,
   ): Promise<boolean | 'stopping'> {
     const tb = this.threads.get(row.key);
     if (!tb || tb.broken || tb.row.sessionId !== row.sessionId) return false;
@@ -3208,6 +3218,7 @@ export class PiBrain implements Brain {
         now: () => this.clock.now(),
         release: (id) => this.releaseEphemeral(tb, id),
         current: () =>
+          authorize?.() !== false &&
           this.threads.get(row.key) === tb &&
           !tb.broken &&
           tb.row.sessionId === row.sessionId,
@@ -3229,6 +3240,7 @@ export class PiBrain implements Brain {
     retryCreatedAt?: string,
     steerRun?: number,
     steerCreatedAt?: string,
+    authorize?: () => boolean,
   ): Promise<boolean> {
     const tb = this.threads.get(row.key);
     if (
@@ -3247,6 +3259,7 @@ export class PiBrain implements Brain {
         parentId: tb.row.profile,
         currentPeer: (meta) => this.currentPeer(tb.row, meta),
         current: () =>
+          authorize?.() !== false &&
           this.threads.get(row.key) === tb &&
           !tb.broken &&
           tb.row.sessionId === row.sessionId &&

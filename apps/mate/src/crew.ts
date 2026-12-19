@@ -1101,11 +1101,14 @@ export class Crew {
         streams,
         traces,
         subagents: {
+          activeTeamProfile: (row) => brain.activeTeamProfile(row),
           list: (row, canDrive) => brain.listSubagents(row, canDrive),
           transcript: (row, subagentId, canDrive) =>
             brain.subagentTranscript(row, subagentId, canDrive),
-          setGate: (row, id, target) => brain.setWorkerGate(row, id, target),
-          stop: (row, subagentId) => brain.stopSubagent(row, subagentId),
+          setGate: (row, id, target, authorize) =>
+            brain.setWorkerGate(row, id, target, authorize),
+          stop: (row, subagentId, authorize) =>
+            brain.stopSubagent(row, subagentId, authorize),
           message: (
             row,
             subagentId,
@@ -1115,6 +1118,7 @@ export class Crew {
             retryCreatedAt,
             steerRun,
             steerCreatedAt,
+            authorize,
           ) =>
             brain.messageSubagent(
               row,
@@ -1125,6 +1129,7 @@ export class Crew {
               retryCreatedAt,
               steerRun,
               steerCreatedAt,
+              authorize,
             ),
         },
         snapshots: {

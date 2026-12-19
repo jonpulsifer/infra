@@ -1261,7 +1261,11 @@ async function resolveLaunchPlan(
     worktree,
     instructions,
     allowedTools,
-    peerToolBoundaryFingerprint: fingerprint,
+    peerToolBoundaryFingerprint:
+      fingerprint ??
+      (parent.profile.team
+        ? peerToolBoundaryFingerprint(parent.profile, parent.profile, roleSpec)
+        : undefined),
   };
 }
 

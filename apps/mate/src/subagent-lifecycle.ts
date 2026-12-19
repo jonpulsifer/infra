@@ -440,7 +440,11 @@ export async function admitMessage(
             request.currentPeer?.(meta)?.id !== item.agent)
         )
           return reject(denied);
-        if (!peer && request.actor === 'human') request.currentPeer?.(meta);
+        if (
+          !peer &&
+          (request.actor === 'human' || meta.peerToolBoundaryFingerprint)
+        )
+          request.currentPeer?.(meta);
       } catch {
         return reject(denied);
       }

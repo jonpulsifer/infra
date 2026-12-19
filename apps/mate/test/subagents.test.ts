@@ -51,6 +51,7 @@ import {
   subagentTools,
   subagentUsage,
 } from '../src/subagents.ts';
+import { ChatTargets } from '../src/team-chat.ts';
 import { listWorktrees } from '../src/worktrees.ts';
 import { LocalExecutor } from './local-executor.ts';
 import { RecordingInstruments, RecordingLog } from './support.ts';
@@ -311,6 +312,10 @@ function createTestBrain(options: {
   ]);
   const brain = new PiBrain({
     promptSource: source,
+    teams: {
+      readMemory: async () => ({ text: '', revision: 0 }),
+      proposeMemory: async () => {},
+    },
     scopedMemory: {
       read: async ({ scope, id }) => `${scope} memory for ${id}`,
     },
@@ -2728,6 +2733,55 @@ test('Stop entire Turn still reaches background work after the Coordinator answe
       (await waitForWorker(() => brain.listSubagents(row), 'aborted')).id,
     ).toBe(rowView.id);
     expect(await brain.messageSubagent(row, rowView.id, 'Should not run')).toBe(
+      false,
+    );
+  } finally {
+    await brain.releaseHarness(row.ref);
+  }
+});
+
+test('a Team role cannot inherit different Coordinator permissions on a later follow-up', async () => {
+  let launched = false;
+  const { brain, profiles, store } = createTestBrain({
+    repoRoot: makeGitRepo(),
+    handler: async (call) => {
+      if (!isRootCall(call)) return fauxAssistantMessage('Complete');
+      if (launched) return fauxAssistantMessage('Finished');
+      launched = true;
+      return launchWorker(false);
+    },
+  });
+  const targets = new ChatTargets();
+  const publish = (coordinator: string) => {
+    targets.sync(PROFILES, [
+      {
+        id: 'ops',
+        name: 'Ops',
+        description: '',
+        coordinator,
+        members: [],
+        delegationFlow: '',
+      },
+    ]);
+    const profile = targets.profiles.get('team_ops')!;
+    profiles.set('team_ops', {
+      ...profiles.get(coordinator)!,
+      profile,
+      prompts: source.forProfile(profile),
+    });
+  };
+  publish('operator');
+  const row = await store.open(nextRef(), 'team_ops');
+  const session = await brain.open(row);
+  try {
+    expect(
+      (await brain.prompt(session, 'Start', new Recorder(), ASKER)).stopReason,
+    ).toBe('end_turn');
+    const worker = await waitForWorker(() => brain.listSubagents(row), 'idle');
+    expect(await brain.messageSubagent(row, worker.id, 'Allowed')).toBe(true);
+    await waitForWorker(() => brain.listSubagents(row), 'idle');
+    publish('investigator');
+    expect(await brain.messageSubagent(row, worker.id, 'Should not run')).toBe(
       false,
     );
   } finally {

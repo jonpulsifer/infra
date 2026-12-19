@@ -167,10 +167,12 @@ export interface ThreadSnapshotService {
 }
 
 export interface ThreadSubagentService {
+  activeTeamProfile?(row: ThreadRow): Profile | undefined;
   setGate(
     row: ThreadRow,
     id: string,
     target: z.infer<typeof WorkerGateBody>,
+    authorize: () => boolean,
   ): Promise<boolean>;
   list(
     row: ThreadRow,
@@ -181,7 +183,11 @@ export interface ThreadSubagentService {
     subagentId: string,
     includePendingReview: boolean,
   ): Promise<SubagentDetailView | null>;
-  stop(row: ThreadRow, subagentId: string): Promise<boolean | 'stopping'>;
+  stop(
+    row: ThreadRow,
+    subagentId: string,
+    authorize: () => boolean,
+  ): Promise<boolean | 'stopping'>;
   message(
     row: ThreadRow,
     subagentId: string,
@@ -191,6 +197,7 @@ export interface ThreadSubagentService {
     retryCreatedAt?: string,
     steerRun?: number,
     steerCreatedAt?: string,
+    authorize?: () => boolean,
   ): Promise<boolean>;
 }
 
@@ -875,12 +882,24 @@ export class WebApi {
         const access = await this.resolveAccess(who, id);
         if (access.isCall) return failed(404, 'no such subagent');
         const service = this.deps.subagents;
+        const authorize = () => {
+          const current = this.deps.people.get(who.id);
+          return (
+            access.canDrive &&
+            Boolean(current && this.canUseProfile(current, access.row))
+          );
+        };
         if (action === 'tool-gate') {
           if (!access.canDrive || access.row.archived)
             return failed(403, 'worker control unavailable');
           if (!service) return failed(503, 'subagents are unavailable');
           const target = await this.body(request, WorkerGateBody);
-          return (await service.setGate(access.row, subagentId, target))
+          return (await service.setGate(
+            access.row,
+            subagentId,
+            target,
+            authorize,
+          ))
             ? json({ updated: true })
             : failed(
                 409,
@@ -892,7 +911,7 @@ export class WebApi {
             return failed(403, 'viewer access cannot stop subagents');
           }
           if (!service) return failed(503, 'subagents are unavailable');
-          const ok = await service.stop(access.row, subagentId);
+          const ok = await service.stop(access.row, subagentId, authorize);
           if (ok === 'stopping') return json({ stopping: true }, 202);
           return ok ? json({ stopped: true }) : failed(404, 'no such subagent');
         }
@@ -924,6 +943,7 @@ export class WebApi {
             body.retryCreatedAt,
             body.steerRun,
             body.steerCreatedAt,
+            authorize,
           );
           if (!ok && body.steer)
             return failed(
@@ -2029,6 +2049,9 @@ export class WebApi {
   private canUseProfile(person: PersonEntry, row: ThreadRow): boolean {
     const profile = this.profiles.get(row.profile);
     const ceiling = this.profiles.get(person.profile);
+    const active =
+      profile?.team && this.deps.subagents?.activeTeamProfile?.(row);
+    if (active && (!ceiling || !profileWithin(active, ceiling))) return false;
     if (profile?.personalChat && !row.automationId)
       return row.person === person.id && ceiling?.mode === 'interactive';
     return Boolean(
