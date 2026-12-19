@@ -124,11 +124,16 @@ test('only the vault grant enables scoped Connect guidance', async () => {
   expect(prompts.web).toContain(
     'Agent Sandbox only; no homelab or owner credentials',
   );
-  expect(prompts.web).toContain('op item list --vault "Agent Sandbox"');
+  expect(prompts.web).toContain('Connect GET /v1/vaults (metadata only)');
+  expect(prompts.web).toContain('Never list items or put auth in argv or logs');
+  expect(prompts.web).not.toContain('op item list');
   expect(prompts.web).toContain('Connect does not support `op vault list`');
   expect(prompts.web).toContain('escalate access or fall back');
   expect(prompts.web).toContain('ask the owner to provision');
-  expect(prompts.web).toContain('derived verifier via GitOps and ESO');
+  expect(prompts.web).toContain('GitOps and ESO');
+  expect(prompts.web).toContain(
+    'only the derived verifier for verifier consumers, the secret itself when required',
+  );
   expect(all.investigator!.web).not.toMatch(
     /1Password Connect|Agent Sandbox|derived verifier/,
   );
