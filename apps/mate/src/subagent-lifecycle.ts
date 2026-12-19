@@ -6,6 +6,7 @@ import {
   ConversationIdle,
   defineDoc,
   defineSignal,
+  type Harness,
   InboxDoc,
   LiveDoc,
   type SignalResult,
@@ -61,7 +62,8 @@ export type SubagentRecord = {
   worktree?: SubagentWorktreeRef;
   ephemeralProfileId?: string;
   status: SubagentStatus;
-  notifyParentOnDone: boolean;
+  detached?: boolean;
+  notifyParentOnDone?: boolean;
   reporterRunSeq: number;
   maxTurns?: number;
   toolsHeld?: boolean;
@@ -219,6 +221,36 @@ export function runNumber(item: SubagentRecord) {
   return item.mode === 'foreground'
     ? 1
     : (item.messageRun ?? item.reporterRunSeq);
+}
+
+function needsTurnLease(registry: Readonly<SubagentRegistryState>) {
+  return Object.values(registry.items).some(
+    (item) =>
+      item.mode === 'background' &&
+      item.status === 'running' &&
+      !item.detached &&
+      item.notifyParentOnDone !== false,
+  );
+}
+
+export async function waitForTurnAssignments(
+  host: Pick<Harness, 'watchDoc'>,
+  context: Context,
+) {
+  const watch = await host.watchDoc(SubagentRegistryDoc, context);
+  if (!watch) return;
+  try {
+    if (!needsTurnLease(watch.value)) return;
+    const settled = Promise.withResolvers<void>();
+    watch.start(async (change) => {
+      if (change.kind === 'value' && !needsTurnLease(change.value))
+        settled.resolve();
+    });
+    const end = await Promise.race([settled.promise, watch.closed]);
+    if (end && 'error' in end) throw end.error;
+  } finally {
+    await watch.stop();
+  }
 }
 
 export function retryableRun(item: SubagentRecord) {

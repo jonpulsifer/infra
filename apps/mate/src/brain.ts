@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Context } from '@earendil-works/chord/context';
 import { BACKGROUND_CONTEXT, withCancel } from '@earendil-works/chord/context';
 import type { Context as ModelContext, Models } from '@earendil-works/pi-ai';
@@ -124,6 +125,7 @@ import {
   retryableRun,
   runNumber,
   stopAssignment,
+  waitForTurnAssignments,
 } from './subagent-lifecycle.ts';
 import {
   enabledSubagentRoles,
@@ -304,6 +306,7 @@ interface ThreadBrain {
   registry: Registry;
   events: ConversationWatch;
   rootProviderSessionId: string | null;
+  readonly publishedSubagents: Map<string, SubagentStreamView>;
   readonly meteredChildren: Map<string, string>;
   subagentRegistryWatch: DocumentWatch<SubagentRegistryState> | null;
   attachingSubagentWatch: boolean;
@@ -1347,11 +1350,15 @@ export class PiBrain implements Brain {
       this.abortRun(tb);
       this.giveUp(turn, 'expired', this.timeouts.timeoutGrace);
     });
+    const { context, cancel } = withCancel(CTX);
     try {
       const settling = this.pi(async () => {
         const submission = await tb.harness.submission(id, CTX);
         if (!submission) throw new Error(`pi lost submission ${id}`);
-        return submission.wait(CTX);
+        const outcome = await submission.wait(CTX);
+        if (outcome.status === 'done' && !turn.stopped && !turn.timedOut)
+          await waitForTurnAssignments(tb.harness, context);
+        return outcome;
       });
       settling.catch(() => {});
       const settled = await Promise.race([
@@ -1374,39 +1381,20 @@ export class PiBrain implements Brain {
               costUsd: turn.translator.costUsd,
             };
       }
-      if (settled.status === 'done' && !turn.stopped && !turn.timedOut) {
-        const drained = await this.waitForBackgroundNotifications(tb, turn);
-        if (drained === 'expired' || drained === 'stopped') {
-          if (turn.abandoned) throw new ClosedUnderTurn();
-          this.deps.log.warn(
-            'background subagents would not settle; closing its harness',
-            { key: tb.key, after: drained },
-          );
-          await this.closeBroken(tb);
-          return drained === 'expired'
-            ? errorResult(`turn ran past ${minutes} min`, turn)
-            : {
-                stopReason: 'cancelled',
-                firstTokenMs: turn.translator.firstTokenMs,
-                costUsd: turn.translator.costUsd,
-              };
-        }
-        if (turn.stopped) {
-          tb.faults = 0;
+      tb.faults = 0;
+      if (settled.status === 'done') {
+        if (turn.timedOut)
+          return errorResult(`turn ran past ${minutes} min`, turn);
+        if (turn.stopped)
           return {
             stopReason: 'cancelled',
             firstTokenMs: turn.translator.firstTokenMs,
             costUsd: turn.translator.costUsd,
           };
-        }
-        if (turn.timedOut) {
-          tb.faults = 0;
-          return errorResult(`turn ran past ${minutes} min`, turn);
-        }
       }
-      tb.faults = 0;
       return this.outcome(turn, settled, minutes);
     } finally {
+      cancel();
       this.clock.cancel(timeout);
     }
   }
@@ -1770,6 +1758,7 @@ export class PiBrain implements Brain {
         registry,
         events,
         rootProviderSessionId,
+        publishedSubagents: new Map(),
         meteredChildren: new Map(),
         subagentRegistryWatch: null,
         attachingSubagentWatch: false,
@@ -2939,6 +2928,8 @@ export class PiBrain implements Brain {
   private emitSubagentUpdate(tb: ThreadBrain, record: SubagentRecord): void {
     const liveOverlay = tb.liveSubagentText.get(record.id);
     const view = toSubagentStreamView(record, liveOverlay);
+    if (isDeepStrictEqual(tb.publishedSubagents.get(record.id), view)) return;
+    tb.publishedSubagents.set(record.id, view);
     this.deps.onSubagent?.(tb.key, view);
     if (!tb.turn?.live) return;
     const state =
@@ -2976,52 +2967,6 @@ export class PiBrain implements Brain {
         summary: view.handoff?.summary ?? null,
       },
     });
-  }
-
-  private async waitForBackgroundNotifications(
-    tb: ThreadBrain,
-    turn: Turn,
-  ): Promise<undefined | CutOff> {
-    for (;;) {
-      const reg = await tb.harness
-        .snapshot(SubagentRegistryDoc, CTX)
-        .catch(() => undefined);
-      if (!reg) return;
-      const items = Object.values(reg.items);
-      if (items.length === 0) return;
-      const activeNotifying = items.some(
-        (item) =>
-          item.mode === 'background' &&
-          item.notifyParentOnDone &&
-          item.status === 'running',
-      );
-      if (!activeNotifying) {
-        const idleRace = await Promise.race([
-          tb.root.waitForIdle(CTX).then(() => 'idle' as const),
-          turn.cutOff,
-          turn.poisoned,
-        ]);
-        if (idleRace === 'expired' || idleRace === 'stopped') {
-          return idleRace;
-        }
-        const afterIdle = await tb.harness
-          .snapshot(SubagentRegistryDoc, CTX)
-          .catch(() => undefined);
-        const stillRunning = Object.values(afterIdle?.items ?? {}).some(
-          (item) =>
-            item.mode === 'background' &&
-            item.notifyParentOnDone &&
-            item.status === 'running',
-        );
-        if (!stillRunning) return;
-      }
-      const tick = await Promise.race([
-        this.clock.sleep(25).then(() => 'tick' as const),
-        turn.cutOff,
-        turn.poisoned,
-      ]);
-      if (tick === 'expired' || tick === 'stopped') return tick;
-    }
   }
 
   async listSubagents(

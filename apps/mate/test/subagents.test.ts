@@ -657,7 +657,7 @@ describe('durable Pi subagents and orchestration', () => {
                   role: 'researcher',
                   title: 'bg-worker',
                   prompt: 'Remember secret code ORION.',
-                  notify_on_done: false,
+                  notify_on_done: true,
                 },
                 { id: 'call-spawn' },
               ),
@@ -817,7 +817,7 @@ describe('durable Pi subagents and orchestration', () => {
   test('failed background retry admits one fresh instruction for the exact run', async () => {
     let launched = false;
     const inputs: string[][] = [];
-    const { brain, store } = createTestBrain({
+    const { brain, store, calls } = createTestBrain({
       repoRoot: makeGitRepo(),
       handler: (call) => {
         if (!isRootCall(call)) {
@@ -847,6 +847,7 @@ describe('durable Pi subagents and orchestration', () => {
     try {
       await brain.prompt(session, 'Launch', new Recorder(), ASKER);
       const [worker] = await brain.listSubagents(row);
+      expect(calls.filter(isRootCall)).toHaveLength(2);
       expect(worker?.status).toBe('failed');
       expect(worker?.retryRun).toBe(1);
       expect(worker?.maxTurns).toBe(7);
@@ -1052,69 +1053,138 @@ describe('durable Pi subagents and orchestration', () => {
     }
   });
 
-  test('background notify_on_done=true delivers update before root turn finishes', async () => {
-    const repoRoot = makeGitRepo();
-    let rootStep = 0;
-    const seenUpdates: string[] = [];
-
-    const { brain, store } = createTestBrain({
-      repoRoot,
+  test('settling one assignment does not replay sibling completions or interrupt an explicit wait', async () => {
+    const firstDone = Promise.withResolvers<void>();
+    const completions: string[] = [];
+    const { brain, store, calls } = createTestBrain({
+      repoRoot: makeGitRepo(),
+      onSubagent: (_, view) => {
+        if (view.status !== 'idle') return;
+        completions.push(view.title);
+        if (view.title === 'First') firstDone.resolve();
+      },
       handler: async (call) => {
-        if (isRootCall(call)) {
-          rootStep += 1;
-          if (rootStep === 1) {
-            return fauxAssistantMessage(
+        if (!isRootCall(call)) {
+          const title = call.userTexts.at(-1)!;
+          if (title === 'Second') await firstDone.promise;
+          return fauxAssistantMessage(`${title} handoff`);
+        }
+        if (!call.toolResults.length)
+          return fauxAssistantMessage(
+            ['First', 'Second'].map((title) =>
               fauxToolCall(
                 'subagent_spawn',
-                {
-                  role: 'researcher',
-                  title: 'notify-worker',
-                  prompt: 'Do slow work then handoff.',
-                  notify_on_done: true,
-                },
-                { id: 'call-spawn-notify' },
+                { role: 'researcher', title, prompt: title },
+                { id: `spawn-${title}` },
               ),
-              { stopReason: 'toolUse' },
-            );
-          }
-          if (rootStep === 2) {
-            return fauxAssistantMessage('Launched background worker.');
-          }
-          seenUpdates.push(...call.userTexts);
-          return fauxAssistantMessage('Received subagent completion update.');
+            ),
+            { stopReason: 'toolUse' },
+          );
+        if (!toolResultText(call, 'subagent_wait')) {
+          const ids = call.toolResults.map(
+            ({ text }) => text.match(/subagent `([^`]+)`/)?.[1] ?? '',
+          );
+          return fauxAssistantMessage(fauxToolCall('subagent_wait', { ids }), {
+            stopReason: 'toolUse',
+          });
         }
-        await Bun.sleep(60);
-        return fauxAssistantMessage(
-          fauxToolCall(
-            'report_handoff',
-            {
-              summary: 'Background notification payload ready',
-              status: 'complete',
-            },
-            { id: 'call-rh-notify' },
-          ),
-          { stopReason: 'toolUse' },
-        );
+        return fauxAssistantMessage('Combined');
       },
     });
-
     const row = await store.open(nextRef(), 'operator');
     const session = await brain.open(row);
-    const sink = new Recorder();
-    const res = await brain.prompt(session, 'Spawn and finish', sink, ASKER);
-    expect(res.stopReason).toBe('end_turn');
-    expect(seenUpdates.some((t) => t.includes('[Subagent update:'))).toBe(true);
-    expect(
-      seenUpdates.some((t) =>
-        t.includes('Background notification payload ready'),
-      ),
-    ).toBe(true);
-    const subs = await brain.listSubagents(row);
-    expect(subs[0]?.status).toBe('idle');
-    expect(await brain.stopSubagent(row, subs[0]!.id)).toBe(false);
-    expect((await brain.listSubagents(row))[0]?.status).toBe('idle');
-    await brain.releaseHarness(row.ref);
+    try {
+      const sink = new Recorder();
+      await brain.prompt(session, 'Launch both', sink, ASKER);
+      const root = calls.filter(isRootCall);
+      expect(root).toHaveLength(3);
+      const result = toolResultText(root[2]!, 'subagent_wait');
+      expect(result).toContain('First handoff');
+      expect(result).toContain('Second handoff');
+      expect(root[2]?.userTexts).toEqual(['Launch both']);
+      expect(completions).toEqual(['First', 'Second']);
+      expect(sink.text).toBe('Combined');
+    } finally {
+      firstDone.resolve();
+      await brain.releaseHarness(row.ref);
+    }
   }, 15_000);
+
+  for (const notify of [undefined, true, false]) {
+    test(`background handoffs are passive across reopening (notify=${notify})`, async () => {
+      const finish = Promise.withResolvers<void>();
+      const answering = Promise.withResolvers<void>();
+      const views: SubagentStreamView[] = [];
+      const { brain, store, calls } = createTestBrain({
+        repoRoot: makeGitRepo(),
+        onSubagent: (_, view) => views.push(view),
+        handler: async (call) => {
+          if (isRootCall(call)) {
+            if (call.userTexts.length > 1)
+              return fauxAssistantMessage('Next reply');
+            if (!call.toolResults.length)
+              return fauxAssistantMessage(
+                fauxToolCall('subagent_spawn', {
+                  role: 'researcher',
+                  prompt: 'Do slow work then handoff.',
+                  ...(notify === undefined ? {} : { notify_on_done: notify }),
+                }),
+                { stopReason: 'toolUse' },
+              );
+            answering.resolve();
+            return fauxAssistantMessage('Launched');
+          }
+          await finish.promise;
+          if (call.toolResults.length) return fauxAssistantMessage('Finished');
+          return fauxAssistantMessage(
+            fauxToolCall('report_handoff', {
+              summary: 'Background handoff',
+              status: 'complete',
+            }),
+            { stopReason: 'toolUse' },
+          );
+        },
+      });
+      const row = await store.open(nextRef(), 'operator');
+      const session = await brain.open(row);
+      const sink = new Recorder();
+      try {
+        const turn = brain.prompt(session, 'Launch', sink, ASKER);
+        await answering.promise;
+        if (notify === false) await turn;
+        expect((await brain.listSubagents(row))[0]?.status).toBe('running');
+        finish.resolve();
+        expect((await turn).stopReason).toBe('end_turn');
+        const worker = await waitForWorker(
+          () => brain.listSubagents(row),
+          'idle',
+        );
+        expect(worker.handoff?.summary).toBe('Background handoff');
+        expect(await brain.stopSubagent(row, worker.id)).toBe(false);
+        expect(views.filter((v) => v.status === 'idle')).toHaveLength(1);
+        expect(sink.text).toBe('Launched');
+        expect(calls.filter(isRootCall)).toHaveLength(2);
+        await brain.releaseHarness(row.ref);
+        const restored = await brain.open(row);
+        expect((await brain.listSubagents(row))[0]?.handoff).toEqual(
+          worker.handoff,
+        );
+        const next = new Recorder();
+        await brain.prompt(restored, 'Next', next, ASKER);
+        expect(calls.filter(isRootCall)).toHaveLength(3);
+        expect(calls.filter(isRootCall).at(-1)?.userTexts).toEqual([
+          'Launch',
+          'Next',
+        ]);
+        expect(next.cards.some((card) => card.subagentId === worker.id)).toBe(
+          false,
+        );
+      } finally {
+        finish.resolve();
+        await brain.releaseHarness(row.ref);
+      }
+    }, 15_000);
+  }
 
   test('cross-profile delegation uses ephemeral-sandbox outside SandboxSlots and closes it cleanly', async () => {
     const repoRoot = makeGitRepo();
