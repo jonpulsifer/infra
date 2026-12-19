@@ -50,6 +50,14 @@ When the owner opens the tailnet console, the engine saves the display name from
 
 The proxy strips client identity headers and supplies its own identity and projected ServiceAccount token to each upstream. The engine, Crew and kthx verify the token issuer (`https://oidc.lolwtf.ca/offsite` and `https://oidc.lolwtf.ca/folly`), audience and subject. Crew uses its own token with audience `kthx` for site tools.
 
+### Crew browser sign-in
+
+The offsite console proxy reserves the Crew host and keeps sign-in off with `CREW_OIDC_ENABLED=false` in `clusters/offsite/apps/kthx-engine/proxy.yaml`. The engine accepts the host through `KTHX_ENGINE_EXTRA_TAILNET_HOSTNAMES`. This adds no route or DNS record. `clusters/offsite/apps/kthx-engine/crew-oidc-secret.yaml` supplies only the dedicated client's ID and secret in the proxy namespace. The proxy mounts them read-only. Restart the replicas on client rotation.
+
+When enabled, the browser reaches tsidp over Tailscale. The proxy uses the authorization code flow with S256 PKCE, state, nonce and the exact `https://crew.kthx.dev/internal/auth/tailscale/callback` URI. The proxy derives keys for the five-minute login cookie from the dedicated client secret. It checks the issuer, client audience, signature and expiry, and keeps no refresh token.
+
+The login in the signed `email` claim must match the registry. Crew binds the issuer and subject to one person in Postgres and refuses a different binding in either direction. The host-only session cookie holds a random value. Only its digest reaches Crew through the proxy's service account. Each request checks the one-hour expiry, host, client, issuer, current membership and explicit role. Sign-out revokes the session across replicas. The chat profile grants no console role. Owner credential management stays on the existing hosts.
+
 ### Test member access
 
 In **Settings → Identity**, the owner can choose **Impersonate** beside a non-admin member. The banner shows the member and expiry. **Stop impersonating** returns to the owner's account. Messages and edits are real. Other tabs keep their own identity.

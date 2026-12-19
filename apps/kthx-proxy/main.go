@@ -71,11 +71,25 @@ func runConsole(logger *slog.Logger) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
-	if tailnetHost != "" || controlHost != "" {
+	crewHost := strings.ToLower(strings.TrimSpace(os.Getenv("CREW_HOST")))
+	var crew *console.CrewAuth
+	if os.Getenv("CREW_OIDC_ENABLED") == "true" {
+		if !strings.EqualFold(crewHost, controlHost) && !strings.EqualFold(crewHost, tailnetHost) {
+			crew, err = loadCrewAuth(crewHost, peopleStore, mateURL, mateTok)
+		} else {
+			err = errors.New("Crew host must be separate")
+		}
+		if err != nil {
+			logger.Error("Crew OIDC disabled: invalid configuration")
+		}
+	}
+
+	if tailnetHost != "" || controlHost != "" || crew != nil {
 		go loadPeople(ctx, peopleStore, logger, 10*time.Second)
 	}
 
 	handler := console.NewHandler(console.Config{
+		CrewHost: crewHost, Crew: crew,
 		TailnetHost:         tailnetHost,
 		ControlHost:         controlHost,
 		TrustedProxies:      trusted,
@@ -83,11 +97,11 @@ func runConsole(logger *slog.Logger) {
 		MateUpstream:        mateURL,
 		DeviceVoiceUpstream: deviceVoiceURL,
 		KthxUpstream:        kthxURL,
-		People:         peopleStore,
-		EngineToken:    engineTok,
-		MateToken:      mateTok,
-		KthxToken:      kthxTok,
-		Logger:         logger,
+		People:              peopleStore,
+		EngineToken:         engineTok,
+		MateToken:           mateTok,
+		KthxToken:           kthxTok,
+		Logger:              logger,
 		Rex: console.RexConfig{
 			RexHost:     strings.TrimSpace(os.Getenv("REX_HOST")),
 			TallboyHost: strings.TrimSpace(os.Getenv("REX_TALLBOY_HOST")),
@@ -104,6 +118,25 @@ func runConsole(logger *slog.Logger) {
 
 	logger.Info("kthx-proxy listening", "mode", "console", "addr", listenAddr, "tailnetHost", tailnetHost, "controlHost", controlHost)
 	serveWithShutdown(ctx, srv, logger)
+}
+
+func loadCrewAuth(host string, store *people.Store, mateURL *url.URL, mateToken tokens.Source) (*console.CrewAuth, error) {
+	read := func(env string) string {
+		file := os.Getenv(env)
+		if file == "" {
+			return ""
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(data))
+	}
+	return console.NewCrewAuth(console.CrewConfig{
+		Host: host, Issuer: strings.TrimSpace(os.Getenv("CREW_OIDC_ISSUER")), People: store,
+		ClientID: read("CREW_OIDC_CLIENT_ID_FILE"), ClientSecret: read("CREW_OIDC_CLIENT_SECRET_FILE"),
+		Mate: mateURL, MateToken: mateToken,
+	})
 }
 
 func loadPeople(ctx context.Context, store *people.Store, logger *slog.Logger, retry time.Duration) {

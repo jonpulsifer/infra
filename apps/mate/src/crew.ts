@@ -19,6 +19,7 @@ import type { Config, GithubAppConfig } from './config.ts';
 import { ConfigError } from './config.ts';
 import { PostgresCredentialStore } from './credential-store.ts';
 import { crewToolNames } from './crew-mcp.ts';
+import { CrewSessions } from './crew-sessions.ts';
 import { discordCallRef } from './discord-call.ts';
 import { GithubApp } from './github-app.ts';
 import type { Routes } from './http.ts';
@@ -1051,6 +1052,7 @@ export class Crew {
       : null;
     web =
       channels.web?.open({
+        ...(db.sql ? { crewSessions: new CrewSessions(db.sql) } : {}),
         threads,
         profiles: agents.profiles,
         operatorAgent: () => agents.agentFor('operator'),

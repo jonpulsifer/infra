@@ -79,6 +79,24 @@ describe('installation sign-in', () => {
     },
   );
 
+  test.each([true, false])(
+    'Crew offers only same-host sign-in after logout (claimed: %s)',
+    (claimed) => {
+      const markup = renderToStaticMarkup(
+        <Gate
+          claimed={claimed}
+          crewSignIn
+          localPasskey
+          onSignedIn={() => undefined}
+        />,
+      );
+      expect(markup).toContain('href="/__crew/login"');
+      expect(markup).not.toContain('Use a passkey instead');
+      expect(markup).not.toContain('fallback passkey');
+      expect(markup).not.toContain('enrolment-token');
+    },
+  );
+
   test('a callback without an owner passkey still leads with Tailscale', () => {
     const markup = renderToStaticMarkup(
       <Gate

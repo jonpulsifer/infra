@@ -137,6 +137,50 @@ describe('a named installation owner', () => {
     });
   });
 
+  test('Crew keeps the owner identity separate from members and recovery credentials', async () => {
+    const deps = depsWith();
+    const owner = await bindInstallationOwner(deps, login);
+    const session = (user: string, role: string) =>
+      readSessionState(
+        new Request(RELYING_PARTY.origin, {
+          headers: {
+            'x-kthx-proxy-auth': 'Bearer valid',
+            'X-Kthx-Crew-Session': '1',
+            'x-kthx-person-id': user.slice(0, user.indexOf('@')),
+            'x-kthx-person-name': 'Crew display',
+            'x-kthx-person-login': user,
+            'x-kthx-role': role,
+          },
+        }),
+        {
+          ...deps,
+          owner,
+          gateway: null,
+          ownerSignInUrl: 'https://other.example.test/',
+          proxy: { verify: async (token) => token === 'valid' },
+        },
+      );
+    expect(await session('member@example.test', 'member')).toMatchObject({
+      crewSignIn: true,
+      principal: { id: 'member', installationOwner: false, role: 'member' },
+    });
+    expect(
+      (await session('admin@example.test', 'admin')).principal
+        ?.installationOwner,
+    ).toBe(false);
+    const state = await session(login, 'admin');
+    expect(state.ownerSignInUrl).toBeUndefined();
+    expect(state.principal).toMatchObject({
+      id: owner.id,
+      personId: 'owner',
+      installationOwner: true,
+    });
+    expect(await deps.db.select().from(credentials)).toHaveLength(0);
+    expect((await deps.db.select().from(users))[0]?.displayName).not.toBe(
+      'Crew display',
+    );
+  });
+
   test('only a verified session for the bound owner updates the passkey name', async () => {
     const deps = depsWith();
     const owner = await bindInstallationOwner(deps, login);

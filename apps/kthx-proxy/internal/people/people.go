@@ -19,6 +19,7 @@ type Person struct {
 	Name       string   `json:"name"`
 	Logins     []string `json:"logins"`
 	Profile    string   `json:"profile"`
+	CrewAdmin  *bool    `json:"crewAdmin,omitempty"`
 	Admin      *bool    `json:"admin,omitempty"`
 	SuperAdmin bool     `json:"superAdmin,omitempty"`
 }
@@ -84,10 +85,33 @@ func (r *Registry) LookupLogin(login string) (Person, bool) {
 	return p, ok
 }
 
+func (r *Registry) ResolveVerifiedLogin(login string) (personID string, admin, ok bool) {
+	p, found := r.LookupLogin(login)
+	if !found || strings.TrimSpace(p.ID) == "" {
+		return "", false, false
+	}
+	if p.CrewAdmin != nil {
+		return p.ID, *p.CrewAdmin, true
+	}
+	return p.ID, p.hasExplicitAdminGrant(), true
+}
+
+func (r *Registry) ResolveBoundVerifiedLogin(login, expectedPersonID string) (admin, ok bool) {
+	personID, admin, ok := r.ResolveVerifiedLogin(login)
+	if !ok || personID != expectedPersonID {
+		return false, false
+	}
+	return admin, true
+}
+
+func (p Person) hasExplicitAdminGrant() bool {
+	return p.SuperAdmin || (p.Admin != nil && *p.Admin)
+}
+
 func (r *Registry) IsAdmin(p Person) bool {
 	if r != nil && r.fileOwner != "" {
 		owner, ok := r.LookupLogin(r.fileOwner)
-		return (ok && owner.ID == p.ID) || p.SuperAdmin || (p.Admin != nil && *p.Admin)
+		return (ok && owner.ID == p.ID) || p.hasExplicitAdminGrant()
 	}
 	if p.Admin != nil {
 		return *p.Admin
@@ -126,6 +150,7 @@ type Store struct {
 
 	mu        sync.RWMutex
 	registry  *Registry
+	remote    bool
 	loadedAt  time.Time
 	lastFetch time.Time
 }
@@ -170,6 +195,7 @@ func (s *Store) Refresh(ctx context.Context) error {
 	if s.url != "" {
 		reg, err = s.fetchRemote(ctx)
 	}
+	remote := reg != nil
 	if reg == nil && s.file != "" {
 		var fileErr error
 		reg, fileErr = LoadFile(s.file)
@@ -188,6 +214,7 @@ func (s *Store) Refresh(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	s.registry = reg
+	s.remote = remote
 	now := s.now()
 	s.loadedAt = now
 	s.lastFetch = now
@@ -227,6 +254,25 @@ func (s *Store) Lookup(ctx context.Context, login string) (Person, bool, bool) {
 		}
 	}
 	return Person{}, false, false
+}
+
+func (s *Store) LookupCrew(ctx context.Context, login, expectedID string) (Person, bool, bool) {
+	_, _, _ = s.Lookup(ctx, login)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.registry == nil || (s.url != "" && (!s.remote || s.now().Sub(s.loadedAt) >= s.refreshTTL)) {
+		return Person{}, false, false
+	}
+	p, found := s.registry.LookupLogin(login)
+	if !found || (s.remote && p.CrewAdmin == nil) {
+		return Person{}, false, false
+	}
+	if expectedID == "" {
+		_, admin, ok := s.registry.ResolveVerifiedLogin(login)
+		return p, admin, ok
+	}
+	admin, ok := s.registry.ResolveBoundVerifiedLogin(login, expectedID)
+	return p, admin, ok
 }
 
 func (s *Store) PrimaryAdmin(ctx context.Context) (Person, bool) {

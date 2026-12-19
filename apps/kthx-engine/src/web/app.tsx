@@ -78,6 +78,7 @@ export function App() {
     state: 'asking',
   });
   const [version, setVersion] = useState<string | null>(null);
+  const [crewSignIn, setCrewSignIn] = useState(false);
   const [ownerSignInUrl, setOwnerSignInUrl] = useState<string>();
 
   const openSite = /^\/open-site\/([a-z0-9-]{1,63})(?:\?(.*))?$/.exec(
@@ -94,21 +95,30 @@ export function App() {
   useEffect(() => {
     let live = true;
     readSession()
-      .then(({ principal, claimed, gatewayUnlinked, ownerSignInUrl }) => {
-        if (!live) return;
-        if (
-          memberView &&
-          (!matchesMember(memberView, principal) ||
-            Date.now() >= memberView.expiresAt)
-        )
-          throw Error('Member view unavailable');
-        setOwnerSignInUrl(ownerSignInUrl);
-        setGate(
-          principal === null
-            ? { state: 'anonymous', claimed, gatewayUnlinked }
-            : { state: 'signed-in', principal },
-        );
-      })
+      .then(
+        ({
+          principal,
+          claimed,
+          gatewayUnlinked,
+          ownerSignInUrl,
+          crewSignIn,
+        }) => {
+          if (!live) return;
+          if (
+            memberView &&
+            (!matchesMember(memberView, principal) ||
+              Date.now() >= memberView.expiresAt)
+          )
+            throw Error('Member view unavailable');
+          setOwnerSignInUrl(ownerSignInUrl);
+          setCrewSignIn(crewSignIn === true);
+          setGate(
+            principal === null
+              ? { state: 'anonymous', claimed, gatewayUnlinked }
+              : { state: 'signed-in', principal },
+          );
+        },
+      )
       .catch(() => {
         if (live) {
           setGate({ state: 'unavailable' });
@@ -190,6 +200,7 @@ export function App() {
         claimed={gate.claimed}
         gatewayUnlinked={gate.gatewayUnlinked}
         ownerSignInUrl={ownerSignInUrl}
+        crewSignIn={crewSignIn}
         localPasskey={route.path === ELEVENLABS_SIGN_IN || !!openSite}
         onSignedIn={(principal) => {
           resetSessionsStore();

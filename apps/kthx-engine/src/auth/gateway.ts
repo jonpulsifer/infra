@@ -106,6 +106,7 @@ export type SessionState = {
   readonly principal: Principal | null;
   readonly claimed: boolean;
   readonly gatewayUnlinked: boolean;
+  readonly crewSignIn?: boolean;
   readonly ownerSignInUrl?: string;
 };
 
@@ -117,7 +118,14 @@ export async function readSessionState(
 
   const principal =
     authentication.kind === 'authenticated' ? authentication.principal : null;
-  if (deps.owner && principal && isProxiedOwner(principal, deps.owner.login)) {
+  const crewSignIn =
+    !!principal?.personId && request.headers.get('X-Kthx-Crew-Session') === '1';
+  if (
+    !crewSignIn &&
+    deps.owner &&
+    principal &&
+    isProxiedOwner(principal, deps.owner.login)
+  ) {
     await deps.db
       .update(users)
       .set({ displayName: principal.displayName })
@@ -133,7 +141,11 @@ export async function readSessionState(
     principal,
     claimed: await isClaimed(deps),
     gatewayUnlinked: authentication.kind === 'forbidden',
-    ...(deps.ownerSignInUrl ? { ownerSignInUrl: deps.ownerSignInUrl } : {}),
+    ...(crewSignIn
+      ? { crewSignIn: true }
+      : deps.ownerSignInUrl
+        ? { ownerSignInUrl: deps.ownerSignInUrl }
+        : {}),
   };
 }
 

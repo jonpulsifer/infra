@@ -62,6 +62,16 @@ spec:
               value: ":8080"
             - name: TAILNET_HOST
               value: kthx.pirate-musical.ts.net
+            - name: CREW_HOST
+              value: crew.kthx.dev
+            - name: CREW_OIDC_ENABLED
+              value: "false"
+            - name: CREW_OIDC_ISSUER
+              value: https://idp.${TAILNET_DOMAIN}
+            - name: CREW_OIDC_CLIENT_ID_FILE
+              value: /var/run/kthx-proxy/crew/client-id
+            - name: CREW_OIDC_CLIENT_SECRET_FILE
+              value: /var/run/kthx-proxy/crew/client-secret
             - name: CONTROL_HOST
               value: kthx.${SECRET_DOMAIN}
             - name: TRUSTED_PROXIES
@@ -101,6 +111,9 @@ spec:
             seccompProfile:
               type: RuntimeDefault
           volumeMounts:
+            - name: crew-oidc
+              mountPath: /var/run/kthx-proxy/crew
+              readOnly: true
             - name: tokens
               mountPath: /var/run/kthx-proxy/tokens
               readOnly: true
@@ -111,6 +124,14 @@ spec:
             limits:
               memory: 128Mi
       volumes:
+        - name: crew-oidc
+          secret:
+            secretName: crew-oidc-client
+            items:
+              - key: client-id
+                path: client-id
+              - key: client-secret
+                path: client-secret
         - name: tokens
           projected:
             sources:

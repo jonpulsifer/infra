@@ -9,6 +9,8 @@ import { WebChannel } from '../src/web.ts';
 import {
   LOGIN_HEADER,
   PROXY_AUTH_HEADER,
+  PROXY_CREW_ROLE_HEADER,
+  PROXY_LOGIN_HEADER,
   PROXY_PERSON_HEADER,
   WebApi,
 } from '../src/web-api.ts';
@@ -172,6 +174,25 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
       person: { id: 'kid', name: 'Kid', profile: 'investigator' },
     });
 
+    const memberHeaders = {
+      [PROXY_AUTH_HEADER]: `Bearer ${token}`,
+      [PROXY_PERSON_HEADER]: 'kid',
+      [PROXY_LOGIN_HEADER]: 'kid@example.test',
+      [PROXY_CREW_ROLE_HEADER]: 'member',
+    };
+    const crewMember = await fetch(new URL('/api/me', server.url), {
+      headers: memberHeaders,
+    });
+    expect(crewMember.status).toBe(200);
+    expect((await crewMember.json()).person).toMatchObject({
+      id: 'kid',
+      admin: false,
+    });
+    const refusedAdmin = await fetch(new URL('/api/me', server.url), {
+      headers: { ...memberHeaders, [PROXY_CREW_ROLE_HEADER]: 'admin' },
+    });
+    expect(refusedAdmin.status).toBe(403);
+
     const spoofed = await fetch(new URL('/api/me', server.url), {
       headers: {
         [PROXY_AUTH_HEADER]: 'Bearer forged',
@@ -180,6 +201,20 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
       },
     });
     expect(spoofed.status).toBe(403);
+
+    const sessions = new URL('/api/internal/crew-session', server.url);
+    expect(
+      (
+        await fetch(sessions, {
+          method: 'POST',
+          headers: { [LOGIN_HEADER]: 'jo@example.test' },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await fetch(sessions, { method: 'POST', headers: memberHeaders }))
+        .status,
+    ).toBe(503);
 
     const directPeople = await fetch(
       new URL('/api/internal/people', server.url),
@@ -204,6 +239,7 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
           logins: ['jo@example.test'],
           profile: 'operator',
           admin: true,
+          crewAdmin: true,
         },
         {
           id: 'kid',
@@ -211,6 +247,7 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
           logins: ['kid@example.test'],
           profile: 'investigator',
           admin: false,
+          crewAdmin: false,
         },
       ],
     });

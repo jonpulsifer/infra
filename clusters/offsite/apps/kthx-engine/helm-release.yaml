@@ -56,7 +56,7 @@ spec:
       - name: KTHX_ENGINE_TAILNET_HOSTNAME
         value: kthx.pirate-musical.ts.net
       - name: KTHX_ENGINE_EXTRA_TAILNET_HOSTNAMES
-        value: kthx-folly.${TAILNET_DOMAIN}
+        value: kthx-folly.${TAILNET_DOMAIN},crew.kthx.dev
       - name: KTHX_ENGINE_PROXY_ISSUER
         value: https://oidc.lolwtf.ca/offsite
       - name: KTHX_ENGINE_PROXY_EXTRA_ISSUERS
