@@ -130,7 +130,7 @@ Edits apply to the next turn. Changing a custom agent’s repositories, skills o
 
 In the agent editor, **Delete agent** checks every kthx quick site, including private ones. Reassign each owned site to another agent or person before confirming. Crew blocks deletion while it cannot verify ownership, while the agent runs a turn, or while a person or automation uses it. The agent ID stays reserved and its chats remain in history.
 
-Superadmins set the starter name and **SOUL.md** in **Agents → New User Template**. Crew saves a private copy under the stable person ID on first use. Template edits affect future copies only. Edit your copy under **Settings → Chat → My personal agent**. The name and Markdown persona grant no permissions.
+Superadmins set the starter name and **SOUL.md** in **Agents → Default**. This built-in entry appears first for superadmins only and cannot be deleted. Crew saves a private copy under the stable person ID on first use. Template edits affect future copies only. Edit your copy under **Settings → Chat → My personal agent**. The name and Markdown persona grant no permissions.
 
 **Personal chat** is the default conversation, not an entry in the agent roster. It combines the admin’s system policy with your own instructions and private memory. Its tools and credentials come from your current authorization binding; signing in alone grants no deployment access. Pick a named agent explicitly to use its instructions and memory instead. Crew checks that agent against your grants.
 

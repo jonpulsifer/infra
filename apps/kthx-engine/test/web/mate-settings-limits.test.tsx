@@ -768,6 +768,8 @@ test('the Workspace Agents link opens the standalone agent editor', async () => 
     switch (String(input)) {
       case '/api/mate/me':
         return Response.json(makeMe({ canManageAgents: true }));
+      case '/api/mate/admin/new-user-template':
+        return Response.json({ name: 'Starter', soul: 'Hello' });
       case '/api/mate/admin/agents':
         return Response.json({
           agents: [
@@ -793,7 +795,7 @@ test('the Workspace Agents link opens the standalone agent editor', async () => 
     await act(async () => {
       await flush();
     });
-    expect(container.textContent).toContain('No agents yet');
+    expect(container.textContent).toContain('Starting name');
     expect(container.textContent).not.toContain('Legacy name');
     expect(container.textContent).not.toContain('Agent ID');
     const add = visibleNodes(container).find(
