@@ -136,7 +136,8 @@ function pipePair(clock: FakeClock) {
 }
 
 describe('TurnCredentials credential broker', () => {
-  test('skips GitHub disk writes when credSocket is present and revokes short-TTL tokens actively', async () => {
+  async function setup(wait?: () => Promise<void>) {
+    const writes: string[] = [];
     const clock = new FakeClock(1_700_000_000_000);
     const pair = pipePair(clock);
     const writtenFiles: string[] = [];
@@ -155,6 +156,7 @@ describe('TurnCredentials credential broker', () => {
     const origCall = client.call.bind(client);
     client.call = (async (method: string, params: unknown, opts?: unknown) => {
       if (method === 'writeFiles') {
+        writes.push(JSON.stringify(params));
         const p = params as { files: { path: string; content: string }[] };
         for (const f of p.files) {
           if (f.content) writtenFiles.push(f.path);
@@ -197,6 +199,7 @@ describe('TurnCredentials credential broker', () => {
         author: { name: 'mate[bot]', email: 'mate@users.noreply.github.com' },
         token: async () => ({ token: 'unused' }),
         scopedToken: async (repo, permissions) => {
+          await wait?.();
           scopedCalls.push({ repo, permissions: { ...permissions } });
           return {
             token: `ghs_${repo}_${scopedCalls.length}`,
@@ -209,6 +212,7 @@ describe('TurnCredentials credential broker', () => {
       },
       kthxSites: {
         mintToken: async (caller, input) => {
+          await wait?.();
           mintedKthx.push({ caller, input });
           return {
             id: 'tok-1',
@@ -226,24 +230,64 @@ describe('TurnCredentials credential broker', () => {
       } as Partial<KthxSitesClient> as KthxSitesClient,
     });
 
-    const turn = creds.turn(OPERATOR, {
-      identity: {
-        kind: 'agent',
-        email: 'coder-agent@kthx.dev',
-        displayName: 'coder',
-        agentId: 'coder',
-      },
-      githubPolicy: {
-        mode: 'selected',
-        repos: [{ repo: 'jonpulsifer/infra', preset: 'read' }],
-      },
-      siteAccess: {
-        allowedSites: ['demo'],
-        maxRole: 'editor',
-      },
-    });
+    type Handler = NonNullable<
+      Parameters<ExecutorClient['setHostRequestHandler']>[0]
+    >;
+    let stale: Handler | undefined;
+    const set = client.setHostRequestHandler.bind(client);
+    client.setHostRequestHandler = (handler) => {
+      if (handler) stale ??= handler;
+      set(handler);
+    };
+    const makeTurn = (agentId: string, repo: string) =>
+      creds.turn(OPERATOR, {
+        identity: {
+          kind: 'agent',
+          email: `${agentId}-agent@kthx.dev`,
+          displayName: agentId,
+          agentId,
+        },
+        githubPolicy: {
+          mode: 'selected',
+          repos: [{ repo, preset: 'read' }],
+        },
+        siteAccess: {
+          allowedSites: ['demo'],
+          maxRole: 'editor',
+        },
+      });
 
-    await turn.stamp({ sandbox: 'sb', pod: 'pod-1' }, client);
+    const target = { sandbox: 'sb', pod: 'pod-1' };
+    const turn = makeTurn('coder', 'jonpulsifer/infra');
+    await turn.stamp(target, client);
+    if (!stale) throw new Error('missing broker');
+    return {
+      clock,
+      pair,
+      turn,
+      client,
+      target,
+      makeTurn,
+      stale,
+      writtenFiles,
+      writes,
+      revokedTokens,
+      revokedKthx,
+      scopedCalls,
+      mintedKthx,
+    };
+  }
+  test('skips GitHub disk writes when credSocket is present and revokes short-TTL tokens actively', async () => {
+    const {
+      clock,
+      pair,
+      turn,
+      writtenFiles,
+      revokedTokens,
+      revokedKthx,
+      scopedCalls,
+      mintedKthx,
+    } = await setup();
     expect(writtenFiles).toEqual(['/home/agent/.gitconfig']);
 
     const denied = await pair.askFromWorker({
@@ -313,4 +357,73 @@ describe('TurnCredentials credential broker', () => {
     ]);
     expect(revokedKthx).toEqual([{ id: 'tok-1' }]);
   });
+  const github = { kind: 'github', repo: 'jonpulsifer/infra' } as const;
+  const site = { kind: 'kthx', site: 'demo', role: 'editor' } as const;
+  const ended = { ok: false, error: 'credential lease has ended' };
+
+  test('a sealed broker cannot mint or reclaim a warm executor from another identity', async () => {
+    const {
+      pair,
+      turn,
+      client,
+      target,
+      makeTurn,
+      stale,
+      scopedCalls,
+      mintedKthx,
+      writes,
+      writtenFiles,
+    } = await setup();
+    turn.seal();
+    await turn.revoke();
+    expect(await pair.askFromWorker(github)).toMatchObject({ ok: false });
+    const next = makeTurn('reviewer', 'example/other');
+    await next.stamp(target, client);
+    await turn.stamp(target, client);
+    expect(await stale(github)).toEqual(ended);
+    expect(await stale(site)).toEqual(ended);
+    expect(await pair.askFromWorker(github)).toMatchObject({ ok: false });
+    expect(scopedCalls).toHaveLength(0);
+    expect(mintedKthx).toHaveLength(0);
+    expect(
+      await pair.askFromWorker({ ...github, repo: 'example/other' }),
+    ).toMatchObject({ ok: true, token: 'ghs_example/other_1' });
+    expect(await pair.askFromWorker(site)).toMatchObject({ ok: true });
+    expect(mintedKthx).toMatchObject([
+      { caller: { ownerLogin: 'reviewer-agent@kthx.dev' } },
+    ]);
+    next.seal();
+    await next.revoke();
+    expect(writtenFiles).toEqual([
+      '/home/agent/.gitconfig',
+      '/home/agent/.gitconfig',
+    ]);
+    expect(writes.join('')).not.toMatch(/ghs_|kthx_st_/);
+  });
+
+  for (const request of [github, site]) {
+    test(`seal revokes pending ${request.kind} issuance without returning a token`, async () => {
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const { turn, pair, revokedTokens, revokedKthx, writes } = await setup(
+        () => {
+          entered.resolve();
+          return release.promise;
+        },
+      );
+      const response = pair.askFromWorker(request);
+      await entered.promise;
+      turn.seal();
+      release.resolve();
+      expect(await response).toEqual(ended);
+      expect(revokedTokens).toEqual(
+        request.kind === 'github' ? ['ghs_jonpulsifer/infra_1'] : [],
+      );
+      expect(revokedKthx).toEqual(
+        request.kind === 'kthx' ? [{ id: 'tok-1' }] : [],
+      );
+      expect(writes.join('')).not.toMatch(/ghs_|kthx_st_/);
+      await turn.revoke();
+    });
+  }
 });
