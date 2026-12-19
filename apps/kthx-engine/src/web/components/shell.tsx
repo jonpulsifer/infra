@@ -77,6 +77,7 @@ import { Timestamp } from '../ui/timestamp.tsx';
 import { ToastHost } from '../ui/toast.tsx';
 import { cn } from '../ui/utils.ts';
 import { MemberBanner } from '../views/auth/impersonation.tsx';
+import { DefaultAgent } from '../views/mate/default-agent.tsx';
 import { isAutomationThread } from '../views/mate/lib/admin.ts';
 import { useRailSessions } from '../views/mate/lib/sessions-store.ts';
 import { defaultSpaces } from '../views/mate/lib/spaces.ts';
@@ -87,7 +88,7 @@ import {
   metaKeyGlyph,
   OpenPalette,
 } from './command-palette.tsx';
-import { Octopus, RexMark } from './identity.tsx';
+import { RexMark } from './identity.tsx';
 import { PullMark } from './pull-mark.tsx';
 import { Roflcopter } from './roflcopter.tsx';
 import {
@@ -98,7 +99,6 @@ import {
   UsageDot,
   type UsageLight,
 } from './status.tsx';
-import { Wordmark } from './wordmark.tsx';
 
 interface RailDestination {
   readonly key: string;
@@ -287,7 +287,6 @@ function AccountMenu({
                 {initials(principal.displayName)}
               </AvatarFallback>
             </Avatar>
-            <Octopus className="absolute -right-1 -bottom-1 size-4 rounded bg-sidebar p-0.5" />
           </span>
           <span
             className={cn('min-w-0 flex-1 truncate', collapsed && 'hidden')}
@@ -693,23 +692,9 @@ function AppSidebarContents({
             inMobileSheet && 'pr-10',
           )}
         >
-          <a
-            aria-label={`${PRODUCT_NAME} home`}
-            href="/mate"
-            onClick={followLink(navigateAndClose)}
-            className={cn(
-              'flex h-8 items-center rounded-md px-2 text-left transition-colors hover:bg-sidebar-accent/70',
-              collapsed ? 'justify-center px-0' : 'min-w-0 flex-1',
-            )}
-          >
-            <Octopus />
-            {!collapsed && (
-              <Wordmark
-                setting="rail"
-                className="ml-2 truncate font-display text-xl font-bold text-sidebar-foreground"
-              />
-            )}
-          </a>
+          <div className="flex min-w-0 flex-1">
+            <DefaultAgent />
+          </div>
           <Button
             variant="ghost"
             size="icon"
@@ -1091,6 +1076,7 @@ function AppSidebarContents({
       <SidebarFooter
         className={cn('items-center bg-brand/5', !collapsed && 'flex-row')}
       >
+        <DefaultAgent label={!collapsed} />
         <AccountMenu
           principal={principal}
           version={version}

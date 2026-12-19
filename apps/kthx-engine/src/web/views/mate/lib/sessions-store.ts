@@ -168,3 +168,14 @@ export function useDefaultSprite() {
     () => undefined,
   );
 }
+
+export function patchPersonalAgent(
+  me: Me,
+  patch: Pick<Me, 'personalProfile' | 'defaultSprite'>,
+) {
+  setState((prev) =>
+    prev.me?.person.id === me.person.id
+      ? { ...prev, me: { ...prev.me, ...patch } }
+      : prev,
+  );
+}

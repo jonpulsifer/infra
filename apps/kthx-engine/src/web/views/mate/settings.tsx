@@ -35,7 +35,7 @@ import {
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
 import { formatBytes } from './lib/format-bytes.ts';
-import { publishMateMe } from './lib/sessions-store.ts';
+import { publishMateMe, useSessionSnapshot } from './lib/sessions-store.ts';
 import { defaultSpaces } from './lib/spaces.ts';
 import type {
   AdminOverview,
@@ -104,7 +104,12 @@ export function MateSettingsPanel({
   readonly path?: string;
   readonly onNavigate: (path: string) => void;
 }) {
-  const [me, setMe] = useState<Me | null>(null);
+  const [loadedMe, setMe] = useState<Me | null>(null);
+  const { me: snapshot } = useSessionSnapshot();
+  const me =
+    loadedMe && snapshot?.person.id === loadedMe.person.id
+      ? snapshot
+      : loadedMe;
   const [loadError, setLoadError] = useState<{
     forbidden: boolean;
     message: string;
@@ -120,6 +125,7 @@ export function MateSettingsPanel({
   const loadMe = useCallback(async () => {
     try {
       const data = await api.me();
+      publishMateMe(data);
       setMe(data);
       setLoadError(null);
     } catch (error) {
