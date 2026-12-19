@@ -615,6 +615,7 @@ describe('MateScreen mounted interactions', () => {
 
     const controls = findByAttribute(host, 'id', 'new-chat-options')!;
     expect(controls.getAttribute('class')).not.toContain('max-sm:hidden');
+    expect(controls.textContent).toContain('Agent');
     expect(controls.textContent).not.toContain('Private');
     expect(findByAttribute(host, 'aria-label', 'Space')?.textContent).toBe(
       'Private',
