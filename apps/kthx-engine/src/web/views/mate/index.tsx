@@ -338,6 +338,9 @@ function MateWorkspace({
   const current = threadId
     ? (threads.find((t) => t.id === threadId) ?? placeholderThread(threadId))
     : null;
+  const sprite = current
+    ? (profileSprite(me, current.profile) ?? current.sprite)
+    : undefined;
   const currentTeam = current && me.teamTargets?.[current.profile];
   const canDrive = current?.source
     ? current.canDrive === true
@@ -1582,9 +1585,7 @@ function MateWorkspace({
                   >
                     <AgentMark
                       name={current.profile}
-                      sprite={
-                        current.sprite ?? me.profileSprites?.[current.profile]
-                      }
+                      sprite={sprite}
                       pose={pose}
                       className="size-8"
                     />
@@ -1815,6 +1816,7 @@ function MateWorkspace({
                       profileName={profileLabel(current.profile)}
                       thread={{
                         ...current,
+                        sprite,
                         ...worker,
                         sandboxState,
                         activeSnapshotId,
@@ -1832,7 +1834,7 @@ function MateWorkspace({
                   }
                   timeline={
                     <SessionTimeline
-                      agent={current}
+                      agent={{ profile: current.profile, sprite }}
                       messages={view.messages}
                       threadId={current.id}
                       hasEarlier={hasEarlier}
