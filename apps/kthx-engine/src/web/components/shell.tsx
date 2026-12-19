@@ -1076,7 +1076,6 @@ function AppSidebarContents({
       <SidebarFooter
         className={cn('items-center bg-brand/5', !collapsed && 'flex-row')}
       >
-        <DefaultAgent label={!collapsed} />
         <AccountMenu
           principal={principal}
           version={version}
