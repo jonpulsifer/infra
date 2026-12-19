@@ -155,13 +155,8 @@ speaker, run a command or replace anything in `air/`.
    GET `/api/mate/radio-folly/manifest.json` and the current program's
    `blobs/<sha256>` on `https://kthx.lolwtf.ca`. Verify that radiopi0 can
    resolve and validate that host's TLS certificate. Never disable verification.
-2. Generate an independent 32-byte random reader token in a secret manager,
-   encoded as 64 lowercase hex characters. Through the approved secrets
-   workflow and GitOps, supply only the lowercase SHA-256 hex digest of that
-   ASCII string (no newline) as the `sha256` key of Secret `mate-radio-reader`
-   in offsite's `mate` namespace. The Deployment mounts this optional verifier
-   read-only. Crew checks for it at startup; arrange a rollout through git
-   after provisioning. Never reuse a Crew, site, SSH or voice credential.
+2. Jonathan bootstraps the reader and enables the verifier as below.
+   No agent needs vault access or an SSH key for this.
 3. Create a **private**, owner-controlled quick site `radio-folly-inbox` for
    approved MP3s only. Grant `disco-studio-agent@kthx.dev` **viewer** on that
    site only. Keep all files at most 2 MiB each, including files outside the
@@ -176,14 +171,46 @@ speaker, run a command or replace anything in `air/`.
    under the direct owner login. Aliases, shared threads, schedules and
    subagents cannot publish. Do not grant a shell, site tools or credentials.
 5. Install the player code with the normal preview and approved release above.
-   On radiopi0 create a dedicated system user and group `radio-content` with
-   no login, no home or supplementary groups. Install the reader token via
-   secure transfer at `/etc/radio-folly/reader` (`root:radio-content`, 0640,
-   parent 0750 with the same ownership). Install `radio-content.service` and
+   Install `radio-content.service` and
    `radio-content.timer` from this directory as root-owned 0644 files under
    `/etc/systemd/system/`. Reload systemd. The timer runs independently of the
    player, first after two minutes and then five minutes after each pull.
    Do not enable it until the first program is ready.
+
+### Reader bootstrap (owner only)
+
+On radiopi0 first provision the dedicated account if absent:
+`sudo useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin radio-content`.
+Check that its group is private and it has no supplementary groups.
+Use a trusted workstation with Python 3, the owner's 1Password CLI v2 signed
+into the account containing Connect's `homelab` vault, and SSH as for
+`radio:deploy`. Verify and pin the host keys for capsule and radiopi0 out of
+band first. The Pi needs noninteractive sudo; do not grant that to an agent.
+Use only an approved checkout, without session recording or sudo input logging.
+
+From the root run **`mise run radio:bootstrap-reader`** once, serially. It checks
+both SSH hops, hostname and account, creates `homelab` Password item
+`radiopi0 radio reader` if absent, reads it back and sends the 32 random bytes
+as 64 lowercase hex characters over SSH stdin. The Pi installs
+`/etc/radio-folly/reader` as root:radio-content 0640 under a 0750 directory
+with the same ownership. No service starts. Retry the same command after a
+transport failure; after an uncertain create confirm vault sync first. It reuses
+only a uniquely named, marked item and never replaces a file or edits an item.
+Stop on duplicates, mismatches or unexpected permissions; investigate ownership
+and reconcile privately rather than deleting either copy. This is not rotation.
+Offline tests: `python3 -B scripts/test_radio_reader.py`.
+
+After success, confirm the item is available to Connect. In a separate PR
+add `- radio-reader.yaml` under `resources:` in `clusters/offsite/apps/mate/kustomization.yaml`.
+Until then Flux requests nothing. ESO writes only the SHA-256 hex digest of the
+ASCII token without a newline to `mate-radio-reader` key `sha256`. After Flux
+syncs, run `kubectl --context offsite -n mate wait --for=condition=Ready externalsecret/mate-radio-reader --timeout=2m`.
+Crew reads the optional mount at startup. Reloader watches updates; don't assume
+it restarts on first creation. If no new pod starts after Ready, change a pod
+template annotation on `mate` via a follow-up Git PR. Check
+`kubectl --context offsite -n mate rollout status deployment/mate` and verify
+with the first pull below. To revoke, remove the resource entry through Git,
+confirm the Secret disappears and roll Crew again through Git.
 
 ### Programming and verification
 

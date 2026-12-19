@@ -4,6 +4,8 @@ kind: Deployment
 metadata:
   name: mate
   namespace: mate
+  annotations:
+    secret.reloader.stakater.com/reload: mate-discord,mate-slack,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-kthx-agent,mate-db-app,mate-db-ca,mate-people,mate-radio-reader
   labels:
     app.kubernetes.io/name: mate
     app.kubernetes.io/part-of: mate

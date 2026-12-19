@@ -200,6 +200,10 @@ run = "bash scripts/mate-profile.sh sync"
 description = "Fail when apps/mate/profile/skills differs from the dotfiles repo's main"
 run = "bash scripts/mate-profile.sh check"
 
+[tasks."radio:bootstrap-reader"]
+description = "Owner workstation: escrow and install the Radio Folly reader"
+run = "python3 -I scripts/radio_reader.py"
+
 [tasks."radio:deploy"]
 description = "Preview the Radio Folly release from main or install it with --apply PREVIEW_HASH"
 run = "bash scripts/deploy-radio.sh"
