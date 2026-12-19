@@ -79,7 +79,7 @@ export function AssignmentProgress({
     return (
       <button
         type="button"
-        className="flex min-h-11 w-full items-center justify-between gap-1 rounded-lg border bg-card px-2 text-left text-xs font-medium"
+        className="flex min-h-11 w-full items-center justify-between gap-1 px-3 text-left text-xs font-medium"
         onClick={() => controls.inspect()}
       >
         <span>{summary}</span>
@@ -87,14 +87,11 @@ export function AssignmentProgress({
       </button>
     );
   return (
-    <section
-      aria-label="Assignment progress"
-      className="mb-1 max-h-[25dvh] overflow-y-auto rounded-lg border bg-card px-2 py-1 text-xs"
-    >
+    <section aria-label="Assignment progress" className="px-3 py-1 text-xs">
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
-          className="flex min-w-0 items-center gap-1 py-1 font-medium"
+          className="flex min-w-0 flex-1 items-center gap-1 py-2 text-left font-medium"
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
         >
@@ -113,49 +110,53 @@ export function AssignmentProgress({
           Inspect
         </Button>
       </div>
-      {(expanded ? assignments : running).map((item) => (
-        <div
-          key={item.id}
-          role="group"
-          aria-label={`${item.title} (${item.id})`}
-          className="flex min-w-0 items-center gap-1 border-t py-1"
-        >
-          <button
-            type="button"
-            className="min-w-0 flex-1 truncate text-left hover:underline"
-            title={`Inspect ${item.title} (${item.id})`}
-            onClick={() => controls.inspect(item.id)}
+      <div className="max-h-[25dvh] overflow-y-auto">
+        {(expanded ? assignments : running).map((item) => (
+          <div
+            key={item.id}
+            role="group"
+            aria-label={`${item.title} (${item.id})`}
+            className="flex min-w-0 items-center gap-1 border-t py-1"
           >
-            {item.agent || item.role} · {item.title}
-            {expanded && (
-              <span className="block truncate text-muted-foreground">
-                {item.id}
-                {item.run !== undefined && ` · Run #${item.run}`} · {item.turns}{' '}
-                turns · {item.toolCount} tools
-                {item.pendingReview?.length
-                  ? ` · ${item.pendingReview.length} unsent`
-                  : ''}
-              </span>
-            )}
-            {expanded && item.lastIntervention && (
-              <span className="block truncate text-muted-foreground">
-                Last intervention: {item.lastIntervention}
-              </span>
-            )}
-          </button>
-          <span className="max-w-1/3 truncate text-muted-foreground">
-            {item.status === 'running'
-              ? item.toolGate?.held
-                ? 'Tools held'
-                : (item.currentTool ??
-                  (expanded && !controls.stopState(item) ? 'Running' : null))
-              : item.status === 'aborted'
-                ? 'Stopped'
-                : item.status}
-          </span>
-          <AssignmentButtons worker={item} actions={controls} />
-        </div>
-      ))}
+            <button
+              type="button"
+              className="min-w-0 flex-1 truncate text-left hover:underline"
+              title={`Inspect ${item.title} (${item.id})`}
+              onClick={() => controls.inspect(item.id)}
+            >
+              {item.title}
+              {expanded && !!item.pendingReview?.length && (
+                <span className="text-muted-foreground">
+                  {' '}
+                  · {item.pendingReview.length} unsent
+                </span>
+              )}
+              {expanded && item.lastIntervention && (
+                <span className="block truncate text-muted-foreground">
+                  Last intervention: {item.lastIntervention}
+                </span>
+              )}
+            </button>
+            <span
+              className={
+                item.status === 'failed'
+                  ? 'text-destructive'
+                  : 'max-w-1/3 truncate text-muted-foreground'
+              }
+            >
+              {item.status === 'running'
+                ? item.toolGate?.held
+                  ? 'Tools held'
+                  : (item.currentTool ??
+                    (expanded && !controls.stopState(item) ? 'Running' : null))
+                : item.status === 'aborted'
+                  ? 'Stopped'
+                  : item.status}
+            </span>
+            <AssignmentButtons worker={item} actions={controls} />
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
