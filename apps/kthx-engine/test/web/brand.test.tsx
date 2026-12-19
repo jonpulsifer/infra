@@ -49,6 +49,15 @@ describe('Wordmark', () => {
     expect(markup).not.toContain('font-mono');
   });
 
+  test('the Crew ship shares the glitch with the word and stays decorative', () => {
+    const markup = renderToStaticMarkup(
+      <Wordmark setting="hero" word="CREW" />,
+    );
+    expect(markup).toContain('motion-safe:animate-slip');
+    expect(markup).toMatch(/>CREW<span aria-hidden="true"[^>]*><svg /);
+    expect(markup).toContain('text-brand');
+  });
+
   test('the underscore is decorative pink; the word alone is what a reader is left to name it by', () => {
     const markup = renderToStaticMarkup(<Wordmark setting="rail" />);
     expect(markup).toMatch(
