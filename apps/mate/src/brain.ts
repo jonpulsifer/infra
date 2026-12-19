@@ -95,7 +95,6 @@ import {
   LEGACY_PRIVILEGED_AGENT_ID,
   lists,
   type Profile,
-  profileWithin,
   runProfile,
   sweepable,
 } from './profiles.ts';
@@ -149,6 +148,7 @@ import {
 import { currentTeamLimits } from './team-chat.ts';
 import { teamMemoryTool } from './team-memory-tool.ts';
 import type { TeamRegistry } from './teams.ts';
+import { withinThreadCeiling } from './thread-access.ts';
 import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { buildThreadTurnContext } from './threads.ts';
 import { type TurnEvent, TurnTranslator, toolTitle } from './turn.ts';
@@ -1283,10 +1283,11 @@ export class PiBrain implements Brain {
       (declared.profile.mode === 'interactive' || tb.row.automationId)
     ) {
       const ceiling = person && this.deps.profiles.get(person.profile)?.profile;
-      if (
-        ceiling?.mode !== 'interactive' ||
-        !profileWithin(declared.profile, ceiling)
-      )
+      const active = this.activeTeamProfile(tb.row);
+      const live = active
+        ? this.deps.profiles.get(tb.row.profile)?.profile
+        : declared.profile;
+      if (!withinThreadCeiling(live, ceiling, active))
         throw new BrainUnavailable('Chat exceeds your current permissions');
     }
     if (

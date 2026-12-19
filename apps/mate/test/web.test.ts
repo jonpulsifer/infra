@@ -37,7 +37,7 @@ import {
   WebApi,
   webSide,
 } from '../src/web-api.ts';
-import type { WebArchive } from '../src/web-archive.ts';
+import { OwnerArchive, type WebArchive } from '../src/web-archive.ts';
 import { IMAGE_MAX_BYTES } from '../src/web-image.ts';
 import { MemoryWebStore, type WebMessage } from '../src/web-store.ts';
 import { FakeChannel } from './fake-channel.ts';
@@ -1138,11 +1138,19 @@ describe('threads', () => {
     expect((await patch({ visibility: 'household' })).status).toBe(200);
     expect((await patch({ archived: true }, KID)).status).toBe(403);
     expect(await (await patch({ archived: true })).json()).toMatchObject({
-      thread: { archived: true, visibility: 'household', state: 'idle' },
+      thread: {
+        archived: true,
+        visibility: 'household',
+        state: 'idle',
+        canReply: false,
+        canStop: false,
+      },
     });
     expect(await (await r.call('/api/threads?scope=web')).json()).toMatchObject(
       {
-        threads: [{ id: thread.id, archived: true }],
+        threads: [
+          { id: thread.id, archived: true, canReply: false, canStop: false },
+        ],
       },
     );
     expect((await messagesOf(r, thread.id)).map((m) => m.text)).toContain(
@@ -1156,8 +1164,14 @@ describe('threads', () => {
         })
       ).status,
     ).toBe(409);
+    expect((await r.call(`${path}/stop`, { body: {} })).status).toBe(403);
     expect(await (await patch({ archived: false })).json()).toMatchObject({
-      thread: { archived: false, visibility: 'household' },
+      thread: {
+        archived: false,
+        visibility: 'household',
+        canReply: true,
+        canStop: true,
+      },
     });
   });
 
@@ -1270,7 +1284,7 @@ describe('threads', () => {
     const list = async () =>
       (await (await r.call('/api/threads')).json()).threads;
     expect(await list()).toMatchObject([
-      { id: thread.id, state: 'closed', model, turns: 1 },
+      { id: thread.id, state: 'closed', model, turns: 1, canReply: true },
     ]);
     const reply = await r.call(`/api/threads/${thread.id}/messages`, {
       body: { text: 'two', effort: 'low' },
@@ -1485,6 +1499,141 @@ describe('the profile ceiling', () => {
     ).not.toContain('again');
   });
 });
+
+test('a Personal thread is readable but not drivable by another person with the same grants', async () => {
+  const people = registry();
+  people.applyProfileOverrides({ kid: 'operator' });
+  const profiles = new Map(PROFILES).set('operator', {
+    ...PROFILES.get('operator')!,
+    personalChat: true,
+  });
+  const r = await rig({ people, profiles });
+  const { thread } = await (
+    await r.call('/api/threads', {
+      body: { text: 'personal', visibility: 'household' },
+    })
+  ).json();
+  const path = `/api/threads/${thread.id}`;
+  expect(thread).toMatchObject({
+    role: 'owner',
+    canDrive: true,
+    canReply: true,
+    canStop: true,
+  });
+  expect(
+    await (await r.call('/api/threads', { login: KID })).json(),
+  ).toMatchObject({
+    threads: [
+      { role: 'viewer', canDrive: false, canReply: false, canStop: false },
+    ],
+  });
+  expect((await r.call(`${path}/messages`, { login: KID })).status).toBe(200);
+  for (const action of ['stop', 'messages'])
+    expect(
+      (await r.call(`${path}/${action}`, { login: KID, body: { text: 'no' } }))
+        .status,
+    ).toBe(403);
+});
+
+test('an automation requires both the owning person and an admin session, even on a shared thread', async () => {
+  const people = parsePeople({
+    people: registry()
+      .list()
+      .map((person) => ({ ...person, profile: 'operator', admin: true })),
+  });
+  const r = await rig({
+    people,
+    profiles: PROFILES,
+    agents: new AgentRegistry([], null),
+  });
+  const id = crypto.randomUUID();
+  const row = await r.rows.open(webRef(id), 'investigator', 'jo', {
+    id: 'weekly',
+    title: 'Report',
+  });
+  await r.rows.patch(row.key, { visibility: 'household', state: 'closed' });
+  const path = `/api/threads/${id}`;
+  const member = (url: string, body?: object) =>
+    fetch(r.url + url, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        origin: r.url,
+        'content-type': 'application/json',
+        'x-mate-proxy-auth': 'Bearer valid',
+        'x-mate-login': JO,
+        'x-mate-person': 'jo',
+        'x-mate-crew-role': 'member',
+      },
+      body: body && JSON.stringify(body),
+    });
+  expect(await (await r.call('/api/threads')).json()).toMatchObject({
+    threads: [{ id, canDrive: true, canReply: true, canStop: true }],
+  });
+  for (const read of [
+    await member('/api/threads'),
+    await r.call('/api/threads', { login: KID }),
+  ])
+    expect(await read.json()).toMatchObject({
+      threads: [{ id, canDrive: false, canReply: false, canStop: false }],
+    });
+  for (const action of ['messages', 'stop']) {
+    const body = { text: 'refused' };
+    expect((await member(`${path}/${action}`, body)).status).toBe(403);
+    expect(
+      (await r.call(`${path}/${action}`, { login: KID, body })).status,
+    ).toBe(403);
+  }
+  expect(
+    (await r.call(`${path}/messages`, { body: { text: 'approved' } })).status,
+  ).toBe(202);
+  await settle();
+  expect(r.brain.prompts).toEqual(['[Jo]: approved']);
+});
+
+test.each(['narrower', 'non-interactive', 'archived', 'replacement', 'viewer'])(
+  'a queued follow-up cannot run after a %s change',
+  async (change) => {
+    const held = Promise.withResolvers<void>();
+    const people = registry();
+    people.applyProfileOverrides({ kid: 'operator' });
+    const profiles = new Map(PROFILES).set('same-job', {
+      ...PROFILES.get('operator')!,
+      id: 'same-job',
+      mode: 'job',
+    });
+    const r = await rig({
+      people,
+      profiles,
+      script: () => [{ until: held.promise }, { text: 'done' }],
+    });
+    const thread = await opened(r, 'first');
+    const path = `/api/threads/${thread.id}`;
+    const key = threadKey(webRef(thread.id));
+    const invite = (role: string) =>
+      r.call(`${path}/members`, { body: { personId: 'kid', role } });
+    expect((await invite('editor')).status).toBe(200);
+    expect(
+      (
+        await r.call(`${path}/messages`, {
+          login: KID,
+          body: { text: 'second' },
+        })
+      ).status,
+    ).toBe(202);
+    if (change === 'viewer') expect((await invite('viewer')).status).toBe(200);
+    else if (change === 'archived') await r.rows.patch(key, { archived: true });
+    else if (change === 'replacement')
+      await r.rows.patch(key, { sessionId: 'new-session' });
+    else
+      people.applyProfileOverrides({
+        kid: change === 'narrower' ? 'investigator' : 'same-job',
+      });
+    held.resolve();
+    await settle(80);
+    expect(r.threads.stateOf(key)).toBe('idle');
+    expect(r.brain.prompts).toEqual(['first']);
+  },
+);
 
 describe('the daily cap', () => {
   test("a person past their day's turns gets a notice, and nothing runs", async () => {
@@ -2224,6 +2373,45 @@ describe('platform threads', () => {
     ).toBe(404);
     expect(posted).toEqual([{ person: 'jo', text: 'hello Slack' }]);
   });
+  test('a missing or mismatched platform account cannot dispatch as another person', async () => {
+    const r = await rig({
+      archive: {
+        owns: async () => true,
+        page: async () => ({ messages: [], hasEarlier: false }),
+        title: async () => 'Slack',
+        sendSlack: async () => ({
+          id: '1760000001.000001',
+          authorId: 'UOTHER',
+        }),
+      },
+    });
+    const ref = {
+      channel: 'slack' as const,
+      chat: 'C1',
+      thread: '1760000000.000001',
+    };
+    await r.threads.add(
+      new FakeChannel('BOT', new Set(['UJO', 'UOTHER']), new Set([ref.chat])),
+    );
+    const { key } = await r.rows.open(ref, 'investigator', 'jo');
+    const path = `/api/threads/${encodeURIComponent(key)}`;
+    expect(
+      await (await r.call('/api/threads', { login: KID })).json(),
+    ).toMatchObject({
+      threads: [{ canDrive: false, canReply: false, canStop: false }],
+    });
+    expect(
+      (await r.call(`${path}/stop`, { login: KID, body: {} })).status,
+    ).toBe(403);
+    for (const login of [KID, JO])
+      expect(
+        (await r.call(`${path}/messages`, { login, body: { text: 'no' } }))
+          .status,
+      ).toBe(403);
+    await settle();
+    expect(r.brain.prompts).toEqual([]);
+  });
+
   test('lists and pages private Discord calls without a Discord archive source', async () => {
     const discordCalls = new MemoryWebStore();
     const r = await rig({ discordCalls });
@@ -2244,7 +2432,14 @@ describe('platform threads', () => {
     expect(
       (await (await r.call('/api/threads')).json()).threads,
     ).toContainEqual(
-      expect.objectContaining({ id: key, source: 'discord', title: 'hello' }),
+      expect.objectContaining({
+        id: key,
+        source: 'discord',
+        title: 'hello',
+        canDrive: false,
+        canReply: false,
+        canStop: false,
+      }),
     );
     expect(
       await (await r.call(`${read}?before=${reply.id}`)).json(),
@@ -2253,6 +2448,15 @@ describe('platform threads', () => {
       hasEarlier: false,
     });
     expect((await r.call(read, { body: { text: 'no' } })).status).toBe(404);
+    for (const action of ['stop', 'subagents/worker/stop', 'sandbox/suspend']) {
+      expect(
+        (
+          await r.call(`/api/threads/${encodeURIComponent(key)}/${action}`, {
+            body: {},
+          })
+        ).status,
+      ).toBe(404);
+    }
     await r.rows.delete(key);
     await r.rows.create(ref, 'operator', 'someone-else');
     expect((await r.call(read)).status).toBe(404);
@@ -2289,7 +2493,13 @@ describe('platform threads', () => {
     const key = encodeURIComponent(threadKey(ref));
     const listed = await (await r.call('/api/threads')).json();
     expect(listed.threads).toContainEqual(
-      expect.objectContaining({ source: 'slack', id: threadKey(ref) }),
+      expect.objectContaining({
+        source: 'slack',
+        id: threadKey(ref),
+        canDrive: false,
+        canReply: false,
+        canStop: true,
+      }),
     );
     expect(
       (await (await r.call(`/api/threads/${key}/messages`)).json()).messages[0]
@@ -2513,6 +2723,11 @@ describe('platform threads', () => {
     await r.rows.open(ref, 'operator', 'jo');
     await r.rows.create(callRef, 'operator', 'jo');
 
+    expect(
+      await (await r.call('/api/threads?scope=external')).json(),
+    ).toMatchObject({
+      threads: [{ id: key, canDrive: true, canReply: true, canStop: true }],
+    });
     const sent = await r.call(`/api/threads/${encoded}/messages`, {
       body: { text: 'hello Discord' },
     });
@@ -3085,28 +3300,152 @@ describe('thread snapshot and suspend routes', () => {
 });
 
 describe('thread subagent routes and SSE replay', () => {
+  const subView: SubagentStreamView = {
+    id: '1-alpha',
+    parentId: null,
+    role: 'implementer',
+    title: 'Fix auth',
+    model: 'openai-codex/gpt-6-sol',
+    isolation: 'worktree',
+    mode: 'background',
+    status: 'running',
+    branch: 'mate/sub/1-alpha',
+    worktreePath: '/workspace/.mate-worktrees/1-alpha',
+    currentTool: 'edit src/auth.ts',
+    toolCount: 2,
+    turns: 1,
+    costUsd: 0.015,
+    createdAt: '2026-12-14T00:00:00.000Z',
+    updatedAt: '2026-12-14T00:00:05.000Z',
+    finishedAt: null,
+    handoff: null,
+    error: null,
+  };
+  test.each(['slack', 'discord'] as const)(
+    'an owned %s chat without a sender permits Stop, not worker edits or private review',
+    async (channel) => {
+      const people = registry();
+      const authorId = (
+        channel === 'discord'
+          ? people.get('jo')!.discordId
+          : people.get('jo')!.slackId
+      )!;
+      const ref = {
+        channel,
+        chat: 'C1',
+        thread:
+          channel === 'discord' ? '1509024937422356780' : '1760000000.000001',
+      };
+      const archive = new OwnerArchive(
+        'jo',
+        new Map([[channel, authorId]]),
+        new Map([
+          [
+            channel,
+            {
+              rootAuthor: async () => authorId,
+              messages: async () => [],
+              botId: 'BOT',
+            },
+          ],
+        ]),
+        clock,
+      );
+      const held = Promise.withResolvers<void>();
+      const review = (include: boolean) =>
+        include ? { ...subView, pendingReview: ['private draft'] } : subView;
+      let revoke = false;
+      const r = await rig({
+        people,
+        archive,
+        script: () => [{ until: held.promise }],
+        subagents: {
+          list: async (_row, include) => [review(include)],
+          transcript: async (_row, _id, include) => ({
+            subagent: review(include),
+            transcript: [],
+          }),
+          message: async () => true,
+          setGate: async () => true,
+          stop: async (_row, _id, authorize) => {
+            if (revoke) people.applyProfileOverrides({ jo: 'investigator' });
+            return authorize();
+          },
+        },
+      });
+      const native = Object.assign(
+        new FakeChannel('BOT', new Set([authorId]), new Set([ref.chat])),
+        { name: channel },
+      );
+      await r.threads.add(native);
+      const { key } = await r.rows.open(ref, 'operator', 'jo');
+      await r.threads.onMessage({
+        channel,
+        id: ref.thread,
+        chat: ref.chat,
+        threadId: ref.thread,
+        authorId,
+        authorIsBot: false,
+        content: 'check',
+        mentionsMe: false,
+      });
+      await settle();
+      expect(r.brain.prompts).toEqual(['check']);
+      const path = `/api/threads/${encodeURIComponent(key)}`;
+      const worker = `${path}/subagents/${subView.id}`;
+      const list = async () =>
+        (await r.call('/api/threads?scope=external')).json();
+      expect(await list()).toMatchObject({
+        threads: [{ id: key, canDrive: false, canReply: false, canStop: true }],
+      });
+      expect((await r.call(`${path}/messages`)).status).toBe(200);
+      expect(
+        (await r.call(`${path}/messages`, { body: { text: 'not posted' } }))
+          .status,
+      ).toBe(404);
+      for (const url of [`${path}/subagents`, worker]) {
+        const response = await r.call(url);
+        expect(response.status).toBe(200);
+        expect(await response.text()).not.toContain('private draft');
+      }
+      for (const [url, body] of [
+        [`${worker}/message`, { text: 'new instructions' }],
+        [
+          `${worker}/message`,
+          {
+            text: 'steer',
+            steer: true,
+            steerRun: 1,
+            steerCreatedAt: subView.createdAt,
+          },
+        ],
+        [
+          `${worker}/message`,
+          { text: 'retry', retryRun: 1, retryCreatedAt: subView.createdAt },
+        ],
+        [
+          `${worker}/tool-gate`,
+          { createdAt: subView.createdAt, run: 1, revision: 0, held: true },
+        ],
+        [`${path}/sandbox/suspend`, {}],
+      ] as const)
+        expect((await r.call(url, { body })).status).toBe(403);
+      expect((await r.call(`${worker}/stop`, { body: {} })).status).toBe(200);
+      expect((await r.call(`${path}/stop`, { body: {} })).status).toBe(202);
+      held.resolve();
+      await settle();
+      expect(native.canvases.get(ref.thread)?.outcome).toBe('stopped');
+      revoke = true;
+      expect((await r.call(`${worker}/stop`, { body: {} })).status).toBe(404);
+      expect(await list()).toMatchObject({
+        threads: [{ id: key, canReply: false, canStop: false }],
+      });
+      for (const base of [path, worker])
+        expect((await r.call(`${base}/stop`, { body: {} })).status).toBe(403);
+    },
+  );
+
   test('lists, inspects, stops, messages, enforces viewer 403, and replays SSE subagent events', async () => {
-    const subView: SubagentStreamView = {
-      id: '1-alpha',
-      parentId: null,
-      role: 'implementer',
-      title: 'Fix auth',
-      model: 'openai-codex/gpt-6-sol',
-      isolation: 'worktree',
-      mode: 'background',
-      status: 'running',
-      branch: 'mate/sub/1-alpha',
-      worktreePath: '/workspace/.mate-worktrees/1-alpha',
-      currentTool: 'edit src/auth.ts',
-      toolCount: 2,
-      turns: 1,
-      costUsd: 0.015,
-      createdAt: '2026-12-14T00:00:00.000Z',
-      updatedAt: '2026-12-14T00:00:05.000Z',
-      finishedAt: null,
-      handoff: null,
-      error: null,
-    };
     const stopped: string[] = [];
     const messaged: { id: string; text: string; steer?: boolean }[] = [];
 
@@ -3477,8 +3816,25 @@ test('sharing a Team with a new Coordinator never grants control over the previo
         body: { text: 'Review' },
       })
     ).status;
+  const actions = async () =>
+    (await r.call('/api/threads', { login: KID })).json();
+  expect(await actions()).toMatchObject({
+    threads: [{ canReply: false, canStop: false }],
+  });
+  expect((await r.call(`${path}/stop`, { login: KID, body: {} })).status).toBe(
+    403,
+  );
   expect(await send(KID)).toBe(403);
   expect(await send(JO)).toBe(202);
   active = undefined;
+  expect(await actions()).toMatchObject({
+    threads: [{ canReply: true, canStop: true }],
+  });
   expect(await send(KID)).toBe(202);
+  active = chat.profiles.get('team_ops');
+  chat.sync(PROFILES, [team]);
+  expect(await actions()).toMatchObject({
+    threads: [{ canReply: false, canStop: false }],
+  });
+  expect(await send(KID)).toBe(403);
 });

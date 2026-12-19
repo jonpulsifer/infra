@@ -1432,6 +1432,42 @@ describe('streaming a reply', () => {
 });
 
 describe('stopping a turn', () => {
+  test('a Stop during the last authorization read still prevents dispatch', async () => {
+    const { threads, brain } = build();
+    const held = gate();
+    const checking = gate();
+    await threads.onMessage({
+      ...mention('go'),
+      authorize: async () => {
+        checking.open();
+        await held.wait;
+        return true;
+      },
+    });
+    await checking.wait;
+    const id = discord.threads[0]!.id;
+    await threads.onStop(key(id), OWNER, async () => {});
+    held.open();
+    await clock.advance(1_000);
+    expect(brain.prompts).toEqual([]);
+    expect(threads.stateOf(key(id))).toBe('idle');
+    expect(discord.inThread(id)[0]?.subtext.at(-1)).toStartWith('-# ⏹️ stopped');
+  });
+
+  test('a non-interactive assignment with equal grants cannot dispatch after the transcript read', async () => {
+    let profile = 'operator';
+    channel.person = () => ({ id: OWNER, name: 'Jo', dailyTurns: 10, profile });
+    const { threads, brain } = build();
+    spyOn(channel, 'history').mockImplementationOnce(async () => {
+      profile = job.id;
+      return [];
+    });
+    await threads.onMessage(mention('go'));
+    await clock.advance(1_000);
+    expect(profile).toBe(job.id);
+    expect(brain.prompts).toEqual([]);
+  });
+
   test('the allowlisted user\'s Stop click is acked, cancels the turn, and the message ends with "stopped"', async () => {
     const { threads } = build({ script: streaming('one two three four five') });
     await threads.onMessage(mention('go'));

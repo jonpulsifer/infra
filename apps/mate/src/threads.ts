@@ -15,6 +15,7 @@ import {
   type MessageRef,
   type Notice,
   type Outcome,
+  type Person,
   type ReplyAuthor,
   type ThreadRef,
   type ToolCall,
@@ -82,7 +83,6 @@ import {
   laneOf,
   type Profile,
   profileTag,
-  profileWithin,
   runProfile,
   strayTag,
   sweepable,
@@ -93,6 +93,7 @@ import type { PromptResult } from './sandbox.ts';
 import type { SessionStreams } from './session-stream.ts';
 import { chatAddress } from './team-chat.ts';
 import { teamTurn } from './team-recovery.ts';
+import { threadProfile, withinThreadCeiling } from './thread-access.ts';
 import type {
   AutomationOrigin,
   ThreadRow,
@@ -124,7 +125,12 @@ export type ThreadState =
   | 'closed'
   | 'rehydrating';
 
+export interface ThreadInput extends Inbound {
+  readonly authorize?: (row: ThreadRow) => Promise<boolean>;
+}
+
 interface Prompt {
+  readonly authorize?: ThreadInput['authorize'];
   readonly human?: boolean;
   readonly rex?: Inbound['rex'];
   text: string;
@@ -337,7 +343,7 @@ export class Threads {
     automation: [],
   };
   private readonly dayTurns: number[] = [];
-  private readonly backlog: Inbound[] = [];
+  private readonly backlog: ThreadInput[] = [];
   private readonly inheritedTold = new Set<string>();
   private readonly recalling = new Map<
     string,
@@ -517,7 +523,8 @@ export class Threads {
     const profile = runProfile(declared, automation?.id);
     if (
       automation &&
-      (ref.channel !== 'web' || this.beyond(channel, asker, profile))
+      (ref.channel !== 'web' ||
+        this.beyond(channel, this.person(channel, asker), profile))
     ) {
       throw new Error('the automation has no authorized profile');
     }
@@ -555,7 +562,7 @@ export class Threads {
     return true;
   }
 
-  async onMessage(message: Inbound): Promise<void> {
+  async onMessage(message: ThreadInput): Promise<void> {
     const { log } = this.deps;
     const channel = this.channels.get(message.channel);
     if (!channel || message.authorIsBot) return;
@@ -588,6 +595,7 @@ export class Threads {
     const tag = profileTag(stripped);
     const prompt: Prompt = {
       human: true,
+      authorize: message.authorize,
       text: tag ? tag.text : stripped,
       raw: message.content,
       ...(message.rex ? { rex: message.rex } : {}),
@@ -646,17 +654,22 @@ export class Threads {
       }
     }
     if (known) {
+      const stopping = prompt.text.trim().toLowerCase() === STOP_WORD;
+      const checked =
+        known.row && (known.profile.personalChat || stopping || command)
+          ? this.checkedProfile(known, message.authorId)
+          : null;
       const line =
-        (known.row && known.profile.personalChat
-          ? this.refreshAccess(known, message.authorId)
-          : null) ?? this.knownRefusal(known, tag?.id ?? null, stray);
+        typeof checked === 'string'
+          ? checked
+          : this.knownRefusal(known, tag?.id ?? null, stray);
       if (line) {
         this.mark(known, [prompt.message], 'failed');
         await this.say(known.channel, known.ref, line);
         prompt.onResult?.(line);
         return;
       }
-      if (prompt.text.trim().toLowerCase() === STOP_WORD) {
+      if (stopping) {
         await this.stop(known, true);
         return;
       }
@@ -673,11 +686,12 @@ export class Threads {
       this.ignored(message, 'channel');
       return;
     }
-    const person =
-      channel.person?.(message.authorId) ??
-      this.deps.resolveAuthor?.(channel.name, message.authorId);
+    const person = this.person(channel, message.authorId);
     if (
-      (!person && this.byDefault.personalChat) ||
+      (!person &&
+        (this.deps.resolveAuthor ||
+          channel.person ||
+          this.byDefault.personalChat)) ||
       (person && this.profiles.get(person.profile)?.mode !== 'interactive')
     ) {
       const line = person ? `${PROFILE_GONE} ${person.profile}` : NOT_A_PERSON;
@@ -877,6 +891,7 @@ export class Threads {
     );
     const thread = this.threads.get(key);
     if (!thread?.channel.allowedUserIds.has(userId)) return;
+    if (typeof this.checkedProfile(thread, userId) === 'string') return;
     await this.stop(thread, false);
   }
 
@@ -1260,22 +1275,16 @@ export class Threads {
       if (!declared || this.retiringAgents.has(id)) {
         return await this.refuseProfile(thread, `${PROFILE_GONE} ${id}`);
       }
-      const asker = thread.pending[0]?.authorId ?? null;
-      const person = asker
-        ? (this.authorEntry(thread, asker) ?? thread.channel.person?.(asker))
-        : undefined;
-      const selected =
-        declared.personalChat && !stored?.automationId
-          ? personalChatFor(person, this.profiles)
-          : runProfile(declared, stored?.automationId);
-      if (
-        !selected ||
-        (selected.personalChat && stored && stored.person !== person?.id)
-      ) {
-        return await this.refuseProfile(thread, NOT_A_PERSON);
-      }
-      const profile = selected;
-      const beyond = asker ? this.beyond(thread.channel, asker, profile) : null;
+      const asker = thread.pending[0]?.authorId;
+      const person = asker ? this.person(thread.channel, asker) : undefined;
+      const profile = threadProfile(
+        declared,
+        person,
+        person && this.profiles.get(person.profile),
+        stored,
+      );
+      if (!profile) return await this.refuseProfile(thread, NOT_A_PERSON);
+      const beyond = this.beyond(thread.channel, person, profile);
       if (beyond) return await this.refuseProfile(thread, beyond);
       if (!stored && profile.mode !== 'interactive') {
         if (!sweepable(this.profiles).includes(id)) {
@@ -1419,7 +1428,7 @@ export class Threads {
         error: plain(error),
       }),
     );
-    if (mark.team && !this.canRunMarkedTurn(thread, mark))
+    if (!this.canRunMarkedTurn(thread, mark))
       return this.settleLost(thread, session, mark);
     const reply = this.reply(thread, mark.asker, mark.team?.coordinator);
     reply.startWorking();
@@ -1566,6 +1575,11 @@ export class Threads {
     let result: PromptResult;
     try {
       const text = await this.withHistory(thread, prompt);
+      const authorized =
+        !prompt.authorize ||
+        (thread.row &&
+          !thread.stopRequested &&
+          (await prompt.authorize(thread.row)));
       if (thread.stopRequested) {
         thread.stopRequested = false;
         this.metrics.turnEnded('cancelled', {});
@@ -1576,7 +1590,7 @@ export class Threads {
         return;
       }
       if (team && !saved) throw new BrainUnavailable(STORE_DOWN);
-      if (team && !this.canRunMarkedTurn(thread, turn))
+      if (!authorized || !this.canRunMarkedTurn(thread, turn))
         throw new Error('Chat permissions changed. Retry this turn.');
       result = await brain.prompt(session, text, reply, {
         ...(prompt.human && profile.mode === 'interactive' && person?.name
@@ -1638,36 +1652,53 @@ export class Threads {
     return null;
   }
 
-  private refreshAccess(thread: Thread, asker: string): string | null {
+  private person(channel: Channel, asker: string): Person | undefined {
+    return this.deps.resolveAuthor
+      ? this.deps.resolveAuthor(channel.name, asker)
+      : channel.person?.(asker);
+  }
+
+  private checkedProfile(thread: Thread, asker: string): Profile | string {
     const id = thread.row?.profile ?? thread.profile.id;
     const declared = this.profiles.get(id);
-    if (!declared) return `${PROFILE_GONE} ${id}`;
-    if (declared.personalChat && !thread.row?.automationId) {
-      const person =
-        this.authorEntry(thread, asker) ?? thread.channel.person?.(asker);
-      const profile = personalChatFor(person, this.profiles);
-      if (!profile || person?.id !== thread.row?.person) return NOT_A_PERSON;
-      thread.profile = profile;
-      return null;
-    }
-    thread.profile = runProfile(declared, thread.row?.automationId);
-    return this.beyond(thread.channel, asker, thread.profile);
+    if (!declared || this.retiringAgents.has(id))
+      return `${PROFILE_GONE} ${id}`;
+    const person = this.person(thread.channel, asker);
+    const profile = threadProfile(
+      declared,
+      person,
+      person && this.profiles.get(person.profile),
+      thread.row ?? undefined,
+    );
+    if (!profile) return NOT_A_PERSON;
+    const active =
+      thread.state === 'turn' && thread.profile.team
+        ? thread.profile
+        : undefined;
+    return this.beyond(thread.channel, person, profile, active) ?? profile;
+  }
+
+  private refreshAccess(thread: Thread, asker: string): string | null {
+    const checked = this.checkedProfile(thread, asker);
+    if (typeof checked === 'string') return checked;
+    thread.profile = checked;
+    return null;
   }
 
   private beyond(
     channel: Channel,
-    asker: string,
+    person: Person | undefined,
     profile: Profile,
+    activeTeam?: Profile,
   ): string | null {
-    const person =
-      channel.person?.(asker) ?? this.deps.resolveAuthor?.(channel.name, asker);
     if (!person)
-      return channel.person || this.byDefault.personalChat
+      return channel.person ||
+        this.deps.resolveAuthor ||
+        this.byDefault.personalChat
         ? NOT_A_PERSON
         : null;
     const ceiling = this.profiles.get(person.profile);
-    if (ceiling?.mode === 'interactive' && profileWithin(profile, ceiling))
-      return null;
+    if (withinThreadCeiling(profile, ceiling, activeTeam)) return null;
     return ceilingRefusal(profile.id, person.profile);
   }
 

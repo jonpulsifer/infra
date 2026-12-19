@@ -13,12 +13,7 @@ import {
 import { AutomationInput, type Automations } from './automations.ts';
 import type { McpBridge } from './brain-inputs.ts';
 import type { SubagentDetailView } from './brain-port.ts';
-import type {
-  Channel,
-  ChannelListener,
-  Inbound,
-  ThreadRef,
-} from './channel.ts';
+import type { Channel, ChannelListener, ThreadRef } from './channel.ts';
 import { threadKey } from './channel.ts';
 import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
@@ -70,7 +65,6 @@ import {
   personalChatSlot,
   profileIdentities,
   profileTag,
-  profileWithin,
 } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
 import { type RepoSources, RepoSourcesUpdate } from './repo-source.ts';
@@ -102,6 +96,12 @@ import type { Turn, VoiceLane } from './speech-engine.ts';
 import { MemoryMemberStore } from './store.ts';
 import { chatAddress } from './team-chat.ts';
 import { type TeamRegistry, teamRoute } from './teams.ts';
+import {
+  sameThreadSession,
+  type ThreadAccess,
+  ThreadAccessPolicy,
+  withinThreadCeiling,
+} from './thread-access.ts';
 import type {
   MemberStore,
   SpaceId,
@@ -112,7 +112,12 @@ import type {
   TurnTraceStore,
 } from './thread-store.ts';
 import { cleanTopicText, type ThreadTopics } from './thread-topic.ts';
-import { ceilingRefusal, type ThreadState, utcDay } from './threads.ts';
+import {
+  ceilingRefusal,
+  type ThreadInput,
+  type ThreadState,
+  utcDay,
+} from './threads.ts';
 import { findVoiceById, type VoiceOption, voiceIdToOption } from './voices.ts';
 import type { RepoReader } from './wakes.ts';
 import { WebChannel, type WebEvent, webRef } from './web.ts';
@@ -207,7 +212,7 @@ export interface ThreadSubagentService {
 
 export interface WebThreads {
   add(channel: Channel): Promise<void>;
-  onMessage(message: Inbound): Promise<void>;
+  onMessage(message: ThreadInput): Promise<void>;
   onStop(key: string, userId: string, ack: () => Promise<void>): Promise<void>;
   stateOf(key: string): ThreadState | undefined;
 }
@@ -327,7 +332,9 @@ export type ThreadView = {
   spaceId?: SpaceId | null;
   ownerId?: string | null;
   role?: ThreadMemberRole;
-  canDrive?: boolean;
+  canDrive: boolean;
+  canReply: boolean;
+  canStop: boolean;
   memberCount?: number;
   callPeers?: CallPeer[];
 };
@@ -575,25 +582,19 @@ const SnapshotCreateBody = z.strictObject({
   label: z.string().trim().max(120).nullable().optional(),
 });
 
-interface ThreadAccess {
-  readonly row: ThreadRow;
-  readonly role: ThreadMemberRole;
-  readonly canDrive: boolean;
-  readonly canSend?: boolean;
-  readonly isCall?: boolean;
-}
-
 type PullDiff = { files: number; additions: number; deletions: number };
 
 export class WebApi {
   private readonly profiles: ReadonlyMap<string, Profile>;
   private readonly members: MemberStore;
+  private readonly access: ThreadAccessPolicy;
   private readonly impersonations: Impersonations;
   private warned = false;
   private stopped = false;
 
   constructor(private readonly deps: WebApiDeps) {
     this.impersonations = new Impersonations(deps);
+    this.access = new ThreadAccessPolicy(deps);
     this.profiles = deps.profiles ?? new Map<string, Profile>();
     this.members = deps.members ?? new MemoryMemberStore(deps.clock);
   }
@@ -875,7 +876,7 @@ export class WebApi {
         const service = this.deps.subagents;
         if (!service) return json({ subagents: [] });
         return json({
-          subagents: await service.list(access.row, access.canDrive),
+          subagents: await service.list(access.row, access.authorize('reply')),
         });
       }
       const threadSubagentAction = THREAD_SUBAGENT_ACTION_PATH.exec(pathname);
@@ -890,18 +891,14 @@ export class WebApi {
         const access = await this.resolveAccess(who, id);
         if (access.isCall) return failed(404, 'no such subagent');
         const service = this.deps.subagents;
-        const authorize = () => {
-          const current = this.deps.people.get(who.id);
-          return (
-            access.canDrive &&
-            Boolean(current && this.canUseProfile(current, access.row))
-          );
-        };
+        const authorize = () =>
+          access.authorize(action === 'stop' ? 'stop' : 'reply');
         if (action === 'tool-gate') {
-          if (!access.canDrive || access.row.archived)
-            return failed(403, 'worker control unavailable');
+          if (!authorize()) return failed(403, 'worker control unavailable');
           if (!service) return failed(503, 'subagents are unavailable');
           const target = await this.body(request, WorkerGateBody);
+          if (!(await this.recheckReply(who, access.row)))
+            return failed(403, 'worker control unavailable');
           return (await service.setGate(
             access.row,
             subagentId,
@@ -915,7 +912,7 @@ export class WebApi {
               );
         }
         if (action === 'stop') {
-          if (!access.canDrive) {
+          if (!authorize()) {
             return failed(403, 'viewer access cannot stop subagents');
           }
           if (!service) return failed(503, 'subagents are unavailable');
@@ -924,7 +921,7 @@ export class WebApi {
           return ok ? json({ stopped: true }) : failed(404, 'no such subagent');
         }
         if (action === 'message') {
-          if (access.row.archived || !access.canDrive) {
+          if (!authorize()) {
             return failed(403, 'viewer access cannot message subagents');
           }
           if (!service) return failed(503, 'subagents are unavailable');
@@ -942,6 +939,8 @@ export class WebApi {
             (body.steerRun !== undefined) !== (body.steer === true)
           )
             return failed(400, 'Invalid steering target');
+          if (!(await this.recheckReply(who, access.row)))
+            return failed(403, 'worker control unavailable');
           const ok = await service.message(
             access.row,
             subagentId,
@@ -983,7 +982,7 @@ export class WebApi {
         const detail = await service.transcript(
           access.row,
           subagentId,
-          access.canDrive,
+          access.authorize('reply'),
         );
         return detail ? json(detail) : failed(404, 'no such subagent');
       }
@@ -1003,7 +1002,7 @@ export class WebApi {
           });
         }
         if (method === 'POST') {
-          if (!access.canDrive) {
+          if (!access.authorize('reply')) {
             return failed(403, 'viewer access cannot create snapshots');
           }
           if (busy(this.deps.threads, access.row.key)) {
@@ -1028,6 +1027,8 @@ export class WebApi {
             }
             label = parsed.data.label ?? null;
           }
+          if (!(await this.recheckReply(who, access.row)))
+            return failed(403, 'this thread is read-only');
           const created = await service.capture(access.row.ref, label);
           const view = this.snapshotView(created);
           (this.deps.streams ?? this.deps.channel.streams).snapshotEvent(
@@ -1047,7 +1048,7 @@ export class WebApi {
         }
         const access = await this.resolveAccess(who, id);
         if (access.isCall) return failed(404, 'no such snapshot');
-        if (!access.canDrive) {
+        if (!access.authorize('reply')) {
           return failed(403, 'viewer access cannot restore snapshots');
         }
         if (busy(this.deps.threads, access.row.key)) {
@@ -1061,18 +1062,9 @@ export class WebApi {
           access.row.key,
           { action: 'restored', snapshot: view },
         );
-        const refreshed = (await this.deps.rows.get(access.row.key)) ?? {
-          ...access.row,
-          sandbox: null,
-          sandboxState: 'snapshotted' as const,
-          activeSnapshotId: restored.id,
-        };
         return json({
           snapshot: view,
-          thread: this.view(refreshed, '', false, {
-            role: access.role,
-            canDrive: access.canDrive,
-          }),
+          thread: this.view(await this.resolveAccess(who, id), ''),
         });
       }
       const threadSnapshot = THREAD_SNAPSHOT_PATH.exec(pathname);
@@ -1085,7 +1077,7 @@ export class WebApi {
         }
         const access = await this.resolveAccess(who, id);
         if (access.isCall) return failed(404, 'no such snapshot');
-        if (!access.canDrive) {
+        if (!access.authorize('reply')) {
           return failed(403, 'viewer access cannot delete snapshots');
         }
         const service = this.deps.snapshots;
@@ -1105,7 +1097,7 @@ export class WebApi {
         if (id === null) return failed(404, 'no such thread');
         const access = await this.resolveAccess(who, id);
         if (access.isCall) return failed(404, 'no such thread');
-        if (!access.canDrive) {
+        if (!access.authorize('reply')) {
           return failed(403, 'viewer access cannot suspend workers');
         }
         if (busy(this.deps.threads, access.row.key)) {
@@ -1125,7 +1117,7 @@ export class WebApi {
           return failed(404, 'no such artifact');
         const access = await this.resolveAccess(who, id);
         if (access.isCall) return failed(404, 'no such artifact');
-        if (!access.canDrive) {
+        if (!access.authorize('reply')) {
           return failed(403, 'you do not have edit permission on this thread');
         }
         if (method === 'PATCH') {
@@ -1201,21 +1193,16 @@ export class WebApi {
             return await this.reply(who, access, request);
           }
           if (!access.isCall) {
-            return await this.replyExternal(who, row, request);
+            return await this.replyExternal(who, access, request);
           }
           return failed(404, 'no such route');
         }
         if (action === 'stop' && method === 'POST') {
           if (access.isCall) return failed(404, 'no such route');
-          if (!access.canDrive) {
+          const { channelUserId } = access;
+          if (!access.authorize('stop')) {
             return failed(403, 'viewer access cannot stop turns');
           }
-          const channelUserId =
-            row.ref.channel === 'web'
-              ? who.id
-              : row.ref.channel === 'discord'
-                ? who.discordId
-                : who.slackId;
           if (!channelUserId) {
             return failed(403, 'no linked account on this channel');
           }
@@ -1237,8 +1224,9 @@ export class WebApi {
           return await this.forkThread(who, row, request);
         }
         if (action === 'typing' && method === 'POST') {
-          if (!access.canDrive) return failed(403, 'this thread is read-only');
           const body = await this.body(request, TypingBody);
+          if (!access.authorize('reply'))
+            return failed(403, 'this thread is read-only');
           this.deps.channel.setTyping(
             row.ref.thread,
             { ...who, name: displayName(request, who) },
@@ -2066,57 +2054,6 @@ export class WebApi {
     return json({ defaultSprite: sprite });
   }
 
-  private canUseProfile(person: PersonEntry, row: ThreadRow): boolean {
-    const profile = this.profiles.get(row.profile);
-    const ceiling = this.profiles.get(person.profile);
-    const active =
-      profile?.team && this.deps.subagents?.activeTeamProfile?.(row);
-    if (active && (!ceiling || !profileWithin(active, ceiling))) return false;
-    if (profile?.personalChat && !row.automationId)
-      return row.person === person.id && ceiling?.mode === 'interactive';
-    return Boolean(
-      profile &&
-        ceiling?.mode === 'interactive' &&
-        (row.automationId || profile.mode === 'interactive') &&
-        profileWithin(profile, ceiling),
-    );
-  }
-
-  private accessForRow(
-    person: PersonEntry,
-    row: ThreadRow,
-    membership?: { readonly role: ThreadMemberRole },
-  ): ThreadAccess | null {
-    const isOwner = row.person === person.id;
-    const vis = row.visibility ?? 'private';
-    const legacyRun = !row.automationId && row.profile === 'custodian';
-    if (
-      !isOwner &&
-      !membership &&
-      !legacyRun &&
-      vis !== 'household' &&
-      vis !== 'space'
-    ) {
-      return null;
-    }
-    const ceilingOk = this.canUseProfile(person, row);
-    const rawRole: ThreadMemberRole = isOwner
-      ? 'owner'
-      : membership
-        ? membership.role
-        : ceilingOk
-          ? 'editor'
-          : 'viewer';
-    const role: ThreadMemberRole =
-      !ceilingOk && rawRole !== 'owner' ? 'viewer' : rawRole;
-    const canDrive =
-      row.ref.channel === 'web' &&
-      (row.automationId
-        ? isOwner && Boolean(this.deps.admin?.isAdmin(person)) && ceilingOk
-        : (role === 'owner' || role === 'editor') && ceilingOk);
-    return { row, role, canDrive };
-  }
-
   private readonly pullCache = new Map<
     string,
     { until: number; observed?: number; state?: string; diff?: PullDiff }
@@ -2207,11 +2144,7 @@ export class WebApi {
     );
     const accessible: { row: ThreadRow; access: ThreadAccess }[] = [];
     for (const row of allWeb) {
-      const access = this.accessForRow(
-        person,
-        row,
-        membershipByKey.get(row.key),
-      );
+      const access = this.access.web(person, row, membershipByKey.get(row.key));
       if (access) accessible.push({ row, access });
     }
     return accessible;
@@ -2238,11 +2171,7 @@ export class WebApi {
         favourite: favourites.has(row.key),
         pullLinks: links?.get(row.ref.thread),
         ...this.pullStates(links?.get(row.ref.thread) ?? [], person),
-        ...this.view(row, first, pending, {
-          role: access.role,
-          canDrive: access.canDrive,
-          memberCount: counts.get(row.key) ?? 0,
-        }),
+        ...this.view(access, first, pending, counts.get(row.key) ?? 0),
       };
     });
   }
@@ -2267,14 +2196,14 @@ export class WebApi {
       );
       const store = this.deps.discordCalls;
       for (const row of calls) {
+        const access = await this.access.platform(person, row);
+        if (!access) continue;
         const first = titles.get(row.ref.thread) ?? '';
         const pending = this.queueTopic(row, first, () =>
           store.page(row.ref.thread, { limit: 8 }),
         );
         views.push({
-          ...this.view(row, first || 'Discord voice call', pending, {
-            canDrive: false,
-          }),
+          ...this.view(access, first || 'Discord voice call', pending),
           id: row.key,
           source: 'discord',
           favourite: favourites.has(row.key),
@@ -2301,26 +2230,17 @@ export class WebApi {
       for (let offset = 0; offset < candidates.length; offset += 4) {
         const found = await Promise.all(
           candidates.slice(offset, offset + 4).map(async (row) => {
-            if (
-              row.ref.channel === 'web' ||
-              !(await archive.owns(row, person.id))
-            )
-              return null;
+            if (row.ref.channel === 'web') return null;
+            const access = await this.access.platform(person, row);
+            if (!access) return null;
             const title = row.topic
               ? ''
               : await archive.title(row).catch(() => '');
             const pending = this.queueTopic(row, title, async () =>
               (await archive.page(row, undefined, 8)).messages.reverse(),
             );
-            const ceilingOk = this.canUseProfile(person, row);
-            const canSend =
-              row.ref.channel === 'slack'
-                ? Boolean(archive.sendSlack)
-                : Boolean(archive.sendDiscord);
             return {
-              ...this.view(row, title, pending, {
-                canDrive: ceilingOk && canSend,
-              }),
+              ...this.view(access, title, pending),
               id: row.key,
               source: row.ref.channel,
               favourite: favourites.has(row.key),
@@ -2361,15 +2281,12 @@ export class WebApi {
   }
 
   private view(
-    row: ThreadRow,
+    access: ThreadAccess,
     first: string,
     pending = false,
-    access?: {
-      readonly role?: ThreadMemberRole;
-      readonly canDrive?: boolean;
-      readonly memberCount?: number;
-    },
+    memberCount?: number,
   ): ThreadView {
+    const { row, role, canDrive, canReply, canStop } = access;
     const callPeers = this.deps.webCalls?.peersFor(row.ref.thread) ?? [];
     const streams = this.deps.streams ?? this.deps.channel.streams;
     const sandbox = streams.sandboxOf(row.key, row.sandbox ?? null);
@@ -2408,17 +2325,17 @@ export class WebApi {
           ? (row.chatAt ?? row.createdAt)
           : row.updatedAt,
       ).toISOString(),
-      ...(access?.canDrive !== undefined ? { canDrive: access.canDrive } : {}),
+      canDrive,
+      canReply,
+      canStop,
       ...(row.ref.channel === 'web'
         ? {
             archived: row.archived ?? false,
             visibility: row.visibility ?? 'private',
             spaceId: row.spaceId ?? null,
             ownerId: row.person,
-            ...(access?.role ? { role: access.role } : {}),
-            ...(access?.memberCount !== undefined
-              ? { memberCount: access.memberCount }
-              : {}),
+            role,
+            ...(memberCount !== undefined ? { memberCount } : {}),
           }
         : {}),
       ...(callPeers.length > 0 ? { callPeers } : {}),
@@ -2448,8 +2365,9 @@ export class WebApi {
     asked: string | null,
     operation: 'create' | 'fork',
   ): { profile: string; refusal: string | null } {
-    const ceiling = this.profiles.get(person.profile);
-    if (ceiling?.mode !== 'interactive') {
+    const current = this.deps.people.get(person.id);
+    const ceiling = current && this.profiles.get(current.profile);
+    if (!current || ceiling?.mode !== 'interactive') {
       this.deps.log.warn('web chat refused: assigned agent unavailable', {
         person: person.id,
         profile: person.profile,
@@ -2461,12 +2379,12 @@ export class WebApi {
         'Your assigned chat agent is unavailable. Ask an admin to assign an active chat agent. Changing models won’t help.',
       );
     }
-    const personal = personalChatFor(person, this.profiles);
-    const own = { profile: personal?.id ?? person.profile, refusal: null };
+    const personal = personalChatFor(current, this.profiles);
+    const own = { profile: personal?.id ?? current.profile, refusal: null };
     if (!asked || asked === personal?.id) return own;
     const wanted = this.profiles.get(asked);
     if (wanted?.mode !== 'interactive') {
-      const chat = profilesFor(person, this.profiles)
+      const chat = profilesFor(current, this.profiles)
         .map((id) => `+${chatAddress(id)}`)
         .join(', ');
       return {
@@ -2474,8 +2392,8 @@ export class WebApi {
         refusal: `${PROFILE_UNKNOWN} +${asked} — open one with ${chat}`,
       };
     }
-    if (!profileWithin(wanted, ceiling)) {
-      return { ...own, refusal: ceilingRefusal(asked, person.profile) };
+    if (!withinThreadCeiling(wanted, ceiling)) {
+      return { ...own, refusal: ceilingRefusal(asked, current.profile) };
     }
     return { profile: asked, refusal: null };
   }
@@ -2533,6 +2451,9 @@ export class WebApi {
       visibility,
       spaceId: visibility === 'space' ? spaceId : null,
     });
+    const row = await this.deps.rows.get(threadKey(ref));
+    if (!row || row.person !== person.id || row.profile !== profile)
+      throw new Error('a new web thread has no matching row');
     const content = withFiles(body);
     const message = await this.deps.channel.store(id, {
       role: 'user',
@@ -2553,7 +2474,7 @@ export class WebApi {
     else
       await this.deliver(
         person,
-        id,
+        row,
         message,
         llmText,
         body.images ?? body.image,
@@ -2563,20 +2484,14 @@ export class WebApi {
           ? this.rexGrant(request, person, body.text)
           : undefined,
       );
-    const row = await this.deps.rows.get(threadKey(ref));
-    if (!row) throw new Error('a new web thread has no row');
     const pending = !refusal && this.queueTopic(row, body.text);
     return json(
       {
         thread: this.view(
-          row,
+          await this.webAccess(person, row),
           content || (body.image || body.images?.length ? 'Screenshot' : ''),
           pending,
-          {
-            role: 'owner',
-            canDrive: true,
-            memberCount: 0,
-          },
+          0,
         ),
       },
       201,
@@ -2596,7 +2511,9 @@ export class WebApi {
     checkFiles(body);
     const content = withFiles(body);
     const { row } = access;
-    if (!access.canDrive) {
+    if (access.canDrive && row.archived)
+      return failed(409, 'Restore or fork this archived session to reply');
+    if (!access.authorize('reply')) {
       throw new Refusal(
         403,
         'this thread runs outside your agent permissions or you have viewer access',
@@ -2615,6 +2532,8 @@ export class WebApi {
     if (body.model !== undefined && !this.deps.models?.includes(body.model)) {
       throw new Refusal(400, 'this model is not available');
     }
+    if (!(await this.recheckReply(person, row)))
+      return failed(403, 'this thread is read-only');
     const membersCount =
       (await this.members.countByThreads([row.key])).get(row.key) ?? 0;
     const isShared =
@@ -2641,7 +2560,7 @@ export class WebApi {
         : content;
     await this.deliver(
       person,
-      row.ref.thread,
+      row,
       message,
       llmText,
       body.images ?? body.image,
@@ -2656,13 +2575,15 @@ export class WebApi {
 
   private async replyExternal(
     person: PersonEntry,
-    row: ThreadRow,
+    access: ThreadAccess,
     request: Request,
   ): Promise<Response> {
     if (this.stopped) throw new Refusal(503, 'Crew is restarting');
+    const { row } = access;
     const isSlack = row.ref.channel === 'slack';
     const channelLabel = isSlack ? 'Slack' : 'Discord';
-    if (!this.canUseProfile(person, row)) {
+    if (!access.canReply) {
+      if (access.canStop) throw new Refusal(404, 'no such route');
       throw new Refusal(
         403,
         `this ${channelLabel} thread runs outside your agent permissions`,
@@ -2679,12 +2600,17 @@ export class WebApi {
     } else if (content.length > DISCORD_WEB_REPLY_MAX) {
       throw new Refusal(400, 'this message is too long to send to Discord');
     }
+    if (!(await this.recheckReply(person, row)) || !access.authorize('reply'))
+      throw new Refusal(403, 'This thread is read-only');
     const sent = isSlack
       ? await this.deps.archive?.sendSlack?.(row, person.id, content)
       : await this.deps.archive?.sendDiscord?.(row, person.id, content);
     if (!sent) throw new Refusal(404, 'no such route');
+    if (sent.authorId !== access.channelUserId)
+      throw new Refusal(403, 'Linked account mismatch');
     await this.deps.threads
       .onMessage({
+        authorize: this.authorizeReply(person, row),
         channel: row.ref.channel,
         id: sent.id,
         chat: row.ref.chat,
@@ -2722,9 +2648,20 @@ export class WebApi {
     return json({ message }, 202);
   }
 
+  private async recheckReply(person: PersonEntry, row: ThreadRow) {
+    const id = row.ref.channel === 'web' ? row.ref.thread : row.key;
+    const current = await this.resolveAccess(person, id);
+    return sameThreadSession(row, current.row) && current.authorize('reply');
+  }
+
+  private authorizeReply(person: PersonEntry, row: ThreadRow) {
+    return async (dispatch: ThreadRow) =>
+      sameThreadSession(row, dispatch) && this.recheckReply(person, row);
+  }
+
   private async deliver(
     person: PersonEntry,
-    threadId: string,
+    row: ThreadRow,
     message: WebMessage,
     content: string,
     image?: WebImage | WebImage[],
@@ -2732,7 +2669,9 @@ export class WebApi {
     effort?: ThreadRow['effort'],
     rex?: RexGrant,
   ): Promise<void> {
+    const threadId = row.ref.thread;
     await this.deps.threads.onMessage({
+      authorize: this.authorizeReply(person, row),
       ...(rex ? { rex } : {}),
       channel: 'web',
       id: message.id,
@@ -2865,7 +2804,7 @@ export class WebApi {
       if (thread) {
         const access = await this.accessible(who, thread);
         threadProfile = access.row.profile;
-        if (mode === 'talk' && (access.row.archived || !access.canDrive)) {
+        if (mode === 'talk' && !access.canReply) {
           throw new Refusal(
             403,
             'viewer access can listen in on this call only',
@@ -2907,45 +2846,16 @@ export class WebApi {
     }
   }
 
-  private async ownedArchive(
-    person: PersonEntry,
-    key: string,
-  ): Promise<ThreadRow> {
-    const row = await this.deps.rows.get(key);
-    if (
-      !row ||
-      row.key !== key ||
-      !(isDiscordCall(row.ref)
-        ? this.deps.discordCalls && row.person === person.id
-        : await this.deps.archive?.owns(row, person.id))
-    )
-      throw new Refusal(404, 'no such thread');
-    return row;
-  }
-
   private async resolveAccess(
     who: PersonEntry,
     id: string,
   ): Promise<ThreadAccess> {
-    if (id.startsWith('discord:') || SLACK_ARCHIVE_KEY.test(id)) {
-      const row = await this.ownedArchive(who, id);
-      const isCall = isDiscordCall(row.ref);
-      const ceilingOk = this.canUseProfile(who, row);
-      const canSend =
-        ceilingOk &&
-        (row.ref.channel === 'slack'
-          ? Boolean(this.deps.archive?.sendSlack)
-          : Boolean(this.deps.archive?.sendDiscord));
-      return {
-        row,
-        role: 'owner',
-        canDrive: !isCall && ceilingOk,
-        canSend: !isCall && canSend,
-        isCall,
-      };
-    }
-    const access = await this.accessible(who, id);
-    return { ...access, canSend: access.canDrive, isCall: false };
+    if (!id.startsWith('discord:') && !SLACK_ARCHIVE_KEY.test(id))
+      return this.accessible(who, id);
+    const row = await this.deps.rows.get(id);
+    const access = row?.key === id && (await this.access.platform(who, row));
+    if (!access) throw new Refusal(404, 'no such thread');
+    return access;
   }
 
   private async accessible(
@@ -2954,8 +2864,15 @@ export class WebApi {
   ): Promise<ThreadAccess> {
     const row = await this.deps.rows.get(threadKey(webRef(id)));
     if (!row) throw new Refusal(404, 'no such thread');
+    return this.webAccess(person, row);
+  }
+
+  private async webAccess(
+    person: PersonEntry,
+    row: ThreadRow,
+  ): Promise<ThreadAccess> {
     const membership = await this.members.get(row.key, person.id);
-    const access = this.accessForRow(person, row, membership);
+    const access = this.access.web(person, row, membership);
     if (!access) throw new Refusal(404, 'no such thread');
     return access;
   }
@@ -2966,8 +2883,7 @@ export class WebApi {
     request: Request,
   ): Promise<Response> {
     if (this.stopped) throw new Refusal(503, 'Crew is restarting');
-    const isAdmin = this.deps.admin?.isAdmin(person) ?? false;
-    if (access.role !== 'owner' && !isAdmin) {
+    if (!access.canManage) {
       throw new Refusal(403, 'only the thread owner can update this session');
     }
     const patch = await this.body(request, ThreadPatchBody);
@@ -3002,11 +2918,12 @@ export class WebApi {
       ) ?? '';
     const counts = await this.members.countByThreads([updated.key]);
     return json({
-      thread: this.view(updated, first, false, {
-        role: access.role,
-        canDrive: access.canDrive,
-        memberCount: counts.get(updated.key) ?? 0,
-      }),
+      thread: this.view(
+        await this.webAccess(person, updated),
+        first,
+        false,
+        counts.get(updated.key) ?? 0,
+      ),
     });
   }
 
@@ -3031,6 +2948,8 @@ export class WebApi {
       }),
       role: access.role,
       canDrive: access.canDrive,
+      canReply: access.canReply,
+      canStop: access.canStop,
     });
   }
 
@@ -3040,8 +2959,7 @@ export class WebApi {
     request: Request,
   ): Promise<Response> {
     if (this.stopped) throw new Refusal(503, 'Crew is restarting');
-    const isAdmin = this.deps.admin?.isAdmin(person) ?? false;
-    if (access.role !== 'owner' && !isAdmin) {
+    if (!access.canManage) {
       throw new Refusal(403, 'only the thread owner can invite members');
     }
     const body = await this.body(request, MemberPutBody);
@@ -3050,7 +2968,7 @@ export class WebApi {
     if (target.id === access.row.person) {
       throw new Refusal(400, 'the owner already has access');
     }
-    const ceilingOk = this.canUseProfile(target, access.row);
+    const ceilingOk = this.access.canUseProfile(target, access.row);
     const requested = body.role ?? 'editor';
     const role: ThreadMemberRole = ceilingOk ? requested : 'viewer';
     const member = await this.members.upsert({
@@ -3076,8 +2994,7 @@ export class WebApi {
     personId: string,
   ): Promise<Response> {
     if (this.stopped) throw new Refusal(503, 'Crew is restarting');
-    const isAdmin = this.deps.admin?.isAdmin(person) ?? false;
-    if (access.role !== 'owner' && !isAdmin && person.id !== personId) {
+    if (!access.canManage && person.id !== personId) {
       throw new Refusal(403, 'only the thread owner can remove members');
     }
     const removed = await this.members.remove(access.row.key, personId);
@@ -3156,11 +3073,12 @@ export class WebApi {
     if (!created) throw new Error('forked thread has no row');
     return json(
       {
-        thread: this.view(created, firstTitle || 'Forked thread', false, {
-          role: 'owner',
-          canDrive: true,
-          memberCount: 0,
-        }),
+        thread: this.view(
+          await this.webAccess(person, created),
+          firstTitle || 'Forked thread',
+          false,
+          0,
+        ),
       },
       201,
     );
@@ -3219,6 +3137,8 @@ export class WebApi {
     const existing = await store.get(row.key, site);
     if (!existing) return failed(404, 'no such artifact');
     const patch = await this.body(request, ArtifactPatchBody);
+    if (!(await this.recheckReply(person, row)))
+      return failed(403, 'this thread is read-only');
     if (
       patch.visibility !== undefined &&
       patch.visibility !== existing.visibility &&
@@ -3257,6 +3177,8 @@ export class WebApi {
     if (!store) return failed(503, STORE_DOWN);
     const existing = await store.get(row.key, site);
     if (!existing) return failed(404, 'no such artifact');
+    if (!(await this.recheckReply(person, row)))
+      return failed(403, 'this thread is read-only');
     if (this.deps.kthxSites) {
       try {
         await this.deps.kthxSites.deleteSite(
@@ -3557,9 +3479,7 @@ export function webSide(options: WebSideOptions): WebSide {
             : ceiling;
           const profile = selected?.personalChat
             ? personalChatFor(entry, core.profiles!)
-            : selected &&
-                ceiling?.mode === 'interactive' &&
-                profileWithin(selected, ceiling)
+            : withinThreadCeiling(selected, ceiling)
               ? selected
               : undefined;
           return {
@@ -3606,6 +3526,7 @@ export function webSide(options: WebSideOptions): WebSide {
               return (
                 !!assigned &&
                 !!agent &&
+                withinThreadCeiling(agent, assigned) &&
                 lists(assigned, name) &&
                 lists(agent, name)
               );
