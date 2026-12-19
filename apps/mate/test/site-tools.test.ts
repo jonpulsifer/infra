@@ -16,6 +16,7 @@ import {
   createHttpKthxSitesClient,
   type KthxSitesClient,
   MemoryArtifactStore,
+  privatePreviewTools,
   siteToolsForThread,
 } from '../src/site-tools.ts';
 import { MemoryThreadStore } from '../src/store.ts';
@@ -766,4 +767,33 @@ test('native site tools enforce the current site allowlist and role before deleg
   expect(calls).toEqual([]);
   await runTool(read, { site: 'allowed' });
   expect(calls.at(-1)).toMatchObject({ method: 'readFiles', site: 'allowed' });
+});
+
+test('scoped previews never use generic writes or caller-selected create targets', async () => {
+  const client = fakeKthxClient([]);
+  const created = client.createSite;
+  client.createSite = async (caller, input) => {
+    expect(input).toEqual({ visibility: 'private', files: [] });
+    return { ...(await created(caller, input)), owner: 'owner' };
+  };
+  const writes: string[] = [];
+  client.writePreview = async (_, site, generation) => {
+    writes.push(`${site}:${generation}`);
+    return { generation: '2' };
+  };
+  const [read, create, write] = privatePreviewTools(
+    client,
+    'disco',
+    'owner',
+    'radio',
+  );
+  await expect(runTool(read!, { site: 'other' })).rejects.toThrow();
+  await expect(
+    runTool(write!, { site: 'generated-site', files: [] }),
+  ).rejects.toThrow();
+  await runTool(create!, { name: 'radio', visibility: 'public', files: [] });
+  await expect(runTool(write!, { site: 'radio', files: [] })).rejects.toThrow();
+  await runTool(write!, { site: 'generated-site', files: [] });
+  await runTool(write!, { site: 'generated-site', files: [] });
+  expect(writes).toEqual(['generated-site:1', 'generated-site:2']);
 });

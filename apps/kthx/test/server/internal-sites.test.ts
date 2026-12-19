@@ -730,3 +730,43 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     expect(blockedPrivate.status).toBe(404);
   });
 });
+
+test('preview writes require current generation, private visibility and original owner', async () => {
+  for (const visibility of ['private', 'public']) {
+    const name = `preview-${visibility}`;
+    const create = internalAsk('/api/internal/sites', BOB, {
+      method: 'POST',
+      body: {
+        name,
+        visibility,
+        files: [{ path: 'index.html', content: 'original' }],
+      },
+    });
+    create.headers.set('x-kthx-principal-kind', 'agent');
+    create.headers.set('x-kthx-created-by', ALICE);
+    const res = await kthx().fetch(create);
+    expect(res.status).toBe(201);
+    const { generation } = (await res.json()) as { generation: string };
+    const write = async (owner: string, version: string) => {
+      const req = internalAsk(
+        `/api/internal/sites/${name}/preview-files`,
+        BOB,
+        {
+          method: 'PUT',
+          body: {
+            generation: version,
+            files: [{ path: 'index.html', content: 'new' }],
+          },
+        },
+      );
+      req.headers.set('x-kthx-principal-kind', 'agent');
+      req.headers.set('x-kthx-created-by', owner);
+      return (await kthx().fetch(req)).status;
+    };
+    expect(await write(ALICE, 'stale')).toBe(403);
+    expect(await write(BOB, generation)).toBe(403);
+    expect(await write(ALICE, generation)).toBe(
+      visibility === 'private' ? 200 : 403,
+    );
+  }
+});

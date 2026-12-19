@@ -12,6 +12,7 @@ import {
   CommunicationPreferencesSchema,
   importAgentRoster,
   type RepositoryAccess,
+  scopedCapabilities,
 } from '../src/agents.ts';
 import {
   Credentials,
@@ -831,4 +832,55 @@ test('team choices narrow named peers without granting access or hiding eligible
       teammates: ['checker', 'checker'],
     }).success,
   ).toBe(false);
+});
+
+test('restricted integrations are exact, owner-only and never general grants', () => {
+  const voice = [
+    'elevenlabs_account_get_usage',
+    'elevenlabs_creative_list_voices',
+    'elevenlabs_creative_generate_speech',
+    'elevenlabs_creative_generate_in_flow',
+    'elevenlabs_creative_get_flow_run_status',
+  ];
+  const denied = [
+    'elevenlabs_*',
+    'elevenlabs_other',
+    'site_*',
+    'site_delete',
+    'site_set_visibility',
+    'bash',
+    'kthx_deployApp',
+  ];
+  const registry = new AgentRegistry([], null, [], undefined, [], [], {
+    available: () => [...voice, ...denied],
+    privatePrefixes: ['elevenlabs_'],
+  });
+  const roster = importAgentRoster({}, []);
+  const disco = {
+    capabilities: scopedCapabilities(),
+    definition: { ...empty, tools: ['read'] },
+  };
+  registry.loadRoster({ ...roster, entries: { ...roster.entries, disco } });
+  expect(registry.profiles.get('disco')?.privateMcp).toEqual([]);
+  const definition = {
+    ...empty,
+    tools: [...voice, 'site_create', 'site_read_files', 'site_write_files'],
+    siteAccess: { allowedSites: ['radio'] },
+  };
+  expect(registry.validate('disco', definition)).toMatch(/owner/);
+  expect(registry.validate('disco', definition, true)).toBeNull();
+  for (const tool of denied)
+    expect(
+      registry.validate('disco', { ...empty, tools: [tool] }, true),
+    ).not.toBeNull();
+  registry.loadRoster({
+    ...roster,
+    entries: { ...roster.entries, disco: { ...disco, definition } },
+  });
+  const profile = registry.profiles.get('disco')!;
+  expect(profile.privateMcp).toEqual(voice);
+  expect(profile.tools.mcp).toEqual([]);
+  expect(profile.grants.kthxSites).toBe(false);
+  expect(profile.privateSiteTools).toHaveLength(3);
+  expect(registry.validate('disco', empty)).toMatch(/owner/);
 });

@@ -270,9 +270,11 @@ export async function loadPromptSource(options: ProfileOptions) {
           siteTools.length > 0 &&
             promptBlock(
               'Quick-site artifacts',
-              canBuildSite
-                ? KTHX_SITE_GUIDANCE.split('\n').slice(2).join('\n')
-                : 'Use the granted quick-site tools and respect their site-specific authorization.',
+              profile.privateSiteTools?.length
+                ? 'Read only the configured source. Create an automatically named private preview and edit only the latest preview in this session. Never publish or modify the source.'
+                : canBuildSite
+                  ? KTHX_SITE_GUIDANCE.split('\n').slice(2).join('\n')
+                  : 'Use the granted quick-site tools and respect their site-specific authorization.',
             ),
         ],
         '3. Repository Map': [

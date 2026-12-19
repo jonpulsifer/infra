@@ -113,6 +113,7 @@ import {
   type ArtifactEventPayload,
   type ArtifactStore,
   type KthxSitesClient,
+  privatePreviewTools,
   siteToolsForThread,
 } from './site-tools.ts';
 import { skillTools } from './skill-tools.ts';
@@ -2276,11 +2277,23 @@ export class PiBrain implements Brain {
     profile: Profile,
     engineHeaders: () => Record<string, string>,
   ): BridgedTool[] {
+    const source = profile.siteAccess?.allowedSites?.[0];
+    const human = row.person && this.deps.personLogin?.(row.person);
+    const previews =
+      this.deps.kthxSites && human && profile.privateSiteTools?.length
+        ? privatePreviewTools(
+            this.deps.kthxSites,
+            this.identityEmailForRow(profile, row),
+            human,
+            source,
+          )
+        : [];
     const allowed = (
       current: ThreadRow | undefined,
       agent: Profile | undefined,
-      name: string,
+      tool: BridgedTool,
     ) => {
+      const { name } = tool;
       if (
         current?.ref.channel !== 'web' ||
         current.automationId ||
@@ -2296,12 +2309,19 @@ export class PiBrain implements Brain {
         access &&
         access.person.id === current.person &&
         managesConnectors(access.admin, access.person) &&
-        ((authorizationId(agent) === access.person.profile &&
-          lists(agent, name)) ||
-          agent.privateMcp?.includes(name))
+        (previews.includes(tool)
+          ? agent.privateSiteTools?.includes(name) &&
+            agent.siteAccess?.allowedSites?.[0] === source &&
+            human === this.deps.personLogin?.(current.person) &&
+            this.identityEmailForRow(agent, current) ===
+              this.identityEmailForRow(profile, row)
+          : (authorizationId(agent) === access.person.profile &&
+              lists(agent, name)) ||
+            agent.privateMcp?.includes(name))
       );
     };
     const tools = [
+      ...previews,
       ...(this.deps.mcp?.ownerTools?.() ?? []),
       ...(this.deps.mcp?.tools() ?? []).filter(
         (tool) =>
@@ -2310,7 +2330,7 @@ export class PiBrain implements Brain {
       ),
     ];
     return tools
-      .filter((tool) => allowed(row, profile, tool.name))
+      .filter((tool) => allowed(row, profile, tool))
       .map((tool) => ({
         ...tool,
         execute: async (params, api, context) => {
@@ -2318,7 +2338,7 @@ export class PiBrain implements Brain {
           const members = await this.deps.members?.listForThread(row.key);
           if (
             api.conversationId !== ROOT_CONVERSATION_ID ||
-            !allowed(current, this.declaredProfile(row)?.profile, tool.name) ||
+            !allowed(current, this.declaredProfile(row)?.profile, tool) ||
             this.asker(row.key) !== row.person ||
             !members ||
             members.some((m) => m.personId !== row.person)

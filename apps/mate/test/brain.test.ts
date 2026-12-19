@@ -1635,6 +1635,62 @@ describe('profiles', () => {
     );
   });
 
+  test('private preview tools recheck the source before executing a stale call', async () => {
+    const model = faux();
+    const profiles = new Map(profilesFor(model.setup));
+    const scoped = {
+      ...profiles.get('short')!,
+      profile: {
+        ...SHORT,
+        privateSiteTools: ['site_read_files'],
+        siteAccess: { allowedSites: ['radio'] },
+      },
+    };
+    profiles.set('short', scoped);
+    const seenSites: string[] = [];
+    const access = {
+      person: {
+        id: 'u1',
+        ownerLogin: 'owner@example.test',
+        profile: 'operator',
+      },
+      admin: { canManageAgents: () => true, isSuperAdmin: () => true },
+    } as unknown as CrewAccess;
+    const built = build(model, {
+      profiles,
+      members: new MemoryMemberStore(),
+      crewAccess: () => access,
+      personLogin: () => 'owner@example.test',
+      kthxSites: {
+        readFiles: async (_: unknown, site: string) => {
+          seenSites.push(site);
+          return { files: [] };
+        },
+      } as unknown as PiBrainDeps['kthxSites'],
+    });
+    const ref: ThreadRef = { ...thread(), channel: 'web' };
+    await built.store.create(ref, 'short', 'u1');
+    const { session } = await opened(built, ref, 'short');
+    const asked = seen(model);
+    const run = async (id: string) => {
+      model.script(
+        tool('site_read_files', { site: 'radio' }, id),
+        fauxAssistantMessage('done'),
+      );
+      await built.brain.prompt(session, 'read', new Recorder(), ASKER);
+    };
+    await built.brain.prompt(session, 'check', new Recorder(), ASKER);
+    expect(asked[0]?.tools).toContain('site_read_files');
+    expect(asked[0]?.tools).not.toContain('site_create');
+    await run('one');
+    expect(seenSites).toEqual(['radio']);
+    profiles.set('short', {
+      ...scoped,
+      profile: { ...scoped.profile, siteAccess: { allowedSites: ['other'] } },
+    });
+    await run('two');
+    expect(seenSites).toEqual(['radio']);
+  });
   test('custom grants are private to the operator and rechecked when a member joins', async () => {
     const model = faux();
     let calls = 0;

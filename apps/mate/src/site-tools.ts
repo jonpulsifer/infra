@@ -400,6 +400,12 @@ export interface KthxSitesClient {
       contentType: string;
     }[];
   }>;
+  writePreview?(
+    caller: CallerIdentity,
+    site: string,
+    generation: string,
+    files: readonly SiteFilePayload[],
+  ): Promise<{ generation: string }>;
   writeFiles(
     caller: CallerIdentity,
     site: string,
@@ -566,6 +572,12 @@ export function createHttpKthxSitesClient(
         `/api/internal/sites/${encodeURIComponent(site)}/files${suffix}`,
       );
     },
+    writePreview: (caller, site, generation, files) =>
+      requestJson(
+        caller,
+        `/api/internal/sites/${encodeURIComponent(site)}/preview-files`,
+        { method: 'PUT', body: { generation, files } },
+      ),
     writeFiles: (caller, site, files, deleteMissing = false) =>
       requestJson(
         caller,
@@ -1139,5 +1151,102 @@ export function siteToolsForThread(
     deleteTool,
     dbQueryTool,
     dbWriteTool,
+  ];
+}
+
+export function privatePreviewTools(
+  client: KthxSitesClient,
+  agent: string,
+  human: string,
+  source?: string,
+): ToolRegistration[] {
+  const caller: CallerIdentity = {
+    ownerLogin: agent,
+    principalKind: 'agent',
+    role: 'member',
+    createdBy: human,
+  };
+  let preview: { name: string; generation: string } | undefined;
+  return [
+    {
+      name: 'site_read_files',
+      description: `Read the configured source site: ${source ?? 'none'}.`,
+      parameters: Type.Object({
+        site: Type.String(),
+        paths: Type.Optional(Type.Array(Type.String())),
+      }),
+      execute: async (params) => {
+        const { site, paths } = params as { site: string; paths?: string[] };
+        if (
+          !source ||
+          site !== source ||
+          !/^[a-z0-9][a-z0-9-]{0,62}$/.test(site)
+        )
+          throw Error('Source site required');
+        return said(
+          JSON.stringify(await client.readFiles(caller, site, paths)),
+        );
+      },
+    },
+    {
+      name: 'site_create',
+      description:
+        'Create a new private preview with an automatic name. Only the latest preview in this session can be edited.',
+      parameters: Type.Object({ files: Type.Array(FileSchema) }),
+      execute: async (params) => {
+        const { files } = params as { files: SiteFilePayload[] };
+        const result = await client.createSite(caller, {
+          visibility: 'private',
+          files,
+        });
+        if (
+          result.visibility !== 'private' ||
+          result.name === source ||
+          result.owner !== human ||
+          !result.generation
+        )
+          throw Error('Invalid preview');
+        preview = result;
+        return said(
+          JSON.stringify({
+            name: result.name,
+            url: result.url,
+            visibility: result.visibility,
+          }),
+        );
+      },
+    },
+    {
+      name: 'site_write_files',
+      description:
+        'Update files only in the private preview created in this session.',
+      parameters: Type.Object({
+        site: Type.String(),
+        files: Type.Array(FileSchema),
+      }),
+      execute: async (params) => {
+        const { site, files } = params as {
+          site: string;
+          files: SiteFilePayload[];
+        };
+        const target = preview;
+        if (
+          !client.writePreview ||
+          !target ||
+          site !== target.name ||
+          site === source
+        )
+          throw Error('Current private preview required');
+        const result = await client.writePreview(
+          caller,
+          site,
+          target.generation,
+          files,
+        );
+        if (preview === target)
+          preview = { name: site, generation: result.generation };
+        return said(`Updated private preview ${site}`);
+      },
+    },
   ];
 }

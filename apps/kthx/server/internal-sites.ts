@@ -5,6 +5,7 @@ import {
   isPrivateStorage,
   MARKER,
   type Marker,
+  readMarker,
   readSiteObject,
   type SiteFile,
   SiteRaced,
@@ -439,6 +440,12 @@ export async function internalSitesApi(
   }
 
   const sub = segments[5];
+  if (
+    segments.length === 6 &&
+    sub === 'preview-files' &&
+    request.method === 'PUT'
+  )
+    return writeFiles(request, ctx, name, login, true);
   if (segments.length === 6 && sub === 'files') {
     if (request.method === 'GET') return readFiles(request, ctx, name, login);
     if (request.method === 'PUT') return writeFiles(request, ctx, name, login);
@@ -688,6 +695,7 @@ async function writeFiles(
   ctx: Ctx,
   name: string,
   login: string,
+  preview = false,
 ): Promise<Response> {
   const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
@@ -707,6 +715,18 @@ async function writeFiles(
   const files = parseFilesInput(read.json.files);
   if (files === null) return refuse('MALFORMED_REQUEST', ctx.id);
   const deleteMissing = read.json.deleteMissing === true;
+  if (
+    preview &&
+    (deleteMissing ||
+      marker.visibility !== 'private' ||
+      marker.owner !==
+        normalizeSubject(request.headers.get('x-kthx-created-by') ?? '') ||
+      principalKind(request) !== 'agent' ||
+      marker.generation !== read.json.generation ||
+      (await readMarker(ctx.sites.bucket, name))?.generation !==
+        marker.generation)
+  )
+    return refuse('FORBIDDEN', ctx.id);
 
   try {
     if (isPrivateStorage(marker.visibility)) {

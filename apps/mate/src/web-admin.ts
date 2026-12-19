@@ -9,6 +9,7 @@ import {
   agentEntry,
   checkBlockPins,
   linksRevision,
+  scopedCapabilities,
 } from './agents.ts';
 import type { ChannelName } from './channel.ts';
 import {
@@ -436,33 +437,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       409,
       'The roster or version history changed. Reload before editing again.',
     );
-  const custom = agentEntry({
-    prompt: '',
-    tools: ['read', 'subagent_*'],
-    skills: [],
-    repositories: [],
-    setup: '',
-  });
-  const capabilities = {
-    ...custom.capabilities,
-    tools: {
-      ...custom.capabilities.tools,
-      base: ['read' as const],
-      mcp: [],
-      handoff: false,
-      subagents: 'readonly' as const,
-      worktree: false,
-    },
-    grants: {
-      kube: null,
-      github: false,
-      ssh: false,
-      talos: false,
-      kthxSites: false,
-      switchboard: false,
-      vault: false,
-    },
-  };
+  const capabilities = scopedCapabilities();
   const isScopedAgent = (id: string) => {
     const roster = rosterForWrite();
     if (roster.defaultAgent === id || !Object.hasOwn(roster.entries, id))

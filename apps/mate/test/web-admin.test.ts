@@ -696,6 +696,32 @@ describe('web admin API', () => {
     expect(settings.get().agentGuardrails).toBeNull();
   });
 
+  test('scoped Crew edits cannot grant integrations or overwrite an owner grant', async () => {
+    const voice = 'elevenlabs_creative_list_voices';
+    const { admin, people, settings } = await mount({
+      owner: true,
+      mcpInventory: [voice],
+    });
+    const person = people.get('jo')!;
+    await admin.saveScopedAgent!(person, 'disco', { prompt: 'Music' });
+    const definition = {
+      ...settings.get().agentRoster!.entries.disco!.definition,
+      tools: ['read', voice, 'site_create'],
+    };
+    await expect(
+      admin.saveScopedAgent!(person, 'disco', {
+        tools: definition.tools,
+      } as never),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      admin.saveAgent!('disco', definition, false),
+    ).rejects.toMatchObject({ status: 400 });
+    await admin.saveAgent!('disco', definition, true);
+    expect(admin.isScopedAgent?.('disco')).toBe(false);
+    await expect(
+      admin.saveScopedAgent!(person, 'disco', { prompt: 'Replace' }),
+    ).rejects.toMatchObject({ status: 403 });
+  });
   test('scoped agent writes persist safe defaults and reject privilege changes', async () => {
     const { admin, people, settings } = await mount();
     const operator = people.get('jo')!;
