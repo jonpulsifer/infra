@@ -44,6 +44,7 @@ resource "onepassword_item" "tsidp_tailscale_oauth" {
   password_wo_version = 1
 
   lifecycle {
+    ignore_changes       = [url]
     replace_triggered_by = [tailscale_oauth_client.tsidp_enrollment]
   }
 
