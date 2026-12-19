@@ -39,7 +39,9 @@ Crew resolves private memory and the Agent Prompt for the active speaker. It ins
 
 Crew discovers repositories across its GitHub App installations (`apps/mate/src/github-app.ts`), merges per-repo permission policies from `apps/mate/src/github-policy.ts`, and passes turn-scoped `mate-hands` credential-broker leases (`packages/mate-hands/src/cred-broker.ts`, `apps/mate/src/credentials.ts`). On the first workspace tool call, Crew prepares the custom checkout with `apps/mate/src/agent-workspace.ts`, copies the selected skills, and runs the setup script. A workspace fingerprint on the claim keeps the next turn from using a worker with a different checkout or setup.
 
-Each row in `mate_threads` keeps its `profile` ID. New chats use Personal chat unless the requester explicitly selects a named agent or starts a message with `+<profile>`. A known thread keeps its ID. For the Personal chat ID, Crew resolves the owner’s current binding on each turn and reads their private persona, personal instructions and user memory. Named turns read that agent’s instructions and agent memory. Missing owners or grants never select a different identity.
+Each row in `mate_threads` keeps its `profile` ID. Personal chat resolves the owner’s current binding and private preferences on each turn. Named turns read that agent’s instructions and agent memory. Missing owners or grants never select another identity.
+
+For a Team, `apps/mate/src/team-chat.ts` maps the stable address to a chat profile, not a roster entry. The Coordinator supplies the permission ceiling, credentials and limits. Crew intersects the active turn’s peers with current membership for new work. Each reply carries its own author. `apps/mate/src/teams.ts` keeps configuration versions and memory reviews under separate revisions in `mate_team_state`. The root conversation alone has `team_memory_propose`.
 
 Only `Threads.start`, the entry point for trusted triggers, opens an automation or job thread. A row naming a profile this Crew does not declare opens nothing, and its thread says so.
 
@@ -320,11 +322,17 @@ CronJob `mate-db-backup`, in `database-backup.yaml` beside it, writes a gzipped 
 
 A `ValidatingAdmissionPolicy` in `clusters/offsite/apps/mate/fence/` denies `mate-sandbox-admin` any `pods/exec`, `pods/attach` or `pods/portforward` into `mate`, which holds Crew's credentials and every thread's sandbox. The sandbox's network policy also excludes `mate` from its in-cluster egress. Both guard against accidents, not intent: a cluster-admin sandbox is `cluster-admin`, so it can read Crew's Secrets or delete the policy. `mate-sandbox-reader` holds no `pods/exec`, `pods/attach` or `pods/portforward` anywhere.
 
+## Turn recovery
+
+The Turn recovery module in `apps/kthx-engine/src/web/views/mate/lib/turn-recovery.ts` owns the chat display for one visit to a thread. It reconciles history, live events and assignment snapshots. A reset discards stale history without dropping replies that arrive during the replacement read. A late read from a previous visit cannot replace a newer display. Recovery retries reads, not user actions.
+
 ## Subagents and handoffs
+
+The subagent lifecycle module in `apps/mate/src/subagent-lifecycle.ts` gives Coordinator tools and human controls one interface. Each adapter checks the caller. The module checks the assignment and run, admits messages with the registry update, and tracks holds, cancellation, interventions and the Coordinator’s retry budget. A failed run leaves queued instructions for review rather than submitting them again.
 
 `apps/mate/src/subagents.ts` and `apps/mate/src/handoff.ts` run durable child sessions and context handoffs inside `@earendil-works/pi-durable`. Foreground and parallel batches (`subagent_run`), persistent background children (`subagent_spawn`, `subagent_message`, `subagent_wait`, `subagent_manage`), structured `report_handoff` packets, and `handoff` session rollovers all store their state in the parent turn's runtime. `apps/mate/src/subagent-roles.ts` enforces role budgets and `grantsWithin` bounds so a child never exceeds the caller's profile or spawns nested subagents.
 
-Same-trust writers share the thread sandbox through managed git worktrees under `/workspace/.mate-worktrees/` (`apps/mate/src/worktrees.ts`). Children whose network scope, grants, or custom workspace cross the parent boundary launch in dedicated `emptyDir` pods via `KubeExecutor.ephemeralSandbox` outside `SandboxSlots`.
+Same-trust writers share the thread sandbox through managed git worktrees under `/workspace/.mate-worktrees/` (`apps/mate/src/worktrees.ts`). Named peers launch in dedicated `emptyDir` pods via `KubeExecutor.ephemeralSandbox` outside `SandboxSlots`.
 
 ## Rules
 

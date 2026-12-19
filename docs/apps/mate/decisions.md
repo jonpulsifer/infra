@@ -91,6 +91,8 @@ These are the constraints behind Crew, each with the file it governs. Break one 
 
 ## Subagents and orchestration
 
-- Same-profile writer subagents run inside managed git worktrees under `/workspace/.mate-worktrees/` on the thread's own sandbox while only cross-profile delegations that change network, grants, or custom workspaces allocate ephemeral `emptyDir` pods outside `SandboxSlots`, preventing slot deadlocks on 16 GiB [hotrod](../../hosts/hotrod.md) while keeping credential boundaries intact. `apps/mate/src/subagent-roles.ts`, `apps/mate/src/sandboxes.ts`
+- A thread addresses a Team, not a copy of its Coordinator. Resolving references on each turn preserves history without freezing grants. Configuration and memory have independent revisions so restoring one cannot change the other. [Teams](../mate.md#teams)
+- Turn recovery owns what the user sees. The subagent lifecycle owns what Crew can execute. Keeping those modules separate means reconnecting can replay a display without replaying a command. [Turn recovery](how-it-works.md#turn-recovery)
+- Same-profile writers use managed git worktrees in the thread sandbox. Named peers use isolated `emptyDir` pods outside `SandboxSlots`, even when grants match. This keeps credentials separate and avoids slot deadlocks. `apps/mate/src/subagent-roles.ts`, `apps/mate/src/sandboxes.ts`
 - Snapshot archives exclude `.mate-worktrees` and `worktrees.ts` writes `.mate-worktrees/` to `.git/info/exclude`, so scratch subagent worktrees never pollute repository status or bloat S3 checkpoints. `apps/mate/src/snapshot-archive.ts`, `apps/mate/src/worktrees.ts`
 - Orchestration (`mate-orchestration`) attaches only to the root conversation and delegation stays single-hop, while `report_handoff` uses `deferred: true` plus `control: { terminate: true }` with plain-text fallback so child subagents finish cleanly without spawning unbounded worker trees. `apps/mate/src/brain.ts`, `apps/mate/src/subagents.ts`

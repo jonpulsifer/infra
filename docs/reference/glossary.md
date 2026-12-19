@@ -48,6 +48,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Host recipient | The age key of a host, derived from its SSH host key | [Secrets](../platform/secrets.md#keys-and-recipients) |
 | Hull | The kernel, initrd and manifest that a skiff boots from | [Bosun](../apps/bosun.md#terms) |
 | `infra` GitRepository | Flux's copy of this repository | [How changes ship](../platform/how-changes-ship.md#kubernetes) |
+| Inspector | The Crew chat view for assignments, transcripts, costs and execution controls | [Subagents](../apps/mate.md#subagents) |
 | kthx | The lab's hosting product, with quick sites and built apps | [kthx](../apps/kthx.md) |
 | kthx Apps tunnel | The Cloudflare Tunnel named `spindrift`, for public kthx names | [Ingress and DNS](../platform/network/ingress-and-dns.md#public-names) |
 | kthx engine | The controller in `apps/kthx-engine` that builds and deploys built apps | [kthx](../apps/kthx.md#how-it-works) |
@@ -69,12 +70,15 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Skiff | A Bosun microVM that runs one GitHub Actions job and then halts | [Bosun](../apps/bosun.md#terms) |
 | Status | A page's state. `live` runs, `experiment` is a trial, `parked` is in the tree and runs nowhere, `unplugged` is powered off, `off-git` runs from config outside git, and `unverified` is unconfirmed. | [Style guide](style-guide.md#sections) |
 | Steer | An instruction that redirects a Crew background subagent during its current run | [Subagents](../apps/mate.md#subagents) |
+| Stop unconfirmed | Crew cannot confirm delivery of a Stop request. | [Subagents](../apps/mate.md#subagents) |
 | Stopped | A final state for a Crew subagent. It accepts neither follow-ups nor retries. | [Subagents](../apps/mate.md#subagents) |
+| Stopping | Crew accepts no new work for this subagent and awaits confirmation that execution ends. | [Subagents](../apps/mate.md#subagents) |
 | Subagent | A Crew agent that works on a coordinator’s assignment in a separate conversation | [Subagents and handoffs](../apps/mate/how-it-works.md#subagents-and-handoffs) |
 | Tailnet | The owner's Tailscale network | [Remote access](../platform/network/remote-access.md) |
 | Target | One runtime on a Vessel, where a kthx Component runs | [Built apps](../apps/kthx/built-apps.md#targets) |
-| Team | In Crew, one coordinator and the roster agents it can call by name. Team membership grants no permissions. | [Agents](../apps/mate.md#agents) |
-| Thread | A Crew conversation with a stable ID and a history of turns | [How Crew works](../apps/mate/how-it-works.md#agents) |
+| Team | A Crew chat target with a stable ID, a named Coordinator, explicit members and delegation instructions. Membership grants no permissions. | [Teams](../apps/mate.md#teams) |
+| Team memory | A note for one Team. A Coordinator proposes changes and a superadmin reviews them. | [Teams](../apps/mate.md#teams) |
+| Thread | A Crew conversation with a stable ID and a history of turns. Its target is Personal chat, a named agent or a Team. | [How Crew works](../apps/mate/how-it-works.md#agents) |
 | Token signer | The key that signs a cluster's ServiceAccount tokens | [PKI](../platform/pki.md#chain) |
 | Tronbyt | The self-hosted Tidbyt server on folly | [Tidbyt apps](../apps/tidbyt.md) |
 | trusted-builds | The GCP project that holds the kthx signing key and attestor | [Cloud accounts](../platform/cloud.md#google-cloud) |
