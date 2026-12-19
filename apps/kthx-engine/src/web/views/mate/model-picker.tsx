@@ -297,12 +297,18 @@ export function ModelPicker({
           aria-label={threadModel === undefined ? 'Model' : title}
           title={running ?? (value || undefined)}
           aria-description={`${value} · ${level || 'Default'}`}
-          className="max-w-40 gap-1.5 font-normal"
+          className="max-w-40 gap-1.5 font-normal max-sm:[&>svg]:hidden"
         >
           <Cpu aria-hidden="true" className="size-3.5 text-muted-foreground" />
-          <span className="truncate">{modelDisplayName(value) || 'Model'}</span>
+          <span
+            aria-hidden="true"
+            className="text-base before:content-['🧠'] sm:hidden"
+          />
+          <span className="hidden truncate sm:inline">
+            {modelDisplayName(value) || 'Model'}
+          </span>
           {level && (
-            <span className="shrink-0 text-xs text-muted-foreground">
+            <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
               {level}
             </span>
           )}
