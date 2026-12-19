@@ -1,5 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import {
+  Activity,
   ArrowLeft,
   Check,
   ChevronRight,
@@ -551,6 +552,18 @@ export function ActivityDetails({
   );
 }
 
+export function InkWave() {
+  return (
+    <span className="ink-wave" aria-hidden="true">
+      <i />
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
 export const activityRow =
   'inline-flex h-11 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] font-medium sm:h-8';
 
@@ -570,6 +583,7 @@ export function AgentActivity({
   const { attempts, counts } = report;
   const { status, text: note } = activityNote(report, live);
   const text = status === 'Running' ? (progress ?? note) : note;
+  const pulse = live && (progress === 'Thinking…' || progress === 'Writing…');
   const totals = [...counts].map(
     ([state, n]) => `${n} ${statuses[state].label}`,
   );
@@ -581,6 +595,7 @@ export function AgentActivity({
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         data-slot="activity-trigger"
+        aria-label={!text && !progress ? 'Inspect activity' : undefined}
         aria-description={totals.join(' · ')}
         title={timing ?? text}
         className={cn(
@@ -592,16 +607,10 @@ export function AgentActivity({
         {status === 'Running' && report.unresolved[0] && (
           <StatusIcon status={report.unresolved[0].status} />
         )}
-        {(!live || !text) && (
-          <span className="inline-flex gap-1 text-foreground/80">
-            Activity
-            {text && (
-              <span aria-hidden="true" className="text-muted-foreground">
-                ·
-              </span>
-            )}
-          </span>
+        {!attempts.length && !text && !progress && (
+          <Activity aria-hidden="true" className="size-4" />
         )}
+        {pulse && status === 'Running' && <InkWave />}
         <span
           aria-live="polite"
           className={cn(
@@ -612,8 +621,12 @@ export function AgentActivity({
           {text}
         </span>
         {progress && status !== 'Running' && (
-          <span aria-live="polite" className="truncate">
-            {progress}
+          <span
+            aria-live="polite"
+            className="inline-flex min-w-0 items-center gap-1.5 text-brand"
+          >
+            {pulse && <InkWave />}
+            <span className="truncate">{progress}</span>
           </span>
         )}
       </Popover.Trigger>

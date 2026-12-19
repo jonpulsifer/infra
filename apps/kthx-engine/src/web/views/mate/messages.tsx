@@ -34,7 +34,7 @@ import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
-import { AgentActivity, activityRow } from './activity.tsx';
+import { AgentActivity, activityRow, InkWave } from './activity.tsx';
 import { Decision, parseDecision } from './decision.tsx';
 import {
   actionTools,
@@ -56,18 +56,6 @@ import {
   SandboxCheckpoint,
   WakeCheckpoint,
 } from './turn-header.tsx';
-
-function InkWave() {
-  return (
-    <span className="ink-wave" aria-hidden="true">
-      <i />
-      <i />
-      <i />
-      <i />
-      <i />
-    </span>
-  );
-}
 
 function TurnPulse({ label }: { label: string }) {
   return (

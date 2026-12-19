@@ -1170,6 +1170,7 @@ test('shows each phase from queue through tools and stops on final', () => {
     tool: { id: 'b', title, state: 'complete' },
   });
   expect(render()).not.toContain(title);
+  expect(render()).toMatch(/activity-trigger.*ink-wave.*Thinking…/s);
   view = reduce(view, { type: 'live', text: '', status: 'Retrying in 5s' });
   expect(render()).toMatch(/activity-trigger.*Retrying in 5s.*<\/button>/s);
   expect(render()).not.toContain('ink-wave');
@@ -1183,7 +1184,9 @@ test('shows each phase from queue through tools and stops on final', () => {
   const streaming = render();
   expect(transcript()).toContain('All green');
   expect(transcript()).not.toContain('turn-header');
-  expect(streaming).toMatch(/activity-trigger.*Writing….*<\/button>/s);
+  expect(streaming).toMatch(
+    /activity-trigger.*ink-wave.*Writing….*<\/button>/s,
+  );
   expect(streaming).not.toContain('Thinking…');
   expect(transcript()).not.toContain('Copy response');
   const final = asMessage({
@@ -1199,6 +1202,7 @@ test('shows each phase from queue through tools and stops on final', () => {
   expect(history).toContain('turn-header');
   expect(render()).not.toContain('ink-wave');
   expect(history).toContain('Stopped');
+  expect(history).not.toMatch(/>\s*Activity\s*</);
   expect(history).not.toMatch(/ink-wave|ink-swim|Thinking…|Working…/i);
 });
 
