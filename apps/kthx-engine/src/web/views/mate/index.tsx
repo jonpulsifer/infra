@@ -91,7 +91,7 @@ import { SessionTimeline } from './session-timeline.tsx';
 import { ShareModal } from './share-modal.tsx';
 import { SnapshotSection } from './snapshot-panel.tsx';
 import { SubagentPanel } from './subagent-panel.tsx';
-import type { ContextTarget } from './turn-header.tsx';
+import { type ContextTarget, PendingWake } from './turn-header.tsx';
 import { Call, type CallState } from './voice/call.ts';
 import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
 import { ArtifactWorkbench, type WorkbenchTab } from './workbench.tsx';
@@ -1540,6 +1540,7 @@ function MateWorkspace({
               )}
 
               <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
+                <PendingWake messages={view.messages} />
                 <AssignmentProgress
                   compact={mobile}
                   key={current.id}
