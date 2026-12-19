@@ -734,3 +734,31 @@ test('personal agents copy the template once per stable ID, even on concurrent f
   expect(await store.identity(null)).toEqual(second);
   expect(await store.identity('stable-jo')).toEqual(second);
 });
+
+test('legacy preferences join a private SOUL once and cannot return after editing', async () => {
+  const { sql } = database();
+  const store = new PostgresInstructions(sql);
+  const custom = { name: 'North', soul: 'x'.repeat(8000) };
+  await store.saveIdentity('custom', custom);
+  const note = 'y'.repeat(2000);
+  await sql`INSERT INTO mate_instructions(person,text) VALUES ('custom',${note}),('new-person','Be brief')`;
+  const copies = await Promise.all(
+    Array.from({ length: 4 }, () => store.identity('custom')),
+  );
+  for (const copy of copies) {
+    expect(copy.name).toBe(custom.name);
+    expect(copy.soul.startsWith(custom.soul)).toBe(true);
+    expect(copy.soul.split(note)).toHaveLength(2);
+  }
+  await store.saveIdentity('custom', custom);
+  expect(await new PostgresInstructions(sql).identity('custom')).toEqual(
+    custom,
+  );
+  const template = await store.identity(null);
+  expect((await store.identity('new-person')).soul).toContain('Be brief');
+  await store.write('new-person', 'Use tables');
+  expect((await store.identity('new-person')).soul).not.toContain('Be brief');
+  await store.write('new-person', '');
+  expect(await store.identity('new-person')).toEqual(template);
+  expect(await store.identity(null)).toEqual(template);
+});

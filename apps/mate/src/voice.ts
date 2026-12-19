@@ -1414,7 +1414,7 @@ export class Voice {
     if (this.call !== call || this.realtime !== session) return;
     session.cancelResponse();
     session.inject(
-      `[system] Personal instructions updated. Say this brief confirmation aloud verbatim: ${acknowledgement}`,
+      `[system] SOUL.md command result. Say this brief confirmation aloud verbatim: ${acknowledgement}`,
       true,
     );
   }

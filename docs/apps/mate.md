@@ -60,7 +60,7 @@ Open **Agents** for turn duration, first token latency, tool errors, retries and
 
 Open **Settings** in the web sidebar to manage preferences and administration:
 
-- **General** (every registered person): browser appearance, personal response instructions, and account turn limits.
+- **General** (every registered person): browser appearance, personal agent settings, and account turn limits.
 - **Limits** (admins): session, per-person and per-agent budgets in `mate-db`. Only the [installation owner](kthx/security.md#household-console) can delegate super-admin access. Unlimited turns alone grant no permissions.
   The installation owner can change a person’s **Chat agent** under **Principal limits**. **Registry default** clears the override.
 - **Connections** (admins): MCP server status, tools, GitHub repository access, OpenAI Codex / ChatGPT device-code sign-in, connection test, sign-out, model routing status, fallback pause/resume, and OpenCode Go provider status. [Sign Crew in to ChatGPT](../runbooks/sign-rowbutt-in-to-chatgpt.md) and [Operate the Crew model fallback](../runbooks/operate-the-rowbutt-model-fallback.md) have the steps.
@@ -74,15 +74,15 @@ For ElevenLabs, the owner signs in on `kthx.lolwtf.ca`, chooses **Connect Eleven
 
 Chat commands (`chatgpt login`, `chatgpt status`, `chatgpt logout`, `chatgpt pause [minutes]` and `chatgpt resume`) remain available on Discord and Slack as a fallback while `MATE_MODEL` is a ChatGPT model; otherwise the model answers them as prompts.
 
-## Personal instructions
+## Personal SOUL.md
 
-Open **Settings → Chat** in the web sidebar to view or edit your response preferences. Crew uses them on the web and for the Discord and Slack accounts linked to your household profile. Preferences apply to Personal chat and personal voice calls, not to named agent turns.
+Open **Settings → Chat → My personal agent** to edit your name, personality and response preferences in **SOUL.md**. Personal chat and private calls use the same copy across your linked accounts. Named agents use their own settings.
 
-In a Crew thread on Discord or Slack, send `instructions set` followed by the full text to replace your saved preferences. On a private web or Discord call, say “Crew, instructions set” followed by the text. Use `instructions clear` to remove them.
+In a Discord or Slack thread, send `instructions set` and the text, or say “Crew, instructions set” and the text on a private web or Discord call. This replaces only the part between the `crew:preferences` markers. Use `instructions clear` to remove that part. Edit the rest in the web editor.
 
 Paste a screenshot into the web composer or attach it with the paperclip. A web message accepts one PNG, JPEG, or WebP image up to 4 MiB. The selected chat model receives the image, and it stays in the owner's thread history. Slack replies still accept only text from the web composer.
 
-Web chat and settings follow the browser's Back and Forward buttons. Unsent text stays with its chat or the personal instructions form in the same browser tab. Send a follow-up during a turn to queue it on Crew; changing views does not stop or remove an accepted follow-up.
+Web chat and settings follow the browser's Back and Forward buttons. Unsent text stays with its chat in the same browser tab. Send a follow-up during a turn to queue it on Crew; changing views does not stop or remove an accepted follow-up.
 
 Send a message to reopen a closed web chat while its history is still available. Choose the **Chat model** before sending the first message of a new chat. That choice stays with the thread and does not change the separate model that talks on calls.
 
@@ -113,7 +113,7 @@ Use the **Inspector** to search settings and compare choices. **Library** copies
 **Source → Preview effective system prompt** shows the compiled tiers for an agent draft without saving or running it. Choose a channel or simulate a background turn without a requester. The preview uses the agent's default model and current route; an override or failover can change provider guidance.
 
 - **Global agent guardrails** in **Settings → Controls** is a superadmin control. Review the current revision before saving. Use **Restore source defaults** or roll back from **Revision history**. Built-in protections stay in force.
-- **Personal instructions** in **Settings → Chat** apply to your supported conversations and do not become policy for the agent or preferences for background runs. Clear the field and save to remove them.
+- **SOUL.md** in **Settings → Chat** applies to personal conversations, not to background runs or agent policy.
 - **Agent instructions** and communication settings in **Agents → Roster** shape that agent's behavior. Web tool labels, the handoff cue and the quick-site palette are defaults. None of these prompt settings grant tools or serve as approvals.
 
 In **GitHub repository trust** in the connectors panel, pin reviewed documents by repository, trusted base branch and full commit SHA. Opt in to the root `AGENTS.md` or list exact `SKILL.md` paths. Remove the pin to stop trusting its documents. Pins do not grant repository access.
@@ -132,7 +132,7 @@ In the agent editor, **Delete agent** checks every kthx quick site, including pr
 
 Superadmins set the starter name and **SOUL.md** in **Agents → Default**. This built-in entry appears first for superadmins only and cannot be deleted. Crew saves a private copy under the stable person ID on first use. Template edits affect future copies only. Edit your copy under **Settings → Chat → My personal agent**. The name and Markdown persona grant no permissions.
 
-**Personal chat** is the default conversation, not an entry in the agent roster. It combines the admin’s system policy with your own instructions and private memory. Its tools and credentials come from your current authorization binding; signing in alone grants no deployment access. Pick a named agent explicitly to use its instructions and memory instead. Crew checks that agent against your grants.
+**Personal chat** is the default conversation, not an entry in the agent roster. It combines the admin’s system policy with your SOUL.md and private memory. Its tools and credentials come from your current authorization binding; signing in alone grants no deployment access. Pick a named agent explicitly to use its instructions and memory instead. Crew checks that agent against your grants.
 
 Crew keeps thread IDs and the configured Personal chat profile ID (usually `operator`). That ID does not grant permission. A missing or retired binding blocks new turns until an admin assigns active permissions. In household and space chats, only the owner can run Personal chat; sharing can still grant others transcript access. Use a named agent for shared editing.
 

@@ -498,7 +498,7 @@ test('compiles exactly five ordered tiers, with only granted tools and scoped po
   });
   const text = prompt.compile!('web', {
     toolNames: ['site_create', 'read', 'site_create', 'skill_load'],
-    personalInstructions: 'Use tables.',
+    personalPersona: 'Use tables.',
     communication: { webNarration: false, webHandoff: false },
     requester: 'Jo',
   });
@@ -570,7 +570,7 @@ test('custom workspace scopes trusted content, skips empty skills and suppresses
   const prompt = source.forProfile(profile).compile!('web', {
     repository,
     toolNames,
-    personalInstructions: 'Private parent preference.',
+    personalPersona: 'Private parent preference.',
     subagent: {
       instructions: 'Review this work only.',
       workspace: '/isolated',
@@ -645,7 +645,7 @@ test('compiled facts count nonempty blocks and indexed skills without recording 
   for (const privateMemory of ['', 'private detail'])
     prompts.compile!('web', {
       privateMemory,
-      personalInstructions: 'private preference',
+      personalPersona: 'private preference',
       requester: 'private name',
       scopedMemory: 'shared agent note',
       toolNames: ['skill_load'],
