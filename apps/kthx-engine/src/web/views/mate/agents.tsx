@@ -28,6 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../../ui/dialog.tsx';
+import { EmptyState } from '../../ui/empty-state.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Input } from '../../ui/input.tsx';
 import { PageHeader } from '../../ui/page.tsx';
@@ -85,6 +86,9 @@ const NEW: AgentDefinition = {
 const inputClass =
   'w-full min-w-0 rounded-lg border border-input bg-background px-2.5 py-1.5 text-[13px]';
 
+const rosterDescription =
+  'Build named specialists with a role, a workspace and just the access they need.';
+
 type ScheduleAction = { onSchedule?: ((agent: string) => void) | undefined };
 
 export function AgentsTab({
@@ -93,7 +97,7 @@ export function AgentsTab({
   initialAgent = null,
 }: ScheduleAction & { openSubagents?: boolean; initialAgent?: string | null }) {
   const [saved, setSaved] = useState(false);
-  const [catalogue, setCatalogue] = useState<AgentCatalogue | null>(null);
+  const [rawCatalogue, setCatalogue] = useState<AgentCatalogue | null>(null);
   const [selected, setSelected] = useState<string | null | undefined>(
     initialAgent ?? undefined,
   );
@@ -124,8 +128,35 @@ export function AgentsTab({
         onRetry={() => setRetry(retry + 1)}
       />
     );
-  if (!catalogue)
+  if (!rawCatalogue)
     return <p className="text-sm text-muted-foreground">Loading agents…</p>;
+  const catalogue = {
+    ...rawCatalogue,
+    agents: rawCatalogue.agents.filter((agent) => !agent.personalChat),
+  };
+  if (!catalogue.agents.length && selected === undefined)
+    return (
+      <>
+        <PageHeader
+          eyebrow="Crew"
+          title="Agents"
+          description={rosterDescription}
+        />
+        <EmptyState
+          title="No agents yet"
+          action={
+            <Button onClick={() => setSelected(null)}>
+              <Plus aria-hidden="true" />
+              New agent
+            </Button>
+          }
+        >
+          New chat uses your personal settings, admin policy, and the tools
+          you’re authorized to use. Create an agent when you need a named
+          specialist with its own instructions and access.
+        </EmptyState>
+      </>
+    );
   const activeId = selected === undefined ? catalogue.agents[0]?.id : selected;
   const agent = catalogue.agents.find(({ id }) => id === activeId);
   if (activeId != null && !agent)
@@ -133,7 +164,7 @@ export function AgentsTab({
       <div role="alert">
         <p>Agent “{activeId}” is unavailable.</p>
         <Button variant="outline" onClick={() => setSelected(undefined)}>
-          Choose another coordinator
+          Back to agents
         </Button>
       </div>
     );
@@ -157,7 +188,7 @@ export function AgentsTab({
           ...next,
           playground: current?.playground,
         }));
-        setSelected(next.agents[0]?.id ?? null);
+        setSelected(undefined);
       }}
       onSave={(id, next) => {
         setSaved(true);
@@ -534,7 +565,7 @@ function AgentEditor({
       <PageHeader
         eyebrow="Crew"
         title="Agents"
-        description="Give each agent a role, a workspace and just the access it needs."
+        description={rosterDescription}
         actions={
           agent && (
             <Button disabled={busy} onClick={() => select(null)}>
@@ -1914,8 +1945,6 @@ function PromptPreview({
             Draft for {id} with the agent’s default model and current route. A
             chat model override or failover can change provider guidance.
             Nothing is saved or run.
-            {interactive &&
-              ' Interactive previews use your saved Agent Prompt.'}
           </DialogDescription>
         </DialogHeader>
         <label className="grid gap-1 text-sm">

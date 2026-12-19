@@ -35,11 +35,11 @@ Crew resolves private memory and the Agent Prompt for the active speaker. It ins
 
 ## Agents
 
-`agentRosterV4` in `mate_settings` holds the active roster, the Default binding, and retired IDs. Crew initializes it from V3, V2, the preset roster, or the older agent definitions, in that order. V4 replaces prompt profile selectors with shared workspace guidance and plain instructions. It preserves IDs, grants, and retired entries, and leaves earlier settings, version history, sessions, and schedules intact. Concurrent initializers keep the first complete V4 roster. Schedules and wakes that name an unavailable agent cannot run as Default; reassign saved schedules explicitly to a suitable agent. [Crew](../mate.md#agents) describes the editor.
+`agentRosterV4` in `mate_settings` holds named entries, retired IDs, and a compatibility entry at `defaultAgent` for the installation’s authorization policy. The compatibility entry is not an editable agent or a teammate. Crew keeps its ID and settings for existing person bindings and schedules. New schedules require a named agent. A schedule or wake that references an unavailable binding cannot run as another identity. [Crew](../mate.md#agents) describes the editor.
 
 Crew discovers repositories across its GitHub App installations (`apps/mate/src/github-app.ts`), merges per-repo permission policies from `apps/mate/src/github-policy.ts`, and passes turn-scoped `mate-hands` credential-broker leases (`packages/mate-hands/src/cred-broker.ts`, `apps/mate/src/credentials.ts`). On the first workspace tool call, Crew prepares the custom checkout with `apps/mate/src/agent-workspace.ts`, copies the selected skills, and runs the setup script. A workspace fingerprint on the claim keeps the next turn from using a worker with a different checkout or setup.
 
-Each row in `mate_threads` names its profile in column `profile`. Crew writes it when the row is born and never changes it; a row with no profile uses the Default binding. A message that starts with `+<profile>` asks for that profile: on a new thread it sets the row's, and in a known thread it must match.
+Each row in `mate_threads` keeps its `profile` ID. New chats use Personal chat unless the requester explicitly selects a named agent or starts a message with `+<profile>`. A known thread keeps its ID. For the Personal chat ID, Crew resolves the owner’s current binding on each turn and reads their private persona, personal instructions and user memory. Named turns read that agent’s instructions and agent memory. Missing owners or grants never select a different identity.
 
 Only `Threads.start`, the entry point for trusted triggers, opens an automation or job thread. A row naming a profile this Crew does not declare opens nothing, and its thread says so.
 
@@ -49,7 +49,7 @@ Interactive profiles share the turn cap and the in-memory window of `MATE_MAX_TU
 
 Crew uses the roster to classify older claims without a lane label. It starts listeners independently, but admits turns only after claim recovery. Crew keeps deployment workspace templates ready and creates repository workspace templates on demand. The template carries the agent’s network and grants. Agents with warm capacity keep workers ready for a claim.
 
-When `MATE_SESSION_RETENTION_DAYS` is set above 0, retention deletes the closed rows of profiles whose grants equal Default’s, as `sweepable` in `profiles.ts` lists them. A deleted row can start again on the next mention. Retention excludes rows for retired agents and agents with different grants.
+When `MATE_SESSION_RETENTION_DAYS` is set above 0, retention deletes the closed rows of profiles whose grants equal the deployment binding’s, as `sweepable` in `profiles.ts` lists them. A deleted row can start again on the next mention. Retention excludes Personal chat, retired agents, and agents with different grants.
 
 ## Scoped skills and repository trust
 
@@ -221,7 +221,7 @@ Under `kata-clh`, cAdvisor sees the VM, not the guest: host memory counts every 
 
 ## Model routing
 
-When `MATE_CHAT_MODEL` is set, Default uses that OpenCode Go model. Pick Codex for a new web thread without changing its agent. Other agents use `MATE_MODEL` at `MATE_THINKING` unless configured otherwise. An agent’s saved default overrides this routing for that agent, but does not override a personal web default or an explicit thread model. Voice and sidebar titles do not use the chat picker.
+When `MATE_CHAT_MODEL` is set, Personal chat uses that OpenCode Go model. Pick Codex for a new web thread without changing its agent. Other agents use `MATE_MODEL` at `MATE_THINKING` unless configured otherwise. An agent’s saved default overrides this routing for that agent, but does not override a personal web default or an explicit thread model. Voice and sidebar titles do not use the chat picker.
 
 In **Settings → Controls**, admins choose the sidebar title and summary model, use the default order Crew shows in the picker, or turn generation off without removing existing titles. The model receives up to four cleaned user excerpts. Voice has separate controls for the turn-based assistant and, when configured, the realtime assistant. The turn-based selection takes effect without a restart; the realtime selection applies on the next connection.
 The web model picker groups ChatGPT and a short list of OpenCode Go models by provider. **Make this my default** saves a preference for new web chats on your account. **Reset to profile default** follows the selected profile again. The preference does not change existing threads, calls, or jobs.
@@ -268,7 +268,7 @@ A request leaves out the other model's reasoning where it sits beside an answer 
 
 The model key, the kthx agent token, the database role and the App key stay in Crew's pod. Crew reads and refreshes the ChatGPT sign-in only while `MATE_MODEL` is a ChatGPT model and mate-db has a URL and a CA. The ChatGPT sign-in stays in mate-db, which a cluster-admin sandbox reaches through Secret `mate-db-app`, so the agent can use the owner's ChatGPT account.
 
-[Sign Crew in to ChatGPT](../../runbooks/sign-rowbutt-in-to-chatgpt.md#sign-out) has the kill switch. The files in the sandbox exist from the turn's first tool call to its end. A Default sandbox with the kthx grant is `cluster-admin`, so it can still read every Secret in `mate`.
+[Sign Crew in to ChatGPT](../../runbooks/sign-rowbutt-in-to-chatgpt.md#sign-out) has the kill switch. The files in the sandbox exist from the turn's first tool call to its end. A sandbox with the deployment binding and the kthx grant is `cluster-admin`, so it can still read every Secret in `mate`.
 
 `MATE_CONNECT_SECRET` is unset, so a sandbox has no 1Password token. A read-only sandbox gets no GitHub token, SSH key, talosconfig, kthx deployer identity, ring token or Connect token.
 
@@ -276,7 +276,7 @@ The token's audience is `api`. offsite admits it for `mate-sandbox-admin` and `m
 
 External Secrets syncs the RSA identity from 1Password. Crew checks the OpenSSH key at startup and clears the worker’s copy at turn end. The SSH client config, `sshClientConfig` in `apps/mate/src/credentials.ts`, completes a short host name with `lolwtf.ca` and reaches folly's Anchor network hosts through `MATE_SANDBOX_LAB_JUMP`. The Deployment leaves it unset, so the sandbox jumps through Crew's default, capsule. folly's firewall policy `nest_k8s_to_capsule_ssh` admits the sandbox on capsule's port 22 and nowhere else on the Anchor network. See [Routing and firewall](../../platform/network/routing-and-firewall.md).
 
-A Default sandbox with the kthx grant runs as ServiceAccount `mate-sandbox-kthx`, declared in `clusters/offsite/apps/mate/kthx-deployer.yaml`, through `serviceAccountName` in `apps/mate/src/sandboxes.ts`. The `MATE_KTHX_GCP_*` variables on the Deployment name the token's audience, the account and the ConfigMap. A sandbox without the kthx grant runs as the namespace default and gets none of this. The sandbox network reaches `sts.googleapis.com`, `iamcredentials.googleapis.com`, `oauth2.googleapis.com` and `storage.googleapis.com` through its web-port rule.
+A sandbox with the deployment binding and the kthx grant runs as ServiceAccount `mate-sandbox-kthx`, declared in `clusters/offsite/apps/mate/kthx-deployer.yaml`, through `serviceAccountName` in `apps/mate/src/sandboxes.ts`. The `MATE_KTHX_GCP_*` variables on the Deployment name the token's audience, the account and the ConfigMap. A sandbox without the kthx grant runs as the namespace default and gets none of this. The sandbox network reaches `sts.googleapis.com`, `iamcredentials.googleapis.com`, `oauth2.googleapis.com` and `storage.googleapis.com` through its web-port rule.
 
 `jonpulsifer[bot]` is in `atlantis_users` in `clusters/offsite/apps/atlantis/policies/only-me.rego` and in `atlantis_appliers` in `clusters/offsite/apps/atlantis/policies/appliers.rego`, so its comments can plan and apply.
 

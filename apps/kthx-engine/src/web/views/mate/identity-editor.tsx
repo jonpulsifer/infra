@@ -1,0 +1,124 @@
+import { useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import { Button } from '../../ui/button.tsx';
+import { api } from './lib/api.ts';
+
+export function IdentityEditor({
+  template = false,
+  onSaved,
+}: {
+  template?: boolean;
+  onSaved?: (name: string) => void;
+}) {
+  const [value, setValue] = useState<{ name: string; soul: string } | null>(
+    null,
+  );
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [message, setMessage] = useState('');
+  async function load(save = false) {
+    if (busy) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const next = await api.chatIdentity(
+        template,
+        save && value ? value : undefined,
+      );
+      setValue(next);
+      if (save) {
+        onSaved?.(next.name);
+        setMessage(
+          template
+            ? 'Saved for future personal agents.'
+            : 'Saved for your next turn.',
+        );
+      }
+    } catch {
+      setMessage('Could not ' + (save ? 'save' : 'load') + '. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details
+      className="mb-4 rounded-lg border border-border bg-card p-4"
+      onToggle={(event) => {
+        if (event.currentTarget.open && !value) void load();
+      }}
+    >
+      <summary className="cursor-pointer font-medium">
+        {template ? 'New User Template' : 'My personal agent'}
+      </summary>
+      <p className="my-3 text-sm text-muted-foreground">
+        {template
+          ? 'Each person gets a private copy on first use. Changes here never overwrite existing agents.'
+          : 'Choose a name and describe how your assistant should behave. Your instructions and memory stay separate.'}{' '}
+        Permissions always come from the signed-in account.
+      </p>
+      {value ? (
+        <fieldset disabled={busy} className="grid gap-3">
+          <label className="grid gap-1 text-sm">
+            {template ? 'Starting name' : 'Name your agent'}
+            <input
+              className="rounded border border-border bg-background p-2"
+              maxLength={64}
+              value={value.name}
+              onChange={(e) => {
+                setMessage('');
+                setValue({ ...value, name: e.target.value });
+              }}
+            />
+          </label>
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-sm">SOUL.md</span>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setPreview(!preview)}
+            >
+              {preview ? 'Edit Markdown' : 'Preview'}
+            </Button>
+          </div>
+          {preview ? (
+            <div className="prose max-w-none break-words">
+              <ReactMarkdown skipHtml disallowedElements={['img']}>
+                {value.soul}
+              </ReactMarkdown>
+            </div>
+          ) : (
+            <textarea
+              aria-label="SOUL.md"
+              className="min-h-48 rounded border border-border bg-background p-3 font-mono text-sm"
+              value={value.soul}
+              maxLength={8000}
+              onChange={(e) => {
+                setMessage('');
+                setValue({ ...value, soul: e.target.value });
+              }}
+            />
+          )}
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-muted-foreground">
+              {value.soul.length} / 8000
+            </span>
+            <Button
+              type="button"
+              disabled={!value.name.trim() || !value.soul.trim()}
+              onClick={() => void load(true)}
+            >
+              {template ? 'Save template' : 'Save personal agent'}
+            </Button>
+          </div>
+        </fieldset>
+      ) : !busy && message ? (
+        <Button type="button" onClick={() => void load()}>
+          Retry
+        </Button>
+      ) : null}
+      <p role="status" className="text-sm">
+        {busy ? 'Working…' : message}
+      </p>
+    </details>
+  );
+}

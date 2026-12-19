@@ -1025,6 +1025,7 @@ export function checkBlockPins(
       )
     )
       continue;
+    if (link.source === roster.defaultAgent) return false;
     const source = Object.hasOwn(roster.entries, link.source)
       ? roster.entries[link.source]?.definition
       : undefined;
@@ -1261,7 +1262,7 @@ export class AgentRegistry {
     for (const peer of value.teammates ?? []) {
       if (peer === id) return 'An agent cannot be its own teammate.';
       if (
-        !this.profiles.has(peer) &&
+        (!this.profiles.has(peer) || this.profiles.get(peer)?.personalChat) &&
         !this.profiles.get(id)?.teammates?.includes(peer)
       )
         return 'Choose a current roster agent as a teammate.';
@@ -1407,7 +1408,11 @@ export class AgentRegistry {
           ...(definition.sandboxPool ? { pool: definition.sandboxPool } : {}),
         },
         id,
-        displayName: definition.displayName ?? undefined,
+        ...(id === roster.defaultAgent ? { personalChat: true as const } : {}),
+        displayName:
+          id === roster.defaultAgent
+            ? 'Personal chat'
+            : (definition.displayName ?? undefined),
         sprite:
           definition.sprite ??
           defaultSprite(id, definition.displayName, id === roster.defaultAgent),
@@ -1472,7 +1477,7 @@ export class AgentRegistry {
     const parentProfile = { ...profile, teammates: undefined };
     const roles = enabledSubagentRoles(parentProfile);
     return [...this.profiles.values()]
-      .filter((peer) => peer.id !== profile.id)
+      .filter((peer) => peer.id !== profile.id && !peer.personalChat)
       .map((agentProfile) => {
         const allowed: string[] = [];
         let reason = profile.tools.subagents
@@ -1497,24 +1502,26 @@ export class AgentRegistry {
   catalogue(): AgentCatalogue {
     const custom = this.mcpAccess(CUSTOM, false);
     return {
-      agents: [...this.profiles.values()].map((profile) => {
-        const { id, mode } = profile;
-        const capabilities = this.capabilitiesFor(id) ?? CUSTOM;
-        return {
-          id,
-          identityEmail: agentEmail(id, this.identityDomain),
-          mode,
-          workspace: capabilities.workspace,
-          requiredFor: this.requiredFor(id),
-          inheritedEngineRole:
-            id === LEGACY_PRIVILEGED_AGENT_ID ? 'admin' : 'viewer',
-          definition: this.roster?.entries[id]?.definition ?? EMPTY,
-          tools: toolsFor(capabilities),
-          ...this.mcpAccess(capabilities, id === this.defaultAgent()),
-          peerOptions: this.peerOptions(profile),
-          subagentAccess: capabilities.tools.subagents ?? false,
-        };
-      }),
+      agents: [...this.profiles.values()]
+        .filter((profile) => !profile.personalChat)
+        .map((profile) => {
+          const { id, mode } = profile;
+          const capabilities = this.capabilitiesFor(id) ?? CUSTOM;
+          return {
+            id,
+            identityEmail: agentEmail(id, this.identityDomain),
+            mode,
+            workspace: capabilities.workspace,
+            requiredFor: this.requiredFor(id),
+            inheritedEngineRole:
+              id === LEGACY_PRIVILEGED_AGENT_ID ? 'admin' : 'viewer',
+            definition: this.roster?.entries[id]?.definition ?? EMPTY,
+            tools: toolsFor(capabilities),
+            ...this.mcpAccess(capabilities, id === this.defaultAgent()),
+            peerOptions: this.peerOptions(profile),
+            subagentAccess: capabilities.tools.subagents ?? false,
+          };
+        }),
       ...(this.inventory?.defaultPersonas
         ? { defaultPersonas: this.inventory.defaultPersonas }
         : {}),

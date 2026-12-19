@@ -395,7 +395,7 @@ describe('MateSettingsPanel routed pages', () => {
     expect(visibleText(container)).toContain('Owner');
     expect(visibleText(container)).toContain('Passkey');
     expect(visibleText(container)).toContain('14 · Unlimited');
-    expect(visibleText(container)).not.toContain('Agent Prompt');
+    expect(visibleText(container)).not.toContain('Personal instructions');
     expect(
       visibleNodes(container)
         .filter((node) => node.tagName === 'A')
@@ -417,7 +417,7 @@ describe('MateSettingsPanel routed pages', () => {
 
     await draw('/settings/channels');
     expect(visibleText(container)).toContain('Interfaces and channels');
-    expect(visibleText(container)).not.toContain('Agent Prompt');
+    expect(visibleText(container)).not.toContain('Personal instructions');
     expect(
       visibleNodes(container).some(
         (node) => node.getAttribute('role') === 'tablist',
@@ -542,15 +542,18 @@ describe('MateSettingsPanel routed pages', () => {
       { sprite: null },
     ]);
     const prompt = visibleNodes(container).find(
-      (node) => node.getAttribute('aria-label') === 'Agent Prompt',
+      (node) => node.getAttribute('aria-label') === 'Personal instructions',
     )!;
     expect(props(prompt).value).toBe('Existing prompt');
+    expect(visibleText(container)).toContain(
+      'instructions don’t apply to named agents',
+    );
     await act(async () =>
       props(prompt).onChange({ target: { value: 'Keep replies short' } }),
     );
     await draw('/settings/mate/connections/elevenlabs');
     expect(visibleText(container)).toContain('Connections & channels');
-    expect(visibleText(container)).not.toContain('Agent Prompt');
+    expect(visibleText(container)).not.toContain('Personal instructions');
     await draw('/settings/channels/failed');
     expect(visibleText(container)).toContain('ElevenLabs sign-in failed');
     await draw('/settings/channels/connected');
@@ -673,7 +676,7 @@ describe('MateSettingsPanel routed pages', () => {
       },
     });
     const agent = visibleNodes(container).find(
-      (node) => node.getAttribute('aria-label') === 'Alex chat agent',
+      (node) => node.getAttribute('aria-label') === 'Alex assigned profile',
     )!;
     await act(async () =>
       props(agent).onChange({ target: { value: 'builder' } }),
@@ -726,7 +729,7 @@ describe('MateSettingsPanel routed pages', () => {
         });
         expect(visibleText(container)).toContain('People & limits');
         expect(visibleText(container)).toContain('No access');
-        expect(visibleText(container)).not.toContain('Agent Prompt');
+        expect(visibleText(container)).not.toContain('Personal instructions');
         expect(visibleText(container)).not.toContain('Session defaults');
         if (!owner) {
           await act(async () => {
@@ -767,7 +770,13 @@ test('the Workspace Agents link opens the standalone agent editor', async () => 
         return Response.json(makeMe({ canManageAgents: true }));
       case '/api/mate/admin/agents':
         return Response.json({
-          agents: [],
+          agents: [
+            {
+              id: 'internal-chat',
+              personalChat: true,
+              definition: { displayName: 'Legacy name' },
+            },
+          ],
           skills: ['reviewer'],
           repositories: ['owner/repo'],
           customTools: ['read'],
@@ -784,6 +793,19 @@ test('the Workspace Agents link opens the standalone agent editor', async () => 
     await act(async () => {
       await flush();
     });
+    expect(container.textContent).toContain('No agents yet');
+    expect(container.textContent).not.toContain('Legacy name');
+    expect(container.textContent).not.toContain('Agent ID');
+    const add = visibleNodes(container).find(
+      (node) => node.tagName === 'BUTTON' && node.textContent === 'New agent',
+    )!;
+    const key = Object.keys(add).find((name) =>
+      name.startsWith('__reactProps$'),
+    )!;
+    const { onClick } = (
+      add as unknown as Record<string, { onClick: () => void }>
+    )[key]!;
+    await act(async () => onClick());
     for (const label of [
       'New agent',
       'Agent ID',

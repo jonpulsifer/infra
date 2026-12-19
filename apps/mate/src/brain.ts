@@ -54,10 +54,11 @@ import {
   TurnAbandoned,
   type TurnContext,
 } from './brain-port.ts';
-import { type ThreadRef, threadKey } from './channel.ts';
+import { type Person, type ThreadRef, threadKey } from './channel.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
 import { inspectInput, type PromptObservation } from './context-size.ts';
 import { type CrewAccess, crewTools } from './crew-mcp.ts';
+import { narrowSitePolicy } from './github-policy.ts';
 import { handoffTool } from './handoff.ts';
 import {
   agentEmail,
@@ -86,12 +87,15 @@ import {
   type ProviderErrorKind,
 } from './metrics.ts';
 import { profileModel, webModels } from './model.ts';
+import { personalChatFor } from './people.ts';
 import { promptForTurn } from './profile.ts';
 import {
+  authorizationId,
   HANDOFF_TOOL,
   LEGACY_PRIVILEGED_AGENT_ID,
   lists,
   type Profile,
+  profileWithin,
   runProfile,
   sweepable,
 } from './profiles.ts';
@@ -137,6 +141,7 @@ import {
   subagentUsage,
 } from './subagents.ts';
 import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
+import { buildThreadTurnContext } from './threads.ts';
 import { type TurnEvent, TurnTranslator, toolTitle } from './turn.ts';
 import type { TurnMeter } from './turn-meter.ts';
 import { WAKE_TOOL, type Wakes, wakeTool } from './wakes.ts';
@@ -193,6 +198,7 @@ export interface BrainTimeouts {
 
 export interface PiBrainDeps {
   scopedMemory?: ScopedMemoryReader;
+  resolvePerson?: (id: string) => Person | undefined;
   activePerson?: (
     channel: ThreadRef['channel'],
     author: string,
@@ -242,6 +248,7 @@ export interface PiBrainDeps {
 interface Turn {
   delegationProfile?: BrainProfile;
   rex?: TurnContext['rex'];
+  personalPersona: string | null;
   personalInstructions: string | null;
   privatePrompt?: string | undefined;
   observation?: PromptObservation | undefined;
@@ -702,7 +709,10 @@ export class PiBrain implements Brain {
       const refused = await this.ready(tb);
       if (refused) return refused;
       if (turn.abandoned) throw new ClosedUnderTurn();
-      this.refreshAgent(tb);
+      const before = tb.declaredProfile;
+      this.refreshAgent(tb, context.asker);
+      if (before !== tb.declaredProfile)
+        return errorResult('Chat permissions changed. Retry this turn.');
       let profile = tb.profile;
       if (context.model) {
         const { setup } = this.deps;
@@ -748,11 +758,14 @@ export class PiBrain implements Brain {
             : 'Please look at the attached images.'
           : NO_TEXT;
       const input = reset ? `${resetNote(reset)}\n\n${said}` : said;
+      this.refreshAgent(tb, context.asker);
+      if (before !== tb.declaredProfile)
+        return errorResult('Chat permissions changed. Retry this turn.');
       turn.lease = tb.executor.beginTurn(
         {
           ...this.leaseOptions(turn),
           turnContext:
-            context.turnContext ??
+            turn.turnContext ??
             this.defaultTurnContext(tb.profile.profile, tb.row, context.asker),
         },
         tb.profile.profile,
@@ -783,7 +796,10 @@ export class PiBrain implements Brain {
       if (this.deps.mcp) {
         await this.deps.mcp.ready(this.timeouts.mcpBootWait);
       }
-      this.refreshAgent(tb);
+      const before = tb.declaredProfile;
+      this.refreshAgent(tb, context.asker);
+      if (before !== tb.declaredProfile)
+        return errorResult('Chat permissions changed. Retry this turn.');
       const open = tb.interrupted ? tb.open : null;
       if (!open) return { stopReason: 'end_turn' };
       for (const call of open.calls) {
@@ -794,7 +810,7 @@ export class PiBrain implements Brain {
         {
           ...this.leaseOptions(turn),
           turnContext:
-            context.turnContext ??
+            turn.turnContext ??
             this.defaultTurnContext(tb.profile.profile, tb.row, context.asker),
         },
         tb.profile.profile,
@@ -969,24 +985,46 @@ export class PiBrain implements Brain {
     context: TurnContext,
     body: (turn: Turn) => Promise<PromptResult>,
   ): Promise<PromptResult> {
+    this.refreshAgent(tb, context.asker);
+    if (this.deps.resolvePerson) {
+      const id = this.deps.activePerson?.(tb.ref.channel, context.asker);
+      const person = id && this.deps.resolvePerson(id);
+      context = {
+        ...context,
+        turnContext: buildThreadTurnContext(
+          { profile: tb.profile.profile, row: tb.row },
+          id ? (this.deps.personLogin?.(id) ?? null) : null,
+          person ? person.name : null,
+          this.deps.identityDomain,
+        ),
+      };
+    }
+    const active = tb.declaredProfile;
     const turn = this.startTurn(tb, sink, context);
     turn.rex = context.rex;
     let result: PromptResult | null = null;
     try {
-      if (tb.profile.profile.mode === 'interactive')
+      if (tb.profile.profile.personalChat) {
+        turn.personalPersona =
+          (await this.deps.instructions?.persona(
+            tb.ref.channel,
+            context.asker,
+          )) ?? null;
         turn.personalInstructions =
           (await this.deps.instructions?.agentPrompt(
             tb.ref.channel,
             context.asker,
           )) ?? null;
+      }
       if (this.deps.scopedMemory) {
-        const personId =
-          tb.profile.profile.mode === 'interactive' && context.requester
-            ? this.deps.activePerson?.(tb.ref.channel, context.asker)
-            : undefined;
+        const personId = tb.profile.profile.personalChat
+          ? this.deps.activePerson?.(tb.ref.channel, context.asker)
+          : undefined;
         try {
           const memory = await readTurnMemory(this.deps.scopedMemory, {
-            agentId: tb.row.profile,
+            ...(tb.profile.profile.personalChat
+              ? {}
+              : { agentId: tb.row.profile }),
             ...(personId ? { personId } : {}),
           });
           turn.agentMemory = memory.agent;
@@ -995,6 +1033,11 @@ export class PiBrain implements Brain {
           this.deps.log.warn('Scoped turn memory unavailable');
         }
       }
+      this.refreshAgent(tb, context.asker);
+      if (tb.declaredProfile !== active)
+        throw new BrainUnavailable(
+          'Chat permissions changed. Retry this turn.',
+        );
       result = await body(turn);
     } catch (error) {
       result = await this.failed(tb, turn, error);
@@ -1043,6 +1086,7 @@ export class PiBrain implements Brain {
       asker,
       ...(turnContext ? { turnContext } : {}),
       ...(requester ? { requester } : {}),
+      personalPersona: null,
       personalInstructions: null,
       translator: new TurnTranslator(
         sink,
@@ -1173,12 +1217,46 @@ export class PiBrain implements Brain {
     }
   }
 
-  private refreshAgent(tb: ThreadBrain): void {
-    const declared = this.deps.profiles.get(tb.row.profile);
+  private declaredProfile(row: ThreadRow): BrainProfile | undefined {
+    const declared = this.deps.profiles.get(row.profile);
+    if (!declared?.profile.personalChat || row.automationId) return declared;
+    const person = row.person
+      ? this.deps.resolvePerson?.(row.person)
+      : undefined;
+    const profiles = new Map(
+      [...this.deps.profiles].map(([id, entry]) => [id, entry.profile]),
+    );
+    const profile = personalChatFor(person, profiles);
+    return profile ? { ...declared, profile } : undefined;
+  }
+
+  private refreshAgent(tb: ThreadBrain, asker: string): void {
+    const declared = this.declaredProfile(tb.row);
+    if (!declared)
+      throw new BrainUnavailable('Chat permissions are unavailable');
+    const personId = this.deps.activePerson?.(tb.ref.channel, asker);
+    const person = personId ? this.deps.resolvePerson?.(personId) : undefined;
     if (
-      !declared ||
-      (declared.prompts === tb.profile.prompts &&
-        declared.profile === tb.declaredProfile)
+      declared.profile.personalChat &&
+      !tb.row.automationId &&
+      (!person || person.id !== tb.row.person)
+    ) {
+      throw new BrainUnavailable('Personal chat can run only for its owner');
+    }
+    if (
+      this.deps.resolvePerson &&
+      (declared.profile.mode === 'interactive' || tb.row.automationId)
+    ) {
+      const ceiling = person && this.deps.profiles.get(person.profile)?.profile;
+      if (
+        ceiling?.mode !== 'interactive' ||
+        !profileWithin(declared.profile, ceiling)
+      )
+        throw new BrainUnavailable('Chat exceeds your current permissions');
+    }
+    if (
+      declared.prompts === tb.profile.prompts &&
+      declared.profile === tb.declaredProfile
     )
       return;
     tb.declaredProfile = declared.profile;
@@ -1527,7 +1605,7 @@ export class PiBrain implements Brain {
 
   private async attach(row: ThreadRow): Promise<BrainSession> {
     const { setup, sessions } = this.deps;
-    const declared = this.deps.profiles.get(row.profile);
+    const declared = this.declaredProfile(row);
     if (!declared) {
       throw new BrainUnavailable(`profile ${row.profile} is not declared`);
     }
@@ -1609,7 +1687,13 @@ export class PiBrain implements Brain {
             ...(this.deps.retry ? { retry: this.deps.retry } : {}),
           },
           env: (target, context) =>
-            this.resolveEnv(row, profile.profile, executor, target, context),
+            this.resolveEnv(
+              row,
+              this.threads.get(row.key)?.profile.profile ?? profile.profile,
+              executor,
+              target,
+              context,
+            ),
           now: () => this.clock.now(),
           onReport: (error) => {
             if (harness) this.reported(row.key, harness, error);
@@ -1708,7 +1792,7 @@ export class PiBrain implements Brain {
         domain,
       );
     }
-    return agentEmail(profile.id, domain);
+    return agentEmail(authorizationId(profile), domain);
   }
 
   private defaultTurnContext(
@@ -1723,7 +1807,7 @@ export class PiBrain implements Brain {
         kind: 'agent',
         email,
         displayName: profile.id,
-        agentId: profile.id,
+        agentId: authorizationId(profile),
         ...(row.automationSlug ? { automationSlug: row.automationSlug } : {}),
         ...(humanLogin ? { createdByHuman: humanLogin } : {}),
       },
@@ -1810,7 +1894,9 @@ export class PiBrain implements Brain {
         if (policy.allowedCommands && policy.allowedCommands.length > 0) {
           headers['X-Kthx-Engine-Commands'] = policy.allowedCommands.join(',');
         }
-      } else if (profile.profile.id === LEGACY_PRIVILEGED_AGENT_ID) {
+      } else if (
+        authorizationId(profile.profile) === LEGACY_PRIVILEGED_AGENT_ID
+      ) {
         headers['X-Kthx-Engine-Role'] = 'admin';
       }
       return headers;
@@ -1819,9 +1905,25 @@ export class PiBrain implements Brain {
       wakes && lists(profile.profile, WAKE_TOOL)
         ? [wakeTool(ref, () => this.asker(key), wakes)]
         : [];
+    const requesterRecall = () => {
+      const asker = this.asker(key);
+      const id = asker && this.deps.activePerson?.(ref.channel, asker);
+      return id ? recall?.forPerson?.(id) : undefined;
+    };
     const recalls =
       recall && lists(profile.profile, RECALL_THREAD_TOOL)
-        ? recallTools(recall, () => this.clock.now())
+        ? recallTools(
+            this.deps.resolvePerson
+              ? {
+                  threads: (since, until, limit) =>
+                    requesterRecall()?.threads(since, until, limit) ??
+                    Promise.resolve([]),
+                  messages: (id) =>
+                    requesterRecall()?.messages(id) ?? Promise.resolve(null),
+                }
+              : recall,
+            () => this.clock.now(),
+          )
         : [];
     const sites =
       kthxSites &&
@@ -1831,8 +1933,14 @@ export class PiBrain implements Brain {
         ? siteToolsForThread({
             threadKey: key,
             ownerLogin: agentIdentityEmail,
+            access: row.automationOrigin?.siteAccess
+              ? narrowSitePolicy(
+                  profile.profile.siteAccess ?? {},
+                  row.automationOrigin.siteAccess,
+                )
+              : profile.profile.siteAccess,
             allowUnboundSites:
-              profile.profile.id === LEGACY_PRIVILEGED_AGENT_ID,
+              authorizationId(profile.profile) === LEGACY_PRIVILEGED_AGENT_ID,
             principalKind: 'agent',
             createdByHuman,
             publicZone: kthxPublicZone ?? 'kthx.dev',
@@ -1895,7 +2003,7 @@ export class PiBrain implements Brain {
                   ? this.deps.profiles.get(meta.agent)?.profile
                   : profile.profile);
               const parentProfile = peer
-                ? this.deps.profiles.get(row.profile)?.profile
+                ? this.declaredProfile(row)?.profile
                 : profile.profile;
               if (!active || !parentProfile) return [];
               const names = agent.tools.map((t) => t.name);
@@ -2002,9 +2110,12 @@ export class PiBrain implements Brain {
             });
             if (turn) {
               turn.privatePrompt =
-                turn.personalInstructions || turn.userMemory
+                turn.personalPersona ||
+                turn.personalInstructions ||
+                turn.userMemory
                   ? promptForTurn(profile, ref.channel, {
                       ...facts,
+                      personalPersona: turn.personalPersona,
                       personalInstructions: turn.personalInstructions,
                       privateMemory: turn.userMemory,
                       observeFacts,
@@ -2027,7 +2138,7 @@ export class PiBrain implements Brain {
         ...this.connectorTools(row, profile.profile, dynamicEngineHeaders),
         ...wake,
         ...(ref.channel === 'web' &&
-        profile.profile.id === LEGACY_PRIVILEGED_AGENT_ID &&
+        authorizationId(profile.profile) === LEGACY_PRIVILEGED_AGENT_ID &&
         !row.automationId &&
         row.person &&
         this.deps.crewAccess
@@ -2039,7 +2150,7 @@ export class PiBrain implements Brain {
             }).filter((tool) => lists(profile.profile, tool.name))
           : []),
         ...(ref.channel === 'web' &&
-        profile.profile.id === LEGACY_PRIVILEGED_AGENT_ID &&
+        authorizationId(profile.profile) === LEGACY_PRIVILEGED_AGENT_ID &&
         !row.automationId
           ? [
               rexTool(() => {
@@ -2110,7 +2221,8 @@ export class PiBrain implements Brain {
         access &&
         access.person.id === current.person &&
         managesConnectors(access.admin, access.person) &&
-        ((current.profile === access.person.profile && lists(agent, name)) ||
+        ((authorizationId(agent) === access.person.profile &&
+          lists(agent, name)) ||
           agent.privateMcp?.includes(name))
       );
     };
@@ -2131,11 +2243,7 @@ export class PiBrain implements Brain {
           const members = await this.deps.members?.listForThread(row.key);
           if (
             api.conversationId !== ROOT_CONVERSATION_ID ||
-            !allowed(
-              current,
-              this.deps.profiles.get(row.profile)?.profile,
-              tool.name,
-            ) ||
+            !allowed(current, this.declaredProfile(row)?.profile, tool.name) ||
             this.asker(row.key) !== row.person ||
             !members ||
             members.some((m) => m.personId !== row.person)
@@ -2383,7 +2491,7 @@ export class PiBrain implements Brain {
       row.profile !== installed.profile
     )
       throw new ChildDelegationDenied('Child thread unavailable');
-    const parent = this.deps.profiles.get(row.profile)?.profile;
+    const parent = this.declaredProfile(row)?.profile;
     const peer = meta.agent
       ? this.deps.profiles.get(meta.agent)?.profile
       : undefined;

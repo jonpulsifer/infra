@@ -3,8 +3,10 @@ import { z } from 'zod';
 import type { ChannelName, Person } from './channel.ts';
 import { ConfigError } from './config.ts';
 import {
+  composePersonalChat,
   LEGACY_PRIVILEGED_AGENT_ID,
   type Profile,
+  personalChatSlot,
   withinCeiling,
 } from './profiles.ts';
 
@@ -204,8 +206,23 @@ export function profilesFor(
 ): string[] {
   const ceiling = profiles.get(person.profile);
   if (ceiling?.mode !== 'interactive') return [];
-  const ids = withinCeiling(ceiling, profiles).map((profile) => profile.id);
+  const personal = personalChatSlot(profiles);
+  const ids = withinCeiling(ceiling, profiles)
+    .filter((profile) => !profile.personalChat)
+    .map((profile) => profile.id);
+  if (personal) return [personal.id, ...ids];
   return [person.profile, ...ids.filter((id) => id !== person.profile)];
+}
+
+export function personalChatFor(
+  person: Person | undefined,
+  profiles: ReadonlyMap<string, Profile>,
+): Profile | undefined {
+  const slot = personalChatSlot(profiles);
+  const ceiling = person && profiles.get(person.profile);
+  return slot && ceiling?.mode === 'interactive'
+    ? composePersonalChat(slot, ceiling)
+    : undefined;
 }
 
 export interface AdminOwners {

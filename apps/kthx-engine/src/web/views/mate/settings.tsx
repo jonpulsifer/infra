@@ -25,6 +25,7 @@ import { ErrorState } from '../../ui/error-state.tsx';
 import { Logo } from '../../ui/logo.tsx';
 import { parseGfm } from '../../ui/parse-gfm.ts';
 import { Connectors } from './connectors.tsx';
+import { IdentityEditor } from './identity-editor.tsx';
 import {
   codexBadge,
   formatTimestamp,
@@ -280,7 +281,20 @@ export function MateSettingsPanel({
                 }}
               />
             )}
-            <AgentPrompt drafts={drafts} />
+            {!memberView && me.personalProfile && (
+              <IdentityEditor
+                onSaved={(name) => {
+                  if (!me.personalProfile) return;
+                  const next = {
+                    ...me,
+                    personalProfile: { ...me.personalProfile, name },
+                  };
+                  setMe(next);
+                  publishMateMe(next);
+                }}
+              />
+            )}
+            <PersonalInstructions drafts={drafts} />
           </VisitedPage>
           <VisitedPage active={page === 'memory'}>
             <ScopedMemory
@@ -450,7 +464,7 @@ function PersonalAvatar({
     </Card>
   );
 }
-function AgentPrompt({ drafts }: { readonly drafts: Drafts }) {
+function PersonalInstructions({ drafts }: { readonly drafts: Drafts }) {
   const [saved, setSaved] = useState<string | null>(null);
   const [draft, setDraft] = useState(() => drafts.read('instructions') ?? '');
   const [error, setError] = useState('');
@@ -496,10 +510,12 @@ function AgentPrompt({ drafts }: { readonly drafts: Drafts }) {
   return (
     <Card>
       <CardHeader className="flex-col gap-1">
-        <CardTitle>Agent Prompt</CardTitle>
+        <CardTitle>Personal instructions</CardTitle>
         <p className="text-sm text-muted-foreground">
-          Applied across web chats, linked Discord and Slack channels, and
-          private voice calls.
+          Set preferences for how Crew responds in personal web chats, linked
+          Discord and Slack conversations, and private voice calls. These
+          instructions don’t apply to named agents, change admin policy, or
+          grant tool access.
         </p>
       </CardHeader>
       <CardContent>
@@ -511,7 +527,7 @@ function AgentPrompt({ drafts }: { readonly drafts: Drafts }) {
           className="space-y-3"
         >
           <textarea
-            aria-label="Agent Prompt"
+            aria-label="Personal instructions"
             value={draft}
             maxLength={INSTRUCTIONS_LIMIT}
             disabled={saved === null || saving}
@@ -614,10 +630,13 @@ function AccountDetails({
               {' '}
               <div>
                 <dt className="font-mono text-xs uppercase text-muted-foreground">
-                  Chat agent
+                  Chat profile
                 </dt>
                 <dd className="mt-0.5 font-mono text-sm">
-                  {me.person.profile}
+                  {me.personalProfile
+                    ? 'Personal chat'
+                    : (me.profileNames?.[me.person.profile] ??
+                      me.person.profile)}
                 </dd>
               </div>
               {me.turnsToday !== undefined && (
@@ -942,6 +961,8 @@ function LimitsTab({
   const sessionDayValue = sessionDayDraft ?? savedDayCap;
   const principals = overview.limits?.principals ?? [];
   const profiles = overview.limits?.profiles ?? [];
+  const profileName = (entry: ProfileLimitEntry) =>
+    entry.personalChat ? 'Personal chat' : (entry.displayName ?? entry.id);
 
   const activePrincipals = useMemo(
     () =>
@@ -1306,10 +1327,10 @@ function LimitsTab({
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                       <label className="flex flex-col gap-1 text-xs text-foreground">
                         <span className="text-muted-foreground">
-                          Chat agent
+                          Assigned profile
                         </span>
                         <select
-                          aria-label={`${entry.name} chat agent`}
+                          aria-label={`${entry.name} assigned profile`}
                           className="w-full rounded-sm border border-input bg-background p-1.5"
                           value={draft.profile}
                           disabled={!owner || busy === 'principals'}
@@ -1321,11 +1342,13 @@ function LimitsTab({
                         >
                           <option value="">
                             Registry default (
-                            {profiles.find(
-                              (agent) =>
-                                agent.id ===
-                                (entry.registryProfile ?? entry.profile),
-                            )?.displayName ??
+                            {profiles
+                              .filter(
+                                (profile) =>
+                                  profile.id ===
+                                  (entry.registryProfile ?? entry.profile),
+                              )
+                              .map(profileName)[0] ??
                               entry.registryProfile ??
                               entry.profile}
                             )
@@ -1334,7 +1357,7 @@ function LimitsTab({
                             .filter((agent) => agent.mode === 'interactive')
                             .map((agent) => (
                               <option key={agent.id} value={agent.id}>
-                                {agent.displayName ?? agent.id}
+                                {profileName(agent)}
                               </option>
                             ))}
                         </select>
@@ -1470,7 +1493,7 @@ function LimitsTab({
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-sm font-medium">
-                        {entry.displayName ?? entry.id}
+                        {profileName(entry)}
                       </span>
                       <Badge tone="idle">{entry.mode}</Badge>
                     </div>

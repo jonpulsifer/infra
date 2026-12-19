@@ -515,6 +515,9 @@ test('create an agent from a prompt starter and schedule it without reselecting 
         .map((node) => node.textContent),
     ).toEqual(['Agents']);
     expect(host.childNodes[0]?.classList.contains('max-w-none')).toBe(true);
+    expect(host.textContent).toContain('No agents yet');
+    expect(host.textContent).not.toContain('Agent ID');
+    await click('New agent');
     await act(async () =>
       props(
         nodes(host).find(

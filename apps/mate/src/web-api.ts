@@ -52,15 +52,21 @@ import type { McpOAuth } from './mcp-oauth.ts';
 import type { Instruments } from './metrics.ts';
 import { PROFILE_UNKNOWN, STORE_DOWN } from './notices.ts';
 import { OidcTokenVerifier, type ProxyTokenVerifier } from './oidc.ts';
-import { type People, type PersonEntry, profilesFor } from './people.ts';
+import {
+  type People,
+  type PersonEntry,
+  personalChatFor,
+  profilesFor,
+} from './people.ts';
 import { PlaygroundSchema } from './playground.ts';
 import {
   DEFAULT_PROFILE,
-  grantsWithin,
   lists,
   type Profile,
+  personalChatSlot,
   profileIdentities,
   profileTag,
+  profileWithin,
 } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
 import { type RepoSources, RepoSourcesUpdate } from './repo-source.ts';
@@ -745,6 +751,41 @@ export class WebApi {
           this.deps.workflowConsole,
         );
       }
+      if (
+        pathname === '/api/chat-identity' ||
+        pathname === '/api/admin/new-user-template'
+      ) {
+        const template = pathname === '/api/admin/new-user-template';
+        if (
+          viewId !== null ||
+          (template
+            ? !this.deps.admin?.isSuperAdmin?.(who)
+            : !personalChatFor(who, this.profiles))
+        )
+          return failed(403, 'Unavailable');
+        const store = this.deps.instructions?.store;
+        if (!store?.identity || !store.saveIdentity || this.stopped)
+          return failed(503, STORE_DOWN);
+        const key = template ? null : who.id;
+        if (method === 'PUT') {
+          const value = await this.body(
+            request,
+            z.strictObject({
+              name: z
+                .string()
+                .trim()
+                .min(1)
+                .max(64)
+                .regex(/^[^\r\n]+$/),
+              soul: z.string().trim().min(1).max(8000),
+            }),
+          );
+          await store.saveIdentity(key, value);
+        } else if (method !== 'GET') return failed(405, 'Unsupported method');
+        return Response.json(await store.identity(key), {
+          headers: { 'Cache-Control': 'no-store' },
+        });
+      }
       if (pathname.startsWith('/api/admin/')) {
         return await this.adminRoute(who, method, pathname, request);
       }
@@ -1321,6 +1362,7 @@ export class WebApi {
       if (!admin.canManageAgents?.(person))
         return failed(403, 'Operator admin required');
       const schedules = await this.deps.automations?.list(person);
+      const personalIdentity = admin.personalChatSiteIdentity?.();
       return Response.json(
         {
           items: [
@@ -1331,6 +1373,15 @@ export class WebApi {
                 meta: 'Person',
               })),
             ),
+            ...(personalIdentity
+              ? [
+                  {
+                    value: personalIdentity,
+                    label: 'Personal chat (deployment identity)',
+                    meta: 'Agent',
+                  },
+                ]
+              : []),
             ...(admin.agents?.().agents ?? []).map((a) => ({
               value: a.identityEmail,
               label: a.id,
@@ -1796,6 +1847,11 @@ export class WebApi {
     const defaultSprite = memberView
       ? undefined
       : this.deps.spriteDefaultFor?.(person.id);
+    const personal = personalChatFor(person, this.profiles);
+    const identity =
+      personal && !memberView
+        ? await this.deps.instructions?.store.identity?.(person.id)
+        : undefined;
     const effective =
       limits || isDefaultSuperAdmin(person)
         ? resolvePrincipalLimits(person, limits)
@@ -1820,6 +1876,15 @@ export class WebApi {
           }
         : {}),
       profiles,
+      ...(personal
+        ? {
+            personalProfile: {
+              id: personal.id,
+              personalChat: true,
+              ...(identity ? { name: identity.name } : {}),
+            },
+          }
+        : {}),
       ...profileIdentities(profiles, this.profiles),
       ...(this.deps.admin?.canManageAgents?.(person)
         ? { canManageAgents: true }
@@ -1907,6 +1972,19 @@ export class WebApi {
     return json({ defaultSprite: sprite });
   }
 
+  private canUseProfile(person: PersonEntry, row: ThreadRow): boolean {
+    const profile = this.profiles.get(row.profile);
+    const ceiling = this.profiles.get(person.profile);
+    if (profile?.personalChat && !row.automationId)
+      return row.person === person.id && ceiling?.mode === 'interactive';
+    return Boolean(
+      profile &&
+        ceiling?.mode === 'interactive' &&
+        (row.automationId || profile.mode === 'interactive') &&
+        profileWithin(profile, ceiling),
+    );
+  }
+
   private accessForRow(
     person: PersonEntry,
     row: ThreadRow,
@@ -1924,13 +2002,7 @@ export class WebApi {
     ) {
       return null;
     }
-    const threadProfile = this.profiles.get(row.profile);
-    const ceiling = this.profiles.get(person.profile);
-    const ceilingOk = Boolean(
-      threadProfile?.mode === 'interactive' &&
-        ceiling &&
-        grantsWithin(threadProfile.grants, ceiling.grants),
-    );
+    const ceilingOk = this.canUseProfile(person, row);
     const rawRole: ThreadMemberRole = isOwner
       ? 'owner'
       : membership
@@ -1943,13 +2015,7 @@ export class WebApi {
     const canDrive =
       row.ref.channel === 'web' &&
       (row.automationId
-        ? isOwner &&
-          Boolean(this.deps.admin?.isAdmin(person)) &&
-          Boolean(
-            threadProfile &&
-              ceiling &&
-              grantsWithin(threadProfile.grants, ceiling.grants),
-          )
+        ? isOwner && Boolean(this.deps.admin?.isAdmin(person)) && ceilingOk
         : (role === 'owner' || role === 'editor') && ceilingOk);
     return { row, role, canDrive };
   }
@@ -2121,7 +2187,6 @@ export class WebApi {
     if (this.deps.archive) {
       const archive = this.deps.archive;
       const others = await this.deps.rows.list({});
-      const ceiling = this.profiles.get(person.profile);
       const candidates = others
         .filter(
           (row) =>
@@ -2150,12 +2215,7 @@ export class WebApi {
             const pending = this.queueTopic(row, title, async () =>
               (await archive.page(row, undefined, 8)).messages.reverse(),
             );
-            const threadProfile = this.profiles.get(row.profile);
-            const ceilingOk = Boolean(
-              threadProfile?.mode === 'interactive' &&
-                ceiling &&
-                grantsWithin(threadProfile.grants, ceiling.grants),
-            );
+            const ceilingOk = this.canUseProfile(person, row);
             const canSend =
               row.ref.channel === 'slack'
                 ? Boolean(archive.sendSlack)
@@ -2304,8 +2364,9 @@ export class WebApi {
         'Your assigned chat agent is unavailable. Ask an admin to assign an active chat agent. Changing models won’t help.',
       );
     }
-    const own = { profile: person.profile, refusal: null };
-    if (!asked) return own;
+    const personal = personalChatFor(person, this.profiles);
+    const own = { profile: personal?.id ?? person.profile, refusal: null };
+    if (!asked || asked === personal?.id) return own;
     const wanted = this.profiles.get(asked);
     if (wanted?.mode !== 'interactive') {
       const chat = profilesFor(person, this.profiles)
@@ -2316,7 +2377,7 @@ export class WebApi {
         refusal: `${PROFILE_UNKNOWN} +${asked} — open one with ${chat}`,
       };
     }
-    if (!grantsWithin(wanted.grants, ceiling.grants)) {
+    if (!profileWithin(wanted, ceiling)) {
       return { ...own, refusal: ceilingRefusal(asked, person.profile) };
     }
     return { profile: asked, refusal: null };
@@ -2503,13 +2564,7 @@ export class WebApi {
     if (this.stopped) throw new Refusal(503, 'Crew is restarting');
     const isSlack = row.ref.channel === 'slack';
     const channelLabel = isSlack ? 'Slack' : 'Discord';
-    const profile = this.profiles.get(row.profile);
-    const ceiling = this.profiles.get(person.profile);
-    if (
-      profile?.mode !== 'interactive' ||
-      ceiling?.mode !== 'interactive' ||
-      !grantsWithin(profile.grants, ceiling.grants)
-    ) {
+    if (!this.canUseProfile(person, row)) {
       throw new Refusal(
         403,
         `this ${channelLabel} thread runs outside your agent permissions`,
@@ -2708,7 +2763,7 @@ export class WebApi {
       if (raw && !/^[0-9a-f-]{36}$/i.test(raw))
         return failed(400, 'invalid thread');
       let thread = raw;
-      let threadProfile = who.profile;
+      let threadProfile = this.choose(who, null, 'create').profile;
       if (thread) {
         const access = await this.accessible(who, thread);
         threadProfile = access.row.profile;
@@ -2720,7 +2775,7 @@ export class WebApi {
         }
       } else {
         thread = crypto.randomUUID();
-        await this.deps.rows.create(webRef(thread), who.profile, who.id);
+        await this.deps.rows.create(webRef(thread), threadProfile, who.id);
       }
       const history: Turn[] = raw
         ? (await this.deps.messages.page(thread, { limit: 30 }))
@@ -2777,13 +2832,7 @@ export class WebApi {
     if (id.startsWith('discord:') || SLACK_ARCHIVE_KEY.test(id)) {
       const row = await this.ownedArchive(who, id);
       const isCall = isDiscordCall(row.ref);
-      const threadProfile = this.profiles.get(row.profile);
-      const ceiling = this.profiles.get(who.profile);
-      const ceilingOk = Boolean(
-        threadProfile?.mode === 'interactive' &&
-          ceiling &&
-          grantsWithin(threadProfile.grants, ceiling.grants),
-      );
+      const ceilingOk = this.canUseProfile(who, row);
       const canSend =
         ceilingOk &&
         (row.ref.channel === 'slack'
@@ -2903,13 +2952,7 @@ export class WebApi {
     if (target.id === access.row.person) {
       throw new Refusal(400, 'the owner already has access');
     }
-    const threadProfile = this.profiles.get(access.row.profile);
-    const targetCeiling = this.profiles.get(target.profile);
-    const ceilingOk = Boolean(
-      threadProfile?.mode === 'interactive' &&
-        targetCeiling &&
-        grantsWithin(threadProfile.grants, targetCeiling.grants),
-    );
+    const ceilingOk = this.canUseProfile(target, access.row);
     const requested = body.role ?? 'editor';
     const role: ThreadMemberRole = ceilingOk ? requested : 'viewer';
     const member = await this.members.upsert({
@@ -3367,12 +3410,26 @@ export function webSide(options: WebSideOptions): WebSide {
         clock,
         log,
         ...(core.instructions ? { instructions: core.instructions } : {}),
+        usesPersonalInstructions: (person) =>
+          !personalChatSlot(core.profiles ?? new Map()) ||
+          Boolean(
+            person.threadProfile &&
+              core.profiles?.get(person.threadProfile)?.personalChat,
+          ),
         deviceTools: () => core.mcp?.tools(),
         work: (person, thread) => {
           const entry = people.get(person.id);
-          const profile = entry
-            ? (core.profiles ?? new Map<string, Profile>()).get(entry.profile)
-            : undefined;
+          const ceiling = entry && core.profiles?.get(entry.profile);
+          const selected = person.threadProfile
+            ? core.profiles?.get(person.threadProfile)
+            : ceiling;
+          const profile = selected?.personalChat
+            ? personalChatFor(entry, core.profiles!)
+            : selected &&
+                ceiling?.mode === 'interactive' &&
+                profileWithin(selected, ceiling)
+              ? selected
+              : undefined;
           return {
             startTask: async (task, onResult) => {
               if (!(await core.rows.touchChat(threadKey(webRef(thread)))))
@@ -3398,16 +3455,22 @@ export function webSide(options: WebSideOptions): WebSide {
               return threadKey(webRef(thread));
             },
             threadState: (key) => core.threads.stateOf(key),
-            recall: profile?.tools.recall ? (core.recall ?? null) : null,
+            recall:
+              profile?.tools.recall && entry
+                ? (core.recall?.forPerson?.(entry.id) ?? null)
+                : null,
             github: profile?.grants.github ? (core.github ?? null) : null,
             leetify: core.leetify ?? null,
             mcpTools: core.mcp?.tools() ?? [],
             allowsMcp: (name) => {
               const caller = people.get(person.id);
               const assigned = caller && core.profiles?.get(caller.profile);
-              const agent =
-                person.threadProfile &&
-                core.profiles?.get(person.threadProfile);
+              const selected = person.threadProfile
+                ? core.profiles?.get(person.threadProfile)
+                : assigned;
+              const agent = selected?.personalChat
+                ? personalChatFor(caller, core.profiles!)
+                : selected;
               return (
                 !!assigned &&
                 !!agent &&
@@ -3417,6 +3480,7 @@ export function webSide(options: WebSideOptions): WebSide {
             },
             ownerName: person.name,
             memory:
+              !personalChatSlot(core.profiles ?? new Map()) &&
               entry?.profile === (core.defaultAgent?.() ?? DEFAULT_PROFILE)
                 ? core.memory
                 : undefined,

@@ -276,8 +276,7 @@ describe('multiplayer workspace & ShareModal integration', () => {
 
     const forkBtn = findNodes(
       host,
-      (n) =>
-        n.tagName === 'BUTTON' && n.textContent.includes('Fork as Builder'),
+      (n) => n.tagName === 'BUTTON' && n.textContent.includes('Fork chat'),
     )[0];
     await act(async () => (reactProps(forkBtn!).onClick as () => void)?.());
     expect(

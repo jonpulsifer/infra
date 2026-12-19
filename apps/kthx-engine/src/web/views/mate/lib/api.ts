@@ -143,6 +143,13 @@ export type RepoSourceSnapshot = {
 };
 const repoSourcePath = '/api/mate/admin/connectors/github/repository-sources';
 export const api = {
+  chatIdentity: (template: boolean, value?: { name: string; soul: string }) =>
+    call<{ name: string; soul: string }>(
+      template
+        ? '/api/mate/admin/new-user-template'
+        : '/api/mate/chat-identity',
+      value ? { method: 'PUT', body: value } : undefined,
+    ),
   repoSources: () => call<RepoSourceSnapshot>(repoSourcePath),
   saveRepoSources: (version: string | null, pins: RepoSourceInput[]) =>
     call<RepoSourceSnapshot>(repoSourcePath, {

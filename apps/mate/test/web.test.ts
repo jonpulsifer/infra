@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
-import { AgentRegistry } from '../src/agents.ts';
+import { AgentRegistry, importAgentRoster } from '../src/agents.ts';
 import { threadKey } from '../src/channel.ts';
 import { readConfig } from '../src/config.ts';
 import { discordCallRef } from '../src/discord-call.ts';
@@ -426,7 +426,7 @@ describe('the trust rule', () => {
       {
         people: [
           { ...registry().get('jo'), logins: [owner, JO] },
-          registry().get('kid'),
+          { ...registry().get('kid'), profile: 'notes' },
           {
             ...registry().get('kid'),
             id: 'other',
@@ -438,7 +438,16 @@ describe('the trust rule', () => {
       undefined,
       owner,
     );
-    const r = await rig({ people, agents: new AgentRegistry([], null) });
+    const agents = new AgentRegistry([], null);
+    const r = await rig({ people, agents });
+    const roster = importAgentRoster({}, []);
+    const deployment = roster.entries.operator!;
+    const notes = {
+      ...deployment.definition,
+      displayName: 'Notes',
+      tools: ['read'],
+    };
+    agents.loadRoster(importAgentRoster({ notes }, []));
     const call = (
       method: string,
       body?: unknown,
@@ -506,7 +515,7 @@ describe('the trust rule', () => {
       ).status,
     ).toBe(403);
     expect(await (await call('GET')).json()).toEqual({
-      members: [{ id: 'kid', name: 'Kid', profile: 'investigator' }],
+      members: [{ id: 'kid', name: 'Kid', profile: 'notes' }],
     });
     for (const id of ['jo', 'missing', 'other'])
       expect((await call('POST', { target: id })).status).toBe(403);
@@ -539,6 +548,14 @@ describe('the trust rule', () => {
     const memberMe = await (await meAsKid(first)).json();
     expect(memberMe).toMatchObject({
       person: { id: 'kid', admin: false, voice: false },
+      personalProfile: { id: 'operator', personalChat: true },
+      profiles: ['operator', 'notes'],
+    });
+    const started = await opened(r, 'Hello', KID);
+    expect(started.profile).toBe('operator');
+    expect(await r.rows.get(threadKey(webRef(started.id)))).toMatchObject({
+      person: 'kid',
+      profile: 'operator',
     });
     expect(memberMe).not.toHaveProperty('defaultSprite');
     expect(
@@ -725,7 +742,8 @@ describe('GET /api/me', () => {
       },
       canManageAgents: true,
       profiles: ['operator'],
-      profileNames: { operator: 'Default' },
+      personalProfile: { id: 'operator', personalChat: true },
+      profileNames: { operator: 'Personal chat' },
       profileSprites: { operator: 'inky' },
       models: [],
       textOnlyModels: [],
@@ -2610,10 +2628,7 @@ test('an operator admin can save an agent and select it after a restart', async 
     expect.objectContaining({ value: JO, meta: 'Person' }),
   );
   expect(items).toContainEqual(
-    expect.objectContaining({
-      value: 'operator-agent@kthx.dev',
-      meta: 'Agent',
-    }),
+    expect.objectContaining({ value: 'operator-agent@kthx.dev' }),
   );
   const path = '/api/admin/agents';
   const sprite = {
@@ -3094,4 +3109,36 @@ test('Deckhand pairing requires a Crew admin and never embeds session data or al
   const html = await response.text();
   expect(html).not.toContain('a private session');
   expect(html).toContain("'https://deckhand.lolwtf.dev'");
+});
+
+test('only the signed-in person can write their own identity; template requires superadmin', async () => {
+  const r = await rig({ agents: new AgentRegistry([], null) });
+  const values = new Map<string | null, { name: string; soul: string }>();
+  r.instructions.store.identity = async (key) =>
+    values.get(key) ?? { name: 'Crew', soul: 'Starter' };
+  r.instructions.store.saveIdentity = async (key, value) => {
+    values.set(key, value);
+  };
+  const path = '/api/chat-identity';
+  const body = { name: 'Skipper', soul: 'Prefer short answers.' };
+  expect(
+    (
+      await r.call('/api/admin/new-user-template', {
+        login: KID,
+        method: 'PUT',
+        body,
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (await r.call(path, { method: 'PUT', body: { ...body, person: 'other' } }))
+      .status,
+  ).toBe(400);
+  expect((await r.call(path, { method: 'PUT', body })).status).toBe(200);
+  expect(await r.instructions.persona('slack', 'UJO')).toContain(body.name);
+  expect(await (await r.call(path)).json()).toEqual(body);
+  expect(await (await r.call('/api/me')).json()).toMatchObject({
+    personalProfile: { name: 'Skipper' },
+  });
+  expect(values.has(null)).toBe(false);
 });

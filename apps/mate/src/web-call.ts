@@ -1032,6 +1032,7 @@ export interface Upgrader {
 }
 
 export interface TalkDeps {
+  usesPersonalInstructions?: (person: TalkPerson) => boolean;
   deviceTools?: () => VoiceWork['mcpTools'];
   instructions?: PersonalInstructions;
   config: WebVoiceConfig | null;
@@ -1145,7 +1146,9 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
           voice,
           history,
           ...(device ? { device } : {}),
-          ...(!device && deps.instructions
+          ...(!device &&
+          deps.instructions &&
+          (deps.usesPersonalInstructions?.(person) ?? true)
             ? { instructions: deps.instructions }
             : {}),
           socket: {

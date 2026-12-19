@@ -41,7 +41,7 @@ import {
   webModelCapabilities,
   webModels,
 } from './model.ts';
-import { WEB_ME } from './people.ts';
+import { personalChatFor, WEB_ME } from './people.ts';
 import { createPlayground } from './playground.ts';
 import {
   brainProfiles,
@@ -744,6 +744,7 @@ export class Crew {
     const brain = new PiBrain({
       promptSource,
       ...(scopedMemory ? { scopedMemory } : {}),
+      resolvePerson: (id) => channels.web?.people.get(id),
       activePerson: (channel, author) =>
         channels.web?.people.onChannel(channel, author)?.id,
       db: { ...db, up: () => db.up() && turnsReady },
@@ -915,10 +916,6 @@ export class Crew {
               profile,
               toolNames,
             );
-            const personalInstructions = await instructions?.agentPrompt(
-              'web',
-              person.id,
-            );
             const scoped = scopedMemory
               ? await readMemoryPreview(scopedMemory, { agentId: profile.id })
               : undefined;
@@ -930,7 +927,6 @@ export class Crew {
                 requester,
                 toolNames,
                 repository,
-                personalInstructions,
                 scopedMemory: scoped?.agent,
               },
               setup,
@@ -1146,7 +1142,14 @@ export class Crew {
       }) ?? null;
     this.edges.voice?.setWork({
       threads,
-      recall,
+      recall: null,
+      recallFor: (id) => {
+        const person = channels.web?.people.onChannel('discord', id);
+        const profile = person && personalChatFor(person, agents.profiles);
+        return person && profile?.tools.recall
+          ? (recall?.forPerson(person.id) ?? null)
+          : null;
+      },
       mcp,
       allowsMcp: (id, name) => {
         const person = channels.web?.people.onChannel('discord', id);
@@ -1168,12 +1171,12 @@ export class Crew {
               if (!person) {
                 throw new Error('the caller has no linked web account');
               }
-              if (agents.profiles.get(person.profile)?.mode !== 'interactive') {
-                throw new Error('your assigned chat agent is unavailable');
-              }
+              const profile = personalChatFor(person, agents.profiles);
+              if (!profile)
+                throw new Error('your chat permissions are unavailable');
               const id = crypto.randomUUID();
               const ref = webRef(id);
-              await threadStore.create(ref, person.profile, person.id);
+              await threadStore.create(ref, profile.id, person.id);
               const message = await webMessages.add(id, {
                 role: 'user',
                 author: person.id,

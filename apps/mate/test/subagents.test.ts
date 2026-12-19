@@ -268,6 +268,7 @@ function createTestBrain(options: {
   repoRoot: string;
   handler: ScriptHandler;
   subagentDefaults?: Profile['subagentDefaults'];
+  personal?: (id: string) => string | undefined;
   instructions?: PersonalInstructions;
   onSubagent?: (key: string, view: SubagentStreamView) => void;
 }) {
@@ -280,7 +281,11 @@ function createTestBrain(options: {
     [
       'operator',
       {
-        profile: { ...OPERATOR, subagentDefaults: options.subagentDefaults },
+        profile: {
+          ...OPERATOR,
+          subagentDefaults: options.subagentDefaults,
+          ...(options.personal ? { personalChat: true } : {}),
+        },
         prompts: source.forProfile(OPERATOR),
         model: setup.model,
         thinking: 'medium',
@@ -304,6 +309,16 @@ function createTestBrain(options: {
       read: async ({ scope, id }) => `${scope} memory for ${id}`,
     },
     activePerson: (_, id) => id,
+    ...(options.personal
+      ? {
+          resolvePerson: (id: string) => {
+            const profile = options.personal?.(id);
+            return profile
+              ? { id, profile, name: id, dailyTurns: 100 }
+              : undefined;
+          },
+        }
+      : {}),
     db: { up: () => true },
     store,
     sessions: memorySessions(),
@@ -1381,12 +1396,14 @@ describe('durable Pi subagents and orchestration', () => {
     let rootStep = 0;
 
     const instructions = {
+      persona: async () => 'Your name is Inky. Private soul.',
       agentPrompt: async () => 'Personal user note: keep replies crisp.',
     } as unknown as PersonalInstructions;
 
     const { brain, store } = createTestBrain({
       repoRoot,
       instructions,
+      personal: (id) => (id === ASKER.asker ? 'operator' : undefined),
       handler: (call) => {
         if (isRootCall(call)) {
           rootStep += 1;
@@ -1415,12 +1432,15 @@ describe('durable Pi subagents and orchestration', () => {
       },
     });
 
-    const row = await store.open(nextRef(), 'operator');
+    const row = await store.open(nextRef(), 'operator', ASKER.asker);
     const session = await brain.open(row);
     await brain.prompt(session, 'Run audit', new Recorder(), ASKER);
 
     expect(rootCall).not.toBeNull();
     expect(childCall).not.toBeNull();
+    expect(rootCall!.systemPrompt).toContain(
+      'Your name is Inky. Private soul.',
+    );
     expect(rootCall!.sessionId).toBe(row.sessionId);
     expect(rootCall!.systemPrompt).toContain(
       'Personal user note: keep replies crisp.',
@@ -1437,6 +1457,7 @@ describe('durable Pi subagents and orchestration', () => {
       'Personal user note: keep replies crisp.',
     );
     expect(childCall!.systemPrompt).not.toContain('Personal user note');
+    expect(childCall!.systemPrompt).not.toContain('Private soul.');
     expect(childCall!.systemPrompt).toContain('# 1. Guardrails');
     expect(childCall!.toolNames).not.toContain('bash');
     expect(childCall!.systemPrompt).toContain('read-only researcher subagent');
@@ -1666,7 +1687,7 @@ test('launch tools follow parent role edits and record the specialist, not its b
   await brain.releaseHarness(row.ref);
 });
 
-test('resolves native skills without a sandbox and isolates speakers on a reused thread', async () => {
+test('resolves named agent skills and memory without adding either speaker’s private memory', async () => {
   const { brain, store, calls, executor } = createTestBrain({
     repoRoot: makeGitRepo(),
     handler: (call) => {
@@ -1689,7 +1710,7 @@ test('resolves native skills without a sandbox and isolates speakers on a reused
       ...ASKER,
       requester: 'First',
     });
-    expect(calls[0]?.systemPrompt).toContain('user memory for u1');
+    expect(calls[0]?.systemPrompt).not.toContain('user memory for u1');
     expect(calls[0]?.systemPrompt).toContain('agent memory for operator');
     expect(calls[0]?.toolNames).toContain('skill_load');
     expect(toolResultText(calls[1]!, 'skill_load')).toContain(
@@ -1701,7 +1722,7 @@ test('resolves native skills without a sandbox and isolates speakers on a reused
       requester: 'Second',
     });
     const last = calls.at(-1)!;
-    expect(last.systemPrompt).toContain('user memory for u2');
+    expect(last.systemPrompt).not.toContain('user memory for u2');
     expect(last.systemPrompt).not.toContain('user memory for u1');
     expect(last.userTexts.join(' ')).not.toContain('user memory');
     expect(executor.acquisitions).toBe(0);
@@ -2091,9 +2112,10 @@ test.each([
 test('web turn context reflects the root model input without private text', async () => {
   const { brain, store, calls } = createTestBrain({
     repoRoot: makeGitRepo(),
+    personal: (id) => (id === ASKER.asker ? 'operator' : undefined),
     handler: () => fauxAssistantMessage('Ready'),
   });
-  const row = await store.open(nextRef(), 'operator');
+  const row = await store.open(nextRef(), 'operator', ASKER.asker);
   const session = await brain.open(row);
   const sink = new Recorder();
   try {
@@ -2105,12 +2127,44 @@ test('web turn context reflects the root model input without private text', asyn
     const inspector = sink.cards.reverse().find((card) => card.id === 'context')
       ?.context?.inspector;
     expect(inspector).toMatchObject({
-      agentMemory: true,
+      agentMemory: false,
       delegation: true,
       tools: calls[0]!.toolNames.length,
     });
     expect(JSON.stringify(inspector)).not.toContain('Private speaker');
     expect(JSON.stringify(inspector)).not.toContain('u1');
+  } finally {
+    await brain.releaseHarness(row.ref);
+  }
+});
+
+test('personal chat rebases tools on the current owner grant and refuses unknown or different speakers', async () => {
+  let assigned = 'operator';
+  const { brain, store, calls } = createTestBrain({
+    repoRoot: makeGitRepo(),
+    handler: () => fauxAssistantMessage('Ready'),
+    personal: (id) =>
+      id === ASKER.asker ? assigned : id === 'other' ? 'operator' : undefined,
+  });
+  const row = await store.open(nextRef(), 'operator', ASKER.asker);
+  const session = await brain.open(row);
+  try {
+    await brain.prompt(session, 'First', new Recorder(), ASKER);
+    expect(calls.at(-1)?.toolNames).toContain('rex_run');
+    assigned = 'investigator';
+    await brain.prompt(session, 'After reassignment', new Recorder(), ASKER);
+    expect(calls.at(-1)?.toolNames).not.toContain('rex_run');
+    expect(calls.at(-1)?.systemPrompt).toContain('user memory for u1');
+    for (const asker of ['other', 'unknown']) {
+      await expect(
+        brain.prompt(session, 'Denied', new Recorder(), { ...ASKER, asker }),
+      ).rejects.toThrow('Personal chat can run only for its owner');
+    }
+    assigned = 'retired';
+    await expect(
+      brain.prompt(session, 'Denied', new Recorder(), ASKER),
+    ).rejects.toThrow('Chat permissions are unavailable');
+    expect(calls).toHaveLength(2);
   } finally {
     await brain.releaseHarness(row.ref);
   }

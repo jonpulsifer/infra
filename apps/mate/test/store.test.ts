@@ -714,3 +714,23 @@ describe('a store that cannot be reached', () => {
     expect(isStoreUnavailable(error)).toBe(true);
   });
 });
+
+test('personal agents copy the template once per stable ID, even on concurrent first use', async () => {
+  const { sql } = database();
+  const store = new PostgresInstructions(sql);
+  const first = { name: 'Skipper', soul: '# Be brief' };
+  await store.saveIdentity(null, first);
+  const copies = await Promise.all(
+    Array.from({ length: 5 }, () => store.identity('stable-anna')),
+  );
+  expect(copies).toEqual(Array(5).fill(first));
+  const second = { name: 'Piper', soul: 'Use examples' };
+  await store.saveIdentity(null, second);
+  expect(await new PostgresInstructions(sql).identity('stable-anna')).toEqual(
+    first,
+  );
+  expect(await store.identity('stable-jo')).toEqual(second);
+  await store.saveIdentity('stable-anna', { ...first, name: 'Buddy' });
+  expect(await store.identity(null)).toEqual(second);
+  expect(await store.identity('stable-jo')).toEqual(second);
+});

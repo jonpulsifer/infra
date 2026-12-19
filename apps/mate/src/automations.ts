@@ -18,7 +18,7 @@ import {
 } from './identity.ts';
 import type { Log } from './log.ts';
 import type { PersonEntry } from './people.ts';
-import { grantsWithin, type Profile, profileIdentities } from './profiles.ts';
+import { type Profile, profileIdentities, profileWithin } from './profiles.ts';
 import type { Threads } from './threads.ts';
 import { webRef } from './web.ts';
 import { AdminError } from './web-admin.ts';
@@ -249,12 +249,16 @@ export class Automations {
 
   constructor(private readonly deps: AutomationDeps) {}
 
-  profiles(person: PersonEntry): string[] {
+  profiles(person: PersonEntry, legacyId?: string): string[] {
     const profiles = this.deps.profiles ?? new Map<string, Profile>();
     const ceiling = profiles.get(person.profile);
     return ceiling?.mode === 'interactive'
       ? [...profiles.values()]
-          .filter((profile) => grantsWithin(profile.grants, ceiling.grants))
+          .filter(
+            (profile) =>
+              (!profile.personalChat || profile.id === legacyId) &&
+              profileWithin(profile, ceiling),
+          )
           .map((profile) => profile.id)
       : [];
   }
@@ -276,7 +280,10 @@ export class Automations {
     id?: string,
     expectedUpdate?: number,
   ): Promise<Automation> {
-    if (!this.profiles(person).includes(input.profile)) {
+    const old = id
+      ? (await this.deps.store.list(person.id)).find((item) => item.id === id)
+      : undefined;
+    if (!this.profiles(person, old?.profile).includes(input.profile)) {
       throw new AdminError(403, 'This agent is outside your grants.');
     }
     if (input.model && !this.deps.models?.includes(input.model)) {
@@ -310,7 +317,9 @@ export class Automations {
       (item) => item.id === id,
     );
     if (!automation) throw new AdminError(404, 'No such automation.');
-    if (!this.profiles(person).includes(automation.profile)) {
+    if (
+      !this.profiles(person, automation.profile).includes(automation.profile)
+    ) {
       throw new AdminError(403, 'This profile is outside your grants.');
     }
     return this.dispatch(automation, crypto.randomUUID());
@@ -332,7 +341,10 @@ export class Automations {
     for (const automation of await store.list()) {
       if (this.stopped) return;
       const owner = this.deps.admin(automation.owner);
-      if (!owner || !this.profiles(owner).includes(automation.profile))
+      if (
+        !owner ||
+        !this.profiles(owner, automation.profile).includes(automation.profile)
+      )
         continue;
       const day = dueAutomationDay(automation, now);
       if (!day) continue;

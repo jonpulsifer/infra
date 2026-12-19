@@ -317,15 +317,13 @@ describe('brainProfiles', () => {
     }
   });
 
-  test('saved model overrides the chat lane without changing other profiles', () => {
+  test('saved named model overrides do not set the personal chat model', () => {
     const made = setup();
     const model = 'opencode-go/minimax-m3';
     const chat = 'opencode-go/deepseek-v4.1-flash';
     const registry = new AgentRegistry([], null, [model]);
     registry.loadRoster(importAgentRoster({}, []));
-    const defaults = registry
-      .catalogue()
-      .agents.find(({ id }) => id === 'operator')!.definition;
+    const defaults = importAgentRoster({}, []).entries.operator!.definition;
     const resolved = () =>
       brainProfiles(
         made,
@@ -353,7 +351,7 @@ describe('brainProfiles', () => {
         [],
       ),
     );
-    expect(resolved().get('operator')?.model.id).toBe('minimax-m3');
+    expect(resolved().get('operator')?.model.id).toBe('deepseek-v4.1-flash');
     expect(resolved().get('notes')?.model.id).toBe('minimax-m3');
     expect(resolved().get('plain')?.model).toBe(made.model);
     registry.loadRoster(
@@ -527,10 +525,7 @@ test('compiles exactly five ordered tiers, with only granted tools and scoped po
   expect(
     prompt.compile!('web', { communication: { webHandoff: true } }),
   ).toContain('Your move');
-  expect(text.split('# 5. Agent & Session')[1]).toContain('## Agent Prompt');
-  expect(text.indexOf('Use tables.')).toBeLessThan(
-    text.indexOf(MEMORY_HEADING),
-  );
+  expect(text).not.toContain('Use tables.');
   expect(text).toEndWith(
     'name Jo as the requester in any pull request body you write for them.',
   );
