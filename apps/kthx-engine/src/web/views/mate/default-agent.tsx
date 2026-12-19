@@ -144,18 +144,11 @@ export function AgentMenu({
 }
 type DefaultAgentProps = { label?: boolean; header?: boolean };
 function RailAgent({ me, label, header }: DefaultAgentProps & { me: Me }) {
+  if (header) return <GhostFleet compact />;
   const id = defaultAgent(me);
   return (
     <AgentMenu me={me} id={id}>
-      {header ? (
-        <GhostFleet compact />
-      ) : (
-        <AgentMark
-          name={id}
-          sprite={profileSprite(me, id)}
-          className="size-8"
-        />
-      )}
+      <AgentMark name={id} sprite={profileSprite(me, id)} className="size-8" />
       {label && (
         <span className="truncate text-sm font-medium">
           {profileLabel(me, id)}
