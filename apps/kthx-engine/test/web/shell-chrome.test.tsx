@@ -1052,7 +1052,7 @@ test('creates an automation with the chosen profile, model, prompt, and local sc
       return Response.json({
         automations: [],
         profiles: ['operator', 'investigator'],
-        models: ['opencode-go/gpt-6-luna'],
+        models: ['aperture/gpt-6-luna'],
       });
     }
     return Response.json({}, { status: 404 });
@@ -1085,7 +1085,7 @@ test('creates an automation with the chosen profile, model, prompt, and local sc
         'Summarize the notes.',
       );
       expect(model?.textContent).toContain('Use agent default');
-      change(model!, 'opencode-go/gpt-6-luna');
+      change(model!, 'aperture/gpt-6-luna');
       change(repeat!, '1');
       change(byId('automation-time'), '09:30');
       change(byId('automation-zone'), 'America/Halifax');
@@ -1106,7 +1106,7 @@ test('creates an automation with the chosen profile, model, prompt, and local sc
         title: 'Weekly notes',
         prompt: 'Summarize the notes.',
         profile: 'investigator',
-        model: 'opencode-go/gpt-6-luna',
+        model: 'aperture/gpt-6-luna',
         enabled: true,
         schedule: { time: '09:30', timezone: 'America/Halifax', weekday: 1 },
       },

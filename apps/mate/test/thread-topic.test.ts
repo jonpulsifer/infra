@@ -84,16 +84,17 @@ test.each(['valid', 'malformed', 'unavailable'])(
   async (primary) => {
     const models = createModels();
     for (const provider of defaultProviders()) models.setProvider(provider);
-    const flash = models.getModel('opencode-go', 'deepseek-v4.1-flash');
+    const backup = models.getModel('aperture', 'gpt-6-luna');
     const luna = models.getModel('openai-codex', 'gpt-6-luna');
-    if (!flash || !luna) throw new Error('summary models missing from catalog');
+    if (!backup || !luna)
+      throw new Error('summary models missing from catalog');
     const calls: string[] = [];
     const topic = { title: 'DNS incident', summary: 'Trace lookup failures.' };
     const generate = topicModel(
       {
         async completeSimple(model) {
           calls.push(model.provider);
-          if (model === flash && primary === 'unavailable')
+          if (model === backup && primary === 'unavailable')
             throw new Error('offline');
           return {
             role: 'assistant',
@@ -101,7 +102,7 @@ test.each(['valid', 'malformed', 'unavailable'])(
               {
                 type: 'text',
                 text:
-                  model === flash && primary === 'malformed'
+                  model === backup && primary === 'malformed'
                     ? '{}'
                     : JSON.stringify(topic),
               },
@@ -128,58 +129,51 @@ test.each(['valid', 'malformed', 'unavailable'])(
           };
         },
       },
-      [flash, luna],
+      [backup, luna],
     );
     expect(await generate(['Investigate DNS'], 'web:thread')).toEqual(topic);
     expect(calls).toEqual(
-      primary === 'valid' ? ['opencode-go'] : ['opencode-go', 'openai-codex'],
+      primary === 'valid' ? ['aperture'] : ['aperture', 'openai-codex'],
     );
   },
 );
 
-test('sends a stable, distinct OpenCode routing header per topic thread', async () => {
-  const headers: (string | null)[] = [];
-  using server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
-    fetch(request) {
-      headers.push(request.headers.get('x-opencode-session'));
-      return new Response(null, { status: 400 });
-    },
-  });
-  const models = createModels({
-    authContext: {
-      env: async () => 'test-key',
-      fileExists: async () => false,
-    },
-  });
+test('supplies a stable, distinct session per topic thread', async () => {
+  const sessions: (string | undefined)[] = [];
+  const models = createModels();
   for (const provider of defaultProviders()) models.setProvider(provider);
-  const flash = models.getModel('opencode-go', 'deepseek-v4.1-flash');
-  if (!flash) throw new Error('topic model missing from catalog');
-  const generate = topicModel(models, [
-    { ...flash, baseUrl: server.url.origin },
-  ]);
+  const luna = models.getModel('openai-codex', 'gpt-6-luna')!;
+  const generate = topicModel(
+    {
+      async completeSimple(_model, _context, options) {
+        sessions.push(options?.sessionId);
+        throw new Error('offline');
+      },
+    },
+    [luna],
+  );
   for (const key of ['web:first', 'web:first', 'web:second']) {
     await expect(generate(['Investigate DNS'], key)).rejects.toThrow(
       'no topic model returned a usable topic',
     );
   }
-  expect(headers).toHaveLength(3);
-  expect(headers[0]).toMatch(/^topic-[0-9a-f]{64}$/);
-  expect(headers[1]).toBe(headers[0]);
-  expect(headers[2]).toMatch(/^topic-[0-9a-f]{64}$/);
-  expect(headers[2]).not.toBe(headers[0]);
+  expect(sessions).toHaveLength(3);
+  expect(sessions[0]).toMatch(/^topic-[0-9a-f]{64}$/);
+  expect(sessions[1]).toBe(sessions[0]);
+  expect(sessions[2]).toMatch(/^topic-[0-9a-f]{64}$/);
+  expect(sessions[2]).not.toBe(sessions[0]);
 });
 
-test('automatic titles use only subscription Luna and explicit choices stay pinned', () => {
+test('automatic titles use only subscription Luna and other models cannot override it', () => {
   const luna = 'openai-codex/gpt-6-luna';
-  const flash = 'opencode-go/deepseek-v4.1-flash';
-  const go = 'opencode-go/gpt-6-luna';
-  const { titleModelOrder } = titleRouting([flash, go, luna]);
+  const backup = 'aperture/gpt-6-luna';
+  const sol = 'openai-codex/gpt-6-sol';
+  const { titleModelOrder } = titleRouting([backup, sol, luna]);
   expect(titleModelOrder(null)).toEqual([luna]);
+  expect(titleModelOrder(luna)).toEqual([luna]);
   expect(titleModelOrder('off')).toEqual([]);
-  expect(titleModelOrder(flash)).toEqual([flash]);
-  expect(titleModelOrder(go)).toEqual([go]);
-  expect(titleRouting([flash, go]).titleModelOrder(null)).toEqual([]);
-  expect(titleRouting([luna]).titleModelOrder(flash)).toEqual([]);
+  expect(titleModelOrder(backup)).toEqual([]);
+  expect(titleModelOrder(sol)).toEqual([]);
+  expect(titleRouting([backup, sol]).titleModelOrder(null)).toEqual([]);
+  expect(titleRouting([luna]).titleModelOrder(backup)).toEqual([]);
 });

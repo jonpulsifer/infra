@@ -20,7 +20,6 @@ export interface ModelSetupOptions {
   readonly thinking: ThinkingLevel;
   readonly fallbackSpec?: string | null;
   readonly fallbackThinking?: ThinkingLevel | null;
-  readonly keyFile: string;
   readonly credentials?: CredentialStore;
   readonly providers?: readonly Provider[];
   readonly log: Log;

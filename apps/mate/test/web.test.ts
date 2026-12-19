@@ -190,6 +190,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     settingsStore,
     {
       voiceTranscripts: false,
+      discordVoiceName: '',
       voicePrompt: '',
       dreamMemory: '',
       chatgptPausedUntil: null,
@@ -264,9 +265,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
           { title: channel, source: 'Configured', text: profile.prompt ?? '' },
         ],
         chatgpt: null,
-        opencodeModels: [],
         storeUp: () => true,
-        keyReadable: async () => false,
         slackConnected: () => false,
         githubConfigured: false,
         voiceStatus: () => ({
@@ -779,7 +778,7 @@ describe('GET /api/me', () => {
 
 describe('PUT /api/me/model', () => {
   test('saves a default model for the person and clears it on null', async () => {
-    const profileModel = 'opencode-go/gpt-6-luna';
+    const profileModel = 'aperture/gpt-6-luna';
     const r = await rig({
       models: [profileModel, CODEX_MODEL],
       modelFor: () => profileModel,
@@ -802,9 +801,9 @@ describe('PUT /api/me/model', () => {
       CODEX_MODEL,
     );
     const override = await r.call('/api/threads', {
-      body: { text: 'use another model', model: 'opencode-go/gpt-6-luna' },
+      body: { text: 'use another model', model: 'aperture/gpt-6-luna' },
     });
-    expect((await override.json()).thread.model).toBe('opencode-go/gpt-6-luna');
+    expect((await override.json()).thread.model).toBe('aperture/gpt-6-luna');
 
     const cleared = await r.call('/api/me/model', {
       method: 'PUT',
@@ -820,22 +819,22 @@ describe('PUT /api/me/model', () => {
 
   test('refuses a model the picker does not offer, and a write from outside Crew', async () => {
     const r = await rig({
-      models: ['opencode-go/gpt-6-luna', 'opencode-go/hidden'],
-      pickerModels: ['opencode-go/gpt-6-luna'],
-      modelDefaults: { jo: 'opencode-go/hidden' },
+      models: ['aperture/gpt-6-luna', 'aperture/hidden'],
+      pickerModels: ['aperture/gpt-6-luna'],
+      modelDefaults: { jo: 'aperture/hidden' },
     });
     expect(await (await r.call('/api/me')).json()).toMatchObject({
-      models: ['opencode-go/gpt-6-luna'],
+      models: ['aperture/gpt-6-luna'],
       defaultModel: null,
     });
     const bad = await r.call('/api/me/model', {
       method: 'PUT',
-      body: { model: 'opencode-go/hidden' },
+      body: { model: 'aperture/hidden' },
     });
     expect(bad.status).toBe(400);
     const stray = await r.call('/api/me/model', {
       method: 'PUT',
-      body: { model: 'opencode-go/gpt-6-luna' },
+      body: { model: 'aperture/gpt-6-luna' },
       origin: 'https://elsewhere.example',
     });
     expect(stray.status).toBe(403);
@@ -985,12 +984,12 @@ describe('threads', () => {
       modelFor: (profile) =>
         profile === 'operator'
           ? 'openai-codex/gpt-6.2-sol'
-          : 'opencode-go/qwen3.8-max',
+          : 'aperture/gpt-6-luna',
     });
     const me = await (await r.call('/api/me')).json();
     expect(me.profileModels).toMatchObject({
       operator: 'openai-codex/gpt-6.2-sol',
-      default: 'opencode-go/qwen3.8-max',
+      default: 'aperture/gpt-6-luna',
     });
     const first = await opened(r, 'hello');
     const selected = await r.call('/api/threads', {
@@ -1004,15 +1003,15 @@ describe('threads', () => {
   });
 
   test('a selected model is fixed at birth and unavailable models are refused', async () => {
-    const r = await rig({ models: ['opencode-go/gpt-6-luna'] });
+    const r = await rig({ models: ['aperture/gpt-6-luna'] });
     const res = await r.call('/api/threads', {
-      body: { text: 'hello', model: 'opencode-go/gpt-6-luna' },
+      body: { text: 'hello', model: 'aperture/gpt-6-luna' },
     });
     expect(res.status).toBe(201);
     const { thread } = (await res.json()) as {
       thread: { id: string; model: string };
     };
-    expect(thread.model).toBe('opencode-go/gpt-6-luna');
+    expect(thread.model).toBe('aperture/gpt-6-luna');
     expect((await r.rows.get(threadKey(webRef(thread.id))))?.model).toBe(
       thread.model,
     );
@@ -1263,7 +1262,7 @@ describe('threads', () => {
   });
 
   test('a reply reopens a quiet web thread without changing its model', async () => {
-    const model = 'opencode-go/gpt-6-luna';
+    const model = 'aperture/gpt-6-luna';
     const r = await rig({
       models: [model],
       modelEfforts: { [model]: ['high', 'low'] },
@@ -2100,7 +2099,7 @@ describe('the event stream', () => {
     const res = await r.call(`/api/threads/${thread.id}/events`);
     const reading = readEvents(res, 4);
     const canvas = r.channel.canvas(webRef(thread.id));
-    const models = ['openai-codex/gpt-6-sol', 'opencode-go/qwen3.8-max'];
+    const models = ['openai-codex/gpt-6-sol', 'aperture/gpt-6-luna'];
     for (const model of models) await canvas.model?.(model);
     await canvas.final('done', 'done');
     const steps = models.map((model) => `Model: ${model}`);

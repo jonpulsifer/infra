@@ -120,7 +120,7 @@ const investigator: Profile = {
   mode: 'interactive',
   preamble: readOnlyPreamble,
   overrides: readOnlyGuidance,
-  model: { spec: 'opencode-go/qwen3.8-max', thinking: 'medium' },
+  model: { spec: 'aperture/gpt-6-luna', thinking: 'medium' },
   tools: {
     base: BASE_TOOLS,
     mcp: [],

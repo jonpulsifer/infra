@@ -128,15 +128,16 @@ export interface AdminOverview {
     readonly realtime: ModelControl | null;
   };
   readonly providers: {
-    readonly codex: ChatgptSnapshot;
     readonly opencodeGo: {
-      readonly configured: boolean;
-      readonly readable: boolean;
-      readonly models: readonly string[];
+      configured: false;
+      readable: false;
+      models: never[];
     };
+    readonly codex: ChatgptSnapshot;
   };
   readonly settings: {
     readonly voiceTranscripts: boolean;
+    readonly discordVoiceName: string;
     readonly voicePrompt: string;
     readonly defaultVoicePrompt: string;
     readonly spaces: string[];
@@ -385,7 +386,6 @@ export interface AdminControlDeps {
   readonly rows?: Pick<ThreadStore, 'personTurns'>;
   readonly clock?: Clock;
   readonly chatgpt: ChatgptAccount | null;
-  readonly opencodeModels: readonly string[];
   readonly modelChoices?: {
     readonly fallbackChoices?: readonly string[];
     readonly titleChoices: readonly string[];
@@ -393,7 +393,6 @@ export interface AdminControlDeps {
     readonly voiceChoices: readonly string[];
   };
   readonly storeUp: () => boolean;
-  readonly keyReadable: () => Promise<boolean>;
   readonly slackConnected: () => boolean;
   readonly githubConfigured: boolean;
   readonly githubApp?: TokenSource | null;
@@ -626,7 +625,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
   const overview = async (): Promise<AdminOverview> => {
     const current = deps.settings.get();
     const voice = deps.voiceStatus();
-    const keyReadable = await deps.keyReadable().catch(() => false);
     const day = utcDay(clock.now());
     const principals: PrincipalLimitOverview[] = await Promise.all(
       deps.people.list().map(async (person) => {
@@ -704,14 +702,10 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       : null;
     return {
       providers: {
+        opencodeGo: { configured: false, readable: false, models: [] },
         codex:
           deps.chatgpt?.snapshot() ??
           disabledCodexSnapshot(deps.config.brain.model),
-        opencodeGo: {
-          configured: Boolean(deps.config.brain.modelKeyFile),
-          readable: keyReadable,
-          models: deps.opencodeModels,
-        },
       },
       ...(choices
         ? {
@@ -753,6 +747,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         : {}),
       settings: {
         voiceTranscripts: current.voiceTranscripts,
+        discordVoiceName: current.discordVoiceName,
         voicePrompt: current.voicePrompt || DEFAULT_VOICE_PERSONA,
         defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
         spaces: current.spaces,

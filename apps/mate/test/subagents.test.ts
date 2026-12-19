@@ -141,8 +141,8 @@ function createScriptedSetup(handler: ScriptHandler): {
   const calls: RecordedModelCall[] = [];
   const specs = [
     { provider: 'openai-codex', id: 'gpt-6-sol' },
-    { provider: 'opencode-go', id: 'deepseek-v4.1-flash' },
-    { provider: 'opencode-go', id: 'qwen3.8-max' },
+    { provider: 'openai-codex', id: 'gpt-6-luna' },
+    { provider: 'aperture', id: 'gpt-6-luna' },
   ];
   const availableModels = specs.map((s) => `${s.provider}/${s.id}`);
   const models = createModels();
@@ -305,7 +305,7 @@ function createTestBrain(options: {
       {
         profile: INVESTIGATOR,
         prompts: source.forProfile(INVESTIGATOR),
-        model: setup.direct.getModel('opencode-go', 'qwen3.8-max')!,
+        model: setup.direct.getModel('aperture', 'gpt-6-luna')!,
         thinking: 'medium',
         turnTimeoutMs: 60_000,
       },
@@ -582,7 +582,7 @@ describe('durable Pi subagents and orchestration', () => {
       repoRoot,
       subagentDefaults: {
         researcher: {
-          model: 'opencode-go/qwen3.8-max',
+          model: 'aperture/gpt-6-luna',
           thinking: 'high',
           maxTurns: 3,
           instructions: 'Cite filenames.',
@@ -631,7 +631,7 @@ describe('durable Pi subagents and orchestration', () => {
     const subs = await brain.listSubagents(row);
     expect(subs).toHaveLength(1);
     expect(subs[0]?.status).toBe('done');
-    expect(subs[0]?.model).toBe('opencode-go/qwen3.8-max');
+    expect(subs[0]?.model).toBe('aperture/gpt-6-luna');
     expect(subs[0]?.maxTurns).toBe(3);
     expect(subs[0]?.handoff?.source).toBe('text-fallback');
     expect(subs[0]?.handoff?.summary).toBe('Found 3 files in the repo.');
@@ -1653,7 +1653,7 @@ test('Crew estimates unpriced Codex usage without mutating usage or repricing pa
 });
 
 test('parent routing follows the active web model rather than the original profile', async () => {
-  const model = 'opencode-go/qwen3.8-max';
+  const model = 'aperture/gpt-6-luna';
   const { brain, store } = createTestBrain({
     repoRoot: makeGitRepo(),
     subagentDefaults: { researcher: { routing: 'parent' } },
@@ -1678,7 +1678,7 @@ test('parent routing follows the active web model rather than the original profi
 });
 
 test('launch tools follow parent role edits and record the specialist, not its base', async () => {
-  const model = 'opencode-go/qwen3.8-max';
+  const model = 'aperture/gpt-6-luna';
   const launches: string[][] = [];
   const { brain, store, profiles, calls } = createTestBrain({
     repoRoot: makeGitRepo(),

@@ -1516,7 +1516,7 @@ function ConnectionsTab({
   onCodexChange(codex: CodexSnapshot): void;
   onRefresh(): Promise<void>;
 }) {
-  const { codex, opencodeGo } = overview.providers;
+  const { codex } = overview.providers;
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
   const [copied, setCopied] = useState(false);
@@ -1853,33 +1853,6 @@ function ConnectionsTab({
           </CardContent>
         </Card>
       )}
-
-      <Card>
-        <CardHeader className="items-center justify-between">
-          <div>
-            <CardTitle>OpenCode Go</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              Optional model provider (<code>mate-opencode</code>).
-            </p>
-          </div>
-          <StatusPill
-            badge={
-              opencodeGo.readable
-                ? { label: 'Ready', tone: 'ok' }
-                : opencodeGo.configured
-                  ? { label: 'Key unreadable', tone: 'bad' }
-                  : { label: 'Unconfigured', tone: 'muted' }
-            }
-          />
-        </CardHeader>
-        {opencodeGo.models.length > 0 && (
-          <CardContent>
-            <p className="font-mono text-xs text-muted-foreground">
-              {opencodeGo.models.join(', ')}
-            </p>
-          </CardContent>
-        )}
-      </Card>
     </div>
   );
 }
@@ -1943,6 +1916,9 @@ function ControlsTab({
   const [error, setError] = useState('');
   const [memoryDraft, setMemoryDraft] = useState<string | null>(null);
   const [previewMemory, setPreviewMemory] = useState(false);
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const savedName = overview.settings.discordVoiceName ?? '';
+  const discordVoiceName = nameDraft ?? savedName;
   const [voicePromptDraft, setVoicePromptDraft] = useState<string | null>(null);
 
   const models = overview.modelControls;
@@ -1961,6 +1937,7 @@ function ControlsTab({
       const next = await api.updateAdminSettings(patch);
       onOverviewChange(next);
       if (label === 'memory') setMemoryDraft(null);
+      if (label === 'discordVoiceName') setNameDraft(null);
       if (label === 'voicePrompt') setVoicePromptDraft(null);
       setMessage(
         label === 'memory'
@@ -2152,6 +2129,33 @@ function ControlsTab({
               </p>
             </>
           )}
+          <label className="block text-sm">
+            Discord voice bot name
+            <input
+              className="mt-2 block w-full rounded-sm border border-input bg-background p-2"
+              maxLength={64}
+              placeholder="No fixed name"
+              value={discordVoiceName}
+              disabled={busy !== null}
+              onChange={(event) => setNameDraft(event.target.value)}
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">
+            Leave blank for a generic assistant. Applies to new Discord calls,
+            not browser calls. Speakers use their Discord display names.
+          </p>
+          <button
+            type="button"
+            className="rounded-sm border border-input px-3 py-2 text-sm disabled:opacity-50"
+            disabled={
+              busy !== null ||
+              !overview.system.storeUp ||
+              discordVoiceName.trim() === savedName
+            }
+            onClick={() => void save({ discordVoiceName }, 'discordVoiceName')}
+          >
+            Save Discord name
+          </button>
           <textarea
             aria-label="Realtime voice persona"
             rows={8}

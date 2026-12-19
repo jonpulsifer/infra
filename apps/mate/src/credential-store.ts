@@ -9,7 +9,6 @@ import type { Log } from './log.ts';
 import type { Instruments } from './metrics.ts';
 import type { Database } from './store.ts';
 
-export const KEY_FILE_PROVIDERS: ReadonlySet<string> = new Set(['opencode-go']);
 export const WRITE_RETRY_MS: readonly number[] = [1_000, 2_000, 4_000];
 export const UNSAVED_RETRY_MS = 30_000;
 
@@ -75,9 +74,9 @@ export class PostgresCredentialStore implements CredentialStore {
     fn: (current: Credential | undefined) => Promise<Credential | undefined>,
     options?: AuthOperationOptions,
   ): Promise<Credential | undefined> {
-    if (KEY_FILE_PROVIDERS.has(providerId)) {
+    if (providerId === 'aperture') {
       return Promise.reject(
-        new Error(`Crew stores no ${providerId} credential; its key is a file`),
+        new Error(`Crew stores no ${providerId} credential; it is anonymous`),
       );
     }
     if (this.closed) return Promise.reject(closedError());

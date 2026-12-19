@@ -55,14 +55,10 @@ function makeOverview(
         proof: null,
         lastError: null,
       },
-      opencodeGo: {
-        configured: true,
-        readable: true,
-        models: ['opencode-go/deepseek-v4.1-flash'],
-      },
     },
     settings: {
       voiceTranscripts: false,
+      discordVoiceName: '',
       voicePrompt: 'Voice prompt',
       defaultVoicePrompt: 'Voice prompt',
       dreamMemory: '# Memory',

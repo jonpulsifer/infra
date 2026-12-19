@@ -35,6 +35,7 @@ export interface CrewSettings {
   readonly realtimeVoiceModel: RealtimeModel | null;
 
   readonly voiceTranscripts: boolean;
+  readonly discordVoiceName: string;
   readonly voicePrompt: string;
   readonly spaces: string[];
   readonly dreamMemory: string;
@@ -57,6 +58,11 @@ type ReadSettingKey = Exclude<keyof CrewSettings, 'agentGuardrails'>;
 export type SettingKey = ReadSettingKey;
 
 const DreamMemorySchema = z.string().trim().max(16_000);
+const DiscordVoiceName = z
+  .string()
+  .trim()
+  .max(64)
+  .regex(/^[^\r\n]*$/);
 const VoicePromptSchema = z.string().trim().max(VOICE_PROMPT_MAX);
 const PositiveLimitSchema = z.number().int().min(1).max(100_000).nullable();
 const DailyLimitSchema = z.number().int().min(0).max(100_000).nullable();
@@ -147,6 +153,7 @@ const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   realtimeVoiceModel: RealtimeOverrideSchema,
 
   voiceTranscripts: z.boolean(),
+  discordVoiceName: DiscordVoiceName,
   voicePrompt: VoicePromptSchema,
   spaces: SpacesSchema,
   dreamMemory: DreamMemorySchema,
@@ -174,6 +181,7 @@ export const EditableSettingsSchema = z.strictObject({
   voiceAssistantModel: ModelOverrideSchema.optional(),
   realtimeVoiceModel: RealtimeOverrideSchema.optional(),
   voiceTranscripts: z.boolean().optional(),
+  discordVoiceName: DiscordVoiceName.optional(),
   voicePrompt: VoicePromptSchema.optional(),
   spaces: SpacesSchema.optional(),
   dreamMemory: DreamMemorySchema.optional(),

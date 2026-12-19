@@ -550,7 +550,7 @@ describe('a mention', () => {
     expect(voice.current?.threadId).toBe('t1');
     expect(posts.slice(1)).toEqual([
       ['t1', 'you: hello'],
-      ['t1', 'Crew: hi'],
+      ['t1', 'Assistant: hi'],
     ]);
     voice.transcripts(false);
     await from(socket, {
@@ -619,7 +619,7 @@ describe('a mention', () => {
     expect(voice.current?.threadId).toBe(TEXT);
     expect(posts.slice(1)).toEqual([
       [TEXT, 'you: hello'],
-      [TEXT, 'Crew: hi'],
+      [TEXT, 'Assistant: hi'],
     ]);
     expect(socket.frames.some((frame) => frame.type === 'speak')).toBe(true);
     expect(log.of('voice: the call keeps to its channel')).toHaveLength(1);
@@ -971,7 +971,7 @@ describe('a mention', () => {
     });
   });
 
-  test('resolves ownerName, tracks presence on /join channel:, allows room tools in shared rooms, and works in secondary guilds', async () => {
+  test('resolves Discord nicknames, tracks presence on /join channel:, allows room tools in shared rooms, and works in secondary guilds', async () => {
     const clock = new FakeClock(Date.parse('2026-12-05T22:00:00Z'));
     const log = new RecordingLog();
     const rtSockets: {
@@ -1004,7 +1004,6 @@ describe('a mention', () => {
         id === OWNER
           ? { name: 'Jon', username: 'jon', roles: ['Admin'] }
           : { name: 'Nate', username: 'nate', roles: ['Squad'] },
-      ownerName: (id) => (id === OWNER ? 'Jon' : null),
       realtime: {
         api: 'https://api.test',
         keyFile: '/nonexistent/key',
@@ -1130,7 +1129,7 @@ describe('a mention', () => {
     const initialSession = (rt.sent[0] as { session?: Record<string, unknown> })
       ?.session;
     expect(String(initialSession?.instructions)).toContain(
-      'speaking live in Discord voice with Jon',
+      'Never assume the speaker is the owner',
     );
     expect(String(initialSession?.instructions)).toContain(
       'Jon is alone in the voice channel with you right now',
@@ -1209,7 +1208,6 @@ describe('a mention', () => {
       post: async (_channelId, line) => {
         posts.push(line);
       },
-      ownerName: () => 'Jon',
       realtime: {
         api: 'https://api.test',
         keyFile: '/nonexistent/key',
@@ -1353,7 +1351,6 @@ describe('a mention', () => {
         id === OWNER
           ? { name: 'Jon', username: 'jon', roles: [] }
           : { name: 'Nate', username: 'nate', roles: [] },
-      ownerName: () => 'Jon',
       realtime: {
         api: 'https://api.test',
         keyFile: '/nonexistent/key',
@@ -1525,7 +1522,6 @@ describe('a mention', () => {
       clock,
       log,
       post: async () => {},
-      ownerName: () => 'Jon',
       realtime: {
         api: 'https://api.test',
         keyFile: '/nonexistent/key',
@@ -1662,7 +1658,6 @@ describe('a mention', () => {
       post: async (_channel, line) => {
         posted.push(line);
       },
-      ownerName: () => 'Jon',
       voices: [
         { id: 'pvc', label: 'PVC', voiceId: 'WxSn1mAg3IRQM6KmJoAQ' },
         { id: 'spuds', label: 'Spuds Oxley', voiceId: 'NOpBlnGInO9m6vDvFkFC' },

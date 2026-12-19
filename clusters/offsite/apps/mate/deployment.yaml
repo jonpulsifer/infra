@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mate
-          image: ghcr.io/jonpulsifer/mate:latest@sha256:3888b94447b999a47c019a52c93a9347ad16615ffc56b5d22c57821dfdef92ff
+          image: ghcr.io/jonpulsifer/mate:latest@sha256:8a40c341c4e5b6f55e73bf1e8604ab0ae8ba8a066eaec34e45688c0512613c48
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -180,8 +180,6 @@ spec:
               value: aperture/gpt-6-luna
             - name: MATE_FALLBACK_THINKING
               value: medium
-            - name: MATE_MODEL_KEY_FILE
-              value: /var/run/mate/opencode/api-key
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
@@ -298,9 +296,6 @@ spec:
             - name: sandbox-talos
               mountPath: /var/run/mate/talos
               readOnly: true
-            - name: opencode
-              mountPath: /var/run/mate/opencode
-              readOnly: true
             - name: db-ca
               mountPath: /var/run/mate/db-ca
               readOnly: true
@@ -368,13 +363,6 @@ spec:
             items:
               - key: talosconfig
                 path: config
-            optional: true
-        - name: opencode
-          secret:
-            secretName: mate-opencode
-            items:
-              - key: OPENCODE_API_KEY
-                path: api-key
             optional: true
         - name: db-ca
           secret:

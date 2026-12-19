@@ -299,9 +299,8 @@ describe('loadSystemPrompts', () => {
 describe('brainProfiles', () => {
   const setup = () =>
     createModelSetup({
-      spec: 'opencode-go/qwen3.8-max',
+      spec: 'aperture/gpt-6-luna',
       thinking: 'medium',
-      keyFile: join(tmpdir(), 'mate-profile-no-key'),
       log: new RecordingLog(),
     });
   const prompts = (profiles: Iterable<Profile>): ProfilePrompts =>
@@ -316,11 +315,10 @@ describe('brainProfiles', () => {
       ]),
     );
 
-  test('routes default chat to Flash and specialist profiles to Codex', () => {
+  test('routes default chat to Luna and specialist profiles to Codex', () => {
     const made = createModelSetup({
       spec: 'openai-codex/gpt-6-sol',
       thinking: 'medium',
-      keyFile: join(tmpdir(), 'mate-profile-no-key'),
       log: new RecordingLog(),
     });
     const profiles = brainProfiles(
@@ -328,11 +326,11 @@ describe('brainProfiles', () => {
       prompts(PROFILES.values()),
       2_700_000,
       PROFILES,
-      'opencode-go/deepseek-v4.1-flash',
+      'openai-codex/gpt-6-luna',
       ['operator'],
     );
     for (const id of ['operator']) {
-      expect(profiles.get(id)?.model.id).toBe('deepseek-v4.1-flash');
+      expect(profiles.get(id)?.model.id).toBe('gpt-6-luna');
       expect(profiles.get(id)?.thinking).toBe('low');
     }
     for (const id of ['default', 'investigator', 'responder', 'dreamer']) {
@@ -343,8 +341,8 @@ describe('brainProfiles', () => {
 
   test('saved named model overrides do not set the personal chat model', () => {
     const made = setup();
-    const model = 'opencode-go/minimax-m3';
-    const chat = 'opencode-go/deepseek-v4.1-flash';
+    const model = 'openai-codex/gpt-6.1-terra';
+    const chat = 'openai-codex/gpt-6-luna';
     const registry = new AgentRegistry([], null, [model]);
     registry.loadRoster(fixtureRoster({}, []));
     const defaults = fixtureRoster({}, []).entries.operator!.definition;
@@ -376,20 +374,20 @@ describe('brainProfiles', () => {
         [],
       ),
     );
-    expect(resolved().get('operator')?.model.id).toBe('deepseek-v4.1-flash');
-    expect(resolved().get('notes')?.model.id).toBe('minimax-m3');
+    expect(resolved().get('operator')?.model.id).toBe('gpt-6-luna');
+    expect(resolved().get('notes')?.model.id).toBe('gpt-6.1-terra');
     expect(resolved().get('plain')?.model).toBe(made.model);
     registry.loadRoster(
       fixtureRoster({ operator: { ...defaults, defaultModel: null } }, []),
     );
-    expect(resolved().get('operator')?.model.id).toBe('deepseek-v4.1-flash');
+    expect(resolved().get('operator')?.model.id).toBe('gpt-6-luna');
     registry.loadRoster(
       fixtureRoster(
         { operator: { ...defaults, defaultModel: 'retired/model' } },
         [],
       ),
     );
-    expect(resolved().get('operator')?.model.id).toBe('deepseek-v4.1-flash');
+    expect(resolved().get('operator')?.model.id).toBe('gpt-6-luna');
   });
 
   test("resolves the process model and each profile's prompt and turn timeout", () => {
@@ -414,7 +412,7 @@ describe('brainProfiles', () => {
     const made = setup();
     const own: Profile = {
       ...(PROFILES.get('operator') as Profile),
-      model: { spec: 'opencode-go/minimax-m3', thinking: 'high' },
+      model: { spec: 'openai-codex/gpt-6.1-terra', thinking: 'high' },
     };
     const profiles = brainProfiles(
       made,
@@ -422,14 +420,14 @@ describe('brainProfiles', () => {
       60_000,
       new Map([[own.id, own]]),
     );
-    expect(profiles.get('operator')?.model.id).toBe('minimax-m3');
+    expect(profiles.get('operator')?.model.id).toBe('gpt-6.1-terra');
     expect(profiles.get('operator')?.thinking).toBe('high');
   });
 
   test.each([
-    ['opencode-go/no-such-model', 'medium', 'which pi-ai does not list'],
-    ['qwen3.8-max', 'medium', 'must be'],
-    ['opencode-go/glm-5.3', 'medium', 'is not a level'],
+    ['aperture/no-such-model', 'medium', 'which pi-ai does not list'],
+    ['gpt-6-luna', 'medium', 'must be'],
+    ['aperture/gpt-6-luna', 'minimal', 'is not a level'],
   ] as const)('refuses a profile model %s at %s', (spec, thinking, why) => {
     const own: Profile = {
       ...(PROFILES.get('investigator') as Profile),
@@ -626,8 +624,7 @@ test('preview matches runtime with primary search inserted in the harness; fallb
   const setup = createModelSetup({
     spec: 'openai-codex/gpt-6-sol',
     thinking: 'medium',
-    fallbackSpec: 'opencode-go/qwen3.8-max',
-    keyFile: join(tmpdir(), 'mate-profile-no-key'),
+    fallbackSpec: 'aperture/gpt-6-luna',
     log: new RecordingLog(),
   });
   const profile = PROFILES.get('operator')!;

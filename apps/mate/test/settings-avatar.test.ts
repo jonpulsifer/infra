@@ -17,6 +17,7 @@ function runtime() {
       ...DEFAULT_LIMIT_SETTINGS,
       principalModels: {},
       voiceTranscripts: false,
+      discordVoiceName: '',
       voicePrompt: '',
       dreamMemory: '',
       chatgptPausedUntil: null,

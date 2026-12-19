@@ -133,12 +133,6 @@ spec:
             - port: "6443"
               protocol: TCP
     - toFQDNs:
-        - matchName: opencode.ai
-      toPorts:
-        - ports:
-            - port: "443"
-              protocol: TCP
-    - toFQDNs:
         - matchName: auth.openai.com
         - matchName: chatgpt.com
       toPorts:
