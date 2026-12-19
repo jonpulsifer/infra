@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { Principal } from '../commands/types.ts';
 import { readSession, signOut } from './auth-client.ts';
 import { pageTitle } from './brand.ts';
@@ -263,6 +263,16 @@ export function SignedIn({
   onSignOut(): void;
 }) {
   const [theme, setTheme] = useTheme();
+  const [newChatRevision, setNewChatRevision] = useState(0);
+  const navigate = useCallback(
+    (next: string) => {
+      if (next === '/mate' && path === '/mate') {
+        setNewChatRevision((revision) => revision + 1);
+      }
+      onNavigate(next);
+    },
+    [onNavigate, path],
+  );
 
   if (installation.state === 'asking') return null;
 
@@ -282,17 +292,18 @@ export function SignedIn({
   return (
     <AppShell
       path={splitPath(canonicalAgentsPath(path)).pathname}
-      onNavigate={onNavigate}
+      onNavigate={navigate}
       principal={principal}
       version={version}
       themeControl={<ThemeOptions theme={theme} setTheme={setTheme} />}
       onSignOut={onSignOut}
     >
       <Screen
+        key={newChatRevision}
         version={version}
         principal={principal}
         path={path}
-        onNavigate={onNavigate}
+        onNavigate={navigate}
       />
     </AppShell>
   );

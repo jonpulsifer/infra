@@ -531,11 +531,12 @@ describe('MateScreen mounted interactions', () => {
           person: {
             id: 'jon',
             name: 'Jon',
-            profile: 'operator',
+            profile: 'builder',
             voice: true,
             admin: true,
           },
           profiles: ['operator', 'builder'],
+          personalProfile: { id: 'operator', personalChat: true },
           models: ['gpt-5', 'claude-4'],
           profileNames: { operator: 'Crew Operator' },
           profileModels: { operator: 'gpt-5' },
@@ -600,8 +601,8 @@ describe('MateScreen mounted interactions', () => {
       return null;
     };
 
-    expect(findByAttribute(host, 'aria-label', 'Agent')?.textContent).toBe(
-      'Crew Operator',
+    expect(findByAttribute(host, 'aria-label', 'Chat with')?.textContent).toBe(
+      'Personal chat',
     );
     expect(findByAttribute(host, 'aria-label', 'Model')?.textContent).toBe(
       'claude-4',
@@ -619,6 +620,88 @@ describe('MateScreen mounted interactions', () => {
     await act(async () => {
       root.unmount();
     });
+  });
+
+  test('submits personal chat unqualified and names an explicitly chosen specialist', async () => {
+    const bodies: unknown[] = [];
+    globalThis.fetch = (async (input, init) => {
+      const path = String(input);
+      if (path === '/api/mate/me') {
+        return Response.json({
+          person: { id: 'jon', name: 'Jon', profile: 'reviewer', voice: false },
+          profiles: ['reviewer'],
+          personalProfile: { id: 'internal-chat', personalChat: true },
+          profileNames: { reviewer: 'Docs reviewer' },
+        });
+      }
+      if (path === '/api/mate/threads') {
+        if (init?.method === 'POST') {
+          bodies.push(JSON.parse(String(init.body)));
+          return Response.json(
+            { error: 'test keeps composer open' },
+            { status: 400 },
+          );
+        }
+        return Response.json({ threads: [] });
+      }
+      return Response.json({});
+    }) as typeof fetch;
+    const host = dom.document.createElement('div');
+    const root = createRoot(host as unknown as Element);
+    const all = (node: typeof host): (typeof host)[] => [
+      node,
+      ...node.childNodes.flatMap(all),
+    ];
+    const byAria = (label: string) =>
+      all(host).find((node) => node.getAttribute('aria-label') === label)!;
+    const reactProps = <T,>(node: typeof host): T => {
+      const key = Object.keys(node).find((name) =>
+        name.startsWith('__reactProps$'),
+      )!;
+      return (node as unknown as Record<string, T>)[key]!;
+    };
+    const send = async () => {
+      await act(async () =>
+        reactProps<{
+          onChange: (event: { currentTarget: { value: string } }) => void;
+        }>(byAria('Message')).onChange({
+          currentTarget: { value: 'Check the docs' },
+        }),
+      );
+      const form = all(host).find(
+        (node) => node.getAttribute('data-slot') === 'prompt-input',
+      )!;
+      await act(async () =>
+        reactProps<{
+          onSubmit: (event: { preventDefault: () => void }) => void;
+        }>(form).onSubmit({ preventDefault() {} }),
+      );
+    };
+    try {
+      await act(async () =>
+        root.render(
+          <MateScreen
+            principal={{ id: 'jon', displayName: 'Jon', role: 'admin' }}
+            threadId={null}
+            onNavigate={() => undefined}
+          />,
+        ),
+      );
+      const picker = byAria('Chat with');
+      expect(picker.textContent).toBe('Personal chat');
+      await send();
+      await chooseMenuOption(picker, dom.document.body, 'Docs reviewer');
+      await send();
+      await chooseMenuOption(picker, dom.document.body, 'Personal chat');
+      await send();
+      expect(bodies).toEqual([
+        { text: 'Check the docs' },
+        { text: 'Check the docs', profile: 'reviewer' },
+        { text: 'Check the docs' },
+      ]);
+    } finally {
+      await act(async () => root.unmount());
+    }
   });
 
   test('shows the displayed agent avatar and one hashtag glyph for both space scopes', async () => {

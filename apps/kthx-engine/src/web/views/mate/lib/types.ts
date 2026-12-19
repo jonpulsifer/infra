@@ -478,6 +478,7 @@ export type AgentCatalogue = {
     peerOptions?: Array<{ id: string; roles: string[]; reason?: string }>;
     subagentAccess?: false | 'readonly' | 'full';
     builtIn?: boolean;
+    personalChat?: true;
     requiredFor?: string;
     inheritedEngineRole?: 'admin' | 'viewer';
     definition: AgentDefinition;
@@ -535,6 +536,7 @@ export type Me = {
   modelEfforts?: Record<string, string[]>;
   defaultModel?: string | null;
   profileModels?: Record<string, string>;
+  personalProfile?: { id: string; personalChat: true };
   turnsToday?: number;
   dailyTurns?: number | null;
   turnsPerThread?: number | null;
@@ -575,6 +577,7 @@ export type PrincipalLimitEntry = {
 
 export type ProfileLimitEntry = {
   displayName?: string;
+  personalChat?: true;
   id: string;
   mode: 'interactive' | 'automation' | 'job';
   defaultTurnsPerThread: number | null;

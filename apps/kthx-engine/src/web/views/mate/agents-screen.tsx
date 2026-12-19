@@ -49,7 +49,7 @@ export function AgentsScreen({
       {!me?.canManageAgents && (
         <PageHeader
           title="Agents"
-          description="Manage your agent roster, permissions, and delegation."
+          description="Build named specialists and manage their permissions and delegation."
         />
       )}
       {error !== null ? (
@@ -87,7 +87,7 @@ export function AgentsScreen({
       ) : (
         <ErrorState
           title="Agent management access required"
-          message="Agent management requires the installation owner or an administrator assigned to Default."
+          message="Only the installation owner and authorized administrators can manage agents."
         />
       )}
     </Page>

@@ -239,11 +239,16 @@ function MateWorkspace({
   readonly initialSite?: string | null;
 }) {
   const { threads } = useSessionSnapshot();
-  const [profile, setProfile] = useState(() =>
+  const personalProfile = me.personalProfile?.id;
+  const defaultProfile = personalProfile ?? me.person.profile;
+  const requestedProfile =
     initialProfile && me.profiles.includes(initialProfile)
       ? initialProfile
-      : me.person.profile,
-  );
+      : defaultProfile;
+  const [profile, setProfile] = useState(requestedProfile);
+  const specialistProfiles = me.profiles.filter((id) => id !== personalProfile);
+  const profileLabel = (id: string) =>
+    id === personalProfile ? 'Personal chat' : (me.profileNames?.[id] ?? id);
   const [replyChoice, setReplyChoice] = useState({
     thread: '',
     model: '',
@@ -320,10 +325,8 @@ function MateWorkspace({
   }, [linkedSpace]);
 
   useEffect(() => {
-    if (initialProfile && me.profiles.includes(initialProfile)) {
-      setProfile(initialProfile);
-    }
-  }, [initialProfile, me.profiles]);
+    if (!threadId) setProfile(requestedProfile);
+  }, [initialProfile, requestedProfile, threadId]);
 
   useEffect(() => {
     if (initialSite) setSelectedSite(initialSite);
@@ -692,7 +695,7 @@ function MateWorkspace({
         if (!current) {
           const created = await api.createThread({
             ...body,
-            ...(profile ? { profile } : {}),
+            ...(profile && profile !== personalProfile ? { profile } : {}),
             ...(model && model === selectedModel ? { model } : {}),
             ...(selectedEffort ? { effort: selectedEffort } : {}),
             ...(targetSpace
@@ -730,6 +733,7 @@ function MateWorkspace({
       sending,
       current,
       profile,
+      personalProfile,
       selectedModel,
       model,
       replyModel,
@@ -1352,15 +1356,18 @@ function MateWorkspace({
                     id="new-chat-options"
                     className="mb-1 flex items-center justify-between gap-2"
                   >
-                    {me.profiles.length > 0 && (
+                    {specialistProfiles.length > 0 ? (
                       <OptionSelector
-                        label="Agent"
+                        label={personalProfile ? 'Chat with' : 'Agent'}
                         iconOnly
                         className={selectorClass}
                         value={profile}
-                        options={me.profiles.map((p) => ({
+                        options={(personalProfile
+                          ? [personalProfile, ...specialistProfiles]
+                          : specialistProfiles
+                        ).map((p) => ({
                           value: p,
-                          label: me.profileNames?.[p] ?? p,
+                          label: profileLabel(p),
                           icon: (
                             <AgentMark
                               name={p}
@@ -1371,7 +1378,11 @@ function MateWorkspace({
                         }))}
                         onValueChange={setProfile}
                       />
-                    )}
+                    ) : personalProfile ? (
+                      <span className="text-sm text-muted-foreground">
+                        Personal chat
+                      </span>
+                    ) : null}
                   </div>
                   {serviceNotice}
                   <Composer
@@ -1539,7 +1550,7 @@ function MateWorkspace({
                   className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-secondary/60 px-4 py-2 text-xs text-muted-foreground sm:px-6"
                 >
                   <span>
-                    This session is read-only. Fork as Builder to drive your own
+                    This session is read-only. Fork it to continue in your own
                     copy.
                   </span>
                   <Button
@@ -1550,7 +1561,7 @@ function MateWorkspace({
                     onClick={() => void handleFork()}
                   >
                     <GitFork aria-hidden="true" />
-                    Fork as Builder
+                    Fork chat
                   </Button>
                 </div>
               )}
@@ -1571,8 +1582,12 @@ function MateWorkspace({
                     variant="ghost"
                     type="button"
                     className="size-11 shrink-0 p-0"
-                    aria-label={`Agent: ${me.profileNames?.[current.profile] ?? (current.profile || 'Agent')}`}
-                    title="Inspect session agent"
+                    aria-label={
+                      current.profile === personalProfile
+                        ? 'Personal chat'
+                        : `Agent: ${profileLabel(current.profile) || 'Agent'}`
+                    }
+                    title="Inspect session context"
                     onClick={() => openContext({ section: 'turn' })}
                   >
                     <AgentMark
@@ -1762,7 +1777,10 @@ function MateWorkspace({
                     setWorkbench(tab);
                   }}
                   subagentCount={subagents.length}
-                  canConfigureSubagents={Boolean(me.canManageAgents)}
+                  canConfigureSubagents={
+                    Boolean(me.canManageAgents) &&
+                    current.profile !== personalProfile
+                  }
                   runningSubagentCount={
                     subagents.filter((s) => s.status === 'running').length
                   }
@@ -1771,7 +1789,10 @@ function MateWorkspace({
                       key={JSON.stringify([me.person.id, current.id])}
                       drafts={drafts}
                       configureProfile={
-                        me.canManageAgents ? current.profile : undefined
+                        me.canManageAgents &&
+                        current.profile !== personalProfile
+                          ? current.profile
+                          : undefined
                       }
                       threadId={current.id}
                       subagents={subagents}
@@ -1795,6 +1816,7 @@ function MateWorkspace({
                         workbench === 'context' ? contextTarget : undefined
                       }
                       onLatest={() => setContextTarget({ section: 'turn' })}
+                      profileName={profileLabel(current.profile)}
                       thread={{
                         ...current,
                         ...worker,

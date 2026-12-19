@@ -301,6 +301,7 @@ function Run({ view, reply }: { view: ThreadView; reply?: Message }) {
 export function SessionContext({
   target,
   onLatest,
+  profileName,
   thread,
   view,
   version,
@@ -310,6 +311,7 @@ export function SessionContext({
   onJump,
 }: {
   thread: Thread;
+  profileName?: string;
   target?: ContextTarget;
   onLatest?: () => void;
   view: ThreadView;
@@ -377,7 +379,7 @@ export function SessionContext({
             <div className="min-w-0 flex-1">
               <h2 className="sr-only">Session summary</h2>
               <div className="font-semibold text-sm capitalize">
-                {thread.profile || 'Session'}
+                {(profileName ?? thread.profile) || 'Session'}
               </div>
               {model && <p className="text-muted-foreground">{model}</p>}
             </div>

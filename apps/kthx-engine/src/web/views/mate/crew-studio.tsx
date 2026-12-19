@@ -76,6 +76,11 @@ export function PromptField({
       <label htmlFor={id} className="text-sm font-medium">
         {task ? 'Prompt' : 'Additional instructions'}
       </label>
+      {!task && (
+        <p className="text-xs text-muted-foreground">
+          These instructions apply to this agent, not to personal chat.
+        </p>
+      )}
       <textarea
         id={id}
         className="min-w-0 resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm leading-6 focus-visible:outline-primary"
