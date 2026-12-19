@@ -468,6 +468,9 @@ export class Crew {
     const profiles = new Map<string, BrainProfile>();
     const syncAgents = () => {
       const current = settings.get();
+      this.edges.channels.web?.people.applyProfileOverrides(
+        current.personProfiles,
+      );
       if (current.agentRoster) agents.loadRoster(current.agentRoster);
       for (const id of profiles.keys()) {
         if (!agents.profiles.has(id)) profiles.delete(id);

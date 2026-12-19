@@ -52,16 +52,40 @@ export interface PersonEntry extends Person {
 }
 
 export class People {
-  private readonly byId: ReadonlyMap<string, PersonEntry>;
-  private readonly byLogin: ReadonlyMap<string, PersonEntry>;
+  private byId: ReadonlyMap<string, PersonEntry> = new Map();
+  private byLogin: ReadonlyMap<string, PersonEntry> = new Map();
+  private overrides: Readonly<Record<string, string>> = {};
 
-  constructor(entries: readonly PersonEntry[]) {
+  constructor(private readonly base: readonly PersonEntry[]) {
+    this.rebuild();
+  }
+
+  private rebuild(): void {
+    const entries = this.base.map((person) => {
+      const profile = Object.hasOwn(this.overrides, person.id)
+        ? this.overrides[person.id]
+        : undefined;
+      const prior = this.byId.get(person.id);
+      if (prior && prior.profile === (profile ?? person.profile)) return prior;
+      return profile && profile !== person.profile
+        ? { ...person, profile }
+        : person;
+    });
     this.byId = new Map(entries.map((person) => [person.id, person]));
     this.byLogin = new Map(
       entries.flatMap((person) =>
         person.logins.map((login) => [login, person] as const),
       ),
     );
+  }
+
+  applyProfileOverrides(overrides: Readonly<Record<string, string>>): void {
+    this.overrides = { ...overrides };
+    this.rebuild();
+  }
+
+  registryProfileOf(id: string): string | undefined {
+    return this.base.find((person) => person.id === id)?.profile;
   }
 
   get ids(): ReadonlySet<string> {

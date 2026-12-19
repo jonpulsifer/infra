@@ -60,6 +60,7 @@ Open **Settings** in the web sidebar to manage preferences and administration:
 
 - **General** (every registered person): browser appearance, personal response instructions, and account turn limits.
 - **Limits** (admins): session, per-person and per-agent budgets in `mate-db`. Only the [installation owner](kthx/security.md#household-console) can delegate super-admin access. Unlimited turns alone grant no permissions.
+  The installation owner can change a person’s **Chat agent** under **Principal limits**. **Registry default** clears the override.
 - **Connections** (admins): MCP server status, tools, GitHub repository access, OpenAI Codex / ChatGPT device-code sign-in, connection test, sign-out, model routing status, fallback pause/resume, and OpenCode Go provider status. [Sign Crew in to ChatGPT](../runbooks/sign-rowbutt-in-to-chatgpt.md) and [Operate the Crew model fallback](../runbooks/operate-the-rowbutt-model-fallback.md) have the steps.
 - **Controls** (admins): a toggle for Discord voice transcript copying and editors for shared memory and the realtime voice persona (persisted in `mate-db`).
 - **Worker config** (admins): default sandbox pool selector and pool status, worker shape, concurrency caps, and turn metrics.
