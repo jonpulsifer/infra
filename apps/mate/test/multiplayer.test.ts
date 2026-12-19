@@ -297,6 +297,7 @@ describe('multiplayer threads backend', () => {
     await rig.threads.add(rig.channel);
 
     const sharedDefault = await rig.call('/api/threads', {
+      login: KID,
       body: {
         text: 'check pods',
         visibility: 'household',

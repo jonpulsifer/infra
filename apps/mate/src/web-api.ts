@@ -2270,16 +2270,6 @@ export class WebApi {
     }
     const askedProfile = body.profile ?? tag?.id ?? null;
     const shared = visibility !== 'private';
-    if (
-      shared &&
-      (!askedProfile ||
-        askedProfile === (this.deps.operatorAgent?.() ?? 'operator'))
-    ) {
-      throw new Refusal(
-        403,
-        'shared threads require an explicit non-default agent',
-      );
-    }
     const { profile, refusal } = this.choose(person, askedProfile, 'create');
     if (shared && refusal) throw new Refusal(403, refusal);
     const id = crypto.randomUUID();

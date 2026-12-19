@@ -857,28 +857,65 @@ describe('threads', () => {
     expect(r.brain.requesters).toEqual(['Jo']);
   });
 
-  test('removed household and shared-chat defaults never select the operator', async () => {
+  test('Default works implicitly and explicitly in household and space chats', async () => {
     const r = await rig({ agents: new AgentRegistry([], null) });
-    expect(
-      (
-        await r.call('/api/threads', {
+    for (const scope of [
+      { visibility: 'household' },
+      { visibility: 'space', spaceId: 'ops' },
+    ]) {
+      for (const profile of [undefined, 'operator']) {
+        const res = await r.call('/api/threads', {
+          body: { ...scope, profile, text: 'start a chat' },
+        });
+        expect(res.status).toBe(201);
+        const { thread } = await res.json();
+        expect(thread).toMatchObject({
+          ...scope,
+          profile: 'operator',
+          canDrive: true,
+        });
+        await settle();
+        expect(r.brain.prompts.at(-1)).toBe('[Jo]: start a chat');
+        const reply = await r.call(`/api/threads/${thread.id}/messages`, {
           login: KID,
-          body: { text: 'start a chat' },
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (
-        await r.call('/api/threads', {
-          body: { text: 'start a chat', visibility: 'household' },
-        })
-      ).status,
-    ).toBe(403);
+          body: { text: 'run as Default' },
+        });
+        expect(reply.status).toBe(403);
+      }
+    }
+    expect(r.brain.prompts).toHaveLength(4);
+  });
+
+  test('a missing assignment never falls back to Default in private or shared chats', async () => {
+    const r = await rig({ agents: new AgentRegistry([], null) });
+    for (const visibility of ['private', 'household']) {
+      const res = await r.call('/api/threads', {
+        login: KID,
+        body: { text: 'start a chat', visibility },
+      });
+      expect(res.status).toBe(403);
+    }
     expect(
       (await r.call('/api/threads', { body: { text: 'private chat' } })).status,
     ).toBe(201);
     await settle();
     expect(r.brain.prompts).toEqual(['private chat']);
+  });
+
+  test('shared chats respect a narrower assignment and reject invalid selections before creation', async () => {
+    const r = await rig();
+    const body = { text: 'start a chat', spaceId: 'ops' };
+    for (const profile of ['operator', 'unknown']) {
+      const denied = await r.call('/api/threads', {
+        login: KID,
+        body: { ...body, profile },
+      });
+      expect(denied.status).toBe(403);
+    }
+    expect(await r.rows.list({})).toHaveLength(0);
+    const created = await r.call('/api/threads', { login: KID, body });
+    expect(created.status).toBe(201);
+    expect((await created.json()).thread.profile).toBe('investigator');
   });
 
   test('a new thread queues its first message as a turn, and stores the answer', async () => {
