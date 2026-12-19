@@ -11,6 +11,7 @@ resources:
   - secret.sops.yaml
   - crew-oidc-secret.yaml
   - crew-private-certificate.yaml
+  - crew-private-gateway.yaml
   - oci-repository.yaml
   - helm-release.yaml
   - peer-service.yaml
