@@ -360,6 +360,7 @@ if __name__ == '__main__':
     server.kiosk = socket.gethostbyname(KIOSK)
     server.page = (MEDIA / 'index.html').read_bytes()
     server.player = Player()
+    server.player.command('start')
     for target in (weather, alerts, buttons):
         threading.Thread(target=target, args=(server.player,), daemon=True).start()
     threading.Thread(target=audio, args=(server.player, 'hw:0,0'), daemon=True).start()

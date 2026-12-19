@@ -95,7 +95,7 @@ fails, the meter stops writing to the LEDs. Audio and buttons stay independent.
 
 ## Controls
 
-The radio starts silent. Play toggles the music; stopping releases the DAC and
+The radio plays music on startup. Play toggles the music; stopping releases the DAC and
 retuning starts the next recording at the beginning. The arrows select a station,
 volume changes in steps of five, and the on/off button toggles Pip's voice.
 The mixer caps output at 18% of full scale. The display meter follows the mix.
