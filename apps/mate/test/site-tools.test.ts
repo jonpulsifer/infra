@@ -348,6 +348,24 @@ describe('MemoryArtifactStore and HTTP client', () => {
     expect(agentCall.headers.get('x-kthx-principal-kind')).toBe('agent');
     expect(agentCall.headers.get('x-kthx-created-by')).toBe('jo@example.com');
     expect(JSON.parse(agentCall.body).visibility).toBe('private');
+    expect(agentCall.headers.has('x-kthx-private-preview')).toBe(false);
+    const [read] = privatePreviewTools(
+      client,
+      'agent@example.com',
+      'jo@example.com',
+      'radio',
+    );
+    await runTool(read!, {
+      site: 'radio',
+      paths: ['clip.mp3'],
+      createdBy: 'other@example.com',
+    });
+    const scoped = seen[5]!;
+    expect(scoped.headers.get('x-kthx-private-preview')).toBe('radio');
+    expect(scoped.headers.get('x-kthx-created-by')).toBe('jo@example.com');
+    expect(scoped.url).toBe(
+      'http://kthx.internal/api/internal/sites/radio/preview-files?paths=clip.mp3',
+    );
     await Bun.file(tokenPath).delete();
   });
 });
@@ -774,10 +792,15 @@ test('scoped previews never use generic writes or caller-selected create targets
   const created = client.createSite;
   client.createSite = async (caller, input) => {
     expect(input).toEqual({ visibility: 'private', files: [] });
-    return { ...(await created(caller, input)), owner: 'owner' };
+    return {
+      ...(await created(caller, input)),
+      owner: 'owner',
+      previewProof: 'fixture-proof',
+    };
   };
   const writes: string[] = [];
-  client.writePreview = async (_, site, generation) => {
+  client.writePreview = async (_, site, generation, _files, proof) => {
+    expect(proof).toBe('fixture-proof');
     writes.push(`${site}:${generation}`);
     return { generation: '2' };
   };
@@ -791,7 +814,12 @@ test('scoped previews never use generic writes or caller-selected create targets
   await expect(
     runTool(write!, { site: 'generated-site', files: [] }),
   ).rejects.toThrow();
-  await runTool(create!, { name: 'radio', visibility: 'public', files: [] });
+  const response = await runTool(create!, {
+    name: 'radio',
+    visibility: 'public',
+    files: [],
+  });
+  expect(textOf(response)).not.toContain('fixture-proof');
   await expect(runTool(write!, { site: 'radio', files: [] })).rejects.toThrow();
   await runTool(write!, { site: 'generated-site', files: [] });
   await runTool(write!, { site: 'generated-site', files: [] });

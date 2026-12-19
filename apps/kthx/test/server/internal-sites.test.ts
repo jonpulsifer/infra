@@ -770,3 +770,101 @@ test('preview writes require current generation, private visibility and original
     );
   }
 });
+
+test('Mate private source delegation and preview edits leave no agent grants', async () => {
+  const source = 'radio-source';
+  const audio = { path: 'clip.mp3', encoding: 'base64', content: '/wAB' };
+  const created = await kthx().fetch(
+    internalAsk('/api/internal/sites', ALICE, {
+      method: 'POST',
+      body: { name: source, visibility: 'private', files: [audio] },
+    }),
+  );
+  expect(created.status).toBe(201);
+  const scoped = (
+    name: string,
+    method = 'GET',
+    body?: unknown,
+    human = ALICE,
+    token = MATE_TOKEN,
+  ) => {
+    const req = internalAsk(`/api/internal/sites/${name}`, BOB, {
+      method,
+      body,
+      token,
+    });
+    req.headers.set('x-kthx-principal-kind', 'agent');
+    req.headers.set('x-kthx-created-by', human);
+    req.headers.set('x-kthx-private-preview', source);
+    return kthx().fetch(req);
+  };
+  const path = `${source}/preview-files`;
+  expect((await scoped(path, 'GET', undefined, ADMIN)).status).toBe(403);
+  expect(
+    (await scoped(path, 'GET', undefined, ALICE, PROXY_TOKEN)).status,
+  ).toBe(403);
+  expect((await scoped(path, 'PUT', {})).status).toBe(403);
+  const read = await scoped(path);
+  expect(read.status).toBe(200);
+  expect(await read.json()).toMatchObject({
+    name: source,
+    canWrite: false,
+    generation: expect.any(String),
+    files: [{ ...audio, size: 3, contentType: 'audio/mpeg' }],
+  });
+  const payload = { visibility: 'private', files: [audio] };
+  expect(
+    (await scoped('preview-create', 'POST', { ...payload, name: 'chosen' }))
+      .status,
+  ).toBe(403);
+  const preview = await scoped('preview-create', 'POST', payload);
+  expect(preview.status).toBe(201);
+  const result = (await preview.json()) as {
+    name: string;
+    generation: string;
+    previewProof: string;
+  };
+  expect({ ...result }).toMatchObject({
+    owner: ALICE,
+    visibility: 'private',
+    url: expect.any(String),
+    generation: expect.any(String),
+  });
+  const target = `${result.name}/preview-files`;
+  expect((await scoped(target)).status).toBe(403);
+  const update = {
+    generation: result.generation,
+    files: [{ path: 'index.html', content: 'new' }],
+  };
+  expect((await scoped(target, 'PUT', update)).status).toBe(403);
+  const authorized = { ...update, previewProof: result.previewProof };
+  const write = await scoped(target, 'PUT', authorized);
+  expect(write.status).toBe(200);
+  const next = (await write.json()) as { generation: string };
+  expect({ ...next }).toMatchObject({
+    name: result.name,
+    visibility: 'private',
+    generation: expect.any(String),
+  });
+  expect(next.generation).not.toBe(result.generation);
+  expect((await scoped(target, 'PUT', authorized)).status).toBe(403);
+  for (const name of [source, result.name])
+    expect(
+      (
+        await kthx().fetch(
+          internalAsk(`/api/internal/sites/${name}/files`, BOB),
+        )
+      ).status,
+    ).toBe(403);
+  expect(
+    (
+      await kthx().fetch(
+        internalAsk(`/api/internal/sites/${source}/grants`, ALICE, {
+          method: 'PUT',
+          body: { subject: BOB, role: 'viewer' },
+        }),
+      )
+    ).ok,
+  ).toBe(true);
+  expect((await scoped(path, 'GET', undefined, ADMIN)).status).toBe(200);
+});

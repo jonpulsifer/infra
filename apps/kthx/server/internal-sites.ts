@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { listGcsObjects, writeGcsObject } from '@repo/archive/gcs';
 import {
   clearSiteObjects,
@@ -26,7 +27,7 @@ import {
   type SiteRole,
   upsertSiteGrant,
 } from './grants.ts';
-import { logCause, ok, refuse, siteUrl } from './http.ts';
+import { logCause, ok, refuse, siteUrl, timingSafeEquals } from './http.ts';
 import { householdPersonOf, mintHandoffToken } from './me.ts';
 import { contentType } from './mime.ts';
 import { nameProblem } from './names.ts';
@@ -113,7 +114,12 @@ export async function verifyInternalCaller(
   if (ctx.engine === null) return false;
   const bearer = bearerFrom(request);
   if (bearer === null) return false;
-  const verdict = await ctx.engine.verify(bearer, ctx.config.internalSubjects);
+  const subjects = request.headers.has('x-kthx-private-preview')
+    ? ctx.config.internalSubjects.filter(
+        (subject) => subject === 'system:serviceaccount:mate:mate',
+      )
+    : ctx.config.internalSubjects;
+  const verdict = await ctx.engine.verify(bearer, subjects);
   return verdict.ok;
 }
 
@@ -382,6 +388,40 @@ export async function internalSitesApi(
   const login = actingOwner(request);
   if (login === null) return refuse('UNAUTHENTICATED', ctx.id);
 
+  const source = request.headers.get('x-kthx-private-preview');
+  if (source !== null) {
+    const human = normalizeSubject(
+      request.headers.get('x-kthx-created-by') ?? '',
+    );
+    if (
+      segments[3] !== 'sites' ||
+      principalKind(request) !== 'agent' ||
+      !human ||
+      human === login ||
+      (source !== '-' && nameProblem(source) !== null)
+    )
+      return refuse('FORBIDDEN', ctx.id);
+    const name = segments[4];
+    if (
+      segments.length === 5 &&
+      name === 'preview-create' &&
+      request.method === 'POST'
+    )
+      return createSite(request, ctx, login, source);
+    if (
+      segments.length === 6 &&
+      name &&
+      nameProblem(name) === null &&
+      segments[5] === 'preview-files'
+    ) {
+      if (request.method === 'GET' && name === source)
+        return readFiles(request, ctx, name, login, human);
+      if (request.method === 'PUT' && name !== source)
+        return writeFiles(request, ctx, name, login, true, human);
+    }
+    return refuse('FORBIDDEN', ctx.id);
+  }
+
   if (segments[3] === 'grants') {
     if (segments.length === 4 && request.method === 'GET') {
       return listGrantsEndpoint(request, ctx, login);
@@ -524,10 +564,31 @@ async function everySite(
   );
 }
 
+function previewProof(
+  ctx: Ctx,
+  marker: Marker,
+  login: string,
+  source: string,
+): string {
+  return createHmac('sha256', ctx.config.meKey)
+    .update(
+      'private-preview:' +
+        JSON.stringify([
+          marker.name,
+          marker.accessEpoch,
+          marker.owner,
+          login,
+          source,
+        ]),
+    )
+    .digest('base64url');
+}
+
 async function createSite(
   request: Request,
   ctx: Ctx,
   login: string,
+  previewSource?: string,
 ): Promise<Response> {
   const read = await bodyOf(request, MAX_INTERNAL_BODY);
   if ('code' in read) return refuse(read.code, ctx.id);
@@ -543,6 +604,11 @@ async function createSite(
     read.json.files === undefined ? [] : parseFilesInput(read.json.files);
   if (files === null) return refuse('MALFORMED_REQUEST', ctx.id);
 
+  if (
+    previewSource !== undefined &&
+    (visibility !== 'private' || read.json.name !== undefined)
+  )
+    return refuse('FORBIDDEN', ctx.id);
   let chosenName: string | null = null;
   if (read.json.name !== undefined) {
     if (typeof read.json.name !== 'string') {
@@ -557,7 +623,10 @@ async function createSite(
   } else {
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const candidate = randomSiteName();
-      if ((await nameStanding(ctx, candidate)).available) {
+      if (
+        candidate !== previewSource &&
+        (await nameStanding(ctx, candidate)).available
+      ) {
         chosenName = candidate;
         break;
       }
@@ -592,10 +661,14 @@ async function createSite(
       marker = res.marker;
     }
   }
-  await grantInitialAdmins(request, ctx, chosenName, login);
+  if (previewSource === undefined)
+    await grantInitialAdmins(request, ctx, chosenName, login);
 
   return ok(
     {
+      ...(previewSource !== undefined
+        ? { previewProof: previewProof(ctx, marker, login, previewSource) }
+        : {}),
       name: chosenName,
       url: siteUrl(ctx.config.zone, chosenName, ctx.port),
       owner,
@@ -631,11 +704,14 @@ async function readFiles(
   ctx: Ctx,
   name: string,
   login: string,
+  previewHuman?: string,
 ): Promise<Response> {
-  const marker = await ctx.sites.marker(name);
+  const marker = previewHuman
+    ? await readMarker(ctx.sites.bucket, name)
+    : await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
   const role = await internalSiteRole(request, ctx, marker, login);
-  if (!roleSatisfies(role, 'viewer')) {
+  if (marker.owner !== previewHuman && !roleSatisfies(role, 'viewer')) {
     return refuse('FORBIDDEN', ctx.id);
   }
 
@@ -678,12 +754,17 @@ async function readFiles(
       contentType: type,
     });
   }
+  if (
+    previewHuman &&
+    (await readMarker(ctx.sites.bucket, name))?.generation !== marker.generation
+  )
+    return refuse('PRECONDITION_FAILED', ctx.id);
   return ok(
     {
       name,
       visibility: marker.visibility,
       generation: marker.generation,
-      canWrite: roleSatisfies(role, 'editor'),
+      canWrite: !previewHuman && roleSatisfies(role, 'editor'),
       files: items,
     },
     ctx.id,
@@ -696,10 +777,12 @@ async function writeFiles(
   name: string,
   login: string,
   preview = false,
+  previewHuman?: string,
 ): Promise<Response> {
   const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
   if (
+    marker.owner !== previewHuman &&
     !roleSatisfies(
       await internalSiteRole(request, ctx, marker, login),
       'editor',
@@ -714,6 +797,20 @@ async function writeFiles(
 
   const files = parseFilesInput(read.json.files);
   if (files === null) return refuse('MALFORMED_REQUEST', ctx.id);
+  if (
+    previewHuman &&
+    (typeof read.json.previewProof !== 'string' ||
+      !timingSafeEquals(
+        read.json.previewProof,
+        previewProof(
+          ctx,
+          marker,
+          login,
+          request.headers.get('x-kthx-private-preview') ?? '',
+        ),
+      ))
+  )
+    return refuse('FORBIDDEN', ctx.id);
   const deleteMissing = read.json.deleteMissing === true;
   if (
     preview &&

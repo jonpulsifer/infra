@@ -341,6 +341,7 @@ export interface CallerIdentity {
   readonly role: 'admin' | 'member';
   readonly principalKind?: 'human' | 'agent';
   readonly createdBy?: string | null;
+  readonly privatePreview?: { source?: string };
 }
 
 export type SiteGrantRole = 'viewer' | 'editor' | 'admin';
@@ -383,6 +384,7 @@ export interface KthxSitesClient {
     owner: string;
     visibility: ArtifactVisibility;
     generation: string;
+    previewProof?: string;
   }>;
   readFiles(
     caller: CallerIdentity,
@@ -405,6 +407,7 @@ export interface KthxSitesClient {
     site: string,
     generation: string,
     files: readonly SiteFilePayload[],
+    previewProof?: string,
   ): Promise<{ generation: string }>;
   writeFiles(
     caller: CallerIdentity,
@@ -535,6 +538,9 @@ export function createHttpKthxSitesClient(
         ...(caller.principalKind
           ? { 'x-kthx-principal-kind': caller.principalKind }
           : {}),
+        ...(caller.privatePreview
+          ? { 'x-kthx-private-preview': caller.privatePreview.source ?? '-' }
+          : {}),
         ...(caller.createdBy ? { 'x-kthx-created-by': caller.createdBy } : {}),
         ...(init.body !== undefined
           ? { 'content-type': 'application/json' }
@@ -559,24 +565,30 @@ export function createHttpKthxSitesClient(
 
   return {
     createSite: (caller, input) =>
-      requestJson(caller, '/api/internal/sites', {
-        method: 'POST',
-        body: input,
-      }),
+      requestJson(
+        caller,
+        caller.privatePreview
+          ? '/api/internal/sites/preview-create'
+          : '/api/internal/sites',
+        {
+          method: 'POST',
+          body: input,
+        },
+      ),
     readFiles: (caller, site, paths) => {
       const suffix = paths?.length
         ? `?paths=${encodeURIComponent(paths.join(','))}`
         : '';
       return requestJson(
         caller,
-        `/api/internal/sites/${encodeURIComponent(site)}/files${suffix}`,
+        `/api/internal/sites/${encodeURIComponent(site)}/${caller.privatePreview ? 'preview-files' : 'files'}${suffix}`,
       );
     },
-    writePreview: (caller, site, generation, files) =>
+    writePreview: (caller, site, generation, files, previewProof) =>
       requestJson(
         caller,
         `/api/internal/sites/${encodeURIComponent(site)}/preview-files`,
-        { method: 'PUT', body: { generation, files } },
+        { method: 'PUT', body: { generation, files, previewProof } },
       ),
     writeFiles: (caller, site, files, deleteMissing = false) =>
       requestJson(
@@ -1165,8 +1177,11 @@ export function privatePreviewTools(
     principalKind: 'agent',
     role: 'member',
     createdBy: human,
+    privatePreview: source ? { source } : {},
   };
-  let preview: { name: string; generation: string } | undefined;
+  let preview:
+    | { name: string; generation: string; previewProof?: string }
+    | undefined;
   return [
     {
       name: 'site_read_files',
@@ -1203,6 +1218,7 @@ export function privatePreviewTools(
           result.visibility !== 'private' ||
           result.name === source ||
           result.owner !== human ||
+          !result.previewProof ||
           !result.generation
         )
           throw Error('Invalid preview');
@@ -1242,9 +1258,10 @@ export function privatePreviewTools(
           site,
           target.generation,
           files,
+          target.previewProof,
         );
         if (preview === target)
-          preview = { name: site, generation: result.generation };
+          preview = { ...target, generation: result.generation };
         return said(`Updated private preview ${site}`);
       },
     },
