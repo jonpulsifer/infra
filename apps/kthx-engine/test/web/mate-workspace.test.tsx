@@ -474,6 +474,7 @@ describe('MateScreen mounted interactions', () => {
             {
               id: 't1',
               title: 'Cluster check',
+              role: 'owner',
               sprite: 'inky',
               model: 'gpt-5',
               profile: 'operator',
@@ -560,11 +561,26 @@ describe('MateScreen mounted interactions', () => {
       'prompt-input-footer',
     );
 
-    const inspector = findByAria(host, 'Inspector')!;
-    const inspectKey = Object.keys(inspector).find((key) =>
+    expect(findByAria(host, 'Inspector')).toBeNull();
+    const bench = findByAria(host, 'Workbench')!;
+    const key = Object.keys(bench).find((key) =>
       key.startsWith('__reactProps$'),
     )!;
-    await act(async () => Reflect.get(inspector, inspectKey).onClick());
+    await act(async () => Reflect.get(bench, key).onClick());
+    expect(host.textContent).toContain('Archive session');
+    expect(host.textContent).toContain('Share');
+    expect(host.textContent).toContain('Inspector');
+    const tab = findByAria(host, 'Inspector')!;
+    const props = Object.keys(tab).find((name) =>
+      name.startsWith('__reactProps$'),
+    )!;
+    await act(async () =>
+      Reflect.get(tab, props).onKeyDown({
+        key: 'Enter',
+        target: tab,
+        currentTarget: tab,
+      }),
+    );
     expect(host.textContent).toContain(
       'No subagents have started in this session.',
     );
