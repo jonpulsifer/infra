@@ -137,6 +137,7 @@ export const SpriteRecipeSchema = z.strictObject({
 
 const AgentFields = z.strictObject({
   sprite: SpriteRecipeSchema.or(z.enum(inkys)).optional(),
+  description: z.string().trim().min(1).max(160).nullable().optional(),
   displayName: z.string().trim().min(1).max(60).nullable().optional(),
   defaultModel: z.string().min(1).max(200).nullable().optional(),
   delegationFlow: z.string().trim().max(4000).optional(),
@@ -829,6 +830,10 @@ const AGENT_SETTINGS = {
     description:
       'Distinguish this agent visually without changing its behavior. Leave unset to use its generated avatar.',
   },
+  description: {
+    label: 'Description',
+    description: 'Tell people when to choose this agent in chat.',
+  },
   displayName: {
     label: 'Display name',
     description:
@@ -1503,6 +1508,7 @@ export class AgentRegistry {
         },
         id,
         ...(id === roster.defaultAgent ? { personalChat: true as const } : {}),
+        description: definition.description ?? undefined,
         displayName:
           id === roster.defaultAgent
             ? 'Personal chat'
