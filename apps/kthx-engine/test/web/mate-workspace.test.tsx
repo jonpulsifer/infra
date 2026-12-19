@@ -357,8 +357,15 @@ describe('MateScreen mounted interactions', () => {
   const origFetch = globalThis.fetch;
   const origEventSource = globalThis.EventSource;
 
+  const storage = new Map<string, string>();
   beforeAll(() => {
-    dom = installDomShim();
+    dom = installDomShim({
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+        removeItem: (key: string) => storage.delete(key),
+      },
+    });
   });
 
   afterAll(() => {
@@ -583,9 +590,8 @@ describe('MateScreen mounted interactions', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
 
-    expect(host.textContent).toContain('___^___ _');
-    expect(host.textContent).toContain('----------/CREW');
     expect(host.textContent).not.toContain('CREW_');
+    expect(host.textContent).not.toContain('----------/CREW');
     expect(host.textContent).toContain('Ready, Jon. What are we shipping?');
     expect(host.textContent).toContain('7/400 turns today');
     expect(host.textContent).not.toContain('Check cluster health');
@@ -604,6 +610,9 @@ describe('MateScreen mounted interactions', () => {
       }
       return null;
     };
+    expect(
+      findByAttribute(host, 'aria-label', 'Default agent: Personal chat'),
+    ).toBeTruthy();
 
     expect(findByAttribute(host, 'aria-label', 'Chat with')?.textContent).toBe(
       'Personal chat',
@@ -628,9 +637,19 @@ describe('MateScreen mounted interactions', () => {
   });
 
   test('submits personal chat unqualified and names an explicitly chosen specialist', async () => {
+    storage.set('kthx.default-agent:jon', 'reviewer');
+    const edits: unknown[] = [];
     const bodies: unknown[] = [];
     globalThis.fetch = (async (input, init) => {
       const path = String(input);
+      if (path === '/api/mate/chat-identity') {
+        if (init?.method === 'PUT') {
+          const edit = JSON.parse(String(init.body));
+          edits.push(edit);
+          return Response.json(edit);
+        }
+        return Response.json({ name: 'Personal chat', soul: 'Keep me' });
+      }
       if (path === '/api/mate/me') {
         return Response.json({
           person: { id: 'jon', name: 'Jon', profile: 'reviewer', voice: false },
@@ -693,11 +712,39 @@ describe('MateScreen mounted interactions', () => {
         ),
       );
       const picker = byAria('Chat with');
+      const trigger = byAria('Default agent: Personal chat');
+      const open = () =>
+        act(async () =>
+          reactProps<{ onClick: (event: unknown) => void }>(trigger).onClick({
+            defaultPrevented: false,
+          }),
+        );
       expect(picker.textContent).toBe('Personal chat');
       await send();
+      await open();
+      const name = all(dom.document.body).find((n) => n.tagName === 'INPUT')!;
+      await act(async () =>
+        reactProps<{ onChange: (event: unknown) => void }>(name).onChange({
+          target: { value: 'Skipper' },
+        }),
+      );
+      const save = all(dom.document.body).find(
+        (n) => n.tagName === 'BUTTON' && n.textContent === 'Save name',
+      )!;
+      await act(async () =>
+        reactProps<{ onClick: () => void }>(save).onClick(),
+      );
+      expect(edits).toEqual([{ name: 'Skipper', soul: 'Keep me' }]);
+      expect(picker.textContent).toBe('Skipper');
+      expect(all(dom.document.body).some((n) => n.tagName === 'SELECT')).toBe(
+        false,
+      );
+      await open();
       await chooseMenuOption(picker, dom.document.body, 'Docs reviewer');
+      expect(picker.textContent).toBe('Docs reviewer');
+      expect(byAria('Default agent: Skipper')).toBeTruthy();
       await send();
-      await chooseMenuOption(picker, dom.document.body, 'Personal chat');
+      await chooseMenuOption(picker, dom.document.body, 'Skipper');
       await send();
       expect(bodies).toEqual([
         { text: 'Check the docs' },
@@ -705,6 +752,7 @@ describe('MateScreen mounted interactions', () => {
         { text: 'Check the docs' },
       ]);
     } finally {
+      storage.clear();
       await act(async () => root.unmount());
     }
   });
@@ -1552,7 +1600,7 @@ test('historical replies do not repeat sandbox controls', () => {
     />,
   );
   expect(markup).not.toContain('Sandbox controls');
-  expect(markup).not.toContain('crew-current');
+  expect(markup.match(/aria-description="crew-current"/g)).toHaveLength(1);
   expect(markup.match(/data-slot="activity-trigger"/g)).toHaveLength(2);
 });
 
@@ -1732,10 +1780,10 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
     );
     expect(host.textContent).toContain('Discord');
     expect(host.textContent).not.toContain('sb-discord-1');
-    expect(host.textContent).toContain('Sandbox controls · Active');
+    expect(host.textContent).not.toContain('Sandbox controls');
     const checkpoint = (node: typeof host): typeof host | null => {
       if (
-        node.getAttribute?.('title') === 'Open checkpoints in Workbench' &&
+        node.getAttribute?.('title') === 'Open runtime in Workbench' &&
         node.textContent.includes('Sandbox')
       )
         return node;
@@ -1745,9 +1793,7 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
       }
       return null;
     };
-    expect(checkpoint(host)?.getAttribute('aria-description')).toBe(
-      'sb-discord-1',
-    );
+
     const title = '⏳ booting a worker and cloning the repo';
     await act(async () => {
       sourceInstance?.emit('state', {
@@ -1792,7 +1838,7 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
     });
 
     expect(host.textContent).not.toContain('sb-discord-2');
-    expect(checkpoint(host)?.textContent).toBe('Sandbox controls · Active');
+    expect(checkpoint(host)?.textContent).toBe('Sandbox ready');
     expect(checkpoint(host)?.getAttribute('aria-description')).toBe(
       'sb-discord-2',
     );

@@ -1322,6 +1322,29 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
       expect(aside()?.textContent).toContain('Scheduled report');
       expect(aside()?.textContent).not.toContain('Deploy triage');
       expect(aside()?.textContent).not.toContain('Archived rollout');
+      await act(async () =>
+        publishMateMe({
+          person: { id: 'ada', name: 'Ada', profile: 'operator', voice: false },
+          profiles: ['operator'],
+          personalProfile: {
+            id: 'operator',
+            personalChat: true,
+            name: 'Skipper',
+          },
+        }),
+      );
+      expect(
+        findNodes(
+          host,
+          (n) => n.getAttribute('aria-label') === 'Default agent: Skipper',
+        ),
+      ).toHaveLength(2);
+      expect(
+        findNodes(
+          host,
+          (n) => n.getAttribute('data-slot') === 'sidebar-footer',
+        )[0]?.textContent,
+      ).toContain('Skipper');
       const header = findNodes(
         host,
         (n) => n.getAttribute('data-slot') === 'sidebar-header',
@@ -1329,7 +1352,7 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
       const brandRow = header?.childNodes.find(
         (child) => findNodes(child, (n) => n === trigger()).length > 0,
       );
-      expect(brandRow?.textContent).toContain('kthx');
+      expect(brandRow?.textContent).not.toContain('kthx');
       expect(brandRow?.childNodes.at(-1)).toBe(trigger());
       expect(brandRow?.textContent).not.toContain('New chat');
 
@@ -1354,6 +1377,7 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
       expect(mobileDrawer?.textContent).toContain('Platform');
     } finally {
       await act(async () => root.unmount());
+      resetSessionsStore();
       globalThis.IntersectionObserver = originalObserver;
       dom.restore();
     }

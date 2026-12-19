@@ -28,9 +28,7 @@ import {
   useState,
 } from 'react';
 import type { Principal } from '../../../commands/types.ts';
-import { Roflcopter } from '../../components/roflcopter.tsx';
 import { SessionDot, UsageDot } from '../../components/status.tsx';
-import { Wordmark } from '../../components/wordmark.tsx';
 import { usePoll } from '../../poll.ts';
 import { Checkpoint } from '../../ui/ai-elements/checkpoint.tsx';
 import {
@@ -49,6 +47,12 @@ import { cn } from '../../ui/utils.ts';
 import { AgentMark } from './agent-mark.tsx';
 import { CallPanel } from './call-panel.tsx';
 import { Composer } from './composer.tsx';
+import {
+  AgentMenu,
+  profileLabel as agentLabel,
+  defaultAgent,
+  profileSprite,
+} from './default-agent.tsx';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
 import { isRunning, runningModel, upsertSubagent } from './lib/events.ts';
@@ -83,7 +87,7 @@ import { SessionTimeline } from './session-timeline.tsx';
 import { ShareModal } from './share-modal.tsx';
 import { SnapshotSection } from './snapshot-panel.tsx';
 import { SubagentPanel } from './subagent-panel.tsx';
-import { type ContextTarget, SandboxControls } from './turn-header.tsx';
+import type { ContextTarget } from './turn-header.tsx';
 import { Call, type CallState } from './voice/call.ts';
 import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
 import { ArtifactWorkbench, type WorkbenchTab } from './workbench.tsx';
@@ -150,6 +154,7 @@ export function MateScreen({
   const fetchMe = useCallback(async () => {
     try {
       const me = await api.me();
+      publishMateMe(me);
       setLoad({ kind: 'ready', me });
     } catch (error) {
       if (error instanceof ApiError && error.status === 403) {
@@ -217,7 +222,7 @@ export function MateScreen({
 
 function MateWorkspace({
   version,
-  me,
+  me: loadedMe,
   threadId,
   onNavigate,
   inspect = false,
@@ -238,19 +243,17 @@ function MateWorkspace({
   readonly sidebarTrigger?: ReactNode;
   readonly initialSite?: string | null;
 }) {
-  const { threads } = useSessionSnapshot();
+  const { threads, me: snapshot } = useSessionSnapshot();
+  const me = snapshot?.person.id === loadedMe.person.id ? snapshot : loadedMe;
   const personalProfile = me.personalProfile?.id;
-  const defaultProfile = personalProfile ?? me.person.profile;
+  const defaultProfile = defaultAgent(me);
   const requestedProfile =
     initialProfile && me.profiles.includes(initialProfile)
       ? initialProfile
       : defaultProfile;
   const [profile, setProfile] = useState(requestedProfile);
   const specialistProfiles = me.profiles.filter((id) => id !== personalProfile);
-  const profileLabel = (id: string) =>
-    id === personalProfile
-      ? (me.personalProfile?.name ?? 'Personal chat')
-      : (me.profileNames?.[id] ?? id);
+  const profileLabel = (id: string) => agentLabel(me, id);
   const [replyChoice, setReplyChoice] = useState({
     thread: '',
     model: '',
@@ -312,10 +315,6 @@ function MateWorkspace({
   const pickerModels = useMemo(() => [...new Set(me.models)], [me.models]);
 
   const drafts = useMemo(() => new Drafts(me.person.id), [me.person.id]);
-
-  useEffect(() => {
-    publishMateMe(me);
-  }, [me]);
 
   usePoll(async (signal) => {
     const next = await api.discordVoice();
@@ -1057,9 +1056,6 @@ function MateWorkspace({
                   Household
                 </Badge>
               )}
-              {!current.source && sandboxState === 'suspended' && (
-                <Badge tone="warning">Worker paused</Badge>
-              )}
               {!current.source && sandboxState === 'snapshotted' && (
                 <Badge tone="accent">Snapshotted</Badge>
               )}
@@ -1290,21 +1286,18 @@ function MateWorkspace({
           {!current ? (
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
               <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center px-3 pt-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:justify-center sm:px-6 sm:py-8">
-                <div className="mb-4 hidden sm:block">
-                  <Roflcopter hover />
-                </div>
                 <div className="flex items-center gap-2 max-sm:mt-auto">
-                  <AgentMark
-                    name={profile}
-                    sprite={me.profileSprites?.[profile]}
-                    pose={pose}
-                    className="size-12 sm:size-16"
-                  />
-                  <Wordmark
-                    setting="hero"
-                    word="CREW"
-                    className="text-xl sm:text-[clamp(28px,4vw,42px)]"
-                  />
+                  <AgentMenu me={me} id={defaultProfile}>
+                    <AgentMark
+                      name={defaultProfile}
+                      sprite={profileSprite(me, defaultProfile)}
+                      pose={pose}
+                      className="size-20 sm:size-28"
+                    />
+                    <span className="truncate text-xl font-semibold">
+                      {profileLabel(defaultProfile)}
+                    </span>
+                  </AgentMenu>
                 </div>
                 <h1 className="mt-2 text-center text-xl sm:mt-3 font-semibold tracking-tight text-foreground sm:text-3xl">
                   Ready, {firstName}. What are we shipping?
@@ -1370,7 +1363,7 @@ function MateWorkspace({
                             icon: (
                               <AgentMark
                                 name={p}
-                                sprite={me.profileSprites?.[p]}
+                                sprite={profileSprite(me, p)}
                                 className="size-6"
                               />
                             ),
@@ -1562,8 +1555,7 @@ function MateWorkspace({
                     queued={current.state === 'queued'}
                     onOpenContext={openContext}
                     onInspectSubagent={inspectSubagent}
-                  />
-                  <div className="ml-auto flex shrink-0 items-center">
+                  >
                     <ArtifactGlyph
                       artifacts={artifacts}
                       onOpen={openArtifact}
@@ -1575,19 +1567,7 @@ function MateWorkspace({
                         )
                       }
                     />
-                    {(!!checkpoints || !!worker.sandbox) &&
-                      (sandboxState !== 'none' || snapshots.length > 0) && (
-                        <SandboxControls
-                          state={sandboxState}
-                          worker={
-                            sandboxState === 'active'
-                              ? (worker.sandbox ?? undefined)
-                              : undefined
-                          }
-                          onOpen={openContext}
-                        />
-                      )}
-                  </div>
+                  </ComposerByline>
                 </div>
                 {current.archived && (
                   <div

@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { AppWindow, Brain, Check, Copy, Server, Sparkles } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { consolePath } from '../../impersonation.ts';
 import {
   Checkpoint,
@@ -320,21 +320,37 @@ type BylineActions = {
 export function ComposerByline({
   view,
   queued,
+  children,
   ...actions
-}: BylineActions & { view: ThreadView; queued: boolean }) {
+}: BylineActions & {
+  view: ThreadView;
+  queued: boolean;
+  children?: ReactNode;
+}) {
+  const fallback = <div className="ml-auto shrink-0">{children}</div>;
   if (!view.turn && view.awaiting)
-    return <TurnPulse label={queued ? 'Queued...' : 'Starting…'} />;
+    return (
+      <>
+        <TurnPulse label={queued ? 'Queued...' : 'Starting…'} />
+        {fallback}
+      </>
+    );
   const latestReply =
     view.turn ??
     [...view.messages]
       .reverse()
       .find((message) => message.role === 'assistant' && !message.imageName);
   return latestReply ? (
-    <TurnByline turn={latestReply} composer {...actions} />
-  ) : null;
+    <TurnByline turn={latestReply} composer {...actions}>
+      {children}
+    </TurnByline>
+  ) : (
+    fallback
+  );
 }
 
 function TurnByline({
+  children,
   composer = false,
   turn,
   text = turn.text,
@@ -345,6 +361,7 @@ function TurnByline({
   turn: LiveTurn | Message;
   text?: string;
   copy?: boolean;
+  children?: ReactNode;
   composer?: boolean;
 }) {
   const live = 'status' in turn;
@@ -379,6 +396,7 @@ function TurnByline({
           <TurnPulse label={progress} />
         )}
       {composer && <div className="flex-1" />}
+      {children}
       <ContextByline
         models={models}
         usage={turn.tools.find((tool) => tool.id === 'context')?.context}
@@ -400,6 +418,7 @@ function TurnByline({
 }
 
 function AssistantTurn({
+  worker,
   onOpenContext,
   inspect,
   onRetry,
@@ -409,6 +428,7 @@ function AssistantTurn({
   onInspectSubagent,
 }: {
   onOpenContext?: OpenContext;
+  worker?: string;
   inspect: boolean;
   onRetry?: () => void;
   turn: LiveTurn | Message;
@@ -438,8 +458,14 @@ function AssistantTurn({
       />
       {sandbox &&
         (toolStatus(sandbox, live) === 'Failed' ||
-          (live && sandbox.state === 'in_progress')) && (
-          <SandboxCheckpoint tool={sandbox} live={live} />
+          (live && sandbox.state === 'in_progress') ||
+          sandbox.state === 'complete') && (
+          <SandboxCheckpoint
+            tool={sandbox}
+            live={live}
+            worker={worker}
+            onOpen={onOpenContext}
+          />
         )}
       {update && (
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
@@ -603,7 +629,11 @@ export function MessageList({
   }
 
   let staleRelease: Message | undefined;
-  if (view.sandbox && (view.sandboxState ?? 'active') === 'active') {
+  const worker =
+    (view.sandboxState ?? 'active') === 'active'
+      ? (view.sandbox ?? undefined)
+      : undefined;
+  if (worker) {
     for (const message of [...messages].reverse()) {
       if (message.role !== 'notice') continue;
       const idle = idleCheckpoint(message.text);
@@ -679,6 +709,7 @@ export function MessageList({
             <AssistantTurn
               onOpenContext={onOpenContext}
               inspect={inspect}
+              worker={!turn && message === latest ? worker : undefined}
               turn={message}
               text={
                 failureNotice(message, next)
@@ -715,6 +746,7 @@ export function MessageList({
           <AssistantTurn
             onOpenContext={onOpenContext}
             inspect={inspect}
+            worker={worker}
             turn={turn}
             artifacts={artifacts}
             onInspectSubagent={onInspectSubagent}
