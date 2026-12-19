@@ -34,7 +34,10 @@ import {
   ComposerByline,
   MessageList,
 } from '../../src/web/views/mate/messages.tsx';
-import { WorkerDetails } from '../../src/web/views/mate/turn-header.tsx';
+import {
+  PendingWake,
+  WorkerDetails,
+} from '../../src/web/views/mate/turn-header.tsx';
 import {
   encodeS16le,
   Framer,
@@ -2314,4 +2317,24 @@ test('legacy Inky designs resolve to distinct palettes, animate live and respect
         '"',
     );
   }
+});
+
+test('pins only the pending wake across replies and replacements', () => {
+  const render = (...events: string[]) => {
+    const messages = events.map(
+      (text, i) => asMessage({ id: String(i), role: 'notice', text })!,
+    );
+    messages.push(asMessage({ id: 'reply', role: 'user', text: '⏰ wake' })!);
+    return renderToStaticMarkup(<PendingWake messages={messages} />);
+  };
+  const scheduled = '⏰ checking back at 10:00';
+  const watching =
+    '⏰ watching PR #42; checking back when its checks finish, or at 11:00';
+  expect(render()).toBe('');
+  expect(render(scheduled, 'Other notice')).toContain('Checking back at 10:00');
+  expect(render(scheduled, watching)).toContain('Watching PR #42');
+  expect(render(scheduled, watching)).not.toContain('10:00');
+  expect(render(scheduled, '⏰ wake cancelled')).toBe('');
+  expect(render(scheduled, '⏰ wake\nCheck progress')).toBe('');
+  expect(render(watching, '⏰ PR #42 at abc: 1 success')).toBe('');
 });
