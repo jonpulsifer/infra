@@ -136,7 +136,12 @@ export class Groups {
     }
     const group = { pgid: pid, start: startTime(pid) };
     this.running.set(pid, group);
-    this.save();
+    try {
+      this.save();
+    } catch (error) {
+      this.running.delete(pid);
+      throw error;
+    }
     return group;
   }
 

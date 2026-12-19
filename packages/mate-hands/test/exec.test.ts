@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { limitsFor } from '../src/daemon.ts';
+import { runExec } from '../src/exec.ts';
+import { Groups, Ledger } from '../src/groups.ts';
 import {
   applyUpdate,
   type ShellExecResult,
@@ -225,4 +228,39 @@ describe('commands that cannot start', () => {
       code: 'bad_request',
     });
   });
+});
+
+test('a failed group write never releases the command', async () => {
+  const dir = scratch('registration');
+  const marker = join(dir, 'ran');
+  let pid = 0;
+  class FailedLedger extends Ledger {
+    override save(groups: Parameters<Ledger['save']>[0]) {
+      if (!groups.length) return;
+      pid = groups[0]!.pgid;
+      Bun.sleepSync(80);
+      throw new Error('ledger unavailable');
+    }
+  }
+  const groups = new Groups(
+    new FailedLedger(dir, { epoch: 1, pid: process.pid, start: null }),
+  );
+  await expect(
+    runExec(
+      { command: 'touch ran' },
+      new AbortController().signal,
+      {
+        cwd: dir,
+        tmp: dir,
+        groups,
+        shell: '/bin/bash',
+        limits: limitsFor(1024),
+      },
+      () => true,
+    ),
+  ).rejects.toThrow('ledger unavailable');
+  expect(pid).toBeGreaterThan(1);
+  expect(await eventually(() => !alive(pid))).toBe(true);
+  expect(existsSync(marker)).toBe(false);
+  expect(groups.runningCount).toBe(0);
 });
