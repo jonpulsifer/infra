@@ -21,8 +21,7 @@ import { CopyButton } from '../../ui/copy.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { checkpointText, toolStatus, wakeCopy } from './lib/activity.ts';
-import type { SandboxState, Thread, ToolCall } from './lib/types.ts';
-import { sandboxStateMeta } from './snapshot-panel.tsx';
+import type { Thread, ToolCall } from './lib/types.ts';
 
 export type ContextTarget =
   | { section: 'turn'; messageId?: string }
@@ -329,35 +328,6 @@ function SandboxStack({ ready, live }: { ready: boolean; live: boolean }) {
         />
       )}
     </svg>
-  );
-}
-
-export function SandboxControls({
-  state,
-  worker,
-  onOpen,
-}: {
-  state: SandboxState;
-  worker?: string;
-  onOpen?: OpenContext;
-}) {
-  const label = `Sandbox controls · ${sandboxStateMeta(state).label}`;
-  const Icon = state === 'suspended' ? MoonStar : Archive;
-  return (
-    <button
-      type="button"
-      title="Open checkpoints in Workbench"
-      aria-description={worker}
-      onClick={() => onOpen?.({ section: 'sandbox' })}
-      className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      {state === 'active' ? (
-        <SandboxStack ready live={false} />
-      ) : (
-        <Icon aria-hidden="true" className="size-5 text-primary" />
-      )}
-      <span className="sr-only">{label}</span>
-    </button>
   );
 }
 

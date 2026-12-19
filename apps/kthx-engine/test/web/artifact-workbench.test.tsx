@@ -710,6 +710,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
         steps: ['Model: second'],
         tools: [
           { ...contextTool(undefined), context: { used: 42, limit: 100 } },
+          { id: 'sandbox', title: 'worker ready', state: 'complete' },
         ],
       });
       sources[0]?.emit('state', {
@@ -744,8 +745,9 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     expect(context()).toContain('42 / 100 tokens');
     expect(context()).not.toContain('Window threshold');
     expect(context()).not.toContain('Last coordinator input');
-    await click(host, (n) =>
-      n.textContent.includes('Sandbox controls · Active'),
+    await click(
+      host,
+      (n) => n.getAttribute('title') === 'Open runtime in Workbench',
     );
     expect(context()).toBeUndefined();
     const sandbox = findNodes(
