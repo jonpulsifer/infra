@@ -3,10 +3,33 @@ import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
 import { connect, createServer, type TLSSocket } from 'node:tls';
 
-function certificate(san: string) {
+function certificate(san: string, issuer?: { key: string; cert: Buffer }) {
   const key = generateKeyPairSync('ec', {
     namedCurve: 'prime256v1',
-  }).privateKey.export({ type: 'pkcs8', format: 'pem' });
+  })
+    .privateKey.export({ type: 'pkcs8', format: 'pem' })
+    .toString();
+  if (issuer) {
+    // Pass PEMs through pipes, never command arguments or temporary files.
+    const cert = execFileSync(
+      'bash',
+      [
+        '-c',
+        `set -eu
+      read -r -d '|' ca
+      read -r -d '|' signer
+      read -r -d '|' leaf
+      openssl req -new -days 1 -subj /CN=peer -key <(printf '%s' "$leaf") -CA <(printf '%s' "$ca") -CAkey <(printf '%s' "$signer") -addext basicConstraints=critical,CA:FALSE -addext "subjectAltName=$1"`,
+        'issue',
+        san,
+      ],
+      {
+        input: [issuer.cert, issuer.key, key, ''].join('|'),
+        stdio: ['pipe', 'pipe', 'ignore'],
+      },
+    );
+    return { key, cert };
+  }
   const cert = execFileSync(
     'openssl',
     [
@@ -18,7 +41,9 @@ function certificate(san: string) {
       '-days',
       '1',
       '-subj',
-      '/CN=test',
+      `/CN=${crypto.randomUUID()}`,
+      '-addext',
+      'basicConstraints=critical,CA:TRUE',
       '-addext',
       `subjectAltName=${san}`,
     ],
@@ -29,13 +54,18 @@ function certificate(san: string) {
 
 export async function withPeer(
   uri: string,
-  run: (peer: TLSSocket) => Promise<void>,
+  run: (peer: TLSSocket, client: TLSSocket) => Promise<void>,
+  rotation?: {
+    host: ReturnType<typeof certificate>;
+    worker: ReturnType<typeof certificate>;
+    ca: Buffer[];
+  },
 ) {
-  const host = certificate('DNS:localhost');
-  const worker = certificate(`URI:${uri}`);
+  const host = rotation?.host ?? certificate('DNS:localhost');
+  const worker = rotation?.worker ?? certificate(`URI:${uri}`);
   const server = createServer({
     ...host,
-    ca: worker.cert,
+    ca: rotation?.ca ?? worker.cert,
     requestCert: true,
     rejectUnauthorized: true,
   });
@@ -45,7 +75,7 @@ export async function withPeer(
   if (!addr || typeof addr === 'string') throw new Error('missing address');
   const client = connect({
     ...worker,
-    ca: host.cert,
+    ca: rotation?.ca ?? host.cert,
     host: '127.0.0.1',
     port: addr.port,
     servername: 'localhost',
@@ -64,7 +94,7 @@ export async function withPeer(
     try {
       if (!peer.authorized || !client.authorized)
         throw new Error('unverified peer');
-      await run(peer);
+      await run(peer, client);
     } finally {
       peer.destroy();
     }
@@ -72,4 +102,12 @@ export async function withPeer(
     client.destroy();
     server.close();
   }
+}
+export function identityPair(uri: string) {
+  const root = certificate('DNS:issuer.test');
+  return {
+    ca: root.cert,
+    host: certificate('DNS:localhost', root),
+    worker: certificate(`URI:${uri}`, root),
+  };
 }
