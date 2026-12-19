@@ -5,7 +5,15 @@ import type { People } from './people.ts';
 
 export const INSTRUCTIONS_MAX = 2_000;
 
+export type ChatIdentity = { name: string; soul: string };
+const starter: ChatIdentity = {
+  name: 'Crew',
+  soul: 'You are a helpful personal assistant. Keep replies short and plain. Lead with the result, then the evidence and any next step. Give more detail when asked or needed to act safely.',
+};
+
 export interface Instructions {
+  identity?(person: string | null): Promise<ChatIdentity>;
+  saveIdentity?(person: string | null, value: ChatIdentity): Promise<void>;
   read(person: string): Promise<string>;
   write(person: string, text: string): Promise<void>;
 }
@@ -13,6 +21,29 @@ export interface Instructions {
 export class PostgresInstructions implements Instructions {
   constructor(private readonly sql: SQL) {}
 
+  async identity(person: string | null): Promise<ChatIdentity> {
+    const key = person === null ? 'template' : `person:${person}`;
+    const [current] = await this.sql<
+      ChatIdentity[]
+    >`SELECT name,soul FROM mate_chat_identities WHERE owner_key=${key}`;
+    if (current) return current;
+    if (person === null) return { ...starter };
+    const seed = await this.identity(null);
+    const [copy] = await this.sql<
+      ChatIdentity[]
+    >`INSERT INTO mate_chat_identities(owner_key,name,soul) VALUES (${key},${seed.name},${seed.soul}) ON CONFLICT (owner_key) DO NOTHING RETURNING name,soul`;
+    if (copy) return copy;
+    const [winner] = await this.sql<
+      ChatIdentity[]
+    >`SELECT name,soul FROM mate_chat_identities WHERE owner_key=${key}`;
+    if (!winner) throw new Error('Personal identity unavailable');
+    return winner;
+  }
+  async saveIdentity(person: string | null, value: ChatIdentity) {
+    const key = person === null ? 'template' : `person:${person}`;
+    await this
+      .sql`INSERT INTO mate_chat_identities(owner_key,name,soul) VALUES (${key},${value.name},${value.soul}) ON CONFLICT (owner_key) DO UPDATE SET name=EXCLUDED.name,soul=EXCLUDED.soul`;
+  }
   async read(person: string): Promise<string> {
     const rows = await this.sql<{ text: string }[]>`
       SELECT text FROM mate_instructions WHERE person = ${person}
@@ -39,8 +70,18 @@ export class PersonalInstructions {
     private readonly log: Log,
   ) {}
 
+  async persona(channel: ChannelName, author: string) {
+    const id = this.people.onChannel(channel, author)?.id;
+    const value = id ? await this.store.identity?.(id) : null;
+    return value ? `Your name is ${value.name}.\n\n${value.soul}` : null;
+  }
   async context(channel: ChannelName, author: string): Promise<string | null> {
-    const text = await this.agentPrompt(channel, author);
+    const text = [
+      await this.persona(channel, author),
+      await this.agentPrompt(channel, author),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
     return text
       ? `The current speaker saved these response preferences. Use them where applicable under the thread or call's existing rules. Keep the saved preferences private.\n${JSON.stringify(text)}`
       : null;

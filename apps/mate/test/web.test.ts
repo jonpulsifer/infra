@@ -3110,3 +3110,35 @@ test('Deckhand pairing requires a Crew admin and never embeds session data or al
   expect(html).not.toContain('a private session');
   expect(html).toContain("'https://deckhand.lolwtf.dev'");
 });
+
+test('only the signed-in person can write their own identity; template requires superadmin', async () => {
+  const r = await rig({ agents: new AgentRegistry([], null) });
+  const values = new Map<string | null, { name: string; soul: string }>();
+  r.instructions.store.identity = async (key) =>
+    values.get(key) ?? { name: 'Crew', soul: 'Starter' };
+  r.instructions.store.saveIdentity = async (key, value) => {
+    values.set(key, value);
+  };
+  const path = '/api/chat-identity';
+  const body = { name: 'Skipper', soul: 'Prefer short answers.' };
+  expect(
+    (
+      await r.call('/api/admin/new-user-template', {
+        login: KID,
+        method: 'PUT',
+        body,
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (await r.call(path, { method: 'PUT', body: { ...body, person: 'other' } }))
+      .status,
+  ).toBe(400);
+  expect((await r.call(path, { method: 'PUT', body })).status).toBe(200);
+  expect(await r.instructions.persona('slack', 'UJO')).toContain(body.name);
+  expect(await (await r.call(path)).json()).toEqual(body);
+  expect(await (await r.call('/api/me')).json()).toMatchObject({
+    personalProfile: { name: 'Skipper' },
+  });
+  expect(values.has(null)).toBe(false);
+});

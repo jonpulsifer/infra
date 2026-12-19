@@ -248,7 +248,9 @@ function MateWorkspace({
   const [profile, setProfile] = useState(requestedProfile);
   const specialistProfiles = me.profiles.filter((id) => id !== personalProfile);
   const profileLabel = (id: string) =>
-    id === personalProfile ? 'Personal chat' : (me.profileNames?.[id] ?? id);
+    id === personalProfile
+      ? (me.personalProfile?.name ?? 'Personal chat')
+      : (me.profileNames?.[id] ?? id);
   const [replyChoice, setReplyChoice] = useState({
     thread: '',
     model: '',
@@ -1379,7 +1381,7 @@ function MateWorkspace({
                       />
                     ) : personalProfile ? (
                       <span className="text-sm text-muted-foreground">
-                        Personal chat
+                        {profileLabel(personalProfile)}
                       </span>
                     ) : null}
                   </div>
@@ -1583,7 +1585,7 @@ function MateWorkspace({
                     className="size-11 shrink-0 p-0"
                     aria-label={
                       current.profile === personalProfile
-                        ? 'Personal chat'
+                        ? (me.personalProfile?.name ?? 'Personal chat')
                         : `Agent: ${profileLabel(current.profile) || 'Agent'}`
                     }
                     title="Inspect session context"

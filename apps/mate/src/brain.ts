@@ -248,6 +248,7 @@ export interface PiBrainDeps {
 interface Turn {
   delegationProfile?: BrainProfile;
   rex?: TurnContext['rex'];
+  personalPersona: string | null;
   personalInstructions: string | null;
   privatePrompt?: string | undefined;
   observation?: PromptObservation | undefined;
@@ -1003,12 +1004,18 @@ export class PiBrain implements Brain {
     turn.rex = context.rex;
     let result: PromptResult | null = null;
     try {
-      if (tb.profile.profile.personalChat)
+      if (tb.profile.profile.personalChat) {
+        turn.personalPersona =
+          (await this.deps.instructions?.persona(
+            tb.ref.channel,
+            context.asker,
+          )) ?? null;
         turn.personalInstructions =
           (await this.deps.instructions?.agentPrompt(
             tb.ref.channel,
             context.asker,
           )) ?? null;
+      }
       if (this.deps.scopedMemory) {
         const personId = tb.profile.profile.personalChat
           ? this.deps.activePerson?.(tb.ref.channel, context.asker)
@@ -1079,6 +1086,7 @@ export class PiBrain implements Brain {
       asker,
       ...(turnContext ? { turnContext } : {}),
       ...(requester ? { requester } : {}),
+      personalPersona: null,
       personalInstructions: null,
       translator: new TurnTranslator(
         sink,
@@ -2102,9 +2110,12 @@ export class PiBrain implements Brain {
             });
             if (turn) {
               turn.privatePrompt =
-                turn.personalInstructions || turn.userMemory
+                turn.personalPersona ||
+                turn.personalInstructions ||
+                turn.userMemory
                   ? promptForTurn(profile, ref.channel, {
                       ...facts,
+                      personalPersona: turn.personalPersona,
                       personalInstructions: turn.personalInstructions,
                       privateMemory: turn.userMemory,
                       observeFacts,

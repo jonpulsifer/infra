@@ -498,6 +498,12 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     );
     CREATE INDEX mate_crew_sessions_expiry ON mate_crew_sessions (expires_at)`,
   ],
+  [
+    36,
+    `CREATE TABLE mate_chat_identities (
+    owner_key TEXT PRIMARY KEY, name TEXT NOT NULL, soul TEXT NOT NULL
+  )`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {

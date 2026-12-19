@@ -189,7 +189,8 @@ export async function loadPromptSource(options: ProfileOptions) {
       const index = formatSkillsForSystemPrompt(indexedSkills);
       const savedPersona = profile.persona?.trim();
       const identity = profile.personalChat
-        ? 'You are the signed-in person’s chat assistant.'
+        ? (!subagent && turn?.personalPersona) ||
+          'You are the signed-in person’s chat assistant.'
         : savedPersona ||
           defaultPersonas[custom ? 'repositories' : 'deployment'];
       const prefs = profile.communication;

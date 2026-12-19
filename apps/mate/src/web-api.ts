@@ -751,6 +751,41 @@ export class WebApi {
           this.deps.workflowConsole,
         );
       }
+      if (
+        pathname === '/api/chat-identity' ||
+        pathname === '/api/admin/new-user-template'
+      ) {
+        const template = pathname === '/api/admin/new-user-template';
+        if (
+          viewId !== null ||
+          (template
+            ? !this.deps.admin?.isSuperAdmin?.(who)
+            : !personalChatFor(who, this.profiles))
+        )
+          return failed(403, 'Unavailable');
+        const store = this.deps.instructions?.store;
+        if (!store?.identity || !store.saveIdentity || this.stopped)
+          return failed(503, STORE_DOWN);
+        const key = template ? null : who.id;
+        if (method === 'PUT') {
+          const value = await this.body(
+            request,
+            z.strictObject({
+              name: z
+                .string()
+                .trim()
+                .min(1)
+                .max(64)
+                .regex(/^[^\r\n]+$/),
+              soul: z.string().trim().min(1).max(8000),
+            }),
+          );
+          await store.saveIdentity(key, value);
+        } else if (method !== 'GET') return failed(405, 'Unsupported method');
+        return Response.json(await store.identity(key), {
+          headers: { 'Cache-Control': 'no-store' },
+        });
+      }
       if (pathname.startsWith('/api/admin/')) {
         return await this.adminRoute(who, method, pathname, request);
       }
@@ -1813,6 +1848,10 @@ export class WebApi {
       ? undefined
       : this.deps.spriteDefaultFor?.(person.id);
     const personal = personalChatFor(person, this.profiles);
+    const identity =
+      personal && !memberView
+        ? await this.deps.instructions?.store.identity?.(person.id)
+        : undefined;
     const effective =
       limits || isDefaultSuperAdmin(person)
         ? resolvePrincipalLimits(person, limits)
@@ -1838,7 +1877,13 @@ export class WebApi {
         : {}),
       profiles,
       ...(personal
-        ? { personalProfile: { id: personal.id, personalChat: true } }
+        ? {
+            personalProfile: {
+              id: personal.id,
+              personalChat: true,
+              ...(identity ? { name: identity.name } : {}),
+            },
+          }
         : {}),
       ...profileIdentities(profiles, this.profiles),
       ...(this.deps.admin?.canManageAgents?.(person)

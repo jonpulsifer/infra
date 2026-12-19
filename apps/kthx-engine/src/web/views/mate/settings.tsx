@@ -25,6 +25,7 @@ import { ErrorState } from '../../ui/error-state.tsx';
 import { Logo } from '../../ui/logo.tsx';
 import { parseGfm } from '../../ui/parse-gfm.ts';
 import { Connectors } from './connectors.tsx';
+import { IdentityEditor } from './identity-editor.tsx';
 import {
   codexBadge,
   formatTimestamp,
@@ -275,6 +276,19 @@ export function MateSettingsPanel({
               <PersonalAvatar
                 me={me}
                 onSaved={(next) => {
+                  setMe(next);
+                  publishMateMe(next);
+                }}
+              />
+            )}
+            {!memberView && me.personalProfile && (
+              <IdentityEditor
+                onSaved={(name) => {
+                  if (!me.personalProfile) return;
+                  const next = {
+                    ...me,
+                    personalProfile: { ...me.personalProfile, name },
+                  };
                   setMe(next);
                   publishMateMe(next);
                 }}
