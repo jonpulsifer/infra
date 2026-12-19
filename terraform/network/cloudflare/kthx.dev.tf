@@ -135,3 +135,13 @@ output "kthx_dev_ds_record" {
     ds          = cloudflare_zone_dnssec.kthx_dev_dnssec.ds
   }
 }
+
+resource "cloudflare_dns_record" "crew_kthx_dev" {
+  zone_id = cloudflare_zone.kthx_dev.id
+  comment = "terraform managed"
+  name    = "crew.kthx.dev"
+  type    = "A"
+  content = local.topology.offsite.CREW_TAILNET_IPV4
+  proxied = false
+  ttl     = 60
+}
