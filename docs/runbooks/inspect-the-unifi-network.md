@@ -10,7 +10,7 @@ The API commands only read. `ssh` runs any command as `root` on the gateway. Cha
 ## Before you start
 
 - Run `mise install`. It installs `op`, the 1Password CLI, and `jq`.
-- Set `OP_SERVICE_ACCOUNT_TOKEN` to the token of a 1Password service account that can read the `homelab` vault.
+- Use the [task credentials](../platform/secrets.md#task-credentials) for the target vault.
 - For `bgp` and `ssh`, you need `sshpass`, or `nix-shell` to fetch it.
 - Run the commands from the repository root.
 
@@ -21,10 +21,10 @@ The API commands only read. `ssh` runs any command as `root` on the gateway. Cha
 1. Make sure that 1Password accepts the token.
 
    ```bash
-   op whoami
+   .agents/skills/credential-readiness/check.sh
    ```
 
-   Result: `User Type: SERVICE_ACCOUNT`.
+   Result: the target vault metadata is accessible.
 
 2. If `unifi.fml.pulsifer.ca` does not resolve, set the console address.
 
@@ -126,7 +126,7 @@ The helper keeps one login session in `${TMPDIR:-/tmp}` for all consoles.
 | --- | --- | --- |
 | `summary` prints `## controller` and stops. | The console name does not resolve. | Do step 2 of [Read the folly console](#read-the-folly-console). |
 | `bgp` or `ssh` prints nothing. | The SSH host name does not resolve. | Set `UNIFI_SSH_HOST=<udm>`. |
-| The helper prints `error: could not read UniFi username from op`. | `op` has no service account token. | Set `OP_SERVICE_ACCOUNT_TOKEN`. |
+| The helper prints `error: could not read UniFi username from op`. | The identity, vault, item or field may be unavailable. | Repeat the metadata check and ask the owner to verify scope and item configuration. |
 | The helper prints `error: login failed (no CSRF token returned)`. | The console refused the login. | Make sure that `UNIFI_HOST` and `OP_UNIFI_ITEM` name the same console. |
 | `sysinfo` or `summary` shows `Controller : null`. | The login session belongs to another console. | Do step 1 of [Read the offsite console](#read-the-offsite-console). |
 | `integ` prints `error: UNIFI_API_KEY not set`. | `integ` reads the Integration API, which needs an API key. | Set `UNIFI_API_KEY`. |

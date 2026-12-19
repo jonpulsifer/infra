@@ -26,8 +26,9 @@ what an agent needs beyond them.
 - `ssh <cmd>` runs any command as root on the gateway, and `bgp` uses it. Pass
   only commands that read state, such as `vtysh -c 'show …'` or `mca-dump`.
 - The driver signs in to the console on the folly gateway (a UDM Pro) as the
-  `terraform` user, with credentials from 1Password. `op` needs
-  `OP_SERVICE_ACCOUNT_TOKEN`.
+  `terraform` user, with credentials from 1Password. Run the credential-readiness
+  skill first. Use the task Connect pair or standalone service account, never
+  both. Stop on failure; never reuse another identity’s session.
   Keep credentials and the commands that reveal them out of chat, logs and
   commits.
 - `UNIFI_HOST` and `UNIFI_SSH_HOST` default to `unifi.fml.pulsifer.ca`, which

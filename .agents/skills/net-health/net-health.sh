@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+set +x
+umask 077
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -30,7 +32,7 @@ login() { "$UNIFI" sysinfo >/dev/null; }
 get() { "$UNIFI" raw "$1"; }
 post() {
   login
-  curl -sk -b "$JAR" -H "x-csrf-token: $(cat "$CSRF_FILE")" -H 'Content-Type: application/json' \
+  printf 'x-csrf-token: %s\n' "$(cat "$CSRF_FILE")" | curl -q -sk -b "$JAR" -H @- -H 'Content-Type: application/json' \
     -H 'Accept: application/json' -X POST "$HOST/proxy/network/api$1" -d "$2"
 }
 report() {
@@ -40,7 +42,7 @@ report() {
 }
 syslog() {
   login
-  curl -sk -b "$JAR" -H "x-csrf-token: $(cat "$CSRF_FILE")" -H 'Content-Type: application/json' \
+  printf 'x-csrf-token: %s\n' "$(cat "$CSRF_FILE")" | curl -q -sk -b "$JAR" -H @- -H 'Content-Type: application/json' \
     -X POST "$HOST/proxy/network/v2/api/site/$SITE/system-log/all" \
     -d "{\"pageNumber\":0,\"pageSize\":3000,\"timestampFrom\":$((DAY_START * 1000)),\"timestampTo\":$((DAY_END * 1000))}"
 }

@@ -16,7 +16,9 @@ description: >-
 compact tables in Atlantic time. Run `summary` first; `help` lists the rest.
 It only reads. It leans on `.agents/skills/unifi-network/unifi.sh` for the
 controller login, so set `UNIFI_HOST` and `UNIFI_SSH_HOST` as the
-`unifi-network` skill says, and have `OP_SERVICE_ACCOUNT_TOKEN` set.
+`unifi-network` skill says, and run the credential-readiness
+skill before controller calls. Use the task Connect pair or standalone service
+account. Stop those calls on failure; the dish check needs neither.
 
 ## What each command reads
 
