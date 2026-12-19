@@ -38,8 +38,6 @@ export const REPORT_HANDOFF_TOOL = 'report_handoff';
 export const NETWORKS = ['mate-sandbox', 'mate-sandbox-reader'] as const;
 export type Network = (typeof NETWORKS)[number];
 
-export const LEGACY_PRIVILEGED_AGENT_ID = 'operator';
-export const DEFAULT_PROFILE = LEGACY_PRIVILEGED_AGENT_ID;
 export const DREAMER_PROFILE = 'dreamer';
 export const AUTOMATION_CONCURRENCY = 1;
 export const PROFILE_LABEL = 'lolwtf.ca/profile';
@@ -122,6 +120,7 @@ export interface Profile {
     readonly coordinator: string;
     readonly coordinatorName: string;
   };
+  readonly installationAuthority?: boolean;
   readonly authorizationId?: string;
   readonly description?: string | undefined;
   readonly displayName?: string | undefined;
@@ -367,6 +366,8 @@ function allowsSubset(
 }
 
 export function profileWithin(profile: Profile, ceiling: Profile): boolean {
+  if (profile.installationAuthority && !ceiling.installationAuthority)
+    return false;
   if (!grantsWithin(profile.grants, ceiling.grants)) return false;
   if (profile === ceiling) return true;
   if (
@@ -388,20 +389,14 @@ export function profileWithin(profile: Profile, ceiling: Profile): boolean {
   )
     return false;
   const parent = ceiling.enginePolicy ?? {
-    role:
-      authorizationId(ceiling) === LEGACY_PRIVILEGED_AGENT_ID
-        ? 'admin'
-        : 'viewer',
+    role: 'viewer',
   };
   if (
     profile.tools.mcp.some((name) => name.startsWith('kthx_')) ||
     profile.privateMcp?.some((name) => name.startsWith('kthx_'))
   ) {
     const child = profile.enginePolicy ?? {
-      role:
-        authorizationId(profile) === LEGACY_PRIVILEGED_AGENT_ID
-          ? 'admin'
-          : 'viewer',
+      role: 'viewer',
     };
     if (
       EngineRoleSchema.options.indexOf(child.role) >
@@ -426,7 +421,7 @@ export function withinCeiling(
 
 export function sweepable(
   profiles: ReadonlyMap<string, Profile>,
-  defaultId = DEFAULT_PROFILE,
+  defaultId = personalChatSlot(profiles)?.id ?? '',
 ): string[] {
   const base = profiles.get(defaultId);
   return [...profiles.values()]
@@ -482,7 +477,7 @@ function samePod(a: Profile, b: Profile): boolean {
 export function validateProfiles(
   profiles: ReadonlyMap<string, Profile>,
   limits: { readonly turnTimeoutMs: number },
-  defaultId = DEFAULT_PROFILE,
+  defaultId = personalChatSlot(profiles)?.id ?? '',
   readOnlyPrefixes: readonly string[] = [],
 ): void {
   const fail = (id: string, why: string): never => {

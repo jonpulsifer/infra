@@ -10,7 +10,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { type ThreadRef, threadKey } from '../src/channel.ts';
 import type { SandboxConfig } from '../src/config.ts';
 import { Kube } from '../src/kube.ts';
@@ -71,6 +70,7 @@ import {
   tempDir,
 } from './executor-support.ts';
 import { FakeKube } from './fakeapi.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 import { FakeClock, RecordingLog } from './support.ts';
 
 const WEB_THREAD: ThreadRef = {

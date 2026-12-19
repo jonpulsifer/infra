@@ -19,13 +19,7 @@ import {
   type TurnIdentityContext,
 } from './lease.ts';
 import { type Log, plain } from './log.ts';
-import {
-  authorizationId,
-  type Grants,
-  LEGACY_PRIVILEGED_AGENT_ID,
-  type Profile,
-  turnTimeoutMs,
-} from './profiles.ts';
+import { type Grants, type Profile, turnTimeoutMs } from './profiles.ts';
 import type { KthxSitesClient, SiteGrantRole } from './site-tools.ts';
 
 export const STAMP_TIMEOUT_MS = 15_000;
@@ -352,7 +346,7 @@ export class TurnCredentials {
     return (
       this.creds.deps.config.githubCheckoutActionsWrite === true &&
       profile !== undefined &&
-      authorizationId(profile) === LEGACY_PRIVILEGED_AGENT_ID &&
+      profile.installationAuthority === true &&
       profile.mode === 'interactive' &&
       (!profile.githubPolicy || profile.githubPolicyIsDefault === true) &&
       (!turnContext?.githubPolicy ||

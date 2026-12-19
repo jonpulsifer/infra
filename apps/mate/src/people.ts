@@ -5,7 +5,6 @@ import { ConfigError } from './config.ts';
 import {
   CHAT_ONLY,
   composePersonalChat,
-  LEGACY_PRIVILEGED_AGENT_ID,
   type Profile,
   personalChatSlot,
   profileWithin,
@@ -330,37 +329,10 @@ export function personalChatForSlot(
     : undefined;
 }
 
-export interface AdminOwners {
-  readonly discord?: ReadonlySet<string>;
-  readonly slack?: ReadonlySet<string>;
-}
-
-function matchesOwner(person: PersonEntry, owners?: AdminOwners): boolean {
-  if (!owners) return false;
-  return Boolean(
-    (person.discordId && owners.discord?.has(person.discordId)) ||
-      (person.slackId && owners.slack?.has(person.slackId)),
-  );
-}
-
-export function isAdmin(
-  person: PersonEntry,
-  people: People,
-  owners?: AdminOwners,
-): boolean {
-  if (
-    person.ownerLogin ||
+export function isAdmin(person: PersonEntry): boolean {
+  return (
+    !!person.ownerLogin ||
+    person.admin === true ||
     (person.agentAccess?.all ?? person.superAdmin === true)
-  )
-    return true;
-  if (person.admin !== undefined) return person.admin;
-  if (person.agentAccess) return false;
-  const all = people.list();
-  if (all.some((entry) => entry.ownerLogin || entry.admin === true))
-    return false;
-  if (person.profile !== LEGACY_PRIVILEGED_AGENT_ID) return false;
-  if (all.some((entry) => matchesOwner(entry, owners))) {
-    return matchesOwner(person, owners);
-  }
-  return true;
+  );
 }

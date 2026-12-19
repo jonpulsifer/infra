@@ -13,7 +13,6 @@ import {
 } from './github-policy.ts';
 import {
   type BaseTool,
-  DEFAULT_PROFILE,
   grantsWithin,
   type Profile,
   sameGrants,
@@ -372,9 +371,7 @@ function githubPolicyWithin(child: Profile, parent: Profile): boolean {
 }
 
 function enginePolicyWithin(child: Profile, parent: Profile): boolean {
-  const role = (profile: Profile) =>
-    profile.enginePolicy?.role ??
-    (profile.id === DEFAULT_PROFILE ? 'admin' : 'viewer');
+  const role = (profile: Profile) => profile.enginePolicy?.role ?? 'viewer';
   const childRole = role(child);
   if (childRole === 'none') return true;
   const ranks = EngineRoleSchema.options;
@@ -424,7 +421,11 @@ export function validateSubagentDelegation(options: {
     ) {
       return 'Agent is not on the parent team';
     }
-    if (!grantsWithin(agentProfile.grants, parentProfile.grants)) {
+    if (
+      !grantsWithin(agentProfile.grants, parentProfile.grants) ||
+      (agentProfile.installationAuthority &&
+        !parentProfile.installationAuthority)
+    ) {
       return `Agent ${agentProfile.id} exceeds ${parentProfile.id} permission grants`;
     }
     if (

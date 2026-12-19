@@ -2,7 +2,6 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { ConfigError } from '../src/config.ts';
 import {
   isAdmin,
@@ -13,6 +12,7 @@ import {
   profilesFor,
   readPeople,
 } from '../src/people.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 
 const parseTestPeople = (raw: unknown) => parsePeople(raw, PROFILES);
 
@@ -57,8 +57,8 @@ describe('the people registry', () => {
   test('binds the owner independently of profile and never trusts an owner field from the registry', () => {
     const entries = { people: [jo, kid] };
     const people = parsePeople(entries, PROFILES, 'kid@example.com');
-    expect(isAdmin(people.get('jo')!, people)).toBe(false);
-    expect(isAdmin(people.get('kid')!, people)).toBe(true);
+    expect(isAdmin(people.get('jo')!)).toBe(false);
+    expect(isAdmin(people.get('kid')!)).toBe(true);
     expect(() => parsePeople(entries, PROFILES, 'unknown@example.com')).toThrow(
       'MATE_OWNER_LOGIN',
     );
@@ -154,7 +154,7 @@ describe('the people registry', () => {
     ]);
   });
 
-  test('resolves admin access from explicit flags, owner ids, or operator fallback', () => {
+  test('requires explicit admin access regardless of channel identity or profile name', () => {
     const secondOp = {
       id: 'alex',
       name: 'Alex',
@@ -166,24 +166,18 @@ describe('the people registry', () => {
     const explicit = parseTestPeople({
       people: [{ ...jo, admin: true }, secondOp, kid],
     });
-    expect(isAdmin(explicit.get('jo') ?? jo, explicit)).toBe(true);
-    expect(isAdmin(explicit.get('alex') ?? secondOp, explicit)).toBe(false);
-    expect(isAdmin(explicit.get('kid') ?? kid, explicit)).toBe(false);
+    expect(isAdmin(explicit.get('jo') ?? jo)).toBe(true);
+    expect(isAdmin(explicit.get('alex') ?? secondOp)).toBe(false);
+    expect(isAdmin(explicit.get('kid') ?? kid)).toBe(false);
 
     const withOwnerIds = parseTestPeople({
       people: [{ ...jo, discordId: '308072071949320204' }, secondOp, kid],
     });
-    const owners = { discord: new Set(['308072071949320204']) };
-    expect(isAdmin(withOwnerIds.get('jo') ?? jo, withOwnerIds, owners)).toBe(
-      true,
-    );
-    expect(
-      isAdmin(withOwnerIds.get('alex') ?? secondOp, withOwnerIds, owners),
-    ).toBe(false);
+    expect(isAdmin(withOwnerIds.get('jo')!)).toBe(false);
 
     const noExplicit = parseTestPeople({ people: [jo, kid] });
-    expect(isAdmin(noExplicit.get('jo') ?? jo, noExplicit)).toBe(true);
-    expect(isAdmin(noExplicit.get('kid') ?? kid, noExplicit)).toBe(false);
+    expect(isAdmin(noExplicit.get('jo') ?? jo)).toBe(false);
+    expect(isAdmin(noExplicit.get('kid') ?? kid)).toBe(false);
   });
 });
 

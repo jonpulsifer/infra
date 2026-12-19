@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import type { Inbound, ThreadRef } from '../src/channel.ts';
 import { DiscordNotice } from '../src/discord.ts';
 import {
@@ -14,6 +13,7 @@ import { escapeSlack, SlackNotice } from '../src/slack.ts';
 import { MemoryThreadStore } from '../src/store.ts';
 import { Threads, type ThreadsConfig } from '../src/threads.ts';
 import { FakeChannel, FakeSlack } from './fake-channel.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
   FakeClock,
@@ -64,6 +64,7 @@ function build(holdMs = TURN_MS) {
       : answering(prompt);
   const brain = new StubBrain({ clock, script });
   const threads = new Threads({
+    defaultProfile: () => 'operator',
     profiles: PROFILES,
     channels: [channel],
     brain,

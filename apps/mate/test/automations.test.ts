@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
-import { AgentRegistry, importAgentRoster } from '../src/agents.ts';
+import { AgentRegistry } from '../src/agents.ts';
 import {
   type Automation,
   AutomationInput,
@@ -11,6 +10,8 @@ import {
 import { silentLog } from '../src/log.ts';
 import type { PersonEntry } from '../src/people.ts';
 import type { Start } from '../src/threads.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
+import { fixtureRoster } from './fixtures-roster.ts';
 import { FakeClock } from './support.ts';
 
 const OWNER: PersonEntry = {
@@ -93,7 +94,7 @@ test('a due automation runs as its owner, retries with the same session, and sto
   const starts: Start[] = [];
   const registry = new AgentRegistry([], null);
   registry.loadRoster(
-    importAgentRoster(
+    fixtureRoster(
       {
         notes: {
           prompt: '',

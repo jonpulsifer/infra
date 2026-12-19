@@ -286,7 +286,7 @@ export function testPeopleSide(
         logins: ['owner@example.com'],
         ownerLogin: 'owner@example.com',
         voiceId: null,
-        profile: 'operator',
+        profile: 'primary',
         dailyTurns: 1000,
         discordId: OWNER,
         ...(slackId ? { slackId } : {}),

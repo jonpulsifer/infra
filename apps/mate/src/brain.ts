@@ -92,7 +92,6 @@ import { promptForTurn } from './profile.ts';
 import {
   authorizationId,
   HANDOFF_TOOL,
-  LEGACY_PRIVILEGED_AGENT_ID,
   lists,
   type Profile,
   runProfile,
@@ -230,6 +229,7 @@ export interface PiBrainDeps {
   sessions: SessionSource;
   executor: Executor;
   setup: ModelSetup;
+  defaultProfile?: () => string;
   profiles: ReadonlyMap<string, BrainProfile>;
   webModels?: readonly string[];
   mcp: McpBridge | null;
@@ -974,6 +974,7 @@ export class PiBrain implements Brain {
           new Map(
             [...this.deps.profiles].map(([id, entry]) => [id, entry.profile]),
           ),
+          this.deps.defaultProfile?.(),
         ),
       );
     } catch (error) {
@@ -1948,10 +1949,8 @@ export class PiBrain implements Brain {
         if (policy.allowedCommands && policy.allowedCommands.length > 0) {
           headers['X-Kthx-Engine-Commands'] = policy.allowedCommands.join(',');
         }
-      } else if (
-        authorizationId(profile.profile) === LEGACY_PRIVILEGED_AGENT_ID
-      ) {
-        headers['X-Kthx-Engine-Role'] = 'admin';
+      } else {
+        headers['X-Kthx-Engine-Role'] = 'viewer';
       }
       return headers;
     };
@@ -1993,8 +1992,7 @@ export class PiBrain implements Brain {
                   row.automationOrigin.siteAccess,
                 )
               : profile.profile.siteAccess,
-            allowUnboundSites:
-              authorizationId(profile.profile) === LEGACY_PRIVILEGED_AGENT_ID,
+            allowUnboundSites: profile.profile.installationAuthority === true,
             principalKind: 'agent',
             createdByHuman,
             publicZone: kthxPublicZone ?? 'kthx.dev',
@@ -2267,7 +2265,7 @@ export class PiBrain implements Brain {
             }).filter((tool) => lists(profile.profile, tool.name))
           : []),
         ...(ref.channel === 'web' &&
-        authorizationId(profile.profile) === LEGACY_PRIVILEGED_AGENT_ID &&
+        profile.profile.installationAuthority === true &&
         !row.automationId
           ? [
               rexTool(() => {

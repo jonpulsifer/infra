@@ -43,7 +43,6 @@ import {
 import { plain } from './log.ts';
 import {
   authorizationId,
-  DEFAULT_PROFILE,
   laneOf,
   type Network,
   PROFILE_LABEL,
@@ -1256,7 +1255,7 @@ export class KubeExecutor implements Executor {
       this.standing.set(key, {
         ref: thread,
         name: claim.metadata.name,
-        profile: labels[PROFILE_LABEL] ?? DEFAULT_PROFILE,
+        profile: labels[PROFILE_LABEL] ?? '',
       });
       this.slots.register(key, claimLane(labels, this.deps.profiles));
     }
@@ -1298,7 +1297,7 @@ export class KubeExecutor implements Executor {
       return {
         name: claim.metadata.name,
         threadId: thread.channel === 'web' ? thread.thread : threadKey(thread),
-        profile: labels[PROFILE_LABEL] ?? DEFAULT_PROFILE,
+        profile: labels[PROFILE_LABEL] ?? '',
         runtime: sandbox ? runtimeOf(sandbox) : RUNC,
         ready: Boolean(sandbox && isReady(sandbox) && claimReady(claim)),
         ...(this.deps.clusterName ? { cluster: this.deps.clusterName } : {}),
@@ -1314,7 +1313,7 @@ export class KubeExecutor implements Executor {
       .map((sandbox) => ({
         name: sandbox.metadata.name,
         threadId: null,
-        profile: this.memberProfile(sandbox) ?? DEFAULT_PROFILE,
+        profile: this.memberProfile(sandbox) ?? '',
         runtime: runtimeOf(sandbox),
         ready: isReady(sandbox),
         ...(this.deps.clusterName ? { cluster: this.deps.clusterName } : {}),
@@ -1357,8 +1356,7 @@ export class KubeExecutor implements Executor {
     const ready = (await this.sandboxes()).filter(
       (sandbox) =>
         isReady(sandbox) &&
-        this.memberProfile(sandbox) ===
-          (this.deps.defaultProfile?.() ?? DEFAULT_PROFILE),
+        this.memberProfile(sandbox) === (this.deps.defaultProfile?.() ?? ''),
     ).length;
     this.deps.metrics?.spares(Math.min(ready, wanted), wanted);
   }
@@ -1567,7 +1565,7 @@ export class KubeExecutor implements Executor {
     }
     const fits =
       labels[EXECUTOR_LABEL] === EXECUTOR &&
-      (labels[PROFILE_LABEL] ?? DEFAULT_PROFILE) === profile.id &&
+      labels[PROFILE_LABEL] === profile.id &&
       claimLane(labels, this.deps.profiles) === laneOf(profile) &&
       labels[WORKSPACE_LABEL] === profile.workspace?.key &&
       claim.metadata.annotations?.[TEAM_BINDING_ANNOTATION] ===
@@ -1777,9 +1775,7 @@ export class KubeExecutor implements Executor {
 
   private claimProfile(claim: Claim): Profile | undefined {
     const labels = claim.metadata.labels ?? {};
-    const profile = this.deps.profiles?.get(
-      labels[PROFILE_LABEL] ?? this.deps.defaultProfile?.() ?? DEFAULT_PROFILE,
-    );
+    const profile = this.deps.profiles?.get(labels[PROFILE_LABEL] ?? '');
     return profile && labels[LANE_LABEL] === 'automation'
       ? { ...profile, mode: 'job' }
       : profile;

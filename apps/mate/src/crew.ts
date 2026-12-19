@@ -779,6 +779,7 @@ export class Crew {
         ? new Radio(db.sql, kthxSites, () => Bun.file(radioVerifier).text())
         : undefined;
     const brain = new PiBrain({
+      defaultProfile: () => agents.defaultAgent(),
       radio,
       teams,
       promptSource,

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
-import { AgentRegistry, importAgentRoster } from '../src/agents.ts';
+import { AgentRegistry } from '../src/agents.ts';
 import { threadKey } from '../src/channel.ts';
 import { readConfig } from '../src/config.ts';
 import { discordCallRef } from '../src/discord-call.ts';
@@ -41,6 +40,8 @@ import { OwnerArchive, type WebArchive } from '../src/web-archive.ts';
 import { IMAGE_MAX_BYTES } from '../src/web-image.ts';
 import { MemoryWebStore, type WebMessage } from '../src/web-store.ts';
 import { FakeChannel } from './fake-channel.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
+import { fixtureRoster } from './fixtures-roster.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
   FakeClock,
@@ -68,6 +69,7 @@ function registry(joProfile = 'operator'): People {
         name: 'Jo',
         logins: [JO],
         profile: joProfile,
+        admin: true,
         voiceId: 'voice-jo',
         discordId: '123456789012345678',
         slackId: 'UJO',
@@ -182,8 +184,9 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     MATE_ALLOWED_CHANNEL_IDS: '1509024937422356532',
     MATE_SANDBOX_IMAGE_FILE: '/var/run/mate/sandbox-image/image',
   });
+  const settingsStore = opts.settingsStore ?? new MemorySettingsStore();
   const settings = new RuntimeSettings(
-    opts.settingsStore ?? new MemorySettingsStore(),
+    settingsStore,
     {
       voiceTranscripts: false,
       voicePrompt: '',
@@ -201,12 +204,15 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     log,
   );
   if (opts.agents) {
+    if (!(await settingsStore.readAll()).agentRoster)
+      await settingsStore.write('agentRoster', fixtureRoster({}, []));
     const { agentRoster } = await settings.load(true);
     if (!agentRoster) throw new Error('agent roster did not load');
     opts.agents.loadRoster(agentRoster);
   }
   const profiles = opts.profiles ?? opts.agents?.profiles ?? PROFILES;
   const threads = new Threads({
+    defaultProfile: () => 'operator',
     profiles,
     channels: [],
     brain,
@@ -443,7 +449,7 @@ describe('the trust rule', () => {
     );
     const agents = new AgentRegistry([], null);
     const r = await rig({ people, agents });
-    const roster = importAgentRoster({}, []);
+    const roster = fixtureRoster({}, []);
     const deployment = roster.entries.operator!;
     const notes = {
       ...deployment.definition,
@@ -451,7 +457,7 @@ describe('the trust rule', () => {
       description: 'Summarizes meeting notes',
       tools: ['read'],
     };
-    agents.loadRoster(importAgentRoster({ notes }, []));
+    agents.loadRoster(fixtureRoster({ notes }, []));
     const call = (
       method: string,
       body?: unknown,
@@ -1417,9 +1423,9 @@ describe('agent access', () => {
     const people = registry();
     const agents = new AgentRegistry([], null);
     const r = await rig({ people, agents });
-    const definition = importAgentRoster({}, []).entries.operator!.definition;
+    const definition = fixtureRoster({}, []).entries.operator!.definition;
     agents.loadRoster(
-      importAgentRoster(
+      fixtureRoster(
         {
           janitor: { ...definition, displayName: 'PR Janitor' },
           studio: { ...definition, displayName: 'Disco Studio' },
@@ -1441,9 +1447,9 @@ describe('agent access', () => {
     const people = registry();
     const agents = new AgentRegistry([], null);
     const r = await rig({ people, agents });
-    const definition = importAgentRoster({}, []).entries.operator!.definition;
+    const definition = fixtureRoster({}, []).entries.operator!.definition;
     const notes = { ...definition, tools: ['read'] };
-    agents.loadRoster(importAgentRoster({ notes }, []));
+    agents.loadRoster(fixtureRoster({ notes }, []));
     const set = (ids: string[]) =>
       people.applyAccess(new Map([['jo', { all: false, ids }]]));
     const picker = async () =>
@@ -1452,7 +1458,7 @@ describe('agent access', () => {
     expect(await picker()).toEqual(['operator', 'notes']);
     const thread = await opened(r, '+notes hello');
     expect(thread.profile).toBe('notes');
-    agents.loadRoster(importAgentRoster({ notes, future: notes }, []));
+    agents.loadRoster(fixtureRoster({ notes, future: notes }, []));
     expect(await picker()).not.toContain('future');
     set([]);
     expect(await picker()).toEqual(['operator']);
@@ -3024,6 +3030,7 @@ describe('the web listener', () => {
     const rows = new MemoryThreadStore(clock);
     const log = new RecordingLog();
     const threads = new Threads({
+      defaultProfile: () => 'operator',
       profiles: PROFILES,
       channels: [],
       brain: new StubBrain({ clock, script: () => [{ text: 'ok' }] }),

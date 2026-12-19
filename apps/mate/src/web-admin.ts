@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { REALTIME_MODELS } from '@repo/mate-voice-speech';
 import { z } from 'zod';
-import { LEGACY_PROFILES } from './agent-seeds.ts';
 import {
   type AgentCatalogue,
   type AgentDefinition,
@@ -416,11 +415,6 @@ function wrapCodexError(error: unknown): never {
 }
 
 export function createAdminControl(deps: AdminControlDeps): AdminControl {
-  const owners = {
-    discord: deps.config.allowedUserIds,
-    ...(deps.config.slack ? { slack: deps.config.slack.allowedUserIds } : {}),
-  };
-
   const requireCodex = (): ChatgptAccount => {
     if (!deps.chatgpt) {
       throw new AdminError(
@@ -446,7 +440,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
   const access = (person: PersonEntry) => {
     if (!registered(person))
       return { admin: false, superAdmin: false, canManageAgents: false };
-    const registryAdmin = isAdmin(person, deps.people, owners);
+    const registryAdmin = isAdmin(person);
     const { superAdmin } = resolvePrincipalLimits(person, deps.settings.get());
     return {
       admin: registryAdmin || superAdmin,
@@ -520,7 +514,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       !entry ||
       !isScopedCeiling(entry.capabilities) ||
       roster.retired.includes(id) ||
-      LEGACY_PROFILES.has(id) ||
       id === 'custodian'
     )
       return false;
@@ -1079,7 +1072,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               const roster = rosterForWrite();
               if (
                 roster.defaultAgent === id ||
-                LEGACY_PROFILES.has(id) ||
                 roster.retired.includes(id) ||
                 Object.hasOwn(Object.prototype, id) ||
                 (Object.hasOwn(roster.entries, id) && !isScopedAgent(id))

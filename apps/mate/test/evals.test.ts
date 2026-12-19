@@ -644,7 +644,7 @@ describe('the Postgres read', () => {
     });
     expect(all.map((t) => [t.key, t.profile, t.entries.length])).toEqual([
       ['k-new', 'custodian', 5],
-      ['k-old', 'operator', 2],
+      ['k-old', '', 2],
     ]);
     expect(all[0]?.entries.map((e) => e.id)).toEqual([101, 102, 103, 104, 105]);
     const custodian = await readThreads(database().sql, {
