@@ -1352,34 +1352,33 @@ function MateWorkspace({
                 <div className="mt-auto w-full pt-4 sm:mt-6 sm:pt-0">
                   <div
                     id="new-chat-options"
-                    className="mb-1 flex items-center justify-between gap-2"
+                    className="mb-2 flex items-center gap-2"
                   >
-                    {specialistProfiles.length > 0 ? (
-                      <OptionSelector
-                        label={personalProfile ? 'Chat with' : 'Agent'}
-                        className={selectorClass}
-                        value={profile}
-                        options={(personalProfile
-                          ? [personalProfile, ...specialistProfiles]
-                          : specialistProfiles
-                        ).map((p) => ({
-                          value: p,
-                          label: profileLabel(p),
-                          icon: (
-                            <AgentMark
-                              name={p}
-                              sprite={me.profileSprites?.[p]}
-                              className="size-6"
-                            />
-                          ),
-                        }))}
-                        onValueChange={setProfile}
-                      />
-                    ) : personalProfile ? (
-                      <span className="text-sm text-muted-foreground">
-                        {profileLabel(personalProfile)}
-                      </span>
-                    ) : null}
+                    {(personalProfile || specialistProfiles.length > 0) && (
+                      <>
+                        <span className="text-sm font-medium">Agent</span>
+                        <OptionSelector
+                          label={personalProfile ? 'Chat with' : 'Agent'}
+                          className="h-11 min-w-0 border-border bg-card px-2 sm:h-9"
+                          value={profile}
+                          options={(personalProfile
+                            ? [personalProfile, ...specialistProfiles]
+                            : specialistProfiles
+                          ).map((p) => ({
+                            value: p,
+                            label: profileLabel(p),
+                            icon: (
+                              <AgentMark
+                                name={p}
+                                sprite={me.profileSprites?.[p]}
+                                className="size-6"
+                              />
+                            ),
+                          }))}
+                          onValueChange={setProfile}
+                        />
+                      </>
+                    )}
                   </div>
                   {serviceNotice}
                   <Composer
