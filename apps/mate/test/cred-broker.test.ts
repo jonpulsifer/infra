@@ -11,7 +11,7 @@ import type { Log } from '../src/log.ts';
 import type { KthxSitesClient } from '../src/site-tools.ts';
 import { OPERATOR } from './executor-support.ts';
 import { liveAssignment, withLivePeer } from './oldschool-live.ts';
-import { withPeer } from './oldschool-peer.ts';
+import { identityPair, withPeer } from './oldschool-peer.ts';
 import { FakeClock } from './support.ts';
 
 const quietLog: Log = {
@@ -20,7 +20,8 @@ const quietLog: Log = {
   error() {},
 };
 
-function pipePair(clock: FakeClock) {
+type Link = { peer: TLSSocket; worker: TLSSocket };
+function pipePair(clock: FakeClock, link?: Link) {
   let sendHost!: (line: string) => void;
   let closeHost!: () => void;
   let sendWorker!: (line: string) => void;
@@ -28,7 +29,10 @@ function pipePair(clock: FakeClock) {
 
   const stdout = new ReadableStream<Uint8Array>({
     start(ctrl) {
-      sendHost = (line) => ctrl.enqueue(encoder.encode(`${line}\n`));
+      if (link) {
+        link.peer.on('data', (chunk: Buffer) => ctrl.enqueue(chunk));
+        sendHost = (line) => link.worker.write(`${line}\n`);
+      } else sendHost = (line) => ctrl.enqueue(encoder.encode(`${line}\n`));
       closeHost = () => {
         try {
           ctrl.close();
@@ -42,9 +46,11 @@ function pipePair(clock: FakeClock) {
     (line) => sendWorker(line),
     () => {},
   );
+  link?.worker.on('data', (chunk: Buffer) => workerSplitter.push(chunk));
   const stdin = new WritableStream<Uint8Array>({
     write(chunk) {
-      workerSplitter.push(chunk);
+      if (link) link.peer.write(chunk);
+      else workerSplitter.push(chunk);
     },
   });
 
@@ -146,10 +152,11 @@ describe('TurnCredentials credential broker', () => {
       agent: string;
       target?: { sandbox: string; pod: string };
     },
+    link?: Link,
   ) {
     const writes: string[] = [];
     const clock = new FakeClock(1_700_000_000_000);
-    const pair = pipePair(clock);
+    const pair = pipePair(clock, link);
     const writtenFiles: string[] = [];
     const revokedTokens: string[] = [];
     const scopedCalls: { repo: string; permissions: Record<string, string> }[] =
@@ -371,6 +378,73 @@ describe('TurnCredentials credential broker', () => {
   const github = { kind: 'github', repo: 'jonpulsifer/infra' } as const;
   const site = { kind: 'kthx', site: 'demo', role: 'editor' } as const;
   const ended = { ok: false, error: 'credential lease has ended' };
+  test.skipIf(process.env.CREW_ROTATION_PROOF !== '1')(
+    'Oldschool broker transport rotates mutual trust',
+    async () => {
+      const uri = `spiffe://oldschool.lolwtf.ca/test/crew/pod/${crypto.randomUUID()}`;
+      const old = identityPair(uri);
+      const fresh = identityPair(uri);
+      const overlap = [old.ca, fresh.ca];
+      const exercise = async (peer: TLSSocket, worker: TLSSocket) => {
+        expect(peer.getPeerCertificate().subjectaltname).toBe(`URI:${uri}`);
+        const {
+          pair,
+          turn,
+          makeTurn,
+          client,
+          target,
+          scopedCalls,
+          revokedTokens,
+        } = await setup(
+          undefined,
+          { human: 'operator@example.test', agent: 'coder' },
+          { peer, worker },
+        );
+        const next = makeTurn('reviewer', 'example/other');
+        try {
+          expect(await pair.askFromWorker(github)).toMatchObject({
+            ok: true,
+            token: `ghs_${github.repo}_1`,
+          });
+          turn.seal();
+          expect(await pair.askFromWorker(github)).toMatchObject({ ok: false });
+          await turn.revoke();
+          expect(revokedTokens).toHaveLength(1);
+          await next.stamp(target, client);
+          expect(await pair.askFromWorker(github)).toMatchObject({ ok: false });
+          expect(scopedCalls).toHaveLength(1);
+        } finally {
+          turn.seal();
+          next.seal();
+          await turn.revoke();
+          await next.revoke();
+          await client.close();
+        }
+      };
+      await withPeer(uri, exercise, { ...old, ca: [old.ca] });
+      await withPeer(uri, exercise, {
+        host: old.host,
+        worker: fresh.worker,
+        ca: overlap,
+      });
+      await withPeer(uri, exercise, {
+        host: fresh.host,
+        worker: old.worker,
+        ca: overlap,
+      });
+      await withPeer(uri, exercise, { ...fresh, ca: [fresh.ca] });
+      for (const retired of [{ host: old.host }, { worker: old.worker }]) {
+        await expect(
+          withPeer(uri, async () => {}, {
+            ...fresh,
+            ...retired,
+            ca: [fresh.ca],
+          }),
+        ).rejects.toThrow(/certificate|issuer|unknown ca/i);
+      }
+    },
+    15000,
+  );
   test('Oldschool mTLS binds a warm pod to one Crew assignment', () => proof());
   const port = process.env.CREW_PROOF_PORT;
   test.skipIf(port === undefined)(
