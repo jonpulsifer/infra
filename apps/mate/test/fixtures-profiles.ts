@@ -7,7 +7,7 @@ import {
   type PreambleOptions,
   type Profile,
   worker,
-} from './profiles.ts';
+} from '../src/profiles.ts';
 
 export function readOnlyPreamble(
   channel: string,
@@ -95,6 +95,8 @@ const BUILDER: Grants = {
 
 const operator: Profile = {
   id: 'operator',
+  installationAuthority: true,
+  enginePolicy: { role: 'admin' },
   mode: 'interactive',
   preamble: deploymentPreamble,
   overrides: githubProjectGuidance,
@@ -173,7 +175,7 @@ const builder: Profile = {
   budget: { turnMinutes: 20, turnsPerThread: 30, turnsPerDay: null },
 };
 
-export const LEGACY_PROFILES: ReadonlyMap<string, Profile> = new Map(
+export const FIXTURE_PROFILES: ReadonlyMap<string, Profile> = new Map(
   [operator, investigator, household, builder, responder, dreamer].map(
     (profile) => [profile.id, profile],
   ),

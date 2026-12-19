@@ -136,7 +136,7 @@ Superadmins set the starter name and **SOUL.md** in **Agents → Default**. This
 
 **Personal chat** is the default conversation, not an entry in the agent roster. It combines the admin’s system policy with your SOUL.md and private memory. Its tools and credentials come from your current authorization binding; signing in alone grants no deployment access. Pick a named agent explicitly to use its instructions and memory instead. Crew checks that agent against your grants.
 
-Crew keeps thread IDs and the configured Personal chat profile ID (usually `operator`). That ID does not grant permission. A missing or retired binding blocks new turns until an admin assigns active permissions. In household and space chats, only the owner can run Personal chat; sharing can still grant others transcript access. Use a named agent for shared editing.
+Crew keeps thread IDs and the configured Personal chat profile ID. That ID does not grant permission. A missing or retired binding blocks new turns until an admin assigns active permissions. In household and space chats, only the owner can run Personal chat; sharing can still grant others transcript access. Use a named agent for shared editing.
 
 - Interactive: the owner's threads, which share the turn slots and the daily count.
 - Automation: a trusted trigger's thread, which runs one turn at a time and closes after 30 quiet minutes.

@@ -2,11 +2,11 @@ import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import type { ToolExecutionApi } from '@earendil-works/pi-durable';
-import { AgentRegistry, importAgentRoster } from '../src/agents.ts';
+import { AgentRegistry } from '../src/agents.ts';
 import { createMcpBridge } from '../src/mcp.ts';
 import { elevenLabs, type GrantStore, McpOAuth } from '../src/mcp-oauth.ts';
-
 import { eventually, FakeMcp } from './fake-mcp.ts';
+import { fixtureRoster } from './fixtures-roster.ts';
 import { RecordingLog } from './support.ts';
 
 function memory(): GrantStore {
@@ -168,7 +168,7 @@ test('existing operator rosters gain the connector without broadening explicit t
     [],
     ['elevenlabs_*'],
   );
-  const roster = importAgentRoster(
+  const roster = fixtureRoster(
     {
       assistant: {
         tools: null,

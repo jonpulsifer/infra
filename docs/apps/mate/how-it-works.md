@@ -35,7 +35,11 @@ Crew resolves private memory and the Agent Prompt for the active speaker. It ins
 
 ## Agents
 
-`agentRosterV4` in `mate_settings` holds named entries, retired IDs, and a compatibility entry at `defaultAgent` for the installation’s authorization policy. The compatibility entry is not an editable agent or a teammate. Crew keeps its ID and settings for existing person bindings and schedules. New schedules require a named agent. A schedule or wake that references an unavailable binding cannot run as another identity. [Crew](../mate.md#agents) describes the editor.
+`agentRosterV4` in `mate_settings` holds named entries, retired IDs, and a Personal chat entry at `defaultAgent` for the installation’s authorization policy. The Personal chat entry is not an editable agent or a teammate. Crew keeps its ID and settings for existing person bindings and schedules. New schedules require a named agent. A schedule or wake that references an unavailable binding cannot run as another identity. [Crew](../mate.md#agents) describes the editor.
+
+Crew reads only V4. An empty installation starts with `primary`. If an earlier roster, definitions or retired IDs exist without V4, Crew refuses to start turns. Restore the current V4 row before restarting. Agent IDs and channel allowlists grant no admin access. The owner login and explicit admin or superadmin grants control administration.
+
+The default binding carries installation authority only with the deployment workspace, project GitHub authorization and the full installation grants. An explicit engine policy takes precedence. Other agents without a policy use the viewer role. Personal chat takes its authority from the caller’s ceiling, not the chat slot.
 
 The Linked blocks module in `packages/agent-blocks/` defines the fields in each snapshot. Agent Builder and publication use the same interface to select fields and compare pins. Review compares the source and the local draft separately against the pin. The server checks grants and validates the pin against the source or a snapshot the consumer already holds in its history. A turn reads local values, never the link.
 

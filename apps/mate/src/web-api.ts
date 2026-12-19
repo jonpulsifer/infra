@@ -59,7 +59,6 @@ import {
 } from './people.ts';
 import { PlaygroundSchema } from './playground.ts';
 import {
-  DEFAULT_PROFILE,
   lists,
   type Profile,
   personalChatSlot,
@@ -3608,7 +3607,8 @@ export function webSide(options: WebSideOptions): WebSide {
             ownerName: person.name,
             memory:
               !personalChatSlot(core.profiles ?? new Map()) &&
-              entry?.profile === (core.defaultAgent?.() ?? DEFAULT_PROFILE)
+              entry &&
+              entry.profile === core.defaultAgent?.()
                 ? core.memory
                 : undefined,
             voicePrompt: core.voicePrompt,

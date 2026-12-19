@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import type { Inbound, ThreadRef, ToolCall } from '../src/channel.ts';
 import { SANDBOX_CARD_ID } from '../src/lease.ts';
 import { silentLog } from '../src/log.ts';
@@ -44,6 +43,7 @@ import { MemoryThreadStore } from '../src/store.ts';
 import { Threads } from '../src/threads.ts';
 import { replayPreamble } from '../src/transcript.ts';
 import { FakeSlack, FakeSocket } from './fake-channel.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
   FakeClock,
@@ -2191,6 +2191,7 @@ describe('a turn stopped from Slack', () => {
       clock,
     });
     const threads = new Threads({
+      defaultProfile: () => 'operator',
       profiles: PROFILES,
       channels: [channel],
       brain: new StubBrain({ clock, script }),

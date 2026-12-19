@@ -3,7 +3,6 @@ import type {
   ToolExecutionResult,
   ToolRegistration,
 } from '@earendil-works/pi-durable';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { threadKey } from '../src/channel.ts';
 import { readConfig } from '../src/config.ts';
 import { PersonalInstructions } from '../src/instructions.ts';
@@ -24,6 +23,7 @@ import { Threads } from '../src/threads.ts';
 import { WebChannel, webRef } from '../src/web.ts';
 import { busy, LOGIN_HEADER, WebApi } from '../src/web-api.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 import { StubBrain } from './stub-brain.ts';
 import { FakeClock, RecordingInstruments, RecordingLog } from './support.ts';
 
@@ -186,7 +186,7 @@ function fakeKthxClient(
 describe('builder profile and config', () => {
   test('builder is validated, interactive under operator, and grants site tools without sandbox tools', () => {
     expect(() =>
-      validateProfiles(PROFILES, { turnTimeoutMs: 60 * 60_000 }),
+      validateProfiles(PROFILES, { turnTimeoutMs: 60 * 60_000 }, 'operator'),
     ).not.toThrow();
     const builder = PROFILES.get('builder')!;
     const operator = PROFILES.get('operator')!;
@@ -605,6 +605,7 @@ describe('WebApi artifact routes', () => {
       script: (prompt) => [{ text: `ok: ${prompt}` }],
     });
     const threads = new Threads({
+      defaultProfile: () => 'operator',
       profiles: PROFILES,
       channels: [],
       brain,

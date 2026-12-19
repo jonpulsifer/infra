@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { readWebConfig } from '../src/config.ts';
 import { OidcTokenVerifier } from '../src/oidc.ts';
 import { parsePeople } from '../src/people.ts';
@@ -15,6 +14,7 @@ import {
   WebApi,
 } from '../src/web-api.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 import { StubBrain } from './stub-brain.ts';
 import { FakeClock, RecordingInstruments, RecordingLog } from './support.ts';
 
@@ -113,6 +113,7 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
       busy: () => false,
     });
     const threads = new Threads({
+      defaultProfile: () => 'operator',
       profiles: PROFILES,
       channels: [],
       brain: new StubBrain(),

@@ -18,7 +18,6 @@ import type { Storage, StorageWrite } from '@earendil-works/pi-durable';
 import { openStorage, storageExists } from '@repo/pi-store-postgres';
 import { SQL } from 'bun';
 import { Type } from 'typebox';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import {
   NO_TEXT,
   PiBrain,
@@ -65,6 +64,7 @@ import { ChatTargets } from '../src/team-chat.ts';
 import type { ThreadRow } from '../src/thread-store.ts';
 import { type Wake, Wakes } from '../src/wakes.ts';
 import { withDatabase } from './db.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 import { LocalExecutor, type LocalExecutorOptions } from './local-executor.ts';
 import { stallingProxy } from './stall-proxy.ts';
 import { storedAgent, toolText, transcript } from './stored.ts';
@@ -250,6 +250,7 @@ function build(
     store,
     sessions: postgresSessions(sql),
     setup: model.setup,
+    defaultProfile: () => 'operator',
     profiles: profilesFor(opts.setup ?? model.setup),
     mcp: null,
     log,

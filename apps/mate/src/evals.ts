@@ -65,7 +65,7 @@ export interface ThreadFilter {
 
 interface ThreadRow {
   key: string;
-  profile: string;
+  profile: string | null;
   updated_at: string | number;
   session_id: string;
 }
@@ -75,10 +75,10 @@ export async function readThreads(
   { since, until, limit, profile }: ThreadFilter,
 ): Promise<RecordedThread[]> {
   const rows: ThreadRow[] = await sql`
-    SELECT key, COALESCE(profile, 'operator') AS profile, updated_at, session_id
+    SELECT key, profile, updated_at, session_id
     FROM mate_threads
     WHERE updated_at >= ${since} AND updated_at < ${until}
-      ${profile === undefined ? sql`` : sql`AND COALESCE(profile, 'operator') = ${profile}`}
+      ${profile === undefined ? sql`` : sql`AND profile = ${profile}`}
     ORDER BY updated_at DESC, key
     LIMIT ${limit}
   `;
@@ -91,7 +91,7 @@ export async function readThreads(
     `;
     threads.push({
       key: row.key,
-      profile: row.profile,
+      profile: row.profile ?? '',
       updatedAt: Number(row.updated_at),
       entries: entries.map((entry) =>
         recordedEntry(Number(entry.id), entry.record),

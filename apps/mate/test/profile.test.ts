@@ -3,8 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
-import { AgentRegistry, importAgentRoster } from '../src/agents.ts';
+import { AgentRegistry } from '../src/agents.ts';
 import type { ProfilePrompts, SystemPrompts } from '../src/brain-inputs.ts';
 import { ConfigError } from '../src/config.ts';
 import { createModelSetup } from '../src/model.ts';
@@ -28,6 +27,8 @@ import {
   withPromptHarness,
 } from '../src/prompt-compiler.ts';
 import { ChatTargets } from '../src/team-chat.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
+import { fixtureRoster } from './fixtures-roster.ts';
 import { RecordingLog } from './support.ts';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
@@ -328,6 +329,7 @@ describe('brainProfiles', () => {
       2_700_000,
       PROFILES,
       'opencode-go/deepseek-v4.1-flash',
+      ['operator'],
     );
     for (const id of ['operator']) {
       expect(profiles.get(id)?.model.id).toBe('deepseek-v4.1-flash');
@@ -344,8 +346,8 @@ describe('brainProfiles', () => {
     const model = 'opencode-go/minimax-m3';
     const chat = 'opencode-go/deepseek-v4.1-flash';
     const registry = new AgentRegistry([], null, [model]);
-    registry.loadRoster(importAgentRoster({}, []));
-    const defaults = importAgentRoster({}, []).entries.operator!.definition;
+    registry.loadRoster(fixtureRoster({}, []));
+    const defaults = fixtureRoster({}, []).entries.operator!.definition;
     const resolved = () =>
       brainProfiles(
         made,
@@ -353,6 +355,7 @@ describe('brainProfiles', () => {
         60_000,
         registry.profiles,
         chat,
+        ['operator'],
       );
     expect(
       registry.validate('operator', { ...defaults, defaultModel: model }),
@@ -364,7 +367,7 @@ describe('brainProfiles', () => {
       }),
     ).toBe('this model is not available');
     registry.loadRoster(
-      importAgentRoster(
+      fixtureRoster(
         {
           operator: { ...defaults, defaultModel: model },
           notes: { ...defaults, defaultModel: model },
@@ -377,11 +380,11 @@ describe('brainProfiles', () => {
     expect(resolved().get('notes')?.model.id).toBe('minimax-m3');
     expect(resolved().get('plain')?.model).toBe(made.model);
     registry.loadRoster(
-      importAgentRoster({ operator: { ...defaults, defaultModel: null } }, []),
+      fixtureRoster({ operator: { ...defaults, defaultModel: null } }, []),
     );
     expect(resolved().get('operator')?.model.id).toBe('deepseek-v4.1-flash');
     registry.loadRoster(
-      importAgentRoster(
+      fixtureRoster(
         { operator: { ...defaults, defaultModel: 'retired/model' } },
         [],
       ),
@@ -449,7 +452,7 @@ describe('brainProfiles', () => {
 test('custom prompts index only their configured skills, without homelab memory', async () => {
   const agents = new AgentRegistry(['deploy'], null);
   agents.loadRoster(
-    importAgentRoster(
+    fixtureRoster(
       {
         operator: {
           prompt: '',

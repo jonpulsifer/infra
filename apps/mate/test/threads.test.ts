@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import {
   type BrainSession,
   BrainUnavailable,
@@ -58,6 +57,7 @@ import { assignmentPost } from '../src/transcript.ts';
 import { WebChannel, webRef } from '../src/web.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
 import { FakeChannel } from './fake-channel.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
   discordRef,
@@ -224,6 +224,7 @@ function build(opts: BuildOptions = {}) {
     });
   const store = opts.store ?? new TestStore(clock);
   const threads = new Threads({
+    defaultProfile: () => 'operator',
     channels: opts.channels ?? [channel],
     brain,
     store,

@@ -1,8 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  LEGACY_PROFILES as PROFILES,
-  readOnlyPreamble,
-} from '../src/agent-seeds.ts';
 import { ConfigError } from '../src/config.ts';
 import {
   type BaseTool,
@@ -19,6 +15,10 @@ import {
   validateProfiles,
   withinCeiling,
 } from '../src/profiles.ts';
+import {
+  FIXTURE_PROFILES as PROFILES,
+  readOnlyPreamble,
+} from './fixtures-profiles.ts';
 
 const LIMITS = { turnTimeoutMs: 45 * 60_000 };
 const OPTIONS = { workspace: '/workspace', checkoutRef: 'main' };
@@ -34,7 +34,8 @@ function declared(
 }
 
 function refused(profiles: ReadonlyMap<string, Profile>, id: string): void {
-  const run = () => validateProfiles(profiles, LIMITS, undefined, ['weather_']);
+  const run = () =>
+    validateProfiles(profiles, LIMITS, 'operator', ['weather_']);
   expect(run).toThrow(ConfigError);
   expect(run).toThrow(`profile ${id}`);
 }
@@ -53,7 +54,7 @@ const reader = (grants: Partial<Grants>, mcp: string[] = []): Profile => ({
 describe('validateProfiles', () => {
   test('read-only server access comes from the deployment, not the connector name', () => {
     const run = (prefixes: string[]) =>
-      validateProfiles(declared(reader({})), LIMITS, undefined, prefixes);
+      validateProfiles(declared(reader({})), LIMITS, 'operator', prefixes);
     expect(() => run([])).toThrow(/read-only MCP/);
     expect(() => run(['weather_'])).not.toThrow();
     const tides = {
@@ -61,11 +62,11 @@ describe('validateProfiles', () => {
       tools: { ...investigator.tools, mcp: ['tides_today'] },
     };
     expect(() =>
-      validateProfiles(declared(tides), LIMITS, undefined, ['tides_']),
+      validateProfiles(declared(tides), LIMITS, 'operator', ['tides_']),
     ).not.toThrow();
   });
   test('passes the declared profiles', () => {
-    expect(() => validateProfiles(PROFILES, LIMITS)).not.toThrow();
+    expect(() => validateProfiles(PROFILES, LIMITS, 'operator')).not.toThrow();
   });
 
   test('refuses a key that is not the id', () => {
@@ -84,7 +85,7 @@ describe('validateProfiles', () => {
 
   test('refuses a set with no default profile', () => {
     const profiles = new Map([...PROFILES].filter(([id]) => id !== 'operator'));
-    const run = () => validateProfiles(profiles, LIMITS);
+    const run = () => validateProfiles(profiles, LIMITS, 'operator');
     expect(run).toThrow(ConfigError);
     expect(run).toThrow('no profile operator');
   });
@@ -240,7 +241,7 @@ describe('the declared profiles', () => {
   });
 
   test('retention sweeps only the profiles with the default grants', () => {
-    expect(sweepable(PROFILES)).toEqual(['operator']);
+    expect(sweepable(PROFILES, 'operator')).toEqual(['operator']);
   });
 });
 
@@ -488,7 +489,7 @@ describe('responder', () => {
       turnsPerDay: 30,
     });
     expect(lists(responder, 'wake')).toBe(false);
-    expect(sweepable(PROFILES)).not.toContain('responder');
+    expect(sweepable(PROFILES, 'operator')).not.toContain('responder');
   });
 
   test('its preamble keeps the read-only guidance and starts from the alert', () => {
@@ -536,7 +537,7 @@ describe('dreamer', () => {
     expect(lists(dreamer, 'recall_thread')).toBe(true);
     expect(lists(dreamer, 'wake')).toBe(false);
     expect(lists(dreamer, 'weather_forecast')).toBe(false);
-    expect(sweepable(PROFILES)).not.toContain('dreamer');
+    expect(sweepable(PROFILES, 'operator')).not.toContain('dreamer');
   });
 
   test('operator lists the recall tools and the other profiles do not', () => {

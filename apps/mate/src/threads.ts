@@ -76,10 +76,8 @@ import { type PersonEntry, personalChatFor, WEB_ME } from './people.ts';
 import {
   AUTOMATION_CONCURRENCY,
   authorizationId,
-  DEFAULT_PROFILE,
   LANES,
   type Lane,
-  LEGACY_PRIVILEGED_AGENT_ID,
   laneOf,
   type Profile,
   profileTag,
@@ -235,7 +233,7 @@ export interface ThreadsDeps {
   metrics?: Instruments;
   commands?: Commands;
   profiles?: ReadonlyMap<string, Profile>;
-  defaultProfile?: () => string;
+  defaultProfile: () => string;
   wakes?: Pick<Wakes, 'cancel'> | null;
   instructions?: PersonalInstructions;
   streams?: SessionStreams;
@@ -288,10 +286,7 @@ export function buildThreadTurnContext(
   const enginePolicy = automation?.enginePolicy
     ? narrowEnginePolicy(
         profile.enginePolicy ?? {
-          role:
-            authorizationId(profile) === LEGACY_PRIVILEGED_AGENT_ID
-              ? 'admin'
-              : 'viewer',
+          role: 'viewer',
         },
         automation.enginePolicy,
       )
@@ -393,11 +388,11 @@ export class Threads {
 
   private get defaultAgent(): Profile | undefined {
     if (this.deps.accepting?.() === false) return undefined;
-    return this.profiles.get(this.deps.defaultProfile?.() ?? DEFAULT_PROFILE);
+    return this.profiles.get(this.deps.defaultProfile());
   }
 
   private get byDefault(): Profile {
-    const id = this.deps.defaultProfile?.() ?? DEFAULT_PROFILE;
+    const id = this.deps.defaultProfile();
     const profile = this.profiles.get(id);
     if (!profile) throw new Error(`no profile ${id}`);
     return profile;
@@ -1423,7 +1418,9 @@ export class Threads {
       );
       if (beyond) return await this.refuseProfile(thread, beyond);
       if (!stored && profile.mode !== 'interactive') {
-        if (!sweepable(this.profiles).includes(id)) {
+        if (
+          !sweepable(this.profiles, this.deps.defaultProfile()).includes(id)
+        ) {
           return await this.refuseProfile(thread, RECORD_GONE);
         }
         thread.profile = this.byDefault;
