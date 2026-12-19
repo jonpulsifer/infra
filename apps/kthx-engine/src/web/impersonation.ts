@@ -81,7 +81,7 @@ export async function stopImpersonating() {
   if (!memberView) return;
   if (!memberView.target) {
     sessionStorage.removeItem(KEY);
-    return reload('/settings/identity');
+    return reload('/settings/account');
   }
   const response = await fetch(VIEWS, {
     method: 'DELETE',
@@ -99,5 +99,5 @@ export async function stopImpersonating() {
   )
     return;
   sessionStorage.removeItem(KEY);
-  reload('/settings/identity');
+  reload('/settings/account');
 }

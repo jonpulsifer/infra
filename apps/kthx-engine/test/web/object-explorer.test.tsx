@@ -15,7 +15,7 @@ import { ObjectExplorer } from '../../src/web/components/object-explorer.tsx';
 import { AppShell } from '../../src/web/components/shell.tsx';
 import { AppList } from '../../src/web/views/apps/list.tsx';
 import { Overview } from '../../src/web/views/operations/overview.tsx';
-import { SettingsLayout } from '../../src/web/views/settings/layout.tsx';
+import { SettingsScreen } from '../../src/web/views/settings/layout.tsx';
 import { ArtifactLedger } from '../../src/web/views/supply-chain/artifacts.tsx';
 import {
   SourceLedger,
@@ -76,24 +76,31 @@ describe('the object-first shell', () => {
     expect(markup).toContain('Morrow inspector');
   });
 
-  test('nests connection management under the Settings sections', () => {
+  test('groups settings around personal, chat and platform pages', () => {
     const markup = renderToStaticMarkup(
-      <SettingsLayout section="connections" onNavigate={() => undefined}>
-        <p>real connector controls</p>
-      </SettingsLayout>,
+      <SettingsScreen path="/repos" onNavigate={() => undefined} />,
     );
-
     for (const label of [
-      'Connections',
-      'Identity',
-      'Installation',
-      'Notifications',
-      'Danger zone',
+      'Personal',
+      'Chat administration',
+      'Platform administration',
+      'Repositories',
+      'Connections &amp; channels',
+      'Build infrastructure',
+      'Deployment targets',
+      'Agent tokens',
     ]) {
       expect(markup).toContain(label);
     }
-    expect(markup).toContain('real connector controls');
-    expect(markup).not.toContain('Artifact policy');
+    expect(markup).toContain('Git sources connected to this installation.');
+    expect(markup).toContain('aria-label="Settings section"');
+    for (const removed of [
+      'Notifications',
+      'Danger zone',
+      'Owner passkeys',
+      'Operator passkeys',
+    ])
+      expect(markup).not.toContain(removed);
   });
 });
 

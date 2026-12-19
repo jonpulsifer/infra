@@ -1,11 +1,10 @@
 import { WORDMARK } from '../brand.ts';
+import { settingsRoute, visibleSettings } from '../settings-path.ts';
 
 export interface Crumb {
   readonly label: string;
   readonly path?: string;
 }
-
-const SETTINGS_ROOTS = new Set(['settings', 'targets', 'repos', 'storage']);
 
 const SUPPLY_CHAIN: Record<string, string> = {
   builds: 'Builds',
@@ -23,21 +22,32 @@ function sentence(segment: string): string {
   return segment.charAt(0).toUpperCase() + segment.slice(1);
 }
 
-function trail(path: string): Crumb[] {
+function trail(
+  path: string,
+  settingsOwner: boolean,
+  chatAdmin: boolean,
+): Crumb[] {
   const [head, ...rest] = path.split('/').filter(Boolean);
   if (head === undefined || head === 'overview')
     return [{ label: 'Overview', path: '/overview' }];
 
+  if (path === '/auth/passkeys') return [{ label: 'Passkeys' }];
   if (path === '/terminal')
     return [{ label: 'Crew', path: '/mate' }, { label: 'Terminal' }];
   if (path === '/agents') return [{ label: 'Agents', path: '/agents' }];
 
-  if (SETTINGS_ROOTS.has(head)) {
-    const section =
-      head === 'settings' ? (rest[0] ?? 'connections') : 'connections';
+  const settings = settingsRoute(path);
+  if (settings) {
+    const page = settings.page;
     return [
-      { label: 'Settings', path: '/settings/connections' },
-      { label: sentence(section), path: `/settings/${section}` },
+      { label: 'Settings', path: '/settings/account' },
+      {
+        label: !page
+          ? 'Not found'
+          : visibleSettings(settingsOwner, chatAdmin).includes(page)
+            ? page.label
+            : 'Access required',
+      },
     ];
   }
 
@@ -112,8 +122,12 @@ function trail(path: string): Crumb[] {
   return crumbs;
 }
 
-export function crumbsFor(path: string): readonly Crumb[] {
-  const crumbs = trail(path);
+export function crumbsFor(
+  path: string,
+  settingsOwner = true,
+  chatAdmin = true,
+): readonly Crumb[] {
+  const crumbs = trail(path, settingsOwner, chatAdmin);
   return crumbs.map((crumb, index) =>
     index === crumbs.length - 1 ? { label: crumb.label } : crumb,
   );
@@ -122,11 +136,15 @@ export function crumbsFor(path: string): readonly Crumb[] {
 export function Breadcrumbs({
   path,
   onNavigate,
+  settingsOwner,
+  chatAdmin,
 }: {
+  readonly settingsOwner: boolean;
+  readonly chatAdmin: boolean;
   readonly path: string;
   readonly onNavigate: (path: string) => void;
 }) {
-  const crumbs = crumbsFor(path);
+  const crumbs = crumbsFor(path, settingsOwner, chatAdmin);
 
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">

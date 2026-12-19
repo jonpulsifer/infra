@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import type { Principal } from '../../src/commands/types.ts';
 import { Screen } from '../../src/web/app.tsx';
 import type { AdminOverview, Me } from '../../src/web/views/mate/lib/types.ts';
 import {
@@ -8,7 +9,7 @@ import {
   workspacePatch,
 } from '../../src/web/views/mate/repository-grants.tsx';
 import { MateSettingsPanel } from '../../src/web/views/mate/settings.tsx';
-import { type DomShim, installDomShim } from '../harness/dom.ts';
+import { type DomShim, type FakeNode, installDomShim } from '../harness/dom.ts';
 
 function flush(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
@@ -23,6 +24,7 @@ function makeMe(overrides: Partial<Me> = {}): Me {
       voice: true,
       admin: true,
       superAdmin: true,
+      owner: true,
     },
     profiles: ['operator', 'investigator', 'default', 'builder'],
     turnsToday: 14,
@@ -104,12 +106,19 @@ function makeOverview(
           admin: true,
           superAdmin: true,
           defaultSuperAdmin: true,
+          owner: true,
+          profileOverride: 'operator',
           unlimited: true,
           defaultDailyTurns: 200,
           dailyTurns: null,
           turnsPerThread: null,
           turnsToday: 14,
-          override: null,
+          override: {
+            superAdmin: true,
+            unlimited: false,
+            dailyTurns: null,
+            turnsPerThread: 8,
+          },
         },
         {
           id: 'alex',
@@ -124,7 +133,12 @@ function makeOverview(
           dailyTurns: 50,
           turnsPerThread: 30,
           turnsToday: 3,
-          override: null,
+          override: {
+            superAdmin: false,
+            unlimited: false,
+            dailyTurns: 50,
+            turnsPerThread: null,
+          },
         },
       ],
       profiles: [
@@ -168,7 +182,27 @@ function makeOverview(
   };
 }
 
-describe('MateSettingsPanel limits and super-admin UI', () => {
+const settingsOwner: Principal = {
+  id: 'jonathan',
+  displayName: 'Jonathan',
+  kind: 'human',
+  role: 'admin',
+  installationOwner: true,
+};
+
+function visibleText(node: FakeNode): string {
+  if (node.hasAttribute('hidden')) return '';
+  if (node.nodeType === 3) return node.textContent;
+  return node.childNodes.map(visibleText).join('');
+}
+
+function visibleNodes(node: FakeNode): FakeNode[] {
+  return node.hasAttribute('hidden')
+    ? []
+    : [node, ...node.childNodes.flatMap(visibleNodes)];
+}
+
+describe('MateSettingsPanel routed pages', () => {
   let dom: DomShim;
   const realFetch = globalThis.fetch;
 
@@ -186,12 +220,28 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
     dom.restore();
   });
 
-  test('renders Super-admin badge and Unlimited limits in General and updates session limits in Limits tab', async () => {
+  test('renders one page at a time, retains drafts, and saves without replacing hidden overrides', async () => {
     let logins = 0;
     const patches: unknown[] = [];
+    const requests: string[] = [];
+    const savedPrompts: unknown[] = [];
     const changes: unknown[] = [];
     let currentOverview = makeOverview();
-    const currentMe = makeMe({ canManageAgents: true });
+    const currentMe = makeMe({
+      canManageAgents: true,
+      rexRegistry: {
+        approved: ['rex.example.com'],
+        rows: [
+          {
+            name: 'Example Rex',
+            host: 'rex.example.com',
+            platform: 'Linux',
+            enabled: true,
+            isDefault: true,
+          },
+        ],
+      },
+    });
 
     globalThis.fetch = (async (
       input: string | URL | Request,
@@ -205,11 +255,28 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
             : input.url;
       const path = new URL(url, 'http://kthx.test').pathname;
       const method = init?.method ?? 'GET';
+      requests.push(`${method} ${path}`);
       if (path === '/api/mate/me' && method === 'GET') {
         return Response.json(currentMe);
       }
       if (path === '/api/mate/instructions' && method === 'GET') {
-        return Response.json({ text: '' });
+        return Response.json({ text: 'Existing prompt' });
+      }
+      if (path === '/api/mate/instructions' && method === 'PUT') {
+        savedPrompts.push(JSON.parse(String(init?.body)));
+        return Response.json({ text: 'Keep replies short' });
+      }
+      if (
+        path === '/api/mate/memory' &&
+        new URL(url, 'http://kthx.test').search === '?inspect=1'
+      ) {
+        return Response.json({
+          text: 'Private note',
+          revision: 'r1',
+          updatedAt: null,
+          updatedBy: null,
+          maxLength: 2_000,
+        });
       }
       if (path === '/api/mate/admin/overview' && method === 'GET') {
         return Response.json(currentOverview);
@@ -224,6 +291,14 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
       if (path === '/api/mate/admin/connectors/custom') {
         changes.push(JSON.parse(String(init?.body)));
         return Response.json({ ok: true });
+      }
+      if (path === '/api/mate/admin/settings/guardrails') {
+        return Response.json({
+          text: null,
+          defaultText: 'Standing policy',
+          revision: 0,
+          history: [],
+        });
       }
       if (path === '/api/mate/admin/connectors')
         return Response.json({
@@ -292,39 +367,35 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
     dom.document.body.appendChild(container);
     const root = createRoot(container as unknown as Element);
 
-    await act(async () => {
-      root.render(
-        <MateSettingsPanel
-          principal={{
-            id: 'jonathan',
-            displayName: 'Jonathan',
-            kind: 'human',
-            role: 'admin',
-          }}
-          onNavigate={() => {}}
-        />,
+    const draw = (path: string) =>
+      act(async () => {
+        root.render(
+          <MateSettingsPanel
+            principal={settingsOwner}
+            path={path}
+            onNavigate={() => {}}
+          />,
+        );
+        await flush();
+        await flush();
+      });
+    const findButtonsByText = (node: FakeNode, label: string) =>
+      visibleNodes(node).filter(
+        (entry) =>
+          entry.tagName === 'BUTTON' && entry.textContent.trim() === label,
       );
-      await flush();
-      await flush();
-    });
 
-    expect(container.textContent).toContain('Super-admin');
-    expect(container.textContent).toContain('14 · Unlimited');
-    expect(container.textContent).toContain('Unlimited');
-
-    const findButtonsByText = (
-      node: typeof container,
-      label: string,
-    ): (typeof container)[] => {
-      const hits: (typeof container)[] = [];
-      if (node.tagName === 'BUTTON' && node.textContent?.trim() === label) {
-        hits.push(node);
-      }
-      for (const child of node.childNodes) {
-        hits.push(...findButtonsByText(child as typeof container, label));
-      }
-      return hits;
-    };
+    await draw('/settings/account');
+    expect(visibleText(container)).toContain('Owner');
+    expect(visibleText(container)).toContain('Passkey');
+    expect(visibleText(container)).toContain('14 · Unlimited');
+    expect(visibleText(container)).not.toContain('Agent Prompt');
+    expect(
+      visibleNodes(container)
+        .filter((node) => node.tagName === 'A')
+        .map((node) => node.getAttribute('href')),
+    ).toEqual(['#/settings/mate', '#/settings/memory', '#/settings/limits']);
+    expect(requests).toEqual(['GET /api/mate/me']);
 
     const clickNode = (node: typeof container) => {
       const propKey = Object.keys(node).find((k) =>
@@ -338,11 +409,14 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
       onClick?.();
     };
 
-    await act(async () => {
-      clickNode(findButtonsByText(container, 'Connections')[0]!);
-      await flush();
-    });
-    await act(async () => await flush());
+    await draw('/settings/channels');
+    expect(visibleText(container)).toContain('Interfaces and channels');
+    expect(visibleText(container)).not.toContain('Agent Prompt');
+    expect(
+      visibleNodes(container).some(
+        (node) => node.getAttribute('role') === 'tablist',
+      ),
+    ).toBe(false);
     for (const text of [
       '2 of 3 MCP servers online',
       'Add custom MCP',
@@ -371,18 +445,14 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
       await flush();
     });
     expect(container.textContent).toContain('MCP endpoint');
-    const descendants = (node: typeof container): (typeof container)[] => [
-      node,
-      ...node.childNodes.flatMap((child) =>
-        descendants(child as typeof container),
-      ),
-    ];
+    const descendants = visibleNodes;
     const props = (node: typeof container) =>
       Reflect.get(
         node,
         Object.keys(node).find((k) => k.startsWith('__reactProps$'))!,
       ) as {
         name?: string;
+        value?: string;
         onChange(event: unknown): void;
         onSubmit(event: unknown): void;
       };
@@ -439,29 +509,70 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
       'https://console.example.com/#/settings/mate/connections/elevenlabs',
     ]);
     location.origin = 'https://console.example.com';
-    await act(async () => {
-      clickNode(findButtonsByText(container, 'General')[0]!);
-      await flush();
-    });
-    await act(async () => {
-      clickNode(findButtonsByText(container, 'Connections')[0]!);
-      await flush();
-    });
+    await draw('/settings/mate');
+    const prompt = visibleNodes(container).find(
+      (node) => node.getAttribute('aria-label') === 'Agent Prompt',
+    )!;
+    expect(props(prompt).value).toBe('Existing prompt');
+    await act(async () =>
+      props(prompt).onChange({ target: { value: 'Keep replies short' } }),
+    );
+    await draw('/settings/mate/connections/elevenlabs');
+    expect(visibleText(container)).toContain('Connections & channels');
+    expect(visibleText(container)).not.toContain('Agent Prompt');
+    await draw('/settings/channels/failed');
+    expect(visibleText(container)).toContain('ElevenLabs sign-in failed');
+    await draw('/settings/channels/connected');
+    expect(visibleText(container)).not.toContain('ElevenLabs sign-in failed');
+    expect(visibleText(container)).toContain('OpenAI Codex');
     await act(async () => {
       clickNode(findButtonsByText(container, 'Connect ElevenLabs')[0]!);
       await flush();
     });
     expect(logins).toBe(1);
     expect(destinations.at(-1)).toBe('https://provider.example.com/authorize');
-    const limitsTab = findButtonsByText(container, 'Limits')[0];
-    expect(limitsTab).toBeDefined();
-
+    await draw('/settings/mate');
+    expect(visibleText(container)).not.toContain('Interfaces and channels');
+    expect(props(prompt).value).toBe('Keep replies short');
+    const promptForm = visibleNodes(container).find(
+      (node) =>
+        node.tagName === 'FORM' && node.textContent.includes('Save prompt'),
+    )!;
     await act(async () => {
-      clickNode(limitsTab!);
-      await flush();
+      props(promptForm).onSubmit({ preventDefault() {} });
       await flush();
     });
+    expect(savedPrompts).toEqual([{ text: 'Keep replies short' }]);
+    expect(
+      requests.filter((path) => path === 'GET /api/mate/instructions'),
+    ).toHaveLength(1);
 
+    await draw('/settings/memory');
+    const note = visibleNodes(container).find(
+      (node) => node.tagName === 'TEXTAREA',
+    )!;
+    expect(props(note).value).toBe('Private note');
+    await act(async () =>
+      props(note).onChange({ target: { value: 'Updated private note' } }),
+    );
+    await draw('/settings/account');
+    expect(visibleText(container)).not.toContain('My private memory');
+    await draw('/settings/memory');
+    expect(props(note).value).toBe('Updated private note');
+    expect(
+      requests.filter((path) => path === 'GET /api/mate/memory'),
+    ).toHaveLength(1);
+
+    await draw('/settings/limits');
+    expect(visibleText(container)).toContain('People & limits');
+    expect(visibleText(container)).toContain('Owner');
+    expect(visibleText(container)).toContain('User');
+    expect(visibleText(container)).not.toMatch(/super.?admin|\bAdmin\b/i);
+    expect(
+      visibleNodes(container).some((node) =>
+        node.getAttribute('aria-label')?.includes('super-admin'),
+      ),
+    ).toBe(false);
     expect(container.textContent).toContain('Session defaults');
     expect(container.textContent).toContain('Principal limits');
     expect(container.textContent).toContain('Agent budgets');
@@ -491,25 +602,126 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
     expect(patches).toEqual([{ maxTurnsPerThread: null, maxTurnsPerDay: 400 }]);
     expect(container.textContent).toContain('Session limits saved.');
 
+    const daily = visibleNodes(container).find(
+      (node) => node.getAttribute('aria-label') === 'Alex daily turns',
+    )!;
+    await act(async () => props(daily).onChange({ target: { value: '19' } }));
+    await draw('/settings/controls');
+    expect(visibleText(container)).toContain('Shared memory');
+    expect(visibleText(container)).toContain('Global agent guardrails');
+    expect(visibleText(container)).not.toContain('Run now');
+    await draw('/settings/spaces');
+    expect(visibleText(container)).toContain('Private · default');
+    expect(visibleText(container)).toContain('#ops');
+    expect(visibleText(container)).toContain('#household');
+    await draw('/settings/workers');
+    expect(visibleText(container)).toContain('Workers & Rex hosts');
+    expect(visibleText(container)).toContain('Worker shape');
+    expect(visibleText(container)).toContain('Example Rex');
+    expect(visibleText(container)).not.toContain('Shared memory');
+    await draw('/settings/limits');
+    expect(props(daily).value).toBe('19');
     await act(async () => {
-      clickNode(findButtonsByText(container, 'Controls')[0]!);
+      clickNode(findButtonsByText(container, 'Save principal limits')[0]!);
       await flush();
     });
-    expect(container.textContent).toContain('Shared memory');
-    expect(container.textContent).not.toContain('Run now');
+    expect(patches[1]).toEqual({
+      principalLimits: {
+        alex: {
+          superAdmin: false,
+          unlimited: false,
+          dailyTurns: 19,
+          turnsPerThread: null,
+        },
+        jonathan: {
+          superAdmin: true,
+          unlimited: false,
+          dailyTurns: null,
+          turnsPerThread: 8,
+        },
+      },
+    });
+    const agent = visibleNodes(container).find(
+      (node) => node.getAttribute('aria-label') === 'Alex chat agent',
+    )!;
+    await act(async () =>
+      props(agent).onChange({ target: { value: 'builder' } }),
+    );
     await act(async () => {
-      clickNode(findButtonsByText(container, 'Spaces')[0]!);
+      clickNode(findButtonsByText(container, 'Save principal limits')[0]!);
       await flush();
     });
-    expect(container.textContent).toContain('Private · default');
-    expect(container.textContent).toContain('#ops');
-    expect(container.textContent).toContain('#household');
+    expect(patches[2]).toEqual({
+      personProfiles: { alex: 'builder', jonathan: 'operator' },
+    });
+    expect(
+      requests.filter((path) => path === 'GET /api/mate/admin/overview'),
+    ).toHaveLength(1);
 
     await act(async () => {
       root.unmount();
     });
     dom.document.body.removeChild(container);
   });
+
+  test.each([
+    [false, true, 200],
+    [true, false, 200],
+    [true, false, 403],
+  ])(
+    'denies privileged pages without both settings ownership (%s) and Crew admin (%s / %i)',
+    async (owner, admin, status) => {
+      const container = dom.document.createElement('div');
+      const root = createRoot(container as unknown as Element);
+      const requests: string[] = [];
+      globalThis.fetch = (async (input) => {
+        requests.push(String(input));
+        if (String(input) !== '/api/mate/me')
+          return new Response(null, { status: 404 });
+        return status === 403
+          ? new Response(null, { status })
+          : Response.json(makeMe({ person: { ...makeMe().person, admin } }));
+      }) as typeof fetch;
+      try {
+        await act(async () => {
+          root.render(
+            <MateSettingsPanel
+              principal={{ ...settingsOwner, installationOwner: owner }}
+              path="/settings/limits"
+              onNavigate={() => {}}
+            />,
+          );
+          await flush();
+        });
+        expect(visibleText(container)).toContain('People & limits');
+        expect(visibleText(container)).toContain('No access');
+        expect(visibleText(container)).not.toContain('Agent Prompt');
+        expect(visibleText(container)).not.toContain('Session defaults');
+        if (!owner) {
+          await act(async () => {
+            root.render(
+              <MateSettingsPanel
+                principal={{
+                  ...settingsOwner,
+                  installationOwner: owner,
+                  personId: 'alex',
+                }}
+                path="/settings/account"
+                onNavigate={() => {}}
+              />,
+            );
+          });
+          expect(visibleText(container)).toContain('User');
+          expect(visibleText(container)).toContain('Tailscale');
+          expect(visibleText(container)).not.toContain('Manage limits');
+        }
+        expect(requests).toEqual(['/api/mate/me']);
+      } finally {
+        await act(async () => root.unmount());
+        globalThis.fetch = realFetch;
+      }
+    },
+  );
 });
 
 test('the Workspace Agents link opens the standalone agent editor', async () => {

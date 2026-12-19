@@ -161,10 +161,21 @@ describe('the MCP page', () => {
     );
   });
 
-  test('tokens are minted in Settings › Identity', () => {
+  test('tokens are minted in Settings › Agent tokens', () => {
+    expect(
+      words(
+        renderToStaticMarkup(
+          <McpPage surfaces={FULL} onNavigate={undefined} />,
+        ),
+      ),
+    ).not.toContain('Mint a token');
     expect(IDENTITY_PATH).toBe('/settings/identity');
-    expect(words(mcp(FULL))).toContain('Mint a token in Settings › Identity');
-    expect(words(mcp(BARE))).toContain('Mint a token in Settings › Identity');
+    expect(words(mcp(FULL))).toContain(
+      'Mint a token in Settings › Agent tokens',
+    );
+    expect(words(mcp(BARE))).toContain(
+      'Mint a token in Settings › Agent tokens',
+    );
   });
 
   test("a site's MCP is on the site, named per site, with its tools", () => {

@@ -13,7 +13,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   PendingTargetConnection,
   PrerequisiteRowView,
@@ -180,7 +180,7 @@ function RemediationDisclosure({
           className="size-3 transition-transform group-data-[state=open]:rotate-90"
         />
         Remediation
-        <span className="ml-auto font-mono">
+        <span className="ml-auto min-w-0 text-right font-mono wrap-anywhere">
           {destination.kind === 'root' ? destination.path : 'no Terraform root'}
         </span>
       </CollapsibleTrigger>
@@ -248,6 +248,7 @@ export function TargetList({
   onChanged,
   onNavigate,
   embedded = false,
+  targetId,
 }: {
   targets: readonly TargetListItem[];
   pending: readonly PendingTargetConnection[];
@@ -259,21 +260,50 @@ export function TargetList({
   onChanged?: () => void;
   onNavigate?: (path: string) => void;
   embedded?: boolean;
+  targetId?: string;
 }) {
   const configured = targets.filter((target) => target.configured);
+  const visible = targets.filter(
+    (target) => target.configured || target.id === targetId,
+  );
+  const notFound =
+    targetId !== undefined && !targets.some((target) => target.id === targetId);
+  const selectionError = notFound ? (
+    <ErrorState
+      className="my-4"
+      title="Target not found"
+      message={
+        <>
+          <span className="font-mono">{targetId}</span> is no longer in this
+          installation's target list.
+        </>
+      }
+      secondary={
+        embedded && onNavigate ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => onNavigate('/settings/targets')}
+          >
+            All Targets
+          </Button>
+        ) : undefined
+      }
+    />
+  ) : null;
   const [adding, setAdding] = useState(false);
   const clusterProposal = pending.find((entry) => entry.kind === 'cluster')
     ?.proposal ?? { carriedFrom: null };
 
   if (embedded) {
-    const clusters = configured.filter(
+    const clusters = visible.filter(
       (target) => target.adapter === 'kubernetes',
     );
-    const cloud = configured.filter(
+    const cloud = visible.filter(
       (target) => target.adapter === 'cloudrun' || target.adapter === 'static',
     );
-    const vercel = configured.filter((target) => target.adapter === 'vercel');
-    const cloudflareSurfaces = configured.filter(
+    const vercel = visible.filter((target) => target.adapter === 'vercel');
+    const cloudflareSurfaces = visible.filter(
       (target) => target.adapter === 'cloudflare-pages',
     );
     const clusterPending = pending.filter((entry) => entry.kind === 'cluster');
@@ -292,6 +322,7 @@ export function TargetList({
 
     return (
       <>
+        {selectionError}
         {error ? (
           <section className="py-4 text-sm text-destructive">{error}</section>
         ) : null}
@@ -306,6 +337,7 @@ export function TargetList({
           logo="google-cloud"
           description="Declared projects become explicit Cloud Run and static Targets. Consent and project discovery are not configured in this build."
           targets={cloud}
+          targetId={targetId}
           pending={cloudPending}
           connecting={connecting}
           onConnect={onConnect}
@@ -317,6 +349,7 @@ export function TargetList({
           logo="vercel"
           description="Declared teams become explicit Vercel Targets, addressed directly — a team has no discovery API to enumerate itself through."
           targets={vercel}
+          targetId={targetId}
           pending={vercelPending}
           connecting={connecting}
           onConnect={onConnect}
@@ -329,6 +362,7 @@ export function TargetList({
           description="One account is one connection. kthx reads what is in it — zones, Workers, Pages — and each surface it can deploy to becomes a Target."
           inventory={<CloudflareAccountDetail accounts={cloudflareAccounts} />}
           targets={cloudflareSurfaces}
+          targetId={targetId}
           pending={cloudflarePending}
           connecting={connecting}
           onConnect={onConnect}
@@ -340,6 +374,7 @@ export function TargetList({
           logo="kubernetes"
           description="Declared clusters use explicit control-plane connection facts today. An automated GitOps bootstrap handoff is not configured in this build."
           targets={clusters}
+          targetId={targetId}
           pending={clusterPending}
           connecting={connecting}
           onConnect={onConnect}
@@ -414,6 +449,7 @@ export function TargetList({
         </div>
       </header>
 
+      {selectionError}
       {error ? (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
@@ -425,7 +461,8 @@ export function TargetList({
       <VesselChecklists vessels={vessels} />
 
       <TargetCollection
-        targets={configured}
+        targets={visible}
+        targetId={targetId}
         pending={pending}
         connecting={connecting}
         onConnect={onConnect}
@@ -482,7 +519,7 @@ function ProviderTargets({
         {detail}
       </div>
       <div className="min-w-0">
-        <TargetCollection {...collection} />
+        <TargetCollection {...collection} compact />
         {inventory}
       </div>
     </section>
@@ -704,6 +741,8 @@ function AccountFact({
 
 function TargetCollection({
   targets,
+  targetId,
+  compact = false,
   pending,
   connecting,
   onConnect,
@@ -714,6 +753,8 @@ function TargetCollection({
   clusterProposal,
 }: {
   readonly targets: readonly TargetListItem[];
+  readonly targetId?: string;
+  readonly compact?: boolean;
   readonly pending: readonly PendingTargetConnection[];
   readonly connecting: boolean;
   readonly onConnect: (input: ConnectTargetInput) => void;
@@ -771,15 +812,20 @@ function TargetCollection({
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          {targets.map((target) => (
-            <TargetCard
-              key={target.id}
-              target={target}
-              connecting={connecting}
-              onConnect={onConnect}
-              onChanged={onChanged}
-            />
-          ))}
+          {targets.map((target) => {
+            const selected = target.id === targetId;
+            return (
+              <TargetCard
+                key={`${selected}:${target.id}`}
+                target={target}
+                selected={selected}
+                compact={compact}
+                connecting={connecting}
+                onConnect={onConnect}
+                onChanged={onChanged}
+              />
+            );
+          })}
         </div>
       )}
     </div>
@@ -932,170 +978,232 @@ function TargetCard({
   connecting,
   onConnect,
   onChanged,
+  selected,
+  compact,
 }: {
   target: TargetListItem;
   connecting: boolean;
   onConnect: (input: ConnectTargetInput) => void;
   onChanged?: () => void;
+  selected: boolean;
+  compact: boolean;
 }) {
   const unhealthy = target.health !== 'healthy';
-  const [checklistOpen, setChecklistOpen] = useState(unhealthy);
+  const [detailsOpen, setDetailsOpen] = useState(selected);
+  const [checklistOpen, setChecklistOpen] = useState(
+    compact || selected || unhealthy,
+  );
   const [editing, setEditing] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selected) card.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [selected]);
+
   const met = target.prerequisites.filter((item) => item.met).length;
   const logo = ADAPTER_LOGO[target.adapter];
   const declared = declaredRole(target.vesselRoles);
+  const summary = (
+    <span className="flex min-w-0 items-center gap-3">
+      {logo ? (
+        <Logo name={logo} />
+      ) : (
+        <Activity
+          aria-hidden="true"
+          className={cn(
+            'size-5',
+            target.health === 'healthy'
+              ? 'text-emerald-600 dark:text-emerald-400'
+              : 'text-destructive',
+          )}
+        />
+      )}
+      <span className="min-w-0">
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold">{target.vessel}</span>
+          <Badge tone={unhealthy ? 'destructive' : 'success'}>
+            <Dot />
+            {target.health}
+          </Badge>
+          <Badge tone="idle">{target.adapter}</Badge>
+          {!target.configured ? (
+            <Badge tone="warning">setup needed</Badge>
+          ) : target.status === 'disconnected' ? (
+            <Badge tone="warning">disconnected</Badge>
+          ) : null}
+        </span>
+        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {target.canonical === null ? (
+            <span className="text-xs text-muted-foreground">
+              platform names its own
+            </span>
+          ) : (
+            <span className="font-mono text-xs text-muted-foreground">
+              {target.canonical}
+            </span>
+          )}
+          <span className="text-xs text-muted-foreground">
+            rank {target.rank}
+          </span>
+        </span>
+      </span>
+    </span>
+  );
+  const details = (
+    <>
+      {target.connectionDivergence.length > 0 ? (
+        <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+          <AlertTriangle
+            aria-hidden="true"
+            className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+          />
+          <span>
+            This Target's connection differs from what the installation manifest
+            declares for it, at{' '}
+            <span className="font-mono">
+              {target.connectionDivergence.join(', ')}
+            </span>
+            . The row is what deploys render from and a restart leaves it alone;
+            saving the manifest in Settings replaces it.
+          </span>
+        </div>
+      ) : null}
+
+      {declared === null ? null : (
+        <div className="flex items-start gap-2 rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
+          <Server aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            {target.vessel} is {declared}. It is declared by the installation
+            manifest and reconciled from it on every boot, so its connection is
+            edited there rather than here — and its surfaces cannot be
+            disconnected.
+          </span>
+        </div>
+      )}
+
+      {editing && target.edit ? (
+        <div className="rounded-md border border-border bg-secondary/40 px-4 py-4">
+          <ConnectTargetForm
+            kind={target.edit.kind}
+            vessel={target.vessel}
+            {...boundaryAddress(target.edit)}
+            surfaces={surfacesToProbe(target.edit.kind)}
+            proposal={target.edit.proposal}
+            connecting={connecting}
+            onConnect={onConnect}
+            onCancel={() => setEditing(false)}
+          />
+        </div>
+      ) : null}
+
+      {target.prerequisites.length > 0 ? (
+        <Collapsible open={checklistOpen} onOpenChange={setChecklistOpen}>
+          <CollapsibleTrigger className="group flex w-full items-center gap-1.5 border-t border-border pt-3 text-xs text-muted-foreground hover:text-foreground">
+            <ChevronRight
+              aria-hidden="true"
+              className="size-3.5 transition-transform group-data-[state=open]:rotate-90"
+            />
+            Checklist
+            <span className="ml-auto font-mono">
+              {met}/{target.prerequisites.length}
+            </span>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="mt-2 flex flex-col gap-1">
+            {target.prerequisites.map((item) => (
+              <ChecklistRow
+                key={item.name}
+                vessel={target.vessel}
+                adapter={target.adapter}
+                item={item}
+              />
+            ))}
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {target.inspectedAt === null ? (
+                'never inspected'
+              ) : (
+                <>
+                  last checked <Timestamp at={target.inspectedAt} />
+                </>
+              )}
+            </p>
+          </CollapsibleContent>
+        </Collapsible>
+      ) : compact ? (
+        <p className="text-xs text-muted-foreground">
+          No checks reported for this target.
+        </p>
+      ) : null}
+    </>
+  );
+  const contents = (
+    <CardContent className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+        {compact ? (
+          <CollapsibleTrigger className="group flex min-w-0 grow items-center gap-2 rounded-md text-left hover:bg-muted/50">
+            <ChevronRight
+              aria-hidden="true"
+              className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90"
+            />
+            {summary}
+          </CollapsibleTrigger>
+        ) : (
+          summary
+        )}
+        <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+          {target.kinds.map((kind) => (
+            <span
+              key={kind}
+              className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground"
+            >
+              {kindIcon(kind)}
+              {kind}
+            </span>
+          ))}
+          {declared === null && target.edit ? (
+            <Button
+              variant={editing ? 'ghost' : 'outline'}
+              size="sm"
+              onClick={() => {
+                if (!editing) setDetailsOpen(true);
+                setEditing(!editing);
+              }}
+            >
+              {editing ? 'Cancel' : 'Edit connection'}
+            </Button>
+          ) : null}
+          {declared === null &&
+          target.configured &&
+          target.status === 'connected' ? (
+            <DisconnectTargetControl target={target} onChanged={onChanged} />
+          ) : null}
+        </div>
+      </div>
+      {compact ? (
+        <CollapsibleContent className="flex flex-col gap-3">
+          {details}
+        </CollapsibleContent>
+      ) : (
+        details
+      )}
+    </CardContent>
+  );
 
   return (
-    <Card className={cn(unhealthy && 'border-destructive/40')}>
-      <CardContent className="flex flex-col gap-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-          <div className="flex items-center gap-3">
-            {logo ? (
-              <Logo name={logo} />
-            ) : (
-              <Activity
-                aria-hidden="true"
-                className={cn(
-                  'size-5',
-                  target.health === 'healthy'
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-destructive',
-                )}
-              />
-            )}
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold">{target.vessel}</span>
-                <Badge tone={unhealthy ? 'destructive' : 'success'}>
-                  <Dot />
-                  {target.health}
-                </Badge>
-                <Badge tone="idle">{target.adapter}</Badge>
-                {target.status === 'disconnected' ? (
-                  <Badge tone="warning">disconnected</Badge>
-                ) : null}
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                {target.canonical === null ? (
-                  <span className="text-xs text-muted-foreground">
-                    platform names its own
-                  </span>
-                ) : (
-                  <span className="font-mono text-xs text-muted-foreground">
-                    {target.canonical}
-                  </span>
-                )}
-                <span className="text-xs text-muted-foreground">
-                  rank {target.rank}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
-            {target.kinds.map((kind) => (
-              <span
-                key={kind}
-                className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground"
-              >
-                {kindIcon(kind)}
-                {kind}
-              </span>
-            ))}
-            {declared === null && target.edit ? (
-              <Button
-                variant={editing ? 'ghost' : 'outline'}
-                size="sm"
-                onClick={() => setEditing((open) => !open)}
-              >
-                {editing ? 'Cancel' : 'Edit connection'}
-              </Button>
-            ) : null}
-            {declared === null && target.status === 'connected' ? (
-              <DisconnectTargetControl target={target} onChanged={onChanged} />
-            ) : null}
-          </div>
-        </div>
-
-        {target.connectionDivergence.length > 0 ? (
-          <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
-            <AlertTriangle
-              aria-hidden="true"
-              className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
-            />
-            <span>
-              This Target's connection differs from what the installation
-              manifest declares for it, at{' '}
-              <span className="font-mono">
-                {target.connectionDivergence.join(', ')}
-              </span>
-              . The row is what deploys render from and a restart leaves it
-              alone; saving the manifest in Settings replaces it.
-            </span>
-          </div>
-        ) : null}
-
-        {declared === null ? null : (
-          <div className="flex items-start gap-2 rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
-            <Server aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-            <span>
-              {target.vessel} is {declared}. It is declared by the installation
-              manifest and reconciled from it on every boot, so its connection
-              is edited there rather than here — and its surfaces cannot be
-              disconnected.
-            </span>
-          </div>
-        )}
-
-        {editing && target.edit ? (
-          <div className="rounded-md border border-border bg-secondary/40 px-4 py-4">
-            <ConnectTargetForm
-              kind={target.edit.kind}
-              vessel={target.vessel}
-              {...boundaryAddress(target.edit)}
-              surfaces={surfacesToProbe(target.edit.kind)}
-              proposal={target.edit.proposal}
-              connecting={connecting}
-              onConnect={onConnect}
-              onCancel={() => setEditing(false)}
-            />
-          </div>
-        ) : null}
-
-        {target.prerequisites.length > 0 ? (
-          <Collapsible open={checklistOpen} onOpenChange={setChecklistOpen}>
-            <CollapsibleTrigger className="group flex w-full items-center gap-1.5 border-t border-border pt-3 text-xs text-muted-foreground hover:text-foreground">
-              <ChevronRight
-                aria-hidden="true"
-                className="size-3.5 transition-transform group-data-[state=open]:rotate-90"
-              />
-              Checklist
-              <span className="ml-auto font-mono">
-                {met}/{target.prerequisites.length}
-              </span>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="mt-2 flex flex-col gap-1">
-              {target.prerequisites.map((item) => (
-                <ChecklistRow
-                  key={item.name}
-                  vessel={target.vessel}
-                  adapter={target.adapter}
-                  item={item}
-                />
-              ))}
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                {target.inspectedAt === null ? (
-                  'never inspected'
-                ) : (
-                  <>
-                    last checked <Timestamp at={target.inspectedAt} />
-                  </>
-                )}
-              </p>
-            </CollapsibleContent>
-          </Collapsible>
-        ) : null}
-      </CardContent>
+    <Card
+      ref={card}
+      aria-current={selected ? 'true' : undefined}
+      className={cn(
+        unhealthy && 'border-destructive/40',
+        'scroll-mt-16 wrap-anywhere',
+        selected && 'ring-1 ring-brand',
+      )}
+    >
+      {compact ? (
+        <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
+          {contents}
+        </Collapsible>
+      ) : (
+        contents
+      )}
     </Card>
   );
 }
@@ -1244,9 +1352,11 @@ function DisconnectTargetControl({
 export function TargetsScreen({
   embedded = false,
   onNavigate,
+  targetId,
 }: {
   embedded?: boolean;
   onNavigate?: (path: string) => void;
+  targetId?: string;
 }) {
   const read = useRead([['listTargets', {}]], null);
   const [connecting, setConnecting] = useState(false);
@@ -1304,6 +1414,7 @@ export function TargetsScreen({
       onChanged={read.reload}
       onNavigate={onNavigate}
       embedded={embedded}
+      targetId={targetId}
     />
   );
 }

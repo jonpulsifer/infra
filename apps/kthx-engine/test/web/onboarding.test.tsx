@@ -19,6 +19,7 @@ import { StepRail } from '../../src/web/views/auth/step-rail.tsx';
 const UNCONFIGURED = DEFAULT_PLACEHOLDER_MANIFEST as unknown;
 
 function screen({
+  settingsOwner = true,
   step = 0,
   document = UNCONFIGURED,
   errors = new Map() as FieldErrors,
@@ -27,6 +28,7 @@ function screen({
 } = {}): string {
   return renderToStaticMarkup(
     <OnboardingView
+      settingsOwner={settingsOwner}
       step={step}
       document={document}
       errors={errors}
@@ -113,6 +115,9 @@ describe('one write, at the end', () => {
     });
     expect(markup).toContain('This installation is configured.');
     expect(markup).toContain('Connect GitHub');
+    expect(
+      screen({ settingsOwner: false, outcome: { kind: 'saved', targets: [] } }),
+    ).not.toContain('Connect GitHub');
     expect(markup).not.toContain(CONTROLS.installation);
   });
 });

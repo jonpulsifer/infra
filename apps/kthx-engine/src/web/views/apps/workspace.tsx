@@ -210,11 +210,13 @@ export function Workspace({
   onFollowExecution,
   executionLines,
   isAdmin = true,
+  settingsOwner = isAdmin,
   tab = 'overview',
   onStageArchive,
   onUploadArchive,
 }: {
   isAdmin?: boolean;
+  settingsOwner?: boolean;
   view: WorkspaceView;
   onStageArchive?: StageArchive;
   onUploadArchive?: SubmitUpload;
@@ -312,6 +314,7 @@ export function Workspace({
         view={view}
         {...(selected === undefined ? {} : { component: selected })}
         onNavigate={onNavigate}
+        settingsOwner={settingsOwner}
         {...(onSetAutoDeploy === undefined ? {} : { onSetAutoDeploy })}
         {...(onSetLock === undefined ? {} : { onSetLock })}
       />
@@ -625,12 +628,14 @@ function Hero({
   view,
   component,
   onNavigate,
+  settingsOwner,
   onSetAutoDeploy,
   onSetLock,
 }: {
   view: WorkspaceView;
   component?: ComponentView;
   onNavigate?: (path: string) => void;
+  settingsOwner: boolean;
   onSetAutoDeploy?: SetAutoDeploy;
   onSetLock?: SetLock;
 }) {
@@ -640,6 +645,19 @@ function Hero({
       : view.latestBuildId !== undefined
         ? `/builds/${view.latestBuildId}`
         : null;
+
+  const targetPath = view.targetId
+    ? `/settings/targets/${encodeURIComponent(view.targetId)}`
+    : '/settings/targets';
+  const onOpenTarget =
+    settingsOwner && onNavigate ? () => onNavigate(targetPath) : undefined;
+  const targetLabel = (
+    <>
+      <TargetIcon adapter={view.target} />
+      <strong>{view.target}</strong>
+      <span className="text-muted-foreground">on {view.vessel}</span>
+    </>
+  );
 
   const repo = view.source?.url;
   const commitUrl = (sha: string) =>
@@ -721,17 +739,23 @@ function Hero({
         </div>
 
         <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2 text-[13px]">
-            <TargetIcon adapter={view.target} />
-            <strong>{view.target}</strong>
-            <span className="text-muted-foreground">on {view.vessel}</span>
-          </div>
+          {onOpenTarget ? (
+            <button
+              type="button"
+              onClick={onOpenTarget}
+              className="flex flex-wrap items-center gap-2 text-left text-[13px] hover:underline"
+            >
+              {view.targetId ? targetLabel : 'Target Settings'}
+            </button>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 text-[13px]">
+              {targetLabel}
+            </div>
+          )}
           <Prerequisites
             met={view.prerequisitesMet}
             unmet={view.unmetPrerequisites ?? []}
-            {...(view.targetId && onNavigate
-              ? { onOpenTarget: () => onNavigate('/targets') }
-              : {})}
+            {...(onOpenTarget ? { onOpenTarget } : {})}
           />
         </div>
       </div>
@@ -2870,8 +2894,10 @@ export function WorkspaceScreen({
   appName,
   onNavigate,
   isAdmin = true,
+  settingsOwner = isAdmin,
 }: {
   isAdmin?: boolean;
+  settingsOwner?: boolean;
   appName: string;
   onNavigate: (path: string) => void;
 }) {
@@ -2885,7 +2911,12 @@ export function WorkspaceScreen({
     );
   }
   return (
-    <AppWorkspace isAdmin={isAdmin} appName={appName} onNavigate={onNavigate} />
+    <AppWorkspace
+      isAdmin={isAdmin}
+      settingsOwner={settingsOwner}
+      appName={appName}
+      onNavigate={onNavigate}
+    />
   );
 }
 
@@ -2893,8 +2924,10 @@ function AppWorkspace({
   appName,
   onNavigate,
   isAdmin = true,
+  settingsOwner = isAdmin,
 }: {
   isAdmin?: boolean;
+  settingsOwner?: boolean;
   appName: string;
   onNavigate: (path: string) => void;
 }) {
@@ -3358,6 +3391,7 @@ function AppWorkspace({
       <Workspace
         view={workspace}
         isAdmin={false}
+        settingsOwner={settingsOwner}
         onSelectComponent={handleSelectComponent}
         onNavigate={onNavigate}
       />
@@ -3367,6 +3401,7 @@ function AppWorkspace({
     <>
       <Workspace
         view={workspace}
+        settingsOwner={settingsOwner}
         onDeploy={() => handleDeploy(false)}
         onRebuild={() => handleDeploy(true)}
         deploying={deploying}

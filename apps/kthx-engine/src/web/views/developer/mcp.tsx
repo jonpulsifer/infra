@@ -50,7 +50,7 @@ export function McpPage({
   onNavigate,
 }: {
   readonly surfaces: DeveloperSurfaces;
-  readonly onNavigate: (path: string) => void;
+  readonly onNavigate: ((path: string) => void) | undefined;
 }) {
   const { adminMcp, kthx } = surfaces;
   const admin = adminMcp.private ?? adminMcp.public;
@@ -100,15 +100,17 @@ export function McpPage({
             />
           </>
         )}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button variant="outline" onClick={() => onNavigate(IDENTITY_PATH)}>
-            <KeyRound aria-hidden="true" />
-            Mint a token in Settings › Identity
-          </Button>
-          <span className="text-xs text-muted-foreground">
-            A token shows once. Revoke it there too.
-          </span>
-        </div>
+        {onNavigate && (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="outline" onClick={() => onNavigate(IDENTITY_PATH)}>
+              <KeyRound aria-hidden="true" />
+              Mint a token in Settings › Agent tokens
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              A token shows once. Revoke it there too.
+            </span>
+          </div>
+        )}
       </Section>
 
       <Section title="A site">
@@ -149,7 +151,7 @@ export function McpPage({
 export function McpScreen({
   onNavigate,
 }: {
-  readonly onNavigate: (path: string) => void;
+  readonly onNavigate: ((path: string) => void) | undefined;
 }) {
   return (
     <SurfacesScreen title="MCP">

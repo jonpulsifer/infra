@@ -48,11 +48,11 @@ test('a stored view never silently routes requests as the owner, even after expi
   expect(matchesMember(view, null)).toBe(false);
 });
 
-test('only the bound owner sees impersonation and passkeys on both sign-in paths', () => {
-  const identity = (installationOwner: boolean, personId?: string) =>
+test('only the bound owner sees impersonation on Account, not passkey management', () => {
+  const account = (installationOwner: boolean, personId?: string) =>
     renderToStaticMarkup(
       <SettingsScreen
-        path="/settings/identity"
+        path="/settings/account"
         principal={{
           id: 'a',
           displayName: 'Alex',
@@ -65,13 +65,18 @@ test('only the bound owner sees impersonation and passkeys on both sign-in paths
         onNavigate={() => {}}
       />,
     );
-  for (const id of ['alex', undefined]) {
-    const page = identity(true, id);
-    expect(page).toContain(id ? 'Tailscale' : 'Passkey');
+  for (const personId of ['alex', undefined]) {
+    const page = account(true, personId);
+    expect(page).toContain('Alex');
+    expect(page).toContain(personId ? 'Tailscale' : 'Passkey');
+    expect(page).toContain('>Owner<');
     expect(page).toContain('Impersonate a member');
-    expect(page).toContain('Owner passkeys');
+    expect(page).not.toContain('Owner passkeys');
+    expect(page).toContain('Agent tokens');
+    expect(page).toContain('Follow the system theme');
   }
-  const other = identity(false, 'alex');
+  const other = account(false, 'alex');
+  expect(other).toContain('>User<');
   expect(other).not.toContain('Impersonate a member');
   expect(other).not.toContain('Owner passkeys');
   expect(other).not.toContain('Agent tokens');

@@ -113,7 +113,7 @@ export function RepoPicker({
           <p className="px-2 py-4 text-center text-sm text-muted-foreground">
             {filter
               ? 'No repositories match that filter.'
-              : 'GitHub grants this installation no repositories. Authorize GitHub, or add repositories to the App installation, from Settings → Connections.'}
+              : 'GitHub grants this installation no repositories. Authorize GitHub, or add repositories to the App installation, from Settings → Repositories.'}
           </p>
         ) : (
           filtered.map((repo) => {
