@@ -539,6 +539,7 @@ export const api = {
   subagents: async (thread: string): Promise<SubagentSummary[]> => {
     const { subagents } = await call<{ subagents?: unknown[] }>(
       `/api/mate/threads/${encodeURIComponent(thread)}/subagents`,
+      { timeoutMs: 20_000 },
     );
     return (subagents ?? [])
       .map(asSubagent)

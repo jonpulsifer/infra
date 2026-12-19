@@ -55,7 +55,7 @@ import {
 } from './default-agent.tsx';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
-import { isRunning, runningModel, upsertSubagent } from './lib/events.ts';
+import { isRunning, runningModel } from './lib/events.ts';
 import {
   publishMateMe,
   publishMateThreads,
@@ -74,7 +74,6 @@ import type {
   SandboxState,
   SnapshotEvent,
   SpaceId,
-  SubagentSummary,
   Thread,
   ThreadSnapshot,
   UploadImage,
@@ -276,7 +275,6 @@ function MateWorkspace({
   });
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [snapshots, setSnapshots] = useState<ThreadSnapshot[]>([]);
-  const [subagents, setSubagents] = useState<SubagentSummary[]>([]);
   const [selectedSubagentId, setSelectedSubagentId] = useState<string | null>(
     null,
   );
@@ -405,23 +403,9 @@ function MateWorkspace({
     [refreshThreads],
   );
 
-  const workerThread = useRef<string | null>(null);
-  useEffect(() => {
-    workerThread.current = threadId ?? null;
-    return () => {
-      workerThread.current = null;
-    };
-  }, [threadId]);
-  const handleSubagentEvent = useCallback((incoming: SubagentSummary) => {
-    setSubagents((prev) => upsertSubagent(prev, incoming));
-    setSelectedSubagentId((prev) => prev ?? incoming.id);
-  }, []);
-
   useEffect(() => {
     setArtifacts([]);
     setSnapshots([]);
-    setSubagents([]);
-    setSelectedSubagentId(null);
     setContextTarget(undefined);
     setWorkbench(null);
     setMobilePane('chat');
@@ -448,20 +432,6 @@ function MateWorkspace({
       .catch(() => {
         if (!cancelled) setArtifacts([]);
       });
-    void api
-      .subagents(current.id)
-      .then((list) => {
-        if (cancelled) return;
-        setSubagents(list);
-        if (list.length > 0) {
-          setSelectedSubagentId((prev) =>
-            prev && list.some((item) => item.id === prev) ? prev : list[0]!.id,
-          );
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setSubagents([]);
-      });
     if (!current.source) {
       void api
         .snapshots(current.id)
@@ -479,20 +449,32 @@ function MateWorkspace({
 
   useEffect(() => {
     setListening(false);
+    setSelectedSubagentId(null);
     setPresence({ participants: [], typing: [] });
     setShareOpen(false);
     setActionsOpen(false);
   }, [threadId]);
 
-  const { view, hasEarlier, loadEarlier, awaiting, add } = useThreadView(
+  const {
+    view,
+    hasEarlier,
+    loadEarlier,
+    awaiting,
+    add,
+    subagents,
+    refreshSubagents,
+    reconnecting,
+  } = useThreadView(
     current?.id ?? null,
     busy,
     () => void refreshThreads(),
     handleArtifactEvent,
     setPresence,
     handleSnapshotEvent,
-    handleSubagentEvent,
   );
+  useEffect(() => {
+    setSelectedSubagentId((prev) => prev ?? subagents[0]?.id ?? null);
+  }, [subagents]);
   const running = isRunning(view);
   const [reaction, setReaction] = useState<Pose>('idle');
   const activeThread = useRef<string | null>(null);
@@ -1219,6 +1201,15 @@ function MateWorkspace({
           </header>
         ) : null}
 
+        {reconnecting && (
+          <div
+            role="status"
+            className="shrink-0 border-b bg-muted/50 px-4 py-2 text-xs"
+          >
+            Reconnecting to chat…
+          </div>
+        )}
+
         {(current?.callPeers?.length ?? 0) > 0 && !call && (
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/50 px-4 py-2 text-xs">
             <div className="flex items-center gap-2">
@@ -1802,15 +1793,7 @@ function MateWorkspace({
                       selectedId={selectedSubagentId}
                       onSelect={setSelectedSubagentId}
                       canDrive={canDrive}
-                      onRefresh={() => {
-                        void api
-                          .subagents(current.id)
-                          .then((list) => {
-                            if (workerThread.current === current.id)
-                              setSubagents(list);
-                          })
-                          .catch(() => {});
-                      }}
+                      onRefresh={refreshSubagents}
                     />
                   }
                   context={

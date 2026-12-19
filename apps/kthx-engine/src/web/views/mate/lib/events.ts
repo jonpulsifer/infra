@@ -218,7 +218,7 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
     case 'notice':
       return { ...view, notice: event.text };
     case 'reset':
-      return { ...view, stale: true };
+      return { ...emptyView(), stale: true };
     case 'artifact':
     case 'snapshot':
     case 'presence':
@@ -227,34 +227,46 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
   }
 }
 
+export function mergeSubagents(
+  current: readonly SubagentSummary[],
+  incoming: readonly SubagentSummary[],
+  atRequest: readonly SubagentSummary[],
+): SubagentSummary[] {
+  const before = new Set(atRequest);
+  const byId = new Map(current.map((item) => [item.id, item]));
+  for (const item of incoming) {
+    const previous = byId.get(item.id);
+    if (previous) {
+      const order =
+        Date.parse(item.updatedAt) - Date.parse(previous.updatedAt) || 0;
+      if (order < 0 || (order === 0 && !before.has(previous))) continue;
+    }
+    byId.set(item.id, item);
+  }
+  return [...byId.values()].sort((a, b) =>
+    a.createdAt.localeCompare(b.createdAt),
+  );
+}
+
 export function upsertSubagent(
   current: readonly SubagentSummary[],
   incoming: SubagentSummary,
 ): SubagentSummary[] {
-  const index = current.findIndex((item) => item.id === incoming.id);
-  const next =
-    index === -1
-      ? [...current, incoming]
-      : current.map((item, i) => (i === index ? incoming : item));
-  return [...next].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return mergeSubagents(current, [incoming], current);
 }
 
 export function loaded(
   view: ThreadView,
   messages: readonly Message[],
 ): ThreadView {
-  return {
-    ...view,
-    messages: mergeMessages(view.messages, messages),
-    stale: false,
-  };
+  return { ...view, messages: mergeMessages(messages, view.messages) };
 }
 
 export function refetched(
   view: ThreadView,
   messages: readonly Message[],
 ): ThreadView {
-  return { ...view, messages: mergeMessages([], messages), stale: false };
+  return { ...loaded(view, messages), stale: false };
 }
 
 const record = (value: unknown): Record<string, unknown> | null =>
