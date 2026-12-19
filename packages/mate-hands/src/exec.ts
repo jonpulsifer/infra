@@ -191,21 +191,32 @@ export async function runExec(
 
   let child: ChildProcess;
   try {
-    child = spawn(deps.shell, ['-c', params.command], {
-      cwd,
-      env:
-        params.inheritEnv === false
-          ? { ...params.env }
-          : {
-              ...process.env,
-              ...(deps.credSocket
-                ? { MATE_HANDS_SOCKET: deps.credSocket }
-                : {}),
-              ...params.env,
-            },
-      detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    child = spawn(
+      '/bin/sh',
+      [
+        '-c',
+        'IFS= read -r ready && exec "$@" </dev/null',
+        'start',
+        deps.shell,
+        '-c',
+        params.command,
+      ],
+      {
+        cwd,
+        env:
+          params.inheritEnv === false
+            ? { ...params.env }
+            : {
+                ...process.env,
+                ...(deps.credSocket
+                  ? { MATE_HANDS_SOCKET: deps.credSocket }
+                  : {}),
+                ...params.env,
+              },
+        detached: true,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      },
+    );
   } catch (error) {
     throw execError('spawn_error', String(error));
   }
@@ -216,7 +227,16 @@ export async function runExec(
     );
     throw execError('spawn_error', error.message);
   }
-  const group = deps.groups.started(pid);
+  let group: Group;
+  try {
+    group = deps.groups.started(pid);
+  } catch (error) {
+    child.stdin?.destroy();
+    child.kill('SIGKILL');
+    throw error;
+  }
+  child.stdin!.once('error', () => killGroup(group));
+  child.stdin!.end('ready\n');
   return watch({ child, group, params, limits, timeoutMs, signal }, deps, send);
 }
 

@@ -1124,8 +1124,15 @@ export class FakeKube {
     }
     const { daemon } = ws.data;
     if (daemon) {
-      daemon.stdin.write(payload);
-      void daemon.stdin.flush();
+      const onError = (error: unknown) => {
+        if ((error as NodeJS.ErrnoException)?.code !== 'EPIPE') throw error;
+      };
+      try {
+        daemon.stdin.write(payload);
+        void Promise.resolve(daemon.stdin.flush()).catch(onError);
+      } catch (error) {
+        onError(error);
+      }
     }
     ws.data.buffer += decoder.decode(payload);
     for (;;) {
