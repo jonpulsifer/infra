@@ -145,7 +145,7 @@ describe('a named installation owner', () => {
         new Request(RELYING_PARTY.origin, {
           headers: {
             'x-kthx-proxy-auth': 'Bearer valid',
-            'x-kthx-crew-session': '1',
+            'X-Kthx-Crew-Session': '1',
             'x-kthx-person-id': user.slice(0, user.indexOf('@')),
             'x-kthx-person-name': 'Crew display',
             'x-kthx-person-login': user,

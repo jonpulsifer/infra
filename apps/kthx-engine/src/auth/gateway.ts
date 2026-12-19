@@ -119,7 +119,7 @@ export async function readSessionState(
   const principal =
     authentication.kind === 'authenticated' ? authentication.principal : null;
   const crewSignIn =
-    !!principal?.personId && request.headers.get('x-kthx-crew-session') === '1';
+    !!principal?.personId && request.headers.get('X-Kthx-Crew-Session') === '1';
   if (
     !crewSignIn &&
     deps.owner &&
