@@ -1,4 +1,5 @@
 const PROVIDER_LABELS: Readonly<Record<string, string>> = {
+  aperture: 'Aperture',
   'openai-codex': 'ChatGPT',
   'opencode-go': 'OpenCode Go',
 };
@@ -25,6 +26,7 @@ const goNames: Readonly<Record<string, string>> = {
   'hy4-flash': 'Hunyuan 4 Flash',
 };
 export function modelDisplayName(spec: string): string {
+  if (spec === 'aperture/gpt-6-luna') return 'Luna 6 (Aperture)';
   const id = modelName(spec);
   const match = /^gpt-(\d+(?:\.\d+)*)-(astra|sol|luna|terra)$/.exec(id);
   if (match) {

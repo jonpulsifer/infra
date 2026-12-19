@@ -210,6 +210,7 @@ export type Thread = {
   canReply?: boolean;
   canStop?: boolean;
   memberCount?: number;
+  wait?: 'timer' | 'reply';
   callPeers?: CallPeer[];
 };
 

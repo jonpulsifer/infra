@@ -468,7 +468,7 @@ export function SandboxCheckpoint({
         )}
         aria-live={live ? 'polite' : undefined}
       >
-        {details ? (
+        {details && onOpen ? (
           <button
             type="button"
             className={cn(
@@ -481,12 +481,16 @@ export function SandboxCheckpoint({
                 : 'Open runtime in Workbench'
             }
             aria-description={worker}
-            onClick={() => onOpen?.({ section: 'sandbox' })}
+            onClick={() => onOpen({ section: 'sandbox' })}
           >
             {content}
           </button>
         ) : (
-          <span className={style} title={compact ? label : undefined}>
+          <span
+            aria-description={details ? worker : undefined}
+            className={style}
+            title={compact ? label : undefined}
+          >
             {content}
           </span>
         )}

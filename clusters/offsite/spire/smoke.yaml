@@ -12,7 +12,7 @@ metadata:
   name: spire-smoke
   namespace: spire-smoke
 spec:
-  backoffLimit: 6
+  backoffLimit: 0
   activeDeadlineSeconds: 480
   template:
     metadata:
@@ -28,26 +28,54 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
+        fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
-      containers:
-        - name: fetch
-          image: ghcr.io/spiffe/spire-agent:1.16.1@sha256:9b3cc5ecf69dfb4ae942a5910614600d5ec6aff4a86e1eb71662949bf9a80c7a
-          command: ["/opt/spire/bin/spire-agent"]
-          args: ["api", "fetch", "x509", "-socketPath", "/run/spire/sockets/agent.sock", "-timeout", "30s"]
-          securityContext:
+      initContainers:
+        - name: install-shell
+          image: docker.io/library/busybox:1.38.0-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c
+          command: ["sh", "-ec", "cp /bin/busybox /tools/busybox; ln -s busybox /tools/awk"]
+          securityContext: &restricted
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
-          resources:
+          resources: &resources
             requests: {cpu: 10m, memory: 16Mi}
             limits: {memory: 64Mi}
           volumeMounts:
-            - name: sockets
-              mountPath: /run/spire/sockets
-              readOnly: true
+            - {name: tools, mountPath: /tools}
+      containers:
+        - name: fetch
+          image: &agent ghcr.io/spiffe/spire-agent:1.16.1@sha256:9b3cc5ecf69dfb4ae942a5910614600d5ec6aff4a86e1eb71662949bf9a80c7a
+          command: &check ["/tools/busybox", "sh", "/check/check.sh"]
+          args: ["fetch"]
+          securityContext: *restricted
+          resources: *resources
+          volumeMounts:
+            - &socket {name: sockets, mountPath: /run/spire/sockets, readOnly: true}
+            - &tools {name: tools, mountPath: /tools, readOnly: true}
+            - &script {name: check, mountPath: /check, readOnly: true}
+            - {name: signal, mountPath: /signal}
+        - name: unregistered
+          image: *agent
+          command: *check
+          args: ["deny"]
+          securityContext: *restricted
+          resources: *resources
+          volumeMounts:
+            - *socket
+            - *tools
+            - *script
+            - {name: signal, mountPath: /signal, readOnly: true}
       volumes:
+        - name: tools
+          emptyDir: {}
+        - name: check
+          configMap:
+            name: smoke-check
+        - name: signal
+          emptyDir: {}
         - name: sockets
           hostPath:
             path: /run/spire-oldschool/sockets

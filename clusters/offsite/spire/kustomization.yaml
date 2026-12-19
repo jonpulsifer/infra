@@ -9,6 +9,10 @@ resources:
   - agent.yaml
   - smoke.yaml
 configMapGenerator:
+  - name: smoke-check
+    namespace: spire-smoke
+    files:
+      - check.sh
   - name: spire-server
     namespace: spire-server
     files:

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { threadKey } from '../src/channel.ts';
 import { discordCallRef } from '../src/discord-call.ts';
 import { PostgresThreadStore } from '../src/store.ts';
+import { PostgresWakeStore } from '../src/wakes.ts';
 import { webRef } from '../src/web.ts';
 import {
   MemoryWebStore,
@@ -203,4 +204,33 @@ test('indexes each pull URL once and scopes lookup to the requested threads', as
     });
   }
   expect(await store.pullLinks([thread])).toEqual(new Map([[thread, [url]]]));
+});
+
+test('sidebar waits track the pending wake and latest exchange', async () => {
+  const id = await webThread();
+  const store = new PostgresWebStore(database().sql);
+  const wakes = new PostgresWakeStore(database().sql);
+  const ref = webRef(id);
+  const key = threadKey(ref);
+  const status = async () => (await store.waits([id])).get(id);
+  await store.add(id, {
+    role: 'assistant',
+    author: 'mate',
+    text: 'Confirm: Continue?\n\nYour move',
+  });
+  expect(await status()).toBe('reply');
+  await wakes.put({
+    key,
+    ref,
+    asker: 'jo',
+    note: 'check',
+    dueAt: Date.now() + 600000,
+    createdAt: Date.now(),
+    pr: null,
+  });
+  expect(await status()).toBe('timer');
+  await wakes.cancel(key);
+  expect(await status()).toBe('reply');
+  await store.add(id, { role: 'user', author: 'jo', text: 'Yes' });
+  expect(await status()).toBeUndefined();
 });

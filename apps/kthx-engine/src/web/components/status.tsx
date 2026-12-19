@@ -3,6 +3,7 @@ import {
   Check,
   CircleCheck,
   CircleDashed,
+  CircleHelp,
   Clock3,
   Loader2,
   MessageCircle,
@@ -130,12 +131,14 @@ export function sessionDotTone(
 }
 
 export function sessionStatusWord(
-  thread: Pick<Thread, 'state' | 'updatedAt' | 'callPeers' | 'turns'>,
+  thread: Pick<Thread, 'state' | 'updatedAt' | 'callPeers' | 'turns' | 'wait'>,
 ) {
   if (thread.state === 'running') return 'Running';
   if (thread.state === 'queued') return 'Queued';
   if ((thread.callPeers?.length ?? 0) > 0) return 'On call';
   if (thread.state === 'closed') return 'Closed';
+  if (thread.wait === 'timer') return 'Scheduled follow-up';
+  if (thread.wait === 'reply') return 'Your move';
   return sessionDotTone(thread) === 'live' ? 'Active' : 'Idle';
 }
 
@@ -149,6 +152,8 @@ const SESSION_DOT_TONE: Record<SessionDotTone, string> = {
 export function SessionIcon({ thread }: { readonly thread: Thread }) {
   const status = sessionStatusWord(thread);
   const Icon = {
+    'Scheduled follow-up': Clock3,
+    'Your move': CircleHelp,
     Running: Loader2,
     Queued: Clock3,
     'On call': AudioLines,
@@ -160,7 +165,14 @@ export function SessionIcon({ thread }: { readonly thread: Thread }) {
     <span
       title={status}
       aria-hidden="true"
-      className={cn('inline-flex', SESSION_DOT_TONE[sessionDotTone(thread)])}
+      className={cn(
+        'inline-flex',
+        status === 'Scheduled follow-up'
+          ? 'text-purple-400'
+          : status === 'Your move'
+            ? 'text-amber-400'
+            : SESSION_DOT_TONE[sessionDotTone(thread)],
+      )}
     >
       <Icon
         className={cn(
