@@ -476,6 +476,7 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     );
     CREATE INDEX mate_child_meters_created ON mate_child_meters (created_at)`,
   ],
+  [34, "DELETE FROM mate_web_messages WHERE kind = 'note'"],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {

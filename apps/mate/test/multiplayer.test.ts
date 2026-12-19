@@ -292,7 +292,7 @@ describe('multiplayer threads backend', () => {
     expect(delMember.status).toBe(200);
   });
 
-  test('blocks non-admin from driving operator turn, rejects stale notes, preserves history and permits reader co-driving, and forks cleanly', async () => {
+  test('blocks non-admin from driving operator turn, rejects stale notes and permits reader co-driving, and forks cleanly', async () => {
     const rig = setup();
     await rig.threads.add(rig.channel);
 
@@ -327,13 +327,6 @@ describe('multiplayer threads backend', () => {
     expect(rig.brain.prompts).toHaveLength(1);
 
     const path = `/api/threads/${op.id}/messages`;
-    const historicalNote = await rig.messages.add(op.id, {
-      role: 'user',
-      author: 'kid',
-      authorName: 'Kid',
-      kind: 'note',
-      text: 'Historical household note',
-    });
     const before = await rig.messages.page(op.id, { limit: 20 });
     for (const login of [JO, KID]) {
       for (const body of [
@@ -355,9 +348,6 @@ describe('multiplayer threads backend', () => {
     await settle();
     expect(rig.brain.prompts).toHaveLength(1);
     expect(await rig.messages.page(op.id, { limit: 20 })).toEqual(before);
-    const history = await rig.call(path, { login: KID });
-    expect(history.status).toBe(200);
-    expect((await history.json()).messages).toContainEqual(historicalNote);
 
     await rig.artifacts.upsertOnWrite({
       threadKey: threadKey(webRef(op.id)),

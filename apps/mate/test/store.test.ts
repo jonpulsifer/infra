@@ -44,6 +44,23 @@ describe('the migrations', () => {
     const [row] = await sql`SELECT count(*)::int AS n FROM mate_migrations`;
     expect(row.n).toBe(MIGRATIONS.length);
   });
+  test('removes household notes without deleting ordinary messages', async () => {
+    const { sql } = database();
+    const thread = await storeAt(new FakeClock()).open(ref(), 'operator');
+    await sql`INSERT INTO mate_web_messages (thread, role, author, text, created_at, kind)
+      VALUES (${thread.key}, 'user', 'jo', 'private', 1, 'note'),
+             (${thread.key}, 'user', 'jo', 'question', 2, 'prompt'),
+             (${thread.key}, 'assistant', 'bot', 'answer', 3, NULL)`;
+    const purge = MIGRATIONS.find(([version]) => version === 34)?.[1];
+    if (!purge) throw new Error('missing household note migration');
+    await sql.unsafe(purge);
+    const rows =
+      await sql`SELECT text FROM mate_web_messages WHERE thread = ${thread.key} ORDER BY id`;
+    expect(rows.map((row: { text: string }) => row.text)).toEqual([
+      'question',
+      'answer',
+    ]);
+  });
   test('persists favourites independently of membership and removes them with the session', async () => {
     const { sql } = database();
     const thread = await storeAt(new FakeClock()).open(ref(), 'operator');
