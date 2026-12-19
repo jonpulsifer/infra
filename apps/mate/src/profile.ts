@@ -18,6 +18,12 @@ import {
   turnTimeoutMs,
 } from './profiles.ts';
 import {
+  type PromptKey,
+  progressKeys,
+  promptText,
+  verbosityKeys,
+} from './prompt-catalog.ts';
+import {
   compilePrompt,
   type PromptTurn,
   promptBlock,
@@ -25,14 +31,8 @@ import {
 } from './prompt-compiler.ts';
 import {
   COMMUNICATION_DEFAULTS,
-  COMMUNICATION_PROGRESS,
-  COMMUNICATION_VERBOSITY,
-  COMPLETION_SUMMARY,
   DEFAULT_GUARDRAILS,
-  DEFAULT_PERSONAL_INSTRUCTIONS,
   PROTECT,
-  WEB_HANDOFF,
-  WEB_NARRATION,
 } from './prompt-defaults.ts';
 
 export type {
@@ -43,7 +43,7 @@ export type {
 } from './prompt-compiler.ts';
 
 import { searchGuidance } from './route.ts';
-import { KTHX_SITE_GUIDANCE, SITE_TOOL_SET } from './site-tools.ts';
+import { SITE_TOOL_SET } from './site-tools.ts';
 import {
   formatSkillsForSystemPrompt,
   loadSkills,
@@ -146,9 +146,19 @@ export async function loadPromptSource(options: ProfileOptions) {
       options.memory ? null : loadMemorySeed(root, options.log),
       skillCatalogue(root, options.log),
     ]);
-  const defaultPersonas = {
+  const inheritedPersonas = {
     deployment: persona ?? '',
     repositories: repositoryPersona ?? '',
+  };
+  const text = (key: PromptKey, fallback?: string) =>
+    promptText(key, options.promptOverride, fallback);
+  const defaultPersonas = {
+    get deployment() {
+      return text('deploymentPersona', inheritedPersonas.deployment);
+    },
+    get repositories() {
+      return text('repositoryPersona', inheritedPersonas.repositories);
+    },
   };
   const eligible = (profile: Profile, names: readonly string[]) => {
     const grants = effectiveGrants(profile.grants, options.configured);
@@ -203,7 +213,7 @@ export async function loadPromptSource(options: ProfileOptions) {
         !subagent && profile.mode === 'interactive'
           ? (turn?.personalInstructions ??
             (!subagent ? options.personalInstructions?.() : undefined) ??
-            DEFAULT_PERSONAL_INSTRUCTIONS)
+            text('personalInstructions'))
           : null;
       const preamble = !custom
         ? profile.preamble(CHANNELS[channel], {
@@ -250,28 +260,19 @@ export async function loadPromptSource(options: ProfileOptions) {
         '2. Environment & Harness': [
           search,
           preamble,
-          !subagent &&
-            'Replies post as Markdown. Short web work labels do not post as ordinary replies.',
+          !subagent && text('markdownReplies'),
           names.length > 0 &&
             promptBlock(
               'Available tools',
               names.map((name) => `\`${name}\``).join(', '),
             ),
-          shell &&
-            available.has('worktree') &&
-            'Use managed worktrees for isolated writers. Preserve other checkouts and stage by path.',
-          shell &&
-            grants.github &&
-            !custom &&
-            'The deployment checkout is shallow. Commits use the configured app identity and are unsigned. Push authorized work worth keeping before the worker is reclaimed.',
-          available.has('wake') &&
-            'Use wake to continue the thread after a later check or when a PR’s checks finish. Give a note if special follow-up is needed.',
+          shell && available.has('worktree') && text('worktree'),
+          shell && grants.github && !custom && text('checkout'),
+          available.has('wake') && text('wake'),
           siteTools.length > 0 &&
             promptBlock(
               'Quick-site artifacts',
-              canBuildSite
-                ? KTHX_SITE_GUIDANCE.split('\n').slice(2).join('\n')
-                : 'Use the granted quick-site tools and respect their site-specific authorization.',
+              canBuildSite ? text('siteGuidance') : text('siteReadOnly'),
             ),
         ],
         '3. Repository Map': [
@@ -304,30 +305,34 @@ export async function loadPromptSource(options: ProfileOptions) {
             'Communication defaults',
             [
               communication?.style ??
-                COMMUNICATION_VERBOSITY[
-                  prefs?.verbosity ?? COMMUNICATION_DEFAULTS.verbosity
+                text(
+                  verbosityKeys[
+                    prefs?.verbosity ?? COMMUNICATION_DEFAULTS.verbosity
+                  ],
+                ),
+              text(
+                progressKeys[
+                  prefs?.progress ?? COMMUNICATION_DEFAULTS.progress
                 ],
-              COMMUNICATION_PROGRESS[
-                prefs?.progress ?? COMMUNICATION_DEFAULTS.progress
-              ],
+              ),
               (prefs?.completionSummary ??
                 COMMUNICATION_DEFAULTS.completionSummary) &&
-                COMPLETION_SUMMARY,
+                text('completionSummary'),
               prefs?.instructions,
               showWebRules &&
                 (communication?.webNarration ??
                   prefs?.toolLabels ??
                   profile.webNarration ??
                   true) &&
-                WEB_NARRATION,
+                text('webNarration'),
               showWebRules &&
                 (communication?.webHandoff ??
                   prefs?.decisionMarker ??
                   COMMUNICATION_DEFAULTS.decisionMarker) &&
-                WEB_HANDOFF,
+                text('webHandoff'),
               canBuildSite &&
                 (communication?.sitePalette ?? profile.sitePalette ?? true) &&
-                'For quick sites, default to dark violet with acid pink and lime accents to match the kthx console.',
+                text('sitePalette'),
             ]
               .filter(Boolean)
               .join('\n\n'),
@@ -394,6 +399,8 @@ export async function loadPromptSource(options: ProfileOptions) {
   };
   return {
     defaultPersonas,
+    inheritedPersonas,
+    promptOverride: options.promptOverride,
     forProfile,
     sectionsFor,
     skills,
@@ -449,7 +456,7 @@ export function previewSections(
   const { model } = resolveModel(setup, profile, chatModel, chatAgents);
   const search =
     status && (!status.fallback || status.now.route === 'primary')
-      ? searchGuidance(model, status.primary)
+      ? searchGuidance(model, status.primary, source.promptOverride)
       : undefined;
   return source.sectionsFor(profile)(channel, turn, search);
 }

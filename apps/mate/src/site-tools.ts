@@ -5,6 +5,7 @@ import type {
 import type { SQL } from 'bun';
 import { Type } from 'typebox';
 import { type Clock, systemClock } from './clock.ts';
+import { PROMPT_DEFAULTS } from './prompt-catalog.ts';
 
 export type ArtifactVisibility =
   | 'private'
@@ -648,13 +649,7 @@ export function createHttpKthxSitesClient(
 
 export const KTHX_SITE_GUIDANCE = `# Quick-Site Artifacts (kthx)
 You can build and update live interactive web apps directly with \`site_create\` and \`site_write_files\` (no build step or container cold start).
-- Default visibility is \`unlisted\` (shareable at \`https://<name>.kthx.dev\`, hidden from public directory). Use \`household\` for private family/ops dashboards.
-- Include \`<script src="/api/sdk.js"></script>\` for same-origin backends via \`window.kthx\`:
-  - \`await kthx.ready\`, \`kthx.site\` (\`{name, url}\`), \`kthx.me\` (\`{id, person?}\`)
-  - \`kthx.db.collection('items')\`: \`.create()\`, \`.list()\`, \`.where()\`, \`.update(id, patch)\`, \`.delete(id)\`, \`.subscribe({ onCreate, onUpdate, onDelete })\`
-  - \`kthx.live.join('room')\`: realtime room messaging & presence (\`.send()\`, \`.on('message'|'peers'|'join'|'leave')\`)
-  - \`kthx.files.upload(path, file)\`, \`kthx.ai.chat(prompt, { stream: true })\`
-- Keep design self-contained in static HTML/CSS/JS.`;
+${PROMPT_DEFAULTS.siteGuidance[2]}`;
 
 const VisibilitySchema = Type.Union([
   Type.Literal('private'),

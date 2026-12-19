@@ -18,6 +18,7 @@ import {
   type Profile,
   sameGrants,
 } from './profiles.ts';
+import { type PromptLookup, promptText } from './prompt-catalog.ts';
 import { spec } from './route.ts';
 
 export const SUBAGENT_ROUTING_STRATEGIES = [
@@ -67,6 +68,33 @@ export const SUBAGENT_ROLE_IDS: readonly SubagentRoleId[] = [
   'verifier',
 ];
 
+const rolePromptKeys = {
+  researcher: 'subagentResearcher',
+  planner: 'subagentPlanner',
+  implementer: 'subagentImplementer',
+  verifier: 'subagentVerifier',
+  reviewer: 'subagentReviewer',
+} as const;
+
+export function roleInstructions(
+  role: SubagentRoleId,
+  lookup?: PromptLookup,
+): string {
+  const guidance = promptText(rolePromptKeys[role], lookup);
+  switch (role) {
+    case 'researcher':
+      return `You are a read-only researcher subagent. Do not modify files or repository state. ${guidance} Finish by calling report_handoff with concise structured findings.`;
+    case 'planner':
+      return `You are an implementation planner subagent. ${guidance} Never edit files. Finish by calling report_handoff.`;
+    case 'implementer':
+      return `You are an implementer subagent working inside your own isolated workspace or git worktree. Edit only files relevant to your assigned scope. ${guidance} Do not push or open pull requests unless explicitly instructed by the coordinator. Finish by calling report_handoff with files changed, commits, and verification output.`;
+    case 'verifier':
+      return `You are a verification subagent. ${guidance} Report missing evidence and failure details; never claim to have run commands you did not run. Finish by calling report_handoff.`;
+    case 'reviewer':
+      return `You are an independent reviewer subagent. ${guidance} Never edit files. Finish by calling report_handoff.`;
+  }
+}
+
 export const SUBAGENT_ROLES: Readonly<
   Record<SubagentRoleId, SubagentRoleSpec>
 > = {
@@ -79,8 +107,7 @@ export const SUBAGENT_ROLES: Readonly<
     defaultMaxTurns: 20,
     modelTier: 'fast',
     readOnly: true,
-    instructions:
-      'You are a read-only researcher subagent. Inspect the supplied file paths and evidence without modifying any files or repository state. Cite exact file paths, line ranges, and verified observations. Finish by calling report_handoff with concise structured findings.',
+    instructions: roleInstructions('researcher'),
   },
   planner: {
     id: 'planner',
@@ -91,8 +118,7 @@ export const SUBAGENT_ROLES: Readonly<
     defaultMaxTurns: 20,
     modelTier: 'strong',
     readOnly: true,
-    instructions:
-      'You are an implementation planner subagent. Read the relevant files and produce a concrete, ordered plan naming exact file paths, edits, dependencies, risks, and validation commands. Never edit files. Finish by calling report_handoff.',
+    instructions: roleInstructions('planner'),
   },
   implementer: {
     id: 'implementer',
@@ -103,8 +129,7 @@ export const SUBAGENT_ROLES: Readonly<
     defaultMaxTurns: 35,
     modelTier: 'coding',
     readOnly: false,
-    instructions:
-      'You are an implementer subagent working inside your own isolated workspace or git worktree. Edit only files relevant to your assigned scope, run targeted validation, and commit your changes cleanly to your worktree branch unless instructed otherwise. Do not push or open pull requests unless explicitly instructed by the coordinator. Finish by calling report_handoff with files changed, commits, and verification output.',
+    instructions: roleInstructions('implementer'),
   },
   verifier: {
     id: 'verifier',
@@ -115,8 +140,7 @@ export const SUBAGENT_ROLES: Readonly<
     defaultMaxTurns: 20,
     modelTier: 'fast',
     readOnly: true,
-    instructions:
-      'You are a verification subagent. Verify supplied lint, typecheck, build and test evidence against the assigned files. Report missing evidence and failure details; never claim to have run commands by calling report_handoff.',
+    instructions: roleInstructions('verifier'),
   },
   reviewer: {
     id: 'reviewer',
@@ -127,8 +151,7 @@ export const SUBAGENT_ROLES: Readonly<
     defaultMaxTurns: 20,
     modelTier: 'cross-family',
     readOnly: true,
-    instructions:
-      'You are an independent reviewer subagent. Review the target diff, branch, or plan for correctness, edge cases, test coverage, repo conventions, comment-ratchet compliance, and security smells. Cite exact files and lines. Never edit files. Finish by calling report_handoff.',
+    instructions: roleInstructions('reviewer'),
   },
 };
 

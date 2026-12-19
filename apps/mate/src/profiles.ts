@@ -7,6 +7,7 @@ import type {
   GithubPolicy,
   SiteAccessPolicy,
 } from './github-policy.ts';
+import { type PromptLookup, promptText } from './prompt-catalog.ts';
 import { RECALL_TOOLS } from './recall.ts';
 import { SITE_TOOL_SET } from './site-tools.ts';
 import { WAKE_TOOL } from './wakes.ts';
@@ -85,6 +86,7 @@ export interface Budget {
 }
 
 export interface PreambleOptions {
+  readonly promptOverride?: PromptLookup;
   readonly workspace: string;
   readonly checkoutRef: string;
   readonly effectiveGrants?: Grants;
@@ -167,22 +169,21 @@ export function operatorPreamble(
     workspace,
     checkoutRef,
     effectiveGrants,
+    promptOverride,
     hasWorkspace = true,
   }: PreambleOptions,
 ): string {
   return [
     `You are answering in a ${channel} thread.`,
     hasWorkspace && worker(workspace, checkoutRef),
-    hasWorkspace &&
-      'A restart can interrupt a running command with unknown outcome; inspect its effects before retrying.',
+    hasWorkspace && promptText('retry', promptOverride),
     hasWorkspace &&
       effectiveGrants?.kube &&
-      'Use the Grafana query runbook at docs/runbooks/query-grafana-as-mate.md for retained metrics and logs.',
+      promptText('grafana', promptOverride),
     hasWorkspace &&
       effectiveGrants?.talos &&
       'Talos credentials are read-only under the offsite and folly contexts.',
-    hasWorkspace &&
-      'Use the repository’s configured validation tasks. Nix builds run in CI.',
+    hasWorkspace && promptText('validation', promptOverride),
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -197,7 +198,7 @@ export function investigatorPreamble(
   options: PreambleOptions,
 ): string {
   return [
-    `You are investigating in a ${channel} thread. Report findings, evidence, and the change you recommend; do not make the change.`,
+    `You are investigating in a ${channel} thread. ${promptText('investigating', options.promptOverride)}`,
     options.hasWorkspace !== false &&
       worker(options.workspace, options.checkoutRef),
     options.effectiveGrants?.kube === 'reader' &&
@@ -213,7 +214,7 @@ export function responderPreamble(
 ): string {
   return (
     investigatorPreamble(channel, options) +
-    '\n\nStart from the alert rule and its description. Check whether it still fires, and report what owns the fix. The worker is released at turn end.'
+    `\n\n${promptText('responder', options.promptOverride)}`
   );
 }
 
@@ -235,8 +236,11 @@ export function investigatorOverrides(): string {
   return 'Operate read-only. Do not change files, create worktrees, or modify live state. Delegate only to available read-only roles.';
 }
 
-export function dreamerPreamble(channel: string): string {
-  return `You are reviewing past threads in a ${channel} thread. Propose lessons for the owner to review and save in the web app.`;
+export function dreamerPreamble(
+  channel: string,
+  options?: PreambleOptions,
+): string {
+  return `You are reviewing past threads in a ${channel} thread. ${promptText('dreamer', options?.promptOverride)}`;
 }
 
 export function dreamerOverrides(): string {

@@ -27,18 +27,21 @@ import {
   SIGN_IN_BROKE,
   SIGNED_OUT,
 } from './notices.ts';
+import { type PromptLookup, promptText } from './prompt-catalog.ts';
 import { withPromptHarness } from './prompt-compiler.ts';
 import { redact } from './redact.ts';
 
 export const CHATGPT_PROVIDER = 'openai-codex';
 export const CODEX_SEARCH_PROBE = 'Run the Codex web search probe.';
 const WEB_SEARCH = { type: 'web_search' };
-const WEB_SEARCH_GUIDANCE =
-  '## Provider web search\n\nUse web search when current public information or primary sources would help. Use only public terms in search queries: never send secrets, private URLs, repository context, logs, or personal information to web search. Cite sources you use with direct links.';
 
-export function searchGuidance(requested: Model<Api>, primary = requested) {
+export function searchGuidance(
+  requested: Model<Api>,
+  primary = requested,
+  lookup?: PromptLookup,
+) {
   return primary.provider === CHATGPT_PROVIDER && same(requested, primary)
-    ? WEB_SEARCH_GUIDANCE
+    ? `## Provider web search\n\n${promptText('search', lookup)} Use only public terms in search queries: never send secrets, private URLs, repository context, logs, or personal information to web search.`
     : undefined;
 }
 
@@ -138,6 +141,7 @@ export interface ModelRouter {
 }
 
 export interface RouteOptions {
+  readonly promptOverride?: PromptLookup | undefined;
   readonly primary: Model<Api>;
   readonly fallback: Fallback | null;
   readonly clock: Clock;
@@ -554,7 +558,11 @@ class Router implements ModelRouter {
       return this.toFallback(out, call, context, options, simple, refused);
     }
     const heard: Heard = { response: null, model: null };
-    const guidance = searchGuidance(this.primary);
+    const guidance = searchGuidance(
+      this.primary,
+      this.primary,
+      this.options.promptOverride,
+    );
     const codex = guidance !== undefined;
     const searchProbe = codex && isSearchProbe(context);
     const primaryContext = stripForeignThinking(context, this.primary);

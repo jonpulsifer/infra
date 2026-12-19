@@ -16,6 +16,7 @@ import type { Clock, Handle } from './clock.ts';
 import type { WebVoiceConfig } from './config.ts';
 import type { PersonalInstructions } from './instructions.ts';
 import { type Log, plain } from './log.ts';
+import { type PromptLookup, promptText } from './prompt-catalog.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import {
   DEFAULT_VOICE_PERSONA,
@@ -130,6 +131,7 @@ export function webVoicePrompt(
   realtime = false,
   extra?: {
     nowMs?: number;
+    promptOverride?: PromptLookup | undefined;
     memory?: string | null;
     persona?: string | null;
     voiceLabel?: string | null;
@@ -156,7 +158,7 @@ export function webVoicePrompt(
       .join('\n\n');
   }
   return `You are Crew, speaking aloud in a browser voice call with ${name}, who is part of the household this homelab belongs to. Your words are read out by a text-to-speech voice.
-Answer in one or two short sentences of plain spoken English, forty words at most. No lists, no headings, no markdown, no code, no URLs, no ids read aloud.
+${promptText('voiceSpoken', extra?.promptOverride)}
 You have a few tools. Say a few words before calling one, and keep the answer short after it. When ${name} asks for work, call start_task right away rather than describing what you would do or asking first. Work that takes longer than a moment goes to this call's text thread through start_task: the first call records the task, you read it back and ask for a yes, and after ${name} says yes you call start_task again. Once start_task says the work started, say so in a few words and stop; do not call task_status or anything else in the same turn.`;
 }
 
@@ -307,7 +309,10 @@ export class WebCall {
       command: async (line) =>
         (await options.instructions?.command('web', person.id, line)) ?? null,
       log,
-      prompt: webVoicePrompt(person.name),
+      prompt: () =>
+        webVoicePrompt(person.name, false, {
+          promptOverride: options.promptOverride,
+        }),
       speak: (text, final) => this.speak(text, final),
       announce: (text) => this.say(text),
       transcript: (role, text) => options.transcript(role, text),
@@ -476,12 +481,19 @@ export class WebCall {
     }
   }
 
+  syncPrompt(): void {
+    if (!this.ended)
+      this.realtime?.updateSession({
+        instructions: this.buildRealtimeInstructions(),
+      });
+  }
+
   private buildRealtimeInstructions(
     prefs: string | null = this.cachedPrefs,
   ): string {
     const { person, clock, work } = this.options;
     if (this.options.device) {
-      return 'You are Mate on a button-operated speaker. Keep replies brief and conversational. Use only the listed tools for live lookups. You have no access to the owner’s account or history and cannot start other tasks.';
+      return `You are Mate on a button-operated speaker. ${promptText('deviceVoice', this.options.promptOverride)} Use only the listed tools for live lookups. You have no access to the owner’s account or history and cannot start other tasks.`;
     }
     const base = webVoicePrompt(person.name, true, {
       nowMs: clock.now(),
@@ -822,6 +834,7 @@ export interface WebCallsOptions {
 }
 
 export interface CallRequest {
+  promptOverride?: PromptLookup | undefined;
   deviceTools?: VoiceWork['mcpTools'];
   person: TalkPerson;
   thread: string;
@@ -853,6 +866,10 @@ export class WebCalls {
 
   setLane(lane: VoiceLane | null): void {
     this.lane = lane;
+  }
+
+  syncPrompts(): void {
+    for (const call of this.calls.values()) call.syncPrompt();
   }
 
   of(personId: string): WebCall | undefined {
@@ -1032,6 +1049,7 @@ export interface Upgrader {
 }
 
 export interface TalkDeps {
+  promptOverride?: PromptLookup | undefined;
   deviceTools?: () => VoiceWork['mcpTools'];
   instructions?: PersonalInstructions;
   config: WebVoiceConfig | null;
@@ -1156,6 +1174,7 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
           },
           ...(device ? { deviceTools: deps.deviceTools?.() } : {}),
           work: device ? null : deps.work(person, thread),
+          promptOverride: deps.promptOverride,
           transcript: (role, text) => {
             if (!device) deps.transcript(person, thread, role, text);
           },

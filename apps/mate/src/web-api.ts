@@ -60,6 +60,7 @@ import {
   profileIdentities,
   profileTag,
 } from './profiles.ts';
+import { PromptChangeSchema, type PromptLookup } from './prompt-catalog.ts';
 import type { RecallSource } from './recall.ts';
 import { type RepoSources, RepoSourcesUpdate } from './repo-source.ts';
 import { RexHosts, registry } from './rex-hosts.ts';
@@ -226,6 +227,7 @@ export interface WebCore {
   readonly leetify?: LeetifyClient | null;
   readonly memory?: () => string;
   readonly voicePrompt?: () => string;
+  readonly promptOverride?: PromptLookup;
   realtimeVoiceModel?: () => RealtimeModel | null;
   readonly discordVoice?: () => {
     readonly inCall: boolean;
@@ -1448,6 +1450,19 @@ export class WebApi {
         return failed(400, 'Unknown destination');
       await admin.saveRexHosts(rows);
       return json({ ok: true });
+    }
+    if (pathname === '/api/admin/settings/prompts') {
+      if (!admin.isSuperAdmin?.(person))
+        return failed(403, 'Superadmin required');
+      const headers = { 'Cache-Control': 'no-store' };
+      if (method === 'GET' && admin.systemPrompts)
+        return Response.json(await admin.systemPrompts(person), { headers });
+      if (method === 'PATCH' && admin.changeSystemPrompt) {
+        const change = await this.body(request, PromptChangeSchema);
+        return Response.json(await admin.changeSystemPrompt(person, change), {
+          headers,
+        });
+      }
     }
     if (pathname === '/api/admin/settings/guardrails') {
       if (!admin.isSuperAdmin?.(person))
@@ -3308,6 +3323,7 @@ export interface WebSide {
   readonly people: People;
   open(core: WebCore): WebListener;
   setLane(lane: VoiceLane | null): void;
+  syncPrompts?(): void;
 }
 
 export function webSide(options: WebSideOptions): WebSide {
@@ -3319,6 +3335,9 @@ export function webSide(options: WebSideOptions): WebSide {
     setLane(next) {
       lane = next;
       active?.setLane(next);
+    },
+    syncPrompts() {
+      active?.syncPrompts();
     },
     open(core) {
       const channel = new WebChannel({
@@ -3335,6 +3354,7 @@ export function webSide(options: WebSideOptions): WebSide {
         log,
         ...(core.instructions ? { instructions: core.instructions } : {}),
         deviceTools: () => core.mcp?.tools(),
+        promptOverride: core.promptOverride,
         work: (person, thread) => {
           const entry = people.get(person.id);
           const profile = entry

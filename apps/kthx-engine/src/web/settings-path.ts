@@ -58,7 +58,7 @@ export const SETTINGS = [
     description: 'Manage Crew’s models, prompts and shared policy.',
     label: 'Controls',
     group: 'Chat administration',
-    keywords: 'models routing defaults guardrails',
+    keywords: 'models routing defaults guardrails system prompts catalog',
   },
   {
     id: 'workers',

@@ -11,24 +11,18 @@ import {
   type ToolResultMessage,
   type UserMessage,
 } from '@earendil-works/pi-ai';
-import { DISCORD_TONE } from './discord-call.ts';
 import type { Log } from './log.ts';
+import {
+  PROMPT_DEFAULTS,
+  type PromptLookup,
+  promptText,
+} from './prompt-catalog.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import type { VoiceTool } from './voice-tools.ts';
 
 export const VOICE_PROMPT_MAX = 8_000;
 
-export const DEFAULT_VOICE_PERSONA = `Voice style:
-- Loyal, sharp, dryly witty partner — calm, direct, and never bubbly, peppy, or sycophantic.
-- Reply in one or two short spoken sentences by default, expanding when asked for detail. No filler openers or sign-offs ("Great question", "Happy to help", "Let me know if you need anything").
-- Speak naturally with no markdown, bullet lists, or code fences. Read IPs, hostnames, ports, numbers, or specs clearly aloud whenever asked.
-- Roll with banter, accents, delivery requests, or other languages when asked instead of refusing or lecturing about being an AI voice.
-
-Operating stance:
-- You have full access to the homelab, Kubernetes clusters, hosts, repository, GitHub, and kthx through your tools and start_task. Never say you lack access or tell the caller to check their own notes or config files when start_task is available.
-
-When gaming:
-- Counter-Strike 2 (2026 Active Duty pool: Ancient, Anubis, Cache, Dust II, Inferno, Mirage, Nuke; MR12 economy; 40s C4 timer) and Call of Duty: Modern Warfare 4 / Warzone (Verdansk drops, rotations, regain calls). Stay quiet during active clutches; use leetify_* for CS2 stats, roll_or_pick for drops or map vetoes, and set_timer for countdowns.`;
+export const DEFAULT_VOICE_PERSONA = PROMPT_DEFAULTS.realtimeVoice[2];
 
 export const REALTIME_TOOL_GUIDANCE =
   'Direct quick tools: use the listed MCP tools for live lookups, leetify_profile/leetify_matches/leetify_match for CS2 stats and matches, current_time for exact date/time, roll_or_pick for drops/maps/dice/coins, set_timer/cancel_timer for timers, switch_voice to change your speaking voice immediately when asked, channel_members for who is in the room, and when listed recall_* and github_pr_status. Never refuse a tool that is in your tool list.';
@@ -95,10 +89,14 @@ export function realtimeDiscordPrompt(
     .join('\n\n');
 }
 
-export const VOICE_PROMPT = `You are Crew, speaking aloud in a Discord voice call with the owner of this homelab. Your words are read out by a text-to-speech voice in the owner's own voice.
-${DISCORD_TONE}
-Answer in one or two short sentences of plain spoken English, forty words at most. No lists, no headings, no markdown, no code, no URLs, no ids read aloud.
+function defaultVoicePrompt(lookup?: PromptLookup) {
+  return `You are Crew, speaking aloud in a Discord voice call with the owner of this homelab. Your words are read out by a text-to-speech voice in the owner's own voice.
+${promptText('discordTone', lookup)}
+${promptText('voiceSpoken', lookup)}
 You have a few tools. Say a few words before calling one, and keep the answer short after it. When the owner asks for work, call start_task right away rather than describing what you would do or asking first. Work that takes longer than a moment goes to a text thread through start_task: the first call records the task, you read it back and ask for a yes, and after the owner says yes you call start_task again. When the owner is not alone in the channel, start_task refuses; say so and move on. Once start_task says the work started, say so in a few words and stop; do not call task_status or anything else in the same turn. When a task finishes or the owner asks how it went, tell them the actual result from the task or task_status aloud, including useful numbers such as temperature and wind for weather. Do not tell them to check the thread unless the result is unavailable. Others in the channel may talk to you: their lines come as "Name: words", so answer them by name. Only the owner can ask you for work or a lookup; if someone else asks, say the owner has to ask, and do not call a tool for them.`;
+}
+
+export const VOICE_PROMPT = defaultVoicePrompt();
 
 export const REALTIME_DISCORD_PROMPT = realtimeDiscordPrompt({
   ownerName: 'the owner',
@@ -115,6 +113,7 @@ export const FILLER_MS = 1_200;
 const LATE = Symbol('late');
 
 export interface ModelVoiceLaneOptions {
+  readonly promptOverride?: PromptLookup;
   models: Pick<Models, 'streamSimple'>;
   model: Model<Api>;
   thinking: ThinkingLevel;
@@ -215,9 +214,11 @@ export function modelVoiceLane(options: ModelVoiceLaneOptions): VoiceLane {
       let heard = false;
       let filler = false;
       let ack = false;
+      const systemPrompt =
+        say.prompt ?? defaultVoicePrompt(options.promptOverride);
       for (let round = 0; round <= TOOL_ROUNDS; round++) {
         const context: Context = {
-          systemPrompt: say.prompt ?? VOICE_PROMPT,
+          systemPrompt,
           messages: history,
           ...(tools.length > 0 && round < TOOL_ROUNDS
             ? {

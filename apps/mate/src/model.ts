@@ -106,6 +106,7 @@ export function createModelSetup({
   log,
   clock = systemClock,
   metrics,
+  promptOverride,
 }: ModelSetupOptions): ModelSetup {
   const readKey = keyReader(keyFile, log);
   const direct = createModels({
@@ -156,6 +157,7 @@ export function createModelSetup({
   }
   const { models, router } = routeModels(direct, {
     primary: model,
+    promptOverride,
     fallback,
     clock,
     log,

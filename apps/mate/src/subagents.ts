@@ -41,6 +41,7 @@ import {
   SUBAGENT_WAIT_TOOL,
   WORKTREE_TOOL,
 } from './profiles.ts';
+import type { PromptLookup } from './prompt-catalog.ts';
 import { RECALL_TOOLS } from './recall.ts';
 import { redact } from './redact.ts';
 import { spec } from './route.ts';
@@ -50,6 +51,8 @@ import {
   needsIsolatedSandbox,
   peerToolBoundaryFingerprint,
   resolveSubagentModel,
+  roleInstructions,
+  SUBAGENT_ROLE_IDS,
   SUBAGENT_THINKING_LEVELS,
   SUBAGENT_TURN_LIMITS,
   type SubagentIsolation,
@@ -440,13 +443,14 @@ export function resolveChildTools(
 export function buildChildInstructions(options: {
   readonly extraInstructions?: string | undefined;
   readonly roleSpec: SubagentRoleSpec;
+  readonly roleGuidance?: string | undefined;
   readonly agentProfile: Profile | null;
   readonly isolation: SubagentIsolation;
   readonly cwd: string;
   readonly worktree?: WorktreeInfo | null;
 }): string {
   const { roleSpec, agentProfile, isolation, cwd, worktree } = options;
-  const parts: string[] = [roleSpec.instructions];
+  const parts: string[] = [options.roleGuidance ?? roleSpec.instructions];
   if (options.extraInstructions)
     parts.push(`Additional role instructions:\n${options.extraInstructions}`);
   if (isolation === 'worktree' && worktree) {
@@ -1082,6 +1086,7 @@ type WaitCheckpoint = {
 };
 
 export interface SubagentToolsDeps {
+  readonly promptOverride?: PromptLookup | undefined;
   readonly installedProfile?: Profile;
   readonly parentProfile: () => BrainProfile;
   readonly currentPeer?: (meta: Readonly<SubagentMetaState>) => Profile | null;
@@ -1297,8 +1302,12 @@ async function resolveLaunchPlan(
     roleSpec,
     agentBrainProfile?.profile ?? null,
   );
+  const builtInRole = SUBAGENT_ROLE_IDS.find((id) => id === roleSpec.id);
   const instructions = buildChildInstructions({
     extraInstructions: defaults?.instructions,
+    roleGuidance: builtInRole
+      ? roleInstructions(builtInRole, deps.promptOverride)
+      : undefined,
     roleSpec,
     agentProfile: agentBrainProfile?.profile ?? null,
     isolation,

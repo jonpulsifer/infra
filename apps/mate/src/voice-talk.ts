@@ -16,7 +16,7 @@ export interface TalkOptions {
   transcript?(role: 'user' | 'agent', text: string, who?: string): void;
   context?(): string | null;
   tools?: readonly VoiceTool[];
-  prompt?: string;
+  prompt?: string | (() => string);
 }
 
 export interface Speaker {
@@ -42,6 +42,11 @@ export interface TalkCounts {
 }
 
 export class Talk {
+  private prompt() {
+    const { prompt } = this.options;
+    return typeof prompt === 'function' ? prompt() : prompt;
+  }
+
   private readonly turns: Turn[];
   private current: Run | null = null;
   private stopped = false;
@@ -92,6 +97,7 @@ export class Talk {
       content: `[task result] Task "${task}": ${result.slice(0, 1_500)}`,
     });
     if (this.current || !lane) return;
+    const prompt = this.prompt();
     const run: Run = { abort: new AbortController(), said: '' };
     this.current = run;
     try {
@@ -109,7 +115,7 @@ export class Talk {
         [],
         {
           fillers: false,
-          ...(this.options.prompt ? { prompt: this.options.prompt } : {}),
+          ...(prompt ? { prompt } : {}),
         },
       )) {
         if (this.current !== run) return;
@@ -171,7 +177,7 @@ export class Talk {
         note && last
           ? [...this.turns.slice(0, -1), { role: 'user', content: note }, last]
           : [...this.turns];
-      const { prompt } = this.options;
+      const prompt = this.prompt();
       for await (const delta of lane.reply(
         turns,
         run.abort.signal,

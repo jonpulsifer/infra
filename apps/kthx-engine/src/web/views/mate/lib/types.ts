@@ -811,3 +811,12 @@ export type CommunicationPreferences = {
   completionSummary?: boolean;
   instructions?: string;
 };
+
+export type SystemPromptEntry = {
+  key: string;
+  label: string;
+  group: string;
+  defaultText: string;
+  revision: number;
+  text: string | null;
+};

@@ -50,6 +50,7 @@ import {
   previewSections,
 } from './profile.ts';
 import { lists, type Profile, validateProfiles } from './profiles.ts';
+import { promptText } from './prompt-catalog.ts';
 import { DEFAULT_GUARDRAILS } from './prompt-defaults.ts';
 import { PostgresRecallSource } from './recall.ts';
 import {
@@ -108,7 +109,7 @@ import { ThreadTopics, topicModel } from './thread-topic.ts';
 import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
 import { PostgresTurnMeterStore, TurnMeter } from './turn-meter.ts';
 import type { VoiceWorkDeps } from './voice.ts';
-import { DEFAULT_VOICE_PERSONA, modelVoiceLane } from './voice-lane.ts';
+import { modelVoiceLane } from './voice-lane.ts';
 import { GithubPullRequests, PostgresWakeStore, Wakes } from './wakes.ts';
 import { webRef } from './web.ts';
 import { createAdminControl, type SandboxPoolOverview } from './web-admin.ts';
@@ -273,18 +274,6 @@ export class Crew {
       this.chatgptPrimary() && db.sql
         ? new PostgresCredentialStore({ db, log, clock, metrics })
         : null;
-    const setup = createModelSetup({
-      spec: brainConfig.model,
-      thinking: brainConfig.thinking,
-      fallbackSpec: brainConfig.fallbackModel,
-      fallbackThinking: brainConfig.fallbackThinking,
-      keyFile: brainConfig.modelKeyFile,
-      credentials: credentials ?? undefined,
-      ...(this.edges.providers ? { providers: this.edges.providers } : {}),
-      log,
-      clock,
-      metrics,
-    });
     const profileRoot = brainConfig.profileRoot ?? REPO_ROOT;
     const settings = new RuntimeSettings(
       db.sql
@@ -292,7 +281,7 @@ export class Crew {
         : new MemorySettingsStore(),
       {
         voiceTranscripts: config.voiceTranscripts ?? false,
-        voicePrompt: DEFAULT_VOICE_PERSONA,
+        voicePrompt: '',
         dreamMemory: await loadMemorySeed(profileRoot, log),
         chatgptPausedUntil: null,
         maxTurnsPerThread: config.maxTurnsPerThread,
@@ -306,6 +295,19 @@ export class Crew {
       },
       log,
     );
+    const setup = createModelSetup({
+      spec: brainConfig.model,
+      promptOverride: settings.prompt,
+      thinking: brainConfig.thinking,
+      fallbackSpec: brainConfig.fallbackModel,
+      fallbackThinking: brainConfig.fallbackThinking,
+      keyFile: brainConfig.modelKeyFile,
+      credentials: credentials ?? undefined,
+      ...(this.edges.providers ? { providers: this.edges.providers } : {}),
+      log,
+      clock,
+      metrics,
+    });
     let previousVoiceModel: string | undefined;
     const syncVoiceModel = () => {
       const override = settings.get().voiceAssistantModel;
@@ -324,6 +326,7 @@ export class Crew {
           wanted !== config.voice.model,
         );
         const lane = modelVoiceLane({
+          promptOverride: settings.prompt,
           models: setup.models,
           model: voice.model,
           thinking: voice.thinking,
@@ -344,6 +347,7 @@ export class Crew {
     };
     const realtimeVoiceModel = () => settings.get().realtimeVoiceModel;
     const promptSource = await loadPromptSource({
+      promptOverride: settings.prompt,
       root: profileRoot,
       guardrails: () => settings.get().agentGuardrails ?? DEFAULT_GUARDRAILS,
       ...(repoSources
@@ -901,6 +905,7 @@ export class Crew {
           config,
           people: channels.web.people,
           settings,
+          inheritedPersonas: promptSource.inheritedPersonas,
           agents,
           playground: createPlayground(
             setup.direct,
@@ -908,6 +913,7 @@ export class Crew {
               availableWebModels.includes(model),
             ),
             () => settings.get().agentGuardrails ?? DEFAULT_GUARDRAILS,
+            settings.prompt,
           ),
           promptSections: async (profile, channel, requester, person) => {
             const toolNames = brain.previewTools(profile, channel, person.id);
@@ -1015,6 +1021,7 @@ export class Crew {
               setup.model,
               Bun.env.MATE_WORKFLOW_AGENT_DIGESTS,
               scopedMemory ?? undefined,
+              settings.prompt,
             ),
             dependencyTrial(
               Bun.env.MATE_DEPENDENCY_TRIAL,
@@ -1033,15 +1040,18 @@ export class Crew {
       : new MemoryWebStore(clock);
     const topics = new ThreadTopics(
       threadStore,
-      topicModel(setup.direct, () =>
-        titleModelOrder(settings.get().titleModel).flatMap((name) => {
-          const slash = name.indexOf('/');
-          const model = setup.direct.getModel(
-            name.slice(0, slash),
-            name.slice(slash + 1),
-          );
-          return model ? [model] : [];
-        }),
+      topicModel(
+        setup.direct,
+        () =>
+          titleModelOrder(settings.get().titleModel).flatMap((name) => {
+            const slash = name.indexOf('/');
+            const model = setup.direct.getModel(
+              name.slice(0, slash),
+              name.slice(slash + 1),
+            );
+            return model ? [model] : [];
+          }),
+        settings.prompt,
       ),
       log,
       () => clock.now(),
@@ -1122,7 +1132,10 @@ export class Crew {
         kthxPublicZone: config.kthxSites?.publicZone ?? 'kthx.dev',
         memory: () => settings.get().dreamMemory,
         spaces: () => settings.get().spaces,
-        voicePrompt: () => settings.get().voicePrompt,
+        voicePrompt: () =>
+          settings.get().voicePrompt ||
+          promptText('realtimeVoice', settings.prompt),
+        promptOverride: settings.prompt,
         realtimeVoiceModel,
         limits: () => settings.get(),
         discordVoice: () => ({
@@ -1213,7 +1226,10 @@ export class Crew {
         }),
       );
     });
-    settings.onChange(() => this.edges.voice?.syncPrompt?.());
+    settings.onChange(() => {
+      this.edges.voice?.syncPrompt?.();
+      channels.web?.syncPrompts?.();
+    });
     settings.onChange(() => {
       threads.capsChanged();
       executor.capacityChanged();

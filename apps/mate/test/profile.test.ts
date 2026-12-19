@@ -675,3 +675,32 @@ test('compiled facts count nonempty blocks and indexed skills without recording 
   };
   expect(reports).toEqual([expected, expected]);
 });
+
+test('catalog values resolve on the next compile and respect agent and turn overrides', async () => {
+  let override: string | null = null;
+  const source = await loadPromptSource({
+    root: profileRoot(),
+    ...OPTIONS,
+    promptOverride: (key) =>
+      key === 'deploymentPersona' || key === 'personalInstructions'
+        ? override
+        : null,
+    log: new RecordingLog(),
+  });
+  const profile = PROFILES.get('operator')!;
+  const prompt = source.forProfile(profile);
+  const baseline = prompt.web;
+  override = 'Live catalog text';
+  expect(prompt.web).toContain('Live catalog text');
+  const specific = prompt.compile!(
+    'web',
+    { personalInstructions: 'Specific requester instructions' },
+    { ...profile, persona: 'Specific agent persona' },
+  );
+  expect(specific).toContain('Specific requester instructions');
+  expect(specific).toContain('Specific agent persona');
+  expect(specific).toContain('Never expose plaintext secrets');
+  expect(specific).not.toContain('Live catalog text');
+  override = null;
+  expect(prompt.web).toBe(baseline);
+});

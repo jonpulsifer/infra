@@ -51,6 +51,7 @@ import type {
 } from './lib/types.ts';
 import { RexHostsTab } from './rex-hosts.tsx';
 import { ScopedMemory } from './scoped-memory.tsx';
+import { SystemPromptCatalog } from './system-prompt-catalog.tsx';
 
 function VisitedPage({
   active,
@@ -325,7 +326,12 @@ export function MateSettingsPanel({
                       onOverviewChange={setOverview}
                     />
                   )}
-                  {policyAllowed && <GuardrailsEditor />}
+                  {policyAllowed && (
+                    <>
+                      <SystemPromptCatalog />
+                      <GuardrailsEditor />
+                    </>
+                  )}
                 </div>
               </VisitedPage>
               <VisitedPage active={page === 'workers'}>

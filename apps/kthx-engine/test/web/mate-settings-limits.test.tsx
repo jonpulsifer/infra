@@ -226,6 +226,14 @@ describe('MateSettingsPanel routed pages', () => {
     const requests: string[] = [];
     const savedPrompts: unknown[] = [];
     const changes: unknown[] = [];
+    let catalogEntry = {
+      key: 'topic',
+      group: 'Auxiliary',
+      label: 'Thread titles',
+      text: null as string | null,
+      revision: 0,
+      defaultText: 'Default title style.',
+    };
     let currentOverview = makeOverview();
     const currentMe = makeMe({
       canManageAgents: true,
@@ -291,6 +299,21 @@ describe('MateSettingsPanel routed pages', () => {
       if (path === '/api/mate/admin/connectors/custom') {
         changes.push(JSON.parse(String(init?.body)));
         return Response.json({ ok: true });
+      }
+      if (path === '/api/mate/admin/settings/prompts') {
+        if (method === 'PATCH') {
+          const { key, expectedRevision, text } = JSON.parse(
+            String(init?.body),
+          );
+          expect(key).toBe('topic');
+          expect(expectedRevision).toBe(catalogEntry.revision);
+          catalogEntry = {
+            ...catalogEntry,
+            text,
+            revision: catalogEntry.revision + 1,
+          };
+        }
+        return Response.json([catalogEntry]);
       }
       if (path === '/api/mate/admin/settings/guardrails') {
         return Response.json({
@@ -609,6 +632,30 @@ describe('MateSettingsPanel routed pages', () => {
     await draw('/settings/controls');
     expect(visibleText(container)).toContain('Shared memory');
     expect(visibleText(container)).toContain('Global agent guardrails');
+    expect(visibleText(container)).toContain('System prompts');
+    const systemPrompt = visibleNodes(container).find(
+      (node) =>
+        node.tagName === 'TEXTAREA' &&
+        props(node).value === 'Default title style.',
+    )!;
+    await act(async () => {
+      props(systemPrompt).onChange({
+        target: { value: 'Override title style.' },
+      });
+      clickNode(findButtonsByText(container, 'Preview text')[0]!);
+      await flush();
+    });
+    expect(visibleText(container)).toContain('Draft prompt fragment');
+    await act(async () => {
+      clickNode(findButtonsByText(container, 'Save override')[0]!);
+      await flush();
+    });
+    expect(catalogEntry.text).toBe('Override title style.');
+    await act(async () => {
+      clickNode(findButtonsByText(container, 'Restore inherited default')[0]!);
+      await flush();
+    });
+    expect(catalogEntry.text).toBeNull();
     expect(visibleText(container)).not.toContain('Run now');
     await draw('/settings/spaces');
     expect(visibleText(container)).toContain('Private · default');

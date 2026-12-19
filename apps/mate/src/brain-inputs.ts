@@ -12,11 +12,13 @@ import type { Clock } from './clock.ts';
 import type { Log } from './log.ts';
 import type { Instruments } from './metrics.ts';
 import type { Configured, Profile } from './profiles.ts';
+import type { PromptLookup } from './prompt-catalog.ts';
 import type { PromptTurn } from './prompt-compiler.ts';
 import type { ModelRouter } from './route.ts';
 
 export interface ModelSetupOptions {
   readonly spec: string;
+  readonly promptOverride?: PromptLookup;
   readonly thinking: ThinkingLevel;
   readonly fallbackSpec?: string | null;
   readonly fallbackThinking?: ThinkingLevel | null;
@@ -40,6 +42,7 @@ export interface ModelSetup {
 }
 
 export interface ProfileOptions {
+  readonly promptOverride?: PromptLookup;
   readonly guardrails?: () => string | null | undefined;
   readonly personalInstructions?: () => string | null | undefined;
   readonly trustedRepositoryContext?: (

@@ -116,7 +116,7 @@ import { type Database, isStoreUnavailable, storeError } from './store.ts';
 import {
   enabledSubagentRoles,
   peerToolBoundaryFingerprint,
-  SUBAGENT_ROLES,
+  roleInstructions,
   validateSubagentDelegation,
 } from './subagent-roles.ts';
 import {
@@ -198,7 +198,7 @@ export interface PiBrainDeps {
   ) => string | undefined;
   promptSource?: Pick<
     Awaited<ReturnType<typeof import('./profile.ts').loadPromptSource>>,
-    'eligible' | 'repository'
+    'eligible' | 'repository' | 'promptOverride'
   >;
   instructions?: PersonalInstructions;
   db: Pick<Database, 'up'>;
@@ -1974,7 +1974,10 @@ export class PiBrain implements Brain {
                 subagent: {
                   instructions:
                     meta?.instructions ||
-                    SUBAGENT_ROLES.researcher.instructions,
+                    roleInstructions(
+                      'researcher',
+                      this.deps.promptSource?.promptOverride,
+                    ),
                   workspace: meta?.cwd,
                 },
               });
@@ -2051,6 +2054,7 @@ export class PiBrain implements Brain {
         ...(profile.profile.tools.subagents
           ? subagentTools({
               installedProfile: profile.profile,
+              promptOverride: this.deps.promptSource?.promptOverride,
               currentPeer: (meta) => this.currentPeer(row, meta),
               parentProfile: () => {
                 const thread = this.threads.get(key);

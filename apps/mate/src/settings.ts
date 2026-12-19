@@ -22,6 +22,15 @@ import {
   type McpConnections,
   McpConnectionsSchema,
 } from './mcp-connections.ts';
+import {
+  inheritedPrompt,
+  type PromptChange,
+  PromptChangeSchema,
+  type PromptKey,
+  PromptKeySchema,
+  type PromptOverride,
+  PromptOverrideSchema,
+} from './prompt-catalog.ts';
 import { RexHosts, type RexRows } from './rex-hosts.ts';
 import { type SandboxShape, SandboxShapeSchema } from './sandbox-shape.ts';
 import { VOICE_PROMPT_MAX } from './voice-lane.ts';
@@ -303,7 +312,10 @@ function matchesAgentVersion(
 }
 
 const ROSTER_KEY = 'agentRosterV3';
+const PROMPT_PREFIX = 'systemPrompt:';
 export interface SettingsStore {
+  readPromptOverrides(): Promise<Map<PromptKey, PromptOverride>>;
+  savePromptOverride(key: PromptKey, next: PromptOverride): Promise<boolean>;
   initializeAgentRoster(bootstrap: () => AgentRoster): Promise<AgentRoster>;
   readAll(): Promise<Partial<CrewSettings>>;
   readGuardrails(): Promise<GuardrailsState>;
@@ -340,7 +352,7 @@ export class PostgresSettingsStore implements SettingsStore {
 
   async readAll(): Promise<Partial<CrewSettings>> {
     const rows: { key: string; value: string }[] = await this
-      .sql`SELECT key, value FROM mate_settings WHERE key NOT LIKE ${`${AGENT_VERSIONS_PREFIX}%`}`;
+      .sql`SELECT key, value FROM mate_settings WHERE key NOT LIKE ${`${AGENT_VERSIONS_PREFIX}%`} AND key NOT LIKE ${`${PROMPT_PREFIX}%`}`;
     const result: Partial<Record<keyof CrewSettings, unknown>> = {};
     for (const row of rows) {
       if (row.key === 'agentRoster') continue;
@@ -362,6 +374,39 @@ export class PostgresSettingsStore implements SettingsStore {
       else if (key === 'rexHosts') result.rexHosts = [];
     }
     return result as Partial<CrewSettings>;
+  }
+
+  async readPromptOverrides(): Promise<Map<PromptKey, PromptOverride>> {
+    const rows: { key: string; value: string }[] = await this
+      .sql`SELECT key, value FROM mate_settings WHERE key LIKE ${`${PROMPT_PREFIX}%`}`;
+    const entries = new Map<PromptKey, PromptOverride>();
+    for (const row of rows) {
+      const key = PromptKeySchema.safeParse(
+        row.key.slice(PROMPT_PREFIX.length),
+      );
+      if (key.success)
+        entries.set(
+          key.data,
+          PromptOverrideSchema.parse(JSON.parse(row.value)),
+        );
+    }
+    return entries;
+  }
+
+  async savePromptOverride(
+    id: PromptKey,
+    next: PromptOverride,
+  ): Promise<boolean> {
+    const key = PROMPT_PREFIX + id;
+    const value = JSON.stringify(next);
+    const now = this.clock.now();
+    const rows =
+      next.revision === 1
+        ? await this
+            .sql`INSERT INTO mate_settings (key, value, updated_at) VALUES (${key}, ${value}, ${now}) ON CONFLICT (key) DO NOTHING RETURNING key`
+        : await this
+            .sql`UPDATE mate_settings SET value = ${value}, updated_at = ${now} WHERE key = ${key} AND (value::jsonb->>'revision')::bigint = ${next.revision - 1} RETURNING key`;
+    return rows.length > 0;
   }
 
   async readGuardrails(): Promise<GuardrailsState> {
@@ -479,6 +524,25 @@ export class PostgresSettingsStore implements SettingsStore {
 }
 
 export class MemorySettingsStore implements SettingsStore {
+  private readonly prompts = new Map<PromptKey, PromptOverride>();
+
+  async readPromptOverrides(): Promise<Map<PromptKey, PromptOverride>> {
+    return structuredClone(this.prompts);
+  }
+
+  async savePromptOverride(
+    key: PromptKey,
+    next: PromptOverride,
+  ): Promise<boolean> {
+    if (
+      next.revision !==
+      (this.prompts.get(key) ?? inheritedPrompt).revision + 1
+    )
+      return false;
+    this.prompts.set(key, structuredClone(next));
+    return true;
+  }
+
   private guardrails = structuredClone(EMPTY_GUARDRAILS);
   private readonly values = new Map<SettingKey, unknown>();
   private readonly versions = new Map<string, AgentVersions>();
@@ -536,6 +600,25 @@ export class MemorySettingsStore implements SettingsStore {
 }
 
 export class RuntimeSettings {
+  private prompts = new Map<PromptKey, PromptOverride>();
+
+  readonly prompt = (key: PromptKey) => this.prompts.get(key)?.text;
+
+  readPromptOverrides() {
+    return this.store.readPromptOverrides();
+  }
+
+  async changePrompt(input: PromptChange): Promise<boolean> {
+    const change = PromptChangeSchema.parse(input);
+    const next = { revision: change.expectedRevision + 1, text: change.text };
+    if (!(await this.store.savePromptOverride(change.key, next))) return false;
+    if ((this.prompts.get(change.key)?.revision ?? 0) < next.revision)
+      this.prompts.set(change.key, next);
+    if (change.key === 'realtimeVoice' || change.key === 'deviceVoice')
+      this.emit();
+    return true;
+  }
+
   private current: CrewSettings;
   private modelWrites = Promise.resolve();
   private readonly listeners = new Set<(settings: CrewSettings) => void>();
@@ -590,7 +673,13 @@ export class RuntimeSettings {
     checkRoster?: (roster: AgentRoster, settings: CrewSettings) => void,
   ): Promise<CrewSettings> {
     try {
-      const saved = await this.store.readAll();
+      const [saved, prompts] = await Promise.all([
+        this.store.readAll(),
+        this.store.readPromptOverrides().catch(() => {
+          this.log.warn('System prompt overrides could not be loaded');
+          return this.prompts;
+        }),
+      ]);
       const loaded = { ...this.current, ...saved };
       if (importAgents && !loaded.agentRoster) {
         loaded.agentRoster = await this.store.initializeAgentRoster(() =>
@@ -598,6 +687,7 @@ export class RuntimeSettings {
         );
       }
       if (loaded.agentRoster) checkRoster?.(loaded.agentRoster, loaded);
+      this.prompts = prompts;
       this.current = loaded;
       this.emit();
     } catch (error) {

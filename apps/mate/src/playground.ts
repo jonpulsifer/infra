@@ -2,15 +2,17 @@ import type { Api, Context, Model } from '@earendil-works/pi-ai';
 import { z } from 'zod';
 import { AgentDefinitionSchema } from './agents.ts';
 import type { ModelSetup } from './brain-inputs.ts';
+import {
+  type PromptLookup,
+  progressKeys,
+  promptText,
+  verbosityKeys,
+} from './prompt-catalog.ts';
 import { compilePrompt, promptBlock, renderPrompt } from './prompt-compiler.ts';
 import {
   COMMUNICATION_DEFAULTS,
-  COMMUNICATION_PROGRESS,
-  COMMUNICATION_VERBOSITY,
-  COMPLETION_SUMMARY,
   DEFAULT_GUARDRAILS,
   PROTECT,
-  WEB_HANDOFF,
 } from './prompt-defaults.ts';
 
 const maxMessages = 21;
@@ -56,6 +58,7 @@ export type PlaygroundInput = z.infer<typeof PlaygroundSchema>;
 function contextFor(
   { definition, messages }: PlaygroundInput,
   guardrails: string | null,
+  lookup?: PromptLookup,
 ): Context {
   const { persona, prompt, communication } = definition;
   return {
@@ -78,16 +81,22 @@ function contextFor(
           promptBlock(
             'Communication defaults',
             [
-              COMMUNICATION_VERBOSITY[
-                communication?.verbosity ?? COMMUNICATION_DEFAULTS.verbosity
-              ],
-              COMMUNICATION_PROGRESS[
-                communication?.progress ?? COMMUNICATION_DEFAULTS.progress
-              ],
+              promptText(
+                verbosityKeys[
+                  communication?.verbosity ?? COMMUNICATION_DEFAULTS.verbosity
+                ],
+                lookup,
+              ),
+              promptText(
+                progressKeys[
+                  communication?.progress ?? COMMUNICATION_DEFAULTS.progress
+                ],
+                lookup,
+              ),
               (communication?.completionSummary ??
                 COMMUNICATION_DEFAULTS.completionSummary) &&
-                COMPLETION_SUMMARY,
-              communication?.decisionMarker && WEB_HANDOFF,
+                promptText('completionSummary', lookup),
+              communication?.decisionMarker && promptText('webHandoff', lookup),
               communication?.instructions,
             ]
               .filter(Boolean)
@@ -114,6 +123,7 @@ export function createPlayground(
   models: ModelSetup['direct'],
   allowed: readonly string[],
   guardrails: () => string | null,
+  lookup?: PromptLookup,
 ) {
   const choices = new Map<string, Model<Api>>();
   for (const name of new Set(allowed)) {
@@ -154,7 +164,7 @@ export function createPlayground(
         );
       });
       const generate = async () => {
-        const context = contextFor(parsed.data, guardrails());
+        const context = contextFor(parsed.data, guardrails(), lookup);
         controller.signal.throwIfAborted();
         const maxTokens = Math.min(maxOutputTokens, model.maxTokens);
         const stream = models.streamSimple(model, context, {

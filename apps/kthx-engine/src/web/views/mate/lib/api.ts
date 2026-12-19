@@ -35,6 +35,7 @@ import type {
   SpaceId,
   SubagentDetail,
   SubagentSummary,
+  SystemPromptEntry,
   Thread,
   ThreadMember,
   ThreadMemberRole,
@@ -278,6 +279,17 @@ export const api = {
     }),
   analytics: (days: number) =>
     call<AnalyticsReport>(`/api/mate/admin/analytics?days=${days}`),
+  systemPrompts: () =>
+    call<SystemPromptEntry[]>('/api/mate/admin/settings/prompts'),
+  changeSystemPrompt: (change: {
+    key: string;
+    text: string | null;
+    expectedRevision: number;
+  }) =>
+    call<SystemPromptEntry[]>('/api/mate/admin/settings/prompts', {
+      method: 'PATCH',
+      body: change,
+    }),
   guardrails: () =>
     call<GuardrailsState>('/api/mate/admin/settings/guardrails'),
   changeGuardrails: (body: GuardrailsChange) =>

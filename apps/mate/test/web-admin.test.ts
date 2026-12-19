@@ -623,6 +623,56 @@ describe('web admin API', () => {
     expect(JSON.stringify(log)).not.toContain('example-access');
   });
 
+  test('system prompts preserve reserved protections and compare revisions per entry', async () => {
+    const { call, settings } = await mount({ owner: true });
+    const path = '/api/admin/settings/prompts';
+    const patch = (
+      key: string,
+      expectedRevision: number,
+      text: string | null,
+      login = ADMIN,
+    ) =>
+      call(path, {
+        method: 'PATCH',
+        body: { key, expectedRevision, text },
+        login,
+      });
+    for (const login of [OTHER_OP, KID]) {
+      expect((await call(path, { login })).status).toBe(403);
+      expect((await patch('topic', 0, 'Denied', login)).status).toBe(403);
+    }
+    const initial = await call(path);
+    expect(initial.headers.get('cache-control')).toBe('no-store');
+    expect(await initial.json()).toContainEqual(
+      expect.objectContaining({
+        key: 'topic',
+        revision: 0,
+        text: null,
+        defaultText: expect.any(String),
+      }),
+    );
+    expect((await patch('PROTECT', 0, 'Denied')).status).toBe(400);
+    expect((await patch('topic', 0, '  ')).status).toBe(400);
+    const race = await Promise.all([
+      patch('topic', 0, 'One'),
+      patch('topic', 0, 'Two'),
+    ]);
+    expect(race.map(({ status }) => status).sort()).toEqual([200, 409]);
+    const saved = await new PostgresSettingsStore(
+      database().sql,
+      clock,
+    ).readPromptOverrides();
+    expect(saved.get('topic')).toEqual({
+      revision: 1,
+      text: settings.prompt('topic') ?? null,
+    });
+    expect((await patch('worktree', 0, 'Separate revision')).status).toBe(200);
+    expect((await patch('topic', 1, null)).status).toBe(200);
+    expect(settings.prompt('topic')).toBeNull();
+    expect(settings.prompt('worktree')).toBe('Separate revision');
+    expect((await patch('topic', 1, 'Stale')).status).toBe(409);
+  });
+
   test('guardrails require superadmin and keep audited revisions under concurrent edits', async () => {
     const { call, settings, settingsStore } = await mount({ owner: true });
     const path = '/api/admin/settings/guardrails';

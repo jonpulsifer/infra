@@ -36,6 +36,15 @@ import { isAdmin, type People, type PersonEntry } from './people.ts';
 import type { createPlayground, PlaygroundInput } from './playground.ts';
 import type { PromptSection } from './profile.ts';
 import type { Mode, Profile } from './profiles.ts';
+import {
+  inheritedPrompt,
+  PROMPT_DEFAULTS,
+  type PromptChange,
+  type PromptKey,
+  type PromptOverride,
+  promptKeys,
+  promptText,
+} from './prompt-catalog.ts';
 import { DEFAULT_GUARDRAILS } from './prompt-defaults.ts';
 import type { RexRows } from './rex-hosts.ts';
 import {
@@ -55,7 +64,6 @@ import type { SnapshotStats } from './snapshot-store.ts';
 import type { ThreadStore } from './thread-store.ts';
 import { utcDay } from './threads.ts';
 import type { TurnMeterSummary } from './turn-meter.ts';
-import { DEFAULT_VOICE_PERSONA } from './voice-lane.ts';
 
 export class AdminError extends Error {
   constructor(
@@ -217,6 +225,13 @@ export function managesConnectors(admin: AdminControl, person: PersonEntry) {
   );
 }
 
+type SystemPromptEntry = PromptOverride & {
+  key: PromptKey;
+  label: string;
+  group: string;
+  defaultText: string;
+};
+
 type GuardrailsView = GuardrailsState & { defaultText: string };
 
 type AgentChange = {
@@ -240,6 +255,11 @@ export interface AdminControl {
   isAdmin(person: PersonEntry): boolean;
   isSuperAdmin?(person: PersonEntry): boolean;
   overview(): Promise<AdminOverview>;
+  systemPrompts?(person: PersonEntry): Promise<SystemPromptEntry[]>;
+  changeSystemPrompt?(
+    person: PersonEntry,
+    change: PromptChange,
+  ): Promise<SystemPromptEntry[]>;
   guardrails?(person: PersonEntry): Promise<GuardrailsView>;
   changeGuardrails?(
     person: PersonEntry,
@@ -317,6 +337,7 @@ export interface AdminControlDeps {
   readonly config: Config;
   readonly people: People;
   readonly settings: RuntimeSettings;
+  readonly inheritedPersonas?: { deployment: string; repositories: string };
   readonly agents?: AgentRegistry;
   readonly promptSections?: (
     profile: Profile,
@@ -662,8 +683,10 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         : {}),
       settings: {
         voiceTranscripts: current.voiceTranscripts,
-        voicePrompt: current.voicePrompt || DEFAULT_VOICE_PERSONA,
-        defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
+        voicePrompt:
+          current.voicePrompt ||
+          promptText('realtimeVoice', deps.settings.prompt),
+        defaultVoicePrompt: promptText('realtimeVoice', deps.settings.prompt),
         spaces: current.spaces,
         dreamMemory: current.dreamMemory,
         maxTurnsPerThread: current.maxTurnsPerThread,
@@ -727,7 +750,45 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     };
   };
 
+  function requirePromptAdmin(person: PersonEntry) {
+    if (!access(person).superAdmin)
+      throw new AdminError(403, 'Superadmin required');
+    if (!deps.storeUp())
+      throw new AdminError(503, 'Settings store unavailable');
+  }
+  async function systemPrompts(): Promise<SystemPromptEntry[]> {
+    const overrides = await deps.settings.readPromptOverrides();
+    return promptKeys.map((key) => {
+      const [label, group, fallback] = PROMPT_DEFAULTS[key];
+      const defaultText =
+        key === 'deploymentPersona'
+          ? (deps.inheritedPersonas?.deployment ?? fallback)
+          : key === 'repositoryPersona'
+            ? (deps.inheritedPersonas?.repositories ?? fallback)
+            : fallback;
+      return {
+        key,
+        label,
+        group,
+        defaultText,
+        ...(overrides.get(key) ?? inheritedPrompt),
+      };
+    });
+  }
   return {
+    async systemPrompts(person) {
+      requirePromptAdmin(person);
+      return systemPrompts();
+    },
+    async changeSystemPrompt(person, change) {
+      requirePromptAdmin(person);
+      if (!(await deps.settings.changePrompt(change)))
+        throw new AdminError(
+          409,
+          'This prompt changed. Reload before saving or resetting.',
+        );
+      return systemPrompts();
+    },
     isAdmin: (person) => access(person).admin,
     isSuperAdmin: (person) => access(person).superAdmin,
     overview,
@@ -1335,7 +1396,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         ...patch,
         ...(patch.voicePrompt !== undefined
           ? {
-              voicePrompt: patch.voicePrompt.trim() || DEFAULT_VOICE_PERSONA,
+              voicePrompt: patch.voicePrompt.trim(),
             }
           : {}),
         ...(principalLimits !== undefined ? { principalLimits } : {}),
