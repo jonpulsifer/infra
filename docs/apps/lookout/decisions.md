@@ -50,6 +50,8 @@ The service writes `lookout.prom` into the exporter's `textfile_inputs` director
 
 ## Tray and flyout
 
+WPF resolves a specific culture for data bindings during layout. The tray overrides invariant globalization in `apps/lookout/src/Lookout.Tray/Lookout.Tray.csproj`. The package build opens Actions and Overview in the published executable before WiX runs.
+
 WiX builds the MSI from `apps/lookout/packaging/Lookout.wxs`. The installer writes the tray's logon entry to the Run key and adds a Start menu shortcut. The shortcut carries the AppUserModelID `lolwtf.Lookout`. The tray falls back to a balloon tip if toast registration fails.
 
 - The flyout ignores a tray icon click that arrives within a short window of its deactivation. Windows deactivates an open flyout before the icon click arrives, so the click would reopen it. `apps/lookout/src/Lookout.Tray/Flyout.xaml.cs`

@@ -42,6 +42,19 @@ foreach ($project in 'Agent', 'Tray') {
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish exited $LASTEXITCODE for Lookout.$project" }
 }
 
+Write-Host '==> Testing Actions and Overview in the published tray' -ForegroundColor Cyan
+$tray = Join-Path $publish 'Tray\Lookout.Tray.exe'
+$test = Start-Process -FilePath $tray -ArgumentList '--test-flyouts' -PassThru
+try {
+    if (-not $test.WaitForExit(45000)) {
+        $test.Kill()
+        throw 'Tray flyout test timed out'
+    }
+    if ($test.ExitCode -ne 0) { throw "Tray flyout test exited $($test.ExitCode)" }
+} finally {
+    $test.Dispose()
+}
+
 Write-Host '==> Building the MSI' -ForegroundColor Cyan
 $msi = Join-Path $OutputDirectory 'Lookout.msi'
 wix build (Join-Path $PSScriptRoot 'Lookout.wxs') -arch x64 -out $msi `
