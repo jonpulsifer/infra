@@ -313,12 +313,14 @@ function UserBubble({
 }
 
 export function TurnByline({
+  composer = false,
   turn,
   text = turn.text,
   copy = false,
   onOpenContext,
   onInspectSubagent,
 }: {
+  composer?: boolean;
   turn: LiveTurn | Message;
   text?: string;
   copy?: boolean;
@@ -336,7 +338,10 @@ export function TurnByline({
     entries.some(({ kind }) => kind !== 'update') ||
     entries.length > 1;
   return (
-    <div data-slot="turn-header" className="flex min-w-0 items-center gap-0.5">
+    <div
+      data-slot="turn-header"
+      className={cn('flex min-w-0 items-center gap-0.5', composer && 'flex-1')}
+    >
       {hasActivity && (
         <AgentActivity
           report={activityReport(entries, live)}
@@ -346,6 +351,7 @@ export function TurnByline({
           onInspectSubagent={onInspectSubagent}
         />
       )}
+      {composer && <div className="flex-1" />}
       <ContextByline
         models={models}
         usage={turn.tools.find((tool) => tool.id === 'context')?.context}

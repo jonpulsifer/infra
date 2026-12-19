@@ -1602,6 +1602,7 @@ function MateWorkspace({
                   </Button>
                   {latestReply && (
                     <TurnByline
+                      composer
                       turn={latestReply}
                       onOpenContext={openContext}
                       onInspectSubagent={inspectSubagent}
