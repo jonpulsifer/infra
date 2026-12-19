@@ -86,28 +86,18 @@ data "netbox_platform" "talos" {
   name = "Talos Linux"
 }
 
-data "netbox_manufacturers" "node" {
+data "netbox_manufacturer" "node" {
   for_each = toset([for m in values(local.models) : m.manufacturer])
 
-  filter {
-    name  = "slug"
-    value = each.key
-  }
+  slug = each.key
 }
 
 data "netbox_devices" "switch" {
-  filter {
-    name  = "name"
-    value = one(keys(yamldecode(file("${path.module}/../../network/unifi/folly/clients.yaml")).switches))
-  }
-  filter {
-    name  = "site_id"
-    value = data.netbox_site.folly.id
-  }
-  filter {
-    name  = "role_id"
-    value = data.netbox_device_role.switch.id
-  }
+  filters = [
+    { name = "name", value = one(keys(yamldecode(file("${path.module}/../../network/unifi/folly/clients.yaml")).switches)) },
+    { name = "site_id", value = data.netbox_site.folly.id },
+    { name = "role_id", value = data.netbox_device_role.switch.id },
+  ]
 
   lifecycle {
     postcondition {
@@ -118,15 +108,18 @@ data "netbox_devices" "switch" {
 }
 
 data "netbox_device_interfaces" "switch" {
-  filter {
-    name  = "device_id"
-    value = data.netbox_devices.switch.devices[0].device_id
-  }
+  filters = [
+    { name = "device_id", value = data.netbox_devices.switch.devices[0].id },
+  ]
+}
+
+data "netbox_tag" "managed" {
+  name = "managed-by: git-seed"
 }
 
 locals {
-  managed_tag  = "managed-by: git-seed"
-  switch_ports = { for i in data.netbox_device_interfaces.switch.interfaces : i.name => i.id }
+  managed_tag  = data.netbox_tag.managed.slug
+  switch_ports = { for i in data.netbox_device_interfaces.switch.device_interfaces : i.name => i.id }
 }
 
 resource "netbox_device_type" "node" {
@@ -134,7 +127,7 @@ resource "netbox_device_type" "node" {
 
   model           = each.value.name
   slug            = each.key
-  manufacturer_id = one(data.netbox_manufacturers.node[each.value.manufacturer].manufacturers).id
+  manufacturer_id = data.netbox_manufacturer.node[each.value.manufacturer].id
   u_height        = 0
   is_full_depth   = false
   tags            = [local.managed_tag]
