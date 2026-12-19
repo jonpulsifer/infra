@@ -4,7 +4,11 @@ kind: Kustomization
 namespace: kthx
 resources:
   - transport.yaml
+  - backend.yaml
 configMapGenerator:
   - name: crew-private-nginx
     files:
       - nginx.conf
+  - name: crew-health-backend
+    files:
+      - backend.conf

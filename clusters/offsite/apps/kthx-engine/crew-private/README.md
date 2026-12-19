@@ -1,48 +1,32 @@
 # Private Crew health probe
 
-The offsite Tailscale operator exposes a selector-backed ClusterIP on TCP/443.
-Nginx terminates TLS with `crew-private-tls` and serves a synthetic response.
-It has no upstream, OIDC credentials, or service account token. This probe
-checks the private transport, not the console, shared proxy, or Mate.
+The offsite Tailscale operator exposes `kthx/crew-private` on TCP/443. Its nginx
+frontend terminates TLS with `crew-private-tls` and forwards only exact
+`GET /healthz` to the internal `crew-health-backend` workload. The backend
+reuses the pinned nginx image, has no service account token, credentials or
+upstreams, and serves no application or OIDC routes. This probe checks the
+private transport and the backend policy boundary, not Crew sign-in or Mate.
+The Tailscale Service, tag, TLS configuration and DNS stay unchanged.
 
-## Test address transition
-
-This replaces the native Crew Gateway, not a second permanent endpoint. The
-old Tailscale device belongs to the Cilium-generated Service; the new one
-belongs to `kthx/crew-private`. Do not adopt the generated Service or assume
-that its tailnet IP carries over. The same `tag:crew-ingress` and certificate
-apply. After the old Gateway, generated Service, and Tailscale device retire,
-get the new tailnet IP from the operator or tailnet inventory and replace only
-the IP in the tester's `curl --resolve` entry. Keep `crew.kthx.dev` as the URL
-host and SNI, verify TLS normally, and leave DNS unchanged.
-
-Flux applies before pruning, and the two controllers converge asynchronously.
-A single rollout can briefly overlap or interrupt the probes. If zero overlap
-is required, first retire the native route and Gateway in a separate authorized
-GitOps revision and confirm the old device is gone before introducing this
-Service. Do not count an old `private-gateway` marker as a pass.
+The frontend resolves the backend ClusterIP at startup. Keep that Service in
+place across rollouts. If it must be recreated, roll the frontend after the new
+Service and backend are ready. To roll back, restore the synthetic frontend
+response and deny-all frontend egress before removing the backend. A backend
+failure does not fall back to a synthetic response.
 
 ## Acceptance after an authorized rollout
 
 | Check | Required result |
 | --- | --- |
-| Inventory and policy | Valid Crew certificate, only the replacement endpoint, no public attachment or extra port. Observe the actual source identity: the managed Tailscale `svc` proxy for `kthx/crew-private`. Review all selecting Kubernetes and Cilium policies (including clusterwide policies) on both ends; additive allows must not broaden access. Recheck composed tailnet grants and confirm DNS and disabled OIDC are unchanged. |
-| Owner on the tailnet | `curl -i --resolve crew.kthx.dev:443:<new-tailnet-ip> https://crew.kthx.dev/healthz` returns `200`, `ok`, and `X-Crew-Route: private-health` with verified TLS. Repeat after workload or operator-proxy replacement. |
-| Invalid request from owner | Wrong or absent SNI, wrong authority, another method, or any other request target (including `/healthz?x=1` and `/__crew/login`) does not return the private marker. |
-| Unentitled source | A non-owner tailnet client cannot connect to TCP/443. Ordinary same-node and cross-node pods and an unrelated Tailscale proxy cannot connect to the ClusterIP:443 or pod IP:8443. Confirm policy-denied flows, not just a timeout or an HTTP error. |
+| Inventory and policy | Only the existing private endpoint; no public attachment or additional exposed port. Verify that no other selecting Kubernetes or Cilium policies, including clusterwide rules, add allowances. Recheck owner-only tailnet access and unchanged OIDC and DNS. |
+| Owner on the tailnet | `curl -i --resolve crew.kthx.dev:443:<tailnet-ip> https://crew.kthx.dev/healthz` returns `200`, `ok`, `X-Crew-Route: private-health`, and `X-Crew-Backend: isolated-health` with verified TLS. Repeat after workload or operator-proxy replacement. |
+| Invalid request | Wrong or absent SNI, wrong authority, another method, or any other request target (including `/healthz?x=1` and `/__crew/login`) does not return either success marker. An unavailable backend does not return success. |
+| Network isolation | Observe allows from the named Tailscale `svc` proxy to frontend TCP/8443 and frontend to backend TCP/8081. Observe policy denies to the backend Service and pod IP from the operator proxy, ordinary pods, a same-label frontend pod in another namespace, and public/shared ingress. Non-owner tailnet clients cannot connect to TCP/443. |
 | Public and shared paths | A non-tailnet client on normal DNS sees no private marker or Crew login or console. Existing shared behavior is unchanged; a generic public health `200` is not evidence of this path. |
 
-The Kubernetes policy admits only the named operator workload on TCP/8443 and
-allows no frontend-initiated egress. It relies on trusted nodes, cluster admins,
-and trusted writers in the `tailscale` namespace. It is not a host boundary.
-Do not broaden the selector to troubleshoot a source-identity mismatch.
-
-## Separate final backend isolation gate
-
-Do not enable OIDC or serve Crew traffic based on this synthetic check. A future
-backend needs its own policy-selectable workload or dedicated listener and
-Service, with effective ingress restricted to the Crew frontend identity, no
-public or shared route, and no reuse of shared `kthx-proxy:8080`. Independently
-prove that the Crew frontend can reach that backend and that public/shared
-Gateway identities and ordinary pods cannot, using policy verdicts. This gate
-is outside this change and remains open.
+The frontend permits egress only to the backend port and cluster DNS. The backend
+admits only the named frontend pods in `kthx` and allows no initiated egress.
+Policies rely on trusted nodes, cluster administrators, and trusted writers in
+`kthx` and `tailscale`. They are not a host boundary. Observe policy verdicts,
+not just timeouts. Recheck isolation when a dedicated Crew application replaces
+this health-only backend, before enabling OIDC or exposing any application path.
