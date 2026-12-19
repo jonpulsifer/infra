@@ -1033,10 +1033,7 @@ function LimitsTab({
         </p>
       )}
       {message && (
-        <p
-          role="status"
-          className="text-sm text-emerald-600 dark:text-emerald-400"
-        >
+        <p role="status" className="text-sm text-status-live">
           {message}
         </p>
       )}
@@ -1637,7 +1634,7 @@ function ConnectionsTab({
           {pending && (
             <div
               role="status"
-              className="space-y-2 rounded-sm border border-amber-500/40 bg-amber-500/10 p-3"
+              className="space-y-2 rounded-sm border border-status-building/40 bg-status-building/10 p-3"
             >
               <p className="text-sm font-medium text-foreground">
                 {pending.state === 'proving'
@@ -1987,10 +1984,7 @@ function ControlsTab({
         </p>
       )}
       {message && (
-        <p
-          role="status"
-          className="text-sm text-emerald-600 dark:text-emerald-400"
-        >
+        <p role="status" className="text-sm text-status-live">
           {message}
         </p>
       )}
@@ -2339,7 +2333,7 @@ function SandboxesTab({
         </p>
       )}
       {message && (
-        <p role="status" className="text-sm text-success">
+        <p role="status" className="text-sm text-status-live">
           {message}
         </p>
       )}

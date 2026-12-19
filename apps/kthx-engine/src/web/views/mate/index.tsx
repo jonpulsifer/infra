@@ -1557,7 +1557,7 @@ function MateWorkspace({
                       name={current.profile}
                       sprite={sprite}
                       pose={pose}
-                      className="size-8"
+                      className="size-10"
                     />
                   </span>
                   <ComposerByline

@@ -1135,14 +1135,18 @@ test('shows each phase from queue through tools and stops on final', () => {
   expect(render()).toContain('Starting…');
   view = reduce(view, { type: 'working' });
   expect(render()).toContain('Thinking…');
-  expect(render()).toContain('ink-wave');
+  expect(render()).toMatch(
+    /<button[^>]*data-slot="activity-trigger"[^>]*>.*ink-wave.*Thinking….*<\/button>/s,
+  );
   for (const status of ['thinking…', 'Working...', 'Thinking…']) {
     view = reduce(view, { type: 'live', text: '', status });
     expect(render()).toContain('Thinking…');
     if (status !== 'Thinking…') expect(render()).not.toContain(status);
   }
   view = reduce(view, { type: 'live', text: 'First words', status: null });
-  expect(render()).toMatch(/ink-wave.*Writing…/s);
+  expect(render()).toMatch(
+    /<button[^>]*data-slot="activity-trigger"[^>]*>.*ink-wave.*Writing….*<\/button>/s,
+  );
   view = reduce(view, { type: 'live', text: '', status: 'Retrying in 5s' });
   expect(render()).toContain('Retrying in 5s');
   const title = '$ gh pr checks 42';
@@ -1170,6 +1174,7 @@ test('shows each phase from queue through tools and stops on final', () => {
     tool: { id: 'b', title, state: 'complete' },
   });
   expect(render()).not.toContain(title);
+  expect(render()).toMatch(/activity-trigger.*ink-wave.*Thinking…/s);
   view = reduce(view, { type: 'live', text: '', status: 'Retrying in 5s' });
   expect(render()).toMatch(/activity-trigger.*Retrying in 5s.*<\/button>/s);
   expect(render()).not.toContain('ink-wave');
@@ -1183,7 +1188,9 @@ test('shows each phase from queue through tools and stops on final', () => {
   const streaming = render();
   expect(transcript()).toContain('All green');
   expect(transcript()).not.toContain('turn-header');
-  expect(streaming).toMatch(/activity-trigger.*Writing….*<\/button>/s);
+  expect(streaming).toMatch(
+    /activity-trigger.*ink-wave.*Writing….*<\/button>/s,
+  );
   expect(streaming).not.toContain('Thinking…');
   expect(transcript()).not.toContain('Copy response');
   const final = asMessage({
@@ -1199,6 +1206,7 @@ test('shows each phase from queue through tools and stops on final', () => {
   expect(history).toContain('turn-header');
   expect(render()).not.toContain('ink-wave');
   expect(history).toContain('Stopped');
+  expect(history).not.toMatch(/>\s*Activity\s*</);
   expect(history).not.toMatch(/ink-wave|ink-swim|Thinking…|Working…/i);
 });
 
@@ -2348,6 +2356,8 @@ test('pins only the pending wake across replies and replacements', () => {
     '⏰ watching PR #42; checking back when its checks finish, or at 11:00';
   expect(render()).toBe('');
   expect(render(scheduled, 'Other notice')).toContain('Checking back at 10:00');
+  expect(render(scheduled)).toContain('text-primary');
+  expect(render(scheduled, watching)).toContain('text-status-building');
   expect(render(scheduled, watching)).toContain('Watching PR #42');
   expect(render(scheduled, watching)).not.toContain('10:00');
   expect(render(scheduled, '⏰ wake cancelled')).toBe('');

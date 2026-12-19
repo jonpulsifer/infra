@@ -119,7 +119,7 @@ export function TeamPreview({
         </p>
       )}
       {warnings.length > 0 && (
-        <div className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+        <div className="space-y-1 rounded-lg border border-status-building/40 bg-status-building/10 p-3">
           <h4 className="font-medium">Preview warnings</h4>
           <ul className="list-disc pl-4">
             {warnings.map((warning) => (

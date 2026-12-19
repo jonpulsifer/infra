@@ -11,7 +11,7 @@ function Probe({ host }: { host: string }) {
       <span
         role="status"
         className={
-          status === 'Online' ? 'text-emerald-500' : 'text-muted-foreground'
+          status === 'Online' ? 'text-status-live' : 'text-muted-foreground'
         }
       >
         {status}

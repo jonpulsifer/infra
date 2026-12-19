@@ -1,5 +1,5 @@
 import * as Popover from '@radix-ui/react-popover';
-import { AppWindow, Brain, Check, Copy, Server, Sparkles } from 'lucide-react';
+import { AppWindow, Check, Copy, Sparkles } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { consolePath } from '../../impersonation.ts';
 import {
@@ -34,7 +34,7 @@ import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
-import { AgentActivity, activityRow } from './activity.tsx';
+import { AgentActivity } from './activity.tsx';
 import { Decision, parseDecision } from './decision.tsx';
 import {
   actionTools,
@@ -51,31 +51,11 @@ import type { Artifact, Message, Outcome } from './lib/types.ts';
 import {
   ContextByline,
   IdleCheckpoint,
+  noticeStyle,
   type OpenContext,
   SandboxCheckpoint,
   WakeCheckpoint,
 } from './turn-header.tsx';
-
-function InkWave() {
-  return (
-    <span className="ink-wave" aria-hidden="true">
-      <i />
-      <i />
-      <i />
-      <i />
-      <i />
-    </span>
-  );
-}
-
-function TurnPulse({ label }: { label: string }) {
-  return (
-    <div role="status" className={cn(activityRow, 'text-brand')}>
-      <InkWave />
-      <span className="truncate">{label}</span>
-    </div>
-  );
-}
 
 function progressLabel({ status, tools, text }: LiveTurn) {
   if (tools.some((tool) => tool.state === 'in_progress')) return;
@@ -216,7 +196,7 @@ function CopyTextAction({ text }: { readonly text: string }) {
       onClick={() => void copy()}
     >
       {copied ? (
-        <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+        <Check className="size-3.5 text-status-live" />
       ) : (
         <Copy className="size-3.5" />
       )}
@@ -329,7 +309,11 @@ export function ComposerByline({
   if (!view.turn && view.awaiting)
     return (
       <>
-        <TurnPulse label={queued ? 'Queued…' : 'Starting…'} />
+        <AgentActivity
+          live
+          report={activityReport([], true)}
+          progress={queued ? 'Queued…' : 'Starting…'}
+        />
         {fallback}
       </>
     );
@@ -367,7 +351,10 @@ function TurnByline({
   const hasActivity =
     !live ||
     entries.some(({ kind }) => kind !== 'update') ||
-    entries.length > 1;
+    entries.length > 1 ||
+    (composer &&
+      progress &&
+      !(entries[0]?.kind === 'update' && entries[0].text === progress));
   return (
     <div
       data-slot="turn-header"
@@ -382,12 +369,6 @@ function TurnByline({
           onInspectSubagent={onInspectSubagent}
         />
       )}
-      {composer &&
-        !hasActivity &&
-        progress &&
-        !(entries[0]?.kind === 'update' && entries[0].text === progress) && (
-          <TurnPulse label={progress} />
-        )}
       {composer && <div className="flex-1" />}
       {children}
       <ContextByline
@@ -537,30 +518,27 @@ function NoticeRow({ message }: { readonly message: Message }) {
   const section = lifecycleSection(message.text);
   if (section === 'Wake timer')
     return <WakeCheckpoint text={message.text} at={message.createdAt} />;
+  const { Icon, tone } = noticeStyle(message.text);
   if (section)
     return (
       <section aria-label={section} className="w-full">
-        <Checkpoint>
+        <Checkpoint className={tone}>
           <CheckpointIcon>
-            {message.text.startsWith('🔄') ? (
-              <Brain aria-hidden="true" className="size-3.5" />
-            ) : (
-              <Server aria-hidden="true" className="size-3.5" />
-            )}
+            <Icon aria-hidden="true" className="size-3.5" />
           </CheckpointIcon>
-          <span className="shrink-0 font-medium text-foreground">
-            {section}
-          </span>
-          <span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">
+          <span className="shrink-0 font-medium">{section}</span>
+          <span className="min-w-0 text-muted-foreground whitespace-pre-line [overflow-wrap:anywhere]">
             {checkpointText(message.text)}
           </span>
         </Checkpoint>
       </section>
     );
   return (
-    <Checkpoint role="note">
-      <CheckpointIcon />
-      <span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">
+    <Checkpoint role="note" className={tone}>
+      <CheckpointIcon>
+        <Icon aria-hidden="true" className="size-3.5" />
+      </CheckpointIcon>
+      <span className="min-w-0 text-muted-foreground whitespace-pre-line [overflow-wrap:anywhere]">
         {checkpointText(message.text)}
       </span>
     </Checkpoint>

@@ -4,13 +4,16 @@ import {
   AlarmClockOff,
   Archive,
   ArrowUpRight,
+  Bell,
   BellRing,
   BookText,
+  Brain,
   ChevronDown,
   CircleAlert,
   Hourglass,
   MoonStar,
   Play,
+  Server,
   Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -20,7 +23,13 @@ import { Button } from '../../ui/button.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
-import { checkpointText, toolStatus, wakeCopy } from './lib/activity.ts';
+import {
+  checkpointText,
+  idleCheckpoint,
+  lifecycleSection,
+  toolStatus,
+  wakeCopy,
+} from './lib/activity.ts';
 import type { Message, Thread, ToolCall } from './lib/types.ts';
 
 export type ContextTarget =
@@ -74,50 +83,51 @@ export function PendingWake({ messages }: { messages: readonly Message[] }) {
   }
   if (!wake || !/^⏰ (checking back at |watching PR #)/.test(wake.text))
     return null;
+  const { Icon, tone } = wakeStyle(wake.text);
   return (
     <div
       role="status"
       className="flex items-center gap-2 rounded-lg bg-secondary px-3 py-2 text-sm"
     >
-      <BellRing aria-hidden="true" className="size-4 shrink-0 text-primary" />
-      {wakeCopy(wake.text).summary}
+      <Icon aria-hidden="true" className={cn('size-4 shrink-0', tone)} />
+      <span className={tone}>{wakeCopy(wake.text).summary}</span>
     </div>
   );
 }
 
 export function WakeCheckpoint({ text, at }: { text: string; at: string }) {
   const { summary, detail } = wakeCopy(text);
-  const cancelled = summary === 'Wake cancelled';
+  const { Icon, tone } = wakeStyle(text);
+  const cancelled = Icon === AlarmClockOff;
   if (cancelled && !detail) {
     return (
-      <span className="inline-flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+      <span className="inline-flex flex-wrap items-center gap-x-1.5 text-xs text-primary">
         <AlarmClockOff aria-hidden="true" className="size-3.5" />
         Follow-up cancelled
         <Timestamp
           at={at}
-          className="tabular-nums before:mr-1.5 before:content-['·']"
+          className="text-muted-foreground tabular-nums before:mr-1.5 before:content-['·']"
         />
       </span>
     );
   }
-  const started =
-    summary.startsWith('Follow-up started') ||
-    summary === 'Scheduled follow-up started';
-  const Icon = cancelled ? AlarmClockOff : started ? BellRing : Hourglass;
-  const icon = (
-    <Icon
-      aria-hidden="true"
-      className={cn('size-4 shrink-0', !cancelled && 'text-primary')}
-    />
-  );
-
+  const icon = <Icon aria-hidden="true" className="size-4 shrink-0" />;
   const label = (
-    <span className="inline-flex min-w-0 items-center gap-1.5 py-0 text-xs">
+    <span
+      className={cn(
+        'inline-flex min-w-0 items-center gap-1.5 py-0 text-xs',
+        tone,
+      )}
+    >
       {icon}
       <span className="min-w-0 text-left font-medium text-pretty [overflow-wrap:anywhere]">
         {summary}
       </span>
-      <Timestamp at={at} localTitle className="shrink-0 tabular-nums" />
+      <Timestamp
+        at={at}
+        localTitle
+        className="text-muted-foreground shrink-0 tabular-nums"
+      />
       {detail && (
         <ChevronDown
           aria-hidden="true"
@@ -129,7 +139,7 @@ export function WakeCheckpoint({ text, at }: { text: string; at: string }) {
   if (!detail) return <div className="text-muted-foreground">{label}</div>;
   return (
     <details className="group/wake min-w-0">
-      <summary className="cursor-pointer list-none rounded-sm hover:[&_span]:text-foreground [&::-webkit-details-marker]:hidden">
+      <summary className="cursor-pointer list-none rounded-sm hover:underline [&::-webkit-details-marker]:hidden">
         {label}
       </summary>
       <p className="max-w-prose whitespace-pre-wrap py-1 pl-5 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
@@ -150,19 +160,16 @@ export function IdleCheckpoint({
   minutes: string | null;
   at: string;
 }) {
-  const Icon =
-    label === 'Snapshot deleted' || label === 'Snapshot expired'
-      ? Trash2
-      : label === 'Sandbox resumed' || label === 'Snapshot restored'
-        ? Play
-        : label.startsWith('Snapshot') || label === 'Sandbox archived'
-          ? Archive
-          : MoonStar;
-
+  const { Icon, tone } = idleStyle(label);
   return (
-    <Checkpoint>
-      <span className="min-w-0 text-balance [overflow-wrap:anywhere]">
-        <span className="inline-flex items-center gap-1.5 align-bottom font-medium">
+    <Checkpoint className={tone}>
+      <span className="min-w-0 text-muted-foreground text-balance [overflow-wrap:anywhere]">
+        <span
+          className={cn(
+            'inline-flex items-center gap-1.5 align-bottom font-medium',
+            tone,
+          )}
+        >
           <Icon aria-hidden="true" className="size-3.5 shrink-0" />
           {label}
         </span>
@@ -326,7 +333,7 @@ function SandboxStack({ ready, live }: { ready: boolean; live: boolean }) {
       viewBox="0 0 24 24"
       className={cn(
         'size-5 shrink-0 overflow-visible',
-        ready ? 'text-status-live' : 'text-primary',
+        ready ? 'text-status-live' : 'text-status-building',
       )}
       fill="currentColor"
     >
@@ -424,7 +431,9 @@ export function SandboxCheckpoint({
   const style = cn(
     'inline-flex min-w-0 max-w-full items-center gap-2 rounded-md px-2 py-0.5 font-medium [overflow-wrap:anywhere]',
     compact && 'min-h-7 px-1.5 sm:min-h-6',
-    running ? 'bg-primary/10 text-primary' : !ready && 'text-destructive',
+    running
+      ? 'bg-status-building/10 text-status-building'
+      : !ready && 'text-destructive',
     live && ready && 'motion-safe:animate-sandbox-ready',
   );
   return (
@@ -434,7 +443,11 @@ export function SandboxCheckpoint({
     >
       <Checkpoint
         className={cn(
-          running && 'sandbox-spooling',
+          running
+            ? 'sandbox-spooling text-status-building'
+            : ready
+              ? 'text-status-live'
+              : 'text-destructive',
           compact && 'gap-0 py-0 before:hidden after:hidden',
         )}
         aria-live={live ? 'polite' : undefined}
@@ -464,4 +477,46 @@ export function SandboxCheckpoint({
       </Checkpoint>
     </section>
   );
+}
+
+function idleStyle(label: string) {
+  const Icon =
+    label === 'Snapshot deleted' || label === 'Snapshot expired'
+      ? Trash2
+      : label === 'Sandbox resumed' || label === 'Snapshot restored'
+        ? Play
+        : label.startsWith('Snapshot') || label === 'Sandbox archived'
+          ? Archive
+          : MoonStar;
+
+  return { Icon, tone: Icon === Play ? 'text-status-live' : 'text-primary' };
+}
+function wakeStyle(text: string) {
+  if (text.startsWith('⏰ wake cancelled'))
+    return { Icon: AlarmClockOff, tone: 'text-primary' };
+  if (/^⏰ (wake(?:\n|$)|PR #)/.test(text))
+    return { Icon: BellRing, tone: 'text-status-live' };
+  return {
+    Icon: Hourglass,
+    tone: text.startsWith('⏰ watching PR #')
+      ? 'text-status-building'
+      : 'text-primary',
+  };
+}
+export function noticeStyle(text: string) {
+  const idle = idleCheckpoint(text);
+  if (idle) return idleStyle(idle.label);
+  if (text.startsWith('⏰ ')) return wakeStyle(text);
+  if (text.startsWith('⚠️'))
+    return { Icon: CircleAlert, tone: 'text-status-failed' };
+  if (text.startsWith('⏳'))
+    return { Icon: Hourglass, tone: 'text-status-building' };
+  return {
+    Icon: text.startsWith('🔄')
+      ? Brain
+      : lifecycleSection(text)
+        ? Server
+        : Bell,
+    tone: 'text-primary',
+  };
 }

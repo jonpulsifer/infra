@@ -297,7 +297,7 @@ function BosunPoolHealth({
 }) {
   if (health.lastClaimPollAgo === null) {
     return (
-      <p className="pl-6 text-xs text-amber-600 dark:text-amber-400">
+      <p className="pl-6 text-xs text-status-building">
         no bosun host has polled (this process)
       </p>
     );

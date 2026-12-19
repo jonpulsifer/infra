@@ -1026,7 +1026,7 @@ function SourceControls({
             />
           </label>
           {draft.source.location ? (
-            <p className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+            <p className="font-mono text-[11px] text-status-live">
               staged: {draft.source.location}
             </p>
           ) : null}

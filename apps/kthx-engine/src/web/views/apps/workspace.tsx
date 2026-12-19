@@ -802,8 +802,8 @@ function LockBanner({
   };
 
   return (
-    <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-[12.5px]">
-      <span className="font-mono text-[13px] font-semibold text-amber-600 dark:text-amber-400">
+    <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-status-building/40 bg-status-building/10 px-3.5 py-2.5 text-[12.5px]">
+      <span className="font-mono text-[13px] font-semibold text-status-building">
         LOCKED
       </span>
       <span className="text-foreground">{lock.reason}</span>
@@ -934,7 +934,7 @@ function Prerequisites({
 
   return (
     <Collapsible className="text-right text-xs text-muted-foreground">
-      <CollapsibleTrigger className="cursor-pointer text-amber-600 dark:text-amber-400 hover:text-foreground">
+      <CollapsibleTrigger className="cursor-pointer text-status-building hover:text-foreground">
         {unmet.length === 1
           ? '1 prerequisite unmet'
           : `${unmet.length} prerequisites unmet`}
@@ -1582,7 +1582,7 @@ export function NewComponentForm({
         </p>
       ) : null}
       {outcome?.kind === 'created' ? (
-        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+        <p className="rounded-md border border-status-building/40 bg-status-building/10 px-3 py-2 text-xs">
           Created. Nothing is built and nothing is placed — select{' '}
           {outcome.name} and Deploy to build it and write its placement. It is
           private behind the proxy until Reach says otherwise.
@@ -1680,7 +1680,7 @@ export function ReachEditor({
         </p>
       ) : null}
       {outcome?.kind === 'saved' ? (
-        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+        <p className="rounded-md border border-status-building/40 bg-status-building/10 px-3 py-2 text-xs">
           {outcome.pendingRelease.length === 0
             ? 'Saved. Nothing is placing the previous answer, so the next release carries this one.'
             : `Saved. ${outcome.pendingRelease.join(' and ')} still ${outcome.pendingRelease.length === 1 ? 'serves' : 'serve'} the previous answer — Deploy to place this one.`}
@@ -1862,7 +1862,7 @@ export function PlacementEditor({
         )
       ) : null}
       {outcome?.kind === 'moved' ? (
-        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+        <p className="rounded-md border border-status-building/40 bg-status-building/10 px-3 py-2 text-xs">
           Moved to {outcome.to}. Nothing is running there yet — Deploy places
           the artifact that is already built, and where the new Target cannot
           take that Build&apos;s shape Deploy says so and Rebuild is the answer.
@@ -1873,7 +1873,7 @@ export function PlacementEditor({
         </p>
       ) : null}
       {outcome?.kind === 'retired' ? (
-        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+        <p className="rounded-md border border-status-building/40 bg-status-building/10 px-3 py-2 text-xs">
           {outcome.destroyed
             ? `Torn down on ${outcome.from}. That address answers nothing now.`
             : `Retired ${outcome.from}. Nothing was running there to tear down.`}
@@ -1912,7 +1912,7 @@ export function SupplyDemand({
   const [values, setValues] = useState<Record<string, string>>({});
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-3">
+    <div className="flex flex-col gap-3 rounded-md border border-status-building/40 bg-status-building/10 px-3 py-3">
       <p className="text-xs">{message}</p>
       {demanded.map((key) => (
         <Field
@@ -2377,7 +2377,7 @@ function ConfigVarForm({
         </p>
       ) : null}
       {outcome?.kind === 'saved' ? (
-        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+        <p className="rounded-md border border-status-building/40 bg-status-building/10 px-3 py-2 text-xs">
           {outcome.notDeployed ??
             'Saved. Redeployed under the new configuration.'}
         </p>
@@ -2428,7 +2428,7 @@ export function DeleteConfigVarButton({
 }
 
 const MARKER_TONE = {
-  ok: 'border-emerald-500 bg-emerald-500',
+  ok: 'border-status-live bg-status-live',
   failed: 'border-destructive bg-destructive',
   info: 'border-border bg-card',
 } as const satisfies Record<ActivityEntry['status'], string>;

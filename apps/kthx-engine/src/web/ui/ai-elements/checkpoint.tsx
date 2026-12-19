@@ -20,7 +20,7 @@ export function Checkpoint({
       variant="separator"
       data-slot="checkpoint"
       className={cn(
-        'min-w-0 py-1 text-xs before:min-w-4 after:min-w-4',
+        'min-w-0 py-1 text-xs before:bg-current/25 after:bg-current/25 before:min-w-4 after:min-w-4',
         className,
       )}
       {...props}

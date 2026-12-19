@@ -14,10 +14,9 @@ const badgeVariants = cva(
         outline: 'border-border text-foreground',
       },
       tone: {
-        success:
-          'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+        success: 'border-status-live/30 bg-status-live/10 text-status-live',
         warning:
-          'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
+          'border-status-building/30 bg-status-building/10 text-status-building',
         destructive: 'border-destructive/30 bg-destructive/10 text-destructive',
         idle: 'border-border bg-secondary text-muted-foreground',
         accent: 'border-border bg-accent text-accent-foreground',

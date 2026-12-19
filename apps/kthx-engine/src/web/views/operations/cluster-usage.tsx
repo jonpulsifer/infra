@@ -86,7 +86,7 @@ export function ClusterReadings({ nodes }: { nodes: readonly NodeUsage[] }) {
         </p>
       )}
       {measured.length > 0 && measured.length < nodes.length && (
-        <p className="col-span-2 text-xs text-amber-700 dark:text-amber-400">
+        <p className="col-span-2 text-xs text-status-building">
           Usage covers {measured.length} of {nodes.length} nodes.
         </p>
       )}

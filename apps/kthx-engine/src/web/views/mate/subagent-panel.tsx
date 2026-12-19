@@ -912,7 +912,7 @@ export function SubagentPanel({
                         ) : item.toolState === 'complete' ? (
                           <CheckCircle2
                             aria-hidden="true"
-                            className="size-3 text-emerald-600"
+                            className="size-3 text-status-live"
                           />
                         ) : (
                           <Wrench aria-hidden="true" className="size-3" />

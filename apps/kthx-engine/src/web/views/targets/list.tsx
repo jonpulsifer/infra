@@ -61,7 +61,7 @@ function kindIcon(kind: ComponentKind) {
 function AbsentSurfaces({ absent }: { absent: readonly string[] }) {
   if (absent.length === 0) return null;
   return (
-    <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+    <div className="rounded-md border border-status-building/40 bg-status-building/10 px-3 py-2 text-sm">
       {absent.map((sentence) => (
         <p key={sentence}>{sentence}</p>
       ))}
@@ -84,7 +84,7 @@ function ChecklistRow({
         {item.met ? (
           <Check
             aria-hidden="true"
-            className="mt-0.5 size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+            className="mt-0.5 size-3.5 shrink-0 text-status-live"
           />
         ) : (
           <X
@@ -662,19 +662,17 @@ function ZonesFact({
               className={cn(
                 'inline-flex items-center gap-1 rounded-full border px-2 py-0.5',
                 isMinted
-                  ? 'border-emerald-500/40 text-foreground'
+                  ? 'border-status-live/40 text-foreground'
                   : 'border-border',
               )}
             >
               <span className="break-all">{zone.name}</span>
               {zone.status !== 'active' && (
-                <span className="text-amber-600 dark:text-amber-400">
-                  {zone.status}
-                </span>
+                <span className="text-status-building">{zone.status}</span>
               )}
               {isMinted ? (
                 <Check
-                  className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400"
+                  className="size-3 shrink-0 text-status-live"
                   aria-label={`App names are minted in ${zone.name}`}
                 />
               ) : (
@@ -897,13 +895,13 @@ function PendingConnections({
   return (
     <section className="flex flex-col gap-2">
       <Eyebrow>Waiting to be connected</Eyebrow>
-      <Card className="divide-y divide-border border-amber-500/40">
+      <Card className="divide-y divide-border border-status-building/40">
         {pending.map((entry) => (
           <div key={entry.vessel}>
             <div className="flex flex-wrap items-center gap-3 px-4 py-3">
               <AlertTriangle
                 aria-hidden="true"
-                className="size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                className="size-4 shrink-0 text-status-building"
               />
               <span className="font-mono text-sm font-medium">
                 {entry.vessel}
@@ -1012,7 +1010,7 @@ function TargetCard({
           className={cn(
             'size-5',
             target.health === 'healthy'
-              ? 'text-emerald-600 dark:text-emerald-400'
+              ? 'text-status-live'
               : 'text-destructive',
           )}
         />
@@ -1051,10 +1049,10 @@ function TargetCard({
   const details = (
     <>
       {target.connectionDivergence.length > 0 ? (
-        <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+        <div className="flex items-start gap-2 rounded-md border border-status-building/40 bg-status-building/10 px-3 py-2 text-xs">
           <AlertTriangle
             aria-hidden="true"
-            className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+            className="mt-0.5 size-3.5 shrink-0 text-status-building"
           />
           <span>
             This Target's connection differs from what the installation manifest
@@ -1300,7 +1298,7 @@ function DisconnectTargetControl({
 
   const count = state.impact.stranded.length;
   return (
-    <div className="basis-full rounded-sm border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
+    <div className="basis-full rounded-sm border border-status-building/50 bg-status-building/10 p-3 text-sm">
       <p className="font-semibold">
         {state.type === 'done'
           ? `${target.vessel}/${target.adapter} is disconnected.`

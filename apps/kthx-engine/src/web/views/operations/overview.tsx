@@ -208,7 +208,7 @@ export function Overview({
             {attentionCount > 0 && (
               <button
                 type="button"
-                className="font-medium text-amber-700 underline-offset-2 hover:underline dark:text-amber-400"
+                className="font-medium text-status-building underline-offset-2 hover:underline"
                 onClick={() => showActivity('attention')}
               >
                 Review activity ({attentionCount})

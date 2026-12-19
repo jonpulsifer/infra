@@ -159,8 +159,8 @@
   --logo-invert: 0;
   --brand: #6840bb;
   --cool: oklch(0.68 0.15 205);
-  --status-live: oklch(0.52 0.16 152);
-  --status-building: oklch(0.62 0.15 72);
+  --status-live: oklch(0.46 0.13 152);
+  --status-building: oklch(0.47 0.12 64);
   --status-failed: var(--destructive);
   --status-idle: var(--muted-foreground);
   --shimmer: linear-gradient(
