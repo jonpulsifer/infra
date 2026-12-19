@@ -29,7 +29,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: weather
-          image: ghcr.io/jonpulsifer/weather:latest@sha256:6dd60d2afb3904f4ce7ccb4a94abec6a75d422d16f26c0805346c0536b972031
+          image: ghcr.io/jonpulsifer/weather:latest@sha256:cf2d16b8425326bd215ce748a158cb94b661d521578c7ea7ea38acfe1d4598c1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
