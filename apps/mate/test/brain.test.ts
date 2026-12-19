@@ -1640,17 +1640,24 @@ describe('profiles', () => {
     const profiles = new Map(profilesFor(model.setup));
     const operator = profiles.get('operator')!;
     const grant = 'kthx_crewSaveAgent';
-    profiles.set('operator', {
+    profiles.set('lab-operator', {
       ...operator,
       profile: {
         ...operator.profile,
+        id: 'lab-operator',
+        personalChat: true,
         tools: { ...operator.profile.tools, mcp: [grant] },
       },
     });
     let writes = 0;
     const access = {
-      person: { id: 'u1', ownerLogin: 'jo@example.test', profile: 'operator' },
+      person: {
+        id: 'u1',
+        ownerLogin: 'jo@example.test',
+        profile: 'lab-operator',
+      },
       admin: {
+        crewOperator: () => 'lab-operator',
         isAdmin: () => true,
         isSuperAdmin: () => true,
         canManageAgents: () => true,
@@ -1660,10 +1667,16 @@ describe('profiles', () => {
       },
     } as unknown as CrewAccess;
     const members = new MemoryMemberStore();
-    const built = build(model, { profiles, members, crewAccess: () => access });
+    const built = build(model, {
+      profiles,
+      members,
+      activePerson: (_, id) => id,
+      resolvePerson: () => ({ ...access.person, name: 'Jo', dailyTurns: 10 }),
+      crewAccess: () => access,
+    });
     const ref: ThreadRef = { ...thread(), channel: 'web' };
-    await built.store.create(ref, 'operator', 'u1');
-    const { session, row } = await opened(built, ref);
+    await built.store.create(ref, 'lab-operator', 'u1');
+    const { session, row } = await opened(built, ref, 'lab-operator');
     const call = async (id: string, human = true) => {
       model.script(
         tool(grant, { id: 'notes', settings: { prompt: 'Hi' } }, id),
@@ -1688,10 +1701,12 @@ describe('profiles', () => {
     await call('shared');
     expect(writes).toBe(1);
     await members.remove(row.key, 'guest');
-    profiles.set('operator', {
+    profiles.set('lab-operator', {
       ...operator,
       profile: {
         ...operator.profile,
+        id: 'lab-operator',
+        personalChat: true,
         tools: { ...operator.profile.tools, mcp: [] },
       },
     });

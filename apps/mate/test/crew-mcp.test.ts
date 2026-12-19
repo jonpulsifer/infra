@@ -9,7 +9,6 @@ test('admin field parity: every field is scoped or explicitly human-only', () =>
   const tools = crewTools(() => undefined);
   expect(tools.map((t) => t.name)).toEqual([
     'kthx_crewVerifyAgent',
-    'kthx_crewGrantViewer',
     'kthx_crewList',
     'kthx_crewSaveAgent',
     'kthx_crewSaveAutomation',
@@ -61,6 +60,7 @@ test('MCP binds live operator authorization and delegates only restricted schedu
   const access = {
     person,
     admin: {
+      crewOperator: () => 'operator',
       isAdmin: () => true,
       isSuperAdmin: () => true,
       canManageAgents: () => authorized,

@@ -753,11 +753,17 @@ describe('web admin API', () => {
     ).rejects.toMatchObject({ status: 403 });
   });
   test('owner provisions and verifies a persistent private agent without general tools', async () => {
-    const voice = 'elevenlabs_creative_list_voices';
-    const grants: import('../src/site-tools.ts').SiteGrantRecord[] = [];
+    const voice = [
+      'elevenlabs_creative_list_voices',
+      'elevenlabs_creative_generate_speech',
+      'elevenlabs_creative_generate_in_flow',
+      'elevenlabs_creative_get_flow_run_status',
+      'elevenlabs_account_get_usage',
+    ];
+    const inventory = [...voice];
     const { admin, people, settings, agents, threads, log } = await mount({
       owner: true,
-      mcpInventory: [voice],
+      mcpInventory: inventory,
       agentRemoval: {
         busy: () => false,
         scheduled: async () => false,
@@ -771,23 +777,6 @@ describe('web admin API', () => {
           },
           revokeToken: async () => {
             throw Error();
-          },
-          listGrants: async (caller, site) => ({
-            site,
-            owner: caller.ownerLogin,
-            visibility: 'private',
-            items: grants,
-          }),
-          upsertGrant: async (caller, site, subject, role) => {
-            const grant = {
-              site,
-              subject,
-              role,
-              grantedBy: caller.ownerLogin,
-              createdAt: 'now',
-            };
-            grants.push(grant);
-            return { grant };
           },
         },
       },
@@ -807,29 +796,32 @@ describe('web admin API', () => {
     const create = (id: string, settings: unknown) =>
       command(access, 'kthx_crewSaveAgent', { id, settings });
     await create('helper', {});
+    const specialists = Object.fromEntries(
+      ['music', 'lyrics', 'editing', 'production', 'mix', 'quality'].map(
+        (id) => [
+          id,
+          { description: id, baseRole: 'researcher', model: FALLBACK },
+        ],
+      ),
+    );
+    await create('disco', { specialists });
+    agents.loadRoster((await settings.load(true)).agentRoster!);
     const patch = {
-      tools: [voice, 'site_read_files', 'site_create', 'site_write_files'],
+      tools: [...voice, 'site_read_files', 'site_create', 'site_write_files'],
       sandboxPool: 'primary',
       sourceSite: 'radio',
       defaultModel: FALLBACK,
       teammates: ['helper'],
       turnMinutes: 1,
       turnsPerThread: 1,
-      specialists: {
-        music: {
-          description: 'Music',
-          baseRole: 'researcher',
-          model: FALLBACK,
-        },
-      },
     };
     await create('disco', patch);
     await create('disco', { prompt: 'Next' });
     expect(agents.profiles.get('disco')).toMatchObject({
       defaultModel: FALLBACK,
-      privateMcp: [voice],
+      privateMcp: voice,
       teammates: ['helper'],
-      specialists: patch.specialists,
+      specialists,
       budget: { turnMinutes: 1, turnsPerThread: 1 },
       sandbox: { pool: 'primary' },
       tools: { mcp: [], subagents: 'readonly' },
@@ -851,29 +843,24 @@ describe('web admin API', () => {
     const verify = () =>
       command(access, 'kthx_crewVerifyAgent', { id: 'disco' });
     expect(await verify()).toMatchObject({
-      settings: { ...patch, prompt: 'Next' },
-      viewer: false,
+      settings: { ...patch, specialists, prompt: 'Next' },
       unavailableTools: [],
     });
-    const grant = (site: string) =>
-      command(access, 'kthx_crewGrantViewer', { id: 'disco', site });
-    await expect(grant('other')).rejects.toThrow();
-    await grant('radio');
-    await grant('radio');
-    expect(grants).toHaveLength(1);
-    expect({ ...grants[0] }).toMatchObject({
-      role: 'viewer',
-      subject: expect.stringMatching(/^disco-agent@/),
-    });
-    expect(await verify()).toMatchObject({ viewer: true });
     expect(
       (await settings.load(true)).agentRoster?.entries.disco?.definition,
     ).toMatchObject({
       defaultModel: FALLBACK,
       teammates: ['helper'],
-      specialists: patch.specialists,
+      specialists,
       siteAccess: { maxRole: 'viewer', allowedSites: ['radio'] },
     });
+    inventory.pop();
+    expect(await verify()).toMatchObject({
+      unavailableTools: ['elevenlabs_account_get_usage'],
+    });
+    expect(admin.scopedOptions?.(access.person).tools).not.toContain(
+      'elevenlabs_account_get_usage',
+    );
     for (const tool of [
       '*',
       'elevenlabs_*',

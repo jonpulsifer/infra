@@ -2210,7 +2210,8 @@ export class PiBrain implements Brain {
         ...this.connectorTools(row, profile.profile, dynamicEngineHeaders),
         ...wake,
         ...(ref.channel === 'web' &&
-        authorizationId(profile.profile) === LEGACY_PRIVILEGED_AGENT_ID &&
+        profile.profile.personalChat &&
+        authorizationId(profile.profile) === profile.profile.id &&
         !row.automationId &&
         row.person &&
         !profile.profile.team &&
@@ -2248,8 +2249,9 @@ export class PiBrain implements Brain {
               if (
                 !live ||
                 live.team ||
-                live.id !== LEGACY_PRIVILEGED_AGENT_ID ||
-                authorizationId(live) !== LEGACY_PRIVILEGED_AGENT_ID ||
+                !live.personalChat ||
+                live.id !== access?.person.profile ||
+                authorizationId(live) !== live.id ||
                 !lists(live, name) ||
                 access?.person.id !== asker
               )

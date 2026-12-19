@@ -4,7 +4,6 @@ import type { TSchema } from 'typebox';
 import { z } from 'zod';
 import { AutomationInput, type Automations } from './automations.ts';
 import type { PersonEntry } from './people.ts';
-import { LEGACY_PRIVILEGED_AGENT_ID } from './profiles.ts';
 import {
   type AdminControl,
   managesConnectors,
@@ -21,15 +20,7 @@ const schemas = {
   kthx_crewVerifyAgent: z
     .strictObject({ id: agentId })
     .describe(
-      'Inspect scoped settings, unavailable tools and source viewer grant without reading any files.',
-    ),
-  kthx_crewGrantViewer: z
-    .strictObject({
-      id: agentId,
-      site: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
-    })
-    .describe(
-      'Explicitly grant persistent viewer access on your own configured source to the scoped agent identity. Changing source does not revoke prior grants.',
+      'Inspect scoped settings and unavailable tools without reading any files.',
     ),
   kthx_crewList: z
     .strictObject({})
@@ -65,14 +56,10 @@ export async function command(
   if (
     !access?.admin.isAdmin(access.person) ||
     !managesConnectors(access.admin, access.person) ||
-    access.person.profile !== LEGACY_PRIVILEGED_AGENT_ID
+    access.person.profile !== access.admin.crewOperator?.()
   )
     throw Error('Operator admin required');
   const { admin, person, automations } = access;
-  if (name === 'kthx_crewGrantViewer' && admin.scopedViewer) {
-    const { id, site } = schemas[name].parse(args);
-    return { id, viewer: await admin.scopedViewer(person, id, site, true) };
-  }
   if (
     name === 'kthx_crewVerifyAgent' &&
     admin.scopedSettings &&
@@ -80,14 +67,14 @@ export async function command(
   ) {
     const { id } = schemas[name].parse(args);
     const settings = admin.scopedSettings(id);
-    const { tools } = admin.scopedOptions(person);
+    const available = admin.scopedOptions(person);
     return {
       id,
       settings,
-      unavailableTools: settings.tools?.filter((n) => !tools.includes(n)),
-      viewer: settings.sourceSite
-        ? await admin.scopedViewer?.(person, id, settings.sourceSite, false)
-        : undefined,
+      available,
+      unavailableTools: settings.tools?.filter(
+        (n) => !available.tools.includes(n),
+      ),
     };
   }
   if (name === 'kthx_crewList') {

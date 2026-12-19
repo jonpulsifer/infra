@@ -41,12 +41,7 @@ import { CHATGPT_PROVIDER } from './model.ts';
 import { grantKey, isAdmin, type People, type PersonEntry } from './people.ts';
 import type { createPlayground, PlaygroundInput } from './playground.ts';
 import type { PromptSection } from './profile.ts';
-import {
-  LEGACY_PRIVILEGED_AGENT_ID,
-  lists,
-  type Mode,
-  type Profile,
-} from './profiles.ts';
+import { lists, type Mode, type Profile } from './profiles.ts';
 import { DEFAULT_GUARDRAILS } from './prompt-defaults.ts';
 import type { RexRows } from './rex-hosts.ts';
 import {
@@ -306,6 +301,7 @@ export interface AdminControl {
     owner?: boolean,
     change?: AgentChange,
   ): Promise<AgentCatalogue>;
+  crewOperator?(): string;
   isScopedAgent?(id: string): boolean;
   scopedOptions?(person: PersonEntry): {
     tools: string[];
@@ -315,12 +311,6 @@ export interface AdminControl {
     maxTurnsPerThread: number | null;
   };
   scopedSettings?(id: string): ScopedAgentSettings;
-  scopedViewer?(
-    person: PersonEntry,
-    id: string,
-    site: string,
-    grant: boolean,
-  ): Promise<boolean>;
   saveScopedAgent?(
     person: PersonEntry,
     id: string,
@@ -383,7 +373,7 @@ export interface AdminControlDeps {
   readonly agentRemoval?: {
     readonly sites: Pick<
       KthxSitesClient,
-      'listSites' | 'revokeToken' | 'setOwner' | 'listGrants' | 'upsertGrant'
+      'listSites' | 'revokeToken' | 'setOwner'
     > | null;
     readonly busy: (id: string) => boolean;
     readonly scheduled: (id: string) => Promise<boolean>;
@@ -488,7 +478,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
   const capabilities = scopedCapabilities();
   const scopedOptions = (person: PersonEntry) => {
     if (
-      person.profile !== LEGACY_PRIVILEGED_AGENT_ID ||
       registry?.defaultAgent() !== person.profile ||
       !person.ownerLogin ||
       !access(person).superAdmin ||
@@ -496,6 +485,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     )
       throw new AdminError(403, 'Owner operator required.');
     const operator = agentProfiles.get(person.profile)!;
+    const available = registry.availableTools();
     const tools = [
       'read',
       ...scopedVoice,
@@ -506,7 +496,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         (!['site_write_files', 'site_create'].includes(name) ||
           (!operator.siteAccess?.allowedSites &&
             operator.siteAccess?.maxRole !== 'viewer')) &&
-        (!scopedVoice.includes(name) || registry.availableTool(name)),
+        (!scopedVoice.includes(name) || available.has(name)),
     );
     return {
       tools,
@@ -1051,6 +1041,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             agentWrites = write.catch(() => {});
             return write;
           },
+          crewOperator: () => registry.defaultAgent(),
           isScopedAgent,
           scopedOptions,
           scopedSettings(id: string) {
@@ -1072,54 +1063,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               turnMinutes: budget.turnMinutes,
               turnsPerThread: budget.turnsPerThread,
             });
-          },
-          async scopedViewer(
-            person: PersonEntry,
-            id: string,
-            site: string,
-            grant: boolean,
-          ) {
-            const sites = removal?.sites;
-            const eligible = () =>
-              scopedOptions(person).tools.includes('site_read_files') &&
-              isScopedAgent(id) &&
-              rosterForWrite().entries[id]?.definition.siteAccess
-                ?.allowedSites?.[0] === site;
-            if (!eligible() || !sites?.listGrants)
-              throw new AdminError(403, 'Source unavailable.');
-            const caller: CallerIdentity = {
-              ownerLogin: person.ownerLogin!,
-              role: 'member',
-              principalKind: 'human',
-            };
-            const subject = agentEmail(id, deps.config.identityDomain);
-            const current = await sites.listGrants(caller, site);
-            const policy = agentProfiles.get(person.profile)?.siteAccess;
-            if (
-              current.site !== site ||
-              current.owner !== caller.ownerLogin ||
-              !eligible() ||
-              (policy?.allowedSites && !policy.allowedSites.includes(site))
-            )
-              throw new AdminError(403, 'Owned source required.');
-            const existing = current.items.find((g) => g.subject === subject);
-            if (existing || !grant) return existing?.role === 'viewer';
-            if (
-              !sites.upsertGrant ||
-              (policy?.maxRole && policy.maxRole !== 'admin')
-            )
-              throw new AdminError(403, 'Site admin required.');
-            const result = await sites.upsertGrant(
-              caller,
-              site,
-              subject,
-              'viewer',
-            );
-            return (
-              result.grant.subject === subject &&
-              result.grant.role === 'viewer' &&
-              result.grant.site === site
-            );
           },
           async saveScopedAgent(
             person: PersonEntry,

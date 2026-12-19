@@ -1194,8 +1194,8 @@ export class AgentRegistry {
   get sandboxPools() {
     return this.inventory?.sandboxPools ?? [];
   }
-  availableTool(name: string) {
-    return this.inventory?.available().includes(name) ?? false;
+  availableTools() {
+    return new Set(this.inventory?.available());
   }
   defaultAgent(): string {
     return this.roster?.defaultAgent ?? DEFAULT_PROFILE;
@@ -1337,7 +1337,7 @@ export class AgentRegistry {
     const previous = capabilities
       ? this.roster?.entries[id]?.definition.tools
       : null;
-    const available = new Set(this.inventory?.available());
+    const available = this.availableTools();
     if (isScopedCeiling(ceiling)) {
       if (value.setup) return 'Scoped agents cannot run workspace setup.';
       const privileged = (name: string) =>
