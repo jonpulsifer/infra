@@ -37,6 +37,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | FML | Folly Mountain Laboratories, the name of the lab's private certificate chain | [PKI](../platform/pki.md) |
 | `fml` | offsite's console name for folly, and folly's home WLAN | [Network](../platform/network.md) |
 | folly | The home site and its Kubernetes cluster | [Network](../platform/network.md) |
+| Follow-up | A message to a Crew background subagent. If the subagent is busy, the message waits until its current run ends. | [Subagents](../apps/mate.md#subagents) |
 | Function | In kthx, a JavaScript `fetch` handler on Workers or Cloud Run | [Built apps](../apps/kthx/built-apps.md#concepts) |
 | `future` | The folly network with an IPv6 prefix from the WAN | [Network](../platform/network.md#networks) |
 | Generation | One build of a NixOS system that a host keeps and can switch back to | [Deploy a NixOS host](../runbooks/deploy-a-nixos-host.md#restore-the-previous-generation) |
@@ -56,10 +57,14 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | rackpi5 | The NixOS image that forge boots over HTTP when its NVMe does not boot | [rackpi5](../hosts/rackpi5.md) |
 | Reach | A kthx Component's exposure: `none`, `private` or `public` | [Built apps](../apps/kthx/built-apps.md#addresses-and-config) |
 | Registry | `nix/hosts/default.nix`, the list of every host, image and package | [NixOS](../platform/nixos.md#registry) |
+| Retry | In Crew, a new run with fresh instructions in the same background subagent conversation after a failure | [Subagents](../apps/mate.md#subagents) |
 | Root | An OpenTofu directory with its own state | [OpenTofu and Atlantis](../platform/opentofu.md) |
 | Site Magic | UniFi's WireGuard tunnel between the folly and offsite gateways | [Routing and firewall](../platform/network/routing-and-firewall.md) |
 | Skiff | A Bosun microVM that runs one GitHub Actions job and then halts | [Bosun](../apps/bosun.md#terms) |
 | Status | A page's state. `live` runs, `experiment` is a trial, `parked` is in the tree and runs nowhere, `unplugged` is powered off, `off-git` runs from config outside git, and `unverified` is unconfirmed. | [Style guide](style-guide.md#sections) |
+| Steer | An instruction that redirects a Crew background subagent during its current run | [Subagents](../apps/mate.md#subagents) |
+| Stopped | A final state for a Crew subagent. It accepts neither follow-ups nor retries. | [Subagents](../apps/mate.md#subagents) |
+| Subagent | A Crew agent that works on a coordinator’s assignment in a separate conversation | [Subagents and handoffs](../apps/mate/how-it-works.md#subagents-and-handoffs) |
 | Tailnet | The owner's Tailscale network | [Remote access](../platform/network/remote-access.md) |
 | Target | One runtime on a Vessel, where a kthx Component runs | [Built apps](../apps/kthx/built-apps.md#targets) |
 | Team | In Crew, one coordinator and the roster agents it can call by name. Team membership grants no permissions. | [Agents](../apps/mate.md#agents) |
