@@ -121,7 +121,10 @@ function effectiveAuthorization(
     grants.kube &&
       `Kubernetes credential: ${grants.kube}. Use only for authorized operations.`,
     grants.vault &&
-      '1Password Connect is available via op. Do not print secrets or token files.',
+      '1Password Connect injection is optional. Agent Sandbox only; no homelab or owner credentials. ' +
+        'First check OP_CONNECT_HOST and OP_CONNECT_TOKEN are set without printing them, then verify access using metadata only (`op item list --vault "Agent Sandbox" >/dev/null`); Connect does not support `op vault list`. ' +
+        'Never print secrets or token files, escalate access or fall back to other credentials. ' +
+        'For durable workload credentials, ask the owner to provision the secret and sync only the derived verifier via GitOps and ESO.',
     grants.ssh &&
       'Host SSH credentials are scoped to authorized hosts and operations.',
     siteAccess &&

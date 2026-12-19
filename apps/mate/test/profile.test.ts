@@ -118,6 +118,22 @@ function each(prompts: SystemPrompts): [string, string][] {
   ]);
 }
 
+test('only the vault grant enables scoped Connect guidance', async () => {
+  const { prompts, all } = await load(profileRoot());
+  expect(prompts.web).toContain('1Password Connect injection is optional');
+  expect(prompts.web).toContain(
+    'Agent Sandbox only; no homelab or owner credentials',
+  );
+  expect(prompts.web).toContain('op item list --vault "Agent Sandbox"');
+  expect(prompts.web).toContain('Connect does not support `op vault list`');
+  expect(prompts.web).toContain('escalate access or fall back');
+  expect(prompts.web).toContain('ask the owner to provision');
+  expect(prompts.web).toContain('derived verifier via GitOps and ESO');
+  expect(all.investigator!.web).not.toMatch(
+    /1Password Connect|Agent Sandbox|derived verifier/,
+  );
+});
+
 describe('the profile mate bakes into its image', () => {
   test('has the instruction file', async () => {
     expect(await Bun.file(join(REPO, AGENTS_FILE)).exists()).toBe(true);
