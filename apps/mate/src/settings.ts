@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import type { SpriteRecipe } from '@repo/agent-sprites/recipe';
 import { REALTIME_MODELS, type RealtimeModel } from '@repo/mate-voice-speech';
 import type { SQL } from 'bun';
 import { z } from 'zod';
@@ -16,6 +17,7 @@ import {
   migrateAgentRoster,
   migrateAgentRosterV2,
   migrateAgentRosterV3,
+  SpriteRecipeSchema,
 } from './agents.ts';
 import { type Clock, systemClock } from './clock.ts';
 import type { PrincipalLimitOverride, ProfileLimitOverride } from './limits.ts';
@@ -48,6 +50,7 @@ export interface CrewSettings {
   readonly principalLimits: Readonly<Record<string, PrincipalLimitOverride>>;
   readonly personProfiles: Readonly<Record<string, string>>;
   readonly principalModels: Readonly<Record<string, string>>;
+  readonly principalSprites: Readonly<Record<string, SpriteRecipe>>;
   readonly profileLimits: Readonly<Record<string, ProfileLimitOverride>>;
   readonly sandboxShape: SandboxShape;
   readonly sandboxPool: string | null;
@@ -160,6 +163,7 @@ const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   principalLimits: PrincipalLimitsMapSchema,
   personProfiles: PersonProfilesMapSchema,
   principalModels: PrincipalModelsMapSchema,
+  principalSprites: z.record(z.string(), SpriteRecipeSchema),
   profileLimits: ProfileLimitsMapSchema,
   sandboxShape: SandboxShapeSchema,
   sandboxPool: z
@@ -547,6 +551,7 @@ export class MemorySettingsStore implements SettingsStore {
 export class RuntimeSettings {
   private current: CrewSettings;
   private modelWrites = Promise.resolve();
+  private spriteWrites = Promise.resolve();
   private readonly listeners = new Set<(settings: CrewSettings) => void>();
 
   constructor(
@@ -560,6 +565,7 @@ export class RuntimeSettings {
       | 'agentGuardrails'
       | 'retiredAgentIds'
       | 'personProfiles'
+      | 'principalSprites'
       | 'mcpConnections'
       | 'rexHosts'
       | 'titleModel'
@@ -578,6 +584,7 @@ export class RuntimeSettings {
       sandboxPool: null,
       retiredAgentIds: [],
       personProfiles: {},
+      principalSprites: {},
       titleModel: null,
       voiceAssistantModel: null,
       realtimeVoiceModel: null,
@@ -712,6 +719,22 @@ export class RuntimeSettings {
       await this.set('principalModels', next);
     });
     this.modelWrites = write.catch(() => {});
+    return write;
+  }
+
+  defaultSpriteFor(person: string): SpriteRecipe | undefined {
+    const sprites = this.current.principalSprites;
+    return Object.hasOwn(sprites, person) ? sprites[person] : undefined;
+  }
+
+  setDefaultSprite(person: string, sprite: SpriteRecipe | null): Promise<void> {
+    const write = this.spriteWrites.then(async () => {
+      const next = { ...this.current.principalSprites };
+      if (sprite === null) delete next[person];
+      else next[person] = sprite;
+      await this.set('principalSprites', next);
+    });
+    this.spriteWrites = write.catch(() => {});
     return write;
   }
 

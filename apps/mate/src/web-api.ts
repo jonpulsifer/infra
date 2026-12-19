@@ -1,8 +1,9 @@
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
+import type { SpriteRecipe } from '@repo/agent-sprites/recipe';
 import type { RealtimeModel } from '@repo/mate-voice-speech';
 import { connectRex, REX_PROTOCOL } from '@repo/rex-client';
 import { z } from 'zod';
-import { AgentDefinitionSchema } from './agents.ts';
+import { AgentDefinitionSchema, SpriteRecipeSchema } from './agents.ts';
 import type { AnalyticsReport, AnalyticsViewer } from './analytics.ts';
 import {
   type AutomationConsole,
@@ -218,6 +219,11 @@ export interface WebCore {
   readonly setModelDefault?: (
     person: string,
     model: string | null,
+  ) => Promise<void>;
+  readonly spriteDefaultFor?: (person: string) => SpriteRecipe | undefined;
+  readonly setSpriteDefault?: (
+    person: string,
+    sprite: SpriteRecipe | null,
   ) => Promise<void>;
   readonly recall?: RecallSource | null;
   readonly mcp?: McpBridge | null;
@@ -709,6 +715,8 @@ export class WebApi {
         return await this.me(who, request);
       if (pathname === '/api/me/model' && method === 'PUT')
         return await this.setModel(who, request);
+      if (pathname === '/api/me/sprite' && method === 'PUT')
+        return await this.setSprite(who, request);
       if (pathname === '/api/discord/voice' && method === 'GET') {
         const voice = this.deps.discordVoice?.();
         return json({
@@ -1784,20 +1792,22 @@ export class WebApi {
     const defaultVoiceId = person.voiceId ?? this.deps.defaultVoiceId ?? '';
     const limits = this.deps.limits?.();
     const profiles = profilesFor(person, this.profiles);
+    const memberView = request.headers.has('x-mate-member-view');
+    const defaultSprite = memberView
+      ? undefined
+      : this.deps.spriteDefaultFor?.(person.id);
     const effective =
       limits || isDefaultSuperAdmin(person)
         ? resolvePrincipalLimits(person, limits)
         : null;
-    return json({
+    const me = json({
       spaces: this.spaces(),
       person: {
         id: person.id,
         name: displayName(request, person),
         ...(person.ownerLogin ? { owner: true } : {}),
         profile: person.profile,
-        voice:
-          !request.headers.has('x-mate-member-view') &&
-          (person.voiceId !== null || defaultVoice),
+        voice: !memberView && (person.voiceId !== null || defaultVoice),
         admin: this.deps.admin?.isAdmin(person) ?? false,
         ...((this.deps.admin?.isSuperAdmin?.(person) ?? effective?.superAdmin)
           ? { superAdmin: true }
@@ -1834,6 +1844,7 @@ export class WebApi {
       textOnlyModels: this.deps.textOnlyModels ?? [],
       modelEfforts: this.deps.modelEfforts ?? {},
       defaultModel: this.defaultModelOf(person),
+      ...(defaultSprite ? { defaultSprite } : {}),
       ...(this.deps.modelFor
         ? {
             profileModels: Object.fromEntries(
@@ -1847,6 +1858,8 @@ export class WebApi {
       ...(effective ? { turnsPerThread: effective.turnsPerThread } : {}),
       fallback: this.deps.fallback(),
     });
+    me.headers.set('Cache-Control', 'no-store');
+    return me;
   }
 
   private get pickerModels(): readonly string[] {
@@ -1873,6 +1886,23 @@ export class WebApi {
       return failed(400, 'this model is not available');
     await set(person.id, model);
     return json({ defaultModel: model });
+  }
+
+  private async setSprite(
+    person: PersonEntry,
+    request: Request,
+  ): Promise<Response> {
+    if (request.headers.has('x-mate-member-view'))
+      return failed(403, 'Personal avatars cannot be changed in member view.');
+    if (this.stopped) return failed(503, 'Crew is restarting');
+    const set = this.deps.setSpriteDefault;
+    if (!set) return failed(503, STORE_DOWN);
+    const { sprite } = await this.body(
+      request,
+      z.strictObject({ sprite: SpriteRecipeSchema.nullable() }),
+    );
+    await set(person.id, sprite);
+    return json({ defaultSprite: sprite });
   }
 
   private accessForRow(

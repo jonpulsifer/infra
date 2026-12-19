@@ -121,16 +121,15 @@ export type CommunicationPreferences = z.infer<
 
 const MAX_TEAMMATES = 32;
 
+export const SpriteRecipeSchema = z.strictObject({
+  role: z.enum(roles),
+  body: z.enum(bodies),
+  color: z.enum(colors),
+  seed: z.uint32(),
+});
+
 const AgentFields = z.strictObject({
-  sprite: z
-    .strictObject({
-      role: z.enum(roles),
-      body: z.enum(bodies),
-      color: z.enum(colors),
-      seed: z.uint32(),
-    })
-    .or(z.enum(inkys))
-    .optional(),
+  sprite: SpriteRecipeSchema.or(z.enum(inkys)).optional(),
   displayName: z.string().trim().min(1).max(60).nullable().optional(),
   defaultModel: z.string().min(1).max(200).nullable().optional(),
   delegationFlow: z.string().trim().max(4000).optional(),
