@@ -1,0 +1,239 @@
+import { type ReactNode, useEffect, useState } from 'react';
+import { Button } from '../../ui/button.tsx';
+import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
+import { ErrorState } from '../../ui/error-state.tsx';
+import { api } from './lib/api.ts';
+import type { AdminOverview, EditableAdminSettings } from './lib/types.ts';
+import { ModelSelect } from './model-select.tsx';
+
+const VOICE_PROMPT_LIMIT = 8000;
+export function VoiceEditor({
+  layout,
+}: {
+  layout: (content: ReactNode, busy: boolean, dirty: boolean) => ReactNode;
+}) {
+  const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void api.adminOverview().then(
+      (next) => {
+        if (active) setOverview(next);
+      },
+      (cause: Error) => {
+        if (active) setError(cause.message);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [voicePromptDraft, setVoicePromptDraft] = useState<string | null>(null);
+  if (!overview)
+    return layout(
+      error ? (
+        <ErrorState
+          title="Could not load Voice"
+          message={error}
+          onRetry={() => {
+            setError('');
+            retry(attempt + 1);
+          }}
+        />
+      ) : (
+        <p role="status">Loading Voice…</p>
+      ),
+      false,
+      false,
+    );
+  const savedName = overview.settings.discordVoiceName ?? '';
+  const discordVoiceName = nameDraft ?? savedName;
+  const models = overview.modelControls;
+  const disableModels = busy !== null || !overview.system.storeUp;
+  const savedVoicePrompt = overview.settings.voicePrompt;
+  const defaultVoicePrompt = overview.settings.defaultVoicePrompt;
+  const voicePrompt = voicePromptDraft ?? savedVoicePrompt;
+
+  async function save(patch: EditableAdminSettings, label: string) {
+    setBusy(label);
+    setError('');
+    setMessage('');
+    try {
+      const next = await api.updateAdminSettings(patch);
+      setOverview(next);
+      if (label === 'discordVoiceName') setNameDraft(null);
+      if (label === 'voicePrompt') setVoicePromptDraft(null);
+      setMessage(
+        label === 'voicePrompt' ? 'Voice persona saved.' : 'Settings saved.',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return layout(
+    <div className="space-y-4 min-w-0 xl:col-span-2">
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {message && (
+        <p role="status" className="text-sm text-status-live">
+          {message}
+        </p>
+      )}
+      <Card>
+        <CardHeader className="items-center justify-between">
+          <div>
+            <CardTitle>Voice</CardTitle>
+            {!models && (
+              <p className="font-mono text-xs text-muted-foreground">
+                Model: {overview.system.voiceModel}
+              </p>
+            )}
+          </div>
+          <label className="flex items-center gap-2 text-xs text-foreground">
+            <input
+              type="checkbox"
+              aria-label="Copy Discord voice transcripts"
+              checked={overview.settings.voiceTranscripts}
+              disabled={disableModels}
+              onChange={(event) =>
+                void save(
+                  { voiceTranscripts: event.target.checked },
+                  'voiceTranscripts',
+                )
+              }
+              className="size-4 accent-primary"
+            />
+            Copy Discord voice transcripts
+          </label>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Browser and Discord calls share the realtime persona. Private calls
+            can start tasks. Shared Discord calls only have room-safe tools.
+            Choose your personal browser voice in the Voice call menu in chat.
+          </p>
+          {models?.realtime && (
+            <ModelSelect
+              label="Realtime voice assistant model"
+              model={models.realtime}
+              autoLabel="Deployment default"
+              disabled={disableModels}
+              onChange={(realtimeVoiceModel) =>
+                void save({ realtimeVoiceModel }, 'realtimeVoiceModel')
+              }
+            />
+          )}
+          {models && (
+            <>
+              <ModelSelect
+                label="Turn-based voice assistant model"
+                model={models.voice}
+                autoLabel="Deployment default"
+                disabled={disableModels}
+                onChange={(voiceAssistantModel) =>
+                  void save({ voiceAssistantModel }, 'voiceAssistantModel')
+                }
+              />
+              <p className="text-xs text-muted-foreground">
+                Realtime changes apply on the next connection. The turn-based
+                model is used when realtime voice is not active.
+              </p>
+            </>
+          )}
+          <label className="block text-sm">
+            Discord voice bot name
+            <input
+              className="mt-2 block w-full rounded-sm border border-input bg-background p-2"
+              maxLength={64}
+              placeholder="No fixed name"
+              value={discordVoiceName}
+              disabled={disableModels}
+              onChange={(event) => setNameDraft(event.target.value)}
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">
+            Leave blank for a generic assistant. Applies to new Discord calls,
+            not browser calls. Speakers use their Discord display names.
+          </p>
+          <button
+            type="button"
+            className="rounded-sm border border-input px-3 py-2 text-sm disabled:opacity-50"
+            disabled={
+              busy !== null ||
+              !overview.system.storeUp ||
+              discordVoiceName.trim() === savedName
+            }
+            onClick={() => void save({ discordVoiceName }, 'discordVoiceName')}
+          >
+            Save Discord name
+          </button>
+          <label className="grid gap-1 text-sm">
+            Realtime voice persona
+            <textarea
+              aria-label="Realtime voice persona"
+              rows={8}
+              maxLength={VOICE_PROMPT_LIMIT}
+              value={voicePrompt}
+              disabled={busy === 'voicePrompt'}
+              onChange={(event) => setVoicePromptDraft(event.target.value)}
+              className="w-full rounded-sm border border-input bg-background p-3 text-sm text-foreground focus-visible:border-ring focus-visible:outline-none"
+            />
+          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={
+                  busy !== null ||
+                  voicePrompt.trim() === defaultVoicePrompt.trim()
+                }
+                onClick={() => setVoicePromptDraft(defaultVoicePrompt)}
+              >
+                Reset to default
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={busy !== null || voicePrompt === savedVoicePrompt}
+                onClick={() => setVoicePromptDraft(null)}
+              >
+                Discard edits
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={
+                  busy !== null ||
+                  !overview.system.storeUp ||
+                  voicePrompt.trim() === savedVoicePrompt.trim()
+                }
+                onClick={() => void save({ voicePrompt }, 'voicePrompt')}
+              >
+                {busy === 'voicePrompt' ? 'Saving…' : 'Save voice persona'}
+              </Button>
+            </div>
+            <span className="font-mono text-xs text-muted-foreground">
+              {voicePrompt.length.toLocaleString()} /{' '}
+              {VOICE_PROMPT_LIMIT.toLocaleString()}
+            </span>
+          </div>
+        </CardContent>
+      </Card>
+    </div>,
+    busy !== null,
+    discordVoiceName !== savedName || voicePrompt !== savedVoicePrompt,
+  );
+}

@@ -43,7 +43,6 @@ import type {
   GuardrailsChange,
   GuardrailsState,
   Me,
-  ModelControl,
   PrincipalLimitEntry,
   PrincipalLimitOverride,
   ProfileLimitEntry,
@@ -51,6 +50,7 @@ import type {
   Quantiles,
   SandboxShape,
 } from './lib/types.ts';
+import { ModelSelect } from './model-select.tsx';
 import { RexHostsTab } from './rex-hosts.tsx';
 import { ScopedMemory } from './scoped-memory.tsx';
 import { SpritePicker } from './sprite-picker.tsx';
@@ -67,7 +67,6 @@ function VisitedPage({
   return active || visited ? <div hidden={!active}>{children}</div> : null;
 }
 
-const VOICE_PROMPT_LIMIT = 8_000;
 const POLL_MS = 2_000;
 const PAUSE_CHOICES = [
   { label: '15m', minutes: 15 },
@@ -1867,53 +1866,6 @@ function ConnectionsTab({
   );
 }
 
-function ModelSelect({
-  label,
-  model,
-  autoLabel,
-  allowOff,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  model: ModelControl;
-  autoLabel: string;
-  allowOff?: boolean;
-  disabled: boolean;
-  onChange(value: string | null): void;
-}) {
-  return (
-    <label className="grid gap-1 text-sm">
-      {label}
-      <select
-        className="w-full max-w-md rounded-sm border border-input bg-background p-2"
-        disabled={disabled}
-        value={model.selected ?? ''}
-        onChange={(event) => onChange(event.target.value || null)}
-      >
-        <option value="">{autoLabel}</option>
-        {allowOff && <option value="off">Off</option>}
-        {model.selected &&
-          model.selected !== 'off' &&
-          !model.choices.includes(model.selected) && (
-            <option value={model.selected} disabled>
-              {model.selected} (unavailable)
-            </option>
-          )}
-        {model.choices.map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
-        ))}
-      </select>
-      <span className="font-mono text-xs text-muted-foreground">
-        {model.effective.join(' → ') ||
-          (model.selected === 'off' ? 'Off' : 'No model available')}
-      </span>
-    </label>
-  );
-}
-
 function ControlsTab({
   overview,
   onOverviewChange,
@@ -1926,18 +1878,11 @@ function ControlsTab({
   const [error, setError] = useState('');
   const [memoryDraft, setMemoryDraft] = useState<string | null>(null);
   const [previewMemory, setPreviewMemory] = useState(false);
-  const [nameDraft, setNameDraft] = useState<string | null>(null);
-  const savedName = overview.settings.discordVoiceName ?? '';
-  const discordVoiceName = nameDraft ?? savedName;
-  const [voicePromptDraft, setVoicePromptDraft] = useState<string | null>(null);
 
   const models = overview.modelControls;
   const disableModels = busy !== null || !overview.system.storeUp;
   const savedMemory = overview.settings.dreamMemory;
   const memory = memoryDraft ?? savedMemory;
-  const savedVoicePrompt = overview.settings.voicePrompt;
-  const defaultVoicePrompt = overview.settings.defaultVoicePrompt;
-  const voicePrompt = voicePromptDraft ?? savedVoicePrompt;
 
   async function save(patch: EditableAdminSettings, label: string) {
     setBusy(label);
@@ -1947,14 +1892,8 @@ function ControlsTab({
       const next = await api.updateAdminSettings(patch);
       onOverviewChange(next);
       if (label === 'memory') setMemoryDraft(null);
-      if (label === 'discordVoiceName') setNameDraft(null);
-      if (label === 'voicePrompt') setVoicePromptDraft(null);
       setMessage(
-        label === 'memory'
-          ? 'Shared memory saved.'
-          : label === 'voicePrompt'
-            ? 'Voice persona saved.'
-            : 'Settings saved.',
+        label === 'memory' ? 'Shared memory saved.' : 'Settings saved.',
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -1965,6 +1904,9 @@ function ControlsTab({
 
   return (
     <div className="space-y-4">
+      <a className="text-sm underline" href="#/agents?agent=:voice">
+        Edit Voice in Agents
+      </a>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -2083,141 +2025,6 @@ function ControlsTab({
           </CardContent>
         </Card>
       )}
-      <Card>
-        <CardHeader className="items-center justify-between">
-          <div>
-            <CardTitle>Voice</CardTitle>
-            {!models && (
-              <p className="font-mono text-xs text-muted-foreground">
-                Model: {overview.system.voiceModel}
-              </p>
-            )}
-          </div>
-          <label className="flex items-center gap-2 text-xs text-foreground">
-            <input
-              type="checkbox"
-              aria-label="Copy Discord voice transcripts"
-              checked={overview.settings.voiceTranscripts}
-              disabled={busy !== null}
-              onChange={(event) =>
-                void save(
-                  { voiceTranscripts: event.target.checked },
-                  'voiceTranscripts',
-                )
-              }
-              className="size-4 accent-primary"
-            />
-            Copy Discord voice transcripts
-          </label>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {models?.realtime && (
-            <ModelSelect
-              label="Realtime voice assistant model"
-              model={models.realtime}
-              autoLabel="Deployment default"
-              disabled={disableModels}
-              onChange={(realtimeVoiceModel) =>
-                void save({ realtimeVoiceModel }, 'realtimeVoiceModel')
-              }
-            />
-          )}
-          {models && (
-            <>
-              <ModelSelect
-                label="Turn-based voice assistant model"
-                model={models.voice}
-                autoLabel="Deployment default"
-                disabled={disableModels}
-                onChange={(voiceAssistantModel) =>
-                  void save({ voiceAssistantModel }, 'voiceAssistantModel')
-                }
-              />
-              <p className="text-xs text-muted-foreground">
-                Realtime changes apply on the next connection. The turn-based
-                model is used when realtime voice is not active.
-              </p>
-            </>
-          )}
-          <label className="block text-sm">
-            Discord voice bot name
-            <input
-              className="mt-2 block w-full rounded-sm border border-input bg-background p-2"
-              maxLength={64}
-              placeholder="No fixed name"
-              value={discordVoiceName}
-              disabled={busy !== null}
-              onChange={(event) => setNameDraft(event.target.value)}
-            />
-          </label>
-          <p className="text-xs text-muted-foreground">
-            Leave blank for a generic assistant. Applies to new Discord calls,
-            not browser calls. Speakers use their Discord display names.
-          </p>
-          <button
-            type="button"
-            className="rounded-sm border border-input px-3 py-2 text-sm disabled:opacity-50"
-            disabled={
-              busy !== null ||
-              !overview.system.storeUp ||
-              discordVoiceName.trim() === savedName
-            }
-            onClick={() => void save({ discordVoiceName }, 'discordVoiceName')}
-          >
-            Save Discord name
-          </button>
-          <textarea
-            aria-label="Realtime voice persona"
-            rows={8}
-            maxLength={VOICE_PROMPT_LIMIT}
-            value={voicePrompt}
-            disabled={busy === 'voicePrompt'}
-            onChange={(event) => setVoicePromptDraft(event.target.value)}
-            className="w-full rounded-sm border border-input bg-background p-3 text-sm text-foreground focus-visible:border-ring focus-visible:outline-none"
-          />
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={
-                  busy !== null ||
-                  voicePrompt.trim() === defaultVoicePrompt.trim()
-                }
-                onClick={() => setVoicePromptDraft(defaultVoicePrompt)}
-              >
-                Reset to default
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={busy !== null || voicePrompt === savedVoicePrompt}
-                onClick={() => setVoicePromptDraft(null)}
-              >
-                Discard edits
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={
-                  busy !== null ||
-                  !overview.system.storeUp ||
-                  voicePrompt.trim() === savedVoicePrompt.trim()
-                }
-                onClick={() => void save({ voicePrompt }, 'voicePrompt')}
-              >
-                {busy === 'voicePrompt' ? 'Saving…' : 'Save voice persona'}
-              </Button>
-            </div>
-            <span className="font-mono text-xs text-muted-foreground">
-              {voicePrompt.length.toLocaleString()} /{' '}
-              {VOICE_PROMPT_LIMIT.toLocaleString()}
-            </span>
-          </div>
-        </CardContent>
-      </Card>
     </div>
   );
 }
