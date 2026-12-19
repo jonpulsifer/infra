@@ -23,7 +23,7 @@ function record(overrides: Partial<TurnRecord> = {}): TurnRecord {
   return {
     thread: 'web:web:1',
     profile: 'operator',
-    model: 'opencode-go/deepseek-v4.1-flash',
+    model: 'aperture/gpt-6-luna',
     stopReason: 'end_turn',
     startedAt: 1_000,
     durationMs: 30_000,

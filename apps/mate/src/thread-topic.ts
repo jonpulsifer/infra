@@ -22,13 +22,7 @@ export function cleanTopicText(text: string): string {
 
 export function titleRouting(available: readonly string[]) {
   const luna = `${CHATGPT_PROVIDER}/gpt-6-luna`;
-  const titleChoices = [
-    luna,
-    'opencode-go/deepseek-v4.1-flash',
-    'opencode-go/gpt-6-luna',
-    'opencode-go/claude-haiku-5-5',
-    'opencode-go/hy4-flash',
-  ].filter((name) => available.includes(name));
+  const titleChoices = [luna].filter((name) => available.includes(name));
   const titleModelOrder = (selected: string | null) => {
     const model = selected ?? luna;
     return titleChoices.includes(model) ? [model] : [];

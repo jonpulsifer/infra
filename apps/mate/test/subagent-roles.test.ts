@@ -91,7 +91,7 @@ function makeSetup(opts: {
         status: () => ({
           now: { route: 'fallback', reason: 'rate_limit' },
           primary: 'openai-codex/gpt-6-sol',
-          fallback: 'opencode-go/glm-5.4',
+          fallback: 'fixture/glm-5.4',
           failures: 1,
           until: null,
         }),
@@ -140,10 +140,10 @@ describe('subagent roles and model routing', () => {
   test('modelFamily maps providers and ids accurately', () => {
     expect(modelFamily('openai-codex/gpt-6-sol')).toBe('openai');
     expect(modelFamily('aperture/gpt-6-luna')).toBe('openai');
-    expect(modelFamily('opencode-go/claude-haiku-5-5')).toBe('anthropic');
-    expect(modelFamily('opencode-go/deepseek-v4.1-flash')).toBe('deepseek');
-    expect(modelFamily('opencode-go/glm-5.4')).toBe('glm');
-    expect(modelFamily('opencode-go/kimi-k3.1-pro')).toBe('kimi');
+    expect(modelFamily('fixture/claude-haiku-5-5')).toBe('anthropic');
+    expect(modelFamily('fixture/deepseek-v4.1-flash')).toBe('deepseek');
+    expect(modelFamily('fixture/glm-5.4')).toBe('glm');
+    expect(modelFamily('fixture/kimi-k3.1-pro')).toBe('kimi');
   });
 
   test('resolveSubagentModel handles overrides, agent defaults, fast tier, and cross-family routing', () => {
@@ -152,39 +152,39 @@ describe('subagent roles and model routing', () => {
       specs: [
         'openai-codex/gpt-6-sol',
         'openai-codex/gpt-6-luna',
-        'opencode-go/deepseek-v4.1-flash',
-        'opencode-go/glm-5.4',
-        'opencode-go/claude-haiku-5-5',
+        'fixture/deepseek-v4.1-flash',
+        'fixture/glm-5.4',
+        'fixture/claude-haiku-5-5',
       ],
     });
 
     const explicit = resolveSubagentModel({
       roleSpec: SUBAGENT_ROLES.researcher,
-      requestedModel: 'opencode-go/glm-5.4',
+      requestedModel: 'fixture/glm-5.4',
       requestedThinking: 'high',
       parentModel,
       parentThinking: 'medium',
       setup,
     });
     expect(`${explicit.model.provider}/${explicit.model.id}`).toBe(
-      'opencode-go/glm-5.4',
+      'fixture/glm-5.4',
     );
     expect(explicit.thinking).toBe('high');
 
     expect(() =>
       resolveSubagentModel({
         roleSpec: SUBAGENT_ROLES.researcher,
-        requestedModel: 'opencode-go/glm-5.4',
+        requestedModel: 'fixture/glm-5.4',
         parentModel,
         parentThinking: 'medium',
         setup,
-        availableModels: ['opencode-go/deepseek-v4.1-flash'],
+        availableModels: ['fixture/deepseek-v4.1-flash'],
       }),
     ).toThrow(/not available/);
 
     const fromAgent = resolveSubagentModel({
       roleSpec: SUBAGENT_ROLES.researcher,
-      agentDefaultModel: 'opencode-go/claude-haiku-5-5',
+      agentDefaultModel: 'fixture/claude-haiku-5-5',
       parentModel,
       parentThinking: 'medium',
       setup,
@@ -194,7 +194,7 @@ describe('subagent roles and model routing', () => {
     for (const [routing, expected] of [
       ['parent', parentModel.id],
       ['fast', 'gpt-6-luna'],
-      ['cross-family', 'glm-5.4'],
+      ['cross-family', parentModel.id],
     ] as const) {
       const result = resolveSubagentModel({
         routing,
@@ -215,6 +215,7 @@ describe('subagent roles and model routing', () => {
     expect(fast.thinking).toBe('low');
 
     const cross = resolveSubagentModel({
+      availableModels: ['fixture/glm-5.4'],
       roleSpec: SUBAGENT_ROLES.reviewer,
       parentModel,
       parentThinking: 'high',
@@ -245,11 +246,11 @@ describe('subagent roles and model routing', () => {
 
   test('resolveSubagentModel skips openai-codex during chatgpt fallback', () => {
     const { setup, parentModel } = makeSetup({
-      parentSpec: 'opencode-go/glm-5.4',
+      parentSpec: 'fixture/glm-5.4',
       specs: [
-        'opencode-go/glm-5.4',
+        'fixture/glm-5.4',
         'openai-codex/gpt-6-sol',
-        'opencode-go/claude-haiku-5-5',
+        'fixture/claude-haiku-5-5',
       ],
       chatgptFallback: true,
     });
@@ -258,13 +259,10 @@ describe('subagent roles and model routing', () => {
       parentModel,
       parentThinking: 'medium',
       setup,
-      availableModels: [
-        'openai-codex/gpt-6-sol',
-        'opencode-go/claude-haiku-5-5',
-      ],
+      availableModels: ['openai-codex/gpt-6-sol', 'fixture/claude-haiku-5-5'],
     });
     expect(`${cross.model.provider}/${cross.model.id}`).toBe(
-      'opencode-go/claude-haiku-5-5',
+      'fixture/claude-haiku-5-5',
     );
   });
 

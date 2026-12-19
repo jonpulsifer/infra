@@ -319,7 +319,6 @@ describe('config from the environment', () => {
         fallbackModel: 'aperture/gpt-6-luna',
         fallbackThinking: null,
         chatModel: 'openai-codex/gpt-6-luna',
-        modelKeyFile: '/var/run/mate/opencode/api-key',
         databaseUrl: null,
         databaseCaFile: '/var/run/mate/db-ca/ca.crt',
         mcpServers: [],
@@ -674,9 +673,9 @@ describe('config from the environment', () => {
     expect(catalogSol.length).toBeGreaterThan(0);
     expect(readBrainConfig({}).model).toBe(expectedSol);
     expect(
-      readBrainConfig({ MATE_MODEL: ' opencode-go/qwen3.8-flash ' }).model,
-    ).toBe('opencode-go/qwen3.8-flash');
-    for (const bad of ['qwen3.8-max', '/qwen', 'opencode-go/', 'a b/c']) {
+      readBrainConfig({ MATE_MODEL: ' openai-codex/gpt-6-luna ' }).model,
+    ).toBe('openai-codex/gpt-6-luna');
+    for (const bad of ['gpt-6-luna', '/luna', 'aperture/', 'a b/c']) {
       expect(() => readBrainConfig({ MATE_MODEL: bad })).toThrow(
         'MATE_MODEL must be provider/model',
       );
@@ -686,16 +685,16 @@ describe('config from the environment', () => {
   test('the fallback is gpt-6-luna unless told otherwise, and none turns it off', () => {
     expect(readBrainConfig({}).fallbackModel).toBe('aperture/gpt-6-luna');
     expect(
-      readBrainConfig({ MATE_FALLBACK_MODEL: ' opencode-go/glm-5.1 ' })
+      readBrainConfig({ MATE_FALLBACK_MODEL: ' openai-codex/gpt-6-luna ' })
         .fallbackModel,
-    ).toBe('opencode-go/glm-5.1');
+    ).toBe('openai-codex/gpt-6-luna');
     expect(
       readBrainConfig({
         MATE_MODEL: 'aperture/gpt-6-luna',
         MATE_FALLBACK_MODEL: 'none',
       }).fallbackModel,
     ).toBeNull();
-    for (const bad of ['gpt-6-luna', 'opencode-go/', 'None']) {
+    for (const bad of ['gpt-6-luna', 'aperture/', 'None']) {
       expect(() => readBrainConfig({ MATE_FALLBACK_MODEL: bad })).toThrow(
         'MATE_FALLBACK_MODEL must be provider/model',
       );
@@ -728,13 +727,8 @@ describe('config from the environment', () => {
 
   test('a setting that moved into mate names its replacement', () => {
     expect(() =>
-      readConfig({ ...minimal, MATE_SANDBOX_MODEL: 'opencode-go/x' }),
+      readConfig({ ...minimal, MATE_SANDBOX_MODEL: 'aperture/x' }),
     ).toThrow('MATE_SANDBOX_MODEL is no longer read; set MATE_MODEL');
-    expect(() =>
-      readConfig({ ...minimal, MATE_OPENCODE_SECRET: 'mate-opencode' }),
-    ).toThrow(
-      'MATE_OPENCODE_SECRET is no longer read; set MATE_MODEL_KEY_FILE',
-    );
     expect(() => readBrainConfig({ MATE_SANDBOX_MODEL: 'x/y' })).toThrow(
       'MATE_MODEL',
     );
@@ -845,13 +839,13 @@ describe('config from the environment', () => {
     ).toThrow('MATE_SESSION_RETENTION_DAYS');
   });
 
-  test('the profile and the key file have their own paths', () => {
+  test('the obsolete key path is ignored', () => {
     expect(
       readBrainConfig({
         MATE_PROFILE_DIR: '/app',
         MATE_MODEL_KEY_FILE: '/run/key',
       }),
-    ).toMatchObject({ profileRoot: '/app', modelKeyFile: '/run/key' });
+    ).toEqual(readBrainConfig({ MATE_PROFILE_DIR: '/app' }));
   });
 });
 

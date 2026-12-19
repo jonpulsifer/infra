@@ -40,7 +40,7 @@ const OTHER_OP = 'alex@example.com';
 const KID = 'kid@example.com';
 const LOCAL = ['127.0.0.1/32', '::1'];
 const DEPLOYED = 'openai-codex/gpt-6-sol';
-const FALLBACK = 'opencode-go/gpt-6-luna';
+const FALLBACK = 'aperture/gpt-6-luna';
 const USER_CODE = 'WEB7-K9LM';
 
 function jwt(n: number): string {
@@ -249,7 +249,6 @@ describe('web admin API', () => {
       thinking: 'medium',
       fallbackSpec: FALLBACK,
       fallbackThinking: 'medium',
-      keyFile: '/nonexistent/opencode-key',
       credentials,
       log,
       clock,
@@ -366,16 +365,14 @@ describe('web admin API', () => {
       playground: options.playground,
       agentRemoval: options.agentRemoval,
       githubApp,
-      opencodeModels: [FALLBACK, 'opencode-go/deepseek-v4.1-flash'],
       modelChoices: {
-        titleChoices: ['opencode-go/gpt-6-luna'],
+        titleChoices: ['openai-codex/gpt-6-luna'],
         titleModelOrder: (selected) =>
-          selected === 'off' ? [] : [selected ?? 'opencode-go/gpt-6-luna'],
-        fallbackChoices: [FALLBACK, 'aperture/gpt-6-luna'],
+          selected === 'off' ? [] : [selected ?? 'openai-codex/gpt-6-luna'],
+        fallbackChoices: [FALLBACK],
         voiceChoices: [FALLBACK],
       },
       storeUp: () => storeUp,
-      keyReadable: async () => true,
       slackConnected: () => false,
       githubConfigured: true,
       voiceStatus: () => ({
@@ -1708,14 +1705,15 @@ describe('web admin API', () => {
     const overview = (await overviewRes.json()) as {
       providers: {
         codex: { enabled: boolean; signIn: { state: string } };
-        opencodeGo: { readable: boolean };
       };
       channels: { web: { enabled: boolean }; slack: { connected: boolean } };
       system: { storeUp: boolean; githubConfigured: boolean };
     };
     expect(overview.providers.codex.enabled).toBe(true);
     expect(overview.providers.codex.signIn.state).toBe('none');
-    expect(overview.providers.opencodeGo.readable).toBe(true);
+    expect(overview.providers).toMatchObject({
+      opencodeGo: { configured: false, readable: false, models: [] },
+    });
     expect(overview.channels.web.enabled).toBe(true);
     expect(overview.channels.slack.connected).toBe(false);
     expect(overview.system.storeUp).toBe(true);
@@ -1940,6 +1938,7 @@ describe('web admin API', () => {
       modelControls: {
         titles: { selected: 'off', effective: [] },
         fallback: {
+          choices: [FALLBACK],
           selected: 'aperture/gpt-6-luna',
           effective: ['aperture/gpt-6-luna'],
         },

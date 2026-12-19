@@ -106,7 +106,7 @@ test('describes subagent, worktree, and handoff tool calls clearly', () => {
       subagent: {
         id: '1-rev',
         role: 'reviewer',
-        model: 'opencode-go/qwen3.8-max',
+        model: 'aperture/gpt-6-luna',
         isolation: 'shared',
         status: 'done',
       },

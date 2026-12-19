@@ -7,8 +7,7 @@ test('Aperture Luna streams tool calls anonymously outside the subscription rout
   const setup = createModelSetup({
     spec: 'openai-codex/gpt-6-luna',
     thinking: 'medium',
-    fallbackSpec: 'opencode-go/gpt-6-luna',
-    keyFile: '/missing',
+    fallbackSpec: 'aperture/gpt-6-luna',
     credentials: new InMemoryCredentialStore(),
     log: new RecordingLog(),
   });
@@ -17,7 +16,7 @@ test('Aperture Luna streams tool calls anonymously outside the subscription rout
     pickerModels(setup)
       .filter((s) => s.endsWith('/gpt-6-luna'))
       .sort(),
-  ).toEqual([spec, 'openai-codex/gpt-6-luna', 'opencode-go/gpt-6-luna']);
+  ).toEqual([spec, 'openai-codex/gpt-6-luna']);
   expect(setup.direct.getModels('aperture').map((m) => m.id)).toEqual([
     'gpt-6-luna',
   ]);
@@ -91,7 +90,6 @@ test('Sol without subscription credentials falls back to Aperture Luna', async (
     spec: 'openai-codex/gpt-6.2-sol',
     thinking: 'medium',
     fallbackSpec: 'aperture/gpt-6-luna',
-    keyFile: '/missing',
     credentials: new InMemoryCredentialStore(),
     log: new RecordingLog(),
   });
@@ -126,7 +124,6 @@ test('large Sol turns and compaction requests fail explicitly before reaching Lu
     spec: 'openai-codex/gpt-6.2-sol',
     thinking: 'medium',
     fallbackSpec: 'aperture/gpt-6-luna',
-    keyFile: '/missing',
     credentials: new InMemoryCredentialStore(),
     log: new RecordingLog(),
   });

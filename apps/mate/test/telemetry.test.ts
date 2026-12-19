@@ -97,11 +97,12 @@ describe('the SDK', () => {
         expiresAt: Date.now() + 3_600_000,
       });
       getInstruments().modelRouted('fallback', 'limit');
-      getInstruments().modelUsage(
-        'opencode-go/deepseek-v4.1-flash',
-        'operator',
-        { input: 40, cacheRead: 50, cacheWrite: 10, output: 10 },
-      );
+      getInstruments().modelUsage('aperture/gpt-6-luna', 'operator', {
+        input: 40,
+        cacheRead: 50,
+        cacheWrite: 10,
+        output: 10,
+      });
       getInstruments().primaryFailed('transient');
       getInstruments().primaryUp(false);
       getInstruments().inboundDropped('slack', 'stale');
@@ -123,7 +124,7 @@ describe('the SDK', () => {
     expect(sent).toContain('mate_model_routes_total');
     expect(sent).toContain('mate_model_messages_total');
     expect(sent).toContain('mate_model_tokens_total');
-    expect(sent).toContain('opencode-go/deepseek-v4.1-flash');
+    expect(sent).toContain('aperture/gpt-6-luna');
     expect(sent).toContain('mate_model_primary_failures_total');
     expect(sent).toContain('mate_model_primary_up');
     expect(sent).toContain('mate_inbound_dropped_total');

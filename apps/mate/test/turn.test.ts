@@ -307,15 +307,12 @@ describe('the translator', () => {
     translator.event(
       ended({
         ...message,
-        provider: 'opencode-go',
-        model: 'deepseek-v4.1-flash',
+        provider: 'aperture',
+        model: 'gpt-6-luna',
         usage: { ...message.usage, cost: { ...message.usage.cost, total: 0 } },
       }),
     );
-    expect(shown).toEqual([
-      'openai-codex/gpt-6-sol',
-      'opencode-go/deepseek-v4.1-flash',
-    ]);
+    expect(shown).toEqual(['openai-codex/gpt-6-sol', 'aperture/gpt-6-luna']);
     const tokens = { input: 10, cacheRead: 2, cacheWrite: 3, output: 5 };
     expect(samples).toEqual(shown.map((model) => [model, 'operator', tokens]));
     expect(translator.activity.snapshot().models).toEqual(
@@ -656,22 +653,22 @@ describe('the translator', () => {
   });
 
   test('a request the fallback answers says why until it speaks or calls a tool', () => {
-    const qwen = { provider: 'opencode-go', id: 'qwen3.8-max' } as Model<Api>;
+    const luna = { provider: 'aperture', id: 'gpt-6-luna' } as Model<Api>;
     const sol = { provider: 'openai-codex', id: 'gpt-6-sol' } as Model<Api>;
     expect(turn.route).toBeNull();
     turn.routed({ route: 'primary', reason: null, model: sol });
     expect(turn.fellBack).toBe(false);
-    turn.routed({ route: 'fallback', reason: 'limit', model: qwen });
+    turn.routed({ route: 'fallback', reason: 'limit', model: luna });
     expect(sink.statuses.at(-1)).toBe(
-      "↪️ qwen3.8-max is answering — ChatGPT's usage limit is reached",
+      "↪️ gpt-6-luna is answering — ChatGPT's usage limit is reached",
     );
     turn.event(delta('thinking_delta', 'hmm'));
     expect(sink.statuses.at(-1)).toStartWith('↪️');
     turn.event(delta('text_delta', 'ok'));
     expect(sink.statuses.at(-1)).toBeNull();
-    turn.routed({ route: 'fallback', reason: 'paused', model: qwen });
+    turn.routed({ route: 'fallback', reason: 'paused', model: luna });
     expect(sink.statuses.at(-1)).toBe(
-      '↪️ qwen3.8-max is answering — ChatGPT is paused',
+      '↪️ gpt-6-luna is answering — ChatGPT is paused',
     );
     turn.event(toolStart('t1', 'bash', { command: 'ls' }));
     expect(sink.statuses.at(-1)).toBe('$ ls…');
@@ -685,7 +682,7 @@ describe('the translator', () => {
     turn.routed({
       route: 'fallback',
       reason: null,
-      model: { provider: 'opencode-go', id: 'qwen3.8-max' } as Model<Api>,
+      model: { provider: 'aperture', id: 'gpt-6-luna' } as Model<Api>,
     });
     expect(turn.route).toBe('fallback');
     expect(turn.fellBack).toBe(false);
@@ -716,7 +713,7 @@ describe('the translator', () => {
     const baseSummary = {
       id: '1-research',
       role: 'researcher' as const,
-      model: 'opencode-go/deepseek-v4.1-flash',
+      model: 'aperture/gpt-6-luna',
       isolation: 'shared' as const,
       status: 'running' as const,
       currentTool: 'read a.ts',

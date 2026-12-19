@@ -163,20 +163,12 @@ export function enabledSubagentRoles(parent: Profile): EnabledRole[] {
 const FAST_CANDIDATES: readonly string[] = [
   'openai-codex/gpt-6-luna',
   'aperture/gpt-6-luna',
-  'opencode-go/deepseek-v4.1-flash',
-  'opencode-go/gpt-6-luna',
-  'opencode-go/claude-haiku-5-5',
-  'opencode-go/hy4-flash',
 ];
 
 const CROSS_FAMILY_CANDIDATES: readonly string[] = [
   'openai-codex/gpt-6-luna',
   'aperture/gpt-6-luna',
-  'opencode-go/glm-5.4',
   'openai-codex/gpt-6-sol',
-  'opencode-go/deepseek-v4-pro',
-  'opencode-go/kimi-k3.1-pro',
-  'opencode-go/claude-haiku-5-5',
 ];
 
 export function modelFamily(modelSpec: string): string {

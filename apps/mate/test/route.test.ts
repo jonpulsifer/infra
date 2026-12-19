@@ -33,7 +33,6 @@ import {
   type TranscriptContext,
 } from '@earendil-works/pi-ai';
 import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex';
-import { opencodeGoProvider } from '@earendil-works/pi-ai/providers/opencode-go';
 import {
   createRegistry,
   defineExtension,
@@ -42,6 +41,7 @@ import {
   MemoryStorage,
 } from '@earendil-works/pi-durable';
 import { Type } from 'typebox';
+import { apertureProvider } from '../src/aperture.ts';
 import { turnEvents } from '../src/brain.ts';
 import {
   LIMIT_FALLBACK,
@@ -89,7 +89,10 @@ function catalog(models: readonly Model<Api>[], id: string): Model<Api> {
 }
 
 const SOL = catalog(openaiCodexProvider().getModels(), 'gpt-6-sol');
-const QWEN = catalog(opencodeGoProvider().getModels(), 'qwen3.8-max');
+const BACKUP = {
+  ...catalog(apertureProvider().getModels(), 'gpt-6-luna'),
+  cost: { input: 2, output: 6, cacheRead: 0, cacheWrite: 0 },
+};
 
 interface Call {
   readonly model: string;
@@ -308,7 +311,7 @@ interface Rig {
   readonly models: Models;
   readonly router: ModelRouter;
   readonly codex: Scripted;
-  readonly go: Scripted;
+  readonly aperture: Scripted;
   readonly store: Store;
   readonly clock: FakeClock;
   readonly log: RecordingLog;
@@ -348,21 +351,21 @@ function rig(
     }),
   };
   const codex = new Scripted(CHATGPT_PROVIDER, [SOL], { oauth });
-  const go = new Scripted('opencode-go', [QWEN], {
+  const aperture = new Scripted('aperture', [BACKUP], {
     apiKey: {
-      name: 'OpenCode Go',
-      resolve: async () => ({ auth: { apiKey: 'go-key' } }),
+      name: 'Aperture',
+      resolve: async () => ({ auth: { apiKey: 'unused' } }),
     },
   });
   const inner = createModels({ credentials: store });
   inner.setProvider(codex.provider);
-  inner.setProvider(go.provider);
+  inner.setProvider(aperture.provider);
   const { models, router } = routeModels(inner, {
     primary: SOL,
     fallback:
       options.fallback === false
         ? null
-        : { model: QWEN, thinking: options.fallbackThinking ?? 'medium' },
+        : { model: BACKUP, thinking: options.fallbackThinking ?? 'medium' },
     clock,
     log,
     metrics,
@@ -376,7 +379,7 @@ function rig(
     models,
     router,
     codex,
-    go,
+    aperture,
     store,
     clock,
     log,
@@ -482,13 +485,13 @@ function said(message: Message): string {
 }
 
 describe('the harness', () => {
-  test('runs a tool turn over the routed Models, and the step ChatGPT cannot answer goes to qwen3.8-max inside it', async () => {
+  test('runs a tool turn over the routed Models, and the step ChatGPT cannot answer goes to gpt-6-luna inside it', async () => {
     const made = await signedIn({ fallbackThinking: 'low' });
     made.codex.script(
       { call: 'echo', args: { text: 'hi' }, id: 'call_1' },
       { fail: LIMIT_WS, started: true },
     );
-    made.go.script({ text: 'echo said hi' });
+    made.aperture.script({ text: 'echo said hi' });
     const registry = createRegistry();
     registry.install(defineExtension({ name: 'echo', tools: [echo] }));
     const harness = await Harness.open(
@@ -548,14 +551,16 @@ describe('the harness', () => {
         'system',
         'openai-codex/gpt-6-sol:toolUse',
         'toolResult',
-        'opencode-go/qwen3.8-max:stop',
+        'aperture/gpt-6-luna:stop',
       ]);
       expect(made.codex.calls.map((call) => call.reasoning)).toEqual([
         'high',
         'high',
       ]);
-      expect(made.go.calls.map((call) => call.reasoning)).toEqual(['low']);
-      expect(made.go.calls[0]?.messages.map((m) => m.role)).toEqual([
+      expect(made.aperture.calls.map((call) => call.reasoning)).toEqual([
+        'low',
+      ]);
+      expect(made.aperture.calls[0]?.messages.map((m) => m.role)).toEqual([
         'system',
         'user',
         'assistant',
@@ -604,7 +609,7 @@ describe('a request for the primary', () => {
       },
     ]);
     expect(made.codex.calls[0]?.sessionId).toBeUndefined();
-    expect(made.go.calls).toEqual([]);
+    expect(made.aperture.calls).toEqual([]);
     await ask(made);
     expect(made.codex.payloads).toHaveLength(2);
     expect(made.codex.payloads[1]).toEqual({
@@ -666,7 +671,7 @@ describe('a request for the primary', () => {
         sessionId: SESSION,
       }),
     ]);
-    expect(made.go.calls).toEqual([]);
+    expect(made.aperture.calls).toEqual([]);
     expect(made.metrics.routes).toEqual([{ route: 'primary', reason: null }]);
     expect(made.metrics.primary).toBe(true);
     expect(made.router.status().requests).toEqual({ primary: 1, fallback: 0 });
@@ -698,13 +703,13 @@ describe('a request for the primary', () => {
 
   test('another model passes straight through, as a step saved before the cutover resumes', async () => {
     const made = await signedIn();
-    made.go.script({ text: 'still qwen' });
-    const answer = await made.models.completeSimple(QWEN, HELLO, {
+    made.aperture.script({ text: 'still luna' });
+    const answer = await made.models.completeSimple(BACKUP, HELLO, {
       reasoning: 'high',
     });
-    expect(answer.provider).toBe('opencode-go');
+    expect(answer.provider).toBe('aperture');
     expect(answer.usage.cost.total).toBeGreaterThan(0);
-    expect(made.go.calls[0]?.reasoning).toBe('high');
+    expect(made.aperture.calls[0]?.reasoning).toBe('high');
     expect(made.codex.calls).toEqual([]);
     expect(made.events).toEqual([]);
     expect(made.metrics.routes).toEqual([]);
@@ -718,11 +723,11 @@ describe('a request for the primary', () => {
     expect(made.models.getModels(CHATGPT_PROVIDER)[0]?.cost).toEqual(
       NO_COST_RATES,
     );
-    expect(made.models.getModel('opencode-go', 'qwen3.8-max')?.cost).toEqual(
-      QWEN.cost,
+    expect(made.models.getModel('aperture', 'gpt-6-luna')?.cost).toEqual(
+      BACKUP.cost,
     );
     made.codex.script({ fail: 'upstream connect error', status: 503 });
-    made.go.script({ text: 'from qwen' });
+    made.aperture.script({ text: 'from luna' });
     expect((await ask(made)).usage.cost.total).toBeCloseTo(0.008, 6);
   });
 
@@ -732,25 +737,25 @@ describe('a request for the primary', () => {
       { fail: LIMIT_SSE, status: 429 },
       { text: 'back', status: 200 },
     );
-    made.go.script({ text: 'qwen', status: 200 });
+    made.aperture.script({ text: 'luna', status: 200 });
     const heard: string[] = [];
     const onResponse = (response: { status: number }, model: Model<Api>) => {
       heard.push(`${model.provider} ${response.status}`);
     };
     await ask(made, { onResponse });
-    expect(heard).toEqual(['opencode-go 200']);
+    expect(heard).toEqual(['aperture 200']);
     await made.clock.advance(31 * MINUTE_MS);
     await ask(made, { onResponse });
-    expect(heard).toEqual(['opencode-go 200', 'openai-codex 200']);
+    expect(heard).toEqual(['aperture 200', 'openai-codex 200']);
   });
 
   test('`stream` and `complete` are routed too', async () => {
     const made = await signedIn();
     made.codex.script({ fail: LIMIT_SSE, status: 429 });
-    made.go.script({ text: 'from qwen' });
+    made.aperture.script({ text: 'from luna' });
     const answer = await made.models.complete(SOL, HELLO, {});
-    expect(answer.provider).toBe('opencode-go');
-    expect(made.go.calls[0]?.hasReasoning).toBe(false);
+    expect(answer.provider).toBe('aperture');
+    expect(made.aperture.calls[0]?.hasReasoning).toBe(false);
   });
 });
 
@@ -765,8 +770,8 @@ describe('a failure before any content', () => {
         'x-codex-primary-used-percent': '100',
       },
     });
-    made.go.script({ text: 'qwen 1' }, { text: 'qwen 2' });
-    expect((await ask(made)).provider).toBe('opencode-go');
+    made.aperture.script({ text: 'luna 1' }, { text: 'luna 2' });
+    expect((await ask(made)).provider).toBe('aperture');
     const retryAt = made.clock.now() + 30 * MINUTE_MS + RESET_SLACK_MS;
     expect(made.router.status().now).toEqual({
       route: 'fallback',
@@ -777,7 +782,7 @@ describe('a failure before any content', () => {
     });
     expect(made.metrics.primary).toBe(false);
     await made.clock.advance(30 * MINUTE_MS);
-    expect((await ask(made)).provider).toBe('opencode-go');
+    expect((await ask(made)).provider).toBe('aperture');
     expect(made.codex.calls).toHaveLength(1);
     expect(made.metrics.routes).toEqual([
       { route: 'fallback', reason: 'limit' },
@@ -788,7 +793,7 @@ describe('a failure before any content', () => {
   test("the reset comes from the text's `~N min` when no header says it", async () => {
     const made = await signedIn();
     made.codex.script({ fail: LIMIT_SSE, status: 429 });
-    made.go.script({ text: 'qwen' });
+    made.aperture.script({ text: 'luna' });
     await ask(made);
     expect(made.router.status().now).toMatchObject({
       retryAt: made.clock.now() + 30 * MINUTE_MS + RESET_SLACK_MS,
@@ -805,7 +810,7 @@ describe('a failure before any content', () => {
         'x-codex-primary-used-percent': '3',
       },
     });
-    made.go.script({ text: 'qwen' });
+    made.aperture.script({ text: 'luna' });
     await ask(made, { transport: 'sse' });
     expect(made.router.status().now).toMatchObject({ reason: 'limit' });
     expect(waitMs(made)).toBe(LIMIT_FIRST_MS);
@@ -818,7 +823,7 @@ describe('a failure before any content', () => {
       { text: 'back' },
       { text: 'again' },
     );
-    made.go.script({ text: 'qwen' });
+    made.aperture.script({ text: 'luna' });
     await ask(made);
     await made.clock.advance(30 * MINUTE_MS + RESET_SLACK_MS);
     expect((await ask(made)).provider).toBe(CHATGPT_PROVIDER);
@@ -844,12 +849,12 @@ describe('a failure before any content', () => {
         }),
       },
     );
-    made.go.script({ text: 'qwen 1' }, { text: 'qwen 2' });
+    made.aperture.script({ text: 'luna 1' }, { text: 'luna 2' });
     await ask(made);
     await made.clock.advance(TRANSIENT_MS);
     const trial = ask(made);
     await settle();
-    expect((await ask(made)).provider).toBe('opencode-go');
+    expect((await ask(made)).provider).toBe('aperture');
     answer({ text: 'back' });
     expect((await trial).provider).toBe(CHATGPT_PROVIDER);
     expect(made.codex.calls).toHaveLength(2);
@@ -861,7 +866,7 @@ describe('a failure before any content', () => {
       { fail: LIMIT_WS, started: true },
       { fail: LIMIT_WS, started: true },
     );
-    made.go.script({ text: 'qwen 1' }, { text: 'qwen 2' });
+    made.aperture.script({ text: 'luna 1' }, { text: 'luna 2' });
     await ask(made);
     expect(made.router.status().now).toMatchObject({
       reason: 'limit',
@@ -888,7 +893,7 @@ describe('a failure before any content', () => {
       const made = await signedIn();
       const { plays, answer } = gates(3);
       made.codex.script(...plays, play);
-      made.go.script(
+      made.aperture.script(
         { text: '1' },
         { text: '2' },
         { text: '3' },
@@ -911,21 +916,25 @@ describe('a failure before any content', () => {
   test('start, then an error: the fallback answers, and the consumer sees one start', async () => {
     const made = await signedIn();
     made.codex.script({ fail: LIMIT_WS, started: true });
-    made.go.script({ text: 'from qwen' });
+    made.aperture.script({ text: 'from luna' });
     const events = await collect(
       made.models.streamSimple(SOL, HELLO, { sessionId: SESSION }),
     );
     const starts = events.filter((e) => e.type === 'start');
     expect(starts).toHaveLength(1);
     expect(starts[0]?.type === 'start' && starts[0].partial.provider).toBe(
-      'opencode-go',
+      'aperture',
     );
     expect(events.at(-1)?.type).toBe('done');
   });
 
   test('no sign-in: the fallback answers, and ChatGPT is not asked again until one', async () => {
     const made = rig();
-    made.go.script({ text: 'qwen 1' }, { text: 'qwen 2' }, { text: 'qwen 3' });
+    made.aperture.script(
+      { text: 'luna 1' },
+      { text: 'luna 2' },
+      { text: 'luna 3' },
+    );
     await ask(made);
     expect(made.router.status().now).toMatchObject({
       reason: 'unconfigured',
@@ -945,7 +954,7 @@ describe('a failure before any content', () => {
     const made = rig();
     await made.signIn(MINUTE_MS);
     made.refresh = 401;
-    made.go.script({ text: 'qwen 1' }, { text: 'qwen 2' });
+    made.aperture.script({ text: 'luna 1' }, { text: 'luna 2' });
     await ask(made);
     expect(made.router.status().now).toMatchObject({
       reason: 'auth',
@@ -962,7 +971,7 @@ describe('a failure before any content', () => {
     const made = rig();
     await made.signIn(MINUTE_MS);
     made.refresh = 503;
-    made.go.script({ text: 'qwen' });
+    made.aperture.script({ text: 'luna' });
     await ask(made);
     expect(made.router.status().now).toMatchObject({
       reason: 'transient',
@@ -973,7 +982,7 @@ describe('a failure before any content', () => {
   test('mate-db down is a minute on the fallback, with no notice', async () => {
     const made = await signedIn();
     made.store.down = true;
-    made.go.script({ text: 'qwen' });
+    made.aperture.script({ text: 'luna' });
     await ask(made);
     expect(made.router.status().now).toMatchObject({
       reason: 'store',
@@ -991,8 +1000,8 @@ describe('a failure before any content', () => {
     async (_, play) => {
       const made = await signedIn();
       made.codex.script(play);
-      made.go.script({ text: 'qwen' });
-      expect((await ask(made)).provider).toBe('opencode-go');
+      made.aperture.script({ text: 'luna' });
+      expect((await ask(made)).provider).toBe('aperture');
       expect(made.router.status().now).toMatchObject({
         reason: 'transient',
         retryAt: made.clock.now() + TRANSIENT_MS,
@@ -1005,7 +1014,7 @@ describe('a failure before any content', () => {
     const made = await signedIn();
     const rejected = { fail: 'model is not supported', status: 400 };
     made.codex.script(rejected, rejected, rejected, rejected, rejected);
-    made.go.script(
+    made.aperture.script(
       { text: '1' },
       { text: '2' },
       { text: '3' },
@@ -1029,7 +1038,7 @@ describe('a failure before any content', () => {
       BACKOFF_MAX_MS,
     ]);
     expect(made.router.claimNotice()).toBe(
-      `${PRIMARY_REFUSING} opencode-go/qwen3.8-max for a while. Check Settings in Crew on the web.`,
+      `${PRIMARY_REFUSING} aperture/gpt-6-luna for a while. Check Settings in Crew on the web.`,
     );
     expect(made.router.claimNotice()).toBeNull();
     expect(made.log.of('ChatGPT failed before answering')[0]?.fields).toEqual(
@@ -1044,7 +1053,7 @@ describe('a failure before any content', () => {
       status: 401,
     };
     made.codex.script(refused, refused, { text: 'back' }, refused);
-    made.go.script({ text: '1' }, { text: '2' }, { text: '3' });
+    made.aperture.script({ text: '1' }, { text: '2' }, { text: '3' });
     await ask(made);
     expect(made.refused).toHaveLength(1);
     await made.signIn();
@@ -1060,7 +1069,7 @@ describe('a failure before any content', () => {
     const made = await signedIn();
     const { plays, answer } = gates(2);
     made.codex.script(...plays);
-    made.go.script({ text: 'a' }, { text: 'b' });
+    made.aperture.script({ text: 'a' }, { text: 'b' });
     const refused: Play = { fail: 'Unauthorized', status: 401 };
     const a = ask(made, { sessionId: 'a:main' });
     const b = ask(made, { sessionId: 'b:main' });
@@ -1076,7 +1085,7 @@ describe('a failure before any content', () => {
     const made = await signedIn();
     const refused: Play = { fail: 'Unauthorized', status: 401 };
     made.codex.script(refused, refused);
-    made.go.script({ text: '1' }, { text: '2' }, { text: '3' });
+    made.aperture.script({ text: '1' }, { text: '2' }, { text: '3' });
     await ask(made);
     expect(made.refused).toHaveLength(1);
     expect(made.stuck).toEqual([]);
@@ -1102,7 +1111,7 @@ describe('a failure before any content', () => {
     stop.abort();
     const answer = await asked;
     expect(answer.stopReason).toBe('aborted');
-    expect(made.go.calls).toEqual([]);
+    expect(made.aperture.calls).toEqual([]);
     expect(made.router.status().now).toEqual({ route: 'primary' });
     expect(made.metrics.failures).toEqual([]);
   });
@@ -1114,7 +1123,7 @@ describe('a failure before any content', () => {
       { hold: new Promise<Play>(() => {}) },
       { text: 'back' },
     );
-    made.go.script({ text: 'qwen' });
+    made.aperture.script({ text: 'luna' });
     await ask(made);
     await made.clock.advance(TRANSIENT_MS);
     const stop = new AbortController();
@@ -1132,7 +1141,7 @@ describe('a failure before any content', () => {
       { fail: 'server_error', status: 500 },
       { text: 'back' },
     );
-    made.go.script({ text: 'qwen' });
+    made.aperture.script({ text: 'luna' });
     await ask(made);
     await made.clock.advance(TRANSIENT_MS);
     spyOn(made.metrics, 'primaryFailed').mockImplementationOnce(() => {
@@ -1156,8 +1165,8 @@ describe('a failure before any content', () => {
       { fail: 'server_error', status: 500 },
       ...next.plays,
     );
-    made.go.script({ text: 'qwen 1' }, ...answering.plays, {
-      text: 'qwen 3',
+    made.aperture.script({ text: 'luna 1' }, ...answering.plays, {
+      text: 'luna 3',
     });
     await ask(made);
     await made.clock.advance(TRANSIENT_MS);
@@ -1166,10 +1175,10 @@ describe('a failure before any content', () => {
     await made.clock.advance(TRANSIENT_MS);
     const trial = ask(made, { sessionId: 'b:main' });
     await settle();
-    answering.answer[0]?.({ text: 'qwen 2' });
-    expect((await failed).provider).toBe('opencode-go');
+    answering.answer[0]?.({ text: 'luna 2' });
+    expect((await failed).provider).toBe('aperture');
     await settle();
-    expect((await ask(made)).provider).toBe('opencode-go');
+    expect((await ask(made)).provider).toBe('aperture');
     expect(made.codex.calls).toHaveLength(3);
     next.answer[0]?.({ text: 'back' });
     expect((await trial).provider).toBe(CHATGPT_PROVIDER);
@@ -1183,7 +1192,7 @@ describe('a failure before any content', () => {
     });
     const answer = await ask(made);
     expect(answer.errorMessage).toContain('exceeds the context window');
-    expect(made.go.calls).toEqual([]);
+    expect(made.aperture.calls).toEqual([]);
     expect(made.router.status().now).toEqual({ route: 'primary' });
     expect(made.metrics.failures).toEqual([]);
   });
@@ -1193,13 +1202,13 @@ describe('a failure after content', () => {
   test('is forwarded for pi to retry, and still teaches the breaker', async () => {
     const made = await signedIn();
     made.codex.script({ text: 'half an', failAfter: 'WebSocket closed 1006' });
-    made.go.script({ text: 'qwen' });
+    made.aperture.script({ text: 'luna' });
     const answer = await ask(made);
     expect(answer.provider).toBe(CHATGPT_PROVIDER);
     expect(answer.errorMessage).toBe('WebSocket closed 1006');
-    expect(made.go.calls).toEqual([]);
+    expect(made.aperture.calls).toEqual([]);
     expect(made.router.status().now).toMatchObject({ reason: 'transient' });
-    expect((await ask(made)).provider).toBe('opencode-go');
+    expect((await ask(made)).provider).toBe('aperture');
   });
 
   test('a request that answers after an outage began says nothing about it', async () => {
@@ -1213,7 +1222,7 @@ describe('a failure after content', () => {
       },
       { fail: LIMIT_SSE, status: 429 },
     );
-    made.go.script({ text: 'qwen' });
+    made.aperture.script({ text: 'luna' });
     const early = ask(made);
     await settle();
     await ask(made);
@@ -1228,18 +1237,18 @@ describe('a request admitted before the breaker changed', () => {
     const made = await signedIn();
     const { plays, answer } = gates(2);
     made.codex.script(...plays, { text: 'the new token works' });
-    made.go.script({ text: 'qwen a' }, { text: 'qwen b' });
+    made.aperture.script({ text: 'luna a' }, { text: 'luna b' });
     const refused: Play = { fail: 'Unauthorized', status: 401 };
     const a = ask(made, { sessionId: 'a:main' });
     const b = ask(made, { sessionId: 'b:main' });
     await settle();
     answer[0]?.(refused);
-    expect((await a).provider).toBe('opencode-go');
+    expect((await a).provider).toBe('aperture');
     expect(made.refused).toHaveLength(1);
     await made.signIn();
     expect(made.router.status().now).toEqual({ route: 'primary' });
     answer[1]?.(refused);
-    expect((await b).provider).toBe('opencode-go');
+    expect((await b).provider).toBe('aperture');
     expect(made.router.status().now).toEqual({ route: 'primary' });
     expect(made.refused).toHaveLength(1);
     expect(made.stuck).toEqual([]);
@@ -1251,12 +1260,12 @@ describe('a request admitted before the breaker changed', () => {
     const made = await signedIn();
     const { plays, answer } = gates(1);
     made.codex.script(...plays, { text: 'the new token works' });
-    made.go.script({ text: 'qwen' });
+    made.aperture.script({ text: 'luna' });
     const asked = ask(made);
     await settle();
     await made.signIn();
     answer[0]?.({ fail: 'Unauthorized', status: 401 });
-    expect((await asked).provider).toBe('opencode-go');
+    expect((await asked).provider).toBe('aperture');
     expect(made.router.status().now).toEqual({ route: 'primary' });
     expect(made.refused).toEqual([]);
     expect((await ask(made)).provider).toBe(CHATGPT_PROVIDER);
@@ -1266,7 +1275,7 @@ describe('a request admitted before the breaker changed', () => {
     const made = await signedIn();
     const { plays, answer } = gates(1);
     made.codex.script(...plays);
-    made.go.script({ text: 'qwen' });
+    made.aperture.script({ text: 'luna' });
     const asked = ask(made);
     await settle();
     made.router.credentialChanged(false);
@@ -1284,7 +1293,7 @@ describe('a request admitted before the breaker changed', () => {
     const { plays, answer } = gates(1);
     const refused: Play = { fail: 'Unauthorized', status: 401 };
     made.codex.script(...plays, refused, refused);
-    made.go.script({ text: 'qwen 1' }, { text: 'qwen 2' });
+    made.aperture.script({ text: 'luna 1' }, { text: 'luna 2' });
     const old = ask(made, { sessionId: 'old:main' });
     await settle();
     await ask(made);
@@ -1302,14 +1311,14 @@ describe('a request admitted before the breaker changed', () => {
     made.codex.script({ fail: LIMIT_WS, started: true }, ...plays, {
       text: 'back',
     });
-    made.go.script({ text: 'qwen 1' }, { text: 'qwen 2' });
+    made.aperture.script({ text: 'luna 1' }, { text: 'luna 2' });
     await ask(made);
     await made.clock.advance(LIMIT_FIRST_MS);
     const trial = ask(made);
     await settle();
     await made.signIn();
     answer[0]?.({ fail: LIMIT_WS, started: true });
-    expect((await trial).provider).toBe('opencode-go');
+    expect((await trial).provider).toBe('aperture');
     expect((await ask(made)).provider).toBe(CHATGPT_PROVIDER);
     expect(made.router.status().now).toEqual({ route: 'primary' });
   });
@@ -1318,17 +1327,17 @@ describe('a request admitted before the breaker changed', () => {
     const made = await signedIn();
     const { plays, answer } = gates(2);
     made.codex.script(...plays, { text: 'back' }, { text: 'again' });
-    made.go.script({ text: 'qwen a' }, { text: 'qwen b' });
+    made.aperture.script({ text: 'luna a' }, { text: 'luna b' });
     const dropped: Play = { fail: 'WebSocket closed 1006', started: true };
     const a = ask(made, { sessionId: 'a:main' });
     const b = ask(made, { sessionId: 'b:main' });
     await settle();
     answer[0]?.(dropped);
-    expect((await a).provider).toBe('opencode-go');
+    expect((await a).provider).toBe('aperture');
     await made.clock.advance(TRANSIENT_MS);
     expect((await ask(made)).provider).toBe(CHATGPT_PROVIDER);
     answer[1]?.(dropped);
-    expect((await b).provider).toBe('opencode-go');
+    expect((await b).provider).toBe('aperture');
     expect(made.router.status().now).toEqual({ route: 'primary' });
     expect((await ask(made)).provider).toBe(CHATGPT_PROVIDER);
   });
@@ -1338,8 +1347,8 @@ describe('the failure count', () => {
   test('one blip counts one ChatGPT failure, however many requests the breaker then sends past it', async () => {
     const made = await signedIn();
     made.codex.script({ fail: 'WebSocket closed 1006', started: true });
-    made.go.script(
-      ...Array.from({ length: 6 }, (_, i): Play => ({ text: `qwen ${i}` })),
+    made.aperture.script(
+      ...Array.from({ length: 6 }, (_, i): Play => ({ text: `luna ${i}` })),
     );
     for (let i = 0; i < 6; i += 1) {
       await ask(made);
@@ -1358,7 +1367,7 @@ describe('the failure count', () => {
       { text: 'half an', failAfter: 'WebSocket closed 1006' },
       { fail: 'model is not supported', status: 400 },
     );
-    made.go.script({ text: '1' }, { text: '2' }, { text: '3' });
+    made.aperture.script({ text: '1' }, { text: '2' }, { text: '3' });
     await ask(made);
     expect(made.metrics.failures).toEqual(['transient']);
     await made.clock.advance(TRANSIENT_MS);
@@ -1382,10 +1391,10 @@ describe('when the fallback fails too', () => {
       fail: 'unauthorized: token sk-abcdefghijklmnopqrstuvwxyz0123456789 is dead',
       status: 401,
     });
-    made.go.script({ fail: '503 service unavailable', status: 503 });
+    made.aperture.script({ fail: '503 service unavailable', status: 503 });
     const answer = await ask(made);
     expect(answer.errorMessage).toBe(
-      "Crew's ChatGPT sign-in stopped working; opencode-go/qwen3.8-max: 503 service unavailable",
+      "Crew's ChatGPT sign-in stopped working; aperture/gpt-6-luna: 503 service unavailable",
     );
     expect(answer.errorMessage?.match(SECRET_SHAPED)).toBeNull();
     expect(JSON.stringify(made.log.entries)).not.toContain('sk-');
@@ -1394,7 +1403,9 @@ describe('when the fallback fails too', () => {
       '503 service unavailable',
     );
 
-    made.go.script({ fail: 'GoUsageLimitError: Monthly usage limit reached' });
+    made.aperture.script({
+      fail: 'Monthly usage limit reached',
+    });
     const spent = await ask(made);
     expect(isRetryableAssistantError(spent)).toBe(false);
   });
@@ -1405,9 +1416,9 @@ describe('when the fallback fails too', () => {
       const as = (errorMessage: string): AssistantMessage => ({
         role: 'assistant',
         content: [],
-        api: QWEN.api,
-        provider: QWEN.provider,
-        model: QWEN.id,
+        api: BACKUP.api,
+        provider: BACKUP.provider,
+        model: BACKUP.id,
         usage: { ...ZERO_USAGE },
         stopReason: 'error',
         errorMessage,
@@ -1418,12 +1429,12 @@ describe('when the fallback fails too', () => {
         '503 service unavailable',
         'Range of input length should be [1, 1000000]',
       ]) {
-        const routed = as(`${clause}; opencode-go/qwen3.8-max: ${own}`);
+        const routed = as(`${clause}; aperture/gpt-6-luna: ${own}`);
         expect(isRetryableAssistantError(routed)).toBe(
           isRetryableAssistantError(as(own)),
         );
-        expect(isContextOverflow(routed, QWEN.contextWindow)).toBe(
-          isContextOverflow(as(own), QWEN.contextWindow),
+        expect(isContextOverflow(routed, BACKUP.contextWindow)).toBe(
+          isContextOverflow(as(own), BACKUP.contextWindow),
         );
         expect(fallbackError(routed.errorMessage ?? '')).toBe(own);
       }
@@ -1461,11 +1472,11 @@ describe('the notice', () => {
       { text: 'back' },
       { fail: LIMIT_WS, started: true },
     );
-    made.go.script({ text: '1' }, { text: '2' });
+    made.aperture.script({ text: '1' }, { text: '2' });
     await ask(made);
     expect(made.router.claimNotice()).toMatch(
       new RegExp(
-        `^${LIMIT_FALLBACK} opencode-go/qwen3\\.8-max until about \\d\\d:\\d\\d UTC\\.$`,
+        `^${LIMIT_FALLBACK} aperture/gpt-6-luna until about \\d\\d:\\d\\d UTC\\.$`,
       ),
     );
     expect(made.router.claimNotice()).toBeNull();
@@ -1474,43 +1485,43 @@ describe('the notice', () => {
     expect(made.router.claimNotice()).toBeNull();
     await ask(made);
     expect(made.router.claimNotice()).toBe(
-      `${LIMIT_FALLBACK} opencode-go/qwen3.8-max and tries ChatGPT again every few minutes.`,
+      `${LIMIT_FALLBACK} aperture/gpt-6-luna and tries ChatGPT again every few minutes.`,
     );
   });
 
   test('an outage that turns into one with its own notice says the new one', async () => {
     const made = await signedIn();
     made.codex.script({ fail: LIMIT_SSE, status: 429 });
-    made.go.script({ text: '1' }, { text: '2' });
+    made.aperture.script({ text: '1' }, { text: '2' });
     await ask(made);
     expect(made.router.claimNotice()).toStartWith(LIMIT_FALLBACK);
     made.router.authBroken();
     await ask(made);
     expect(made.router.claimNotice()).toBe(
-      `${SIGN_IN_BROKE} opencode-go/qwen3.8-max. Sign in again from Settings in Crew on the web.`,
+      `${SIGN_IN_BROKE} aperture/gpt-6-luna. Sign in again from Settings in Crew on the web.`,
     );
     expect(made.router.claimNotice()).toBeNull();
   });
 
   test('names a missing sign-in, and a sign-in OpenAI stopped honouring', async () => {
     const made = rig();
-    made.go.script({ text: '1' });
+    made.aperture.script({ text: '1' });
     await ask(made);
     expect(made.router.claimNotice()).toBe(
-      `${SIGNED_OUT} opencode-go/qwen3.8-max. Sign in from Settings in Crew on the web.`,
+      `${SIGNED_OUT} aperture/gpt-6-luna. Sign in from Settings in Crew on the web.`,
     );
     await made.signIn();
     made.router.authBroken();
     expect(made.router.claimNotice()).toBe(
-      `${SIGN_IN_BROKE} opencode-go/qwen3.8-max. Sign in again from Settings in Crew on the web.`,
+      `${SIGN_IN_BROKE} aperture/gpt-6-luna. Sign in again from Settings in Crew on the web.`,
     );
   });
 
   test('a logout sends every request to the fallback until a sign-in', async () => {
     const made = await signedIn();
     made.router.credentialChanged(false);
-    made.go.script({ text: 'qwen' });
-    expect((await ask(made)).provider).toBe('opencode-go');
+    made.aperture.script({ text: 'luna' });
+    expect((await ask(made)).provider).toBe('aperture');
     expect(made.events.at(-1)).toMatchObject({ reason: 'unconfigured' });
   });
 });
@@ -1520,9 +1531,9 @@ describe('a pause', () => {
     const made = await signedIn();
     made.router.pause(made.clock.now() + 30 * MINUTE_MS);
     expect(made.metrics.primary).toBe(false);
-    made.go.script({ text: 'paused' });
+    made.aperture.script({ text: 'paused' });
     const reads = made.store.reads;
-    expect((await ask(made)).provider).toBe('opencode-go');
+    expect((await ask(made)).provider).toBe('aperture');
     expect(made.store.reads).toBe(reads);
     expect(made.events.at(-1)).toMatchObject({
       route: 'fallback',
@@ -1538,7 +1549,7 @@ describe('a pause', () => {
   test('a resume ends it, and lets the next request try a timed outage at once', async () => {
     const made = await signedIn();
     made.codex.script({ fail: LIMIT_SSE, status: 429 }, { text: 'back' });
-    made.go.script({ text: 'qwen' });
+    made.aperture.script({ text: 'luna' });
     await ask(made);
     made.router.pause(made.clock.now() + 60 * MINUTE_MS);
     made.router.resume();
@@ -1633,25 +1644,25 @@ describe('stripForeignThinking', () => {
 
   test("drops another model's reasoning beside an answer, and keeps a model's own", () => {
     const codex = assistant(CHATGPT_PROVIDER, 'gpt-6-sol', [thought, answer]);
-    const qwen = assistant('opencode-go', 'qwen3.8-max', [thought, answer]);
-    const alone = assistant('opencode-go', 'qwen3.8-max', [thought]);
-    const context: Context = { messages: [codex, qwen, alone] };
+    const luna = assistant('aperture', 'gpt-6-luna', [thought, answer]);
+    const alone = assistant('aperture', 'gpt-6-luna', [thought]);
+    const context: Context = { messages: [codex, luna, alone] };
 
-    const toQwen = stripForeignThinking(context, QWEN).messages;
-    expect(toQwen[0]).toEqual({ ...codex, content: [answer] });
-    expect(toQwen[1]).toBe(qwen);
-    expect(toQwen[2]).toBe(alone);
+    const toBackup = stripForeignThinking(context, BACKUP).messages;
+    expect(toBackup[0]).toEqual({ ...codex, content: [answer] });
+    expect(toBackup[1]).toBe(luna);
+    expect(toBackup[2]).toBe(alone);
 
     const toCodex = stripForeignThinking(context, SOL).messages;
     expect(toCodex[0]).toBe(codex);
-    expect(toCodex[1]).toEqual({ ...qwen, content: [answer] });
+    expect(toCodex[1]).toEqual({ ...luna, content: [answer] });
     expect(stripForeignThinking(HELLO, SOL)).toBe(HELLO);
   });
 
   test('each leg of a fallback is handed only reasoning its own model wrote', async () => {
     const made = await signedIn();
     made.codex.script({ fail: 'server_error', status: 500 });
-    made.go.script({ text: 'qwen' });
+    made.aperture.script({ text: 'luna' });
     const history: Context = {
       messages: [
         { role: 'user', content: 'one', timestamp: 0 },
@@ -1665,12 +1676,12 @@ describe('stripForeignThinking', () => {
         m.role === 'assistant' ? m.content.map((b) => b.type) : [],
       );
     expect(blocks(made.codex.calls[0])).toEqual(['thinking', 'text']);
-    expect(blocks(made.go.calls[0])).toEqual(['text']);
+    expect(blocks(made.aperture.calls[0])).toEqual(['text']);
   });
 
   test('a step a run captured on another model, and the rollback with no router, drop it too', async () => {
     const made = await signedIn();
-    made.go.script({ text: 'resumed' }, { text: 'rolled back' });
+    made.aperture.script({ text: 'resumed' }, { text: 'rolled back' });
     const history: Context = {
       messages: [
         { role: 'user', content: 'one', timestamp: 0 },
@@ -1678,10 +1689,10 @@ describe('stripForeignThinking', () => {
         { role: 'user', content: 'two', timestamp: 0 },
       ],
     };
-    await made.models.completeSimple(QWEN, history, {});
+    await made.models.completeSimple(BACKUP, history, {});
     const rollback = unroutedModels(made.inner);
-    await rollback.completeSimple(QWEN, history, {});
-    const blocks = made.go.calls.map((call) =>
+    await rollback.completeSimple(BACKUP, history, {});
+    const blocks = made.aperture.calls.map((call) =>
       call.messages.flatMap((m) =>
         m.role === 'assistant' ? m.content.map((b) => b.type) : [],
       ),
@@ -1697,10 +1708,10 @@ describe('the fallback level', () => {
   test("'off' sends no reasoning at all", async () => {
     const made = await signedIn({ fallbackThinking: 'off' });
     made.codex.script({ fail: 'server_error', status: 500 });
-    made.go.script({ text: 'qwen' });
+    made.aperture.script({ text: 'luna' });
     await ask(made);
     expect(made.codex.calls[0]?.reasoning).toBe('high');
-    expect(made.go.calls[0]?.hasReasoning).toBe(false);
+    expect(made.aperture.calls[0]?.hasReasoning).toBe(false);
   });
 });
 

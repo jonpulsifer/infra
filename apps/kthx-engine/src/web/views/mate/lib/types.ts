@@ -720,11 +720,6 @@ export type AdminOverview = {
   };
   providers: {
     codex: CodexSnapshot;
-    opencodeGo: {
-      configured: boolean;
-      readable: boolean;
-      models: string[];
-    };
   };
   settings: {
     voiceTranscripts: boolean;

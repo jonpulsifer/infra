@@ -2165,7 +2165,7 @@ interface Routed {
   readonly setup: ModelSetup;
   readonly unrouted: ModelSetup;
   codex(...steps: FauxResponseStep[]): void;
-  go(...steps: FauxResponseStep[]): void;
+  aperture(...steps: FauxResponseStep[]): void;
   readonly asked: string[];
 }
 
@@ -2185,17 +2185,17 @@ function routed(): Routed {
     tokenSize: { min: 3, max: 3 },
     models: [{ id: 'gpt-6-sol', reasoning: true, cost: price }],
   });
-  const go = fauxProvider({
-    api: 'faux-go',
-    provider: 'opencode-go',
+  const aperture = fauxProvider({
+    api: 'faux-aperture',
+    provider: 'aperture',
     tokenSize: { min: 3, max: 3 },
-    models: [{ id: 'qwen3.8-max', reasoning: true, cost: price }],
+    models: [{ id: 'gpt-6-luna', reasoning: true, cost: price }],
   });
   const inner = createModels();
   inner.setProvider(codex.provider);
-  inner.setProvider(go.provider);
+  inner.setProvider(aperture.provider);
   const primary = codex.getModel('gpt-6-sol');
-  const fallback = go.getModel('qwen3.8-max');
+  const fallback = aperture.getModel('gpt-6-luna');
   if (!primary || !fallback) throw new Error('no faux models');
   const { models, router } = routeModels(inner, {
     primary,
@@ -2219,7 +2219,7 @@ function routed(): Routed {
       router: null,
     },
     codex: (...steps) => codex.appendResponses(steps.map(track)),
-    go: (...steps) => go.appendResponses(steps.map(track)),
+    aperture: (...steps) => aperture.appendResponses(steps.map(track)),
     asked,
   };
 }
@@ -2231,33 +2231,33 @@ const usageLimit = () =>
   });
 
 describe('a routed model', () => {
-  test('a tool turn whose second step ChatGPT cannot answer finishes on qwen3.8-max, says why in its status line, and carries the notice once', async () => {
+  test('a tool turn whose second step ChatGPT cannot answer finishes on gpt-6-luna, says why in its status line, and carries the notice once', async () => {
     const models = routed();
     models.codex(tool('bash', { command: 'true' }), usageLimit());
-    models.go(fauxAssistantMessage('done on qwen'));
+    models.aperture(fauxAssistantMessage('done on luna'));
     const built = build({ ...faux(), setup: models.setup });
     const { session } = await opened(built);
     const sink = new Recorder();
     const result = await built.brain.prompt(session, 'go', sink, ASKER);
     expect(result.stopReason).toBe('end_turn');
-    expect(sink.text).toBe('done on qwen');
+    expect(sink.text).toBe('done on luna');
     expect(models.asked).toEqual([
       'openai-codex/gpt-6-sol',
       'openai-codex/gpt-6-sol',
-      'opencode-go/qwen3.8-max',
+      'aperture/gpt-6-luna',
     ]);
     const lines = sink.updates.flatMap((u) =>
       u.kind === 'status' && u.line ? [u.line] : [],
     );
     expect(lines).toContain(
-      "↪️ qwen3.8-max is answering — ChatGPT's usage limit is reached",
+      "↪️ gpt-6-luna is answering — ChatGPT's usage limit is reached",
     );
     expect(result.notice).toStartWith(LIMIT_FALLBACK);
     expect(built.log.of('turn ended')[0]?.fields).toMatchObject({
       route: 'mixed',
     });
 
-    models.go(fauxAssistantMessage('qwen again'));
+    models.aperture(fauxAssistantMessage('luna again'));
     const next = await built.brain.prompt(
       session,
       'more',
@@ -2287,15 +2287,15 @@ describe('a routed model', () => {
     });
   });
 
-  test('a session saved on qwen3.8-max is brought to ChatGPT at its next open', async () => {
+  test('a session saved on gpt-6-luna is brought to ChatGPT at its next open', async () => {
     const models = routed();
-    models.go(fauxAssistantMessage('old'));
+    models.aperture(fauxAssistantMessage('old'));
     const first = build({ ...faux(), setup: models.unrouted });
     const { session, row } = await opened(first);
     await first.brain.prompt(session, 'hi', new Recorder(), ASKER);
     await first.brain.release(row.ref, 'quiet');
     expect(await agent(row.sessionId)).toMatchObject({
-      model: { provider: 'opencode-go', modelId: 'qwen3.8-max' },
+      model: { provider: 'aperture', modelId: 'gpt-6-luna' },
     });
     const second = build({ ...faux(), setup: models.setup });
     await second.brain.open(row);
@@ -2305,10 +2305,10 @@ describe('a routed model', () => {
     });
   });
 
-  test('a step a restart cut off on qwen3.8-max resumes on it, straight through the router', async () => {
+  test('a step a restart cut off on gpt-6-luna resumes on it, straight through the router', async () => {
     const models = routed();
     const asked = gate();
-    models.go(() => {
+    models.aperture(() => {
       asked.open();
       return new Promise(() => {});
     });
@@ -2324,17 +2324,17 @@ describe('a routed model', () => {
     await first.brain.abandon();
     expect(await running).toBeInstanceOf(TurnAbandoned);
 
-    models.go(fauxAssistantMessage('picked up on qwen'));
+    models.aperture(fauxAssistantMessage('picked up on luna'));
     const second = build({ ...faux(), setup: models.setup });
     const reopened = await second.brain.open(row);
     expect(reopened.interrupted).not.toBeNull();
     const sink = new Recorder();
     const resumed = await second.brain.resume(reopened, sink, ASKER);
     expect(resumed.stopReason).toBe('end_turn');
-    expect(sink.text).toBe('picked up on qwen');
+    expect(sink.text).toBe('picked up on luna');
     expect(models.asked).toEqual([
-      'opencode-go/qwen3.8-max',
-      'opencode-go/qwen3.8-max',
+      'aperture/gpt-6-luna',
+      'aperture/gpt-6-luna',
     ]);
     expect(resumed.notice).toBeUndefined();
   });
@@ -2342,7 +2342,7 @@ describe('a routed model', () => {
   test("both failing is the fallback's own kind of error, after the clause for ChatGPT", async () => {
     const models = routed();
     models.codex(usageLimit());
-    models.go(
+    models.aperture(
       fauxAssistantMessage([], {
         stopReason: 'error',
         errorMessage: '401 Unauthorized',
@@ -2360,7 +2360,7 @@ describe('a routed model', () => {
       ASKER,
     );
     expect(result.error).toBe(
-      "ChatGPT's usage limit is reached; opencode-go/qwen3.8-max: 401 Unauthorized",
+      "ChatGPT's usage limit is reached; aperture/gpt-6-luna: 401 Unauthorized",
     );
     expect(built.metrics.providerErrors).toEqual(['auth']);
   });
@@ -2369,7 +2369,7 @@ describe('a routed model', () => {
 describe('providerErrorKind', () => {
   test.each([
     ['You have hit your ChatGPT usage limit (prolite plan).', 'limit'],
-    ['GoUsageLimitError: available balance', 'limit'],
+    ['Insufficient available balance', 'limit'],
     ['401 Unauthorized', 'auth'],
     ['Provider is not configured: openai-codex', 'auth'],
     ['Crew is not signed in to ChatGPT', 'auth'],
@@ -2377,11 +2377,11 @@ describe('providerErrorKind', () => {
     ['Request timed out', 'timeout'],
     ['model is not supported', 'other'],
     [
-      "ChatGPT's usage limit is reached; opencode-go/qwen3.8-max: Request timed out",
+      "ChatGPT's usage limit is reached; aperture/gpt-6-luna: Request timed out",
       'timeout',
     ],
     [
-      "Crew's ChatGPT sign-in stopped working; opencode-go/qwen3.8-max: 500 server error",
+      "Crew's ChatGPT sign-in stopped working; aperture/gpt-6-luna: 500 server error",
       'other',
     ],
   ])('%p is %s', (message, kind) => {

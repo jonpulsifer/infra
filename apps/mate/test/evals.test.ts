@@ -158,8 +158,8 @@ describe('the ledger', () => {
         system(),
         user('check', T0),
         step([{ type: 'text', text: '' }], T0 + 30_000, {
-          provider: 'opencode-go',
-          model: 'qwen3.8-max',
+          provider: 'aperture',
+          model: 'gpt-6-luna',
           stopReason: 'error',
           usage: usage(0.5),
         }),
@@ -178,7 +178,7 @@ describe('the ledger', () => {
         latencies: [2_000, 2_000],
       },
       {
-        model: 'opencode-go/qwen3.8-max',
+        model: 'aperture/gpt-6-luna',
         steps: 1,
         toolCalls: 0,
         toolErrors: 0,

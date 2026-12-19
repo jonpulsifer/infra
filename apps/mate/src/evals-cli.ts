@@ -137,7 +137,6 @@ function usage(): never {
                           [--thinking off|minimal|low|medium|high|xhigh|max] [--json]
 
   MATE_EVALS_DATABASE_URL        the session store to read (required)
-  OPENCODE_API_KEY               the key of an opencode-go candidate
   MATE_EVALS_CREDENTIALS_FILE    pi-ai credentials by provider id, for any other candidate`);
   process.exit(2);
 }
@@ -219,7 +218,7 @@ async function main(): Promise<void> {
         }
         if ((await models.checkAuth(model.provider)) === undefined) {
           throw new Error(
-            `${spec} has no credentials: set OPENCODE_API_KEY for opencode-go, or MATE_EVALS_CREDENTIALS_FILE with a ${model.provider} entry`,
+            `${spec} has no credentials: set MATE_EVALS_CREDENTIALS_FILE with a ${model.provider} entry`,
           );
         }
         const verdicts = await replay(models, model, picked, {

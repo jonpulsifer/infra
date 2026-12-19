@@ -23,7 +23,7 @@ function baseCodex(overrides: Partial<CodexSnapshot> = {}): CodexSnapshot {
     route: {
       primary: 'openai-codex/gpt-6-sol',
       thinking: 'medium',
-      fallback: { model: 'opencode-go/qwen3.8-max', thinking: 'medium' },
+      fallback: { model: 'aperture/gpt-6-luna', thinking: 'medium' },
       now: { route: 'primary' },
       requests: { primary: 5, fallback: 0 },
     },
@@ -134,7 +134,7 @@ describe('admin helpers', () => {
           route: {
             primary: 'openai-codex/gpt-6-sol',
             thinking: 'medium',
-            fallback: { model: 'opencode-go/qwen3.8-max', thinking: 'medium' },
+            fallback: { model: 'aperture/gpt-6-luna', thinking: 'medium' },
             now: {
               route: 'fallback',
               reason: 'paused',
@@ -154,7 +154,7 @@ describe('admin helpers', () => {
           route: {
             primary: 'openai-codex/gpt-6-sol',
             thinking: 'medium',
-            fallback: { model: 'opencode-go/qwen3.8-max', thinking: 'medium' },
+            fallback: { model: 'aperture/gpt-6-luna', thinking: 'medium' },
             now: {
               route: 'fallback',
               reason: 'auth',
