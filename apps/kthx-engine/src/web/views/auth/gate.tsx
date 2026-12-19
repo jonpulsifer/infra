@@ -45,13 +45,17 @@ export function Gate({
           </p>
           <Installation />
         </div>
-        {ownerSignInUrl && !localPasskey ? (
+        {ownerSignInUrl && (!localPasskey || !claimed) ? (
           <>
             <Card>
               <CardHeader>
                 <CardTitle>Sign in with your household identity</CardTitle>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  Connect to Tailscale with your household account. No passkey
+                  or enrolment token is required.
+                </p>
                 <Button asChild>
                   <a href={ownerSignInUrl}>Continue on Tailscale</a>
                 </Button>
@@ -62,7 +66,7 @@ export function Gate({
                 <Button variant="ghost" size="sm">
                   {claimed
                     ? 'Use a passkey instead'
-                    : 'Set up a fallback passkey'}
+                    : 'Set up a fallback passkey (owner only)'}
                 </Button>
               </CollapsibleTrigger>
               <CollapsibleContent className="mt-2">
@@ -135,9 +139,8 @@ function Enrol({ onSignedIn }: { onSignedIn: (p: Principal) => void }) {
         <div>
           <CardTitle>Claim this installation</CardTitle>
           <p className="mt-1 text-sm text-muted-foreground">
-            Nobody has enrolled here yet. The token below shipped in this
-            installation&apos;s Secret, and it is spent the moment you finish —
-            after that, this screen becomes a sign-in.
+            Installation owners only. Use the one-time enrolment token to set up
+            an owner passkey. Household members sign in through Tailscale.
           </p>
         </div>
       </CardHeader>

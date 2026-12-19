@@ -36,6 +36,7 @@ describe('names', () => {
     expect(nameProblem('postgres')).toBe('RESERVED');
     expect(nameProblem('template0')).toBe('RESERVED');
     expect(nameProblem('docs')).toBe('RESERVED');
+    expect(nameProblem('crew')).toBe('RESERVED');
     expect(nameProblem('wiki')).toBe('RESERVED');
   });
 

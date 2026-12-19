@@ -24,6 +24,7 @@ let answer:
   | { readonly kind: 'never' } = { kind: 'ok', configured: true };
 
 let dom: DomShim;
+let sessionFailure: 'network' | 'invalid' | 'refused' | 'http' | null = null;
 
 beforeAll(() => {
   dom = installDomShim({
@@ -34,6 +35,22 @@ beforeAll(() => {
     },
     fetch: async (url: string) => {
       if (url.endsWith('/session')) {
+        if (sessionFailure === 'network') throw new Error('offline');
+        if (sessionFailure === 'invalid')
+          return Response.json({ ok: true, value: { principal: null } });
+        if (sessionFailure === 'refused') return Response.json({ ok: false });
+        if (sessionFailure === 'http')
+          return Response.json(
+            {
+              ok: true,
+              value: {
+                principal: null,
+                claimed: false,
+                gatewayUnlinked: false,
+              },
+            },
+            { status: 503 },
+          );
         return {
           json: async () => ({
             ok: true,
@@ -66,6 +83,7 @@ beforeAll(() => {
 afterAll(() => dom.restore());
 
 beforeEach(() => {
+  sessionFailure = null;
   answer = { kind: 'ok', configured: true };
 });
 
@@ -86,6 +104,19 @@ async function mount(): Promise<{ text: () => string; unmount: () => void }> {
 }
 
 describe('the installation decides which application is rendered', () => {
+  test.each(['network', 'invalid', 'refused', 'http'] as const)(
+    'a %s session failure never shows owner setup',
+    async (failure) => {
+      sessionFailure = failure;
+      const screen = await mount();
+      expect(screen.text()).toContain('We couldn’t verify your session');
+      expect(screen.text()).toContain('Try again');
+      expect(screen.text()).not.toContain('Claim this installation');
+      expect(screen.text()).not.toContain('Overview');
+      screen.unmount();
+    },
+  );
+
   test('an installation nobody has configured is handed the wizard', async () => {
     answer = { kind: 'ok', configured: false };
 
