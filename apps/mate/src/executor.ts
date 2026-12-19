@@ -91,9 +91,9 @@ export class ExecutorClient {
   private nextId = 1;
   private ended: ExecutorError | null = null;
   private pinger: Handle | null = null;
-  private hostRequestHandler:
-    | ((req: CredRequest) => Promise<CredResponse>)
-    | null = null;
+  private hostRequestHandler: {
+    run: (req: CredRequest) => Promise<CredResponse>;
+  } | null = null;
 
   private constructor(
     private readonly exec: ExecStream,
@@ -245,8 +245,10 @@ export class ExecutorClient {
 
   setHostRequestHandler(
     handler: ((req: CredRequest) => Promise<CredResponse>) | null,
-  ): void {
-    this.hostRequestHandler = handler;
+  ): () => boolean {
+    const binding = handler ? { run: handler } : null;
+    this.hostRequestHandler = binding;
+    return () => !this.ended && this.hostRequestHandler === binding;
   }
 
   private write(line: string): void {
@@ -312,7 +314,7 @@ export class ExecutorClient {
       const req = (message.params ?? {}) as CredRequest;
       const handler = this.hostRequestHandler;
       const run = handler
-        ? handler(req).catch(
+        ? handler.run(req).catch(
             (error: unknown): CredResponse => ({
               ok: false,
               error: plain(error),
@@ -324,7 +326,16 @@ export class ExecutorClient {
           });
       void run.then((result) => {
         if (!this.ended) {
-          this.write(encode({ type: 'host.response', req: reqId, result }));
+          this.write(
+            encode({
+              type: 'host.response',
+              req: reqId,
+              result:
+                handler === this.hostRequestHandler
+                  ? result
+                  : { ok: false, error: 'credential lease has ended' },
+            }),
+          );
         }
       });
       return;
