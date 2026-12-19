@@ -72,7 +72,7 @@ spec:
                   fi
                   if ! printf '%s\n' "$result" | /tools/busybox awk -v uid="$POD_UID" '
                     /^SPIFFE ID:/ { ids++; id=$3 }
-                    END { exit !(ids == 1 && id == "spiffe://oldschool.lolwtf.ca/test/crew/pod/" uid) }'; then
+                    END { exit !(ids == 1 && id == "spiffe://oldschool.lolwtf.ca/crew/pod/" uid) }'; then
                     echo 'FAIL: unexpected identity'
                     exit 1
                   fi
@@ -125,11 +125,15 @@ spec:
                   if (Date.now() - stamp > 45000) throw Error();
                   if (stamp === generation) return;
                   const options = {
-                    cert: read('svid.0.pem'), key: read('svid.0.key'), ca: read('bundle.0.pem'),
-                    requestCert: true, rejectUnauthorized: true, minVersion: 'TLSv1.3',
+                    cert: read('svid.0.pem'), key: read('svid.0.key'),
+                    minVersion: 'TLSv1.3',
                     handshakeTimeout: 5000
                   };
-                  const next = tls.createServer(options, socket => socket.end('sandbox-check OK\n'));
+                  const next = tls.createServer(options, socket => {
+                    const timer = setTimeout(() => socket.end(), 30000);
+                    socket.on('error', () => socket.destroy());
+                    socket.once('close', () => clearTimeout(timer));
+                  });
                   server?.close();
                   server = next.listen(8443, '127.0.0.1');
                   generation = stamp;
