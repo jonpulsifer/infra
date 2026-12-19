@@ -1,3 +1,4 @@
+import { resolveSprite } from '@repo/agent-sprites/recipe';
 import {
   type ReactNode,
   useCallback,
@@ -8,6 +9,7 @@ import {
 import ReactMarkdown from 'react-markdown';
 import type { Principal } from '../../../commands/types.ts';
 import { Octopus } from '../../components/identity.tsx';
+import { memberView } from '../../impersonation.ts';
 import { isSettingsOwner } from '../../role.ts';
 import { settingsRoute } from '../../settings-path.ts';
 import { Badge, Dot } from '../../ui/badge.tsx';
@@ -51,6 +53,7 @@ import type {
 } from './lib/types.ts';
 import { RexHostsTab } from './rex-hosts.tsx';
 import { ScopedMemory } from './scoped-memory.tsx';
+import { SpritePicker } from './sprite-picker.tsx';
 
 function VisitedPage({
   active,
@@ -268,6 +271,15 @@ export function MateSettingsPanel({
       ) : (
         <div key={me.person.id} className="space-y-4">
           <VisitedPage active={page === 'mate'}>
+            {!memberView && (
+              <PersonalAvatar
+                me={me}
+                onSaved={(next) => {
+                  setMe(next);
+                  publishMateMe(next);
+                }}
+              />
+            )}
             <AgentPrompt drafts={drafts} />
           </VisitedPage>
           <VisitedPage active={page === 'memory'}>
@@ -388,6 +400,56 @@ export function MateSettingsPanel({
   );
 }
 
+function PersonalAvatar({
+  me,
+  onSaved,
+}: {
+  me: Me;
+  onSaved: (me: Me) => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState('');
+  return (
+    <Card className="mb-4">
+      <CardContent className="flex items-center gap-4">
+        <SpritePicker
+          personal
+          automatic="inky"
+          value={me.defaultSprite ?? undefined}
+          disabled={saving}
+          onChange={async (sprite) => {
+            setSaving(true);
+            setStatus('Saving…');
+            try {
+              const saved = await api.setDefaultSprite(
+                sprite ? resolveSprite(sprite) : null,
+              );
+              onSaved({ ...me, ...saved });
+              setStatus('Avatar saved.');
+            } catch (error) {
+              setStatus(
+                error instanceof Error
+                  ? error.message
+                  : 'Could not save avatar.',
+              );
+            } finally {
+              setSaving(false);
+            }
+          }}
+        />
+        <div>
+          <h3 className="font-semibold">Default avatar</h3>
+          <p className="text-sm text-muted-foreground">
+            Choose who appears instead of Inky in your chats.
+          </p>
+          <p role="status" className="text-sm">
+            {status}
+          </p>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
 function AgentPrompt({ drafts }: { readonly drafts: Drafts }) {
   const [saved, setSaved] = useState<string | null>(null);
   const [draft, setDraft] = useState(() => drafts.read('instructions') ?? '');

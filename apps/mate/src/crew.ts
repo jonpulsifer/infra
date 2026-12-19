@@ -1136,6 +1136,9 @@ export class Crew {
         modelDefaults: () => settings.get().principalModels,
         setModelDefault: (person, model) =>
           settings.setDefaultModel(person, model),
+        spriteDefaultFor: (person) => settings.defaultSpriteFor(person),
+        setSpriteDefault: (person, sprite) =>
+          settings.setDefaultSprite(person, sprite),
         modelFor: (id) => {
           const profile = profiles.get(id);
           return profile ? `${profile.model.provider}/${profile.model.id}` : '';

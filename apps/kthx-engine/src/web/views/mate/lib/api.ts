@@ -1,3 +1,4 @@
+import type { SpriteRecipe } from '@repo/agent-sprites/recipe';
 import { command } from '../../../client.ts';
 import { consolePath } from '../../../impersonation.ts';
 import type { AnalyticsReport } from './analytics.ts';
@@ -183,6 +184,11 @@ export const api = {
       body: { tools },
     }),
   me: () => call<Me>('/api/mate/me'),
+  setDefaultSprite: (sprite: SpriteRecipe | null) =>
+    call<{ defaultSprite: SpriteRecipe | null }>('/api/mate/me/sprite', {
+      method: 'PUT',
+      body: { sprite },
+    }),
   setDefaultModel: (model: string | null) =>
     call<{ defaultModel: string | null }>('/api/mate/me/model', {
       method: 'PUT',

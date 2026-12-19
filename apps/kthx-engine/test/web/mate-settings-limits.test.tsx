@@ -225,6 +225,7 @@ describe('MateSettingsPanel routed pages', () => {
     const patches: unknown[] = [];
     const requests: string[] = [];
     const savedPrompts: unknown[] = [];
+    const avatars: unknown[] = [];
     const changes: unknown[] = [];
     let currentOverview = makeOverview();
     const currentMe = makeMe({
@@ -258,6 +259,11 @@ describe('MateSettingsPanel routed pages', () => {
       requests.push(`${method} ${path}`);
       if (path === '/api/mate/me' && method === 'GET') {
         return Response.json(currentMe);
+      }
+      if (path === '/api/mate/me/sprite' && method === 'PUT') {
+        const body = JSON.parse(String(init?.body));
+        avatars.push(body);
+        return Response.json({ defaultSprite: body.sprite });
       }
       if (path === '/api/mate/instructions' && method === 'GET') {
         return Response.json({ text: 'Existing prompt' });
@@ -510,6 +516,31 @@ describe('MateSettingsPanel routed pages', () => {
     ]);
     location.origin = 'https://console.example.com';
     await draw('/settings/mate');
+    const selectAvatar = async (label: string) => {
+      for (const text of ['Choose avatar', label, 'Use avatar']) {
+        const button = descendants(dom.document.body).find(
+          (n) =>
+            n.tagName === 'BUTTON' &&
+            (n.getAttribute('aria-label') === text || n.textContent === text),
+        );
+        if (!button) throw Error(`Missing ${text}`);
+        const action = Reflect.get(
+          button,
+          Object.keys(button).find((k) => k.startsWith('__reactProps'))!,
+        );
+        await act(async () => {
+          action.onClick({ currentTarget: button, preventDefault() {} });
+          await flush();
+        });
+      }
+    };
+    await selectAvatar('Claws');
+    expect(visibleText(container)).toContain('Avatar saved.');
+    await selectAvatar('Automatic');
+    expect(avatars).toEqual([
+      { sprite: { role: 'Gardener', body: 'Claws', color: 'Coral', seed: 0 } },
+      { sprite: null },
+    ]);
     const prompt = visibleNodes(container).find(
       (node) => node.getAttribute('aria-label') === 'Agent Prompt',
     )!;

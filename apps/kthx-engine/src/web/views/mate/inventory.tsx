@@ -168,7 +168,14 @@ export function SessionList({
               <AgentMark
                 name={thread.profile}
                 sprite={thread.sprite}
-                live={thread.state === 'running' || thread.state === 'queued'}
+                pose={
+                  thread.state === 'queued'
+                    ? 'wait'
+                    : thread.state === 'running'
+                      ? 'work'
+                      : 'idle'
+                }
+                still={thread.state !== 'queued' && thread.state !== 'running'}
               />
               {!scheduleTitles && (
                 <SessionDot

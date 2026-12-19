@@ -1,4 +1,4 @@
-import type { AgentSprite } from '@repo/agent-sprites/recipe';
+import type { AgentSprite, SpriteRecipe } from '@repo/agent-sprites/recipe';
 import type { AgentBlock, AgentBlockKind } from './agent-blocks.ts';
 
 export type GithubPreset =
@@ -509,6 +509,7 @@ export type RexHost = {
   isDefault: boolean;
 };
 export type Me = {
+  defaultSprite?: SpriteRecipe | null;
   spaces?: string[];
   rexHost?: string;
   rexTallboyHost?: string;

@@ -20,10 +20,10 @@ export const SETTINGS = [
   },
   {
     id: 'mate',
-    description: 'Set your personal prompt for Crew.',
+    description: 'Choose your default avatar and personal prompt for Crew.',
     label: 'Chat',
     group: 'Personal',
-    keywords: 'instructions prompt general',
+    keywords: 'instructions prompt general avatar sprite inky pirate',
   },
   {
     id: 'memory',

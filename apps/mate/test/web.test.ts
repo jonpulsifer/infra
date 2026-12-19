@@ -52,6 +52,12 @@ const JO = 'jo@example.com';
 const KID = 'kid@example.com';
 const LOCAL = ['127.0.0.1/32', '::1'];
 const CODEX_MODEL = 'openai-codex/gpt-6-sol';
+const SPRITE = {
+  role: 'Coder',
+  body: 'Claws',
+  color: 'Mint',
+  seed: 0,
+} as const;
 
 function registry(joProfile = 'operator'): People {
   return parsePeople({
@@ -280,6 +286,9 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
       if (model) defaults[person] = model;
       else delete defaults[person];
     },
+    spriteDefaultFor: (person) => settings.defaultSpriteFor(person),
+    setSpriteDefault: (person, sprite) =>
+      settings.setDefaultSprite(person, sprite),
     channel,
     people,
     trustedProxies: opts.trusted ?? LOCAL,
@@ -509,21 +518,37 @@ describe('the trust rule', () => {
     };
     const lookup = (id: string, headers = {}) =>
       call('GET', undefined, headers, '/api/internal/impersonations/' + id);
+    const kidHeaders = (id: string) => ({
+      'x-mate-login': KID,
+      'x-mate-person': 'kid',
+      'x-mate-person-name': 'Kid',
+      'x-mate-member-view': id,
+    });
     const meAsKid = (id: string) =>
-      call(
-        'GET',
-        undefined,
-        {
-          'x-mate-login': KID,
-          'x-mate-person': 'kid',
-          'x-mate-person-name': 'Kid',
-          'x-mate-member-view': id,
-        },
-        '/api/me',
-      );
+      call('GET', undefined, kidHeaders(id), '/api/me');
+    expect(
+      (
+        await r.call('/api/me/sprite', {
+          login: KID,
+          method: 'PUT',
+          body: { sprite: SPRITE },
+        })
+      ).status,
+    ).toBe(200);
     const first = await start();
-    expect(await (await meAsKid(first)).json()).toMatchObject({
+    const memberMe = await (await meAsKid(first)).json();
+    expect(memberMe).toMatchObject({
       person: { id: 'kid', admin: false, voice: false },
+    });
+    expect(memberMe).not.toHaveProperty('defaultSprite');
+    expect(
+      (await call('PUT', { sprite: null }, kidHeaders(first), '/api/me/sprite'))
+        .status,
+    ).toBe(403);
+    expect(
+      await (await r.call('/api/me', { login: KID })).json(),
+    ).toMatchObject({
+      defaultSprite: SPRITE,
     });
     expect(await (await lookup(first)).json()).toMatchObject({
       id: 'kid',
@@ -788,6 +813,117 @@ describe('PUT /api/me/model', () => {
       body: {},
     });
     expect(missing.status).toBe(400);
+  });
+});
+
+describe('PUT /api/me/sprite', () => {
+  test('saves, replaces, and clears only the signed-in person’s default sprite', async () => {
+    const r = await rig({ agents: new AgentRegistry([], null) });
+    const me = async (login: string) => {
+      const response = await r.call('/api/me', { login });
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      return response.json();
+    };
+    const save = (login: string, sprite: unknown) =>
+      r.call('/api/me/sprite', { login, method: 'PUT', body: { sprite } });
+    const originalJo = await me(JO);
+    const originalKid = await me(KID);
+    expect(originalJo).not.toHaveProperty('defaultSprite');
+    const saved = await save(JO, SPRITE);
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ defaultSprite: SPRITE });
+    expect(await me(JO)).toEqual({ ...originalJo, defaultSprite: SPRITE });
+    expect(await me(KID)).toEqual(originalKid);
+
+    const otherSprite = { ...SPRITE, color: 'Gold', seed: 0xffffffff };
+    const other = await save(KID, otherSprite);
+    expect(other.status).toBe(200);
+    expect(await other.json()).toEqual({ defaultSprite: otherSprite });
+    const replacement = { ...SPRITE, seed: 101 };
+    expect(await (await save(JO, replacement)).json()).toEqual({
+      defaultSprite: replacement,
+    });
+    expect(await me(JO)).toEqual({ ...originalJo, defaultSprite: replacement });
+
+    const reset = await save(JO, null);
+    expect(reset.status).toBe(200);
+    expect(await reset.json()).toEqual({ defaultSprite: null });
+    expect(await me(JO)).toEqual(originalJo);
+    expect(await me(KID)).toEqual({
+      ...originalKid,
+      defaultSprite: otherSprite,
+    });
+  });
+
+  test('rejects malformed or unauthorized writes without changing the preference', async () => {
+    const r = await rig();
+    const put = (
+      body: unknown,
+      context: { login?: null; origin?: string } = {},
+    ) => r.call('/api/me/sprite', { method: 'PUT', body, ...context });
+    expect((await put({ sprite: SPRITE })).status).toBe(200);
+    for (const body of [
+      {},
+      { person: 'kid', sprite: null },
+      { sprite: 'inky' },
+      { sprite: { ...SPRITE, extra: true } },
+      { sprite: { ...SPRITE, role: 'Other' } },
+      { sprite: { ...SPRITE, body: 'Other' } },
+      { sprite: { ...SPRITE, body: 'Cat' } },
+      { sprite: { ...SPRITE, color: 'Other' } },
+      { sprite: { ...SPRITE, seed: -1 } },
+      { sprite: { ...SPRITE, seed: 0.5 } },
+      { sprite: { ...SPRITE, seed: 0x100000000 } },
+    ]) {
+      expect((await put(body)).status).toBe(400);
+    }
+    expect((await put({ sprite: null }, { login: null })).status).toBe(403);
+    expect(
+      (await put({ sprite: null }, { origin: 'https://elsewhere.example' }))
+        .status,
+    ).toBe(403);
+    expect(await (await r.call('/api/me')).json()).toMatchObject({
+      defaultSprite: SPRITE,
+    });
+  });
+
+  test('does not expose preferences in people lists or admin responses', async () => {
+    const r = await rig({ agents: new AgentRegistry([], null) });
+    const read = async () => {
+      const responses = await Promise.all([
+        r.call('/api/people'),
+        r.call('/api/admin/agents'),
+        r.call('/api/admin/overview'),
+        fetch(`${r.url}/api/internal/people`, {
+          headers: { 'x-mate-proxy-auth': 'Bearer valid' },
+        }),
+      ]);
+      return Promise.all(
+        responses.map((response) => {
+          expect(response.status).toBe(200);
+          return response.json();
+        }),
+      );
+    };
+    const initial = await read();
+    expect(
+      (
+        await r.call('/api/me/sprite', {
+          login: KID,
+          method: 'PUT',
+          body: { sprite: SPRITE },
+        })
+      ).status,
+    ).toBe(200);
+    expect(await read()).toEqual(initial);
+    expect(
+      (
+        await r.call('/api/admin/settings', {
+          method: 'PATCH',
+          body: { principalSprites: { kid: { ...SPRITE, seed: 55 } } },
+        })
+      ).status,
+    ).toBe(400);
   });
 });
 
