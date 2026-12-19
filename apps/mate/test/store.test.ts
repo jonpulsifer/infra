@@ -156,6 +156,36 @@ test('instructions persist across store instances and clear independently', asyn
 });
 
 describe('a thread row', () => {
+  test('a web prompt moves from the stored FIFO to the turn mark in one patch', async () => {
+    const store = storeAt(new FakeClock());
+    const row = await store.open(
+      { channel: 'web', chat: 'web', thread: 'queue-roundtrip' },
+      'operator',
+      'u1',
+    );
+    const item = {
+      sessionId: row.sessionId,
+      authorId: 'u1',
+      text: 'next',
+      raw: 'next',
+      asked: null,
+      message: { chat: 'web', id: 'm2' },
+      model: 'custom',
+      image: { type: 'image' as const, mimeType: 'image/png', data: 'cG5n' },
+    };
+    await store.patch(row.key, { queued: [item] });
+    expect((await store.get(row.key))?.queued).toEqual([item]);
+    const turn = {
+      asker: item.authorId,
+      message: item.message,
+      startedAt: 100,
+      resumes: 0,
+    };
+    await store.patch(row.key, { queued: [], turn });
+    const active = await store.get(row.key);
+    expect(active?.turn).toEqual(turn);
+    expect(active?.queued?.length ?? 0).toBe(0);
+  });
   test('assignment diagnostics report only the last owned web chat by chat activity', async () => {
     const clock = new FakeClock();
     const store = storeAt(clock);

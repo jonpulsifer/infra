@@ -512,6 +512,7 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       ADD COLUMN turn_permission_fingerprint TEXT`,
   ],
   [38, 'ALTER TABLE mate_snapshots ADD COLUMN team_binding TEXT'],
+  [39, 'ALTER TABLE mate_threads ADD COLUMN queued_prompts TEXT'],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
@@ -549,6 +550,7 @@ interface Row {
   workspace_reset: string | null;
   archived: boolean;
   turns: number;
+  queued_prompts: string | null;
   turn_asker: string | null;
   turn_channel: string | null;
   turn_message: string | null;
@@ -642,6 +644,7 @@ function toRow(row: Row): ThreadRow {
     archived: row.archived,
     workspaceReset: row.workspace_reset as SandboxGoneReason | null,
     turns: row.turns,
+    ...(row.queued_prompts ? { queued: JSON.parse(row.queued_prompts) } : {}),
     turn,
     profile: row.profile ?? DEFAULT_PROFILE,
     model: row.model,
@@ -663,6 +666,10 @@ function toRow(row: Row): ThreadRow {
 
 function columns(patch: ThreadRowPatch): Record<string, unknown> {
   const set: Record<string, unknown> = {};
+  if (patch.queued !== undefined)
+    set.queued_prompts = patch.queued.length
+      ? JSON.stringify(patch.queued)
+      : null;
   if (patch.state !== undefined) set.state = patch.state;
   if (patch.sessionId !== undefined) set.session_id = patch.sessionId;
   if (patch.quarantined !== undefined) {
@@ -787,7 +794,10 @@ export class PostgresThreadStore implements ThreadStore {
         ? { chat_at: now }
         : {}),
     };
-    await this.sql`UPDATE mate_threads SET ${this.sql(set)} WHERE key = ${key}`;
+    const rows = await this
+      .sql`UPDATE mate_threads SET ${this.sql(set)} WHERE key = ${key} RETURNING key`;
+    if (patch.queued && !rows.length)
+      throw new Error('Thread no longer exists');
   }
 
   async touchChat(key: string): Promise<boolean> {

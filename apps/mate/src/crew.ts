@@ -840,6 +840,8 @@ export class Crew {
         })
       : null;
     const threads = new Threads({
+      members,
+      spaces: () => settings.get().spaces,
       channels: [],
       brain,
       store: threadStore,
