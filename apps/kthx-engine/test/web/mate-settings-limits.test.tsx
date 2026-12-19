@@ -820,8 +820,8 @@ test('the Workspace Agents link opens the standalone agent editor', async () => 
     for (const label of [
       'New agent',
       'Agent ID',
-      'Persona',
-      'Additional instructions',
+      'Inherit default persona',
+      'Instructions',
       'owner/repo',
       'GitHub access for owner/repo',
       'No access',
