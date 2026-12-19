@@ -610,11 +610,11 @@ describe('MateScreen mounted interactions', () => {
 
     const controls = findByAttribute(host, 'id', 'new-chat-options')!;
     expect(controls.getAttribute('class')).not.toContain('max-sm:hidden');
-    expect(controls.textContent).toContain('Private');
-    expect(findByAttribute(host, 'aria-label', 'Voice')?.textContent).toBe(
-      'Johnny',
+    expect(controls.textContent).not.toContain('Private');
+    expect(findByAttribute(host, 'aria-label', 'Space')?.textContent).toBe(
+      'Private',
     );
-    expect(findByAttribute(host, 'aria-label', 'Call')).not.toBeNull();
+    expect(findByAttribute(host, 'aria-label', 'Voice call')).not.toBeNull();
     expect(host.textContent).not.toContain('Chat options');
     await act(async () => {
       root.unmount();
@@ -815,11 +815,8 @@ describe('MateScreen mounted interactions', () => {
       return null;
     };
 
-    const voiceButton = findByAria(host, 'Voice');
-    expect(voiceButton).not.toBeNull();
-    expect(voiceButton?.getAttribute('class')).toContain(
-      'border-status-live/50',
-    );
+    const voiceButton = findByAria(host, 'Voice call');
+    expect(voiceButton?.getAttribute('title')).toBe('Voice call · Spuds Oxley');
 
     await act(async () => {
       root.unmount();
@@ -926,17 +923,13 @@ test('shows each phase from queue through tools and stops on final', () => {
   expect(history).not.toMatch(/ink-wave|ink-swim|Thinking…|Working…/i);
 });
 
-test('a configured sprite works during a live turn and idles in history', () => {
-  const agent = {
-    profile: 'operator',
-    sprite: { role: 'Wizard', body: 'Cat', color: 'Mint', seed: 7 },
-  } as const;
+test('assistant replies do not render an avatar during live turns or in history', () => {
   let view = reduce(emptyView(), { type: 'working' });
   const render = () =>
     renderToStaticMarkup(
-      <MessageList agent={agent} view={view} threadId="t" emptyLabel="" />,
+      <MessageList view={view} threadId="t" emptyLabel="" />,
     );
-  expect(render()).toContain('data-pose="work"');
+  expect(render()).not.toContain('data-pose="work"');
   const message = asMessage({
     id: 'answer',
     role: 'assistant',
@@ -946,7 +939,7 @@ test('a configured sprite works during a live turn and idles in history', () => 
   });
   if (!message) throw Error('Invalid fixture');
   view = reduce(view, { type: 'final', message });
-  expect(render()).toContain('data-pose="idle"');
+  expect(render()).not.toContain('data-pose="idle"');
   expect(render()).not.toContain('data-pose="work"');
 });
 
@@ -1206,12 +1199,11 @@ test('keeps loaded prompts from anchoring the transcript and wraps long notices'
   expect(markup).toMatch(
     /<details.*<summary.*Scheduled follow-up started.*<\/summary>.*Check progress.*<\/details>/s,
   );
-  expect(markup).not.toContain('aria-haspopup="dialog"');
   expect(markup).not.toContain('⏰');
   expect(markup).toContain('[overflow-wrap:anywhere]');
 });
 
-test('keeps a cancelled follow-up beside Copy without losing the notice anchor', () => {
+test('keeps a cancelled follow-up compact without losing the notice anchor', () => {
   const at = '2026-12-13T07:05:00.000Z';
   const reply = asMessage({
     id: 'reply',
@@ -1238,7 +1230,7 @@ test('keeps a cancelled follow-up beside Copy without losing the notice anchor',
     );
   const markup = render(true);
   expect(markup).toMatch(
-    /data-message-id="reply".*data-message-id="cancel".*Copy response.*Follow-up cancelled/s,
+    /data-message-id="reply".*Copy response.*data-message-id="cancel".*Follow-up cancelled/s,
   );
   expect(markup.match(/Copy response/g)).toHaveLength(1);
   expect(markup).toContain(at);
@@ -1261,10 +1253,8 @@ test('keeps compression in context details, even before the next usage report', 
       <MessageList threadId="one" emptyLabel="" view={view} />,
     );
   const waiting = render();
-  expect(waiting).toMatch(
-    /Inspect turn in Workbench.*Earlier messages summarized.*Context details/s,
-  );
-  expect(waiting).not.toContain('aria-haspopup="dialog"');
+  expect(waiting).toMatch(/Context details.*Context details/s);
+  expect(waiting).toContain('aria-haspopup="dialog"');
   expect(waiting).not.toContain('Window threshold');
   expect(waiting).not.toContain('trace-collapsible-trigger');
   view = reduce(view, {
@@ -1286,7 +1276,7 @@ test('keeps compression in context details, even before the next usage report', 
   });
   const active = render();
   expect(active).toMatch(
-    /aria-haspopup="dialog".*aria-description="1 done · 1 running".*42%.*Earlier messages summarized/s,
+    /aria-haspopup="dialog".*aria-description="1 done · 1 running".*42%.*Context details/s,
   );
   expect(active).not.toContain('data-slot="badge"');
   expect(active).not.toContain('data-slot="checkpoint"');
@@ -1431,94 +1421,38 @@ test('a retained sandbox ID only shows an attachment when active', () => {
     expect(render(state)).toContain('Sandbox released');
     expect(render(state)).not.toContain('Sandbox attached');
   }
-  expect(render('active')).toContain('Sandbox attached');
+  expect(render('active')).not.toContain('Sandbox attached');
   expect(render('active')).not.toContain('Sandbox released');
 });
 
-test('only the newest saved sandbox checkpoint offers the current worker', () => {
+test('historical replies do not repeat sandbox controls', () => {
   const saved = asMessage({
     id: '1',
     role: 'assistant',
     outcome: 'done',
     text: 'Ready.',
-    tools: [{ id: 'sandbox', state: 'complete', title: '🖥️ worker ready' }],
-  });
-  if (!saved) throw new Error('Expected a saved turn');
-  const render = (sandbox: string | null) =>
-    renderToStaticMarkup(
-      <MessageList
-        threadId="one"
-        emptyLabel=""
-        view={{
-          ...emptyView(),
-          sandbox,
-          messages: [saved, { ...saved, id: '2' }],
-        }}
-      />,
-    );
-  const markup = render('crew-current');
-  expect(markup.match(/Sandbox ready/g)).toHaveLength(2);
-  expect(markup.split('data-message-id="2"')[0]).not.toContain('crew-current');
-  expect(markup).toContain('aria-description="crew-current"');
-  expect(markup).not.toContain('sandbox-spooling');
-  expect(markup).not.toContain('animate-sandbox-ready');
-  expect(render(null)).not.toContain('aria-haspopup="dialog"');
-});
-
-test('the latest reply offers sandbox controls even without a new startup event', () => {
-  const saved = asMessage({
-    id: 'first',
-    role: 'assistant',
-    text: 'Ready.',
     tools: [{ id: 'sandbox', state: 'complete', title: 'worker ready' }],
   });
-  const reused = asMessage({
-    id: 'second',
-    role: 'assistant',
-    text: 'Checked.',
-    tools: [
-      { id: 'read', title: 'read file', state: 'complete' },
-      {
-        id: 'context',
-        title: 'Context',
-        state: 'complete',
-        context: { used: 39, limit: 100 },
-      },
-    ],
-  });
-  if (!saved || !reused) throw new Error('Expected saved replies');
-  const render = (sandboxState: 'active' | 'suspended' | 'snapshotted') =>
-    renderToStaticMarkup(
-      <MessageList
-        threadId="one"
-        emptyLabel=""
-        hasCheckpoints
-        view={{
-          ...emptyView(),
-          sandbox: 'crew-current',
-          sandboxState,
-          messages: [saved, reused],
-        }}
-      />,
-    );
-  const active = render('active');
-  expect(active.match(/Sandbox controls/g)).toHaveLength(1);
-  expect(active).toMatch(
-    /data-message-id="second".*activity-trigger.*Context details.*aria-description="crew-current".*Sandbox controls · Active/s,
+  if (!saved) throw new Error('Expected a saved turn');
+  const markup = renderToStaticMarkup(
+    <MessageList
+      threadId="one"
+      emptyLabel=""
+      view={{
+        ...emptyView(),
+        sandbox: 'crew-current',
+        messages: [saved, { ...saved, id: '2' }],
+      }}
+    />,
   );
-  expect(active).not.toContain('Sandbox attached');
-  expect(active.split('data-message-id="second"')[0]).not.toContain(
-    'crew-current',
-  );
-  expect(render('suspended')).toContain('Sandbox controls · Worker paused');
-  expect(render('snapshotted')).toContain('Sandbox controls · Snapshotted');
-  expect(render('suspended')).not.toContain('crew-current');
+  expect(markup).not.toContain('Sandbox controls');
+  expect(markup).not.toContain('crew-current');
+  expect(markup.match(/data-slot="activity-trigger"/g)).toHaveLength(2);
 });
 
 test('a failed sandbox keeps its diagnostic instead of offering a ready worker', () => {
   const markup = renderToStaticMarkup(
     <MessageList
-      hasCheckpoints
       threadId="one"
       emptyLabel=""
       view={{
@@ -1692,10 +1626,10 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
     );
     expect(host.textContent).toContain('Discord');
     expect(host.textContent).not.toContain('sb-discord-1');
-    expect(host.textContent).toContain('Sandbox attached');
+    expect(host.textContent).toContain('Sandbox controls · Active');
     const checkpoint = (node: typeof host): typeof host | null => {
       if (
-        node.getAttribute?.('title')?.endsWith('Open runtime in Workbench') &&
+        node.getAttribute?.('title') === 'Open checkpoints in Workbench' &&
         node.textContent.includes('Sandbox')
       )
         return node;
@@ -1752,7 +1686,7 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
     });
 
     expect(host.textContent).not.toContain('sb-discord-2');
-    expect(checkpoint(host)?.textContent).toBe('Sandbox ready');
+    expect(checkpoint(host)?.textContent).toBe('Sandbox controls · Active');
     expect(checkpoint(host)?.getAttribute('aria-description')).toBe(
       'sb-discord-2',
     );

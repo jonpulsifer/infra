@@ -1,3 +1,4 @@
+import * as Popover from '@radix-ui/react-popover';
 import {
   Archive,
   ArchiveRestore,
@@ -44,11 +45,9 @@ import { Button } from '../../ui/button.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { useMessageScroller } from '../../ui/message-scroller.tsx';
 import { cn } from '../../ui/utils.ts';
-import { ActivityMeter } from './activity.tsx';
 import { AgentMark } from './agent-mark.tsx';
 import { CallPanel } from './call-panel.tsx';
 import { Composer } from './composer.tsx';
-import { actionTools, activityReport, turnActivity } from './lib/activity.ts';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
 import { isRunning, runningModel, upsertSubagent } from './lib/events.ts';
@@ -76,14 +75,14 @@ import type {
   UploadImage,
 } from './lib/types.ts';
 import { useThreadView } from './lib/useThreadView.ts';
-import { MessageList } from './messages.tsx';
+import { ArtifactGlyph, MessageList, TurnByline } from './messages.tsx';
 import { ModelPicker } from './model-picker.tsx';
 import { SessionContext } from './session-context.tsx';
 import { SessionTimeline } from './session-timeline.tsx';
 import { ShareModal } from './share-modal.tsx';
 import { SnapshotSection } from './snapshot-panel.tsx';
 import { SubagentPanel } from './subagent-panel.tsx';
-import type { ContextTarget } from './turn-header.tsx';
+import { type ContextTarget, SandboxControls } from './turn-header.tsx';
 import { Call, type CallState } from './voice/call.ts';
 import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
 import { ArtifactWorkbench, type WorkbenchTab } from './workbench.tsx';
@@ -859,51 +858,92 @@ function MateWorkspace({
     'h-11 min-w-0 border-transparent bg-transparent px-1 shadow-none';
   const pickerClass =
     'inline-flex min-w-0 items-center max-sm:w-full [&>button]:min-w-0 [&>button]:border-transparent [&>button]:bg-transparent [&>button]:shadow-none max-sm:[&>button]:h-11 max-sm:[&>button]:px-1 max-sm:[&>button>svg:first-child]:hidden max-sm:[&>button>span:nth-of-type(2)]:hidden max-sm:[&>button>svg:last-child]:hidden';
-  const attempts = useMemo(() => {
-    const turn =
-      view.turn ??
-      [...view.messages]
-        .reverse()
-        .find((m) => m.role === 'assistant' && !m.imageName);
-    if (!turn) return [];
-    const { entries } = turnActivity(
-      actionTools(turn.tools),
-      turn.steps,
-      turn.text,
-    );
-    return activityReport(entries, running).attempts;
-  }, [view.turn, view.messages, running]);
-  const voiceLabel = voiceOptions.find((v) => v.value === selectedVoice)?.label;
+  const latestReply =
+    view.turn ??
+    [...view.messages]
+      .reverse()
+      .find((message) => message.role === 'assistant' && !message.imageName);
+  const openContext = (target: ContextTarget) => {
+    setContextTarget(target);
+    setWorkbench('context');
+    setMobilePane('workbench');
+  };
+  const openArtifact = (site: string) => {
+    setSelectedSite(site);
+    setWorkbench('preview');
+    setMobilePane('workbench');
+  };
+  const inspectSubagent = (id: string) => {
+    setSelectedSubagentId(id);
+    setWorkbench('subagents');
+    setMobilePane('workbench');
+  };
+  const [callPickerOpen, setCallPickerOpen] = useState(false);
   const callControls =
     me.person.voice && !call ? (
-      <div className={cn('flex items-center', running && 'max-sm:hidden')}>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="size-11 p-0"
-          aria-label="Call"
-          title={voiceLabel ? `Call · ${voiceLabel}` : 'Call'}
-          onClick={() => startCall('talk')}
-        >
-          <Phone aria-hidden="true" />
-        </Button>
-        {!!voices?.length && (
-          <OptionSelector
-            label="Voice"
-            value={selectedVoice}
-            disabled={voiceLocked}
-            className={cn(
-              selectorClass,
-              'max-w-28 gap-1 max-sm:max-w-20 max-sm:text-xs max-sm:[&>svg]:hidden max-[375px]:max-w-14',
-              voiceLocked && 'border-status-live/50 text-foreground',
-            )}
-            options={voiceOptions}
-            onValueChange={handleVoiceChange}
-            align="end"
-          />
+      <Popover.Root open={callPickerOpen} onOpenChange={setCallPickerOpen}>
+        <Popover.Trigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            className="size-11 p-0"
+            aria-label="Voice call"
+            title={
+              voiceLocked
+                ? `Voice call · ${voiceOptions.find(({ value }) => value === selectedVoice)?.label ?? selectedVoice}`
+                : 'Voice call'
+            }
+          >
+            <Phone aria-hidden="true" />
+          </Button>
+        </Popover.Trigger>
+        {callPickerOpen && (
+          <Popover.Portal
+            forceMount
+            container={
+              typeof document === 'undefined' ? undefined : document.body
+            }
+          >
+            <Popover.Content
+              forceMount
+              side="top"
+              align="end"
+              sideOffset={5}
+              collisionPadding={10}
+              aria-label="Voice call"
+              className="z-50 w-60 space-y-2 rounded-xl border bg-popover p-3 text-popover-foreground shadow-xl"
+            >
+              {!!voices?.length && (
+                <label className="flex items-center justify-between gap-2 text-sm">
+                  Voice
+                  <select
+                    aria-label="Voice"
+                    value={selectedVoice}
+                    disabled={voiceLocked}
+                    onChange={(event) => handleVoiceChange(event.target.value)}
+                    className="min-w-0 max-w-36 rounded-md border bg-background px-2 py-2"
+                  >
+                    {voiceOptions.map(({ value, label }) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <Popover.Close asChild>
+                <Button
+                  type="button"
+                  className="w-full"
+                  onClick={() => startCall('talk')}
+                >
+                  <Phone aria-hidden="true" /> Call
+                </Button>
+              </Popover.Close>
+            </Popover.Content>
+          </Popover.Portal>
         )}
-      </div>
+      </Popover.Root>
     ) : null;
   const firstName = me.person.name.trim().split(/\s+/)[0] || me.person.name;
   const usage = {
@@ -1261,6 +1301,7 @@ function MateWorkspace({
                     {me.profiles.length > 0 && (
                       <OptionSelector
                         label="Agent"
+                        iconOnly
                         className={selectorClass}
                         value={profile}
                         options={me.profiles.map((p) => ({
@@ -1277,29 +1318,31 @@ function MateWorkspace({
                         onValueChange={setProfile}
                       />
                     )}
-                    <OptionSelector
-                      label="Space"
-                      className={selectorClass}
-                      align="end"
-                      value={targetSpace ?? ''}
-                      icon={
-                        <Hash
-                          aria-hidden="true"
-                          className="size-4 text-muted-foreground"
-                        />
-                      }
-                      options={[
-                        { value: '', label: 'Private' },
-                        ...spaceOptions(spaces),
-                      ]}
-                      onValueChange={(val) =>
-                        setTargetSpace(spaces.includes(val) ? val : null)
-                      }
-                    />
                   </div>
                   {serviceNotice}
                   <Composer
                     variant="hero"
+                    audience={
+                      <OptionSelector
+                        label="Space"
+                        className={selectorClass}
+                        align="end"
+                        value={targetSpace ?? ''}
+                        icon={
+                          <Hash
+                            aria-hidden="true"
+                            className="size-4 text-muted-foreground"
+                          />
+                        }
+                        options={[
+                          { value: '', label: 'Private' },
+                          ...spaceOptions(spaces),
+                        ]}
+                        onValueChange={(val) =>
+                          setTargetSpace(spaces.includes(val) ? val : null)
+                        }
+                      />
+                    }
                     toolbarRight={callControls}
                     modelPicker={
                       me.models?.length ? (
@@ -1368,7 +1411,6 @@ function MateWorkspace({
                     </ConversationItem>
                   )}
                   <MessageList
-                    agent={current}
                     viewerId={me.person.id}
                     onDecision={sendDecision}
                     onRetry={
@@ -1382,29 +1424,12 @@ function MateWorkspace({
                     queued={current.state === 'queued'}
                     inspect={inspect}
                     view={{ ...view, ...worker, sandboxState }}
-                    hasCheckpoints={
-                      !!checkpoints &&
-                      (sandboxState !== 'none' || snapshots.length > 0)
-                    }
-                    onOpenContext={(target) => {
-                      setContextTarget(target);
-                      setWorkbench('context');
-                      setMobilePane('workbench');
-                    }}
+                    onOpenContext={openContext}
                     threadId={threadId}
                     emptyLabel={current.title || 'Chat'}
                     artifacts={artifacts}
                     shared={isSharedThread}
-                    onOpenArtifact={(site) => {
-                      setSelectedSite(site);
-                      setWorkbench('preview');
-                      setMobilePane('workbench');
-                    }}
-                    onInspectSubagent={(id) => {
-                      setSelectedSubagentId(id);
-                      setWorkbench('subagents');
-                      setMobilePane('workbench');
-                    }}
+                    onInspectSubagent={inspectSubagent}
                   />
                   {serviceNotice && (
                     <ConversationItem messageId="crew-service-notice">
@@ -1485,57 +1510,81 @@ function MateWorkspace({
                 </div>
               )}
 
-              {!readOnly && (
-                <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
-                  <div className="mb-1 flex items-center justify-between gap-2">
-                    <Button
-                      variant="ghost"
-                      type="button"
-                      className="h-11 min-w-0 overflow-hidden px-1"
-                      title="Session context"
-                      onClick={() => {
-                        setContextTarget({ section: 'turn' });
-                        setWorkbench('context');
-                        setMobilePane('workbench');
-                      }}
-                    >
-                      <AgentMark
-                        name={current.profile}
-                        sprite={
-                          current.sprite ?? me.profileSprites?.[current.profile]
-                        }
-                        live={running}
-                        className="size-8 shrink-0"
-                      />
-                      <span className="truncate">
-                        {me.profileNames?.[current.profile] ??
-                          (current.profile || 'Agent')}
-                      </span>
-                      {!!attempts.length && (
-                        <ActivityMeter attempts={attempts} />
+              <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
+                <div className="mb-1 flex min-w-0 items-center gap-0.5">
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    className="size-11 shrink-0 p-0"
+                    aria-label={`Agent: ${me.profileNames?.[current.profile] ?? (current.profile || 'Agent')}`}
+                    title="Inspect session agent"
+                    onClick={() => openContext({ section: 'turn' })}
+                  >
+                    <AgentMark
+                      name={current.profile}
+                      sprite={
+                        current.sprite ?? me.profileSprites?.[current.profile]
+                      }
+                      live={running}
+                      className="size-8"
+                    />
+                  </Button>
+                  {latestReply && (
+                    <TurnByline
+                      turn={latestReply}
+                      onOpenContext={openContext}
+                      onInspectSubagent={inspectSubagent}
+                    />
+                  )}
+                  <div className="ml-auto flex shrink-0 items-center">
+                    <ArtifactGlyph
+                      artifacts={artifacts}
+                      onOpen={openArtifact}
+                      writing={
+                        !!view.turn?.tools.some(
+                          (tool) =>
+                            tool.state === 'in_progress' &&
+                            /^site: (create|write files)\b/.test(tool.title),
+                        )
+                      }
+                    />
+                    {(!!checkpoints || !!worker.sandbox) &&
+                      (sandboxState !== 'none' || snapshots.length > 0) && (
+                        <SandboxControls
+                          state={sandboxState}
+                          worker={
+                            sandboxState === 'active'
+                              ? (worker.sandbox ?? undefined)
+                              : undefined
+                          }
+                          onOpen={openContext}
+                        />
                       )}
-                    </Button>
-                    {!current.source && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="h-11 min-w-0 px-2 text-muted-foreground"
-                        onClick={() => setShareOpen(true)}
-                      >
-                        <Hash aria-hidden="true" />
-                        <span className="truncate">
-                          {current.visibility === 'space'
-                            ? current.spaceId || 'Space'
-                            : current.visibility === 'household'
-                              ? 'Household'
-                              : isSharedThread
-                                ? 'Shared'
-                                : 'Private'}
-                        </span>
-                      </Button>
-                    )}
                   </div>
+                </div>
+                {!readOnly && (
                   <Composer
+                    audience={
+                      !current.source && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className="h-11 min-w-0 px-2 text-muted-foreground"
+                          onClick={() => setShareOpen(true)}
+                        >
+                          <Hash aria-hidden="true" />
+                          <span className="truncate">
+                            {current.visibility === 'space'
+                              ? current.spaceId || 'Space'
+                              : current.visibility === 'household'
+                                ? 'Household'
+                                : isSharedThread
+                                  ? 'Shared'
+                                  : 'Private'}
+                          </span>
+                        </Button>
+                      )
+                    }
                     toolbarRight={callControls}
                     drafts={drafts}
                     draftKey={draftKey}
@@ -1588,8 +1637,8 @@ function MateWorkspace({
                     onStop={() => void handleStop()}
                     onError={showFlash}
                   />
-                </div>
-              )}
+                )}
+              </div>
             </div>
           )}
 

@@ -2,7 +2,6 @@ import * as Popover from '@radix-ui/react-popover';
 import {
   ArrowLeft,
   Check,
-  ChevronDown,
   ChevronRight,
   CircleAlert,
   CircleHelp,
@@ -535,8 +534,12 @@ export function ActivityDetails({
               No matching actions.
             </p>
           )
-        ) : (
+        ) : tasks.length ? (
           <InspectorList tasks={tasks} go={go} />
+        ) : (
+          <p className="px-3 py-2 text-xs text-muted-foreground">
+            No actions recorded.
+          </p>
         )}
         {!page && !!models?.length && (
           <p className="p-2 font-mono text-xs [overflow-wrap:anywhere]">
@@ -552,8 +555,14 @@ export function AgentActivity({
   report,
   live,
   progress,
+  models,
   onInspectSubagent,
-}: { report: ActivityReport; live: boolean; progress?: string } & Inspector) {
+}: {
+  report: ActivityReport;
+  live: boolean;
+  progress?: string;
+  models?: string[];
+} & Inspector) {
   const [open, setOpen] = useState(false);
   const { attempts, counts } = report;
   const { status, text: note } = activityNote(report, live);
@@ -571,21 +580,13 @@ export function AgentActivity({
         data-slot="activity-trigger"
         aria-description={totals.join(' · ')}
         title={timing ?? text}
-        className="group/activity -ml-1.5 inline-flex h-8 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] font-medium text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-secondary sm:h-7 @max-sm/activity:gap-1 @max-sm/activity:text-xs"
+        className="group/activity inline-flex h-11 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] font-medium text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-secondary sm:h-8"
       >
         {!!attempts.length && <ActivityMeter attempts={attempts} />}
         {status === 'Running' && report.unresolved[0] && (
           <StatusIcon status={report.unresolved[0].status} />
         )}
-        <span
-          className={cn(
-            'inline-flex gap-1.5 text-foreground/80 @max-sm/activity:gap-1',
-            attempts.length > 0 &&
-              (text && !(status === 'Done' && attempts.length < 4)
-                ? '@max-[20rem]/trace:sr-only'
-                : '@max-[10rem]/trace:sr-only'),
-          )}
-        >
+        <span className="inline-flex gap-1 text-foreground/80">
           Activity
           {text && (
             <span aria-hidden="true" className="text-muted-foreground">
@@ -607,10 +608,6 @@ export function AgentActivity({
             {progress}
           </span>
         )}
-        <ChevronDown
-          aria-hidden="true"
-          className="size-3.5 shrink-0 transition-transform group-aria-expanded/activity:rotate-180"
-        />
       </Popover.Trigger>
       {open && (
         <Popover.Portal>
@@ -625,6 +622,7 @@ export function AgentActivity({
           >
             <ActivityDetails
               report={report}
+              models={models}
               onClose={close}
               onInspectSubagent={
                 onInspectSubagent &&
