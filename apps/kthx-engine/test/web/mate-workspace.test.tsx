@@ -104,11 +104,11 @@ describe('mate event stream reducer', () => {
     expect(runningModel(view)).toBe('gpt-5');
     const fallback = reduce(view, {
       type: 'step',
-      text: 'Model: opencode-go/qwen3.8-max',
+      text: 'Model: retired/legacy-model',
     });
     expect(
       runningModel(reduce(fallback, { type: 'step', text: 'another step' })),
-    ).toBe('opencode-go/qwen3.8-max');
+    ).toBe('retired/legacy-model');
 
     view = reduce(view, {
       type: 'final',
@@ -1606,7 +1606,7 @@ test('keeps the model route in context details without a visible model label', (
     role: 'assistant',
     text: 'All clear.',
     outcome: 'done',
-    steps: ['Model: openai-codex/first', 'Model: opencode-go/second'],
+    steps: ['Model: openai-codex/first', 'Model: retired/second'],
     tools: [
       { id: 'context', title: 'Context', context: { used: 81, limit: 100 } },
     ],
@@ -1620,7 +1620,7 @@ test('keeps the model route in context details without a visible model label', (
     />,
   );
   expect(markup).toContain(
-    'aria-description="openai-codex/first → opencode-go/second"',
+    'aria-description="openai-codex/first → retired/second"',
   );
   expect(markup).not.toMatch(/>second<|model switch/);
   expect(markup).toMatch(/stroke-dasharray="81 100".*<\/button>.*All clear/s);

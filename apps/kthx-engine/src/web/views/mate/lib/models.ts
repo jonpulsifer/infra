@@ -1,7 +1,6 @@
 const PROVIDER_LABELS: Readonly<Record<string, string>> = {
   aperture: 'Aperture',
   'openai-codex': 'ChatGPT',
-  'opencode-go': 'OpenCode Go',
 };
 
 export interface ModelGroup {
@@ -14,17 +13,6 @@ export function modelName(spec: string): string {
   return spec.slice(spec.indexOf('/') + 1);
 }
 
-const goNames: Readonly<Record<string, string>> = {
-  'deepseek-v4.1-flash': 'DeepSeek V4.1 Flash',
-  'deepseek-v4-pro': 'DeepSeek V4 Pro',
-  'qwen3.8-max': 'Qwen3.8 Max',
-  'claude-haiku-5-5': 'Claude Haiku 5.5',
-  'glm-5.3': 'GLM-5.3',
-  'glm-5.4': 'GLM-5.4',
-  'kimi-k3.1-pro': 'Kimi K3.1 Pro',
-  'step-5': 'Step 5',
-  'hy4-flash': 'Hunyuan 4 Flash',
-};
 export function modelDisplayName(spec: string): string {
   if (spec === 'aperture/gpt-6-luna') return 'Luna 6 (Aperture)';
   const id = modelName(spec);
@@ -34,7 +22,7 @@ export function modelDisplayName(spec: string): string {
     if (alias)
       return `${alias.charAt(0).toUpperCase()}${alias.slice(1)} ${version}`;
   }
-  return Object.hasOwn(goNames, id) ? (goNames[id] ?? id) : id;
+  return id;
 }
 
 export function groupModels(models: readonly string[]): ModelGroup[] {

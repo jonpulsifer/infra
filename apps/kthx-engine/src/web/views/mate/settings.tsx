@@ -1516,7 +1516,7 @@ function ConnectionsTab({
   onCodexChange(codex: CodexSnapshot): void;
   onRefresh(): Promise<void>;
 }) {
-  const { codex, opencodeGo } = overview.providers;
+  const { codex } = overview.providers;
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
   const [copied, setCopied] = useState(false);
@@ -1853,33 +1853,6 @@ function ConnectionsTab({
           </CardContent>
         </Card>
       )}
-
-      <Card>
-        <CardHeader className="items-center justify-between">
-          <div>
-            <CardTitle>OpenCode Go</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              Optional model provider (<code>mate-opencode</code>).
-            </p>
-          </div>
-          <StatusPill
-            badge={
-              opencodeGo.readable
-                ? { label: 'Ready', tone: 'ok' }
-                : opencodeGo.configured
-                  ? { label: 'Key unreadable', tone: 'bad' }
-                  : { label: 'Unconfigured', tone: 'muted' }
-            }
-          />
-        </CardHeader>
-        {opencodeGo.models.length > 0 && (
-          <CardContent>
-            <p className="font-mono text-xs text-muted-foreground">
-              {opencodeGo.models.join(', ')}
-            </p>
-          </CardContent>
-        )}
-      </Card>
     </div>
   );
 }
