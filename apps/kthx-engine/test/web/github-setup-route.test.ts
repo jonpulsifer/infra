@@ -100,7 +100,7 @@ describe('the setup landing', () => {
       `?code=temporary-code&state=${encodeURIComponent(state ?? '')}`,
     );
     expect(response.status).toBe(303);
-    expect(response.headers.get('Location')).toBe('/#/repos');
+    expect(response.headers.get('Location')).toBe('/repos');
     expect(response.headers.get('Cache-Control')).toBe('no-store');
 
     const [row] = await database().db.select().from(githubApp);
@@ -125,7 +125,7 @@ describe('the setup landing', () => {
     const { land } = serve({ ring: null });
     const response = await land('?installation_id=99999');
     expect(response.status).toBe(303);
-    expect(response.headers.get('Location')).toBe('/#/repos');
+    expect(response.headers.get('Location')).toBe('/repos');
   });
 
   test('neither leg is a 400, and a POST is not how GitHub arrives', async () => {

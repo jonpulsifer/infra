@@ -66,7 +66,7 @@ function SettingsLayout({
                   key={item.id}
                   aria-current={page === item ? 'page' : undefined}
                   className="block rounded-full px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-secondary hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground"
-                  href={`#/settings/${item.id}`}
+                  href={`/settings/${item.id}`}
                 >
                   {item.label}
                 </a>

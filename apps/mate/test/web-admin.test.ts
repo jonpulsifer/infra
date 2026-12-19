@@ -612,7 +612,7 @@ describe('web admin API', () => {
     );
     expect(callback.status).toBe(303);
     expect(callback.headers.get('location')).toBe(
-      '/#/settings/mate/connections/connected',
+      '/settings/mate/connections/connected',
     );
     expect((await store.load())?.access).toBe('example-access');
     expect(await (await call('/api/admin/connectors')).text()).not.toContain(

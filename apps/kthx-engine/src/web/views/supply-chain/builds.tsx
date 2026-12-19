@@ -117,7 +117,7 @@ function BuildTrace({ build }: { readonly build: BuildListItem }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <a
             className="flex min-w-0 items-center gap-2 font-semibold hover:text-brand [overflow-wrap:anywhere]"
-            href={`#/apps/${appId}`}
+            href={`/apps/${appId}`}
           >
             <AppIcon name={app} className="size-6" />
             {app} / {component}
@@ -149,7 +149,7 @@ function BuildTrace({ build }: { readonly build: BuildListItem }) {
           label: 'Build',
           icon: <BuilderIcon runner={build.runnerAdapter ?? runner} />,
           value: `#${id} · ${runner ?? (evidence?.supplied ? 'Imported' : build.status.toLowerCase())}`,
-          href: `#/builds/${id}`,
+          href: `/builds/${id}`,
         },
         {
           label: 'Artifact',
@@ -159,7 +159,7 @@ function BuildTrace({ build }: { readonly build: BuildListItem }) {
         {
           label: 'Deploy',
           value: deployId === null ? 'Not deployed' : `Deploy #${deployId}`,
-          href: deployId === null ? undefined : `#/deploys/${deployId}`,
+          href: deployId === null ? undefined : `/deploys/${deployId}`,
         },
       ]}
     />

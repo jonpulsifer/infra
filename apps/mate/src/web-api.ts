@@ -1409,7 +1409,7 @@ export class WebApi {
         return new Response(null, {
           status: 303,
           headers: {
-            location: `/#/settings/mate/connections/${result}`,
+            location: `/settings/mate/connections/${result}`,
             'cache-control': 'no-store',
             'referrer-policy': 'no-referrer',
           },

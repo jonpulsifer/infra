@@ -131,7 +131,7 @@ export function BuildProof({
           </div>
         </dl>
         <Button asChild>
-          <a href={`#/builds/${id}`}>
+          <a href={`/builds/${id}`}>
             Open build <ArrowRight aria-hidden="true" />
           </a>
         </Button>

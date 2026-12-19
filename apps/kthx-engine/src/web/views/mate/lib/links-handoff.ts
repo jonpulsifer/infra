@@ -11,12 +11,12 @@ export function siteLink(
 ): string {
   if (!origin || (visibility !== 'household' && visibility !== 'private'))
     return href;
-  if (memberView) return `#/sites/${encodeURIComponent(site)}`;
+  if (memberView) return `/sites/${encodeURIComponent(site)}`;
   const { pathname, search, hash } = new URL(href, origin);
   const next = pathname + search + hash;
   return (
     origin +
-    '/#/open-site/' +
+    '/open-site/' +
     encodeURIComponent(site) +
     (next === '/' ? '' : '?next=' + encodeURIComponent(next))
   );

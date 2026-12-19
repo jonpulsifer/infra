@@ -407,7 +407,7 @@ func TestDirectRestrictedLinkOffersConsoleHandoff(t *testing.T) {
 			t.Fatal("missing session must not serve site content")
 		}
 		for _, host := range h.cfg.ConsoleHosts {
-			if !strings.Contains(rec.Body.String(), "https://"+host+"/#/open-site/vault?next=%2Fsub%2F%3Fone%3D1%26two%3D2") {
+			if !strings.Contains(rec.Body.String(), "https://"+host+"/open-site/vault?next=%2Fsub%2F%3Fone%3D1%26two%3D2") {
 				t.Errorf("missing link through %s", host)
 			}
 		}

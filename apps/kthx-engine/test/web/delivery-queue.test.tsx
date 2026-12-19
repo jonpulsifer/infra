@@ -302,14 +302,14 @@ describe('delivery queues', () => {
       {
         title: 'Needs attention',
         links: [
-          ['Inspect blocker', '#/builds/15'],
-          ['Inspect failure', '#/builds/12'],
+          ['Inspect blocker', '/builds/15'],
+          ['Inspect failure', '/builds/12'],
         ],
       },
-      { title: 'In progress', links: [['Watch build', '#/builds/13']] },
+      { title: 'In progress', links: [['Watch build', '/builds/13']] },
       {
         title: 'Artifacts not yet deployed',
-        links: [['Review artifact', '#/builds/14']],
+        links: [['Review artifact', '/builds/14']],
       },
     ]);
     expect(screen.text()).toContain('No builder can fetch this source');
@@ -319,22 +319,22 @@ describe('delivery queues', () => {
     expect(screen.sections()).toEqual([
       {
         title: 'Artifacts not yet deployed',
-        links: [['Review artifact', '#/builds/14']],
+        links: [['Review artifact', '/builds/14']],
       },
     ]);
     await screen.filter('sha256:def');
     expect(screen.sections()).toEqual([
-      { title: 'History', links: [['Open build', '#/builds/11']] },
+      { title: 'History', links: [['Open build', '/builds/11']] },
     ]);
     await screen.filter('no matching change');
     expect(screen.text()).toContain('No builds match this filter');
     await screen.press('Clear filter');
     await screen.press('Show history');
     expect(screen.sections()[0]?.links.map(([, href]) => href)).toContain(
-      '#/builds/10',
+      '/builds/10',
     );
     expect(screen.sections()[0]?.links.map(([, href]) => href)).toContain(
-      '#/builds/11',
+      '/builds/11',
     );
   });
 
@@ -369,12 +369,12 @@ describe('delivery queues', () => {
       {
         title: 'Needs attention',
         links: [
-          ['Inspect failure', '#/deploys/34'],
-          ['Inspect failure', '#/deploys/33'],
+          ['Inspect failure', '/deploys/34'],
+          ['Inspect failure', '/deploys/33'],
         ],
       },
-      { title: 'Rolling out', links: [['Watch rollout', '#/deploys/35']] },
-      { title: 'Current releases', links: [['Open release', '#/deploys/32']] },
+      { title: 'Rolling out', links: [['Watch rollout', '/deploys/35']] },
+      { title: 'Current releases', links: [['Open release', '/deploys/32']] },
     ]);
     expect(screen.text()).not.toContain('Load older deploys');
     expect(reads.map((read) => read.name)).toEqual(['listAllDeploys']);
@@ -382,7 +382,7 @@ describe('delivery queues', () => {
     await screen.press('Show history');
     expect(screen.sections()[0]?.title).toBe('History');
     expect(screen.sections()[0]?.links.map(([, href]) => href)).toContain(
-      '#/deploys/30',
+      '/deploys/30',
     );
     await screen.press('Load older deploys');
     expect(screen.text()).toContain('History temporarily unavailable');
@@ -393,7 +393,7 @@ describe('delivery queues', () => {
     await screen.press('Load older deploys');
     expect(reads.map((read) => read.before)).toEqual([undefined, 30, 30]);
     expect(screen.sections()[0]?.links.map(([, href]) => href)).toContain(
-      '#/deploys/29',
+      '/deploys/29',
     );
     expect(screen.text()).not.toContain('Load older deploys');
 

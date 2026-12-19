@@ -151,7 +151,7 @@ export function DeliveryQueue({
           action={
             history.length === 0 ? (
               <Button asChild variant="outline">
-                <a href="#/apps">Open Apps</a>
+                <a href="/apps">Open Apps</a>
               </Button>
             ) : query ? (
               <Button variant="outline" onClick={() => setFilter('')}>
@@ -276,7 +276,7 @@ function QueueSection({
               className="relative self-start max-sm:size-8 max-sm:px-0 sm:self-center"
             >
               <a
-                href={`#${row.path}`}
+                href={row.path}
                 aria-label={`${row.action}: ${row.name} #${row.id}`}
               >
                 <span className="max-sm:sr-only">{row.action}</span>
@@ -385,7 +385,7 @@ function SplitQueue({
             {selection.name} · #{selection.id}
           </strong>
           <Button asChild variant="ghost" size="sm">
-            <a href={`#${selection.path}`}>
+            <a href={selection.path}>
               Full view <ArrowRight />
             </a>
           </Button>

@@ -9,6 +9,7 @@ import { valueAt } from '../../forms/document.ts';
 import { manifestFieldAt, manifestIssues } from '../../forms/manifest.ts';
 import type { FieldErrors } from '../../forms/render.tsx';
 import { SchemaFields } from '../../forms/render.tsx';
+import { navigate } from '../../router.ts';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
 import { DiscoveryPanel } from './discovery.tsx';
@@ -102,9 +103,9 @@ function merged(errors: FieldErrors, blocking: FieldErrors): FieldErrors {
   return new Map([...blocking, ...errors]);
 }
 
-function stepInHash(): number {
+function stepInPath(): number {
   if (typeof location === 'undefined') return 0;
-  const asked = /^#\/setup\/(\d+)/.exec(location.hash)?.[1];
+  const asked = /^\/setup\/(\d+)/.exec(location.pathname)?.[1];
   const at = asked === undefined ? 1 : Number(asked);
   return Math.min(Math.max(at - 1, 0), ONBOARDING_ASKS.length - 1);
 }
@@ -165,7 +166,7 @@ export function Onboarding({
   const [document, setDocument] = useState<unknown>(
     () => restored() ?? initial,
   );
-  const [step, setStepState] = useState(stepInHash);
+  const [step, setStepState] = useState(stepInPath);
   const [errors, setErrors] = useState<FieldErrors>(new Map());
   const [outcome, setOutcome] = useState<SaveOutcome | null>(null);
   const [saving, setSaving] = useState(false);
@@ -174,8 +175,7 @@ export function Onboarding({
     const clamped = Math.min(Math.max(next, 0), ONBOARDING_ASKS.length - 1);
     const move = () => {
       setStepState(clamped);
-      if (typeof location !== 'undefined')
-        location.hash = `/setup/${clamped + 1}`;
+      if (typeof location !== 'undefined') navigate(`/setup/${clamped + 1}`);
     };
     const view = globalThis.document as
       | { startViewTransition?: (update: () => void) => unknown }
@@ -188,9 +188,9 @@ export function Onboarding({
   };
 
   useEffect(() => {
-    const follow = () => setStepState(stepInHash());
-    addEventListener('hashchange', follow);
-    return () => removeEventListener('hashchange', follow);
+    const follow = () => setStepState(stepInPath());
+    addEventListener('popstate', follow);
+    return () => removeEventListener('popstate', follow);
   }, []);
 
   useEffect(() => remember(document), [document]);

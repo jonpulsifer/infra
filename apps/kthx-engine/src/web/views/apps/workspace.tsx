@@ -303,11 +303,7 @@ export function Workspace({
         </div>
       </header>
       {current === 'overview' && selected ? (
-        <AppReleaseFlow
-          view={view}
-          component={selected}
-          routed={!!onNavigate}
-        />
+        <AppReleaseFlow view={view} component={selected} />
       ) : null}
 
       <Hero
@@ -500,12 +496,10 @@ const TABS = [
 
 function AppReleaseFlow({
   view,
-  routed,
   component,
 }: {
   view: WorkspaceView;
   component: ComponentView;
-  routed: boolean;
 }) {
   const domain = view.domain?.components.find(
     (item) => item.componentId === component.id,
@@ -530,7 +524,7 @@ function AppReleaseFlow({
       heading={
         <div className="flex flex-wrap items-center justify-between gap-2">
           <a
-            href="#/builds"
+            href="/builds"
             className="inline-flex items-center gap-1 text-sm font-semibold hover:text-brand"
           >
             Supply chain
@@ -573,10 +567,7 @@ function AppReleaseFlow({
               }
             />
           ),
-          href:
-            build === undefined
-              ? undefined
-              : `${routed ? '#' : ''}/builds/${build}`,
+          href: build === undefined ? undefined : `/builds/${build}`,
         },
         {
           label: 'Artifact',
@@ -592,10 +583,7 @@ function AppReleaseFlow({
             deploy === undefined
               ? 'Not deployed'
               : `Deploy #${deploy}${component.target ? ` · ${component.target}` : ''}`,
-          href:
-            deploy === undefined
-              ? undefined
-              : `${routed ? '#' : ''}/deploys/${deploy}`,
+          href: deploy === undefined ? undefined : `/deploys/${deploy}`,
         },
       ]}
       ingress={{

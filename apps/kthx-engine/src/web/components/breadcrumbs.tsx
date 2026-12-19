@@ -67,8 +67,8 @@ function trail(
     return crumbs;
   }
 
-  const developer = DEVELOPER[head];
-  if (developer !== undefined && rest.length === 0) {
+  const developer = DEVELOPER[rest[0] ?? ''];
+  if (head === 'developer' && developer !== undefined && rest.length === 1) {
     return [{ label: developer, path }];
   }
 

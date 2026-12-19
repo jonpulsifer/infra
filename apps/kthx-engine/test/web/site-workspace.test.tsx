@@ -29,7 +29,7 @@ describe('the site workspace', () => {
     ]) {
       for (const visibility of ['household', 'private']) {
         expect(siteLink('acme', visibility, url, origin)).toBe(
-          origin + '/#/open-site/acme?next=%2Fnotes%3Fq%3D1%23today',
+          origin + '/open-site/acme?next=%2Fnotes%3Fq%3D1%23today',
         );
         expect(
           parseEvent(

@@ -75,7 +75,7 @@ export function ExternalMcpList({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <a
-                    href={`#/apps/${app}`}
+                    href={`/apps/${app}`}
                     className="font-semibold capitalize hover:underline"
                   >
                     {app}
@@ -182,7 +182,7 @@ export function BuildInfrastructure({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="ghost">
-            <a href={`#${SUPPLY_CHAIN_PATH}`} onClick={goToSupplyChain}>
+            <a href={SUPPLY_CHAIN_PATH} onClick={goToSupplyChain}>
               Supply chain <ArrowUpRight aria-hidden="true" />
             </a>
           </Button>

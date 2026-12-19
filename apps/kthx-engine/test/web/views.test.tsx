@@ -159,7 +159,7 @@ describe('external MCP apps', () => {
       />,
     );
     expect(markup).toContain('Published app MCP endpoints');
-    expect(markup).toContain('href="#/apps/example"');
+    expect(markup).toContain('href="/apps/example"');
     expect(markup).toContain('https://demo.example.test/mcp');
     expect(markup).toContain('Copy example MCP address');
     expect(markup).toContain('Paid · x402 per call');
@@ -596,8 +596,8 @@ describe('the App workspace', () => {
     const html = renderToStaticMarkup(
       <Workspace view={view} onNavigate={() => undefined} />,
     );
-    expect(html).toContain('href="#/builds/99"');
-    expect(html).toContain('href="#/deploys/42"');
+    expect(html).toContain('href="/builds/99"');
+    expect(html).toContain('href="/deploys/42"');
     expect(html).toContain('Inspect provenance for build #99');
     expect(html).toContain('SLSA L2');
     expect(html).not.toContain('build #100');

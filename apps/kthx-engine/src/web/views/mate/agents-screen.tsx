@@ -53,7 +53,8 @@ export function AgentsScreen({
     let here = window.location?.href;
     function protect(event: Event) {
       if (!here || window.location.href === here) return;
-      const accepted = confirmed.current === window.location.hash;
+      const accepted =
+        confirmed.current === window.location.pathname + window.location.search;
       confirmed.current = null;
       if (accepted || window.confirm('Discard unsaved changes?')) {
         here = window.location.href;
@@ -63,10 +64,8 @@ export function AgentsScreen({
       window.history.replaceState(window.history.state, '', here);
     }
     window.addEventListener('popstate', protect, true);
-    window.addEventListener('hashchange', protect, true);
     return () => {
       window.removeEventListener('popstate', protect, true);
-      window.removeEventListener('hashchange', protect, true);
       confirmed.current = null;
     };
   }, [dirty]);
@@ -99,7 +98,7 @@ export function AgentsScreen({
             onNavigate={(path) => {
               if (path === (search ? `/agents?${search}` : '/agents')) return;
               if (dirty && !window.confirm('Discard unsaved changes?')) return;
-              if (dirty) confirmed.current = `#${path}`;
+              if (dirty) confirmed.current = path;
               onNavigate(path);
             }}
           />

@@ -115,7 +115,7 @@ export function DeployDetail({
     <Page className="@container max-w-[1220px]">
       <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         <a
-          href={`#/apps/${view.appId}`}
+          href={`/apps/${view.appId}`}
           className="font-medium text-foreground hover:text-brand"
         >
           {view.app}
@@ -196,7 +196,7 @@ export function DeployDetail({
             {typeof window !== 'undefined' && window.location?.href ? (
               <CopyButton
                 label="view link"
-                value={`${window.location.href.split('#')[0]}#${path}`}
+                value={`${window.location.origin}${path}`}
               />
             ) : null}
           </div>
@@ -221,7 +221,7 @@ export function DeployDetail({
                 {!build ? (
                   <a
                     className="text-brand hover:underline"
-                    href={`#/builds/${view.buildId}`}
+                    href={`/builds/${view.buildId}`}
                   >
                     Build #{view.buildId}
                   </a>

@@ -677,7 +677,7 @@ func TestUnsignedConnectorReturnDropsQueryBeforeSignIn(t *testing.T) {
 		if w.Code != tc.status {
 			t.Fatalf("%s %s: status %d, want %d", tc.method, tc.accept, w.Code, tc.status)
 		}
-		if tc.status == http.StatusSeeOther && (w.Header().Get("Location") != "/#/settings/mate/connections/elevenlabs" ||
+		if tc.status == http.StatusSeeOther && (w.Header().Get("Location") != "/settings/mate/connections/elevenlabs" ||
 			w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Referrer-Policy") != "no-referrer" || w.Body.Len() != 0) {
 			t.Fatal("expected a clean, non-cacheable sign-in redirect")
 		}

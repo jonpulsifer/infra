@@ -137,7 +137,7 @@ export function OperatorPasskeys() {
               <a
                 href={
                   new URL(
-                    settings.passkeys.length === 0 ? '/' : '/#/auth/passkeys',
+                    settings.passkeys.length === 0 ? '/' : '/auth/passkeys',
                     settings.passkeyOrigin,
                   ).href
                 }
