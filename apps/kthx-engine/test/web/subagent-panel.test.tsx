@@ -24,6 +24,7 @@ function TestPanel({
     assignments: props.subagents,
     running: false,
     canDrive,
+    canStop: canDrive,
     inspect() {},
     context() {},
     showChat() {},

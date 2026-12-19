@@ -125,7 +125,7 @@ export function ArtifactWorkbench({
   readonly me: Me;
   readonly onUpdateArtifact: (artifact: Artifact) => void;
   readonly onDeleteArtifact: (site: string) => void;
-  readonly onSendPrompt: (text: string) => void;
+  readonly onSendPrompt?: (text: string) => void;
   readonly onClose: () => void;
 }) {
   const active =
@@ -592,21 +592,23 @@ export function ArtifactWorkbench({
                       <TerminalContent />
                     </Terminal>
                   )}
-                  <div className="mt-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        onSendPrompt(
-                          `Fix runtime error on ${err.site}:\n\`\`\`\n${err.message}${err.detail ? `\n${err.detail}` : ''}\n\`\`\``,
-                        )
-                      }
-                      className="h-7 text-xs"
-                    >
-                      Send error to Crew
-                    </Button>
-                  </div>
+                  {onSendPrompt && (
+                    <div className="mt-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          onSendPrompt(
+                            `Fix runtime error on ${err.site}:\n\`\`\`\n${err.message}${err.detail ? `\n${err.detail}` : ''}\n\`\`\``,
+                          )
+                        }
+                        className="h-7 text-xs"
+                      >
+                        Send error to Crew
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ))
             )}
