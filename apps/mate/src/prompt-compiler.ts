@@ -46,7 +46,6 @@ export interface PromptTurn {
   readonly requester?: string | null | undefined;
   readonly toolNames?: readonly string[] | undefined;
   readonly personalPersona?: string | null;
-  readonly personalInstructions?: string | null | undefined;
   readonly communication?: CommunicationDefaults | undefined;
   readonly subagent?: SubagentPromptContext | undefined;
 }

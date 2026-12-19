@@ -30,7 +30,6 @@ import {
   COMMUNICATION_VERBOSITY,
   COMPLETION_SUMMARY,
   DEFAULT_GUARDRAILS,
-  DEFAULT_PERSONAL_INSTRUCTIONS,
   PROTECT,
   WEB_HANDOFF,
   WEB_NARRATION,
@@ -189,7 +188,9 @@ export async function loadPromptSource(options: ProfileOptions) {
       const index = formatSkillsForSystemPrompt(indexedSkills);
       const savedPersona = profile.persona?.trim();
       const identity = profile.personalChat
-        ? (!subagent && turn?.personalPersona) ||
+        ? (!subagent &&
+            turn?.personalPersona &&
+            `Keep these preferences private. Apply them only where consistent with the current task, authorization and repository rules.\n\n${turn.personalPersona}`) ||
           'You are the signed-in person’s chat assistant.'
         : savedPersona ||
           defaultPersonas[custom ? 'repositories' : 'deployment'];
@@ -204,12 +205,6 @@ export async function loadPromptSource(options: ProfileOptions) {
       const requester =
         !subagent && profile.mode === 'interactive'
           ? turn?.requester?.trim().replace(/\s+/g, ' ')
-          : null;
-      const personal =
-        !subagent && profile.personalChat
-          ? (turn?.personalInstructions ??
-            (!subagent ? options.personalInstructions?.() : undefined) ??
-            DEFAULT_PERSONAL_INSTRUCTIONS)
           : null;
       const preamble = !custom
         ? profile.preamble(CHANNELS[channel], {
@@ -337,11 +332,6 @@ export async function loadPromptSource(options: ProfileOptions) {
             ]
               .filter(Boolean)
               .join('\n\n'),
-          ),
-          promptBlock(
-            'Agent Prompt',
-            personal &&
-              `Apply where consistent with the current task, authorization, and repository rules. Keep saved preferences private.\n\n${personal}`,
           ),
           !subagent &&
             profile.team &&

@@ -34,7 +34,11 @@ import { DEVICE_TALK_PATH, deviceCall } from './device-call.ts';
 import { DISCORD_WEB_REPLY_MAX } from './discord.ts';
 import { isDiscordCall } from './discord-call.ts';
 import { Impersonations } from './impersonation.ts';
-import { INSTRUCTIONS_MAX, type PersonalInstructions } from './instructions.ts';
+import {
+  INSTRUCTIONS_MAX,
+  type PersonalInstructions,
+  SOUL_MAX,
+} from './instructions.ts';
 import type { SandboxState } from './lease.ts';
 import type { LeetifyClient } from './leetify.ts';
 import {
@@ -789,7 +793,11 @@ export class WebApi {
                 .min(1)
                 .max(64)
                 .regex(/^[^\r\n]+$/),
-              soul: z.string().trim().min(1).max(8000),
+              soul: z
+                .string()
+                .trim()
+                .min(1)
+                .max(template ? 8000 : SOUL_MAX),
             }),
           );
           await store.saveIdentity(key, value);

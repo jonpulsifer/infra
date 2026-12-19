@@ -217,13 +217,6 @@ export const api = {
   },
   people: async (): Promise<PersonSummary[]> =>
     (await call<{ people?: PersonSummary[] }>('/api/mate/people')).people ?? [],
-  instructions: () => call<{ text: string }>('/api/mate/instructions'),
-  saveInstructions: (text: string) =>
-    call<{ text: string }>('/api/mate/instructions', {
-      method: 'PUT',
-      body: { text },
-    }),
-
   sitePrincipals: () =>
     call<{ items: { value: string; label: string; meta: string }[] }>(
       '/api/mate/admin/site-principals',

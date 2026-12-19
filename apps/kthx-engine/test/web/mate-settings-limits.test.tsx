@@ -229,6 +229,7 @@ describe('MateSettingsPanel routed pages', () => {
     const changes: unknown[] = [];
     let currentOverview = makeOverview();
     const currentMe = makeMe({
+      personalProfile: { id: 'personal', personalChat: true, name: 'Inky' },
       canManageAgents: true,
       rexRegistry: {
         approved: ['rex.example.com'],
@@ -265,12 +266,12 @@ describe('MateSettingsPanel routed pages', () => {
         avatars.push(body);
         return Response.json({ defaultSprite: body.sprite });
       }
-      if (path === '/api/mate/instructions' && method === 'GET') {
-        return Response.json({ text: 'Existing prompt' });
+      if (path === '/api/mate/chat-identity' && method === 'GET') {
+        return Response.json({ name: 'Inky', soul: 'Existing prompt' });
       }
-      if (path === '/api/mate/instructions' && method === 'PUT') {
+      if (path === '/api/mate/chat-identity' && method === 'PUT') {
         savedPrompts.push(JSON.parse(String(init?.body)));
-        return Response.json({ text: 'Keep replies short' });
+        return Response.json({ name: 'Inky', soul: 'Keep replies short' });
       }
       if (
         path === '/api/mate/memory' &&
@@ -460,6 +461,7 @@ describe('MateSettingsPanel routed pages', () => {
         name?: string;
         value?: string;
         onChange(event: unknown): void;
+        onToggle(event: unknown): void;
         onSubmit(event: unknown): void;
       };
     const form = descendants(container).find(
@@ -541,8 +543,18 @@ describe('MateSettingsPanel routed pages', () => {
       { sprite: { role: 'Gardener', body: 'Claws', color: 'Coral', seed: 0 } },
       { sprite: null },
     ]);
+    expect(visibleText(container)).not.toContain('Personal instructions');
+    const editor = visibleNodes(container).find(
+      (node) =>
+        node.tagName === 'DETAILS' &&
+        node.textContent.includes('My personal agent'),
+    )!;
+    await act(async () => {
+      props(editor).onToggle({ currentTarget: { open: true } });
+      await flush();
+    });
     const prompt = visibleNodes(container).find(
-      (node) => node.getAttribute('aria-label') === 'Personal instructions',
+      (node) => node.getAttribute('aria-label') === 'SOUL.md',
     )!;
     expect(props(prompt).value).toBe('Existing prompt');
     expect(visibleText(container)).toContain(
@@ -568,17 +580,15 @@ describe('MateSettingsPanel routed pages', () => {
     await draw('/settings/mate');
     expect(visibleText(container)).not.toContain('Interfaces and channels');
     expect(props(prompt).value).toBe('Keep replies short');
-    const promptForm = visibleNodes(container).find(
-      (node) =>
-        node.tagName === 'FORM' && node.textContent.includes('Save prompt'),
-    )!;
     await act(async () => {
-      props(promptForm).onSubmit({ preventDefault() {} });
+      clickNode(findButtonsByText(container, 'Save personal agent')[0]!);
       await flush();
     });
-    expect(savedPrompts).toEqual([{ text: 'Keep replies short' }]);
+    expect(savedPrompts).toEqual([
+      { name: 'Inky', soul: 'Keep replies short' },
+    ]);
     expect(
-      requests.filter((path) => path === 'GET /api/mate/instructions'),
+      requests.filter((path) => path === 'GET /api/mate/chat-identity'),
     ).toHaveLength(1);
 
     await draw('/settings/memory');

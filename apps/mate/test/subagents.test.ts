@@ -1408,8 +1408,8 @@ describe('durable Pi subagents and orchestration', () => {
     let rootStep = 0;
 
     const instructions = {
-      persona: async () => 'Your name is Inky. Private soul.',
-      agentPrompt: async () => 'Personal user note: keep replies crisp.',
+      persona: async () =>
+        'Your name is Inky. Private soul. Personal user note: keep replies crisp.',
     } as unknown as PersonalInstructions;
 
     const { brain, store } = createTestBrain({

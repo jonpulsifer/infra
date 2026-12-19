@@ -33,7 +33,6 @@ import {
   type StatusBadge,
 } from './lib/admin.ts';
 import { ApiError, api } from './lib/api.ts';
-import { Drafts } from './lib/drafts.ts';
 import { formatBytes } from './lib/format-bytes.ts';
 import { publishMateMe, useSessionSnapshot } from './lib/sessions-store.ts';
 import { defaultSpaces } from './lib/spaces.ts';
@@ -68,7 +67,6 @@ function VisitedPage({
   return active || visited ? <div hidden={!active}>{children}</div> : null;
 }
 
-const INSTRUCTIONS_LIMIT = 2_000;
 const VOICE_PROMPT_LIMIT = 8_000;
 const POLL_MS = 2_000;
 const PAUSE_CHOICES = [
@@ -210,11 +208,6 @@ export function MateSettingsPanel({
     [loadMe],
   );
 
-  const drafts = useMemo(
-    () => new Drafts(me?.person.id ?? 'mate'),
-    [me?.person.id],
-  );
-
   if (!metadata || metadata.group === 'Platform administration') {
     return (
       <ErrorState
@@ -300,7 +293,6 @@ export function MateSettingsPanel({
                 }}
               />
             )}
-            <PersonalInstructions drafts={drafts} />
           </VisitedPage>
           <VisitedPage active={page === 'memory'}>
             <ScopedMemory
@@ -470,121 +462,6 @@ function PersonalAvatar({
     </Card>
   );
 }
-function PersonalInstructions({ drafts }: { readonly drafts: Drafts }) {
-  const [saved, setSaved] = useState<string | null>(null);
-  const [draft, setDraft] = useState(() => drafts.read('instructions') ?? '');
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [status, setStatus] = useState('');
-  const [reload, setReload] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    setError('');
-    void api.instructions().then(
-      ({ text }) => {
-        if (!active) return;
-        setSaved(text);
-        setDraft(drafts.read('instructions') ?? text);
-      },
-      (err: Error) => {
-        if (active) setError(err.message);
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [reload, drafts]);
-
-  async function saveInstructions() {
-    setSaving(true);
-    setStatus('');
-    setError('');
-    try {
-      const { text } = await api.saveInstructions(draft);
-      drafts.sent('instructions', draft);
-      setSaved(text);
-      setDraft(text);
-      setStatus(text ? 'Instructions saved.' : 'Instructions cleared.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Card>
-      <CardHeader className="flex-col gap-1">
-        <CardTitle>Personal instructions</CardTitle>
-        <p className="text-sm text-muted-foreground">
-          Set preferences for how Crew responds in personal web chats, linked
-          Discord and Slack conversations, and private voice calls. These
-          instructions don’t apply to named agents, change admin policy, or
-          grant tool access.
-        </p>
-      </CardHeader>
-      <CardContent>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void saveInstructions();
-          }}
-          className="space-y-3"
-        >
-          <textarea
-            aria-label="Personal instructions"
-            value={draft}
-            maxLength={INSTRUCTIONS_LIMIT}
-            disabled={saved === null || saving}
-            rows={5}
-            placeholder="Lead with the outcome. Use Atlantic time. Keep spoken updates short."
-            onChange={(event) => {
-              drafts.write('instructions', event.target.value);
-              setDraft(event.target.value);
-              setStatus('');
-            }}
-            className="w-full rounded-sm border border-input bg-background p-3 text-sm text-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50"
-          />
-          <div className="flex items-center justify-between font-mono text-xs text-muted-foreground">
-            <span role="status">
-              {status || (saved === null && !error ? 'Loading…' : '')}
-            </span>
-            <span>
-              {draft.length.toLocaleString()} /{' '}
-              {INSTRUCTIONS_LIMIT.toLocaleString()}
-            </span>
-          </div>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            {saved === null && error && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setReload((n) => n + 1)}
-              >
-                Retry
-              </Button>
-            )}
-            <Button
-              type="submit"
-              size="sm"
-              disabled={saving || saved === null || draft.trim() === saved}
-            >
-              {saving ? 'Saving…' : 'Save prompt'}
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
-  );
-}
-
 function AccountDetails({
   me,
   principal,
