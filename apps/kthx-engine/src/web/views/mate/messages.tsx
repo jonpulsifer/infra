@@ -2,7 +2,6 @@ import {
   Brain,
   Check,
   Copy,
-  ExternalLink,
   PanelRightOpen,
   Server,
   Sparkles,
@@ -40,14 +39,12 @@ import {
 } from '../../ui/ai-elements/sources.tsx';
 import { Alert, AlertDescription } from '../../ui/alert.tsx';
 import { Badge } from '../../ui/badge.tsx';
-import { Button } from '../../ui/button.tsx';
 import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemTitle,
-} from '../../ui/item.tsx';
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../ui/dropdown-menu.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { AgentActivity } from './activity.tsx';
@@ -63,7 +60,6 @@ import {
   turnActivity,
 } from './lib/activity.ts';
 import type { LiveTurn, ThreadView } from './lib/events.ts';
-import { siteLink } from './lib/links-handoff.ts';
 import { messageReferences } from './lib/references.ts';
 import type { Artifact, Message, Outcome, Thread } from './lib/types.ts';
 import {
@@ -113,94 +109,85 @@ function progressLabel({ status, tools, text }: LiveTurn) {
   return status;
 }
 
+function ArtifactGlyph({
+  artifacts,
+  writing,
+  onOpen,
+}: {
+  artifacts: readonly Artifact[];
+  writing: boolean;
+  onOpen: (site: string) => void;
+}) {
+  const first = artifacts[0];
+  if (!first) return null;
+  const multiple = artifacts.length > 1;
+  const label = (item: Artifact) =>
+    `${item.title || item.site} · v${item.version}`;
+  const trigger = (
+    <button
+      type="button"
+      title={artifacts.map(label).join('\n')}
+      aria-label={
+        multiple
+          ? 'Choose artifact in Workbench'
+          : `Open ${label(first)} in Workbench`
+      }
+      className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={multiple ? undefined : () => onOpen(first.site)}
+    >
+      <PanelRightOpen
+        aria-hidden="true"
+        className={cn(
+          'size-4',
+          writing && 'text-primary motion-safe:animate-pulse',
+        )}
+      />
+    </button>
+  );
+  if (!multiple) return trigger;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="max-h-64 max-w-[80vw] overflow-y-auto"
+      >
+        {artifacts.map((item) => (
+          <DropdownMenuItem key={item.site} onSelect={() => onOpen(item.site)}>
+            <span className="truncate">{label(item)}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function ReferenceChips({
   text,
   artifacts,
-  onOpenArtifact,
 }: {
-  readonly text: string;
-  readonly artifacts?: readonly Artifact[];
-  readonly onOpenArtifact?: (site: string) => void;
+  text: string;
+  artifacts?: readonly Artifact[];
 }) {
-  const refs = messageReferences(text);
-  if (refs.length === 0) return null;
-  const kthxRefs = refs.filter((ref) => ref.provider === 'kthx');
-  const otherRefs = refs.filter((ref) => ref.provider !== 'kthx');
+  const refs = messageReferences(text).filter(
+    (ref) =>
+      ref.provider !== 'kthx' ||
+      !artifacts?.some((item) => item.site === ref.label),
+  );
+  if (!refs.length) return null;
   return (
-    <div className="mt-1 space-y-2">
-      {kthxRefs.map((ref) => {
-        const bound = artifacts?.find((a) => a.site === ref.label);
-        return (
-          <Item key={ref.href} variant="outline" size="sm">
-            <ItemContent>
-              <ItemTitle>
-                <span>{bound?.title || ref.label}</span>
-                {bound && <Badge tone="idle">v{bound.version}</Badge>}
-                {bound && (
-                  <Badge
-                    tone={
-                      bound.visibility === 'public'
-                        ? 'success'
-                        : bound.visibility === 'unlisted'
-                          ? 'accent'
-                          : 'idle'
-                    }
-                  >
-                    {bound.visibility === 'household'
-                      ? 'Internal'
-                      : bound.visibility}
-                  </Badge>
-                )}
-              </ItemTitle>
-              <ItemDescription className="font-mono text-xs">
-                {bound?.url ?? ref.href}
-              </ItemDescription>
-            </ItemContent>
-            <ItemActions>
-              {onOpenArtifact && (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="default"
-                  onClick={() => onOpenArtifact(ref.label)}
-                >
-                  <PanelRightOpen aria-hidden="true" />
-                  Open in Workbench
-                </Button>
-              )}
-              <Button asChild size="icon-xs" variant="outline">
-                <a
-                  href={
-                    bound
-                      ? siteLink(bound.site, bound.visibility, ref.href)
-                      : ref.href
-                  }
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`Open ${bound?.title || ref.label}`}
-                >
-                  <ExternalLink aria-hidden="true" />
-                </a>
-              </Button>
-            </ItemActions>
-          </Item>
-        );
-      })}
-      {otherRefs.length > 0 && (
-        <Sources defaultOpen>
-          <SourcesTrigger count={otherRefs.length} />
-          <SourcesContent>
-            {otherRefs.map((ref) => (
-              <Source
-                key={ref.href}
-                href={ref.href}
-                title={`${ref.provider}: ${ref.label}`}
-              />
-            ))}
-          </SourcesContent>
-        </Sources>
-      )}
-    </div>
+    <Sources defaultOpen>
+      <SourcesTrigger count={refs.length} />
+      <SourcesContent>
+        {refs.map((ref) => (
+          <Source
+            key={ref.href}
+            href={ref.href}
+            title={`${ref.provider}: ${ref.label}`}
+          />
+        ))}
+      </SourcesContent>
+    </Sources>
   );
 }
 
@@ -370,6 +357,7 @@ function AssistantTurn({
   const hasActivity = entries.length > 0 && !update;
   const failedStartup = sandbox && toolStatus(sandbox, live) === 'Failed';
   const header =
+    !!(artifacts?.length && onOpenArtifact) ||
     hasActivity ||
     !!(usage || compressed || (sandbox && !failedStartup) || sandboxControls);
   const copy = !!text && !live && !copyInNotice;
@@ -421,6 +409,20 @@ function AssistantTurn({
               })
             }
           />
+          {!!artifacts?.length && onOpenArtifact && (
+            <ArtifactGlyph
+              artifacts={artifacts}
+              onOpen={onOpenArtifact}
+              writing={
+                live &&
+                tools.some(
+                  (tool) =>
+                    tool.state === 'in_progress' &&
+                    /^site: (create|write files)\b/.test(tool.title),
+                )
+              }
+            />
+          )}
           {sandboxControls ??
             (sandbox && !failedStartup && (
               <SandboxCheckpoint
@@ -467,13 +469,7 @@ function AssistantTurn({
           </MessageResponse>
         </MessageContent>
       ) : null}
-      {text && (
-        <ReferenceChips
-          text={text}
-          artifacts={artifacts}
-          onOpenArtifact={onOpenArtifact}
-        />
-      )}
+      {text && <ReferenceChips text={text} artifacts={artifacts} />}
       {progress && progress !== update && !hasActivity && (
         <TurnPulse label={progress} />
       )}
@@ -606,7 +602,12 @@ export function MessageList({
 }) {
   const { messages, turn, awaiting, notice } = view;
 
-  if (messages.length === 0 && !turn && !awaiting) {
+  if (
+    messages.length === 0 &&
+    !turn &&
+    !awaiting &&
+    !(artifacts?.length && onOpenArtifact)
+  ) {
     return (
       <ConversationEmptyState
         icon={<Sparkles className="size-7 text-primary" />}
@@ -665,6 +666,9 @@ export function MessageList({
   const rows = messages.filter(
     (message, index) => !failureNotice(messages[index - 1], message),
   );
+  const glyphTurn =
+    turn ??
+    rows.filter((row) => row.role === 'assistant' && !row.imageName).at(-1);
   const latest = rows.filter((row) => row.role !== 'notice').at(-1);
   return (
     <>
@@ -750,7 +754,9 @@ export function MessageList({
                   : undefined
               }
               artifacts={artifacts}
-              onOpenArtifact={onOpenArtifact}
+              onOpenArtifact={
+                message === glyphTurn ? onOpenArtifact : undefined
+              }
               onInspectSubagent={onInspectSubagent}
             />
             {decision && onDecision ? (
@@ -794,6 +800,13 @@ export function MessageList({
         <ConversationItem messageId="awaiting">
           <TurnPulse label={queued ? 'Queued...' : 'Starting…'} />
         </ConversationItem>
+      )}
+      {!glyphTurn && !!artifacts?.length && onOpenArtifact && (
+        <ArtifactGlyph
+          artifacts={artifacts}
+          onOpen={onOpenArtifact}
+          writing={false}
+        />
       )}
       {notice && (
         <ConversationItem messageId="notice">

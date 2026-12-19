@@ -112,7 +112,7 @@ function TestWorkbench({
   );
 }
 
-describe('artifact workbench contracts and inline cards', () => {
+describe('artifact workbench contracts and glyph', () => {
   test('sandbox attributes allow interactive scripts without top navigation', () => {
     const tokens = ARTIFACT_IFRAME_SANDBOX.split(/\s+/);
     expect(tokens).toContain('allow-scripts');
@@ -154,7 +154,7 @@ describe('artifact workbench contracts and inline cards', () => {
     });
   });
 
-  test('renders inline artifact cards inside assistant turns', () => {
+  test('shows one glyph instead of repeated artifact cards', () => {
     const markup = renderToStaticMarkup(
       <MessageList
         threadId={null}
@@ -167,7 +167,7 @@ describe('artifact workbench contracts and inline cards', () => {
               id: 'm1',
               role: 'assistant',
               author: 'mate',
-              text: 'Live at https://chores.kthx.dev',
+              text: 'Live at https://chores.kthx.dev and https://chores.kthx.dev/settings',
               tools: [],
               steps: [],
               outcome: 'done',
@@ -181,9 +181,11 @@ describe('artifact workbench contracts and inline cards', () => {
         }}
       />,
     );
-    expect(markup).toContain('Chore Board');
-    expect(markup).toContain('>v1<');
-    expect(markup).toContain('Open in Workbench');
+    expect(
+      markup.match(/aria-label="Open Chore Board · v1 in Workbench"/g),
+    ).toHaveLength(1);
+    expect(markup).toContain(`title="Chore Board · v1"`);
+    expect(markup).not.toContain('Open in Workbench');
   });
 });
 
@@ -521,7 +523,10 @@ describe('ArtifactWorkbench and live SSE integration', () => {
         return Response.json({ artifacts: [] });
       }
       if (url.startsWith('/api/mate/threads/t1/messages')) {
-        return Response.json({ messages: [], hasEarlier: false });
+        return Response.json({
+          messages: [{ ...reply, tools: [], outcome: 'done' }],
+          hasEarlier: false,
+        });
       }
       return Response.json({});
     }) as typeof fetch;
@@ -618,8 +623,12 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     expect(host.textContent).toContain('+14');
     expect(host.textContent).toContain('−0');
     expect(iframe1?.parentNode?.hasAttribute('hidden')).toBe(true);
-
-    await selectTab(host, 'Preview');
+    await click(
+      host,
+      (n) =>
+        n.getAttribute('aria-label') === 'Open Chore Board · v1 in Workbench',
+    );
+    expect(workbenchTabs(host)[2]?.getAttribute('aria-selected')).toBe('true');
     expect(host.textContent).not.toContain('Session summary');
     expect(findNodes(host, (n) => n.tagName === 'IFRAME')[0]).toBe(iframe1);
     expect(iframe1?.parentNode?.hasAttribute('hidden')).toBe(false);
@@ -635,6 +644,9 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       });
     });
 
+    expect(
+      findNodes(host, (n) => n.getAttribute('title') === 'Chore Board · v2'),
+    ).toHaveLength(1);
     const iframe2 = findNodes(host, (n) => n.tagName === 'IFRAME')[0];
     expect(iframe2?.getAttribute('src')).toContain('?_preview=2');
 
