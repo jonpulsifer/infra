@@ -130,6 +130,13 @@ export const LOGIN_HEADER = 'tailscale-user-login';
 export const PROXY_AUTH_HEADER = 'x-mate-proxy-auth';
 export const PROXY_PERSON_HEADER = 'x-mate-person';
 export const PROXY_LOGIN_HEADER = 'x-mate-login';
+function hasCrewAdminGrant(person: PersonEntry): boolean {
+  return (
+    !!person.ownerLogin || person.superAdmin === true || person.admin === true
+  );
+}
+
+export const PROXY_CREW_ROLE_HEADER = 'x-mate-crew-role';
 export const PING_MS = 15_000;
 export const TITLE_MAX = 60;
 export const PAGE_DEFAULT = 50;
@@ -583,6 +590,7 @@ export class WebApi {
           logins: person.logins,
           profile: person.profile,
           admin: this.deps.admin?.isAdmin(person) ?? person.admin ?? false,
+          crewAdmin: hasCrewAdminGrant(person),
         })),
       });
     }
@@ -1707,6 +1715,23 @@ export class WebApi {
         (login && !person.logins.includes(login))
       )
         return failed(403, 'Crew does not know this person');
+      const crewRole = request.headers.get(PROXY_CREW_ROLE_HEADER);
+      if (crewRole !== null) {
+        if (
+          !personId ||
+          !login ||
+          (crewRole !== 'member' && crewRole !== 'admin')
+        ) {
+          return failed(403, 'Crew proxy identity is incomplete');
+        }
+        if (crewRole === 'admin' && !hasCrewAdminGrant(person)) {
+          return failed(403, 'Crew administrator grant is missing');
+        }
+        if (crewRole === 'member') {
+          const { ownerLogin: _ownerLogin, ...member } = person;
+          return { ...member, superAdmin: false, admin: false };
+        }
+      }
       return person;
     }
 

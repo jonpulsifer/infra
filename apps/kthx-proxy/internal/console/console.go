@@ -26,20 +26,22 @@ type PeopleLookup interface {
 }
 
 type Config struct {
-	TailnetHost    string
-	ControlHost    string
-	TrustedProxies []netip.Prefix
+	CrewHost            string
+	Crew                *CrewAuth
+	TailnetHost         string
+	ControlHost         string
+	TrustedProxies      []netip.Prefix
 	EngineUpstream      *url.URL
 	MateUpstream        *url.URL
 	DeviceVoiceUpstream *url.URL
 	KthxUpstream        *url.URL
-	People         PeopleLookup
-	EngineToken    tokens.Source
-	MateToken      tokens.Source
-	KthxToken      tokens.Source
-	SessionClient  *http.Client
-	Logger         *slog.Logger
-	Rex            RexConfig
+	People              PeopleLookup
+	EngineToken         tokens.Source
+	MateToken           tokens.Source
+	KthxToken           tokens.Source
+	SessionClient       *http.Client
+	Logger              *slog.Logger
+	Rex                 RexConfig
 }
 
 type caller struct {
@@ -50,6 +52,7 @@ type caller struct {
 
 var strippedInboundHeaders = []string{
 	"X-Mate-Proxy-Auth",
+	"X-Mate-Crew-Role",
 	"X-Mate-Member-View",
 	"X-Mate-Person",
 	"X-Mate-Person-Name",
@@ -140,8 +143,14 @@ func NewHandler(cfg Config) *Handler {
 
 func newProxy(target *url.URL, preserveHost bool, logger *slog.Logger) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
-		FlushInterval:  -1,
-		ModifyResponse: guardMemberResponse,
+		FlushInterval: -1,
+		ModifyResponse: func(resp *http.Response) error {
+			if resp.Request != nil && resp.Request.Context().Value(crewRequestKey{}) == true {
+				resp.Header.Del("Set-Cookie")
+				resp.Header.Set("Cache-Control", "no-store")
+			}
+			return guardMemberResponse(resp)
+		},
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			origHost := pr.In.Host
 			pr.SetURL(target)
@@ -165,7 +174,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("ok\n"))
 		return
 	case "/readyz":
-		if (h.tailnetHost != "" || h.controlHost != "") && (h.cfg.People == nil || !h.cfg.People.Ready()) {
+		if (h.tailnetHost != "" || h.controlHost != "" || h.cfg.Crew != nil) && (h.cfg.People == nil || !h.cfg.People.Ready()) {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte("not ready\n"))
@@ -188,6 +197,27 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var resolved *caller
+	crew := !h.isTailnetHost(req.Host) && !h.isControlHost(req.Host) &&
+		matchesCrewHost(h.cfg.CrewHost, req.Host)
+	if crew {
+		if h.cfg.Crew == nil || !strings.EqualFold(req.Host, h.cfg.Crew.cfg.Host) {
+			http.NotFound(w, req)
+			return
+		}
+		resolved = h.cfg.Crew.authenticate(w, req)
+		if resolved == nil {
+			return
+		}
+		req = req.WithContext(context.WithValue(req.Context(), crewRequestKey{}, true))
+		req.Header.Del("Cookie")
+		req.Header.Del("Authorization")
+	} else {
+		if strings.HasPrefix(path.Clean(req.URL.Path), crewPrefix) || path.Clean(req.URL.Path) == "/__crew" || path.Clean(req.URL.Path) == crewCallback {
+			http.NotFound(w, req)
+			return
+		}
+		stripCrewCookies(req)
+	}
 	if h.isTailnetHost(req.Host) {
 		c, status, msg := h.authenticateTailnet(req)
 		if msg != "" {
@@ -199,6 +229,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	req.Header.Del("Tailscale-User-Login")
 	req.Header.Del("Tailscale-User-Name")
+	if crew {
+		req.Header.Del("Tailscale-User-Profile-Pic")
+	}
 	if strings.HasPrefix(req.URL.Path, viewPrefix) {
 		w.Header().Set("Cache-Control", "no-store")
 		if resolved == nil && h.isControlHost(req.Host) {
@@ -309,6 +342,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		req.Header.Set("X-Mate-Person", resolved.person.ID)
 		req.Header.Set("X-Mate-Person-Name", resolved.person.Name)
 		req.Header.Set("X-Mate-Login", resolved.login)
+		if crew {
+			req.Header.Set("X-Mate-Crew-Role", resolved.role)
+		}
 		if canonical == "/api/threads" || (strings.HasPrefix(canonical, "/api/threads/") &&
 			(strings.HasSuffix(canonical, "/messages") || strings.HasSuffix(canonical, "/events"))) {
 			h.chatProxy.ServeHTTP(w, req)

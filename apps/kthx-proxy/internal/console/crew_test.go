@@ -1,0 +1,230 @@
+package console
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+	"golang.org/x/oauth2"
+
+	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/people"
+)
+
+type crewRegistry struct {
+	id    string
+	admin bool
+}
+
+func (reg *crewRegistry) LookupCrew(_ context.Context, login, expected string) (people.Person, bool, bool) {
+	if login != "member@example.test" || (expected != "" && expected != reg.id) {
+		return people.Person{}, false, false
+	}
+	return people.Person{ID: reg.id, Name: "Member"}, reg.admin, true
+}
+
+func TestCrewOIDCFlow(t *testing.T) {
+	const host = "crew.example.test"
+	const redirect = "https://" + host + crewCallback
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var authorize, variant atomic.Value
+	var exchanges atomic.Int64
+	idp := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		issuer := "https://" + r.Host
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			_ = json.NewEncoder(w).Encode(map[string]any{"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": issuer + "/token", "jwks_uri": issuer + "/jwks", "id_token_signing_alg_values_supported": []string{"RS256"}})
+		case "/jwks":
+			_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "tsidp", Algorithm: "RS256", Use: "sig"}}})
+		case "/token":
+			exchanges.Add(1)
+			q := authorize.Load().(url.Values)
+			if r.Method != http.MethodPost || r.FormValue("client_id") != "crew" || r.FormValue("client_secret") != "test-secret" || r.FormValue("grant_type") != "authorization_code" || r.FormValue("redirect_uri") != redirect || r.FormValue("code") != "server-code" || oauth2.S256ChallengeFromVerifier(r.FormValue("code_verifier")) != q.Get("code_challenge") {
+				t.Error("invalid OAuth token exchange")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			claims := map[string]any{"iss": issuer, "sub": "tailscale-user-id", "aud": []string{"crew"}, "exp": time.Now().Add(time.Minute).Unix(), "nonce": q.Get("nonce"), "email": "member@example.test"}
+			signingKey := key
+			switch variant.Load() {
+			case "nonce":
+				claims["nonce"] = "other"
+			case "issuer":
+				claims["iss"] = "https://other.example.test"
+			case "audience":
+				claims["aud"] = []string{"other"}
+			case "multi-audience":
+				claims["aud"] = []string{"crew", "other"}
+			case "expiry":
+				claims["exp"] = time.Now().Add(-time.Minute).Unix()
+			case "signature":
+				signingKey = wrongKey
+			case "unknown":
+				claims["email"] = "other@example.test"
+			case "email":
+				delete(claims, "email")
+			}
+			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: signingKey}, (&jose.SignerOptions{}).WithHeader("kid", "tsidp"))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			raw, err := jwt.Signed(signer).Claims(claims).Serialize()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{"token_type": "Bearer", "access_token": "not-a-session", "id_token": raw})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer idp.Close()
+	issuer := idp.URL
+	reg := &crewRegistry{id: "existing-person-id"}
+	cfg := CrewConfig{Host: host, Issuer: issuer, ClientID: "crew", ClientSecret: "test-secret", AuthKey: bytes.Repeat([]byte{1}, 32), EncryptionKey: bytes.Repeat([]byte{2}, 32), People: reg, Client: idp.Client()}
+	var seen atomic.Value
+	seen.Store(http.Header{})
+	forwarded := func(name string) string { return seen.Load().(http.Header).Get(name) }
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen.Store(r.Header.Clone())
+		http.SetCookie(w, &http.Cookie{Name: "upstream-cookie", Value: "not-for-crew"})
+		_, _ = io.WriteString(w, "upstream")
+	}))
+	defer upstream.Close()
+	newReplica := func() *Handler {
+		crew, err := NewCrewAuth(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := newTestHandler(t, upstream, upstream, upstream)
+		return NewHandler(func() Config { c := h.cfg; c.CrewHost, c.Crew = host, crew; return c }())
+	}
+	request := func(h *Handler, method, requestHost, p string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, "https://"+requestHost+p, nil)
+		for _, ck := range cookies {
+			r.AddCookie(ck)
+		}
+		r.Header.Set("Tailscale-User-Login", "alice@example.test")
+		r.Header.Set("X-Kthx-Role", "admin")
+		r.Header.Set("X-Mate-Crew-Role", "admin")
+		r.Header.Set("Authorization", "Bearer passkey-is-not-crew")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	one, two := newReplica(), newReplica()
+	checkCookie := func(ck *http.Cookie, name string) {
+		t.Helper()
+		if ck.Name != name || !ck.Secure || !ck.HttpOnly || ck.SameSite != http.SameSiteLaxMode || ck.Path != "/" || ck.Domain != "" || ck.MaxAge <= 0 {
+			t.Errorf("wrong %s cookie attributes", name)
+		}
+	}
+	begin := func() (url.Values, *http.Cookie) {
+		t.Helper()
+		w := request(one, "GET", host, crewLogin+"?next=https://untrusted.example.test")
+		if w.Code != 303 || len(w.Result().Cookies()) != 1 {
+			t.Fatalf("start returned %d", w.Code)
+		}
+		redirectTo := mustURL(t, w.Header().Get("Location"))
+		q := redirectTo.Query()
+		if !strings.HasPrefix(redirectTo.String(), issuer+"/authorize?") || q.Get("redirect_uri") != redirect || q.Get("response_type") != "code" || q.Get("scope") != "openid email" || q.Get("state") == "" || q.Get("nonce") == "" || q.Get("code_challenge") == "" || q.Get("code_challenge_method") != "S256" {
+			t.Fatal("wrong authorize redirect")
+		}
+		ck := w.Result().Cookies()[0]
+		checkCookie(ck, crewFlow)
+		authorize.Store(q)
+		return q, ck
+	}
+	q, flow := begin()
+	for _, wrong := range []string{"state=wrong", "state=" + q.Get("state") + "&state=duplicate"} {
+		if w := request(two, "GET", host, crewCallback+"?code=server-code&"+wrong, flow); w.Code != 403 || exchanges.Load() != 0 {
+			t.Fatalf("state check returned %d; exchanges %d", w.Code, exchanges.Load())
+		}
+	}
+	if w := request(two, "GET", "kthx.lolwtf.ca", crewCallback+"?state="+q.Get("state")+"&code=server-code", flow); w.Code != 404 || exchanges.Load() != 0 {
+		t.Fatalf("foreign callback returned %d; exchanges %d", w.Code, exchanges.Load())
+	}
+	for _, v := range []string{"nonce", "issuer", "audience", "multi-audience", "expiry", "signature", "unknown", "email"} {
+		t.Run(v, func(t *testing.T) {
+			variant.Store(v)
+			q, flow := begin()
+			w := request(two, "GET", host, crewCallback+"?state="+q.Get("state")+"&code=server-code", flow)
+			if w.Code != 403 || len(w.Result().Cookies()) != 1 || w.Result().Cookies()[0].MaxAge != -1 {
+				t.Fatalf("callback returned %d or did not clear the flow", w.Code)
+			}
+		})
+	}
+	variant.Store("")
+	q, flow = begin()
+	w := request(two, "GET", host, crewCallback+"?state="+q.Get("state")+"&code=server-code", flow)
+	if w.Code != 303 || w.Header().Get("Location") != "/" || len(w.Result().Cookies()) != 2 {
+		t.Fatalf("callback returned %d", w.Code)
+	}
+	session := w.Result().Cookies()[1]
+	checkCookie(session, crewSession)
+	legacy := &http.Cookie{Name: "__Host-kthx_session", Value: "legacy"}
+	if w := request(two, "GET", host, "/", legacy); w.Code != 401 {
+		t.Fatalf("legacy cookie authenticated Crew: %d", w.Code)
+	}
+	if w := request(one, "GET", host, "/internal/auth/session", session, legacy); w.Code != 200 || forwarded("X-Kthx-Person-Id") != reg.id || forwarded("X-Kthx-Role") != "member" || forwarded("Cookie") != "" || forwarded("Authorization") != "" || w.Header().Get("Set-Cookie") != "" {
+		t.Fatalf("member session not isolated: %d", w.Code)
+	}
+	if w := request(one, "GET", host, "/api/mate/me", session); w.Code != 200 || forwarded("X-Mate-Person") != reg.id || forwarded("X-Mate-Crew-Role") != "member" {
+		t.Fatalf("Mate identity not bound: %d", w.Code)
+	}
+	if w := request(one, "GET", "kthx.lolwtf.ca", "/", session, legacy); w.Code != 200 || forwarded("X-Kthx-Person-Id") != "" || forwarded("Cookie") != "__Host-kthx_session=legacy" {
+		t.Fatalf("Crew credential leaked into control host: %d", w.Code)
+	}
+	if w := request(one, "GET", host+":443", "/", session); w.Code != 404 {
+		t.Fatalf("noncanonical Crew host returned %d", w.Code)
+	}
+	if w := request(one, "POST", host, "/internal/auth/signout", session); w.Code != 403 {
+		t.Fatalf("originless signout returned %d", w.Code)
+	}
+	reg.admin = true
+	if w := request(one, "GET", host, "/", session); w.Code != 200 || forwarded("X-Kthx-Role") != "admin" {
+		t.Fatalf("session did not pick up explicit Crew grant: %d", w.Code)
+	}
+	reg.admin = false
+	if w := request(one, "GET", host, "/", session); w.Code != 200 || forwarded("X-Kthx-Role") != "member" {
+		t.Fatalf("session retained stale Crew grant: %d", w.Code)
+	}
+	logout := httptest.NewRequest(http.MethodPost, "https://"+host+"/internal/auth/signout", nil)
+	logout.Header.Set("Origin", "https://"+host)
+	logout.AddCookie(session)
+	out := httptest.NewRecorder()
+	one.ServeHTTP(out, logout)
+	cookies := out.Result().Cookies()
+	if out.Code != 200 || len(cookies) != 2 || cookies[0].Name != crewSession || cookies[0].MaxAge != -1 || cookies[1].Name != crewFlow || cookies[1].MaxAge != -1 {
+		t.Fatalf("signout did not clear only Crew cookies: %d", out.Code)
+	}
+	reg.id = "reassigned-person"
+	if w := request(one, "GET", host, "/", session); w.Code != 401 {
+		t.Fatalf("session followed a reassigned login: %d", w.Code)
+	}
+	disabled := NewHandler(Config{CrewHost: host})
+	if w := request(disabled, "GET", host, crewLogin); w.Code != 404 {
+		t.Fatalf("disabled route returned %d", w.Code)
+	}
+}

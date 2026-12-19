@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/tokens"
@@ -214,5 +215,54 @@ func TestResolveBoundVerifiedLogin(t *testing.T) {
 				t.Errorf("ResolveBoundVerifiedLogin() = %v, %v; want %v, %v", admin, ok, tt.admin, tt.ok)
 			}
 		})
+	}
+}
+
+func TestCrewStoreSeparatesRolesAndRejectsFallback(t *testing.T) {
+	var data atomic.Value
+	data.Store(`{"people":[{"id":"existing-id","name":"Member","logins":["member@example.test"],"profile":"operator","admin":true,"crewAdmin":false}]}`)
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := data.Load().(string)
+		if body == "" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	defer remote.Close()
+	file := filepath.Join(t.TempDir(), "people.json")
+	if err := os.WriteFile(file, []byte(`{"people":[{"id":"existing-id","name":"Fallback","logins":["member@example.test"],"profile":"operator","admin":true}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	s := NewStore(file, remote.URL, nil)
+	if err := s.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if p, admin, ok := s.LookupCrew(ctx, "member@example.test", "existing-id"); !ok || admin || p.ID != "existing-id" {
+		t.Fatal("Crew role must ignore legacy admin")
+	}
+	if _, admin, ok := s.Lookup(ctx, "member@example.test"); !ok || !admin {
+		t.Fatal("legacy sign-in must retain its existing role")
+	}
+	data.Store(`{"people":[{"id":"new-id","name":"Other","logins":["member@example.test"],"profile":"operator","admin":true,"crewAdmin":true}]}`)
+	if err := s.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := s.LookupCrew(ctx, "member@example.test", "existing-id"); ok {
+		t.Fatal("session must not follow a reassigned login")
+	}
+	if _, admin, ok := s.LookupCrew(ctx, "member@example.test", "new-id"); !ok || !admin {
+		t.Fatal("explicit Crew grant must be respected")
+	}
+	data.Store("")
+	if err := s.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := s.LookupCrew(ctx, "member@example.test", ""); ok {
+		t.Fatal("Crew must not substitute the file for the remote registry")
+	}
+	if _, admin, ok := s.Lookup(ctx, "member@example.test"); !ok || !admin {
+		t.Fatal("legacy sign-in must retain file fallback")
 	}
 }

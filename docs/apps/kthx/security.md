@@ -50,6 +50,14 @@ When the owner opens the tailnet console, the engine saves the display name from
 
 The proxy strips client identity headers and supplies its own identity and projected ServiceAccount token to each upstream. The engine, Crew and kthx verify the token issuer (`https://oidc.lolwtf.ca/offsite` and `https://oidc.lolwtf.ca/folly`), audience and subject. Crew uses its own token with audience `kthx` for site tools.
 
+### Crew browser sign-in
+
+Crew OIDC is off unless `CREW_OIDC_ENABLED=true`. Set `CREW_HOST` to a dedicated HTTPS hostname, separate from the tailnet console and control host, and `CREW_OIDC_ISSUER` to the exact tsidp discovery issuer. Register `https://<crew-host>/internal/auth/tailscale/callback` on the dedicated client. The proxy uses authorization code, S256 PKCE and client-secret POST; the browser must reach tsidp over the tailnet to authorize. Discovery, the token exchange and signing keys must be reachable from the proxy at the same HTTPS issuer host. The [tsidp v0.0.18 authorization handler](https://github.com/tailscale/tsidp/blob/v0.0.18/server/authorize.go) rejects Funnel authorization, even when discovery and token exchange are available over Funnel.
+
+The proxy uses the signed `email` claim as the registry login and binds the session to that registry entry's person ID. tsidp appends its hostname to GitHub and passkey pseudo-addresses; the registry must match the actual claim. A fresh registry lookup checks the binding and explicit Crew role on each request, using a short cache. Crew cookies are host-only and never go upstream. The five-minute login cookie and eight-hour session work across replicas with shared keys. Sign-out clears the browser cookies; removing the registry binding revokes access when the cache refreshes. Owner passkeys, tailnet access and quick-site management remain on their existing hosts.
+
+The offsite proxy runs in `kthx`, whereas `clusters/offsite/apps/kthx-engine/crew-oidc-secret.yaml` syncs into `kthx-engine`. For activation, declare a namespace-local ExternalSecret in `kthx` referencing the same authorized provider item and a separate sync for two independent base64-encoded 32-byte cookie keys. Mount only those keys and client credentials read-only in the proxy, and set `CREW_OIDC_CLIENT_ID_FILE`, `CREW_OIDC_CLIENT_SECRET_FILE`, `CREW_COOKIE_AUTH_KEY_FILE` and `CREW_COOKIE_ENCRYPTION_KEY_FILE` to the mounted paths. Do not grant the proxy Kubernetes Secret read access or copy the Secret object across namespaces. Restart both replicas on credential or key rotation; cookie key rotation ends existing Crew sessions.
+
 ### Test member access
 
 In **Settings → Identity**, the owner can choose **Impersonate** beside a non-admin member. The banner shows the member and expiry. **Stop impersonating** returns to the owner's account. Messages and edits are real. Other tabs keep their own identity.
