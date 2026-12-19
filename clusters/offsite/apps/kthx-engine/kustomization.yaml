@@ -9,6 +9,7 @@ resources:
   - kthx-route-grant.yaml
   - ca-bundle.yaml
   - secret.sops.yaml
+  - crew-oidc-secret.yaml
   - oci-repository.yaml
   - helm-release.yaml
   - peer-service.yaml
