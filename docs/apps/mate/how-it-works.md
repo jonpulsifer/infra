@@ -37,6 +37,8 @@ Crew resolves private memory and the Agent Prompt for the active speaker. It ins
 
 `agentRosterV4` in `mate_settings` holds named entries, retired IDs, and a compatibility entry at `defaultAgent` for the installation’s authorization policy. The compatibility entry is not an editable agent or a teammate. Crew keeps its ID and settings for existing person bindings and schedules. New schedules require a named agent. A schedule or wake that references an unavailable binding cannot run as another identity. [Crew](../mate.md#agents) describes the editor.
 
+The Linked blocks module in `packages/agent-blocks/` defines the fields in each snapshot. Agent Builder and publication use the same interface to select fields and compare pins. Review compares the source and the local draft separately against the pin. The server checks grants and validates the pin against the source or a snapshot the consumer already holds in its history. A turn reads local values, never the link.
+
 Crew discovers repositories across its GitHub App installations (`apps/mate/src/github-app.ts`), merges per-repo permission policies from `apps/mate/src/github-policy.ts`, and passes turn-scoped `mate-hands` credential-broker leases (`packages/mate-hands/src/cred-broker.ts`, `apps/mate/src/credentials.ts`). On the first workspace tool call, Crew prepares the custom checkout with `apps/mate/src/agent-workspace.ts`, copies the selected skills, and runs the setup script. A workspace fingerprint on the claim keeps the next turn from using a worker with a different checkout or setup.
 
 Each row in `mate_threads` keeps its `profile` ID. Personal chat resolves the owner’s current binding and private preferences on each turn. Named turns read that agent’s instructions and agent memory. Missing owners or grants never select another identity.
@@ -106,6 +108,8 @@ The kthx console serves Crew chat, calls and settings. Spaces organize threads i
 The builder profile calls the `site_*` tools in `apps/mate/src/site-tools.ts` with the person’s identity. The thread records its sites in `mate_thread_artifacts`. The workbench in `apps/kthx-engine/src/web/views/mate/` shows the live site, its files and database beside the chat.
 
 ## Inbound messages
+
+The Thread access module in `apps/mate/src/thread-access.ts` decides who can read, reply and stop. Slack and Discord supply ownership and delivery checks through the archive adapter. The list describes actions available now. A request checks access again, and a queued interactive turn checks the speaker’s current grants at dispatch. A change of grants never switches the thread’s target.
 
 The sidebar marks each conversation with its source icon. Crew asks OpenCode Go for a short topic and summary from a few redacted user excerpts, after it verifies ownership. The lookup does not block the list, and Crew saves the topic on the thread so opening the sidebar does not regenerate it.
 
@@ -333,6 +337,8 @@ A Team sandbox claim and its snapshots carry a fingerprint of the Coordinator, w
 ## Subagents and handoffs
 
 The subagent lifecycle module in `apps/mate/src/subagent-lifecycle.ts` gives Coordinator tools and human controls one interface. Each adapter checks the caller. The module checks the assignment and run, admits messages with the registry update, and tracks holds, cancellation, interventions and the Coordinator’s retry budget. A failed run leaves queued instructions for review rather than submitting them again.
+
+A background run records its handoff in the assignment registry and signals explicit waiters. It never submits input to the Coordinator. Crew watches the registry to keep the turn’s resources until its assignments settle, except for launches that explicitly opt out with `notify_on_done: false`. The Inspector reads the same registry after a reconnect.
 
 `apps/mate/src/subagents.ts` and `apps/mate/src/handoff.ts` run durable child sessions and context handoffs inside `@earendil-works/pi-durable`. Foreground and parallel batches (`subagent_run`), persistent background children (`subagent_spawn`, `subagent_message`, `subagent_wait`, `subagent_manage`), structured `report_handoff` packets, and `handoff` session rollovers all store their state in the parent turn's runtime. `apps/mate/src/subagent-roles.ts` enforces role budgets and `grantsWithin` bounds so a child never exceeds the caller's profile or spawns nested subagents.
 

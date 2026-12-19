@@ -25,6 +25,7 @@
     "@opentelemetry/resources": "^3.0.0",
     "@opentelemetry/sdk-metrics": "^3.0.0",
     "@opentelemetry/semantic-conventions": "^1.30.0",
+    "@repo/agent-blocks": "workspace:*",
     "@repo/agent-sprites": "workspace:*",
     "@repo/mate-hands": "workspace:*",
     "@repo/mate-voice-protocol": "workspace:*",

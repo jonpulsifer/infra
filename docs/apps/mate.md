@@ -22,6 +22,8 @@ Crew reacts 👀 on a message it has taken, and swaps the reaction for ✅, ⚠�
 
 Choose Personal chat, a named agent or a [Team](#teams) in the web app. After a mention, start with `+agent-id` or `+team:team-id`. Crew checks your grants. A thread keeps its target. An unknown tag, a misplaced tag or a different target does not switch the thread.
 
+Crew checks Reply and Stop separately. If you own a Slack or Discord thread and your grants cover the agent, you can stop a turn from the web even when Crew cannot post a reply to that channel. Stop alone does not let you steer an assignment or send a follow-up.
+
 To stop a turn, use the web app's Stop control, Discord's Stop button, or Slack's stop control, or reply `stop`. Each also cancels the thread's pending [wake](#wakes).
 
 Open **All sessions** in the sidebar to search the web sessions, automation, and recent Discord and Slack conversations you can access. Attached pull requests appear beside their sessions. Search by repository or PR number. Crew admins open **Agents → Automations** to see schedules and recent runs, pause a schedule, or run it on demand.
@@ -108,7 +110,7 @@ For an existing agent, choose **Save draft** to keep a snapshot without changing
 
 A named peer needs a new launch if its tool permissions change or if its record lacks a permission snapshot. Removing a teammate blocks new follow-ups and worker access. It does not cancel work already in flight.
 
-Use the **Inspector** to search settings and compare choices. **Library** copies a block once or links it to another roster agent. Links pin a snapshot, never permissions. Publishing a source shows which agents can review the change. Review and apply updates in each consumer’s draft, then publish that agent separately. Unlink to keep local values without tracking the source. **Evals** compares the current roster snapshot with the draft across channels. It checks prompt sections, not model responses, and runs no tools. Export a suite to keep its cases.
+Use the **Inspector** to search settings and compare choices. **Library** copies a block once or links it to another roster agent. Links pin a snapshot, never permissions. Publishing a source shows which agents can review the change. Choose which fields to adopt in each consumer’s draft, then publish that agent separately. The pin records the whole source block, including removals. Fields you skip keep their local values. Unlink to keep local values without tracking the source. **Evals** compares the current roster snapshot with the draft across channels. It checks prompt sections, not model responses, and runs no tools. Export a suite to keep its cases.
 
 **Source → Preview effective system prompt** shows the compiled tiers for an agent draft without saving or running it. Choose a channel or simulate a background turn without a requester. The preview uses the agent's default model and current route; an override or failover can change provider guidance.
 
@@ -174,7 +176,7 @@ The tools read `mate-db` from Crew itself; no sandbox reaches the database. `app
 
 ## Subagents
 
-When your authorization binding grants delegation, the coordinator delegates subtasks with `subagent_run` (foreground and parallel batches) and `subagent_spawn`, `subagent_message`, `subagent_wait`, and `subagent_manage` (persistent background workers that stay active across turns). `worktree` inspects, integrates (`merge`, `squash`, `cherry-pick`), and cleans managed branches under `.mate-worktrees/`. `handoff` records structured state in the session store and rolls the coordinator into a fresh context window.
+When your authorization binding grants delegation, the coordinator delegates subtasks with `subagent_run` (foreground and parallel batches) and `subagent_spawn`, `subagent_message`, `subagent_wait`, and `subagent_manage` (persistent subagents that can work across turns). `worktree` inspects, integrates (`merge`, `squash`, `cherry-pick`), and cleans managed branches under `.mate-worktrees/`. `handoff` records structured state in the session store and rolls the coordinator into a fresh context window.
 
 Built-in factory roles (`researcher`, `planner`, `implementer`, `reviewer`, `verifier`) set default tool sets, isolation mode, and model routing (`researcher` and `verifier` prefer fast models; `reviewer` picks a different model family when available).
 
@@ -186,7 +188,7 @@ An explicit model on a delegation wins, then the target agent’s default, then 
 
 Delegation stays single-hop: child subagents end turns with `report_handoff` (or plain text as a fallback) and hold no orchestration, `wake`, or `rex` tools. When targeting a Crew agent within parent grants that differs in network, grants, or custom workspace, Crew runs the child in an isolated ephemeral pod with empty volumes.
 
-Expand assignment progress in chat or open the **Inspector** from the thread header. The Coordinator answers in chat. The Inspector shows each assignment, transcript, tool activity and cost. Discord and Slack show concise progress and summaries.
+Expand assignment progress in chat or open the **Inspector** from the thread header. The Coordinator answers in chat. The Inspector shows each assignment, transcript, handoff, tool activity and cost. A background run updates the assignment without posting a message or starting another turn. The Coordinator can use `subagent_wait` to include the result in its answer. Discord and Slack show concise progress and summaries.
 
 Type `/` in an empty web composer for `/steer`, `/stop`, `/inspect` and `/context`. Escape dismisses the picker. Select an active assignment to steer it. Sending or cancelling restores your ordinary draft and attachments. If the run ends first, review the text before sending it as a follow-up. Steering does not start another turn.
 

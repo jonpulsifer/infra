@@ -27,6 +27,7 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --from=deps --chmod=755 /app ./
 COPY --from=pruner --chmod=755 /app/out/full/apps/mate/src ./apps/mate/src
+COPY --from=pruner --chmod=755 /app/out/full/packages/agent-blocks/src ./packages/agent-blocks/src
 COPY --from=pruner --chmod=755 /app/out/full/packages/agent-sprites/src ./packages/agent-sprites/src
 COPY --from=pruner --chmod=755 /app/out/full/packages/mate-hands/src ./packages/mate-hands/src
 COPY --from=pruner --chmod=755 /app/out/full/packages/mate-voice-protocol/src ./packages/mate-voice-protocol/src
@@ -43,6 +44,7 @@ COPY --from=base /usr/local/bin/bun /usr/local/bin/bun
 RUN test -f /app/apps/mate/src/main.ts \
   && test -d /app/apps/mate/node_modules/@discordjs/ws \
   && test -d /app/apps/mate/node_modules/@earendil-works/pi-durable \
+  && test -f /app/apps/mate/node_modules/@repo/agent-blocks/src/index.ts \
   && test -f /app/apps/mate/node_modules/@repo/agent-sprites/src/recipe.ts \
   && test -f /app/apps/mate/node_modules/@repo/mate-hands/src/protocol.ts \
   && test -f /app/apps/mate/node_modules/@repo/mate-voice-protocol/src/index.ts \

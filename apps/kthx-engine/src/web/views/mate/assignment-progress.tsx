@@ -39,7 +39,7 @@ export function AssignmentButtons({
           type="button"
           size="xs"
           variant="destructive"
-          disabled={!actions.canDrive}
+          disabled={false}
           title={`Stop ${worker.title}. This does not reverse side effects.`}
           onClick={() => actions.stop(worker)}
         >

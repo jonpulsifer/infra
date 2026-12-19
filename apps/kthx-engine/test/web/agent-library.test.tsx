@@ -8,6 +8,10 @@ import {
   readAgentBlock,
 } from '../../src/web/views/mate/lib/agent-blocks.ts';
 import {
+  linkedSetting,
+  linksForReview,
+} from '../../src/web/views/mate/lib/agent-link-status.ts';
+import {
   blockImpacts,
   linkedBlockPatch,
 } from '../../src/web/views/mate/lib/agent-links.ts';
@@ -298,9 +302,8 @@ test('links following preview and reviews removals without adopting local overri
     await click('Apply review to draft');
     expect(current.prompt).toBe('My override');
     expect(current.persona).toBeUndefined();
-    expect(current.links?.instructions?.base).toEqual({
+    expect(current.links?.instructions?.base).toStrictEqual({
       prompt: 'Updated prompt',
-      persona: undefined,
     });
     expect(current.links?.communication?.source).toBe('source');
     await click('Review linked block');
@@ -324,16 +327,29 @@ test('selective adoption applies only selected fields while refreshing the full 
     ...draft,
     ...linkedBlockPatch(draft, 'instructions', initialSource),
   };
-  const next = {
-    ...pinned,
-    ...linkedBlockPatch(pinned, 'instructions', updatedSource, ['prompt']),
-  };
-  expect(next.prompt).toBe('Updated prompt');
-  expect(next.persona).toBe('Pinned persona');
-  expect(next.links?.instructions?.base).toEqual({
-    prompt: 'Updated prompt',
-    persona: undefined,
-  });
+  for (const local of [pinned, { ...pinned, persona: 'My override' }]) {
+    const next = {
+      ...local,
+      ...linkedBlockPatch(local, 'instructions', updatedSource, ['prompt']),
+    };
+    expect(next.prompt).toBe('Updated prompt');
+    expect(next.persona).toBe(local.persona);
+    expect(next.links?.instructions?.base).toStrictEqual({
+      prompt: 'Updated prompt',
+    });
+    const reloaded = JSON.parse(JSON.stringify(next));
+    expect(linkedSetting('persona', reloaded)).toEqual({
+      source: 'source',
+      overridden: true,
+    });
+    expect(linkedSetting('prompt', reloaded)).toEqual({
+      source: 'source',
+      overridden: false,
+    });
+    expect(
+      linksForReview([updatedSource, rosterAgent('self', reloaded)]).size,
+    ).toBe(0);
+  }
   expect(initialSource.definition.prompt).toBe('Pinned prompt');
   expect(updatedSource.definition.links).toBeUndefined();
 });

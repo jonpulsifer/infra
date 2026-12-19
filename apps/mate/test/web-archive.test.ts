@@ -44,6 +44,7 @@ describe('the owner archive', () => {
       new Map([['slack', source]]),
     );
     expect(await archive.owns(row, 'owner')).toBe(true);
+    expect(await archive.owns(row, 'owner', 'ANOTHER')).toBe(false);
     expect(await archive.owns(row, 'other')).toBe(false);
     expect(
       await new OwnerArchive(

@@ -30,6 +30,7 @@ const beta = { ...alpha, id: 'b', title: 'Audit tests' };
 function Chat({
   workers,
   drive,
+  stop,
   thread,
   drafts,
   inspected,
@@ -42,12 +43,14 @@ function Chat({
   onRefresh: () => void;
   workers: SubagentSummary[];
   drive: boolean;
+  stop: boolean;
   thread: string;
 }) {
   const controls = useChatControls({
     thread,
     assignments: workers,
     canDrive: drive,
+    canStop: stop,
     running: false,
     inspect: (id) => inspected.push(id),
     context: () => inspected.push('context'),
@@ -147,12 +150,14 @@ function mount() {
       workers: SubagentSummary[] = [alpha, beta],
       drive = true,
       thread = 't/1',
+      stop = drive,
     ) =>
       act(async () =>
         root.render(
           <Chat
             workers={workers}
             drive={drive}
+            stop={stop}
             thread={thread}
             drafts={drafts}
             inspected={inspected}
@@ -317,6 +322,42 @@ test('slash stop requires an explicit target, and never retries on reconnect or 
     ['/api/mate/threads/t%2F1/stop', null],
   ]);
   expect(chat.host.textContent).not.toContain('Steer');
+  expect(chat.messages).toEqual([]);
+});
+
+test('revoking stop disables buttons and slash targets without revoking steering', async () => {
+  await using chat = mount();
+  await chat.render([alpha]);
+  await chat.command('/stop');
+  const stop = chat.props('BUTTON', 'Check formatting reviewer').onClick;
+  const stopTurn = chat.props('BUTTON', 'Stop entire Turn Includes').onClick;
+  await chat.render([alpha], true, 't/1', false);
+  expect(chat.host.textContent).toContain('No active targets');
+  await act(async () => {
+    stop();
+    stopTurn();
+  });
+  expect(chat.calls).toEqual([]);
+  expect(chat.host.textContent).not.toContain('Stop');
+  await chat.type('/');
+  expect(chat.props('BUTTON', '/stop').disabled).toBe(true);
+  expect(chat.props('BUTTON', '/steer').disabled).toBe(false);
+});
+
+test('stop alone cannot steer or send through a previously open steering input', async () => {
+  await using chat = mount();
+  await chat.render([alpha]);
+  await chat.click('Steer');
+  await chat.type('Change course');
+  const submit = chat.props('FORM').onSubmit;
+  await chat.render([alpha], false, 't/1', true);
+  await act(async () => submit({ preventDefault() {} }));
+  expect(chat.host.textContent).not.toContain('Steer');
+  expect(chat.props('BUTTON', 'Stop').disabled).not.toBe(true);
+  await chat.click('Stop');
+  expect(chat.calls).toEqual([
+    ['/api/mate/threads/t%2F1/subagents/a%2F1/stop', null],
+  ]);
   expect(chat.messages).toEqual([]);
 });
 

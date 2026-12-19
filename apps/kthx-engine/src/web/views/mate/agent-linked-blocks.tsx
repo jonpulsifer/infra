@@ -1,12 +1,15 @@
-import { useState } from 'react';
-import { Button } from '../../ui/button.tsx';
-import { type AgentBlockKind, agentBlockValues } from './lib/agent-blocks.ts';
 import {
-  blockKinds,
+  type AgentBlockField,
+  type AgentBlockKind,
+  agentBlockKinds,
+  agentBlockValues,
+  blockValue,
   changedBlockFields,
   linkedBlockPatch,
-  unlinkBlock,
-} from './lib/agent-links.ts';
+} from '@repo/agent-blocks';
+import { useState } from 'react';
+import { Button } from '../../ui/button.tsx';
+import { blockLabels, unlinkBlock } from './lib/agent-links.ts';
 import type { AgentCatalogue, AgentDefinition } from './lib/types.ts';
 
 type Change = (patch: Partial<AgentDefinition>) => void;
@@ -26,24 +29,22 @@ function LinkedBlock({
   source?: Source;
   change: Change;
 }) {
-  const [selected, setSelected] = useState<string[]>();
+  const [selected, setSelected] = useState<AgentBlockField[]>();
   const current = agentBlockValues(kind, draft);
   const incoming = source && agentBlockValues(kind, source.definition);
-  const overrides = changedBlockFields(pin.base, current);
-  const updates = incoming ? changedBlockFields(pin.base, incoming) : [];
+  const overrides = changedBlockFields(kind, pin.base, current);
+  const updates = incoming ? changedBlockFields(kind, pin.base, incoming) : [];
   const fields = [...new Set([...updates, ...overrides])];
   const status = !source
     ? 'Source missing'
     : updates.length
       ? 'Source changed'
       : 'Source unchanged';
-  const snapshot = (values: object) =>
-    new Map<string, unknown>(Object.entries(values));
 
   return (
     <section className="min-w-0 space-y-2 rounded-md border p-3">
       <h4 className="break-all font-medium">
-        {blockKinds[kind]} · {pin.source}
+        {blockLabels[kind]} · {pin.source}
       </h4>
       <p className="text-sm">{status}</p>
       <p className="text-sm text-muted-foreground">
@@ -84,7 +85,7 @@ function LinkedBlock({
                   <div key={label} className="min-w-0 text-sm">
                     {label}
                     <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-2 text-xs [overflow-wrap:anywhere]">
-                      {JSON.stringify(snapshot(values).get(field), null, 2) ??
+                      {JSON.stringify(blockValue(values, field), null, 2) ??
                         'Unset'}
                     </pre>
                   </div>
@@ -161,7 +162,7 @@ export function AgentLinkedBlocks({
   return (
     <section aria-label="Linked blocks" className="space-y-2">
       <h3 className="font-medium">Linked blocks</h3>
-      {(Object.keys(blockKinds) as AgentBlockKind[]).map((kind) => {
+      {agentBlockKinds.map((kind) => {
         const pin = draft.links?.[kind];
         if (!pin) return null;
         const source = agents.find(

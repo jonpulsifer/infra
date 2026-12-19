@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
-import type { SubagentSummary } from './types.ts';
+import type { SubagentSummary, Thread } from './types.ts';
 
 type StopState = 'Requesting stop…' | 'Stopping' | 'Stop unconfirmed';
 
@@ -35,6 +35,25 @@ export type ChatControls = AssignmentActions & {
   stopTurn(): void;
 };
 
+export function chatAccess(thread: Thread | undefined) {
+  if (!thread || thread.archived || thread.role === 'viewer')
+    return { canDrive: false, canReply: false, canStop: false };
+  const legacyWeb =
+    !thread.source &&
+    thread.canReply === undefined &&
+    thread.canStop === undefined;
+  const {
+    canDrive = legacyWeb,
+    canReply = canDrive,
+    canStop = canDrive,
+  } = thread;
+  return {
+    canDrive: canDrive === true,
+    canReply: canReply === true,
+    canStop: canStop === true,
+  };
+}
+
 export function assignmentRun(item: SubagentSummary) {
   return item.run ?? item.toolGate?.run;
 }
@@ -57,6 +76,7 @@ export function useChatControls({
   assignments,
   running,
   canDrive,
+  canStop: allowStop,
   inspect,
   context,
   showChat,
@@ -66,6 +86,7 @@ export function useChatControls({
   assignments: readonly SubagentSummary[];
   running: boolean;
   canDrive: boolean;
+  canStop: boolean;
   inspect(id?: string): void;
   context(): void;
   showChat(): void;
@@ -80,7 +101,7 @@ export function useChatControls({
     running || assignments.some((item) => item.status === 'running');
   const turnStop = turnActive ? stops.turn : undefined;
   const canStopTurn =
-    canDrive && turnActive && (!turnStop || turnStop === 'Stop unconfirmed');
+    allowStop && turnActive && (!turnStop || turnStop === 'Stop unconfirmed');
   const stopState = (item: SubagentSummary) =>
     item.status !== 'running'
       ? undefined
@@ -88,7 +109,7 @@ export function useChatControls({
         ? 'Stopping'
         : (stops[assignmentKey(item)] ?? turnStop);
   const canStop = (item: SubagentSummary) =>
-    canDrive &&
+    allowStop &&
     item.status === 'running' &&
     (!stopState(item) || stopState(item) === 'Stop unconfirmed');
   const steerable = (item: SubagentSummary) =>
@@ -127,6 +148,9 @@ export function useChatControls({
     setError(null);
     return () => requests.clear();
   }, [thread]);
+  useLayoutEffect(() => {
+    if (!canDrive) setTarget(null);
+  }, [canDrive]);
   useEffect(() => {
     if (!Object.keys(stops).length) return;
     const keys = new Set(
@@ -157,13 +181,7 @@ export function useChatControls({
     const controls = latest.current;
     const requests = inFlight.current;
     const key = worker ? assignmentKey(worker) : 'turn';
-    if (
-      !thread ||
-      controls?.thread !== thread ||
-      !controls.canDrive ||
-      requests.has(key)
-    )
-      return;
+    if (!thread || controls?.thread !== thread || requests.has(key)) return;
     if (worker) {
       const live = resolve(worker);
       if (!live || !controls.canStop(live)) return;

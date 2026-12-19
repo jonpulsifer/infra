@@ -24,6 +24,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -48,7 +49,7 @@ import { cn } from '../../ui/utils.ts';
 import { AgentMark } from './agent-mark.tsx';
 import { AssignmentProgress } from './assignment-progress.tsx';
 import { CallPanel } from './call-panel.tsx';
-import { Composer } from './composer.tsx';
+import { Composer, TurnStop } from './composer.tsx';
 import {
   AgentMenu,
   profileLabel as agentLabel,
@@ -57,7 +58,7 @@ import {
 } from './default-agent.tsx';
 import { GhostFleet } from './ghost-fleet.tsx';
 import { ApiError, api } from './lib/api.ts';
-import { useChatControls } from './lib/chat-controls.ts';
+import { chatAccess, useChatControls } from './lib/chat-controls.ts';
 import { Drafts } from './lib/drafts.ts';
 import { isRunning, runningModel } from './lib/events.ts';
 import {
@@ -124,8 +125,6 @@ function placeholderThread(id: string): Thread {
     profile: '',
     state: 'idle',
     updatedAt: '',
-    ...(id.startsWith('slack:') ? { source: 'slack' as const } : {}),
-    ...(id.startsWith('discord:') ? { source: 'discord' as const } : {}),
   };
 }
 
@@ -335,17 +334,25 @@ function MateWorkspace({
     if (initialSite) setSelectedSite(initialSite);
   }, [initialSite]);
 
-  const current = threadId
-    ? (threads.find((t) => t.id === threadId) ?? placeholderThread(threadId))
-    : null;
+  const listed = threads.find((t) => t.id === threadId);
+  const current = listed ?? (threadId ? placeholderThread(threadId) : null);
+  const webThread = Boolean(listed && !listed.source);
   const sprite = current
     ? (profileSprite(me, current.profile) ?? current.sprite)
     : undefined;
   const currentTeam = current && me.teamTargets?.[current.profile];
-  const canDrive = current?.source
-    ? current.canDrive === true
-    : current?.canDrive !== false;
-  const readOnly = Boolean(current?.archived) || !canDrive;
+  const access = chatAccess(listed);
+  const canReply = !current || access.canReply;
+  const canDriveChat = access.canDrive && access.canReply;
+  const readOnly = !canReply && !access.canStop;
+  const replyThread = useRef<string | null | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!canReply) return;
+    replyThread.current = threadId;
+    return () => {
+      replyThread.current = undefined;
+    };
+  }, [threadId, canReply]);
   const isSharedThread =
     (current?.visibility ?? 'private') !== 'private' ||
     (current?.memberCount ?? 0) > 0;
@@ -440,7 +447,7 @@ function MateWorkspace({
       .catch(() => {
         if (!cancelled) setArtifacts([]);
       });
-    if (!current.source) {
+    if (webThread) {
       void api
         .snapshots(current.id)
         .then((list) => {
@@ -453,7 +460,7 @@ function MateWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [current?.id, current?.source]);
+  }, [current?.id, webThread]);
 
   useEffect(() => {
     setListening(false);
@@ -550,10 +557,16 @@ function MateWorkspace({
       ? view.activeSnapshotId
       : (current?.activeSnapshotId ?? null);
   const checkpoints =
-    current && !current.source ? (
+    current && webThread ? (
       <SnapshotSection
         key={current.id}
-        thread={{ ...current, ...worker, sandboxState, activeSnapshotId }}
+        thread={{
+          ...current,
+          ...worker,
+          sandboxState,
+          activeSnapshotId,
+          canDrive: access.canDrive,
+        }}
         disabled={running || busy}
         snapshots={snapshots}
         onSuspend={async () => {
@@ -674,7 +687,7 @@ function MateWorkspace({
       attachments: Attachment[];
       images?: UploadImage[];
     }): Promise<boolean> => {
-      if (readOnly || sending) return false;
+      if (replyThread.current !== threadId || sending) return false;
       setSending(true);
       setFlash(null);
       try {
@@ -720,7 +733,7 @@ function MateWorkspace({
       }
     },
     [
-      readOnly,
+      threadId,
       sending,
       current,
       profile,
@@ -740,10 +753,10 @@ function MateWorkspace({
     ],
   );
 
-  const sendDecision =
-    !readOnly && !busy && !running && !sending
-      ? (text: string) => void handleSend({ text, attachments: [] })
-      : undefined;
+  const sendPrompt = canReply
+    ? (text: string) => void handleSend({ text, attachments: [] })
+    : undefined;
+  const sendDecision = !busy && !running && !sending ? sendPrompt : undefined;
 
   const [starring, setStarring] = useState(false);
   const toggleFavourite = async (thread: Thread) => {
@@ -803,7 +816,7 @@ function MateWorkspace({
   const handleTyping = useCallback(
     (typing: boolean) => {
       setListening(typing);
-      if (!current || current.source || readOnly || !isSharedThread) return;
+      if (!current || !webThread || !canDriveChat || !isSharedThread) return;
       if (typingTimerRef.current !== null) {
         clearTimeout(typingTimerRef.current);
         typingTimerRef.current = null;
@@ -815,7 +828,7 @@ function MateWorkspace({
         }, 4_000) as unknown as number;
       }
     },
-    [current, isSharedThread, readOnly],
+    [current, webThread, isSharedThread, canDriveChat],
   );
 
   const startCall = useCallback(
@@ -915,12 +928,8 @@ function MateWorkspace({
     thread: current?.id ?? null,
     assignments: subagents,
     running,
-    canDrive: Boolean(
-      current &&
-        !readOnly &&
-        current.role !== 'viewer' &&
-        threads.includes(current),
-    ),
+    canDrive: canDriveChat,
+    canStop: access.canStop,
     inspect: inspectSubagent,
     context: () => openContext({ section: 'turn' }),
     showChat: () => setMobilePane('chat'),
@@ -928,7 +937,7 @@ function MateWorkspace({
   });
   const [callPickerOpen, setCallPickerOpen] = useState(false);
   const callControls =
-    me.person.voice && !call ? (
+    me.person.voice && !call && (!current || canDriveChat) ? (
       <Popover.Root open={callPickerOpen} onOpenChange={setCallPickerOpen}>
         <Popover.Trigger asChild>
           <Button
@@ -1174,7 +1183,7 @@ function MateWorkspace({
               )}
 
               {!current.source &&
-                current.canDrive !== false &&
+                access.canDrive &&
                 sandboxState === 'active' && (
                   <Button
                     type="button"
@@ -1202,7 +1211,7 @@ function MateWorkspace({
                   </Button>
                 )}
 
-              {!current.source && (
+              {webThread && (
                 <Button
                   type="button"
                   size="sm"
@@ -1254,7 +1263,7 @@ function MateWorkspace({
               </span>
             </div>
             <div className="flex items-center gap-1.5">
-              {!readOnly && canDrive && me.person.voice && (
+              {canDriveChat && me.person.voice && (
                 <Button
                   type="button"
                   size="xs"
@@ -1534,7 +1543,7 @@ function MateWorkspace({
                 <ConversationScrollButton />
               </Conversation>
 
-              {!current.archived && !current.source && !canDrive && (
+              {webThread && !current.archived && readOnly && (
                 <div
                   role="note"
                   className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-secondary/60 px-4 py-2 text-xs text-muted-foreground sm:px-6"
@@ -1647,7 +1656,19 @@ function MateWorkspace({
                     )}
                   </div>
                 )}
-                {!readOnly && (
+                {!canReply && access.canStop && (
+                  <div
+                    role="note"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-secondary/60 px-4 py-3 text-sm"
+                  >
+                    <span className="min-w-40 flex-1">
+                      You can stop active work here, but you can’t reply or
+                      steer assignments.
+                    </span>
+                    <TurnStop controls={controls} />
+                  </div>
+                )}
+                {canReply && (
                   <Composer
                     key={draftKey}
                     audience={
@@ -1856,9 +1877,7 @@ function MateWorkspace({
                       prev.filter((item) => item.site !== site),
                     );
                   }}
-                  onSendPrompt={(promptText) =>
-                    void handleSend({ text: promptText, attachments: [] })
-                  }
+                  onSendPrompt={sendPrompt}
                   onClose={() => {
                     setWorkbench(null);
                     setMobilePane('chat');
@@ -1870,7 +1889,7 @@ function MateWorkspace({
         </div>
       </div>
 
-      {shareOpen && current && !current.source && (
+      {shareOpen && current && webThread && (
         <ShareModal
           spaces={spaces}
           thread={current}
