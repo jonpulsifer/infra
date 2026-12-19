@@ -59,7 +59,7 @@ export function IdentityEditor({
       {value ? (
         <fieldset disabled={busy} className="grid gap-3">
           <label className="grid gap-1 text-sm">
-            Agent name
+            {template ? 'Starting name' : 'Name your agent'}
             <input
               className="rounded border border-border bg-background p-2"
               maxLength={64}

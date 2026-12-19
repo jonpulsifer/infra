@@ -113,7 +113,6 @@ export interface Profile {
   readonly sprite?: AgentSprite;
   readonly id: string;
   readonly personalChat?: true;
-  /** Credential identity of the authenticated person's assigned policy. */
   readonly authorizationId?: string;
   readonly displayName?: string | undefined;
   readonly webNarration?: boolean | undefined;
@@ -182,7 +181,6 @@ export function personalChatSlot(
 
 const personalProfiles = new WeakMap<Profile, WeakMap<Profile, Profile>>();
 
-/** The slot provides identity on the wire, never authority. */
 export function composePersonalChat(slot: Profile, ceiling: Profile): Profile {
   let variants = personalProfiles.get(slot);
   if (!variants) {

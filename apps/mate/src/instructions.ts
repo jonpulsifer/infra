@@ -7,7 +7,7 @@ export const INSTRUCTIONS_MAX = 2_000;
 
 export type ChatIdentity = { name: string; soul: string };
 const starter: ChatIdentity = {
-  name: 'Crew',
+  name: 'Inky',
   soul: 'You are a helpful personal assistant. Keep replies short and plain. Lead with the result, then the evidence and any next step. Give more detail when asked or needed to act safely.',
 };
 

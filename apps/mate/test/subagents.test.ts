@@ -1396,6 +1396,7 @@ describe('durable Pi subagents and orchestration', () => {
     let rootStep = 0;
 
     const instructions = {
+      persona: async () => 'Your name is Inky. Private soul.',
       agentPrompt: async () => 'Personal user note: keep replies crisp.',
     } as unknown as PersonalInstructions;
 
@@ -1437,6 +1438,9 @@ describe('durable Pi subagents and orchestration', () => {
 
     expect(rootCall).not.toBeNull();
     expect(childCall).not.toBeNull();
+    expect(rootCall!.systemPrompt).toContain(
+      'Your name is Inky. Private soul.',
+    );
     expect(rootCall!.sessionId).toBe(row.sessionId);
     expect(rootCall!.systemPrompt).toContain(
       'Personal user note: keep replies crisp.',
@@ -1453,6 +1457,7 @@ describe('durable Pi subagents and orchestration', () => {
       'Personal user note: keep replies crisp.',
     );
     expect(childCall!.systemPrompt).not.toContain('Personal user note');
+    expect(childCall!.systemPrompt).not.toContain('Private soul.');
     expect(childCall!.systemPrompt).toContain('# 1. Guardrails');
     expect(childCall!.toolNames).not.toContain('bash');
     expect(childCall!.systemPrompt).toContain('read-only researcher subagent');

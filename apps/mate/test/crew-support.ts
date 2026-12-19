@@ -275,7 +275,6 @@ export async function eventually(
   }
 }
 
-/** Register the platform caller even when the test does not serve HTTP. */
 export function testPeopleSide(
   slackId?: string,
 ): import('../src/web-api.ts').WebSide {
