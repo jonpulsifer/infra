@@ -1711,7 +1711,9 @@ describe('web admin API', () => {
     };
     expect(overview.providers.codex.enabled).toBe(true);
     expect(overview.providers.codex.signIn.state).toBe('none');
-    expect(Object.keys(overview.providers)).toEqual(['codex']);
+    expect(overview.providers).toMatchObject({
+      opencodeGo: { configured: false, readable: false, models: [] },
+    });
     expect(overview.channels.web.enabled).toBe(true);
     expect(overview.channels.slack.connected).toBe(false);
     expect(overview.system.storeUp).toBe(true);

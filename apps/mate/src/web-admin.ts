@@ -128,6 +128,11 @@ export interface AdminOverview {
     readonly realtime: ModelControl | null;
   };
   readonly providers: {
+    readonly opencodeGo: {
+      configured: false;
+      readable: false;
+      models: never[];
+    };
     readonly codex: ChatgptSnapshot;
   };
   readonly settings: {
@@ -696,6 +701,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       : null;
     return {
       providers: {
+        opencodeGo: { configured: false, readable: false, models: [] },
         codex:
           deps.chatgpt?.snapshot() ??
           disabledCodexSnapshot(deps.config.brain.model),
