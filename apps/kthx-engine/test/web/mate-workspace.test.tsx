@@ -584,9 +584,8 @@ describe('MateScreen mounted interactions', () => {
         currentTarget: tab,
       }),
     );
-    expect(host.textContent).toContain(
-      'No subagents have started in this session.',
-    );
+    expect(host.textContent).toContain('No assignments yet.');
+    expect(host.textContent).toContain('What’s active');
     expect(host.textContent).not.toContain('Configure routing');
 
     const stopBtn = findByAria(host, 'Stop');

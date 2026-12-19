@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { act, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
-import { AssignmentProgress } from '../../src/web/views/mate/assignment-progress.tsx';
+import { AssignmentButtons } from '../../src/web/views/mate/assignment-buttons.tsx';
 import { Composer } from '../../src/web/views/mate/composer.tsx';
 import { useChatControls } from '../../src/web/views/mate/lib/chat-controls.ts';
 import { Drafts } from '../../src/web/views/mate/lib/drafts.ts';
@@ -61,7 +61,14 @@ function Chat({
   });
   return (
     <>
-      <AssignmentProgress compact={compact} controls={controls} />
+      {!compact &&
+        workers.map((worker) => (
+          <AssignmentButtons
+            key={worker.id}
+            worker={worker}
+            actions={controls}
+          />
+        ))}
       <Composer
         controls={controls}
         drafts={drafts}
@@ -185,7 +192,7 @@ function mount(compact = false) {
 test('inline steering after the foreground ends isolates text and restores the normal draft and attachments', async () => {
   await using chat = mount();
   await chat.render();
-  expect(chat.host.textContent).toContain('2 assignments · 2 running');
+  expect(chat.host.textContent).not.toContain('Assignment progress');
   await chat.type('Ordinary draft');
   await act(async () =>
     chat.input().onPaste({
@@ -315,8 +322,7 @@ test('slash stop requires an explicit target, and never retries on reconnect or 
   expect(chat.host.textContent).toContain('Stopping');
   expect(chat.host.textContent).not.toContain('Stopped');
   await chat.render([{ ...beta, status: 'aborted' }, alpha]);
-  await chat.click('2 assignments');
-  expect(chat.host.textContent).toContain('Stopped');
+  expect(chat.props('BUTTON', 'Steer').title).toContain(alpha.title);
   expect(chat.host.textContent).toContain('Steer');
   await chat.command('/stop');
   await chat.click('Stop entire Turn Includes');
@@ -376,8 +382,7 @@ test('viewer, held and foreground assignments cannot be steered through either a
   });
   expect(chat.host.textContent).not.toContain('Steer');
   expect(chat.host.textContent).not.toContain('Stop');
-  await chat.click('Check formatting');
-  expect(chat.inspected).toEqual(['a/1']);
+  expect(chat.host.textContent).not.toContain(alpha.title);
   await chat.render([
     { ...alpha, mode: 'foreground' },
     { ...beta, toolGate: { held: true, run: 2, revision: 1 } },
@@ -493,23 +498,16 @@ test('the keyboard selection follows a specific run, never its position in the l
   ]);
 });
 
-test('compact assignment summary opens Inspector without inline worker actions', async () => {
+test('composer stays clear of progress and opens Inspector via slash command', async () => {
   await using chat = mount(true);
   await chat.render();
   expect(chat.host.textContent).not.toContain('Steer');
-  await chat.click('2 assignments · 2 running');
+  expect(chat.host.textContent).not.toContain(alpha.title);
+  expect(chat.host.textContent).not.toContain('2 assignments');
+  await chat.command('/inspect');
+  await chat.key('Enter');
   expect(chat.inspected).toEqual([undefined]);
   expect(chat.calls).toEqual([]);
-});
-
-test('assignment summary only appears when work exists', async () => {
-  await using chat = mount();
-  await chat.render([]);
-  expect(chat.host.textContent).not.toContain('assignment');
   await chat.render([{ ...alpha, status: 'done' }]);
-  expect(chat.host.textContent).not.toContain(alpha.title);
-  await chat.click('1 assignment');
-  expect(chat.host.textContent).toContain(alpha.title);
-  await chat.render([]);
   expect(chat.host.textContent).not.toContain(alpha.title);
 });

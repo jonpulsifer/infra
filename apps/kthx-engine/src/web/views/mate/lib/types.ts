@@ -326,6 +326,7 @@ export type ContextInspector = {
   repositorySkills: number;
   agentMemory: boolean;
   sharedMemory: boolean;
+  teamMemory?: boolean;
   customPersona: boolean;
   agentInstructions: boolean;
   tools: number;

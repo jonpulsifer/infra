@@ -428,7 +428,13 @@ function isPromptTier(
 
 function asContextInspector(value: unknown): ContextInspector | undefined {
   const data = record(value);
-  if (!data || Object.keys(data).length !== 11) return undefined;
+  if (
+    !data ||
+    Object.keys(data).length !==
+      (Object.hasOwn(data, 'teamMemory') ? 12 : 11) ||
+    (Object.hasOwn(data, 'teamMemory') && typeof data.teamMemory !== 'boolean')
+  )
+    return undefined;
   const {
     tiers,
     skills,
@@ -461,6 +467,9 @@ function asContextInspector(value: unknown): ContextInspector | undefined {
     return undefined;
   return {
     tiers: promptTiers,
+    ...(typeof data.teamMemory === 'boolean'
+      ? { teamMemory: data.teamMemory }
+      : {}),
     skills,
     repositoryInstructions,
     repositorySkills,

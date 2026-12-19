@@ -180,7 +180,7 @@ test('Inspector shows handoff evidence as text and keeps observers read-only', (
     'Ask for input',
     'https://example.org/item',
     'Running: read',
-    'Needs attention',
+    'Handoff: partial',
   ])
     expect(html).toContain(text);
   expect(html).not.toContain('href=');
@@ -244,7 +244,7 @@ function retryPanel(
 }
 
 test('only an eligible failed background worker gets a retry form', () => {
-  expect(renderToStaticMarkup(retryPanel(failed))).toContain('Review retry');
+  expect(renderToStaticMarkup(retryPanel(failed))).toContain('Preview retry');
   for (const html of [
     renderToStaticMarkup(retryPanel(failed, false)),
     renderToStaticMarkup(retryPanel({ ...failed, status: 'aborted' })),
@@ -261,7 +261,7 @@ test('only an eligible failed background worker gets a retry form', () => {
   );
   expect(ordinary).toContain('Queue follow-up');
   expect(ordinary).toContain('>Steer</button>');
-  expect(ordinary).not.toContain('Review retry');
+  expect(ordinary).not.toContain('Preview retry');
 });
 
 test('retry confirms new instructions for the current worker and run and sends once', async () => {
@@ -339,7 +339,7 @@ test('retry confirms new instructions for the current worker and run and sends o
     await act(async () =>
       root.render(retryPanel({ ...newIdentity, turns: 2 })),
     );
-    expect(host.textContent).not.toContain('Review retry');
+    expect(host.textContent).not.toContain('Preview retry');
     expect(host.textContent).not.toContain('Confirm retry');
     detailWorker = {
       ...newIdentity,
@@ -349,7 +349,7 @@ test('retry confirms new instructions for the current worker and run and sends o
     await act(async () =>
       root.render(retryPanel({ ...newIdentity, turns: 3 })),
     );
-    expect(host.textContent).not.toContain('Review retry');
+    expect(host.textContent).not.toContain('Preview retry');
     detailWorker = newIdentity;
     await act(async () =>
       root.render(retryPanel({ ...newIdentity, turns: 4 })),
@@ -626,14 +626,18 @@ test('pending messages stay separate from new retry instructions and the Inspect
     lastIntervention: 'Changed scope',
   };
   const html = renderToStaticMarkup(retryPanel(worker));
-  expect(html).toContain('Unsent messages awaiting review');
-  expect(html).toContain('These messages do not run with a retry.');
+  expect(html).toContain('Unsent messages');
+  const viewer = renderToStaticMarkup(retryPanel(worker, false));
+  expect(viewer).not.toContain('Check the old branch');
+  expect(viewer).not.toContain('Preview retry');
+  expect(html).toContain('Retry is optional');
+  expect(html).toContain('They won’t send on retry. No approval is required.');
   expect(html.match(/Check the old branch/g)).toHaveLength(1);
   expect(html).toContain('Last intervention: Changed scope');
-  expect(html).toContain('Review retry');
+  expect(html).toContain('Preview retry');
   expect(
     renderToStaticMarkup(retryPanel({ ...worker, stopping: true })),
-  ).not.toContain('Review retry');
+  ).not.toContain('Preview retry');
   const stopping = renderToStaticMarkup(
     retryPanel({ ...running, stopping: true }),
   );
@@ -641,4 +645,35 @@ test('pending messages stay separate from new retry instructions and the Inspect
   expect(stopping).not.toContain('>Stop</button>');
   expect(stopping).not.toContain('Hold tools');
   expect(stopping).not.toContain('<form');
+});
+
+test('Inspector puts live work before closed history without opening an old transcript', () => {
+  const html = renderToStaticMarkup(
+    <TestPanel
+      threadId="thread"
+      selectedId={null}
+      subagents={[child, { ...other, status: 'running', title: 'Active work' }]}
+      onSelect={() => {}}
+      canDrive={false}
+      onRefresh={() => {}}
+    />,
+  );
+  expect(html.indexOf('Active work')).toBeGreaterThan(0);
+  expect(html.indexOf('History · 1')).toBeGreaterThan(
+    html.indexOf('Active work'),
+  );
+  expect(html).toMatch(/<details><summary[^>]*>History/);
+  expect(html).not.toContain('Needs attention');
+  expect(
+    renderToStaticMarkup(
+      <TestPanel
+        threadId="thread"
+        selectedId={null}
+        subagents={[child]}
+        onSelect={() => {}}
+        canDrive={false}
+        onRefresh={() => {}}
+      />,
+    ),
+  ).not.toContain('Transcript');
 });

@@ -386,6 +386,9 @@ export async function loadPromptSource(options: ProfileOptions) {
           0,
         agentMemory: !profile.team && Boolean(turn.scopedMemory?.trim()),
         sharedMemory: Boolean(currentMemory?.trim()),
+        ...(profile.team
+          ? { teamMemory: !subagent && Boolean(turn.scopedMemory?.trim()) }
+          : {}),
         customPersona: Boolean(savedPersona),
         agentInstructions: Boolean(profile.prompt?.trim()),
       });

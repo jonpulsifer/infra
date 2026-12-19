@@ -190,7 +190,7 @@ An explicit model on a delegation wins, then the target agent’s default, then 
 
 Delegation stays single-hop: child subagents end turns with `report_handoff` (or plain text as a fallback) and hold no orchestration, `wake`, or `rex` tools. When targeting a Crew agent within parent grants that differs in network, grants, or custom workspace, Crew runs the child in an isolated ephemeral pod with empty volumes.
 
-Expand assignment progress in chat or open the **Inspector** from the thread header. The Coordinator answers in chat. The Inspector shows each assignment, transcript, handoff, tool activity and cost. A background run updates the assignment without posting a message or starting another turn. The Coordinator can use `subagent_wait` to include the result in its answer. Discord and Slack show concise progress and summaries.
+Open **Inspector** from the session actions or type `/inspect`. Expand **What’s active** to check the chat identity, your controls and the latest model snapshot. Memory flags and tool counts describe that call, not grants. **Assignments** puts active work first and groups routine results under **History**. The Coordinator answers in chat. The Inspector shows each assignment, transcript, handoff, tool activity and cost. A background run updates the assignment without posting a message or starting another turn. The Coordinator can use `subagent_wait` to include the result in its answer. Discord and Slack show concise progress and summaries.
 
 Type `/` in an empty web composer for `/steer`, `/stop`, `/inspect` and `/context`. Escape dismisses the picker. Select an active assignment to steer it. Sending or cancelling restores your ordinary draft and attachments. If the run ends first, review the text before sending it as a follow-up. Steering does not start another turn.
 
@@ -202,7 +202,7 @@ Choose **Set spend warning** to flag each worker in **Attention** when its cumul
 
 On a running background worker, **Hold tools** keeps new tool calls waiting until a thread driver chooses **Resume tools** or **Stop**. The hold survives a restart. It does not interrupt calls already in progress, pause model charges or extend timeouts. While the hold is active, the worker cannot accept new messages. Resume checks current permissions again.
 
-After a failure, review the transcript and any unsent messages in the Inspector. **Retry** requires fresh instructions. It continues the same conversation and can incur costs or repeat side effects. Queued messages wait for review; they do not run with the retry. The Coordinator can retry once per assignment, even across restarts. Further retries require a human thread driver. Model retries count separately. A stopped assignment cannot restart.
+After a failure, review the transcript and any unsent messages in the Inspector. Enter fresh instructions and choose **Preview retry**, then **Confirm retry** to start the run. It continues the same conversation and can incur costs or repeat side effects. A failure takes queued messages out of delivery. No approval sends them. Include any instructions that still matter in the retry. The Coordinator can retry once per assignment, even across restarts. Further retries require a human thread driver. Model retries count separately. A stopped assignment cannot restart.
 
 ## Wakes
 
