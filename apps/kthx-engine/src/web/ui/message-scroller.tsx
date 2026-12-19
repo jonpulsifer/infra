@@ -70,7 +70,7 @@ export function MessageScrollerItem({
       data-slot="message-scroller-item"
       scrollAnchor={scrollAnchor}
       className={cn(
-        'min-w-0 shrink-0 [contain-intrinsic-size:auto_10rem] [content-visibility:auto]',
+        'min-w-0 shrink-0 sm:pointer-fine:[contain-intrinsic-size:auto_10rem] sm:pointer-fine:[content-visibility:auto]',
         className,
       )}
       {...props}
