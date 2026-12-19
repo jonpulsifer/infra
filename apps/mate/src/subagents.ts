@@ -47,6 +47,8 @@ import {
   clonePlain,
   confirmStopped,
   deliverSignalsViaCommit,
+  type InitialPeer,
+  initialPeerAllowed,
   markStopping,
   retryableRun,
   runNumber,
@@ -1063,7 +1065,7 @@ async function resolveLaunchPlan(
       readonly worktree: WorktreeInfo | null;
       readonly instructions: string;
       readonly allowedTools: ToolRegistration[];
-      readonly peerToolBoundaryFingerprint: string | undefined;
+      readonly peer: InitialPeer | undefined;
     }
   | { readonly ok: false; readonly error: string }
 > {
@@ -1213,34 +1215,45 @@ async function resolveLaunchPlan(
     worktree,
   });
 
-  const fingerprint =
-    agentBrainProfile && agentBrainProfile.profile.id !== parent.profile.id
-      ? peerToolBoundaryFingerprint(
-          parent.profile,
-          agentBrainProfile.profile,
-          roleSpec,
-        )
-      : undefined;
-  if (fingerprint && agentBrainProfile) {
-    const agent = agentBrainProfile.profile.id;
-    try {
-      const current = deps.currentPeer?.({
+  let peer: InitialPeer | undefined;
+  if (agentBrainProfile && agentBrainProfile.profile.id !== parent.profile.id) {
+    const { profile } = agentBrainProfile;
+    peer = {
+      profile,
+      fingerprint: peerToolBoundaryFingerprint(
+        parent.profile,
+        profile,
+        roleSpec,
+      ),
+      currentPeer: deps.currentPeer,
+      releaseEphemeral: deps.releaseEphemeral,
+    };
+    if (
+      !initialPeerAllowed(peer, {
         subagentId,
         role: roleSpec.id,
         readOnly: roleSpec.readOnly,
-        agent,
+        agent: profile.id,
         title,
         isolation,
         cwd,
-        ephemeralProfileId: agent,
+        ephemeralProfileId: profile.id,
         instructions,
-        peerToolBoundaryFingerprint: fingerprint,
-      });
-      if (current !== agentBrainProfile.profile)
-        return { ok: false, error: 'Named agent unavailable.' };
-    } catch {
+        peerToolBoundaryFingerprint: peer.fingerprint,
+      })
+    )
       return { ok: false, error: 'Named agent unavailable.' };
-    }
+  } else if (parent.profile.team) {
+    peer = {
+      profile: null,
+      fingerprint: peerToolBoundaryFingerprint(
+        parent.profile,
+        parent.profile,
+        roleSpec,
+      ),
+      currentPeer: deps.currentPeer,
+      releaseEphemeral: deps.releaseEphemeral,
+    };
   }
   return {
     ok: true,
@@ -1261,11 +1274,7 @@ async function resolveLaunchPlan(
     worktree,
     instructions,
     allowedTools,
-    peerToolBoundaryFingerprint:
-      fingerprint ??
-      (parent.profile.team
-        ? peerToolBoundaryFingerprint(parent.profile, parent.profile, roleSpec)
-        : undefined),
+    peer,
   };
 }
 
@@ -1501,9 +1510,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
           meta.agent = plan.agentBrainProfile.profile.id;
           meta.ephemeralProfileId = plan.agentBrainProfile.profile.id;
         }
-        if (plan.peerToolBoundaryFingerprint) {
-          meta.peerToolBoundaryFingerprint = plan.peerToolBoundaryFingerprint;
-        }
+        if (plan.peer) meta.peerToolBoundaryFingerprint = plan.peer.fingerprint;
         meta.title = plan.title;
         meta.isolation = plan.isolation;
         meta.cwd = plan.cwd;
@@ -1545,17 +1552,16 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
 
       deps.onRegistryHint?.();
 
-      if (
-        !(await admitInitial(
-          api,
-          plan.subagentId,
-          conversationId,
-          args.prompt,
-          { taskId: api.taskId, key: notifyKey },
-          context,
-        ))
-      )
-        return errorToolResult('Child unavailable or stopped before admission');
+      const admitted = await admitInitial(
+        api,
+        plan.subagentId,
+        conversationId,
+        args.prompt,
+        { taskId: api.taskId, key: notifyKey },
+        plan.peer,
+        context,
+      );
+      if (!admitted.ok) return errorToolResult(admitted.error);
 
       const nextCheckpoint: RunCheckpoint = {
         subagentId: plan.subagentId,
@@ -1675,9 +1681,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
           meta.agent = plan.agentBrainProfile.profile.id;
           meta.ephemeralProfileId = plan.agentBrainProfile.profile.id;
         }
-        if (plan.peerToolBoundaryFingerprint) {
-          meta.peerToolBoundaryFingerprint = plan.peerToolBoundaryFingerprint;
-        }
+        if (plan.peer) meta.peerToolBoundaryFingerprint = plan.peer.fingerprint;
         meta.title = plan.title;
         meta.isolation = plan.isolation;
         meta.cwd = plan.cwd;
@@ -1724,17 +1728,16 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
 
       deps.onRegistryHint?.();
 
-      if (
-        !(await admitInitial(
-          api,
-          plan.subagentId,
-          created.conversationId,
-          args.prompt,
-          { taskId: created.reporterTaskId, key: 'run-1' },
-          context,
-        ))
-      )
-        return errorToolResult('Child unavailable or stopped before admission');
+      const admitted = await admitInitial(
+        api,
+        plan.subagentId,
+        created.conversationId,
+        args.prompt,
+        { taskId: created.reporterTaskId, key: 'run-1' },
+        plan.peer,
+        context,
+      );
+      if (!admitted.ok) return errorToolResult(admitted.error);
 
       const info = {
         subagent_id: plan.subagentId,

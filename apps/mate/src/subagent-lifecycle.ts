@@ -269,17 +269,44 @@ async function recordAction(
   });
 }
 
+export type InitialPeer = {
+  profile: Profile | null;
+  fingerprint: string;
+  currentPeer?: (meta: Readonly<SubagentMetaState>) => Profile | null;
+  releaseEphemeral?: (id: string) => Promise<void>;
+};
+
+export function initialPeerAllowed(
+  peer: InitialPeer,
+  meta: Readonly<SubagentMetaState>,
+) {
+  try {
+    return (
+      (!peer.profile || meta.agent === peer.profile.id) &&
+      meta.peerToolBoundaryFingerprint === peer.fingerprint &&
+      peer.currentPeer?.(meta) === peer.profile
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function admitInitial(
   api: ToolExecutionApi,
   id: string,
   conversationId: ConversationId,
   content: string,
   notify: { taskId: TaskId; key: string },
+  peer: InitialPeer | undefined,
   context: Context,
 ) {
+  const unavailable = {
+    ok: false,
+    error: 'Child unavailable or stopped before admission',
+  } as const;
   const child = await api.conversation(conversationId, context);
-  if (!child) return false;
-  return api.commit(async (tx) => {
+  if (!child) return unavailable;
+  const result = await api.commit(async (tx) => {
     const item = (await tx.doc(SubagentRegistryDoc)).items[id];
     if (
       item?.status !== 'running' ||
@@ -287,7 +314,14 @@ export async function admitInitial(
       item.activeSubmissionId ||
       item.conversationId !== conversationId
     )
-      return false;
+      return null;
+    if (peer) {
+      const meta = await tx.doc(SubagentMetaDoc, conversationId);
+      if (!matchesWorker(item, meta) || !initialPeerAllowed(peer, meta)) {
+        await markStopping(tx, item, api.now());
+        return { ok: false, stopping: clonePlain(item) } as const;
+      }
+    }
     item.activeSubmissionId = await child.admit(tx, {
       type: 'input',
       content,
@@ -295,8 +329,22 @@ export async function admitInitial(
       notify,
     });
     item.updatedAt = api.now();
-    return true;
+    return { ok: true } as const;
   }, context);
+  if (!result) return unavailable;
+  if (result.ok) return result;
+  await confirmWhenIdle(
+    api,
+    result.stopping,
+    { now: () => api.now(), release: peer?.releaseEphemeral },
+    context,
+  );
+  return {
+    ok: false,
+    error: peer?.profile
+      ? 'Named agent unavailable.'
+      : 'Team role unavailable.',
+  } as const;
 }
 
 const STEER_KIND = 'mate.subagent.steer';

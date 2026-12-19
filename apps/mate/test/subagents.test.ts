@@ -310,6 +310,7 @@ function createTestBrain(options: {
       },
     ],
   ]);
+  const sessions = memorySessions();
   const brain = new PiBrain({
     promptSource: source,
     teams: {
@@ -332,7 +333,7 @@ function createTestBrain(options: {
       : {}),
     db: { up: () => true },
     store,
-    sessions: memorySessions(),
+    sessions,
     executor,
     setup,
     profiles,
@@ -345,7 +346,7 @@ function createTestBrain(options: {
     metrics: new RecordingInstruments(),
     retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 },
   });
-  return { brain, store, executor, calls, profiles };
+  return { brain, store, sessions, executor, calls, profiles };
 }
 
 let refSeq = 0;
@@ -1743,6 +1744,85 @@ test('resolves named agent skills and memory without adding either speaker’s p
 });
 
 for (const tool of ['subagent_run', 'subagent_spawn']) {
+  test(`${tool} retires a Team member removed between registration and admission`, async () => {
+    const targets = new ChatTargets();
+    let revoked = false;
+    const { brain, store, sessions, executor, calls, profiles } =
+      createTestBrain({
+        repoRoot: makeGitRepo(),
+        onSubagent: (_, view) => {
+          if (revoked || view.status !== 'running') return;
+          revoked = true;
+          publish([]);
+        },
+        handler: (call) => {
+          if (revoked || call.toolResults.length)
+            return fauxAssistantMessage('Done');
+          return fauxAssistantMessage(
+            fauxToolCall(tool, {
+              role: 'researcher',
+              agent: 'investigator',
+              prompt: 'Do not deliver this assignment',
+            }),
+            { stopReason: 'toolUse' },
+          );
+        },
+      });
+    function publish(members: string[]) {
+      targets.sync(PROFILES, [
+        {
+          id: 'ops',
+          name: 'Operations',
+          description: 'Maintenance',
+          coordinator: 'operator',
+          members,
+          delegationFlow: '',
+        },
+      ]);
+      const profile = targets.profiles.get('team_ops')!;
+      profiles.set(profile.id, { ...profiles.get('operator')!, profile });
+    }
+    publish(['investigator']);
+    const row = await store.open(nextRef(), 'team_ops');
+    try {
+      const session = await brain.open(row);
+      const result = await brain.prompt(
+        session,
+        'Delegate',
+        new Recorder(),
+        ASKER,
+      );
+      expect(result.stopReason).toBe('end_turn');
+      expect(revoked).toBe(true);
+      expect(calls).toHaveLength(2);
+      expect(calls.at(-1)?.toolResults).toEqual([
+        { name: tool, isError: true, text: 'Named agent unavailable.' },
+      ]);
+      expect(executor.ephemerals).toHaveLength(0);
+      const [worker] = await brain.listSubagents(row);
+      expect(worker).toMatchObject({ status: 'aborted', turns: 0 });
+      expect(worker?.finishedAt).toBeTruthy();
+      expect(
+        (await brain.subagentTranscript(row, worker!.id))?.transcript,
+      ).toEqual([]);
+      if (tool === 'subagent_spawn') {
+        const storage = await sessions.open(row.sessionId);
+        const tasks = await storage.scanTasks(
+          { background: true },
+          10,
+          undefined,
+          BACKGROUND_CONTEXT,
+        );
+        expect(tasks.items.map((task) => task.state.status)).toEqual([
+          'terminal',
+          'terminal',
+        ]);
+      }
+    } finally {
+      await brain.releaseHarness(row.ref);
+    }
+  });
+
   test.each(['explicit', 'empty', 'legacy'] as const)(
     `${tool} protects teammate discovery for %s teams`,
     async (team) => {
