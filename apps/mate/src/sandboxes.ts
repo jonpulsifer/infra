@@ -171,7 +171,7 @@ function claimRef(claim: Claim): ClaimRef {
   return { name, uid };
 }
 
-function ownsWorker(claim: Claim, worker: Sandbox): boolean {
+export function ownsWorker(claim: Claim, worker: Sandbox): boolean {
   const { name, uid } = claimRef(claim);
   return Boolean(
     worker.metadata.ownerReferences?.some(
@@ -184,7 +184,7 @@ function ownsWorker(claim: Claim, worker: Sandbox): boolean {
   );
 }
 
-function claimReady(claim: Claim): boolean {
+export function claimReady(claim: Claim): boolean {
   return (
     claim.status?.conditions?.find((c) => c.type === 'Ready')?.status ===
       'True' && Boolean(claim.status?.sandbox?.name)
@@ -385,14 +385,17 @@ async function runningPod(
     { query: { labelSelector: selector } },
   );
   return (
-    pods.items.find(
-      (candidate) =>
-        !candidate.metadata.deletionTimestamp &&
-        candidate.status?.phase === 'Running' &&
-        candidate.metadata.ownerReferences?.some(
-          (o) => o.controller && o.kind === 'Sandbox' && o.uid === uid,
-        ),
-    ) ?? null
+    pods.items.find((candidate) => runningWorkerPod(uid, candidate)) ?? null
+  );
+}
+
+export function runningWorkerPod(uid: string, candidate: Pod): boolean {
+  return Boolean(
+    !candidate.metadata.deletionTimestamp &&
+      candidate.status?.phase === 'Running' &&
+      candidate.metadata.ownerReferences?.some(
+        (o) => o.controller && o.kind === 'Sandbox' && o.uid === uid,
+      ),
   );
 }
 
