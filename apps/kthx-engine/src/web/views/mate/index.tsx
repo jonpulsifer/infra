@@ -3,12 +3,12 @@ import type { Pose } from '@repo/agent-sprites';
 import {
   Archive,
   ArchiveRestore,
-  Bot,
   Ellipsis,
   GitFork,
   Globe,
   Hash,
   Headphones,
+  Lock,
   PanelRight,
   PauseCircle,
   Phone,
@@ -1058,8 +1058,22 @@ function MateWorkspace({
                   {current.source === 'discord' ? 'Discord' : 'Slack'}
                 </Badge>
               )}
-              {current.visibility === 'space' && current.spaceId && (
-                <Badge tone="accent">#{current.spaceId}</Badge>
+              {!current.source &&
+                current.visibility !== 'space' &&
+                current.visibility !== 'household' &&
+                (isSharedThread ? (
+                  <Badge tone="accent">Shared</Badge>
+                ) : (
+                  <Lock
+                    role="img"
+                    aria-label="Private"
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                  />
+                ))}
+              {current.visibility === 'space' && (
+                <Badge tone="accent">
+                  {current.spaceId ? `#${current.spaceId}` : 'Space'}
+                </Badge>
               )}
               {current.visibility === 'household' && (
                 <Badge tone="accent">
@@ -1089,22 +1103,6 @@ function MateWorkspace({
               )}
             </div>
 
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="max-lg:size-11 max-lg:p-0 lg:ml-auto"
-              aria-label="Inspector"
-              title="Inspector"
-              aria-expanded={
-                workbench === 'subagents' &&
-                (!mobile || mobilePane === 'workbench')
-              }
-              onClick={() => controls.inspect()}
-            >
-              <Bot aria-hidden="true" />
-              <span className="max-lg:sr-only">Inspector</span>
-            </Button>
             <div className="flex lg:hidden">
               <Button
                 type="button"
@@ -1163,28 +1161,6 @@ function MateWorkspace({
                 </Button>
               )}
 
-              {!current.source && current.role === 'owner' && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  title={
-                    current.archived
-                      ? 'Show in active sessions without changing the worker.'
-                      : 'Move to Archived sessions without stopping the worker.'
-                  }
-                  disabled={archiving}
-                  onClick={() => void archiveSession(current)}
-                >
-                  {current.archived ? (
-                    <ArchiveRestore aria-hidden="true" />
-                  ) : (
-                    <Archive aria-hidden="true" />
-                  )}
-                  {current.archived ? 'Unarchive session' : 'Archive session'}
-                </Button>
-              )}
-
               {!current.source &&
                 access.canDrive &&
                 sandboxState === 'active' && (
@@ -1213,18 +1189,6 @@ function MateWorkspace({
                     {suspending ? 'Pausing…' : 'Pause worker'}
                   </Button>
                 )}
-
-              {webThread && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setShareOpen(true)}
-                >
-                  <Users aria-hidden="true" className="size-3.5" />
-                  Share
-                </Button>
-              )}
 
               {current && (
                 <Button
@@ -1576,7 +1540,11 @@ function MateWorkspace({
               )}
 
               <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
-                <AssignmentProgress key={current.id} controls={controls} />
+                <AssignmentProgress
+                  compact={mobile}
+                  key={current.id}
+                  controls={controls}
+                />
                 <div className="mb-1 flex min-w-0 items-center gap-0.5">
                   <span
                     role="img"
@@ -1668,27 +1636,6 @@ function MateWorkspace({
                 {canReply && (
                   <Composer
                     key={draftKey}
-                    audience={
-                      !current.source && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="h-11 min-w-0 px-2 text-muted-foreground"
-                          onClick={() => setShareOpen(true)}
-                        >
-                          <Hash aria-hidden="true" />
-                          <span className="truncate">
-                            {current.visibility === 'space'
-                              ? current.spaceId || 'Space'
-                              : current.visibility === 'household'
-                                ? 'Household'
-                                : isSharedThread
-                                  ? 'Shared'
-                                  : 'Private'}
-                          </span>
-                        </Button>
-                      )
-                    }
                     toolbarRight={callControls}
                     drafts={drafts}
                     draftKey={draftKey}
@@ -1827,6 +1774,44 @@ function MateWorkspace({
                   }
                   context={
                     <SessionContext
+                      actions={
+                        <div className="flex flex-wrap gap-2">
+                          {webThread && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setShareOpen(true)}
+                            >
+                              <Users aria-hidden="true" className="size-3.5" />
+                              Share
+                            </Button>
+                          )}
+                          {!current.source && current.role === 'owner' && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              title={
+                                current.archived
+                                  ? 'Show in active sessions without changing the worker.'
+                                  : 'Move to Archived sessions without stopping the worker.'
+                              }
+                              disabled={archiving}
+                              onClick={() => void archiveSession(current)}
+                            >
+                              {current.archived ? (
+                                <ArchiveRestore aria-hidden="true" />
+                              ) : (
+                                <Archive aria-hidden="true" />
+                              )}
+                              {current.archived
+                                ? 'Unarchive session'
+                                : 'Archive session'}
+                            </Button>
+                          )}
+                        </div>
+                      }
                       target={
                         workbench === 'context' ? contextTarget : undefined
                       }

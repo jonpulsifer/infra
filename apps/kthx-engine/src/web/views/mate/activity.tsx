@@ -155,7 +155,7 @@ export function ActivityMeter({ attempts }: { attempts: Attempt[] }) {
     <span
       aria-hidden="true"
       className={cn(
-        'flex h-5 max-w-20 shrink-0 items-center gap-0.5 @max-[20rem]/trace:max-w-[min(40cqw,6rem)] @max-[20rem]/trace:gap-1',
+        'flex h-5 max-w-20 shrink-0 items-center gap-0.5 max-sm:max-w-10 @max-[20rem]/trace:max-w-10 max-sm:[&>span:nth-last-child(n+11)]:hidden @max-[20rem]/trace:gap-1',
         attempts.length > 10 && '@max-[20rem]/trace:gap-px',
         attempts.length > 20 && 'gap-px @max-[20rem]/trace:gap-[0.5px]',
       )}

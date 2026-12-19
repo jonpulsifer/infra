@@ -30,6 +30,7 @@ const beta = { ...alpha, id: 'b', title: 'Audit tests' };
 function Chat({
   workers,
   drive,
+  compact,
   stop,
   thread,
   drafts,
@@ -43,6 +44,7 @@ function Chat({
   onRefresh: () => void;
   workers: SubagentSummary[];
   drive: boolean;
+  compact: boolean;
   stop: boolean;
   thread: string;
 }) {
@@ -59,7 +61,7 @@ function Chat({
   });
   return (
     <>
-      <AssignmentProgress controls={controls} />
+      <AssignmentProgress compact={compact} controls={controls} />
       <Composer
         controls={controls}
         drafts={drafts}
@@ -79,7 +81,7 @@ function Chat({
   );
 }
 
-function mount() {
+function mount(compact = false) {
   const dom = installDomShim({ matchMedia: () => ({ matches: false }) });
   const host = dom.document.createElement('div');
   const root = createRoot(host as unknown as Element);
@@ -155,6 +157,7 @@ function mount() {
       act(async () =>
         root.render(
           <Chat
+            compact={compact}
             workers={workers}
             drive={drive}
             stop={stop}
@@ -488,4 +491,13 @@ test('the keyboard selection follows a specific run, never its position in the l
   expect(chat.calls).toEqual([
     ['/api/mate/threads/t%2F1/subagents/b/stop', null],
   ]);
+});
+
+test('compact assignment summary opens Inspector without inline worker actions', async () => {
+  await using chat = mount(true);
+  await chat.render();
+  expect(chat.host.textContent).not.toContain('Steer');
+  await chat.click('2 assignments · 2 running');
+  expect(chat.inspected).toEqual([undefined]);
+  expect(chat.calls).toEqual([]);
 });

@@ -239,6 +239,7 @@ export function ArtifactWorkbench({
             <TabsTrigger
               key={id}
               value={id}
+              aria-label={label}
               title={label}
               className="h-8 px-2 text-xs data-[state=active]:bg-primary/10 data-[state=active]:text-primary"
             >
