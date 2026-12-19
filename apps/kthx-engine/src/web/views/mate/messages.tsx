@@ -38,7 +38,6 @@ import { AgentActivity } from './activity.tsx';
 import { Decision, parseDecision } from './decision.tsx';
 import {
   actionTools,
-  activityNote,
   activityReport,
   checkpointText,
   idleCheckpoint,
@@ -296,6 +295,38 @@ type BylineActions = {
   onInspectSubagent?: (subagentId: string) => void;
 };
 
+function bubbleProgress(turn: LiveTurn) {
+  const phase = progressLabel(turn);
+  if (phase && phase !== 'Thinking…') return phase;
+  const { entries } = turnActivity(
+    actionTools(turn.tools),
+    turn.steps,
+    turn.text,
+  );
+  const update = entries.filter((entry) => entry.kind === 'update').at(-1);
+  if (update) return update.text;
+  if (phase) return phase;
+  const running = activityReport(entries, true)
+    .attempts.filter((attempt) => attempt.status === 'Running')
+    .at(-1);
+  const subagent = running?.call.subagent;
+  if (subagent) return `Asking ${subagent.agent || subagent.role}…`;
+  switch (running?.label) {
+    case 'Check CI':
+      return 'Checking CI…';
+    case 'Run tests':
+      return 'Running tests…';
+    case 'Search':
+      return 'Searching…';
+    case 'Edit files':
+      return 'Editing files…';
+    case 'Verify changes':
+      return 'Checking changes…';
+    default:
+      return 'Working…';
+  }
+}
+
 function AgentBubble({
   label,
   children,
@@ -321,13 +352,7 @@ function AgentBubble({
     const timer = setTimeout(() => setVisible(false), 2400);
     return () => clearTimeout(timer);
   }, [phase, active, replay]);
-  const copy =
-    new Map([
-      ['Queued…', 'Waiting my turn…'],
-      ['Starting…', 'Getting started…'],
-      ['Thinking…', 'Let me think this through…'],
-      ['Writing…', 'Putting it into words…'],
-    ]).get(phase) ?? phase;
+
   return (
     <div className="relative shrink-0">
       <button
@@ -355,15 +380,15 @@ function AgentBubble({
         role="tooltip"
         aria-live="polite"
         className={cn(
-          'pointer-events-none absolute bottom-full left-0 z-30 mb-2 w-max max-w-[min(20rem,80vw)] transition-opacity motion-reduce:transition-none',
+          'pointer-events-none absolute bottom-full left-0 z-30 mb-1.5 w-max max-w-[min(20rem,80vw)] transition-opacity motion-reduce:transition-none',
           !(visible || hover || focus) && 'opacity-0',
         )}
       >
         <span
           key={`${phase}:${replay}`}
-          className="relative block rounded-xl border bg-popover px-3 py-2 text-[13px] text-popover-foreground shadow-lg motion-safe:animate-in motion-safe:zoom-in-95 motion-safe:slide-in-from-bottom-1 after:absolute after:-bottom-1 after:left-[18px] after:size-2 after:rotate-45 after:border-r after:border-b after:bg-popover"
+          className="relative block rounded-xl border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-lg motion-safe:animate-in motion-safe:zoom-in-95 motion-safe:slide-in-from-bottom-1 after:absolute after:-bottom-1 after:left-[18px] after:size-2 after:rotate-45 after:border-r after:border-b after:bg-popover"
         >
-          <span className="line-clamp-3 break-words">{copy}</span>
+          <span className="line-clamp-2 break-words">{phase}</span>
         </span>
       </span>
     </div>
@@ -389,16 +414,7 @@ export function ComposerByline({
   const phase = queued
     ? 'Queued…'
     : turn
-      ? (progressLabel(turn) ??
-        activityNote(
-          activityReport(
-            turnActivity(actionTools(turn.tools), turn.steps, turn.text)
-              .entries,
-            true,
-          ),
-          true,
-        ).text ??
-        'Working…')
+      ? bubbleProgress(turn)
       : awaiting
         ? 'Starting…'
         : latest?.role !== 'assistant'
