@@ -542,3 +542,63 @@
   --term-color-14: #8aeaf6;
   --term-color-15: var(--foreground);
 }
+
+.ghost-fleet {
+  width: min(40vw, 20dvh, 192px);
+  aspect-ratio: 1;
+  flex: none;
+  margin-bottom: min(1dvh, 10px);
+  image-rendering: pixelated;
+}
+@media (width < 40rem) {
+  .ghost-fleet {
+    margin-top: auto;
+  }
+}
+@media (height < 540px) {
+  .ghost-fleet {
+    width: min(12dvh, 64px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ghost-fleet {
+    animation: fleet-bob 4s ease-in-out infinite;
+  }
+  .ghost-flag {
+    transform-origin: 32px 2px;
+    animation: fleet-flutter 1s steps(2) infinite alternate;
+  }
+  .ghost-waves {
+    animation: fleet-wave 2s ease-in-out infinite alternate;
+  }
+  .ghost-fleet:hover {
+    animation: fleet-glitch 220ms steps(1);
+  }
+}
+@keyframes fleet-bob {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+@keyframes fleet-flutter {
+  to {
+    transform: skewY(8deg);
+  }
+}
+@keyframes fleet-wave {
+  to {
+    transform: translate(1px, 1px);
+  }
+}
+@keyframes fleet-glitch {
+  20%,
+  65% {
+    transform: translateX(-3px) skewX(4deg);
+    filter: drop-shadow(3px 0 #ff478f);
+  }
+  40%,
+  80% {
+    transform: translateX(3px);
+    filter: drop-shadow(-3px 0 #7edbe1);
+  }
+}

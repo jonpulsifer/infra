@@ -611,6 +611,11 @@ describe('MateScreen mounted interactions', () => {
       return null;
     };
     expect(
+      findByAttribute(host, 'class', 'ghost-fleet')?.getAttribute(
+        'aria-hidden',
+      ),
+    ).toBe('true');
+    expect(
       findByAttribute(host, 'aria-label', 'Default agent: Personal chat'),
     ).toBeTruthy();
 

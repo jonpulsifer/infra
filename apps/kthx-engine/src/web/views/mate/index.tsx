@@ -53,6 +53,7 @@ import {
   defaultAgent,
   profileSprite,
 } from './default-agent.tsx';
+import { GhostFleet } from './ghost-fleet.tsx';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
 import { isRunning, runningModel, upsertSubagent } from './lib/events.ts';
@@ -1286,7 +1287,8 @@ function MateWorkspace({
           {!current ? (
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
               <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center px-3 pt-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:justify-center sm:px-6 sm:py-8">
-                <div className="flex items-center gap-2 max-sm:mt-auto">
+                <GhostFleet />
+                <div className="flex items-center gap-2">
                   <AgentMenu me={me} id={defaultProfile}>
                     <AgentMark
                       name={defaultProfile}
