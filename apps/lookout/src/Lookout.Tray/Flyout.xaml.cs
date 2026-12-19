@@ -84,7 +84,14 @@ public partial class Flyout : Window
     {
         latest = status;
         RenderUpdate();
-        OverallDot.Fill = StatusColors.Brush(status?.Overall);
+        OverallIcon.Foreground = StatusColors.Brush(status?.Overall);
+        OverallIcon.Text = status?.Overall switch
+        {
+            Overall.Healthy => "\uE73E",
+            Overall.Attention => "\uE7BA",
+            Overall.Down => "\uEA39",
+            _ => "\uE9D9",
+        };
         ServiceControls.Visibility = reachable ? Visibility.Visible : Visibility.Collapsed;
         StatusButton.IsEnabled = status is not null;
         PauseButton.IsEnabled = status is not null;
@@ -93,8 +100,8 @@ public partial class Flyout : Window
         {
             Headline.Text = watch.Summary;
             Subline.Text = "Process watch only. Install the Lookout service for health checks, automatic updates and sync.";
-            Components.ItemsSource = watch.Running.Select(name => new ComponentRow(name, StatusColors.Brush(Overall.Healthy), $"{name}.exe", "Running"))
-                .Concat(watch.Missing.Select(name => new ComponentRow(name, StatusColors.Brush(null), $"{name}.exe", "Not running"))).ToList();
+            Components.ItemsSource = watch.Running.Select(name => ComponentRow.Process(name, true))
+                .Concat(watch.Missing.Select(name => ComponentRow.Process(name, false))).ToList();
             Meta.Text = $"Last check {DateTime.Now:HH:mm:ss}";
             return;
         }
@@ -109,14 +116,10 @@ public partial class Flyout : Window
         {
             null => reachable ? "The service is starting." : "Check the Lookout service in Event Viewer.",
             { Components.Count: 0 } => "No component reports. Check the monitoring policy.",
-            { Overall: Overall.Healthy } => "All agents are responding.",
+            { Overall: Overall.Healthy } => "",
             _ => status.Summary,
         };
-        Components.ItemsSource = (status?.Components ?? []).Select(c => new ComponentRow(
-            c.Component,
-            StatusColors.Brush(!c.Healthy ? Overall.Down : c.Current ? Overall.Healthy : Overall.Attention),
-            string.Join("\n", c.Problems.Prepend(c.InstalledVersion ?? "Not installed")),
-            !c.Healthy ? "Down" : c.Current ? "Current" : "Drifted")).ToList();
+        Components.ItemsSource = (status?.Components ?? []).Select(ComponentRow.Managed).ToList();
         Meta.Text = status is null ? "" : string.Join("  ·  ", MetaParts(status));
     }
 
@@ -276,7 +279,8 @@ public partial class Flyout : Window
 
     private void Dress()
     {
-        if (Dwm.Dress(new WindowInteropHelper(this).Handle)) Backdrop.Background = System.Windows.Media.Brushes.Transparent;
+        var dark = TryFindResource("SolidBackgroundFillColorBaseBrush") is SolidColorBrush { Color.R: < 128 };
+        if (Dwm.Dress(new WindowInteropHelper(this).Handle, dark)) Backdrop.Background = System.Windows.Media.Brushes.Transparent;
         else if (SystemParameters.HighContrast) Backdrop.Background = System.Windows.SystemColors.WindowBrush;
         else Backdrop.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
     }
@@ -314,7 +318,31 @@ public partial class Flyout : Window
         }
     }
 
-    private sealed record ComponentRow(string Name, Brush Dot, string Detail, string State);
+    private sealed record ComponentRow(string Id, Brush Dot, string State, string Hint, string Version = "", string Detail = "")
+    {
+        public string Name => Id switch
+        {
+            Paths.ExporterService => "Windows Exporter",
+            "ohmgraphite" or Paths.OhmService => "OhmGraphite",
+            Paths.VectorProcess => "Vector",
+            _ => Id,
+        };
+
+        public static ComponentRow Process(string name, bool running) => new(name,
+            StatusColors.Brush(running ? Overall.Healthy : null), running ? "Running" : "Not running", $"{name}.exe");
+
+        public static ComponentRow Managed(ComponentState c)
+        {
+            var version = c.InstalledVersion is { } raw ? Versions.Core(raw) : "";
+            var detail = string.Join("\n", c.Problems);
+            if (c.InstalledVersion is { Length: > 0 } full && full != version)
+                detail = detail.Replace(full, version);
+            return new(c.Component,
+                StatusColors.Brush(!c.Healthy ? Overall.Down : c.Current ? Overall.Healthy : Overall.Attention),
+                !c.Healthy ? "Down" : c.Current ? "Current" : "Drifted",
+                $"{c.Component} · {c.InstalledVersion ?? "Not installed"}", version, detail);
+        }
+    }
 }
 
 public static class StatusColors
@@ -351,9 +379,9 @@ public static class Dwm
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
 
-    public static bool Dress(nint hwnd)
+    public static bool Dress(nint hwnd, bool darkMode)
     {
-        var dark = Theme.AppsAreDark ? 1 : 0;
+        var dark = darkMode ? 1 : 0;
         var round = CornerRound;
         var acrylic = !SystemParameters.HighContrast && Theme.Transparency;
         var backdrop = acrylic ? BackdropTransient : 1;
@@ -368,8 +396,6 @@ public static class Theme
     private const string Personalize = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
     public static bool Transparency => Read("EnableTransparency") == 1;
-
-    public static bool AppsAreDark => Read("AppsUseLightTheme") == 0;
 
     public static bool TaskbarIsDark => Read("SystemUsesLightTheme") == 0;
 

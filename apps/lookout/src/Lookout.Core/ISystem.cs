@@ -40,7 +40,7 @@ public static class Versions
     public static bool Matches(string? installed, string declared)
         => installed is not null && Core(installed) == declared;
 
-    private static string Core(string version)
+    public static string Core(string version)
     {
         var core = version.StartsWith('v') || version.StartsWith('V') ? version[1..] : version;
         var plus = core.IndexOf('+');

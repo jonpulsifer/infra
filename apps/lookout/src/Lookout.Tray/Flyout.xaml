@@ -3,7 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="Lookout" Width="384" SizeToContent="Height" WindowStyle="None"
-        ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" Background="Transparent">
+        ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" Background="Transparent"
+        Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontSize="14"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display">
   <shell:WindowChrome.WindowChrome>
     <shell:WindowChrome GlassFrameThickness="-1" CaptionHeight="0" CornerRadius="0" ResizeBorderThickness="0" UseAeroCaptionButtons="False" />
   </shell:WindowChrome.WindowChrome>
@@ -16,12 +18,35 @@
       <Setter Property="Padding" Value="12,10" />
       <Setter Property="Margin" Value="0,0,0,6" />
     </Style>
+    <Style x:Key="Primary" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
     <Style x:Key="Secondary" TargetType="TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
+    <Style x:Key="OptionalDetail" TargetType="TextBlock" BasedOn="{StaticResource Secondary}">
+      <Style.Triggers>
+        <Trigger Property="Text" Value="">
+          <Setter Property="Visibility" Value="Collapsed" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="FocusRing" TargetType="Control">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Control">
+            <Border CornerRadius="7" BorderThickness="2" BorderBrush="{DynamicResource TextFillColorPrimaryBrush}" />
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="Action" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
@@ -33,24 +58,31 @@
               <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="30" VerticalAlignment="Center"
                          Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
                          Text="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" />
-              <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding}" TextWrapping="Wrap" VerticalAlignment="Center"
+                         Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
             </DockPanel>
           </DataTemplate>
         </Setter.Value>
       </Setter>
       <Style.Triggers>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}" />
+        </Trigger>
         <Trigger Property="IsMouseOver" Value="True">
           <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
         </Trigger>
       </Style.Triggers>
     </Style>
     <Style TargetType="TabItem">
+      <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="TabItem">
             <Border x:Name="Surface" CornerRadius="6" Background="Transparent" Margin="2">
               <Grid>
-                <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" Margin="4,8" />
+                <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" Margin="4,8"
+                                  TextElement.Foreground="{TemplateBinding Foreground}" />
                 <Border x:Name="Bar" Height="3" Width="24" CornerRadius="2" VerticalAlignment="Bottom" />
               </Grid>
             </Border>
@@ -61,6 +93,7 @@
               <Trigger Property="IsSelected" Value="True">
                 <Setter TargetName="Surface" Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
                 <Setter TargetName="Bar" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                 <Setter Property="FontWeight" Value="SemiBold" />
               </Trigger>
             </ControlTemplate.Triggers>
@@ -70,19 +103,20 @@
     </Style>
   </Window.Resources>
   <Border x:Name="Backdrop" Padding="16" BorderThickness="1" BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
       <StackPanel>
         <DockPanel Margin="2,0,2,12">
-          <Grid Width="38" Height="38" Margin="0,0,12,0">
-            <Ellipse Fill="{Binding Fill, ElementName=OverallDot}" Opacity="0.14" />
-            <Ellipse x:Name="OverallDot" Width="16" Height="16" />
+          <Grid Width="42" Height="42" Margin="0,0,12,0">
+            <Ellipse Fill="{Binding Foreground, ElementName=OverallIcon}" Opacity="0.14" />
+            <TextBlock x:Name="OverallIcon" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE9D9;"
+                       FontSize="21" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Grid>
-          <StackPanel>
+          <StackPanel VerticalAlignment="Center">
             <TextBlock x:Name="Machine" Style="{StaticResource Secondary}" />
-            <TextBlock x:Name="Headline" FontSize="18" FontWeight="SemiBold" Text="Checking processes…" TextWrapping="Wrap" />
+            <TextBlock x:Name="Headline" Style="{StaticResource Primary}" FontSize="19" Text="Checking processes…" />
           </StackPanel>
         </DockPanel>
-        <TabControl x:Name="Tabs">
+        <TabControl x:Name="Tabs" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
           <TabControl.Template>
             <ControlTemplate TargetType="TabControl">
               <StackPanel>
@@ -93,19 +127,21 @@
           </TabControl.Template>
           <TabItem Header="Overview" x:Name="Overview">
             <StackPanel>
-              <TextBlock x:Name="Subline" Style="{StaticResource Secondary}" Margin="2,0,2,10" />
+              <TextBlock x:Name="Subline" Style="{StaticResource OptionalDetail}" Margin="2,0,2,10" />
               <ItemsControl x:Name="Components">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Border Style="{StaticResource Card}">
-                      <DockPanel>
-                        <Ellipse Width="9" Height="9" Margin="0,6,10,0" VerticalAlignment="Top" Fill="{Binding Dot}" />
-                        <TextBlock DockPanel.Dock="Right" Text="{Binding State}" Style="{StaticResource Secondary}" Margin="8,2,0,0" />
-                        <StackPanel>
-                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                          <TextBlock Text="{Binding Detail}" Style="{StaticResource Secondary}" />
-                        </StackPanel>
-                      </DockPanel>
+                    <Border Style="{StaticResource Card}" ToolTip="{Binding Hint}" Padding="12">
+                      <StackPanel>
+                        <DockPanel>
+                          <TextBlock DockPanel.Dock="Right" Text="{Binding State}" Style="{StaticResource Secondary}" VerticalAlignment="Center" />
+                          <Ellipse DockPanel.Dock="Right" Width="8" Height="8" Margin="10,0,7,0" Fill="{Binding Dot}" />
+                          <TextBlock x:Name="ComponentName" Text="{Binding Name}" Style="{StaticResource Primary}" VerticalAlignment="Center" />
+                          <TextBlock x:Name="ComponentVersion" Text="{Binding Version}" Style="{StaticResource Secondary}" Margin="8,1,0,0"
+                                     VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                        <TextBlock Text="{Binding Detail}" Style="{StaticResource OptionalDetail}" Margin="0,5,0,0" />
+                      </StackPanel>
                     </Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
@@ -119,16 +155,19 @@
             <StackPanel>
               <Border Style="{StaticResource Card}">
                 <DockPanel>
-                  <ItemsControl x:Name="Lights" Width="64" Height="64" Margin="0,0,14,0" ToolTip="Keybow LED preview">
+                  <ItemsControl x:Name="Lights" Width="80" Height="80" Margin="0,0,16,0" ToolTip="Keybow LED preview">
                     <ItemsControl.ItemsPanel>
                       <ItemsPanelTemplate><UniformGrid Rows="4" Columns="4" /></ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
-                      <DataTemplate><Border Margin="2" CornerRadius="3" Background="{Binding}" /></DataTemplate>
+                      <DataTemplate>
+                        <Border Margin="2" CornerRadius="4" Background="{Binding}" BorderThickness="1"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" />
+                      </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                   <StackPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="DeckTitle" FontWeight="SemiBold" FontSize="16" />
+                    <TextBlock x:Name="DeckTitle" Style="{StaticResource Primary}" FontSize="16" Margin="0,0,0,4" />
                     <TextBlock x:Name="Connection" Style="{StaticResource Secondary}" />
                   </StackPanel>
                 </DockPanel>
@@ -160,7 +199,7 @@
                 <StackPanel>
                   <DockPanel>
                     <TextBlock DockPanel.Dock="Right" Style="{StaticResource Secondary}" x:Name="CheckedAt" />
-                    <TextBlock x:Name="TrayBuild" FontWeight="SemiBold" />
+                    <TextBlock x:Name="TrayBuild" Style="{StaticResource Primary}" />
                   </DockPanel>
                   <TextBlock x:Name="UpdateStatus" Style="{StaticResource Secondary}" Margin="0,4,0,10" />
                   <StackPanel Orientation="Horizontal">
