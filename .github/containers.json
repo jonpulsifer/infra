@@ -55,7 +55,7 @@
     ],
     "kthx-proxy": [
       "clusters/offsite/apps/kthx-engine/proxy.yaml",
-      "clusters/offsite/apps/kthx-engine/crew-private/backend.yaml",
+      "clusters/offsite/apps/kthx-engine/crew-private/native.yaml",
       "clusters/offsite/apps/kthx-sites/deployment.yaml",
       "clusters/folly/apps/kthx-proxy/deployment.yaml"
     ],

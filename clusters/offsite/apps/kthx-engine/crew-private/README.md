@@ -8,13 +8,6 @@ requires matching TLS SNI and HTTP authority. It has no OIDC, upstream access,
 service account token, or initiated egress. The shared console and edge are
 unchanged.
 
-Keep the nginx `crew-private` Deployment and its internal `crew-proxy`
-HTTP backend until live verification. The operator has no ingress to nginx
-while the native listener is selected. Expect a possible brief interruption
-while the new pods become ready. To restore the warm nginx path, revert the
-switch commit so the existing Service selects nginx and the exact operator
-ingress returns to nginx. Do not delete or recreate the Service.
-
 ## Acceptance after an authorized rollout
 
 | Check | Required result |
