@@ -359,7 +359,10 @@ function TurnByline({
     entries.some(({ kind }) => kind !== 'update') ||
     entries.length > 1;
   return (
-    <div data-slot="turn-header" className="flex min-w-0 items-center gap-0.5">
+    <div
+      data-slot="turn-header"
+      className={cn('flex min-w-0 items-center gap-0.5', composer && 'flex-1')}
+    >
       {hasActivity && (
         <AgentActivity
           report={activityReport(entries, live)}
@@ -375,6 +378,7 @@ function TurnByline({
         !(entries[0]?.kind === 'update' && entries[0].text === progress) && (
           <TurnPulse label={progress} />
         )}
+      {composer && <div className="flex-1" />}
       <ContextByline
         models={models}
         usage={turn.tools.find((tool) => tool.id === 'context')?.context}
