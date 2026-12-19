@@ -76,7 +76,7 @@ import type {
   UploadImage,
 } from './lib/types.ts';
 import { useThreadView } from './lib/useThreadView.ts';
-import { ArtifactGlyph, MessageList, TurnByline } from './messages.tsx';
+import { ArtifactGlyph, ComposerByline, MessageList } from './messages.tsx';
 import { ModelPicker } from './model-picker.tsx';
 import { SessionContext } from './session-context.tsx';
 import { SessionTimeline } from './session-timeline.tsx';
@@ -917,11 +917,7 @@ function MateWorkspace({
     'h-11 sm:h-7 min-w-0 border-transparent bg-transparent px-1 shadow-none';
   const pickerClass =
     'inline-flex min-w-0 items-center max-sm:w-full [&>button]:min-w-0 [&>button]:border-transparent [&>button]:bg-transparent [&>button]:shadow-none max-sm:[&>button]:h-11 max-sm:[&>button]:px-1 max-sm:[&>button>svg:first-child]:hidden max-sm:[&>button>span:nth-of-type(2)]:hidden max-sm:[&>button>svg:last-child]:hidden';
-  const latestReply =
-    view.turn ??
-    [...view.messages]
-      .reverse()
-      .find((message) => message.role === 'assistant' && !message.imageName);
+
   const openContext = (target: ContextTarget) => {
     setContextTarget(target);
     setWorkbench('context');
@@ -1562,13 +1558,12 @@ function MateWorkspace({
                       className="size-8"
                     />
                   </Button>
-                  {latestReply && (
-                    <TurnByline
-                      turn={latestReply}
-                      onOpenContext={openContext}
-                      onInspectSubagent={inspectSubagent}
-                    />
-                  )}
+                  <ComposerByline
+                    view={view}
+                    queued={current.state === 'queued'}
+                    onOpenContext={openContext}
+                    onInspectSubagent={inspectSubagent}
+                  />
                   <div className="ml-auto flex shrink-0 items-center">
                     <ArtifactGlyph
                       artifacts={artifacts}
