@@ -1,3 +1,4 @@
+import * as Popover from '@radix-ui/react-popover';
 import {
   Activity,
   AlarmClockOff,
@@ -12,6 +13,7 @@ import {
   Play,
   Trash2,
 } from 'lucide-react';
+import { useState } from 'react';
 import { Checkpoint } from '../../ui/ai-elements/checkpoint.tsx';
 import { ContextRing } from '../../ui/ai-elements/context.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -89,7 +91,7 @@ export function WakeCheckpoint({ text, at }: { text: string; at: string }) {
   );
 
   const label = (
-    <span className="inline-flex min-w-0 items-center gap-2 py-1">
+    <span className="inline-flex min-w-0 items-center gap-1.5 py-0 text-xs">
       {icon}
       <span className="min-w-0 text-left font-medium text-pretty [overflow-wrap:anywhere]">
         {summary}
@@ -103,13 +105,13 @@ export function WakeCheckpoint({ text, at }: { text: string; at: string }) {
       )}
     </span>
   );
-  if (!detail) return <Checkpoint>{label}</Checkpoint>;
+  if (!detail) return <div className="text-muted-foreground">{label}</div>;
   return (
     <details className="group/wake min-w-0">
       <summary className="cursor-pointer list-none rounded-sm hover:[&_span]:text-foreground [&::-webkit-details-marker]:hidden">
-        <Checkpoint>{label}</Checkpoint>
+        {label}
       </summary>
-      <p className="mx-auto w-fit max-w-prose whitespace-pre-wrap px-4 py-1 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+      <p className="max-w-prose whitespace-pre-wrap py-1 pl-5 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
         {detail}
       </p>
     </details>
@@ -166,27 +168,116 @@ export function ContextByline({
   models: readonly string[];
   usage?: ToolCall['context'];
   compressed: boolean;
-  onOpen: () => void;
+  onOpen?: () => void;
 }) {
+  const [open, setOpen] = useState(false);
   if (!usage && !compressed) return null;
+  const prompt = usage?.sizes?.find(({ label }) => label === 'Prompt')?.tokens;
+  const tools = usage?.sizes?.filter(
+    ({ label }) => label === 'Other tools' || label.startsWith('MCP · '),
+  );
+  const toolTokens = tools?.length
+    ? tools.reduce((sum, size) => sum + size.tokens, 0)
+    : undefined;
+  const promptWidth = usage
+    ? Math.min(100, (100 * (prompt ?? 0)) / usage.limit)
+    : 0;
+  const toolsWidth = usage
+    ? Math.min(100 - promptWidth, (100 * (toolTokens ?? 0)) / usage.limit)
+    : 0;
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      title="Inspect turn in Workbench"
-      aria-description={models.length ? models.join(' → ') : undefined}
-      className="inline-flex min-h-8 shrink-0 items-center rounded-md px-1.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:min-h-7 @max-md/activity:text-[11px]"
-    >
-      {usage ? (
-        <ContextRing {...usage} />
-      ) : (
-        <BookText aria-hidden="true" className="size-4" />
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger
+        type="button"
+        title="Context details"
+        aria-description={models.length ? models.join(' → ') : undefined}
+        className="inline-flex min-h-11 shrink-0 items-center rounded-md px-1.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8"
+      >
+        {usage ? (
+          <ContextRing {...usage} />
+        ) : (
+          <BookText aria-hidden="true" className="size-4" />
+        )}
+        <span className="sr-only">Context details</span>
+      </Popover.Trigger>
+      {open && (
+        <Popover.Portal
+          forceMount
+          container={
+            typeof document === 'undefined' ? undefined : document.body
+          }
+        >
+          <Popover.Content
+            forceMount
+            aria-label="Context breakdown"
+            side="top"
+            align="start"
+            sideOffset={5}
+            collisionPadding={10}
+            className="z-50 w-[min(16rem,calc(100vw-20px))] space-y-2 rounded-xl border bg-popover p-3 text-xs text-popover-foreground shadow-xl"
+          >
+            <div className="flex items-center justify-between gap-2 font-semibold">
+              <span>Context</span>
+              {usage && <ContextRing {...usage} />}
+            </div>
+            {usage && (
+              <>
+                {(prompt !== undefined || toolTokens !== undefined) && (
+                  <div
+                    aria-hidden="true"
+                    className="flex h-1.5 overflow-hidden rounded-full bg-muted"
+                  >
+                    <span
+                      className="bg-primary"
+                      style={{ width: `${promptWidth}%` }}
+                    />
+                    <span
+                      className="bg-status-live"
+                      style={{ width: `${toolsWidth}%` }}
+                    />
+                  </div>
+                )}
+                <p className="text-muted-foreground">
+                  {usage.used.toLocaleString()} / {usage.limit.toLocaleString()}{' '}
+                  tokens ·{' '}
+                  {Math.max(0, usage.limit - usage.used).toLocaleString()} left
+                </p>
+                {(prompt !== undefined || toolTokens !== undefined) && (
+                  <div className="flex flex-wrap gap-x-3 gap-y-1">
+                    {prompt !== undefined && (
+                      <span className="text-primary">
+                        Prompt {prompt.toLocaleString()}
+                      </span>
+                    )}
+                    {toolTokens !== undefined && (
+                      <span className="text-status-live">
+                        Tools {toolTokens.toLocaleString()}
+                      </span>
+                    )}
+                    <span className="basis-full text-muted-foreground">
+                      Estimated input tokens · tool definitions only
+                    </span>
+                  </div>
+                )}
+              </>
+            )}
+            {compressed && <p>Earlier messages summarized</p>}
+            {onOpen && (
+              <Popover.Close asChild>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  onClick={onOpen}
+                >
+                  Inspect in Workbench
+                </Button>
+              </Popover.Close>
+            )}
+          </Popover.Content>
+        </Popover.Portal>
       )}
-      {compressed && (
-        <span className="sr-only">Earlier messages summarized</span>
-      )}
-      <span className="sr-only">Context details</span>
-    </button>
+    </Popover.Root>
   );
 }
 
@@ -248,7 +339,7 @@ export function SandboxControls({
       title="Open checkpoints in Workbench"
       aria-description={worker}
       onClick={() => onOpen?.({ section: 'sandbox' })}
-      className="ml-auto inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
       {state === 'active' ? (
         <SandboxStack ready live={false} />

@@ -43,6 +43,7 @@ export function Composer({
   rows,
   modelPicker,
   toolbarRight,
+  audience,
   inputRef,
   running,
   sending,
@@ -60,6 +61,7 @@ export function Composer({
   readonly rows?: number;
   readonly modelPicker?: ReactNode;
   readonly toolbarRight?: ReactNode;
+  readonly audience?: ReactNode;
   readonly inputRef?: RefObject<HTMLTextAreaElement | null>;
   readonly running: boolean;
   readonly sending: boolean;
@@ -223,6 +225,11 @@ export function Composer({
                 <PromptInputAttachment
                   key={item.id}
                   name={label}
+                  previewUrl={
+                    item.kind === 'image'
+                      ? `data:${item.image.mimeType};base64,${item.image.data}`
+                      : undefined
+                  }
                   onRemove={() =>
                     setItems((prev) => prev.filter((one) => one.id !== item.id))
                   }
@@ -353,6 +360,7 @@ export function Composer({
               {modelPicker}
             </div>
           )}
+          {audience}
         </PromptInputTools>
 
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:ml-auto">

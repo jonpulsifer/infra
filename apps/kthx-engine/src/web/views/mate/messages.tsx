@@ -1,12 +1,6 @@
-import {
-  Brain,
-  Check,
-  Copy,
-  PanelRightOpen,
-  Server,
-  Sparkles,
-} from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import * as Popover from '@radix-ui/react-popover';
+import { AppWindow, Brain, Check, Copy, Server, Sparkles } from 'lucide-react';
+import { useState } from 'react';
 import { consolePath } from '../../impersonation.ts';
 import {
   Checkpoint,
@@ -26,10 +20,8 @@ import {
 import {
   Message as AIMessage,
   MessageAction,
-  MessageActions,
   MessageContent,
   MessageResponse,
-  MessageToolbar,
 } from '../../ui/ai-elements/message.tsx';
 import {
   Source,
@@ -39,16 +31,10 @@ import {
 } from '../../ui/ai-elements/sources.tsx';
 import { Alert, AlertDescription } from '../../ui/alert.tsx';
 import { Badge } from '../../ui/badge.tsx';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '../../ui/dropdown-menu.tsx';
+import { Button } from '../../ui/button.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { AgentActivity } from './activity.tsx';
-import { AgentMark } from './agent-mark.tsx';
 import { Decision, parseDecision } from './decision.tsx';
 import {
   actionTools,
@@ -61,17 +47,14 @@ import {
 } from './lib/activity.ts';
 import type { LiveTurn, ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
-import type { Artifact, Message, Outcome, Thread } from './lib/types.ts';
+import type { Artifact, Message, Outcome } from './lib/types.ts';
 import {
   ContextByline,
   IdleCheckpoint,
   type OpenContext,
   SandboxCheckpoint,
-  SandboxControls,
   WakeCheckpoint,
 } from './turn-header.tsx';
-
-type TurnAgent = Pick<Thread, 'profile' | 'sprite'>;
 
 function InkWave() {
   return (
@@ -109,7 +92,7 @@ function progressLabel({ status, tools, text }: LiveTurn) {
   return status;
 }
 
-function ArtifactGlyph({
+export function ArtifactGlyph({
   artifacts,
   writing,
   onOpen,
@@ -118,47 +101,62 @@ function ArtifactGlyph({
   writing: boolean;
   onOpen: (site: string) => void;
 }) {
-  const first = artifacts[0];
-  if (!first) return null;
-  const multiple = artifacts.length > 1;
-  const label = (item: Artifact) =>
-    `${item.title || item.site} · v${item.version}`;
-  const trigger = (
-    <button
-      type="button"
-      title={artifacts.map(label).join('\n')}
-      aria-label={
-        multiple
-          ? 'Choose artifact in Workbench'
-          : `Open ${label(first)} in Workbench`
-      }
-      className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      onClick={multiple ? undefined : () => onOpen(first.site)}
-    >
-      <PanelRightOpen
-        aria-hidden="true"
-        className={cn(
-          'size-4',
-          writing && 'text-primary motion-safe:animate-pulse',
-        )}
-      />
-    </button>
-  );
-  if (!multiple) return trigger;
+  const [open, setOpen] = useState(false);
+  if (!artifacts.length && !writing) return null;
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        className="max-h-64 max-w-[80vw] overflow-y-auto"
-      >
-        {artifacts.map((item) => (
-          <DropdownMenuItem key={item.site} onSelect={() => onOpen(item.site)}>
-            <span className="truncate">{label(item)}</span>
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          aria-label="Quick sites"
+          title="Quick sites"
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-primary hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <AppWindow
+            aria-hidden="true"
+            className={cn('size-5', writing && 'motion-safe:animate-pulse')}
+          />
+        </button>
+      </Popover.Trigger>
+      {open && (
+        <Popover.Portal
+          forceMount
+          container={
+            typeof document === 'undefined' ? undefined : document.body
+          }
+        >
+          <Popover.Content
+            forceMount
+            aria-label="Quick sites"
+            side="top"
+            align="end"
+            sideOffset={5}
+            collisionPadding={10}
+            className="z-50 max-h-64 w-[min(16rem,80vw)] overflow-y-auto rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl"
+          >
+            <p className="px-2 py-1 text-xs font-medium">Quick sites</p>
+            {artifacts.map((item) => (
+              <Popover.Close key={item.site} asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="w-full justify-start"
+                  onClick={() => onOpen(item.site)}
+                >
+                  <AppWindow aria-hidden="true" className="text-primary" />
+                  <span className="truncate">
+                    {item.title || item.site} · v{item.version}
+                  </span>
+                </Button>
+              </Popover.Close>
+            ))}
+            {!artifacts.length && (
+              <p className="px-2 py-1 text-xs">Writing site…</p>
+            )}
+          </Popover.Content>
+        </Popover.Portal>
+      )}
+    </Popover.Root>
   );
 }
 
@@ -228,23 +226,6 @@ function CopyTextAction({ text }: { readonly text: string }) {
   );
 }
 
-function ResponseToolbar({
-  text,
-  children,
-}: {
-  text: string;
-  children?: ReactNode;
-}) {
-  return (
-    <MessageToolbar className="flex-wrap gap-x-3 gap-y-1">
-      <MessageActions>
-        <CopyTextAction text={text} />
-      </MessageActions>
-      {children}
-    </MessageToolbar>
-  );
-}
-
 export function MessageImage({
   message,
   threadId,
@@ -255,25 +236,37 @@ export function MessageImage({
   readonly thumbnail?: boolean;
 }) {
   if (!message.imageName) return null;
-  return (message.imageNames ?? [message.imageName]).map((name, index) => (
-    <span key={`${index}:${name}`} className="flex flex-col gap-1.5">
-      {threadId && (
-        <img
-          src={consolePath(
-            `/api/mate/threads/${encodeURIComponent(threadId)}/images/${encodeURIComponent(message.id)}${index ? `?index=${index}` : ''}`,
-          )}
-          alt={name}
-          loading="lazy"
-          className={
-            thumbnail
-              ? 'h-20 max-w-full rounded-md object-contain object-left'
-              : 'max-h-72 max-w-full rounded-md object-contain'
-          }
-        />
-      )}
-      {!thumbnail && <Badge tone="accent">{name}</Badge>}
-    </span>
-  ));
+  return (message.imageNames ?? [message.imageName]).map((name, index) => {
+    const url = threadId
+      ? consolePath(
+          `/api/mate/threads/${encodeURIComponent(threadId)}/images/${encodeURIComponent(message.id)}${index ? `?index=${index}` : ''}`,
+        )
+      : null;
+    const image = url && (
+      <img
+        src={url}
+        alt={name}
+        loading="lazy"
+        className={
+          thumbnail
+            ? 'h-20 max-w-full rounded-md object-contain'
+            : 'max-h-72 max-w-full rounded-md object-contain'
+        }
+      />
+    );
+    return (
+      <span key={`${index}:${name}`} className="flex min-w-0 flex-col gap-1.5">
+        {thumbnail && url ? (
+          <a href={url} target="_blank" rel="noopener noreferrer" title={name}>
+            {image}
+          </a>
+        ) : (
+          image
+        )}
+        {(!thumbnail || !url) && <Badge tone="accent">{name}</Badge>}
+      </span>
+    );
+  });
 }
 
 function UserBubble({
@@ -298,7 +291,11 @@ function UserBubble({
             {isNote && <Badge tone="idle">Note</Badge>}
           </div>
         )}
-        <MessageImage message={message} threadId={threadId} />
+        {message.imageName && (
+          <div className="flex flex-wrap gap-2">
+            <MessageImage message={message} threadId={threadId} thumbnail />
+          </div>
+        )}
         {message.text && (
           <p className="whitespace-pre-wrap break-words leading-6">
             {message.text}
@@ -315,132 +312,107 @@ function UserBubble({
   );
 }
 
-function AssistantTurn({
-  agent,
-  worker,
+export function TurnByline({
+  turn,
+  text = turn.text,
+  copy = false,
   onOpenContext,
-  sandboxControls,
+  onInspectSubagent,
+}: {
+  turn: LiveTurn | Message;
+  text?: string;
+  copy?: boolean;
+  onOpenContext?: OpenContext;
+  onInspectSubagent?: (subagentId: string) => void;
+}) {
+  const live = 'status' in turn;
+  const { entries, models } = turnActivity(
+    actionTools(turn.tools),
+    turn.steps,
+    text,
+  );
+  const hasActivity =
+    !live ||
+    entries.some(({ kind }) => kind !== 'update') ||
+    entries.length > 1;
+  return (
+    <div data-slot="turn-header" className="flex min-w-0 items-center gap-0.5">
+      {hasActivity && (
+        <AgentActivity
+          report={activityReport(entries, live)}
+          models={models}
+          live={live}
+          progress={live ? progressLabel(turn) : undefined}
+          onInspectSubagent={onInspectSubagent}
+        />
+      )}
+      <ContextByline
+        models={models}
+        usage={turn.tools.find((tool) => tool.id === 'context')?.context}
+        compressed={turn.tools.some((tool) =>
+          tool.id.startsWith('compression:'),
+        )}
+        onOpen={
+          onOpenContext &&
+          (() =>
+            onOpenContext({
+              section: 'turn',
+              messageId: live ? undefined : turn.id,
+            }))
+        }
+      />
+      {copy && <CopyTextAction text={text} />}
+    </div>
+  );
+}
+
+function AssistantTurn({
+  onOpenContext,
   inspect,
   onRetry,
   turn,
-  copyInNotice = false,
   text = turn.text,
   artifacts,
-  onOpenArtifact,
   onInspectSubagent,
 }: {
-  readonly agent?: TurnAgent;
-  readonly turn: LiveTurn | Message;
-  readonly onRetry?: () => void;
-  readonly worker?: string;
-  readonly onOpenContext?: OpenContext;
-  readonly sandboxControls?: ReactNode;
-  readonly inspect: boolean;
-  readonly copyInNotice?: boolean;
-  readonly text?: string;
-  readonly artifacts?: readonly Artifact[];
-  readonly onOpenArtifact?: (site: string) => void;
-  readonly onInspectSubagent?: (subagentId: string) => void;
+  onOpenContext?: OpenContext;
+  inspect: boolean;
+  onRetry?: () => void;
+  turn: LiveTurn | Message;
+  text?: string;
+  artifacts?: readonly Artifact[];
+  onInspectSubagent?: (subagentId: string) => void;
 }) {
   const { steps, tools } = turn;
   const live = 'status' in turn;
   const outcome = live ? null : turn.outcome;
-  const progress = live ? progressLabel(turn) : undefined;
-  const usage = tools.find((tool) => tool.id === 'context')?.context;
-  const compressed = tools.some((tool) => tool.id.startsWith('compression:'));
   const sandbox = tools.find((tool) => tool.id === 'sandbox');
-  const { entries, models } = turnActivity(actionTools(tools), steps, text);
+  const { entries } = turnActivity(actionTools(tools), steps, text);
   const update =
     entries.length === 1 && entries[0]?.kind === 'update'
       ? entries[0].text
       : undefined;
   const hasActivity = entries.length > 0 && !update;
-  const failedStartup = sandbox && toolStatus(sandbox, live) === 'Failed';
-  const header =
-    !!(artifacts?.length && onOpenArtifact) ||
-    hasActivity ||
-    !!(usage || compressed || (sandbox && !failedStartup) || sandboxControls);
-  const copy = !!text && !live && !copyInNotice;
+  const progress = live ? progressLabel(turn) : undefined;
   return (
-    <AIMessage
-      from="assistant"
-      className={cn(
-        'relative max-w-3xl flex-col sm:min-h-14 sm:pl-16',
-        hasActivity && 'gap-1',
-      )}
-    >
-      <AgentMark
-        name={agent?.profile}
-        sprite={agent?.sprite}
-        live={live}
-        className={cn(
-          'absolute left-0 top-0 size-7 sm:size-14',
-          !header && 'hidden sm:block',
-        )}
+    <AIMessage from="assistant" className="max-w-3xl flex-col gap-1">
+      <TurnByline
+        turn={turn}
+        text={text}
+        copy={!!text && !live}
+        onOpenContext={onOpenContext}
+        onInspectSubagent={onInspectSubagent}
       />
-      {header && (
-        <div
-          data-slot="turn-header"
-          className={cn(
-            '@container/activity flex min-h-7 min-w-0 items-center gap-1 pl-8 sm:pl-0',
-            !hasActivity && 'flex-wrap',
-          )}
-        >
-          {hasActivity && (
-            <div className="@container/trace flex min-w-0 flex-1 items-center gap-1">
-              <AgentActivity
-                report={activityReport(entries, live)}
-                live={live}
-                progress={progress}
-                onInspectSubagent={onInspectSubagent}
-              />
-              {copy && <CopyTextAction text={text} />}
-            </div>
-          )}
-          {!hasActivity && copy && <CopyTextAction text={text} />}
-          <ContextByline
-            models={models}
-            usage={usage}
-            compressed={compressed}
-            onOpen={() =>
-              onOpenContext?.({
-                section: 'turn',
-                messageId: live ? undefined : turn.id,
-              })
-            }
-          />
-          {!!artifacts?.length && onOpenArtifact && (
-            <ArtifactGlyph
-              artifacts={artifacts}
-              onOpen={onOpenArtifact}
-              writing={
-                live &&
-                tools.some(
-                  (tool) =>
-                    tool.state === 'in_progress' &&
-                    /^site: (create|write files)\b/.test(tool.title),
-                )
-              }
-            />
-          )}
-          {sandboxControls ??
-            (sandbox && !failedStartup && (
-              <SandboxCheckpoint
-                onOpen={onOpenContext}
-                tool={sandbox}
-                live={live}
-                worker={worker}
-                compact={hasActivity}
-              />
-            ))}
-        </div>
-      )}
+      {sandbox &&
+        (toolStatus(sandbox, live) === 'Failed' ||
+          (live && sandbox.state === 'in_progress')) && (
+          <SandboxCheckpoint tool={sandbox} live={live} />
+        )}
       {update && (
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {update}
         </p>
       )}
-      {failedStartup && <SandboxCheckpoint tool={sandbox} live={live} />}
       {outcome === 'failed' ? (
         <Confirmation variant="destructive">
           <ConfirmationTitle>This turn failed</ConfirmationTitle>
@@ -470,10 +442,6 @@ function AssistantTurn({
         </MessageContent>
       ) : null}
       {text && <ReferenceChips text={text} artifacts={artifacts} />}
-      {progress && progress !== update && !hasActivity && (
-        <TurnPulse label={progress} />
-      )}
-      {!header && copy && <ResponseToolbar text={text} />}
       {inspect && (
         <details className="max-w-full text-xs text-muted-foreground">
           <summary className="cursor-pointer font-mono">
@@ -493,6 +461,9 @@ function AssistantTurn({
             )}
           </pre>
         </details>
+      )}
+      {progress && progress !== update && !hasActivity && (
+        <TurnPulse label={progress} />
       )}
       <OutcomeBadge outcome={outcome} />
     </AIMessage>
@@ -557,19 +528,7 @@ export function failureNotice(
   );
 }
 
-function sharesToolbar(reply?: Message, notice?: Message) {
-  return (
-    reply?.role === 'assistant' &&
-    !reply.imageName &&
-    !!reply.text &&
-    notice?.role === 'notice' &&
-    notice.text === '⏰ wake cancelled'
-  );
-}
-
 export function MessageList({
-  agent,
-  hasCheckpoints,
   onOpenContext,
   queued = false,
   inspect = false,
@@ -577,15 +536,12 @@ export function MessageList({
   threadId,
   emptyLabel,
   artifacts,
-  onOpenArtifact,
   onInspectSubagent,
   shared = false,
   viewerId,
   onDecision,
   onRetry,
 }: {
-  readonly agent?: TurnAgent;
-  readonly hasCheckpoints?: boolean;
   readonly onOpenContext?: OpenContext;
   readonly queued?: boolean;
   readonly inspect?: boolean;
@@ -593,7 +549,6 @@ export function MessageList({
   readonly threadId: string | null;
   readonly emptyLabel: string;
   readonly artifacts?: readonly Artifact[];
-  readonly onOpenArtifact?: (site: string) => void;
   readonly onInspectSubagent?: (subagentId: string) => void;
   readonly onRetry?: () => void;
   readonly shared?: boolean;
@@ -602,12 +557,7 @@ export function MessageList({
 }) {
   const { messages, turn, awaiting, notice } = view;
 
-  if (
-    messages.length === 0 &&
-    !turn &&
-    !awaiting &&
-    !(artifacts?.length && onOpenArtifact)
-  ) {
+  if (messages.length === 0 && !turn && !awaiting) {
     return (
       <ConversationEmptyState
         icon={<Sparkles className="size-7 text-primary" />}
@@ -621,59 +571,33 @@ export function MessageList({
     );
   }
 
-  const hasSandbox = (row: LiveTurn | Message) =>
-    row.tools.some((tool) => tool.id === 'sandbox');
-  const active = view.sandbox && (view.sandboxState ?? 'active') === 'active';
-  let release: Message | undefined;
-  const liveSandbox = turn && hasSandbox(turn) ? turn : undefined;
-  let latestSandbox: Message | LiveTurn | undefined = liveSandbox;
-  for (let i = messages.length - 1; (active || liveSandbox) && i >= 0; i--) {
-    const row = messages[i];
-    if (row?.role === 'notice') {
-      const idle = idleCheckpoint(row.text);
-      if (idle?.released && !idle.details.length) release = row;
+  let staleRelease: Message | undefined;
+  if (view.sandbox && (view.sandboxState ?? 'active') === 'active') {
+    for (const message of [...messages].reverse()) {
+      if (message.role !== 'notice') continue;
+      const idle = idleCheckpoint(message.text);
       if (
-        idle &&
-        !['Snapshot created', 'Snapshot deleted', 'Snapshot expired'].includes(
+        !idle ||
+        ['Snapshot created', 'Snapshot deleted', 'Snapshot expired'].includes(
           idle.label,
         )
       )
-        break;
+        continue;
+      if (idle.released && !idle.details.length) staleRelease = message;
+      break;
     }
-    if (row?.role === 'assistant' && !row.imageName && hasSandbox(row))
-      latestSandbox ??= row;
   }
-  const controlsTurn = hasCheckpoints
-    ? (turn ??
-      messages
-        .filter((row) => row.role === 'assistant' && !row.imageName)
-        .at(-1))
-    : undefined;
-  const startup = controlsTurn
-    ? controlsTurn.tools.find((tool) => tool.id === 'sandbox')
-    : undefined;
-  const showControls =
-    controlsTurn && (!startup || startup.state === 'complete');
-  if (showControls && active) latestSandbox = controlsTurn;
-  const worker = active ? (view.sandbox ?? undefined) : undefined;
-  const controls = showControls ? (
-    <SandboxControls
-      state={view.sandboxState ?? (active ? 'active' : 'none')}
-      worker={worker}
-      onOpen={onOpenContext}
-    />
-  ) : null;
   const rows = messages.filter(
     (message, index) => !failureNotice(messages[index - 1], message),
   );
-  const glyphTurn =
-    turn ??
-    rows.filter((row) => row.role === 'assistant' && !row.imageName).at(-1);
   const latest = rows.filter((row) => row.role !== 'notice').at(-1);
   return (
     <>
       {messages.map((message, index) => {
-        if (message === release || failureNotice(messages[index - 1], message))
+        if (
+          message === staleRelease ||
+          failureNotice(messages[index - 1], message)
+        )
           return null;
         const next = messages[index + 1];
         if (message.role === 'user') {
@@ -704,20 +628,6 @@ export function MessageList({
           );
         }
         if (message.role === 'notice') {
-          const previous = messages[index - 1];
-          if (previous && sharesToolbar(previous, message)) {
-            return (
-              <ConversationItem
-                key={message.id}
-                messageId={message.id}
-                className="-mt-4 sm:pl-16"
-              >
-                <ResponseToolbar text={previous.text}>
-                  <NoticeRow message={message} />
-                </ResponseToolbar>
-              </ConversationItem>
-            );
-          }
           return (
             <ConversationItem key={message.id} messageId={message.id}>
               <NoticeRow message={message} />
@@ -737,12 +647,8 @@ export function MessageList({
           <ConversationItem key={message.id} messageId={message.id}>
             <AssistantTurn
               onOpenContext={onOpenContext}
-              agent={agent}
-              worker={latestSandbox === message ? worker : undefined}
-              sandboxControls={controlsTurn === message ? controls : null}
               inspect={inspect}
               turn={message}
-              copyInNotice={sharesToolbar(message, next)}
               text={
                 failureNotice(message, next)
                   ? [message.text, next?.text].filter(Boolean).join('\n\n')
@@ -754,20 +660,17 @@ export function MessageList({
                   : undefined
               }
               artifacts={artifacts}
-              onOpenArtifact={
-                message === glyphTurn ? onOpenArtifact : undefined
-              }
               onInspectSubagent={onInspectSubagent}
             />
             {decision && onDecision ? (
-              <div className="mt-2 sm:pl-16">
+              <div className="mt-2">
                 <Decision decision={decision} send={onDecision} />
               </div>
             ) : (
               pending && (
                 <div
                   role="status"
-                  className="mt-2 text-sm font-medium text-primary sm:pl-16"
+                  className="mt-2 text-sm font-medium text-primary"
                 >
                   Your move
                 </div>
@@ -776,22 +679,13 @@ export function MessageList({
           </ConversationItem>
         );
       })}
-      {!latestSandbox && worker && (
-        <ConversationItem messageId="sandbox">
-          <SandboxCheckpoint worker={worker} onOpen={onOpenContext} />
-        </ConversationItem>
-      )}
       {turn && (
         <ConversationItem messageId="live-turn">
           <AssistantTurn
             onOpenContext={onOpenContext}
-            agent={agent}
-            worker={worker}
-            sandboxControls={controls}
             inspect={inspect}
             turn={turn}
             artifacts={artifacts}
-            onOpenArtifact={onOpenArtifact}
             onInspectSubagent={onInspectSubagent}
           />
         </ConversationItem>
@@ -800,13 +694,6 @@ export function MessageList({
         <ConversationItem messageId="awaiting">
           <TurnPulse label={queued ? 'Queued...' : 'Starting…'} />
         </ConversationItem>
-      )}
-      {!glyphTurn && !!artifacts?.length && onOpenArtifact && (
-        <ArtifactGlyph
-          artifacts={artifacts}
-          onOpen={onOpenArtifact}
-          writing={false}
-        />
       )}
       {notice && (
         <ConversationItem messageId="notice">

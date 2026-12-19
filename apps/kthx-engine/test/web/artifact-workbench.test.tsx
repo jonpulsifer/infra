@@ -15,7 +15,10 @@ import type {
   Me,
   Message,
 } from '../../src/web/views/mate/lib/types.ts';
-import { MessageList } from '../../src/web/views/mate/messages.tsx';
+import {
+  ArtifactGlyph,
+  MessageList,
+} from '../../src/web/views/mate/messages.tsx';
 import { SessionContext } from '../../src/web/views/mate/session-context.tsx';
 import { SessionTimeline } from '../../src/web/views/mate/session-timeline.tsx';
 import {
@@ -156,35 +159,39 @@ describe('artifact workbench contracts and glyph', () => {
 
   test('shows one glyph instead of repeated artifact cards', () => {
     const markup = renderToStaticMarkup(
-      <MessageList
-        threadId={null}
-        emptyLabel="Crew"
-        artifacts={[ARTIFACT_V1]}
-        onOpenArtifact={() => undefined}
-        view={{
-          messages: [
-            {
-              id: 'm1',
-              role: 'assistant',
-              author: 'mate',
-              text: 'Live at https://chores.kthx.dev and https://chores.kthx.dev/settings',
-              tools: [],
-              steps: [],
-              outcome: 'done',
-              createdAt: '2026-12-08T00:00:00Z',
-            },
-          ],
-          turn: null,
-          awaiting: false,
-          notice: null,
-          stale: false,
-        }}
-      />,
+      <>
+        <ArtifactGlyph
+          artifacts={[ARTIFACT_V1]}
+          writing={false}
+          onOpen={() => undefined}
+        />
+        <MessageList
+          threadId={null}
+          emptyLabel="Crew"
+          artifacts={[ARTIFACT_V1]}
+          view={{
+            messages: [
+              {
+                id: 'm1',
+                role: 'assistant',
+                author: 'mate',
+                text: 'Live at https://chores.kthx.dev and https://chores.kthx.dev/settings',
+                tools: [],
+                steps: [],
+                outcome: 'done',
+                createdAt: '2026-12-08T00:00:00Z',
+              },
+            ],
+            turn: null,
+            awaiting: false,
+            notice: null,
+            stale: false,
+          }}
+        />
+      </>,
     );
-    expect(
-      markup.match(/aria-label="Open Chore Board · v1 in Workbench"/g),
-    ).toHaveLength(1);
-    expect(markup).toContain(`title="Chore Board · v1"`);
+    expect(markup.match(/aria-label="Quick sites"/g)).toHaveLength(1);
+    expect(markup).toContain(`title="Quick sites"`);
     expect(markup).not.toContain('Open in Workbench');
   });
 });
@@ -623,11 +630,14 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     expect(host.textContent).toContain('+14');
     expect(host.textContent).toContain('−0');
     expect(iframe1?.parentNode?.hasAttribute('hidden')).toBe(true);
-    await click(
+    const quickSites = findNodes(
       host,
-      (n) =>
-        n.getAttribute('aria-label') === 'Open Chore Board · v1 in Workbench',
-    );
+      (n) => n.getAttribute('aria-label') === 'Quick sites',
+    )[0];
+    expect(quickSites).toBeDefined();
+    await click(host, (n) => n === quickSites);
+    expect(quickSites?.getAttribute('aria-expanded')).toBe('true');
+    await click(dom.document.body, (n) => n.textContent === 'Chore Board · v1');
     expect(workbenchTabs(host)[2]?.getAttribute('aria-selected')).toBe('true');
     expect(host.textContent).not.toContain('Session summary');
     expect(findNodes(host, (n) => n.tagName === 'IFRAME')[0]).toBe(iframe1);
@@ -645,7 +655,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     });
 
     expect(
-      findNodes(host, (n) => n.getAttribute('title') === 'Chore Board · v2'),
+      findNodes(host, (n) => n.getAttribute('aria-label') === 'Quick sites'),
     ).toHaveLength(1);
     const iframe2 = findNodes(host, (n) => n.tagName === 'IFRAME')[0];
     expect(iframe2?.getAttribute('src')).toContain('?_preview=2');
@@ -678,7 +688,18 @@ describe('ArtifactWorkbench and live SSE integration', () => {
         text: 'Original reply',
         steps: ['Model: first'],
         tools: [
-          contextTool(inspector),
+          {
+            ...contextTool(inspector),
+            context: {
+              ...contextTool(inspector).context,
+              sizes: [
+                { label: 'Prompt', tokens: 31 },
+                { label: 'Other tools', tokens: 7 },
+                { label: 'MCP · test', tokens: 12 },
+                { label: 'Session incl. tool results', tokens: 42 },
+              ],
+            },
+          },
           { id: 'compression:1', title: 'Window threshold', state: 'complete' },
         ],
       });
@@ -699,6 +720,12 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       });
     });
     await click(host, (n) => n.getAttribute('aria-description') === 'first');
+    expect(dom.document.body.textContent).toContain('Prompt 31');
+    expect(dom.document.body.textContent).toContain('Tools 19');
+    await click(
+      dom.document.body,
+      (n) => n.textContent === 'Inspect in Workbench',
+    );
     expect(workbenchTabs(host)[0]?.getAttribute('aria-selected')).toBe('true');
     const context = () =>
       findNodes(host, (n) => n.getAttribute('aria-label') === 'Turn context')[0]
