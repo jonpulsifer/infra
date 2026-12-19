@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { api } from '../../src/web/views/mate/lib/api.ts';
 import { useChatControls } from '../../src/web/views/mate/lib/chat-controls.ts';
+import { upsertSubagent } from '../../src/web/views/mate/lib/events.ts';
 import { missionSummary } from '../../src/web/views/mate/lib/mission.ts';
 import type { SubagentSummary } from '../../src/web/views/mate/lib/types.ts';
 import { SubagentPanel } from '../../src/web/views/mate/subagent-panel.tsx';
@@ -132,8 +133,8 @@ test('mission totals include all workers and distinguish unpriced tokens and est
     { ...child, id: 'd', status: 'aborted' },
   ]);
   expect(groups.Running).toEqual([running]);
-  expect(groups.Attention.map((x) => x.id)).toEqual(['a', 'c']);
-  expect(groups.Artifacts).toEqual([blocked]);
+  expect(groups['Needs you'].map((x) => x.id)).toEqual(['a', 'c']);
+  expect(groups.History.map((x) => x.id)).toEqual(['d']);
   expect(usage).toEqual({
     costUsd: 0.25,
     costEstimated: true,
@@ -635,4 +636,78 @@ test('failure recovery follows warnings and precedes handoff details', () => {
   expect(renderToStaticMarkup(retryPanel(worker, false))).toContain(
     'No retry is available',
   );
+});
+
+test('only current outcomes need intervention; unsent instructions remain private history', () => {
+  const old = {
+    pendingReview: ['Private draft'],
+    error: 'aborted',
+    handoff: {
+      summary: 'Interrupted',
+      status: 'failed',
+      source: 'text-fallback',
+    },
+  } as const;
+  const recovered: SubagentSummary = {
+    ...child,
+    mode: 'background',
+    run: 2,
+    status: 'idle',
+    pendingReview: old.pendingReview,
+  };
+  const groups = missionSummary([
+    { ...child, ...old, id: 'live', status: 'running' },
+    recovered,
+    { ...child, ...old, id: 'cancel', status: 'aborted' },
+    {
+      ...child,
+      ...old,
+      id: 'timeout',
+      status: 'aborted',
+      error: 'subagent timed out',
+    },
+    ...(['partial', 'blocked', 'failed'] as const).map((status) => ({
+      ...child,
+      id: status,
+      handoff: { ...old.handoff, status },
+    })),
+  ]).groups;
+  expect(groups.Running.map((x) => x.id)).toEqual(['live']);
+  expect(groups.History.map((x) => x.id)).toEqual(['a', 'cancel']);
+  expect(groups['Needs you'].map((x) => x.id)).toEqual([
+    'timeout',
+    'partial',
+    'blocked',
+    'failed',
+  ]);
+  const html = renderToStaticMarkup(retryPanel(recovered));
+  expect(html).toContain('History · 1');
+  expect(html).toContain('Private draft');
+  expect(html).not.toContain('Preview retry');
+  expect(renderToStaticMarkup(retryPanel(recovered, false))).not.toContain(
+    'Private draft',
+  );
+});
+
+test('late failure, duplicate completion and running events cannot roll back a retry or stop', () => {
+  const original = { ...failed, run: 3, updatedAt: '2026-01-01T00:00:00Z' };
+  const retry: SubagentSummary = {
+    ...child,
+    mode: 'background',
+    run: 4,
+    status: 'running',
+  };
+  const complete: SubagentSummary = { ...retry, status: 'idle' };
+  let rows = upsertSubagent([original], retry);
+  expect(upsertSubagent(rows, original)).toEqual([retry]);
+  rows = upsertSubagent(rows, complete);
+  for (const event of [original, complete, retry])
+    rows = upsertSubagent(rows, event);
+  expect(rows).toEqual([complete]);
+  const stopped: SubagentSummary = { ...retry, status: 'aborted' };
+  rows = upsertSubagent(rows, { ...retry, stopping: true });
+  expect(upsertSubagent(rows, complete)[0]?.stopping).toBe(true);
+  expect(upsertSubagent(upsertSubagent(rows, stopped), retry)).toEqual([
+    stopped,
+  ]);
 });

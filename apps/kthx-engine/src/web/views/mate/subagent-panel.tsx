@@ -17,8 +17,8 @@ import {
   acceptsMessages,
   assignmentKey,
 } from './lib/chat-controls.ts';
-import { subagentUsageLabel } from './lib/events.ts';
-import { missionSummary, needsAttention } from './lib/mission.ts';
+import { compareAssignment, subagentUsageLabel } from './lib/events.ts';
+import { assignmentState, missionSummary } from './lib/mission.ts';
 import type {
   SubagentDetail,
   SubagentStatus,
@@ -171,20 +171,15 @@ export function SubagentPanel({
   readonly onRefresh: () => void;
 }) {
   const { canDrive } = actions;
-  const { groups, usage } = missionSummary(subagents);
+  const { groups: states, usage } = missionSummary(subagents);
+  const groups = { All: subagents, ...states };
   const [filter, setFilter] = useState<keyof typeof groups>('All');
   const focus = [
     ...groups.Running.filter((item) => item.toolGate?.held),
     ...groups.Running.filter((item) => !item.toolGate?.held),
-    ...groups.Attention.filter(
-      (item) =>
-        item.status !== 'running' &&
-        (item.status === 'failed' ||
-          item.error ||
-          (item.handoff && item.handoff.status !== 'complete')),
-    ).reverse(),
+    ...groups['Needs you'].slice().reverse(),
   ];
-  const history = subagents.filter((item) => !focus.includes(item)).reverse();
+  const history = groups.History.slice().reverse();
   const selected =
     selectedId === null
       ? focus[0]
@@ -196,10 +191,24 @@ export function SubagentPanel({
     threadId: string;
     data: SubagentDetail;
   } | null>(null);
-  const detail =
+  const candidate =
     loaded?.threadId === threadId && loaded.data.subagent.id === selected?.id
       ? loaded.data
       : null;
+  const detail =
+    candidate &&
+    selected &&
+    candidate.subagent.createdAt === selected.createdAt &&
+    candidate.subagent.run === selected.run
+      ? candidate
+      : null;
+  const conflictingDetail =
+    candidate &&
+    selected &&
+    !detail &&
+    (compareAssignment(candidate.subagent, selected) > 0 ||
+      Date.parse(candidate.subagent.updatedAt) >
+        Date.parse(selected.updatedAt));
   const first = detail?.transcript[0];
   const prompt =
     first?.role === 'user' && first.text.trim() ? first.text : null;
@@ -264,9 +273,7 @@ export function SubagentPanel({
   ]);
 
   const shown =
-    detail &&
-    selected &&
-    Date.parse(detail.subagent.updatedAt) > Date.parse(selected.updatedAt)
+    detail && selected && compareAssignment(detail.subagent, selected) > 0
       ? detail.subagent
       : selected;
   const selectedGate =
@@ -274,14 +281,9 @@ export function SubagentPanel({
       ? selected.toolGate
       : undefined;
   const detailWorker = detail?.subagent;
-  const pendingReview =
-    canDrive &&
-    detailWorker?.createdAt === shown?.createdAt &&
-    detailWorker?.run === shown?.run
-      ? (detailWorker?.pendingReview ?? shown?.pendingReview)
-      : canDrive
-        ? shown?.pendingReview
-        : undefined;
+  const pendingReview = canDrive
+    ? (detailWorker?.pendingReview ?? shown?.pendingReview)
+    : undefined;
   const detailGate =
     detailWorker?.createdAt === selected?.createdAt &&
     detailWorker?.mode === 'background' &&
@@ -324,6 +326,7 @@ export function SubagentPanel({
   );
   const run = selected?.retryRun;
   const retryRun =
+    !conflictingDetail &&
     !stopping &&
     selected?.mode === 'background' &&
     selected.status === 'failed' &&
@@ -539,10 +542,10 @@ export function SubagentPanel({
               item.currentTool &&
               ` · Running: ${item.currentTool}`}
           </div>
-          {needsAttention(item) && (
+          {assignmentState(item) === 'Needs you' && (
             <p className="text-muted-foreground">
               {item.status === 'failed'
-                ? null
+                ? 'Needs you'
                 : item.error
                   ? 'Run error'
                   : item.status !== 'running' &&
@@ -732,7 +735,7 @@ export function SubagentPanel({
                   : 'No retry is available to you here.'}
               </div>
             )}
-            {shown.status !== 'running' &&
+            {assignmentState(shown) === 'Needs you' &&
               !(
                 shown.status === 'failed' && shown.handoff?.status === 'failed'
               ) &&
@@ -854,11 +857,13 @@ export function SubagentPanel({
               </details>
             )}
 
-            {shown.status !== 'failed' && shown.error && (
-              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
-                {shown.error}
-              </div>
-            )}
+            {assignmentState(shown) === 'Needs you' &&
+              shown.status !== 'failed' &&
+              shown.error && (
+                <div className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
+                  {shown.error}
+                </div>
+              )}
 
             <details className="space-y-2" key={shown.id}>
               <summary className="cursor-pointer py-2 text-xs font-medium text-muted-foreground">
