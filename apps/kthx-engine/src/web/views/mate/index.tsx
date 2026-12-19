@@ -693,6 +693,11 @@ function MateWorkspace({
     ],
   );
 
+  const sendDecision =
+    !readOnly && !busy && !running && !sending
+      ? (text: string) => void handleSend({ text, attachments: [] })
+      : undefined;
+
   const [starring, setStarring] = useState(false);
   const toggleFavourite = async (thread: Thread) => {
     setStarring(true);
@@ -1410,13 +1415,13 @@ function MateWorkspace({
                   <MessageList
                     agent={current}
                     viewerId={me.person.id}
+                    onDecision={sendDecision}
                     onRetry={
-                      !readOnly && !busy && !running && !sending
+                      sendDecision
                         ? () =>
-                            void handleSend({
-                              text: 'Retry the last failed turn. Check for partial work before repeating any actions.',
-                              attachments: [],
-                            })
+                            sendDecision(
+                              'Retry the last failed turn. Check for partial work before repeating any actions.',
+                            )
                         : undefined
                     }
                     queued={current.state === 'queued'}
