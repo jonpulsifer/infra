@@ -17,6 +17,7 @@ import {
   PostgresEventClaims,
   PostgresMemberStore,
   PostgresThreadStore,
+  PostgresTurnTraceStore,
   storeError,
 } from '../src/store.ts';
 import type { ThreadStore } from '../src/thread-store.ts';
@@ -116,6 +117,29 @@ describe('the migrations', () => {
     });
     expect(await store.get(idle.key)).toEqual(idle);
   });
+});
+
+test('platform trace history reopens Team replies and legacy step arrays together', async () => {
+  const { sql } = database();
+  const { key } = await storeAt(new FakeClock()).open(ref(), 'team_bridge');
+  const store = new PostgresTurnTraceStore(sql);
+  const trace = {
+    thread: key,
+    steps: ['Looking'],
+    tools: [],
+    outcome: 'done' as const,
+    sandbox: null,
+  };
+  const author = { authorName: 'Skipper', authorId: 'captain' };
+  await store.save({ ...trace, messageId: 'old' });
+  await store.save({ ...trace, messageId: 'team', author });
+  const page = await new PostgresTurnTraceStore(sql).forMessages(key, [
+    'old',
+    'team',
+  ]);
+  expect(page.get('old')).toMatchObject(trace);
+  expect(page.get('old')?.author).toBeUndefined();
+  expect(page.get('team')).toMatchObject({ ...trace, author });
 });
 
 test('instructions persist across store instances and clear independently', async () => {

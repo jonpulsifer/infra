@@ -514,12 +514,6 @@ function v4(raw: string): number | null {
   return value;
 }
 
-function frame(event: WebEvent): string {
-  return event.id > 0
-    ? `id: ${event.id}\nevent: ${event.event}\ndata: ${JSON.stringify(event.data)}\n\n`
-    : `event: ${event.event}\ndata: ${JSON.stringify(event.data)}\n\n`;
-}
-
 export function fromCrew(request: Request): boolean {
   const url = new URL(request.url);
   const expected =
@@ -1161,7 +1155,7 @@ export class WebApi {
           return json({ favourite });
         }
         if (action === 'messages' && method === 'GET') {
-          return await this.page(row, new URL(request.url).searchParams);
+          return await this.page(who, row, new URL(request.url).searchParams);
         }
         if (action === 'messages' && method === 'POST') {
           if (row.ref.channel === 'web') {
@@ -3242,7 +3236,19 @@ export class WebApi {
     return json({ deleted: true, site });
   }
 
+  private messageFor(person: PersonEntry, message: WebMessage): WebMessage {
+    if (
+      message.role !== 'assistant' ||
+      !message.authorId ||
+      profilesFor(person, this.profiles).includes(message.authorId)
+    )
+      return message;
+    const { authorId, authorName, ...visible } = message;
+    return authorName === authorId ? visible : { ...visible, authorName };
+  }
+
   private async page(
+    person: PersonEntry,
     row: ThreadRow,
     params: URLSearchParams,
   ): Promise<Response> {
@@ -3285,12 +3291,13 @@ export class WebApi {
               if (m.role !== 'assistant') return m;
               const trace = traces.get(m.id);
               if (!trace) return m;
-              return {
+              return this.messageFor(person, {
                 ...m,
+                ...trace.author,
                 tools: trace.tools,
                 steps: trace.steps,
                 outcome: trace.outcome,
-              };
+              });
             }),
           });
         }
@@ -3298,7 +3305,12 @@ export class WebApi {
       return json(result);
     }
     const page = await local.page(row.ref.thread, { before, limit });
-    return json({ messages: page.reverse(), hasEarlier: page.length >= limit });
+    return json({
+      messages: page
+        .reverse()
+        .map((message) => this.messageFor(person, message)),
+      hasEarlier: page.length >= limit,
+    });
   }
 
   private async events(
@@ -3310,6 +3322,14 @@ export class WebApi {
     const { clock } = this.deps;
     const streams = this.deps.streams ?? this.deps.channel.streams;
     const bus = streams.bus(row.key);
+    const frame = (event: WebEvent) => {
+      const data =
+        event.event === 'message' || event.event === 'final'
+          ? this.messageFor(person, event.data as WebMessage)
+          : event.data;
+      const id = event.id > 0 ? `id: ${event.id}\n` : '';
+      return `${id}event: ${event.event}\ndata: ${JSON.stringify(data)}\n\n`;
+    };
     const header = request.headers.get('last-event-id');
     const encoder = new TextEncoder();
     const shared =

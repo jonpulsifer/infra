@@ -1349,11 +1349,14 @@ interface TraceRow {
 }
 
 function toTrace(row: TraceRow): TurnTrace {
+  const data: string[] | Pick<TurnTrace, 'steps' | 'author'> = JSON.parse(
+    row.steps,
+  );
   return {
     thread: row.thread,
     messageId: row.message_id,
     tools: JSON.parse(row.tools) as ToolCall[],
-    steps: JSON.parse(row.steps) as string[],
+    ...(Array.isArray(data) ? { steps: data } : data),
     outcome: (row.outcome as Outcome | null) ?? null,
     sandbox: row.sandbox,
     createdAt: Number(row.created_at),
@@ -1368,10 +1371,13 @@ export class PostgresTurnTraceStore implements TurnTraceStore {
 
   async save(trace: Omit<TurnTrace, 'createdAt'>): Promise<void> {
     const now = this.clock.now();
+    const data = trace.author
+      ? { steps: trace.steps, author: trace.author }
+      : trace.steps;
     await this.sql`
       INSERT INTO mate_turn_traces (thread, message_id, tools, steps, outcome, sandbox, created_at)
       VALUES (${trace.thread}, ${trace.messageId}, ${JSON.stringify(trace.tools)},
-        ${JSON.stringify(trace.steps)}, ${trace.outcome ?? null}, ${trace.sandbox ?? null}, ${now})
+        ${JSON.stringify(data)}, ${trace.outcome ?? null}, ${trace.sandbox ?? null}, ${now})
       ON CONFLICT (thread, message_id) DO UPDATE SET
         tools = EXCLUDED.tools,
         steps = EXCLUDED.steps,

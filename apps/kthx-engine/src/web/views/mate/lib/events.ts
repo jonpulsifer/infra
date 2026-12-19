@@ -111,6 +111,12 @@ export function mergeMessages(
     }
     byId.set(message.id, {
       ...message,
+      ...(message.role === 'assistant' &&
+      prev.role === 'assistant' &&
+      !message.authorName &&
+      prev.authorName
+        ? { authorName: prev.authorName }
+        : {}),
       tools: message.tools.length > 0 ? message.tools : prev.tools,
       steps: message.steps.length > 0 ? message.steps : prev.steps,
       outcome: message.outcome ?? prev.outcome,

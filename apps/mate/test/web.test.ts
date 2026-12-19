@@ -123,8 +123,8 @@ afterEach(() => {
 });
 
 interface RigOptions {
-  chat?: ChatTargets;
   people?: People;
+  profiles?: typeof PROFILES;
   agents?: AgentRegistry;
   settingsStore?: MemorySettingsStore;
   script?: Script;
@@ -205,8 +205,9 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     if (!agentRoster) throw new Error('agent roster did not load');
     opts.agents.loadRoster(agentRoster);
   }
+  const profiles = opts.profiles ?? opts.agents?.profiles ?? PROFILES;
   const threads = new Threads({
-    profiles: opts.chat?.profiles ?? opts.agents?.profiles ?? PROFILES,
+    profiles,
     channels: [],
     brain,
     store: rows,
@@ -270,7 +271,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
       })
     : undefined;
   const api = new WebApi({
-    profiles: opts.chat?.profiles ?? opts.agents?.profiles ?? PROFILES,
+    profiles,
     admin,
     threads,
     rows,
@@ -1535,6 +1536,184 @@ test('accepts follow-ups while busy and processes them in order after the curren
       .filter((line) => line.role === 'assistant')
       .map((line) => line.text),
   ).toEqual(['done first', 'done second', 'done third']);
+});
+
+function teamProfile(coordinator: string, coordinatorName: string) {
+  return {
+    ...PROFILES.get(coordinator)!,
+    id: 'team_bridge',
+    team: { id: 'bridge', description: '', coordinator, coordinatorName },
+  };
+}
+
+describe('Team reply attribution', () => {
+  test('freezes the coordinator per turn, even if renamed or replaced while answering', async () => {
+    const first = teamProfile('operator', 'Harbour Master');
+    const profiles = new Map(PROFILES).set(first.id, first);
+    const held = Promise.withResolvers<void>();
+    const r = await rig({
+      profiles,
+      script: () => [{ until: held.promise }, { text: 'Ready' }],
+    });
+    const response = await r.call('/api/threads', {
+      body: { text: 'first', profile: first.id },
+    });
+    const { thread } = await response.json();
+    expect(thread.profile).toBe(first.id);
+    await settle();
+    const ref = webRef(thread.id);
+    const original = { authorId: 'operator', authorName: 'Harbour Master' };
+    expect(r.streams.replyAuthor(threadKey(ref))).toEqual(original);
+    first.team.coordinatorName = 'Renamed';
+    profiles.set(first.id, teamProfile('investigator', 'Scout'));
+    held.resolve();
+    await settle();
+    expect(r.streams.replyAuthor(threadKey(ref))).toBeUndefined();
+    const path = `/api/threads/${thread.id}/messages`;
+    expect((await r.call(path, { body: { text: 'second' } })).status).toBe(202);
+    await settle();
+    const replies = (await messagesOf(r, thread.id)).filter(
+      (m) => m.role === 'assistant',
+    );
+    expect(replies).toHaveLength(2);
+    expect(replies[0]).toMatchObject({ author: WEB_ME, ...original });
+    expect(replies[1]).toMatchObject({
+      author: WEB_ME,
+      authorId: 'investigator',
+      authorName: 'Scout',
+    });
+    const history = await r.channel.history(ref, { limit: 10 });
+    expect(
+      history
+        .filter((line) => line.authorIsBot)
+        .map((line) => [line.authorId, line.authorName]),
+    ).toEqual([
+      [WEB_ME, 'Scout'],
+      [WEB_ME, 'Harbour Master'],
+    ]);
+  });
+
+  test('keeps the name but not an inaccessible coordinator ID on pages, live events and reconnect', async () => {
+    const r = await rig();
+    const ref = webRef(crypto.randomUUID());
+    await r.rows.create(ref, 'operator', 'jo', undefined, {
+      visibility: 'household',
+    });
+    const path = `/api/threads/${ref.thread}/events`;
+    const live = await r.call(path, { login: KID });
+    const reading = readEvents(live, 4);
+    const last = r.channel.bus(ref.thread).last;
+    await r.channel.store(ref.thread, {
+      role: 'assistant',
+      author: WEB_ME,
+      authorId: 'operator',
+      authorName: 'operator',
+      text: 'Earlier reply',
+    });
+    const author = { authorName: 'Skipper', authorId: 'operator' };
+    await r.channel.canvas(ref, 'jo', author).final('All clear', 'done');
+    const reconnect = await fetch(r.url + path, {
+      headers: { [LOGIN_HEADER]: KID, 'last-event-id': String(last) },
+    });
+    const events = (await reading).filter((e) => e.id !== null);
+    expect(await readEvents(reconnect, 2)).toEqual(events);
+    const [earlier, visible] = await messagesOf(r, ref.thread, '', KID);
+    expect(earlier).not.toHaveProperty('authorName');
+    expect(earlier).not.toHaveProperty('authorId');
+    expect(visible).toMatchObject({ authorName: 'Skipper', role: 'assistant' });
+    expect(visible).not.toHaveProperty('authorId');
+    expect(events.map((event) => event.data)).toEqual([earlier, visible]);
+    expect((await messagesOf(r, ref.thread))[1]).toMatchObject(author);
+  });
+
+  test('a platform mirror uses the saved coordinator, not the current profile', async () => {
+    const profile = teamProfile('operator', 'Skipper');
+    const profiles = new Map(PROFILES).set(profile.id, profile);
+    const ref = {
+      channel: 'slack' as const,
+      chat: 'C1',
+      thread: '1760000000.000001',
+    };
+    const key = threadKey(ref);
+    const id = '1760000002.000001';
+    const r = await rig({
+      profiles,
+      archive: {
+        owns: async (_row, person) => person === 'jo',
+        title: async () => 'Slack',
+        page: async () => ({
+          messages: [
+            {
+              id,
+              author: WEB_ME,
+              role: 'assistant',
+              text: 'heard: check',
+              steps: [],
+              tools: [],
+              outcome: null,
+              createdAt: new Date(0).toISOString(),
+            },
+          ],
+          hasEarlier: false,
+        }),
+      },
+    });
+    const slack = new FakeChannel('BOT', new Set(['UJO']), new Set(['C1']));
+    const canvas = slack.canvas.bind(slack);
+    slack.canvas = (thread, asker) =>
+      Object.assign(canvas(thread, asker), { lastMessageId: () => id });
+    await r.rows.create(ref, profile.id, 'jo');
+    await r.threads.add(slack);
+    const finals: unknown[] = [];
+    const stop = r.streams.bus(key).listen((e) => {
+      if (e.event === 'final') finals.push(e.data);
+    });
+    await r.threads.onMessage({
+      channel: 'slack',
+      chat: ref.chat,
+      threadId: ref.thread,
+      id: '1760000001.000001',
+      authorId: 'UJO',
+      authorIsBot: false,
+      content: 'check',
+      mentionsMe: false,
+    });
+    await settle();
+    stop();
+    profiles.set(profile.id, teamProfile('investigator', 'Scout'));
+    const expected = {
+      id,
+      author: WEB_ME,
+      authorName: 'Skipper',
+      authorId: 'operator',
+    };
+    expect(finals[0]).toMatchObject(expected);
+    expect((await messagesOf(r, encodeURIComponent(key)))[0]).toMatchObject(
+      expected,
+    );
+  });
+
+  test('ordinary agent and personal chat replies remain unattributed', async () => {
+    const profiles = new Map(PROFILES);
+    profiles.set('personal', {
+      ...profiles.get('operator')!,
+      id: 'personal',
+      personalChat: true,
+    });
+    const r = await rig({ profiles });
+    for (const profile of ['personal', 'investigator']) {
+      const response = await r.call('/api/threads', {
+        body: { text: 'hi', profile },
+      });
+      const { thread } = await response.json();
+      expect(thread.profile).toBe(profile);
+      await settle();
+      const reply = (await messagesOf(r, thread.id)).at(-1);
+      expect(reply).toMatchObject({ author: WEB_ME, role: 'assistant' });
+      expect(reply).not.toHaveProperty('authorName');
+      expect(reply).not.toHaveProperty('authorId');
+    }
+  });
 });
 
 describe('the event stream', () => {
@@ -3156,7 +3335,7 @@ test('Team chat selects a published target, filters by grants and refuses cross-
     delegationFlow: '',
   };
   chat.sync(PROFILES, [team, { ...team, id: 'east' }]);
-  const r = await rig({ chat });
+  const r = await rig({ profiles: chat.profiles });
   const me = await (await r.call('/api/me')).json();
   expect(me.profiles).toContain('team_ops');
   expect(me.teamTargets.team_ops).toMatchObject({

@@ -3,6 +3,7 @@ import type {
   ChannelName,
   MessageRef,
   Outcome,
+  ReplyAuthor,
   ThreadRef,
   ToolCall,
 } from './channel.ts';
@@ -156,6 +157,7 @@ export interface ThreadStore {
 export interface TurnTrace {
   readonly thread: string;
   readonly messageId: string;
+  readonly author?: ReplyAuthor;
   readonly tools: readonly ToolCall[];
   readonly steps: readonly string[];
   readonly outcome: Outcome | null;

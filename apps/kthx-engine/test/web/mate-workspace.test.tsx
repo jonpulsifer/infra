@@ -164,6 +164,45 @@ describe('mate event stream reducer', () => {
     expect(parseEvent('live', 'not-json')).toBeNull();
   });
 
+  test('Team replies keep their own names across history and final events without displaying IDs', () => {
+    const saved = asMessage({
+      id: 'm1',
+      role: 'assistant',
+      text: 'First answer',
+      authorName: 'Gale & Tide',
+      authorId: 'hidden-one',
+    })!;
+    const next = parseEvent(
+      'final',
+      JSON.stringify({
+        id: 'm2',
+        role: 'assistant',
+        text: 'Second answer',
+        authorName: 'Pilot',
+        authorId: 'hidden-two',
+        outcome: 'done',
+      }),
+    )!;
+    const view = reduce({ ...emptyView(), messages: [saved] }, next);
+    const messages = mergeMessages(view.messages, [
+      asMessage({ id: 'm1', role: 'assistant', text: 'First answer' })!,
+      asMessage({
+        id: 'm3',
+        role: 'assistant',
+        text: 'Legacy answer',
+        authorId: 'hidden-three',
+      })!,
+    ]);
+    const html = renderToStaticMarkup(
+      <MessageList view={{ ...view, messages }} threadId="t" emptyLabel="" />,
+    );
+    expect(html).toMatch(
+      /Gale &amp; Tide.*First answer.*Pilot.*Second answer.*Legacy answer/s,
+    );
+    expect(html.match(/Pilot/g)).toHaveLength(1);
+    expect(html).not.toContain('hidden-');
+  });
+
   test('keeps failure summaries in live tools and saved turns', () => {
     const tool = { id: 't1', title: 'bash', state: 'error' } as const;
     const known = {

@@ -15,6 +15,7 @@ import {
   type MessageRef,
   type Notice,
   type Outcome,
+  type ReplyAuthor,
   type ThreadRef,
   type ToolCall,
   threadKey,
@@ -1542,7 +1543,7 @@ export class Threads {
       },
     });
     await this.endProgress(thread, null);
-    const reply = this.reply(thread, prompt.authorId);
+    const reply = this.reply(thread, prompt.authorId, profile);
     reply.startWorking();
     let result: PromptResult;
     try {
@@ -1648,12 +1649,21 @@ export class Threads {
     return ceilingRefusal(profile.id, person.profile);
   }
 
-  private reply(thread: Thread, asker: string): Reply {
-    const nativeCanvas = thread.channel.canvas(thread.ref, asker);
+  private reply(
+    thread: Thread,
+    asker: string,
+    profile = thread.profile,
+  ): Reply {
+    const team = profile.personalChat ? undefined : profile.team;
+    const author = team && {
+      authorId: team.coordinator,
+      authorName: team.coordinatorName,
+    };
+    const nativeCanvas = thread.channel.canvas(thread.ref, asker, author);
     const streams = this.deps.streams;
     const canvas: Canvas =
       streams && thread.ref.channel !== 'web'
-        ? this.mirrorCanvas(thread, nativeCanvas, streams)
+        ? this.mirrorCanvas(thread, nativeCanvas, streams, author)
         : nativeCanvas;
     return new Reply(
       canvas,
@@ -1669,6 +1679,7 @@ export class Threads {
     thread: Thread,
     nativeCanvas: Canvas,
     streams: SessionStreams,
+    author?: ReplyAuthor,
   ): Canvas {
     const tools = new Map<string, ToolCall>();
     const steps: string[] = [];
@@ -1710,6 +1721,7 @@ export class Threads {
             .save({
               thread: thread.key,
               messageId,
+              author,
               tools: toolList,
               steps,
               outcome,
@@ -1729,6 +1741,7 @@ export class Threads {
           id,
           role: 'assistant',
           author: WEB_ME,
+          ...author,
           text,
           tools: toolList,
           steps,

@@ -787,13 +787,15 @@ export class Crew {
         streams.subagent(key, view);
       },
       onImage: async (ref, image) => {
+        const key = threadKey(ref);
         const message = await webMessages.add(ref.thread, {
           role: 'assistant',
           author: WEB_ME,
+          ...streams.replyAuthor(key),
           text: '',
           image,
         });
-        streams.message(threadKey(ref), message);
+        streams.message(key, message);
       },
       onSandbox: (key, name, pod, state, activeSnapshotId) => {
         const dashboard = config.web.workerDashboardUrl;

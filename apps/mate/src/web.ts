@@ -7,6 +7,7 @@ import {
   type Notice,
   type Outcome,
   type Person,
+  type ReplyAuthor,
   type ThreadRef,
   type ToolCall,
   threadKey,
@@ -232,7 +233,7 @@ export class WebChannel implements Channel {
         id: message.id,
         authorId: mine ? WEB_ME : (message.authorId ?? message.author),
         authorName: mine
-          ? WEB_ME
+          ? (message.authorName ?? WEB_ME)
           : (message.authorName ??
             this.deps.people.get(message.author)?.name ??
             message.author),
@@ -242,8 +243,8 @@ export class WebChannel implements Channel {
     });
   }
 
-  canvas(thread: ThreadRef): Canvas {
-    return new WebCanvas(this, thread.thread, this.deps.log);
+  canvas(thread: ThreadRef, _asker?: string, author?: ReplyAuthor): Canvas {
+    return new WebCanvas(this, thread.thread, this.deps.log, author);
   }
 }
 
@@ -258,6 +259,7 @@ class WebCanvas implements Canvas {
     private readonly channel: WebChannel,
     private readonly threadId: string,
     private readonly log: Log,
+    private readonly author?: ReplyAuthor,
   ) {
     this.key = normalizeThreadKey(threadId);
   }
@@ -265,7 +267,7 @@ class WebCanvas implements Canvas {
   async working(): Promise<void> {
     if (this.worked) return;
     this.worked = true;
-    this.channel.streams.working(this.key);
+    this.channel.streams.working(this.key, this.author);
   }
 
   async live(text: string, status: string | null): Promise<void> {
@@ -292,6 +294,7 @@ class WebCanvas implements Canvas {
         {
           role: 'assistant',
           author: WEB_ME,
+          ...this.author,
           text,
           tools: [...this.tools.values()],
           steps: this.steps,
