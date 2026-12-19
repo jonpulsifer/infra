@@ -34,7 +34,6 @@ import {
   ComposerByline,
   MessageList,
 } from '../../src/web/views/mate/messages.tsx';
-import { SubagentPanel } from '../../src/web/views/mate/subagent-panel.tsx';
 import { WorkerDetails } from '../../src/web/views/mate/turn-header.tsx';
 import {
   encodeS16le,
@@ -162,6 +161,45 @@ describe('mate event stream reducer', () => {
       busy: true,
     });
     expect(parseEvent('live', 'not-json')).toBeNull();
+  });
+
+  test('Team replies keep their own names across history and final events without displaying IDs', () => {
+    const saved = asMessage({
+      id: 'm1',
+      role: 'assistant',
+      text: 'First answer',
+      authorName: 'Gale & Tide',
+      authorId: 'hidden-one',
+    })!;
+    const next = parseEvent(
+      'final',
+      JSON.stringify({
+        id: 'm2',
+        role: 'assistant',
+        text: 'Second answer',
+        authorName: 'Pilot',
+        authorId: 'hidden-two',
+        outcome: 'done',
+      }),
+    )!;
+    const view = reduce({ ...emptyView(), messages: [saved] }, next);
+    const messages = mergeMessages(view.messages, [
+      asMessage({ id: 'm1', role: 'assistant', text: 'First answer' })!,
+      asMessage({
+        id: 'm3',
+        role: 'assistant',
+        text: 'Legacy answer',
+        authorId: 'hidden-three',
+      })!,
+    ]);
+    const html = renderToStaticMarkup(
+      <MessageList view={{ ...view, messages }} threadId="t" emptyLabel="" />,
+    );
+    expect(html).toMatch(
+      /Gale &amp; Tide.*First answer.*Pilot.*Second answer.*Legacy answer/s,
+    );
+    expect(html.match(/Pilot/g)).toHaveLength(1);
+    expect(html).not.toContain('hidden-');
   });
 
   test('keeps failure summaries in live tools and saved turns', () => {
@@ -414,6 +452,7 @@ describe('MateScreen mounted interactions', () => {
             voice: true,
             admin: true,
           },
+          canManageAgents: true,
           profiles: ['operator', 'member'],
           models: ['gpt-5'],
           modelEfforts: { 'gpt-5': ['low', 'high'] },
@@ -506,6 +545,16 @@ describe('MateScreen mounted interactions', () => {
     expect(toolbar.parentNode?.parentNode?.getAttribute('data-slot')).toBe(
       'prompt-input-footer',
     );
+
+    const inspector = findByAria(host, 'Inspector')!;
+    const inspectKey = Object.keys(inspector).find((key) =>
+      key.startsWith('__reactProps$'),
+    )!;
+    await act(async () => Reflect.get(inspector, inspectKey).onClick());
+    expect(host.textContent).toContain(
+      'No subagents have started in this session.',
+    );
+    expect(host.textContent).not.toContain('Configure routing');
 
     const stopBtn = findByAria(host, 'Stop');
     expect(stopBtn).not.toBeNull();
@@ -641,7 +690,7 @@ describe('MateScreen mounted interactions', () => {
     });
   });
 
-  test('submits personal chat unqualified and names an explicitly chosen specialist', async () => {
+  test('submits personal chat unqualified and keeps Agent and Team targets distinct', async () => {
     storage.set('kthx.default-agent:jon', 'reviewer');
     const edits: unknown[] = [];
     const bodies: unknown[] = [];
@@ -658,9 +707,15 @@ describe('MateScreen mounted interactions', () => {
       if (path === '/api/mate/me') {
         return Response.json({
           person: { id: 'jon', name: 'Jon', profile: 'reviewer', voice: false },
-          profiles: ['reviewer'],
+          profiles: ['reviewer', 'team_docs'],
           personalProfile: { id: 'internal-chat', personalChat: true },
-          profileNames: { reviewer: 'Docs reviewer' },
+          profileNames: { reviewer: 'Docs reviewer', team_docs: 'Docs' },
+          teamTargets: {
+            team_docs: {
+              coordinator: 'Reviewer',
+              description: 'Check the docs',
+            },
+          },
           profileDescriptions: { reviewer: 'Workspace' },
           profileModels: { reviewer: 'gpt-5' },
         });
@@ -758,12 +813,21 @@ describe('MateScreen mounted interactions', () => {
       await chooseMenuOption(
         picker,
         dom.document.body,
+        'Team · DocsCoordinator: Reviewer · Check the docsDefault model',
+      );
+      expect(picker.textContent).toBe('Team · Docs');
+      expect(byAria('Default agent: Skipper')).toBeTruthy();
+      await send();
+      await chooseMenuOption(
+        picker,
+        dom.document.body,
         'SkipperYour personal assistantDefault model',
       );
       await send();
       expect(bodies).toEqual([
         { text: 'Check the docs' },
         { text: 'Check the docs', profile: 'reviewer' },
+        { text: 'Check the docs', profile: 'team_docs' },
         { text: 'Check the docs' },
       ]);
     } finally {
@@ -2000,25 +2064,6 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
     globalThis.EventSource = origEventSource;
     dom.restore();
   }
-});
-
-test('the empty subagent panel links managers to the current coordinator settings', () => {
-  const panel = (configureProfile?: string) =>
-    renderToStaticMarkup(
-      <SubagentPanel
-        threadId="test"
-        configureProfile={configureProfile}
-        subagents={[]}
-        selectedId={null}
-        onSelect={() => {}}
-        canDrive={true}
-        onRefresh={() => {}}
-      />,
-    );
-  expect(panel('operator')).toContain(
-    '#/agents?agent=operator&amp;section=subagents',
-  );
-  expect(panel()).not.toContain('/agents');
 });
 
 test('keeps verified recoveries distinct from open failures without an inline drawer', () => {

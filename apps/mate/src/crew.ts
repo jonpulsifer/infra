@@ -103,6 +103,8 @@ import {
   PostgresTurnTraceStore,
 } from './store.ts';
 import { readerTalosconfig } from './talosconfig.ts';
+import { ChatTargets } from './team-chat.ts';
+import { TeamRegistry } from './teams.ts';
 import type { ThreadStore, TurnTraceStore } from './thread-store.ts';
 import { ThreadTopics, topicModel } from './thread-topic.ts';
 import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
@@ -467,17 +469,20 @@ export class Crew {
       },
     );
     const profiles = new Map<string, BrainProfile>();
+    const chat = new ChatTargets();
+    const teams = new TeamRegistry(db.sql, agents.profiles, () => syncAgents());
     const syncAgents = () => {
       const current = settings.get();
       this.edges.channels.web?.people.applyProfileOverrides(
         current.personProfiles,
       );
       if (current.agentRoster) agents.loadRoster(current.agentRoster);
+      chat.sync(agents.profiles, teams.published());
       for (const id of profiles.keys()) {
-        if (!agents.profiles.has(id)) profiles.delete(id);
+        if (!chat.profiles.has(id)) profiles.delete(id);
       }
       const changed = new Map(
-        [...agents.profiles].filter(
+        [...chat.profiles].filter(
           ([id, profile]) => profiles.get(id)?.profile !== profile,
         ),
       );
@@ -531,6 +536,8 @@ export class Crew {
         if (!this.stopping) loaded = await load();
       }
       if (loaded.agentRoster) {
+        await teams.load();
+        syncAgents();
         for (const person of this.edges.channels.web?.people.list() ?? []) {
           const profile = agents.profiles.get(person.profile);
           if (profile?.mode === 'interactive') continue;
@@ -584,7 +591,7 @@ export class Crew {
             .map((t) => t.name)
             .filter((name) => lists(profile, name)),
         ]),
-      profiles: agents.profiles,
+      profiles: chat.profiles,
       defaultProfile: () => agents.defaultAgent(),
       capacity: () => settings.get().sandboxCap,
       log,
@@ -742,6 +749,7 @@ export class Crew {
       log,
     });
     const brain = new PiBrain({
+      teams,
       promptSource,
       ...(scopedMemory ? { scopedMemory } : {}),
       resolvePerson: (id) => channels.web?.people.get(id),
@@ -779,13 +787,15 @@ export class Crew {
         streams.subagent(key, view);
       },
       onImage: async (ref, image) => {
+        const key = threadKey(ref);
         const message = await webMessages.add(ref.thread, {
           role: 'assistant',
           author: WEB_ME,
+          ...streams.replyAuthor(key),
           text: '',
           image,
         });
-        streams.message(threadKey(ref), message);
+        streams.message(key, message);
       },
       onSandbox: (key, name, pod, state, activeSnapshotId) => {
         const dashboard = config.web.workerDashboardUrl;
@@ -833,7 +843,7 @@ export class Crew {
       channels: [],
       brain,
       store: threadStore,
-      profiles: agents.profiles,
+      profiles: chat.profiles,
       defaultProfile: () => agents.defaultAgent(),
       storeReady: executorReady.then(() => {}),
       accepting: () => turnsReady,
@@ -936,7 +946,14 @@ export class Crew {
           },
           agentRemoval: {
             sites: kthxSites,
-            busy: (id) => threads.busyAgent(id),
+            busy: (id) =>
+              threads.busyAgent(id) ||
+              teams
+                .published()
+                .some(
+                  (team) =>
+                    team.coordinator === id || team.members.includes(id),
+                ),
             scheduled: (id) =>
               automationStore?.referencesAgent(id) ?? Promise.resolve(false),
             pause: (id, action) => threads.withAgentPaused(id, action),
@@ -1050,7 +1067,8 @@ export class Crew {
       channels.web?.open({
         ...(db.sql ? { crewSessions: new CrewSessions(db.sql) } : {}),
         threads,
-        profiles: agents.profiles,
+        profiles: chat.profiles,
+        teams,
         defaultAgent: () => agents.defaultAgent(),
         rows: threadStore,
         ...(instructions ? { instructions } : {}),
@@ -1083,12 +1101,25 @@ export class Crew {
         streams,
         traces,
         subagents: {
-          list: (row) => brain.listSubagents(row),
-          transcript: (row, subagentId) =>
-            brain.subagentTranscript(row, subagentId),
-          setGate: (row, id, target) => brain.setWorkerGate(row, id, target),
-          stop: (row, subagentId) => brain.stopSubagent(row, subagentId),
-          message: (row, subagentId, text, steer, retryRun, retryCreatedAt) =>
+          activeTeamProfile: (row) => brain.activeTeamProfile(row),
+          list: (row, canDrive) => brain.listSubagents(row, canDrive),
+          transcript: (row, subagentId, canDrive) =>
+            brain.subagentTranscript(row, subagentId, canDrive),
+          setGate: (row, id, target, authorize) =>
+            brain.setWorkerGate(row, id, target, authorize),
+          stop: (row, subagentId, authorize) =>
+            brain.stopSubagent(row, subagentId, authorize),
+          message: (
+            row,
+            subagentId,
+            text,
+            steer,
+            retryRun,
+            retryCreatedAt,
+            steerRun,
+            steerCreatedAt,
+            authorize,
+          ) =>
             brain.messageSubagent(
               row,
               subagentId,
@@ -1096,6 +1127,9 @@ export class Crew {
               steer,
               retryRun,
               retryCreatedAt,
+              steerRun,
+              steerCreatedAt,
+              authorize,
             ),
         },
         snapshots: {

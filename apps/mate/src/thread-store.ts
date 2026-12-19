@@ -3,6 +3,7 @@ import type {
   ChannelName,
   MessageRef,
   Outcome,
+  ReplyAuthor,
   ThreadRef,
   ToolCall,
 } from './channel.ts';
@@ -52,6 +53,10 @@ export interface TurnMark {
   readonly message: MessageRef;
   readonly startedAt: number;
   readonly resumes: number;
+  readonly team?: {
+    readonly coordinator: ReplyAuthor;
+    readonly permissionFingerprint: string;
+  };
 }
 
 export type AutomationOrigin = {
@@ -156,6 +161,7 @@ export interface ThreadStore {
 export interface TurnTrace {
   readonly thread: string;
   readonly messageId: string;
+  readonly author?: ReplyAuthor;
   readonly tools: readonly ToolCall[];
   readonly steps: readonly string[];
   readonly outcome: Outcome | null;

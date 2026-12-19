@@ -4,7 +4,6 @@ import {
   GitBranch,
   Send,
   Shield,
-  Square,
   Wrench,
   XCircle,
 } from 'lucide-react';
@@ -19,7 +18,13 @@ import {
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { cn } from '../../ui/utils.ts';
+import { AssignmentButtons } from './assignment-progress.tsx';
 import { api } from './lib/api.ts';
+import {
+  type AssignmentActions,
+  acceptsMessages,
+  assignmentKey,
+} from './lib/chat-controls.ts';
 import type { Drafts } from './lib/drafts.ts';
 import { subagentUsageLabel } from './lib/events.ts';
 import { missionSummary, needsAttention, spendWarning } from './lib/mission.ts';
@@ -246,22 +251,21 @@ function SpendWarning({
 export function SubagentPanel({
   drafts,
   threadId,
-  configureProfile,
   subagents,
   selectedId,
   onSelect,
-  canDrive,
+  actions,
   onRefresh,
 }: {
   readonly drafts?: Drafts;
   readonly threadId: string;
-  readonly configureProfile?: string | undefined;
   readonly subagents: readonly SubagentSummary[];
   readonly selectedId: string | null;
   readonly onSelect: (id: string) => void;
-  readonly canDrive: boolean;
+  readonly actions: AssignmentActions;
   readonly onRefresh: () => void;
 }) {
+  const { canDrive } = actions;
   const warningKey = `worker-spend:${threadId}`;
   const [limit, setLimit] = useState(() =>
     spendWarning(drafts?.read(warningKey) ?? null),
@@ -269,7 +273,9 @@ export function SubagentPanel({
   const { groups, usage, flagged } = missionSummary(subagents, limit);
   const [filter, setFilter] = useState<keyof typeof groups>('All');
   const selected =
-    subagents.find((item) => item.id === selectedId) ?? subagents[0] ?? null;
+    selectedId === null
+      ? subagents[0]
+      : subagents.find((item) => item.id === selectedId);
   const [loaded, setDetail] = useState<{
     threadId: string;
     data: SubagentDetail;
@@ -286,15 +292,12 @@ export function SubagentPanel({
   const [acting, setActing] = useState(false);
   const actionPending = useRef(false);
   const [messageText, setMessageText] = useState('');
-  const [steer, setSteer] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const activeWorker = useRef(selected?.id);
+  const activeWorker = useRef<string | null>(null);
   const failed = selected?.status === 'failed';
 
   useEffect(() => {
-    activeWorker.current = selected?.id;
     setMessageText('');
-    setSteer(false);
     setError(null);
   }, [
     threadId,
@@ -337,6 +340,9 @@ export function SubagentPanel({
     selected?.status,
     selected?.turns,
     selected?.retryRun,
+    selected?.run,
+    selected?.stopping,
+    selected?.lastIntervention,
     selected?.toolGate?.run,
     selected?.toolGate?.revision,
   ]);
@@ -352,6 +358,14 @@ export function SubagentPanel({
       ? selected.toolGate
       : undefined;
   const detailWorker = detail?.subagent;
+  const pendingReview =
+    canDrive &&
+    detailWorker?.createdAt === shown?.createdAt &&
+    detailWorker?.run === shown?.run
+      ? (detailWorker?.pendingReview ?? shown?.pendingReview)
+      : canDrive
+        ? shown?.pendingReview
+        : undefined;
   const detailGate =
     detailWorker?.createdAt === selected?.createdAt &&
     detailWorker?.mode === 'background' &&
@@ -376,8 +390,55 @@ export function SubagentPanel({
         : shown.toolGate
       : undefined;
   const held = shownGate?.held === true;
+  const stopping = Boolean(
+    selected &&
+      (selected.stopping ||
+        actions.stopState(selected) ||
+        shown?.stopping ||
+        (shown && actions.stopState(shown))),
+  );
+  const canMessage = Boolean(
+    canDrive &&
+      !stopping &&
+      selected &&
+      shown &&
+      assignmentKey(shown) === assignmentKey(selected) &&
+      acceptsMessages(selected) &&
+      acceptsMessages(shown),
+  );
+  const run = selected?.retryRun;
+  const retryRun =
+    !stopping &&
+    selected?.mode === 'background' &&
+    selected.status === 'failed' &&
+    shown?.mode === 'background' &&
+    shown.status === 'failed' &&
+    shown.createdAt === selected.createdAt &&
+    shown.retryRun === run &&
+    Number.isFinite(Date.parse(selected.createdAt)) &&
+    typeof run === 'number' &&
+    Number.isSafeInteger(run) &&
+    run > 0
+      ? run
+      : undefined;
+  const actionKey =
+    canDrive && selected && (retryRun !== undefined || (canMessage && !held))
+      ? JSON.stringify([
+          threadId,
+          assignmentKey(selected),
+          retryRun,
+          selected.status,
+        ])
+      : null;
+  useLayoutEffect(() => {
+    activeWorker.current = actionKey;
+    return () => {
+      activeWorker.current = null;
+    };
+  }, [actionKey]);
   const gateKey =
     canDrive &&
+    !stopping &&
     gateMatches &&
     !loading &&
     Number.isFinite(Date.parse(selected.createdAt))
@@ -445,16 +506,6 @@ export function SubagentPanel({
     }
   };
 
-  const configure = configureProfile ? (
-    <a
-      className="inline-flex py-1 text-xs font-medium text-primary hover:underline"
-      href={`#/agents?agent=${encodeURIComponent(configureProfile)}&section=subagents`}
-      target="_blank"
-      rel="noopener noreferrer"
-    >
-      Configure routing &amp; instructions ↗
-    </a>
-  ) : null;
   const warning = (
     <SpendWarning
       limit={limit}
@@ -470,7 +521,6 @@ export function SubagentPanel({
       <div className="p-4 text-xs text-muted-foreground">
         <p>No subagents have started in this session.</p>
         {warning}
-        {configure}
       </div>
     );
   }
@@ -480,6 +530,8 @@ export function SubagentPanel({
       !canDrive ||
       !selected ||
       !retryRun ||
+      !actionKey ||
+      activeWorker.current !== actionKey ||
       !text.trim() ||
       actionPending.current
     ) {
@@ -494,25 +546,9 @@ export function SubagentPanel({
         retryCreatedAt: selected.createdAt,
       });
       if (!sent) throw new Error('Worker retry was not accepted.');
-      onRefresh();
       return true;
     } finally {
-      actionPending.current = false;
-      setActing(false);
-    }
-  };
-
-  const handleStop = async () => {
-    if (!selected || !canDrive || actionPending.current) return;
-    actionPending.current = true;
-    setActing(true);
-    setError(null);
-    try {
-      await api.stopSubagent(threadId, selected.id);
       onRefresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to stop subagent.');
-    } finally {
       actionPending.current = false;
       setActing(false);
     }
@@ -522,7 +558,9 @@ export function SubagentPanel({
     event.preventDefault();
     if (
       !selected ||
-      !canDrive ||
+      !canMessage ||
+      !actionKey ||
+      activeWorker.current !== actionKey ||
       held ||
       gatePending.current ||
       actionPending.current ||
@@ -533,38 +571,26 @@ export function SubagentPanel({
     setActing(true);
     setError(null);
     try {
-      await api.messageSubagent(threadId, selected.id, {
+      const { sent } = await api.messageSubagent(threadId, selected.id, {
         text: messageText.trim(),
-        steer,
+        steer: false,
       });
-      if (activeWorker.current !== selected.id) return;
+      if (!sent) throw new Error('Follow-up not accepted.');
+      if (activeWorker.current !== actionKey) return;
       setMessageText('');
-      onRefresh();
       void loadDetail();
     } catch (err) {
+      if (activeWorker.current !== actionKey) return;
       setError(
         err instanceof Error ? err.message : 'Failed to message subagent.',
       );
     } finally {
+      onRefresh();
       actionPending.current = false;
       setActing(false);
     }
   };
 
-  const run = selected?.retryRun;
-  const retryRun =
-    selected?.mode === 'background' &&
-    selected.status === 'failed' &&
-    shown?.mode === 'background' &&
-    shown.status === 'failed' &&
-    shown.createdAt === selected.createdAt &&
-    shown.retryRun === run &&
-    Number.isFinite(Date.parse(selected.createdAt)) &&
-    typeof run === 'number' &&
-    Number.isSafeInteger(run) &&
-    run > 0
-      ? run
-      : undefined;
   const meta = shown ? STATUS_META[shown.status] : STATUS_META.idle;
 
   return (
@@ -585,7 +611,6 @@ export function SubagentPanel({
           · {usage.toolCount} tool calls
         </p>
         {warning}
-        {configure}
         <div
           role="group"
           aria-label="Filter workers"
@@ -605,6 +630,11 @@ export function SubagentPanel({
         </div>
         {groups[filter].length === 0 && (
           <p className="text-xs text-muted-foreground">No matching workers.</p>
+        )}
+        {!selected && (
+          <p role="status" className="text-xs text-muted-foreground">
+            Assignment unavailable. Choose another to inspect.
+          </p>
         )}
         {selected && !groups[filter].includes(selected) && (
           <p className="text-xs text-muted-foreground">
@@ -637,7 +667,9 @@ export function SubagentPanel({
                       Role: {item.role}
                       {item.agent ? ` · Agent: ${item.agent}` : ''}
                     </span>
-                    <Badge tone={itemMeta.tone}>{itemMeta.label}</Badge>
+                    <Badge tone={itemMeta.tone}>
+                      {actions.stopState(item) ?? itemMeta.label}
+                    </Badge>
                     {item.mode === 'background' &&
                       item.status === 'running' &&
                       item.toolGate?.held && (
@@ -692,11 +724,15 @@ export function SubagentPanel({
                 <h3 className="text-sm font-semibold text-foreground">
                   {shown.title}
                 </h3>
-                <Badge tone={meta.tone}>{meta.label}</Badge>
+                {!actions.stopState(shown) && (
+                  <Badge tone={meta.tone}>{meta.label}</Badge>
+                )}
                 <Badge tone="idle">{shown.mode}</Badge>
               </div>
               <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                {shown.id} · {shown.model} · total turns {shown.turns} · tools{' '}
+                {shown.id}
+                {shown.run !== undefined && ` · Run #${shown.run}`} ·{' '}
+                {shown.model} · total turns {shown.turns} · tools{' '}
                 {shown.toolCount}
                 {shown.maxTurns
                   ? ` · limit ${shown.maxTurns} per run`
@@ -704,17 +740,12 @@ export function SubagentPanel({
                 {shown.branch ? ` · ${shown.branch}` : ''}
               </p>
             </div>
-            {canDrive && shown.status === 'running' && (
-              <Button
-                type="button"
-                size="xs"
-                variant="destructive"
-                disabled={acting}
-                onClick={() => void handleStop()}
-              >
-                <Square aria-hidden="true" className="size-3" />
-                Stop
-              </Button>
+            {selected && assignmentKey(shown) === assignmentKey(selected) && (
+              <AssignmentButtons
+                worker={shown}
+                actions={actions}
+                held={held || changingGate}
+              />
             )}
           </div>
 
@@ -725,7 +756,7 @@ export function SubagentPanel({
                 Holding blocks future tools only. In-flight work, model charges,
                 and deadlines continue. Select Resume tools to lift the hold.
               </p>
-              {canDrive && (
+              {canDrive && !stopping && (
                 <Button
                   type="button"
                   size="xs"
@@ -756,6 +787,24 @@ export function SubagentPanel({
           )}
 
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+            {shown.lastIntervention && (
+              <p className="text-xs break-words">
+                Last intervention: {shown.lastIntervention}
+              </p>
+            )}
+            {Boolean(pendingReview?.length) && (
+              <section className="rounded-md border p-2 text-xs">
+                <h4 className="font-semibold">
+                  Unsent messages awaiting review
+                </h4>
+                <p>These messages do not run with a retry.</p>
+                <ul className="list-disc pl-4 whitespace-pre-wrap break-words">
+                  {pendingReview?.map((text, i) => (
+                    <li key={i}>{text}</li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {prompt && (
               <section className="rounded-md border border-primary/20 bg-primary/5 p-2.5 text-xs">
                 <h4 className="mb-1 font-semibold">Initial prompt</h4>
@@ -910,12 +959,12 @@ export function SubagentPanel({
             />
           )}
           {canDrive &&
-            selected?.mode === 'background' &&
-            selected.status !== 'failed' &&
-            selected.status !== 'aborted' &&
-            shown.status !== 'failed' &&
+            !stopping &&
+            selected &&
             shown.mode === 'background' &&
-            shown.status !== 'aborted' && (
+            selected.mode === 'background' &&
+            (shown.status === 'running' || shown.status === 'idle') &&
+            (selected.status === 'running' || selected.status === 'idle') && (
               <form
                 onSubmit={(event) => void handleSend(event)}
                 className="border-t border-border p-2.5"
@@ -923,34 +972,32 @@ export function SubagentPanel({
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
+                    aria-label="Follow-up message"
                     value={messageText}
-                    disabled={held || changingGate}
+                    disabled={!canMessage || held || changingGate || acting}
                     onChange={(event) => setMessageText(event.target.value)}
                     placeholder={
                       shown.status === 'running'
-                        ? 'Steer or queue follow-up…'
+                        ? 'Queue follow-up…'
                         : 'Send follow-up message…'
                     }
                     className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
                   />
-                  <label className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                    <input
-                      type="checkbox"
-                      checked={steer}
-                      disabled={held || changingGate}
-                      onChange={(event) => setSteer(event.target.checked)}
-                    />
-                    Steer
-                  </label>
                   <Button
                     type="submit"
                     size="xs"
                     disabled={
-                      acting || held || changingGate || !messageText.trim()
+                      !canMessage ||
+                      acting ||
+                      held ||
+                      changingGate ||
+                      !messageText.trim()
                     }
                   >
                     <Send aria-hidden="true" className="size-3" />
-                    Send
+                    {shown.status === 'running'
+                      ? 'Queue follow-up'
+                      : 'Send follow-up'}
                   </Button>
                 </div>
               </form>

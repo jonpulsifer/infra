@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
@@ -26,6 +26,8 @@ import {
   SANDBOX_SNAPSHOTTED,
   SANDBOX_SUSPENDED,
 } from '../src/notices.ts';
+import { composePersonalChat, type Profile } from '../src/profiles.ts';
+import type { ThreadExecutorImpl } from '../src/sandbox-lease.ts';
 import { EPHEMERAL_PVC_LABEL, workerTemplate } from '../src/sandbox-shape.ts';
 import {
   KubeExecutor,
@@ -54,12 +56,15 @@ import {
   migrateThreads,
   PostgresThreadStore,
 } from '../src/store.ts';
+import { ChatTargets } from '../src/team-chat.ts';
 import { withDatabase } from './db.ts';
 import {
+  cleanUp,
   GUILD,
   INVESTIGATOR,
   OPERATOR,
   RecordingExecutorInstruments,
+  rig,
   SANDBOX_CONFIG,
   SANDBOX_IMAGE,
   SCHEDULED_OPERATOR,
@@ -289,6 +294,22 @@ describe('PostgresSnapshotStore', () => {
 
     await threads.delete(row.key);
     expect(await snapshots.listForThread(row.key)).toEqual([]);
+  });
+
+  test('persists a Team binding and leaves legacy snapshots unbound', async () => {
+    const { sql } = database();
+    const threads = new PostgresThreadStore(sql);
+    const snapshots = new PostgresSnapshotStore(sql);
+    const row = await threads.open(SECOND_THREAD, 'team_ops', 'jo');
+    const legacy = makeSampleRecord({ threadKey: row.key });
+    const bound = { ...legacy, id: 'bound', teamBinding: 'v1:operator:test' };
+    await snapshots.insert(legacy);
+    await snapshots.insert(bound);
+    expect((await snapshots.get(legacy.id))?.teamBinding).toBeUndefined();
+    expect((await snapshots.get(bound.id))?.teamBinding).toBe(
+      bound.teamBinding,
+    );
+    await threads.delete(row.key);
   });
 });
 
@@ -606,6 +627,194 @@ describe('snapshot archive round-trip & credential exclusion', () => {
       fake.stop();
     } finally {
       rmSync(podRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Team workspace recovery', () => {
+  afterEach(cleanUp);
+  const key = threadKey(WEB_THREAD);
+  const replacement = { ...OPERATOR, id: 'relief' };
+
+  function workspaces() {
+    const targets = new ChatTargets();
+    const publish = (coordinator: Profile) => {
+      targets.sync(new Map(PROFILES).set(coordinator.id, coordinator), [
+        {
+          id: 'ops',
+          name: 'Operations',
+          description: '',
+          members: [],
+          delegationFlow: '',
+          coordinator: coordinator.id,
+        },
+      ]);
+      return targets.profiles.get('team_ops')!;
+    };
+    const snapshots = new MemorySnapshotStore();
+    const objects = new MemorySnapshotObjectStore();
+    const threads = new MemoryThreadStore();
+    const { executor, another, fake } = rig({
+      deps: {
+        profiles: targets.profiles,
+        snapshots,
+        objects,
+        threadStore: threads,
+      },
+    });
+    const restores: string[] = [];
+    fake.execHandler = (command, stdin) => {
+      if (command[3] === 'mate-restore')
+        restores.push(new TextDecoder().decode(stdin));
+      return {
+        stdout: command[2]?.includes('tar -C /') ? 'saved workspace' : '',
+      };
+    };
+    const acquire = (profile: Profile, exec = executor) =>
+      (
+        exec.thread(WEB_THREAD, new Hooks(), profile) as ThreadExecutorImpl
+      ).acquire(() => {});
+    return {
+      targets,
+      publish,
+      snapshots,
+      objects,
+      threads,
+      executor,
+      another,
+      fake,
+      restores,
+      acquire,
+    };
+  }
+
+  for (const [change, updated] of [
+    ['coordinator', replacement],
+    [
+      'permissions',
+      { ...OPERATOR, grants: { ...OPERATOR.grants, ssh: false } },
+    ],
+    [
+      'repository policy',
+      { ...OPERATOR, githubPolicy: { mode: 'none', repos: [] } },
+    ],
+    [
+      'workspace',
+      {
+        ...OPERATOR,
+        workspace: { key: 'new', repositories: [], skills: [], setup: '' },
+      },
+    ],
+  ] satisfies [string, Profile][]) {
+    test(`a change of ${change} blocks manual and automatic Team recovery`, async () => {
+      const r = workspaces();
+      const original = r.publish(OPERATOR);
+      await r.threads.open(WEB_THREAD, original.id);
+      const first = await r.acquire(original);
+      const checkpoint = await r.executor.captureSnapshot(WEB_THREAD);
+      expect(checkpoint.teamBinding).toBeTruthy();
+      const next = r.publish(updated);
+      await expect(
+        r.executor.restoreSnapshot(WEB_THREAD, checkpoint.id),
+      ).rejects.toThrow('Team coordinator');
+      expect(r.fake.deletedClaimUids).toEqual([]);
+      expect((await r.threads.get(key))?.activeSnapshotId).toBeNull();
+
+      const detached = r.another();
+      await detached.release(WEB_THREAD, 'quiet');
+      const pinned = (await r.threads.get(key))!.activeSnapshotId!;
+      expect((await r.snapshots.get(pinned))?.teamBinding).toBe(
+        checkpoint.teamBinding,
+      );
+      expect((await r.acquire(next, detached)).claim.uid).not.toBe(
+        first.claim.uid,
+      );
+      expect(r.restores).toEqual([]);
+      await expect(
+        detached.restoreSnapshot(WEB_THREAD, pinned),
+      ).rejects.toThrow('Team coordinator');
+      expect(r.fake.deletedClaimUids).toEqual([first.claim.uid]);
+    });
+  }
+
+  test('rechecks live claims under the same coordinator and rejects legacy claims', async () => {
+    const r = workspaces();
+    const team = r.publish(OPERATOR);
+    const first = await r.acquire(team);
+    expect((await r.acquire(team)).claim.uid).toBe(first.claim.uid);
+    const narrowed = r.publish({
+      ...OPERATOR,
+      tools: { ...OPERATOR.tools, base: ['read'] },
+    });
+    const second = await r.acquire(narrowed);
+    expect(second.claim.uid).not.toBe(first.claim.uid);
+    const meta = r.fake.claims.get(second.claim.name)!.metadata as {
+      annotations?: unknown;
+    };
+    delete meta.annotations;
+    await expect(r.executor.captureSnapshot(WEB_THREAD)).rejects.toThrow(
+      'unbound Team',
+    );
+    expect((await r.acquire(narrowed)).claim.uid).not.toBe(second.claim.uid);
+  });
+
+  test('unbound snapshots cannot bypass an unpublished or current Team', async () => {
+    const r = workspaces();
+    const team = r.publish(OPERATOR);
+    await r.threads.open(WEB_THREAD, team.id);
+    await r.acquire(team);
+    const snapshot = await r.executor.captureSnapshot(WEB_THREAD);
+    await r.executor.restoreSnapshot(WEB_THREAD, snapshot.id);
+    await r.snapshots.insert({ ...snapshot, teamBinding: undefined });
+    r.targets.sync(PROFILES, []);
+    await expect(
+      r.executor.restoreSnapshot(WEB_THREAD, snapshot.id),
+    ).rejects.toThrow('Team coordinator');
+    await r.acquire(r.publish(OPERATOR), r.another({ objects: undefined }));
+    expect(r.restores).toEqual([]);
+  });
+
+  test('rechecks a selected archive immediately before unpacking it', async () => {
+    const r = workspaces();
+    const team = r.publish(OPERATOR);
+    await r.threads.open(WEB_THREAD, team.id);
+    await r.acquire(team);
+    await r.executor.release(WEB_THREAD, 'quiet');
+    const get = r.objects.get.bind(r.objects);
+    r.objects.get = async (key) => {
+      r.publish(replacement);
+      return get(key);
+    };
+    await expect(r.acquire(team)).rejects.toThrow('Team coordinator');
+    expect(r.fake.claims.size).toBe(0);
+    expect(r.restores).toEqual([]);
+  });
+
+  test('a new coordinator cannot join an in-flight acquisition for the previous turn', async () => {
+    const r = workspaces();
+    const old = r.acquire(r.publish(OPERATOR));
+    const current = r.acquire(r.publish(replacement));
+    expect((await current).claim.uid).not.toBe((await old).claim.uid);
+  });
+
+  test('matching Teams, Personal chat and named Agents can select and restore snapshots', async () => {
+    for (const kind of ['team', 'personal', 'named']) {
+      const r = workspaces();
+      const team = r.publish(OPERATOR);
+      const personal = composePersonalChat(
+        { ...OPERATOR, id: 'personal', personalChat: true },
+        OPERATOR,
+      );
+      r.targets.profiles.set(personal.id, personal);
+      const profile =
+        kind === 'team' ? team : kind === 'personal' ? personal : OPERATOR;
+      await r.threads.open(WEB_THREAD, profile.id);
+      await r.acquire(profile);
+      const checkpoint = await r.executor.captureSnapshot(WEB_THREAD);
+      expect(Boolean(checkpoint.teamBinding)).toBe(kind === 'team');
+      await r.executor.restoreSnapshot(WEB_THREAD, checkpoint.id);
+      await r.acquire(profile, r.another());
+      expect(r.restores).toEqual(['saved workspace']);
     }
   });
 });

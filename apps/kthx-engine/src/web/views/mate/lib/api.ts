@@ -36,6 +36,11 @@ import type {
   SpaceId,
   SubagentDetail,
   SubagentSummary,
+  TeamCatalogue,
+  TeamDefinition,
+  TeamMemory,
+  TeamRecord,
+  TeamVersion,
   Thread,
   ThreadMember,
   ThreadMemberRole,
@@ -141,6 +146,8 @@ export type RepoSourceSnapshot = {
   version: string | null;
   pins: (RepoSourceInput & { repositoryId: number })[];
 };
+const teamsPath = '/api/mate/admin/teams';
+const teamPath = (id: string) => `${teamsPath}/${encodeURIComponent(id)}`;
 const repoSourcePath = '/api/mate/admin/connectors/github/repository-sources';
 export const api = {
   chatIdentity: (template: boolean, value?: { name: string; soul: string }) =>
@@ -215,6 +222,36 @@ export const api = {
       '/api/mate/admin/site-principals',
     ),
   agents: () => call<AgentCatalogue>('/api/mate/admin/agents'),
+  teams: () => call<TeamCatalogue>(teamsPath),
+  previewTeam: (definition: TeamDefinition) =>
+    call<{ warnings: string[] } | { error: string }>(
+      `${teamPath(definition.id)}/preview`,
+      {
+        method: 'POST',
+        body: { definition },
+      },
+    ),
+  saveTeam: (
+    definition: TeamDefinition,
+    expectedRevision: number,
+    kind: TeamVersion['kind'],
+  ) =>
+    call<{ team: TeamRecord }>(teamPath(definition.id), {
+      method: 'PUT',
+      body: { definition, expectedRevision, kind },
+    }),
+  teamMemory: (teamId: string) =>
+    call<TeamMemory>(`${teamPath(teamId)}/memory`),
+  reviewTeamMemory: (
+    teamId: string,
+    id: string,
+    decision: 'approve' | 'reject',
+    expectedRevision: number,
+  ) =>
+    call<TeamMemory>(`${teamPath(teamId)}/memory`, {
+      method: 'POST',
+      body: { id, decision, expectedRevision },
+    }),
   githubRepositories: (refresh = false) =>
     call<{
       repositories: DiscoveredRepository[];
@@ -515,9 +552,13 @@ export const api = {
     ),
 
   stop: (thread: string) =>
-    call<object>(`/api/mate/threads/${encodeURIComponent(thread)}/stop`, {
-      method: 'POST',
-    }),
+    call<{ stopped?: boolean; stopping?: boolean }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/stop`,
+      {
+        method: 'POST',
+        timeoutMs: 10_000,
+      },
+    ),
 
   eventsUrl: (thread: string) =>
     consolePath(`/api/mate/threads/${encodeURIComponent(thread)}/events`),
@@ -532,6 +573,7 @@ export const api = {
   subagents: async (thread: string): Promise<SubagentSummary[]> => {
     const { subagents } = await call<{ subagents?: unknown[] }>(
       `/api/mate/threads/${encodeURIComponent(thread)}/subagents`,
+      { timeoutMs: 20_000 },
     );
     return (subagents ?? [])
       .map(asSubagent)
@@ -567,22 +609,28 @@ export const api = {
     ),
 
   stopSubagent: (thread: string, subagentId: string) =>
-    call<{ stopped: boolean }>(
+    call<{ stopped?: boolean; stopping?: boolean }>(
       `/api/mate/threads/${encodeURIComponent(thread)}/subagents/${encodeURIComponent(subagentId)}/stop`,
-      { method: 'POST' },
+      { method: 'POST', timeoutMs: 10_000 },
     ),
 
   messageSubagent: (
     thread: string,
     subagentId: string,
     body: { text: string } & (
-      | { steer?: boolean; retryRun?: never; retryCreatedAt?: never }
-      | { retryRun: number; retryCreatedAt?: string; steer?: never }
+      | { steer?: false; retryRun?: never }
+      | {
+          steer: true;
+          steerRun?: number;
+          steerCreatedAt?: string;
+          retryRun?: never;
+        }
+      | { retryRun: number; retryCreatedAt: string; steer?: never }
     ),
   ) =>
     call<{ sent: boolean }>(
       `/api/mate/threads/${encodeURIComponent(thread)}/subagents/${encodeURIComponent(subagentId)}/message`,
-      { method: 'POST', body },
+      { method: 'POST', body, timeoutMs: 30_000 },
     ),
 
   pinnedArtifacts: async (): Promise<Artifact[]> =>

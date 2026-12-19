@@ -100,6 +100,8 @@ import { escapeSlack, SLACK_WEB_REPLY_MAX } from './slack.ts';
 import type { SnapshotRecord } from './snapshot-store.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import { MemoryMemberStore } from './store.ts';
+import { chatAddress } from './team-chat.ts';
+import { type TeamRegistry, teamRoute } from './teams.ts';
 import type {
   MemberStore,
   SpaceId,
@@ -169,17 +171,27 @@ export interface ThreadSnapshotService {
 }
 
 export interface ThreadSubagentService {
+  activeTeamProfile?(row: ThreadRow): Profile | undefined;
   setGate(
     row: ThreadRow,
     id: string,
     target: z.infer<typeof WorkerGateBody>,
+    authorize: () => boolean,
   ): Promise<boolean>;
-  list(row: ThreadRow): Promise<SubagentStreamView[]>;
+  list(
+    row: ThreadRow,
+    includePendingReview: boolean,
+  ): Promise<SubagentStreamView[]>;
   transcript(
     row: ThreadRow,
     subagentId: string,
+    includePendingReview: boolean,
   ): Promise<SubagentDetailView | null>;
-  stop(row: ThreadRow, subagentId: string): Promise<boolean>;
+  stop(
+    row: ThreadRow,
+    subagentId: string,
+    authorize: () => boolean,
+  ): Promise<boolean | 'stopping'>;
   message(
     row: ThreadRow,
     subagentId: string,
@@ -187,6 +199,9 @@ export interface ThreadSubagentService {
     steer?: boolean,
     retryRun?: number,
     retryCreatedAt?: string,
+    steerRun?: number,
+    steerCreatedAt?: string,
+    authorize?: () => boolean,
   ): Promise<boolean>;
 }
 
@@ -198,6 +213,7 @@ export interface WebThreads {
 }
 
 export interface WebCore {
+  readonly teams?: TeamRegistry;
   readonly crewSessions?: CrewSessions;
   readonly repoSources?: RepoSources;
   readonly analytics?: (
@@ -513,12 +529,6 @@ function v4(raw: string): number | null {
   return value;
 }
 
-function frame(event: WebEvent): string {
-  return event.id > 0
-    ? `id: ${event.id}\nevent: ${event.event}\ndata: ${JSON.stringify(event.data)}\n\n`
-    : `event: ${event.event}\ndata: ${JSON.stringify(event.data)}\n\n`;
-}
-
 export function fromCrew(request: Request): boolean {
   const url = new URL(request.url);
   const expected =
@@ -557,6 +567,8 @@ const SubagentMessageBody = z.strictObject({
   steer: z.boolean().optional(),
   retryRun: z.number().int().positive().optional(),
   retryCreatedAt: z.string().datetime().optional(),
+  steerRun: z.number().int().positive().optional(),
+  steerCreatedAt: z.string().datetime().optional(),
 });
 const SLACK_ARCHIVE_KEY = /^slack:[A-Z0-9]+:\d+\.\d+$/;
 const SnapshotCreateBody = z.strictObject({
@@ -862,7 +874,9 @@ export class WebApi {
         if (access.isCall) return failed(404, 'no such thread');
         const service = this.deps.subagents;
         if (!service) return json({ subagents: [] });
-        return json({ subagents: await service.list(access.row) });
+        return json({
+          subagents: await service.list(access.row, access.canDrive),
+        });
       }
       const threadSubagentAction = THREAD_SUBAGENT_ACTION_PATH.exec(pathname);
       if (threadSubagentAction && method === 'POST') {
@@ -876,12 +890,24 @@ export class WebApi {
         const access = await this.resolveAccess(who, id);
         if (access.isCall) return failed(404, 'no such subagent');
         const service = this.deps.subagents;
+        const authorize = () => {
+          const current = this.deps.people.get(who.id);
+          return (
+            access.canDrive &&
+            Boolean(current && this.canUseProfile(current, access.row))
+          );
+        };
         if (action === 'tool-gate') {
           if (!access.canDrive || access.row.archived)
             return failed(403, 'worker control unavailable');
           if (!service) return failed(503, 'subagents are unavailable');
           const target = await this.body(request, WorkerGateBody);
-          return (await service.setGate(access.row, subagentId, target))
+          return (await service.setGate(
+            access.row,
+            subagentId,
+            target,
+            authorize,
+          ))
             ? json({ updated: true })
             : failed(
                 409,
@@ -893,7 +919,8 @@ export class WebApi {
             return failed(403, 'viewer access cannot stop subagents');
           }
           if (!service) return failed(503, 'subagents are unavailable');
-          const ok = await service.stop(access.row, subagentId);
+          const ok = await service.stop(access.row, subagentId, authorize);
+          if (ok === 'stopping') return json({ stopping: true }, 202);
           return ok ? json({ stopped: true }) : failed(404, 'no such subagent');
         }
         if (action === 'message') {
@@ -909,6 +936,12 @@ export class WebApi {
             return failed(400, 'incomplete retry target');
           if (body.retryRun !== undefined && body.steer)
             return failed(400, 'cannot steer a retry');
+          if (
+            (body.steerRun === undefined) !==
+              (body.steerCreatedAt === undefined) ||
+            (body.steerRun !== undefined) !== (body.steer === true)
+          )
+            return failed(400, 'Invalid steering target');
           const ok = await service.message(
             access.row,
             subagentId,
@@ -916,7 +949,15 @@ export class WebApi {
             body.steer,
             body.retryRun,
             body.retryCreatedAt,
+            body.steerRun,
+            body.steerCreatedAt,
+            authorize,
           );
+          if (!ok && body.steer)
+            return failed(
+              409,
+              'This assignment is no longer available to steer.',
+            );
           if (!ok && body.retryRun !== undefined)
             return failed(
               409,
@@ -939,7 +980,11 @@ export class WebApi {
         if (access.isCall) return failed(404, 'no such subagent');
         const service = this.deps.subagents;
         if (!service) return failed(404, 'no such subagent');
-        const detail = await service.transcript(access.row, subagentId);
+        const detail = await service.transcript(
+          access.row,
+          subagentId,
+          access.canDrive,
+        );
         return detail ? json(detail) : failed(404, 'no such subagent');
       }
       const threadSnapshots = THREAD_SNAPSHOTS_PATH.exec(pathname);
@@ -1149,7 +1194,7 @@ export class WebApi {
           return json({ favourite });
         }
         if (action === 'messages' && method === 'GET') {
-          return await this.page(row, new URL(request.url).searchParams);
+          return await this.page(who, row, new URL(request.url).searchParams);
         }
         if (action === 'messages' && method === 'POST') {
           if (row.ref.channel === 'web') {
@@ -1245,6 +1290,22 @@ export class WebApi {
     }
     if (method !== 'GET' && this.stopped) {
       return failed(503, 'Crew is restarting');
+    }
+    if (
+      pathname === '/api/admin/teams' ||
+      pathname.startsWith('/api/admin/teams/')
+    ) {
+      if (
+        request.headers.has('x-mate-member-view') ||
+        !admin.canManageAgents?.(person)
+      )
+        return failed(403, 'Team management unavailable');
+      if (!this.deps.teams) return failed(503, STORE_DOWN);
+      return teamRoute(request, {
+        registry: this.deps.teams,
+        actor: person.id,
+        superAdmin: admin.isSuperAdmin?.(person) === true,
+      });
     }
     if (pathname === '/api/admin/connectors' && method === 'GET') {
       const { oauth, mcp } = this.deps;
@@ -1864,6 +1925,18 @@ export class WebApi {
       limits || isDefaultSuperAdmin(person)
         ? resolvePrincipalLimits(person, limits)
         : null;
+    const teamTargets: Record<
+      string,
+      { coordinator: string; description: string }
+    > = {};
+    for (const id of profiles) {
+      const team = this.profiles.get(id)?.team;
+      if (team)
+        teamTargets[id] = {
+          coordinator: team.coordinatorName,
+          description: team.description,
+        };
+    }
     const me = json({
       spaces: this.spaces(),
       person: {
@@ -1894,6 +1967,7 @@ export class WebApi {
           }
         : {}),
       ...profileIdentities(profiles, this.profiles),
+      ...(Object.keys(teamTargets).length ? { teamTargets } : {}),
       profileDescriptions: Object.fromEntries(
         profiles.map((id) => {
           const agent = this.profiles.get(id);
@@ -1995,6 +2069,9 @@ export class WebApi {
   private canUseProfile(person: PersonEntry, row: ThreadRow): boolean {
     const profile = this.profiles.get(row.profile);
     const ceiling = this.profiles.get(person.profile);
+    const active =
+      profile?.team && this.deps.subagents?.activeTeamProfile?.(row);
+    if (active && (!ceiling || !profileWithin(active, ceiling))) return false;
     if (profile?.personalChat && !row.automationId)
       return row.person === person.id && ceiling?.mode === 'interactive';
     return Boolean(
@@ -2390,7 +2467,7 @@ export class WebApi {
     const wanted = this.profiles.get(asked);
     if (wanted?.mode !== 'interactive') {
       const chat = profilesFor(person, this.profiles)
-        .map((id) => `+${id}`)
+        .map((id) => `+${chatAddress(id)}`)
         .join(', ');
       return {
         ...own,
@@ -2428,7 +2505,8 @@ export class WebApi {
     const askedProfile = body.profile ?? tag?.id ?? null;
     const shared = visibility !== 'private';
     const { profile, refusal } = this.choose(person, askedProfile, 'create');
-    if (shared && refusal) throw new Refusal(403, refusal);
+    if ((shared || askedProfile?.startsWith('team_')) && refusal)
+      throw new Refusal(403, refusal);
     const id = crypto.randomUUID();
     const ref = webRef(id);
     const profileModel = this.deps.modelFor?.(profile);
@@ -3027,6 +3105,14 @@ export class WebApi {
       throw new Refusal(400, 'invalid fork request');
     }
     const asked = parsed.data.profile ?? source.profile;
+    if (
+      asked !== source.profile &&
+      (asked.startsWith('team_') || source.profile.startsWith('team_'))
+    )
+      throw new Refusal(
+        403,
+        'A Team thread can only fork within the same Team.',
+      );
     const { profile, refusal } = this.choose(person, asked, 'fork');
     if (refusal) throw new Refusal(403, refusal);
     const id = crypto.randomUUID();
@@ -3201,7 +3287,19 @@ export class WebApi {
     return json({ deleted: true, site });
   }
 
+  private messageFor(person: PersonEntry, message: WebMessage): WebMessage {
+    if (
+      message.role !== 'assistant' ||
+      !message.authorId ||
+      profilesFor(person, this.profiles).includes(message.authorId)
+    )
+      return message;
+    const { authorId, authorName, ...visible } = message;
+    return authorName === authorId ? visible : { ...visible, authorName };
+  }
+
   private async page(
+    person: PersonEntry,
     row: ThreadRow,
     params: URLSearchParams,
   ): Promise<Response> {
@@ -3244,12 +3342,13 @@ export class WebApi {
               if (m.role !== 'assistant') return m;
               const trace = traces.get(m.id);
               if (!trace) return m;
-              return {
+              return this.messageFor(person, {
                 ...m,
+                ...trace.author,
                 tools: trace.tools,
                 steps: trace.steps,
                 outcome: trace.outcome,
-              };
+              });
             }),
           });
         }
@@ -3257,7 +3356,12 @@ export class WebApi {
       return json(result);
     }
     const page = await local.page(row.ref.thread, { before, limit });
-    return json({ messages: page.reverse(), hasEarlier: page.length >= limit });
+    return json({
+      messages: page
+        .reverse()
+        .map((message) => this.messageFor(person, message)),
+      hasEarlier: page.length >= limit,
+    });
   }
 
   private async events(
@@ -3269,6 +3373,14 @@ export class WebApi {
     const { clock } = this.deps;
     const streams = this.deps.streams ?? this.deps.channel.streams;
     const bus = streams.bus(row.key);
+    const frame = (event: WebEvent) => {
+      const data =
+        event.event === 'message' || event.event === 'final'
+          ? this.messageFor(person, event.data as WebMessage)
+          : event.data;
+      const id = event.id > 0 ? `id: ${event.id}\n` : '';
+      return `${id}event: ${event.event}\ndata: ${JSON.stringify(data)}\n\n`;
+    };
     const header = request.headers.get('last-event-id');
     const encoder = new TextEncoder();
     const shared =

@@ -504,6 +504,14 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     owner_key TEXT PRIMARY KEY, name TEXT NOT NULL, soul TEXT NOT NULL
   )`,
   ],
+  [
+    37,
+    `ALTER TABLE mate_threads
+      ADD COLUMN turn_coordinator_id TEXT,
+      ADD COLUMN turn_coordinator_name TEXT,
+      ADD COLUMN turn_permission_fingerprint TEXT`,
+  ],
+  [38, 'ALTER TABLE mate_snapshots ADD COLUMN team_binding TEXT'],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
@@ -546,6 +554,9 @@ interface Row {
   turn_message: string | null;
   turn_started_at: string | number | null;
   turn_resumes: number | null;
+  turn_coordinator_id: string | null;
+  turn_coordinator_name: string | null;
+  turn_permission_fingerprint: string | null;
   profile: string | null;
   model: string | null;
   effort: ThreadRow['effort'] | null;
@@ -590,6 +601,18 @@ function asVisibility(raw: string | null | undefined): ThreadVisibility {
 }
 
 function toRow(row: Row): ThreadRow {
+  const team =
+    row.turn_coordinator_id &&
+    row.turn_coordinator_name &&
+    row.turn_permission_fingerprint
+      ? {
+          coordinator: {
+            authorId: row.turn_coordinator_id,
+            authorName: row.turn_coordinator_name,
+          },
+          permissionFingerprint: row.turn_permission_fingerprint,
+        }
+      : undefined;
   const turn: TurnMark | null =
     row.turn_asker !== null &&
     row.turn_channel !== null &&
@@ -600,6 +623,7 @@ function toRow(row: Row): ThreadRow {
           message: { chat: row.turn_channel, id: row.turn_message },
           startedAt: int(row.turn_started_at, 'turn_started_at'),
           resumes: row.turn_resumes ?? 0,
+          ...(team ? { team } : {}),
         }
       : null;
   return {
@@ -663,6 +687,9 @@ function columns(patch: ThreadRowPatch): Record<string, unknown> {
     set.turn_message = turn?.message.id ?? null;
     set.turn_started_at = turn?.startedAt ?? null;
     set.turn_resumes = turn?.resumes ?? null;
+    set.turn_coordinator_id = turn?.team?.coordinator.authorId ?? null;
+    set.turn_coordinator_name = turn?.team?.coordinator.authorName ?? null;
+    set.turn_permission_fingerprint = turn?.team?.permissionFingerprint ?? null;
   }
   return set;
 }
@@ -1349,11 +1376,14 @@ interface TraceRow {
 }
 
 function toTrace(row: TraceRow): TurnTrace {
+  const data: string[] | Pick<TurnTrace, 'steps' | 'author'> = JSON.parse(
+    row.steps,
+  );
   return {
     thread: row.thread,
     messageId: row.message_id,
     tools: JSON.parse(row.tools) as ToolCall[],
-    steps: JSON.parse(row.steps) as string[],
+    ...(Array.isArray(data) ? { steps: data } : data),
     outcome: (row.outcome as Outcome | null) ?? null,
     sandbox: row.sandbox,
     createdAt: Number(row.created_at),
@@ -1368,10 +1398,13 @@ export class PostgresTurnTraceStore implements TurnTraceStore {
 
   async save(trace: Omit<TurnTrace, 'createdAt'>): Promise<void> {
     const now = this.clock.now();
+    const data = trace.author
+      ? { steps: trace.steps, author: trace.author }
+      : trace.steps;
     await this.sql`
       INSERT INTO mate_turn_traces (thread, message_id, tools, steps, outcome, sandbox, created_at)
       VALUES (${trace.thread}, ${trace.messageId}, ${JSON.stringify(trace.tools)},
-        ${JSON.stringify(trace.steps)}, ${trace.outcome ?? null}, ${trace.sandbox ?? null}, ${now})
+        ${JSON.stringify(data)}, ${trace.outcome ?? null}, ${trace.sandbox ?? null}, ${now})
       ON CONFLICT (thread, message_id) DO UPDATE SET
         tools = EXCLUDED.tools,
         steps = EXCLUDED.steps,

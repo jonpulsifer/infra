@@ -415,6 +415,14 @@ function TurnByline({
   );
 }
 
+function AssistantAuthor({ message }: { message: Message }) {
+  return message.authorName ? (
+    <div className="text-xs font-semibold text-foreground [overflow-wrap:anywhere]">
+      <bdi>{message.authorName}</bdi>
+    </div>
+  ) : null;
+}
+
 function AssistantTurn({
   worker,
   onOpenContext,
@@ -447,6 +455,7 @@ function AssistantTurn({
 
   return (
     <AIMessage from="assistant" className="max-w-3xl flex-col gap-1">
+      {!live && <AssistantAuthor message={turn} />}
       <TurnByline
         turn={turn}
         text={text}
@@ -680,6 +689,7 @@ export function MessageList({
             <ConversationItem key={message.id} messageId={message.id}>
               <AIMessage from="assistant">
                 <MessageContent from="assistant">
+                  <AssistantAuthor message={message} />
                   <MessageImage message={message} threadId={threadId} />
                 </MessageContent>
               </AIMessage>

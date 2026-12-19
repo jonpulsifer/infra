@@ -17,6 +17,7 @@ export interface SnapshotRecord {
   readonly trigger: SnapshotTrigger;
   readonly label: string | null;
   readonly sandboxName: string | null;
+  readonly teamBinding?: string;
   readonly s3Key: string;
   readonly sizeBytes: number;
   readonly sha256: string;
@@ -64,6 +65,7 @@ interface SnapshotRow {
   trigger: string;
   label: string | null;
   sandbox_name: string | null;
+  team_binding: string | null;
   s3_key: string;
   size_bytes: string | number;
   sha256: string;
@@ -92,6 +94,7 @@ function toSnapshot(row: SnapshotRow): SnapshotRecord {
     trigger: row.trigger as SnapshotTrigger,
     label: row.label,
     sandboxName: row.sandbox_name,
+    teamBinding: row.team_binding ?? undefined,
     s3Key: row.s3_key,
     sizeBytes: int(row.size_bytes, 'size_bytes'),
     sha256: row.sha256,
@@ -114,14 +117,15 @@ export class PostgresSnapshotStore implements SnapshotStore {
       INSERT INTO mate_snapshots (
         id, thread_key, kind, trigger, label, sandbox_name, s3_key,
         size_bytes, sha256, codec, git_branch, git_sha, git_dirty,
-        shape_key, created_at, expires_at
+        shape_key, created_at, expires_at, team_binding
       )
       VALUES (
         ${record.id}, ${record.threadKey}, ${record.kind}, ${record.trigger},
         ${record.label}, ${record.sandboxName}, ${record.s3Key},
         ${record.sizeBytes}, ${record.sha256}, ${record.codec},
         ${record.gitBranch}, ${record.gitSha}, ${record.gitDirty},
-        ${record.shapeKey}, ${record.createdAt}, ${record.expiresAt}
+        ${record.shapeKey}, ${record.createdAt}, ${record.expiresAt},
+        ${record.teamBinding ?? null}
       )
     `;
   }

@@ -66,21 +66,32 @@ export interface Brain {
     turn: TurnContext,
   ): Promise<PromptResult>;
   discard(session: BrainSession): Promise<void>;
-  cancel(session: BrainSession): Promise<void>;
+  cancel(session: BrainSession): Promise<boolean>;
   release(ref: ThreadRef, reason: TeardownReason): Promise<void>;
   releaseHarness?(ref: ThreadRef): Promise<void>;
   forget(ref: ThreadRef): Promise<void>;
   abandon(): Promise<void>;
-  listSubagents?(row: ThreadRow): Promise<SubagentStreamView[]>;
+  listSubagents?(
+    row: ThreadRow,
+    includePendingReview?: boolean,
+  ): Promise<SubagentStreamView[]>;
   subagentTranscript?(
     row: ThreadRow,
     subagentId: string,
+    includePendingReview?: boolean,
   ): Promise<SubagentDetailView | null>;
-  stopSubagent?(row: ThreadRow, subagentId: string): Promise<boolean>;
+  stopSubagent?(
+    row: ThreadRow,
+    subagentId: string,
+  ): Promise<boolean | 'stopping'>;
   messageSubagent?(
     row: ThreadRow,
     subagentId: string,
     text: string,
     steer?: boolean,
+    retryRun?: number,
+    retryCreatedAt?: string,
+    steerRun?: number,
+    steerCreatedAt?: string,
   ): Promise<boolean>;
 }

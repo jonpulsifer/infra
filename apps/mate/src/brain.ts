@@ -24,7 +24,6 @@ import {
   type Storage,
   type SubmissionId,
   section,
-  type TaskId,
   ToolTask,
   type UserInput,
 } from '@earendil-works/pi-durable';
@@ -119,6 +118,14 @@ import {
 import { skillTools } from './skill-tools.ts';
 import { type Database, isStoreUnavailable, storeError } from './store.ts';
 import {
+  admitMessage,
+  confirmWhenIdle,
+  interventionSection,
+  retryableRun,
+  runNumber,
+  stopAssignment,
+} from './subagent-lifecycle.ts';
+import {
   enabledSubagentRoles,
   peerToolBoundaryFingerprint,
   SUBAGENT_ROLES,
@@ -127,19 +134,19 @@ import {
 import {
   matchesWorker,
   reportHandoffTool,
-  StopAnchorSignal,
   SubagentAnchorTask,
-  SubagentDoneSignal,
   SubagentMetaDoc,
   type SubagentMetaState,
   type SubagentRecord,
   SubagentRegistryDoc,
   type SubagentRegistryState,
   SubagentReporterTask,
-  type SubagentWaiter,
   subagentTools,
   subagentUsage,
 } from './subagents.ts';
+import { currentTeamLimits } from './team-chat.ts';
+import { teamMemoryTool } from './team-memory-tool.ts';
+import type { TeamRegistry } from './teams.ts';
 import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { buildThreadTurnContext } from './threads.ts';
 import { type TurnEvent, TurnTranslator, toolTitle } from './turn.ts';
@@ -163,7 +170,6 @@ const FORGET_WAIT_MS = 10_000;
 const SWEEP_BATCH = 100;
 const EXTENSION = 'mate';
 const ORCHESTRATION_EXTENSION = 'mate-orchestration';
-const STOP_KEY = 'stop';
 const CTX = BACKGROUND_CONTEXT;
 
 export const RECOVERING =
@@ -198,6 +204,7 @@ export interface BrainTimeouts {
 
 export interface PiBrainDeps {
   scopedMemory?: ScopedMemoryReader;
+  teams?: Pick<TeamRegistry, 'readMemory' | 'proposeMemory'>;
   resolvePerson?: (id: string) => Person | undefined;
   activePerson?: (
     channel: ThreadRef['channel'],
@@ -253,6 +260,7 @@ interface Turn {
   observation?: PromptObservation | undefined;
   userMemory?: string;
   agentMemory?: string;
+  teamMemory?: { text: string; revision: number };
   readonly translator: TurnTranslator;
   readonly asker: string;
   readonly requester?: string;
@@ -837,13 +845,27 @@ export class PiBrain implements Brain {
     }
   }
 
-  async cancel(session: BrainSession): Promise<void> {
+  async cancel(session: BrainSession): Promise<boolean> {
     const tb = this.threads.get(session.key);
-    const turn = tb?.turn;
-    if (!tb || !turn) return;
+    if (!tb) return false;
+    const turn = tb.turn;
+    if (!turn) {
+      const reg = await tb.harness.snapshot(SubagentRegistryDoc, CTX);
+      if (
+        this.threads.get(session.key) !== tb ||
+        tb.turn ||
+        !Object.values(reg?.items ?? {}).some(
+          (item) => item.status === 'running',
+        )
+      )
+        return false;
+      this.abortRun(tb);
+      return true;
+    }
     turn.stopped = true;
     if (turn.submission !== null) this.stop(tb, turn);
     else turn.cancelRequested = true;
+    return true;
   }
 
   async release(ref: ThreadRef, reason: TeardownReason): Promise<void> {
@@ -985,6 +1007,13 @@ export class PiBrain implements Brain {
     body: (turn: Turn) => Promise<PromptResult>,
   ): Promise<PromptResult> {
     this.refreshAgent(tb, context.asker);
+    if (
+      tb.profile.profile.team &&
+      context.turnContext &&
+      context.turnContext.identity.agentId !==
+        tb.profile.profile.team.coordinator
+    )
+      throw new BrainUnavailable('Team coordinator changed. Retry this turn.');
     if (this.deps.resolvePerson) {
       const id = this.deps.activePerson?.(tb.ref.channel, context.asker);
       const person = id && this.deps.resolvePerson(id);
@@ -995,6 +1024,9 @@ export class PiBrain implements Brain {
           id ? (this.deps.personLogin?.(id) ?? null) : null,
           person ? person.name : null,
           this.deps.identityDomain,
+          tb.profile.profile.team
+            ? context.turnContext?.identity.displayName
+            : undefined,
         ),
       };
     }
@@ -1010,7 +1042,11 @@ export class PiBrain implements Brain {
             context.asker,
           )) ?? null;
       }
-      if (this.deps.scopedMemory) {
+      if (active.team) {
+        if (!this.deps.teams)
+          throw new BrainUnavailable('Team memory unavailable');
+        turn.teamMemory = await this.deps.teams.readMemory(active.team.id);
+      } else if (this.deps.scopedMemory) {
         const personId = tb.profile.profile.personalChat
           ? this.deps.activePerson?.(tb.ref.channel, context.asker)
           : undefined;
@@ -1224,7 +1260,10 @@ export class PiBrain implements Brain {
   }
 
   private refreshAgent(tb: ThreadBrain, asker: string): void {
-    const declared = this.declaredProfile(tb.row);
+    const declared =
+      tb.turn && tb.declaredProfile.team
+        ? tb.profile
+        : this.declaredProfile(tb.row);
     if (!declared)
       throw new BrainUnavailable('Chat permissions are unavailable');
     const personId = this.deps.activePerson?.(tb.ref.channel, asker);
@@ -1257,7 +1296,7 @@ export class PiBrain implements Brain {
       tb.workspaceReset = 'lost';
     }
     tb.profile = {
-      ...tb.profile,
+      ...(declared.profile.team && !tb.row.model ? declared : tb.profile),
       prompts: declared.prompts,
       profile: runProfile(declared.profile, tb.row.automationId),
     };
@@ -1960,10 +1999,10 @@ export class PiBrain implements Brain {
               !item ||
               item.conversationId !== api.conversationId ||
               !matchesWorker(item, meta) ||
+              item.stopping ||
               item.status === 'aborted'
             )
               return { block: 'Worker unavailable' };
-            if (item.mode !== 'background') return;
             if (item.toolsHeld) return { sleep: { until: api.now() + 1000 } };
             try {
               this.currentPeer(row, meta);
@@ -2089,7 +2128,7 @@ export class PiBrain implements Brain {
                 profile.profile,
                 toolNames,
               ),
-              scopedMemory: turn?.agentMemory,
+              scopedMemory: turn?.teamMemory?.text ?? turn?.agentMemory,
               requester: turn?.requester,
               toolNames,
             };
@@ -2124,7 +2163,35 @@ export class PiBrain implements Brain {
     });
     const orchestration = defineExtension({
       name: ORCHESTRATION_EXTENSION,
+      sections: [interventionSection],
       tools: [
+        ...(profile.profile.team && this.deps.teams
+          ? [
+              teamMemoryTool(async (text) => {
+                const thread = this.threads.get(key);
+                const turn = thread?.turn;
+                const team = profile.profile.team;
+                if (
+                  !team ||
+                  !turn?.teamMemory ||
+                  turn.stopped ||
+                  turn.abandoned ||
+                  !this.deps.teams ||
+                  thread?.row.sessionId !== row.sessionId ||
+                  this.declaredProfile(row)?.profile.team?.coordinator !==
+                    team.coordinator
+                )
+                  return false;
+                await this.deps.teams.proposeMemory(
+                  team.id,
+                  text,
+                  turn.teamMemory.revision,
+                  team.coordinator,
+                );
+                return true;
+              }),
+            ]
+          : []),
         ...this.connectorTools(row, profile.profile, dynamicEngineHeaders),
         ...wake,
         ...(ref.channel === 'web' &&
@@ -2161,7 +2228,13 @@ export class PiBrain implements Brain {
                   thread?.turn?.delegationProfile ?? thread?.profile ?? profile;
                 return {
                   ...active,
-                  profile: this.delegationProfile(row, active.profile),
+                  profile: this.delegationProfile(
+                    row,
+                    currentTeamLimits(
+                      active.profile,
+                      this.deps.profiles.get(row.profile)?.profile,
+                    ),
+                  ),
                 };
               },
               profiles: this.deps.profiles,
@@ -2464,16 +2537,24 @@ export class PiBrain implements Brain {
     return delegationLimits.length ? { ...profile, delegationLimits } : profile;
   }
 
+  activeTeamProfile(row: ThreadRow) {
+    const thread = this.threads.get(row.key);
+    return thread?.row.sessionId === row.sessionId &&
+      thread.turn &&
+      thread.declaredProfile.team
+      ? thread.declaredProfile
+      : undefined;
+  }
+
   private currentPeer(
     installed: ThreadRow,
     meta: Readonly<SubagentMetaState>,
   ): Profile | null {
-    if (
+    const local =
       (!meta.agent || meta.agent === installed.profile) &&
       (!meta.ephemeralProfileId ||
-        meta.ephemeralProfileId === installed.profile)
-    )
-      return null;
+        meta.ephemeralProfileId === installed.profile);
+    if (local && !installed.profile.startsWith('team_')) return null;
     const row = this.threads.get(installed.key)?.row;
     if (
       !row ||
@@ -2481,17 +2562,24 @@ export class PiBrain implements Brain {
       row.profile !== installed.profile
     )
       throw new ChildDelegationDenied('Child thread unavailable');
-    const parent = this.declaredProfile(row)?.profile;
-    const peer = meta.agent
-      ? this.deps.profiles.get(meta.agent)?.profile
-      : undefined;
+    const installedParent = this.activeTeamProfile(row);
+    const live = this.declaredProfile(row)?.profile;
+    const parent = installedParent
+      ? currentTeamLimits(installedParent, live)
+      : live;
+    const peer = local
+      ? parent
+      : meta.agent
+        ? this.deps.profiles.get(meta.agent)?.profile
+        : undefined;
     if (
       !parent ||
       parent.id !== row.profile ||
       !peer ||
-      peer.id !== meta.agent ||
-      peer.id !== meta.ephemeralProfileId ||
-      meta.isolation !== 'ephemeral-sandbox'
+      (!local &&
+        (peer.id !== meta.agent ||
+          peer.id !== meta.ephemeralProfileId ||
+          meta.isolation !== 'ephemeral-sandbox'))
     ) {
       throw new ChildDelegationDenied('Child delegation unavailable');
     }
@@ -2514,6 +2602,7 @@ export class PiBrain implements Brain {
       throw new ChildDelegationDenied(
         'Child tool permissions changed; launch a new worker',
       );
+    if (local) return null;
     const denial = validateSubagentDelegation({
       parentProfile,
       roleSpec: role,
@@ -2694,12 +2783,33 @@ export class PiBrain implements Brain {
     }
   }
 
+  private readonly confirmingStops = new WeakMap<ThreadBrain, Set<string>>();
+
+  private observeSubagentStop(tb: ThreadBrain, record: SubagentRecord) {
+    const watching = this.confirmingStops.get(tb) ?? new Set<string>();
+    if (watching.has(record.id)) return;
+    this.confirmingStops.set(tb, watching);
+    watching.add(record.id);
+    void confirmWhenIdle(
+      tb.harness,
+      record,
+      {
+        now: () => this.clock.now(),
+        release: (id) => this.releaseEphemeral(tb, id),
+      },
+      CTX,
+    )
+      .catch(() => {})
+      .finally(() => watching.delete(record.id));
+  }
+
   private syncSubagentRegistry(
     tb: ThreadBrain,
     reg: Readonly<SubagentRegistryState>,
   ): void {
     for (const record of Object.values(reg.items)) {
       this.emitSubagentUpdate(tb, record);
+      if (record.stopping) this.observeSubagentStop(tb, record);
       const { analytics, log } = this.deps;
       const version = JSON.stringify([
         record.updatedAt,
@@ -2914,16 +3024,24 @@ export class PiBrain implements Brain {
     }
   }
 
-  async listSubagents(row: ThreadRow): Promise<SubagentStreamView[]> {
+  async listSubagents(
+    row: ThreadRow,
+    includePendingReview = false,
+  ): Promise<SubagentStreamView[]> {
     const tb = this.threads.get(row.key);
     if (tb && !tb.broken) {
+      if (tb.row.sessionId !== row.sessionId) return [];
       const reg = await tb.harness
         .snapshot(SubagentRegistryDoc, CTX)
         .catch(() => undefined);
       return Object.values(reg?.items ?? {})
         .sort((a, b) => a.createdAt - b.createdAt)
         .map((record) =>
-          toSubagentStreamView(record, tb.liveSubagentText.get(record.id)),
+          toSubagentStreamView(
+            record,
+            tb.liveSubagentText.get(record.id),
+            includePendingReview,
+          ),
         );
     }
     const storage = await this.deps.sessions
@@ -2946,7 +3064,9 @@ export class PiBrain implements Brain {
         .catch(() => undefined);
       return Object.values(reg?.items ?? {})
         .sort((a, b) => a.createdAt - b.createdAt)
-        .map((record) => toSubagentStreamView(record));
+        .map((record) =>
+          toSubagentStreamView(record, undefined, includePendingReview),
+        );
     } catch {
       return [];
     } finally {
@@ -2957,9 +3077,11 @@ export class PiBrain implements Brain {
   async subagentTranscript(
     row: ThreadRow,
     subagentId: string,
+    includePendingReview = false,
   ): Promise<SubagentDetailView | null> {
     const tb = this.threads.get(row.key);
     if (tb && !tb.broken) {
+      if (tb.row.sessionId !== row.sessionId) return null;
       const reg = await tb.harness
         .snapshot(SubagentRegistryDoc, CTX)
         .catch(() => undefined);
@@ -2978,7 +3100,11 @@ export class PiBrain implements Brain {
       const liveOverlay = tb.liveSubagentText.get(subagentId);
       const transcript = entriesToTranscript(page.items, liveOverlay?.text);
       return {
-        subagent: toSubagentStreamView(record, liveOverlay),
+        subagent: toSubagentStreamView(
+          record,
+          liveOverlay,
+          includePendingReview,
+        ),
         transcript,
       };
     }
@@ -3013,7 +3139,7 @@ export class PiBrain implements Brain {
         CTX,
       );
       return {
-        subagent: toSubagentStreamView(record),
+        subagent: toSubagentStreamView(record, undefined, includePendingReview),
         transcript: entriesToTranscript(page.items),
       };
     } catch {
@@ -3027,6 +3153,7 @@ export class PiBrain implements Brain {
     row: ThreadRow,
     id: string,
     target: WorkerToolGate & { createdAt: string },
+    authorize?: () => boolean,
   ): Promise<boolean> {
     const tb = this.threads.get(row.key);
     if (!tb || tb.broken || row.archived || tb.row.sessionId !== row.sessionId)
@@ -3052,7 +3179,7 @@ export class PiBrain implements Brain {
       )
         return null;
       const meta = await tx.doc(SubagentMetaDoc, item.conversationId);
-      if (!matchesWorker(item, meta)) return null;
+      if (!matchesWorker(item, meta) || authorize?.() === false) return null;
       try {
         this.currentPeer(tb.row, meta);
       } catch (error) {
@@ -3069,72 +3196,31 @@ export class PiBrain implements Brain {
     return true;
   }
 
-  async stopSubagent(row: ThreadRow, subagentId: string): Promise<boolean> {
+  async stopSubagent(
+    row: ThreadRow,
+    subagentId: string,
+    authorize?: () => boolean,
+  ): Promise<boolean | 'stopping'> {
     const tb = this.threads.get(row.key);
     if (!tb || tb.broken || tb.row.sessionId !== row.sessionId) return false;
-    const stopped = await tb.harness.commit(async (tx) => {
-      const current = await tx.doc(SubagentRegistryDoc);
-      const item = current.items[subagentId];
-      if (
-        item?.status !== 'running' ||
-        this.threads.get(row.key) !== tb ||
-        tb.broken ||
-        tb.row.sessionId !== row.sessionId
-      )
-        return null;
-      item.status = 'aborted';
-      delete item.toolsHeld;
-      item.currentTool = null;
-      item.updatedAt = this.clock.now();
-      item.finishedAt = item.updatedAt;
-      delete item.activeSubmissionId;
-      return {
-        record: JSON.parse(JSON.stringify(item)) as SubagentRecord,
-        waiters: JSON.parse(
-          JSON.stringify(Object.values(current.waiters)),
-        ) as SubagentWaiter[],
-      };
-    }, CTX);
-    if (!stopped) return false;
-    const { record, waiters } = stopped;
-    const child = await tb.harness
-      .conversation(record.conversationId, CTX)
-      .catch(() => undefined);
-    await child?.abort(CTX).catch(() => {});
-    const taskSignals = [record.anchorTaskId, record.reporterTaskId].filter(
-      (id): id is TaskId => id !== undefined,
+    const stopped = await stopAssignment(
+      tb.harness,
+      subagentId,
+      {
+        actor: 'human',
+        now: () => this.clock.now(),
+        release: (id) => this.releaseEphemeral(tb, id),
+        current: () =>
+          authorize?.() !== false &&
+          this.threads.get(row.key) === tb &&
+          !tb.broken &&
+          tb.row.sessionId === row.sessionId,
+      },
+      CTX,
     );
-    for (const taskId of taskSignals) {
-      await tb.harness
-        .commit(
-          (tx) =>
-            tx.signal(taskId, StopAnchorSignal, STOP_KEY, {
-              reason: 'stopped',
-            }),
-          CTX,
-        )
-        .catch(() => {});
-    }
-    for (const waiter of waiters) {
-      if (
-        waiter.targetIds.length > 0 &&
-        !waiter.targetIds.includes(subagentId)
-      ) {
-        continue;
-      }
-      await tb.harness
-        .commit(
-          (tx) =>
-            tx.signal(waiter.taskId, SubagentDoneSignal, waiter.key, {
-              subagentId,
-              status: 'aborted',
-            }),
-          CTX,
-        )
-        .catch(() => {});
-    }
-    await this.releaseEphemeral(tb, subagentId);
-    this.emitSubagentUpdate(tb, record);
+    if (!stopped) return false;
+    if (stopped.stopping) return 'stopping';
+    this.emitSubagentUpdate(tb, stopped);
     return true;
   }
 
@@ -3145,6 +3231,9 @@ export class PiBrain implements Brain {
     steer = false,
     retryRun?: number,
     retryCreatedAt?: string,
+    steerRun?: number,
+    steerCreatedAt?: string,
+    authorize?: () => boolean,
   ): Promise<boolean> {
     const tb = this.threads.get(row.key);
     if (
@@ -3155,68 +3244,31 @@ export class PiBrain implements Brain {
       !text.trim()
     )
       return false;
-    const reg = await tb.harness.snapshot(SubagentRegistryDoc, CTX);
-    const prior = reg?.items[subagentId];
-    if (prior?.mode !== 'background' || !prior.reporterTaskId) return false;
-    const child = await tb.harness
-      .conversation(prior.conversationId, CTX)
-      .catch(() => undefined);
-    if (!child) return false;
-    const updated = await tb.harness.commit(async (tx) => {
-      const current = await tx.doc(SubagentRegistryDoc);
-      const item = current.items[subagentId];
-      if (
-        this.threads.get(row.key) !== tb ||
-        tb.broken ||
-        tb.row.sessionId !== row.sessionId ||
-        tb.row.archived ||
-        item?.mode !== 'background' ||
-        item.toolsHeld ||
-        !item.reporterTaskId ||
-        item.reporterTaskId !== prior.reporterTaskId ||
-        item.conversationId !== prior.conversationId
-      )
-        return null;
-      if (retryRun !== undefined) {
-        if (
-          steer ||
-          retryRun !== retryableRun(item) ||
-          retryCreatedAt !== new Date(item.createdAt).toISOString()
-        )
-          return null;
-      } else if (item.status !== 'running' && item.status !== 'idle')
-        return null;
-      const meta = await tx.doc(SubagentMetaDoc, item.conversationId);
-      if (!matchesWorker(item, meta)) return null;
-      try {
-        this.currentPeer(tb.row, meta);
-      } catch (error) {
-        if (error instanceof ChildDelegationDenied) return null;
-        throw error;
-      }
-      const seq = item.reporterRunSeq + 1;
-      try {
-        item.activeSubmissionId = await child.admit(tx, {
-          type: 'input',
-          content: text,
-          whenBusy:
-            retryRun !== undefined ? 'reject' : steer ? 'steer' : 'followUp',
-          notify: { taskId: item.reporterTaskId, key: 'run-' + seq },
-        });
-      } catch (error) {
-        if (error instanceof ConversationBusy) return null;
-        throw error;
-      }
-      item.messageRun = (item.messageRun ?? item.reporterRunSeq) + 1;
-      item.reporterRunSeq = seq;
-      delete item.waitingMessage;
-      item.status = 'running';
-      delete item.error;
-      delete item.finishedAt;
-      item.updatedAt = this.clock.now();
-      return JSON.parse(JSON.stringify(item)) as SubagentRecord;
-    }, CTX);
-    if (!updated) return false;
+    const admitted = await admitMessage(
+      tb.harness,
+      {
+        actor: 'human',
+        now: () => this.clock.now(),
+        parentId: tb.row.profile,
+        currentPeer: (meta) => this.currentPeer(tb.row, meta),
+        current: () =>
+          authorize?.() !== false &&
+          this.threads.get(row.key) === tb &&
+          !tb.broken &&
+          tb.row.sessionId === row.sessionId &&
+          !tb.row.archived,
+        id: subagentId,
+        text,
+        steer,
+        retryRun,
+        retryCreatedAt,
+        steerRun,
+        steerCreatedAt,
+      },
+      CTX,
+    );
+    if (!admitted.ok) return false;
+    const updated = admitted.record;
     this.emitSubagentUpdate(tb, updated);
     if (
       !tb.childWatches.has(updated.id) &&
@@ -3260,32 +3312,22 @@ export class PiBrain implements Brain {
 function workerGate(record: SubagentRecord): WorkerToolGate | undefined {
   if (
     record.mode !== 'background' ||
+    record.stopping ||
     record.status !== 'running' ||
     !record.reporterTaskId
   )
     return undefined;
   return {
-    run: record.messageRun ?? record.reporterRunSeq,
+    run: runNumber(record),
     revision: record.gateRevision ?? 0,
     held: record.toolsHeld === true,
   };
 }
 
-function retryableRun(record: SubagentRecord) {
-  const run = record.messageRun ?? record.reporterRunSeq;
-  return record.status === 'failed' &&
-    record.mode === 'background' &&
-    record.reporterTaskId &&
-    !record.activeSubmissionId &&
-    Number.isSafeInteger(run) &&
-    run > 0
-    ? run
-    : undefined;
-}
-
 function toSubagentStreamView(
   record: SubagentRecord,
   liveOverlay?: LiveSubagentState,
+  includePendingReview = false,
 ): SubagentStreamView {
   const running = record.status === 'running';
   const usage =
@@ -3304,6 +3346,14 @@ function toSubagentStreamView(
     isolation: record.isolation,
     mode: record.mode,
     status: record.status,
+    run: runNumber(record),
+    ...(record.stopping ? { stopping: true } : {}),
+    ...(record.lastIntervention
+      ? { lastIntervention: record.lastIntervention }
+      : {}),
+    ...(includePendingReview === true && record.pendingReview?.length
+      ? { pendingReview: record.pendingReview }
+      : {}),
     retryRun: retryableRun(record),
     toolGate: workerGate(record),
     maxTurns: record.maxTurns,

@@ -151,8 +151,10 @@ export class StubBrain implements Brain {
     this.stored(session.key).interrupted = null;
   }
 
-  async cancel(session: BrainSession): Promise<void> {
-    this.running.get(session.key)?.stop.abort();
+  async cancel(session: BrainSession): Promise<boolean> {
+    const run = this.running.get(session.key);
+    run?.stop.abort();
+    return Boolean(run);
   }
 
   async release(ref: ThreadRef, reason: TeardownReason): Promise<void> {

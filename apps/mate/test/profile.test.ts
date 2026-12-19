@@ -27,6 +27,7 @@ import {
   renderPrompt,
   withPromptHarness,
 } from '../src/prompt-compiler.ts';
+import { ChatTargets } from '../src/team-chat.ts';
 import { RecordingLog } from './support.ts';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
@@ -669,4 +670,60 @@ test('compiled facts count nonempty blocks and indexed skills without recording 
     agentInstructions: false,
   };
   expect(reports).toEqual([expected, expected]);
+});
+
+test('Team context excludes personal, shared and Agent memory; assignments do not inherit the Team note', async () => {
+  const source = await loadPromptSource({
+    root: profileRoot(),
+    ...OPTIONS,
+    log: new RecordingLog(),
+  });
+  const targets = new ChatTargets();
+  const agents = new Map(PROFILES);
+  agents.set('lead', {
+    ...PROFILES.get('operator')!,
+    id: 'lead',
+    persona: 'Careful lead.',
+    prompt: 'Read the checklist.',
+  });
+  targets.sync(agents, [
+    {
+      id: 'ops',
+      name: 'Lab',
+      description: 'Handle maintenance.',
+      coordinator: 'lead',
+      members: [],
+      delegationFlow: 'Verify first.',
+    },
+  ]);
+  const prompts = source.forProfile(targets.profiles.get('team_ops')!);
+  const turn = {
+    scopedMemory: 'Team-only decision.',
+    privateMemory: 'Private decision.',
+    personalInstructions: 'Private instruction.',
+    toolNames: ['subagent_spawn'],
+  };
+  const text = prompts.compile!('web', turn);
+  for (const part of [
+    'Careful lead.',
+    'Read the checklist.',
+    'Verify first.',
+    'Team-only decision.',
+    'Team memory',
+    'Handle maintenance.',
+  ])
+    expect(text).toContain(part);
+  for (const part of [
+    'The lab has two clusters',
+    'Private decision.',
+    'Private instruction.',
+    '## Agent memory',
+  ])
+    expect(text).not.toContain(part);
+  const child = prompts.compile!('web', {
+    ...turn,
+    subagent: { instructions: 'Check status.' },
+  });
+  expect(child).toContain('Check status.');
+  expect(child).not.toContain('Team-only decision.');
 });

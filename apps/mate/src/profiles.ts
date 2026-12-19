@@ -12,6 +12,7 @@ import {
 } from './github-policy.ts';
 import { RECALL_TOOLS } from './recall.ts';
 import { SITE_TOOL_SET } from './site-tools.ts';
+import { chatAddress, teamAddress } from './team-chat.ts';
 import { WAKE_TOOL } from './wakes.ts';
 
 export type Mode = 'interactive' | 'automation' | 'job';
@@ -51,6 +52,8 @@ export const BASE_TOOLS: readonly BaseTool[] = [
 
 const ID = /^[a-z][a-z0-9-]{0,30}$/;
 export const MCP_PATTERN = /^[a-z][a-z0-9]*_(\*|[A-Za-z0-9_-]+)$/;
+const TEAM_TAG =
+  /^\+team:([a-z][a-z0-9-]{0,30})(?=$|[\s,:;.!?\u2013\u2014])[,:;.!?\u2013\u2014]?\s*/i;
 const TAG =
   /^\+([a-z][a-z0-9-]{0,30})(?=$|[^a-z0-9-])[,:;.!?\u2013\u2014]?\s*/i;
 
@@ -113,6 +116,12 @@ export interface Profile {
   readonly sprite?: AgentSprite;
   readonly id: string;
   readonly personalChat?: true;
+  readonly team?: {
+    readonly id: string;
+    readonly description: string;
+    readonly coordinator: string;
+    readonly coordinatorName: string;
+  };
   readonly authorizationId?: string;
   readonly displayName?: string | undefined;
   readonly webNarration?: boolean | undefined;
@@ -408,6 +417,13 @@ export function sweepable(
 
 export function profileTag(text: string): { id: string; text: string } | null {
   const normal = text.normalize('NFKC');
+  if (/^\+team:(?:[^\s]|$)/i.test(normal)) {
+    const team = TEAM_TAG.exec(normal);
+    return {
+      id: team ? teamAddress(team[1]!.toLowerCase()) : 'team_',
+      text: team ? normal.slice(team[0].length).trim() : normal,
+    };
+  }
   const match = TAG.exec(normal);
   if (!match) return null;
   return {
@@ -419,7 +435,10 @@ export function profileTag(text: string): { id: string; text: string } | null {
 export function strayTag(text: string, ids: Iterable<string>): string | null {
   const normal = text.normalize('NFKC');
   for (const id of ids) {
-    const tag = new RegExp(`(^|[^a-z0-9+])\\+${id}(?=$|[^a-z0-9-])`, 'i');
+    const tag = new RegExp(
+      `(^|[^a-z0-9+])\\+${chatAddress(id)}(?=$|[^a-z0-9-])`,
+      'i',
+    );
     if (tag.test(normal)) return id;
   }
   return null;

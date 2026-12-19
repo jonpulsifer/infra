@@ -297,7 +297,7 @@ export function MateSettingsPanel({
           <VisitedPage active={page === 'memory'}>
             <ScopedMemory
               key={String(policyAllowed)}
-              profiles={me.profiles}
+              profiles={me.profiles.filter((id) => !me.teamTargets?.[id])}
               superAdmin={policyAllowed}
             />
           </VisitedPage>
