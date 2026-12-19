@@ -108,7 +108,7 @@ import { readerTalosconfig } from './talosconfig.ts';
 import { ChatTargets } from './team-chat.ts';
 import { TeamRegistry } from './teams.ts';
 import type { ThreadStore, TurnTraceStore } from './thread-store.ts';
-import { ThreadTopics, topicModel } from './thread-topic.ts';
+import { ThreadTopics, titleRouting, topicModel } from './thread-topic.ts';
 import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
 import { PostgresTurnMeterStore, TurnMeter } from './turn-meter.ts';
 import type { VoiceWorkDeps } from './voice.ts';
@@ -920,29 +920,7 @@ export class Crew {
     const opencodeModels = availableWebModels.filter((model) =>
       model.startsWith('opencode-go/'),
     );
-    const defaultTitleModels = [
-      'opencode-go/deepseek-v4.1-flash',
-      `${CHATGPT_PROVIDER}/gpt-6-luna`,
-    ].filter((name) => availableWebModels.includes(name));
-    const titleChoices = [
-      ...defaultTitleModels,
-      ...[
-        'opencode-go/gpt-6-luna',
-        'opencode-go/claude-haiku-5-5',
-        'opencode-go/hy4-flash',
-      ].filter((name) => availableWebModels.includes(name)),
-    ];
-    const titleModelOrder = (selected: string | null) =>
-      selected === 'off'
-        ? []
-        : [
-            ...new Set([
-              ...(selected && titleChoices.includes(selected)
-                ? [selected]
-                : []),
-              ...defaultTitleModels,
-            ]),
-          ];
+    const { titleChoices, titleModelOrder } = titleRouting(availableWebModels);
     const automationStore = db.sql
       ? new PostgresAutomationStore(db.sql, config.identityDomain)
       : null;
