@@ -1,0 +1,134 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: oldschool-preflight
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all
+  namespace: oldschool-preflight
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: kubelet-check
+  namespace: oldschool-preflight
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: kubelet-check
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - {port: "53", protocol: UDP}
+            - {port: "53", protocol: TCP}
+    - toEntities: [host]
+      toPorts:
+        - ports:
+            - {port: "10250", protocol: TCP}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kubelet-check
+  namespace: oldschool-preflight
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 120
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kubelet-check
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: oldschool
+      dnsConfig:
+        searches: [lolwtf.ca]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65531
+        runAsGroup: 65531
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: docker.io/library/python:3.15-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          env:
+            - name: MY_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+          command: [python3, -I, -B, -u, -c]
+          args:
+            - |
+              import os, socket, ssl
+
+              stage = 'placement'
+              try:
+                  node = os.environ['MY_NODE_NAME']
+                  host = os.environ['HOST_IP']
+                  if node != 'oldschool':
+                      raise ValueError
+                  stage = 'mount'
+                  path = '/run/spire/kubelet.crt'
+                  if not os.statvfs(path).f_flag & os.ST_RDONLY:
+                      raise ValueError
+                  ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                  ctx.hostname_checks_common_name = False
+                  ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+                  ctx.load_verify_locations(cafile=path)
+                  print('mount=read-only trust=loaded')
+                  for stage, name in [('fqdn', node + '.lolwtf.ca.'), ('short', node)]:
+                      records = socket.getaddrinfo(name, 10250, type=socket.SOCK_STREAM)
+                      if {r[4][0] for r in records} != {host}:
+                          raise ValueError
+                      print(stage, 'dns=hostIP')
+                  stage = 'tls'
+                  with socket.create_connection((host, 10250), timeout=5) as raw:
+                      with ctx.wrap_socket(raw, server_hostname=node) as peer:
+                          print('chain=verified name=verified protocol=', peer.version())
+                          stage = 'leaf'
+                          with open(path, encoding="ascii") as cert:
+                              leaf = cert.read().partition("-----END CERTIFICATE-----")
+                          if peer.getpeercert(binary_form=True) != ssl.PEM_cert_to_DER_cert(leaf[0] + leaf[1]):
+                              raise ValueError
+                  print('result=PASS')
+              except Exception as error:
+                  print('result=FAIL', stage, type(error).__name__, getattr(error, 'verify_code', '-'))
+          volumeMounts:
+            - name: kubelet-cert
+              mountPath: /run/spire/kubelet.crt
+              readOnly: true
+      volumes:
+        - name: kubelet-cert
+          hostPath:
+            path: ${KUBELET_ROOT}/pki/kubelet.crt
+            type: File

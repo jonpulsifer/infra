@@ -11,6 +11,7 @@ resources:
   - monitoring.yaml
   - networking.yaml
   - oauth2-proxy.yaml
+  - oldschool-preflight.yaml
   - restore-drill.yaml
 patches:
   - patch: |-
