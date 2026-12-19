@@ -552,43 +552,22 @@ export function ActivityDetails({
   );
 }
 
-function InkWave() {
-  return (
-    <span className="ink-wave" aria-hidden="true">
-      <i />
-      <i />
-      <i />
-      <i />
-      <i />
-    </span>
-  );
-}
-
 const activityRow =
   'inline-flex h-11 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] font-medium sm:h-8';
 
 export function AgentActivity({
   report,
   live,
-  progress,
   models,
   onInspectSubagent,
 }: {
   report: ActivityReport;
   live: boolean;
-  progress?: string;
   models?: string[];
 } & Inspector) {
   const [open, setOpen] = useState(false);
   const { attempts, counts } = report;
-  const { status, text: note } = activityNote(report, live);
-  const text = status === 'Running' ? (progress ?? note) : note;
-  const pulse =
-    live &&
-    (progress === 'Thinking…' ||
-      progress === 'Writing…' ||
-      progress === 'Queued…' ||
-      progress === 'Starting…');
+  const { status, text } = activityNote(report, live);
   const totals = [...counts].map(
     ([state, n]) => `${n} ${statuses[state].label}`,
   );
@@ -600,7 +579,7 @@ export function AgentActivity({
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         data-slot="activity-trigger"
-        aria-label={!text && !progress ? 'Inspect activity' : undefined}
+        aria-label={!text ? 'Inspect activity' : undefined}
         aria-description={totals.join(' · ')}
         title={timing ?? text}
         className={cn(
@@ -612,28 +591,18 @@ export function AgentActivity({
         {status === 'Running' && report.unresolved[0] && (
           <StatusIcon status={report.unresolved[0].status} />
         )}
-        {!attempts.length && !text && !progress && (
+        {!attempts.length && (live || !text) && (
           <Activity aria-hidden="true" className="size-4" />
         )}
-        {pulse && status === 'Running' && <InkWave />}
         <span
-          aria-live="polite"
+          aria-live={live ? undefined : 'polite'}
           className={cn(
-            'truncate',
+            live ? 'sr-only' : 'truncate',
             status !== 'Done' && statuses[status].color,
           )}
         >
           {text}
         </span>
-        {progress && status !== 'Running' && (
-          <span
-            aria-live="polite"
-            className="inline-flex min-w-0 items-center gap-1.5 text-brand"
-          >
-            {pulse && <InkWave />}
-            <span className="truncate">{progress}</span>
-          </span>
-        )}
       </Popover.Trigger>
       {open && (
         <Popover.Portal>
