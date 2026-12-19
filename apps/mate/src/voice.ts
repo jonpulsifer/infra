@@ -131,6 +131,7 @@ export interface Member {
 export const SPOKE_RECENTLY_MS = 15_000;
 
 export interface EngineCallContext {
+  readonly prompt: string;
   readonly call: Call;
   readonly tools: VoiceTool[];
   readonly heard: { value: string };

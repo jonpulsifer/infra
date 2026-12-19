@@ -1874,6 +1874,7 @@ describe('web admin API', () => {
     const body = (await res.json()) as {
       settings: {
         voiceTranscripts: boolean;
+        discordVoiceName: string;
         voicePrompt: string;
         defaultVoicePrompt: string;
         spaces: string[];
