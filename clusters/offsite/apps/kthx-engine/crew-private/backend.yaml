@@ -89,3 +89,87 @@ spec:
         - protocol: TCP
           port: 8081
   egress: []
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crew-proxy-native
+  annotations:
+    secret.reloader.stakater.com/reload: crew-private-tls
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: crew-proxy-native
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: crew-proxy-native
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: kthx-proxy
+          image: ghcr.io/jonpulsifer/kthx-proxy:latest@sha256:6c73c7fb051c1644b9934ecf211afee769782bb39ed899c31c19d037eb8c75e5
+          imagePullPolicy: IfNotPresent
+          args: [--mode=crew]
+          ports:
+            - name: tls
+              containerPort: 8443
+          env:
+            - name: CREW_OIDC_ENABLED
+              value: "false"
+          readinessProbe:
+            tcpSocket:
+              port: tls
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/crew-tls
+              readOnly: true
+      volumes:
+        - name: tls
+          secret:
+            secretName: crew-private-tls
+            defaultMode: 0440
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: crew-proxy-native
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: crew-proxy-native
+  policyTypes: [Ingress, Egress]
+  egress: []
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tailscale
+          podSelector:
+            matchLabels:
+              tailscale.com/managed: "true"
+              tailscale.com/parent-resource-type: svc
+              tailscale.com/parent-resource: crew-private
+              tailscale.com/parent-resource-ns: kthx
+      ports:
+        - port: 8443
+          protocol: TCP
