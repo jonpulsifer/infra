@@ -28,3 +28,4 @@ configMapGenerator:
       - registrations.yaml
       - agents.yaml
       - smoke-entry.yaml
+      - sandbox-check-entry.yaml

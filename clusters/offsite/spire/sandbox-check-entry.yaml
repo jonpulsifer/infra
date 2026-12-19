@@ -1,0 +1,15 @@
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterStaticEntry
+metadata:
+  name: sandbox-check
+spec:
+  className: pilot
+  parentID: /agents/oldschool
+  spiffeID: /sandbox-check
+  x509SVIDTTL: 3m
+  selectors:
+    - k8s:ns:spire-smoke
+    - k8s:sa:sandbox-check
+    - k8s:pod-uid:57cf5fba-0114-4074-bdec-588731a04b68
+    - k8s:container-name:fetch
