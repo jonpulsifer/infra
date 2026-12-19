@@ -12,7 +12,6 @@ import { ConfigError } from './config.ts';
 import { type Log, plain } from './log.ts';
 import { profileModel } from './model.ts';
 import {
-  DEFAULT_PROFILE,
   effectiveGrants,
   type Profile,
   SUBAGENT_TOOLS,
@@ -222,6 +221,14 @@ export async function loadPromptSource(options: ProfileOptions) {
               ),
           })
         : `Repository workspace: ${workspace}. Local changes are temporary.`;
+      const privateBlock =
+        !subagent &&
+        profile.personalChat &&
+        promptBlock(
+          'Private requester memory (do not disclose)',
+          turn?.privateMemory,
+        );
+      turn?.observePrivateMemory?.(Boolean(privateBlock));
       const sections = compilePrompt({
         '1. Guardrails': [
           PROTECT,
@@ -360,12 +367,7 @@ export async function loadPromptSource(options: ProfileOptions) {
               profile.team ? 'Team memory' : 'Agent memory',
               turn?.scopedMemory,
             ),
-          !subagent &&
-            profile.personalChat &&
-            promptBlock(
-              'Private requester memory (do not disclose)',
-              turn?.privateMemory,
-            ),
+          privateBlock,
           requester &&
             promptBlock(
               'Requester',
@@ -387,6 +389,9 @@ export async function loadPromptSource(options: ProfileOptions) {
           0,
         agentMemory: !profile.team && Boolean(turn.scopedMemory?.trim()),
         sharedMemory: Boolean(currentMemory?.trim()),
+        ...(profile.team
+          ? { teamMemory: !subagent && Boolean(turn.scopedMemory?.trim()) }
+          : {}),
         customPersona: Boolean(savedPersona),
         agentInstructions: Boolean(profile.prompt?.trim()),
       });
@@ -425,7 +430,7 @@ function resolveModel(
   setup: ModelSetup,
   profile: Profile,
   chatModel?: string | null,
-  chatAgents: readonly string[] = [DEFAULT_PROFILE],
+  chatAgents: readonly string[] = [],
 ) {
   const process = { model: setup.model, thinking: setup.thinking };
   const chat = chatModel
@@ -479,7 +484,7 @@ export function brainProfiles(
   processMs: number,
   profiles: ReadonlyMap<string, Profile>,
   chatModel?: string | null,
-  chatAgents: readonly string[] = [DEFAULT_PROFILE],
+  chatAgents: readonly string[] = [],
 ): ReadonlyMap<string, BrainProfile> {
   return new Map(
     [...profiles.values()].map((profile) => {

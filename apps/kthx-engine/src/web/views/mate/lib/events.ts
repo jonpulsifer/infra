@@ -227,6 +227,25 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
   }
 }
 
+export function compareAssignment(a: SubagentSummary, b: SubagentSummary) {
+  const created = Date.parse(a.createdAt) - Date.parse(b.createdAt);
+  if (created) return created;
+  if (a.run !== undefined && b.run !== undefined) {
+    if (a.run !== b.run) return a.run - b.run;
+    const phase = (item: SubagentSummary) =>
+      item.status === 'aborted'
+        ? 3
+        : item.stopping
+          ? 2
+          : item.status === 'running'
+            ? 0
+            : 1;
+    const progress = phase(a) - phase(b);
+    if (progress) return progress;
+  }
+  return Date.parse(a.updatedAt) - Date.parse(b.updatedAt) || 0;
+}
+
 export function mergeSubagents(
   current: readonly SubagentSummary[],
   incoming: readonly SubagentSummary[],
@@ -237,8 +256,7 @@ export function mergeSubagents(
   for (const item of incoming) {
     const previous = byId.get(item.id);
     if (previous) {
-      const order =
-        Date.parse(item.updatedAt) - Date.parse(previous.updatedAt) || 0;
+      const order = compareAssignment(item, previous);
       if (order < 0 || (order === 0 && !before.has(previous))) continue;
     }
     byId.set(item.id, item);
@@ -428,7 +446,13 @@ function isPromptTier(
 
 function asContextInspector(value: unknown): ContextInspector | undefined {
   const data = record(value);
-  if (!data || Object.keys(data).length !== 11) return undefined;
+  if (
+    !data ||
+    Object.keys(data).length !==
+      (Object.hasOwn(data, 'teamMemory') ? 12 : 11) ||
+    (Object.hasOwn(data, 'teamMemory') && typeof data.teamMemory !== 'boolean')
+  )
+    return undefined;
   const {
     tiers,
     skills,
@@ -461,6 +485,9 @@ function asContextInspector(value: unknown): ContextInspector | undefined {
     return undefined;
   return {
     tiers: promptTiers,
+    ...(typeof data.teamMemory === 'boolean'
+      ? { teamMemory: data.teamMemory }
+      : {}),
     skills,
     repositoryInstructions,
     repositorySkills,
@@ -474,6 +501,11 @@ function asContextInspector(value: unknown): ContextInspector | undefined {
   };
 }
 
+type SnapshotDetails = {
+  memory: 'included' | 'not included' | 'unknown';
+  outsideBaseList: string[];
+};
+export const snapshotDetails = new WeakMap<ContextInspector, SnapshotDetails>();
 function asTool(value: unknown): ToolCall | null {
   const v = record(value);
   if (!v || typeof v.id !== 'string') return null;
@@ -484,6 +516,22 @@ function asTool(value: unknown): ToolCall | null {
   const tests = record(v.tests);
   const context = record(v.context);
   const inspector = asContextInspector(context?.inspector);
+  const details = record(v.snapshotDetails);
+  if (inspector && details && Object.keys(details).length === 2) {
+    const { memory, outsideBaseList } = details;
+    if (
+      (memory === 'included' ||
+        memory === 'not included' ||
+        memory === 'unknown') &&
+      Array.isArray(outsideBaseList) &&
+      outsideBaseList.length <= 4 &&
+      new Set(outsideBaseList).size === outsideBaseList.length &&
+      outsideBaseList.every((name) =>
+        ['read', 'write', 'edit', 'bash'].includes(name),
+      )
+    )
+      snapshotDetails.set(inspector, { memory, outsideBaseList });
+  }
   const subagent = asToolSubagent(v.subagent);
   return {
     id: v.id,

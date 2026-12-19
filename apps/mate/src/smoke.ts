@@ -87,9 +87,6 @@ function nearestLevel(spec: string, level: ThinkingLevel): ThinkingLevel {
 function smokeConfig(env: Record<string, string | undefined>): Config {
   const sandbox = readSandboxConfig(env);
   const brain = readBrainConfig(env);
-  if (!env.MATE_MODEL_KEY_FILE?.trim()) {
-    throw new ConfigError('MATE_MODEL_KEY_FILE is required');
-  }
   if (!brain.databaseUrl) {
     throw new ConfigError(
       'DATABASE_URL is required: Crew keeps no session without mate-db',
@@ -117,6 +114,7 @@ function smokeConfig(env: Record<string, string | undefined>): Config {
     brain: {
       ...brain,
       ...answering,
+      chatModel: null,
       mcpServers: [],
       sessionRetentionDays: 0,
     },

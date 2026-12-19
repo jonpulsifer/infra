@@ -30,6 +30,7 @@ Runbooks are the step-by-step procedures that the owner and agents follow to cha
 - [Issue a talosconfig](issue-a-talosconfig.md): mint the owner's and Crew's Talos API credentials and store them in 1Password
 - [Rotate the cluster bootstrap token](rotate-the-cluster-bootstrap-token.md): replace folly's cluster-wide bootstrap token in the Talos bundle, apply it, and delete the old one
 - [Add a TPM node to SPIRE](add-a-tpm-node-to-spire.md): read a node's TPM endorsement key hash, admit it on spore, and make sure its agent serves SVIDs
+- [Check the offsite SPIRE pilot](check-offsite-spire.md): review the rollout gate and check the smoke identity
 - [Operate Postgres](operate-postgres.md): connect to, inspect and restart the CloudNativePG databases
 - [Restore a database](restore-a-database.md): restore a Postgres database from its barman backups, and run the restore drill
 - [Recover a re-created database](recover-a-re-created-database.md): bring a database back when its `Cluster` is created again under the same name

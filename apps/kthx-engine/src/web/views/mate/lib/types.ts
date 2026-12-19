@@ -210,6 +210,7 @@ export type Thread = {
   canReply?: boolean;
   canStop?: boolean;
   memberCount?: number;
+  wait?: 'timer' | 'reply';
   callPeers?: CallPeer[];
 };
 
@@ -326,6 +327,7 @@ export type ContextInspector = {
   repositorySkills: number;
   agentMemory: boolean;
   sharedMemory: boolean;
+  teamMemory?: boolean;
   customPersona: boolean;
   agentInstructions: boolean;
   tools: number;
@@ -448,6 +450,7 @@ export type AgentDefinition = {
     }
   >;
   subagentDefaults?: Partial<Record<SubagentRole, SubagentSettings>>;
+  description?: string | null;
   displayName?: string | null;
   defaultModel?: string | null;
   prompt: string;
@@ -524,6 +527,11 @@ export type AgentCatalogue = {
     builtIn?: boolean;
     personalChat?: true;
     requiredFor?: string;
+    permissions?: {
+      ceiling: string[];
+      eligible: boolean;
+      effective?: string[];
+    };
     inheritedEngineRole?: 'admin' | 'viewer';
     definition: AgentDefinition;
     tools: string[];
@@ -705,21 +713,18 @@ export type SandboxPoolOverview = {
 
 export type AdminOverview = {
   modelControls?: {
+    fallback?: ModelControl;
     titles: ModelControl;
     voice: ModelControl;
     realtime: ModelControl | null;
   };
   providers: {
     codex: CodexSnapshot;
-    opencodeGo: {
-      configured: boolean;
-      readable: boolean;
-      models: string[];
-    };
   };
   settings: {
     voiceTranscripts: boolean;
     spaces?: string[];
+    discordVoiceName: string;
     voicePrompt: string;
     defaultVoicePrompt: string;
     dreamMemory: string;
@@ -817,10 +822,12 @@ export type TurnMeterSummary = {
 
 export type EditableAdminSettings = {
   titleModel?: string | null;
+  fallbackModel?: string | null;
   voiceAssistantModel?: string | null;
   realtimeVoiceModel?: string | null;
   voiceTranscripts?: boolean;
   spaces?: string[];
+  discordVoiceName?: string;
   voicePrompt?: string;
   dreamMemory?: string;
   maxTurnsPerThread?: number | null;

@@ -32,11 +32,13 @@ export interface PromptFacts {
   repositorySkills: number;
   agentMemory: boolean;
   sharedMemory: boolean;
+  teamMemory?: boolean;
   customPersona: boolean;
   agentInstructions: boolean;
 }
 
 export interface PromptTurn {
+  readonly observePrivateMemory?: (included: boolean) => void;
   readonly observeFacts?: (facts: PromptFacts) => void;
   readonly repository?:
     | import('./repo-source.ts').RepoSourceContext

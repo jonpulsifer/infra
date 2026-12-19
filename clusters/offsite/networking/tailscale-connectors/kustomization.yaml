@@ -4,3 +4,4 @@ kind: Kustomization
 resources:
   - connector.yaml
   - rex.yaml
+  - aperture.yaml

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
-import { AgentRegistry, importAgentRoster } from '../src/agents.ts';
+import { AgentRegistry } from '../src/agents.ts';
 import { threadKey } from '../src/channel.ts';
 import { readConfig } from '../src/config.ts';
 import { discordCallRef } from '../src/discord-call.ts';
@@ -9,6 +8,7 @@ import { attachImageTool } from '../src/image-tool.ts';
 import { PersonalInstructions } from '../src/instructions.ts';
 import { PERSON_DAY_SPENT, PROFILE_CEILING, RUNS_AS } from '../src/notices.ts';
 import { type People, parsePeople, WEB_ME } from '../src/people.ts';
+import { rememberInspector } from '../src/private-inspector.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
 import {
   SessionStreams,
@@ -41,6 +41,8 @@ import { OwnerArchive, type WebArchive } from '../src/web-archive.ts';
 import { IMAGE_MAX_BYTES } from '../src/web-image.ts';
 import { MemoryWebStore, type WebMessage } from '../src/web-store.ts';
 import { FakeChannel } from './fake-channel.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
+import { fixtureRoster } from './fixtures-roster.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
   FakeClock,
@@ -68,6 +70,7 @@ function registry(joProfile = 'operator'): People {
         name: 'Jo',
         logins: [JO],
         profile: joProfile,
+        admin: true,
         voiceId: 'voice-jo',
         discordId: '123456789012345678',
         slackId: 'UJO',
@@ -182,10 +185,12 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     MATE_ALLOWED_CHANNEL_IDS: '1509024937422356532',
     MATE_SANDBOX_IMAGE_FILE: '/var/run/mate/sandbox-image/image',
   });
+  const settingsStore = opts.settingsStore ?? new MemorySettingsStore();
   const settings = new RuntimeSettings(
-    opts.settingsStore ?? new MemorySettingsStore(),
+    settingsStore,
     {
       voiceTranscripts: false,
+      discordVoiceName: '',
       voicePrompt: '',
       dreamMemory: '',
       chatgptPausedUntil: null,
@@ -201,12 +206,15 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     log,
   );
   if (opts.agents) {
+    if (!(await settingsStore.readAll()).agentRoster)
+      await settingsStore.write('agentRoster', fixtureRoster({}, []));
     const { agentRoster } = await settings.load(true);
     if (!agentRoster) throw new Error('agent roster did not load');
     opts.agents.loadRoster(agentRoster);
   }
   const profiles = opts.profiles ?? opts.agents?.profiles ?? PROFILES;
   const threads = new Threads({
+    defaultProfile: () => 'operator',
     profiles,
     channels: [],
     brain,
@@ -257,9 +265,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
           { title: channel, source: 'Configured', text: profile.prompt ?? '' },
         ],
         chatgpt: null,
-        opencodeModels: [],
         storeUp: () => true,
-        keyReadable: async () => false,
         slackConnected: () => false,
         githubConfigured: false,
         voiceStatus: () => ({
@@ -443,14 +449,15 @@ describe('the trust rule', () => {
     );
     const agents = new AgentRegistry([], null);
     const r = await rig({ people, agents });
-    const roster = importAgentRoster({}, []);
+    const roster = fixtureRoster({}, []);
     const deployment = roster.entries.operator!;
     const notes = {
       ...deployment.definition,
       displayName: 'Notes',
+      description: 'Summarizes meeting notes',
       tools: ['read'],
     };
-    agents.loadRoster(importAgentRoster({ notes }, []));
+    agents.loadRoster(fixtureRoster({ notes }, []));
     const call = (
       method: string,
       body?: unknown,
@@ -553,6 +560,7 @@ describe('the trust rule', () => {
       person: { id: 'kid', admin: false, voice: false },
       personalProfile: { id: 'operator', personalChat: true },
       profiles: ['operator', 'notes'],
+      profileDescriptions: { notes: 'Summarizes meeting notes' },
     });
     const started = await opened(r, 'Hello', KID);
     expect(started.profile).toBe('operator');
@@ -770,7 +778,7 @@ describe('GET /api/me', () => {
 
 describe('PUT /api/me/model', () => {
   test('saves a default model for the person and clears it on null', async () => {
-    const profileModel = 'opencode-go/gpt-6-luna';
+    const profileModel = 'aperture/gpt-6-luna';
     const r = await rig({
       models: [profileModel, CODEX_MODEL],
       modelFor: () => profileModel,
@@ -793,9 +801,9 @@ describe('PUT /api/me/model', () => {
       CODEX_MODEL,
     );
     const override = await r.call('/api/threads', {
-      body: { text: 'use another model', model: 'opencode-go/gpt-6-luna' },
+      body: { text: 'use another model', model: 'aperture/gpt-6-luna' },
     });
-    expect((await override.json()).thread.model).toBe('opencode-go/gpt-6-luna');
+    expect((await override.json()).thread.model).toBe('aperture/gpt-6-luna');
 
     const cleared = await r.call('/api/me/model', {
       method: 'PUT',
@@ -811,22 +819,22 @@ describe('PUT /api/me/model', () => {
 
   test('refuses a model the picker does not offer, and a write from outside Crew', async () => {
     const r = await rig({
-      models: ['opencode-go/gpt-6-luna', 'opencode-go/hidden'],
-      pickerModels: ['opencode-go/gpt-6-luna'],
-      modelDefaults: { jo: 'opencode-go/hidden' },
+      models: ['aperture/gpt-6-luna', 'aperture/hidden'],
+      pickerModels: ['aperture/gpt-6-luna'],
+      modelDefaults: { jo: 'aperture/hidden' },
     });
     expect(await (await r.call('/api/me')).json()).toMatchObject({
-      models: ['opencode-go/gpt-6-luna'],
+      models: ['aperture/gpt-6-luna'],
       defaultModel: null,
     });
     const bad = await r.call('/api/me/model', {
       method: 'PUT',
-      body: { model: 'opencode-go/hidden' },
+      body: { model: 'aperture/hidden' },
     });
     expect(bad.status).toBe(400);
     const stray = await r.call('/api/me/model', {
       method: 'PUT',
-      body: { model: 'opencode-go/gpt-6-luna' },
+      body: { model: 'aperture/gpt-6-luna' },
       origin: 'https://elsewhere.example',
     });
     expect(stray.status).toBe(403);
@@ -976,12 +984,12 @@ describe('threads', () => {
       modelFor: (profile) =>
         profile === 'operator'
           ? 'openai-codex/gpt-6.2-sol'
-          : 'opencode-go/qwen3.8-max',
+          : 'aperture/gpt-6-luna',
     });
     const me = await (await r.call('/api/me')).json();
     expect(me.profileModels).toMatchObject({
       operator: 'openai-codex/gpt-6.2-sol',
-      default: 'opencode-go/qwen3.8-max',
+      default: 'aperture/gpt-6-luna',
     });
     const first = await opened(r, 'hello');
     const selected = await r.call('/api/threads', {
@@ -995,15 +1003,15 @@ describe('threads', () => {
   });
 
   test('a selected model is fixed at birth and unavailable models are refused', async () => {
-    const r = await rig({ models: ['opencode-go/gpt-6-luna'] });
+    const r = await rig({ models: ['aperture/gpt-6-luna'] });
     const res = await r.call('/api/threads', {
-      body: { text: 'hello', model: 'opencode-go/gpt-6-luna' },
+      body: { text: 'hello', model: 'aperture/gpt-6-luna' },
     });
     expect(res.status).toBe(201);
     const { thread } = (await res.json()) as {
       thread: { id: string; model: string };
     };
-    expect(thread.model).toBe('opencode-go/gpt-6-luna');
+    expect(thread.model).toBe('aperture/gpt-6-luna');
     expect((await r.rows.get(threadKey(webRef(thread.id))))?.model).toBe(
       thread.model,
     );
@@ -1254,7 +1262,7 @@ describe('threads', () => {
   });
 
   test('a reply reopens a quiet web thread without changing its model', async () => {
-    const model = 'opencode-go/gpt-6-luna';
+    const model = 'aperture/gpt-6-luna';
     const r = await rig({
       models: [model],
       modelEfforts: { [model]: ['high', 'low'] },
@@ -1411,13 +1419,37 @@ describe('threads', () => {
 });
 
 describe('agent access', () => {
+  test('the picker distinguishes workspace roles until an editor supplies a description', async () => {
+    const people = registry();
+    const agents = new AgentRegistry([], null);
+    const r = await rig({ people, agents });
+    const definition = fixtureRoster({}, []).entries.operator!.definition;
+    agents.loadRoster(
+      fixtureRoster(
+        {
+          janitor: { ...definition, displayName: 'PR Janitor' },
+          studio: { ...definition, displayName: 'Disco Studio' },
+        },
+        [],
+      ),
+    );
+    people.applyAccess(
+      new Map([['jo', { all: false, ids: ['janitor', 'studio'] }]]),
+    );
+    expect(
+      (await (await r.call('/api/me')).json()).profileDescriptions,
+    ).toMatchObject({
+      janitor: 'Triages pull requests and follows up on failing checks',
+      studio: 'Creates music and audio clips',
+    });
+  });
   test('the picker and existing sessions follow explicit grants after a roster change', async () => {
     const people = registry();
     const agents = new AgentRegistry([], null);
     const r = await rig({ people, agents });
-    const definition = importAgentRoster({}, []).entries.operator!.definition;
+    const definition = fixtureRoster({}, []).entries.operator!.definition;
     const notes = { ...definition, tools: ['read'] };
-    agents.loadRoster(importAgentRoster({ notes }, []));
+    agents.loadRoster(fixtureRoster({ notes }, []));
     const set = (ids: string[]) =>
       people.applyAccess(new Map([['jo', { all: false, ids }]]));
     const picker = async () =>
@@ -1426,7 +1458,7 @@ describe('agent access', () => {
     expect(await picker()).toEqual(['operator', 'notes']);
     const thread = await opened(r, '+notes hello');
     expect(thread.profile).toBe('notes');
-    agents.loadRoster(importAgentRoster({ notes, future: notes }, []));
+    agents.loadRoster(fixtureRoster({ notes, future: notes }, []));
     expect(await picker()).not.toContain('future');
     set([]);
     expect(await picker()).toEqual(['operator']);
@@ -1936,6 +1968,73 @@ describe('Team reply attribution', () => {
 });
 
 describe('the event stream', () => {
+  test.each(['private', 'household', 'share'] as const)(
+    'only live private owners see snapshot details (%s)',
+    async (visibility) => {
+      const r = await rig();
+      const ref = webRef(crypto.randomUUID());
+      await r.rows.create(ref, 'operator', 'jo', undefined, {
+        visibility: visibility === 'share' ? 'private' : visibility,
+      });
+      const path = `/api/threads/${ref.thread}/events`;
+      const stream = await r.call(path);
+      const reading = readEvents(stream, visibility === 'household' ? 4 : 3);
+      if (visibility === 'share')
+        expect(
+          (
+            await r.call(`/api/threads/${ref.thread}`, {
+              method: 'PATCH',
+              body: { visibility: 'household' },
+            })
+          ).status,
+        ).toBe(200);
+      const last = r.channel.bus(ref.thread).last;
+      const inspector = {
+        tiers: [1],
+        skills: 0,
+        repositoryInstructions: 0,
+        repositorySkills: 0,
+        agentMemory: false,
+        sharedMemory: false,
+        customPersona: false,
+        agentInstructions: false,
+        tools: 0,
+        shell: false,
+        delegation: false,
+      };
+      rememberInspector(inspector, {
+        owner: 'jo',
+        memory: 'included',
+        excluded: ['bash'],
+      });
+      const canvas = r.channel.canvas(ref, 'jo');
+      await canvas.tool!({
+        id: 'context',
+        state: 'complete',
+        title: 'Context',
+        context: { used: 1, limit: 2, inspector },
+      });
+      await canvas.final('OK', 'done');
+      const events = await reading;
+      const snapshots = events.filter(
+        (e) => e.event === 'tool' || e.event === 'final',
+      );
+      expect(snapshots).toHaveLength(2);
+      for (const e of snapshots)
+        expect(JSON.stringify(e).includes('snapshotDetails')).toBe(
+          visibility === 'private',
+        );
+      const replay = await fetch(r.url + path, {
+        headers: { [LOGIN_HEADER]: JO, 'last-event-id': String(last) },
+      });
+      expect(JSON.stringify(await readEvents(replay, 2))).not.toContain(
+        'snapshotDetails',
+      );
+      expect(JSON.stringify(await messagesOf(r, ref.thread))).not.toContain(
+        'snapshotDetails',
+      );
+    },
+  );
   test('reasserts idle after the heartbeat in case the end of a turn was missed', async () => {
     const r = await rig();
     const thread = await opened(r, 'warm up');
@@ -2000,7 +2099,7 @@ describe('the event stream', () => {
     const res = await r.call(`/api/threads/${thread.id}/events`);
     const reading = readEvents(res, 4);
     const canvas = r.channel.canvas(webRef(thread.id));
-    const models = ['openai-codex/gpt-6-sol', 'opencode-go/qwen3.8-max'];
+    const models = ['openai-codex/gpt-6-sol', 'aperture/gpt-6-luna'];
     for (const model of models) await canvas.model?.(model);
     await canvas.final('done', 'done');
     const steps = models.map((model) => `Model: ${model}`);
@@ -2998,6 +3097,7 @@ describe('the web listener', () => {
     const rows = new MemoryThreadStore(clock);
     const log = new RecordingLog();
     const threads = new Threads({
+      defaultProfile: () => 'operator',
       profiles: PROFILES,
       channels: [],
       brain: new StubBrain({ clock, script: () => [{ text: 'ok' }] }),

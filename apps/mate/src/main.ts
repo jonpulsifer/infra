@@ -403,7 +403,6 @@ async function runPrimary(): Promise<void> {
           .filter((name): name is string => Boolean(name)),
       };
     },
-    ownerName: (userId) => people?.onChannel('discord', userId)?.name ?? null,
   });
   let rolesOnce: Promise<Map<string, string>> | null = null;
   function guildRoles(): Promise<Map<string, string>> {

@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
-import { AgentRegistry, importAgentRoster } from '../src/agents.ts';
+import { AgentRegistry } from '../src/agents.ts';
 import type { ChannelName } from '../src/channel.ts';
 import { readConfig } from '../src/config.ts';
 import {
@@ -25,6 +24,8 @@ import { createAdminControl } from '../src/web-admin.ts';
 import { busy, LOGIN_HEADER, WebApi } from '../src/web-api.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
 import { FakeChannel } from './fake-channel.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
+import { fixtureRoster } from './fixtures-roster.ts';
 import { StubBrain } from './stub-brain.ts';
 import {
   FakeClock,
@@ -145,6 +146,7 @@ describe('limits and super-admin resolution', () => {
       new MemorySettingsStore(),
       {
         voiceTranscripts: false,
+        discordVoiceName: '',
         voicePrompt: DEFAULT_VOICE_PERSONA,
         dreamMemory: '',
         chatgptPausedUntil: null,
@@ -178,6 +180,7 @@ describe('limits and super-admin resolution', () => {
       log,
     });
     const threads = new Threads({
+      defaultProfile: () => 'operator',
       profiles: PROFILES,
       channels: [discord, slack],
       brain,
@@ -274,6 +277,7 @@ describe('limits and super-admin resolution', () => {
       new MemorySettingsStore(),
       {
         voiceTranscripts: false,
+        discordVoiceName: '',
         voicePrompt: DEFAULT_VOICE_PERSONA,
         dreamMemory: '',
         chatgptPausedUntil: null,
@@ -295,6 +299,7 @@ describe('limits and super-admin resolution', () => {
       new Set(['C1']),
     );
     const threads = new Threads({
+      defaultProfile: () => 'operator',
       profiles: PROFILES,
       channels: [discord],
       brain,
@@ -421,6 +426,7 @@ describe('web admin limits API (in-memory store)', () => {
       new MemorySettingsStore(),
       {
         voiceTranscripts: false,
+        discordVoiceName: '',
         voicePrompt: DEFAULT_VOICE_PERSONA,
         dreamMemory: '',
         chatgptPausedUntil: null,
@@ -437,7 +443,7 @@ describe('web admin limits API (in-memory store)', () => {
     );
     const agents = new AgentRegistry([], null);
     agents.loadRoster(
-      importAgentRoster(
+      fixtureRoster(
         {
           notes: {
             prompt: '',
@@ -453,6 +459,7 @@ describe('web admin limits API (in-memory store)', () => {
     const rows = new MemoryThreadStore(clock);
     const messages = new MemoryWebStore(clock);
     const threads = new Threads({
+      defaultProfile: () => 'operator',
       profiles: agents.profiles,
       channels: [],
       brain: new StubBrain({ clock, script: () => [{ text: 'ok' }] }),
@@ -485,9 +492,7 @@ describe('web admin limits API (in-memory store)', () => {
       rows,
       clock,
       chatgpt: null,
-      opencodeModels: [],
       storeUp: () => true,
-      keyReadable: async () => true,
       slackConnected: () => false,
       githubConfigured: true,
       voiceStatus: () => ({

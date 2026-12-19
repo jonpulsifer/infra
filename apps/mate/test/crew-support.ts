@@ -116,7 +116,6 @@ export function crewConfig(overrides: ConfigOverrides = {}): Config {
       fallbackModel: null,
       fallbackThinking: null,
       chatModel: null,
-      modelKeyFile: '/nonexistent/opencode-key',
       databaseUrl: null,
       databaseCaFile: '/nonexistent/ca.crt',
       mcpServers: [],
@@ -163,9 +162,9 @@ export function fauxModel(): {
   });
   const budget = fauxProvider({
     api: 'faux',
-    provider: 'opencode-go',
+    provider: 'aperture',
     tokenSize: { min: 3, max: 3 },
-    models: [{ id: 'qwen3.8-max', reasoning: true }],
+    models: [{ id: 'gpt-6-luna', reasoning: true }],
   });
   return {
     provider: faux.provider,
@@ -286,7 +285,7 @@ export function testPeopleSide(
         logins: ['owner@example.com'],
         ownerLogin: 'owner@example.com',
         voiceId: null,
-        profile: 'operator',
+        profile: 'primary',
         dailyTurns: 1000,
         discordId: OWNER,
         ...(slackId ? { slackId } : {}),

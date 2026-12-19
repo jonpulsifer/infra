@@ -4,11 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { api } from '../../src/web/views/mate/lib/api.ts';
 import { useChatControls } from '../../src/web/views/mate/lib/chat-controls.ts';
-import { Drafts } from '../../src/web/views/mate/lib/drafts.ts';
-import {
-  missionSummary,
-  spendWarning,
-} from '../../src/web/views/mate/lib/mission.ts';
+import { upsertSubagent } from '../../src/web/views/mate/lib/events.ts';
+import { missionSummary } from '../../src/web/views/mate/lib/mission.ts';
 import type { SubagentSummary } from '../../src/web/views/mate/lib/types.ts';
 import { SubagentPanel } from '../../src/web/views/mate/subagent-panel.tsx';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
@@ -136,8 +133,8 @@ test('mission totals include all workers and distinguish unpriced tokens and est
     { ...child, id: 'd', status: 'aborted' },
   ]);
   expect(groups.Running).toEqual([running]);
-  expect(groups.Attention.map((x) => x.id)).toEqual(['a', 'c']);
-  expect(groups.Artifacts).toEqual([blocked]);
+  expect(groups['Needs you'].map((x) => x.id)).toEqual(['a', 'c']);
+  expect(groups.History.map((x) => x.id)).toEqual(['d']);
   expect(usage).toEqual({
     costUsd: 0.25,
     costEstimated: true,
@@ -180,7 +177,7 @@ test('Inspector shows handoff evidence as text and keeps observers read-only', (
     'Ask for input',
     'https://example.org/item',
     'Running: read',
-    'Needs attention',
+    'Handoff: partial',
   ])
     expect(html).toContain(text);
   expect(html).not.toContain('href=');
@@ -244,7 +241,7 @@ function retryPanel(
 }
 
 test('only an eligible failed background worker gets a retry form', () => {
-  expect(renderToStaticMarkup(retryPanel(failed))).toContain('Review retry');
+  expect(renderToStaticMarkup(retryPanel(failed))).toContain('Preview retry');
   for (const html of [
     renderToStaticMarkup(retryPanel(failed, false)),
     renderToStaticMarkup(retryPanel({ ...failed, status: 'aborted' })),
@@ -261,7 +258,7 @@ test('only an eligible failed background worker gets a retry form', () => {
   );
   expect(ordinary).toContain('Queue follow-up');
   expect(ordinary).toContain('>Steer</button>');
-  expect(ordinary).not.toContain('Review retry');
+  expect(ordinary).not.toContain('Preview retry');
 });
 
 test('retry confirms new instructions for the current worker and run and sends once', async () => {
@@ -339,7 +336,7 @@ test('retry confirms new instructions for the current worker and run and sends o
     await act(async () =>
       root.render(retryPanel({ ...newIdentity, turns: 2 })),
     );
-    expect(host.textContent).not.toContain('Review retry');
+    expect(host.textContent).not.toContain('Preview retry');
     expect(host.textContent).not.toContain('Confirm retry');
     detailWorker = {
       ...newIdentity,
@@ -349,7 +346,7 @@ test('retry confirms new instructions for the current worker and run and sends o
     await act(async () =>
       root.render(retryPanel({ ...newIdentity, turns: 3 })),
     );
-    expect(host.textContent).not.toContain('Review retry');
+    expect(host.textContent).not.toContain('Preview retry');
     detailWorker = newIdentity;
     await act(async () =>
       root.render(retryPanel({ ...newIdentity, turns: 4 })),
@@ -543,79 +540,22 @@ test('gate actions require matching fresh detail and wait for authoritative upda
   }
 });
 
-test('worker warnings compare individual cumulative usage, not the combined total', () => {
-  for (const invalid of [
-    null,
-    '',
-    '0',
-    '-1',
-    '1e2',
-    'NaN',
-    'Infinity',
-    '.00001',
-  ])
-    expect(spendWarning(invalid)).toBeNull();
-  expect(spendWarning(' .0001 ')).toBe(0.0001);
-  const rows = [
-    { ...child, costUsd: 0.25 },
-    { ...other, costUsd: 0.25, costEstimated: true },
-  ];
-  expect(missionSummary(rows).flagged.size).toBe(0);
-  expect(missionSummary(rows, 0.5).flagged.size).toBe(0);
-  expect(missionSummary(rows, 0.25).groups.Attention).toEqual(rows);
-});
-
-test('a personal spend warning follows live costs and can be cleared', async () => {
-  const dom = installDomShim();
-  const host = dom.document.createElement('div');
-  const root = createRoot(host as unknown as Element);
-  const drafts = new Drafts('viewer');
-  const original = api.subagentDetail;
-  function nodes(n: FakeNode): FakeNode[] {
-    return [n, ...n.childNodes.flatMap(nodes)];
-  }
-  function props(tag: string, text?: string) {
-    const n = nodes(host).find(
-      (x) =>
-        x.tagName === tag && (text === undefined || x.textContent === text),
-    )!;
-    return Reflect.get(
-      n,
-      Object.keys(n).find((k) => k.startsWith('__reactProps$'))!,
+test('Inspector reports usage without spend warnings', () => {
+  for (const subagents of [[], [{ ...child, costUsd: 100 }]]) {
+    const html = renderToStaticMarkup(
+      <TestPanel
+        threadId="t"
+        subagents={subagents}
+        selectedId="a"
+        onSelect={() => {}}
+        canDrive={false}
+        onRefresh={() => {}}
+      />,
     );
-  }
-  const render = (costUsd: number) =>
-    act(async () =>
-      root.render(
-        <TestPanel
-          drafts={drafts}
-          threadId="t"
-          subagents={[{ ...child, costUsd, costEstimated: true }]}
-          selectedId="a"
-          onSelect={() => {}}
-          canDrive={false}
-          onRefresh={() => {}}
-        />,
-      ),
+    expect(html).not.toMatch(/spend warning/i);
+    expect(html).toContain(
+      subagents.length ? 'Reported worker usage' : 'No assignments yet.',
     );
-  try {
-    api.subagentDetail = async () => ({ subagent: child, transcript: [] });
-    await render(0.1);
-    act(() => props('BUTTON', 'Set spend warning').onClick());
-    act(() => props('INPUT').onChange({ target: { value: '0.5' } }));
-    act(() => props('FORM').onSubmit({ preventDefault() {} }));
-    expect(drafts.read('worker-spend:t')).toBe('0.5');
-    expect(host.textContent).not.toContain('worker has reached');
-    await render(0.5);
-    expect(host.textContent).toContain('1 worker has reached $0.5');
-    act(() => props('BUTTON', 'Warning at $0.5 per worker').onClick());
-    act(() => props('BUTTON', 'Turn off').onClick());
-    expect(host.textContent).not.toContain('worker has reached');
-    expect(drafts.read('worker-spend:t')).toBeNull();
-  } finally {
-    await act(async () => root.unmount());
-    api.subagentDetail = original;
-    dom.restore();
   }
 });
 
@@ -626,14 +566,18 @@ test('pending messages stay separate from new retry instructions and the Inspect
     lastIntervention: 'Changed scope',
   };
   const html = renderToStaticMarkup(retryPanel(worker));
-  expect(html).toContain('Unsent messages awaiting review');
-  expect(html).toContain('These messages do not run with a retry.');
+  expect(html).toContain('Unsent messages');
+  const viewer = renderToStaticMarkup(retryPanel(worker, false));
+  expect(viewer).not.toContain('Check the old branch');
+  expect(viewer).not.toContain('Preview retry');
+  expect(html).toContain('Retry is optional');
+  expect(html).toContain('They won’t send on retry. No approval is required.');
   expect(html.match(/Check the old branch/g)).toHaveLength(1);
   expect(html).toContain('Last intervention: Changed scope');
-  expect(html).toContain('Review retry');
+  expect(html).toContain('Preview retry');
   expect(
     renderToStaticMarkup(retryPanel({ ...worker, stopping: true })),
-  ).not.toContain('Review retry');
+  ).not.toContain('Preview retry');
   const stopping = renderToStaticMarkup(
     retryPanel({ ...running, stopping: true }),
   );
@@ -641,4 +585,129 @@ test('pending messages stay separate from new retry instructions and the Inspect
   expect(stopping).not.toContain('>Stop</button>');
   expect(stopping).not.toContain('Hold tools');
   expect(stopping).not.toContain('<form');
+});
+
+test('Inspector puts live work before closed history without opening an old transcript', () => {
+  const html = renderToStaticMarkup(
+    <TestPanel
+      threadId="thread"
+      selectedId={null}
+      subagents={[child, { ...other, status: 'running', title: 'Active work' }]}
+      onSelect={() => {}}
+      canDrive={false}
+      onRefresh={() => {}}
+    />,
+  );
+  expect(html.indexOf('Active work')).toBeGreaterThan(0);
+  expect(html.indexOf('History · 1')).toBeGreaterThan(
+    html.indexOf('Active work'),
+  );
+  expect(html).toMatch(/<details><summary[^>]*>History/);
+  expect(html).not.toContain('Needs attention');
+  expect(
+    renderToStaticMarkup(
+      <TestPanel
+        threadId="thread"
+        selectedId={null}
+        subagents={[child]}
+        onSelect={() => {}}
+        canDrive={false}
+        onRefresh={() => {}}
+      />,
+    ),
+  ).not.toContain('Transcript');
+});
+
+test('failure recovery follows warnings and precedes handoff details', () => {
+  const worker = {
+    ...failed,
+    error: 'Preview timed out.',
+    handoff: {
+      source: 'structured' as const,
+      status: 'failed' as const,
+      summary: 'Preview timed out.',
+    },
+  };
+  const html = renderToStaticMarkup(retryPanel(worker));
+  expect(html.match(/Preview timed out\./g)).toHaveLength(1);
+  expect(html).toMatch(
+    /Preview timed out.*Check for partial work.*Preview retry.*Handoff.*Transcript/s,
+  );
+  expect(renderToStaticMarkup(retryPanel(worker, false))).toContain(
+    'No retry is available',
+  );
+});
+
+test('only current outcomes need intervention; unsent instructions remain private history', () => {
+  const old = {
+    pendingReview: ['Private draft'],
+    error: 'aborted',
+    handoff: {
+      summary: 'Interrupted',
+      status: 'failed',
+      source: 'text-fallback',
+    },
+  } as const;
+  const recovered: SubagentSummary = {
+    ...child,
+    mode: 'background',
+    run: 2,
+    status: 'idle',
+    pendingReview: old.pendingReview,
+  };
+  const groups = missionSummary([
+    { ...child, ...old, id: 'live', status: 'running' },
+    recovered,
+    { ...child, ...old, id: 'cancel', status: 'aborted' },
+    {
+      ...child,
+      ...old,
+      id: 'timeout',
+      status: 'aborted',
+      error: 'subagent timed out',
+    },
+    ...(['partial', 'blocked', 'failed'] as const).map((status) => ({
+      ...child,
+      id: status,
+      handoff: { ...old.handoff, status },
+    })),
+  ]).groups;
+  expect(groups.Running.map((x) => x.id)).toEqual(['live']);
+  expect(groups.History.map((x) => x.id)).toEqual(['a', 'cancel']);
+  expect(groups['Needs you'].map((x) => x.id)).toEqual([
+    'timeout',
+    'partial',
+    'blocked',
+    'failed',
+  ]);
+  const html = renderToStaticMarkup(retryPanel(recovered));
+  expect(html).toContain('History · 1');
+  expect(html).toContain('Private draft');
+  expect(html).not.toContain('Preview retry');
+  expect(renderToStaticMarkup(retryPanel(recovered, false))).not.toContain(
+    'Private draft',
+  );
+});
+
+test('late failure, duplicate completion and running events cannot roll back a retry or stop', () => {
+  const original = { ...failed, run: 3, updatedAt: '2026-01-01T00:00:00Z' };
+  const retry: SubagentSummary = {
+    ...child,
+    mode: 'background',
+    run: 4,
+    status: 'running',
+  };
+  const complete: SubagentSummary = { ...retry, status: 'idle' };
+  let rows = upsertSubagent([original], retry);
+  expect(upsertSubagent(rows, original)).toEqual([retry]);
+  rows = upsertSubagent(rows, complete);
+  for (const event of [original, complete, retry])
+    rows = upsertSubagent(rows, event);
+  expect(rows).toEqual([complete]);
+  const stopped: SubagentSummary = { ...retry, status: 'aborted' };
+  rows = upsertSubagent(rows, { ...retry, stopping: true });
+  expect(upsertSubagent(rows, complete)[0]?.stopping).toBe(true);
+  expect(upsertSubagent(upsertSubagent(rows, stopped), retry)).toEqual([
+    stopped,
+  ]);
 });

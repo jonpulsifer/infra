@@ -15,9 +15,14 @@ import {
   type Models,
   type ModelsApiStreamOptions,
   ModelsError,
+  normalizeContext,
   type ProviderResponse,
   type SimpleStreamOptions,
 } from '@earendil-works/pi-ai';
+import {
+  estimateContextTokens,
+  estimateMessageTokens,
+} from '@earendil-works/pi-ai/utils/estimate';
 import { type Clock, type Handle, utc } from './clock.ts';
 import { type Log, plain } from './log.ts';
 import type { Instruments } from './metrics.ts';
@@ -134,6 +139,7 @@ export interface ModelRouter {
   authBroken(): void;
   pause(untilMs: number): void;
   resume(): void;
+  setFallback(fallback: Fallback): void;
   status(): RouterStatus;
 }
 
@@ -336,6 +342,7 @@ class Router implements ModelRouter {
     fallback: 0,
   };
   private readonly primary: Model<Api>;
+  private fallback: Fallback | null;
   private outage: Outage | null = null;
   private outages = 0;
   private told: { readonly id: number; readonly reasons: Set<Failure> } | null =
@@ -354,6 +361,7 @@ class Router implements ModelRouter {
     private readonly options: RouteOptions,
   ) {
     this.primary = unpriced(options.primary);
+    this.fallback = options.fallback;
     this.models = routedModels(inner, (model, context, streamOptions, simple) =>
       this.route(model, context, streamOptions, simple),
     );
@@ -372,7 +380,7 @@ class Router implements ModelRouter {
 
   claimNotice(): string | null {
     const open = this.outage;
-    const fallback = this.options.fallback;
+    const fallback = this.fallback;
     if (!open || !fallback) return null;
     const told =
       this.told?.id === open.id ? this.told.reasons : new Set<Failure>();
@@ -421,7 +429,7 @@ class Router implements ModelRouter {
   }
 
   pause(untilMs: number): void {
-    if (!this.options.fallback) return;
+    if (!this.fallback) return;
     const { clock, log } = this.options;
     this.pausedAt = clock.now();
     this.pausedUntil = untilMs;
@@ -447,13 +455,17 @@ class Router implements ModelRouter {
     this.report();
   }
 
+  setFallback(fallback: Fallback): void {
+    this.fallback = fallback;
+  }
+
   status(): RouterStatus {
     const now = this.options.clock.now();
     const paused = this.paused(now);
     const open = this.outage;
     return {
       primary: this.primary,
-      fallback: this.options.fallback,
+      fallback: this.fallback,
       now:
         paused !== null
           ? {
@@ -545,7 +557,7 @@ class Router implements ModelRouter {
     simple: boolean,
     attempt: Attempt,
   ): Promise<void> {
-    const fallback = this.options.fallback;
+    const fallback = this.fallback;
     const refused = await this.probe();
     if (refused) {
       this.options.metrics?.primaryFailed(refused);
@@ -689,7 +701,7 @@ class Router implements ModelRouter {
     event: Extract<AssistantMessageEvent, { type: 'error' }>,
     { heard, attempt }: { heard: Heard; attempt: Attempt },
   ): Promise<void> {
-    const fallback = this.options.fallback;
+    const fallback = this.fallback;
     const message = event.error;
     const aborted =
       message.stopReason === 'aborted' || options?.signal?.aborted === true;
@@ -750,13 +762,37 @@ class Router implements ModelRouter {
     simple: boolean,
     reason: RouteReason,
   ): Promise<void> {
-    const fallback = this.options.fallback;
+    const fallback = this.fallback;
     if (!fallback) throw new Error('no fallback to route to');
     const { model, thinking } = fallback;
+    const input = stripForeignThinking(context, model);
+    if (
+      model.contextWindow > 0 &&
+      model.contextWindow < this.primary.contextWindow
+    ) {
+      const transcript = normalizeContext(input);
+      const tokens = Math.max(
+        estimateContextTokens(transcript).tokens,
+        transcript.messages.reduce(
+          (total, message) => total + estimateMessageTokens(message),
+          0,
+        ),
+      );
+      const reserve = Math.min(16_384, model.contextWindow / 10);
+      if (tokens + reserve > model.contextWindow) {
+        const error = failure(
+          model,
+          `${REASONS[reason]}; ${spec(model)}: This request is too large for the fallback (estimated ${tokens} input tokens, ${model.contextWindow} window including reply). Retry when ${spec(this.primary)} is available or start a new thread.`,
+        );
+        out.push({ type: 'error', reason: 'error', error });
+        out.end(error);
+        return;
+      }
+    }
     this.routed(options, 'fallback', reason, model);
     const stream = call(
       model,
-      stripForeignThinking(context, model),
+      input,
       simple ? withReasoning(options, thinking) : options,
     );
     let last: AssistantMessage | undefined;
@@ -794,7 +830,7 @@ class Router implements ModelRouter {
       kind: 'primary',
       attempt: { trial: false, generation },
     };
-    if (!this.options.fallback) return primary;
+    if (!this.fallback) return primary;
     const now = this.options.clock.now();
     if (this.paused(now) !== null)
       return { kind: 'fallback', reason: 'paused' };
@@ -968,7 +1004,7 @@ class Router implements ModelRouter {
   private report(): void {
     const up =
       this.outage === null && this.paused(this.options.clock.now()) === null;
-    this.options.metrics?.primaryUp(this.options.fallback ? up : null);
+    this.options.metrics?.primaryUp(this.fallback ? up : null);
   }
 
   private safely(listener: () => void): void {

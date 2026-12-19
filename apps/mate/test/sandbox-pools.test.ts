@@ -362,6 +362,7 @@ describe('AdminControl sandboxPool settings', () => {
       store,
       {
         voiceTranscripts: false,
+        discordVoiceName: '',
         voicePrompt: DEFAULT_VOICE_PERSONA,
         dreamMemory: '',
         chatgptPausedUntil: null,
@@ -395,9 +396,7 @@ describe('AdminControl sandboxPool settings', () => {
       people,
       settings,
       chatgpt: null,
-      opencodeModels: [],
       storeUp: () => true,
-      keyReadable: async () => true,
       slackConnected: () => false,
       githubConfigured: false,
       voiceStatus: () => ({

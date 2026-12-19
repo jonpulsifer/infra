@@ -140,7 +140,6 @@ export interface BrainConfig {
   readonly thinking: ThinkingLevel;
   readonly fallbackModel: string | null;
   readonly fallbackThinking: ThinkingLevel | null;
-  readonly modelKeyFile: string;
   readonly databaseUrl: string | null;
   readonly databaseCaFile: string;
   readonly elevenLabsMcp?: boolean;
@@ -456,8 +455,6 @@ const MODEL_SPEC = /^[a-z0-9][a-z0-9-]*\/\S+$/;
 
 const RENAMED: Readonly<Record<string, string>> = {
   MATE_SANDBOX_MODEL: 'MATE_MODEL',
-  MATE_OPENCODE_SECRET:
-    'MATE_MODEL_KEY_FILE, with the Secret mounted into Crew as a file',
 };
 
 function refuseRenamed(env: Env): void {
@@ -589,7 +586,7 @@ export function readBrainConfig(env: Env): BrainConfig {
   const fallbackModel =
     text(env, 'MATE_FALLBACK_MODEL', '') === 'none'
       ? null
-      : modelSpec(env, 'MATE_FALLBACK_MODEL', 'opencode-go/qwen3.8-max');
+      : modelSpec(env, 'MATE_FALLBACK_MODEL', 'aperture/gpt-6-luna');
   if (fallbackModel === model) {
     throw new ConfigError(
       `MATE_FALLBACK_MODEL must differ from MATE_MODEL, both ${model}; set it to none for no fallback`,
@@ -597,20 +594,13 @@ export function readBrainConfig(env: Env): BrainConfig {
   }
   const fallbackThinking = env.MATE_FALLBACK_THINKING?.trim();
   return {
-    chatModel: env.MATE_CHAT_MODEL?.trim()
-      ? modelSpec(env, 'MATE_CHAT_MODEL', '')
-      : null,
+    chatModel: modelSpec(env, 'MATE_CHAT_MODEL', 'openai-codex/gpt-6-luna'),
     model,
     thinking: thinking('MATE_THINKING', text(env, 'MATE_THINKING', 'medium')),
     fallbackModel,
     fallbackThinking: fallbackThinking
       ? thinking('MATE_FALLBACK_THINKING', fallbackThinking)
       : null,
-    modelKeyFile: text(
-      env,
-      'MATE_MODEL_KEY_FILE',
-      '/var/run/mate/opencode/api-key',
-    ),
     databaseUrl: env.DATABASE_URL?.trim() || null,
     databaseCaFile: text(env, 'MATE_DB_CA_FILE', '/var/run/mate/db-ca/ca.crt'),
     ...(env.MATE_ELEVENLABS_MCP === 'true' ? { elevenLabsMcp: true } : {}),
@@ -946,7 +936,7 @@ export function readVoiceConfig(env: Env): VoiceConfig {
   }
   const realtime = voiceRealtime(env, voices);
   return {
-    model: modelSpec(env, 'MATE_VOICE_MODEL', 'opencode-go/gpt-6-luna'),
+    model: modelSpec(env, 'MATE_VOICE_MODEL', 'openai-codex/gpt-6-luna'),
     thinking: thinking(
       'MATE_VOICE_THINKING',
       text(env, 'MATE_VOICE_THINKING', 'off'),

@@ -3,7 +3,11 @@ import { cast, type SpriteRecipe } from '@repo/agent-sprites/recipe';
 import type { RealtimeModel } from '@repo/mate-voice-speech';
 import { connectRex, REX_PROTOCOL } from '@repo/rex-client';
 import { z } from 'zod';
-import { AgentDefinitionSchema, SpriteRecipeSchema } from './agents.ts';
+import {
+  type AgentCatalogue,
+  AgentDefinitionSchema,
+  SpriteRecipeSchema,
+} from './agents.ts';
 import type { AnalyticsReport, AnalyticsViewer } from './analytics.ts';
 import {
   type AutomationConsole,
@@ -13,7 +17,12 @@ import {
 import { AutomationInput, type Automations } from './automations.ts';
 import type { McpBridge } from './brain-inputs.ts';
 import type { SubagentDetailView } from './brain-port.ts';
-import type { Channel, ChannelListener, ThreadRef } from './channel.ts';
+import type {
+  Channel,
+  ChannelListener,
+  ThreadRef,
+  ToolCall,
+} from './channel.ts';
 import { threadKey } from './channel.ts';
 import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
@@ -58,8 +67,11 @@ import {
   profilesFor,
 } from './people.ts';
 import { PlaygroundSchema } from './playground.ts';
+import { liveTool } from './private-inspector.ts';
 import {
-  DEFAULT_PROFILE,
+  type Configured,
+  effectiveGrants,
+  type Grants,
   lists,
   type Profile,
   personalChatSlot,
@@ -95,6 +107,7 @@ import { escapeSlack, SLACK_WEB_REPLY_MAX } from './slack.ts';
 import type { SnapshotRecord } from './snapshot-store.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import { MemoryMemberStore } from './store.ts';
+import { storedModel } from './stored-model.ts';
 import { chatAddress } from './team-chat.ts';
 import { type TeamRegistry, teamRoute } from './teams.ts';
 import {
@@ -227,6 +240,7 @@ export interface WebCore {
     days: number,
     viewer: AnalyticsViewer,
   ) => Promise<AnalyticsReport>;
+  readonly configured?: Configured;
   readonly profiles?: ReadonlyMap<string, Profile>;
   readonly defaultAgent?: () => string;
   readonly threads: WebThreads;
@@ -241,6 +255,7 @@ export interface WebCore {
   readonly workflowConsole?: AutomationConsole;
   readonly sandboxInventory?: () => Promise<readonly SandboxInventoryItem[]>;
   fallback(): boolean;
+  readonly opencodeRetired?: boolean;
   readonly models?: readonly string[];
   readonly pickerModels?: readonly string[];
   readonly textOnlyModels?: readonly string[];
@@ -338,6 +353,7 @@ export type ThreadView = {
   canReply: boolean;
   canStop: boolean;
   memberCount?: number;
+  wait?: 'timer' | 'reply';
   callPeers?: CallPeer[];
 };
 
@@ -589,6 +605,12 @@ type PullDiff = { files: number; additions: number; deletions: number };
 export class WebApi {
   private readonly profiles: ReadonlyMap<string, Profile>;
   private readonly members: MemberStore;
+  private readonly sharingRevision = new WeakMap<object, symbol>();
+
+  private invalidatePrivateStreams(key: string) {
+    const streams = this.deps.streams ?? this.deps.channel.streams;
+    this.sharingRevision.set(streams.bus(key), Symbol());
+  }
   private readonly access: ThreadAccessPolicy;
   private readonly impersonations: Impersonations;
   private warned = false;
@@ -1423,7 +1445,7 @@ export class WebApi {
     }
     if (pathname === '/api/admin/site-principals' && method === 'GET') {
       if (!admin.canManageAgents?.(person))
-        return failed(403, 'Operator admin required');
+        return failed(403, 'Crew agent management access required');
       const schedules = await this.deps.automations?.list(person);
       const personalIdentity = admin.personalChatSiteIdentity?.();
       return Response.json(
@@ -1615,7 +1637,7 @@ export class WebApi {
           : admin.playgroundOptions?.(person);
         return Response.json(
           {
-            ...admin.agents(),
+            ...this.inspectCatalogue(admin.agents(), person),
             versioning: !!admin.agentVersions,
             ...(playground ? { playground } : {}),
           },
@@ -1694,7 +1716,10 @@ export class WebApi {
               label: body.label,
             },
           );
-          return Response.json({ ...catalogue, versioning: true }, { headers });
+          return Response.json(
+            { ...this.inspectCatalogue(catalogue, person), versioning: true },
+            { headers },
+          );
         }
       }
       const id = /^\/api\/admin\/agents\/([a-z][a-z0-9-]{0,30})$/.exec(
@@ -1741,17 +1766,20 @@ export class WebApi {
       }
       if (id && method === 'DELETE' && admin.deleteAgent) {
         return json({
-          ...(await admin.deleteAgent(id, person)),
+          ...this.inspectCatalogue(await admin.deleteAgent(id, person), person),
           versioning: !!admin.agentVersions,
         });
       }
       if (id && method === 'PUT' && admin.saveAgent) {
         return json(
-          await admin.saveAgent(
-            id,
-            await this.body(request, AgentDefinitionSchema),
-            managesConnectors(admin, person),
-            { person },
+          this.inspectCatalogue(
+            await admin.saveAgent(
+              id,
+              await this.body(request, AgentDefinitionSchema),
+              managesConnectors(admin, person),
+              { person },
+            ),
+            person,
           ),
         );
       }
@@ -1905,6 +1933,52 @@ export class WebApi {
     return this.deps.spaces?.() ?? DEFAULT_SPACES;
   }
 
+  private inspectCatalogue(catalogue: AgentCatalogue, person: PersonEntry) {
+    const current = this.deps.people.get(person.id);
+    const configured = this.deps.configured;
+    const labels = (g: Grants) =>
+      [
+        g.kube && `Kubernetes (${g.kube})`,
+        g.github && 'GitHub',
+        g.ssh && 'SSH',
+        g.talos && 'Talos',
+        g.kthxSites && 'Sites',
+        g.switchboard && 'Switchboard',
+        g.vault && 'Vault',
+      ].filter(Boolean);
+    return {
+      ...catalogue,
+      agents: catalogue.agents.map((agent) => {
+        const profile = this.profiles.get(agent.id);
+        if (!profile || profile.personalChat) return agent;
+        const eligible =
+          profile.mode === 'interactive' &&
+          !!current &&
+          [current, person].every((caller) =>
+            canRunThreadProfile(
+              caller,
+              profile,
+              this.profiles.get(caller.profile),
+            ),
+          );
+        return {
+          ...agent,
+          permissions: {
+            ceiling: labels(profile.grants),
+            eligible,
+            ...(eligible && configured
+              ? {
+                  effective: labels(
+                    effectiveGrants(profile.grants, configured),
+                  ),
+                }
+              : {}),
+          },
+        };
+      }),
+    };
+  }
+
   private async me(person: PersonEntry, request: Request): Promise<Response> {
     const { rows, clock } = this.deps;
     const defaultVoice = this.deps.defaultVoice?.() === true;
@@ -1971,8 +2045,17 @@ export class WebApi {
       profileDescriptions: Object.fromEntries(
         profiles.map((id) => {
           const agent = personal?.id === id ? personal : this.profiles.get(id);
+          if (agent?.description) return [id, agent.description];
+          const name = agent?.displayName ?? id;
+          if (/^pr[- ]janitor$/i.test(name))
+            return [
+              id,
+              'Triages pull requests and follows up on failing checks',
+            ];
+          if (/^disco[- ]studio$/i.test(name))
+            return [id, 'Creates music and audio clips'];
           const areas = [
-            agent?.workspace && 'Workspace',
+            agent?.workspace && 'Works with project files',
             agent?.siteTools && 'Sites',
             agent?.teammates?.length && 'Team delegation',
             agent?.tools.wake && 'Follow-ups',
@@ -2167,12 +2250,13 @@ export class WebApi {
     favourites: ReadonlySet<string>,
   ): Promise<ThreadView[]> {
     const accessible = await this.accessibleWeb(person);
-    const [firsts, counts, links] = await Promise.all([
+    const [firsts, counts, links, waits] = await Promise.all([
       this.deps.messages.firsts(accessible.map(({ row }) => row.ref.thread)),
       this.members.countByThreads(accessible.map(({ row }) => row.key)),
       this.deps.messages.pullLinks?.(
         accessible.map(({ row }) => row.ref.thread),
       ),
+      this.deps.messages.waits?.(accessible.map(({ row }) => row.ref.thread)),
     ]);
     return accessible.map(({ row, access }) => {
       const first = firsts.get(row.ref.thread) ?? '';
@@ -2181,6 +2265,7 @@ export class WebApi {
       );
       return {
         favourite: favourites.has(row.key),
+        wait: waits?.get(row.ref.thread),
         pullLinks: links?.get(row.ref.thread),
         ...this.pullStates(links?.get(row.ref.thread) ?? [], person),
         ...this.view(access, first, pending, counts.get(row.key) ?? 0),
@@ -2324,7 +2409,10 @@ export class WebApi {
       sprite: this.profiles.get(row.profile)?.sprite,
       ...(row.automationId ? { automationId: row.automationId } : {}),
       ...(row.effort ? { effort: row.effort } : {}),
-      model: row.model ?? this.deps.modelFor?.(row.profile) ?? null,
+      model:
+        storedModel(row.model, this.deps.opencodeRetired) ??
+        this.deps.modelFor?.(row.profile) ??
+        null,
       ...(sandbox
         ? { sandbox, workerMetricsUrl: streams.workerMetricsOf(row.key) }
         : {}),
@@ -2540,7 +2628,9 @@ export class WebApi {
       );
     }
     const selected =
-      body.model ?? row.model ?? this.deps.modelFor?.(row.profile);
+      body.model ??
+      storedModel(row.model, this.deps.opencodeRetired) ??
+      this.deps.modelFor?.(row.profile);
     if (
       body.effort &&
       (!selected || !this.deps.modelEfforts?.[selected]?.includes(body.effort))
@@ -2959,6 +3049,7 @@ export class WebApi {
       ...(sharing ? { visibility: nextVis, spaceId: nextSpace } : {}),
       ...(patch.archived !== undefined ? { archived: patch.archived } : {}),
     });
+    if (sharing) this.invalidatePrivateStreams(access.row.key);
     const updated = await this.deps.rows.get(access.row.key);
     if (!updated) throw new Refusal(404, 'no such thread');
     const first =
@@ -3026,6 +3117,7 @@ export class WebApi {
       role,
       addedBy: person.id,
     });
+    this.invalidatePrivateStreams(access.row.key);
     return json({
       member: {
         personId: member.personId,
@@ -3083,11 +3175,17 @@ export class WebApi {
     if (refusal) throw new Refusal(403, refusal);
     const id = crypto.randomUUID();
     const ref = webRef(id);
-    await this.deps.rows.create(ref, profile, person.id, source.model, {
-      effort: source.effort,
-      visibility: 'private',
-      spaceId: null,
-    });
+    await this.deps.rows.create(
+      ref,
+      profile,
+      person.id,
+      storedModel(source.model, this.deps.opencodeRetired),
+      {
+        effort: source.effort,
+        visibility: 'private',
+        spaceId: null,
+      },
+    );
     const history = (
       await this.deps.messages.page(source.ref.thread, { limit: 40 })
     ).reverse();
@@ -3345,11 +3443,24 @@ export class WebApi {
     const streams = this.deps.streams ?? this.deps.channel.streams;
     const accessSignal = this.deps.people.accessSignal(person.id);
     const bus = streams.bus(row.key);
-    const frame = (event: WebEvent) => {
-      const data =
+    const revision = this.sharingRevision.get(bus);
+    const frame = (event: WebEvent, live = false) => {
+      let data =
         event.event === 'message' || event.event === 'final'
           ? this.messageFor(person, event.data as WebMessage)
           : event.data;
+      if (live && privateViewer && revision === this.sharingRevision.get(bus)) {
+        if (event.event === 'tool')
+          data = liveTool(data as ToolCall, person.id);
+        if (event.event === 'final') {
+          const message = data as WebMessage;
+          if (message.tools)
+            data = {
+              ...message,
+              tools: message.tools.map((t) => liveTool(t, person.id)),
+            };
+        }
+      }
       const id = event.id > 0 ? `id: ${event.id}\n` : '';
       return `${id}event: ${event.event}\ndata: ${JSON.stringify(data)}\n\n`;
     };
@@ -3359,6 +3470,22 @@ export class WebApi {
       row.ref.channel === 'web' &&
       ((row.visibility ?? 'private') !== 'private' ||
         (await this.members.countByThreads([row.key])).get(row.key)! > 0);
+    const login = request.headers
+      .get(
+        request.headers.has(PROXY_AUTH_HEADER)
+          ? PROXY_LOGIN_HEADER
+          : LOGIN_HEADER,
+      )
+      ?.trim()
+      .toLowerCase();
+    const privateViewer =
+      !shared &&
+      row.ref.channel === 'web' &&
+      !row.automationId &&
+      row.person === person.id &&
+      !request.headers.has('x-mate-member-view') &&
+      login &&
+      person.logins.includes(login);
     let cleanup = () => {};
     const stream = new ReadableStream<Uint8Array>({
       start: (controller) => {
@@ -3461,7 +3588,7 @@ export class WebApi {
             write(`event: subagent\ndata: ${JSON.stringify(sub)}\n\n`);
           }
         }
-        unlisten = bus.listen((event) => write(frame(event)));
+        unlisten = bus.listen((event) => write(frame(event, true)));
         unwatch =
           row.ref.channel === 'web'
             ? this.deps.channel.watchPresence(id, person, shared)
@@ -3599,7 +3726,8 @@ export function webSide(options: WebSideOptions): WebSide {
             ownerName: person.name,
             memory:
               !personalChatSlot(core.profiles ?? new Map()) &&
-              entry?.profile === (core.defaultAgent?.() ?? DEFAULT_PROFILE)
+              entry &&
+              entry.profile === core.defaultAgent?.()
                 ? core.memory
                 : undefined,
             voicePrompt: core.voicePrompt,

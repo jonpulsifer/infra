@@ -108,14 +108,18 @@ function Appearance() {
   return (
     <section className="space-y-3">
       <h3 className="text-base font-semibold">Appearance</h3>
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 sm:rounded-xl sm:border sm:p-4">
         <div>
           <p className="text-sm font-medium">Theme</p>
           <p className="text-xs text-muted-foreground">
             Also available in the account menu.
           </p>
         </div>
-        <div role="group" aria-label="Theme" className="flex flex-wrap gap-1">
+        <div
+          role="group"
+          aria-label="Theme"
+          className="flex gap-1 max-sm:w-full"
+        >
           {THEMES.map(({ id, icon: Icon, label }) => (
             <Button
               key={id}
@@ -123,10 +127,10 @@ function Appearance() {
               variant={theme === id ? 'secondary' : 'ghost'}
               aria-label={label}
               aria-pressed={theme === id}
-              className="capitalize"
+              className="capitalize max-sm:h-11 max-sm:flex-1 max-sm:px-1"
               onClick={() => setTheme(id)}
             >
-              <Icon aria-hidden="true" />
+              <Icon aria-hidden="true" className="max-[380px]:hidden" />
               {id}
             </Button>
           ))}

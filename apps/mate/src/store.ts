@@ -12,7 +12,7 @@ import type { BrainConfig } from './config.ts';
 import type { SandboxGoneReason, SandboxState } from './lease.ts';
 import { type Log, plain } from './log.ts';
 import type { Instruments } from './metrics.ts';
-import { DEFAULT_PROFILE } from './profiles.ts';
+
 import type {
   AutomationOrigin,
   MemberStore,
@@ -659,7 +659,7 @@ function toRow(row: Row): ThreadRow {
     turns: row.turns,
     ...(row.queued_prompts ? { queued: JSON.parse(row.queued_prompts) } : {}),
     turn,
-    profile: row.profile ?? DEFAULT_PROFILE,
+    profile: row.profile ?? '',
     model: row.model,
     ...(row.effort ? { effort: row.effort } : {}),
     ...(row.topic ? { topic: row.topic } : {}),
@@ -895,7 +895,7 @@ export class PostgresThreadStore implements ThreadStore {
     const rows: Row[] = await this.sql`
       SELECT * FROM mate_threads
       WHERE state = 'closed' AND updated_at < ${before}
-        AND COALESCE(profile, ${DEFAULT_PROFILE}) IN ${this.sql(profiles)}
+        AND profile IN ${this.sql(profiles)}
       ORDER BY updated_at, key
       LIMIT ${limit}
     `;

@@ -1,25 +1,21 @@
 ---
 title: Tidbyt apps
-description: Six Pixlet apps, rackstat, tempest, wishin, callerid, burnsafe and flameboss, that the Tronbyt server on folly renders for the lab's Tidbyt pixel displays.
+description: The Pixlet apps that Tronbyt renders for the lab's Tidbyt displays.
 status: live
 ---
 
-The Tidbyt apps are six Pixlet apps, rackstat, tempest, wishin, callerid, burnsafe and flameboss, that draw screens on the lab's Tidbyt displays for the owner. A Tidbyt is an LED display of 64 by 32 pixels, and Pixlet renders its Starlark apps. Tronbyt, a self-hosted Tidbyt server on the folly [Kubernetes](../platform/kubernetes.md) cluster, renders the installed apps and serves the images to each display.
+Tronbyt on the folly [Kubernetes](../platform/kubernetes.md) cluster renders Pixlet apps for the lab's 64 × 32 pixel displays. Each display gets its app rotation from Tronbyt's database, not Git.
 
 ## Apps
 
 | App | Shows | Data |
 | --- | --- | --- |
-| `apps/rackstat/` | Lab health: firing alerts, nodes, Flux sync, network probes, the office phone's lines and trunks, and 24 hours of cluster CPU. Problem screens show first, and an ON AIR page jumps the rotation while a call is live. | The rackstat aggregator, a Go service in the same directory |
-| `apps/tempest/` | One Tempest weather station: current conditions, a 3-day forecast and a 24-hour temperature graph | WeatherFlow's forecast API, with a station ID and token set in Tronbyt |
-| `apps/wishin/` | The gift, user and claimed counts of wishin.app | `https://www.wishin.app/api/stats` |
-| `apps/callerid/` | An incoming call: a name or number, a SPAM screen, or a troll screen | A `name`/`number`/`verdict` config passed in by whatever pushes to it |
-| `apps/burnsafe/` | Today's Nova Scotia fire restriction for two counties, Colchester for folly and Halifax for offsite by default | The county table on `https://novascotia.ca/burnsafe/`, which has no API |
-| `apps/flameboss/` | A barbecue cook: the pit over a fire that follows the blower, each meat probe's progress to pull, and a graph of the cook. | `/api/cook` on the [Flame Boss exporter](flameboss.md), a Go service in the same directory |
-
-`apps/wishin/` holds only the display app. wishin.app, a gift wishlist site, is a separate project on Vercel.
-
-rackstat, tempest, wishin, burnsafe and flameboss fetch their own data on Tronbyt's render schedule. callerid renders only its config, so something has to push it: Tronbyt's `push_app` API renders a named app with a config and sends the image to a device. Nothing calls that endpoint for callerid yet, so with no `verdict` set it cycles a demo of every verdict instead. A `verdict` with no `number`, such as a withheld caller ID, still renders that verdict.
+| `apps/rackstat/` | Alerts, nodes, Flux, network, PBX and CPU. Problems appear first. Live calls interrupt the rotation. | rackstat aggregator |
+| `apps/tempest/` | Current conditions, three-day forecast and 24-hour temperatures | WeatherFlow, with a station ID and token in Tronbyt |
+| `apps/wishin/` | Gift, user and claim counts | `https://www.wishin.app/api/stats` |
+| `apps/callerid/` | Name, number or verdict | Tronbyt's `push_app` API. Without a sender it cycles demo screens. |
+| `apps/burnsafe/` | Fire restrictions for two Nova Scotia counties | [BurnSafe](https://novascotia.ca/burnsafe/) |
+| `apps/flameboss/` | Pit and meat probe temperatures, graph and alarms | [Flame Boss exporter](flameboss.md), `/api/cook` |
 
 ## Use it
 
@@ -28,34 +24,26 @@ rackstat, tempest, wishin, burnsafe and flameboss fetch their own data on Tronby
 | Tronbyt web UI | `https://tronbyt.lolwtf.ca` | Clients that route to folly's load-balancer range, with a Tronbyt sign-in. New users cannot register. |
 | rackstat snapshot | `http://rackstat.tronbyt:8080/api/rackstat` | Pods in folly |
 
-Tronbyt keeps in its database which apps each display shows. Git does not record it.
-
 ## Limits
 
-- Pixlet rejects a `load()` outside the app directory, so each app carries its own helpers.
-- If an API answers with an error status or incomplete data, the app draws a screen that names the error. If the API cannot be reached, the render fails.
-- rackstat shows `STALE` when its snapshot has errors or is older than 5 minutes. Its header clock comes from the cluster, so a frozen clock means Tronbyt or folly is down.
-- flameboss draws nothing while no cook is running, so Tronbyt skips it. Its `show_idle` setting draws an idle screen instead.
-- flameboss calls PIT LOW, PIT HIGH, ADD FUEL and PIT PROBE UNPLUGGED only when the cook's history holds the condition for the alert rule's `for` window. LID OPEN, the controller's own alarms, GONE QUIET, CLOUD DOWN and PULL IT show at once.
-- flameboss shows at most two alert screens per rotation, and PULL IT keeps one of them.
-- callerid takes no API errors: a malformed `number` or an unknown `verdict` falls back to plain digits or the `ring` screen instead of failing the render.
+- Pixlet rejects `load()` outside the app directory. Keep helpers with each app.
+- An unreachable API stops the render. An error response can appear on the display.
+- rackstat shows `STALE` for errors or snapshots over five minutes old. A frozen clock points to Tronbyt or folly.
+- flameboss hides between cooks unless `show_idle` is on. It shows at most two alerts per rotation and reserves a slot for PULL IT.
+- callerid can show a verdict without a number.
 
 ## How it works
 
-Tronbyt runs the `ghcr.io/tronbyt/server` image, with a CloudNativePG database and a `local-path` volume on a worker node. CloudNativePG archives the database to folly's Garage through the barman-cloud plugin, and Velero backs up the data volume each night. The pod cannot move to another node without a restore of that volume ([Restore a volume](../runbooks/restore-a-volume.md)).
-
-The rackstat aggregator runs in the `tronbyt` namespace. It merges Prometheus data, the Flux Kustomization and HelmRelease objects, the folly PBX's line and trunk registration state, and TCP probe results into one JSON snapshot. It caches the snapshot for 15 seconds. The `rackstat-flux-reader` ClusterRole gives it read access to the Flux objects. `PROBES` in `clusters/folly/apps/tronbyt/07-rackstat-deployment.yaml` names the probe targets. `rackstat.star` reads the snapshot from `http://rackstat:8080/api/rackstat` in the same namespace. `flameboss.star` reads `http://flameboss.monitoring:8080/api/cook`, the exporter's Service in `monitoring`.
-
-On a pull request, the `pixlet-preview` workflow posts a render of each changed app.
+rackstat caches a snapshot of Prometheus, Flux, PBX and TCP probe results for 15 seconds. Keep the probes in `clusters/folly/apps/tronbyt/07-rackstat-deployment.yaml` even when BGP looks healthy. A session can stay up while the gateway has no routes.
 
 ## Operate
 
-No alert rule is specific to the displays or Tronbyt. The default kube-prometheus-stack rules on folly cover their pods.
+CloudNativePG archives the database to folly's Garage. Velero backs up Tronbyt's local volume nightly. To move the pod to another node, [restore the volume](../runbooks/restore-a-volume.md).
+
+The `pixlet-preview` workflow posts a render of each changed app on the pull request.
 
 ## Reference
 
-- Source: `apps/rackstat/`, `apps/tempest/`, `apps/wishin/`, `apps/callerid/`, `apps/burnsafe/` and `apps/flameboss/`
 - Manifests: `clusters/folly/apps/tronbyt/`
 - Images: `ghcr.io/jonpulsifer/rackstat` and `ghcr.io/tronbyt/server`
 - Previews: `.github/workflows/pixlet-preview.yml`
-- Decisions: [Tidbyt apps decisions](tidbyt/decisions.md)

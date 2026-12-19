@@ -3,14 +3,14 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import type { CredRequest, CredResponse } from '@repo/mate-hands/protocol';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { prepareAgentWorkspace } from '../src/agent-workspace.ts';
 import {
   AgentDefinitionSchema,
   AgentRegistry,
   AgentRosterSchema,
+  agentEntry,
   CommunicationPreferencesSchema,
-  importAgentRoster,
+  initialRoster,
   type RepositoryAccess,
   scopedCapabilities,
 } from '../src/agents.ts';
@@ -24,7 +24,12 @@ import {
   GITHUB_PRESET_PERMISSIONS,
   type GithubPolicy,
 } from '../src/github-policy.ts';
-import { grantsWithin, lists } from '../src/profiles.ts';
+import {
+  composePersonalChat,
+  grantsWithin,
+  lists,
+  profileWithin,
+} from '../src/profiles.ts';
 import { WORKSPACE_LABEL } from '../src/sandbox-shape.ts';
 import { sandboxNameFor } from '../src/sandboxes.ts';
 import {
@@ -36,6 +41,8 @@ import {
   SANDBOX_CONFIG,
   THREAD,
 } from './executor-support.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
+import { fixtureRoster } from './fixtures-roster.ts';
 
 const empty = AgentDefinitionSchema.parse({
   prompt: '',
@@ -69,8 +76,8 @@ test('agent MCP picks pin individual names across discovery, restarts and revoca
     ...empty,
     tools: ['kthx_crewList', 'elevenlabs_voices', 'weather_current'],
   };
-  const roster = importAgentRoster({ helper, operator }, []);
-  agents.loadRoster(importAgentRoster({}, []));
+  const roster = fixtureRoster({ helper, operator }, []);
+  agents.loadRoster(fixtureRoster({}, []));
   expect(agents.validate('helper', helper, true)).toBeNull();
   expect(agents.validate('helper', helper)).toMatch(/not available/);
   expect(agents.validate('operator', operator, true)).toBeNull();
@@ -114,7 +121,7 @@ test('agent MCP picks pin individual names across discovery, restarts and revoca
   expect(lists(custom, 'weather_current')).toBe(true);
   expect(lists(custom, 'weather_alerts')).toBe(false);
   expect(lists(custom, 'weather_future')).toBe(false);
-  loaded.loadRoster(importAgentRoster({ helper: { ...empty, tools: [] } }, []));
+  loaded.loadRoster(fixtureRoster({ helper: { ...empty, tools: [] } }, []));
   expect(loaded.profiles.get('helper')?.privateMcp).toEqual([]);
   expect(loaded.profiles.get('helper')?.tools.mcp).toEqual([]);
   expect(loaded.validate('helper', helper, true)).toMatch(/not available/);
@@ -131,7 +138,7 @@ test('individual tool grants fit a large connector and never widen scoped agents
     ['elevenlabs_*'],
     { available: () => names, privatePrefixes: ['elevenlabs_'] },
   );
-  const roster = importAgentRoster({ helper: empty }, []);
+  const roster = fixtureRoster({ helper: empty }, []);
   roster.entries.helper!.capabilities.tools.base = ['read'];
   roster.entries.helper!.capabilities.tools.mcp = [];
   registry.loadRoster(roster);
@@ -151,7 +158,7 @@ test('registration is not a grant; preserve legacy defaults without extending th
     ownerPrefixes: ['notes_'],
     privatePrefixes: [],
   });
-  const roster = importAgentRoster(
+  const roster = fixtureRoster(
     {
       legacy: empty,
       fresh: empty,
@@ -199,7 +206,7 @@ test('GitHub discovery updates selectable workspaces without granting them to th
     keyFile: 'unused',
   });
   agents.setDiscoveredRepositories(['team/tools']);
-  agents.loadRoster(importAgentRoster({}, []));
+  agents.loadRoster(fixtureRoster({}, []));
   expect(agents.profiles.get('operator')?.githubPolicy?.repos).toEqual([
     { repo: 'lab/infra', preset: 'contribute' },
   ]);
@@ -215,7 +222,7 @@ test('GitHub discovery updates selectable workspaces without granting them to th
 test('saved agents compose capabilities without changing existing grants', () => {
   const agents = new AgentRegistry(['reviewer'], null);
   agents.loadRoster(
-    importAgentRoster(
+    fixtureRoster(
       {
         operator: {
           ...empty,
@@ -260,9 +267,9 @@ test('saved agents compose capabilities without changing existing grants', () =>
   ).toBe(false);
 });
 
-test('fresh bootstrap keeps the personal wire profile outside the named roster', () => {
+test('a saved roster keeps the personal wire profile outside the named roster', () => {
   const registry = new AgentRegistry([], null);
-  registry.loadRoster(importAgentRoster({ notes: empty }, []));
+  registry.loadRoster(fixtureRoster({ notes: empty }, []));
   expect([...registry.profiles.keys()]).toEqual(['operator', 'notes']);
   expect(registry.profiles.get('operator')).toMatchObject({
     displayName: 'Personal chat',
@@ -280,9 +287,7 @@ test('fresh bootstrap keeps the personal wire profile outside the named roster',
 test('retired agents stay retired when definitions load after a restart', () => {
   const registry = new AgentRegistry([], null);
   const definitions = { notes: empty };
-  registry.loadRoster(
-    importAgentRoster(definitions, ['notes', 'investigator']),
-  );
+  registry.loadRoster(fixtureRoster(definitions, ['notes', 'investigator']));
   expect(registry.profiles.has('notes')).toBe(false);
   expect(registry.profiles.has('investigator')).toBe(false);
   expect(registry.profiles.has('operator')).toBe(true);
@@ -292,7 +297,7 @@ test('retired agents stay retired when definitions load after a restart', () => 
 test('setup runs once before the first tool and edits replace the claim', async () => {
   const agents = new AgentRegistry([], null);
   const definition = { ...empty, setup: "printf 'one\\n' >> .setup-log" };
-  agents.loadRoster(importAgentRoster({ notes: definition }, []));
+  agents.loadRoster(fixtureRoster({ notes: definition }, []));
   const first = agents.profiles.get('notes')!;
   const r = rig();
   const thread = r.executor.thread(THREAD, new Hooks(), first);
@@ -323,7 +328,7 @@ test('setup runs once before the first tool and edits replace the claim', async 
   expect(readFileSync(join(r.workspace, '.setup-log'), 'utf8')).toBe('one\n');
 
   agents.loadRoster(
-    importAgentRoster(
+    fixtureRoster(
       {
         notes: { ...definition, setup: "printf 'two\\n' >> .setup-log" },
       },
@@ -366,7 +371,7 @@ test('stamps separate Git credential entries and revokes both at the turn bounda
   const scopes: { names: readonly string[]; access: RepositoryAccess }[] = [];
   const agents = new AgentRegistry([], null);
   agents.loadRoster(
-    importAgentRoster(
+    fixtureRoster(
       {
         notes: {
           ...empty,
@@ -434,7 +439,7 @@ test('workspace checkout borrows only contents read and restores the agent polic
   });
   const agents = new AgentRegistry([], null);
   agents.loadRoster(
-    importAgentRoster(
+    fixtureRoster(
       {
         notes: {
           ...empty,
@@ -459,6 +464,7 @@ test('workspace checkout borrows only contents read and restores the agent polic
     hello: { home: r.home, cwd: r.workspace, credSocket: 'socket' },
     setHostRequestHandler(handler: typeof request) {
       request = handler;
+      return () => request === handler;
     },
     async call(method: string, params: { command: string }) {
       if (method === 'exists') return false;
@@ -513,7 +519,7 @@ test('workspace checkout borrows only contents read and restores the agent polic
 test('a failed setup keeps tools off the partial workspace', async () => {
   const agents = new AgentRegistry([], null);
   agents.loadRoster(
-    importAgentRoster({ notes: { ...empty, setup: 'exit 17' } }, []),
+    fixtureRoster({ notes: { ...empty, setup: 'exit 17' } }, []),
   );
   const profile = agents.profiles.get('notes')!;
   const r = rig();
@@ -543,7 +549,7 @@ test('agents resolve @kthx.dev identity emails and persist githubPolicy, siteAcc
     'jonpulsifer/infra',
   ]);
   agents.loadRoster(
-    importAgentRoster(
+    fixtureRoster(
       {
         triage: {
           ...empty,
@@ -596,7 +602,7 @@ test('agents resolve @kthx.dev identity emails and persist githubPolicy, siteAcc
 test('custom agents can enable subagent and handoff tools and enforce worktree constraints', () => {
   const agents = new AgentRegistry([], null);
   agents.loadRoster(
-    importAgentRoster(
+    fixtureRoster(
       {
         orchestrator: {
           ...empty,
@@ -651,7 +657,7 @@ test('role defaults compile only for the configured parent and validate availabl
     },
   });
   expect(agents.validate('operator', definition)).toBeNull();
-  agents.loadRoster(importAgentRoster({ operator: definition }, []));
+  agents.loadRoster(fixtureRoster({ operator: definition }, []));
   expect(agents.profiles.get('operator')?.subagentDefaults).toEqual(
     definition.subagentDefaults,
   );
@@ -685,7 +691,7 @@ test('specialists and disabled roles belong only to their coordinator', () => {
     specialists: { 'docs-reviewer': specialist },
   });
   const registry = new AgentRegistry([], null, [model]);
-  registry.loadRoster(importAgentRoster({ operator: definition }, []));
+  registry.loadRoster(fixtureRoster({ operator: definition }, []));
   expect(registry.validate('operator', definition)).toBeNull();
   expect(registry.profiles.get('operator')).toMatchObject({
     disabledSubagentRoles: ['reviewer'],
@@ -796,7 +802,7 @@ test('team choices narrow named peers without granting access or hiding eligible
   const registry = new AgentRegistry([], null);
   const parent = { ...empty, tools: ['read', 'subagent_*'], teammates: [] };
   registry.loadRoster(
-    importAgentRoster(
+    fixtureRoster(
       { coordinator: parent, checker: empty, plain: { ...empty, tools: [] } },
       [],
     ),
@@ -855,7 +861,7 @@ test('restricted integrations are exact, owner-only and never general grants', (
     available: () => [...voice, ...denied],
     privatePrefixes: ['elevenlabs_'],
   });
-  const roster = importAgentRoster({}, []);
+  const roster = fixtureRoster({}, []);
   const disco = {
     capabilities: scopedCapabilities(),
     definition: { ...empty, tools: ['read'] },
@@ -883,4 +889,47 @@ test('restricted integrations are exact, owner-only and never general grants', (
   expect(profile.grants.kthxSites).toBe(false);
   expect(profile.privateSiteTools).toHaveLength(3);
   expect(registry.validate('disco', empty)).toMatch(/owner/);
+});
+
+test('installation access follows the full V4 binding, never a name or a composed chat slot', () => {
+  const registry = new AgentRegistry([], null);
+  const roster = initialRoster();
+  const current = roster.entries[roster.defaultAgent]!;
+  expect(roster.retired).toEqual([]);
+  expect(() => registry.defaultAgent()).toThrow('roster');
+  const entries = {
+    active: current,
+    operator: { ...current, definition: empty },
+    investigator: agentEntry(empty),
+  };
+  registry.loadRoster({ ...roster, defaultAgent: 'active', entries });
+  const active = registry.profiles.get('active')!;
+  const named = registry.profiles.get('operator')!;
+  expect(active.installationAuthority).toBe(true);
+  expect(active.enginePolicy?.role).toBe('admin');
+  expect(profileWithin(active, named)).toBe(false);
+  for (const profile of [
+    named,
+    registry.profiles.get('investigator')!,
+    composePersonalChat(active, named),
+  ]) {
+    expect(profile.installationAuthority).toBe(false);
+    expect(profile.enginePolicy?.role).toBe('viewer');
+  }
+  registry.loadRoster({
+    ...roster,
+    defaultAgent: 'active',
+    entries: {
+      ...entries,
+      active: {
+        ...current,
+        capabilities: {
+          ...current.capabilities,
+          grants: { ...current.capabilities.grants, vault: false },
+        },
+      },
+    },
+  });
+  expect(registry.profiles.get('active')?.installationAuthority).toBe(false);
+  expect(registry.profiles.get('active')?.enginePolicy?.role).toBe('viewer');
 });

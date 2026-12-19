@@ -31,7 +31,7 @@ For HTTP load tests, use k6. See [Observability](../platform/observability.md).
 
 netbench is a Go server that runs `iperf3 -c <host> -J` and returns a summary of the result as JSON. It reads its targets when it starts, from the ConfigMap `netbench-targets`. Reloader restarts the Deployment when that ConfigMap changes.
 
-The same image runs the `iperf3` server DaemonSet on every node of both clusters, on the host network at port 5201.
+The `iperf3` DaemonSet listens on port 5201 of each node. It uses the host network so tests measure the underlying routes, not the Cilium overlay.
 
 ## Operate
 
@@ -44,4 +44,3 @@ To add a target, add an entry to `clusters/folly/apps/netbench/02-targets.yaml` 
 - Source: `apps/netbench/`
 - Manifests: `clusters/folly/apps/netbench/` and `clusters/base/apps/iperf3/`
 - Image: `ghcr.io/jonpulsifer/netbench`
-- Decisions: [netbench decisions](netbench/decisions.md)

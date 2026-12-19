@@ -104,11 +104,12 @@ import {
   PostgresThreadStore,
   PostgresTurnTraceStore,
 } from './store.ts';
+import { opencodeRetired as isOpencodeRetired } from './stored-model.ts';
 import { readerTalosconfig } from './talosconfig.ts';
 import { ChatTargets } from './team-chat.ts';
 import { TeamRegistry } from './teams.ts';
 import type { ThreadStore, TurnTraceStore } from './thread-store.ts';
-import { ThreadTopics, topicModel } from './thread-topic.ts';
+import { ThreadTopics, titleRouting, topicModel } from './thread-topic.ts';
 import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
 import { PostgresTurnMeterStore, TurnMeter } from './turn-meter.ts';
 import type { VoiceWorkDeps } from './voice.ts';
@@ -282,13 +283,13 @@ export class Crew {
       thinking: brainConfig.thinking,
       fallbackSpec: brainConfig.fallbackModel,
       fallbackThinking: brainConfig.fallbackThinking,
-      keyFile: brainConfig.modelKeyFile,
       credentials: credentials ?? undefined,
       ...(this.edges.providers ? { providers: this.edges.providers } : {}),
       log,
       clock,
       metrics,
     });
+    const opencodeRetired = isOpencodeRetired(setup);
     const profileRoot = brainConfig.profileRoot ?? REPO_ROOT;
     const settings = new RuntimeSettings(
       db.sql
@@ -296,6 +297,7 @@ export class Crew {
         : new MemorySettingsStore(),
       {
         voiceTranscripts: config.voiceTranscripts ?? false,
+        discordVoiceName: '',
         voicePrompt: DEFAULT_VOICE_PERSONA,
         dreamMemory: await loadMemorySeed(profileRoot, log),
         chatgptPausedUntil: null,
@@ -309,6 +311,7 @@ export class Crew {
         sandboxCap: config.maxSandboxes,
       },
       log,
+      opencodeRetired,
     );
     let previousVoiceModel: string | undefined;
     const syncVoiceModel = () => {
@@ -347,6 +350,14 @@ export class Crew {
       }
     };
     const realtimeVoiceModel = () => settings.get().realtimeVoiceModel;
+    const configured = {
+      github: githubApp !== null,
+      vault: sandbox.vault !== null,
+      kube: {
+        admin: sandbox.kubeServiceAccount !== null,
+        reader: sandbox.kubeReaderServiceAccount !== null,
+      },
+    };
     const promptSource = await loadPromptSource({
       root: profileRoot,
       guardrails: () => settings.get().agentGuardrails ?? DEFAULT_GUARDRAILS,
@@ -363,22 +374,11 @@ export class Crew {
       githubLogin: () => githubApp?.botLogin ?? null,
       workspace: WORKSPACE,
       checkoutRef: sandbox.checkoutRef,
-      configured: {
-        github: githubApp !== null,
-        vault: sandbox.vault !== null,
-        kube: {
-          admin: sandbox.kubeServiceAccount !== null,
-          reader: sandbox.kubeReaderServiceAccount !== null,
-        },
-      },
+      configured,
       log,
     });
     const availableWebModels = webModels(setup, brainConfig.chatModel);
-    const pickerWebModels = pickerModels(
-      setup,
-      brainConfig.chatModel,
-      brainConfig.fallbackModel,
-    );
+    const pickerWebModels = pickerModels(setup, brainConfig.chatModel);
     const customConnections = new CustomConnections(
       settings,
       brainConfig.mcpServers.flatMap((s) => s.custom ?? []),
@@ -524,6 +524,25 @@ export class Crew {
     };
     syncAgents();
     settings.onChange(syncAgents);
+    const configuredFallback = setup.router?.status().fallback;
+    const fallbackChoices = configuredFallback
+      ? availableWebModels.filter((name) => name.startsWith('aperture/'))
+      : [];
+    if (configuredFallback) {
+      settings.onChange(({ fallbackModel }) => {
+        setup.router?.setFallback(
+          fallbackModel && fallbackChoices.includes(fallbackModel)
+            ? profileModel(
+                setup,
+                'fallbackModel',
+                fallbackModel,
+                brainConfig.fallbackThinking ?? brainConfig.thinking,
+                true,
+              )
+            : configuredFallback,
+        );
+      });
+    }
     const voiceChoices = [
       ...new Set([config.voice.model, ...pickerWebModels]),
     ].filter((name) => availableWebModels.includes(name));
@@ -779,6 +798,7 @@ export class Crew {
         ? new Radio(db.sql, kthxSites, () => Bun.file(radioVerifier).text())
         : undefined;
     const brain = new PiBrain({
+      defaultProfile: () => agents.defaultAgent(),
       radio,
       teams,
       promptSource,
@@ -800,7 +820,6 @@ export class Crew {
       profiles,
       webModels: [
         ...availableWebModels,
-        'opencode-go/gpt-6-luna',
         ...(brainConfig.fallbackModel ? [brainConfig.fallbackModel] : []),
       ],
       mcp,
@@ -876,6 +895,7 @@ export class Crew {
         })
       : null;
     const threads = new Threads({
+      opencodeRetired,
       members,
       spaces: () => settings.get().spaces,
       channels: [],
@@ -916,32 +936,7 @@ export class Crew {
     });
     streams.setBusy((key) => webBusy(threads, key));
     wakes.bind(threads);
-    const opencodeModels = availableWebModels.filter((model) =>
-      model.startsWith('opencode-go/'),
-    );
-    const defaultTitleModels = [
-      'opencode-go/deepseek-v4.1-flash',
-      `${CHATGPT_PROVIDER}/gpt-6-luna`,
-    ].filter((name) => availableWebModels.includes(name));
-    const titleChoices = [
-      ...defaultTitleModels,
-      ...[
-        'opencode-go/gpt-6-luna',
-        'opencode-go/claude-haiku-5-5',
-        'opencode-go/hy4-flash',
-      ].filter((name) => availableWebModels.includes(name)),
-    ];
-    const titleModelOrder = (selected: string | null) =>
-      selected === 'off'
-        ? []
-        : [
-            ...new Set([
-              ...(selected && titleChoices.includes(selected)
-                ? [selected]
-                : []),
-              ...defaultTitleModels,
-            ]),
-          ];
+    const { titleChoices, titleModelOrder } = titleRouting(availableWebModels);
     const automationStore = db.sql
       ? new PostgresAutomationStore(db.sql, config.identityDomain)
       : null;
@@ -1001,17 +996,13 @@ export class Crew {
           rows: threadStore,
           clock,
           chatgpt: chatgpt?.account ?? null,
-          opencodeModels,
-          modelChoices: { titleChoices, titleModelOrder, voiceChoices },
+          modelChoices: {
+            fallbackChoices,
+            titleChoices,
+            titleModelOrder,
+            voiceChoices,
+          },
           storeUp: () => db.up() && turnsReady,
-          keyReadable: async () =>
-            Boolean(
-              (
-                await Bun.file(brainConfig.modelKeyFile)
-                  .text()
-                  .catch(() => '')
-              ).trim(),
-            ),
           slackConnected: () => slack !== null,
           githubConfigured: githubApp !== null,
           githubApp,
@@ -1032,6 +1023,7 @@ export class Crew {
     const automations =
       automationStore && channels.web && admin
         ? new Automations({
+            opencodeRetired,
             store: automationStore,
             models: pickerWebModels,
             profiles: agents.profiles,
@@ -1109,6 +1101,7 @@ export class Crew {
         ...(db.sql ? { crewSessions: new CrewSessions(db.sql) } : {}),
         threads,
         profiles: chat.profiles,
+        configured,
         teams,
         defaultAgent: () => agents.defaultAgent(),
         rows: threadStore,
@@ -1201,6 +1194,7 @@ export class Crew {
           voice: this.edges.voice?.currentVoice?.()?.id ?? null,
         }),
         fallback: () => setup.router?.status().now.route === 'fallback',
+        opencodeRetired,
         models: availableWebModels,
         pickerModels: pickerWebModels,
         ...webModelCapabilities(setup, availableWebModels),
@@ -1234,6 +1228,7 @@ export class Crew {
       github: githubApp,
       leetify,
       memory: () => settings.get().dreamMemory,
+      discordVoiceName: () => settings.get().discordVoiceName,
       voicePrompt: () => settings.get().voicePrompt,
       realtimeVoiceModel,
       ...(channels.web

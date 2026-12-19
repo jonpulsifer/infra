@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { type Channel, type Inbound, threadKey } from '../src/channel.ts';
 import {
   RESUMING,
@@ -11,6 +10,7 @@ import { sandboxName } from '../src/sandboxes.ts';
 import { MemoryThreadStore } from '../src/store.ts';
 import { Threads, type ThreadsConfig } from '../src/threads.ts';
 import { FakeChannel } from './fake-channel.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
   FakeClock,
@@ -93,6 +93,7 @@ function build(
   const brain = opts.brain ?? new StubBrain({ clock, script: opts.script });
   const store = opts.store ?? new MemoryThreadStore(clock);
   const threads = new Threads({
+    defaultProfile: () => 'operator',
     profiles: PROFILES,
     channels: opts.channels ?? [channel],
     brain,

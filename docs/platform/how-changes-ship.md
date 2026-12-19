@@ -19,7 +19,7 @@ Every change to the lab ships from git. A pull request (PR) declares the change,
 
 ## Kubernetes
 
-The bootstrap root of each cluster is the OpenTofu root in `clusters/<site>/bootstrap/`. It installs `flux-operator` and a FluxInstance, the object that configures Flux. The FluxInstance syncs the `infra` GitRepository, Flux's copy of this repository, at `refs/heads/main`. It starts from the Flux Kustomizations in `clusters/<site>/flux-system/`, which name the paths that Flux applies.
+`clusters/<site>/bootstrap/` installs CoreDNS before `flux-operator` and the FluxInstance. Flux needs cluster DNS to reconcile. The FluxInstance syncs the `infra` GitRepository at `refs/heads/main`. The Kustomizations in `clusters/<site>/flux-system/` name the paths Flux applies.
 
 folly syncs every hour, and offsite every five minutes. To sync a merge sooner, reconcile the `infra` GitRepository. A reconcile of a Flux Kustomization alone applies the revision that Flux already has.
 
@@ -49,4 +49,3 @@ Auto-upgrade rebuilds a host from `main` each day. [NixOS](nixos.md#auto-upgrade
 - [Build and release](build-and-release.md)
 - [Apply an OpenTofu change](../runbooks/apply-an-opentofu-change.md)
 - [Deploy a NixOS host](../runbooks/deploy-a-nixos-host.md)
-- Decisions: [How changes ship decisions](how-changes-ship/decisions.md)

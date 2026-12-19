@@ -1,0 +1,74 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: spire-server
+  namespace: spire-server
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: spire-server
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: spire-agent
+            app.kubernetes.io/name: spire-agent
+      toPorts:
+        - ports:
+            - {port: "8081", protocol: TCP}
+    - fromEntities: [host]
+      toPorts:
+        - ports:
+            - {port: "8080", protocol: TCP}
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports:
+            - {port: "6443", protocol: TCP}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: spire-agent
+  namespace: spire-agent
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: spire-agent
+  ingress:
+    - fromEntities: [host]
+      toPorts:
+        - ports:
+            - {port: "9982", protocol: TCP}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - {port: "53", protocol: UDP}
+            - {port: "53", protocol: TCP}
+          rules:
+            dns:
+              - matchName: spire-server.spire-server.svc.cluster.local
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: spire-server
+            app.kubernetes.io/name: spire-server
+      toPorts:
+        - ports:
+            - {port: "8081", protocol: TCP}
+    - toEntities: [host]
+      toPorts:
+        - ports:
+            - {port: "10250", protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all
+  namespace: spire-smoke
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]

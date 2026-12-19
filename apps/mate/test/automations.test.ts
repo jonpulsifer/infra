@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
-import { AgentRegistry, importAgentRoster } from '../src/agents.ts';
+import { AgentRegistry } from '../src/agents.ts';
 import {
   type Automation,
   AutomationInput,
@@ -11,6 +10,8 @@ import {
 import { silentLog } from '../src/log.ts';
 import type { PersonEntry } from '../src/people.ts';
 import type { Start } from '../src/threads.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
+import { fixtureRoster } from './fixtures-roster.ts';
 import { FakeClock } from './support.ts';
 
 const OWNER: PersonEntry = {
@@ -22,7 +23,7 @@ const OWNER: PersonEntry = {
   voiceId: null,
 };
 
-const MODEL = 'opencode-go/gpt-6-luna';
+const MODEL = 'aperture/gpt-6-luna';
 
 const JOB: Automation = {
   id: 'weekly-summary',
@@ -93,7 +94,7 @@ test('a due automation runs as its owner, retries with the same session, and sto
   const starts: Start[] = [];
   const registry = new AgentRegistry([], null);
   registry.loadRoster(
-    importAgentRoster(
+    fixtureRoster(
       {
         notes: {
           prompt: '',
@@ -279,4 +280,42 @@ test('legacy job access runs a schedule, never a replacement chat agent or a dem
     status: 403,
   });
   expect(starts.map((s) => s.profile)).toEqual([legacy.id]);
+});
+
+test('a retired scheduled pin inherits without allowing a new pin or relaxing scoped access', async () => {
+  const starts: Start[] = [];
+  const retired = 'opencode-go/gpt-6-luna';
+  const job = { ...JOB, model: retired, slug: `scoped-${'a'.repeat(32)}` };
+  const manager = new Automations({
+    store: {
+      list: async () => [job],
+      save: async () => null,
+      claim: async () => crypto.randomUUID(),
+      dispatched: async () => {},
+    },
+    profiles: new Map(PROFILES),
+    models: [],
+    opencodeRetired: true,
+    clock: new FakeClock(Date.parse('2026-12-14T13:00:00Z')),
+    log: silentLog,
+    admin: () => OWNER,
+    isScopedAgent: () => true,
+    threads: {
+      start: async (run) => {
+        starts.push(run);
+        return true;
+      },
+    },
+  });
+  expect((await manager.list(OWNER)).automations[0]?.model).toBeNull();
+  await manager.runDue();
+  expect(starts).toHaveLength(1);
+  expect(starts[0]?.automation?.model).toBeUndefined();
+  expect(job.model).toBe(retired);
+  await expect(manager.save(OWNER, job)).rejects.toThrow(
+    /model is not available/,
+  );
+  job.model = 'other/blocked';
+  await manager.runDue();
+  expect(starts).toHaveLength(1);
 });

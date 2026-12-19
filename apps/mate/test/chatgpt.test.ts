@@ -47,7 +47,7 @@ const DAY_MS = 86_400_000;
 const TEN_DAYS_S = 864_000;
 const ref: ThreadRef = discordRef(THREAD, CHANNEL);
 const DEPLOYED = 'openai-codex/gpt-6-sol';
-const FALLBACK = 'opencode-go/qwen3.8-max';
+const FALLBACK = 'aperture/gpt-6-luna';
 
 function jwt(n: number): string {
   const payload = btoa(
@@ -249,7 +249,6 @@ function wire(spec: string, fallbackSpec: string | null): void {
     spec,
     thinking: 'medium',
     fallbackSpec,
-    keyFile: '/nonexistent/opencode-key',
     credentials: store,
     log,
     clock,
@@ -366,7 +365,7 @@ describe('signing in', () => {
     expect(dm?.content).toMatch(/The code expires at \d\d:\d\d UTC\.$/);
     expect(said()).toEqual([
       `${CHATGPT.codeSent} by DM. It works for 15 minutes.`,
-      `${CHATGPT.signedIn}. A test request to openai-codex/gpt-6-sol answered in 0.0 s, so turns use it from now on, with opencode-go/qwen3.8-max as the fallback.`,
+      `${CHATGPT.signedIn}. A test request to openai-codex/gpt-6-sol answered in 0.0 s, so turns use it from now on, with aperture/gpt-6-luna as the fallback.`,
     ]);
     expect(openai.calls.map((call) => call.path)).toEqual([
       '/api/accounts/deviceauth/usercode',
@@ -392,16 +391,16 @@ describe('signing in', () => {
     expectNothingSecret();
   });
 
-  test('with turns on OpenCode Go, a sign-in says that turns do not use it yet', async () => {
+  test('with turns on Aperture, a sign-in says that turns do not use it yet', async () => {
     wire(FALLBACK, null);
     await command('chatgpt login');
     expect(said().at(-1)).toBe(
-      `${CHATGPT.signedIn}. A test request to openai-codex/gpt-6-sol answered in 0.0 s. MATE_MODEL is opencode-go/qwen3.8-max, so turns do not use it yet.`,
+      `${CHATGPT.signedIn}. A test request to openai-codex/gpt-6-sol answered in 0.0 s. MATE_MODEL is aperture/gpt-6-luna, so turns do not use it yet.`,
     );
     openai.codex = 403;
     await command('chatgpt login');
     expect(said().at(-1)).toBe(
-      `${CHATGPT.proofFailed} a test request to openai-codex/gpt-6-sol failed (HTTP 403). Crew keeps answering with opencode-go/qwen3.8-max; \`chatgpt status\` says more.`,
+      `${CHATGPT.proofFailed} a test request to openai-codex/gpt-6-sol failed (HTTP 403). Crew keeps answering with aperture/gpt-6-luna; \`chatgpt status\` says more.`,
     );
   });
 
@@ -566,7 +565,7 @@ describe('signing in', () => {
       openai.codex = outcome;
       await command('chatgpt login');
       expect(said().at(-1)).toBe(
-        `${CHATGPT.proofFailed} a test request to openai-codex/gpt-6-sol failed (${why}). Crew answers with opencode-go/qwen3.8-max while ChatGPT fails; \`chatgpt status\` says more.`,
+        `${CHATGPT.proofFailed} a test request to openai-codex/gpt-6-sol failed (${why}). Crew answers with aperture/gpt-6-luna while ChatGPT fails; \`chatgpt status\` says more.`,
       );
       expect(await store.read(CHATGPT_PROVIDER)).toBeDefined();
       await command('chatgpt status');
@@ -686,7 +685,7 @@ describe('the keeper', () => {
     openai.codex = 401;
     const refused = await ask();
     expect(refused.errorMessage).toStartWith(
-      "Crew's ChatGPT sign-in stopped working; opencode-go/qwen3.8-max: ",
+      "Crew's ChatGPT sign-in stopped working; aperture/gpt-6-luna: ",
     );
     await until(() => setup.router?.status().now.route === 'primary');
     expect(openai.of('/oauth/token')).toEqual([
@@ -856,7 +855,7 @@ describe('status, logout and pause', () => {
     await command('chatgpt status');
     expect(said()).toEqual([
       expect.stringMatching(
-        /^ℹ️ ChatGPT: not signed in\. Say `chatgpt login` to sign in\. Route: openai-codex\/gpt-6-sol \(medium\), fallback opencode-go\/qwen3\.8-max \(medium\)\. Now: fallback since \d\d:\d\d UTC \(Crew is not signed in to ChatGPT\), until a sign-in\. Since start: 0 requests on ChatGPT, 0 on the fallback\.$/,
+        /^ℹ️ ChatGPT: not signed in\. Say `chatgpt login` to sign in\. Route: openai-codex\/gpt-6-sol \(medium\), fallback aperture\/gpt-6-luna \(medium\)\. Now: fallback since \d\d:\d\d UTC \(Crew is not signed in to ChatGPT\), until a sign-in\. Since start: 0 requests on ChatGPT, 0 on the fallback\.$/,
       ),
     ]);
     await signIn(5);
@@ -871,12 +870,12 @@ describe('status, logout and pause', () => {
     );
   });
 
-  test('with turns on OpenCode Go, status says they do not use ChatGPT', async () => {
+  test('with turns on Aperture, status says they do not use ChatGPT', async () => {
     wire(FALLBACK, null);
     await keeper.check();
     await command('chatgpt status');
     expect(said()).toEqual([
-      `${CHATGPT.status}not signed in. Say \`chatgpt login\` to sign in. Turns use opencode-go/qwen3.8-max (medium), not ChatGPT.`,
+      `${CHATGPT.status}not signed in. Say \`chatgpt login\` to sign in. Turns use aperture/gpt-6-luna (medium), not ChatGPT.`,
     ]);
   });
 
@@ -895,7 +894,7 @@ describe('status, logout and pause', () => {
     await keeper.check();
     await command('chatgpt logout');
     expect(said()).toEqual([
-      `${CHATGPT.signedOut} and answers with opencode-go/qwen3.8-max. Its last tokens stay valid at OpenAI until they expire; to end them now, sign out of all sessions in ChatGPT's security settings.`,
+      `${CHATGPT.signedOut} and answers with aperture/gpt-6-luna. Its last tokens stay valid at OpenAI until they expire; to end them now, sign out of all sessions in ChatGPT's security settings.`,
     ]);
     const rows: unknown[] = await database()
       .sql`SELECT * FROM mate_credentials`;
@@ -934,7 +933,7 @@ describe('status, logout and pause', () => {
     expect(setup.router?.status().now).toMatchObject({ reason: 'paused' });
     expect(said()).toEqual([
       expect.stringMatching(
-        /^⏸️ ChatGPT is paused until (?:\d{4}-\d\d-\d\d )?\d\d:\d\d UTC, or until Crew restarts, and opencode-go\/qwen3\.8-max answers\. Say `chatgpt resume` to end it sooner\.$/,
+        /^⏸️ ChatGPT is paused until (?:\d{4}-\d\d-\d\d )?\d\d:\d\d UTC, or until Crew restarts, and aperture\/gpt-6-luna answers\. Say `chatgpt resume` to end it sooner\.$/,
       ),
     ]);
     await command('chatgpt resume');
@@ -954,7 +953,7 @@ describe('status, logout and pause', () => {
     await keeper.check();
     await command('chatgpt resume');
     expect(said()).toEqual([
-      `${CHATGPT.resumed}, but Crew is not signed in to ChatGPT, so opencode-go/qwen3.8-max answers until a sign-in.`,
+      `${CHATGPT.resumed}, but Crew is not signed in to ChatGPT, so aperture/gpt-6-luna answers until a sign-in.`,
     ]);
   });
 
@@ -962,7 +961,7 @@ describe('status, logout and pause', () => {
     [
       FALLBACK,
       null,
-      'turns use opencode-go/qwen3.8-max, not ChatGPT, so there is nothing to',
+      'turns use aperture/gpt-6-luna, not ChatGPT, so there is nothing to',
     ],
     [
       DEPLOYED,
@@ -1004,6 +1003,9 @@ describe('the egress', () => {
     ) as {
       spec: {
         egress: {
+          toEndpoints?: {
+            matchExpressions?: { key: string; values: string[] }[];
+          }[];
           toFQDNs?: { matchName?: string }[];
           toPorts?: { ports: { port: string; protocol: string }[] }[];
         }[];
@@ -1019,8 +1021,14 @@ describe('the egress', () => {
       .map((fqdn) => fqdn.matchName);
     for (const host of openai.hosts) expect(on443).toContain(host);
     const fallback = setup.router?.status().fallback?.model;
-    for (const model of [setup.model, fallback]) {
-      expect(on443).toContain(new URL(model?.baseUrl ?? '').hostname);
-    }
+    expect(on443).toContain(new URL(setup.model.baseUrl).hostname);
+    const proxy = new URL(fallback?.baseUrl ?? '').hostname.split('.')[0]!;
+    expect(
+      policy.spec.egress
+        .flatMap((rule) => rule.toEndpoints ?? [])
+        .flatMap((endpoint) => endpoint.matchExpressions ?? [])
+        .filter((expr) => expr.key === 'tailscale.com/parent-resource')
+        .flatMap((expr) => expr.values),
+    ).toContain(proxy);
   });
 });

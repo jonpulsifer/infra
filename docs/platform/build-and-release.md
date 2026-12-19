@@ -22,25 +22,19 @@ First-party code lives in `apps/` (services), `packages/` (shared code and chart
 
 ### Image selection
 
-On a push to `main`, `containers.yml` builds images whose watch paths change.
+On a push to `main`, `containers.yml` normally builds only images whose watch paths change. Keep `queue: max` so a later push cannot cancel a pending build.
 
 For a workspace image, a change only to `package.json`, `bun.lock` or `turbo.json` needs an additional check. `.github/scripts/image-affected.sh` asks `turbo ls --affected` whether that workspace changes. If Turbo cannot answer, the image builds.
 
 ### Delivery pull request
 
-1. Each build records its image digest.
-2. The `deliver` job creates `cd/update-digests` from `main`.
-3. It updates the built images in their declared `deploy` targets.
-4. It preserves the digests waiting in the open delivery PR, then force-pushes the branch.
-5. The PR merges when its checks pass.
+The `deliver` job creates `cd/update-digests` from `main`, updates the images in their `deploy` targets and carries over pending digests. It force-pushes the branch and enables automatic merge once checks pass.
 
-One run opens or updates one PR. Its merge commit includes `[skip ci]`, so no workflow runs for that commit on `main`.
-
-The PR checks are the gate. The TypeScript workflow skips its test job when only image digests change in declared delivery targets.
+Only the merge commit carries `[skip ci]`, so the PR runs its checks. A change to a digest in `clusters/folly/talos/netboot.json` omits the marker so `talos-images` rebuilds the boot images.
 
 ### Digest ordering and retries
 
-The delivery job does not write a digest older than one on `main` or in the open delivery PR.
+Delivery skips a digest if it can prove that `main` or the open PR has a newer one.
 
 A per-image `cd/update-<image>-digest` PR stays open until it merges or a newer delivery closes it.
 
@@ -49,9 +43,7 @@ A per-image `cd/update-<image>-digest` PR stays open until it merges or a newer 
 
 Use `workflow_dispatch` with `images` to republish named images.
 
-The daily run rebuilds images whose pins are behind `main`. For workspace images, `image-affected.sh` compares the pinned commit with the newest commit touching the watch paths. A lockfile change that the push skips therefore does not trigger a daily rebuild.
-
-A build adds nothing to the PR if its filesystem and configuration match every pin on `main` and the delivery branch. The daily run treats it as current.
+The daily run rebuilds images behind `main` and skips unreadable pins. It applies the same workspace check as on push. Both delivery and the daily check ignore digest changes when the filesystem and runtime settings match every pin.
 
 ### Build triggers
 
@@ -70,9 +62,9 @@ A build adds nothing to the PR if its filesystem and configuration match every p
 
 ## Renovate
 
-Renovate merges stable npm minor and patch updates as one weekly PR, so the Bun images rebuild once a week for them. Majors and 0.x updates arrive as their own PRs.
+Renovate groups stable npm minor and patch updates weekly and Chainguard Node base digests twice a week. Majors and 0.x updates get separate PRs. The owner reviews weekly kthx CLI and verifier updates. Keylime image pins change by hand.
 
-Chainguard node base digests (`:latest` and `:latest-dev`) move together in one PR each Monday and Thursday, so a base-image fix reaches the images within about four days. The kthx CLI pin in `images/mate-sandbox/Dockerfile` and the verifier pin in `apps/kthx-engine/Dockerfile` move weekly, and the owner reviews each. The Fedora base digest in `images/keylime-server/Dockerfile` and the rust-keylime commit and base digests in `images/keylime-agent/Dockerfile` move by hand.
+Keep Cosign on 2.x. The KMS signer in `.github/workflows/kthx-engine-build.yml` uses `--tlog-upload=false`, which Cosign 3 rejects.
 
 Renovate rebases a PR only when it conflicts with `main`. Terraform and Talos PRs rebase whenever they fall behind, because Atlantis applies the PR's own plan.
 
@@ -90,7 +82,7 @@ A path that no workflow lists runs no checks, and its PR still passes. `.github/
 ## Rules
 
 - Put each new image on the `build` or `ignore` list, or `containers.yml` fails.
-- Give a deployed image `deploy` targets, or nothing deploys it.
+- Give a deployed image `deploy` targets. Keep the GHCR image name and `@sha256` digest together so delivery can match the pin.
 - Keep the `CD_APP_ID` variable and `CD_APP_PRIVATE_KEY` secret set, or `GITHUB_TOKEN` opens the digest PR, which runs no checks and never merges.
 - Keep the CD App's `<slug>[bot]` login in [`only-me.rego`](opentofu.md#rules), or Atlantis blocks every digest PR.
 - Test each new Go module in `go.yml` or its own workflow, or no CI runs its tests. `apps/orgpolicyauditor` has none.
@@ -99,6 +91,5 @@ A path that no workflow lists runs no checks, and its PR still passes. `.github/
 
 ## Related
 
-- Decisions: [Build and release decisions](build-and-release/decisions.md)
 - [How changes ship](how-changes-ship.md)
 - [Test a change](../runbooks/test-a-change.md)

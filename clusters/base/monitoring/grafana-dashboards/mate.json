@@ -1619,7 +1619,7 @@
       "id": 29,
       "type": "timeseries",
       "title": "Provider errors per hour, by kind",
-      "description": "Runs that ended in a provider error. With a fallback, it failed too, and the kind is its own: auth is the key in Secret mate-opencode or the ChatGPT sign-in, limit a plan's usage cap, timeout a provider that stopped answering, and other anything else. MateTurnsFailing counts the same runs as error.",
+      "description": "Runs that ended in a provider error. With a fallback, it failed too, and the kind is its own: auth is a provider authentication failure, limit a plan's usage cap, timeout a provider that stopped answering, and other anything else. MateTurnsFailing counts the same runs as error.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1755,7 +1755,7 @@
       "id": 31,
       "type": "timeseries",
       "title": "Model requests and ChatGPT failures per hour",
-      "description": "Each request for MATE_MODEL, by where it went. primary is ChatGPT answering; fallback is qwen3.8-max answering for the reason named: limit, auth, unconfigured, transient, rejected, store or paused. failed counts the requests ChatGPT itself failed, by reason, without the ones the breaker then sent past it. MateModelPrimaryFailing reads failed transient, rejected and store.",
+      "description": "Each request for MATE_MODEL, by where it went. primary is ChatGPT answering; fallback is MATE_FALLBACK_MODEL answering for the reason named: limit, auth, unconfigured, transient, rejected, store or paused. failed counts the requests ChatGPT itself failed, by reason, without the ones the breaker then sent past it. MateModelPrimaryFailing reads failed transient, rejected and store.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2146,7 +2146,7 @@
       "id": 13,
       "type": "timeseries",
       "title": "Reported spend per hour",
-      "description": "OpenCode Go list prices summed over turns. Codex counts at $0. Both subscriptions are flat-rate, so this is not a bill.",
+      "description": "Estimated model costs summed over turns, not a bill. Aperture reports zero cost even when it serves requests.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

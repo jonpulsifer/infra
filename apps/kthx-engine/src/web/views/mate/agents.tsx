@@ -88,7 +88,7 @@ const inputClass =
   'w-full min-w-0 rounded-lg border border-input bg-background px-2.5 py-1.5 text-[13px]';
 
 const rosterDescription =
-  'Build named specialists with a role, a workspace and just the access they need.';
+  'Personal chat is your own assistant. Named agents have separate permissions. Editing an agent does not grant you access to run it.';
 
 type BuilderActions = {
   onSchedule?: ((agent: string) => void) | undefined;
@@ -1067,6 +1067,28 @@ function AgentEditor({
                       }
                     />
                   </label>
+                  {!agent?.requiredFor && (
+                    <label
+                      data-setting="description"
+                      htmlFor={`${agentId}-description`}
+                      className="block space-y-1 text-sm font-medium"
+                    >
+                      <span>Picker description</span>
+                      <Input
+                        id={`${agentId}-description`}
+                        value={draft.description ?? ''}
+                        maxLength={160}
+                        placeholder="What should people ask this agent to do?"
+                        onChange={(event) =>
+                          change({
+                            description: event.target.value.trim()
+                              ? event.target.value
+                              : null,
+                          })
+                        }
+                      />
+                    </label>
+                  )}
                   <div data-setting="prompt">
                     <PromptField
                       kind="agent"
@@ -1424,6 +1446,7 @@ function AgentEditor({
           </CardContent>
         </Card>
         <Inspector
+          permissions={agent?.permissions}
           area={area}
           field={field}
           choose={inspect}

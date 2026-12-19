@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mate
-          image: ghcr.io/jonpulsifer/mate:latest@sha256:81609c826cfec9d3baad500c6fbfe0dbec5ddf560c842161736f244b124778ba
+          image: ghcr.io/jonpulsifer/mate:latest@sha256:000b3bf0cdc88ce478046d830a01fe58e4ec17318ec5e3e480a1019fdec67b8d
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -70,7 +70,7 @@ spec:
             - name: MATE_ALLOWED_USER_IDS
               value: "308072071949320204"
             - name: MATE_VOICE_MODEL
-              value: opencode-go/gpt-6-luna
+              value: openai-codex/gpt-6-luna
             - name: MATE_VOICE_REALTIME_MODEL
               value: eleven_realtime_v1_max
             - name: MATE_SPEECH_ENGINE_KEY_SHA256
@@ -173,15 +173,13 @@ spec:
             - name: MATE_SANDBOXES
               value: kube
             - name: MATE_CHAT_MODEL
-              value: opencode-go/deepseek-v4.1-flash
+              value: openai-codex/gpt-6-luna
             - name: MATE_THINKING
               value: medium
             - name: MATE_FALLBACK_MODEL
-              value: opencode-go/qwen3.8-max
+              value: aperture/gpt-6-luna
             - name: MATE_FALLBACK_THINKING
               value: medium
-            - name: MATE_MODEL_KEY_FILE
-              value: /var/run/mate/opencode/api-key
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
@@ -298,9 +296,6 @@ spec:
             - name: sandbox-talos
               mountPath: /var/run/mate/talos
               readOnly: true
-            - name: opencode
-              mountPath: /var/run/mate/opencode
-              readOnly: true
             - name: db-ca
               mountPath: /var/run/mate/db-ca
               readOnly: true
@@ -368,13 +363,6 @@ spec:
             items:
               - key: talosconfig
                 path: config
-            optional: true
-        - name: opencode
-          secret:
-            secretName: mate-opencode
-            items:
-              - key: OPENCODE_API_KEY
-                path: api-key
             optional: true
         - name: db-ca
           secret:

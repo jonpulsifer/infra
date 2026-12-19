@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import {
   type BrainSession,
   BrainUnavailable,
@@ -58,6 +57,7 @@ import { assignmentPost } from '../src/transcript.ts';
 import { WebChannel, webRef } from '../src/web.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
 import { FakeChannel } from './fake-channel.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
   discordRef,
@@ -224,6 +224,7 @@ function build(opts: BuildOptions = {}) {
     });
   const store = opts.store ?? new TestStore(clock);
   const threads = new Threads({
+    defaultProfile: () => 'operator',
     channels: opts.channels ?? [channel],
     brain,
     store,
@@ -418,7 +419,7 @@ describe('trusted starts', () => {
       automation: {
         id: 'schedule',
         title: 'Notes',
-        model: 'opencode-go/gpt-6-luna',
+        model: 'aperture/gpt-6-luna',
       },
     };
     expect(await threads.start(start)).toBe(true);
@@ -431,7 +432,7 @@ describe('trusted starts', () => {
     expect(await store.get(threadKey(ref))).toMatchObject({
       profile: 'investigator',
       automationId: 'schedule',
-      model: 'opencode-go/gpt-6-luna',
+      model: 'aperture/gpt-6-luna',
       person: OWNER,
       topic: { title: 'Notes' },
       turns: 1,
@@ -2835,7 +2836,7 @@ async function preCutover(opts: BuildOptions = {}) {
 }
 
 describe('a model outage', () => {
-  const NOTICE = `${LIMIT_FALLBACK} opencode-go/qwen3.8-max until about 14:05 UTC.`;
+  const NOTICE = `${LIMIT_FALLBACK} aperture/gpt-6-luna until about 14:05 UTC.`;
 
   test("the brain's notice is posted after the answer, and after an error line", async () => {
     const { threads } = build({
@@ -2860,10 +2861,10 @@ describe('a model outage', () => {
 
   test.each([
     NOTICE,
-    `${LIMIT_FALLBACK} opencode-go/qwen3.8-max and tries ChatGPT again every few minutes.`,
-    `${SIGNED_OUT} opencode-go/qwen3.8-max. Sign in from Settings in Crew on the web.`,
-    `${SIGN_IN_BROKE} opencode-go/qwen3.8-max. Sign in again from Settings in Crew on the web.`,
-    `${PRIMARY_REFUSING} opencode-go/qwen3.8-max for a while. Check Settings in Crew on the web.`,
+    `${LIMIT_FALLBACK} aperture/gpt-6-luna and tries ChatGPT again every few minutes.`,
+    `${SIGNED_OUT} aperture/gpt-6-luna. Sign in from Settings in Crew on the web.`,
+    `${SIGN_IN_BROKE} aperture/gpt-6-luna. Sign in again from Settings in Crew on the web.`,
+    `${PRIMARY_REFUSING} aperture/gpt-6-luna for a while. Check Settings in Crew on the web.`,
   ])('a replay leaves out %p', async (notice) => {
     const { threads, brain, threadId } = await preCutover();
     discord.post(threadId, notice, ME, 'mate');

@@ -104,11 +104,11 @@ describe('mate event stream reducer', () => {
     expect(runningModel(view)).toBe('gpt-5');
     const fallback = reduce(view, {
       type: 'step',
-      text: 'Model: opencode-go/qwen3.8-max',
+      text: 'Model: retired/legacy-model',
     });
     expect(
       runningModel(reduce(fallback, { type: 'step', text: 'another step' })),
-    ).toBe('opencode-go/qwen3.8-max');
+    ).toBe('retired/legacy-model');
 
     view = reduce(view, {
       type: 'final',
@@ -542,7 +542,8 @@ describe('MateScreen mounted interactions', () => {
     };
 
     const avatar = findByAria(host, 'Agent: operator');
-    expect(avatar?.getAttribute('role')).toBe('img');
+    expect(avatar?.getAttribute('type')).toBe('button');
+    expect(avatar?.getAttribute('aria-describedby')).toBeTruthy();
     expect(
       avatar?.childNodes[0]?.childNodes[0]?.getAttribute('data-persona'),
     ).toBe('Claws');
@@ -584,9 +585,8 @@ describe('MateScreen mounted interactions', () => {
         currentTarget: tab,
       }),
     );
-    expect(host.textContent).toContain(
-      'No subagents have started in this session.',
-    );
+    expect(host.textContent).toContain('No assignments yet.');
+    expect(host.textContent).toContain('What’s active');
     expect(host.textContent).not.toContain('Configure routing');
 
     const stopBtn = findByAria(host, 'Stop');
@@ -749,7 +749,7 @@ describe('MateScreen mounted interactions', () => {
               description: 'Check the docs',
             },
           },
-          profileDescriptions: { reviewer: 'Workspace' },
+          profileDescriptions: { reviewer: 'Reviews documentation' },
           profileModels: { reviewer: 'gpt-5' },
         });
       }
@@ -838,7 +838,7 @@ describe('MateScreen mounted interactions', () => {
       await chooseMenuOption(
         picker,
         dom.document.body,
-        'Docs reviewerWorkspacegpt-5',
+        'Docs reviewerReviews documentationgpt-5',
       );
       expect(picker.textContent).toBe('Docs reviewer');
       expect(byAria('Default agent: Skipper')).toBeTruthy();
@@ -1121,6 +1121,31 @@ test('loads uploaded pictures from their thread and leaves Markdown pictures as 
   expect(markup).not.toContain('example.com');
 });
 
+test('the avatar prefers progress notes to tool labels and generic thinking', () => {
+  let view = reduce(emptyView(true), { type: 'working' });
+  const render = () =>
+    renderToStaticMarkup(<ComposerByline view={view} queued={false} />);
+  const tool = {
+    id: 'a',
+    title: 'subagent_run',
+    subagent: {
+      id: 'child',
+      agent: 'foobar',
+      role: 'reviewer',
+      status: 'running' as const,
+    },
+  };
+  view = reduce(view, {
+    type: 'tool',
+    tool: { ...tool, state: 'in_progress' },
+  });
+  expect(render()).toContain('Asking foobar…');
+  view = reduce(view, { type: 'step', text: 'Checking the layout' });
+  expect(render()).toContain('Checking the layout');
+  view = reduce(view, { type: 'tool', tool: { ...tool, state: 'complete' } });
+  expect(render()).toContain('Checking the layout');
+});
+
 test('shows each phase from queue through tools and stops on final', () => {
   let view = emptyView(true);
   const transcript = (queued = false) =>
@@ -1135,18 +1160,14 @@ test('shows each phase from queue through tools and stops on final', () => {
   expect(render()).toContain('Starting…');
   view = reduce(view, { type: 'working' });
   expect(render()).toContain('Thinking…');
-  expect(render()).toMatch(
-    /<button[^>]*data-slot="activity-trigger"[^>]*>.*ink-wave.*Thinking….*<\/button>/s,
-  );
+  expect(render()).toMatch(/role="tooltip".*Thinking…/s);
   for (const status of ['thinking…', 'Working...', 'Thinking…']) {
     view = reduce(view, { type: 'live', text: '', status });
     expect(render()).toContain('Thinking…');
     if (status !== 'Thinking…') expect(render()).not.toContain(status);
   }
   view = reduce(view, { type: 'live', text: 'First words', status: null });
-  expect(render()).toMatch(
-    /<button[^>]*data-slot="activity-trigger"[^>]*>.*ink-wave.*Writing….*<\/button>/s,
-  );
+  expect(render()).toMatch(/role="tooltip".*Writing…/s);
   view = reduce(view, { type: 'live', text: '', status: 'Retrying in 5s' });
   expect(render()).toContain('Retrying in 5s');
   const title = '$ gh pr checks 42';
@@ -1163,20 +1184,19 @@ test('shows each phase from queue through tools and stops on final', () => {
   expect(active).not.toContain('>Activity');
   expect(active).toContain('1 done');
   expect(active).toContain('1 running');
-  expect(active).not.toContain('Checking CI');
+  expect(active).toMatch(/role="tooltip".*Checking CI…/s);
   expect(active).toContain('data-slot="activity-trigger"');
   expect(active).not.toContain(title);
   expect(active).toContain('aria-expanded="false"');
-  expect(active).toContain('Check CI');
   expect(active).not.toMatch(/Thinking…|Writing…/);
   view = reduce(view, {
     type: 'tool',
     tool: { id: 'b', title, state: 'complete' },
   });
   expect(render()).not.toContain(title);
-  expect(render()).toMatch(/activity-trigger.*ink-wave.*Thinking…/s);
+  expect(render()).toMatch(/role="tooltip".*Thinking…/s);
   view = reduce(view, { type: 'live', text: '', status: 'Retrying in 5s' });
-  expect(render()).toMatch(/activity-trigger.*Retrying in 5s.*<\/button>/s);
+  expect(render()).toMatch(/role="tooltip".*Retrying in 5s/s);
   expect(render()).not.toContain('ink-wave');
   view = reduce(view, { type: 'live', text: '', status: '$ old preview…' });
   expect(render()).not.toContain('old preview');
@@ -1188,9 +1208,7 @@ test('shows each phase from queue through tools and stops on final', () => {
   const streaming = render();
   expect(transcript()).toContain('All green');
   expect(transcript()).not.toContain('turn-header');
-  expect(streaming).toMatch(
-    /activity-trigger.*ink-wave.*Writing….*<\/button>/s,
-  );
+  expect(streaming).toMatch(/role="tooltip".*Writing…/s);
   expect(streaming).not.toContain('Thinking…');
   expect(transcript()).not.toContain('Copy response');
   const final = asMessage({
@@ -1384,7 +1402,7 @@ test('a single progress update needs no activity inspector', () => {
   };
   expect(
     renderToStaticMarkup(<ComposerByline view={view} queued={false} />),
-  ).not.toMatch(/ink-wave|Checking the queue|activity-trigger/);
+  ).not.toMatch(/ink-wave|activity-trigger/);
   const markup = renderToStaticMarkup(
     <MessageList threadId="one" emptyLabel="" view={view} />,
   );
@@ -1612,7 +1630,7 @@ test('keeps the model route in context details without a visible model label', (
     role: 'assistant',
     text: 'All clear.',
     outcome: 'done',
-    steps: ['Model: openai-codex/first', 'Model: opencode-go/second'],
+    steps: ['Model: openai-codex/first', 'Model: retired/second'],
     tools: [
       { id: 'context', title: 'Context', context: { used: 81, limit: 100 } },
     ],
@@ -1626,7 +1644,7 @@ test('keeps the model route in context details without a visible model label', (
     />,
   );
   expect(markup).toContain(
-    'aria-description="openai-codex/first → opencode-go/second"',
+    'aria-description="openai-codex/first → retired/second"',
   );
   expect(markup).not.toMatch(/>second<|model switch/);
   expect(markup).toMatch(/stroke-dasharray="81 100".*<\/button>.*All clear/s);
@@ -1719,6 +1737,58 @@ test('a retained sandbox ID only shows an attachment when active', () => {
   }
   expect(render('active')).not.toContain('Sandbox attached');
   expect(render('active')).not.toContain('Sandbox released');
+});
+
+test('sandbox startup notices replace only the matching ready checkpoint', () => {
+  const notice = asMessage({
+    id: 'n',
+    role: 'notice',
+    text: '💤 Sandbox resumed',
+  });
+  const saved = asMessage({
+    id: 'a',
+    role: 'assistant',
+    text: 'Done',
+    tools: [{ id: 'sandbox', state: 'complete', title: 'worker ready' }],
+  });
+  if (!notice || !saved) throw new Error('Expected timeline');
+  const render = (messages: NonNullable<typeof saved>[]) =>
+    renderToStaticMarkup(
+      <MessageList
+        threadId="one"
+        emptyLabel=""
+        onOpenContext={() => {}}
+        view={{ ...emptyView(), sandbox: 'crew-current', messages }}
+      />,
+    );
+  const paired = render([notice, saved]);
+  expect(paired).toContain('Sandbox resumed');
+  expect(paired).not.toContain('Sandbox ready');
+  expect(paired).toContain('Open runtime in Workbench');
+  const live = (state: 'in_progress' | 'complete') =>
+    renderToStaticMarkup(
+      <MessageList
+        threadId="one"
+        emptyLabel=""
+        view={{
+          ...emptyView(),
+          messages: [{ ...notice, text: '💾 Snapshot restored' }],
+          turn: {
+            text: '',
+            steps: [],
+            status: null,
+            tools: [
+              { id: 'sandbox', title: '⏳ connecting to the worker', state },
+            ],
+          },
+        }}
+      />,
+    );
+  expect(live('in_progress')).toContain('Connecting to sandbox');
+  expect(live('complete')).not.toContain('Sandbox ready');
+  const later = render([notice, saved, { ...saved, id: 'b' }]);
+  expect(later.match(/Sandbox ready/g)).toHaveLength(1);
+  expect(later).not.toContain('basis-64');
 });
 
 test('historical replies do not repeat sandbox controls', () => {

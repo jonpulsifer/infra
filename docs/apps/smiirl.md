@@ -4,7 +4,7 @@ description: A Go service on the folly Kubernetes cluster that replaces Smiirl's
 status: live
 ---
 
-The Smiirl counter is a split-flap display with five drums. Each drum has twelve flaps: the digits `0` to `9`, a blank and stripes. The `smiirl` app on the folly [Kubernetes](../platform/kubernetes.md) cluster replaces Smiirl's cloud. The owner sets what the counter shows on the app's web page.
+The Smiirl counter is a five-drum split-flap display. A web app on the folly [Kubernetes](../platform/kubernetes.md) cluster replaces Smiirl's cloud and controls the display.
 
 ## Use it
 
@@ -30,26 +30,22 @@ The counter shows one mode at a time, in `Canada/Atlantic` time.
 
 - Every change turns the drums one full revolution. `tick` (1 to 60 minutes, default 1) limits `clock`, `countdown` and `countup` to one change every `tick` minutes.
 - The app waits at least 10 seconds between values. A value sent sooner leaves the drums offset. [Calibrate the drums](../runbooks/operate-the-smiirl-counter.md#calibrate-the-drums) corrects it.
-- The GitHub count refreshes at most every 5 minutes, without a token. `robocalls` refreshes at most every minute, in-cluster only. No mode needs internet access beyond GitHub's.
-- The app state is `number.json` on the `smiirl-data-local` `local-path` volume of a worker node. If that node stops, the page and the counter stop updating until it returns or Velero restores the volume.
+- GitHub refreshes at most every five minutes and `robocalls` every minute.
 
 ## How it works
 
-The counter runs Smiirl's stock firmware and polls `GET /<mac>/number` on `api.smiirl.com` over plain HTTP about every 20 seconds. The app holds each poll for up to 12 seconds and answers when the value changes.
+The stock firmware polls `GET /<mac>/number` over plain HTTP. Each poll waits up to 12 seconds for a change. Keep the writable API off `api.smiirl.com`: every device on the IoT network resolves that name.
 
-The counter is on folly's `iot` network, where DHCP gives capsule and spore as DNS servers. CoreDNS on those hosts answers `api.smiirl.com`, `smiirl.lolwtf.ca` and `counter.lolwtf.ca` with the address of the app's Gateway. `nix/services/coredns-sinkhole.nix` and `clusters/folly/apps/smiirl/04-gateway.yaml` must name the same address, and it must be free in `LB_RANGE` in `clusters/folly/config/cluster-topology.json`.
+CoreDNS and the Gateway must agree on the address. See `nix/services/coredns-sinkhole.nix`, `clusters/folly/apps/smiirl/04-gateway.yaml` and `LB_RANGE` in `clusters/folly/config/cluster-topology.json`.
 
-`robocalls` counts, with a LogsQL query in `apps/smiirl/vlogs.go`, the lines VictoriaLogs holds for `namespace="pbx"`, `container="asterisk"` whose message contains `pbx-event kind=screened` since midnight in `TZ`, excluding the root console's verbose echo of that same `Log()` call. It reads `victoria-logs-server.monitoring.svc.cluster.local:9428` directly, in the same cluster, with no [Gateway route](../platform/observability.md) exposing it further.
+`apps/smiirl/vlogs.go` counts screened calls since local midnight. Keep the `AccountID` header at 1. Without it, [VictoriaLogs](../platform/observability.md) queries the empty default tenant.
 
 ## Operate
 
-No alerts watch the counter. See [Operate the Smiirl counter](../runbooks/operate-the-smiirl-counter.md).
-
-Velero backs up the `smiirl-data-local` volume each night, because the pod has the annotation `backup.velero.io/backup-volumes`.
+State lives in `number.json` on the worker's `smiirl-data-local` volume. Updates stop if the worker fails. Velero backs up the volume nightly. See [Operate the Smiirl counter](../runbooks/operate-the-smiirl-counter.md).
 
 ## Reference
 
 - Source and API contract: `apps/smiirl/`
 - Manifests: `clusters/folly/apps/smiirl/`
 - Image: `ghcr.io/jonpulsifer/smiirl`
-- Decisions: [Smiirl counter decisions](smiirl/decisions.md)

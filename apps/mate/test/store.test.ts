@@ -443,7 +443,7 @@ for (const [kind, storeOf] of stores) {
     test('an automation pins its model when its thread is opened', async () => {
       const store = storeOf(new FakeClock());
       const thread = { ...ref(), channel: 'web' as const };
-      const model = 'opencode-go/gpt-6-luna';
+      const model = 'aperture/gpt-6-luna';
       const origin = { id: 'schedule', title: 'Notes' };
       const row = await store.open(thread, 'investigator', 'jo', {
         ...origin,
@@ -598,7 +598,7 @@ describe('a Slack event claim', () => {
 });
 
 describe('a row from before profiles', () => {
-  test('reads, reopens and is swept as the default profile', async () => {
+  test('never assigns a profile or sweeps an unbound row', async () => {
     const clock = new FakeClock();
     const store = storeAt(clock);
     const thread = ref();
@@ -609,16 +609,16 @@ describe('a row from before profiles', () => {
       VALUES (${key}, 'discord', ${thread.chat}, ${thread.thread}, 'closed',
         ${key}, ${clock.now()}, ${clock.now()})
     `;
-    expect((await store.get(key))?.profile).toBe('operator');
+    expect((await store.get(key))?.profile).toBe('');
     await clock.advance(1_000);
     const swept = await store.closedBefore(clock.now(), 100, ['operator']);
-    expect(swept.map((row) => row.key)).toContain(key);
+    expect(swept.map((row) => row.key)).not.toContain(key);
     expect(
       (await store.closedBefore(clock.now(), 100, ['investigator'])).map(
         (row) => row.key,
       ),
     ).not.toContain(key);
-    expect((await store.open(thread, 'investigator')).profile).toBe('operator');
+    expect((await store.open(thread, 'investigator')).profile).toBe('');
   });
 });
 

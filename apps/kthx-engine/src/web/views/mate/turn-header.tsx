@@ -158,11 +158,15 @@ export function WakeCheckpoint({ text, at }: { text: string; at: string }) {
 }
 
 export function IdleCheckpoint({
+  worker,
+  onOpen,
   label,
   details,
   minutes,
   at,
 }: {
+  worker?: string;
+  onOpen?: OpenContext;
   label: string;
   details: string[];
   minutes: string | null;
@@ -179,7 +183,19 @@ export function IdleCheckpoint({
           )}
         >
           <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-          {label}
+          {worker && onOpen ? (
+            <button
+              type="button"
+              title="Open runtime in Workbench"
+              aria-description={worker}
+              onClick={() => onOpen({ section: 'sandbox' })}
+              className="hover:underline"
+            >
+              {label}
+            </button>
+          ) : (
+            label
+          )}
         </span>
         {minutes && ` · ${minutes} min idle`}
         {details.filter(Boolean).map((detail, i) => (
@@ -447,7 +463,7 @@ export function SandboxCheckpoint({
   return (
     <section
       aria-label="Infrastructure"
-      className={compact ? 'shrink-0' : 'min-w-0 flex-1 basis-64'}
+      className={compact ? 'shrink-0' : 'min-w-0'}
     >
       <Checkpoint
         className={cn(
@@ -460,7 +476,7 @@ export function SandboxCheckpoint({
         )}
         aria-live={live ? 'polite' : undefined}
       >
-        {details ? (
+        {details && onOpen ? (
           <button
             type="button"
             className={cn(
@@ -473,12 +489,16 @@ export function SandboxCheckpoint({
                 : 'Open runtime in Workbench'
             }
             aria-description={worker}
-            onClick={() => onOpen?.({ section: 'sandbox' })}
+            onClick={() => onOpen({ section: 'sandbox' })}
           >
             {content}
           </button>
         ) : (
-          <span className={style} title={compact ? label : undefined}>
+          <span
+            aria-description={details ? worker : undefined}
+            className={style}
+            title={compact ? label : undefined}
+          >
             {content}
           </span>
         )}

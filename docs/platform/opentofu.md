@@ -3,7 +3,7 @@ title: OpenTofu and Atlantis
 description: The OpenTofu roots that declare the network, cloud accounts, identity and cluster bootstrap, and the Atlantis server that plans and applies them from pull requests.
 ---
 
-OpenTofu is the open-source fork of Terraform. The lab uses it to declare the network, the [cloud accounts](cloud.md), the [PKI](pki.md) and the bootstrap of each cluster. Atlantis, a server on the offsite cluster, plans each changed root, a directory with its own state, on a pull request (PR). It applies the root on a comment. The binary is `tofu`.
+OpenTofu (`tofu`) declares the network, [cloud accounts](cloud.md), [PKI](pki.md) and cluster bootstrap. Atlantis on offsite plans and applies each root, a directory with its own state, from a pull request (PR).
 
 ## Parts
 
@@ -17,18 +17,21 @@ OpenTofu is the open-source fork of Terraform. The lab uses it to declare the ne
 
 ## Atlantis
 
-Atlantis plans each root with a changed file that matches `ATLANTIS_AUTOPLAN_FILE_LIST`, and each root that calls a changed module. Before a plan, the hook `plan-hook.sh` checks the GitHub identity that opened the PR or asked for the plan. `only-me.rego`, a Rego policy, lists the GitHub identities that pass.
+`ATLANTIS_AUTOPLAN_FILE_LIST` covers Terraform files and, under `terraform/`, `.conf` and `.hujson` files. Atlantis also plans callers of changed modules. Keep `autodiscover` enabled in `atlantis.yaml` so explicit projects do not suppress discovery of other roots.
 
-A comment of `atlantis apply` applies the plans, and Atlantis then merges the PR. Before an apply or an `atlantis import`, the hook `apply-hook.sh` checks the commenter against `appliers.rego`, which admits the owner and `jonpulsifer[bot]`. Both hooks run conftest from the policy mount, so a `conftest.toml` in a PR cannot change the result. Atlantis ignores the `atlantis.yaml` files in `clusters/<site>/bootstrap/`.
+`plan-hook.sh` checks the PR author or plan requester against `only-me.rego`. A plan runs PR code with Atlantis’s credentials, including `cluster-admin` on both clusters.
 
-`only-me.rego` and `appliers.rego` also list `jonpulsifer[bot]`, the GitHub App of [Crew](../apps/mate.md), so Crew can plan and apply any PR. A plan runs the PR's code with Atlantis's credentials, so every identity in `only-me.rego` is trusted. The Atlantis ServiceAccount is `cluster-admin` on both clusters.
+`atlantis apply` applies the plans and merges the PR. `apply-hook.sh` checks apply and import requests against `appliers.rego`. It admits the owner and [Crew](../apps/mate.md) (`jonpulsifer[bot]`). Both hooks run conftest from the policy mount, outside PR control.
 
-Atlantis also runs drift detection, an experimental feature: a CronJob in `clusters/offsite/apps/atlantis/` POSTs the drift-detect API each day, and Atlantis plans every root outside a pull request. It reports drift to Slack with the `event: drift` webhook in the repo config. Drift results live in memory only, so they are lost when the Atlantis pod restarts; the Slack notification is the durable record. Drift detection does not apply, and it is authenticated by `ATLANTIS_API_SECRET`, so `plan-hook.sh` lets its synthetic non-PR plan through the conftest user gate.
+The daily drift check authenticates with `ATLANTIS_API_SECRET` and plans outside a PR without applying. It bypasses the user check. Slack keeps the report when the pod restarts.
+
+Keep the 600-second termination grace period. Killing Atlantis mid-command can leave the GCS state lock in place.
 
 ## Rules
 
 - Apply before you merge. A merge without an apply changes nothing, and the next plan shows the change as pending.
-- If a PR changes only a file that a root reads with `file()`, such as `clients.yaml`, a topology file or `flux-values.yaml`, comment `atlantis plan -d <root>`, then `atlantis apply`, before you merge. Autoplan sees only files that match `ATLANTIS_AUTOPLAN_FILE_LIST`, so the change is otherwise never applied. The exception is the two `clusters/<site>/talos/` roots: `atlantis.yaml` at the repo root lists the files each one reads, such as `kube-login.json` and `nodes.yaml`, and a change to one of them plans the root. A root that gains a `file()` input is added there.
+- List external inputs in the root `atlantis.yaml`, as the Talos projects do. A change to an unlisted input such as `flux-values.yaml` can pass CI without a plan.
+- For a lockfile or input change, check every affected root for an Atlantis plan. Request missing plans with `atlantis plan -d <root>` and review them before `atlantis apply`.
 - Add every GitHub identity that opens PRs to `atlantis_users` in `only-me.rego`. `atlantis/plan` is a required check on every PR, so a PR from an unlisted GitHub identity is blocked.
 - Read network facts through `terraform/modules/cluster-topology`, which reads the [topology files](../reference/topology.md).
 - A plan of a `clusters/<site>/talos/` root touches no node. An apply that changes the installer image reboots the nodes, the control plane first, and one that changes `kubernetes_version` upgrades the Kubernetes components, so read the plan before you comment `atlantis apply`.
@@ -37,7 +40,7 @@ Atlantis also runs drift detection, an experimental feature: a CronJob in `clust
 
 - `clusters/offsite/apps/atlantis/helm-release.yaml`: the autoplan list and repo config
 - `clusters/offsite/apps/atlantis/drift-detection-cronjob.yaml`: the daily drift-detection trigger
-- `atlantis.yaml`: the Talos roots and the files outside them that plan each one
+- `atlantis.yaml`: explicit projects and the files that trigger their plans. Atlantis ignores `clusters/<site>/bootstrap/atlantis.yaml`.
 - `clusters/offsite/apps/atlantis/policies/only-me.rego`: `atlantis_users`, who can plan
 - `clusters/offsite/apps/atlantis/policies/appliers.rego`: `atlantis_appliers`, who can apply and import
 - `clusters/base/atlantis-bootstrap-rbac.yaml`: the `cluster-admin` binding
@@ -49,4 +52,3 @@ Atlantis also runs drift detection, an experimental feature: a CronJob in `clust
 - [Apply an OpenTofu change](../runbooks/apply-an-opentofu-change.md)
 - [How changes ship](how-changes-ship.md)
 - [Cloud accounts](cloud.md)
-- Decisions: [OpenTofu and Atlantis decisions](opentofu/decisions.md)

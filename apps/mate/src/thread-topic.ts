@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Api, Model, Models } from '@earendil-works/pi-ai';
 import type { Log } from './log.ts';
 import { redact } from './redact.ts';
+import { CHATGPT_PROVIDER } from './route.ts';
 import type { ThreadStore } from './thread-store.ts';
 
 export type ThreadTopic = { title: string; summary: string };
@@ -17,6 +18,16 @@ export function cleanTopicText(text: string): string {
     .replace(/https?:\/\/\S+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+export function titleRouting(available: readonly string[]) {
+  const luna = `${CHATGPT_PROVIDER}/gpt-6-luna`;
+  const titleChoices = [luna].filter((name) => available.includes(name));
+  const titleModelOrder = (selected: string | null) => {
+    const model = selected ?? luna;
+    return titleChoices.includes(model) ? [model] : [];
+  };
+  return { titleChoices, titleModelOrder };
 }
 
 export function topicModel(

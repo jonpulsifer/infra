@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
 import { REX_PROTOCOL } from '@repo/rex-client';
 import RexSocket from 'rex-ws';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { readWebConfig } from '../src/config.ts';
 import { parsePeople } from '../src/people.ts';
 import { type RexRows, registry } from '../src/rex-hosts.ts';
 import { grantRex } from '../src/rex-tool.ts';
 import { WebApi, type WebApiDeps } from '../src/web-api.ts';
 import { consoleSockets, dialRex } from '../src/web-rex.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 
 const host = 'rex.example.ts.net';
 const tallboy = 'tallboy-rex.example.ts.net';

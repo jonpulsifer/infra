@@ -91,8 +91,9 @@ import { personalChatFor } from './people.ts';
 import { promptForTurn } from './profile.ts';
 import {
   authorizationId,
+  BASE_TOOLS,
+  type BaseTool,
   HANDOFF_TOOL,
-  LEGACY_PRIVILEGED_AGENT_ID,
   lists,
   type Profile,
   runProfile,
@@ -124,6 +125,7 @@ import {
 } from './site-tools.ts';
 import { skillTools } from './skill-tools.ts';
 import { type Database, isStoreUnavailable, storeError } from './store.ts';
+import { opencodeRetired, storedModel } from './stored-model.ts';
 import {
   admitMessage,
   confirmWhenIdle,
@@ -230,6 +232,7 @@ export interface PiBrainDeps {
   sessions: SessionSource;
   executor: Executor;
   setup: ModelSetup;
+  defaultProfile?: () => string;
   profiles: ReadonlyMap<string, BrainProfile>;
   webModels?: readonly string[];
   mcp: McpBridge | null;
@@ -264,6 +267,7 @@ export interface PiBrainDeps {
 }
 
 interface Turn {
+  resuming?: boolean;
   readonly crewOwner?: true;
   delegationProfile?: BrainProfile;
   rex?: TurnContext['rex'];
@@ -271,6 +275,7 @@ interface Turn {
   privatePrompt?: string | undefined;
   observation?: PromptObservation | undefined;
   userMemory?: string;
+  memoryChecked?: boolean;
   agentMemory?: string;
   teamMemory?: { text: string; revision: number };
   readonly translator: TurnTranslator;
@@ -367,6 +372,7 @@ export function withSession(
   getRootProviderId: () => string | null,
   setRootProviderId: (id: string) => void,
   observe?: (input: ModelContext) => void,
+  retiredCheckpointModel?: () => ModelSetup['model'] | undefined,
 ): Models {
   const isRootRequest = (requested?: string): boolean => {
     if (!requested) return true;
@@ -393,6 +399,9 @@ export function withSession(
     return context;
   };
   const tagged = {
+    getModel: ((provider, id) =>
+      (provider === 'opencode-go' ? retiredCheckpointModel?.() : undefined) ??
+      models.getModel(provider, id)) satisfies Models['getModel'],
     streamSimple: ((model, context, options) => {
       const root = isRootRequest(options?.sessionId);
       const input = root ? personalize(context) : context;
@@ -838,6 +847,7 @@ export class PiBrain implements Brain {
       await turn.lease.warm();
       tb.interrupted = null;
       turn.live = true;
+      turn.resuming = true;
       const result = await this.drive(tb, turn, open.submission);
       if (result.stopReason === 'end_turn') await this.configureProfile(tb);
       return result;
@@ -974,6 +984,7 @@ export class PiBrain implements Brain {
           new Map(
             [...this.deps.profiles].map(([id, entry]) => [id, entry.profile]),
           ),
+          this.deps.defaultProfile?.(),
         ),
       );
     } catch (error) {
@@ -1084,6 +1095,7 @@ export class PiBrain implements Brain {
           });
           turn.agentMemory = memory.agent;
           turn.userMemory = memory.privateUser;
+          turn.memoryChecked = personId === context.asker;
         } catch {
           this.deps.log.warn('Scoped turn memory unavailable');
         }
@@ -1656,8 +1668,13 @@ export class PiBrain implements Brain {
     return fresh;
   }
 
-  private async attach(row: ThreadRow): Promise<BrainSession> {
+  private async attach(saved: ThreadRow): Promise<BrainSession> {
     const { setup, sessions } = this.deps;
+    const retired = opencodeRetired(setup);
+    const row =
+      saved.ref.channel === 'web' && retired
+        ? { ...saved, model: storedModel(saved.model, retired) }
+        : saved;
     const declared = this.declaredProfile(row);
     if (!declared) {
       throw new BrainUnavailable(`profile ${row.profile} is not declared`);
@@ -1732,6 +1749,15 @@ export class PiBrain implements Brain {
                 turn.translator.inspector = inspector;
               }
             },
+            retired
+              ? () => {
+                  const thread = this.threads.get(row.key);
+                  return thread?.row.sessionId === row.sessionId &&
+                    thread.turn?.resuming
+                    ? thread.profile.model
+                    : undefined;
+                }
+              : undefined,
           ),
           registry,
           settings: {
@@ -1948,10 +1974,8 @@ export class PiBrain implements Brain {
         if (policy.allowedCommands && policy.allowedCommands.length > 0) {
           headers['X-Kthx-Engine-Commands'] = policy.allowedCommands.join(',');
         }
-      } else if (
-        authorizationId(profile.profile) === LEGACY_PRIVILEGED_AGENT_ID
-      ) {
-        headers['X-Kthx-Engine-Role'] = 'admin';
+      } else {
+        headers['X-Kthx-Engine-Role'] = 'viewer';
       }
       return headers;
     };
@@ -1993,8 +2017,7 @@ export class PiBrain implements Brain {
                   row.automationOrigin.siteAccess,
                 )
               : profile.profile.siteAccess,
-            allowUnboundSites:
-              authorizationId(profile.profile) === LEGACY_PRIVILEGED_AGENT_ID,
+            allowUnboundSites: profile.profile.installationAuthority === true,
             principalKind: 'agent',
             createdByHuman,
             publicZone: kthxPublicZone ?? 'kthx.dev',
@@ -2003,6 +2026,7 @@ export class PiBrain implements Brain {
             onArtifact: (payload) => onArtifact?.(ref, payload),
           })
         : [];
+    const excluded: BaseTool[] = [];
     const core = defineExtension({
       name: EXTENSION,
       hooks: [
@@ -2035,7 +2059,7 @@ export class PiBrain implements Brain {
         }),
       ],
       tools: [
-        ...this.listedTools(profile.profile, dynamicEngineHeaders),
+        ...this.listedTools(profile.profile, excluded, dynamicEngineHeaders),
         ...(this.deps.promptSource
           ? skillTools(async (api) => {
               const agent = await api.agent(CTX);
@@ -2145,7 +2169,11 @@ export class PiBrain implements Brain {
             }
             const turn = this.threads.get(key)?.turn;
             const toolNames = input.agent.tools.map((tool) => tool.name);
+            let included: boolean | undefined;
             const facts = {
+              observePrivateMemory: (value: boolean) => {
+                included = value;
+              },
               repository: await this.deps.promptSource?.repository(
                 profile.profile,
                 toolNames,
@@ -2172,9 +2200,31 @@ export class PiBrain implements Brain {
                       observeFacts,
                     })
                   : undefined;
+              const memory =
+                included === undefined ||
+                (profile.profile.personalChat && !turn.memoryChecked)
+                  ? 'unknown'
+                  : included
+                    ? 'included'
+                    : 'not included';
               turn.observation =
                 observed && ref.channel === 'web'
-                  ? { prompt: turn.privatePrompt ?? prompt, facts: observed }
+                  ? {
+                      prompt: turn.privatePrompt ?? prompt,
+                      facts: observed,
+                      ...(row.person &&
+                      turn.asker === row.person &&
+                      !row.automationId &&
+                      (row.visibility ?? 'private') === 'private'
+                        ? {
+                            decisions: {
+                              owner: row.person,
+                              excluded,
+                              memory,
+                            },
+                          }
+                        : {}),
+                    }
                   : undefined;
             }
             return prompt;
@@ -2267,7 +2317,7 @@ export class PiBrain implements Brain {
             }).filter((tool) => lists(profile.profile, tool.name))
           : []),
         ...(ref.channel === 'web' &&
-        authorizationId(profile.profile) === LEGACY_PRIVILEGED_AGENT_ID &&
+        profile.profile.installationAuthority === true &&
         !row.automationId
           ? [
               rexTool(() => {
@@ -2493,11 +2543,17 @@ export class PiBrain implements Brain {
 
   private listedTools(
     profile: Profile,
+    excluded: BaseTool[],
     engineHeaders?: () => Record<string, string>,
   ): BridgedTool[] {
     const byName = new Map<string, BridgedTool>();
     for (const tool of [...this.baseTools, ...(this.deps.mcp?.tools() ?? [])]) {
-      if (lists(profile, tool.name) && !byName.has(tool.name)) {
+      if (!lists(profile, tool.name)) {
+        const base = BASE_TOOLS.find((name) => name === tool.name);
+        if (base && this.baseTools.includes(tool)) excluded.push(base);
+        continue;
+      }
+      if (!byName.has(tool.name)) {
         if (engineHeaders && tool.name.startsWith(KTHX_TOOL_PREFIX)) {
           byName.set(tool.name, {
             ...tool,

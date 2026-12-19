@@ -29,9 +29,17 @@ The product in `apps/kthx-engine/` is kthx, and its engine is the kthx engine. W
 
 Document what runs today. A parked app gets a short page with `status: parked`. `STATUSES` in `apps/wiki/build.ts` lists the valid `status` values.
 
+## What to keep
+
+Explain how the system works, how to operate it and what can go wrong. Do not restate the code.
+
+Keep a reason only if it prevents a specific mistake. State the constraint beside the action it affects. Explain what breaks in one sentence.
+
+Do not add decision pages or sections. Leave past alternatives and change history to Git.
+
 ## Voice
 
-Keep sentences to about 25 words. Pages have word budgets: app page 400, platform page 450, runbook 800, host sheet 120. Frontmatter and code blocks do not count. Split a page that exceeds its budget.
+Keep sentences to about 25 words. Pages have word budgets: app page 400, platform page 450, runbook 800, host sheet 120. Frontmatter and code blocks do not count. Cut repetition before you split a page. Split only for a distinct reader task.
 
 Reviewers reject the patterns below. Only this page may quote them.
 
@@ -70,7 +78,7 @@ Keep technical names, commands and safety conditions precise.
 - Use a diagram when readers need to follow a flow or understand relationships. Explain its result in nearby text.
 
 The wiki supports Markdown images, tables, notices and headings with a page contents list.
-Store images under `docs/assets/`. Run `mise run docs:diagrams` to render D2 sources as SVG images.
+Store images under `docs/assets/`. Run `mise run docs:diagrams` and commit the SVGs with their D2 sources. The wiki build has no D2 renderer.
 Use descriptive image text so the diagram has a useful text alternative.
 
 ## Page templates
@@ -222,7 +230,7 @@ description: <What the procedure does, in one sentence.>
 
 ## Code comments
 
-Code carries no comments. Express a constraint in a name, a type or a test. Put a decision a maintainer could break, such as a vendor quirk or a security boundary, on the wiki page for the thing it decides.
+Code carries no comments. Express constraints in names, types or tests. Apply [what to keep](#what-to-keep) before moving anything to the wiki.
 
 - `mise run comments:check` enforces the ban with a ratchet. `packages/comments/baseline.json` lists the comment lines each file may still hold, and a count can only shrink.
 - After you delete comments, run `mise run comments:update` to tighten the baseline.

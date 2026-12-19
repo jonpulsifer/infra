@@ -1,96 +1,75 @@
 ---
 title: Ownership and security
-description: Which system owns each part of kthx, the identities and federation each part uses, and how built images are signed and admitted.
+description: Who controls kthx, which credentials each caller needs and how the engine protects builds.
 ---
 
-OpenTofu, Flux and the kthx engine each own part of [kthx](../kthx.md). [Built apps](built-apps.md#concepts) defines the nouns.
+The owner manages [kthx](../kthx.md) infrastructure through git and [built apps](built-apps.md#concepts) through the engine.
 
 ## Who owns what
 
-| Part | Owner | Source of truth |
+| Controller | Resources | Source |
 | --- | --- | --- |
-| Vessels, tunnels and signing keys | OpenTofu, applied by Atlantis | `terraform/` |
-| The engine, quick sites, Target RBAC and the image policy | Flux | `clusters/` |
-| App namespaces, releases, DNS records and Datastores | The engine, through Target APIs | Its database |
-| Engine settings, such as Targets and build routes | The engine | Its database, exported from the console's Settings page |
+| OpenTofu through Atlantis | Vessels, tunnels, signing keys | `terraform/` |
+| Flux | Engine, quick sites, Target permissions, image policy | `clusters/` |
+| Engine | App namespaces, releases, DNS, Datastores, Targets, build routes | Database (export settings from the console) |
 
-The engine deletes only namespaces labelled `app.kubernetes.io/managed-by: spindrift`. Target RBAC cannot touch Secrets, so Datastore credentials reach Apps through External Secrets.
+The engine deletes only namespaces labelled `app.kubernetes.io/managed-by: kthx-engine`. Target permissions exclude Secrets. External Secrets delivers Postgres credentials. Valkey relies on ingress policy alone.
 
 ## Identities
 
-| Caller | Credential | Can |
+| Caller | Credential | Access |
 | --- | --- | --- |
-| The owner | Household Tailscale identity or a fallback console passkey | Every console and MCP action |
-| An agent on `/mcp` | A scoped `kthx_at_*` token (`role`, optional `allowedApps`, `allowedCommands`) or Crew's OIDC proxy identity (`KTHX_ENGINE_AGENT_SUBJECTS`) with forwarded agent principal headers | Read-only discovery on an unscoped identity (`viewer`), or commands and apps allowed by the token or forwarded Crew turn role. Never mints tokens, replaces engine settings, or connects or probes a Target. |
-| kthx on GitHub | The private GitHub App `kthx-bot` (ID `4576122`), installed on `jonpulsifer` only | Push branches, open pull requests and run workflows in connected repositories |
-| A quick-site principal | A Google ID token, tailnet login, or scoped `kthx_st_*` site token checked against `site_grants` (or bucket write access in legacy ADC mode) | Read (`viewer`), deploy (`editor`), or delete and manage grants/tokens (`admin`) on granted sites |
-| The engine, at quick sites | A projected ServiceAccount token with audience `kthx`, sent to `/api/engine/*` on the control host (passing caller principal/kind headers) | Manage quick-site permissions and metadata within the caller's principal bounds; when `x-kthx-principal-kind: agent`, global admin bypass is off |
-| [Crew](../mate.md) | A projected ServiceAccount token for `system:serviceaccount:mate:mate` (audience `kthx-engine`, with fallback to Secret `mate-kthx-agent`) plus on-demand brokered `kthx` CLI tokens over `MATE_HANDS_SOCKET` | Calls `/mcp` as each agent's or automation's resolved `@kthx.dev` principal and configured engine role/apps, and brokers scoped quick-site CLI calls without mounting bucket credentials in sandboxes |
+| Owner | Tailscale or fallback passkey | All console actions |
+| Agent on `/mcp` | Bearer token or verified [Crew](../mate.md) identity | `role`, optional `allowedApps` and `allowedCommands` |
+| Crew | `system:serviceaccount:mate:mate` for `kthx-engine`, fallback `mate-kthx-agent` | Agent or automation scope. Discovery cannot execute tools. |
+| `kthx-bot` | Private GitHub App on `jonpulsifer` | Connected repositories and workflows |
+
+Agents cannot mint tokens, replace installation settings, connect Targets or probe clusters. Console sign-out leaves agent tokens valid.
 
 ## Secrets
 
-`clusters/offsite/apps/kthx-engine/secret.sops.yaml` holds the engine's secrets under their `KTHX_ENGINE_` names.
+[Install kthx](../../runbooks/install-kthx.md#write-the-installation-secret) lists the installation keys. Rotate the GitHub App key in `clusters/offsite/apps/kthx-engine/secret.sops.yaml`, 1Password and `nix/secrets/bosun.sops.yaml` before revocation.
 
-| Secret | Also in | If missing |
-| --- | --- | --- |
-| Enrolment token | | Nobody can enrol a passkey |
-| Vercel and Cloudflare tokens | | Their Targets cannot connect |
-| GitHub App key | 1Password and `nix/secrets/bosun.sops.yaml`. Update all three before you delete an old key. | kthx has no GitHub App until the console creates one |
-| `KTHX_ENGINE_GITHUB_WEBHOOK_SECRET` | | The engine refuses every GitHub webhook |
+Use `setBuildSecrets` for build credentials. Dispatch reads the values. Keep plaintext out of workflow inputs and build arguments: readers can see the inputs and artifacts can contain the arguments. BuildKit uses secret mounts. Rotation leaves runtime config unchanged and triggers no Deploy.
+
+Dispatch rejects routes that cannot carry build secrets or registry credentials. GitHub Actions requires `sealPublicKey`. Restrict access to Cloud Build steps and Kubernetes Jobs: readers can see their environment values.
 
 ## Household console
 
-`kthx-proxy --mode=console` fronts `kthx.<tailnet>`, `kthx-folly.<tailnet>` and `kthx.lolwtf.ca`. The Tailscale Ingress supplies the login, and the proxy looks up the person in Crew's registry (falling back to a mounted `people.json` copy on folly). Admins manage the platform, and members use Crew and their quick sites within their grants.
+`KTHX_OWNER_LOGIN` in `clusters/base/cluster-settings.yaml` binds both sign-ins to one owner. Only the owner manages credentials and delegates super-admin access. Re-enrolment replaces passkeys and invalidates sessions and agent tokens.
 
-`KTHX_OWNER_LOGIN` in `clusters/base/cluster-settings.yaml` supplies the engine, Crew, quick sites and folly's Rex proxy. Crew binds `MATE_OWNER_LOGIN` to one registry entry. An operator agent assignment alone grants no console role. Only the owner can delegate super-admin access. That access grants administration and unlimited turns, not ownership.
-
-The engine binds `KTHX_ENGINE_OWNER_LOGIN` to one account. Tailscale and a passkey on `kthx.lolwtf.ca` use the same account ID, passkeys and agent tokens. Only the owner manages those credentials. The proxy checks the passkey session's login against Crew's registry for Crew and quick-site requests.
-
-When the owner opens the tailnet console, the engine saves the display name from Tailscale Serve on the same account. The proxy uses the registry name if Serve supplies no name. Passkeys, Crew and quick-site handoffs use the display name, never as proof of identity.
-
-The proxy strips client identity headers and supplies its own identity and projected ServiceAccount token to each upstream. The engine, Crew and kthx verify the token issuer (`https://oidc.lolwtf.ca/offsite` and `https://oidc.lolwtf.ca/folly`), audience and subject. Crew uses its own token with audience `kthx` for site tools.
+The proxy checks Crew's registry, replaces identity headers and supplies per-service tokens. Each service checks issuer, audience and subject.
 
 ### Crew browser sign-in
 
-The offsite console proxy reserves the Crew host and keeps sign-in off with `CREW_OIDC_ENABLED=false` in `clusters/offsite/apps/kthx-engine/proxy.yaml`. The engine accepts the host through `KTHX_ENGINE_EXTRA_TAILNET_HOSTNAMES`. This adds no route or DNS record. `clusters/offsite/apps/kthx-engine/crew-oidc-secret.yaml` supplies only the dedicated client's ID and secret in the proxy namespace. The proxy mounts them read-only. Restart the replicas on client rotation.
-
-When enabled, the browser reaches tsidp over Tailscale. The proxy uses the authorization code flow with S256 PKCE, state, nonce and the exact `https://crew.kthx.dev/internal/auth/tailscale/callback` URI. The proxy derives keys for the five-minute login cookie from the dedicated client secret. It checks the issuer, client audience, signature and expiry, and keeps no refresh token.
-
-The login in the signed `email` claim must match the registry. Crew binds the issuer and subject to one person in Postgres and refuses a different binding in either direction. The host-only session cookie holds a random value. Only its digest reaches Crew through the proxy's service account. Each request checks the one-hour expiry, host, client, issuer, current membership and explicit role. Sign-out revokes the session across replicas. The chat profile grants no console role. Owner credential management stays on the existing hosts.
+`CREW_OIDC_ENABLED=false` in `clusters/offsite/apps/kthx-engine/proxy.yaml` disables sign-in on `crew.kthx.dev`. The tsidp callback is `https://crew.kthx.dev/internal/auth/tailscale/callback`. Restart proxy replicas after client rotation.
 
 ### Test member access
 
-In **Settings → Account**, the owner can choose **Impersonate** beside a non-admin member. The banner shows the member and expiry. **Stop impersonating** returns to the owner's account. Messages and edits are real. Other tabs keep their own identity.
-
-Crew holds one view for up to 15 minutes. A new view or Crew restart ends it. The proxy checks the owner and view on every request and forwards only the member's identity to the console, Crew and quick-site APIs. Crew and proxy logs identify both people. The view grants no passkeys, tokens, terminal, voice calls or site sign-ins. An invalid view refuses requests rather than running them as the owner.
+Settings → Account → Impersonate gives the owner one non-admin view for 15 minutes. Edits and messages are real. Logs identify both people. Choose Stop impersonating to exit. Starting another view or restarting Crew also ends it.
 
 ## Quick-site trust
 
-Quick sites trust `Tailscale-User-Login` only on [`kthx.<tailnet>`](../../hosts/index.md#reach-a-host), where `KTHX_ADMIN_LOGINS` can delete every site and free its name. Names the engine reserves for built apps stay taken. Network policies `kthx` and `kthx-gateway` admit only the Tailscale proxy, Gateway, kubelet and namespace pods. Rate limits key reliably only on traffic that arrives through Cloudflare.
-
-The console shares an origin with kthx's `/api` and `/cli` on `kthx.lolwtf.ca`, so kthx's same-origin write guard trusts console script.
-
-The engine's read of quick sites includes each owner login. That login is no secret inside the cluster: any cluster-admin, Crew's sandbox included, can mint the engine's token or read `kthx-db`. Keeping it from agents is hygiene, and it is no security boundary.
+Only listed proxies on [`kthx.<tailnet>`](../../hosts/index.md#reach-a-host) can assert `Tailscale-User-Login`. `KTHX_ADMIN_LOGINS` can delete every site. Agents need [site grants](sites.md#use-it) even with engine admin access.
 
 ## Federation
 
-The engine runs as ServiceAccount `kthx-engine/kthx-engine` on offsite, with no GCP or cluster key.
+Offsite's `kthx-engine/kthx-engine` ServiceAccount uses separate projected tokens:
 
-- GCP: The `offsite` provider of the `fml-pool` workload identity pool lets it impersonate `kthx-engine-controller@bluenose` (`terraform/gcp/projects/bluenose/iam.tf`).
-- folly: The API server accepts its token as user `federated:system:serviceaccount:kthx-engine:kthx-engine` (`clusters/folly/talos/patches.tf`).
-- kthx: The quick-site server accepts a token from offsite's issuer with audience `kthx` and subject `system:serviceaccount:kthx-engine:kthx-engine` (`clusters/offsite/apps/kthx/helm-release.yaml`). It reads the issuer's keys from `https://oidc.lolwtf.ca/offsite`, and neither API server accepts that audience. The engine sends kthx only that projected token, set by `serviceAccount.token.kthxAudience` in `clusters/offsite/apps/kthx-engine/helm-release.yaml`. Its other tokens never reach kthx.
-- Vercel and Cloudflare: none. The engine uses [stored tokens](#secrets).
+- GCP: `kthx-engine-controller@bluenose` through `fml-pool` (`terraform/gcp/projects/bluenose/iam.tf`).
+- folly: `federated:system:serviceaccount:kthx-engine:kthx-engine` (`clusters/folly/talos/patches.tf`).
+- Quick sites: audience `kthx`, which neither Kubernetes API accepts.
 
-Quick sites run as `kthx-server@bluenose`, which reaches only bucket `bluenose-kthx`.
+Vercel and Cloudflare require [stored tokens](#secrets).
 
 ## Supply chain
 
-- The engine verifies each Build's provenance, then signs the image digest with a KMS key in the trusted-builds GCP project.
-- Kyverno policy `kthx-engine-verify-images` rejects an App pod without that signature. It matches pods labelled `kthx.dev/deploy` on both clusters (`clusters/base/platform/kthx-engine-policy/verify-images.yaml`).
-- Kyverno reads the image signature from GHCR. A private package without registry access prevents pod admission.
-- On Cloud Run, the Vessel's Binary Authorization policy admits only attested images.
-- `github-actions` builds reach GCP through the `homelab` workload identity pool as the workflow `kthx-engine-build.yml` on `main`.
+The engine verifies provenance against the source bundle before signing image digests with Cloud KMS in `trusted-builds`. Rollbacks recheck signatures and minimum build levels.
+
+Kyverno needs registry access to verify signatures on pods labelled `kthx.dev/deploy`. Cloud Run requires Binary Authorization attestations.
 
 ## Reference
 
-- Decisions: [Ownership and security decisions](security/decisions.md)
+- Crew client: `clusters/offsite/apps/kthx-engine/crew-oidc-secret.yaml`
+- Token audiences: `clusters/offsite/apps/kthx-engine/helm-release.yaml` and `clusters/offsite/apps/kthx/helm-release.yaml`
+- Image admission: `clusters/base/platform/kthx-engine-policy/verify-images.yaml`

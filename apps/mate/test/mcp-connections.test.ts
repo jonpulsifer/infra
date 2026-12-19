@@ -30,6 +30,7 @@ async function load(store: MemorySettingsStore) {
       ...DEFAULT_LIMIT_SETTINGS,
       principalModels: {},
       voiceTranscripts: false,
+      discordVoiceName: '',
       voicePrompt: '',
       dreamMemory: '',
       chatgptPausedUntil: null,
@@ -179,12 +180,12 @@ test('generated slugs can be replaced once without reconnecting or transferring 
     expect(mcp.status()[0]?.generatedSlug).toBe(true);
     const change = UpdateConnection.parse({ name, slug: 'tides' });
     const roster = settings.get().agentRoster!;
-    const operator = roster.entries.operator!;
+    const operator = roster.entries[roster.defaultAgent]!;
     await settings.set('agentRoster', {
       ...roster,
       entries: {
         ...roster.entries,
-        operator: {
+        [roster.defaultAgent]: {
           ...operator,
           definition: { ...operator.definition, tools: [`${name}_today`] },
         },

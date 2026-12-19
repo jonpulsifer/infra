@@ -85,7 +85,10 @@ spec:
             io.kubernetes.pod.namespace: tailscale
             tailscale.com/managed: "true"
             tailscale.com/parent-resource-type: proxygroup
-            tailscale.com/parent-resource: rex-fleet
+          matchExpressions:
+            - key: tailscale.com/parent-resource
+              operator: In
+              values: [rex-fleet, crew-aperture]
     - toEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: kube-system
@@ -128,12 +131,6 @@ spec:
       toPorts:
         - ports:
             - port: "6443"
-              protocol: TCP
-    - toFQDNs:
-        - matchName: opencode.ai
-      toPorts:
-        - ports:
-            - port: "443"
               protocol: TCP
     - toFQDNs:
         - matchName: auth.openai.com

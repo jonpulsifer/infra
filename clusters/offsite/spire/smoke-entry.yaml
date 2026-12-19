@@ -1,0 +1,14 @@
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterStaticEntry
+metadata:
+  name: smoke
+spec:
+  className: pilot
+  parentID: /agents/oldschool
+  spiffeID: /smoke
+  x509SVIDTTL: 3m
+  selectors:
+    - k8s:ns:spire-smoke
+    - k8s:sa:smoke
+    - k8s:container-name:fetch

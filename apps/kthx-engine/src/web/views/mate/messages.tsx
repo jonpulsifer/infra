@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { AppWindow, Check, Copy, Sparkles } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { consolePath } from '../../impersonation.ts';
 import {
   Checkpoint,
@@ -297,36 +297,148 @@ type BylineActions = {
   onInspectSubagent?: (subagentId: string) => void;
 };
 
+function bubbleProgress(turn: LiveTurn) {
+  const phase = progressLabel(turn);
+  if (phase && phase !== 'Thinking…') return phase;
+  const { entries } = turnActivity(
+    actionTools(turn.tools),
+    turn.steps,
+    turn.text,
+  );
+  const update = entries.filter((entry) => entry.kind === 'update').at(-1);
+  if (update) return update.text;
+  if (phase) return phase;
+  const running = activityReport(entries, true)
+    .attempts.filter((attempt) => attempt.status === 'Running')
+    .at(-1);
+  const subagent = running?.call.subagent;
+  if (subagent) return `Asking ${subagent.agent || subagent.role}…`;
+  switch (running?.label) {
+    case 'Check CI':
+      return 'Checking CI…';
+    case 'Run tests':
+      return 'Running tests…';
+    case 'Search':
+      return 'Searching…';
+    case 'Edit files':
+      return 'Editing files…';
+    case 'Verify changes':
+      return 'Checking changes…';
+    default:
+      return 'Working…';
+  }
+}
+
+function AgentBubble({
+  label,
+  children,
+  phase,
+  active,
+}: {
+  label: string;
+  children: ReactNode;
+  phase: string;
+  active: boolean;
+}) {
+  const id = useId();
+  const [replay, setReplay] = useState(0);
+  const [visible, setVisible] = useState(active);
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const previous = useRef(active);
+  useEffect(() => {
+    const show = active || previous.current || replay > 0;
+    previous.current = active;
+    setVisible(show);
+    if (!show) return;
+    const timer = setTimeout(() => setVisible(false), 2400);
+    return () => clearTimeout(timer);
+  }, [phase, active, replay]);
+
+  return (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        aria-label={label}
+        aria-describedby={id}
+        className="grid size-11 cursor-pointer place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+        onPointerEnter={(e) => setHover(e.pointerType === 'mouse')}
+        onPointerLeave={() => setHover(false)}
+        onFocus={(e) => setFocus(e.currentTarget.matches(':focus-visible'))}
+        onBlur={() => setFocus(false)}
+        onClick={() => setReplay((n) => n + 1)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            setVisible(false);
+            setHover(false);
+            setFocus(false);
+          }
+        }}
+      >
+        {children}
+      </button>
+      <span
+        id={id}
+        role="tooltip"
+        aria-live="polite"
+        className={cn(
+          'pointer-events-none absolute bottom-full left-0 z-30 mb-1.5 w-max max-w-[min(20rem,80vw)] transition-opacity motion-reduce:transition-none',
+          !(visible || hover || focus) && 'opacity-0',
+        )}
+      >
+        <span
+          key={`${phase}:${replay}`}
+          className="relative block rounded-xl border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-lg motion-safe:animate-in motion-safe:zoom-in-95 motion-safe:slide-in-from-bottom-1 after:absolute after:-bottom-1 after:left-[18px] after:size-2 after:rotate-45 after:border-r after:border-b after:bg-popover"
+        >
+          <span className="line-clamp-2 break-words">{phase}</span>
+        </span>
+      </span>
+    </div>
+  );
+}
 export function ComposerByline({
   view,
   queued,
   children,
+  avatar,
+  agentLabel = 'Agent',
   ...actions
 }: BylineActions & {
   view: ThreadView;
   queued: boolean;
   children?: ReactNode;
+  avatar?: ReactNode;
+  agentLabel?: string;
 }) {
-  const fallback = <div className="ml-auto shrink-0">{children}</div>;
-  if (!view.turn && view.awaiting)
-    return (
-      <>
-        <AgentActivity
-          live
-          report={activityReport([], true)}
-          progress={queued ? 'Queued…' : 'Starting…'}
-        />
-        {fallback}
-      </>
-    );
-  return view.turn ? (
-    <TurnByline turn={view.turn} composer {...actions}>
-      {children}
-    </TurnByline>
-  ) : (
+  const { turn, awaiting } = view;
+  const latest = view.messages.at(-1);
+  const active = !!turn || awaiting || queued;
+  const phase = queued
+    ? 'Queued…'
+    : turn
+      ? bubbleProgress(turn)
+      : awaiting
+        ? 'Starting…'
+        : latest?.role !== 'assistant'
+          ? 'Ready when you are.'
+          : latest.outcome === 'failed'
+            ? 'Something went wrong.'
+            : latest.outcome === 'stopped'
+              ? 'Stopped.'
+              : 'All done!';
+  return (
     <>
-      <PendingWake messages={view.messages} />
-      {fallback}
+      <AgentBubble label={agentLabel} phase={phase} active={active}>
+        {avatar}
+      </AgentBubble>
+      {!turn && !awaiting && <PendingWake messages={view.messages} />}
+      {turn ? (
+        <TurnByline turn={turn} composer {...actions}>
+          {children}
+        </TurnByline>
+      ) : (
+        <div className="ml-auto shrink-0">{children}</div>
+      )}
     </>
   );
 }
@@ -352,14 +464,10 @@ function TurnByline({
     turn.steps,
     text,
   );
-  const progress = live ? progressLabel(turn) : undefined;
   const hasActivity =
     !live ||
     entries.some(({ kind }) => kind !== 'update') ||
-    entries.length > 1 ||
-    (composer &&
-      progress &&
-      !(entries[0]?.kind === 'update' && entries[0].text === progress));
+    entries.length > 1;
   return (
     <div
       data-slot="turn-header"
@@ -370,7 +478,6 @@ function TurnByline({
           report={activityReport(entries, live)}
           models={models}
           live={live}
-          progress={progress}
           onInspectSubagent={onInspectSubagent}
         />
       )}
@@ -404,7 +511,20 @@ function AssistantAuthor({ message }: { message: Message }) {
   ) : null;
 }
 
+function sandboxStart(messages: readonly Message[], end: number) {
+  for (let i = end - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message?.role !== 'notice') break;
+    const idle = idleCheckpoint(message.text);
+    if (!idle) continue;
+    if (idle.label === 'Sandbox resumed' || idle.label === 'Snapshot restored')
+      return message;
+    if (idle.released || idle.label === 'Sandbox suspended') break;
+  }
+}
+
 function AssistantTurn({
+  startNotice,
   worker,
   onOpenContext,
   inspect,
@@ -415,6 +535,7 @@ function AssistantTurn({
   onInspectSubagent,
 }: {
   onOpenContext?: OpenContext;
+  startNotice?: Message;
   worker?: string;
   inspect: boolean;
   onRetry?: () => void;
@@ -449,7 +570,7 @@ function AssistantTurn({
       {sandbox &&
         (toolStatus(sandbox, live) === 'Failed' ||
           (live && sandbox.state === 'in_progress') ||
-          sandbox.state === 'complete') && (
+          (sandbox.state === 'complete' && !startNotice)) && (
           <SandboxCheckpoint
             tool={sandbox}
             live={live}
@@ -517,9 +638,25 @@ function AssistantTurn({
   );
 }
 
-function NoticeRow({ message }: { readonly message: Message }) {
+function NoticeRow({
+  message,
+  worker,
+  onOpen,
+}: {
+  readonly message: Message;
+  worker?: string;
+  onOpen?: OpenContext;
+}) {
   const idle = idleCheckpoint(message.text);
-  if (idle) return <IdleCheckpoint {...idle} at={message.createdAt} />;
+  if (idle)
+    return (
+      <IdleCheckpoint
+        worker={worker}
+        onOpen={onOpen}
+        {...idle}
+        at={message.createdAt}
+      />
+    );
   const section = lifecycleSection(message.text);
   if (section === 'Wake timer')
     return <WakeCheckpoint text={message.text} at={message.createdAt} />;
@@ -640,6 +777,15 @@ export function MessageList({
     (message, index) => !failureNotice(messages[index - 1], message),
   );
   const latest = rows.filter((row) => row.role !== 'notice').at(-1);
+  const current = turn ?? latest;
+  const currentStart = current?.tools.some(
+    (tool) => tool.id === 'sandbox' && tool.state === 'complete',
+  )
+    ? sandboxStart(
+        messages,
+        !turn && latest ? messages.lastIndexOf(latest) : messages.length,
+      )
+    : undefined;
   return (
     <>
       {messages.map((message, index) => {
@@ -684,7 +830,11 @@ export function MessageList({
         if (message.role === 'notice') {
           return (
             <ConversationItem key={message.id} messageId={message.id}>
-              <NoticeRow message={message} />
+              <NoticeRow
+                message={message}
+                worker={message === currentStart ? worker : undefined}
+                onOpen={onOpenContext}
+              />
             </ConversationItem>
           );
         }
@@ -703,6 +853,7 @@ export function MessageList({
               onOpenContext={onOpenContext}
               inspect={inspect}
               worker={!turn && message === latest ? worker : undefined}
+              startNotice={sandboxStart(messages, index)}
               turn={message}
               text={
                 failureNotice(message, next)
@@ -740,6 +891,7 @@ export function MessageList({
             onOpenContext={onOpenContext}
             inspect={inspect}
             worker={worker}
+            startNotice={currentStart}
             turn={turn}
             artifacts={artifacts}
             onInspectSubagent={onInspectSubagent}

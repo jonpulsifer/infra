@@ -70,3 +70,21 @@ test('draft changes include cleared fields and distinguish empty grants from inh
   ).toEqual(['tools', 'communication']);
   expect(changedFields(draft, structuredClone(draft))).toEqual([]);
 });
+
+test('published ceiling is not session access', () => {
+  const render = (eligible: boolean) =>
+    renderToStaticMarkup(
+      <Inspector
+        settings={settings}
+        area="Identity"
+        field="prompt"
+        choose={() => {}}
+        draft={draft}
+        permissions={{ ceiling: ['GitHub'], eligible, effective: [] }}
+      />,
+    );
+  expect(render(false)).toContain('Grant ceiling: GitHub');
+  expect(render(false)).toContain('Not eligible');
+  expect(render(false)).not.toContain('After deployment checks');
+  expect(render(true)).toContain('After deployment checks: None');
+});

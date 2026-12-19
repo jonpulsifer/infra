@@ -6,17 +6,9 @@ import { z } from 'zod';
 import {
   type AgentDefinition,
   AgentDefinitionSchema,
-  type AgentDefinitions,
-  AgentDefinitionsSchema,
   type AgentRoster,
   AgentRosterSchema,
-  AgentRosterV2Schema,
-  AgentRosterV3Schema,
-  importAgentRoster,
-  LegacyAgentRosterSchema,
-  migrateAgentRoster,
-  migrateAgentRosterV2,
-  migrateAgentRosterV3,
+  initialRoster,
   SpriteRecipeSchema,
 } from './agents.ts';
 import { type Clock, systemClock } from './clock.ts';
@@ -28,19 +20,22 @@ import {
 } from './mcp-connections.ts';
 import { RexHosts, type RexRows } from './rex-hosts.ts';
 import { type SandboxShape, SandboxShapeSchema } from './sandbox-shape.ts';
+import { inheritedDefinition, storedModel } from './stored-model.ts';
 import { VOICE_PROMPT_MAX } from './voice-lane.ts';
 
 export interface CrewSettings {
   readonly mcpConnections: McpConnections;
   readonly rexHosts: RexRows | null;
-  readonly agentDefinitions: AgentDefinitions;
+
   readonly agentRoster: AgentRoster | null;
   readonly agentGuardrails: string | null;
   readonly titleModel: string | null;
+  readonly fallbackModel: string | null;
   readonly voiceAssistantModel: string | null;
   readonly realtimeVoiceModel: RealtimeModel | null;
-  readonly retiredAgentIds: readonly string[];
+
   readonly voiceTranscripts: boolean;
+  readonly discordVoiceName: string;
   readonly voicePrompt: string;
   readonly spaces: string[];
   readonly dreamMemory: string;
@@ -60,12 +55,14 @@ export interface CrewSettings {
 }
 
 type ReadSettingKey = Exclude<keyof CrewSettings, 'agentGuardrails'>;
-export type SettingKey = Exclude<
-  ReadSettingKey,
-  'agentDefinitions' | 'retiredAgentIds'
->;
+export type SettingKey = ReadSettingKey;
 
 const DreamMemorySchema = z.string().trim().max(16_000);
+const DiscordVoiceName = z
+  .string()
+  .trim()
+  .max(64)
+  .regex(/^[^\r\n]*$/);
 const VoicePromptSchema = z.string().trim().max(VOICE_PROMPT_MAX);
 const PositiveLimitSchema = z.number().int().min(1).max(100_000).nullable();
 const DailyLimitSchema = z.number().int().min(0).max(100_000).nullable();
@@ -148,13 +145,15 @@ const EMPTY_GUARDRAILS: GuardrailsState = {
 const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   mcpConnections: McpConnectionsSchema,
   rexHosts: RexHosts.nullable(),
-  agentDefinitions: AgentDefinitionsSchema,
+
   agentRoster: AgentRosterSchema.nullable(),
   titleModel: ModelOverrideSchema,
+  fallbackModel: ModelOverrideSchema,
   voiceAssistantModel: ModelOverrideSchema,
   realtimeVoiceModel: RealtimeOverrideSchema,
-  retiredAgentIds: z.array(z.string().regex(/^[a-z][a-z0-9-]{0,30}$/)),
+
   voiceTranscripts: z.boolean(),
+  discordVoiceName: DiscordVoiceName,
   voicePrompt: VoicePromptSchema,
   spaces: SpacesSchema,
   dreamMemory: DreamMemorySchema,
@@ -178,9 +177,11 @@ const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
 
 export const EditableSettingsSchema = z.strictObject({
   titleModel: ModelOverrideSchema.optional(),
+  fallbackModel: ModelOverrideSchema.optional(),
   voiceAssistantModel: ModelOverrideSchema.optional(),
   realtimeVoiceModel: RealtimeOverrideSchema.optional(),
   voiceTranscripts: z.boolean().optional(),
+  discordVoiceName: DiscordVoiceName.optional(),
   voicePrompt: VoicePromptSchema.optional(),
   spaces: SpacesSchema.optional(),
   dreamMemory: DreamMemorySchema.optional(),
@@ -464,26 +465,13 @@ export class PostgresSettingsStore implements SettingsStore {
     const [existing] = await this
       .sql`SELECT value FROM mate_settings WHERE key = ${ROSTER_KEY}`;
     if (existing) return AgentRosterSchema.parse(JSON.parse(existing.value));
-    const [v3] = await this
-      .sql`SELECT value FROM mate_settings WHERE key = 'agentRosterV3'`;
-    const [v2] = v3
-      ? []
-      : await this
-          .sql`SELECT value FROM mate_settings WHERE key = 'agentRosterV2'`;
-    const [legacy] =
-      v3 || v2
-        ? []
-        : await this
-            .sql`SELECT value FROM mate_settings WHERE key = 'agentRoster'`;
-    const roster = v3
-      ? migrateAgentRosterV3(AgentRosterV3Schema.parse(JSON.parse(v3.value)))
-      : v2
-        ? migrateAgentRosterV2(AgentRosterV2Schema.parse(JSON.parse(v2.value)))
-        : legacy
-          ? migrateAgentRoster(
-              LegacyAgentRosterSchema.parse(JSON.parse(legacy.value)),
-            )
-          : bootstrap();
+    const [stale] = await this
+      .sql`SELECT key FROM mate_settings WHERE key IN ('agentRoster','agentRosterV1','agentRosterV2','agentRosterV3','agentDefinitions','retiredAgentIds') LIMIT 1`;
+    if (stale)
+      throw new Error(
+        'A current agentRosterV4 is required; refusing to bootstrap over stale settings',
+      );
+    const roster = bootstrap();
     await this.sql`
       INSERT INTO mate_settings (key, value, updated_at)
       VALUES (${ROSTER_KEY}, ${JSON.stringify(roster)}, ${this.clock.now()})
@@ -566,6 +554,7 @@ export class MemorySettingsStore implements SettingsStore {
 
 export class RuntimeSettings {
   private current: CrewSettings;
+  private rawRoster: AgentRoster | null = null;
   private modelWrites = Promise.resolve();
   private spriteWrites = Promise.resolve();
   private readonly listeners = new Set<(settings: CrewSettings) => void>();
@@ -576,34 +565,33 @@ export class RuntimeSettings {
       CrewSettings,
       | 'spaces'
       | 'sandboxPool'
-      | 'agentDefinitions'
       | 'agentRoster'
       | 'agentGuardrails'
-      | 'retiredAgentIds'
       | 'agentGrants'
       | 'personProfiles'
       | 'principalSprites'
       | 'mcpConnections'
       | 'rexHosts'
       | 'titleModel'
+      | 'fallbackModel'
       | 'voiceAssistantModel'
       | 'realtimeVoiceModel'
     >,
     private readonly log: Log,
+    private readonly opencodeRetired = false,
   ) {
     this.current = {
       mcpConnections: { added: [], disabled: [] },
       rexHosts: null,
-      agentDefinitions: {},
       agentRoster: null,
       agentGuardrails: null,
       spaces: [...DEFAULT_SPACES],
       sandboxPool: null,
-      retiredAgentIds: [],
       agentGrants: null,
       personProfiles: {},
       principalSprites: {},
       titleModel: null,
+      fallbackModel: null,
       voiceAssistantModel: null,
       realtimeVoiceModel: null,
       ...defaults,
@@ -620,18 +608,38 @@ export class RuntimeSettings {
   }
 
   async load(
-    importAgents = false,
+    initializeRoster = false,
     checkRoster?: (roster: AgentRoster, settings: CrewSettings) => void,
   ): Promise<CrewSettings> {
     try {
       const saved = await this.store.readAll();
       const loaded = { ...this.current, ...saved };
-      if (importAgents && !loaded.agentRoster) {
-        loaded.agentRoster = await this.store.initializeAgentRoster(() =>
-          importAgentRoster(loaded.agentDefinitions, loaded.retiredAgentIds),
-        );
+      if (initializeRoster && !loaded.agentRoster) {
+        loaded.agentRoster =
+          await this.store.initializeAgentRoster(initialRoster);
+      }
+      const rawRoster = loaded.agentRoster;
+      if (this.opencodeRetired) {
+        for (const key of [
+          'titleModel',
+          'fallbackModel',
+          'voiceAssistantModel',
+        ] as const)
+          loaded[key] = storedModel(loaded[key], true);
+        if (rawRoster) {
+          loaded.agentRoster = structuredClone(rawRoster);
+          for (const entry of Object.values(loaded.agentRoster.entries)) {
+            entry.definition = inheritedDefinition(entry.definition);
+            if (
+              entry.capabilities.model &&
+              !storedModel(entry.capabilities.model.spec, true)
+            )
+              entry.capabilities.model = null;
+          }
+        }
       }
       if (loaded.agentRoster) checkRoster?.(loaded.agentRoster, loaded);
+      this.rawRoster = rawRoster;
       this.current = loaded;
       this.emit();
     } catch (error) {
@@ -657,16 +665,24 @@ export class RuntimeSettings {
     value: CrewSettings[K],
   ): Promise<CrewSettings> {
     await this.store.write(key, value);
+    if (this.opencodeRetired && key === 'agentRoster')
+      this.rawRoster = normalizeAgentRoster(value);
     this.current = { ...this.current, [key]: value };
     this.emit();
     return this.current;
   }
 
-  readAgentVersions(id: string): Promise<AgentVersions> {
-    return (
-      this.store.readAgentVersions?.(id) ??
-      Promise.resolve(emptyAgentVersions())
-    );
+  async readAgentVersions(id: string): Promise<AgentVersions> {
+    const versions = await (this.store.readAgentVersions?.(id) ??
+      Promise.resolve(emptyAgentVersions()));
+    if (!this.opencodeRetired) return versions;
+    return {
+      ...versions,
+      history: versions.history.map((item) => ({
+        ...item,
+        definition: inheritedDefinition(item.definition),
+      })),
+    };
   }
 
   async commitAgentVersion(
@@ -683,7 +699,9 @@ export class RuntimeSettings {
         'The settings store does not support agent version writes',
       );
     }
-    const roster = normalizeAgentRoster(this.current.agentRoster);
+    const roster = normalizeAgentRoster(
+      this.opencodeRetired ? this.rawRoster : this.current.agentRoster,
+    );
     const normalized = normalizeAgentRoster(next ?? null) ?? undefined;
     if (
       !(await this.store.commitAgentVersion({
@@ -696,6 +714,7 @@ export class RuntimeSettings {
     )
       return false;
     if (normalized) {
+      this.rawRoster = normalized;
       this.current = { ...this.current, agentRoster: normalized };
       this.emit();
     }

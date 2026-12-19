@@ -4,7 +4,7 @@ description: This documentation site at docs.kthx.dev, which a Bun renderer buil
 status: live
 ---
 
-The wiki is this site. `apps/wiki/build.ts` renders the Markdown files in `docs/` into a static site, and Cloudflare Pages serves it at `docs.kthx.dev`. The owner and agents read it. Agents use an MCP (Model Context Protocol) endpoint, which serves the same pages as tools. The site is public, so no page holds a secret.
+The owner and agents read the homelab wiki at `docs.kthx.dev`. Cloudflare Pages serves the site and its read-only Model Context Protocol (MCP) endpoint. Both are public.
 
 ## Use it
 
@@ -26,15 +26,15 @@ To change a page, edit its file in `docs/` and merge a pull request. The [style 
 
 ## How it works
 
-The renderer writes one HTML page for each Markdown file. It also writes `search.json` for search, `graph.json` for the graph, and `pages.json`, which holds the Markdown of every page in nav order. `terraform/network/cloudflare/wiki.tf` attaches `docs.kthx.dev` to the `infra-wiki` Pages project and redirects `wiki.lolwtf.ca` to `docs.kthx.dev` with a 301.
+`apps/wiki/build.ts` renders the Markdown, search index, page graph and `pages.json` in navigation order. The MCP endpoint in `apps/wiki/functions/mcp.ts` reads that same `pages.json` on each call.
 
-`.github/workflows/wiki.yml` runs on a change to `docs/`, `apps/wiki/` or any Markdown file in the repository. It runs the docs contract (`.github/scripts/docs-contract.sh`), the renderer tests and the build. On `main`, it deploys `dist/` to the Cloudflare Pages project `infra-wiki` with `wrangler`. The contract also rejects history words and checks links into the wiki from other files.
-
-The MCP endpoint is a Pages Function, `apps/wiki/functions/mcp.ts`, that deploys with the site. It reads `pages.json` from the site for each tool call, so it serves the same version as the site. It has no authentication, so a tool returns only what the site already publishes. To add a tool, add it to `TOOLS` and `call()` and test it in `apps/wiki/test/mcp.test.ts`.
+`.github/workflows/wiki.yml` checks the docs, runs the renderer tests and builds the site. On `main` it deploys `dist/` to the `infra-wiki` Pages project. `terraform/network/cloudflare/wiki.tf` attaches the domain and redirects `wiki.lolwtf.ca` to it.
 
 ## Operate
 
-No alerts watch the wiki. Before you push a docs change, run `mise run docs:check`.
+Run `mise run docs:check` before pushing. For diagram changes, [commit the rendered SVGs](../reference/style-guide.md#make-pages-easy-to-read) with their sources. The wiki and kthx image builds consume the SVGs directly.
+
+To add an MCP tool, update `TOOLS` and `call()` in `apps/wiki/functions/mcp.ts` and test it in `apps/wiki/test/mcp.test.ts`.
 
 ## Reference
 
@@ -42,4 +42,3 @@ No alerts watch the wiki. Before you push a docs change, run `mise run docs:chec
 - Pages: `docs/`
 - Deploy: `.github/workflows/wiki.yml`
 - Pages project and DNS record: `terraform/network/cloudflare/wiki.tf`
-- Decisions: [Wiki decisions](wiki/decisions.md)

@@ -1,15 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { linkedBlockPatch } from '@repo/agent-blocks';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
-import {
-  type AgentDefinition,
-  AgentDefinitionSchema,
-  AgentRegistry,
-  AgentRosterV2Schema,
-  AgentRosterV3Schema,
-  agentEntry,
-  importAgentRoster,
-} from '../src/agents.ts';
+import { AgentDefinitionSchema, AgentRegistry } from '../src/agents.ts';
 import {
   type AutomationInput,
   Automations,
@@ -32,6 +23,8 @@ import { type AdminControlDeps, createAdminControl } from '../src/web-admin.ts';
 import { busy, LOGIN_HEADER, WebApi, type WebCore } from '../src/web-api.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
 import { withDatabase } from './db.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
+import { fixtureRoster } from './fixtures-roster.ts';
 import { StubBrain } from './stub-brain.ts';
 import {
   FakeClock,
@@ -47,7 +40,7 @@ const OTHER_OP = 'alex@example.com';
 const KID = 'kid@example.com';
 const LOCAL = ['127.0.0.1/32', '::1'];
 const DEPLOYED = 'openai-codex/gpt-6-sol';
-const FALLBACK = 'opencode-go/qwen3.8-max';
+const FALLBACK = 'aperture/gpt-6-luna';
 const USER_CODE = 'WEB7-K9LM';
 
 function jwt(n: number): string {
@@ -220,17 +213,6 @@ describe('web admin API', () => {
     credentials = null;
   });
 
-  async function saveLegacySetting(
-    key: 'agentDefinitions' | 'retiredAgentIds',
-    value: unknown,
-  ) {
-    await database().sql`
-      INSERT INTO mate_settings (key, value, updated_at)
-      VALUES (${key}, ${JSON.stringify(value)}, ${clock.now()})
-      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
-    `;
-  }
-
   async function mount(
     options: {
       storeUp?: boolean;
@@ -239,7 +221,7 @@ describe('web admin API', () => {
       radio?: boolean;
       owner?: boolean;
       playground?: AdminControlDeps['playground'];
-      importAgents?: boolean;
+      fixtureAgents?: boolean;
       agentRemoval?: AdminControlDeps['agentRemoval'];
       sandboxInventory?: WebCore['sandboxInventory'];
       analytics?: WebCore['analytics'];
@@ -267,7 +249,6 @@ describe('web admin API', () => {
       thinking: 'medium',
       fallbackSpec: FALLBACK,
       fallbackThinking: 'medium',
-      keyFile: '/nonexistent/opencode-key',
       credentials,
       log,
       clock,
@@ -286,6 +267,7 @@ describe('web admin API', () => {
       settingsStore,
       {
         voiceTranscripts: false,
+        discordVoiceName: '',
         voicePrompt: DEFAULT_VOICE_PERSONA,
         dreamMemory: '# Seed memory',
         chatgptPausedUntil: null,
@@ -316,25 +298,32 @@ describe('web admin API', () => {
           }
         : undefined,
     );
-    if (options.importAgents) {
-      await saveLegacySetting('agentDefinitions', {
-        source: {
-          prompt: 'Keep this prompt',
-          tools: ['read'],
-          skills: [],
-          repositories: [],
-          setup: '',
-        },
-        operator: {
-          prompt: 'Keep this prompt',
-          tools: ['read'],
-          skills: null,
-          repositories: [],
-          setup: '',
-        },
-      });
-      await saveLegacySetting('retiredAgentIds', ['investigator']);
+    if (options.fixtureAgents) {
+      await settingsStore.write(
+        'agentRoster',
+        fixtureRoster(
+          {
+            source: {
+              prompt: 'Keep this prompt',
+              tools: ['read'],
+              skills: [],
+              repositories: [],
+              setup: '',
+            },
+            operator: {
+              prompt: 'Keep this prompt',
+              tools: ['read'],
+              skills: null,
+              repositories: [],
+              setup: '',
+            },
+          },
+          ['investigator'],
+        ),
+      );
     }
+    if (!options.fixtureAgents && !(await settingsStore.readAll()).agentRoster)
+      await settingsStore.write('agentRoster', fixtureRoster({}, []));
     const loaded = await settings.load(true);
     if (loaded.agentRoster) agents.loadRoster(loaded.agentRoster);
     account = new ChatgptAccount({
@@ -377,15 +366,14 @@ describe('web admin API', () => {
       playground: options.playground,
       agentRemoval: options.agentRemoval,
       githubApp,
-      opencodeModels: [FALLBACK, 'opencode-go/gpt-6-luna'],
       modelChoices: {
-        titleChoices: ['opencode-go/gpt-6-luna'],
+        titleChoices: ['openai-codex/gpt-6-luna'],
         titleModelOrder: (selected) =>
-          selected === 'off' ? [] : [selected ?? 'opencode-go/gpt-6-luna'],
+          selected === 'off' ? [] : [selected ?? 'openai-codex/gpt-6-luna'],
+        fallbackChoices: [FALLBACK],
         voiceChoices: [FALLBACK],
       },
       storeUp: () => storeUp,
-      keyReadable: async () => true,
       slackConnected: () => false,
       githubConfigured: true,
       voiceStatus: () => ({
@@ -404,6 +392,7 @@ describe('web admin API', () => {
       script: (prompt) => [{ text: `heard: ${prompt}` }],
     });
     const threads = new Threads({
+      defaultProfile: () => 'operator',
       profiles: PROFILES,
       channels: [],
       brain,
@@ -437,7 +426,12 @@ describe('web admin API', () => {
       spaces: () => settings.get().spaces,
       customConnections,
       mcp: customConnections,
-      profiles: PROFILES,
+      configured: {
+        github: false,
+        vault: false,
+        kube: { admin: false, reader: false },
+      },
+      profiles: options.fixtureAgents ? agents.profiles : PROFILES,
       threads,
       rows,
       messages,
@@ -1026,7 +1020,7 @@ describe('web admin API', () => {
   });
 
   async function linkedRoster() {
-    const { call, settings } = await mount({ importAgents: true });
+    const { call, settings } = await mount({ fixtureAgents: true });
     const source = settings.get().agentRoster!.entries.source!.definition;
     const version = async () =>
       (await (await call('/api/admin/agents')).json()).linksRevision as string;
@@ -1216,7 +1210,7 @@ describe('web admin API', () => {
   test('playground is hidden from ordinary operator admins', async () => {
     let runs = 0;
     const { call } = await mount({
-      importAgents: true,
+      fixtureAgents: true,
       playground: {
         options: playgroundOptions,
         async run() {
@@ -1237,7 +1231,7 @@ describe('web admin API', () => {
   test('playground requires explicit same-origin superadmin requests, bounds calls and leaves the live roster untouched', async () => {
     let runs = 0;
     const { call, settings } = await mount({
-      importAgents: true,
+      fixtureAgents: true,
       owner: true,
       playground: {
         options: playgroundOptions,
@@ -1292,7 +1286,7 @@ describe('web admin API', () => {
     const finish = Promise.withResolvers<void>();
     const { call } = await mount({
       owner: true,
-      importAgents: true,
+      fixtureAgents: true,
       playground: {
         options: playgroundOptions,
         async run() {
@@ -1316,7 +1310,7 @@ describe('web admin API', () => {
     expect((await call(playgroundPath, send)).status).toBe(503);
   });
   test('draft history is private to managers and publishing requires a fresh revision', async () => {
-    const { call, settings } = await mount({ importAgents: true });
+    const { call, settings } = await mount({ fixtureAgents: true });
     const path = '/api/admin/agents/source/versions';
     const current = () =>
       settings.get().agentRoster!.entries.source!.definition;
@@ -1375,10 +1369,21 @@ describe('web admin API', () => {
     expect((await (await call(path)).json()).revision).toBe(published.revision);
   });
   test('serves setting help without copying saved agent configuration into it', async () => {
-    const { call } = await mount({ importAgents: true });
+    const { call } = await mount({ fixtureAgents: true });
     const catalogue = await call('/api/admin/agents');
     expect(catalogue.status).toBe(200);
     const data = await catalogue.json();
+    const permissions = data.agents.find(
+      (a: { id: string }) => a.id === 'source',
+    ).permissions;
+    expect(permissions.eligible).toBe(true);
+    expect(permissions.ceiling).toContain('GitHub');
+    expect(permissions.effective).not.toContain('GitHub');
+    expect(Object.keys(permissions).sort()).toEqual([
+      'ceiling',
+      'effective',
+      'eligible',
+    ]);
     expect(data.settings).toMatchObject({
       maxTurns: { min: 1, max: 80 },
       githubPolicy: { label: 'GitHub grants' },
@@ -1386,9 +1391,9 @@ describe('web admin API', () => {
     expect(JSON.stringify(data.settings)).not.toContain('Keep this prompt');
   });
 
-  test('imports the roster once, preserving overrides and retired identities', async () => {
+  test('loads the V4 roster, preserving overrides and retired identities', async () => {
     const { call, settings } = await mount({
-      importAgents: true,
+      fixtureAgents: true,
     });
     const imported = settings.get().agentRoster;
     expect(imported?.entries.operator).toMatchObject({
@@ -1436,7 +1441,7 @@ describe('web admin API', () => {
       overview.limits.profiles.find(({ id }: { id: string }) => id === 'source')
         ?.personalChat,
     ).toBeUndefined();
-    await saveLegacySetting('agentDefinitions', {});
+
     const reloaded = await settings.load(true);
     expect(reloaded.agentRoster?.entries.operator?.definition).toEqual(
       definition,
@@ -1444,225 +1449,31 @@ describe('web admin API', () => {
     expect(reloaded.agentRoster?.entries.investigator).toBeUndefined();
   });
 
-  test('migrates the stored preset roster without overwriting legacy data or later edits', async () => {
-    const { sql } = database();
-    const previous = importAgentRoster({}, []);
-    const overrides = {
-      ...previous.entries.operator!.definition,
-      displayName: 'On-call Operator',
-      prompt: 'Keep this override',
-      tools: ['read'],
-      skills: [],
-      defaultModel: FALLBACK,
-    };
-    const legacy = {
-      entries: {
-        ...Object.fromEntries(
-          [...PROFILES.keys()].map((id) => [
-            id,
-            { preset: id, definition: previous.entries.operator!.definition },
-          ]),
-        ),
-        'lab-operator': { preset: 'operator', definition: overrides },
-        notes: {
-          preset: null,
-          definition: {
-            ...overrides,
-            setup: 'echo ready',
-            repositories: [{ name: 'lab/notes', access: 'read' as const }],
-          },
-        },
-      },
-      roles: {
-        operator: 'lab-operator',
-        household: 'default',
-        sharedChat: 'builder',
-        alertResponse: 'responder',
-        memory: 'dreamer',
-      },
-      retired: ['old-agent'],
-    };
-    const legacyJson = JSON.stringify(legacy);
-    await sql`INSERT INTO mate_settings (key, value, updated_at) VALUES ('agentRoster', ${legacyJson}, 42)`;
-    await saveLegacySetting('agentDefinitions', {
-      operator: { ...overrides, prompt: 'stale' },
-    });
-    const { call, settings, settingsStore } = await mount();
-    expect((await call('/api/admin/agents')).status).toBe(403);
-    const roster = settings.get().agentRoster!;
-    expect(roster.defaultAgent).toBe('lab-operator');
-    expect([...roster.retired].sort()).toEqual([
-      'builder',
-      'default',
-      'dreamer',
-      'investigator',
-      'old-agent',
-      'operator',
-      'responder',
-    ]);
-    expect(roster.entries['lab-operator']?.definition).toEqual({
-      ...overrides,
-      displayName: 'Default',
-    });
-    expect(roster.entries['lab-operator']?.capabilities).toEqual(
-      previous.entries.operator?.capabilities,
-    );
-    expect(roster.entries.notes?.definition).toEqual(
-      legacy.entries.notes.definition,
-    );
-    expect(roster.entries.notes?.capabilities.workspace).toBe('repositories');
-    const changed = {
-      ...roster,
-      entries: {
-        ...roster.entries,
-        'lab-operator': {
-          ...roster.entries['lab-operator']!,
-          definition: {
-            ...overrides,
-            displayName: 'Default',
-            prompt: 'Edited after migration',
-          },
-        },
-      },
-    };
-    await settingsStore.write('agentRoster', changed);
-    const restarted = new PostgresSettingsStore(
-      sql,
-      new FakeClock(clock.now() + 1_000),
-    );
-    const before = await sql`SELECT * FROM mate_settings ORDER BY key`;
-    expect(
-      await restarted.initializeAgentRoster(() => {
-        throw new Error('already migrated');
-      }),
-    ).toEqual(changed);
-    expect((await restarted.readAll()).agentRoster).toEqual(changed);
-    expect(await sql`SELECT * FROM mate_settings ORDER BY key`).toEqual(before);
-    const [old] =
-      await sql`SELECT value, updated_at FROM mate_settings WHERE key = 'agentRoster'`;
-    expect(old.value).toBe(legacyJson);
-    expect(Number(old.updated_at)).toBe(42);
-  });
-
-  test('V2 migration preserves custom IDs, stable operator bindings and grants', async () => {
-    const empty = {
-      prompt: '',
-      tools: null,
-      skills: null,
-      repositories: [],
-      setup: '',
-    };
-    const entries = Object.fromEntries(
-      [...PROFILES].map(([id, profile]) => [
-        id,
-        {
-          capabilities: {
-            mode: profile.mode,
-            model: profile.model,
-            tools: profile.tools,
-            grants: profile.grants,
-            sandbox: profile.sandbox,
-            budget: profile.budget,
-            workspace: 'deployment',
-            preamble: 'infrastructure',
-            overrides: 'none',
-            defaultGithubAccess: null,
-          },
-          definition: empty,
-        },
-      ]),
-    );
-    const saved: AgentDefinition = {
-      ...empty,
-      displayName: 'Saved operator',
-      prompt: 'Keep me',
-    };
-    const v2 = AgentRosterV2Schema.parse({
-      entries: {
-        ...entries,
-        investigator: {
-          ...agentEntry(empty),
-          capabilities: {
-            ...agentEntry(empty).capabilities,
-            preamble: 'workspace',
-            overrides: 'none',
-          },
-        },
-        'defaults-only': entries.default,
-        'lab-operator': { ...entries.operator, definition: saved },
-      },
-      roles: {
-        operator: 'lab-operator',
-        household: 'defaults-only',
-        sharedChat: 'builder',
-        alertResponse: 'responder',
-        memory: 'dreamer',
-      },
-      retired: ['old'],
-    });
-    const persisted = (roster: unknown) =>
-      JSON.stringify(roster, (key, value) =>
-        key === 'capabilities'
-          ? { ...value, ownerSections: ['Protect'] }
-          : value,
-      );
-    const original = persisted(v2);
-    const { sql } = database();
-    await sql`INSERT INTO mate_settings (key, value, updated_at)
-      VALUES ('agentRosterV2', ${original}, 42), ('agentRoster', 'ignored legacy row', 41)`;
-    const bootstrap = () => {
-      throw new Error('V2 must take precedence');
-    };
-    const store = new PostgresSettingsStore(sql);
-    const migrated = await store.initializeAgentRoster(bootstrap);
-    expect(migrated.defaultAgent).toBe('lab-operator');
-    expect(migrated.entries).toEqual({
-      investigator: agentEntry(empty),
-      'lab-operator': {
-        capabilities: expect.objectContaining({
-          grants: v2.entries['lab-operator']!.capabilities.grants,
+  for (const key of [
+    'agentRoster',
+    'agentRosterV1',
+    'agentRosterV2',
+    'agentRosterV3',
+    'agentDefinitions',
+    'retiredAgentIds',
+  ])
+    test('refuses bootstrap over ' + key, async () => {
+      const { sql } = database();
+      const store = new PostgresSettingsStore(sql);
+      await sql`INSERT INTO mate_settings (key,value,updated_at) VALUES (${key},'invalid',42)`;
+      await expect(
+        store.initializeAgentRoster(() => fixtureRoster({}, [])),
+      ).rejects.toThrow('agentRosterV4');
+      expect((await store.readAll()).agentRoster).toBeUndefined();
+      const current = fixtureRoster({}, []);
+      await store.write('agentRoster', current);
+      expect(
+        await store.initializeAgentRoster(() => {
+          throw Error('unexpected bootstrap');
         }),
-        definition: { ...saved, displayName: 'Default' },
-      },
+      ).toEqual(current);
+      expect((await store.readAll()).agentRoster).toEqual(current);
     });
-    expect([...migrated.retired].sort()).toEqual([
-      'builder',
-      'default',
-      'defaults-only',
-      'dreamer',
-      'old',
-      'operator',
-      'responder',
-    ]);
-    const legacyRows = () => sql<
-      { key: string; value: string; updated_at: number | string }[]
-    >`SELECT key, value, updated_at FROM mate_settings
-      WHERE key IN ('agentRoster', 'agentRosterV2') ORDER BY key`;
-    expect(await legacyRows()).toEqual([
-      {
-        key: 'agentRoster',
-        value: 'ignored legacy row',
-        updated_at: expect.anything(),
-      },
-      { key: 'agentRosterV2', value: original, updated_at: expect.anything() },
-    ]);
-    expect((await legacyRows()).map((row) => Number(row.updated_at))).toEqual([
-      41, 42,
-    ]);
-    const edited = {
-      ...migrated,
-      entries: {
-        ...migrated.entries,
-        investigator: agentEntry({ ...empty, prompt: 'Later edit' }),
-      },
-    };
-    await store.write('agentRoster', edited);
-    const before = await sql`SELECT * FROM mate_settings ORDER BY key`;
-    const restarted = new PostgresSettingsStore(sql);
-    expect(await restarted.initializeAgentRoster(bootstrap)).toEqual(edited);
-    expect((await restarted.readAll()).agentRoster).toEqual(edited);
-    expect(await sql`SELECT * FROM mate_settings ORDER BY key`).toEqual(before);
-  });
 
   test('checks ownership on the server, hands off sites, and reserves retired identities', async () => {
     const subject = 'notes-agent@kthx.dev';
@@ -1790,7 +1601,7 @@ describe('web admin API', () => {
 
   test('analytics limits links to readable web conversations, even for the owner', async () => {
     const { call, rows } = await mount({
-      importAgents: true,
+      fixtureAgents: true,
       owner: true,
       analytics: async (_days, viewer) => {
         expect(viewer.publications).toBe(true);
@@ -1806,77 +1617,6 @@ describe('web admin API', () => {
       'jo',
     );
     expect((await call('/api/admin/analytics')).status).toBe(200);
-  });
-  test('upgrades V3 once without reassigning legacy references or granting Default extra authority', async () => {
-    const empty = agentEntry({
-      prompt: '',
-      tools: null,
-      skills: null,
-      repositories: [],
-      setup: '',
-    }).definition;
-    const prior = importAgentRoster({ notes: empty }, []);
-    const { projectGithubAuthorization: _authorization, ...capabilities } =
-      prior.entries.operator!.capabilities;
-    const legacy = AgentRosterV3Schema.parse({
-      entries: {
-        active: {
-          capabilities: {
-            ...capabilities,
-            preamble: 'infrastructure',
-            overrides: 'infrastructure',
-          },
-          definition: {
-            ...prior.entries.operator!.definition,
-            prompt: 'Keep this',
-            teammates: ['notes'],
-          },
-        },
-        notes: {
-          capabilities: {
-            ...prior.entries.notes!.capabilities,
-            preamble: 'workspace',
-            overrides: 'none',
-          },
-          definition: empty,
-        },
-      },
-      roles: { operator: 'active' },
-      retired: [...prior.retired, 'operator'],
-    });
-    const serialized = JSON.stringify(legacy);
-    const { sql } = database();
-    await sql`INSERT INTO mate_settings (key, value, updated_at)
-      VALUES ('agentRosterV3', ${serialized}, 43), ('agentRosterV2', 'unused', 42)`;
-    const bootstrap = () => {
-      throw new Error('V3 must take precedence');
-    };
-    const store = new PostgresSettingsStore(sql);
-    const [roster, concurrent] = await Promise.all([
-      store.initializeAgentRoster(bootstrap),
-      store.initializeAgentRoster(bootstrap),
-    ]);
-    expect(concurrent).toEqual(roster);
-    expect(roster.defaultAgent).toBe('active');
-    expect(roster.retired).toEqual(legacy.retired);
-    expect(roster.entries.active).toEqual({
-      capabilities: { ...capabilities, projectGithubAuthorization: true },
-      definition: legacy.entries.active!.definition,
-    });
-    expect(roster.entries.notes).toEqual(prior.entries.notes);
-    const agents = new AgentRegistry([], null);
-    agents.loadRoster(roster);
-    expect(
-      agents.catalogue().agents.find(({ id }) => id === 'active'),
-    ).toBeUndefined();
-    expect(agents.profiles.get('active')?.personalChat).toBe(true);
-    expect(agents.profiles.has('default')).toBe(false);
-    expect(agents.profiles.has('investigator')).toBe(false);
-    const [untouched] =
-      await sql`SELECT value, updated_at FROM mate_settings WHERE key = 'agentRosterV3'`;
-    expect(untouched.value).toBe(serialized);
-    expect(Number(untouched.updated_at)).toBe(43);
-    expect((await store.readAll()).agentRoster).toEqual(roster);
   });
 
   test('only Crew admins can read a bounded, uncached usage report', async () => {
@@ -1966,14 +1706,15 @@ describe('web admin API', () => {
     const overview = (await overviewRes.json()) as {
       providers: {
         codex: { enabled: boolean; signIn: { state: string } };
-        opencodeGo: { readable: boolean };
       };
       channels: { web: { enabled: boolean }; slack: { connected: boolean } };
       system: { storeUp: boolean; githubConfigured: boolean };
     };
     expect(overview.providers.codex.enabled).toBe(true);
     expect(overview.providers.codex.signIn.state).toBe('none');
-    expect(overview.providers.opencodeGo.readable).toBe(true);
+    expect(overview.providers).toMatchObject({
+      opencodeGo: { configured: false, readable: false, models: [] },
+    });
     expect(overview.channels.web.enabled).toBe(true);
     expect(overview.channels.slack.connected).toBe(false);
     expect(overview.system.storeUp).toBe(true);
@@ -2133,6 +1874,7 @@ describe('web admin API', () => {
     const body = (await res.json()) as {
       settings: {
         voiceTranscripts: boolean;
+        discordVoiceName: string;
         voicePrompt: string;
         defaultVoicePrompt: string;
         spaces: string[];
@@ -2151,6 +1893,7 @@ describe('web admin API', () => {
     expect(body.settings).toEqual({
       spaces: ['ops', 'household'],
       voiceTranscripts: true,
+      discordVoiceName: '',
       voicePrompt: DEFAULT_VOICE_PERSONA,
       defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
       dreamMemory: '# Seed memory',
@@ -2174,6 +1917,7 @@ describe('web admin API', () => {
     const { call, settingsStore } = await mount();
     const path = '/api/admin/settings';
     const overrides = {
+      fallbackModel: 'aperture/gpt-6-luna',
       titleModel: 'off',
       voiceAssistantModel: FALLBACK,
       realtimeVoiceModel: 'eleven_realtime_v1_mini',
@@ -2196,6 +1940,11 @@ describe('web admin API', () => {
     expect(await saved.json()).toMatchObject({
       modelControls: {
         titles: { selected: 'off', effective: [] },
+        fallback: {
+          choices: [FALLBACK],
+          selected: 'aperture/gpt-6-luna',
+          effective: ['aperture/gpt-6-luna'],
+        },
         voice: { selected: FALLBACK, effective: [FALLBACK] },
         realtime: {
           selected: 'eleven_realtime_v1_mini',
@@ -2208,6 +1957,7 @@ describe('web admin API', () => {
       ...overrides,
     });
     const defaults = {
+      fallbackModel: null,
       titleModel: null,
       voiceAssistantModel: null,
       realtimeVoiceModel: null,
@@ -2310,7 +2060,7 @@ describe('web admin API', () => {
   test('only the owner can grant agents, without changing personal tool identity', async () => {
     const { call, settingsStore } = await mount({
       owner: true,
-      importAgents: true,
+      fixtureAgents: true,
     });
     const save = (agentGrants: Record<string, string[]>, login = ADMIN) =>
       call('/api/admin/settings', {
@@ -2347,7 +2097,7 @@ describe('web admin API', () => {
   test('editing chat access preserves legacy jobs but cannot introduce new ones', async () => {
     const { call, settings, settingsStore } = await mount({
       owner: true,
-      importAgents: true,
+      fixtureAgents: true,
     });
     await settings.initializeGrants({ jo: ['automation:legacy-job'] });
     const save = (ids: string[]) =>
@@ -2398,9 +2148,13 @@ describe('web admin API', () => {
 
     const savedPrompt = await call('/api/admin/settings', {
       method: 'PATCH',
-      body: { voicePrompt: '  Custom voice persona.  ' },
+      body: {
+        discordVoiceName: ' Orbit ',
+        voicePrompt: '  Custom voice persona.  ',
+      },
     });
     expect(savedPrompt.status).toBe(200);
+    expect((await settingsStore.readAll()).discordVoiceName).toBe('Orbit');
     expect((await savedPrompt.json()).settings.voicePrompt).toBe(
       'Custom voice persona.',
     );

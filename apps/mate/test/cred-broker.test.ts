@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { TLSSocket } from 'node:tls';
 import {
   encode,
   LineSplitter,
@@ -9,6 +10,8 @@ import { ExecutorClient } from '../src/executor.ts';
 import type { Log } from '../src/log.ts';
 import type { KthxSitesClient } from '../src/site-tools.ts';
 import { OPERATOR } from './executor-support.ts';
+import { liveAssignment, withLivePeer } from './oldschool-live.ts';
+import { identityPair, withPeer } from './oldschool-peer.ts';
 import { FakeClock } from './support.ts';
 
 const quietLog: Log = {
@@ -17,7 +20,8 @@ const quietLog: Log = {
   error() {},
 };
 
-function pipePair(clock: FakeClock) {
+type Link = { peer: TLSSocket; worker: TLSSocket };
+function pipePair(clock: FakeClock, link?: Link) {
   let sendHost!: (line: string) => void;
   let closeHost!: () => void;
   let sendWorker!: (line: string) => void;
@@ -25,7 +29,10 @@ function pipePair(clock: FakeClock) {
 
   const stdout = new ReadableStream<Uint8Array>({
     start(ctrl) {
-      sendHost = (line) => ctrl.enqueue(encoder.encode(`${line}\n`));
+      if (link) {
+        link.peer.on('data', (chunk: Buffer) => ctrl.enqueue(chunk));
+        sendHost = (line) => link.worker.write(`${line}\n`);
+      } else sendHost = (line) => ctrl.enqueue(encoder.encode(`${line}\n`));
       closeHost = () => {
         try {
           ctrl.close();
@@ -39,9 +46,11 @@ function pipePair(clock: FakeClock) {
     (line) => sendWorker(line),
     () => {},
   );
+  link?.worker.on('data', (chunk: Buffer) => workerSplitter.push(chunk));
   const stdin = new WritableStream<Uint8Array>({
     write(chunk) {
-      workerSplitter.push(chunk);
+      if (link) link.peer.write(chunk);
+      else workerSplitter.push(chunk);
     },
   });
 
@@ -136,9 +145,18 @@ function pipePair(clock: FakeClock) {
 }
 
 describe('TurnCredentials credential broker', () => {
-  test('skips GitHub disk writes when credSocket is present and revokes short-TTL tokens actively', async () => {
+  async function setup(
+    wait?: () => Promise<void>,
+    owner?: {
+      human: string;
+      agent: string;
+      target?: { sandbox: string; pod: string };
+    },
+    link?: Link,
+  ) {
+    const writes: string[] = [];
     const clock = new FakeClock(1_700_000_000_000);
-    const pair = pipePair(clock);
+    const pair = pipePair(clock, link);
     const writtenFiles: string[] = [];
     const revokedTokens: string[] = [];
     const scopedCalls: { repo: string; permissions: Record<string, string> }[] =
@@ -155,6 +173,7 @@ describe('TurnCredentials credential broker', () => {
     const origCall = client.call.bind(client);
     client.call = (async (method: string, params: unknown, opts?: unknown) => {
       if (method === 'writeFiles') {
+        writes.push(JSON.stringify(params));
         const p = params as { files: { path: string; content: string }[] };
         for (const f of p.files) {
           if (f.content) writtenFiles.push(f.path);
@@ -197,6 +216,7 @@ describe('TurnCredentials credential broker', () => {
         author: { name: 'mate[bot]', email: 'mate@users.noreply.github.com' },
         token: async () => ({ token: 'unused' }),
         scopedToken: async (repo, permissions) => {
+          await wait?.();
           scopedCalls.push({ repo, permissions: { ...permissions } });
           return {
             token: `ghs_${repo}_${scopedCalls.length}`,
@@ -209,6 +229,7 @@ describe('TurnCredentials credential broker', () => {
       },
       kthxSites: {
         mintToken: async (caller, input) => {
+          await wait?.();
           mintedKthx.push({ caller, input });
           return {
             id: 'tok-1',
@@ -226,24 +247,65 @@ describe('TurnCredentials credential broker', () => {
       } as Partial<KthxSitesClient> as KthxSitesClient,
     });
 
-    const turn = creds.turn(OPERATOR, {
-      identity: {
-        kind: 'agent',
-        email: 'coder-agent@kthx.dev',
-        displayName: 'coder',
-        agentId: 'coder',
-      },
-      githubPolicy: {
-        mode: 'selected',
-        repos: [{ repo: 'jonpulsifer/infra', preset: 'read' }],
-      },
-      siteAccess: {
-        allowedSites: ['demo'],
-        maxRole: 'editor',
-      },
-    });
+    type Handler = NonNullable<
+      Parameters<ExecutorClient['setHostRequestHandler']>[0]
+    >;
+    let stale: Handler | undefined;
+    const set = client.setHostRequestHandler.bind(client);
+    client.setHostRequestHandler = (handler) => {
+      if (handler) stale ??= handler;
+      return set(handler);
+    };
+    const makeTurn = (agentId: string, repo: string) =>
+      creds.turn(OPERATOR, {
+        identity: {
+          kind: 'agent',
+          email: `${agentId}-agent@kthx.dev`,
+          displayName: agentId,
+          ...(owner ? { createdByHuman: owner.human } : {}),
+          agentId,
+        },
+        githubPolicy: {
+          mode: 'selected',
+          repos: [{ repo, preset: 'read' }],
+        },
+        siteAccess: {
+          allowedSites: ['demo'],
+          maxRole: 'editor',
+        },
+      });
 
-    await turn.stamp({ sandbox: 'sb', pod: 'pod-1' }, client);
+    const target = owner?.target ?? { sandbox: 'sb', pod: 'pod-1' };
+    const turn = makeTurn(owner?.agent ?? 'coder', 'jonpulsifer/infra');
+    await turn.stamp(target, client);
+    if (!stale) throw new Error('missing broker');
+    return {
+      clock,
+      pair,
+      turn,
+      client,
+      target,
+      makeTurn,
+      stale,
+      writtenFiles,
+      writes,
+      revokedTokens,
+      revokedKthx,
+      scopedCalls,
+      mintedKthx,
+    };
+  }
+  test('skips GitHub disk writes when credSocket is present and revokes short-TTL tokens actively', async () => {
+    const {
+      clock,
+      pair,
+      turn,
+      writtenFiles,
+      revokedTokens,
+      revokedKthx,
+      scopedCalls,
+      mintedKthx,
+    } = await setup();
     expect(writtenFiles).toEqual(['/home/agent/.gitconfig']);
 
     const denied = await pair.askFromWorker({
@@ -313,4 +375,321 @@ describe('TurnCredentials credential broker', () => {
     ]);
     expect(revokedKthx).toEqual([{ id: 'tok-1' }]);
   });
+  const github = { kind: 'github', repo: 'jonpulsifer/infra' } as const;
+  const site = { kind: 'kthx', site: 'demo', role: 'editor' } as const;
+  const ended = { ok: false, error: 'credential lease has ended' };
+  test.skipIf(process.env.CREW_ROTATION_PROOF !== '1')(
+    'Oldschool broker transport rotates mutual trust',
+    async () => {
+      const uri = `spiffe://oldschool.lolwtf.ca/test/crew/pod/${crypto.randomUUID()}`;
+      const old = identityPair(uri);
+      const fresh = identityPair(uri);
+      const overlap = [old.ca, fresh.ca];
+      const exercise = async (peer: TLSSocket, worker: TLSSocket) => {
+        expect(peer.getPeerCertificate().subjectaltname).toBe(`URI:${uri}`);
+        const {
+          pair,
+          turn,
+          makeTurn,
+          client,
+          target,
+          scopedCalls,
+          revokedTokens,
+        } = await setup(
+          undefined,
+          { human: 'operator@example.test', agent: 'coder' },
+          { peer, worker },
+        );
+        const next = makeTurn('reviewer', 'example/other');
+        try {
+          expect(await pair.askFromWorker(github)).toMatchObject({
+            ok: true,
+            token: `ghs_${github.repo}_1`,
+          });
+          turn.seal();
+          expect(await pair.askFromWorker(github)).toMatchObject({ ok: false });
+          await turn.revoke();
+          expect(revokedTokens).toHaveLength(1);
+          await next.stamp(target, client);
+          expect(await pair.askFromWorker(github)).toMatchObject({ ok: false });
+          expect(scopedCalls).toHaveLength(1);
+        } finally {
+          turn.seal();
+          next.seal();
+          await turn.revoke();
+          await next.revoke();
+          await client.close();
+        }
+      };
+      await withPeer(uri, exercise, { ...old, ca: [old.ca] });
+      await withPeer(uri, exercise, {
+        host: old.host,
+        worker: fresh.worker,
+        ca: overlap,
+      });
+      await withPeer(uri, exercise, {
+        host: fresh.host,
+        worker: old.worker,
+        ca: overlap,
+      });
+      await withPeer(uri, exercise, { ...fresh, ca: [fresh.ca] });
+      for (const retired of [{ host: old.host }, { worker: old.worker }]) {
+        await expect(
+          withPeer(uri, async () => {}, {
+            ...fresh,
+            ...retired,
+            ca: [fresh.ca],
+          }),
+        ).rejects.toThrow(/certificate|issuer|unknown ca/i);
+      }
+    },
+    15000,
+  );
+  test('Oldschool mTLS binds a warm pod to one Crew assignment', () => proof());
+  const port = process.env.CREW_PROOF_PORT;
+  test.skipIf(port === undefined)(
+    'live Oldschool Crew assignment',
+    async () => {
+      await proof({ ...liveAssignment(), port: Number(port) });
+    },
+    45000,
+  );
+  async function proof(
+    live?: ReturnType<typeof liveAssignment> & { port: number },
+  ) {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const owner = {
+      human: 'operator@example.test',
+      agent: 'coder',
+      uid: live?.uid ?? crypto.randomUUID(),
+      target: live?.target,
+    };
+    const {
+      turn,
+      stale,
+      scopedCalls,
+      mintedKthx,
+      revokedTokens,
+      makeTurn,
+      client,
+      target,
+    } = await setup(() => {
+      if (!mintedKthx.length) return Promise.resolve();
+      entered.resolve();
+      return release.promise;
+    }, owner);
+    const assignment = { ...owner, turn };
+    let current = assignment;
+    const uri =
+      live?.uri ?? `spiffe://oldschool.lolwtf.ca/test/crew/pod/${owner.uid}`;
+    try {
+      const exercise = async (presented: string, peer: TLSSocket) => {
+        const request = (req: Parameters<typeof stale>[0]) => {
+          if (
+            peer.destroyed ||
+            !peer.authorized ||
+            peer.getPeerCertificate().subjectaltname !== `URI:${uri}` ||
+            current.uid !== assignment.uid ||
+            current.human !== assignment.human ||
+            current.agent !== assignment.agent ||
+            current.turn !== assignment.turn
+          )
+            return Promise.resolve(ended);
+          return stale(req);
+        };
+        if (presented !== uri) {
+          expect(await request(github)).toEqual(ended);
+          return;
+        }
+        const next = makeTurn('coder', github.repo);
+        for (const change of [
+          { uid: crypto.randomUUID() },
+          { agent: 'other' },
+          { human: 'other@example.test' },
+          { turn: next },
+        ]) {
+          current = { ...assignment, ...change };
+          expect(await request(github)).toEqual(ended);
+        }
+        expect(scopedCalls).toHaveLength(0);
+        current = assignment;
+        expect(await request(site)).toMatchObject({ ok: true });
+        expect(mintedKthx).toMatchObject([
+          { caller: { ownerLogin: 'coder-agent@kthx.dev' } },
+        ]);
+        const pending = request(github);
+        await entered.promise;
+        turn.seal();
+        expect(await request(site)).toEqual(ended);
+        current = { ...assignment, turn: next };
+        await next.stamp(target, client);
+        try {
+          expect(await request(site)).toEqual(ended);
+          release.resolve();
+          expect(await pending).toEqual(ended);
+          expect(revokedTokens).toHaveLength(1);
+          expect(mintedKthx).toHaveLength(1);
+        } finally {
+          next.seal();
+          await next.revoke();
+        }
+      };
+      if (live) await withLivePeer(live, (peer) => exercise(uri, peer));
+      else
+        for (const presented of ['spiffe://oldschool.lolwtf.ca/smoke', uri])
+          await withPeer(presented, (peer) => exercise(presented, peer));
+    } finally {
+      release.resolve();
+      turn.seal();
+      await turn.revoke();
+    }
+  }
+
+  test('a sealed broker cannot mint or reclaim a warm executor from another identity', async () => {
+    const {
+      pair,
+      turn,
+      client,
+      target,
+      makeTurn,
+      stale,
+      scopedCalls,
+      mintedKthx,
+      writes,
+      writtenFiles,
+    } = await setup();
+    turn.seal();
+    await turn.revoke();
+    expect(await pair.askFromWorker(github)).toMatchObject({ ok: false });
+    const next = makeTurn('reviewer', 'example/other');
+    await next.stamp(target, client);
+    await turn.stamp(target, client);
+    expect(await stale(github)).toEqual(ended);
+    expect(await stale(site)).toEqual(ended);
+    expect(await pair.askFromWorker(github)).toMatchObject({ ok: false });
+    expect(scopedCalls).toHaveLength(0);
+    expect(mintedKthx).toHaveLength(0);
+    expect(
+      await pair.askFromWorker({ ...github, repo: 'example/other' }),
+    ).toMatchObject({ ok: true, token: 'ghs_example/other_1' });
+    expect(await pair.askFromWorker(site)).toMatchObject({ ok: true });
+    expect(mintedKthx).toMatchObject([
+      { caller: { ownerLogin: 'reviewer-agent@kthx.dev' } },
+    ]);
+    next.seal();
+    await next.revoke();
+    expect(writtenFiles).toEqual([
+      '/home/agent/.gitconfig',
+      '/home/agent/.gitconfig',
+    ]);
+    expect(writes.join('')).not.toMatch(/ghs_|kthx_st_/);
+  });
+
+  test('executor fences late success even when the same handler is reinstalled', async () => {
+    const { client, pair } = await setup();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const handler = async () => {
+      entered.resolve();
+      await release.promise;
+      return { ok: true, token: 'fixture' };
+    };
+    client.setHostRequestHandler(handler);
+    const response = pair.askFromWorker(github);
+    await entered.promise;
+    client.setHostRequestHandler(handler);
+    release.resolve();
+    expect(await response).toEqual(ended);
+  });
+
+  test('moving a turn detaches the previous executor', async () => {
+    const { turn, target, stale, pair, scopedCalls, mintedKthx } =
+      await setup();
+    const other = await setup();
+    await turn.stamp(target, other.client);
+    expect(await pair.askFromWorker(github)).toMatchObject({ ok: false });
+    expect(await stale(site)).toEqual(ended);
+    expect(scopedCalls.length + mintedKthx.length).toBe(0);
+    expect(await other.pair.askFromWorker(site)).toMatchObject({ ok: true });
+    turn.seal();
+    await turn.revoke();
+  });
+
+  test('checkout completion and old cleanup preserve a successor', async () => {
+    const { turn, target, client, pair, makeTurn, mintedKthx } = await setup();
+    const next = makeTurn('reviewer', 'example/other');
+    await turn.withCheckoutCredentials(client, github.repo, async () => {
+      await next.stamp(target, client);
+    });
+    expect(await pair.askFromWorker(github)).toMatchObject({ ok: false });
+    turn.seal();
+    await turn.revoke();
+    expect(await pair.askFromWorker(site)).toMatchObject({ ok: true });
+    expect(mintedKthx).toMatchObject([
+      { caller: { ownerLogin: 'reviewer-agent@kthx.dev' } },
+    ]);
+    next.seal();
+    await next.revoke();
+  });
+
+  for (const request of [github, site]) {
+    test(`handoff revokes pending ${request.kind} before old cleanup`, async () => {
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const {
+        turn,
+        target,
+        client,
+        pair,
+        makeTurn,
+        revokedTokens,
+        revokedKthx,
+        stale,
+      } = await setup(() => {
+        entered.resolve();
+        return release.promise;
+      });
+      const response = pair.askFromWorker(request);
+      await entered.promise;
+      const next = makeTurn('reviewer', 'example/other');
+      await next.stamp(target, client);
+      release.resolve();
+      expect(await response).toEqual(ended);
+      expect(
+        request.kind === 'github' ? revokedTokens : revokedKthx,
+      ).toHaveLength(1);
+      expect(await stale(request)).toEqual(ended);
+      turn.seal();
+      await turn.revoke();
+      expect(await pair.askFromWorker(site)).toMatchObject({ ok: true });
+      next.seal();
+      await next.revoke();
+    });
+  }
+  for (const request of [github, site]) {
+    test(`seal revokes pending ${request.kind} issuance without returning a token`, async () => {
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const { turn, pair, revokedTokens, revokedKthx, writes } = await setup(
+        () => {
+          entered.resolve();
+          return release.promise;
+        },
+      );
+      const response = pair.askFromWorker(request);
+      await entered.promise;
+      turn.seal();
+      release.resolve();
+      expect(await response).toEqual(ended);
+      expect(revokedTokens).toEqual(
+        request.kind === 'github' ? ['ghs_jonpulsifer/infra_1'] : [],
+      );
+      expect(revokedKthx).toEqual(
+        request.kind === 'kthx' ? [{ id: 'tok-1' }] : [],
+      );
+      expect(writes.join('')).not.toMatch(/ghs_|kthx_st_/);
+      await turn.revoke();
+    });
+  }
 });

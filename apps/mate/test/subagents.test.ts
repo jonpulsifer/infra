@@ -29,11 +29,11 @@ import {
 } from '@earendil-works/pi-ai/utils/transcript';
 import { LiveDoc, MemoryStorage } from '@earendil-works/pi-durable';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { PiBrain, type SessionSource } from '../src/brain.ts';
 import type { BrainProfile, ModelSetup } from '../src/brain-inputs.ts';
 import type { ThreadRef } from '../src/channel.ts';
 import type { PersonalInstructions } from '../src/instructions.ts';
+import { liveTool } from '../src/private-inspector.ts';
 import { loadPromptSource } from '../src/profile.ts';
 import type { Profile } from '../src/profiles.ts';
 import type { PromptSink, Update } from '../src/sandbox.ts';
@@ -43,6 +43,7 @@ import {
   admitMessage,
   confirmWhenIdle,
   SubagentRegistryDoc,
+  settleBackground,
   stopAssignment,
 } from '../src/subagent-lifecycle.ts';
 import { SUBAGENT_ROLE_IDS } from '../src/subagent-roles.ts';
@@ -53,6 +54,7 @@ import {
 } from '../src/subagents.ts';
 import { ChatTargets } from '../src/team-chat.ts';
 import { listWorktrees } from '../src/worktrees.ts';
+import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 import { LocalExecutor } from './local-executor.ts';
 import { RecordingInstruments, RecordingLog } from './support.ts';
 
@@ -140,8 +142,8 @@ function createScriptedSetup(handler: ScriptHandler): {
   const calls: RecordedModelCall[] = [];
   const specs = [
     { provider: 'openai-codex', id: 'gpt-6-sol' },
-    { provider: 'opencode-go', id: 'deepseek-v4.1-flash' },
-    { provider: 'opencode-go', id: 'qwen3.8-max' },
+    { provider: 'openai-codex', id: 'gpt-6-luna' },
+    { provider: 'aperture', id: 'gpt-6-luna' },
   ];
   const availableModels = specs.map((s) => `${s.provider}/${s.id}`);
   const models = createModels();
@@ -304,7 +306,7 @@ function createTestBrain(options: {
       {
         profile: INVESTIGATOR,
         prompts: source.forProfile(INVESTIGATOR),
-        model: setup.direct.getModel('opencode-go', 'qwen3.8-max')!,
+        model: setup.direct.getModel('aperture', 'gpt-6-luna')!,
         thinking: 'medium',
         turnTimeoutMs: 60_000,
       },
@@ -581,7 +583,7 @@ describe('durable Pi subagents and orchestration', () => {
       repoRoot,
       subagentDefaults: {
         researcher: {
-          model: 'opencode-go/qwen3.8-max',
+          model: 'aperture/gpt-6-luna',
           thinking: 'high',
           maxTurns: 3,
           instructions: 'Cite filenames.',
@@ -630,7 +632,7 @@ describe('durable Pi subagents and orchestration', () => {
     const subs = await brain.listSubagents(row);
     expect(subs).toHaveLength(1);
     expect(subs[0]?.status).toBe('done');
-    expect(subs[0]?.model).toBe('opencode-go/qwen3.8-max');
+    expect(subs[0]?.model).toBe('aperture/gpt-6-luna');
     expect(subs[0]?.maxTurns).toBe(3);
     expect(subs[0]?.handoff?.source).toBe('text-fallback');
     expect(subs[0]?.handoff?.summary).toBe('Found 3 files in the repo.');
@@ -1652,7 +1654,7 @@ test('Crew estimates unpriced Codex usage without mutating usage or repricing pa
 });
 
 test('parent routing follows the active web model rather than the original profile', async () => {
-  const model = 'opencode-go/qwen3.8-max';
+  const model = 'aperture/gpt-6-luna';
   const { brain, store } = createTestBrain({
     repoRoot: makeGitRepo(),
     subagentDefaults: { researcher: { routing: 'parent' } },
@@ -1677,7 +1679,7 @@ test('parent routing follows the active web model rather than the original profi
 });
 
 test('launch tools follow parent role edits and record the specialist, not its base', async () => {
-  const model = 'opencode-go/qwen3.8-max';
+  const model = 'aperture/gpt-6-luna';
   const launches: string[][] = [];
   const { brain, store, profiles, calls } = createTestBrain({
     repoRoot: makeGitRepo(),
@@ -2322,6 +2324,12 @@ test('web turn context reflects the root model input without private text', asyn
     });
     expect(JSON.stringify(inspector)).not.toContain('Private speaker');
     expect(JSON.stringify(inspector)).not.toContain('u1');
+    const card = sink.cards.find((c) => c.id === 'context')!;
+    expect(liveTool(card, ASKER.asker)).toMatchObject({
+      snapshotDetails: { memory: 'included' },
+    });
+    expect(liveTool(card, 'other')).toBe(card);
+    expect(JSON.stringify(card)).not.toContain('snapshotDetails');
   } finally {
     await brain.releaseHarness(row.ref);
   }
@@ -2329,7 +2337,7 @@ test('web turn context reflects the root model input without private text', asyn
 
 test('personal chat rebases tools on the current owner grant and refuses unknown or different speakers', async () => {
   let assigned = 'operator';
-  const { brain, store, calls } = createTestBrain({
+  const { brain, store, calls, profiles } = createTestBrain({
     repoRoot: makeGitRepo(),
     handler: () => fauxAssistantMessage('Ready'),
     personal: (id) =>
@@ -2341,7 +2349,22 @@ test('personal chat rebases tools on the current owner grant and refuses unknown
     await brain.prompt(session, 'First', new Recorder(), ASKER);
     expect(calls.at(-1)?.toolNames).toContain('rex_run');
     assigned = 'investigator';
-    await brain.prompt(session, 'After reassignment', new Recorder(), ASKER);
+    const peer = profiles.get(assigned)!;
+    profiles.set(assigned, {
+      ...peer,
+      profile: {
+        ...peer.profile,
+        tools: { ...peer.profile.tools, base: ['read'] },
+      },
+    });
+    const sink = new Recorder();
+    await brain.prompt(session, 'After reassignment', sink, ASKER);
+    const card = sink.cards.find((c) => c.id === 'context')!;
+    expect(liveTool(card, ASKER.asker)).toMatchObject({
+      snapshotDetails: {
+        outsideBaseList: ['write', 'edit', 'bash'],
+      },
+    });
     expect(calls.at(-1)?.toolNames).not.toContain('rex_run');
     expect(calls.at(-1)?.systemPrompt).toContain('user memory for u1');
     for (const asker of ['other', 'unknown']) {
@@ -2481,6 +2504,25 @@ test('failed run preserves unsent messages privately across reopening and retrie
     );
     expect(recovered.run).toBe(2);
     expect(recovered.pendingReview).toEqual(detail?.subagent.pendingReview);
+    await brain.releaseHarness(row.ref);
+    await brain.open(row);
+    expect(
+      await brain.messageSubagent(
+        row,
+        worker.id,
+        'Duplicate',
+        false,
+        failed.retryRun,
+        worker.createdAt,
+      ),
+    ).toBe(false);
+    expect(
+      (await brain.subagentTranscript(row, worker.id, true))?.subagent,
+    ).toMatchObject({
+      run: 2,
+      status: 'idle',
+      pendingReview: detail?.subagent.pendingReview,
+    });
     expect(inputs).toHaveLength(2);
     expect(inputs[1]).toEqual(['Inspect the project', 'Fresh only']);
   } finally {
@@ -2731,6 +2773,10 @@ test('stop closes both admission paths before abort and only signals or releases
   expect(events).toEqual(['activity', 'abort']);
   idle.resolve();
   expect((await confirming)?.status).toBe('aborted');
+  expect(
+    (await confirmWhenIdle(host as never, marked!, caller, BACKGROUND_CONTEXT))
+      ?.status,
+  ).toBe('aborted');
   expect(events).toEqual([
     'activity',
     'abort',
@@ -2937,4 +2983,37 @@ test('a Team role cannot inherit different Coordinator permissions on a later fo
   } finally {
     await brain.releaseHarness(row.ref);
   }
+});
+
+test('an aborted submission without an explicit stop withdraws queued work', async () => {
+  const worker = {
+    status: 'running',
+    mode: 'background',
+    messageRun: 1,
+    queuedSubmissions: ['next'],
+    pendingReview: ['earlier'],
+  };
+  const inbox = {
+    items: [{ mode: 'input', id: 'next', content: 'never send' }],
+  };
+  const settlements: unknown[] = [];
+  const tx = {
+    doc: () => inbox,
+    settleSubmission: (...args: unknown[]) => settlements.push(args),
+  };
+  await settleBackground(
+    tx as never,
+    { waiters: {} } as never,
+    worker as never,
+    { status: 'aborted', turns: 1, toolCount: 0, costUsd: 0 },
+    2,
+  );
+  expect(inbox.items).toEqual([]);
+  expect(settlements).toEqual([
+    ['next', { status: 'unanswered', reason: 'aborted' }],
+  ]);
+  expect(worker).toMatchObject({
+    status: 'aborted',
+    pendingReview: ['earlier'],
+  });
 });

@@ -21,6 +21,7 @@ import {
 } from '../../src/web/views/mate/messages.tsx';
 import { SessionContext } from '../../src/web/views/mate/session-context.tsx';
 import { SessionTimeline } from '../../src/web/views/mate/session-timeline.tsx';
+import { WhatsActive } from '../../src/web/views/mate/whats-active.tsx';
 import {
   ARTIFACT_IFRAME_ALLOW,
   ARTIFACT_IFRAME_SANDBOX,
@@ -289,6 +290,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       { ...inspector, repositorySkills: 1.5 },
       { ...inspector, tools: '0' },
       { ...inspector, shell: 0 },
+      { ...inspector, teamMemory: 'private' },
       { ...inspector, sharedMemory: undefined },
       { ...inspector, presence: 'private-person' },
     ]) {
@@ -296,6 +298,113 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     }
   });
 
+  test('private snapshot details stay collapsed, bounded and out of serialized messages', () => {
+    const render = (outsideBaseList: string[], ownerId = 'me') => {
+      const message = asMessage({
+        ...reply,
+        tools: [
+          {
+            ...contextTool(inspector),
+            snapshotDetails: { memory: 'included', outsideBaseList },
+          },
+        ],
+      })!;
+      expect(JSON.stringify(message)).not.toContain('snapshotDetails');
+      return renderToStaticMarkup(
+        <WhatsActive
+          me={{
+            person: { id: 'me', name: 'Me', voice: false, profile: 'p' },
+            profiles: ['p'],
+          }}
+          thread={{
+            id: 't',
+            profile: 'p',
+            title: 'Chat',
+            updatedAt: '',
+            state: 'idle',
+            role: 'owner',
+            visibility: 'private',
+            ownerId,
+          }}
+          view={{ ...emptyView(), messages: [message] }}
+        />,
+      );
+    };
+    const html = render(['bash']);
+    expect(html).toContain('Private memory: included');
+    expect(html).toContain('bash · Not on');
+    expect(html).not.toContain(' open=');
+    for (const denied of [
+      render(['hidden']),
+      render(['bash', 'bash']),
+      render(['bash'], 'other'),
+    ]) {
+      expect(denied).toContain('Private memory: unknown');
+      expect(denied).not.toContain('Not on');
+    }
+  });
+  test('Inspector separates session access from last-call memory and tools without exposing content', () => {
+    const stored = asMessage({
+      ...reply,
+      text: 'private text',
+      tools: [
+        contextTool({
+          ...inspector,
+          teamMemory: true,
+          sharedMemory: false,
+          tools: 3,
+        }),
+      ],
+    })!;
+    const view = { ...emptyView(), messages: [stored] };
+    const render = (profile: string, current = view) =>
+      renderToStaticMarkup(
+        <WhatsActive
+          me={{
+            person: { id: 'me', profile: 'personal', name: 'Me', voice: false },
+            profiles: ['personal', 'team', 'agent'],
+            personalProfile: { id: 'personal', personalChat: true },
+            teamTargets: {
+              team: { coordinator: 'Lead', description: 'private description' },
+            },
+          }}
+          thread={{
+            id: 't',
+            title: 'private title',
+            updatedAt: '',
+            state: 'idle',
+            profile,
+            canDrive: false,
+            canReply: false,
+            canStop: true,
+            source: 'slack',
+          }}
+          view={current}
+        />,
+      );
+    const html = render('team');
+    expect(html).toMatch(/^<details class=/);
+    for (const label of [
+      'What’s active',
+      'Team · team',
+      'Coordinator: Lead',
+      '<dd>Stop</dd>',
+      'Replies and steering',
+      'Last reply',
+      '<dd>Team</dd>',
+      '3 offered',
+      'Shell no',
+      'Delegation yes',
+    ])
+      expect(html).toContain(label);
+    expect(html).not.toContain('private');
+    expect(render('personal')).toContain('Personal chat');
+    expect(render('agent')).toContain('Named agent');
+    expect(render('missing')).toContain('Unknown');
+    const live = render('team', reduce(view, { type: 'working' }));
+    expect(live).not.toContain('3 offered');
+    expect(live).toContain('No model snapshot');
+  });
   test('shows the last root input in Workbench and in turn context details', () => {
     const stored = asMessage({ ...reply, tools: [contextTool(inspector)] })!;
     const view = { ...emptyView(), messages: [stored] };
@@ -511,6 +620,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
             {
               id: 't1',
               title: 'Build app',
+              favourite: false,
               pullLinks: ['https://github.com/example/demo/pull/3'],
               pullDiffs: {
                 'https://github.com/example/demo/pull/3': {
@@ -575,17 +685,14 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     const actions = (n: FakeNode) =>
       n.getAttribute('aria-label') === 'Session actions';
     const pane = (n: FakeNode) => n.getAttribute('aria-label') === 'Workbench';
-    expect(findNodes(host, actions)[0]?.getAttribute('aria-expanded')).toBe(
+    expect(findNodes(host, actions)).toHaveLength(0);
+    const star = (n: FakeNode) => n.getAttribute('aria-label') === 'Favourite';
+    expect(findNodes(host, star)[0]?.getAttribute('aria-pressed')).toBe(
       'false',
-    );
-    await click(host, actions);
-    expect(findNodes(host, actions)[0]?.getAttribute('aria-expanded')).toBe(
-      'true',
     );
     await click(host, pane);
-    expect(findNodes(host, actions)[0]?.getAttribute('aria-expanded')).toBe(
-      'false',
-    );
+    expect(findNodes(host, actions)).toHaveLength(0);
+    expect(findNodes(host, star)).toHaveLength(1);
     expect(findNodes(host, pane)[0]?.getAttribute('aria-pressed')).toBe('true');
     await click(host, pane);
     expect(findNodes(host, pane)[0]?.getAttribute('aria-pressed')).toBe(

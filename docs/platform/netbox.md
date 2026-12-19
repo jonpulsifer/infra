@@ -1,6 +1,6 @@
 ---
 title: NetBox
-description: The record of every machine in the lab, on capsule, reachable only over the tailnet.
+description: NetBox on capsule records the lab's inventory and node lifecycle for the owner and fleetd.
 ---
 
 NetBox is the lab's asset and lifecycle record: each machine, its place, its cabling and its status. It runs on [capsule](../hosts/capsule.md) from the NixOS `services.netbox` module, outside both clusters. The owner edits it in the UI.
@@ -15,7 +15,7 @@ Every part runs on capsule.
 | `netbox-rq` | Background jobs |
 | PostgreSQL 17 | The `netbox` database, on its Unix socket |
 | Redis `netbox` | Cache and job queue, on its Unix socket |
-| nginx | Serves `/static/` and proxies gunicorn at `127.0.0.1:8080` |
+| nginx | Serves `/static/` and proxies gunicorn on port 8080 on loopback and the Anchor network |
 | `netbox-serve` | Tailscale serve: TLS on capsule's tailnet address, proxied to nginx |
 | `netbox-backup` | Nightly database dump and media archive to Garage, 03:15 Halifax |
 
@@ -23,7 +23,7 @@ Every part runs on capsule.
 
 Open `https://capsule.<tailnet>`, which the [tailnet grants](network/remote-access.md#grants) open to the owner. Sign in as `admin` with the password in the 1Password item `netbox-folly`. Scripts use the write-enabled `admin` token `netbox/api-token` in `nix/secrets/capsule.sops.yaml`, also `api-token` in that item.
 
-Atlantis on offsite reaches the API over HTTP on port 8080 at capsule's Anchor network address, which the `nest_k8s_to_capsule_netbox` policy and capsule's firewall admit from offsite's node, VIP and pod ranges.
+fleetd on spore and Atlantis on offsite use HTTP on port 8080 at capsule's Anchor address. Capsule admits the other anchors and offsite's node, VIP and pod ranges.
 
 To add a node, add its entry to `clusters/folly/inventory/nodes.yaml` in a pull request; Atlantis applies it as a `planned` device. [Provision a node](../runbooks/provision-a-node.md) has the steps.
 
@@ -39,9 +39,9 @@ To add a node, add its entry to `clusters/folly/inventory/nodes.yaml` in a pull 
 | `networks.tf` | VLANs and missing prefixes, read from UniFi catalogs and topology files |
 | `rack-components.json` | Rack elevations, including shelves, panels and power units |
 
-The root also declares node device types, custom fields and choice sets on `dcim.device`.
+`devices.tf` creates a node once, then patches only the fields git declares. A full update can overwrite fleetd's verdicts.
 
-The event rule `fleet-controller-device-update` sends every device update to fleetd's webhook. Its address comes from `clusters/folly/config/anchor-topology.json`. The webhook secret is set in NetBox by hand.
+Every device update triggers `fleet-controller-device-update`, including fleetd's own writes. The signed webhook asks fleetd to reconcile. Without the secret the owner sets in NetBox, fleetd relies on polling.
 
 The anchors, folly site and node switch retain their seed records. Devices carry the tag `managed-by: git-seed`. Unverified cabling stays unset.
 
@@ -49,16 +49,16 @@ oldschool is the remote site whose cluster is `offsite`. [Hardware inventory](..
 
 ## Users and tokens
 
-`terraform/netbox/folly` declares two API-only users beside `admin`, the superuser. Each has a random password that nothing reads, so nobody signs in as it, and the owner mints each user's v2 token in the UI. Terraform manages no token.
+The owner mints v2 tokens for the two API-only users in the UI. OpenTofu manages the users but no tokens.
 
 | User | Token lives in | Permissions |
 | --- | --- | --- |
 | `terraform` | The 1Password item `netbox-folly-terraform`, which Atlantis reads | View, add, change and delete on the types `terraform/netbox/folly` manages, including `users.user` and `users.objectpermission`; management of sites, racks, roles, platforms, manufacturers, interfaces, MAC addresses, VLANs and prefixes for the lab inventory |
 | `fleetd` | `fleetd/netbox-token` in spore's SOPS file | View, change and add on only what `apps/fleetd` calls: view `dcim.device`, `dcim.interface`, `dcim.macaddress`, `extras.journalentry` and `core.objectchange`; change `dcim.device` and `dcim.interface`; add `dcim.interface`, `dcim.macaddress` and `extras.journalentry`. No delete, no superuser, no staff |
 
-The provider cannot set a superuser, so `terraform` holds object permissions instead. It manages the permissions it holds, so it can keep managing users and permissions, and for the same reason it can grant itself anything. What the separate user gives is a name in the changelog: fleetd honours a device's approved EK binding only when the user named by `homelab.fleetd.bindingAuthor` (`terraform`) made its newest change, and a token of `admin` or `fleetd` never counts.
+The `terraform` user can grant itself any permission. Its separate identity matters for the changelog. fleetd accepts an approved EK binding only if `homelab.fleetd.bindingAuthor` (`terraform`) made the latest change to it.
 
-A token still on `admin` makes Terraform's writes record as `admin`, so no binding counts and every planned machine waits. [Switch a NetBox token to its own user](../runbooks/switch-a-netbox-token.md) moves each token.
+With an `admin` token, Terraform writes as `admin` and planned machines wait. See [Switch a NetBox token to its own user](../runbooks/switch-a-netbox-token.md).
 
 ## Backups
 
@@ -68,12 +68,12 @@ To restore, stop `netbox.service`, run `pg_restore --clean --if-exists -d netbox
 
 ## Rules
 
-- Change `services.netbox.package` on purpose, after a backup. `netbox.service` runs the migrations on its first start after a version change, and NetBox has no downgrade.
+- Back up NetBox before changing `services.netbox.package`. The first start runs migrations, and NetBox has no downgrade.
 - Keep PostgreSQL's pinned major version. A new major version needs a dump and restore.
-- Keep nginx on loopback. Tailscale serve is the only way in, and the bootstrap VLAN must never reach NetBox.
+- Keep the bootstrap VLAN out of NetBox. The owner uses Tailscale serve.
 - Keep `netbox/secret-key` and `netbox/api-token-pepper`. A new pepper invalidates every API token, and a new secret key ends every session.
-- `ALLOWED_HOSTS` is the host's tailnet name, so another anchor serves NetBox at a new address.
-- Keep `CHANGELOG_RETENTION` at 0. fleetd honours a device's approved EK binding only while the changelog holds Terraform's write of it, and its token reads the changelog.
+- Keep `ALLOWED_HOSTS` limited to capsule's tailnet name and Anchor address.
+- Keep `CHANGELOG_RETENTION` at 0. Removing the binding change from the changelog invalidates its approval.
 
 ## Operate
 
@@ -96,4 +96,3 @@ To restore, stop `netbox.service`, run `pg_restore --clean --if-exists -d netbox
 - [Secrets](secrets.md)
 - [Hardware inventory](../reference/inventory.md)
 - [Switch a NetBox token to its own user](../runbooks/switch-a-netbox-token.md)
-- Decisions: [NetBox decisions](netbox/decisions.md)

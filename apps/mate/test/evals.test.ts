@@ -158,8 +158,8 @@ describe('the ledger', () => {
         system(),
         user('check', T0),
         step([{ type: 'text', text: '' }], T0 + 30_000, {
-          provider: 'opencode-go',
-          model: 'qwen3.8-max',
+          provider: 'aperture',
+          model: 'gpt-6-luna',
           stopReason: 'error',
           usage: usage(0.5),
         }),
@@ -178,7 +178,7 @@ describe('the ledger', () => {
         latencies: [2_000, 2_000],
       },
       {
-        model: 'opencode-go/qwen3.8-max',
+        model: 'aperture/gpt-6-luna',
         steps: 1,
         toolCalls: 0,
         toolErrors: 0,
@@ -644,7 +644,7 @@ describe('the Postgres read', () => {
     });
     expect(all.map((t) => [t.key, t.profile, t.entries.length])).toEqual([
       ['k-new', 'custodian', 5],
-      ['k-old', 'operator', 2],
+      ['k-old', '', 2],
     ]);
     expect(all[0]?.entries.map((e) => e.id)).toEqual([101, 102, 103, 104, 105]);
     const custodian = await readThreads(database().sql, {

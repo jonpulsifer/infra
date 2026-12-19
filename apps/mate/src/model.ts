@@ -9,11 +9,10 @@ import {
   type Provider,
 } from '@earendil-works/pi-ai';
 import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex';
-import { opencodeGoProvider } from '@earendil-works/pi-ai/providers/opencode-go';
+import { apertureProvider } from './aperture.ts';
 import type { ModelSetup, ModelSetupOptions } from './brain-inputs.ts';
 import { systemClock } from './clock.ts';
 import { ConfigError } from './config.ts';
-import { type Log, plain } from './log.ts';
 import {
   CHATGPT_PROVIDER,
   routeModels,
@@ -24,49 +23,10 @@ import {
 
 export { CHATGPT_PROVIDER } from './route.ts';
 
-export const MODEL_KEY_ENV = 'OPENCODE_API_KEY';
 export const CHATGPT_MODEL = 'gpt-6-sol';
 
-const glm54: Model<'openai-completions'> = {
-  id: 'glm-5.4',
-  name: 'GLM-5.4',
-  api: 'openai-completions',
-  provider: 'opencode-go',
-  baseUrl: 'https://opencode.ai/inference/go/openai/v1',
-  reasoning: true,
-  input: ['text', 'image'],
-  cost: { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
-  contextWindow: 1_000_000,
-  maxTokens: 131_072,
-  compat: {
-    supportsStore: false,
-    supportsStrictMode: true,
-    maxTokensField: 'max_tokens',
-  },
-  thinkingLevelMap: {
-    off: null,
-    minimal: null,
-    low: 'low',
-    medium: null,
-    high: 'high',
-    xhigh: null,
-    max: 'max',
-  },
-};
-
 export function defaultProviders(): Provider[] {
-  const go = opencodeGoProvider();
-  const catalog = go.getModels();
-  return [
-    catalog.some((model) => model.id === glm54.id)
-      ? go
-      : {
-          ...go,
-          getModels: () => [...catalog, glm54],
-          getAllModels: () => [...(go.getAllModels?.() ?? catalog), glm54],
-        },
-    openaiCodexProvider(),
-  ];
+  return [openaiCodexProvider(), apertureProvider()];
 }
 
 function lookup(models: Models, name: string, wanted: string): Model<Api> {
@@ -100,19 +60,16 @@ export function createModelSetup({
   thinking,
   fallbackSpec = null,
   fallbackThinking = null,
-  keyFile,
   credentials,
   providers = defaultProviders(),
   log,
   clock = systemClock,
   metrics,
 }: ModelSetupOptions): ModelSetup {
-  const readKey = keyReader(keyFile, log);
   const direct = createModels({
     credentials,
     authContext: {
-      env: (name) =>
-        name === MODEL_KEY_ENV ? readKey() : Promise.resolve(undefined),
+      env: async () => undefined,
       fileExists: () => Promise.resolve(false),
     },
   });
@@ -185,27 +142,6 @@ export function chatgptModel(setup: ModelSetup): Model<Api> | null {
   return setup.direct.getModel(CHATGPT_PROVIDER, CHATGPT_MODEL) ?? null;
 }
 
-function keyReader(file: string, log: Log): () => Promise<string | undefined> {
-  let failing = false;
-  return async () => {
-    let key: string | undefined;
-    let problem = 'the file is empty';
-    try {
-      key = (await Bun.file(file).text()).trim() || undefined;
-    } catch (error) {
-      problem = plain(error);
-    }
-    if (key) {
-      if (failing) log.info('model key readable again', { file });
-      failing = false;
-      return key;
-    }
-    if (!failing) log.warn('model key unreadable', { file, error: problem });
-    failing = true;
-    return undefined;
-  };
-}
-
 export function webModels(setup: ModelSetup, chat?: string | null): string[] {
   const codex = chatgptModel(setup);
   const choices = [
@@ -226,19 +162,6 @@ export function webModels(setup: ModelSetup, chat?: string | null): string[] {
   });
 }
 
-const PICKER_OPENCODE_GO_MODELS: readonly string[] = [
-  'deepseek-v4.1-flash',
-  'deepseek-v4-pro',
-  'qwen3.8-max',
-  'gpt-6-luna',
-  'claude-haiku-5-5',
-  'glm-5.3',
-  'glm-5.4',
-  'kimi-k3.1-pro',
-  'step-5',
-  'hy4-flash',
-];
-
 function latestChatGPTChoices(choices: readonly string[]): Set<string> {
   const remaining = new Map<string, number>();
   const latest = new Set<string>();
@@ -258,23 +181,13 @@ function latestChatGPTChoices(choices: readonly string[]): Set<string> {
 export function pickerModels(
   setup: ModelSetup,
   chat?: string | null,
-  fallback?: string | null,
 ): string[] {
-  const named = new Set(
-    [chat, fallback, spec(setup.model)].filter((choice): choice is string =>
-      Boolean(choice),
-    ),
-  );
   const choices = webModels(setup, chat);
   const latest = latestChatGPTChoices(choices);
-  return choices.filter((choice) => {
-    if (choice.startsWith(`${CHATGPT_PROVIDER}/`)) return latest.has(choice);
-    if (!choice.startsWith('opencode-go/')) return true;
-    return (
-      named.has(choice) ||
-      PICKER_OPENCODE_GO_MODELS.includes(choice.slice('opencode-go/'.length))
-    );
-  });
+  return choices.filter(
+    (choice) =>
+      !choice.startsWith(`${CHATGPT_PROVIDER}/`) || latest.has(choice),
+  );
 }
 
 export function webModelCapabilities(

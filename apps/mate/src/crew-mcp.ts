@@ -58,7 +58,9 @@ export async function command(
     !managesConnectors(access.admin, access.person) ||
     access.person.profile !== access.admin.crewOperator?.()
   )
-    throw Error('Operator admin required');
+    throw Error(
+      'Crew administrator with connector and default agent access required',
+    );
   const { admin, person, automations } = access;
   if (
     name === 'kthx_crewVerifyAgent' &&

@@ -9,7 +9,7 @@ import {
   fauxToolCall,
 } from '@earendil-works/pi-ai/providers/faux';
 import type { Server } from 'bun';
-import { agentEntry, importAgentRoster } from '../src/agents.ts';
+import { agentEntry, initialRoster } from '../src/agents.ts';
 import { type ThreadRef, threadKey } from '../src/channel.ts';
 import { type McpServerConfig, readBrainConfig } from '../src/config.ts';
 import { Crew } from '../src/crew.ts';
@@ -611,7 +611,7 @@ describe('profiles', () => {
   }
 
   test(
-    'a legacy operator profile alone cannot run privileged personal tools',
+    'the default binding alone cannot run privileged personal tools',
     async () => {
       const web = testPeopleSide();
       const { ownerLogin: _owner, ...member } = web.people.get('owner')!;
@@ -677,8 +677,8 @@ describe('profiles', () => {
         repositories: [],
         setup: '',
       });
-      const roster = importAgentRoster({}, []);
-      roster.entries.operator!.capabilities.tools.mcp.push('weather_*');
+      const roster = initialRoster();
+      roster.entries.primary!.capabilities.tools.mcp.push('weather_*');
       await new PostgresSettingsStore(database().sql).write('agentRoster', {
         ...roster,
         entries: {
@@ -821,13 +821,13 @@ describe('profiles', () => {
         [...BASE, ...INVESTIGATOR_ORCHESTRATION, 'weather_now'].sort(),
       );
 
-      const fix = crew.discord.say(investigating.threadId, '+operator do it');
+      const fix = crew.discord.say(investigating.threadId, '+primary do it');
       await eventually(
         () => discord.reactionsOn(investigating.threadId, fix).length > 0,
         'the refusal',
       );
       expect(discord.contentsIn(investigating.threadId).at(-1)).toBe(
-        `${RUNS_AS} lab-reader — a thread keeps the agent it opened with; start a new thread for +operator`,
+        `${RUNS_AS} lab-reader — a thread keeps the agent it opened with; start a new thread for +primary`,
       );
       expect(discord.reactionsOn(investigating.threadId, fix)).toEqual(['⚠️']);
       expect(heard).toHaveLength(1);
@@ -840,7 +840,7 @@ describe('profiles', () => {
       );
 
       expect(discord.contentsIn(operating.threadId).at(-1)).toBe('fixed');
-      expect((await row(operating.key)).profile).toBe('operator');
+      expect((await row(operating.key)).profile).toBe('primary');
       const operatorName = sandboxName(operating.ref);
       expect([...r.fake.sandboxes.keys()].sort()).toEqual(
         [operatorName, readerName].sort(),
@@ -848,7 +848,7 @@ describe('profiles', () => {
       expect(podLabelsOf(r.fake.sandboxes.get(operatorName))).toMatchObject({
         'app.kubernetes.io/name': 'mate-sandbox',
         'lolwtf.ca/minted-by': 'mate',
-        'lolwtf.ca/profile': 'operator',
+        'lolwtf.ca/profile': 'primary',
       });
       expect(r.fake.tokenRequests.map((t) => t.account)).toEqual([
         'mate-sandbox-reader',

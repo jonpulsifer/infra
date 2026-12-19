@@ -19,13 +19,7 @@ import {
   type TurnIdentityContext,
 } from './lease.ts';
 import { type Log, plain } from './log.ts';
-import {
-  authorizationId,
-  type Grants,
-  LEGACY_PRIVILEGED_AGENT_ID,
-  type Profile,
-  turnTimeoutMs,
-} from './profiles.ts';
+import { type Grants, type Profile, turnTimeoutMs } from './profiles.ts';
 import type { KthxSitesClient, SiteGrantRole } from './site-tools.ts';
 
 export const STAMP_TIMEOUT_MS = 15_000;
@@ -296,7 +290,7 @@ export class TurnCredentials {
   private readonly scopedTokens = new Set<string>();
   private readonly brokerGithubTokens = new Map<string, Handle>();
   private readonly brokerKthxTokenIds = new Set<string>();
-  private activeClient: ExecutorClient | null = null;
+  private broker?: { client: ExecutorClient; current: () => boolean };
   private sealed = false;
 
   constructor(
@@ -310,13 +304,21 @@ export class TurnCredentials {
 
   seal(): void {
     this.sealed = true;
-    this.activeClient?.setHostRequestHandler(null);
+    this.detachBroker();
+  }
+
+  private detachBroker(): void {
+    if (this.broker?.current()) this.broker.client.setHostRequestHandler(null);
+    this.broker = undefined;
   }
 
   private attachBroker(client: ExecutorClient): void {
     if (this.sealed) return;
-    this.activeClient = client;
-    client.setHostRequestHandler((req) => this.handleBrokerRequest(req));
+    this.detachBroker();
+    const current: () => boolean = client.setHostRequestHandler((req) =>
+      this.handleBrokerRequest(req, current),
+    );
+    this.broker = { client, current };
   }
 
   private effectiveGithubPolicy(): GithubPolicy {
@@ -352,7 +354,7 @@ export class TurnCredentials {
     return (
       this.creds.deps.config.githubCheckoutActionsWrite === true &&
       profile !== undefined &&
-      authorizationId(profile) === LEGACY_PRIVILEGED_AGENT_ID &&
+      profile.installationAuthority === true &&
       profile.mode === 'interactive' &&
       (!profile.githubPolicy || profile.githubPolicyIsDefault === true) &&
       (!turnContext?.githubPolicy ||
@@ -361,15 +363,18 @@ export class TurnCredentials {
     );
   }
 
-  private async handleBrokerRequest(req: CredRequest): Promise<CredResponse> {
-    if (this.sealed) {
+  private async handleBrokerRequest(
+    req: CredRequest,
+    current: () => boolean,
+  ): Promise<CredResponse> {
+    if (!current()) {
       return { ok: false, error: 'credential lease has ended' };
     }
     if (req.kind === 'git' || req.kind === 'github') {
-      return this.brokerGithubToken(req.repo);
+      return this.brokerGithubToken(current, req.repo);
     }
     if (req.kind === 'kthx') {
-      return this.brokerKthxToken(req);
+      return this.brokerKthxToken(current, req);
     }
     return {
       ok: false,
@@ -383,26 +388,30 @@ export class TurnCredentials {
     clone: () => Promise<void>,
   ): Promise<void> {
     if (!client.hello.credSocket) return clone();
+    if (this.broker?.client !== client || !this.broker.current())
+      throw new Error('credential lease has ended');
     let failure: string | undefined;
-    client.setHostRequestHandler(async (req) => {
-      if (this.sealed || req.kind !== 'git' || req.repo !== repo) {
+    const current: () => boolean = client.setHostRequestHandler(async (req) => {
+      if (!current() || req.kind !== 'git' || req.repo !== repo) {
         return { ok: false, error: 'credential unavailable during checkout' };
       }
-      const result = await this.brokerGithubToken(repo, true);
+      const result = await this.brokerGithubToken(current, repo, true);
       if (!result.ok) failure = result.error;
       return result;
     });
+    this.broker = { client, current };
     try {
       await clone();
     } catch (error) {
       if (failure) throw new Error(`could not clone ${repo}: ${failure}`);
       throw error;
     } finally {
-      if (client === this.activeClient) this.attachBroker(client);
+      if (current()) this.attachBroker(client);
     }
   }
 
   private async brokerGithubToken(
+    current: () => boolean,
     requestedRepo?: string,
     checkout = false,
   ): Promise<CredResponse> {
@@ -464,7 +473,7 @@ export class TurnCredentials {
         token = minted.token;
       }
 
-      if (this.sealed) {
+      if (!current()) {
         await this.revokeToken(token);
         return { ok: false, error: 'credential lease has ended' };
       }
@@ -518,7 +527,10 @@ export class TurnCredentials {
     };
   }
 
-  private async brokerKthxToken(req: CredRequest): Promise<CredResponse> {
+  private async brokerKthxToken(
+    current: () => boolean,
+    req: CredRequest,
+  ): Promise<CredResponse> {
     if (!this.grants.kthxSites) {
       return { ok: false, error: 'kthx site access is not granted' };
     }
@@ -565,7 +577,7 @@ export class TurnCredentials {
         maxRole,
         ttlSeconds,
       });
-      if (this.sealed) {
+      if (!current()) {
         await client.revokeToken?.(caller, { id: issued.id }).catch(() => {});
         return { ok: false, error: 'credential lease has ended' };
       }
@@ -590,7 +602,7 @@ export class TurnCredentials {
     const useBroker = Boolean(client.hello.credSocket);
     if (useBroker) {
       this.attachBroker(client);
-    }
+    } else this.detachBroker();
     if (this.workspace) {
       if (useBroker) {
         await this.stampBrokerWorkspace(client);
@@ -815,7 +827,7 @@ export class TurnCredentials {
   }
 
   async revoke(): Promise<void> {
-    this.activeClient?.setHostRequestHandler(null);
+    this.detachBroker();
     const token = this.github;
     this.github = null;
     const scoped = [...this.scopedTokens];

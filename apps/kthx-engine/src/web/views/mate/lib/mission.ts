@@ -1,36 +1,24 @@
 import type { SubagentSummary } from './types.ts';
 
-export function needsAttention(item: SubagentSummary) {
-  const status = item.handoff?.status;
-  return (
-    Boolean(item.pendingReview?.length) ||
+export function assignmentState(item: SubagentSummary) {
+  if (item.status === 'running') return 'Running';
+  if (item.status === 'aborted')
+    return item.error === 'subagent timed out' ? 'Needs you' : 'History';
+  if (
     item.status === 'failed' ||
-    Boolean(item.error) ||
-    (item.status !== 'running' &&
-      (status === 'failed' || status === 'partial' || status === 'blocked'))
-  );
+    item.error ||
+    (item.handoff && item.handoff.status !== 'complete')
+  )
+    return 'Needs you';
+  return 'History';
 }
 
-export function missionSummary(
-  items: readonly SubagentSummary[],
-  warning: number | null = null,
-) {
-  const flagged = new Set(
-    items.filter(
-      (item) =>
-        warning !== null &&
-        Number.isFinite(item.costUsd) &&
-        item.costUsd >= warning,
-    ),
-  );
-  const groups = {
-    All: items,
-    Running: items.filter((item) => item.status === 'running'),
-    Attention: items.filter(
-      (item) => needsAttention(item) || flagged.has(item),
-    ),
-    Artifacts: items.filter((item) => item.handoff?.artifacts?.length),
-  };
+export function missionSummary(items: readonly SubagentSummary[]) {
+  const groups: Record<
+    ReturnType<typeof assignmentState>,
+    SubagentSummary[]
+  > = { Running: [], 'Needs you': [], History: [] };
+  for (const item of items) groups[assignmentState(item)].push(item);
   const usage = items.reduce(
     (total, item) => ({
       costUsd: total.costUsd + Math.max(item.costUsd, 0),
@@ -41,12 +29,5 @@ export function missionSummary(
     }),
     { costUsd: 0, costEstimated: false, totalTokens: 0, toolCount: 0 },
   );
-  return { groups, usage, flagged };
-}
-
-export function spendWarning(text: string | null) {
-  const value = text?.trim();
-  if (!value || !/^(?:\d+|\d*\.\d{1,4})$/.test(value)) return null;
-  const usd = Number(value);
-  return usd > 0 && usd <= Number.MAX_SAFE_INTEGER / 10000 ? usd : null;
+  return { groups, usage };
 }

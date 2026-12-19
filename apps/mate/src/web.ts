@@ -15,6 +15,7 @@ import {
 import type { Clock } from './clock.ts';
 import { type Log, plain } from './log.ts';
 import { type People, WEB_ME } from './people.ts';
+import { carryInspector } from './private-inspector.ts';
 import {
   BUS_IDLE_MS,
   type Catchup,
@@ -198,8 +199,10 @@ export class WebChannel implements Channel {
   ): Promise<WebMessage> {
     const stored = await this.deps.store.add(threadId, message);
     const key = normalizeThreadKey(threadId);
-    if (event === 'final') this.streams.final(key, stored);
-    else this.streams.message(key, stored);
+    if (event === 'final') {
+      carryInspector(message.tools, stored.tools);
+      this.streams.final(key, stored);
+    } else this.streams.message(key, stored);
     return stored;
   }
 

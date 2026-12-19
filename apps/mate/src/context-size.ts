@@ -1,9 +1,13 @@
 import type { Context, Tool } from '@earendil-works/pi-ai';
 import type { McpStatus } from './brain-inputs.ts';
+import { type Decisions, rememberInspector } from './private-inspector.ts';
 import { SUBAGENT_RUN_TOOL, SUBAGENT_SPAWN_TOOL } from './profiles.ts';
 import type { PromptFacts } from './prompt-compiler.ts';
-
-export type PromptObservation = { prompt: string; facts: PromptFacts };
+export type PromptObservation = {
+  decisions?: Decisions;
+  prompt: string;
+  facts: PromptFacts;
+};
 export type ContextInspector = PromptFacts & {
   tools: number;
   shell: boolean;
@@ -75,6 +79,14 @@ export function inspectInput(
             tools.has(SUBAGENT_RUN_TOOL) || tools.has(SUBAGENT_SPAWN_TOOL),
         }
       : undefined;
+  if (inspector && observation?.decisions) {
+    rememberInspector(inspector, {
+      ...observation.decisions,
+      excluded: observation.decisions.excluded.filter(
+        (name) => !tools.has(name),
+      ),
+    });
+  }
   return {
     inspector,
     sizes: [...sizes]

@@ -1,13 +1,12 @@
 import { expect, test } from 'bun:test';
 import type { SQL } from 'bun';
-import { LEGACY_PROFILES } from '../src/agent-seeds.ts';
 import type { Profile } from '../src/profiles.ts';
 import { SCOPED_MEMORY_MAX } from '../src/scoped-memory.ts';
 import { scopedMemoryRoute } from '../src/scoped-memory-rest.ts';
 import { SUBAGENT_ROLE_IDS } from '../src/subagent-roles.ts';
 import { type TeamDefinition, TeamRegistry, teamRoute } from '../src/teams.ts';
-
 import { withDatabase } from './db.ts';
+import { FIXTURE_PROFILES } from './fixtures-profiles.ts';
 
 const database = withDatabase();
 
@@ -19,12 +18,12 @@ const definition: TeamDefinition = {
   members: ['reader'],
   delegationFlow: 'Ask the reader to verify observations.',
 };
-const lead: Profile = { ...LEGACY_PROFILES.get('investigator')!, id: 'lead' };
+const lead: Profile = { ...FIXTURE_PROFILES.get('investigator')!, id: 'lead' };
 const reader: Profile = { ...lead, id: 'reader' };
 const empty = { text: '', revision: 0 };
 
 async function setup(sql: SQL | null = null) {
-  const roster = new Map(LEGACY_PROFILES);
+  const roster = new Map(FIXTURE_PROFILES);
   roster.set(lead.id, lead);
   roster.set(reader.id, reader);
   roster.set('personal', { ...lead, id: 'personal', personalChat: true });

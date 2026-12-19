@@ -44,6 +44,7 @@ export interface EngineSocket {
 }
 
 export interface EngineCall {
+  readonly prompt?: string;
   preferences?(): Promise<string | null>;
   command?(line: string): Promise<string | null>;
   readonly tools: readonly VoiceTool[];
@@ -300,6 +301,7 @@ export class SpeechEngine {
         run.abort.signal,
         conversationId,
         tools,
+        call?.prompt ? { prompt: call.prompt } : undefined,
       )) {
         if (!live()) return;
         chars += delta.length;

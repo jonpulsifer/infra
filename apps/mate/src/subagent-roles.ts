@@ -13,7 +13,6 @@ import {
 } from './github-policy.ts';
 import {
   type BaseTool,
-  DEFAULT_PROFILE,
   grantsWithin,
   type Profile,
   sameGrants,
@@ -162,19 +161,14 @@ export function enabledSubagentRoles(parent: Profile): EnabledRole[] {
 }
 
 const FAST_CANDIDATES: readonly string[] = [
-  'opencode-go/deepseek-v4.1-flash',
-  'opencode-go/gpt-6-luna',
-  'opencode-go/claude-haiku-5-5',
-  'opencode-go/hy4-flash',
+  'openai-codex/gpt-6-luna',
+  'aperture/gpt-6-luna',
 ];
 
 const CROSS_FAMILY_CANDIDATES: readonly string[] = [
-  'opencode-go/qwen3.8-max',
-  'opencode-go/glm-5.4',
+  'openai-codex/gpt-6-luna',
+  'aperture/gpt-6-luna',
   'openai-codex/gpt-6-sol',
-  'opencode-go/deepseek-v4-pro',
-  'opencode-go/kimi-k3.1-pro',
-  'opencode-go/claude-haiku-5-5',
 ];
 
 export function modelFamily(modelSpec: string): string {
@@ -264,6 +258,7 @@ export function resolveSubagentModel(options: {
   if (tier === 'fast') {
     defaultThinking = 'low';
     for (const candidate of FAST_CANDIDATES) {
+      if (chatgptFallback && candidate.startsWith('openai-codex/')) continue;
       if (!allow(candidate)) continue;
       const model = lookupModel(setup, candidate);
       if (model) {
@@ -277,7 +272,8 @@ export function resolveSubagentModel(options: {
     for (const candidate of pool) {
       if (!allow(candidate)) continue;
       if (chatgptFallback && candidate.startsWith('openai-codex/')) continue;
-      if (modelFamily(candidate) === parentFamily) continue;
+      const family = modelFamily(candidate);
+      if (family === 'qwen' || family === parentFamily) continue;
       const model = lookupModel(setup, candidate);
       if (model) {
         chosen = model;
@@ -372,9 +368,7 @@ function githubPolicyWithin(child: Profile, parent: Profile): boolean {
 }
 
 function enginePolicyWithin(child: Profile, parent: Profile): boolean {
-  const role = (profile: Profile) =>
-    profile.enginePolicy?.role ??
-    (profile.id === DEFAULT_PROFILE ? 'admin' : 'viewer');
+  const role = (profile: Profile) => profile.enginePolicy?.role ?? 'viewer';
   const childRole = role(child);
   if (childRole === 'none') return true;
   const ranks = EngineRoleSchema.options;
@@ -424,7 +418,11 @@ export function validateSubagentDelegation(options: {
     ) {
       return 'Agent is not on the parent team';
     }
-    if (!grantsWithin(agentProfile.grants, parentProfile.grants)) {
+    if (
+      !grantsWithin(agentProfile.grants, parentProfile.grants) ||
+      (agentProfile.installationAuthority &&
+        !parentProfile.installationAuthority)
+    ) {
       return `Agent ${agentProfile.id} exceeds ${parentProfile.id} permission grants`;
     }
     if (

@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import { LEGACY_PROFILES } from '../src/agent-seeds.ts';
 import { grantKey, mayRun, profilesFor } from '../src/people.ts';
 import {
   authorizationId,
@@ -18,6 +17,7 @@ import {
   teamAddress,
 } from '../src/team-chat.ts';
 import { buildThreadTurnContext } from '../src/threads.ts';
+import { FIXTURE_PROFILES } from './fixtures-profiles.ts';
 
 const ops = {
   id: 'ops',
@@ -27,8 +27,8 @@ const ops = {
   members: ['investigator'],
   delegationFlow: 'Review the diff first.',
 };
-const named = LEGACY_PROFILES.get('operator')!;
-const reader = LEGACY_PROFILES.get('investigator')!;
+const named = FIXTURE_PROFILES.get('operator')!;
+const reader = FIXTURE_PROFILES.get('investigator')!;
 
 test('Team and Agent addresses never collide and malformed Team tags never select an Agent', () => {
   expect(profileTag('+ops hi')).toEqual({ id: 'ops', text: 'hi' });
@@ -45,7 +45,7 @@ test('Team and Agent addresses never collide and malformed Team tags never selec
 
 test('Chat targets are not Agent identities, new grants or implicit memberships', () => {
   const targets = new ChatTargets();
-  const agents = new Map(LEGACY_PROFILES);
+  const agents = new Map(FIXTURE_PROFILES);
   agents.set('ops', { ...reader, id: 'ops' });
   agents.set('personal', { ...named, id: 'personal', personalChat: true });
   targets.sync(agents, [
@@ -86,9 +86,9 @@ test('Chat targets are not Agent identities, new grants or implicit memberships'
 
 test('A publication can revoke but never add teammates to the active Turn or replace its Coordinator', () => {
   const targets = new ChatTargets();
-  targets.sync(LEGACY_PROFILES, [ops]);
+  targets.sync(FIXTURE_PROFILES, [ops]);
   const first = targets.profiles.get('team_ops')!;
-  targets.sync(LEGACY_PROFILES, [
+  targets.sync(FIXTURE_PROFILES, [
     { ...ops, coordinator: 'investigator', members: ['default'] },
   ]);
   const next = targets.profiles.get('team_ops')!;
@@ -112,7 +112,7 @@ test('A publication can revoke but never add teammates to the active Turn or rep
 
 test('a Team grant binds its coordinator without granting direct agent access', () => {
   const chat = new ChatTargets();
-  chat.sync(LEGACY_PROFILES, [ops]);
+  chat.sync(FIXTURE_PROFILES, [ops]);
   const team = chat.profiles.get(teamAddress(ops.id))!;
   const person = {
     id: 'member',
@@ -123,7 +123,9 @@ test('a Team grant binds its coordinator without granting direct agent access', 
   };
   expect(profilesFor(person, chat.profiles)).toEqual([team.id]);
   expect(mayRun(person, named, named)).toBe(false);
-  chat.sync(LEGACY_PROFILES, [{ ...ops, coordinator: reader.id, members: [] }]);
+  chat.sync(FIXTURE_PROFILES, [
+    { ...ops, coordinator: reader.id, members: [] },
+  ]);
   expect(profilesFor(person, chat.profiles)).toEqual([]);
   expect(
     mayRun(

@@ -1,58 +1,56 @@
 ---
 title: Remote access
-description: The Tailscale tailnet that reaches both sites' private addresses, and the grants that decide who reaches what.
+description: How the Tailscale tailnet reaches both sites and which grants control access.
 ---
 
-Remote access is a Tailscale tailnet that the owner uses to reach both sites' private addresses from off the LAN. OpenTofu declares the tailnet, and Atlantis applies it.
+The owner uses the Tailscale tailnet to reach private addresses at both sites. OpenTofu declares the tailnet, and Atlantis applies it.
 
 ## Parts
 
-| Part | Job | Where it runs |
-| --- | --- | --- |
-| Connector | Routes tailnet traffic into the site, and advertises its LAN networks, `K8S_NODE_CIDR` and `LB_RANGE` | One in each cluster |
-| `policy/` | Holds the grants, and approves the Connectors' routes | Tailscale |
-| `devices.tf` | Authorizes each device, sets its key expiry and assigns its tags | Tailscale |
-| CI identity | Lets the `nixos-deploy` workflow join as `tag:ci` with a GitHub OIDC token | GitHub Actions |
-| forge OAuth client | Enrolls forge as `tag:lab-host` and `tag:rex` | forge |
+| Part | Job |
+| --- | --- |
+| Connector | Advertises site LANs, `K8S_NODE_CIDR` and `LB_RANGE` from each cluster |
+| `policy/` | Grants access and approves routes |
+| `devices.tf` | Authorizes devices, sets key expiry and assigns tags |
+| CI identity | Lets `nixos-deploy` join as `tag:ci` with GitHub OIDC |
+| forge OAuth client | Enrolls forge as `tag:lab-host` and `tag:rex` |
 
-The Kubernetes nodes run no Tailscale client (`nix/system/tailscale-disable.nix`), so tailnet traffic reaches each site through its Connector. folly's LAN networks are Management and the Anchor network, and offsite's is Default.
+Kubernetes nodes run no Tailscale client. The Connectors advertise their subnets. NixOS hosts keep `--accept-routes=false` in `nix/system/tailscale.nix` so traffic to cluster load-balancer addresses (VIPs) follows UniFi's BGP routes.
 
-OpenTofu stores the forge client's secret in 1Password. After the Atlantis apply, copy it into forge's SOPS file as `tailscale-auth-key`.
+After Atlantis creates forge's OAuth client, copy its secret from 1Password into forge's SOPS file as `tailscale-auth-key`.
 
 ## Grants
 
 | Source | Reaches |
 | --- | --- |
-| The owner | Every tagged device, the owner's own devices, both sites' LAN networks, the `offsite-bell` subnet, both clusters' node subnets and load-balancer addresses (VIPs), and Tailscale SSH (`jawn`, `rowbutt`, and non-root accounts) on `tag:folly`, `tag:lab-host`, `tag:pi4`, `tag:rex`, and `tag:gcp` |
-| Every tailnet member | `tag:kthx-ingress` and `tag:mate-ingress` on TCP port 443, and Tailscale SSH to their own devices after a fresh sign-in check |
-| `tag:folly` | offsite's node subnet, VIPs and Default network |
-| `tag:offsite` | folly's node subnet and VIPs |
-| `tag:ci` | `tag:pi4` devices on TCP port 22, including Tailscale SSH as `jawn` |
-| `tag:rex-client` | `rex` on TCP port 443 and `tag:rex` hosts on TCP port 7298 |
-| `tag:crew-rex` | `tag:rex` hosts on TCP port 7298 |
-| `tag:tallboy-rex-client` | `tallboy-rex` on TCP port 443 |
+| Owner | Tagged devices, personal devices, site LANs, `offsite-bell`, nodes and VIPs. `policy/core.tf` lists SSH grants. |
+| Tailnet members | `tag:kthx-ingress` and `tag:mate-ingress` on TCP 443, plus SSH to their own devices after sign-in |
+| `tag:folly` | offsite's nodes, VIPs and Default network |
+| `tag:offsite` | folly's nodes and VIPs |
+| `tag:ci` | `tag:pi4` on TCP 22, including Tailscale SSH as `jawn` |
+| `tag:rex-client` | `rex:443` and `tag:rex` on TCP 7298 as `jawn` |
+| `tag:crew-rex` | `tag:rex` on TCP 7298 as `rowbutt` |
+| `tag:tallboy-rex-client` | `tallboy-rex:443` |
 | `tag:gcp` | Nothing |
 
-The Connectors carry `tag:k8s`, `tag:k8s-<site>`, and `tag:folly` or `tag:offsite`. `autoApprovers` accepts routes from `tag:k8s-folly` and `tag:k8s-offsite` without review. `devices.tf` assigns `tag:rex` to the NixOS fleet hosts (`spore`, `capsule`, `forge`, `homepi4`, `weatherpi4`, `cloudpi4`) alongside their site/role tags (`tag:folly`, `tag:lab-host`, `tag:pi4`) and also gives `tag:offsite` to desktop-g7i75ls, which no host sheet covers. `offsite-bell` is an `ipset` in `terraform/network/tailscale/policy/`, and no UniFi root declares its subnet.
-
-Every NixOS host (outside Pi Zero and installer/netboot images) runs Tailscale from `unstable` with Tailscale SSH (`--ssh`) enabled alongside OpenSSH (`nix/system/tailscale.nix`) and `rex-login-server` (`nix/system/rex.nix`) over Tailscale Serve on HTTPS port 7297 for the owner (`jawn`) and a direct `tailnet://:7298` listener on `tailscale0` for tagged egress proxies (`tag:rex-client` as `jawn`, `tag:crew-rex` as `rowbutt`).
+Tailscale SSH intercepts port 22 on tailnet addresses even when OpenSSH runs. `nix/system/rex.nix` gives the owner HTTPS port 7297 through Tailscale Serve. Tagged proxies use 7298 on `tailscale0` because Serve omits their identity.
 
 ## Rules
 
-- The CI identity accepts only `nixos-deploy.yaml` runs on `main`.
-- The tailnet requires device approval. A new device waits until Atlantis applies its entry in `devices.tf`.
-- `terraform/network/tailscale/policy/` holds literal subnets. After a topology change, edit `sites_auto_approver_routes`, `sites_ipsets`, `core_tests`, and `sites_tests`. Otherwise new routes wait for approval, the grants deny the new range, and the policy apply fails.
+- Limit the CI identity to `nixos-deploy.yaml` on `main`.
+- A new device waits for Atlantis to apply `devices.tf`. Make tagged resources depend on the access policy so `tagOwners` exists first.
+- Grant access to a dedicated Ingress tag owned by `tag:k8s-operator`. Granting the operator tag covers unrelated proxies. Use only the MagicDNS label for the TLS host. Tailscale appends the domain.
+- Only Tally's Tailscale Ingress may reach its HTTP port. Tally trusts `Tailscale-User-Login`, which a direct client can forge.
+- After subnet changes, update `sites_auto_approver_routes`, `sites_ipsets`, `core_tests` and `sites_tests` in `terraform/network/tailscale/policy/`. Otherwise routes lack approval or grants.
 
 ## Where it lives
 
-- `terraform/network/tailscale/`: the tailnet settings, policy and device map, the CI identity in `github_actions.tf` and the forge client in `oauth_clients.tf`
-- `terraform/network/tailscale/fleet.tf.json`: the tailnet name
-- `clusters/base/networking/tailscale/`: the `tailscale-operator` HelmRelease
-- `clusters/<site>/networking/tailscale-connectors/`: each site's Connector
-- `nix/hosts/forge.nix`: forge's `tailscale-auth-key` secret
+- `terraform/network/tailscale/`: settings, policy, identities and device map
+- `clusters/base/networking/tailscale/`: Tailscale operator
+- `clusters/<site>/networking/tailscale-connectors/`: Connectors
+- `nix/hosts/forge.nix`: OAuth secret declaration
 
 ## Related
 
 - [Network](../network.md)
-- Decisions: [Remote access decisions](remote-access/decisions.md)
 - [Deploy a NixOS host](../../runbooks/deploy-a-nixos-host.md)

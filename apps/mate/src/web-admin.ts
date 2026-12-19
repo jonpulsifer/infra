@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { REALTIME_MODELS } from '@repo/mate-voice-speech';
 import { z } from 'zod';
-import { LEGACY_PROFILES } from './agent-seeds.ts';
 import {
   type AgentCatalogue,
   type AgentDefinition,
@@ -123,20 +122,22 @@ export interface SandboxPoolOverview {
 
 export interface AdminOverview {
   readonly modelControls?: {
+    readonly fallback?: ModelControl;
     readonly titles: ModelControl;
     readonly voice: ModelControl;
     readonly realtime: ModelControl | null;
   };
   readonly providers: {
-    readonly codex: ChatgptSnapshot;
     readonly opencodeGo: {
-      readonly configured: boolean;
-      readonly readable: boolean;
-      readonly models: readonly string[];
+      configured: false;
+      readable: false;
+      models: never[];
     };
+    readonly codex: ChatgptSnapshot;
   };
   readonly settings: {
     readonly voiceTranscripts: boolean;
+    readonly discordVoiceName: string;
     readonly voicePrompt: string;
     readonly defaultVoicePrompt: string;
     readonly spaces: string[];
@@ -203,6 +204,7 @@ export interface AdminOverview {
 }
 
 export const ScopedAgentSettingsSchema = AgentDefinitionSchema.pick({
+  description: true,
   displayName: true,
   defaultModel: true,
   delegationFlow: true,
@@ -384,14 +386,13 @@ export interface AdminControlDeps {
   readonly rows?: Pick<ThreadStore, 'personTurns'>;
   readonly clock?: Clock;
   readonly chatgpt: ChatgptAccount | null;
-  readonly opencodeModels: readonly string[];
   readonly modelChoices?: {
+    readonly fallbackChoices?: readonly string[];
     readonly titleChoices: readonly string[];
     readonly titleModelOrder: (selected: string | null) => readonly string[];
     readonly voiceChoices: readonly string[];
   };
   readonly storeUp: () => boolean;
-  readonly keyReadable: () => Promise<boolean>;
   readonly slackConnected: () => boolean;
   readonly githubConfigured: boolean;
   readonly githubApp?: TokenSource | null;
@@ -415,11 +416,6 @@ function wrapCodexError(error: unknown): never {
 }
 
 export function createAdminControl(deps: AdminControlDeps): AdminControl {
-  const owners = {
-    discord: deps.config.allowedUserIds,
-    ...(deps.config.slack ? { slack: deps.config.slack.allowedUserIds } : {}),
-  };
-
   const requireCodex = (): ChatgptAccount => {
     if (!deps.chatgpt) {
       throw new AdminError(
@@ -445,7 +441,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
   const access = (person: PersonEntry) => {
     if (!registered(person))
       return { admin: false, superAdmin: false, canManageAgents: false };
-    const registryAdmin = isAdmin(person, deps.people, owners);
+    const registryAdmin = isAdmin(person);
     const { superAdmin } = resolvePrincipalLimits(person, deps.settings.get());
     return {
       admin: registryAdmin || superAdmin,
@@ -485,7 +481,10 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       !access(person).superAdmin ||
       !canManageAgents(person)
     )
-      throw new AdminError(403, 'Owner operator required.');
+      throw new AdminError(
+        403,
+        'This action requires owner access and Crew superadmin privileges.',
+      );
     const operator = agentProfiles.get(person.profile)!;
     const available = registry.availableTools();
     const tools = [
@@ -519,7 +518,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       !entry ||
       !isScopedCeiling(entry.capabilities) ||
       roster.retired.includes(id) ||
-      LEGACY_PROFILES.has(id) ||
       id === 'custodian'
     )
       return false;
@@ -627,7 +625,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
   const overview = async (): Promise<AdminOverview> => {
     const current = deps.settings.get();
     const voice = deps.voiceStatus();
-    const keyReadable = await deps.keyReadable().catch(() => false);
     const day = utcDay(clock.now());
     const principals: PrincipalLimitOverview[] = await Promise.all(
       deps.people.list().map(async (person) => {
@@ -705,18 +702,29 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       : null;
     return {
       providers: {
+        opencodeGo: { configured: false, readable: false, models: [] },
         codex:
           deps.chatgpt?.snapshot() ??
           disabledCodexSnapshot(deps.config.brain.model),
-        opencodeGo: {
-          configured: Boolean(deps.config.brain.modelKeyFile),
-          readable: keyReadable,
-          models: deps.opencodeModels,
-        },
       },
       ...(choices
         ? {
             modelControls: {
+              ...(choices.fallbackChoices?.length &&
+              deps.config.brain.fallbackModel
+                ? {
+                    fallback: {
+                      selected: current.fallbackModel,
+                      choices: choices.fallbackChoices,
+                      effective: [
+                        current.fallbackModel &&
+                        choices.fallbackChoices.includes(current.fallbackModel)
+                          ? current.fallbackModel
+                          : deps.config.brain.fallbackModel,
+                      ],
+                    },
+                  }
+                : {}),
               titles: {
                 selected: current.titleModel,
                 choices: choices.titleChoices,
@@ -739,6 +747,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         : {}),
       settings: {
         voiceTranscripts: current.voiceTranscripts,
+        discordVoiceName: current.discordVoiceName,
         voicePrompt: current.voicePrompt || DEFAULT_VOICE_PERSONA,
         defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
         spaces: current.spaces,
@@ -1078,7 +1087,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               const roster = rosterForWrite();
               if (
                 roster.defaultAgent === id ||
-                LEGACY_PROFILES.has(id) ||
                 roster.retired.includes(id) ||
                 Object.hasOwn(Object.prototype, id) ||
                 (Object.hasOwn(roster.entries, id) && !isScopedAgent(id))
@@ -1392,6 +1400,12 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           503,
           'Crew cannot save settings while its memory is unreachable',
         );
+      }
+      if (
+        patch.fallbackModel &&
+        !deps.modelChoices?.fallbackChoices?.includes(patch.fallbackModel)
+      ) {
+        throw new AdminError(400, 'This fallback model is not available.');
       }
       if (
         patch.titleModel &&
