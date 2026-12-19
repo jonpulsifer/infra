@@ -125,6 +125,7 @@ import {
 } from './site-tools.ts';
 import { skillTools } from './skill-tools.ts';
 import { type Database, isStoreUnavailable, storeError } from './store.ts';
+import { opencodeRetired, storedModel } from './stored-model.ts';
 import {
   admitMessage,
   confirmWhenIdle,
@@ -266,6 +267,7 @@ export interface PiBrainDeps {
 }
 
 interface Turn {
+  resuming?: boolean;
   readonly crewOwner?: true;
   delegationProfile?: BrainProfile;
   rex?: TurnContext['rex'];
@@ -370,6 +372,7 @@ export function withSession(
   getRootProviderId: () => string | null,
   setRootProviderId: (id: string) => void,
   observe?: (input: ModelContext) => void,
+  retiredCheckpointModel?: () => ModelSetup['model'] | undefined,
 ): Models {
   const isRootRequest = (requested?: string): boolean => {
     if (!requested) return true;
@@ -396,6 +399,9 @@ export function withSession(
     return context;
   };
   const tagged = {
+    getModel: ((provider, id) =>
+      (provider === 'opencode-go' ? retiredCheckpointModel?.() : undefined) ??
+      models.getModel(provider, id)) satisfies Models['getModel'],
     streamSimple: ((model, context, options) => {
       const root = isRootRequest(options?.sessionId);
       const input = root ? personalize(context) : context;
@@ -841,6 +847,7 @@ export class PiBrain implements Brain {
       await turn.lease.warm();
       tb.interrupted = null;
       turn.live = true;
+      turn.resuming = true;
       const result = await this.drive(tb, turn, open.submission);
       if (result.stopReason === 'end_turn') await this.configureProfile(tb);
       return result;
@@ -1661,8 +1668,13 @@ export class PiBrain implements Brain {
     return fresh;
   }
 
-  private async attach(row: ThreadRow): Promise<BrainSession> {
+  private async attach(saved: ThreadRow): Promise<BrainSession> {
     const { setup, sessions } = this.deps;
+    const retired = opencodeRetired(setup);
+    const row =
+      saved.ref.channel === 'web' && retired
+        ? { ...saved, model: storedModel(saved.model, retired) }
+        : saved;
     const declared = this.declaredProfile(row);
     if (!declared) {
       throw new BrainUnavailable(`profile ${row.profile} is not declared`);
@@ -1737,6 +1749,15 @@ export class PiBrain implements Brain {
                 turn.translator.inspector = inspector;
               }
             },
+            retired
+              ? () => {
+                  const thread = this.threads.get(row.key);
+                  return thread?.row.sessionId === row.sessionId &&
+                    thread.turn?.resuming
+                    ? thread.profile.model
+                    : undefined;
+                }
+              : undefined,
           ),
           registry,
           settings: {

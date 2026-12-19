@@ -20,6 +20,7 @@ import {
 } from './mcp-connections.ts';
 import { RexHosts, type RexRows } from './rex-hosts.ts';
 import { type SandboxShape, SandboxShapeSchema } from './sandbox-shape.ts';
+import { inheritedDefinition, storedModel } from './stored-model.ts';
 import { VOICE_PROMPT_MAX } from './voice-lane.ts';
 
 export interface CrewSettings {
@@ -545,6 +546,7 @@ export class MemorySettingsStore implements SettingsStore {
 
 export class RuntimeSettings {
   private current: CrewSettings;
+  private rawRoster: AgentRoster | null = null;
   private modelWrites = Promise.resolve();
   private spriteWrites = Promise.resolve();
   private readonly listeners = new Set<(settings: CrewSettings) => void>();
@@ -568,6 +570,7 @@ export class RuntimeSettings {
       | 'realtimeVoiceModel'
     >,
     private readonly log: Log,
+    private readonly opencodeRetired = false,
   ) {
     this.current = {
       mcpConnections: { added: [], disabled: [] },
@@ -607,7 +610,28 @@ export class RuntimeSettings {
         loaded.agentRoster =
           await this.store.initializeAgentRoster(initialRoster);
       }
+      const rawRoster = loaded.agentRoster;
+      if (this.opencodeRetired) {
+        for (const key of [
+          'titleModel',
+          'fallbackModel',
+          'voiceAssistantModel',
+        ] as const)
+          loaded[key] = storedModel(loaded[key], true);
+        if (rawRoster) {
+          loaded.agentRoster = structuredClone(rawRoster);
+          for (const entry of Object.values(loaded.agentRoster.entries)) {
+            entry.definition = inheritedDefinition(entry.definition);
+            if (
+              entry.capabilities.model &&
+              !storedModel(entry.capabilities.model.spec, true)
+            )
+              entry.capabilities.model = null;
+          }
+        }
+      }
       if (loaded.agentRoster) checkRoster?.(loaded.agentRoster, loaded);
+      this.rawRoster = rawRoster;
       this.current = loaded;
       this.emit();
     } catch (error) {
@@ -633,16 +657,24 @@ export class RuntimeSettings {
     value: CrewSettings[K],
   ): Promise<CrewSettings> {
     await this.store.write(key, value);
+    if (this.opencodeRetired && key === 'agentRoster')
+      this.rawRoster = normalizeAgentRoster(value);
     this.current = { ...this.current, [key]: value };
     this.emit();
     return this.current;
   }
 
-  readAgentVersions(id: string): Promise<AgentVersions> {
-    return (
-      this.store.readAgentVersions?.(id) ??
-      Promise.resolve(emptyAgentVersions())
-    );
+  async readAgentVersions(id: string): Promise<AgentVersions> {
+    const versions = await (this.store.readAgentVersions?.(id) ??
+      Promise.resolve(emptyAgentVersions()));
+    if (!this.opencodeRetired) return versions;
+    return {
+      ...versions,
+      history: versions.history.map((item) => ({
+        ...item,
+        definition: inheritedDefinition(item.definition),
+      })),
+    };
   }
 
   async commitAgentVersion(
@@ -659,7 +691,9 @@ export class RuntimeSettings {
         'The settings store does not support agent version writes',
       );
     }
-    const roster = normalizeAgentRoster(this.current.agentRoster);
+    const roster = normalizeAgentRoster(
+      this.opencodeRetired ? this.rawRoster : this.current.agentRoster,
+    );
     const normalized = normalizeAgentRoster(next ?? null) ?? undefined;
     if (
       !(await this.store.commitAgentVersion({
@@ -672,6 +706,7 @@ export class RuntimeSettings {
     )
       return false;
     if (normalized) {
+      this.rawRoster = normalized;
       this.current = { ...this.current, agentRoster: normalized };
       this.emit();
     }
