@@ -493,12 +493,13 @@ test('the keyboard selection follows a specific run, never its position in the l
   ]);
 });
 
-test('compact assignment summary opens Inspector without inline worker actions', async () => {
+test('compact assignment summary reports progress without inline worker actions', async () => {
   await using chat = mount(true);
   await chat.render();
   expect(chat.host.textContent).not.toContain('Steer');
-  await chat.click('2 assignments · 2 running');
-  expect(chat.inspected).toEqual([undefined]);
+  expect(chat.host.textContent).toContain('2 assignments · 2 running');
+  expect(() => chat.props('BUTTON', '2 assignments')).toThrow();
+  expect(chat.inspected).toEqual([]);
   expect(chat.calls).toEqual([]);
 });
 

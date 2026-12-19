@@ -3,14 +3,12 @@ import type { Pose } from '@repo/agent-sprites';
 import {
   Archive,
   ArchiveRestore,
-  Ellipsis,
   GitFork,
   Globe,
   Hash,
   Headphones,
   Lock,
   PanelRight,
-  PauseCircle,
   Phone,
   RefreshCw,
   Star,
@@ -284,7 +282,6 @@ function MateWorkspace({
   const [selectedSubagentId, setSelectedSubagentId] = useState<string | null>(
     null,
   );
-  const [suspending, setSuspending] = useState(false);
   const [selectedSite, setSelectedSite] = useState<string | null>(initialSite);
   const [workbench, setWorkbench] = useState<WorkbenchTab | 'auto' | null>(
     null,
@@ -301,11 +298,10 @@ function MateWorkspace({
     participants: [],
     typing: [],
   });
-  const [actionsOpen, setActionsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [mobile, setMobile] = useState(false);
   useEffect(() => {
-    const query = window.matchMedia?.('(max-width: 767px)');
+    const query = window.matchMedia?.('(width < 64rem)');
     if (!query) return;
     const sync = () => setMobile(query.matches);
     sync();
@@ -470,7 +466,6 @@ function MateWorkspace({
     setSelectedSubagentId(null);
     setPresence({ participants: [], typing: [] });
     setShareOpen(false);
-    setActionsOpen(false);
   }, [threadId]);
 
   const {
@@ -1116,36 +1111,20 @@ function MateWorkspace({
                     setWorkbench((tab) => tab ?? 'auto');
                     setMobilePane('workbench');
                   } else setMobilePane('chat');
-                  setActionsOpen(false);
                 }}
               >
                 <PanelRight aria-hidden="true" />
               </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-11"
-                aria-label="Session actions"
-                aria-expanded={actionsOpen}
-                aria-controls="session-actions"
-                onClick={() => setActionsOpen(!actionsOpen)}
-              >
-                <Ellipsis aria-hidden="true" />
-              </Button>
             </div>
-            <div
-              id="session-actions"
-              className={cn(
-                'flex flex-wrap items-center gap-2 max-lg:w-full max-lg:p-2 max-lg:[&>button]:min-h-10',
-                !actionsOpen && 'max-lg:hidden',
-              )}
-            >
+            <div className="flex items-center lg:gap-2">
               {current.favourite !== undefined && (
                 <Button
                   type="button"
-                  size="sm"
-                  variant="outline"
+                  size="icon"
+                  variant="ghost"
+                  className="size-11"
+                  aria-label="Favourite"
+                  title="Favourite"
                   aria-pressed={current.favourite}
                   disabled={starring}
                   onClick={() => void toggleFavourite(current)}
@@ -1157,38 +1136,8 @@ function MateWorkspace({
                       current.favourite && 'fill-current',
                     )}
                   />
-                  Favourite
                 </Button>
               )}
-
-              {!current.source &&
-                access.canDrive &&
-                sandboxState === 'active' && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    title="Pause the worker until your next prompt. The session stays in the list."
-                    disabled={running || suspending}
-                    onClick={() => {
-                      setSuspending(true);
-                      void api
-                        .suspendSandbox(current.id)
-                        .then(() => refreshThreads())
-                        .catch((err) => {
-                          setFlash(
-                            err instanceof Error
-                              ? err.message
-                              : 'Could not suspend worker.',
-                          );
-                        })
-                        .finally(() => setSuspending(false));
-                    }}
-                  >
-                    <PauseCircle aria-hidden="true" className="size-3.5" />
-                    {suspending ? 'Pausing…' : 'Pause worker'}
-                  </Button>
-                )}
 
               {current && (
                 <Button
@@ -1491,12 +1440,12 @@ function MateWorkspace({
                     queued={current.state === 'queued'}
                     inspect={inspect}
                     view={{ ...view, ...worker, sandboxState }}
-                    onOpenContext={openContext}
+                    onOpenContext={mobile ? undefined : openContext}
                     threadId={threadId}
                     emptyLabel={current.title || 'Chat'}
                     artifacts={artifacts}
                     shared={isSharedThread}
-                    onInspectSubagent={controls.inspect}
+                    onInspectSubagent={mobile ? undefined : controls.inspect}
                   />
                   {serviceNotice && (
                     <ConversationItem messageId="crew-service-notice">
@@ -1563,8 +1512,8 @@ function MateWorkspace({
                   <ComposerByline
                     view={view}
                     queued={current.state === 'queued'}
-                    onOpenContext={openContext}
-                    onInspectSubagent={controls.inspect}
+                    onOpenContext={mobile ? undefined : openContext}
+                    onInspectSubagent={mobile ? undefined : controls.inspect}
                   >
                     <ArtifactGlyph
                       artifacts={artifacts}
@@ -1752,7 +1701,7 @@ function MateWorkspace({
                     workbench === 'auto'
                       ? artifacts.length
                         ? 'preview'
-                        : subagents.length
+                        : !mobile && subagents.length
                           ? 'subagents'
                           : 'context'
                       : workbench === 'subagents'

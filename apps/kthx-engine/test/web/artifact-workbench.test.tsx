@@ -511,6 +511,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
             {
               id: 't1',
               title: 'Build app',
+              favourite: false,
               pullLinks: ['https://github.com/example/demo/pull/3'],
               pullDiffs: {
                 'https://github.com/example/demo/pull/3': {
@@ -575,17 +576,14 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     const actions = (n: FakeNode) =>
       n.getAttribute('aria-label') === 'Session actions';
     const pane = (n: FakeNode) => n.getAttribute('aria-label') === 'Workbench';
-    expect(findNodes(host, actions)[0]?.getAttribute('aria-expanded')).toBe(
+    expect(findNodes(host, actions)).toHaveLength(0);
+    const star = (n: FakeNode) => n.getAttribute('aria-label') === 'Favourite';
+    expect(findNodes(host, star)[0]?.getAttribute('aria-pressed')).toBe(
       'false',
-    );
-    await click(host, actions);
-    expect(findNodes(host, actions)[0]?.getAttribute('aria-expanded')).toBe(
-      'true',
     );
     await click(host, pane);
-    expect(findNodes(host, actions)[0]?.getAttribute('aria-expanded')).toBe(
-      'false',
-    );
+    expect(findNodes(host, actions)).toHaveLength(0);
+    expect(findNodes(host, star)).toHaveLength(1);
     expect(findNodes(host, pane)[0]?.getAttribute('aria-pressed')).toBe('true');
     await click(host, pane);
     expect(findNodes(host, pane)[0]?.getAttribute('aria-pressed')).toBe(
