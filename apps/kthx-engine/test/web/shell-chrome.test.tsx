@@ -1355,12 +1355,27 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
       expect(brandRow?.textContent).not.toContain('kthx');
       expect(brandRow?.childNodes.at(-1)).toBe(trigger());
       expect(brandRow?.textContent).not.toContain('New chat');
+      function checkLogo(root: FakeNode) {
+        const menus = findNodes(
+          root,
+          (n) => n.getAttribute('aria-label') === 'Default agent: Skipper',
+        );
+        const fleet = (n: FakeNode) =>
+          n.getAttribute('viewBox') === '0 0 64 64' &&
+          n.getAttribute('class') === 'size-8 shrink-0';
+        expect(
+          findNodes(menus[0]!, fleet)[0]?.getAttribute('aria-hidden'),
+        ).toBe('true');
+        expect(findNodes(menus[1]!, fleet)).toHaveLength(0);
+      }
+      checkLogo(host);
 
       await act(async () => {
         (reactProps(trigger()!).onClick as () => void)?.();
       });
       expect(aside()?.getAttribute('data-state')).toBe('collapsed');
 
+      checkLogo(host);
       mobile = true;
       await act(async () => {
         (reactProps(trigger()!).onClick as () => void)?.();
@@ -1371,6 +1386,7 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
         (n) => n.getAttribute('data-slot') === 'sidebar-mobile',
       )[0];
       expect(mobileDrawer).toBeDefined();
+      checkLogo(mobileDrawer!);
       expect(mobileDrawer?.textContent).toContain('Deploy triage');
       expect(mobileDrawer?.textContent).toContain('All sessions');
       expect(mobileDrawer?.textContent).toContain('Crew');
