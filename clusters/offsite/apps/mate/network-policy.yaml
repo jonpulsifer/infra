@@ -85,7 +85,10 @@ spec:
             io.kubernetes.pod.namespace: tailscale
             tailscale.com/managed: "true"
             tailscale.com/parent-resource-type: proxygroup
-            tailscale.com/parent-resource: rex-fleet
+          matchExpressions:
+            - key: tailscale.com/parent-resource
+              operator: In
+              values: [rex-fleet, crew-aperture]
     - toEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: kube-system

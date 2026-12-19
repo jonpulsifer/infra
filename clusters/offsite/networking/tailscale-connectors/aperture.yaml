@@ -1,0 +1,46 @@
+---
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyGroup
+metadata:
+  name: crew-aperture
+  namespace: tailscale
+spec:
+  type: egress
+  replicas: 1
+  hostnamePrefix: crew-aperture
+  tags:
+    - tag:crew-aperture
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: crew-aperture
+  namespace: tailscale
+spec:
+  endpointSelector:
+    matchLabels:
+      tailscale.com/managed: "true"
+      tailscale.com/parent-resource-type: proxygroup
+      tailscale.com/parent-resource: crew-aperture
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: mate
+            app.kubernetes.io/name: mate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crew-aperture
+  namespace: tailscale
+  annotations:
+    tailscale.com/proxy-group: crew-aperture
+    tailscale.com/tailnet-fqdn: aperture.${TAILNET_DOMAIN}
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: http
+      port: 80
+      protocol: TCP
