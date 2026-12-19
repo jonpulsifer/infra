@@ -17,9 +17,8 @@ import {
   acceptsMessages,
   assignmentKey,
 } from './lib/chat-controls.ts';
-import type { Drafts } from './lib/drafts.ts';
 import { subagentUsageLabel } from './lib/events.ts';
-import { missionSummary, needsAttention, spendWarning } from './lib/mission.ts';
+import { missionSummary, needsAttention } from './lib/mission.ts';
 import type {
   SubagentDetail,
   SubagentStatus,
@@ -151,97 +150,7 @@ function RetryForm({
   );
 }
 
-function SpendWarning({
-  limit,
-  count,
-  save,
-}: {
-  limit: number | null;
-  count: number;
-  save: (amount: number | null) => void;
-}) {
-  const [edit, setEdit] = useState<string | null>(null);
-  const amount = spendWarning(edit);
-  return (
-    <div className="mt-1 space-y-1 text-xs">
-      {edit === null ? (
-        <Button
-          type="button"
-          size="xs"
-          variant="outline"
-          onClick={() => setEdit(limit?.toString() ?? '')}
-        >
-          {limit === null
-            ? 'Set spend warning'
-            : `Warning at $${limit} per worker`}
-        </Button>
-      ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (amount !== null) {
-              save(amount);
-              setEdit(null);
-            }
-          }}
-        >
-          <label>
-            USD per worker{' '}
-            <input
-              className="w-24 rounded border border-input bg-background px-2 py-1"
-              inputMode="decimal"
-              value={edit}
-              onChange={(e) => setEdit(e.target.value)}
-            />
-          </label>
-          <Button type="submit" size="xs" disabled={amount === null}>
-            Save
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            onClick={() => setEdit(null)}
-          >
-            Cancel
-          </Button>
-          {limit !== null && (
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              onClick={() => {
-                save(null);
-                setEdit(null);
-              }}
-            >
-              Turn off
-            </Button>
-          )}
-          <p>
-            Your tab only, for this thread. Enter a positive amount with up to
-            four decimal places.
-          </p>
-        </form>
-      )}
-      {(limit !== null || edit !== null) && (
-        <p className="text-muted-foreground">
-          Cumulative worker costs include estimates and can lag or miss unpriced
-          work. This warning does not stop spending.
-        </p>
-      )}
-      {count > 0 && (
-        <p role="alert" className="font-medium text-foreground">
-          {count} {count === 1 ? 'worker has' : 'workers have'} reached ${limit}
-          . See Attention.
-        </p>
-      )}
-    </div>
-  );
-}
-
 export function SubagentPanel({
-  drafts,
   threadId,
   subagents,
   selectedId,
@@ -249,7 +158,6 @@ export function SubagentPanel({
   actions,
   onRefresh,
 }: {
-  readonly drafts?: Drafts;
   readonly threadId: string;
   readonly subagents: readonly SubagentSummary[];
   readonly selectedId: string | null;
@@ -258,11 +166,7 @@ export function SubagentPanel({
   readonly onRefresh: () => void;
 }) {
   const { canDrive } = actions;
-  const warningKey = `worker-spend:${threadId}`;
-  const [limit, setLimit] = useState(() =>
-    spendWarning(drafts?.read(warningKey) ?? null),
-  );
-  const { groups, usage, flagged } = missionSummary(subagents, limit);
+  const { groups, usage } = missionSummary(subagents);
   const [filter, setFilter] = useState<keyof typeof groups>('All');
   const focus = [
     ...groups.Running.filter((item) => item.toolGate?.held),
@@ -272,7 +176,6 @@ export function SubagentPanel({
         item.status !== 'running' &&
         (item.status === 'failed' ||
           item.error ||
-          flagged.has(item) ||
           (item.handoff && item.handoff.status !== 'complete')),
     ).reverse(),
   ];
@@ -514,24 +417,10 @@ export function SubagentPanel({
     }
   };
 
-  const warning = (
-    <SpendWarning
-      limit={limit}
-      count={flagged.size}
-      save={(value) => {
-        drafts?.write(warningKey, value?.toString() ?? null);
-        setLimit(value);
-      }}
-    />
-  );
   if (subagents.length === 0) {
     return (
       <div className="p-4 text-xs text-muted-foreground">
         <p>No assignments yet.</p>
-        <details>
-          <summary className="cursor-pointer py-3">Spend warning</summary>
-          {warning}
-        </details>
       </div>
     );
   }
@@ -654,7 +543,6 @@ export function SubagentPanel({
               )}
             </p>
           )}
-          {flagged.has(item) && <Badge tone="warning">Spend warning</Badge>}
           <span className="sr-only">
             <Started createdAt={item.createdAt} />
           </span>
@@ -670,11 +558,9 @@ export function SubagentPanel({
         </h3>
         <details
           className="text-muted-foreground"
-          open={flagged.size > 0 || filter !== 'All' || undefined}
+          open={filter !== 'All' || undefined}
         >
-          <summary className="cursor-pointer py-2">
-            Filters &amp; usage{flagged.size > 0 && ' · Spend warning'}
-          </summary>
+          <summary className="cursor-pointer py-2">Filters &amp; usage</summary>
           <p className="text-xs text-muted-foreground">
             Reported worker usage · {subagentUsageLabel(usage)}
             {usage.costUsd > 0 && usage.totalTokens > 0
@@ -682,7 +568,6 @@ export function SubagentPanel({
               : ''}{' '}
             · {usage.toolCount} tool calls
           </p>
-          {warning}
           <div
             role="group"
             aria-label="Filter workers"

@@ -4,11 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { api } from '../../src/web/views/mate/lib/api.ts';
 import { useChatControls } from '../../src/web/views/mate/lib/chat-controls.ts';
-import { Drafts } from '../../src/web/views/mate/lib/drafts.ts';
-import {
-  missionSummary,
-  spendWarning,
-} from '../../src/web/views/mate/lib/mission.ts';
+import { missionSummary } from '../../src/web/views/mate/lib/mission.ts';
 import type { SubagentSummary } from '../../src/web/views/mate/lib/types.ts';
 import { SubagentPanel } from '../../src/web/views/mate/subagent-panel.tsx';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
@@ -543,79 +539,22 @@ test('gate actions require matching fresh detail and wait for authoritative upda
   }
 });
 
-test('worker warnings compare individual cumulative usage, not the combined total', () => {
-  for (const invalid of [
-    null,
-    '',
-    '0',
-    '-1',
-    '1e2',
-    'NaN',
-    'Infinity',
-    '.00001',
-  ])
-    expect(spendWarning(invalid)).toBeNull();
-  expect(spendWarning(' .0001 ')).toBe(0.0001);
-  const rows = [
-    { ...child, costUsd: 0.25 },
-    { ...other, costUsd: 0.25, costEstimated: true },
-  ];
-  expect(missionSummary(rows).flagged.size).toBe(0);
-  expect(missionSummary(rows, 0.5).flagged.size).toBe(0);
-  expect(missionSummary(rows, 0.25).groups.Attention).toEqual(rows);
-});
-
-test('a personal spend warning follows live costs and can be cleared', async () => {
-  const dom = installDomShim();
-  const host = dom.document.createElement('div');
-  const root = createRoot(host as unknown as Element);
-  const drafts = new Drafts('viewer');
-  const original = api.subagentDetail;
-  function nodes(n: FakeNode): FakeNode[] {
-    return [n, ...n.childNodes.flatMap(nodes)];
-  }
-  function props(tag: string, text?: string) {
-    const n = nodes(host).find(
-      (x) =>
-        x.tagName === tag && (text === undefined || x.textContent === text),
-    )!;
-    return Reflect.get(
-      n,
-      Object.keys(n).find((k) => k.startsWith('__reactProps$'))!,
+test('Inspector reports usage without spend warnings', () => {
+  for (const subagents of [[], [{ ...child, costUsd: 100 }]]) {
+    const html = renderToStaticMarkup(
+      <TestPanel
+        threadId="t"
+        subagents={subagents}
+        selectedId="a"
+        onSelect={() => {}}
+        canDrive={false}
+        onRefresh={() => {}}
+      />,
     );
-  }
-  const render = (costUsd: number) =>
-    act(async () =>
-      root.render(
-        <TestPanel
-          drafts={drafts}
-          threadId="t"
-          subagents={[{ ...child, costUsd, costEstimated: true }]}
-          selectedId="a"
-          onSelect={() => {}}
-          canDrive={false}
-          onRefresh={() => {}}
-        />,
-      ),
+    expect(html).not.toMatch(/spend warning/i);
+    expect(html).toContain(
+      subagents.length ? 'Reported worker usage' : 'No assignments yet.',
     );
-  try {
-    api.subagentDetail = async () => ({ subagent: child, transcript: [] });
-    await render(0.1);
-    act(() => props('BUTTON', 'Set spend warning').onClick());
-    act(() => props('INPUT').onChange({ target: { value: '0.5' } }));
-    act(() => props('FORM').onSubmit({ preventDefault() {} }));
-    expect(drafts.read('worker-spend:t')).toBe('0.5');
-    expect(host.textContent).not.toContain('worker has reached');
-    await render(0.5);
-    expect(host.textContent).toContain('1 worker has reached $0.5');
-    act(() => props('BUTTON', 'Warning at $0.5 per worker').onClick());
-    act(() => props('BUTTON', 'Turn off').onClick());
-    expect(host.textContent).not.toContain('worker has reached');
-    expect(drafts.read('worker-spend:t')).toBeNull();
-  } finally {
-    await act(async () => root.unmount());
-    api.subagentDetail = original;
-    dom.restore();
   }
 });
 
