@@ -366,6 +366,9 @@ export class ThreadExecutorImpl implements ThreadExecutor {
   }
 
   acquire(onStep: OnMintStep): Promise<SandboxHandle> {
+    if (this.acquiring && this.profile.team) {
+      return this.acquiring.then(() => this.acquire(onStep));
+    }
     this.acquiring ??= this.run(onStep).finally(() => {
       this.acquiring = null;
     });

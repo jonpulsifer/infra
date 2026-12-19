@@ -511,6 +511,7 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       ADD COLUMN turn_coordinator_name TEXT,
       ADD COLUMN turn_permission_fingerprint TEXT`,
   ],
+  [38, 'ALTER TABLE mate_snapshots ADD COLUMN team_binding TEXT'],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
