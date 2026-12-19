@@ -1019,7 +1019,7 @@ test('shows each phase from queue through tools and stops on final', () => {
     expect(transcript(queued)).not.toContain('ink-wave');
     return renderToStaticMarkup(<ComposerByline view={view} queued={queued} />);
   };
-  expect(render(true)).toContain('Queued...');
+  expect(render(true)).toContain('Queued…');
   expect(render()).toContain('Starting…');
   view = reduce(view, { type: 'working' });
   expect(render()).toContain('Thinking…');
@@ -1030,7 +1030,7 @@ test('shows each phase from queue through tools and stops on final', () => {
     if (status !== 'Thinking…') expect(render()).not.toContain(status);
   }
   view = reduce(view, { type: 'live', text: 'First words', status: null });
-  expect(render()).toMatch(/ink-wave.*Writing\.\.\./s);
+  expect(render()).toMatch(/ink-wave.*Writing…/s);
   view = reduce(view, { type: 'live', text: '', status: 'Retrying in 5s' });
   expect(render()).toContain('Retrying in 5s');
   const title = '$ gh pr checks 42';
@@ -1044,6 +1044,7 @@ test('shows each phase from queue through tools and stops on final', () => {
   });
   view = reduce(view, { type: 'live', text: '', status: `${title}…` });
   const active = render();
+  expect(active).not.toContain('>Activity');
   expect(active).toContain('1 done');
   expect(active).toContain('1 running');
   expect(active).not.toContain('Checking CI');
@@ -1051,7 +1052,7 @@ test('shows each phase from queue through tools and stops on final', () => {
   expect(active).not.toContain(title);
   expect(active).toContain('aria-expanded="false"');
   expect(active).toContain('Check CI');
-  expect(active).not.toMatch(/Thinking…|Writing\.\.\./);
+  expect(active).not.toMatch(/Thinking…|Writing…/);
   view = reduce(view, {
     type: 'tool',
     tool: { id: 'b', title, state: 'complete' },
@@ -1062,10 +1063,14 @@ test('shows each phase from queue through tools and stops on final', () => {
   expect(render()).not.toContain('ink-wave');
   view = reduce(view, { type: 'live', text: '', status: '$ old preview…' });
   expect(render()).not.toContain('old preview');
-  view = reduce(view, { type: 'live', text: 'All green', status: null });
+  view = reduce(view, {
+    type: 'live',
+    text: 'All green',
+    status: 'Writing...',
+  });
   const streaming = render();
   expect(transcript()).toContain('All green');
-  expect(streaming).toMatch(/activity-trigger.*Writing\.\.\..*<\/button>/s);
+  expect(streaming).toMatch(/activity-trigger.*Writing….*<\/button>/s);
   expect(streaming).not.toContain('Thinking…');
   expect(transcript()).not.toContain('Copy response');
   const final = asMessage({
