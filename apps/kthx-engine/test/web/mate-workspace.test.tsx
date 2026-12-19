@@ -1121,6 +1121,31 @@ test('loads uploaded pictures from their thread and leaves Markdown pictures as 
   expect(markup).not.toContain('example.com');
 });
 
+test('the avatar prefers progress notes to tool labels and generic thinking', () => {
+  let view = reduce(emptyView(true), { type: 'working' });
+  const render = () =>
+    renderToStaticMarkup(<ComposerByline view={view} queued={false} />);
+  const tool = {
+    id: 'a',
+    title: 'subagent_run',
+    subagent: {
+      id: 'child',
+      agent: 'foobar',
+      role: 'reviewer',
+      status: 'running' as const,
+    },
+  };
+  view = reduce(view, {
+    type: 'tool',
+    tool: { ...tool, state: 'in_progress' },
+  });
+  expect(render()).toContain('Asking foobar…');
+  view = reduce(view, { type: 'step', text: 'Checking the layout' });
+  expect(render()).toContain('Checking the layout');
+  view = reduce(view, { type: 'tool', tool: { ...tool, state: 'complete' } });
+  expect(render()).toContain('Checking the layout');
+});
+
 test('shows each phase from queue through tools and stops on final', () => {
   let view = emptyView(true);
   const transcript = (queued = false) =>
@@ -1131,18 +1156,18 @@ test('shows each phase from queue through tools and stops on final', () => {
     expect(transcript(queued)).not.toContain('ink-wave');
     return renderToStaticMarkup(<ComposerByline view={view} queued={queued} />);
   };
-  expect(render(true)).toContain('Waiting my turn…');
-  expect(render()).toContain('Getting started…');
+  expect(render(true)).toContain('Queued…');
+  expect(render()).toContain('Starting…');
   view = reduce(view, { type: 'working' });
-  expect(render()).toContain('Let me think this through…');
-  expect(render()).toMatch(/role="tooltip".*Let me think this through…/s);
+  expect(render()).toContain('Thinking…');
+  expect(render()).toMatch(/role="tooltip".*Thinking…/s);
   for (const status of ['thinking…', 'Working...', 'Thinking…']) {
     view = reduce(view, { type: 'live', text: '', status });
-    expect(render()).toContain('Let me think this through…');
+    expect(render()).toContain('Thinking…');
     if (status !== 'Thinking…') expect(render()).not.toContain(status);
   }
   view = reduce(view, { type: 'live', text: 'First words', status: null });
-  expect(render()).toMatch(/role="tooltip".*Putting it into words…/s);
+  expect(render()).toMatch(/role="tooltip".*Writing…/s);
   view = reduce(view, { type: 'live', text: '', status: 'Retrying in 5s' });
   expect(render()).toContain('Retrying in 5s');
   const title = '$ gh pr checks 42';
@@ -1159,18 +1184,17 @@ test('shows each phase from queue through tools and stops on final', () => {
   expect(active).not.toContain('>Activity');
   expect(active).toContain('1 done');
   expect(active).toContain('1 running');
-  expect(active).not.toContain('Checking CI');
+  expect(active).toMatch(/role="tooltip".*Checking CI…/s);
   expect(active).toContain('data-slot="activity-trigger"');
   expect(active).not.toContain(title);
   expect(active).toContain('aria-expanded="false"');
-  expect(active).toContain('Check CI');
-  expect(active).not.toMatch(/Let me think|Putting it into words/);
+  expect(active).not.toMatch(/Thinking…|Writing…/);
   view = reduce(view, {
     type: 'tool',
     tool: { id: 'b', title, state: 'complete' },
   });
   expect(render()).not.toContain(title);
-  expect(render()).toMatch(/role="tooltip".*Let me think this through…/s);
+  expect(render()).toMatch(/role="tooltip".*Thinking…/s);
   view = reduce(view, { type: 'live', text: '', status: 'Retrying in 5s' });
   expect(render()).toMatch(/role="tooltip".*Retrying in 5s/s);
   expect(render()).not.toContain('ink-wave');
@@ -1184,8 +1208,8 @@ test('shows each phase from queue through tools and stops on final', () => {
   const streaming = render();
   expect(transcript()).toContain('All green');
   expect(transcript()).not.toContain('turn-header');
-  expect(streaming).toMatch(/role="tooltip".*Putting it into words…/s);
-  expect(streaming).not.toContain('Let me think');
+  expect(streaming).toMatch(/role="tooltip".*Writing…/s);
+  expect(streaming).not.toContain('Thinking…');
   expect(transcript()).not.toContain('Copy response');
   const final = asMessage({
     id: 'done',
