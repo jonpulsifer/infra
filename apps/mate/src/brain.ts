@@ -1025,6 +1025,9 @@ export class PiBrain implements Brain {
           id ? (this.deps.personLogin?.(id) ?? null) : null,
           person ? person.name : null,
           this.deps.identityDomain,
+          tb.profile.profile.team
+            ? context.turnContext?.identity.displayName
+            : undefined,
         ),
       };
     }

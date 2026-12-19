@@ -78,6 +78,7 @@ import type {
   SnapshotRecord,
   SnapshotTrigger,
 } from './snapshot-store.ts';
+import { teamWorkspaceBinding } from './team-recovery.ts';
 
 const SANDBOXES = '/apis/agents.x-k8s.io/v1beta1';
 const EXTENSIONS = `/apis/${EXTENSIONS_API}`;
@@ -1437,7 +1438,7 @@ export class KubeExecutor implements Executor {
       return this.reuse(existing, onStep);
     }
     const pending = await this.pendingSnapshotFor(key, profile);
-    const binding = this.teamBinding(profile);
+    const binding = teamWorkspaceBinding(profile, this.deps);
     onStep('creating');
     await this.syncTemplate(profile, await this.deps.image(), this.shape());
     await this.syncPool(profile);
@@ -1570,7 +1571,7 @@ export class KubeExecutor implements Executor {
       claimLane(labels, this.deps.profiles) === laneOf(profile) &&
       labels[WORKSPACE_LABEL] === profile.workspace?.key &&
       claim.metadata.annotations?.[TEAM_BINDING_ANNOTATION] ===
-        this.teamBinding(profile) &&
+        teamWorkspaceBinding(profile, this.deps) &&
       (!(profile.personalChat || profile.team) ||
         (labels[MINTED_BY_LABEL] ===
           (profile.sandbox.network === READER_NETWORK
@@ -2170,47 +2171,10 @@ export class KubeExecutor implements Executor {
     return 'drop';
   }
 
-  private teamBinding(profile: Profile): string | undefined {
-    if (!profile.team) return undefined;
-    const { checkoutRepo, checkoutRef } = this.deps.config;
-    const boundary = JSON.stringify(
-      {
-        team: profile.id,
-        authorization: authorizationId(profile),
-        workspace: profile.workspace ?? { checkoutRepo, checkoutRef },
-        network: profile.sandbox.network,
-        pool: profile.sandbox.pool,
-        mode: profile.mode,
-        grants: profile.grants,
-        tools: profile.tools,
-        skills: profile.skills,
-        privateMcp: profile.privateMcp,
-        disabledSubagentRoles: profile.disabledSubagentRoles,
-        delegationLimits: profile.delegationLimits,
-        githubPolicy: profile.githubPolicy,
-        githubPolicyIsDefault: profile.githubPolicyIsDefault,
-        githubAllowedRepos: this.deps.githubAllowedRepos,
-        githubCheckoutActionsWrite: this.deps.config.githubCheckoutActionsWrite,
-        siteTools: profile.siteTools,
-        siteAccess: profile.siteAccess,
-        enginePolicy: profile.enginePolicy,
-      },
-      (_key, value) =>
-        value !== null && typeof value === 'object' && !Array.isArray(value)
-          ? Object.fromEntries(
-              Object.keys(value)
-                .sort()
-                .map((key) => [key, value[key]]),
-            )
-          : value,
-    );
-    return `v1:${profile.team.coordinator}:${createHash('sha256').update(boundary).digest('hex')}`;
-  }
-
   private matchesCurrentTeam(snap: SnapshotRecord, profileId: string): boolean {
     const live = this.deps.profiles?.get(profileId);
     return live?.team
-      ? snap.teamBinding === this.teamBinding(live)
+      ? snap.teamBinding === teamWorkspaceBinding(live, this.deps)
       : !profileId.startsWith('team_') && snap.teamBinding === undefined;
   }
 
@@ -2227,7 +2191,7 @@ export class KubeExecutor implements Executor {
     if (pending && pending.threadKey === key) {
       if (
         !this.matchesCurrentTeam(pending, row.profile) ||
-        pending.teamBinding !== this.teamBinding(profile)
+        pending.teamBinding !== teamWorkspaceBinding(profile, this.deps)
       ) {
         this.deps.log.warn(TEAM_SNAPSHOT_MISMATCH, {
           thread: key,

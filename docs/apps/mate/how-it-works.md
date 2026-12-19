@@ -326,6 +326,10 @@ A `ValidatingAdmissionPolicy` in `clusters/offsite/apps/mate/fence/` denies `mat
 
 The Turn recovery module in `apps/kthx-engine/src/web/views/mate/lib/turn-recovery.ts` owns the chat display for one visit to a thread. It reconciles history, live events and assignment snapshots. A reset discards stale history without dropping replies that arrive during the replacement read. A late read from a previous visit cannot replace a newer display. Recovery retries reads, not user actions.
 
+Server recovery checks the Coordinator and permissions in `apps/mate/src/team-recovery.ts`. A Team turn records its author and a permission fingerprint before submission. After a restart, Crew resumes only under the same Coordinator with matching permissions and membership. A mismatch ends the interrupted turn without replay. A display name change alone does not change the author.
+
+A Team sandbox claim and its snapshots carry a fingerprint of the Coordinator, workspace and permissions. Crew refuses to reuse a claim or restore a snapshot without a match. Changing Team membership alone does not change the workspace.
+
 ## Subagents and handoffs
 
 The subagent lifecycle module in `apps/mate/src/subagent-lifecycle.ts` gives Coordinator tools and human controls one interface. Each adapter checks the caller. The module checks the assignment and run, admits messages with the registry update, and tracks holds, cancellation, interventions and the Coordinator’s retry budget. A failed run leaves queued instructions for review rather than submitting them again.

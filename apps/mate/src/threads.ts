@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   type Brain,
   type BrainSession,
@@ -28,7 +27,7 @@ import {
   narrowGithubPolicy,
   narrowSitePolicy,
 } from './github-policy.ts';
-import { agentEmail, resolveTurnIdentity } from './identity.ts';
+import { resolveTurnIdentity } from './identity.ts';
 import type { PersonalInstructions } from './instructions.ts';
 import type { TeardownReason, TurnIdentityContext } from './lease.ts';
 import {
@@ -93,6 +92,7 @@ import { EDIT_CADENCE_MS, Reply, RUN_GRACE_MS } from './reply.ts';
 import type { PromptResult } from './sandbox.ts';
 import type { SessionStreams } from './session-stream.ts';
 import { chatAddress } from './team-chat.ts';
+import { teamTurn } from './team-recovery.ts';
 import type {
   AutomationOrigin,
   ThreadRow,
@@ -225,55 +225,6 @@ export interface ThreadsDeps {
   ) => PersonEntry | undefined;
   limits?: () => SessionLimitsSettings;
   identityDomain?: string;
-}
-
-function teamTurn(profile: Profile, domain?: string): TurnMark['team'] {
-  const { team, workspace } = profile;
-  if (!team || profile.personalChat) return;
-  const permissions = JSON.stringify(
-    {
-      team: team.id,
-      email: agentEmail(authorizationId(profile), domain),
-      mode: profile.mode,
-      grants: profile.grants,
-      tools: profile.tools,
-      privateMcp: profile.privateMcp,
-      githubPolicy: profile.githubPolicy,
-      githubPolicyIsDefault: profile.githubPolicyIsDefault,
-      siteAccess: profile.siteAccess,
-      siteTools: profile.siteTools,
-      enginePolicy: profile.enginePolicy,
-      skills: profile.skills,
-      network: profile.sandbox.network,
-      workspaceKey: workspace?.key,
-      repositories: workspace?.repositories,
-      workspaceSkills: workspace?.skills,
-      teammates: profile.teammates,
-      delegationLimits: profile.delegationLimits,
-      disabledSubagentRoles: profile.disabledSubagentRoles,
-      specialists: Object.fromEntries(
-        Object.entries(profile.specialists ?? {}).map(([id, role]) => [
-          id,
-          { baseRole: role.baseRole, disabled: role.disabled },
-        ]),
-      ),
-    },
-    (_key, value) =>
-      value !== null && typeof value === 'object' && !Array.isArray(value)
-        ? Object.fromEntries(
-            Object.keys(value)
-              .sort()
-              .map((key) => [key, value[key]]),
-          )
-        : value,
-  );
-  return {
-    coordinator: {
-      authorId: team.coordinator,
-      authorName: team.coordinatorName,
-    },
-    permissionFingerprint: `v1:${createHash('sha256').update(permissions).digest('hex')}`,
-  };
 }
 
 export function buildThreadTurnContext(
