@@ -198,8 +198,6 @@ During a disconnect, Crew keeps the last display while it recovers messages and 
 
 The Inspector separates total turns from the limit for each run. A launch override takes precedence over the role default. A retry starts another run with the same limit. The limit is not a spending cap.
 
-Choose **Set spend warning** to flag each worker in **Attention** when its cumulative cost reaches your USD threshold. The warning applies to this thread in your browser tab. It includes estimates, excludes the coordinator and can miss costs when pricing is unavailable. It does not stop work. Select the threshold and choose **Turn off** to remove it.
-
 On a running background worker, **Hold tools** keeps new tool calls waiting until a thread driver chooses **Resume tools** or **Stop**. The hold survives a restart. It does not interrupt calls already in progress, pause model charges or extend timeouts. While the hold is active, the worker cannot accept new messages. Resume checks current permissions again.
 
 After a failure, review the transcript and any unsent messages in the Inspector. Enter fresh instructions and choose **Preview retry**, then **Confirm retry** to start the run. It continues the same conversation and can incur costs or repeat side effects. A failure takes queued messages out of delivery. No approval sends them. Include any instructions that still matter in the retry. The Coordinator can retry once per assignment, even across restarts. Further retries require a human thread driver. Model retries count separately. A stopped assignment cannot restart.

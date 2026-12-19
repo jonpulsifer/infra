@@ -1712,7 +1712,6 @@ function MateWorkspace({
                       />
                       <SubagentPanel
                         key={JSON.stringify([me.person.id, current.id])}
-                        drafts={drafts}
                         threadId={current.id}
                         subagents={subagents}
                         selectedId={selectedSubagentId}
