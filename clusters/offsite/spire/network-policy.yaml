@@ -49,6 +49,9 @@ spec:
         - ports:
             - {port: "53", protocol: UDP}
             - {port: "53", protocol: TCP}
+          rules:
+            dns:
+              - matchName: spire-server.spire-server.svc.cluster.local
     - toEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: spire-server

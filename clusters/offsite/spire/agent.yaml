@@ -17,7 +17,7 @@ spec:
   template:
     metadata:
       annotations:
-        lolwtf.ca/restart: cold-01
+        lolwtf.ca/restart: local-01
       labels:
         app.kubernetes.io/name: spire-agent
     spec:
@@ -26,15 +26,27 @@ spec:
       hostPID: true
       nodeSelector:
         kubernetes.io/hostname: oldschool
-      dnsConfig:
-        searches: [lolwtf.ca]
       securityContext:
         seccompProfile:
           type: RuntimeDefault
       initContainers:
         - name: socket-owner
           image: docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
-          command: ["chown", "65531:65531", "/run/spire/sockets"]
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              chown 65531:65531 /run/spire/sockets
+              cat /etc/hosts > /node/hosts
+              printf '%s %s\n' "$HOST_IP" "$NODE_NAME" >> /node/hosts
+          env:
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
           securityContext:
             runAsUser: 0
             allowPrivilegeEscalation: false
@@ -48,6 +60,8 @@ spec:
           volumeMounts:
             - name: sockets
               mountPath: /run/spire/sockets
+            - name: node-hosts
+              mountPath: /node
       containers:
         - name: spire-agent
           image: ghcr.io/spiffe/spire-agent:1.16.1@sha256:9b3cc5ecf69dfb4ae942a5910614600d5ec6aff4a86e1eb71662949bf9a80c7a
@@ -77,6 +91,10 @@ spec:
             httpGet: {path: /live, port: health}
             initialDelaySeconds: 30
           volumeMounts:
+            - name: node-hosts
+              mountPath: /etc/hosts
+              subPath: hosts
+              readOnly: true
             - name: config
               mountPath: /run/spire/config
               readOnly: true
@@ -94,6 +112,8 @@ spec:
             - name: sockets
               mountPath: /run/spire/sockets
       volumes:
+        - name: node-hosts
+          emptyDir: {}
         - name: config
           configMap:
             name: spire-agent
