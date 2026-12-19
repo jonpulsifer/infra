@@ -4,9 +4,7 @@ description: The service on spore that checks machine identity and controls foll
 status: live
 ---
 
-fleetd controls how a machine becomes a folly Kubernetes node. It runs on spore and uses NetBox for device state and owner requests.
-
-It checks the machine's identity, authorizes installation, and checks the running node each hour. [fleet-boot](../platform/nixos/fleet-boot.md) runs the installation actions on spore.
+fleetd runs on spore. It checks machine identity and acts on the owner's requests for folly nodes in [NetBox](../platform/netbox.md).
 
 ## Start here
 
@@ -19,19 +17,20 @@ It checks the machine's identity, authorizes installation, and checks the runnin
 
 ## How it works
 
-1. A machine boots HookOS, the network installation environment.
-2. Its Trusted Platform Module (TPM) proves possession of the approved endorsement keys (EKs).
+1. A machine starts [fleet-boot](../platform/nixos/fleet-boot.md) over the network.
+2. Its Trusted Platform Module (TPM) proves possession of its endorsement keys (EKs).
 3. fleetd checks the boot evidence and the device's declaration in NetBox.
 4. fleetd issues device certificates and authorizes an eligible installation.
 5. fleet-boot wipes the declared disk and installs the class's operating system.
-6. The node fetches its configuration once: a Talos class its machine config, a `nixos-image` or `alpine-image` class its seed, the JSON that names the profile it switches into, its address and the fleet's endpoints. fleetd then marks the device `active`. [NixOS node image](../platform/nixos/node-image.md) says how a NixOS node's first boot reads its seed. A `cloud-init-nocloud` class's install fetches its seed, a tar of the NoCloud files, in HookOS and writes it onto the disk, so the device is `active` before the node's first boot.
-7. The running node sends a signed boot check each hour.
+6. The node fetches its configuration once. fleetd then marks the device `active`.
 
-The device certificates are the Local Device Identity (LDevID) and Local Attestation Key (LAK) certificates. The LAK signs later boot checks.
+Talos fetches its machine configuration on first boot. [NixOS](../platform/nixos/node-image.md) and Alpine fetch their startup settings, called a seed. For `cloud-init-nocloud`, fleet-boot fetches the seed during installation, so the device can become `active` before its first disk boot.
+
+The device certificates are the Local Device Identity (LDevID) and Local Attestation Key (LAK) certificates. The LAK signs the running node's hourly boot checks.
 
 ## Owner actions
 
-The owner sets `desired_action` in NetBox to request `provision`, `attest` or `wipe`. The `decommissioning` status requests retirement.
+Only the owner sets `desired_action` in NetBox to request `provision`, `attest` or `wipe`. The `decommissioning` status requests retirement.
 
 - [Provision a node](../runbooks/provision-a-node.md): install an eligible machine.
 - [Reprovision a node](../runbooks/reprovision-a-node.md): replace an installation.
@@ -39,10 +38,11 @@ The owner sets `desired_action` in NetBox to request `provision`, `attest` or `w
 
 ## Important limits
 
-- Provision, wipe and retirement erase data. Each requires the declared disk serial.
-- A successful installation Workflow means the reboot starts. It does not prove that Talos boots or Kubernetes becomes ready.
+- Provision, wipe and retirement can destroy data. Only retirement checks erasure. Each requires the declared disk serial.
+- A successful run reports the reboot request. Check separately that the disk boots and Kubernetes reports `Ready`.
 - A spore reboot loses pending configurations. Recovery requires a new provision.
 - Retirement cannot revoke an issued kubelet client certificate.
+- Spore holds worker secrets without the Talos CA keys. [Control-plane installation](../runbooks/provision-a-node.md#provision-a-control-plane) requires the full bundle and is off.
 - TPM 1.2 nodes and class `worker-g2` cannot use this installation path.
 
 ## Reference
@@ -52,4 +52,3 @@ The owner sets `desired_action` in NetBox to request `provision`, `attest` or `w
 - Class declarations: `clusters/folly/fleet/classes.json`
 - Kea reservations, one per NetBox device with a MAC: `/var/lib/kea/fleet/reservations.json` on spore ([Kea](../platform/nixos/kea.md#reservations))
 - Alerts: `clusters/folly/monitoring/fleetd-rules.yaml`
-- Decisions: [fleetd decisions](fleetd/decisions.md)

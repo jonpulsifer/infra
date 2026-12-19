@@ -4,7 +4,7 @@ description: A public pay-per-call API at clankerbanker.ca, a kthx built app on 
 status: live
 ---
 
-clankerbanker is a public web API at `clankerbanker.ca` that charges bots for each call. It runs on the offsite cluster as a [kthx built app](kthx/built-apps.md). A paid route answers HTTP 402 until the caller pays in USDC, a dollar stablecoin, on the Base or Solana blockchain. The caller pays through [x402](https://x402.org), a protocol that carries a payment in HTTP headers. Its web page, Banque Clanker, shows the prices and a public ledger of every x402 payment.
+clankerbanker charges bots per request. Callers pay in USDC on Base or Solana through [x402](https://x402.org), which carries payments in HTTP headers. The Banque Clanker page shows prices and a public ledger.
 
 ## Use it
 
@@ -32,15 +32,15 @@ A person can also scan a QR code on the web page and send USDC from a phone. Tho
 
 ## How it works
 
-clankerbanker is a Bun and Hono service. The x402 middleware puts the quote in the `PAYMENT-REQUIRED` header, and the PayAI facilitator verifies and settles each payment on chain. `PAY_TO_EVM` and `PAY_TO_SOLANA` name the receiving addresses. If neither is set, every paid route answers 503.
+The quote in `PAYMENT-REQUIRED` uses `PUBLIC_ORIGIN`. Keep it HTTPS because x402 clients reject the plain HTTP URL behind the tunnel. PayAI verifies and settles payments. If neither `PAY_TO_EVM` nor `PAY_TO_SOLANA` is set, paid routes return 503.
 
-kthx builds the app from `apps/clankerbanker/` and its `kthx.yaml`, and runs it as Deployment `clankerbanker-web` in namespace `app-clankerbanker`. Auto-deploy is off on the App, so a merge does not deploy. Start a Build on the App in kthx. kthx keeps the settings as App config in Secret Manager. The ledger, the stored values and the bearer tokens are in the kthx Datastore `clankerbanker`, a CloudNativePG cluster in namespace `kthx-datastores`.
+The [kthx built app](kthx/built-apps.md) runs on offsite as `clankerbanker-web` in `app-clankerbanker`. The `clankerbanker` Datastore holds the ledger, stored values and bearer tokens.
 
 Cloudflare holds the `clankerbanker.ca` zone. The [kthx Apps tunnel](../platform/network/ingress-and-dns.md#public-names) carries the apex and `*.clankerbanker.ca` to the offsite Apps Gateway. `www` redirects to the apex.
 
 ## Operate
 
-No alerts watch clankerbanker. `GET /healthz` returns `ok`.
+Auto-deploy is off. Start a Build in kthx after merge. No alerts watch clankerbanker. `GET /healthz` returns `ok`.
 
 ## Reference
 
@@ -48,4 +48,3 @@ No alerts watch clankerbanker. `GET /healthz` returns `ok`.
 - Zone: `terraform/network/cloudflare/clankerbanker.ca.tf`
 - Tunnel rules: `terraform/network/cloudflare/kthx-engine.tf`
 - Gateway listener: `clusters/offsite/apps/kthx-engine/gateway.yaml`
-- Decisions: [clankerbanker decisions](clankerbanker/decisions.md)

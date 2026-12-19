@@ -147,7 +147,8 @@ The domain documentation is this file and the wiki in `docs/`. The repo has no
 [The style guide](docs/reference/style-guide.md) sets the voice, the page
 templates and the word budgets. Four rules keep the docs true:
 
-1. Write in the present tense about today. Git history records what changed.
+1. Write in the present tense. Put a non-obvious constraint next to the action
+   it affects. Leave history to Git and omit separate decision pages.
 2. Point at the tree. Name the directory, file or key; never copy a list the
    tree holds.
 3. Git is the truth and drift is a bug. Document what the repo declares. Where

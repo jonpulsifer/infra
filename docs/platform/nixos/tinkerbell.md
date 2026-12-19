@@ -1,23 +1,24 @@
 ---
 title: Tinkerbell
-description: The compatibility code and retained data for spore's former provisioning service.
+description: Tinkerbell compatibility files, provisioning permissions and HookOS diagnostics on spore.
 ---
 
-[spore](../../hosts/spore.md) runs [fleet-boot](fleet-boot.md) with native BMC control. It runs no Tinkerbell API, Tink server, Rufio or Smee. [Kea](kea.md), dnsmasq TFTP and the enrollment certificate stay in service.
+[spore](../../hosts/spore.md) runs [fleetd](../../apps/fleetd.md) with native power control and the [fleet-boot](fleet-boot.md) executor. It runs no Tinkerbell API, Tink server, Rufio or Smee. [Kea](kea.md), dnsmasq TFTP and the enrollment certificate serve the [Talos boot path](talos-boot.md#boot-path).
 
-The `tinkerbell-access` Flux Kustomization manages fleetd's permissions and the node-client approval guardrails on folly only. It has no remote kubeconfig.
+The `tinkerbell-access` Flux Kustomization manages fleetd's permissions and node certificate approvals on folly only. It has no remote kubeconfig.
 
-### Logs and PXE state
+## Logs and PXE state
 
-Spore still accepts HookOS syslog on UDP 514 (`nix/services/hookos-syslog.nix`). Read it with `journalctl -t hookos HOOKOS_HOST=<node address>`. The HookOS artifact and logs do not provide a Tinkerbell executor. Follow the [Talos boot path](talos-boot.md#boot-path) for current provisioning.
+spore accepts HookOS syslog on UDP 514 (`nix/services/hookos-syslog.nix`). Read it with `journalctl -t hookos HOOKOS_HOST=<node address>`. HookOS can attest but cannot start a Tinkerbell Workflow on spore.
+
+In `scripts/tink-vm/tink-vm.sh`, enroll Secure Boot keys only after installation. Under Secure Boot, HookOS ignores local arguments and uses its signed command line, which contacts the lab's enrollment service.
 
 ## Retained data and source
 
-- The `tinkerbell` systemd state directory holds the embedded API state. With `DynamicUser`, the backing directory is `/var/lib/private/tinkerbell`. The spore configuration does not remove it.
-- `nix/secrets/spore.sops.yaml`, `clusters/folly/tinkerbell/` and the 1Password item `spore tinkerbell api` remain intact.
-- `nix/services/tinkerbell.nix` and `scripts/tinkerbell-certs.sh` retain the legacy service definition and tooling. The spore host does not import the module.
+- The embedded API's state directory is `/var/lib/private/tinkerbell` under `DynamicUser`. The spore configuration leaves it intact.
+- `clusters/folly/tinkerbell/` holds the Templates. spore does not import `nix/services/tinkerbell.nix`.
+- `scripts/tinkerbell-certs.sh` keeps the CA key in the 1Password item `spore tinkerbell api`, outside `nix/secrets/spore.sops.yaml`. Keep the admin key out of Flux. Its `system:masters` certificate bypasses RBAC.
 
 ## Related
 
 - [fleetd](../../apps/fleetd.md)
-- [Tinkerbell decisions](tinkerbell/decisions.md)

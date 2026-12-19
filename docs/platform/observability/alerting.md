@@ -7,21 +7,23 @@ Alertmanager in each cluster's [monitoring stack](../observability.md) routes al
 
 ## Routes
 
-The `slack` AlertmanagerConfig sends alerts with Crew's Slack bot token from 1Password to `#alerts`, except `Watchdog` and `InfoInhibitor`. Each alert carries its `cluster` label; repeats and resolutions update the original Slack message, preserving its thread. Mention the bot in a reply to an alert with a request to open an operator turn in that thread; without a mention, Crew does not read an unowned thread. The `inhibit_rules` in `kube-prometheus.yaml` send an info alert only while a warning or critical alert fires in its namespace.
+The `slack` AlertmanagerConfig sends all alerts except `Watchdog` and `InfoInhibitor` to `#alerts` with Crew’s bot token from 1Password. Each alert names its cluster. Repeats and resolutions update the original message. Mention Crew in the thread to request an action. Crew ignores unowned threads without a mention.
 
-On offsite, the `switchboard` AlertmanagerConfig posts a firing `critical` alert to Switchboard and repeats it every 15 minutes, so a notification skipped for quiet hours or the cap is retried soon after. A switchboard restart forgets what it rang, so a pod roll during an incident rings once more per firing critical alert.
+The `inhibit_rules` in `kube-prometheus.yaml` allow an info alert only while a warning or critical alert fires in its namespace.
 
-The offsite selector names `slack` and `switchboard`; folly's names `slack`. Crew's read-only webhook responder is disabled. Both sites use the same Slack route, so alerts can reach Slack even if the other cluster is down.
+On offsite, `switchboard` repeats firing critical alerts every 15 minutes to retry calls that quiet hours or the cap prevent. Switchboard remembers calls until resolution or restart. A pod roll can ring the owner again.
+
+Both clusters send to Slack independently. Crew’s read-only webhook responder is disabled.
 
 ## Who can post an alert
 
-Alertmanager's API has no authentication. On offsite, its network policy admits Prometheus, Grafana, the API server, whose service proxy `mise run alerts` reads through, and the host-network pods on its node. The Crew sandbox's egress excludes Alertmanager, but the sandbox is `cluster-admin` and root on the nodes, so it can post an alert on purpose ([How Crew works](../../apps/mate/how-it-works.md#network)).
+Alertmanager has no authentication. Offsite admits Prometheus, Grafana, the API server and host-network pods on its node. `mise run alerts` uses the API server’s service proxy. Crew’s sandbox has no direct egress to Alertmanager, but its node and cluster privileges allow it to post alerts ([How Crew works](../../apps/mate/how-it-works.md#network)).
 
 ## Rules
 
-- Keep `alertmanagerConfigSelector` and `alertmanagerConfigMatcherStrategy` in each `kube-prometheus.yaml`, or no alert reaches Slack.
-- Add `switchboard` to offsite's `alertmanagerConfigSelector` only once the switchboard Deployment has a Ready pod, in its own merge, and drop it before parking the Deployment. Selected with no pod, every webhook fails and `AlertmanagerClusterFailedToSendAlerts`, a critical alert, rings the owner when the pod comes up.
-- Select `slack` only once Secret `alertmanager-slack` exists on each cluster. A missing token makes the operator reject the receiver. The Slack app must remain a member of `#alerts`.
+- Set `alertmanagerConfigMatcherStrategy.type` to `None` in both clusters. The default limits each route to alerts from its own namespace.
+- Add `switchboard` to offsite’s `alertmanagerConfigSelector` in a separate merge after a pod is Ready. Remove it before parking the Deployment. Otherwise `AlertmanagerClusterFailedToSendAlerts` can ring the owner when the pod returns.
+- In each `alertmanagerConfigSelector`, select `slack` only once Secret `alertmanager-slack` exists. A missing token makes the operator reject the receiver. The Slack app must remain a member of `#alerts`.
 
 ## Where it lives
 
@@ -32,4 +34,4 @@ Alertmanager's API has no authentication. On offsite, its network policy admits 
 
 ## Reference
 
-- Decisions: [Alerting decisions](alerting/decisions.md)
+For counter alerts, see `clusters/offsite/monitoring/kthx-engine-rules.yaml`. Check for a new series that starts at one. `increase()` alone misses that first event.

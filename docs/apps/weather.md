@@ -4,7 +4,7 @@ description: An API on offsite that answers Canadian weather questions from Envi
 status: live
 ---
 
-The Weather API answers weather questions for any place in Canada. It combines the Meteorological Service of Canada's (MSC) open data at `api.weather.gc.ca` with the family's WeatherFlow Tempest stations, the ones the [Weather Hub](hub.md) shows. [Crew](mate.md) calls it as tools, and apps call it over HTTP.
+The Weather API combines Meteorological Service of Canada (MSC) data with the family's Tempest stations for [Crew](mate.md) and HTTP clients. The [Weather Hub](hub.md) displays the same stations.
 
 ## Use it
 
@@ -16,18 +16,19 @@ The Weather API answers weather questions for any place in Canada. It combines t
 
 `<tailnet>` is the tailnet name in `terraform/network/tailscale/fleet.tf.json`. A question with no place goes to home, the first entry of `WEATHER_PLACES`. A place is a configured name, a Tempest station, a Canadian town, or `lat,lon`. Answers are metric, and times are in the place's zone.
 
-The operations are current conditions, forecast, alerts, Tempest history, daily climate, records and normals, air quality, tropical storms, marine forecasts, and Nova Scotia burn restrictions. `operations` in `apps/weather/src/operations.ts` lists them with their parameters.
+`apps/weather/src/operations.ts` lists the operations and parameters.
 
 ## Limits
 
-- A place's official readings come from the station its weather.gc.ca city page reads, which can be 30 km or more away. Tempest stations count only within 30 km.
+- A place's official readings come from the station its weather.gc.ca city page reads, which can be 30 km or more away. Tempest stations count only within 30 km. Current conditions round their distances to the nearest 5 km for privacy.
+- The alert search includes nearby areas. Check the alert text for the affected area.
 - Daily climate lags a day or two behind today.
 - MSC and WeatherFlow answers are cached for one to thirty minutes, depending on how often each source changes.
 - Burn restrictions cover Nova Scotia alone. `apps/weather/src/burnsafe.ts` parses the BurnSafe page, which has no API.
 
 ## How it works
 
-One Bun process serves both surfaces from one registry of operations. MCP runs stateless, one server per request, so any replica answers. Every upstream request has a timeout and a cache in `apps/weather/src/upstream.ts`.
+One Bun process serves both interfaces. `apps/weather/src/upstream.ts` limits how long each source can take.
 
 The `weather-env` ExternalSecret reads `TEMPESTWX_TOKENS` from the 1Password item the hub uses. The Deployment has no gateway. A Tailscale operator Ingress puts it on the tailnet, and its CiliumNetworkPolicy admits only Crew, the tailnet proxy, and egress to the three upstreams.
 
@@ -42,4 +43,3 @@ No alert rule is specific to the Weather API. `GET /healthz` is the readiness pr
 - Places: `WEATHER_PLACES` in `clusters/offsite/apps/weather/deployment.yaml`
 - Agent notes: `.agents/skills/weather/SKILL.md`
 - Image: `ghcr.io/jonpulsifer/weather`
-- Decisions: [Weather API decisions](weather/decisions.md)

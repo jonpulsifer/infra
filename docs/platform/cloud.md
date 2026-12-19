@@ -11,14 +11,14 @@ The organization root declares folders, projects, budgets, policies, custom role
 
 | Project | What it is for |
 | --- | --- |
-| `homelab-ng` | It has the OpenTofu state bucket, Firestore, and the [oldboy](../hosts/oldboy.md) VM. It also has the KMS key that unseals [OpenBao](secrets.md#openbao), the Prowler cloud-scanner identity, the bucket and identity that back up the [Crew](../apps/mate.md) database, the [SPIRE](identity.md) upload test bucket, and workload identity pools for GitHub Actions, Vercel, the clusters and SPIRE. |
-| `bluenose` | It has the storage, identities and Secret Manager of [kthx](../apps/kthx.md). It is also the default Vessel, the project that kthx deploys [Apps](../apps/kthx/built-apps.md) into. |
+| `homelab-ng` | OpenTofu state, Firestore, [oldboy](../hosts/oldboy.md), KMS unseal key for [OpenBao](secrets.md#openbao) on folly, Prowler identity, [Crew](../apps/mate.md) backups, [SPIRE](identity.md) test bucket and workload identity pools |
+| `bluenose` | [kthx](../apps/kthx.md) storage, identities and Secret Manager. It is the default Vessel for [Apps](../apps/kthx/built-apps.md). |
 | `trusted-builds` | The supply chain of kthx Apps. It has the signing key, the Binary Authorization attestor, a staging registry and the Developer Connect link to GitHub. |
 | `lolcorp` | Holds the org policies a Google Workspace BigQuery export needs. Nothing runs in it. |
 | `wishin-app` | Holds the Firebase resources declared in `terraform/gcp/projects/wishin-app/`. The wishin.app site's data is in Neon Postgres. |
 | `jonpulsifer` | The owner's `jonpulsifer` bucket and a `dotfiles` Cloud Source repository. |
 
-`projects.tf` also declares `firebees`, `kubesec`, `secure-the-cloud` and `cloud-glue`, which no documented app uses.
+NixOS instances in `terraform/gcp/projects/homelab-ng/compute.tf` boot with Secure Boot off. The cloud firmware does not trust the NixOS bootloader.
 
 ## Cloudflare
 
@@ -41,7 +41,7 @@ The Workspace root declares the `pulsifer.ca` domain, its alias `pulsifer.dev`, 
 ## Rules
 
 - Create a project in `terraform/gcp/organization/projects.tf`, or it has no folder, billing account or deletion lien. Then give it a root.
-- The organization blocks new service account keys. Give a workload a federated identity.
+- The organization blocks new service account keys. For Kubernetes federation, project a token for the workload identity provider. GCP rejects the default API server audience.
 - Keep a new App zone in step with the external-dns and cert-manager lists in [Ingress and DNS](network/ingress-and-dns.md), or its names do not resolve.
 
 ## Where it lives
@@ -55,4 +55,3 @@ The Workspace root declares the `pulsifer.ca` domain, its alias `pulsifer.dev`, 
 
 - [OpenTofu and Atlantis](opentofu.md)
 - [PKI](pki.md)
-- Decisions: [Cloud accounts decisions](cloud/decisions.md)
