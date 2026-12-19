@@ -190,6 +190,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     settingsStore,
     {
       voiceTranscripts: false,
+      discordVoiceName: '',
       voicePrompt: '',
       dreamMemory: '',
       chatgptPausedUntil: null,

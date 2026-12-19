@@ -146,6 +146,7 @@ describe('limits and super-admin resolution', () => {
       new MemorySettingsStore(),
       {
         voiceTranscripts: false,
+        discordVoiceName: '',
         voicePrompt: DEFAULT_VOICE_PERSONA,
         dreamMemory: '',
         chatgptPausedUntil: null,
@@ -276,6 +277,7 @@ describe('limits and super-admin resolution', () => {
       new MemorySettingsStore(),
       {
         voiceTranscripts: false,
+        discordVoiceName: '',
         voicePrompt: DEFAULT_VOICE_PERSONA,
         dreamMemory: '',
         chatgptPausedUntil: null,
@@ -424,6 +426,7 @@ describe('web admin limits API (in-memory store)', () => {
       new MemorySettingsStore(),
       {
         voiceTranscripts: false,
+        discordVoiceName: '',
         voicePrompt: DEFAULT_VOICE_PERSONA,
         dreamMemory: '',
         chatgptPausedUntil: null,

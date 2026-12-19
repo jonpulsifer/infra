@@ -30,6 +30,7 @@ async function load(store: MemorySettingsStore) {
       ...DEFAULT_LIMIT_SETTINGS,
       principalModels: {},
       voiceTranscripts: false,
+      discordVoiceName: '',
       voicePrompt: '',
       dreamMemory: '',
       chatgptPausedUntil: null,

@@ -31,7 +31,7 @@ import { type Log, plain } from './log.ts';
 import type { RecallSource } from './recall.ts';
 import type { VoiceLane } from './speech-engine.ts';
 import type { ThreadState } from './threads.ts';
-import { realtimeDiscordPrompt } from './voice-lane.ts';
+import { discordTurnPrompt, realtimeDiscordPrompt } from './voice-lane.ts';
 import { Talk } from './voice-talk.ts';
 import {
   executeVoiceTool,
@@ -113,7 +113,7 @@ export interface VoiceOptions {
     name: string,
   ): Promise<string>;
   member?(userId: string, guildId: string): Promise<Member>;
-  ownerName?(userId: string): string | null;
+
   heartbeatMs?: number;
   voices?: readonly VoiceOption[];
   realtime?: VoiceRealtimeConfig | null;
@@ -154,6 +154,7 @@ export interface VoiceWorkDeps {
   github?: RepoReader | null;
   leetify?: LeetifyClient | null;
   memory?: () => string;
+  discordVoiceName?: () => string;
   voicePrompt?: () => string;
   realtimeVoiceModel?: () => RealtimeModel | null;
   startWebTask?(
@@ -321,6 +322,10 @@ export class Voice {
         tools: this.toolsFor(call, () => heard.value),
         heard,
         news: [],
+        prompt: discordTurnPrompt(
+          this.work?.discordVoiceName?.(),
+          this.work?.voicePrompt?.(),
+        ),
         ...this.instructionHooks(call),
         transcript: (role, text) => this.note(call, role, text),
         context: () => this.channelNote(call),
@@ -482,6 +487,8 @@ export class Voice {
       return { ok: false, reason: 'already_there' };
     this.endTalk();
     const realtime = this.realtimeEnabled();
+    this.members.clear();
+    this.fetching.clear();
     this.call = {
       guildId,
       channelId,
@@ -674,6 +681,10 @@ export class Voice {
     const talk = new Talk({
       callId: `voice:${call.channelId}:${clock.now()}`,
       lane: this.lane,
+      prompt: discordTurnPrompt(
+        this.work?.discordVoiceName?.(),
+        this.work?.voicePrompt?.(),
+      ),
       ...this.instructionHooks(call),
       log,
       speak: (text, final) => {
@@ -833,7 +844,8 @@ export class Voice {
 
   private learn(userId: string): void {
     const { member } = this.options;
-    const guildId = this.call?.guildId;
+    const call = this.call;
+    const guildId = call?.guildId;
     if (
       !guildId ||
       !member ||
@@ -844,6 +856,7 @@ export class Voice {
     this.fetching.add(userId);
     void member(userId, guildId)
       .then((found) => {
+        if (this.call !== call) return;
         this.members.set(userId, found);
         if (
           this.realtime &&
@@ -854,28 +867,23 @@ export class Voice {
         }
       })
       .catch((error) => {
+        if (this.call !== call) return;
         this.members.set(userId, null);
         this.options.log.warn('voice: a member could not be read', {
           error: plain(error),
         });
       })
-      .finally(() => this.fetching.delete(userId));
+      .finally(() => {
+        if (this.call === call) this.fetching.delete(userId);
+      });
   }
 
   private ownerLabel(call: Call): string {
-    return (
-      this.options.ownerName?.(call.ownerId)?.trim() ||
-      this.members.get(call.ownerId)?.name?.trim() ||
-      'the owner'
-    );
+    return this.members.get(call.ownerId)?.name?.trim() || 'the owner';
   }
 
   private nameOf(userId: string, call: Call): string {
-    if (userId === call.ownerId) {
-      return call.realtime
-        ? this.ownerLabel(call)
-        : this.options.ownerName?.(userId)?.trim() || 'the owner';
-    }
+    if (userId === call.ownerId) return this.ownerLabel(call);
     return this.members.get(userId)?.name ?? `someone (${userId.slice(-4)})`;
   }
 
@@ -896,7 +904,7 @@ export class Voice {
       const others = members.filter((id) => id !== call.ownerId);
       if (others.length === 0) {
         return members.includes(call.ownerId)
-          ? `[channel] ${who} is alone in the voice channel with you right now. Everything you hear is ${who}.`
+          ? `[channel] ${who} is alone in the voice channel with you right now.`
           : `[channel] Waiting in the voice channel for ${who} to join.`;
       }
       const parts = members.map((id) => {
@@ -928,13 +936,11 @@ export class Voice {
           } catch {
             found = null;
           }
-          this.members.set(id, found);
+          if (this.call === call) this.members.set(id, found);
         }
         let who: string;
         if (id === call.ownerId) {
-          const explicit = this.options.ownerName?.(id)?.trim();
-          const resolved =
-            explicit || (call.realtime ? found?.name : undefined);
+          const resolved = call.realtime ? found?.name : undefined;
           who = resolved
             ? `${resolved} (owner)`
             : `the owner${found ? ` (${found.name})` : ''}`;
@@ -1011,7 +1017,11 @@ export class Voice {
     void this.callThread(call)
       .then((threadId) => {
         if (!threadId || !this.copiesTranscripts()) return;
-        const who = speaker ?? (role === 'user' ? 'you' : 'Crew');
+        const who =
+          speaker ??
+          (role === 'user'
+            ? 'you'
+            : this.work?.discordVoiceName?.().trim() || 'Assistant');
         return rootMessage(threadId, `${who}: ${text.slice(0, 1_800)}`);
       })
       .catch((error) =>
@@ -1107,6 +1117,7 @@ export class Voice {
       ownerName: this.ownerLabel(call),
       nowMs: this.realtimePromptTime(),
       channelNote: this.channelNote(call) ?? '',
+      botName: this.work?.discordVoiceName?.(),
       persona: this.work?.voicePrompt?.() ?? null,
       memory,
       preferences: prefs,
@@ -1268,6 +1279,7 @@ export class Voice {
       ownerName: this.ownerLabel(call),
       nowMs: this.realtimePromptTime(),
       channelNote: this.channelNote(call) ?? '',
+      botName: this.work?.discordVoiceName?.(),
       persona: this.work?.voicePrompt?.() ?? null,
       memory: this.privateCall(call) ? (this.work?.memory?.() ?? null) : null,
       canStartTask: this.realtimeToolsFor(call).some(
@@ -1488,6 +1500,8 @@ export class Voice {
       if (!this.channels(state.guildId).has(state.ownerId)) {
         this.channels(state.guildId).set(state.ownerId, state.channelId);
       }
+      this.members.clear();
+      this.fetching.clear();
       this.call = {
         guildId: state.guildId,
         channelId: state.channelId,

@@ -267,6 +267,7 @@ describe('web admin API', () => {
       settingsStore,
       {
         voiceTranscripts: false,
+        discordVoiceName: '',
         voicePrompt: DEFAULT_VOICE_PERSONA,
         dreamMemory: '# Seed memory',
         chatgptPausedUntil: null,
@@ -1891,6 +1892,7 @@ describe('web admin API', () => {
     expect(body.settings).toEqual({
       spaces: ['ops', 'household'],
       voiceTranscripts: true,
+      discordVoiceName: '',
       voicePrompt: DEFAULT_VOICE_PERSONA,
       defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
       dreamMemory: '# Seed memory',
@@ -2145,9 +2147,13 @@ describe('web admin API', () => {
 
     const savedPrompt = await call('/api/admin/settings', {
       method: 'PATCH',
-      body: { voicePrompt: '  Custom voice persona.  ' },
+      body: {
+        discordVoiceName: ' Orbit ',
+        voicePrompt: '  Custom voice persona.  ',
+      },
     });
     expect(savedPrompt.status).toBe(200);
+    expect((await settingsStore.readAll()).discordVoiceName).toBe('Orbit');
     expect((await savedPrompt.json()).settings.voicePrompt).toBe(
       'Custom voice persona.',
     );

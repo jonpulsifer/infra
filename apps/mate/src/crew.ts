@@ -297,6 +297,7 @@ export class Crew {
         : new MemorySettingsStore(),
       {
         voiceTranscripts: config.voiceTranscripts ?? false,
+        discordVoiceName: '',
         voicePrompt: DEFAULT_VOICE_PERSONA,
         dreamMemory: await loadMemorySeed(profileRoot, log),
         chatgptPausedUntil: null,
@@ -1227,6 +1228,7 @@ export class Crew {
       github: githubApp,
       leetify,
       memory: () => settings.get().dreamMemory,
+      discordVoiceName: () => settings.get().discordVoiceName,
       voicePrompt: () => settings.get().voicePrompt,
       realtimeVoiceModel,
       ...(channels.web
