@@ -1,0 +1,144 @@
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: spire-data
+  namespace: spire-server
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: spire-server
+  namespace: spire-server
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: spire-server
+  ports:
+    - name: grpc
+      port: 8081
+      targetPort: grpc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spire-server
+  namespace: spire-server
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: spire-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: spire-server
+    spec:
+      serviceAccountName: spire-server
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: oldschool
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: spire-server
+          image: ghcr.io/spiffe/spire-server:1.16.1@sha256:8b10b89e4bde50ffb6ea9c0881e0a9de43d44cbfab597ef438c864801a2bafff
+          args: ["-config", "/run/spire/config/server.conf"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          ports:
+            - name: grpc
+              containerPort: 8081
+            - name: health
+              containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /ready, port: health}
+          livenessProbe:
+            httpGet: {path: /live, port: health}
+            initialDelaySeconds: 30
+          volumeMounts:
+            - name: config
+              mountPath: /run/spire/config
+              readOnly: true
+            - name: data
+              mountPath: /run/spire/data
+            - name: private
+              mountPath: /run/spire/private
+            - name: api
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+        - name: registrations
+          image: ghcr.io/spiffe/spire-controller-manager:0.8.1@sha256:4d2e7d0f46535190a0fb6b276db44b8b3fd9376b9f42e58c643ba407a3e5e15e
+          args: ["--config=/run/spire/config/registrations.yaml"]
+          env:
+            - name: ENABLE_WEBHOOKS
+              value: "false"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - name: registrations
+              mountPath: /run/spire/config
+              readOnly: true
+            - name: entries
+              mountPath: /run/spire/entries
+              readOnly: true
+            - name: private
+              mountPath: /run/spire/private
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: spire-server
+        - name: data
+          persistentVolumeClaim:
+            claimName: spire-data
+        - name: private
+          emptyDir: {}
+        - name: registrations
+          configMap:
+            name: registrations
+            items:
+              - {key: registrations.yaml, path: registrations.yaml}
+        - name: entries
+          configMap:
+            name: registrations
+            items:
+              - {key: agents.yaml, path: agents.yaml}
+              - {key: smoke-entry.yaml, path: smoke-entry.yaml}
+        - name: api
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - {key: ca.crt, path: ca.crt}

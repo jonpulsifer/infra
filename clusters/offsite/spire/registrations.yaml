@@ -1,0 +1,18 @@
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ControllerManagerConfig
+metadata:
+  name: registrations
+clusterName: offsite
+clusterDomain: cluster.local
+trustDomain: spire-offsite.lolwtf.ca
+spireServerSocketPath: /run/spire/private/api.sock
+staticManifestPath: /run/spire/entries
+className: pilot
+entryIDPrefix: offsite
+reconcile:
+  clusterStaticEntries: true
+  clusterSPIFFEIDs: false
+  clusterFederatedTrustDomains: false
+metrics:
+  bindAddress: "0"

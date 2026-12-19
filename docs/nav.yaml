@@ -158,6 +158,7 @@ sections:
           - runbooks/issue-a-talosconfig.md
           - runbooks/rotate-the-cluster-bootstrap-token.md
           - runbooks/add-a-tpm-node-to-spire.md
+          - runbooks/check-offsite-spire.md
           - runbooks/operate-postgres.md
           - runbooks/restore-a-database.md
           - runbooks/recover-a-re-created-database.md
