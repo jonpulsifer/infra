@@ -16,6 +16,8 @@ spec:
       app.kubernetes.io/name: spire-agent
   template:
     metadata:
+      annotations:
+        lolwtf.ca/restart: cold-01
       labels:
         app.kubernetes.io/name: spire-agent
     spec:
