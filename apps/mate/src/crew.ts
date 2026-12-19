@@ -283,7 +283,6 @@ export class Crew {
       thinking: brainConfig.thinking,
       fallbackSpec: brainConfig.fallbackModel,
       fallbackThinking: brainConfig.fallbackThinking,
-      keyFile: brainConfig.modelKeyFile,
       credentials: credentials ?? undefined,
       ...(this.edges.providers ? { providers: this.edges.providers } : {}),
       log,
@@ -378,11 +377,7 @@ export class Crew {
       log,
     });
     const availableWebModels = webModels(setup, brainConfig.chatModel);
-    const pickerWebModels = pickerModels(
-      setup,
-      brainConfig.chatModel,
-      brainConfig.fallbackModel,
-    );
+    const pickerWebModels = pickerModels(setup, brainConfig.chatModel);
     const customConnections = new CustomConnections(
       settings,
       brainConfig.mcpServers.flatMap((s) => s.custom ?? []),
@@ -530,10 +525,7 @@ export class Crew {
     settings.onChange(syncAgents);
     const configuredFallback = setup.router?.status().fallback;
     const fallbackChoices = configuredFallback
-      ? availableWebModels.filter(
-          (name) =>
-            name.startsWith('aperture/') || name.startsWith('opencode-go/'),
-        )
+      ? availableWebModels.filter((name) => name.startsWith('aperture/'))
       : [];
     if (configuredFallback) {
       settings.onChange(({ fallbackModel }) => {
@@ -827,7 +819,6 @@ export class Crew {
       profiles,
       webModels: [
         ...availableWebModels,
-        ...(opencodeRetired ? [] : ['opencode-go/gpt-6-luna']),
         ...(brainConfig.fallbackModel ? [brainConfig.fallbackModel] : []),
       ],
       mcp,
@@ -944,9 +935,6 @@ export class Crew {
     });
     streams.setBusy((key) => webBusy(threads, key));
     wakes.bind(threads);
-    const opencodeModels = availableWebModels.filter((model) =>
-      model.startsWith('opencode-go/'),
-    );
     const { titleChoices, titleModelOrder } = titleRouting(availableWebModels);
     const automationStore = db.sql
       ? new PostgresAutomationStore(db.sql, config.identityDomain)
@@ -1007,7 +995,6 @@ export class Crew {
           rows: threadStore,
           clock,
           chatgpt: chatgpt?.account ?? null,
-          opencodeModels,
           modelChoices: {
             fallbackChoices,
             titleChoices,
@@ -1015,14 +1002,6 @@ export class Crew {
             voiceChoices,
           },
           storeUp: () => db.up() && turnsReady,
-          keyReadable: async () =>
-            Boolean(
-              (
-                await Bun.file(brainConfig.modelKeyFile)
-                  .text()
-                  .catch(() => '')
-              ).trim(),
-            ),
           slackConnected: () => slack !== null,
           githubConfigured: githubApp !== null,
           githubApp,

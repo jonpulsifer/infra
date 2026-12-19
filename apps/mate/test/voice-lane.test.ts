@@ -18,8 +18,8 @@ import {
 import { RecordingLog } from './support.ts';
 
 const MODEL = {
-  id: 'qwen3.8-flash',
-  provider: 'opencode-go',
+  id: 'gpt-6-luna',
+  provider: 'aperture',
   api: 'openai-completions',
   contextWindow: 100_000,
 } as unknown as Model<Api>;

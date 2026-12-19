@@ -140,7 +140,6 @@ export interface BrainConfig {
   readonly thinking: ThinkingLevel;
   readonly fallbackModel: string | null;
   readonly fallbackThinking: ThinkingLevel | null;
-  readonly modelKeyFile: string;
   readonly databaseUrl: string | null;
   readonly databaseCaFile: string;
   readonly elevenLabsMcp?: boolean;
@@ -456,8 +455,6 @@ const MODEL_SPEC = /^[a-z0-9][a-z0-9-]*\/\S+$/;
 
 const RENAMED: Readonly<Record<string, string>> = {
   MATE_SANDBOX_MODEL: 'MATE_MODEL',
-  MATE_OPENCODE_SECRET:
-    'MATE_MODEL_KEY_FILE, with the Secret mounted into Crew as a file',
 };
 
 function refuseRenamed(env: Env): void {
@@ -604,11 +601,6 @@ export function readBrainConfig(env: Env): BrainConfig {
     fallbackThinking: fallbackThinking
       ? thinking('MATE_FALLBACK_THINKING', fallbackThinking)
       : null,
-    modelKeyFile: text(
-      env,
-      'MATE_MODEL_KEY_FILE',
-      '/var/run/mate/opencode/api-key',
-    ),
     databaseUrl: env.DATABASE_URL?.trim() || null,
     databaseCaFile: text(env, 'MATE_DB_CA_FILE', '/var/run/mate/db-ca/ca.crt'),
     ...(env.MATE_ELEVENLABS_MCP === 'true' ? { elevenLabsMcp: true } : {}),

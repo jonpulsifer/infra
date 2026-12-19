@@ -591,7 +591,7 @@ describe('the plan', () => {
       subagent: {
         id: '1-audit',
         role: 'reviewer',
-        model: 'opencode-go/qwen3.8-max',
+        model: 'aperture/gpt-6-luna',
         isolation: 'shared',
         status: 'done',
         branch: 'mate/sub/1-audit',

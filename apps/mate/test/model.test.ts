@@ -1,7 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { describe, expect, test } from 'bun:test';
 import type { ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai';
 import {
   type CredentialStore,
@@ -13,35 +10,19 @@ import {
   chatgptModel,
   createModelSetup,
   defaultProviders,
-  MODEL_KEY_ENV,
   pickerModels,
   profileModel,
   webModels,
 } from '../src/model.ts';
 import { RecordingLog } from './support.ts';
 
-const SPEC = 'opencode-go/qwen3.8-max';
-const LIMITED = 'opencode-go/glm-5.3';
-const dirs: string[] = [];
-
-afterEach(() => {
-  for (const dir of dirs.splice(0))
-    rmSync(dir, { recursive: true, force: true });
-});
-
-function keyFile(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'mate-model-'));
-  dirs.push(dir);
-  return join(dir, 'api-key');
-}
-
+const SPEC = 'aperture/gpt-6-luna';
 function setup(
   options: {
     spec?: string;
     thinking?: ThinkingLevel;
     fallbackSpec?: string | null;
     fallbackThinking?: ThinkingLevel | null;
-    keyFile?: string;
     credentials?: CredentialStore;
     providers?: ReturnType<typeof defaultProviders>;
   } = {},
@@ -52,7 +33,6 @@ function setup(
     thinking: options.thinking ?? 'medium',
     fallbackSpec: options.fallbackSpec,
     fallbackThinking: options.fallbackThinking,
-    keyFile: options.keyFile ?? keyFile(),
     credentials: options.credentials,
     providers: options.providers,
     log,
@@ -83,19 +63,23 @@ describe('createModelSetup', () => {
         expect(choices).toContain(`${model.provider}/${model.id}`);
       }
     }
-    const glm = profileModel(made, 'choice', 'opencode-go/glm-5.4', 'low');
-    expect(glm.model.api).toBe('openai-completions');
-    expect(glm.model.input).toContain('image');
+    expect(
+      made.direct
+        .getProviders()
+        .map((p) => p.id)
+        .sort(),
+    ).toEqual(['aperture', CHATGPT_PROVIDER]);
+    expect(() =>
+      profileModel(made, 'choice', 'opencode-go/gpt-6-luna', 'low'),
+    ).toThrow(ConfigError);
   });
 
-  test('resolves qwen3.8-max on the OpenCode Go endpoint, with nothing routed', () => {
+  test('resolves gpt-6-luna on the Aperture endpoint, with nothing routed', () => {
     const made = setup();
-    expect(made.model.provider).toBe('opencode-go');
-    expect(made.model.id).toBe('qwen3.8-max');
-    expect(made.model.api).toBe('anthropic-messages');
-    expect(made.model.baseUrl).toBe(
-      'https://opencode.ai/inference/go/anthropic',
-    );
+    expect(made.model.provider).toBe('aperture');
+    expect(made.model.id).toBe('gpt-6-luna');
+    expect(made.model.api).toBe('openai-responses');
+    expect(made.model.input).toContain('image');
     expect(made.thinking).toBe('medium');
     expect(made.router).toBeNull();
     expect(made.models).not.toBe(made.direct);
@@ -107,14 +91,14 @@ describe('createModelSetup', () => {
     });
   });
 
-  test('routes gpt-6-sol first and qwen3.8-max after, at their own levels', () => {
+  test('routes gpt-6-sol first and gpt-6-luna after, at their own levels', () => {
     const made = setup({ spec: CODEX, fallbackSpec: SPEC });
     expect(made.model.provider).toBe(CHATGPT_PROVIDER);
     expect(made.model.id).toBe('gpt-6-sol');
     expect(made.model.baseUrl).toBe('https://chatgpt.com/backend-api');
     expect(made.models).not.toBe(made.direct);
     const route = made.router?.status();
-    expect(route?.fallback?.model.id).toBe('qwen3.8-max');
+    expect(route?.fallback?.model.id).toBe('gpt-6-luna');
     expect(route?.fallback?.thinking).toBe('medium');
     expect(made.log.entries).toEqual([]);
   });
@@ -133,17 +117,15 @@ describe('createModelSetup', () => {
     expect(
       made.direct.getModel(CHATGPT_PROVIDER, 'gpt-6-sol')?.cost.output,
     ).toBe(10);
-    expect(
-      made.models.getModel('opencode-go', 'qwen3.8-max')?.cost.output,
-    ).toBe(6);
+    expect(made.models.getModel('aperture', 'gpt-6-luna')?.cost.output).toBe(0);
   });
 
   test.each([
-    'opencode-go/no-such-model',
+    'aperture/no-such-model',
     'openai-codex/no-such-model',
     'anthropic/claude-opus-4-7',
-    'qwen3.8-max',
-    'opencode-go/',
+    'gpt-6-luna',
+    'aperture/',
   ])('refuses %s', (spec) => {
     expect(() => setup({ spec })).toThrow(ConfigError);
   });
@@ -152,16 +134,16 @@ describe('createModelSetup', () => {
     [CODEX, CODEX, null, 'MATE_FALLBACK_MODEL must differ from MATE_MODEL'],
     [
       SPEC,
-      'opencode-go/qwen3.8-flash',
+      'aperture/gpt-6-luna',
       null,
       'MATE_FALLBACK_MODEL answers when ChatGPT cannot, so MATE_MODEL must be openai-codex/<model>',
     ],
-    [CODEX, 'opencode-go/no-such-model', null, 'which pi-ai does not list'],
+    [CODEX, 'aperture/no-such-model', null, 'which pi-ai does not list'],
     [
       CODEX,
-      LIMITED,
-      'medium',
-      `MATE_FALLBACK_THINKING=medium is not a level ${LIMITED} supports: low, high, max`,
+      SPEC,
+      'minimal',
+      `MATE_FALLBACK_THINKING=minimal is not a level ${SPEC} supports: off, low, medium, high, xhigh, max`,
     ],
   ])(
     'refuses %s falling back to %s at %p',
@@ -175,24 +157,24 @@ describe('createModelSetup', () => {
   test("an unset fallback level is the fallback's nearest to MATE_THINKING", () => {
     const made = setup({
       spec: CODEX,
-      thinking: 'xhigh',
-      fallbackSpec: LIMITED,
+      thinking: 'minimal',
+      fallbackSpec: SPEC,
     });
-    expect(made.thinking).toBe('xhigh');
-    expect(made.router?.status().fallback?.thinking).toBe('max');
-    const low = setup({
+    expect(made.thinking).toBe('minimal');
+    expect(made.router?.status().fallback?.thinking).toBe('low');
+    const high = setup({
       spec: CODEX,
-      thinking: 'xhigh',
-      fallbackSpec: LIMITED,
-      fallbackThinking: 'low',
+      thinking: 'minimal',
+      fallbackSpec: SPEC,
+      fallbackThinking: 'high',
     });
-    expect(low.router?.status().fallback?.thinking).toBe('low');
+    expect(high.router?.status().fallback?.thinking).toBe('high');
   });
 
   test('a fallback with the smaller context window is warned of, since compaction follows the primary', () => {
     const made = setup({
-      spec: CODEX,
-      fallbackSpec: 'opencode-go/iceman-contributor-free',
+      spec: 'openai-codex/gpt-6.2-sol',
+      fallbackSpec: SPEC,
     });
     expect(
       made.log.of('the fallback model has the smaller context window'),
@@ -200,8 +182,8 @@ describe('createModelSetup', () => {
       expect.objectContaining({
         level: 'warn',
         fields: expect.objectContaining({
-          primaryWindow: 272_000,
-          fallbackWindow: 262_144,
+          primaryWindow: 500_000,
+          fallbackWindow: 272_000,
         }),
       }),
     ]);
@@ -230,9 +212,9 @@ describe('createModelSetup', () => {
     const backup = made.router?.status().fallback;
     if (!backup) throw new Error('Missing fallback');
     made.router?.setFallback(
-      profileModel(made, 'fallbackModel', 'opencode-go/gpt-6-luna', 'low'),
+      profileModel(made, 'fallbackModel', 'openai-codex/gpt-6-luna', 'low'),
     );
-    expect(made.router?.status().fallback?.model.provider).toBe('opencode-go');
+    expect(made.router?.status().fallback?.model.provider).toBe('openai-codex');
     made.router?.setFallback(backup);
     expect(made.router?.status().fallback?.model.provider).toBe('aperture');
   });
@@ -297,22 +279,20 @@ describe('createModelSetup', () => {
     expect(made.model.cost.input).toBe(0);
   });
 
-  test.each<ThinkingLevel>(['off', 'medium'])(
+  test.each<ThinkingLevel>(['minimal'])(
     'refuses thinking %s, naming the levels the model takes',
     (thinking) => {
-      expect(() => setup({ spec: LIMITED, thinking })).toThrow(
+      expect(() => setup({ spec: SPEC, thinking })).toThrow(
         new ConfigError(
-          `MATE_THINKING=${thinking} is not a level ${LIMITED} supports: low, high, max`,
+          `MATE_THINKING=${thinking} is not a level ${SPEC} supports: off, low, medium, high, xhigh, max`,
         ),
       );
     },
   );
 
-  test('signs ChatGPT in through the credential store, which the key file never reaches', async () => {
+  test('signs ChatGPT in through the credential store', async () => {
     const credentials = new InMemoryCredentialStore();
-    const file = keyFile();
-    writeFileSync(file, 'sk-opencode-key');
-    const made = setup({ keyFile: file, credentials });
+    const made = setup({ credentials });
     const chatgpt = chatgptModel(made);
     expect(chatgpt?.provider).toBe(CHATGPT_PROVIDER);
     expect(chatgpt?.id).toBe('gpt-6-sol');
@@ -328,60 +308,22 @@ describe('createModelSetup', () => {
     expect((await made.models.getAuth(CHATGPT_PROVIDER))?.auth.apiKey).toBe(
       'access-token',
     );
-    expect(await apiKey(made)).toBe('sk-opencode-key');
+    expect(await apiKey(made)).toBe('unused');
   });
 
-  test('reads the key file on every request, so a rotation needs no rebuild', async () => {
-    const file = keyFile();
-    writeFileSync(file, 'sk-first-key-0000\n');
-    const made = setup({ keyFile: file });
-    expect(await apiKey(made)).toBe('sk-first-key-0000');
-
-    writeFileSync(file, 'sk-second-key-1111');
-    expect(await apiKey(made)).toBe('sk-second-key-1111');
-    expect(JSON.stringify(made.log.entries)).not.toContain('sk-');
-  });
-
-  test('a missing or empty key file gives no key, logged once per streak', async () => {
-    const file = keyFile();
-    const made = setup({ keyFile: file });
-    expect(await apiKey(made)).toBeUndefined();
-    expect(await apiKey(made)).toBeUndefined();
-    expect(made.log.of('model key unreadable')).toHaveLength(1);
-
-    writeFileSync(file, 'sk-key-2222');
-    expect(await apiKey(made)).toBe('sk-key-2222');
-    expect(made.log.of('model key readable again')).toHaveLength(1);
-
-    writeFileSync(file, '  \n');
-    expect(await apiKey(made)).toBeUndefined();
-    unlinkSync(file);
-    expect(await apiKey(made)).toBeUndefined();
-    expect(made.log.of('model key unreadable')).toHaveLength(2);
-  });
-
-  test('never reads or sets the key in the process environment', async () => {
-    const saved = process.env[MODEL_KEY_ENV];
-    try {
-      process.env[MODEL_KEY_ENV] = 'sk-from-the-environment';
-      const missing = setup();
-      expect(await apiKey(missing)).toBeUndefined();
-
-      delete process.env[MODEL_KEY_ENV];
-      const file = keyFile();
-      writeFileSync(file, 'sk-from-the-file');
-      const made = setup({ keyFile: file });
-      expect(await apiKey(made)).toBe('sk-from-the-file');
-      expect(process.env[MODEL_KEY_ENV]).toBeUndefined();
-    } finally {
-      if (saved === undefined) delete process.env[MODEL_KEY_ENV];
-      else process.env[MODEL_KEY_ENV] = saved;
-    }
+  test('rejects retired primary and fallback even with the legacy key path', () => {
+    const config = readBrainConfig({ MATE_MODEL_KEY_FILE: '/missing' });
+    expect(config).not.toHaveProperty('modelKeyFile');
+    const retired = 'opencode-go/gpt-6-luna';
+    expect(() => setup({ spec: retired })).toThrow(ConfigError);
+    expect(() => setup({ spec: CODEX, fallbackSpec: retired })).toThrow(
+      ConfigError,
+    );
   });
 });
 
 describe('pickerModels', () => {
-  test('offers the curated OpenCode Go models and the newest ChatGPT model per tier (two for Astra), and leaves the rest out', () => {
+  test('offers the newest ChatGPT model per tier (two for Astra), and leaves the rest out', () => {
     const made = setup({
       providers: defaultProviders().map((provider) => {
         if (provider.id !== CHATGPT_PROVIDER) return provider;
@@ -409,9 +351,7 @@ describe('pickerModels', () => {
     const choices = pickerModels(made);
     const all = webModels(made);
     expect(choices).toContain(SPEC);
-    expect(choices).toContain('opencode-go/deepseek-v4.1-flash');
-    expect(choices).not.toContain('opencode-go/kimi-k3');
-    expect(choices).not.toContain('opencode-go/gemini-decision-1');
+    expect(choices.some((s) => s.startsWith('opencode-go/'))).toBe(false);
     expect(
       choices.filter((one) => one.startsWith(`${CHATGPT_PROVIDER}/`)).sort(),
     ).toEqual([
@@ -427,14 +367,10 @@ describe('pickerModels', () => {
   });
 
   test('names the chat and fallback models the deployment configures', () => {
-    const made = setup({ spec: CODEX, fallbackSpec: 'opencode-go/kimi-k3' });
-    const choices = pickerModels(
-      made,
-      'opencode-go/hy4',
-      'opencode-go/kimi-k3',
-    );
-    expect(choices).toContain('opencode-go/hy4');
-    expect(choices).toContain('opencode-go/kimi-k3');
+    const made = setup({ spec: CODEX, fallbackSpec: SPEC });
+    const choices = pickerModels(made, 'openai-codex/gpt-6-luna');
+    expect(choices).toContain(SPEC);
+    expect(choices).toContain('openai-codex/gpt-6-luna');
   });
 });
 
@@ -452,24 +388,24 @@ describe('profileModel', () => {
     const own = profileModel(
       made,
       'profile p',
-      'opencode-go/minimax-m3',
+      'aperture/gpt-6-luna',
       'medium',
     );
     expect(own.model).toBe(
-      made.direct.getModel('opencode-go', 'minimax-m3') as typeof own.model,
+      made.direct.getModel('aperture', 'gpt-6-luna') as typeof own.model,
     );
     expect(own.thinking).toBe('medium');
   });
 
   test('refuses a level the model does not support, and a model the catalog lacks', () => {
     const made = setup();
-    expect(() => profileModel(made, 'profile p', LIMITED, 'medium')).toThrow(
+    expect(() => profileModel(made, 'profile p', SPEC, 'minimal')).toThrow(
       new ConfigError(
-        `profile p=medium is not a level ${LIMITED} supports: low, high, max`,
+        `profile p=minimal is not a level ${SPEC} supports: off, low, medium, high, xhigh, max`,
       ),
     );
     expect(() =>
-      profileModel(made, 'profile p', 'opencode-go/no-such-model', 'medium'),
+      profileModel(made, 'profile p', 'aperture/no-such-model', 'medium'),
     ).toThrow(ConfigError);
   });
 });

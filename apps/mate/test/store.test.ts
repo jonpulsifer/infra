@@ -443,7 +443,7 @@ for (const [kind, storeOf] of stores) {
     test('an automation pins its model when its thread is opened', async () => {
       const store = storeOf(new FakeClock());
       const thread = { ...ref(), channel: 'web' as const };
-      const model = 'opencode-go/gpt-6-luna';
+      const model = 'aperture/gpt-6-luna';
       const origin = { id: 'schedule', title: 'Notes' };
       const row = await store.open(thread, 'investigator', 'jo', {
         ...origin,

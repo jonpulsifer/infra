@@ -228,14 +228,14 @@ describe('modify', () => {
     expect(await open().read(CODEX)).toEqual(credential(1));
   });
 
-  test('refuses opencode-go, whose key file a stored credential would override', async () => {
+  test('refuses aperture, which authenticates anonymously', async () => {
     const store = open();
     await expect(
-      store.modify('opencode-go', async () => ({
+      store.modify('aperture', async () => ({
         type: 'api_key',
         key: 'sk-x',
       })),
-    ).rejects.toThrow('its key is a file');
+    ).rejects.toThrow('it is anonymous');
     expect(await rows()).toEqual([]);
   });
 

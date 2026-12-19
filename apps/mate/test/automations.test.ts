@@ -23,7 +23,7 @@ const OWNER: PersonEntry = {
   voiceId: null,
 };
 
-const MODEL = 'opencode-go/gpt-6-luna';
+const MODEL = 'aperture/gpt-6-luna';
 
 const JOB: Automation = {
   id: 'weekly-summary',
@@ -284,7 +284,8 @@ test('legacy job access runs a schedule, never a replacement chat agent or a dem
 
 test('a retired scheduled pin inherits without allowing a new pin or relaxing scoped access', async () => {
   const starts: Start[] = [];
-  const job = { ...JOB, slug: `scoped-${'a'.repeat(32)}` };
+  const retired = 'opencode-go/gpt-6-luna';
+  const job = { ...JOB, model: retired, slug: `scoped-${'a'.repeat(32)}` };
   const manager = new Automations({
     store: {
       list: async () => [job],
@@ -310,7 +311,7 @@ test('a retired scheduled pin inherits without allowing a new pin or relaxing sc
   await manager.runDue();
   expect(starts).toHaveLength(1);
   expect(starts[0]?.automation?.model).toBeUndefined();
-  expect(job.model).toBe(MODEL);
+  expect(job.model).toBe(retired);
   await expect(manager.save(OWNER, job)).rejects.toThrow(
     /model is not available/,
   );

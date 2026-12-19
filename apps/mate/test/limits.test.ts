@@ -489,9 +489,7 @@ describe('web admin limits API (in-memory store)', () => {
       rows,
       clock,
       chatgpt: null,
-      opencodeModels: [],
       storeUp: () => true,
-      keyReadable: async () => true,
       slackConnected: () => false,
       githubConfigured: true,
       voiceStatus: () => ({
