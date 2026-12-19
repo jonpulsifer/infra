@@ -76,7 +76,7 @@ import type {
   UploadImage,
 } from './lib/types.ts';
 import { useThreadView } from './lib/useThreadView.ts';
-import { ArtifactGlyph, MessageList, TurnByline } from './messages.tsx';
+import { ArtifactGlyph, ComposerByline, MessageList } from './messages.tsx';
 import { ModelPicker } from './model-picker.tsx';
 import { SessionContext } from './session-context.tsx';
 import { SessionTimeline } from './session-timeline.tsx';
@@ -917,11 +917,7 @@ function MateWorkspace({
     'h-11 sm:h-7 min-w-0 border-transparent bg-transparent px-1 shadow-none';
   const pickerClass =
     'inline-flex min-w-0 items-center max-sm:w-full [&>button]:min-w-0 [&>button]:border-transparent [&>button]:bg-transparent [&>button]:shadow-none max-sm:[&>button]:h-11 max-sm:[&>button]:px-1 max-sm:[&>button>svg:first-child]:hidden max-sm:[&>button>span:nth-of-type(2)]:hidden max-sm:[&>button>svg:last-child]:hidden';
-  const latestReply =
-    view.turn ??
-    [...view.messages]
-      .reverse()
-      .find((message) => message.role === 'assistant' && !message.imageName);
+
   const openContext = (target: ContextTarget) => {
     setContextTarget(target);
     setWorkbench('context');
@@ -1507,44 +1503,6 @@ function MateWorkspace({
                 <ConversationScrollButton />
               </Conversation>
 
-              {current.archived && (
-                <div
-                  role="status"
-                  className="mx-auto mb-4 flex w-full max-w-3xl flex-wrap items-center gap-3 rounded-xl border border-border bg-secondary/60 p-4 text-sm"
-                >
-                  <Archive
-                    className="size-5 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  <div className="min-w-40 flex-1">
-                    <strong>Archived session</strong>
-                    <p className="text-xs text-muted-foreground">
-                      {current.role === 'owner'
-                        ? 'Restore to reply here, or fork the conversation into a new session.'
-                        : 'Fork the conversation to reply in your own session.'}
-                    </p>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={sending || archiving}
-                    onClick={() => void handleFork()}
-                  >
-                    <GitFork aria-hidden="true" />
-                    Fork
-                  </Button>
-                  {current.role === 'owner' && (
-                    <Button
-                      size="sm"
-                      disabled={sending || archiving}
-                      onClick={() => void archiveSession(current)}
-                    >
-                      <ArchiveRestore aria-hidden="true" />
-                      {archiving ? 'Restoring…' : 'Restore'}
-                    </Button>
-                  )}
-                </div>
-              )}
               {!current.archived && !current.source && !canDrive && (
                 <div
                   role="note"
@@ -1600,14 +1558,12 @@ function MateWorkspace({
                       className="size-8"
                     />
                   </Button>
-                  {latestReply && (
-                    <TurnByline
-                      composer
-                      turn={latestReply}
-                      onOpenContext={openContext}
-                      onInspectSubagent={inspectSubagent}
-                    />
-                  )}
+                  <ComposerByline
+                    view={view}
+                    queued={current.state === 'queued'}
+                    onOpenContext={openContext}
+                    onInspectSubagent={inspectSubagent}
+                  />
                   <div className="ml-auto flex shrink-0 items-center">
                     <ArtifactGlyph
                       artifacts={artifacts}
@@ -1634,6 +1590,44 @@ function MateWorkspace({
                       )}
                   </div>
                 </div>
+                {current.archived && (
+                  <div
+                    role="status"
+                    className="flex w-full flex-wrap items-center gap-3 rounded-xl border border-border bg-secondary/60 p-4 text-sm"
+                  >
+                    <Archive
+                      className="size-5 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-40 flex-1">
+                      <strong>Archived session</strong>
+                      <p className="text-xs text-muted-foreground">
+                        {current.role === 'owner'
+                          ? 'Restore to reply here, or fork the conversation into a new session.'
+                          : 'Fork the conversation to reply in your own session.'}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={sending || archiving}
+                      onClick={() => void handleFork()}
+                    >
+                      <GitFork aria-hidden="true" />
+                      Fork
+                    </Button>
+                    {current.role === 'owner' && (
+                      <Button
+                        size="sm"
+                        disabled={sending || archiving}
+                        onClick={() => void archiveSession(current)}
+                      >
+                        <ArchiveRestore aria-hidden="true" />
+                        {archiving ? 'Restoring…' : 'Restore'}
+                      </Button>
+                    )}
+                  </div>
+                )}
                 {!readOnly && (
                   <Composer
                     audience={

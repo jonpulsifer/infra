@@ -312,20 +312,40 @@ function UserBubble({
   );
 }
 
-export function TurnByline({
+type BylineActions = {
+  onOpenContext?: OpenContext;
+  onInspectSubagent?: (subagentId: string) => void;
+};
+
+export function ComposerByline({
+  view,
+  queued,
+  ...actions
+}: BylineActions & { view: ThreadView; queued: boolean }) {
+  if (!view.turn && view.awaiting)
+    return <TurnPulse label={queued ? 'Queued...' : 'Starting…'} />;
+  const latestReply =
+    view.turn ??
+    [...view.messages]
+      .reverse()
+      .find((message) => message.role === 'assistant' && !message.imageName);
+  return latestReply ? (
+    <TurnByline turn={latestReply} composer {...actions} />
+  ) : null;
+}
+
+function TurnByline({
   composer = false,
   turn,
   text = turn.text,
   copy = false,
   onOpenContext,
   onInspectSubagent,
-}: {
-  composer?: boolean;
+}: BylineActions & {
   turn: LiveTurn | Message;
   text?: string;
   copy?: boolean;
-  onOpenContext?: OpenContext;
-  onInspectSubagent?: (subagentId: string) => void;
+  composer?: boolean;
 }) {
   const live = 'status' in turn;
   const { entries, models } = turnActivity(
@@ -333,6 +353,7 @@ export function TurnByline({
     turn.steps,
     text,
   );
+  const progress = live ? progressLabel(turn) : undefined;
   const hasActivity =
     !live ||
     entries.some(({ kind }) => kind !== 'update') ||
@@ -347,10 +368,16 @@ export function TurnByline({
           report={activityReport(entries, live)}
           models={models}
           live={live}
-          progress={live ? progressLabel(turn) : undefined}
+          progress={progress}
           onInspectSubagent={onInspectSubagent}
         />
       )}
+      {composer &&
+        !hasActivity &&
+        progress &&
+        !(entries[0]?.kind === 'update' && entries[0].text === progress) && (
+          <TurnPulse label={progress} />
+        )}
       {composer && <div className="flex-1" />}
       <ContextByline
         models={models}
@@ -399,7 +426,7 @@ function AssistantTurn({
       ? entries[0].text
       : undefined;
   const hasActivity = entries.length > 0 && !update;
-  const progress = live ? progressLabel(turn) : undefined;
+
   return (
     <AIMessage from="assistant" className="max-w-3xl flex-col gap-1">
       <TurnByline
@@ -468,9 +495,7 @@ function AssistantTurn({
           </pre>
         </details>
       )}
-      {progress && progress !== update && !hasActivity && (
-        <TurnPulse label={progress} />
-      )}
+
       <OutcomeBadge outcome={outcome} />
     </AIMessage>
   );
@@ -696,11 +721,7 @@ export function MessageList({
           />
         </ConversationItem>
       )}
-      {!turn && awaiting && (
-        <ConversationItem messageId="awaiting">
-          <TurnPulse label={queued ? 'Queued...' : 'Starting…'} />
-        </ConversationItem>
-      )}
+
       {notice && (
         <ConversationItem messageId="notice">
           <Alert variant="warning" role="status" className="py-2 font-mono">
