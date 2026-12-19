@@ -1,28 +1,34 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
+using System.IO;
+using System.Net.Http;
 using System.Windows.Forms;
 using System.Windows.Threading;
-using ContextMenu = System.Windows.Controls.ContextMenu;
-using MenuItem = System.Windows.Controls.MenuItem;
-using Separator = System.Windows.Controls.Separator;
+using Microsoft.Win32;
 
 namespace Lookout.Tray;
 
 public sealed class TrayIcon(PipeClient client) : IDisposable
 {
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(30);
-
+    private const string Settings = @"HKEY_CURRENT_USER\Software\Lookout";
+    internal static readonly bool Portable = !string.Equals(Environment.ProcessPath,
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Lookout", "Tray", "Lookout.Tray.exe"),
+        StringComparison.OrdinalIgnoreCase);
+    internal static readonly Version TrayVersion = new(typeof(TrayIcon).Assembly.GetName().Version!.ToString(3));
+    private readonly DispatcherTimer updates = new() { Interval = TimeSpan.FromHours(6) };
+    private readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    {
+        Timeout = TimeSpan.FromSeconds(15),
+        MaxResponseContentBufferSize = 256 * 1024,
+    };
+    private bool checking;
+    private string? notified;
     private readonly NotifyIcon icon = new() { Visible = true, Text = "Lookout" };
     private readonly Dictionary<(bool Dark, int State), Icon> icons = new();
-    private readonly DispatcherTimer timer = new() { Interval = PollInterval };
-    private readonly ContextMenu menu = new();
-    private readonly MenuItem summary = new() { Header = "Starting", IsEnabled = false };
-    private readonly MenuItem pause = new() { Header = "Pause for 1 hour" };
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(30) };
     private Flyout? flyout;
-    private Window? menuOwner;
+    private DeckhandHost? deckhand;
     private Toasts? toasts;
     private StatusReport? latest;
     private Overall? shown;
@@ -32,70 +38,88 @@ public sealed class TrayIcon(PipeClient client) : IDisposable
     public void Start()
     {
         toasts = new Toasts((title, body) => icon.ShowBalloonTip(10_000, title, body, ToolTipIcon.None));
-        flyout = new Flyout(SendAsync);
-
-        menu.Items.Add(summary);
-        menu.Items.Add(new Separator());
-        menu.Items.Add(Item("Open Lookout", () => flyout.Toggle()));
-        menu.Items.Add(Item("Sync now", () => _ = SendAsync(new PipeRequest(PipeCommand.Sync))));
-        pause.Click += (_, _) => _ = SendAsync(latest?.Paused == true
-            ? new PipeRequest(PipeCommand.Resume)
-            : new PipeRequest(PipeCommand.Pause, 60));
-        menu.Items.Add(pause);
-        menu.Items.Add(new Separator());
-        menu.Items.Add(Item("Exit", () => System.Windows.Application.Current.Shutdown()));
-        menu.Closed += (_, _) => menuOwner?.Hide();
-
+        deckhand = new DeckhandHost(text => icon.ShowBalloonTip(5000, "Deckhand", text, ToolTipIcon.Info),
+            () => flyout?.Toggle());
+        deckhand.Restore();
+        flyout = new Flyout(SendAsync, deckhand, CheckForUpdatesAsync);
+        try { notified = Registry.GetValue(Settings, "LastUpdateNotice", null) as string; }
+        catch (Exception) { }
         icon.MouseUp += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left) flyout.Toggle();
-            else if (e.Button == MouseButtons.Right) OpenMenu();
+            if (e.Button is MouseButtons.Left or MouseButtons.Right) flyout.Toggle(e.Button == MouseButtons.Right);
         };
-
-        Render();
+        icon.Icon = IconFor(null);
         timer.Tick += async (_, _) => await PollAsync();
         timer.Start();
         _ = PollAsync();
+        updates.Tick += async (_, _) => await CheckForUpdatesAsync();
+        updates.Start();
+        _ = CheckForUpdatesAsync();
     }
 
-    private static MenuItem Item(string header, Action action)
+    private async Task CheckForUpdatesAsync()
     {
-        var item = new MenuItem { Header = header };
-        item.Click += (_, _) => action();
-        return item;
-    }
-
-    private void OpenMenu()
-    {
-        menuOwner ??= new Window
+        if (checking || flyout is null) return;
+        checking = true;
+        flyout.ShowUpdate(null);
+        try
         {
-            Width = 0, Height = 0, WindowStyle = WindowStyle.None, ShowInTaskbar = false,
-            AllowsTransparency = true, Background = System.Windows.Media.Brushes.Transparent, Opacity = 0, Left = -10_000,
-        };
-        menuOwner.Show();
-        menuOwner.Activate();
-        menu.Placement = PlacementMode.MousePoint;
-        menu.IsOpen = true;
+            var result = await UpdateCheck.FetchAsync(http, TrayVersion, CancellationToken.None);
+            if (flyout is null) return;
+            flyout.ShowUpdate(result);
+            if (!result.ShouldNotify(notified)) return;
+
+            var title = $"Lookout {result.Approved} is available";
+            const string body = "Right-click Lookout for update details and release notes.";
+            if (Portable) icon.ShowBalloonTip(10_000, title, body, ToolTipIcon.Info);
+            else toasts?.Show(title, body);
+            notified = result.Approved!.ToString();
+            try { Registry.SetValue(Settings, "LastUpdateNotice", notified); }
+            catch (Exception) { }
+        }
+        finally { checking = false; }
     }
 
-    private async Task PollAsync() => Apply(await client.SendAsync(new PipeRequest(PipeCommand.Status), CancellationToken.None));
-
-    private async Task SendAsync(PipeRequest request) => Apply(await client.SendAsync(request, CancellationToken.None));
-
-    private void Apply(PipeResponse? response)
+    private async Task PollAsync()
     {
+        try
+        {
+            using var service = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Lookout");
+            if (service is null)
+            {
+                var processes = Process.GetProcesses();
+                ProcessSnapshot snapshot;
+                try { snapshot = ProcessSnapshot.From(processes.Select(p => p.ProcessName)); }
+                finally { foreach (var process in processes) process.Dispose(); }
+                icon.Icon = IconFor(null);
+                icon.Text = $"Lookout · {snapshot.Summary}";
+                flyout?.Update(null, false, snapshot);
+                return;
+            }
+        }
+        catch (Exception) { }
+        await SendAsync(new PipeRequest(PipeCommand.Status));
+    }
+
+    private async Task<bool> SendAsync(PipeRequest request)
+    {
+        var response = await client.SendAsync(request, CancellationToken.None);
+        if (flyout is null) return false;
         var wasReachable = reachable;
         reachable = response is not null;
-        if (response?.Status is { } status) latest = status;
-
+        latest = response?.Status;
         var now = latest?.Overall;
-        if (!reachable) now = null;
-        if (now != shown || wasReachable != reachable)
+        if ((!reachable || now is not null) && (now != shown || wasReachable != reachable))
         {
             Notify(now);
             shown = now;
         }
-        Render();
+        icon.Icon = IconFor(now);
+        var text = !reachable ? "Lookout: service not reachable" : $"Lookout: {latest?.Summary ?? "Starting…"}";
+        if (latest?.Paused == true) text += " (paused)";
+        icon.Text = text.Length > 127 ? text[..127] : text;
+        flyout.Update(latest, reachable);
+        return response?.Ok == true;
     }
 
     private void Notify(Overall? overall)
@@ -112,20 +136,6 @@ public sealed class TrayIcon(PipeClient client) : IDisposable
             _ => ("Lookout", ""),
         };
         toasts?.Show(title, body);
-    }
-
-    private void Render()
-    {
-        var overall = reachable ? latest?.Overall : null;
-        icon.Icon = IconFor(overall);
-        var text = overall is null ? "Lookout: service not reachable" : $"Lookout: {latest!.Summary}";
-        if (latest?.Paused == true) text += " (paused)";
-        icon.Text = text.Length > 127 ? text[..127] : text;
-
-        summary.Header = overall is null ? "Service not reachable" : latest!.Summary;
-        pause.Header = latest?.Paused == true ? $"Resume (paused until {latest.PausedUntil:HH:mm})" : "Pause for 1 hour";
-        pause.IsEnabled = reachable;
-        flyout?.Update(latest, reachable);
     }
 
     private Icon IconFor(Overall? overall)
@@ -155,10 +165,13 @@ public sealed class TrayIcon(PipeClient client) : IDisposable
     public void Dispose()
     {
         timer.Stop();
+        updates.Stop();
+        http.Dispose();
+        deckhand?.Dispose();
         icon.Visible = false;
         icon.Dispose();
         flyout?.Close();
-        menuOwner?.Close();
+        flyout = null;
         foreach (var i in icons.Values) i.Dispose();
     }
 }

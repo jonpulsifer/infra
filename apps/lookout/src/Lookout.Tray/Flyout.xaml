@@ -2,84 +2,255 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="Lookout"
-        Width="360"
-        SizeToContent="Height"
-        WindowStyle="None"
-        ResizeMode="NoResize"
-        ShowInTaskbar="False"
-        ShowActivated="True"
-        Topmost="True"
-        Background="Transparent">
+        Title="Lookout" Width="384" SizeToContent="Height" WindowStyle="None"
+        ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" Background="Transparent"
+        Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontSize="14"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display">
   <shell:WindowChrome.WindowChrome>
     <shell:WindowChrome GlassFrameThickness="-1" CaptionHeight="0" CornerRadius="0" ResizeBorderThickness="0" UseAeroCaptionButtons="False" />
   </shell:WindowChrome.WindowChrome>
   <Window.Resources>
     <Style x:Key="Card" TargetType="Border">
-      <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+      <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="CornerRadius" Value="9" />
       <Setter Property="Padding" Value="12,10" />
       <Setter Property="Margin" Value="0,0,0,6" />
+    </Style>
+    <Style x:Key="Primary" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style x:Key="Secondary" TargetType="TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
-    <Style x:Key="Link" TargetType="Button">
+    <Style x:Key="OptionalDetail" TargetType="TextBlock" BasedOn="{StaticResource Secondary}">
+      <Style.Triggers>
+        <Trigger Property="Text" Value="">
+          <Setter Property="Visibility" Value="Collapsed" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="FocusRing" TargetType="Control">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Control">
+            <Border CornerRadius="7" BorderThickness="2" BorderBrush="{DynamicResource TextFillColorPrimaryBrush}" />
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Action" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="8,4" />
-      <Setter Property="Margin" Value="0,0,4,0" />
-      <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-    </Style>
-  </Window.Resources>
-  <Border Padding="16,14,16,12">
-    <StackPanel>
-      <Grid Margin="0,0,0,10">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
-        <Ellipse x:Name="OverallDot" Width="14" Height="14" Margin="0,0,10,0" VerticalAlignment="Center" />
-        <StackPanel Grid.Column="1">
-          <TextBlock x:Name="Headline" FontSize="16" FontWeight="SemiBold" Text="Lookout" />
-          <TextBlock x:Name="Subline" Style="{StaticResource Secondary}" Text="Connecting to the service" />
-        </StackPanel>
-      </Grid>
-      <ItemsControl x:Name="Components">
-        <ItemsControl.ItemTemplate>
+      <Setter Property="Padding" Value="12,9" />
+      <Setter Property="ContentTemplate">
+        <Setter.Value>
           <DataTemplate>
-            <Border Style="{StaticResource Card}">
+            <DockPanel>
+              <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="30" VerticalAlignment="Center"
+                         Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                         Text="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" />
+              <TextBlock Text="{Binding}" TextWrapping="Wrap" VerticalAlignment="Center"
+                         Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+            </DockPanel>
+          </DataTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}" />
+        </Trigger>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style TargetType="TabItem">
+      <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabItem">
+            <Border x:Name="Surface" CornerRadius="6" Background="Transparent" Margin="2">
               <Grid>
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="Auto" />
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <Ellipse Width="10" Height="10" Margin="0,3,10,0" VerticalAlignment="Top" Fill="{Binding Dot}" />
-                <StackPanel Grid.Column="1">
-                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                  <TextBlock Text="{Binding Detail}" Style="{StaticResource Secondary}" />
-                </StackPanel>
-                <TextBlock Grid.Column="2" Text="{Binding State}" Style="{StaticResource Secondary}" Margin="10,0,0,0" VerticalAlignment="Top" />
+                <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" Margin="4,8"
+                                  TextElement.Foreground="{TemplateBinding Foreground}" />
+                <Border x:Name="Bar" Height="3" Width="24" CornerRadius="2" VerticalAlignment="Bottom" />
               </Grid>
             </Border>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-      <TextBlock x:Name="Meta" Style="{StaticResource Secondary}" Margin="0,4,0,10" />
-      <StackPanel Orientation="Horizontal">
-        <Button x:Name="SyncButton" Content="Sync now" Style="{DynamicResource AccentButtonStyle}" MinWidth="96" Margin="0,0,8,0" Click="OnSync" />
-        <Button x:Name="PauseButton" Content="Pause for 1 hour" MinWidth="96" Click="OnPause" />
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter TargetName="Bar" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <Grid>
+    <Border x:Name="Backdrop" BorderThickness="1" BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}" />
+    <Border x:Name="AccentWash" Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Collapsed"
+            IsHitTestVisible="False" Opacity="0.12">
+      <Border.OpacityMask>
+        <RadialGradientBrush Center="0.9,0" GradientOrigin="0.9,0" RadiusX="0.85" RadiusY="0.56">
+          <GradientStop Color="White" Offset="0" />
+          <GradientStop Color="Transparent" Offset="1" />
+        </RadialGradientBrush>
+      </Border.OpacityMask>
+    </Border>
+    <ScrollViewer Margin="17" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <StackPanel>
+        <DockPanel Margin="2,0,2,12">
+          <Grid Width="42" Height="42" Margin="0,0,12,0">
+            <Ellipse Fill="{Binding Foreground, ElementName=OverallIcon}" Opacity="0.14" />
+            <TextBlock x:Name="OverallIcon" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE9D9;"
+                       FontSize="21" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Grid>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock x:Name="Machine" Style="{StaticResource Secondary}" />
+            <TextBlock x:Name="Headline" Style="{StaticResource Primary}" FontSize="19" Text="Checking processes…" />
+          </StackPanel>
+        </DockPanel>
+        <TabControl x:Name="Tabs" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+          <TabControl.Template>
+            <ControlTemplate TargetType="TabControl">
+              <StackPanel>
+                <UniformGrid IsItemsHost="True" Rows="1" Margin="-2,0,-2,12" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" />
+              </StackPanel>
+            </ControlTemplate>
+          </TabControl.Template>
+          <TabItem Header="Overview" x:Name="Overview">
+            <StackPanel>
+              <TextBlock x:Name="Subline" Style="{StaticResource OptionalDetail}" Margin="2,0,2,10" />
+              <ItemsControl x:Name="Components">
+                <ItemsControl.Template>
+                  <ControlTemplate TargetType="ItemsControl">
+                    <Border Style="{StaticResource Card}" Padding="12,2">
+                      <ItemsPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="HasItems" Value="False">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ItemsControl.Template>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border ToolTip="{Binding Hint}" Background="Transparent" Padding="0,10">
+                      <StackPanel>
+                        <DockPanel>
+                          <TextBlock DockPanel.Dock="Right" Text="{Binding State}" Style="{StaticResource Secondary}" VerticalAlignment="Center" />
+                          <Ellipse DockPanel.Dock="Right" Width="8" Height="8" Margin="10,0,7,0" Fill="{Binding Dot}" />
+                          <TextBlock x:Name="ComponentName" Text="{Binding Name}" Style="{StaticResource Primary}" VerticalAlignment="Center" />
+                          <TextBlock x:Name="ComponentVersion" Text="{Binding Version}" Style="{StaticResource Secondary}" Margin="8,1,0,0"
+                                     VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                        <TextBlock Text="{Binding Detail}" Style="{StaticResource OptionalDetail}" Margin="0,5,0,0" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock x:Name="Meta" Style="{StaticResource Secondary}" Margin="2,3,2,8" />
+              <Button Style="{StaticResource Action}" Tag="&#xE895;" x:Name="UpdateShortcut" Click="OnUpdates" Visibility="Collapsed" />
+              <Button Style="{StaticResource Action}" Tag="&#xE765;" x:Name="DeckShortcut" Click="OnDeckhand" />
+            </StackPanel>
+          </TabItem>
+          <TabItem Header="Deckhand" x:Name="Keys">
+            <StackPanel>
+              <Border Style="{StaticResource Card}">
+                <DockPanel>
+                  <ItemsControl x:Name="Lights" Width="80" Height="80" Margin="0,0,16,0" ToolTip="Keybow LED preview">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><UniformGrid Rows="4" Columns="4" /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Margin="2" CornerRadius="4" Background="{Binding}" BorderThickness="1"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="DeckTitle" Style="{StaticResource Primary}" FontSize="16" Margin="0,0,0,4" />
+                    <TextBlock x:Name="Connection" Style="{StaticResource Secondary}" />
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <StackPanel x:Name="DeckControls" Visibility="Collapsed">
+                <UniformGrid Rows="1" Margin="0,6,0,10">
+                  <StackPanel Margin="0,0,4,0">
+                    <TextBlock Style="{StaticResource Secondary}" Text="Keybow port" Margin="0,0,0,4" />
+                    <ComboBox x:Name="Ports" AutomationProperties.Name="Keybow port" DropDownOpened="OnPortsOpened" SelectionChanged="OnPortChanged" />
+                  </StackPanel>
+                  <StackPanel Margin="4,0,0,0">
+                    <TextBlock Style="{StaticResource Secondary}" Text="Deck" Margin="0,0,0,4" />
+                    <ComboBox x:Name="Decks" AutomationProperties.Name="Deck" SelectionChanged="OnDeckChanged" />
+                  </StackPanel>
+                </UniformGrid>
+                <UniformGrid Rows="1" Margin="0,0,0,6">
+                  <Button x:Name="UsbButton" Click="OnUsb" HorizontalAlignment="Stretch" Margin="0,0,4,0" />
+                  <Button Content="Import profile…" Click="OnImport" HorizontalAlignment="Stretch" Margin="4,0,0,0" />
+                </UniformGrid>
+                <Button Style="{StaticResource Action}" Tag="&#xE70F;" Content="Open configurator" Click="OnEditor" />
+                <Button Style="{StaticResource Action}" Tag="&#xE8B7;" Content="Open local folder" Click="OnFolder" />
+              </StackPanel>
+              <Button x:Name="EnableButton" Click="OnEnable" HorizontalAlignment="Stretch" Margin="0,6,0,0" />
+            </StackPanel>
+          </TabItem>
+          <TabItem Header="Actions" x:Name="Actions">
+            <StackPanel>
+              <Border Style="{StaticResource Card}">
+                <StackPanel>
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Secondary}" x:Name="CheckedAt" />
+                    <TextBlock x:Name="TrayBuild" Style="{StaticResource Primary}" />
+                  </DockPanel>
+                  <TextBlock x:Name="UpdateStatus" Style="{StaticResource Secondary}" Margin="0,4,0,10" />
+                  <DockPanel>
+                    <Button x:Name="ReleaseButton" DockPanel.Dock="Right" Content="Release notes" Click="OnRelease" Margin="8,0,0,0" Visibility="Collapsed" />
+                    <Button x:Name="CheckButton" Content="Check for updates" Click="OnCheck" HorizontalAlignment="Stretch" />
+                  </DockPanel>
+                </StackPanel>
+              </Border>
+              <Button Style="{StaticResource Action}" Tag="&#xE765;" x:Name="QuickDeck" Click="OnDeckhand" />
+              <Button Style="{StaticResource Action}" Tag="&#xE769;" x:Name="QuickUsb" Click="OnUsb" />
+              <Separator Margin="0,5" />
+              <Button Style="{StaticResource Action}" Tag="&#xE9D2;" Content="Open Grafana" Click="OnGrafana" />
+              <Button Style="{StaticResource Action}" Tag="&#xE9D9;" Content="Event Viewer" Click="OnEventViewer" />
+              <Button Style="{StaticResource Action}" Tag="&#xE8A5;" x:Name="StatusButton" IsEnabled="False" Content="Open status file" Click="OnStatusFile" />
+              <Separator Margin="0,5" />
+              <Button Style="{StaticResource Action}" Tag="&#xE7E8;" Content="Exit tray" Click="OnExit" />
+            </StackPanel>
+          </TabItem>
+        </TabControl>
+        <Border x:Name="ServiceControls" Visibility="Collapsed" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
+                BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,12,0,0">
+          <UniformGrid Rows="1">
+            <Button x:Name="SyncButton" Content="Sync now" Style="{DynamicResource AccentButtonStyle}" Click="OnSync"
+                    HorizontalAlignment="Stretch" Margin="0,0,4,0" />
+            <Button x:Name="PauseButton" Content="Pause for 1 hour" Click="OnPause" HorizontalAlignment="Stretch" Margin="4,0,0,0" />
+          </UniformGrid>
+        </Border>
       </StackPanel>
-      <StackPanel Orientation="Horizontal" Margin="-8,8,0,0">
-        <Button Content="Grafana" Style="{StaticResource Link}" Click="OnGrafana" />
-        <Button Content="Event Viewer" Style="{StaticResource Link}" Click="OnEventViewer" />
-        <Button Content="Status file" Style="{StaticResource Link}" Click="OnStatusFile" />
-      </StackPanel>
-    </StackPanel>
-  </Border>
+    </ScrollViewer>
+  </Grid>
 </Window>

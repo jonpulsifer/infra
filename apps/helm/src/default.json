@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "brightness": 25,
+  "games": ["cs2"],
+  "decks": {
+    "Desktop": [
+      { "action": "/mate", "color": "#6fe4ff", "pulse": false },
+      { "action": "/mate/sessions", "color": "#6fe4ff", "pulse": false },
+      { "action": "/terminal", "color": "#6fe4ff", "pulse": false },
+      { "action": "lookout", "color": "#6fe4ff", "pulse": false },
+      { "action": "quieter", "color": "#b692ff", "pulse": false },
+      { "action": "louder", "color": "#b692ff", "pulse": false },
+      { "action": "mute", "color": "#b692ff", "pulse": false },
+      { "action": "sound", "color": "#b692ff", "pulse": false },
+      { "action": "previous", "color": "#ff86c8", "pulse": false },
+      { "action": "play", "color": "#ff86c8", "pulse": false },
+      { "action": "next", "color": "#ff86c8", "pulse": false },
+      { "action": "steam", "color": "#ff86c8", "pulse": false },
+      { "action": "tailscale", "color": "#bafa72", "pulse": false },
+      { "action": "auto", "color": "#bafa72", "pulse": false },
+      { "action": "switch", "color": "#bafa72", "pulse": false },
+      { "action": "edit", "color": "#bafa72", "pulse": false }
+    ],
+    "Gaming": [
+      { "action": "steam", "color": "#6fe4ff", "pulse": false },
+      { "action": "cs2", "color": "#6fe4ff", "pulse": false },
+      { "action": "captures", "color": "#6fe4ff", "pulse": false },
+      { "action": "sound", "color": "#6fe4ff", "pulse": false },
+      { "action": "quieter", "color": "#b692ff", "pulse": false },
+      { "action": "louder", "color": "#b692ff", "pulse": false },
+      { "action": "mute", "color": "#b692ff", "pulse": false },
+      { "action": "play", "color": "#b692ff", "pulse": false },
+      { "action": "previous", "color": "#ff86c8", "pulse": false },
+      { "action": "next", "color": "#ff86c8", "pulse": false },
+      { "action": "lookout", "color": "#ff86c8", "pulse": false },
+      { "action": "tailscale", "color": "#ff86c8", "pulse": false },
+      { "action": "", "color": "#bafa72", "pulse": false },
+      { "action": "auto", "color": "#bafa72", "pulse": false },
+      { "action": "switch", "color": "#bafa72", "pulse": false },
+      { "action": "edit", "color": "#bafa72", "pulse": false }
+    ],
+    "Operations": [
+      { "action": "/overview", "color": "#6fe4ff", "pulse": false },
+      { "action": "/apps", "color": "#6fe4ff", "pulse": false },
+      { "action": "/builds", "color": "#6fe4ff", "pulse": false },
+      { "action": "/deploys", "color": "#6fe4ff", "pulse": false },
+      { "action": "/targets", "color": "#b692ff", "pulse": false },
+      { "action": "/datastores", "color": "#b692ff", "pulse": false },
+      { "action": "/functions", "color": "#b692ff", "pulse": false },
+      { "action": "/settings/connections", "color": "#b692ff", "pulse": false },
+      { "action": "/terminal", "color": "#ff86c8", "pulse": false },
+      { "action": "/mate/automations", "color": "#ff86c8", "pulse": false },
+      { "action": "lookout", "color": "#ff86c8", "pulse": false },
+      { "action": "tailscale", "color": "#ff86c8", "pulse": false },
+      { "action": "/settings/mate/agents", "color": "#bafa72", "pulse": false },
+      { "action": "auto", "color": "#bafa72", "pulse": false },
+      { "action": "switch", "color": "#bafa72", "pulse": false },
+      { "action": "edit", "color": "#bafa72", "pulse": false }
+    ]
+  }
+}

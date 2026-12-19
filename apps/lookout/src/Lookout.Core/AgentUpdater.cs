@@ -4,7 +4,8 @@ public sealed class AgentUpdater(ISystem system, string runningVersion)
 {
     public async Task<string?> UpdateAsync(Policy policy, CancellationToken ct)
     {
-        if (policy.Agent is not { } agent || agent.Version == runningVersion) return null;
+        if (policy.Agent is not { } agent || !Version.TryParse(runningVersion, out var running) ||
+            !Version.TryParse(agent.Version, out var target) || target <= running) return null;
 
         var downloaded = await system.DownloadFileAsync(new Uri(agent.Url), agent.Sha256, ".msi", ct);
         var msi = Paths.UpdateMsi(system);

@@ -22,3 +22,6 @@ Check(gesture.Event(key, true, 400) == null && gesture.Event(key, false, 500) ==
 Check(gesture.Event(key, true, 650) == "next" && gesture.Event(key, false, 720) == null);
 Check(gesture.Tick(key, 1100) == null && gesture.Event(key, true, 1200) == null);
 Check(gesture.Event(key, false, 1900) == "mute" && gesture.Tick(key, 2300) == null);
+Check(key.Light(_ => "#123456") == "#123456");
+Check((key with { Action = "" }).Light(_ => null) == key.Color);
+Check(new Binding("", "#aaaaaa", false).Light(_ => null) == "#000000");

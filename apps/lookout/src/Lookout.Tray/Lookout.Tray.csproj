@@ -4,14 +4,26 @@
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <RootNamespace>Lookout.Tray</RootNamespace>
     <UseWPF>true</UseWPF>
+    <InvariantGlobalization>false</InvariantGlobalization>
     <UseWindowsForms>true</UseWindowsForms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
-    <ApplicationIcon />
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <ApplicationIcon>../../packaging/lookout.ico</ApplicationIcon>
     <!-- WPF0001: the Fluent theme (ThemeMode) is marked experimental. -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Lookout.Core/Lookout.Core.csproj" />
+  </ItemGroup>
+  <PropertyGroup>
+    <HelmDir>$(MSBuildThisFileDirectory)../../../helm</HelmDir>
+  </PropertyGroup>
+  <Import Project="$(HelmDir)/windows/Deckhand.props" />
+  <ItemGroup>
+    <Compile Include="$(HelmDir)/windows/Controller.cs;$(HelmDir)/windows/Core.cs" LinkBase="Deckhand" />
+    <EmbeddedResource Include="$(HelmDir)/src/default.json" LogicalName="Deckhand.default.json" />
   </ItemGroup>
 </Project>

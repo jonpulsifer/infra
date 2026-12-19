@@ -1,3 +1,5 @@
+import initial from './default.json';
+
 export type Thread = {
   id: string;
   title: string;
@@ -70,68 +72,7 @@ export type Layout = Record<Deck, Binding[]>;
 export type Key = Binding & { label: string; detail: string };
 
 export function defaults(): Layout {
-  const make = (actions: string[]) =>
-    actions.map((action, i) => ({
-      action,
-      color: colors[Math.floor(i / 4)]!,
-      pulse: false,
-    }));
-  return {
-    Desktop: make([
-      '/mate',
-      '/mate/sessions',
-      '/terminal',
-      'lookout',
-      'quieter',
-      'louder',
-      'mute',
-      'sound',
-      'previous',
-      'play',
-      'next',
-      'steam',
-      'tailscale',
-      'auto',
-      'switch',
-      'edit',
-    ]),
-    Gaming: make([
-      'steam',
-      'cs2',
-      'captures',
-      'sound',
-      'quieter',
-      'louder',
-      'mute',
-      'play',
-      'previous',
-      'next',
-      'lookout',
-      'tailscale',
-      '',
-      'auto',
-      'switch',
-      'edit',
-    ]),
-    Operations: make([
-      '/overview',
-      '/apps',
-      '/builds',
-      '/deploys',
-      '/targets',
-      '/datastores',
-      '/functions',
-      '/settings/connections',
-      '/terminal',
-      '/mate/automations',
-      'lookout',
-      'tailscale',
-      '/settings/mate/agents',
-      'auto',
-      'switch',
-      'edit',
-    ]),
-  };
+  return structuredClone(initial.decks);
 }
 
 function validAction(action: unknown) {
