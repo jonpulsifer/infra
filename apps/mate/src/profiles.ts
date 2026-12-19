@@ -123,6 +123,7 @@ export interface Profile {
     readonly coordinatorName: string;
   };
   readonly authorizationId?: string;
+  readonly description?: string | undefined;
   readonly displayName?: string | undefined;
   readonly webNarration?: boolean | undefined;
   readonly sitePalette?: boolean | undefined;
@@ -225,6 +226,7 @@ export function composePersonalChat(slot: Profile, ceiling: Profile): Profile {
     id: slot.id,
     authorizationId: ceiling.id,
     personalChat: true,
+    description: slot.description,
     displayName: slot.displayName,
     sprite: slot.sprite,
     preamble: deploymentPreamble,

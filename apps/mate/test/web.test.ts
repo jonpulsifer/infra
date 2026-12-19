@@ -448,6 +448,7 @@ describe('the trust rule', () => {
     const notes = {
       ...deployment.definition,
       displayName: 'Notes',
+      description: 'Summarizes meeting notes',
       tools: ['read'],
     };
     agents.loadRoster(importAgentRoster({ notes }, []));
@@ -553,6 +554,7 @@ describe('the trust rule', () => {
       person: { id: 'kid', admin: false, voice: false },
       personalProfile: { id: 'operator', personalChat: true },
       profiles: ['operator', 'notes'],
+      profileDescriptions: { notes: 'Summarizes meeting notes' },
     });
     const started = await opened(r, 'Hello', KID);
     expect(started.profile).toBe('operator');
@@ -1411,6 +1413,30 @@ describe('threads', () => {
 });
 
 describe('agent access', () => {
+  test('the picker distinguishes workspace roles until an editor supplies a description', async () => {
+    const people = registry();
+    const agents = new AgentRegistry([], null);
+    const r = await rig({ people, agents });
+    const definition = importAgentRoster({}, []).entries.operator!.definition;
+    agents.loadRoster(
+      importAgentRoster(
+        {
+          janitor: { ...definition, displayName: 'PR Janitor' },
+          studio: { ...definition, displayName: 'Disco Studio' },
+        },
+        [],
+      ),
+    );
+    people.applyAccess(
+      new Map([['jo', { all: false, ids: ['janitor', 'studio'] }]]),
+    );
+    expect(
+      (await (await r.call('/api/me')).json()).profileDescriptions,
+    ).toMatchObject({
+      janitor: 'Triages pull requests and follows up on failing checks',
+      studio: 'Creates music and audio clips',
+    });
+  });
   test('the picker and existing sessions follow explicit grants after a roster change', async () => {
     const people = registry();
     const agents = new AgentRegistry([], null);

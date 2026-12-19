@@ -448,6 +448,7 @@ export type AgentDefinition = {
     }
   >;
   subagentDefaults?: Partial<Record<SubagentRole, SubagentSettings>>;
+  description?: string | null;
   displayName?: string | null;
   defaultModel?: string | null;
   prompt: string;

@@ -749,7 +749,7 @@ describe('MateScreen mounted interactions', () => {
               description: 'Check the docs',
             },
           },
-          profileDescriptions: { reviewer: 'Workspace' },
+          profileDescriptions: { reviewer: 'Reviews documentation' },
           profileModels: { reviewer: 'gpt-5' },
         });
       }
@@ -838,7 +838,7 @@ describe('MateScreen mounted interactions', () => {
       await chooseMenuOption(
         picker,
         dom.document.body,
-        'Docs reviewerWorkspacegpt-5',
+        'Docs reviewerReviews documentationgpt-5',
       );
       expect(picker.textContent).toBe('Docs reviewer');
       expect(byAria('Default agent: Skipper')).toBeTruthy();

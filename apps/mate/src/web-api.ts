@@ -1971,8 +1971,17 @@ export class WebApi {
       profileDescriptions: Object.fromEntries(
         profiles.map((id) => {
           const agent = personal?.id === id ? personal : this.profiles.get(id);
+          if (agent?.description) return [id, agent.description];
+          const name = agent?.displayName ?? id;
+          if (/^pr[- ]janitor$/i.test(name))
+            return [
+              id,
+              'Triages pull requests and follows up on failing checks',
+            ];
+          if (/^disco[- ]studio$/i.test(name))
+            return [id, 'Creates music and audio clips'];
           const areas = [
-            agent?.workspace && 'Workspace',
+            agent?.workspace && 'Works with project files',
             agent?.siteTools && 'Sites',
             agent?.teammates?.length && 'Team delegation',
             agent?.tools.wake && 'Follow-ups',

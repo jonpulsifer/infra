@@ -1067,6 +1067,28 @@ function AgentEditor({
                       }
                     />
                   </label>
+                  {!agent?.requiredFor && (
+                    <label
+                      data-setting="description"
+                      htmlFor={`${agentId}-description`}
+                      className="block space-y-1 text-sm font-medium"
+                    >
+                      <span>Picker description</span>
+                      <Input
+                        id={`${agentId}-description`}
+                        value={draft.description ?? ''}
+                        maxLength={160}
+                        placeholder="What should people ask this agent to do?"
+                        onChange={(event) =>
+                          change({
+                            description: event.target.value.trim()
+                              ? event.target.value
+                              : null,
+                          })
+                        }
+                      />
+                    </label>
+                  )}
                   <div data-setting="prompt">
                     <PromptField
                       kind="agent"

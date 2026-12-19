@@ -203,6 +203,7 @@ export interface AdminOverview {
 }
 
 export const ScopedAgentSettingsSchema = AgentDefinitionSchema.pick({
+  description: true,
   displayName: true,
   defaultModel: true,
   delegationFlow: true,
