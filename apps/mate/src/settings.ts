@@ -29,6 +29,7 @@ export interface CrewSettings {
   readonly agentRoster: AgentRoster | null;
   readonly agentGuardrails: string | null;
   readonly titleModel: string | null;
+  readonly fallbackModel: string | null;
   readonly voiceAssistantModel: string | null;
   readonly realtimeVoiceModel: RealtimeModel | null;
 
@@ -140,6 +141,7 @@ const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
 
   agentRoster: AgentRosterSchema.nullable(),
   titleModel: ModelOverrideSchema,
+  fallbackModel: ModelOverrideSchema,
   voiceAssistantModel: ModelOverrideSchema,
   realtimeVoiceModel: RealtimeOverrideSchema,
 
@@ -167,6 +169,7 @@ const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
 
 export const EditableSettingsSchema = z.strictObject({
   titleModel: ModelOverrideSchema.optional(),
+  fallbackModel: ModelOverrideSchema.optional(),
   voiceAssistantModel: ModelOverrideSchema.optional(),
   realtimeVoiceModel: RealtimeOverrideSchema.optional(),
   voiceTranscripts: z.boolean().optional(),
@@ -560,6 +563,7 @@ export class RuntimeSettings {
       | 'mcpConnections'
       | 'rexHosts'
       | 'titleModel'
+      | 'fallbackModel'
       | 'voiceAssistantModel'
       | 'realtimeVoiceModel'
     >,
@@ -576,6 +580,7 @@ export class RuntimeSettings {
       personProfiles: {},
       principalSprites: {},
       titleModel: null,
+      fallbackModel: null,
       voiceAssistantModel: null,
       realtimeVoiceModel: null,
       ...defaults,

@@ -40,7 +40,7 @@ const OTHER_OP = 'alex@example.com';
 const KID = 'kid@example.com';
 const LOCAL = ['127.0.0.1/32', '::1'];
 const DEPLOYED = 'openai-codex/gpt-6-sol';
-const FALLBACK = 'opencode-go/qwen3.8-max';
+const FALLBACK = 'opencode-go/gpt-6-luna';
 const USER_CODE = 'WEB7-K9LM';
 
 function jwt(n: number): string {
@@ -366,11 +366,12 @@ describe('web admin API', () => {
       playground: options.playground,
       agentRemoval: options.agentRemoval,
       githubApp,
-      opencodeModels: [FALLBACK, 'opencode-go/gpt-6-luna'],
+      opencodeModels: [FALLBACK, 'opencode-go/deepseek-v4.1-flash'],
       modelChoices: {
         titleChoices: ['opencode-go/gpt-6-luna'],
         titleModelOrder: (selected) =>
           selected === 'off' ? [] : [selected ?? 'opencode-go/gpt-6-luna'],
+        fallbackChoices: [FALLBACK, 'aperture/gpt-6-luna'],
         voiceChoices: [FALLBACK],
       },
       storeUp: () => storeUp,
@@ -1915,6 +1916,7 @@ describe('web admin API', () => {
     const { call, settingsStore } = await mount();
     const path = '/api/admin/settings';
     const overrides = {
+      fallbackModel: 'aperture/gpt-6-luna',
       titleModel: 'off',
       voiceAssistantModel: FALLBACK,
       realtimeVoiceModel: 'eleven_realtime_v1_mini',
@@ -1937,6 +1939,10 @@ describe('web admin API', () => {
     expect(await saved.json()).toMatchObject({
       modelControls: {
         titles: { selected: 'off', effective: [] },
+        fallback: {
+          selected: 'aperture/gpt-6-luna',
+          effective: ['aperture/gpt-6-luna'],
+        },
         voice: { selected: FALLBACK, effective: [FALLBACK] },
         realtime: {
           selected: 'eleven_realtime_v1_mini',
@@ -1949,6 +1955,7 @@ describe('web admin API', () => {
       ...overrides,
     });
     const defaults = {
+      fallbackModel: null,
       titleModel: null,
       voiceAssistantModel: null,
       realtimeVoiceModel: null,

@@ -70,7 +70,7 @@ spec:
             - name: MATE_ALLOWED_USER_IDS
               value: "308072071949320204"
             - name: MATE_VOICE_MODEL
-              value: opencode-go/gpt-6-luna
+              value: openai-codex/gpt-6-luna
             - name: MATE_VOICE_REALTIME_MODEL
               value: eleven_realtime_v1_max
             - name: MATE_SPEECH_ENGINE_KEY_SHA256
@@ -173,11 +173,11 @@ spec:
             - name: MATE_SANDBOXES
               value: kube
             - name: MATE_CHAT_MODEL
-              value: opencode-go/deepseek-v4.1-flash
+              value: openai-codex/gpt-6-luna
             - name: MATE_THINKING
               value: medium
             - name: MATE_FALLBACK_MODEL
-              value: opencode-go/qwen3.8-max
+              value: aperture/gpt-6-luna
             - name: MATE_FALLBACK_THINKING
               value: medium
             - name: MATE_MODEL_KEY_FILE

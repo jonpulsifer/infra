@@ -91,7 +91,7 @@ function makeSetup(opts: {
         status: () => ({
           now: { route: 'fallback', reason: 'rate_limit' },
           primary: 'openai-codex/gpt-6-sol',
-          fallback: 'opencode-go/qwen3.8-max',
+          fallback: 'opencode-go/glm-5.4',
           failures: 1,
           until: null,
         }),
@@ -139,7 +139,7 @@ describe('subagent roles and model routing', () => {
 
   test('modelFamily maps providers and ids accurately', () => {
     expect(modelFamily('openai-codex/gpt-6-sol')).toBe('openai');
-    expect(modelFamily('opencode-go/qwen3.8-max')).toBe('qwen');
+    expect(modelFamily('aperture/gpt-6-luna')).toBe('openai');
     expect(modelFamily('opencode-go/claude-haiku-5-5')).toBe('anthropic');
     expect(modelFamily('opencode-go/deepseek-v4.1-flash')).toBe('deepseek');
     expect(modelFamily('opencode-go/glm-5.4')).toBe('glm');
@@ -151,29 +151,30 @@ describe('subagent roles and model routing', () => {
       parentSpec: 'openai-codex/gpt-6-sol',
       specs: [
         'openai-codex/gpt-6-sol',
+        'openai-codex/gpt-6-luna',
         'opencode-go/deepseek-v4.1-flash',
-        'opencode-go/qwen3.8-max',
+        'opencode-go/glm-5.4',
         'opencode-go/claude-haiku-5-5',
       ],
     });
 
     const explicit = resolveSubagentModel({
       roleSpec: SUBAGENT_ROLES.researcher,
-      requestedModel: 'opencode-go/qwen3.8-max',
+      requestedModel: 'opencode-go/glm-5.4',
       requestedThinking: 'high',
       parentModel,
       parentThinking: 'medium',
       setup,
     });
     expect(`${explicit.model.provider}/${explicit.model.id}`).toBe(
-      'opencode-go/qwen3.8-max',
+      'opencode-go/glm-5.4',
     );
     expect(explicit.thinking).toBe('high');
 
     expect(() =>
       resolveSubagentModel({
         roleSpec: SUBAGENT_ROLES.researcher,
-        requestedModel: 'opencode-go/qwen3.8-max',
+        requestedModel: 'opencode-go/glm-5.4',
         parentModel,
         parentThinking: 'medium',
         setup,
@@ -192,8 +193,8 @@ describe('subagent roles and model routing', () => {
 
     for (const [routing, expected] of [
       ['parent', parentModel.id],
-      ['fast', 'deepseek-v4.1-flash'],
-      ['cross-family', 'qwen3.8-max'],
+      ['fast', 'gpt-6-luna'],
+      ['cross-family', 'glm-5.4'],
     ] as const) {
       const result = resolveSubagentModel({
         routing,
@@ -210,7 +211,7 @@ describe('subagent roles and model routing', () => {
       parentThinking: 'high',
       setup,
     });
-    expect(fast.model.id).toBe('deepseek-v4.1-flash');
+    expect(fast.model.id).toBe('gpt-6-luna');
     expect(fast.thinking).toBe('low');
 
     const cross = resolveSubagentModel({
@@ -219,17 +220,34 @@ describe('subagent roles and model routing', () => {
       parentThinking: 'high',
       setup,
     });
-    expect(cross.model.id).toBe('qwen3.8-max');
+    expect(cross.model.id).toBe('glm-5.4');
     expect(modelFamily(`${cross.model.provider}/${cross.model.id}`)).not.toBe(
       'openai',
     );
   });
 
+  test('fast switches to Aperture while keeping both Luna providers in the OpenAI family', () => {
+    const specs = ['openai-codex/gpt-6-luna', 'aperture/gpt-6-luna'];
+    const { setup, parentModel } = makeSetup({
+      parentSpec: 'openai-codex/gpt-6-luna',
+      specs,
+      chatgptFallback: true,
+    });
+    const fast = resolveSubagentModel({
+      roleSpec: SUBAGENT_ROLES.verifier,
+      parentModel,
+      parentThinking: 'medium',
+      setup,
+    });
+    expect(fast.model.provider).toBe('aperture');
+    expect(modelFamily('aperture/gpt-6-luna')).toBe('openai');
+  });
+
   test('resolveSubagentModel skips openai-codex during chatgpt fallback', () => {
     const { setup, parentModel } = makeSetup({
-      parentSpec: 'opencode-go/qwen3.8-max',
+      parentSpec: 'opencode-go/glm-5.4',
       specs: [
-        'opencode-go/qwen3.8-max',
+        'opencode-go/glm-5.4',
         'openai-codex/gpt-6-sol',
         'opencode-go/claude-haiku-5-5',
       ],

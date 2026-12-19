@@ -134,6 +134,7 @@ export interface ModelRouter {
   authBroken(): void;
   pause(untilMs: number): void;
   resume(): void;
+  setFallback(fallback: Fallback): void;
   status(): RouterStatus;
 }
 
@@ -336,6 +337,7 @@ class Router implements ModelRouter {
     fallback: 0,
   };
   private readonly primary: Model<Api>;
+  private fallback: Fallback | null;
   private outage: Outage | null = null;
   private outages = 0;
   private told: { readonly id: number; readonly reasons: Set<Failure> } | null =
@@ -354,6 +356,7 @@ class Router implements ModelRouter {
     private readonly options: RouteOptions,
   ) {
     this.primary = unpriced(options.primary);
+    this.fallback = options.fallback;
     this.models = routedModels(inner, (model, context, streamOptions, simple) =>
       this.route(model, context, streamOptions, simple),
     );
@@ -372,7 +375,7 @@ class Router implements ModelRouter {
 
   claimNotice(): string | null {
     const open = this.outage;
-    const fallback = this.options.fallback;
+    const fallback = this.fallback;
     if (!open || !fallback) return null;
     const told =
       this.told?.id === open.id ? this.told.reasons : new Set<Failure>();
@@ -421,7 +424,7 @@ class Router implements ModelRouter {
   }
 
   pause(untilMs: number): void {
-    if (!this.options.fallback) return;
+    if (!this.fallback) return;
     const { clock, log } = this.options;
     this.pausedAt = clock.now();
     this.pausedUntil = untilMs;
@@ -447,13 +450,17 @@ class Router implements ModelRouter {
     this.report();
   }
 
+  setFallback(fallback: Fallback): void {
+    this.fallback = fallback;
+  }
+
   status(): RouterStatus {
     const now = this.options.clock.now();
     const paused = this.paused(now);
     const open = this.outage;
     return {
       primary: this.primary,
-      fallback: this.options.fallback,
+      fallback: this.fallback,
       now:
         paused !== null
           ? {
@@ -545,7 +552,7 @@ class Router implements ModelRouter {
     simple: boolean,
     attempt: Attempt,
   ): Promise<void> {
-    const fallback = this.options.fallback;
+    const fallback = this.fallback;
     const refused = await this.probe();
     if (refused) {
       this.options.metrics?.primaryFailed(refused);
@@ -689,7 +696,7 @@ class Router implements ModelRouter {
     event: Extract<AssistantMessageEvent, { type: 'error' }>,
     { heard, attempt }: { heard: Heard; attempt: Attempt },
   ): Promise<void> {
-    const fallback = this.options.fallback;
+    const fallback = this.fallback;
     const message = event.error;
     const aborted =
       message.stopReason === 'aborted' || options?.signal?.aborted === true;
@@ -750,7 +757,7 @@ class Router implements ModelRouter {
     simple: boolean,
     reason: RouteReason,
   ): Promise<void> {
-    const fallback = this.options.fallback;
+    const fallback = this.fallback;
     if (!fallback) throw new Error('no fallback to route to');
     const { model, thinking } = fallback;
     this.routed(options, 'fallback', reason, model);
@@ -794,7 +801,7 @@ class Router implements ModelRouter {
       kind: 'primary',
       attempt: { trial: false, generation },
     };
-    if (!this.options.fallback) return primary;
+    if (!this.fallback) return primary;
     const now = this.options.clock.now();
     if (this.paused(now) !== null)
       return { kind: 'fallback', reason: 'paused' };
@@ -968,7 +975,7 @@ class Router implements ModelRouter {
   private report(): void {
     const up =
       this.outage === null && this.paused(this.options.clock.now()) === null;
-    this.options.metrics?.primaryUp(this.options.fallback ? up : null);
+    this.options.metrics?.primaryUp(this.fallback ? up : null);
   }
 
   private safely(listener: () => void): void {

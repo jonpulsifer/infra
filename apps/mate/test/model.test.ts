@@ -206,6 +206,36 @@ describe('createModelSetup', () => {
       }),
     ]);
   });
+  test('voice Luna resolves subscription credentials and supports thinking off', async () => {
+    const credentials = new InMemoryCredentialStore();
+    const made = setup({
+      spec: CODEX,
+      credentials,
+      fallbackSpec: 'aperture/gpt-6-luna',
+    });
+    const { model } = profileModel(
+      made,
+      'MATE_VOICE_MODEL',
+      'openai-codex/gpt-6-luna',
+      'off',
+    );
+    expect(model.api).toBe('openai-codex-responses');
+    await credentials.modify(CHATGPT_PROVIDER, async () => ({
+      type: 'oauth',
+      access: 'fixture',
+      refresh: 'fixture',
+      expires: Date.now() + 86400000,
+    }));
+    expect((await made.models.getAuth(model))?.auth.apiKey).toBe('fixture');
+    const backup = made.router?.status().fallback;
+    if (!backup) throw new Error('Missing fallback');
+    made.router?.setFallback(
+      profileModel(made, 'fallbackModel', 'opencode-go/gpt-6-luna', 'low'),
+    );
+    expect(made.router?.status().fallback?.model.provider).toBe('opencode-go');
+    made.router?.setFallback(backup);
+    expect(made.router?.status().fallback?.model.provider).toBe('aperture');
+  });
 
   test("the Deployment's model settings build, so mate boots on them", async () => {
     const deployment = Bun.YAML.parse(
@@ -245,7 +275,20 @@ describe('createModelSetup', () => {
       fallbackSpec: brain.fallbackModel,
       fallbackThinking: brain.fallbackThinking,
     });
-    expect(made.log.entries).toEqual([]);
+    expect(brain.chatModel).toBe('openai-codex/gpt-6-luna');
+    expect(brain.fallbackModel).toBe('aperture/gpt-6-luna');
+    expect(made.log.entries).toEqual([
+      {
+        level: 'warn',
+        msg: 'the fallback model has the smaller context window',
+        fields: {
+          primary: brain.model,
+          primaryWindow: made.model.contextWindow,
+          fallback: brain.fallbackModel,
+          fallbackWindow: 272000,
+        },
+      },
+    ]);
   });
 
   test('ChatGPT with no fallback still routes, to zero its price', () => {

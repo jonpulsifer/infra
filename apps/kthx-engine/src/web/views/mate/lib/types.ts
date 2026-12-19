@@ -713,6 +713,7 @@ export type SandboxPoolOverview = {
 
 export type AdminOverview = {
   modelControls?: {
+    fallback?: ModelControl;
     titles: ModelControl;
     voice: ModelControl;
     realtime: ModelControl | null;
@@ -825,6 +826,7 @@ export type TurnMeterSummary = {
 
 export type EditableAdminSettings = {
   titleModel?: string | null;
+  fallbackModel?: string | null;
   voiceAssistantModel?: string | null;
   realtimeVoiceModel?: string | null;
   voiceTranscripts?: boolean;
