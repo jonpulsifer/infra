@@ -1,0 +1,19 @@
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: crew-dns
+  namespace: flux-system
+spec:
+  interval: 1h0m0s
+  path: ./clusters/offsite/networking/crew-dns
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: infra
+  dependsOn:
+    - name: tailscale
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: cluster-settings
