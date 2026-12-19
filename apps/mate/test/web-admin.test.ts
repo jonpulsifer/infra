@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { linkedBlockPatch } from '@repo/agent-blocks';
 import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import {
   type AgentDefinition,
+  AgentDefinitionSchema,
   AgentRegistry,
   AgentRosterV2Schema,
   AgentRosterV3Schema,
@@ -804,24 +806,11 @@ describe('web admin API', () => {
     expect(settings.get().agentRoster?.entries.another).toBeUndefined();
   });
 
-  test('linked blocks pin published values without propagating writes or granting tools', async () => {
+  async function linkedRoster() {
     const { call, settings } = await mount({ importAgents: true });
     const source = settings.get().agentRoster!.entries.source!.definition;
     const version = async () =>
       (await (await call('/api/admin/agents')).json()).linksRevision as string;
-    const first = await version();
-    expect(first).toMatch(/^[a-f0-9]{64}$/);
-    const target = {
-      prompt: source.prompt,
-      setup: '',
-      repositories: [],
-      tools: [],
-      skills: [],
-    };
-    const link = (prompt: string) => ({
-      ...target,
-      links: { instructions: { source: 'source', base: { prompt } } },
-    });
     const post = (
       id: string,
       definition: unknown,
@@ -837,6 +826,24 @@ describe('web admin API', () => {
           linksRevision,
         },
       });
+    return { settings, source, version, post };
+  }
+
+  test('linked blocks pin published values without propagating writes or granting tools', async () => {
+    const { settings, source, version, post } = await linkedRoster();
+    const first = await version();
+    expect(first).toMatch(/^[a-f0-9]{64}$/);
+    const target = {
+      prompt: source.prompt,
+      setup: '',
+      repositories: [],
+      tools: [],
+      skills: [],
+    };
+    const link = (prompt: string) => ({
+      ...target,
+      links: { instructions: { source: 'source', base: { prompt } } },
+    });
     const pinned = link(source.prompt);
     expect((await post('notes', link('invented'), first)).status).toBe(409);
     expect(
@@ -912,6 +919,56 @@ describe('web admin API', () => {
       updated.prompt,
     );
   });
+
+  test('partial review keeps the local persona when the source removes it and publishes only the new prompt', async () => {
+    const { settings, source, version, post } = await linkedRoster();
+    const initial = { ...source, persona: 'Source persona' };
+    const first = await version();
+    expect((await post('source', initial, first, 0)).status).toBe(200);
+    const pinned = AgentDefinitionSchema.parse({
+      ...linkedBlockPatch({}, 'instructions', {
+        id: 'source',
+        definition: initial,
+      }),
+      persona: 'Local persona',
+      tools: [],
+      skills: [],
+      repositories: [],
+      setup: '',
+    });
+    expect((await post('notes', pinned, first)).status).toBe(200);
+    const revision = await version();
+    const updated = { ...source, prompt: 'New prompt' };
+    expect((await post('source', updated, revision, 2)).status).toBe(200);
+    const before = settings.get().agentRoster!.entries.notes!;
+    expect(before.definition).toEqual(pinned);
+    const reviewed = {
+      ...before.definition,
+      ...linkedBlockPatch(
+        before.definition,
+        'instructions',
+        { id: 'source', definition: updated },
+        ['prompt'],
+      ),
+    };
+    expect((await post('notes', reviewed, revision, 1)).status).toBe(200);
+    const saved = (await settings.load(true)).agentRoster!.entries.notes!;
+    expect(saved.capabilities).toEqual(before.capabilities);
+    expect(saved.definition).toStrictEqual({
+      prompt: 'New prompt',
+      persona: 'Local persona',
+      tools: [],
+      skills: [],
+      repositories: [],
+      setup: '',
+      links: {
+        instructions: { source: 'source', base: { prompt: 'New prompt' } },
+      },
+    });
+    expect((await post('another', pinned, revision)).status).toBe(409);
+    expect((await post('notes', pinned, revision, 2)).status).toBe(200);
+  });
+
   const playgroundOptions = {
     models: [FALLBACK],
     maxMessages: 21,

@@ -1432,6 +1432,42 @@ describe('streaming a reply', () => {
 });
 
 describe('stopping a turn', () => {
+  test('a Stop during the last authorization read still prevents dispatch', async () => {
+    const { threads, brain } = build();
+    const held = gate();
+    const checking = gate();
+    await threads.onMessage({
+      ...mention('go'),
+      authorize: async () => {
+        checking.open();
+        await held.wait;
+        return true;
+      },
+    });
+    await checking.wait;
+    const id = discord.threads[0]!.id;
+    await threads.onStop(key(id), OWNER, async () => {});
+    held.open();
+    await clock.advance(1_000);
+    expect(brain.prompts).toEqual([]);
+    expect(threads.stateOf(key(id))).toBe('idle');
+    expect(discord.inThread(id)[0]?.subtext.at(-1)).toStartWith('-# ⏹️ stopped');
+  });
+
+  test('a non-interactive assignment with equal grants cannot dispatch after the transcript read', async () => {
+    let profile = 'operator';
+    channel.person = () => ({ id: OWNER, name: 'Jo', dailyTurns: 10, profile });
+    const { threads, brain } = build();
+    spyOn(channel, 'history').mockImplementationOnce(async () => {
+      profile = job.id;
+      return [];
+    });
+    await threads.onMessage(mention('go'));
+    await clock.advance(1_000);
+    expect(profile).toBe(job.id);
+    expect(brain.prompts).toEqual([]);
+  });
+
   test('the allowlisted user\'s Stop click is acked, cancels the turn, and the message ends with "stopped"', async () => {
     const { threads } = build({ script: streaming('one two three four five') });
     await threads.onMessage(mention('go'));
@@ -3028,5 +3064,118 @@ describe('the log', () => {
 
     await clock.advance(QUIET_MS);
     expect(states().slice(-2)).toEqual(['releasing', 'closed']);
+  });
+});
+
+describe('durable web replies', () => {
+  async function running() {
+    const people = new People([
+      {
+        id: OWNER,
+        name: 'Jo',
+        profile: 'operator',
+        dailyTurns: 20,
+        logins: [],
+        voiceId: null,
+      },
+    ]);
+    const web = new WebChannel({
+      people,
+      store: new MemoryWebStore(clock),
+      clock,
+      log,
+      busy: () => false,
+    });
+    const before = build({
+      channels: [web],
+      script: (text) =>
+        text === 'first' ? stuck(text) : streaming('answer')(text),
+    });
+    const ref = webRef('queued');
+    const key = threadKey(ref);
+    await before.store.create(ref, 'operator', OWNER);
+    const send = (content: string, rex?: () => Promise<string>) =>
+      before.threads.onMessage({
+        ...(rex ? { rex } : {}),
+        channel: 'web',
+        id: content,
+        chat: ref.chat,
+        threadId: ref.thread,
+        authorId: OWNER,
+        authorIsBot: false,
+        content,
+        mentionsMe: false,
+      });
+    await send('first');
+    await clock.advance(1000);
+    expect(before.threads.stateOf(key)).toBe('turn');
+    return { before, key, send, web };
+  }
+  test('resumes the interrupted turn before draining persisted replies once in FIFO order', async () => {
+    const { before, key, send, web } = await running();
+    await Promise.all([send('next'), send('last'), send('next')]);
+    expect((await before.store.get(key))?.queued?.map((p) => p.text)).toEqual([
+      'next',
+      'last',
+    ]);
+    await before.threads.drain(0);
+    const after = rebuild(before, { channels: [web] });
+    await after.threads.rehydrate();
+    await after.threads.rehydrate();
+    await clock.advance(5000);
+    expect(after.brain.resumes).toEqual([{ key, asker: OWNER }]);
+    expect(after.brain.prompts.map((text) => text.split('\n').at(-1))).toEqual([
+      'first',
+      'next',
+      'last',
+    ]);
+    expect((await before.store.get(key))?.queued).toEqual([]);
+  });
+  test('a one-use grant cannot be replayed as a normal prompt', async () => {
+    const { before, key, send, web } = await running();
+    await send('/rex example', async () => 'unused');
+    const [item] = (await before.store.get(key))?.queued ?? [];
+    expect(item).not.toHaveProperty('rex');
+    await before.threads.drain(0);
+    const after = rebuild(before, { channels: [web] });
+    await after.threads.rehydrate();
+    await clock.advance(5000);
+    expect(after.brain.prompts).toEqual(['first']);
+    expect((await before.store.get(key))?.queued).toEqual([]);
+  });
+  test('a revoked space cannot acquire an active turn mark', async () => {
+    const { before, key, send, web } = await running();
+    await before.store.patch(key, { visibility: 'space', spaceId: 'retired' });
+    await send('revoked');
+    await before.threads.drain(0);
+    const patch = spyOn(before.store, 'patch');
+    const after = rebuild(before, { channels: [web] });
+    await after.threads.rehydrate();
+    await clock.advance(5000);
+    expect(
+      patch.mock.calls.some(
+        ([, change]) => change.turn?.message.id === 'revoked',
+      ),
+    ).toBe(false);
+    expect(after.brain.prompts).toEqual(['first']);
+    expect((await before.store.get(key))?.queued).toEqual([]);
+  });
+  test('stop clears queued replies before it returns', async () => {
+    const { before, key, send, web } = await running();
+    await send('next');
+    await before.threads.onStop(key, OWNER, async () => {});
+    expect((await before.store.get(key))?.queued).toEqual([]);
+    await before.threads.drain(0);
+    const after = rebuild(before, { channels: [web] });
+    await after.threads.rehydrate();
+    await clock.advance(5000);
+    expect(after.brain.prompts).toEqual(['first']);
+  });
+  test('a failed write rejects the reply rather than acknowledging an in-memory prompt', async () => {
+    const { before, send } = await running();
+    spyOn(before.store, 'patch').mockRejectedValueOnce(new Error('down'));
+    await expect(send('next')).rejects.toThrow(STORE_DOWN);
+    await before.threads.drain(0);
+    expect(before.brain.prompts).toEqual(['first']);
   });
 });

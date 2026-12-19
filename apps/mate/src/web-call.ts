@@ -712,7 +712,7 @@ export class WebCall {
     this.sendJson({ type: 'hush' });
     session.cancelResponse();
     session.inject(
-      `[system] Personal instructions updated. Say this brief confirmation aloud verbatim: ${acknowledgement}`,
+      `[system] SOUL.md command result. Say this brief confirmation aloud verbatim: ${acknowledgement}`,
       true,
     );
   }

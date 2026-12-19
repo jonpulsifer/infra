@@ -4,6 +4,10 @@ import { createRoot } from 'react-dom/client';
 import { MateScreen } from '../../src/web/views/mate/index.tsx';
 import { groupThreads } from '../../src/web/views/mate/lib/admin.ts';
 import { parseEvent } from '../../src/web/views/mate/lib/events.ts';
+import {
+  publishMateThreads,
+  resetSessionsStore,
+} from '../../src/web/views/mate/lib/sessions-store.ts';
 import type { Thread } from '../../src/web/views/mate/lib/types.ts';
 import { ShareModal } from '../../src/web/views/mate/share-modal.tsx';
 import { parseTalk, talkUrl } from '../../src/web/views/mate/voice/talk.ts';
@@ -132,6 +136,216 @@ describe('multiplayer workspace & ShareModal integration', () => {
     globalThis.fetch = origFetch;
     globalThis.EventSource = origEventSource;
     dom.restore();
+  });
+
+  function workspace(threads: Thread[]) {
+    resetSessionsStore();
+    const writes: string[] = [];
+    const worker = {
+      id: 'a/1',
+      title: 'Review tests',
+      role: 'reviewer',
+      mode: 'background',
+      status: 'running',
+      run: 1,
+      toolGate: { held: false, run: 1, revision: 1 },
+      createdAt: '2026-12-08T00:00:00Z',
+      updatedAt: '2026-12-08T00:00:01Z',
+    };
+    globalThis.EventSource = class {
+      addEventListener() {}
+      close() {}
+    } as unknown as typeof EventSource;
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      const url = String(input);
+      if (init?.method && init.method !== 'GET') {
+        writes.push(`${init.method} ${url}`);
+        return Response.json({ stopping: true });
+      }
+      if (url === '/api/mate/me')
+        return Response.json({
+          person: { id: 'jon', name: 'Jon', profile: 'operator', voice: true },
+          profiles: ['operator'],
+          models: [],
+        });
+      if (url === '/api/mate/threads') return Response.json({ threads });
+      if (url.endsWith('/subagents') && url.includes('slack%3A'))
+        return Response.json({ subagents: [worker] });
+      if (url.endsWith('/subagents/a%2F1'))
+        return Response.json({ subagent: worker, transcript: [] });
+      return Response.json({});
+    }) as typeof fetch;
+    const host = dom.document.createElement('div');
+    const root = createRoot(host as unknown as Element);
+    return {
+      host,
+      writes,
+      label: (label: string) =>
+        findNodes(host, (n) => n.getAttribute('aria-label') === label)[0],
+      open: (id: string) =>
+        act(async () =>
+          root.render(
+            <MateScreen
+              principal={{ id: 'jon', displayName: 'Jon', role: 'member' }}
+              threadId={id}
+              onNavigate={() => {}}
+            />,
+          ),
+        ),
+      refresh: (...next: Thread[]) =>
+        act(async () => {
+          threads = next;
+          publishMateThreads(threads);
+        }),
+      async [Symbol.asyncDispose]() {
+        await act(async () => root.unmount());
+        resetSessionsStore();
+        globalThis.fetch = origFetch;
+        globalThis.EventSource = origEventSource;
+      },
+    };
+  }
+
+  const slack: Thread = {
+    id: 'slack:one',
+    source: 'slack',
+    title: 'Slack chat',
+    profile: 'operator',
+    state: 'running',
+    updatedAt: '2026-12-08T00:00:00Z',
+    canDrive: false,
+    canReply: false,
+    canStop: true,
+  };
+  const discord: Thread = { ...slack, id: 'discord:two', source: 'discord' };
+
+  test('a Slack chat without a sender offers Turn and assignment Stop, not a composer or worker writes', async () => {
+    await using screen = workspace([slack]);
+    await screen.open(slack.id);
+    expect(screen.host.textContent).toContain('stop active work');
+    expect(screen.host.textContent).toContain('can’t reply');
+    await act(async () =>
+      (reactProps(screen.label('Inspector')!).onClick as () => void)(),
+    );
+    expect(
+      findNodes(screen.host, (n) => n.tagName === 'TEXTAREA'),
+    ).toHaveLength(0);
+    for (const label of ['Queue message', 'Voice call', 'Follow-up message'])
+      expect(screen.label(label)).toBeUndefined();
+    expect(screen.host.textContent).not.toContain('Steer');
+    expect(screen.host.textContent).not.toContain('Hold tools');
+    const stops = findNodes(
+      screen.host,
+      (n) => n.getAttribute('title')?.startsWith('Stop Review tests.') === true,
+    );
+    expect(stops).toHaveLength(2);
+    for (const stop of stops) expect(stop.hasAttribute('disabled')).toBe(false);
+    await act(async () => (reactProps(stops[1]!).onClick as () => void)());
+    await act(async () =>
+      (reactProps(screen.label('Stop entire Turn')!).onClick as () => void)(),
+    );
+    expect(screen.writes).toEqual([
+      'POST /api/mate/threads/slack%3Aone/subagents/a%2F1/stop',
+      'POST /api/mate/threads/slack%3Aone/stop',
+    ]);
+    expect(screen.host.textContent).toContain('Stopping');
+  });
+
+  test('a new Thread view can independently revoke Reply or Stop; stale actions cannot cross threads', async () => {
+    const normal = {
+      ...discord,
+      canDrive: true,
+      canReply: true,
+      canStop: false,
+    };
+    await using screen = workspace([normal]);
+    await screen.open(normal.id);
+    expect(screen.label('Queue message')).toBeDefined();
+    expect(screen.label('Stop')).toBeUndefined();
+    const input = () => reactProps(screen.label('Message')!);
+    const change = { currentTarget: { value: 'A reply' } };
+    await act(async () =>
+      (input().onChange as (event: typeof change) => void)(change),
+    );
+    const event = { key: 'Enter', preventDefault() {} };
+    const enter = input().onKeyDown as (key: typeof event) => void;
+    await act(async () => enter(event));
+    expect(screen.writes).toEqual([
+      'POST /api/mate/threads/discord%3Atwo/messages',
+    ]);
+    await screen.refresh({ ...normal, canReply: false });
+    expect(screen.label('Message')).toBeUndefined();
+    expect(screen.label('Queue message')).toBeUndefined();
+    expect(screen.label('Stop')).toBeUndefined();
+    await act(async () => enter(event));
+    await screen.refresh(discord, slack);
+    expect(screen.label('Message')).toBeUndefined();
+    const stop = reactProps(screen.label('Stop')!).onClick as () => void;
+    await screen.open(slack.id);
+    await act(async () => stop());
+    expect(screen.writes).toHaveLength(1);
+    await screen.open(discord.id);
+    await act(async () =>
+      (reactProps(screen.label('Stop')!).onClick as () => void)(),
+    );
+    expect(screen.writes.at(-1)).toBe(
+      'POST /api/mate/threads/discord%3Atwo/stop',
+    );
+  });
+
+  test('a Stop grant alone neither starts work nor unlocks an idle chat', async () => {
+    const idle: Thread = {
+      ...discord,
+      state: 'idle',
+      canDrive: undefined,
+      canReply: undefined,
+    };
+    await using screen = workspace([idle]);
+    await screen.open(idle.id);
+    expect(screen.host.textContent).toContain('can’t reply');
+    expect(screen.label('Message')).toBeUndefined();
+    expect(screen.label('Stop')).toBeUndefined();
+    await screen.refresh({ ...idle, state: 'running' });
+    expect(screen.label('Stop')).toBeDefined();
+    expect(screen.label('Message')).toBeUndefined();
+    expect(screen.writes).toEqual([]);
+  });
+
+  test('missing, archived, viewer, call and legacy denied views grant neither Stop nor Reply', async () => {
+    const legacy = { ...slack, canReply: undefined, canStop: undefined };
+    await using screen = workspace([]);
+    await screen.open(slack.id);
+    const denied = () => {
+      expect(screen.label('Message')).toBeUndefined();
+      expect(screen.host.textContent).not.toContain('Steer');
+      expect(screen.host.textContent).not.toContain('Stop');
+    };
+    denied();
+    await screen.refresh({ ...legacy, canDrive: true });
+    expect(screen.label('Message')).toBeDefined();
+    const oldStop = reactProps(screen.label('Stop entire Turn')!)
+      .onClick as () => void;
+    for (const view of [
+      legacy,
+      { ...legacy, canDrive: undefined },
+      { ...slack, archived: true, canDrive: true, canReply: true },
+      { ...slack, role: 'viewer' as const, canDrive: true, canReply: true },
+      { ...slack, canStop: false },
+    ]) {
+      await screen.refresh(view);
+      denied();
+      await act(async () => oldStop());
+    }
+    await screen.refresh();
+    denied();
+    const call = { ...discord, id: 'discord:call', canStop: false };
+    await screen.refresh(call);
+    await screen.open(call.id);
+    denied();
+    expect(screen.writes).toEqual([]);
   });
 
   test('renders presence, typing indicator, active call banner, operator viewer banner, and fork action', async () => {

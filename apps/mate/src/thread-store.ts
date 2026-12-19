@@ -1,6 +1,7 @@
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
 import type {
   ChannelName,
+  Inbound,
   MessageRef,
   Outcome,
   ReplyAuthor,
@@ -69,7 +70,20 @@ export type AutomationOrigin = {
   readonly enginePolicy?: EngineAccessPolicy;
 };
 
+export interface QueuedPrompt
+  extends Pick<Inbound, 'image' | 'images' | 'model' | 'effort'> {
+  readonly requiresGrant?: boolean;
+  readonly sessionId: string;
+  readonly authorId: string;
+  readonly message: MessageRef;
+  readonly text: string;
+  readonly raw: string;
+  readonly asked: string | null;
+  readonly team?: TurnMark['team'];
+}
+
 export interface ThreadRow {
+  readonly queued?: readonly QueuedPrompt[];
   readonly key: string;
   readonly ref: ThreadRef;
   readonly state: ThreadRowState;
@@ -98,6 +112,7 @@ export interface ThreadRow {
 }
 
 export interface ThreadRowPatch {
+  readonly queued?: readonly QueuedPrompt[];
   readonly state?: ThreadRowState;
   readonly sessionId?: string;
   readonly quarantined?: readonly string[];

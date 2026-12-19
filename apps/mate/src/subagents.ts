@@ -14,7 +14,6 @@ import {
   type RegistrySnapshot,
   type SettledSubmissionRecord,
   SubmissionSettled,
-  type TaskId,
   type ToolExecutionApi,
   type ToolExecutionResult,
   type ToolRegistration,
@@ -441,15 +440,6 @@ function formatHandoffForCoordinator(
   return redact(lines.join('\n\n'));
 }
 
-function formatSubagentParentUpdate(
-  record: SubagentRecord,
-  status: SubagentStatus,
-  handoff: SubagentHandoff,
-  worktreeInspection?: WorktreeInspection | null,
-): string {
-  return `[Subagent update: ${record.id}]\n${formatHandoffForCoordinator(record, status, handoff, worktreeInspection)}`;
-}
-
 export const SubagentAnchorTask = defineTask<
   { subagentId: string },
   { phase: 'hold' },
@@ -493,22 +483,17 @@ export const SubagentAnchorTask = defineTask<
 
 export interface ReporterTaskInput {
   readonly subagentId: string;
-  readonly parentConversationId: ConversationId;
   readonly childConversationId: ConversationId;
-  readonly anchorTaskId: TaskId;
-  readonly notifyParentOnDone: boolean;
 }
 
 export type ReporterTaskState =
   | {
       phase: 'watch';
       nextSeq: number;
-      lastReportedAnswerId?: number;
     }
   | {
       phase: 'notify';
       nextSeq: number;
-      lastReportedAnswerId?: number;
       status: SubagentStatus;
       waiters: SubagentWaiter[];
       summary?: string;
@@ -524,13 +509,8 @@ export const SubagentReporterTask = defineTask<
   initial: () => ({ phase: 'watch', nextSeq: 1 }),
   phases: {
     watch: async (task, runtime, context) => {
-      const {
-        subagentId,
-        parentConversationId,
-        childConversationId,
-        notifyParentOnDone,
-      } = task.input;
-      const { nextSeq, lastReportedAnswerId } = task.state.checkpoint;
+      const { subagentId, childConversationId } = task.input;
+      const { nextSeq } = task.state.checkpoint;
       if (task.state.wake === undefined) {
         await runtime.commit(
           () => ({
@@ -610,14 +590,6 @@ export const SubagentReporterTask = defineTask<
             )
           : undefined;
 
-      const duplicateAnswer =
-        settled?.status === 'done' && settled.answer === lastReportedAnswerId;
-      const parent =
-        notifyParentOnDone && !duplicateAnswer
-          ? await runtime.conversation(parentConversationId, context)
-          : undefined;
-      const nextAnswerId =
-        settled?.status === 'done' ? settled.answer : lastReportedAnswerId;
       const delivery = (
         status: SubagentStatus,
         waiters: SubagentWaiter[],
@@ -629,12 +601,7 @@ export const SubagentReporterTask = defineTask<
           nextSeq,
           status,
           waiters,
-          ...(summary && waiters.some((w) => w.messageRun !== undefined)
-            ? { summary }
-            : {}),
-          ...(nextAnswerId !== undefined
-            ? { lastReportedAnswerId: nextAnswerId }
-            : {}),
+          ...(summary ? { summary } : {}),
         },
       });
       await runtime.commit(async (tx) => {
@@ -660,31 +627,18 @@ export const SubagentReporterTask = defineTask<
         };
         const preview = { ...current, ...result };
         delete preview.activeSubmissionId;
-        const waited = Object.values(reg.waiters).some(
-          (w) =>
-            w.targetIds.includes(current.id) &&
-            w.messageRun === runNumber(current),
+        const waiters = await settleBackground(tx, reg, current, result, now);
+        const waited = waiters.some(
+          (w) => w.targetIds.includes(current.id) && w.messageRun !== undefined,
         );
-        const summary = formatHandoffForCoordinator(
-          preview,
-          nextStatus,
-          handoff,
-          worktreeInspection,
-        );
-        if (parent && !waited && nextStatus !== 'aborted') {
-          await parent.admit(tx, {
-            type: 'input',
-            content: formatSubagentParentUpdate(
+        const summary = waited
+          ? formatHandoffForCoordinator(
               preview,
               nextStatus,
               handoff,
               worktreeInspection,
-            ),
-            whenBusy: 'followUp',
-            onAbort: 'withdraw',
-          });
-        }
-        const waiters = await settleBackground(tx, reg, current, result, now);
+            )
+          : undefined;
         return delivery(nextStatus, waiters, summary);
       }, context);
     },
@@ -695,7 +649,6 @@ export const SubagentReporterTask = defineTask<
         summary,
         status: nextStatus,
         nextSeq,
-        lastReportedAnswerId: nextAnswerId,
       } = task.state.checkpoint;
       await deliverSignalsViaCommit(
         (fn, ctx) =>
@@ -725,9 +678,6 @@ export const SubagentReporterTask = defineTask<
                 checkpoint: {
                   phase: 'watch',
                   nextSeq: nextSeq + 1,
-                  ...(nextAnswerId !== undefined
-                    ? { lastReportedAnswerId: nextAnswerId }
-                    : {}),
                 },
                 signals: [
                   SubmissionSettled.key(`run-${nextSeq + 1}`),
@@ -907,7 +857,12 @@ function launchParameters(ids: string[]) {
     cwd: Type.Optional(Type.String()),
     max_turns: Type.Optional(Type.Integer(SUBAGENT_TURN_LIMITS)),
     base_ref: Type.Optional(Type.String()),
-    notify_on_done: Type.Optional(Type.Boolean()),
+    notify_on_done: Type.Optional(
+      Type.Boolean({
+        description:
+          'Legacy option. False lets the Turn end before the assignment settles. Neither value sends a chat message.',
+      }),
+    ),
   });
 
   return { run, spawn };
@@ -1538,7 +1493,6 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
             ? { ephemeralProfileId: plan.agentBrainProfile.profile.id }
             : {}),
           status: 'running',
-          notifyParentOnDone: false,
           reporterRunSeq: 0,
           maxTurns,
           createdAt: now,
@@ -1604,7 +1558,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
     name: SUBAGENT_SPAWN_TOOL,
     get description() {
       return (
-        'Spawn a persistent background subagent that stays alive across turns so you can steer, follow up, wait, or stop it. Roles: ' +
+        'Spawn a persistent background subagent that stays alive across turns so you can steer, follow up, wait, or stop it. Completion updates Inspector only. Use subagent_wait for a handoff before answering. Roles: ' +
         choices +
         teammateDescription()
       );
@@ -1623,7 +1577,6 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
       if (!plan.ok) return errorToolResult(plan.error);
 
       const coreExt = api.registry.extension(deps.coreExtensionName);
-      const notifyParentOnDone = args.notify_on_done ?? true;
       const maxTurns = args.max_turns ?? plan.roleSpec.defaultMaxTurns;
       const now = api.now();
       const worktreeRef: SubagentWorktreeRef | undefined = plan.worktree
@@ -1653,10 +1606,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
           SubagentReporterTask,
           {
             subagentId: plan.subagentId,
-            parentConversationId: api.conversationId,
             childConversationId: childRec.id,
-            anchorTaskId,
-            notifyParentOnDone,
           },
           {
             ownership: { kind: 'conversation' },
@@ -1711,7 +1661,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
             ? { ephemeralProfileId: plan.agentBrainProfile.profile.id }
             : {}),
           status: 'running',
-          notifyParentOnDone,
+          ...(args.notify_on_done === false ? { detached: true } : {}),
           reporterRunSeq: 1,
           maxTurns,
           createdAt: now,

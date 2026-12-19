@@ -19,6 +19,7 @@ export function IdentityEditor({
     null,
   );
   const [original, setOriginal] = useState<typeof value>(null);
+  const limit = template ? 8000 : 12000;
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(false);
   const [message, setMessage] = useState('');
@@ -56,7 +57,7 @@ export function IdentityEditor({
       <p className="my-3 text-sm text-muted-foreground">
         {template
           ? 'Each person gets a private copy on first use. Changes here never overwrite existing agents.'
-          : 'Choose a name and describe how your assistant should behave. Your instructions and memory stay separate.'}{' '}
+          : 'Write your personality and response preferences in SOUL.md for personal chat and private calls. These instructions don’t apply to named agents. Memory stays separate.'}{' '}
         Permissions always come from the signed-in account.
       </p>
       {value ? (
@@ -94,7 +95,7 @@ export function IdentityEditor({
               aria-label="SOUL.md"
               className="min-h-48 rounded border border-border bg-background p-3 font-mono text-sm"
               value={value.soul}
-              maxLength={8000}
+              maxLength={limit}
               onChange={(e) => {
                 setMessage('');
                 setValue({ ...value, soul: e.target.value });
@@ -103,7 +104,7 @@ export function IdentityEditor({
           )}
           <div className="flex items-center justify-between">
             <span className="text-xs text-muted-foreground">
-              {value.soul.length} / 8000
+              {value.soul.length} / {limit}
             </span>
             <Button
               type="button"

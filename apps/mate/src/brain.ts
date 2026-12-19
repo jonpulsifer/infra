@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Context } from '@earendil-works/chord/context';
 import { BACKGROUND_CONTEXT, withCancel } from '@earendil-works/chord/context';
 import type { Context as ModelContext, Models } from '@earendil-works/pi-ai';
@@ -86,7 +87,7 @@ import {
   type ProviderErrorKind,
 } from './metrics.ts';
 import { profileModel, webModels } from './model.ts';
-import { mayRun, personalChatFor } from './people.ts';
+import { personalChatFor } from './people.ts';
 import { promptForTurn } from './profile.ts';
 import {
   authorizationId,
@@ -123,6 +124,7 @@ import {
   retryableRun,
   runNumber,
   stopAssignment,
+  waitForTurnAssignments,
 } from './subagent-lifecycle.ts';
 import {
   enabledSubagentRoles,
@@ -146,6 +148,7 @@ import {
 import { currentTeamLimits } from './team-chat.ts';
 import { teamMemoryTool } from './team-memory-tool.ts';
 import type { TeamRegistry } from './teams.ts';
+import { canRunThreadProfile } from './thread-access.ts';
 import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { buildThreadTurnContext } from './threads.ts';
 import { type TurnEvent, TurnTranslator, toolTitle } from './turn.ts';
@@ -256,7 +259,6 @@ interface Turn {
   delegationProfile?: BrainProfile;
   rex?: TurnContext['rex'];
   personalPersona: string | null;
-  personalInstructions: string | null;
   privatePrompt?: string | undefined;
   observation?: PromptObservation | undefined;
   userMemory?: string;
@@ -305,6 +307,7 @@ interface ThreadBrain {
   registry: Registry;
   events: ConversationWatch;
   rootProviderSessionId: string | null;
+  readonly publishedSubagents: Map<string, SubagentStreamView>;
   readonly meteredChildren: Map<string, string>;
   subagentRegistryWatch: DocumentWatch<SubagentRegistryState> | null;
   attachingSubagentWatch: boolean;
@@ -1054,11 +1057,6 @@ export class PiBrain implements Brain {
             tb.ref.channel,
             context.asker,
           )) ?? null;
-        turn.personalInstructions =
-          (await this.deps.instructions?.agentPrompt(
-            tb.ref.channel,
-            context.asker,
-          )) ?? null;
       }
       if (active.team) {
         if (!this.deps.teams)
@@ -1136,7 +1134,6 @@ export class PiBrain implements Brain {
       ...(turnContext ? { turnContext } : {}),
       ...(requester ? { requester } : {}),
       personalPersona: null,
-      personalInstructions: null,
       translator: new TurnTranslator(
         sink,
         this.clock,
@@ -1300,9 +1297,18 @@ export class PiBrain implements Brain {
       (declared.profile.mode === 'interactive' || tb.row.automationId)
     ) {
       const ceiling = person && this.deps.profiles.get(person.profile)?.profile;
+      const active = this.activeTeamProfile(tb.row);
+      const live = active
+        ? this.deps.profiles.get(tb.row.profile)?.profile
+        : declared.profile;
       if (
-        !person ||
-        !mayRun(person, declared.profile, ceiling, !!tb.row.automationId)
+        !canRunThreadProfile(
+          person,
+          live,
+          ceiling,
+          active,
+          !!tb.row.automationId,
+        )
       )
         throw new BrainUnavailable('Chat exceeds your current permissions');
     }
@@ -1367,11 +1373,15 @@ export class PiBrain implements Brain {
       this.abortRun(tb);
       this.giveUp(turn, 'expired', this.timeouts.timeoutGrace);
     });
+    const { context, cancel } = withCancel(CTX);
     try {
       const settling = this.pi(async () => {
         const submission = await tb.harness.submission(id, CTX);
         if (!submission) throw new Error(`pi lost submission ${id}`);
-        return submission.wait(CTX);
+        const outcome = await submission.wait(CTX);
+        if (outcome.status === 'done' && !turn.stopped && !turn.timedOut)
+          await waitForTurnAssignments(tb.harness, context);
+        return outcome;
       });
       settling.catch(() => {});
       const settled = await Promise.race([
@@ -1394,39 +1404,20 @@ export class PiBrain implements Brain {
               costUsd: turn.translator.costUsd,
             };
       }
-      if (settled.status === 'done' && !turn.stopped && !turn.timedOut) {
-        const drained = await this.waitForBackgroundNotifications(tb, turn);
-        if (drained === 'expired' || drained === 'stopped') {
-          if (turn.abandoned) throw new ClosedUnderTurn();
-          this.deps.log.warn(
-            'background subagents would not settle; closing its harness',
-            { key: tb.key, after: drained },
-          );
-          await this.closeBroken(tb);
-          return drained === 'expired'
-            ? errorResult(`turn ran past ${minutes} min`, turn)
-            : {
-                stopReason: 'cancelled',
-                firstTokenMs: turn.translator.firstTokenMs,
-                costUsd: turn.translator.costUsd,
-              };
-        }
-        if (turn.stopped) {
-          tb.faults = 0;
+      tb.faults = 0;
+      if (settled.status === 'done') {
+        if (turn.timedOut)
+          return errorResult(`turn ran past ${minutes} min`, turn);
+        if (turn.stopped)
           return {
             stopReason: 'cancelled',
             firstTokenMs: turn.translator.firstTokenMs,
             costUsd: turn.translator.costUsd,
           };
-        }
-        if (turn.timedOut) {
-          tb.faults = 0;
-          return errorResult(`turn ran past ${minutes} min`, turn);
-        }
       }
-      tb.faults = 0;
       return this.outcome(turn, settled, minutes);
     } finally {
+      cancel();
       this.clock.cancel(timeout);
     }
   }
@@ -1790,6 +1781,7 @@ export class PiBrain implements Brain {
         registry,
         events,
         rootProviderSessionId,
+        publishedSubagents: new Map(),
         meteredChildren: new Map(),
         subagentRegistryWatch: null,
         attachingSubagentWatch: false,
@@ -2162,13 +2154,10 @@ export class PiBrain implements Brain {
             });
             if (turn) {
               turn.privatePrompt =
-                turn.personalPersona ||
-                turn.personalInstructions ||
-                turn.userMemory
+                turn.personalPersona || turn.userMemory
                   ? promptForTurn(profile, ref.channel, {
                       ...facts,
                       personalPersona: turn.personalPersona,
-                      personalInstructions: turn.personalInstructions,
                       privateMemory: turn.userMemory,
                       observeFacts,
                     })
@@ -2962,6 +2951,8 @@ export class PiBrain implements Brain {
   private emitSubagentUpdate(tb: ThreadBrain, record: SubagentRecord): void {
     const liveOverlay = tb.liveSubagentText.get(record.id);
     const view = toSubagentStreamView(record, liveOverlay);
+    if (isDeepStrictEqual(tb.publishedSubagents.get(record.id), view)) return;
+    tb.publishedSubagents.set(record.id, view);
     this.deps.onSubagent?.(tb.key, view);
     if (!tb.turn?.live) return;
     const state =
@@ -2999,52 +2990,6 @@ export class PiBrain implements Brain {
         summary: view.handoff?.summary ?? null,
       },
     });
-  }
-
-  private async waitForBackgroundNotifications(
-    tb: ThreadBrain,
-    turn: Turn,
-  ): Promise<undefined | CutOff> {
-    for (;;) {
-      const reg = await tb.harness
-        .snapshot(SubagentRegistryDoc, CTX)
-        .catch(() => undefined);
-      if (!reg) return;
-      const items = Object.values(reg.items);
-      if (items.length === 0) return;
-      const activeNotifying = items.some(
-        (item) =>
-          item.mode === 'background' &&
-          item.notifyParentOnDone &&
-          item.status === 'running',
-      );
-      if (!activeNotifying) {
-        const idleRace = await Promise.race([
-          tb.root.waitForIdle(CTX).then(() => 'idle' as const),
-          turn.cutOff,
-          turn.poisoned,
-        ]);
-        if (idleRace === 'expired' || idleRace === 'stopped') {
-          return idleRace;
-        }
-        const afterIdle = await tb.harness
-          .snapshot(SubagentRegistryDoc, CTX)
-          .catch(() => undefined);
-        const stillRunning = Object.values(afterIdle?.items ?? {}).some(
-          (item) =>
-            item.mode === 'background' &&
-            item.notifyParentOnDone &&
-            item.status === 'running',
-        );
-        if (!stillRunning) return;
-      }
-      const tick = await Promise.race([
-        this.clock.sleep(25).then(() => 'tick' as const),
-        turn.cutOff,
-        turn.poisoned,
-      ]);
-      if (tick === 'expired' || tick === 'stopped') return tick;
-    }
   }
 
   async listSubagents(

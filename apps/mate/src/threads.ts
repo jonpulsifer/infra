@@ -15,6 +15,7 @@ import {
   type MessageRef,
   type Notice,
   type Outcome,
+  type Person,
   type ReplyAuthor,
   type ThreadRef,
   type ToolCall,
@@ -71,7 +72,7 @@ import {
   UNDELIVERED,
   UNRUN,
 } from './notices.ts';
-import { mayRun, type PersonEntry, personalChatFor, WEB_ME } from './people.ts';
+import { type PersonEntry, personalChatFor, WEB_ME } from './people.ts';
 import {
   AUTOMATION_CONCURRENCY,
   authorizationId,
@@ -92,8 +93,11 @@ import type { PromptResult } from './sandbox.ts';
 import type { SessionStreams } from './session-stream.ts';
 import { chatAddress } from './team-chat.ts';
 import { teamTurn } from './team-recovery.ts';
+import { canRunThreadProfile, threadProfile } from './thread-access.ts';
 import type {
   AutomationOrigin,
+  MemberStore,
+  QueuedPrompt,
   ThreadRow,
   ThreadRowPatch,
   ThreadStore,
@@ -123,7 +127,14 @@ export type ThreadState =
   | 'closed'
   | 'rehydrating';
 
+export interface ThreadInput extends Inbound {
+  readonly authorize?: (row: ThreadRow) => Promise<boolean>;
+}
+
 interface Prompt {
+  readonly authorize?: ThreadInput['authorize'];
+  durable?: boolean;
+  recovered?: QueuedPrompt;
   readonly human?: boolean;
   readonly rex?: Inbound['rex'];
   text: string;
@@ -138,6 +149,12 @@ interface Prompt {
   readonly onResult?: NonNullable<Inbound['onResult']>;
 }
 
+function promptData(prompt: Prompt | QueuedPrompt) {
+  const { text, raw, authorId, message, asked, model, effort, image, images } =
+    prompt;
+  return { text, raw, authorId, message, asked, model, effort, image, images };
+}
+
 interface Thread {
   key: string;
   ref: ThreadRef;
@@ -148,6 +165,8 @@ interface Thread {
   automationOrigin?: AutomationOrigin;
   session: BrainSession | null;
   pending: Prompt[];
+  writes?: Promise<void>;
+  cancellation?: number;
   turns: number;
   quiet: Handle | null;
   progress: Progress | null;
@@ -200,6 +219,8 @@ export interface ThreadsDeps {
   channels: readonly Channel[];
   brain: Brain;
   store: ThreadStore;
+  members?: Pick<MemberStore, 'get'>;
+  spaces?: () => readonly string[];
   storeReady?: Promise<void>;
   accepting?: () => boolean;
   inherited?: readonly ThreadRef[];
@@ -336,7 +357,7 @@ export class Threads {
     automation: [],
   };
   private readonly dayTurns: number[] = [];
-  private readonly backlog: Inbound[] = [];
+  private readonly backlog: (() => Promise<void>)[] = [];
   private readonly inheritedTold = new Set<string>();
   private readonly recalling = new Map<
     string,
@@ -466,6 +487,19 @@ export class Threads {
         }
         thread.profile = profile;
         thread.row = row;
+        if (row.ref.channel === 'web' && !row.archived && !row.automationId) {
+          const seen = new Set([row.turn?.message.id]);
+          for (const item of row.queued ?? []) {
+            if (seen.has(item.message.id)) continue;
+            seen.add(item.message.id);
+            thread.pending.push({
+              ...promptData(item),
+              human: true,
+              durable: true,
+              recovered: item,
+            });
+          }
+        }
         thread.turns = row.turns;
         thread.unrun = profile.mode === 'job' && row.turns === 0 && !row.turn;
         this.to(thread, 'rehydrating');
@@ -483,8 +517,8 @@ export class Threads {
     } finally {
       this.hydrating -= 1;
       if (this.hydrating === 0) {
-        for (const message of this.backlog.splice(0)) {
-          await this.onMessage(message);
+        for (const deliver of this.backlog.splice(0)) {
+          await deliver();
         }
       }
     }
@@ -516,7 +550,14 @@ export class Threads {
     const profile = runProfile(declared, automation?.id);
     if (
       automation &&
-      (ref.channel !== 'web' || this.beyond(channel, asker, declared, true))
+      (ref.channel !== 'web' ||
+        this.beyond(
+          channel,
+          this.person(channel, asker),
+          declared,
+          undefined,
+          true,
+        ))
     ) {
       throw new Error('the automation has no authorized profile');
     }
@@ -554,7 +595,7 @@ export class Threads {
     return true;
   }
 
-  async onMessage(message: Inbound): Promise<void> {
+  async onMessage(message: ThreadInput): Promise<void> {
     const { log } = this.deps;
     const channel = this.channels.get(message.channel);
     if (!channel || message.authorIsBot) return;
@@ -577,8 +618,13 @@ export class Threads {
       return;
     }
     if (this.hydrating > 0) {
-      this.backlog.push(message);
-      return;
+      if (message.channel !== 'web') {
+        this.backlog.push(() => this.onMessage(message));
+        return;
+      }
+      return new Promise<void>((resolve, reject) => {
+        this.backlog.push(() => this.onMessage(message).then(resolve, reject));
+      });
     }
     const stripped =
       channel.name === 'web'
@@ -587,6 +633,7 @@ export class Threads {
     const tag = profileTag(stripped);
     const prompt: Prompt = {
       human: true,
+      authorize: message.authorize,
       text: tag ? tag.text : stripped,
       raw: message.content,
       ...(message.rex ? { rex: message.rex } : {}),
@@ -645,22 +692,34 @@ export class Threads {
       }
     }
     if (known) {
+      const stopping = prompt.text.trim().toLowerCase() === STOP_WORD;
+      const checked =
+        known.row && (known.profile.personalChat || stopping || command)
+          ? this.checkedProfile(known, message.authorId)
+          : null;
       const line =
-        (known.row && known.profile.personalChat
-          ? this.refreshAccess(known, message.authorId)
-          : null) ?? this.knownRefusal(known, tag?.id ?? null, stray);
+        typeof checked === 'string'
+          ? checked
+          : this.knownRefusal(known, tag?.id ?? null, stray);
       if (line) {
         this.mark(known, [prompt.message], 'failed');
         await this.say(known.channel, known.ref, line);
         prompt.onResult?.(line);
         return;
       }
-      if (prompt.text.trim().toLowerCase() === STOP_WORD) {
+      if (stopping) {
         await this.stop(known, true);
         return;
       }
       if (command) this.command(command, known, message.authorId);
-      else this.accept(known, prompt);
+      else if (
+        channel.name === 'web' &&
+        known.row?.state === 'open' &&
+        !known.row.automationId &&
+        !prompt.onResult
+      ) {
+        await this.queueWeb(known, prompt);
+      } else this.accept(known, prompt);
       return;
     }
     if (!message.mentionsMe) {
@@ -672,11 +731,12 @@ export class Threads {
       this.ignored(message, 'channel');
       return;
     }
-    const person =
-      channel.person?.(message.authorId) ??
-      this.deps.resolveAuthor?.(channel.name, message.authorId);
+    const person = this.person(channel, message.authorId);
     if (
-      (!person && this.byDefault.personalChat) ||
+      (!person &&
+        (this.deps.resolveAuthor ||
+          channel.person ||
+          this.byDefault.personalChat)) ||
       (person &&
         !personalChatFor(person, this.profiles) &&
         this.profiles.get(person.profile)?.mode !== 'interactive')
@@ -878,17 +938,31 @@ export class Threads {
     );
     const thread = this.threads.get(key);
     if (!thread?.channel.allowedUserIds.has(userId)) return;
+    if (typeof this.checkedProfile(thread, userId) === 'string') return;
     await this.stop(thread, false);
   }
 
   private async stop(thread: Thread, say: boolean): Promise<void> {
     const running = thread.state === 'turn';
     if (running) thread.stopRequested = true;
+    let clear: Promise<void> | undefined;
+    if (thread.ref.channel === 'web') {
+      thread.cancellation = (thread.cancellation ?? 0) + 1;
+      this.drop(thread, undefined, false);
+      clear = this.serialize(thread, async () => {
+        if (
+          thread.row?.queued?.length &&
+          !(await this.patch(thread, { queued: [] }))
+        )
+          throw new Error(STORE_DOWN);
+      });
+    }
     const [work, cancelled] = await Promise.all([
       thread.session && (running || thread.state === 'idle')
         ? this.deps.brain.cancel(thread.session)
         : false,
       this.deps.wakes?.cancel(thread.ref),
+      clear,
     ]);
     if (say && !running && !work && !cancelled) {
       await this.say(thread.channel, thread.ref, NOTHING_TO_STOP);
@@ -980,6 +1054,8 @@ export class Threads {
   async quiesce(): Promise<void> {
     this.quiesced = true;
     for (const thread of this.threads.values()) {
+      await thread.writes;
+      thread.pending = thread.pending.filter((prompt) => !prompt.durable);
       if (thread.pending.length > 0) {
         this.drop(thread);
         await this.tell(thread, NEVER_STARTED);
@@ -1080,8 +1156,73 @@ export class Threads {
     }
   }
 
+  private serialize(thread: Thread, write: () => Promise<void>): Promise<void> {
+    const next = (thread.writes ?? Promise.resolve()).then(write);
+    thread.writes = next.catch(() => {});
+    return next;
+  }
+
+  private queueWeb(thread: Thread, prompt: Prompt): Promise<void> {
+    const cancellation = thread.cancellation;
+    return this.serialize(thread, async () => {
+      if (this.quiesced || thread.removed || !thread.row)
+        throw new Error(NEVER_STARTED);
+      const queue = thread.row?.queued ?? [];
+      if (
+        thread.row?.turn?.message.id === prompt.message.id ||
+        queue.some((item) => item.message.id === prompt.message.id)
+      )
+        return;
+      const item: QueuedPrompt = {
+        sessionId: thread.row.sessionId,
+        ...promptData(prompt),
+        ...(prompt.rex ? { requiresGrant: true } : {}),
+        team: teamTurn(thread.profile, this.deps.identityDomain),
+      };
+      if (!(await this.patch(thread, { queued: [...queue, item] })))
+        throw new Error(STORE_DOWN);
+      if (cancellation === thread.cancellation)
+        this.accept(thread, { ...prompt, durable: true });
+    });
+  }
+
+  private async canReplay(
+    thread: Thread,
+    item: QueuedPrompt,
+  ): Promise<boolean> {
+    if (item.requiresGrant || !thread.channel.allowedUserIds.has(item.authorId))
+      return false;
+    const row = await this.deps.store.get(thread.key);
+    if (
+      !row ||
+      row.archived ||
+      row.automationId ||
+      row.sessionId !== item.sessionId ||
+      row.profile !== thread.row?.profile
+    )
+      return false;
+    if (
+      row.visibility === 'space' &&
+      (!row.spaceId || !this.deps.spaces?.().includes(row.spaceId))
+    )
+      return false;
+    if (row.person !== item.authorId) {
+      const member = await this.deps.members?.get(thread.key, item.authorId);
+      if (
+        member
+          ? member.role === 'viewer'
+          : !this.deps.members || row.visibility !== 'household'
+      )
+        return false;
+    }
+    return this.canRunMarkedTurn(thread, {
+      asker: item.authorId,
+      team: item.team,
+    });
+  }
+
   private accept(thread: Thread, prompt: Prompt): void {
-    if (this.quiesced) {
+    if (this.quiesced && !prompt.durable) {
       this.mark(thread, [prompt.message], 'failed');
       void this.tell(thread, NEVER_STARTED);
       prompt.onResult?.(NEVER_STARTED);
@@ -1261,24 +1402,22 @@ export class Threads {
       if (!declared || this.retiringAgents.has(id)) {
         return await this.refuseProfile(thread, `${PROFILE_GONE} ${id}`);
       }
-      const asker = thread.pending[0]?.authorId ?? null;
-      const person = asker
-        ? (this.authorEntry(thread, asker) ?? thread.channel.person?.(asker))
-        : undefined;
-      const selected =
-        declared.personalChat && !stored?.automationId
-          ? personalChatFor(person, this.profiles)
-          : runProfile(declared, stored?.automationId);
-      if (
-        !selected ||
-        (selected.personalChat && stored && stored.person !== person?.id)
-      ) {
-        return await this.refuseProfile(thread, NOT_A_PERSON);
-      }
-      const profile = selected;
-      const beyond = asker
-        ? this.beyond(thread.channel, asker, declared, !!stored?.automationId)
-        : null;
+      const asker = thread.pending[0]?.authorId;
+      const person = asker ? this.person(thread.channel, asker) : undefined;
+      const profile = threadProfile(
+        declared,
+        person,
+        person && this.profiles.get(person.profile),
+        stored,
+      );
+      if (!profile) return await this.refuseProfile(thread, NOT_A_PERSON);
+      const beyond = this.beyond(
+        thread.channel,
+        person,
+        declared,
+        undefined,
+        !!stored?.automationId,
+      );
       if (beyond) return await this.refuseProfile(thread, beyond);
       if (!stored && profile.mode !== 'interactive') {
         if (!sweepable(this.profiles).includes(id)) {
@@ -1333,7 +1472,10 @@ export class Threads {
     await this.tell(thread, line);
   }
 
-  private canRunMarkedTurn(thread: Thread, mark: TurnMark): boolean {
+  private canRunMarkedTurn(
+    thread: Thread,
+    mark: Pick<TurnMark, 'asker' | 'team'>,
+  ): boolean {
     if (this.refreshAccess(thread, mark.asker)) return false;
     const live = teamTurn(thread.profile, this.deps.identityDomain);
     if (!live) return !mark.team;
@@ -1422,7 +1564,7 @@ export class Threads {
         error: plain(error),
       }),
     );
-    if (mark.team && !this.canRunMarkedTurn(thread, mark))
+    if (!this.canRunMarkedTurn(thread, mark))
       return this.settleLost(thread, session, mark);
     const reply = this.reply(thread, mark.asker, mark.team?.coordinator);
     reply.startWorking();
@@ -1483,7 +1625,7 @@ export class Threads {
             this.budgetRefusal(thread, personEntry, effective, limits));
     if (refusal) {
       this.mark(thread, [prompt.message], 'failed');
-      this.drop(thread);
+      this.drop(thread, prompt);
       await this.tell(thread, refusal);
       prompt.onResult?.(refusal);
       this.to(thread, 'idle');
@@ -1546,7 +1688,7 @@ export class Threads {
       if (refusal) {
         thread.turns -= 1;
         this.mark(thread, [prompt.message], 'failed');
-        this.drop(thread);
+        this.drop(thread, prompt);
         await this.tell(thread, refusal);
         prompt.onResult?.(refusal);
         await this.turnDone(thread);
@@ -1562,13 +1704,39 @@ export class Threads {
       resumes: 0,
       ...(team ? { team } : {}),
     };
-    const saved = await this.patch(thread, { turns: thread.turns, turn });
+    let saved = false;
+    let refused = false;
+    if (prompt.durable) {
+      await this.serialize(thread, async () => {
+        const queued = (thread.row?.queued ?? []).filter(
+          (item) => item.message.id !== prompt.message.id,
+        );
+        if (prompt.recovered) {
+          const allowed = await this.canReplay(thread, prompt.recovered).catch(
+            () => false,
+          );
+          if (!allowed || thread.stopRequested) {
+            refused = true;
+            await this.patch(thread, { queued });
+            return;
+          }
+        }
+        saved = await this.patch(thread, { turns: thread.turns, turn, queued });
+      });
+    } else saved = await this.patch(thread, { turns: thread.turns, turn });
     await this.endProgress(thread, null);
     const reply = this.reply(thread, prompt.authorId, team?.coordinator);
     reply.startWorking();
     let result: PromptResult;
     try {
+      if (refused && !thread.stopRequested)
+        throw new Error('Chat permissions changed. Retry this turn.');
       const text = await this.withHistory(thread, prompt);
+      const authorized =
+        !prompt.authorize ||
+        (thread.row &&
+          !thread.stopRequested &&
+          (await prompt.authorize(thread.row)));
       if (thread.stopRequested) {
         thread.stopRequested = false;
         this.metrics.turnEnded('cancelled', {});
@@ -1578,8 +1746,9 @@ export class Threads {
         await this.turnDone(thread);
         return;
       }
-      if (team && !saved) throw new BrainUnavailable(STORE_DOWN);
-      if (team && !this.canRunMarkedTurn(thread, turn))
+      if ((prompt.durable || team) && !saved)
+        throw new BrainUnavailable(STORE_DOWN);
+      if (!authorized || !this.canRunMarkedTurn(thread, turn))
         throw new Error('Chat permissions changed. Retry this turn.');
       result = await brain.prompt(session, text, reply, {
         ...(prompt.human && profile.mode === 'interactive' && person?.name
@@ -1641,41 +1810,63 @@ export class Threads {
     return null;
   }
 
-  private refreshAccess(thread: Thread, asker: string): string | null {
+  private person(channel: Channel, asker: string): Person | undefined {
+    return this.deps.resolveAuthor
+      ? this.deps.resolveAuthor(channel.name, asker)
+      : channel.person?.(asker);
+  }
+
+  private checkedProfile(thread: Thread, asker: string): Profile | string {
     const id = thread.row?.profile ?? thread.profile.id;
     const declared = this.profiles.get(id);
-    if (!declared) return `${PROFILE_GONE} ${id}`;
-    if (declared.personalChat && !thread.row?.automationId) {
-      const person =
-        this.authorEntry(thread, asker) ?? thread.channel.person?.(asker);
-      const profile = personalChatFor(person, this.profiles);
-      if (!profile || person?.id !== thread.row?.person) return NOT_A_PERSON;
-      thread.profile = profile;
-      return null;
-    }
-    thread.profile = runProfile(declared, thread.row?.automationId);
-    return this.beyond(
-      thread.channel,
-      asker,
+    if (!declared || this.retiringAgents.has(id))
+      return `${PROFILE_GONE} ${id}`;
+    const person = this.person(thread.channel, asker);
+    const profile = threadProfile(
       declared,
-      !!thread.row?.automationId,
+      person,
+      person && this.profiles.get(person.profile),
+      thread.row ?? undefined,
     );
+    if (!profile) return NOT_A_PERSON;
+    const active =
+      thread.state === 'turn' && thread.profile.team
+        ? thread.profile
+        : undefined;
+    return (
+      this.beyond(
+        thread.channel,
+        person,
+        declared,
+        active,
+        !!thread.row?.automationId,
+      ) ?? profile
+    );
+  }
+
+  private refreshAccess(thread: Thread, asker: string): string | null {
+    const checked = this.checkedProfile(thread, asker);
+    if (typeof checked === 'string') return checked;
+    thread.profile = checked;
+    return null;
   }
 
   private beyond(
     channel: Channel,
-    asker: string,
+    person: Person | undefined,
     profile: Profile,
+    activeTeam?: Profile,
     automation = false,
   ): string | null {
-    const person =
-      channel.person?.(asker) ?? this.deps.resolveAuthor?.(channel.name, asker);
     if (!person)
-      return channel.person || this.byDefault.personalChat
+      return channel.person ||
+        this.deps.resolveAuthor ||
+        this.byDefault.personalChat
         ? NOT_A_PERSON
         : null;
     const ceiling = this.profiles.get(person.profile);
-    if (mayRun(person, profile, ceiling, automation)) return null;
+    if (canRunThreadProfile(person, profile, ceiling, activeTeam, automation))
+      return null;
     return ceilingRefusal(profile.id, person.profile);
   }
 
@@ -1881,7 +2072,21 @@ export class Threads {
     }
   }
 
-  private drop(thread: Thread): void {
+  private drop(thread: Thread, refused?: Prompt, clear = true): void {
+    if (
+      clear &&
+      (refused?.durable || thread.pending.some((prompt) => prompt.durable))
+    ) {
+      const ids = new Set(thread.pending.map((prompt) => prompt.message.id));
+      if (refused) ids.add(refused.message.id);
+      void this.serialize(thread, async () => {
+        await this.patch(thread, {
+          queued: (thread.row?.queued ?? []).filter(
+            (item) => !ids.has(item.message.id),
+          ),
+        });
+      });
+    }
     this.mark(
       thread,
       thread.pending.map((prompt) => prompt.message),

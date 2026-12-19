@@ -7,13 +7,14 @@ const OWNS_TTL_MS = 60_000;
 const OWNS_CACHE_MAX = 500;
 
 export interface WebArchive {
-  owns(row: ThreadRow, personId: string): Promise<boolean>;
+  owns(row: ThreadRow, personId: string, authorId?: string): Promise<boolean>;
   page(
     row: ThreadRow,
     before: string | undefined,
     limit: number,
   ): Promise<{ messages: WebMessage[]; hasEarlier: boolean }>;
   title(row: ThreadRow): Promise<string>;
+  canSend?(row: ThreadRow, personId: string, authorId: string): boolean;
   sendSlack?(
     row: ThreadRow,
     personId: string,
@@ -48,15 +49,21 @@ export class OwnerArchive implements WebArchive {
     private readonly clock: Clock = systemClock,
   ) {}
 
-  async owns(row: ThreadRow, personId: string): Promise<boolean> {
+  async owns(
+    row: ThreadRow,
+    personId: string,
+    authorId?: string,
+  ): Promise<boolean> {
     if (personId !== this.owner || row.ref.channel === 'web') return false;
+    const identity = this.identities.get(row.ref.channel);
+    if (!identity || (authorId !== undefined && authorId !== identity))
+      return false;
     const cacheKey = `${row.key}\0${personId}`;
     const cachedUntil = this.ownsCache.get(cacheKey);
     const now = this.clock.now();
     if (cachedUntil !== undefined && cachedUntil > now) return true;
     const source = this.sources.get(row.ref.channel);
-    const identity = this.identities.get(row.ref.channel);
-    if (!source || !identity) return false;
+    if (!source) return false;
     try {
       const ok = (await source.rootAuthor(row)) === identity;
       if (ok) {
@@ -69,6 +76,15 @@ export class OwnerArchive implements WebArchive {
     } catch {
       return false;
     }
+  }
+
+  canSend(row: ThreadRow, personId: string, authorId: string): boolean {
+    const { channel } = row.ref;
+    return (
+      personId === this.owner &&
+      this.identities.get(channel) === authorId &&
+      !!this.sources.get(channel)?.postFromWeb
+    );
   }
 
   async sendSlack(

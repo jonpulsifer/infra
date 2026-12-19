@@ -207,6 +207,8 @@ export type Thread = {
   ownerId?: string | null;
   role?: ThreadMemberRole;
   canDrive?: boolean;
+  canReply?: boolean;
+  canStop?: boolean;
   memberCount?: number;
   callPeers?: CallPeer[];
 };

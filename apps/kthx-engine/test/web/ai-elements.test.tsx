@@ -105,6 +105,9 @@ describe('shadcn AI Elements', () => {
       </Conversation>,
     );
     expect(html).toContain('data-slot="conversation"');
+    expect(html).toMatch(
+      /data-slot="message-scroller-content"[^>]*justify-end/,
+    );
     expect(html).toContain('data-scroll-anchor="true"');
     expect(html).toContain('data-scroll-anchor="false"');
     expect(html).toContain('data-slot="message-scroller-button"');

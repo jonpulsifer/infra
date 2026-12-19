@@ -453,6 +453,14 @@ describe('MateScreen mounted interactions', () => {
             admin: true,
           },
           canManageAgents: true,
+          profileSprites: {
+            operator: {
+              role: 'Gardener',
+              body: 'Claws',
+              color: 'Mint',
+              seed: 1,
+            },
+          },
           profiles: ['operator', 'member'],
           models: ['gpt-5'],
           modelEfforts: { 'gpt-5': ['low', 'high'] },
@@ -466,6 +474,7 @@ describe('MateScreen mounted interactions', () => {
             {
               id: 't1',
               title: 'Cluster check',
+              sprite: 'inky',
               model: 'gpt-5',
               profile: 'operator',
               state: 'running',
@@ -528,6 +537,10 @@ describe('MateScreen mounted interactions', () => {
       return null;
     };
 
+    const avatar = findByAria(host, 'Agent: operator');
+    expect(
+      avatar?.childNodes[0]?.childNodes[0]?.getAttribute('data-persona'),
+    ).toBe('Claws');
     const modelBtn = findByAria(host, 'Model for the next reply');
     expect(modelBtn?.getAttribute('data-slot')).toBe('model-selector-trigger');
     expect(modelBtn?.getAttribute('disabled')).toBeNull();

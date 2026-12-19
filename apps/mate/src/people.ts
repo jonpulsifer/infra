@@ -307,8 +307,18 @@ export function personalChatFor(
   person: Person | undefined,
   profiles: ReadonlyMap<string, Profile>,
 ): Profile | undefined {
-  const slot = personalChatSlot(profiles);
-  const ceiling = person && profiles.get(person.profile);
+  return personalChatForSlot(
+    person,
+    personalChatSlot(profiles),
+    person && profiles.get(person.profile),
+  );
+}
+
+export function personalChatForSlot(
+  person: Person | undefined,
+  slot: Profile | undefined,
+  ceiling: Profile | undefined,
+): Profile | undefined {
   if (
     slot &&
     person?.agentAccess &&

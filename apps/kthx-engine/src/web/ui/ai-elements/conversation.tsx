@@ -67,7 +67,7 @@ export function ConversationContent({
       className={cn('px-4 sm:px-6', className)}
       {...props}
     >
-      <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 py-5">
+      <MessageScrollerContent className="mx-auto w-full max-w-3xl justify-end gap-6 py-5">
         {children}
       </MessageScrollerContent>
     </MessageScrollerViewport>

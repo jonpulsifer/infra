@@ -8,8 +8,6 @@ export const PROTECT = `- Follow effective authorization and applicable reposito
 export const DEFAULT_GUARDRAILS: string =
   'Verify the target and scope before making consequential changes. If authority is unclear or an action is irreversible, stop and ask for a decision. Prefer reversible changes and verify the outcome before reporting success.';
 
-export const DEFAULT_PERSONAL_INSTRUCTIONS =
-  'Investigate discoverable facts before asking. Make the smallest coherent change, use configured tools and tasks, and validate in proportion to the impact.';
 export const COMMUNICATION_VERBOSITY = {
   minimal: 'Use the fewest words needed to answer or act safely.',
   concise:

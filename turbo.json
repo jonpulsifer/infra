@@ -40,6 +40,7 @@
       "dependsOn": ["build"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/agent-blocks/**",
         "$TURBO_ROOT$/packages/agent-sprites/**",
         "$TURBO_ROOT$/packages/mate-hands/**",
         "$TURBO_ROOT$/packages/mate-voice-protocol/**",
@@ -90,6 +91,7 @@
       "dependsOn": ["build"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/agent-blocks/**",
         "$TURBO_ROOT$/packages/agent-sprites/**",
         "$TURBO_ROOT$/packages/archive/**",
         "$TURBO_ROOT$/packages/charts/kthx-app/Chart.yaml",

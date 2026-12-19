@@ -419,9 +419,8 @@ export function Composer({
   );
 }
 
-function TurnStop({ controls }: { controls: ChatControls }) {
-  if (!controls.canDrive || (!controls.canStopTurn && !controls.turnStop))
-    return null;
+export function TurnStop({ controls }: { controls: ChatControls }) {
+  if (!controls.canStopTurn && !controls.turnStop) return null;
   const explicit =
     controls.steering ||
     controls.assignments.some((item) => item.status === 'running');

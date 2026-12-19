@@ -7,6 +7,7 @@
     "platforms": "linux/amd64",
     "watch": [
       "apps/kthx-engine",
+      "packages/agent-blocks",
       "packages/agent-sprites",
       "packages/archive",
       "packages/typescript-config",

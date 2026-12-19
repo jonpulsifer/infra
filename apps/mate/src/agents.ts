@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
+  type AgentBlockKind,
+  agentBlockKinds,
+  blockMask,
+  matchesBlock,
+} from '@repo/agent-blocks';
+import {
   bodies,
   colors,
   defaultSprite,
@@ -178,26 +184,16 @@ const AgentFields = z.strictObject({
   siteAccess: SiteAccessPolicySchema.optional(),
   enginePolicy: EngineAccessPolicySchema.optional(),
 });
-const blockSchemas = {
-  instructions: AgentFields.pick({ prompt: true, persona: true }),
-  'model-delegation': AgentFields.pick({
-    defaultModel: true,
-    delegationFlow: true,
-    subagentDefaults: true,
-  }),
-  communication: AgentFields.pick({ communication: true, webNarration: true }),
-};
 function pinned<T extends z.ZodType>(base: T) {
   return z.strictObject({ source: AgentId, base }).optional();
 }
+const pins = {
+  instructions: pinned(AgentFields.pick(blockMask('instructions'))),
+  'model-delegation': pinned(AgentFields.pick(blockMask('model-delegation'))),
+  communication: pinned(AgentFields.pick(blockMask('communication'))),
+} satisfies Record<AgentBlockKind, z.ZodType>;
 export const AgentDefinitionSchema = AgentFields.extend({
-  links: z
-    .strictObject({
-      instructions: pinned(blockSchemas.instructions),
-      'model-delegation': pinned(blockSchemas['model-delegation']),
-      communication: pinned(blockSchemas.communication),
-    })
-    .optional(),
+  links: z.strictObject(pins).optional(),
 });
 export const AgentDefinitionsSchema = z.record(AgentId, AgentDefinitionSchema);
 export type AgentDefinition = z.infer<typeof AgentDefinitionSchema>;
@@ -1013,31 +1009,24 @@ export function checkBlockPins(
   const existing = Object.hasOwn(roster.entries, id)
     ? roster.entries[id]?.definition
     : undefined;
-  for (const kind of Object.keys(
-    blockSchemas,
-  ) as (keyof typeof blockSchemas)[]) {
+  for (const kind of agentBlockKinds) {
     const link = definition.links?.[kind];
     if (!link) continue;
     if (link.source === id) return false;
     if (
-      [existing, ...history].some((item) =>
-        isDeepStrictEqual(item?.links?.[kind], link),
-      )
+      [existing, ...history].some((item) => {
+        const pin = item?.links?.[kind];
+        return (
+          pin?.source === link.source && matchesBlock(kind, link.base, pin.base)
+        );
+      })
     )
       continue;
     if (link.source === roster.defaultAgent) return false;
     const source = Object.hasOwn(roster.entries, link.source)
       ? roster.entries[link.source]?.definition
       : undefined;
-    if (!source) return false;
-    const fields = Object.keys(
-      blockSchemas[kind].shape,
-    ) as (keyof AgentDefinition)[];
-    const base = Object.fromEntries(
-      fields.map((field) => [field, source[field]]),
-    );
-    if (!isDeepStrictEqual(JSON.parse(JSON.stringify(base)), link.base))
-      return false;
+    if (!source || !matchesBlock(kind, link.base, source)) return false;
   }
   return true;
 }

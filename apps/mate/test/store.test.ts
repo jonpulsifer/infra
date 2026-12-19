@@ -156,6 +156,36 @@ test('instructions persist across store instances and clear independently', asyn
 });
 
 describe('a thread row', () => {
+  test('a web prompt moves from the stored FIFO to the turn mark in one patch', async () => {
+    const store = storeAt(new FakeClock());
+    const row = await store.open(
+      { channel: 'web', chat: 'web', thread: 'queue-roundtrip' },
+      'operator',
+      'u1',
+    );
+    const item = {
+      sessionId: row.sessionId,
+      authorId: 'u1',
+      text: 'next',
+      raw: 'next',
+      asked: null,
+      message: { chat: 'web', id: 'm2' },
+      model: 'custom',
+      image: { type: 'image' as const, mimeType: 'image/png', data: 'cG5n' },
+    };
+    await store.patch(row.key, { queued: [item] });
+    expect((await store.get(row.key))?.queued).toEqual([item]);
+    const turn = {
+      asker: item.authorId,
+      message: item.message,
+      startedAt: 100,
+      resumes: 0,
+    };
+    await store.patch(row.key, { queued: [], turn });
+    const active = await store.get(row.key);
+    expect(active?.turn).toEqual(turn);
+    expect(active?.queued?.length ?? 0).toBe(0);
+  });
   test('assignment diagnostics report only the last owned web chat by chat activity', async () => {
     const clock = new FakeClock();
     const store = storeAt(clock);
@@ -786,4 +816,46 @@ test('personal agents copy the template once per stable ID, even on concurrent f
   await store.saveIdentity('stable-anna', { ...first, name: 'Buddy' });
   expect(await store.identity(null)).toEqual(second);
   expect(await store.identity('stable-jo')).toEqual(second);
+});
+
+test('legacy preferences join a private SOUL once and cannot return after editing', async () => {
+  const { sql } = database();
+  const store = new PostgresInstructions(sql);
+  const custom = { name: 'North', soul: 'x'.repeat(8000) };
+  await store.saveIdentity('custom', custom);
+  const note = 'y'.repeat(2000);
+  await sql`INSERT INTO mate_instructions(person,text) VALUES ('custom',${note}),('new-person','Be brief')`;
+  const copies = await Promise.all(
+    Array.from({ length: 4 }, () => store.identity('custom')),
+  );
+  for (const copy of copies) {
+    expect(copy.name).toBe(custom.name);
+    expect(copy.soul.startsWith(custom.soul)).toBe(true);
+    expect(copy.soul.split(note)).toHaveLength(2);
+  }
+  await store.saveIdentity('custom', custom);
+  expect(await new PostgresInstructions(sql).identity('custom')).toEqual(
+    custom,
+  );
+  const template = await store.identity(null);
+  expect((await store.identity('new-person')).soul).toContain('Be brief');
+  await store.write('new-person', 'Use tables');
+  expect((await store.identity('new-person')).soul).not.toContain('Be brief');
+  await store.write('new-person', '');
+  expect(await store.identity('new-person')).toEqual(template);
+  expect(await store.identity(null)).toEqual(template);
+});
+
+test('legacy text already present stays once; a direct save retires unread preferences', async () => {
+  const { sql } = database();
+  const store = new PostgresInstructions(sql);
+  const value = { name: 'Finch', soul: '# Style\n\nUse examples.' };
+  await store.saveIdentity('overlap', value);
+  await sql`INSERT INTO mate_instructions(person,text) VALUES ('overlap','Use examples.'),('direct','Old text')`;
+  expect(await store.identity('overlap')).toEqual(value);
+  await store.saveIdentity('direct', value);
+  expect(await store.identity('direct')).toEqual(value);
+  const replacement = { ...value, soul: 'Give me the short version.' };
+  await store.saveIdentity('overlap', replacement);
+  expect(await store.identity('overlap')).toEqual(replacement);
 });
