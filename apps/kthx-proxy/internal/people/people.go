@@ -84,10 +84,30 @@ func (r *Registry) LookupLogin(login string) (Person, bool) {
 	return p, ok
 }
 
+func (r *Registry) ResolveVerifiedLogin(login string) (personID string, admin, ok bool) {
+	p, found := r.LookupLogin(login)
+	if !found || strings.TrimSpace(p.ID) == "" {
+		return "", false, false
+	}
+	return p.ID, p.hasExplicitAdminGrant(), true
+}
+
+func (r *Registry) ResolveBoundVerifiedLogin(login, expectedPersonID string) (admin, ok bool) {
+	personID, admin, ok := r.ResolveVerifiedLogin(login)
+	if !ok || personID != expectedPersonID {
+		return false, false
+	}
+	return admin, true
+}
+
+func (p Person) hasExplicitAdminGrant() bool {
+	return p.SuperAdmin || (p.Admin != nil && *p.Admin)
+}
+
 func (r *Registry) IsAdmin(p Person) bool {
 	if r != nil && r.fileOwner != "" {
 		owner, ok := r.LookupLogin(r.fileOwner)
-		return (ok && owner.ID == p.ID) || p.SuperAdmin || (p.Admin != nil && *p.Admin)
+		return (ok && owner.ID == p.ID) || p.hasExplicitAdminGrant()
 	}
 	if p.Admin != nil {
 		return *p.Admin

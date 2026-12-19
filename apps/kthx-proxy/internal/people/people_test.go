@@ -151,3 +151,68 @@ func TestRegistryPrimaryAdmin(t *testing.T) {
 		t.Fatalf("expected no primary admin, got %+v", p)
 	}
 }
+
+func TestResolveVerifiedLogin(t *testing.T) {
+	reg, err := Parse([]byte(`{"people":[
+		{"id":"operator","name":"Operator","logins":["op@example.test"],"profile":"operator"},
+		{"id":"owner","name":"Owner","logins":["owner@example.test"]},
+		{"id":"admin","name":"Admin","logins":["admin@example.test","alias@example.test"],"admin":true},
+		{"id":"super","name":"Super","logins":["super@example.test"],"superAdmin":true},
+		{"id":"denied","name":"Denied","logins":["denied@example.test"],"profile":"operator","admin":false},
+		{"id":" ","name":"Blank ID","logins":["blank@example.test"],"admin":true}
+	]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg.fileOwner = "owner@example.test"
+	for _, tt := range []struct {
+		login string
+		id    string
+		admin bool
+	}{
+		{"op@example.test", "operator", false},
+		{"owner@example.test", "owner", false},
+		{" ALIAS@Example.test ", "admin", true},
+		{"super@example.test", "super", true},
+		{"denied@example.test", "denied", false},
+		{"blank@example.test", "", false},
+		{"unknown@example.test", "", false},
+		{" ", "", false},
+	} {
+		if id, admin, ok := reg.ResolveVerifiedLogin(tt.login); id != tt.id || admin != tt.admin || ok != (tt.id != "") {
+			t.Errorf("ResolveVerifiedLogin(%q) = %q, %v, %v; want %q, %v, %v", tt.login, id, admin, ok, tt.id, tt.admin, tt.id != "")
+		}
+	}
+	var unavailable *Registry
+	if id, admin, ok := unavailable.ResolveVerifiedLogin("admin@example.test"); id != "" || admin || ok {
+		t.Fatalf("unavailable registry resolved identity: %q, %v, %v", id, admin, ok)
+	}
+}
+
+func TestResolveBoundVerifiedLogin(t *testing.T) {
+	const login = "member@example.test"
+	for _, tt := range []struct {
+		name, person, expectedID string
+		admin, ok                bool
+	}{
+		{"same admin", `{"id":"member","admin":true,`, "member", true, true},
+		{"role revoked", `{"id":"member","profile":"operator",`, "member", false, true},
+		{"reassigned", `{"id":"replacement","admin":true,`, "member", false, false},
+		{"unbound", `{"id":"member","admin":true,`, "", false, false},
+		{"removed", "", "member", false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			person := tt.person
+			if person != "" {
+				person += `"name":"Member","logins":["` + login + `"]}`
+			}
+			reg, err := Parse([]byte(`{"people":[` + person + `]}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if admin, ok := reg.ResolveBoundVerifiedLogin(login, tt.expectedID); admin != tt.admin || ok != tt.ok {
+				t.Errorf("ResolveBoundVerifiedLogin() = %v, %v; want %v, %v", admin, ok, tt.admin, tt.ok)
+			}
+		})
+	}
+}
