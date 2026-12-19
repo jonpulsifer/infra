@@ -5,6 +5,7 @@ import type { ThreadTopic } from '../src/thread-topic.ts';
 import {
   cleanTopicText,
   ThreadTopics,
+  titleRouting,
   topicModel,
 } from '../src/thread-topic.ts';
 import { RecordingLog } from './support.ts';
@@ -79,7 +80,7 @@ test('turning titles off stops queued excerpts from reaching a model', async () 
 });
 
 test.each(['valid', 'malformed', 'unavailable'])(
-  'uses Codex only if DeepSeek is not usable (%s)',
+  'tries the next supplied candidate when the first is not usable (%s)',
   async (primary) => {
     const models = createModels();
     for (const provider of defaultProviders()) models.setProvider(provider);
@@ -168,4 +169,17 @@ test('sends a stable, distinct OpenCode routing header per topic thread', async 
   expect(headers[1]).toBe(headers[0]);
   expect(headers[2]).toMatch(/^topic-[0-9a-f]{64}$/);
   expect(headers[2]).not.toBe(headers[0]);
+});
+
+test('automatic titles use only subscription Luna and explicit choices stay pinned', () => {
+  const luna = 'openai-codex/gpt-6-luna';
+  const flash = 'opencode-go/deepseek-v4.1-flash';
+  const go = 'opencode-go/gpt-6-luna';
+  const { titleModelOrder } = titleRouting([flash, go, luna]);
+  expect(titleModelOrder(null)).toEqual([luna]);
+  expect(titleModelOrder('off')).toEqual([]);
+  expect(titleModelOrder(flash)).toEqual([flash]);
+  expect(titleModelOrder(go)).toEqual([go]);
+  expect(titleRouting([flash, go]).titleModelOrder(null)).toEqual([]);
+  expect(titleRouting([luna]).titleModelOrder(flash)).toEqual([]);
 });
