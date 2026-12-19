@@ -1338,13 +1338,13 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
           host,
           (n) => n.getAttribute('aria-label') === 'Default agent: Skipper',
         ),
-      ).toHaveLength(2);
+      ).toHaveLength(1);
       expect(
         findNodes(
           host,
           (n) => n.getAttribute('data-slot') === 'sidebar-footer',
         )[0]?.textContent,
-      ).toContain('Skipper');
+      ).not.toContain('Skipper');
       const header = findNodes(
         host,
         (n) => n.getAttribute('data-slot') === 'sidebar-header',
