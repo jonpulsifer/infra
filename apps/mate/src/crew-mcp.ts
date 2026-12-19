@@ -4,14 +4,24 @@ import type { TSchema } from 'typebox';
 import { z } from 'zod';
 import { AutomationInput, type Automations } from './automations.ts';
 import type { PersonEntry } from './people.ts';
-import { type AdminControl, ScopedAgentSettingsSchema } from './web-admin.ts';
+import {
+  type AdminControl,
+  managesConnectors,
+  ScopedAgentSettingsSchema,
+} from './web-admin.ts';
 
 export interface CrewAccess {
   admin: AdminControl;
   person: PersonEntry;
   automations: Automations | null;
 }
+const agentId = z.string().regex(/^[a-z][a-z0-9-]{0,30}$/);
 const schemas = {
+  kthx_crewVerifyAgent: z
+    .strictObject({ id: agentId })
+    .describe(
+      'Inspect scoped settings and unavailable tools without reading any files.',
+    ),
   kthx_crewList: z
     .strictObject({})
     .describe(
@@ -19,11 +29,11 @@ const schemas = {
     ),
   kthx_crewSaveAgent: z
     .strictObject({
-      id: z.string().regex(/^[a-z][a-z0-9-]{0,30}$/),
+      id: agentId,
       settings: ScopedAgentSettingsSchema,
     })
     .describe(
-      'Create or patch a restricted persistent Crew agent, including subagent defaults. No permissions or built-ins.',
+      'Create or patch a restricted persistent Crew agent, including subagent defaults. Only exact available tools. Pair site_read_files with sourceSite. Omitted fields persist.',
     ),
   kthx_crewSaveAutomation: AutomationInput.omit({
     slug: true,
@@ -45,41 +55,52 @@ export async function command(
 ) {
   if (
     !access?.admin.isAdmin(access.person) ||
-    !access.admin.canManageAgents?.(access.person)
+    !managesConnectors(access.admin, access.person) ||
+    access.person.profile !== access.admin.crewOperator?.()
   )
     throw Error('Operator admin required');
   const { admin, person, automations } = access;
+  if (
+    name === 'kthx_crewVerifyAgent' &&
+    admin.scopedSettings &&
+    admin.scopedOptions
+  ) {
+    const { id } = schemas[name].parse(args);
+    const settings = admin.scopedSettings(id);
+    const available = admin.scopedOptions(person);
+    return {
+      id,
+      settings,
+      available,
+      unavailableTools: settings.tools?.filter(
+        (n) => !available.tools.includes(n),
+      ),
+    };
+  }
   if (name === 'kthx_crewList') {
     schemas[name].parse(args);
+    const catalogue = admin.agents?.();
     return {
-      agents: admin
-        .agents?.()
-        .agents.filter((a) => admin.isScopedAgent?.(a.id))
-        .map(({ id, definition }) => ({
-          id,
-          ...(admin.isScopedAgent?.(id)
-            ? {
-                settings: ScopedAgentSettingsSchema.parse(
-                  Object.fromEntries(
-                    Object.entries(definition).filter(([k]) =>
-                      Object.hasOwn(ScopedAgentSettingsSchema.shape, k),
-                    ),
-                  ),
-                ),
-              }
-            : {}),
-        })),
+      available: admin.scopedOptions?.(person),
+      models: catalogue?.models,
+      readonlyRoles: catalogue?.subagentRoles
+        .filter((role) => role.readOnly)
+        .map((role) => role.id),
+      agents: catalogue?.agents
+        .filter((a) => admin.isScopedAgent?.(a.id))
+        .map(({ id }) => ({ id, settings: admin.scopedSettings?.(id) })),
       automations: (await automations?.list(person))?.automations
         .filter(
           (a) =>
             a.slug?.match(/^scoped-[a-f0-9]{32}$/) &&
             admin.isScopedAgent?.(a.profile),
         )
-        .map(({ id, title, enabled, schedule, profile }) => ({
+        .map(({ id, title, enabled, schedule, profile, model }) => ({
           id,
           title,
           enabled,
           schedule,
+          model,
           profile,
         })),
     };
@@ -118,7 +139,9 @@ export async function command(
   throw Error('Unavailable');
 }
 export function crewTools(
-  access: () => CrewAccess | undefined,
+  access: (
+    name: Name,
+  ) => CrewAccess | undefined | Promise<CrewAccess | undefined>,
 ): ToolRegistration[] {
   return (Object.keys(schemas) as Name[]).map((name) => {
     const schema = schemas[name];
@@ -134,7 +157,7 @@ export function crewTools(
         if (api.conversationId !== ROOT_CONVERSATION_ID)
           throw Error('Root conversation required');
         try {
-          const result = await command(access(), name, args);
+          const result = await command(await access(name), name, args);
           return { output: [{ type: 'text', text: JSON.stringify(result) }] };
         } catch {
           return {

@@ -113,6 +113,7 @@ import {
   type ArtifactEventPayload,
   type ArtifactStore,
   type KthxSitesClient,
+  privatePreviewTools,
   siteToolsForThread,
 } from './site-tools.ts';
 import { skillTools } from './skill-tools.ts';
@@ -256,6 +257,7 @@ export interface PiBrainDeps {
 }
 
 interface Turn {
+  readonly crewOwner?: true;
   delegationProfile?: BrainProfile;
   rex?: TurnContext['rex'];
   personalPersona: string | null;
@@ -1114,7 +1116,7 @@ export class PiBrain implements Brain {
   private startTurn(
     tb: ThreadBrain,
     sink: PromptSink,
-    { asker, turnContext, requester }: TurnContext,
+    { asker, turnContext, requester, crewOwner }: TurnContext,
   ): Turn {
     let resolve = () => {};
     const done = new Promise<void>((settle) => {
@@ -1130,6 +1132,7 @@ export class PiBrain implements Brain {
     });
     poisoned.catch(() => {});
     const turn: Turn = {
+      ...(crewOwner ? { crewOwner } : {}),
       asker,
       ...(turnContext ? { turnContext } : {}),
       ...(requester ? { requester } : {}),
@@ -2207,15 +2210,53 @@ export class PiBrain implements Brain {
         ...this.connectorTools(row, profile.profile, dynamicEngineHeaders),
         ...wake,
         ...(ref.channel === 'web' &&
-        authorizationId(profile.profile) === LEGACY_PRIVILEGED_AGENT_ID &&
+        profile.profile.personalChat &&
+        authorizationId(profile.profile) === profile.profile.id &&
         !row.automationId &&
         row.person &&
+        !profile.profile.team &&
+        (row.visibility ?? 'private') === 'private' &&
+        !row.automationOrigin &&
         this.deps.crewAccess
-          ? crewTools(() => {
+          ? crewTools(async (name) => {
+              const turn = this.threads.get(key)?.turn;
+              if (!turn?.crewOwner) return;
+              const [current, members] = await Promise.all([
+                this.deps.store.get(key),
+                this.deps.members?.listForThread(key),
+              ]);
               const asker = this.asker(key);
-              return asker && asker === row.person
-                ? this.deps.crewAccess?.(asker)
-                : undefined;
+              if (
+                !asker ||
+                this.threads.get(key)?.turn !== turn ||
+                asker !== row.person ||
+                !current ||
+                current.person !== asker ||
+                current.ref.channel !== 'web' ||
+                current.profile !== row.profile ||
+                current.sessionId !== row.sessionId ||
+                current.automationId ||
+                current.automationOrigin ||
+                current.archived ||
+                current.turn?.team ||
+                (current.visibility ?? 'private') !== 'private' ||
+                !members ||
+                members.some((m) => m.personId !== asker)
+              )
+                return;
+              const live = this.declaredProfile(current)?.profile;
+              const access = this.deps.crewAccess?.(asker);
+              if (
+                !live ||
+                live.team ||
+                !live.personalChat ||
+                live.id !== access?.person.profile ||
+                authorizationId(live) !== live.id ||
+                !lists(live, name) ||
+                access?.person.id !== asker
+              )
+                return;
+              return access;
             }).filter((tool) => lists(profile.profile, tool.name))
           : []),
         ...(ref.channel === 'web' &&
@@ -2276,11 +2317,23 @@ export class PiBrain implements Brain {
     profile: Profile,
     engineHeaders: () => Record<string, string>,
   ): BridgedTool[] {
+    const source = profile.siteAccess?.allowedSites?.[0];
+    const human = row.person && this.deps.personLogin?.(row.person);
+    const previews =
+      this.deps.kthxSites && human && profile.privateSiteTools?.length
+        ? privatePreviewTools(
+            this.deps.kthxSites,
+            this.identityEmailForRow(profile, row),
+            human,
+            source,
+          )
+        : [];
     const allowed = (
       current: ThreadRow | undefined,
       agent: Profile | undefined,
-      name: string,
+      tool: BridgedTool,
     ) => {
+      const { name } = tool;
       if (
         current?.ref.channel !== 'web' ||
         current.automationId ||
@@ -2296,12 +2349,19 @@ export class PiBrain implements Brain {
         access &&
         access.person.id === current.person &&
         managesConnectors(access.admin, access.person) &&
-        ((authorizationId(agent) === access.person.profile &&
-          lists(agent, name)) ||
-          agent.privateMcp?.includes(name))
+        (previews.includes(tool)
+          ? agent.privateSiteTools?.includes(name) &&
+            agent.siteAccess?.allowedSites?.[0] === source &&
+            human === this.deps.personLogin?.(current.person) &&
+            this.identityEmailForRow(agent, current) ===
+              this.identityEmailForRow(profile, row)
+          : (authorizationId(agent) === access.person.profile &&
+              lists(agent, name)) ||
+            agent.privateMcp?.includes(name))
       );
     };
     const tools = [
+      ...previews,
       ...(this.deps.mcp?.ownerTools?.() ?? []),
       ...(this.deps.mcp?.tools() ?? []).filter(
         (tool) =>
@@ -2310,15 +2370,32 @@ export class PiBrain implements Brain {
       ),
     ];
     return tools
-      .filter((tool) => allowed(row, profile, tool.name))
+      .filter((tool) => allowed(row, profile, tool))
       .map((tool) => ({
         ...tool,
         execute: async (params, api, context) => {
+          const turn = this.threads.get(row.key)?.turn;
           const current = await this.deps.store.get(row.key);
           const members = await this.deps.members?.listForThread(row.key);
+          if (profile.privateSiteTools !== undefined) {
+            const owner = row.person
+              ? this.deps.crewAccess?.(row.person)
+              : undefined;
+            if (
+              !turn?.crewOwner ||
+              this.threads.get(row.key)?.turn !== turn ||
+              current?.sessionId !== row.sessionId ||
+              current?.automationOrigin ||
+              current?.archived ||
+              !owner?.admin
+                .scopedOptions?.(owner.person)
+                .tools.includes(tool.name)
+            )
+              throw Error('Private owner grant required');
+          }
           if (
             api.conversationId !== ROOT_CONVERSATION_ID ||
-            !allowed(current, this.declaredProfile(row)?.profile, tool.name) ||
+            !allowed(current, this.declaredProfile(row)?.profile, tool) ||
             this.asker(row.key) !== row.person ||
             !members ||
             members.some((m) => m.personId !== row.person)

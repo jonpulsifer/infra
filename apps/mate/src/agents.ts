@@ -710,6 +710,55 @@ export function agentEntry(
   };
 }
 
+export function scopedCapabilities() {
+  const custom = agentEntry({
+    prompt: '',
+    tools: ['read', 'subagent_*'],
+    skills: [],
+    repositories: [],
+    setup: '',
+  });
+  const capabilities = {
+    ...custom.capabilities,
+    tools: {
+      ...custom.capabilities.tools,
+      base: ['read' as const],
+      mcp: [],
+      handoff: false,
+      subagents: 'readonly' as const,
+      worktree: false,
+    },
+    grants: {
+      kube: null,
+      github: false,
+      ssh: false,
+      talos: false,
+      kthxSites: false,
+      switchboard: false,
+      vault: false,
+    },
+  };
+  return capabilities;
+}
+export function isScopedCeiling(value: Capabilities | typeof CUSTOM) {
+  const base = scopedCapabilities();
+  return (
+    value.budget.turnsPerDay === null &&
+    isDeepStrictEqual({ ...value, budget: base.budget }, base)
+  );
+}
+export const scopedSites = [
+  'site_read_files',
+  'site_create',
+  'site_write_files',
+];
+export const scopedVoice = [
+  'elevenlabs_account_get_usage',
+  'elevenlabs_creative_list_voices',
+  'elevenlabs_creative_generate_speech',
+  'elevenlabs_creative_generate_in_flow',
+  'elevenlabs_creative_get_flow_run_status',
+];
 function toolsFor(profile: Pick<Profile, 'tools' | 'grants'>): string[] {
   return [
     ...profile.tools.base,
@@ -1142,6 +1191,12 @@ export class AgentRegistry {
     return emptyGithubPolicy();
   }
 
+  get sandboxPools() {
+    return this.inventory?.sandboxPools ?? [];
+  }
+  availableTools() {
+    return new Set(this.inventory?.available());
+  }
   defaultAgent(): string {
     return this.roster?.defaultAgent ?? DEFAULT_PROFILE;
   }
@@ -1221,8 +1276,15 @@ export class AgentRegistry {
     };
   }
 
-  validate(id: string, value: AgentDefinition, owner = false): string | null {
-    const capabilities = this.capabilitiesFor(id);
+  validate(
+    id: string,
+    value: AgentDefinition,
+    owner = false,
+    scopedCreate = false,
+  ): string | null {
+    const capabilities =
+      this.capabilitiesFor(id) ??
+      (scopedCreate ? scopedCapabilities() : undefined);
     if (!AgentId.safeParse(id).success || id === 'custodian')
       return 'invalid agent ID';
     const email = agentEmail(id, this.identityDomain);
@@ -1275,7 +1337,31 @@ export class AgentRegistry {
     const previous = capabilities
       ? this.roster?.entries[id]?.definition.tools
       : null;
-    const available = new Set(this.inventory?.available());
+    const available = this.availableTools();
+    if (isScopedCeiling(ceiling)) {
+      if (value.setup) return 'Scoped agents cannot run workspace setup.';
+      const privileged = (name: string) =>
+        scopedSites.includes(name) || scopedVoice.includes(name);
+      if (
+        !owner &&
+        (previous?.some(privileged) || [...selected].some(privileged))
+      )
+        return 'Only the owner can edit scoped integrations.';
+      if (owner) {
+        for (const name of scopedSites) options.add(name);
+        for (const name of scopedVoice)
+          if (available.has(name) || previous?.includes(name))
+            options.add(name);
+      }
+      if (
+        selected.has('site_read_files') &&
+        (value.siteAccess?.allowedSites?.length !== 1 ||
+          !/^[a-z0-9][a-z0-9-]{0,62}$/.test(
+            value.siteAccess.allowedSites[0] ?? '',
+          ))
+      )
+        return 'Select one source site for scoped reads.';
+    }
     if (!owner && previous?.some((name) => privateTool(privatePrefixes, name)))
       return 'Only the owner can edit an agent with private MCP grants.';
     for (const name of selected) {
@@ -1368,6 +1454,7 @@ export class AgentRegistry {
       } = templateWithConnectors;
       const deployment = workspaceKind === 'deployment';
       const enabled = new Set(definition.tools ?? toolsFor(template));
+      const scoped = isScopedCeiling(capabilities);
       const { mcpPatterns, privateMcpPrefixes: privatePrefixes } =
         this.mcpAccess(templateWithConnectors, id === roster.defaultAgent);
       const skills =
@@ -1430,9 +1517,16 @@ export class AgentRegistry {
             Boolean(template.tools.worktree) && enabled.has(WORKTREE_TOOL),
           handoff: Boolean(template.tools.handoff) && enabled.has(HANDOFF_TOOL),
         },
-        privateMcp: [...enabled].filter((name) =>
-          privateTool(privatePrefixes, name),
+        privateMcp: [...enabled].filter(
+          (name) =>
+            privateTool(privatePrefixes, name) ||
+            (scoped && scopedVoice.includes(name)),
         ),
+        ...(scoped
+          ? {
+              privateSiteTools: scopedSites.filter((name) => enabled.has(name)),
+            }
+          : {}),
         siteTools: template.grants.kthxSites && enabled.has(SITE_GROUP),
         defaultModel: this.models.find(
           (model) => model === definition.defaultModel,
@@ -1507,6 +1601,12 @@ export class AgentRegistry {
             definition: this.roster?.entries[id]?.definition ?? EMPTY,
             tools: toolsFor(capabilities),
             ...this.mcpAccess(capabilities, id === this.defaultAgent()),
+            ...(isScopedCeiling(capabilities)
+              ? {
+                  tools: [...toolsFor(capabilities), ...scopedSites],
+                  mcpPatterns: [...scopedVoice],
+                }
+              : {}),
             peerOptions: this.peerOptions(profile),
             subagentAccess: capabilities.tools.subagents ?? false,
           };
