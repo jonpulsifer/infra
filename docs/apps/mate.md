@@ -91,7 +91,7 @@ Admins edit shared lab memory under Settings → Controls. Deployment agents use
 A Coordinator with delegation access assigns work to [subagents](mate/how-it-works.md#subagents-and-handoffs). Configure roles in Agent Builder. Choose Inspector in the Workbench or type `/inspect`. What’s active shows the chat identity, controls and latest model snapshot, not grants. Assignments shows active work first, with routine results under History. Review transcripts, handoffs and costs there.
 
 - Use `/steer` to redirect an active run. A follow-up waits for the run to end.
-- Hold tools blocks new calls, not running calls, charges or timeouts. Resume tools checks permissions again. Spend warnings do not stop work.
+- Hold tools blocks new calls, not running calls, charges or timeouts. Resume tools checks permissions again.
 - Stop unconfirmed means delivery is uncertain. Stopping blocks new work. Stopped ends execution without reversing effects. Stop entire Turn also cancels other assignments and the wake.
 - After failure, check effects and unsent messages. Queued messages do not carry over. Include any needed instructions in Preview retry, then choose Confirm retry. Retrying continues the conversation and can repeat actions or costs. The Coordinator can retry once. Further retries require a human. Stopped assignments cannot restart.
 
