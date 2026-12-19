@@ -10,6 +10,7 @@ locals {
       local.core_tag_owners,
       local.sites_tag_owners,
       local.rex_tag_owners,
+      local.aperture_tag_owners,
       local.ingress_tag_owners,
       local.ci_tag_owners,
       local.tsidp_tag_owners,
@@ -17,6 +18,7 @@ locals {
     hosts = var.hosts
     grants = concat(
       local.rex_grants,
+      local.aperture_grants,
       local.sites_grants,
       local.core_grants,
       local.ci_grants,
@@ -29,6 +31,7 @@ locals {
     ipsets = local.sites_ipsets
     tests = concat(
       local.rex_tests,
+      local.aperture_tests,
       local.sites_tests,
       local.ci_tests,
       local.core_tests,

@@ -1,11 +1,11 @@
 data "tailscale_device" "rex" {
-  for_each = toset(["rex", "tallboy-rex"])
+  for_each = toset(["rex", "tallboy-rex", "aperture"])
   name     = "${each.key}.${local.tailnet}"
 
   lifecycle {
     postcondition {
       condition     = self.authorized && !self.is_external && self.user == one(tailscale_contacts.this.account).email
-      error_message = "Rex must be an approved device of the tailnet owner."
+      error_message = "${each.key} must be an approved device of the tailnet owner."
     }
   }
 }
