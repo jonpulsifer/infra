@@ -690,7 +690,7 @@ describe('MateScreen mounted interactions', () => {
     });
   });
 
-  test('submits personal chat unqualified and names an explicitly chosen specialist', async () => {
+  test('submits personal chat unqualified and keeps Agent and Team targets distinct', async () => {
     storage.set('kthx.default-agent:jon', 'reviewer');
     const edits: unknown[] = [];
     const bodies: unknown[] = [];
@@ -707,9 +707,15 @@ describe('MateScreen mounted interactions', () => {
       if (path === '/api/mate/me') {
         return Response.json({
           person: { id: 'jon', name: 'Jon', profile: 'reviewer', voice: false },
-          profiles: ['reviewer'],
+          profiles: ['reviewer', 'team_docs'],
           personalProfile: { id: 'internal-chat', personalChat: true },
-          profileNames: { reviewer: 'Docs reviewer' },
+          profileNames: { reviewer: 'Docs reviewer', team_docs: 'Docs' },
+          teamTargets: {
+            team_docs: {
+              coordinator: 'Reviewer',
+              description: 'Check the docs',
+            },
+          },
         });
       }
       if (path === '/api/mate/threads') {
@@ -798,11 +804,20 @@ describe('MateScreen mounted interactions', () => {
       expect(picker.textContent).toBe('Docs reviewer');
       expect(byAria('Default agent: Skipper')).toBeTruthy();
       await send();
+      await chooseMenuOption(
+        picker,
+        dom.document.body,
+        'Team · DocsReviewer · Check the docs',
+      );
+      expect(picker.textContent).toBe('Team · Docs');
+      expect(byAria('Default agent: Skipper')).toBeTruthy();
+      await send();
       await chooseMenuOption(picker, dom.document.body, 'Skipper');
       await send();
       expect(bodies).toEqual([
         { text: 'Check the docs' },
         { text: 'Check the docs', profile: 'reviewer' },
+        { text: 'Check the docs', profile: 'team_docs' },
         { text: 'Check the docs' },
       ]);
     } finally {

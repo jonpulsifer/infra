@@ -1,4 +1,10 @@
-import { type ChangeEvent, type KeyboardEvent, useRef, useState } from 'react';
+import {
+  type ChangeEvent,
+  type KeyboardEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { assignmentKey, type ChatControls } from './lib/chat-controls.ts';
 
 type Page = 'commands' | 'steer' | 'stop';
@@ -80,6 +86,15 @@ export function useSlashPicker(
     return rows;
   }
   const choices = options();
+  const highlighted = useRef<HTMLButtonElement>(null);
+  const position = choices.findIndex((choice) => choice.id === selected);
+  useLayoutEffect(() => {
+    if (selected && position >= 0)
+      highlighted.current?.scrollIntoView?.({
+        block: 'nearest',
+        behavior: 'instant',
+      });
+  }, [selected, position]);
   function choose(choice: Choice) {
     if (!choice.run) return;
     if (
@@ -163,6 +178,7 @@ export function useSlashPicker(
         <button
           type="button"
           key={choice.id}
+          ref={selected === choice.id ? highlighted : undefined}
           disabled={!choice.run}
           className={`flex w-full flex-wrap items-center gap-x-2 rounded px-2 py-2 text-left hover:bg-muted disabled:opacity-50 aria-current:bg-secondary ${choice.id === 'turn' ? 'mt-1 border-t text-destructive' : ''}`}
           aria-current={selected === choice.id ? 'true' : undefined}

@@ -1030,6 +1030,11 @@ function MateWorkspace({
             <div className="flex min-w-0 items-center gap-2 max-lg:flex-1">
               <SessionDot thread={current} />
               <h1 className="truncate text-sm font-semibold">
+                {currentTeam && (
+                  <span className="mr-2 text-muted-foreground">
+                    Team · {profileLabel(current.profile)}
+                  </span>
+                )}
                 {current.title || 'Untitled session'}
               </h1>
 
