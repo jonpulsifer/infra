@@ -226,7 +226,7 @@ export function ArtifactWorkbench({
         if (next) onSelectTab(next.id);
       }}
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-border px-2 py-1">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-border px-2 py-1 max-md:relative max-md:pr-14 max-md:min-h-12 max-md:items-start">
         <TabsList
           aria-label="Workbench views"
           className="min-w-0 flex-wrap justify-start bg-transparent p-0"
@@ -241,11 +241,12 @@ export function ArtifactWorkbench({
               value={id}
               aria-label={label}
               title={label}
-              className="h-8 px-2 text-xs data-[state=active]:bg-primary/10 data-[state=active]:text-primary"
+              className="h-8 px-2 text-xs max-md:h-10 max-md:min-w-10 max-md:gap-1 max-md:px-1 data-[state=active]:bg-primary/10 data-[state=active]:text-primary"
             >
               <Icon aria-hidden="true" className="size-4" />
               <span
                 className={cn(
+                  tab !== id && 'max-md:sr-only',
                   active && tab !== id && 'sr-only @3xl:not-sr-only',
                 )}
               >
@@ -326,6 +327,7 @@ export function ArtifactWorkbench({
             size="icon-sm"
             variant="ghost"
             aria-label="Close workbench"
+            className="max-md:absolute max-md:top-0.5 max-md:right-1 max-md:size-11"
             onClick={onClose}
           >
             <X aria-hidden="true" className="size-3.5" />

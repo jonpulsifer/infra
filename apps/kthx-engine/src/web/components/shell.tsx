@@ -828,7 +828,7 @@ function AppSidebarContents({
                     type="button"
                     aria-label="Find in sessions"
                     aria-expanded={searchOpen}
-                    className="rounded p-1 hover:bg-sidebar-accent"
+                    className="rounded p-1 hover:bg-sidebar-accent max-md:grid max-md:size-11 max-md:place-items-center"
                     onClick={() => {
                       if (searchOpen) changeFilters({ query: '' });
                       setSearchOpen(!searchOpen);
@@ -846,7 +846,7 @@ function AppSidebarContents({
                         type="button"
                         aria-label="Filter sessions"
                         className={cn(
-                          'rounded p-1 hover:bg-sidebar-accent',
+                          'rounded p-1 hover:bg-sidebar-accent max-md:grid max-md:size-11 max-md:place-items-center',
                           filtered && 'bg-sidebar-accent text-primary',
                         )}
                       >
@@ -1018,7 +1018,7 @@ function AppSidebarContents({
                               isActive={winner === `mate:${session.id}`}
                               tooltip={label}
                               className={cn(
-                                'h-7 text-xs',
+                                'h-7 text-xs max-md:min-h-11',
                                 pull && !collapsed && 'h-auto min-h-7 py-1',
                               )}
                               aria-label={`${label}, ${detail}${session.favourite ? ', favourite' : ''}${session.spaceId ? `, #${session.spaceId}` : ''}${pullCount ? `, ${pullCount} linked pull requests` : ''}`}
@@ -1094,7 +1094,7 @@ function AppSidebarContents({
           aria-label={FOOTER_SETTINGS.label}
           href={FOOTER_SETTINGS.path}
           onClick={followLink(navigateAndClose)}
-          className="relative grid size-8 shrink-0 place-items-center rounded-lg text-brand transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring aria-[current=page]:bg-sidebar-accent"
+          className="relative grid size-8 max-md:size-11 shrink-0 place-items-center rounded-lg text-brand transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring aria-[current=page]:bg-sidebar-accent"
         >
           <Settings aria-hidden="true" className="size-[18px]" />
           {usage?.fallback && (
