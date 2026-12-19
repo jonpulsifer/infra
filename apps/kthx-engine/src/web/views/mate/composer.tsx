@@ -443,9 +443,12 @@ export function TurnStop({ controls }: { controls: ChatControls }) {
           onClick={controls.stopTurn}
         >
           <Square aria-hidden="true" className="size-3.5 fill-current" />
-          <span className={explicit ? undefined : 'max-sm:sr-only'}>
-            {label}
-          </span>
+          <span className="max-sm:sr-only">{label}</span>
+          {explicit && (
+            <span aria-hidden="true" className="sm:hidden">
+              Stop all
+            </span>
+          )}
         </Button>
       )}
     </>
