@@ -22,7 +22,7 @@ Read the thread behind each disagreement before accepting either model's decisio
 ## Before you start
 
 - Get `kubectl` access to offsite ([Get cluster admin access](get-cluster-admin-access.md)).
-- For a replay, have the key of the candidate's provider. An OpenCode Go candidate reads `OPENCODE_API_KEY`, which is the `password` of the `opencode api key` item in the `homelab` vault. Any other provider reads a pi-ai credential from the JSON file `MATE_EVALS_CREDENTIALS_FILE`, keyed by provider id; the replay refreshes an OAuth credential in place. Never use Crew's own ChatGPT sign-in: Crew refreshes that token, and a second refresher breaks it.
+- `aperture/gpt-6-luna` needs no key but requires access to the in-cluster `crew-aperture` service. The database port-forward alone does not provide that access. For Codex, set `MATE_EVALS_CREDENTIALS_FILE` to a pi-ai JSON credential file with an `openai-codex` entry. Use a separate sign-in: the replay refreshes OAuth credentials in place, and a second refresher breaks Crew’s sign-in.
 - A replay spends the candidate's tokens: each decision sends the thread's whole context so far.
 
 ## Read the store
@@ -56,11 +56,11 @@ Read the thread behind each disagreement before accepting either model's decisio
 
 ## Replay the decisions
 
-1. Export the candidate's key, then name the candidate.
+1. For a workstation replay, point the CLI at your separate credential file and name the candidate.
 
    ```bash
-   export OPENCODE_API_KEY="$(op read 'op://homelab/opencode api key/password')"
-   bun run evals -- --since 7d --model opencode-go/qwen3.8-max --decisions 40
+   export MATE_EVALS_CREDENTIALS_FILE="$HOME/.config/mate/evals.json"
+   bun run evals -- --since 7d --model openai-codex/gpt-6-luna --decisions 40
    ```
 
    Result: a table for each candidate with these measures:
