@@ -1,9 +1,9 @@
-export function GhostFleet() {
+export function GhostFleet({ compact = false }: { compact?: boolean }) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
-      className="ghost-fleet"
+      className={compact ? 'size-8 shrink-0' : 'ghost-fleet'}
       viewBox="0 0 64 64"
       shapeRendering="crispEdges"
     >

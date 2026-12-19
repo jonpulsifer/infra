@@ -693,7 +693,7 @@ function AppSidebarContents({
           )}
         >
           <div className="flex min-w-0 flex-1">
-            <DefaultAgent />
+            <DefaultAgent header />
           </div>
           <Button
             variant="ghost"

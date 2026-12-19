@@ -564,11 +564,11 @@
   .ghost-fleet {
     animation: fleet-bob 4s ease-in-out infinite;
   }
-  .ghost-flag {
+  .ghost-fleet .ghost-flag {
     transform-origin: 32px 2px;
     animation: fleet-flutter 1s steps(2) infinite alternate;
   }
-  .ghost-waves {
+  .ghost-fleet .ghost-waves {
     animation: fleet-wave 2s ease-in-out infinite alternate;
   }
   .ghost-fleet:hover {
