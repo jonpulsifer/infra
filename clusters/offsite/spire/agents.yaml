@@ -6,9 +6,9 @@ metadata:
 spec:
   className: pilot
   parentID: /spire/server
-  spiffeID: /agents/offsite
+  spiffeID: /agents/oldschool
   selectors:
-    - k8s_psat:cluster:offsite
+    - k8s_psat:cluster:oldschool
     - k8s_psat:agent_ns:spire-agent
     - k8s_psat:agent_sa:spire-agent
     - k8s_psat:agent_node_name:oldschool

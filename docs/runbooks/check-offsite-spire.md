@@ -5,7 +5,7 @@ description: Review the gate for offsite workload identity, verify the smoke Job
 
 The owner uses this check before enabling SPIRE on offsite. `clusters/offsite/flux-system/kustomization.yaml` omits `spire.yaml`, so Flux creates nothing. CI still renders `clusters/offsite/spire/`.
 
-The pilot trusts Kubernetes on offsite, including the node and anyone who can create pods in the pilot namespaces. It makes no hardware claim. The trust domain `offsite.lolwtf.ca` names the cluster and keeps its identities separate from folly's `lolwtf.ca`. It matches the Kubernetes API hostname, but in a SPIFFE ID it identifies a trust domain, not an endpoint. SPIRE needs no DNS record for it. There is no federation, external listener, JWT issuer service or Crew integration.
+The pilot trusts Kubernetes on offsite, including the node and anyone who can create pods in the pilot namespaces. It makes no hardware claim. The pilot uses `oldschool` as the site name. The node has the same name, but the site identity does not depend on the node name. The Kubernetes context and repository paths use `offsite`. The trust domain `oldschool.lolwtf.ca` keeps the site's identities separate from folly's `lolwtf.ca`. In a SPIFFE ID it identifies the site, not a DNS endpoint. SPIRE needs no DNS record for it. There is no federation, external listener, JWT issuer service or Crew integration.
 
 ## Before enabling the pilot
 
@@ -43,7 +43,7 @@ The pilot trusts Kubernetes on offsite, including the node and anyone who can cr
    kubectl --context offsite -n spire-smoke logs -l job-name=spire-smoke --tail=-1 --prefix | grep 'SPIFFE ID:'
    ```
 
-   Expect one ready server, a bound claim, one ready agent and a complete Job. Check the successful pod's log. Its only ID must be `spiffe://offsite.lolwtf.ca/smoke`. To repeat the check, change the Job name in git and use that name in the log selector.
+   Expect one ready server, a bound claim, one ready agent and a complete Job. Check the successful pod's log. Its only ID must be `spiffe://oldschool.lolwtf.ca/smoke`. To repeat the check, change the Job name in git and use that name in the log selector.
 2. On failure, check bundle publication and TokenReview first. The agent presents a ten-minute token to SPIRE. A separate token authenticates to the kubelet. Check DNS, TLS, `nodes/pods` access and `network-policy.yaml` before comparing the selectors in `agents.yaml` and `smoke-entry.yaml`. Do not grant `nodes/proxy`.
 
 ## Stop the pilot

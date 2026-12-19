@@ -3,13 +3,13 @@ apiVersion: spire.spiffe.io/v1alpha1
 kind: ControllerManagerConfig
 metadata:
   name: registrations
-clusterName: offsite
+clusterName: oldschool
 clusterDomain: cluster.local
-trustDomain: offsite.lolwtf.ca
+trustDomain: oldschool.lolwtf.ca
 spireServerSocketPath: /run/spire/private/api.sock
 staticManifestPath: /run/spire/entries
 className: pilot
-entryIDPrefix: offsite
+entryIDPrefix: oldschool
 reconcile:
   clusterStaticEntries: true
   clusterSPIFFEIDs: false

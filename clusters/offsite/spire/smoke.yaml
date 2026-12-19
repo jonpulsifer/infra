@@ -50,5 +50,5 @@ spec:
       volumes:
         - name: sockets
           hostPath:
-            path: /run/spire-offsite/sockets
+            path: /run/spire-oldschool/sockets
             type: Directory

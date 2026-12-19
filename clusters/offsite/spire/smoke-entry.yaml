@@ -5,7 +5,7 @@ metadata:
   name: smoke
 spec:
   className: pilot
-  parentID: /agents/offsite
+  parentID: /agents/oldschool
   spiffeID: /smoke
   selectors:
     - k8s:ns:spire-smoke
