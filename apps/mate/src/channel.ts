@@ -134,6 +134,11 @@ export interface ToolCall {
   readonly subagent?: ToolCallSubagentSummary;
 }
 
+export interface ReplyAuthor {
+  readonly authorId: string;
+  readonly authorName: string;
+}
+
 export interface Canvas {
   readonly draftStatus?: string;
   live(text: string, status: string | null): Promise<void>;
@@ -166,7 +171,7 @@ export interface Channel {
   post(thread: ThreadRef, text: string): Promise<void>;
   notice(thread: ThreadRef): Notice;
   history(thread: ThreadRef, query: HistoryQuery): Promise<HistoryMessage[]>;
-  canvas(thread: ThreadRef, asker: string): Canvas;
+  canvas(thread: ThreadRef, asker: string, author?: ReplyAuthor): Canvas;
   archive?(thread: ThreadRef): Promise<void>;
   settle?(thread: ThreadRef): Promise<void>;
   person?(userId: string): Person | undefined;

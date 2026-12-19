@@ -78,6 +78,7 @@ import type {
   SnapshotRecord,
   SnapshotTrigger,
 } from './snapshot-store.ts';
+import { teamWorkspaceBinding } from './team-recovery.ts';
 
 const SANDBOXES = '/apis/agents.x-k8s.io/v1beta1';
 const EXTENSIONS = `/apis/${EXTENSIONS_API}`;
@@ -85,6 +86,9 @@ const PODS = '/api/v1';
 const LAUNCH_TYPE_LABEL = 'agents.x-k8s.io/launch-type';
 const WARM = 'warm';
 const REFRESHED_ANNOTATION = 'lolwtf.ca/checkout-refreshed';
+const TEAM_BINDING_ANNOTATION = 'lolwtf.ca/team-binding';
+const TEAM_SNAPSHOT_MISMATCH =
+  'Snapshot does not match the current Team coordinator, workspace or permissions.';
 export const SUSPENDED_AT_ANNOTATION = 'lolwtf.ca/suspended-at';
 const ARCHIVE_SWEEP_BATCH = 100;
 const DAY_MS = 86_400_000;
@@ -154,6 +158,13 @@ export type Claim = KubeObject<
   Record<string, unknown>,
   { conditions?: Condition[]; sandbox?: { name?: string } }
 >;
+
+function unboundTeamClaim(claim: Claim): boolean {
+  return (
+    claim.metadata.labels?.[PROFILE_LABEL]?.startsWith('team_') === true &&
+    !claim.metadata.annotations?.[TEAM_BINDING_ANNOTATION]
+  );
+}
 
 function claimRef(claim: Claim): ClaimRef {
   const { name, uid } = claim.metadata;
@@ -545,6 +556,7 @@ export class KubeExecutor implements Executor {
           `thread ${key} is held under profile ${known.profile.id}, not ${profile.id}`,
         );
       }
+      if (profile.team && !known.openLease) known.profile = profile;
       known.hooks = hooks;
       return known;
     }
@@ -871,6 +883,12 @@ export class KubeExecutor implements Executor {
         'this thread has no active or suspended sandbox to snapshot',
       );
     }
+    if (unboundTeamClaim(claim)) {
+      throw new SnapshotError(
+        409,
+        'Cannot snapshot an unbound Team workspace.',
+      );
+    }
     const wasSuspended = operatingModeOf(sandbox) === 'Suspended';
     const refClaim = claimRef(claim);
     let activeSandbox = sandbox;
@@ -889,7 +907,7 @@ export class KubeExecutor implements Executor {
       );
       const saved = await this.captureAndStoreSnapshot({
         key,
-        sandboxName: claim.metadata.name,
+        claim,
         pod,
         kind: opts?.kind ?? 'checkpoint',
         trigger: opts?.trigger ?? 'manual',
@@ -929,6 +947,13 @@ export class KubeExecutor implements Executor {
     if (!snap || snap.threadKey !== key) {
       throw new SnapshotError(404, 'no such snapshot');
     }
+    const profileId =
+      (await this.deps.threadStore?.get(key))?.profile ??
+      this.threads.get(key)?.profile.id;
+    if (!profileId) throw new SnapshotError(404, 'no such thread');
+    if (!this.matchesCurrentTeam(snap, profileId)) {
+      throw new SnapshotError(409, TEAM_SNAPSHOT_MISMATCH);
+    }
     if (!(await objects.exists(snap.s3Key))) {
       throw new SnapshotError(
         404,
@@ -936,6 +961,9 @@ export class KubeExecutor implements Executor {
       );
     }
     const found = await this.claimsOf(ref);
+    if (!this.matchesCurrentTeam(snap, profileId)) {
+      throw new SnapshotError(409, TEAM_SNAPSHOT_MISMATCH);
+    }
     for (const claim of found) await this.unclaim(claimRef(claim));
     this.slots.release(key);
     this.standing.delete(key);
@@ -1026,7 +1054,12 @@ export class KubeExecutor implements Executor {
     for (const claim of listed) {
       const labels = claim.metadata.labels ?? {};
       const ref = threadOf(labels);
-      if (!ref || labels[EXECUTOR_LABEL] !== EXECUTOR) continue;
+      if (
+        !ref ||
+        labels[EXECUTOR_LABEL] !== EXECUTOR ||
+        unboundTeamClaim(claim)
+      )
+        continue;
       const key = threadKey(ref);
       if (this.isThreadBusy(key)) continue;
       const sandbox = await this.boundSandbox(claim).catch(() => null);
@@ -1046,7 +1079,7 @@ export class KubeExecutor implements Executor {
         const pod = await resolvePod(this.deps.kube, this.namespace, ready);
         const snap = await this.captureAndStoreSnapshot({
           key,
-          sandboxName: claim.metadata.name,
+          claim,
           pod,
           kind: 'cold',
           trigger: 'suspend-expired',
@@ -1405,6 +1438,7 @@ export class KubeExecutor implements Executor {
       return this.reuse(existing, onStep);
     }
     const pending = await this.pendingSnapshotFor(key, profile);
+    const binding = teamWorkspaceBinding(profile, this.deps);
     onStep('creating');
     await this.syncTemplate(profile, await this.deps.image(), this.shape());
     await this.syncPool(profile);
@@ -1419,6 +1453,9 @@ export class KubeExecutor implements Executor {
             name,
             namespace: this.namespace,
             labels: sandboxLabels(ref, this.deps.guildId, profile),
+            ...(binding && {
+              annotations: { [TEAM_BINDING_ANNOTATION]: binding },
+            }),
           },
           spec: {
             warmPoolRef: { name: this.poolName(profile) },
@@ -1442,7 +1479,8 @@ export class KubeExecutor implements Executor {
       return this.reuse(concurrent, onStep);
     }
     if (!ok(response)) throw await kubeError(response);
-    const claim = claimRef((await response.json()) as Claim);
+    const created = (await response.json()) as Claim;
+    const claim = claimRef(created);
     onStep('booting');
     let sandbox: Sandbox;
     try {
@@ -1458,7 +1496,7 @@ export class KubeExecutor implements Executor {
     }
     const isWarm = sandbox.metadata.labels?.[LAUNCH_TYPE_LABEL] === WARM;
     if (pending) {
-      await this.restorePendingSnapshot(key, claim, sandbox, pending, onStep);
+      await this.restorePendingSnapshot(key, created, sandbox, pending, onStep);
       return this.handle(claim, sandbox, isWarm ? 'spare' : 'fresh');
     }
     if (!isWarm) {
@@ -1532,7 +1570,9 @@ export class KubeExecutor implements Executor {
       (labels[PROFILE_LABEL] ?? DEFAULT_PROFILE) === profile.id &&
       claimLane(labels, this.deps.profiles) === laneOf(profile) &&
       labels[WORKSPACE_LABEL] === profile.workspace?.key &&
-      (!profile.personalChat ||
+      claim.metadata.annotations?.[TEAM_BINDING_ANNOTATION] ===
+        teamWorkspaceBinding(profile, this.deps) &&
+      (!(profile.personalChat || profile.team) ||
         (labels[MINTED_BY_LABEL] ===
           (profile.sandbox.network === READER_NETWORK
             ? MINTED_BY_READER
@@ -2065,6 +2105,7 @@ export class KubeExecutor implements Executor {
     sandbox: Sandbox,
     reason: TeardownReason,
   ): Promise<'suspended' | 'snapshotted' | 'drop'> {
+    if (unboundTeamClaim(claim)) return 'drop';
     const cfg = this.snapshotConfig();
     const cause =
       reason === 'preempted'
@@ -2106,7 +2147,7 @@ export class KubeExecutor implements Executor {
             : 'no-pvc';
       const snap = await this.captureAndStoreSnapshot({
         key,
-        sandboxName: claim.metadata.name,
+        claim,
         pod: pod.metadata.name,
         kind: 'cold',
         trigger,
@@ -2130,6 +2171,13 @@ export class KubeExecutor implements Executor {
     return 'drop';
   }
 
+  private matchesCurrentTeam(snap: SnapshotRecord, profileId: string): boolean {
+    const live = this.deps.profiles?.get(profileId);
+    return live?.team
+      ? snap.teamBinding === teamWorkspaceBinding(live, this.deps)
+      : !profileId.startsWith('team_') && snap.teamBinding === undefined;
+  }
+
   private async pendingSnapshotFor(
     key: string,
     profile: Profile,
@@ -2140,23 +2188,35 @@ export class KubeExecutor implements Executor {
     const pending =
       row.activeSnapshotId &&
       (await this.deps.snapshots?.get(row.activeSnapshotId));
-    if (!pending || pending.threadKey !== key || !this.deps.objects)
-      throw new SnapshotError(
-        503,
-        'Saved workspace unavailable. Retry before continuing.',
-      );
-    return pending;
+    if (pending && pending.threadKey === key) {
+      if (
+        !this.matchesCurrentTeam(pending, row.profile) ||
+        pending.teamBinding !== teamWorkspaceBinding(profile, this.deps)
+      ) {
+        this.deps.log.warn(TEAM_SNAPSHOT_MISMATCH, {
+          thread: key,
+          snapshot: pending.id,
+        });
+        return null;
+      }
+      if (this.deps.objects) return pending;
+    }
+    throw new SnapshotError(
+      503,
+      'Saved workspace unavailable. Retry before continuing.',
+    );
   }
 
   private async restorePendingSnapshot(
     key: string,
-    claim: ClaimRef,
+    created: Claim,
     sandbox: Sandbox,
     pending: SnapshotRecord,
     onStep: OnMintStep,
   ): Promise<void> {
     const { kube, objects, threadStore, metrics } = this.deps;
     if (!objects) return;
+    const claim = claimRef(created);
     onStep('restoring');
     try {
       const bytes = await objects.get(pending.s3Key);
@@ -2164,6 +2224,15 @@ export class KubeExecutor implements Executor {
         throw new Error(`snapshot archive ${pending.s3Key} is missing`);
       }
       const pod = await resolvePod(kube, this.namespace, sandbox);
+      const profileId = created.metadata.labels?.[PROFILE_LABEL];
+      if (
+        !profileId ||
+        !this.matchesCurrentTeam(pending, profileId) ||
+        pending.teamBinding !==
+          created.metadata.annotations?.[TEAM_BINDING_ANNOTATION]
+      ) {
+        throw new SnapshotError(409, TEAM_SNAPSHOT_MISMATCH);
+      }
       await restoreWorkspaceArchive({
         kube,
         pod,
@@ -2198,7 +2267,7 @@ export class KubeExecutor implements Executor {
 
   private async captureAndStoreSnapshot(opts: {
     readonly key: string;
-    readonly sandboxName: string;
+    readonly claim: Claim;
     readonly pod: string;
     readonly kind: SnapshotKind;
     readonly trigger: SnapshotTrigger;
@@ -2229,7 +2298,8 @@ export class KubeExecutor implements Executor {
         kind: opts.kind,
         trigger: opts.trigger,
         label: opts.label,
-        sandboxName: opts.sandboxName,
+        sandboxName: opts.claim.metadata.name,
+        teamBinding: opts.claim.metadata.annotations?.[TEAM_BINDING_ANNOTATION],
         s3Key,
         sizeBytes: archive.sizeBytes,
         sha256: archive.sha256,

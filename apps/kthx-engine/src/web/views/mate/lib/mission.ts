@@ -3,6 +3,7 @@ import type { SubagentSummary } from './types.ts';
 export function needsAttention(item: SubagentSummary) {
   const status = item.handoff?.status;
   return (
+    Boolean(item.pendingReview?.length) ||
     item.status === 'failed' ||
     Boolean(item.error) ||
     (item.status !== 'running' &&

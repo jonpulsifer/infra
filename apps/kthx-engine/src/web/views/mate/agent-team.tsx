@@ -24,11 +24,12 @@ export function AgentTeam({
 
   return (
     <fieldset className="min-w-0 space-y-3 rounded-md border p-3 text-sm">
-      <legend className="px-1 font-medium">Named peer team</legend>
+      <legend className="px-1 font-medium">Named peer allowlist</legend>
       <p className="text-muted-foreground">
         Named peers are independent agents. They run in isolated sandboxes under
         the parent agent’s limits. Selecting a peer grants no permissions and
-        does not affect ordinary subagent roles.
+        does not affect ordinary subagent roles. Teams can narrow this list but
+        cannot expand it.
       </p>
       <p aria-live="polite">
         {selected === undefined
@@ -68,7 +69,7 @@ export function AgentTeam({
       </div>
       <p className="text-muted-foreground">
         {limit !== undefined && `Select up to ${limit} peers. `}
-        Roles shown use the published profile. Team edits apply only after
+        Roles shown use the published profile. Allowlist edits apply only after
         publication.
       </p>
       {ids.length === 0 ? (

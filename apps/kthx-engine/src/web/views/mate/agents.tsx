@@ -90,15 +90,38 @@ const inputClass =
 const rosterDescription =
   'Build named specialists with a role, a workspace and just the access they need.';
 
-type ScheduleAction = { onSchedule?: ((agent: string) => void) | undefined };
+type BuilderActions = {
+  onSchedule?: ((agent: string) => void) | undefined;
+  onDirtyChange?: (dirty: boolean) => void;
+};
+
+export function useUnsavedBuilderDraft(
+  dirty: boolean,
+  onDirtyChange: BuilderActions['onDirtyChange'],
+) {
+  useEffect(() => {
+    if (!dirty) return;
+    onDirtyChange?.(true);
+    function protect(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener('beforeunload', protect);
+    return () => {
+      window.removeEventListener('beforeunload', protect);
+      onDirtyChange?.(false);
+    };
+  }, [dirty, onDirtyChange]);
+}
 
 const DEFAULT = ':default';
 export function AgentsTab({
   showDefault = false,
   onSchedule,
+  onDirtyChange,
   openSubagents = false,
   initialAgent = null,
-}: ScheduleAction & {
+}: BuilderActions & {
   showDefault?: boolean;
   openSubagents?: boolean;
   initialAgent?: string | null;
@@ -182,6 +205,7 @@ export function AgentsTab({
             activeId={DEFAULT}
             busy={busy}
             dirty={dirty}
+            onDirtyChange={onDirtyChange}
             onSelect={onSelect}
           >
             <Card className="min-w-0 xl:col-span-2">
@@ -216,6 +240,7 @@ export function AgentsTab({
       saved={saved}
       onSchedule={onSchedule}
       showDefault={showDefault}
+      onDirtyChange={onDirtyChange}
       onSelect={onSelect}
       onDelete={(next) => {
         setSaved(false);
@@ -378,7 +403,8 @@ function Roster({
   dirty,
   onSelect,
   children,
-}: {
+  onDirtyChange,
+}: Pick<BuilderActions, 'onDirtyChange'> & {
   catalogue: AgentCatalogue;
   activeId: string | null;
   showDefault: boolean;
@@ -392,15 +418,7 @@ function Roster({
     if (dirty && !window.confirm('Discard unsaved agent changes?')) return;
     onSelect(next);
   }
-  useEffect(() => {
-    if (!dirty) return;
-    function protect(event: BeforeUnloadEvent) {
-      event.preventDefault();
-      event.returnValue = true;
-    }
-    window.addEventListener('beforeunload', protect);
-    return () => window.removeEventListener('beforeunload', protect);
-  }, [dirty]);
+  useUnsavedBuilderDraft(dirty, onDirtyChange);
   const pendingLinks = useMemo(
     () => linksForReview(catalogue.agents),
     [catalogue.agents],
@@ -500,9 +518,10 @@ function AgentEditor({
   onSave,
   onDelete,
   onSchedule,
+  onDirtyChange,
   saved,
   onSelect,
-}: ScheduleAction & {
+}: BuilderActions & {
   showDefault: boolean;
   openSubagents: boolean;
   saved: boolean;
@@ -708,6 +727,7 @@ function AgentEditor({
         showDefault={showDefault}
         busy={busy}
         dirty={dirty && draft !== snapshot}
+        onDirtyChange={onDirtyChange}
         onSelect={onSelect}
       >
         <Card className="min-w-0 gap-0 pt-0 pb-0">
@@ -787,7 +807,7 @@ function AgentEditor({
                       setField('');
                     }}
                   >
-                    {name}
+                    {name === 'Team' ? 'Peer allowlist' : name}
                   </button>
                 ))}
             </nav>

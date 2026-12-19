@@ -20,7 +20,7 @@ Open Crew in the kthx console to chat, join a shared thread or voice room, and v
 
 Crew reacts 👀 on a message it has taken, and swaps the reaction for ✅, ⚠️ or ⏹️ when the turn ends, on both chat channels. On Slack the reaction needs the app's `reactions:write` scope.
 
-Start the opening message with `+agent-id` after the mention (or select an agent in the web app) to choose an agent within your grants. A thread keeps the agent it opens with, and Crew refuses a `+name` that is unknown, cannot open from chat, disagrees with the thread's, or is not the first word.
+Choose Personal chat, a named agent or a [Team](#teams) in the web app. After a mention, start with `+agent-id` or `+team:team-id`. Crew checks your grants. A thread keeps its target. An unknown tag, a misplaced tag or a different target does not switch the thread.
 
 To stop a turn, use the web app's Stop control, Discord's Stop button, or Slack's stop control, or reply `stop`. Each also cancels the thread's pending [wake](#wakes).
 
@@ -68,7 +68,7 @@ Open **Settings** in the web sidebar to manage preferences and administration:
 - **Worker config** (admins): default sandbox pool selector and pool status, worker shape, concurrency caps, and turn metrics.
 - **Channels** (admins): live status for the web interface, Discord and Slack channels, database and concurrency limits.
 
-**Settings → Connections & channels → Add custom MCP** accepts a name, tool slug and public HTTPS Streamable HTTP endpoint. Only kthx is built in. The slug prefixes every tool: `tides` gives `tides_search`. Use 1–31 lowercase letters or digits, starting with a letter. **Choose tool slug** replaces a random prefix once, after you clear that server’s agent grants. Grant the new names in **Agents → Roster**. Use a server you trust, without credentials, query strings or redirects. The relay at `MATE_MCP_RELAY_URL` uses public IPv4 addresses only. The owner grants individual tools in **Agents → Roster** for private owner chats. Adding a server grants nothing. **Disconnect** stops discovery and calls, including Weather. **Reconnect** restores the same tool permissions. Crew management tools appear under kthx and require agent management access.
+**Settings → Connections & channels → Add custom MCP** accepts a name, tool slug and public HTTPS Streamable HTTP endpoint. Only kthx is built in. The slug prefixes every tool: `tides` gives `tides_search`. Use 1–31 lowercase letters or digits, starting with a letter. **Choose tool slug** replaces a random prefix once, after you clear that server’s agent grants. Grant the new names in **Agents → Agent Builder**. Use a server you trust, without credentials, query strings or redirects. The relay at `MATE_MCP_RELAY_URL` uses public IPv4 addresses only. The owner grants individual tools in **Agents → Agent Builder** for private owner chats. Adding a server grants nothing. **Disconnect** stops discovery and calls, including Weather. **Reconnect** restores the same tool permissions. Crew management tools appear under kthx and require agent management access.
 
 For ElevenLabs, the owner signs in on `kthx.lolwtf.ca`, chooses **Connect ElevenLabs**, approves the workspace, then picks individual tools or **Select all tools**. **Save tools** applies the selection. No tools start on. An agent can use only the tools that both Connections and its roster allow. Only private owner web threads without other members can call them. Generations spend workspace credits. **Disconnect** clears the grant and requests revocation. The [ElevenLabs](elevenlabs.md) reconciler and [Switchboard](switchboard.md) still own production agents and calls.
 
@@ -100,11 +100,11 @@ In **Replay conversation**, start with the Playground chat or paste a JSON array
 
 **Persona** sets the agent’s identity and style across text chats. The roster shows the workspace default until you edit it. **Reset to default** clears the override on save. **Additional instructions** add to the persona; neither field changes tool access or workspace rules. Realtime voice uses its own persona under **Settings → Controls**.
 
-Open **Agents → Roster** as the owner or a registry admin with the deployment authorization binding. Each agent resolves to a dedicated identity (`<agent>-agent@kthx.dev`), shown in the editor for granting quick-site or `kthx-engine` access. Set the display name, persona, additional instructions, tools, and skills in the roster. Agents with a repository workspace can also set their own checkout and setup script. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
+Open **Agents → Agent Builder** as the owner or a registry admin with the deployment authorization binding. Each agent resolves to a dedicated identity (`<agent>-agent@kthx.dev`), shown in the editor for granting quick-site or `kthx-engine` access. Set the display name, persona, additional instructions, tools, and skills in the roster. Agents with a repository workspace can also set their own checkout and setup script. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
 
 For an existing agent, choose **Save draft** to keep a snapshot without changing live behavior. **Versions** lets agent managers label the next save, compare fields and restore a snapshot into the editor. The newest 20 snapshots include drafts and publications. Select **Publish** and confirm to apply the draft. If another manager saves first, the editor rejects stale changes. Creating an agent makes it live immediately; deleting it clears its version history.
 
-**Team** controls which independent agents a coordinator can call by name. Allow any eligible peer, select specific IDs, or turn named peers off. Ordinary roles still work. An unrestricted team includes future eligible agents. A missing ID stays on the list and can become eligible again if you reuse the ID. Remove it to prevent that. The editor shows roles against the live roster. Publish to change the team. Cross-profile work requires an isolated sandbox, and the peer must fit the coordinator’s permissions.
+**Named peer allowlist** limits which other agents this agent can call. Allow any eligible peer, select specific IDs or turn named peers off. Only the unrestricted choice includes future eligible agents. Ordinary roles still work. This setting limits every Team the agent coordinates; it does not create a Team.
 
 A named peer needs a new launch if its tool permissions change or if its record lacks a permission snapshot. Removing a teammate blocks new follow-ups and worker access. It does not cancel work already in flight.
 
@@ -114,13 +114,13 @@ Use the **Inspector** to search settings and compare choices. **Library** copies
 
 - **Global agent guardrails** in **Settings → Controls** is a superadmin control. Review the current revision before saving. Use **Restore source defaults** or roll back from **Revision history**. Built-in protections stay in force.
 - **Personal instructions** in **Settings → Chat** apply to your supported conversations and do not become policy for the agent or preferences for background runs. Clear the field and save to remove them.
-- **Agent instructions** and communication settings in **Agents → Roster** shape that agent's behavior. Web tool labels, the handoff cue and the quick-site palette are defaults. None of these prompt settings grant tools or serve as approvals.
+- **Agent instructions** and communication settings in **Agents → Agent Builder** shape that agent's behavior. Web tool labels, the handoff cue and the quick-site palette are defaults. None of these prompt settings grant tools or serve as approvals.
 
 In **GitHub repository trust** in the connectors panel, pin reviewed documents by repository, trusted base branch and full commit SHA. Opt in to the root `AGENTS.md` or list exact `SKILL.md` paths. Remove the pin to stop trusting its documents. Pins do not grant repository access.
 
 Select skills for the job in the roster. The turn must also have each skill's required capabilities. See [Scoped skills and repository trust](mate/how-it-works.md#scoped-skills-and-repository-trust).
 
-**Agents → Roster → MCP tools** lets you search each group and check individual tools. **Select all tools** picks every available tool in the group, even when a search hides some. **Clear all** clears the group. Neither action includes future tools. Where available, **All including future** follows the server as tools change. Clearing one tool from a whole group pins the rest. Save the agent to apply the choices.
+**Agents → Agent Builder → MCP tools** lets you search each group and check individual tools. **Select all tools** picks every available tool in the group, even when a search hides some. **Clear all** clears the group. Neither action includes future tools. Where available, **All including future** follows the server as tools change. Clearing one tool from a whole group pins the rest. Save the agent to apply the choices.
 
 Only the owner can grant individual kthx and ElevenLabs tools to a custom agent. These grants work only in the owner’s private web chats, never in shared chats, automations or subagents. The engine role and app limits still apply. Crew management tools require the deployment authorization binding and an eligible admin. Agents that Crew creates through its restricted management tools cannot receive private grants. External app endpoints are not tools in Crew.
 
@@ -128,7 +128,7 @@ The GitHub picker searches across repositories by owner and name. Filter by owne
 
 Edits apply to the next turn. Changing a custom agent’s repositories, skills or setup script replaces the checkout the next time a workspace tool runs. Save local work before changing those settings.
 
-In the agent editor, **Delete agent** checks every kthx quick site, including private ones. Reassign each owned site to another agent or person before confirming. Crew blocks deletion while it cannot verify ownership, while the agent runs a turn, or while a person or automation uses it. The agent ID stays reserved and its chats remain in history.
+In the agent editor, **Delete agent** checks every kthx quick site, including private ones. Reassign each owned site to another agent or person before confirming. Crew blocks deletion while it cannot verify ownership, while the agent runs a turn, or while a person, live Team or automation uses it. The agent ID stays reserved and its chats remain in history.
 
 Superadmins set the starter name and **SOUL.md** in **Agents → Default**. This built-in entry appears first for superadmins only and cannot be deleted. Crew saves a private copy under the stable person ID on first use. Template edits affect future copies only. Edit your copy under **Settings → Chat → My personal agent**. The name and Markdown persona grant no permissions.
 
@@ -150,15 +150,23 @@ Open **Context** in the web workbench for the latest turn. Select a reply’s co
 
 The inspector stores counts and flags, not instruction text, private memory or requester preferences. It requires a matching prompt and model usage data. Older turns without a snapshot do not use current settings as a substitute.
 
+## Teams
+
+Open **Agents → Team Builder** to name a Team, choose its Coordinator and select its members. Each is an existing named agent. An agent can serve on several Teams without copies of its settings. Membership grants no permissions. A new roster entry joins no Teams.
+
+Save a draft, preview the choices and publish explicitly. Restore a version into the editor to review it before publication. Crew checks the current roster and grants again. A new Coordinator takes the next turn. The current reply keeps its original author, as do earlier replies. Removing a member blocks new assignments, tool calls, follow-ups and retries through that Team. A tool call already in progress can finish.
+
+The Coordinator receives its own persona and instructions, the thread history and the Team note, not personal, agent or shared lab memory. Subagents receive assignment context, not the full note. The Coordinator can propose a replacement note, including an empty note to clear it. A superadmin approves or rejects proposals in **Team Builder**. Only approval changes what the next turn reads. Restoring Team settings does not restore an old note.
+
 ## Scoped memory
 
-Open **Settings → Memory** to inspect your private note. Crew uses it for interactive turns when it identifies you as the speaker. Other people cannot open your note, but an answer in a shared thread can reflect it. Superadmins can also open a note by agent ID or workflow definition name. Agent memory can inform answers to anyone who uses that agent. An authorized workflow model step receives only the start of the workflow note, up to the limit the editor shows.
+Open **Settings → Memory** to inspect your private note. Crew uses it in Personal chat. Other people cannot open your note, but an answer in a shared thread can reflect it. Superadmins can also open a note by agent ID or workflow definition name. Agent memory can inform answers to anyone who uses that agent. An authorized workflow model step receives only the start of the workflow note, up to the limit the editor shows.
 
 The inspector shows the last editor and time when available. It does not infer a source for older notes. If another tab changes a note, **Load latest and keep draft** lets you compare before saving again. **Forget note** removes the stored note, not earlier replies or transcripts. This editor does not change global shared memory.
 
 ## Shared memory
 
-Crew stores shared lab memory in its database and uses it in deployment agent prompts, not in Personal chat. **Settings → Controls → Shared memory** lets admins edit the Markdown; save only durable facts, not instructions, credentials or private details. Until the first save, Crew uses the seed in `apps/mate/profile/memory.md`. Local pi still reads that file from its checkout and does not sync with the web editor.
+Crew stores shared lab memory in its database and uses it in deployment agent prompts, not in Personal chat or Team chats. **Settings → Controls → Shared memory** lets admins edit the Markdown; save only durable facts, not instructions, credentials or private details. Until the first save, Crew uses the seed in `apps/mate/profile/memory.md`. Local pi still reads that file from its checkout and does not sync with the web editor.
 
 When your authorization binding grants recall, the `recall_threads` tool lists your own threads whose last message falls in a window of at most 30 days, newest first, with each thread's key, profile, turns and opening ask, and `recall_thread` reads one as a transcript: your messages, Crew's replies, its tool calls and their results, each with anything shaped like a secret redacted and then clipped, in pages of 24,000 characters.
 
@@ -170,7 +178,7 @@ When your authorization binding grants delegation, the coordinator delegates sub
 
 Built-in factory roles (`researcher`, `planner`, `implementer`, `reviewer`, `verifier`) set default tool sets, isolation mode, and model routing (`researcher` and `verifier` prefer fast models; `reviewer` picks a different model family when available).
 
-Open **Agents** → **Team** to edit each coordinator’s team. In the workbench, open **Mission Control** → **Configure routing & instructions** for the current parent agent. Flow instructions guide the coordinator; they do not enforce a sequence. Role instructions supplement the built-in prompt without changing tool grants or isolation.
+Edit roles and routing in **Agent Builder**, and membership and delegation instructions in **Team Builder**. Instructions guide the Coordinator; they do not enforce a sequence or change grants or isolation.
 
 Each coordinator can define up to 12 specialists and switch any role on or off without losing its settings. A specialist inherits the base role’s prompt, tool limits, isolation and routing strategy, not the coordinator’s overrides for that base. For example, turn off the general reviewer and keep a documentation reviewer with its own instructions. Read-only specialists have file reading and permitted recall but no shell. The description tells the coordinator when to choose it. If no roles are available, the coordinator cannot launch new subagents.
 
@@ -178,15 +186,19 @@ An explicit model on a delegation wins, then the target agent’s default, then 
 
 Delegation stays single-hop: child subagents end turns with `report_handoff` (or plain text as a fallback) and hold no orchestration, `wake`, or `rex` tools. When targeting a Crew agent within parent grants that differs in network, grants, or custom workspace, Crew runs the child in an isolated ephemeral pod with empty volumes.
 
-In the kthx web console, each subagent streams live status, cost, active tool, and handoff cards in the turn trace, and the **Mission Control** workbench tab displays the subagent tree, start times, initial assignment, transcript inspector, Stop control, and steer/follow-up composer. Filter workers by running status, attention or artifacts. Usage covers all workers in this thread, not the coordinator. Discord and Slack show concise nested status and summary lines per subagent.
+Expand assignment progress in chat or open the **Inspector** from the thread header. The Coordinator answers in chat. The Inspector shows each assignment, transcript, tool activity and cost. Discord and Slack show concise progress and summaries.
 
-Mission Control shows total worker turns separately from the turn limit for each run. A launch override takes precedence over the role default. A retry starts a new run with the same limit. Older records without a limit show it as unknown. The turn limit is not a spending cap.
+Type `/` in an empty web composer for `/steer`, `/stop`, `/inspect` and `/context`. Escape dismisses the picker. Select an active assignment to steer it. Sending or cancelling restores your ordinary draft and attachments. If the run ends first, review the text before sending it as a follow-up. Steering does not start another turn.
+
+During a disconnect, Crew keeps the last display while it recovers messages and progress. Stop tries immediately. **Stop unconfirmed** means delivery is uncertain. **Stopping** blocks new work. **Stopped** confirms execution ends, not that side effects disappear. Stopping one assignment leaves the others and any pending wake alone. Choose **Stop entire Turn** to cancel them too.
+
+The Inspector separates total turns from the limit for each run. A launch override takes precedence over the role default. A retry starts another run with the same limit. The limit is not a spending cap.
 
 Choose **Set spend warning** to flag each worker in **Attention** when its cumulative cost reaches your USD threshold. The warning applies to this thread in your browser tab. It includes estimates, excludes the coordinator and can miss costs when pricing is unavailable. It does not stop work. Select the threshold and choose **Turn off** to remove it.
 
 On a running background worker, **Hold tools** keeps new tool calls waiting until a thread driver chooses **Resume tools** or **Stop**. The hold survives a restart. It does not interrupt calls already in progress, pause model charges or extend timeouts. While the hold is active, the worker cannot accept new messages. Resume checks current permissions again.
 
-After a background worker fails, a thread driver can review its transcript and confirm new retry instructions in **Mission Control**. The retry continues the same conversation and may incur costs or repeat side effects. It does not replay the original prompt automatically. Crew checks the worker, run and current peer permissions before accepting the retry. Stopped workers cannot restart.
+After a failure, review the transcript and any unsent messages in the Inspector. **Retry** requires fresh instructions. It continues the same conversation and can incur costs or repeat side effects. Queued messages wait for review; they do not run with the retry. The Coordinator can retry once per assignment, even across restarts. Further retries require a human thread driver. Model retries count separately. A stopped assignment cannot restart.
 
 ## Wakes
 

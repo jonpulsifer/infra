@@ -325,6 +325,7 @@ export function peerToolBoundaryFingerprint(
 ): string {
   const boundary = (profile: Profile) => ({
     id: profile.id,
+    coordinator: profile.team?.coordinator,
     mode: profile.mode,
     tools: profile.tools,
     grants: profile.grants,
@@ -404,6 +405,7 @@ export function validateSubagentDelegation(options: {
     return `Profile ${parentProfile.id} cannot launch subagents`;
   }
   if (agentProfile?.personalChat) return 'Personal chat is not a teammate.';
+  if (agentProfile?.team) return 'A Team cannot act as a teammate.';
   if (agentProfile) {
     if (parentProfile.delegationLimits?.length) {
       const { delegationLimits, ...base } = parentProfile;

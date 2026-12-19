@@ -17,6 +17,7 @@ import {
   PostgresEventClaims,
   PostgresMemberStore,
   PostgresThreadStore,
+  PostgresTurnTraceStore,
   storeError,
 } from '../src/store.ts';
 import type { ThreadStore } from '../src/thread-store.ts';
@@ -116,6 +117,29 @@ describe('the migrations', () => {
     });
     expect(await store.get(idle.key)).toEqual(idle);
   });
+});
+
+test('platform trace history reopens Team replies and legacy step arrays together', async () => {
+  const { sql } = database();
+  const { key } = await storeAt(new FakeClock()).open(ref(), 'team_bridge');
+  const store = new PostgresTurnTraceStore(sql);
+  const trace = {
+    thread: key,
+    steps: ['Looking'],
+    tools: [],
+    outcome: 'done' as const,
+    sandbox: null,
+  };
+  const author = { authorName: 'Skipper', authorId: 'captain' };
+  await store.save({ ...trace, messageId: 'old' });
+  await store.save({ ...trace, messageId: 'team', author });
+  const page = await new PostgresTurnTraceStore(sql).forMessages(key, [
+    'old',
+    'team',
+  ]);
+  expect(page.get('old')).toMatchObject(trace);
+  expect(page.get('old')?.author).toBeUndefined();
+  expect(page.get('team')).toMatchObject({ ...trace, author });
 });
 
 test('instructions persist across store instances and clear independently', async () => {
@@ -279,6 +303,35 @@ describe('a thread row', () => {
       turn: null,
       turns: 3,
       sandbox: 'mate-t',
+    });
+  });
+
+  test('a Team turn keeps its Coordinator and permission fingerprint only until it settles', async () => {
+    const clock = new FakeClock();
+    const store = storeAt(clock);
+    const row = await store.open(ref(), 'team_ops');
+    const turn = {
+      asker: 'u1',
+      message: { chat: 'c1', id: 'm1' },
+      startedAt: clock.now(),
+      resumes: 0,
+      team: {
+        coordinator: { authorId: 'operator', authorName: 'Skipper' },
+        permissionFingerprint: `v1:${'a'.repeat(64)}`,
+      },
+    };
+    await store.patch(row.key, { turn });
+    expect((await storeAt(clock).open(row.ref, row.profile)).turn).toEqual(
+      turn,
+    );
+    await store.patch(row.key, { turn: null });
+    const [cleared] = await database().sql`
+      SELECT turn_coordinator_id, turn_coordinator_name, turn_permission_fingerprint
+      FROM mate_threads WHERE key = ${row.key}`;
+    expect(cleared).toEqual({
+      turn_coordinator_id: null,
+      turn_coordinator_name: null,
+      turn_permission_fingerprint: null,
     });
   });
 

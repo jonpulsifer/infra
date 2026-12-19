@@ -1,4 +1,4 @@
-import type { ToolCall } from './channel.ts';
+import type { ReplyAuthor, ToolCall } from './channel.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { SandboxState } from './lease.ts';
 import type { ArtifactEventPayload } from './site-tools.ts';
@@ -29,6 +29,10 @@ export interface WorkerToolGate {
 }
 
 export interface SubagentStreamView {
+  readonly stopping?: boolean;
+  readonly pendingReview?: readonly string[];
+  readonly run?: number;
+  readonly lastIntervention?: string;
   readonly toolGate?: WorkerToolGate;
   readonly retryRun?: number;
   readonly maxTurns?: number;
@@ -152,6 +156,7 @@ export interface LiveTurnSnapshot {
 }
 
 interface MutableSnapshot {
+  author?: ReplyAuthor;
   working: boolean;
   text: string;
   status: string | null;
@@ -299,9 +304,14 @@ export class SessionStreams {
     );
   }
 
-  working(key: string): void {
+  replyAuthor(key: string): ReplyAuthor | undefined {
+    return this.live.get(key)?.author;
+  }
+
+  working(key: string, author?: ReplyAuthor): void {
     const prev = this.live.get(key);
     this.live.set(key, {
+      author,
       working: true,
       text: '',
       status: null,

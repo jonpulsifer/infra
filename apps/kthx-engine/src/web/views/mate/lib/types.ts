@@ -262,6 +262,10 @@ export type SubagentSummary = {
   isolation: SubagentIsolation;
   mode: 'foreground' | 'background';
   status: SubagentStatus;
+  stopping?: boolean;
+  pendingReview?: readonly string[];
+  run?: number;
+  lastIntervention?: string;
   retryRun?: number;
   toolGate?: { run: number; revision: number; held: boolean };
   maxTurns?: number;
@@ -381,6 +385,44 @@ export type SubagentSettings = {
   model?: string;
   thinking?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
   maxTurns?: number;
+};
+
+export type TeamDefinition = {
+  id: string;
+  name: string;
+  description: string;
+  coordinator: string;
+  members: string[];
+  delegationFlow: string;
+};
+export type TeamVersion = {
+  revision: number;
+  kind: 'draft' | 'published';
+  at: number;
+  actor: string;
+  definition: TeamDefinition;
+};
+export type TeamRecord = {
+  id: string;
+  revision: number;
+  live: TeamDefinition | null;
+  history: TeamVersion[];
+};
+export type TeamCatalogue = {
+  teams: TeamRecord[];
+  canReviewMemory: boolean;
+};
+type TeamNote = {
+  text: string;
+  revision: number;
+  actor: string;
+  at: number;
+};
+export type TeamMemory = {
+  text: string;
+  revision: number;
+  proposals: Array<TeamNote & { id: string }>;
+  history: TeamNote[];
 };
 
 export type AgentDefinition = {
@@ -510,6 +552,7 @@ export type RexHost = {
   isDefault: boolean;
 };
 export type Me = {
+  teamTargets?: Record<string, { coordinator: string; description: string }>;
   defaultSprite?: SpriteRecipe | null;
   spaces?: string[];
   rexHost?: string;

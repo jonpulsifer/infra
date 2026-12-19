@@ -17,6 +17,7 @@ import {
 import { MemorySettingsStore, RuntimeSettings } from '../src/settings.ts';
 import type { SnapshotRecord } from '../src/snapshot-store.ts';
 import { MemoryThreadStore, MemoryTurnTraceStore } from '../src/store.ts';
+import { ChatTargets } from '../src/team-chat.ts';
 import { ThreadTopics } from '../src/thread-topic.ts';
 import { Threads } from '../src/threads.ts';
 import {
@@ -123,6 +124,7 @@ afterEach(() => {
 
 interface RigOptions {
   people?: People;
+  profiles?: typeof PROFILES;
   agents?: AgentRegistry;
   settingsStore?: MemorySettingsStore;
   script?: Script;
@@ -203,8 +205,9 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     if (!agentRoster) throw new Error('agent roster did not load');
     opts.agents.loadRoster(agentRoster);
   }
+  const profiles = opts.profiles ?? opts.agents?.profiles ?? PROFILES;
   const threads = new Threads({
-    profiles: opts.agents?.profiles ?? PROFILES,
+    profiles,
     channels: [],
     brain,
     store: rows,
@@ -268,7 +271,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
       })
     : undefined;
   const api = new WebApi({
-    profiles: opts.agents?.profiles ?? PROFILES,
+    profiles,
     admin,
     threads,
     rows,
@@ -1534,6 +1537,197 @@ test('accepts follow-ups while busy and processes them in order after the curren
       .filter((line) => line.role === 'assistant')
       .map((line) => line.text),
   ).toEqual(['done first', 'done second', 'done third']);
+});
+
+function teamProfile(coordinator: string, coordinatorName: string) {
+  const chat = new ChatTargets();
+  const agents = new Map(PROFILES);
+  agents.set(coordinator, {
+    ...agents.get(coordinator)!,
+    displayName: coordinatorName,
+  });
+  chat.sync(agents, [
+    {
+      id: 'bridge',
+      name: 'Bridge',
+      description: '',
+      coordinator,
+      members: [],
+      delegationFlow: '',
+    },
+  ]);
+  const profile = chat.profiles.get('team_bridge')!;
+  return { ...profile, team: { ...profile.team! } };
+}
+
+describe('Team reply attribution', () => {
+  test('freezes the coordinator per turn, even if renamed or replaced while answering', async () => {
+    const first = teamProfile('operator', 'Harbour Master');
+    const profiles = new Map(PROFILES).set(first.id, first);
+    const held = Promise.withResolvers<void>();
+    const r = await rig({
+      profiles,
+      script: () => [{ until: held.promise }, { text: 'Ready' }],
+    });
+    const response = await r.call('/api/threads', {
+      body: { text: 'first', profile: first.id },
+    });
+    const { thread } = await response.json();
+    expect(thread.profile).toBe(first.id);
+    await settle();
+    const ref = webRef(thread.id);
+    const original = { authorId: 'operator', authorName: 'Harbour Master' };
+    expect(r.streams.replyAuthor(threadKey(ref))).toEqual(original);
+    first.team.coordinatorName = 'Renamed';
+    profiles.set(first.id, teamProfile('investigator', 'Scout'));
+    held.resolve();
+    await settle();
+    expect(r.streams.replyAuthor(threadKey(ref))).toBeUndefined();
+    const path = `/api/threads/${thread.id}/messages`;
+    expect((await r.call(path, { body: { text: 'second' } })).status).toBe(202);
+    await settle();
+    const replies = (await messagesOf(r, thread.id)).filter(
+      (m) => m.role === 'assistant',
+    );
+    expect(replies).toHaveLength(2);
+    expect(replies[0]).toMatchObject({ author: WEB_ME, ...original });
+    expect(replies[1]).toMatchObject({
+      author: WEB_ME,
+      authorId: 'investigator',
+      authorName: 'Scout',
+    });
+    const history = await r.channel.history(ref, { limit: 10 });
+    expect(
+      history
+        .filter((line) => line.authorIsBot)
+        .map((line) => [line.authorId, line.authorName]),
+    ).toEqual([
+      [WEB_ME, 'Scout'],
+      [WEB_ME, 'Harbour Master'],
+    ]);
+  });
+
+  test('keeps the name but not an inaccessible coordinator ID on pages, live events and reconnect', async () => {
+    const r = await rig();
+    const ref = webRef(crypto.randomUUID());
+    await r.rows.create(ref, 'operator', 'jo', undefined, {
+      visibility: 'household',
+    });
+    const path = `/api/threads/${ref.thread}/events`;
+    const live = await r.call(path, { login: KID });
+    const reading = readEvents(live, 4);
+    const last = r.channel.bus(ref.thread).last;
+    await r.channel.store(ref.thread, {
+      role: 'assistant',
+      author: WEB_ME,
+      authorId: 'operator',
+      authorName: 'operator',
+      text: 'Earlier reply',
+    });
+    const author = { authorName: 'Skipper', authorId: 'operator' };
+    await r.channel.canvas(ref, 'jo', author).final('All clear', 'done');
+    const reconnect = await fetch(r.url + path, {
+      headers: { [LOGIN_HEADER]: KID, 'last-event-id': String(last) },
+    });
+    const events = (await reading).filter((e) => e.id !== null);
+    expect(await readEvents(reconnect, 2)).toEqual(events);
+    const [earlier, visible] = await messagesOf(r, ref.thread, '', KID);
+    expect(earlier).not.toHaveProperty('authorName');
+    expect(earlier).not.toHaveProperty('authorId');
+    expect(visible).toMatchObject({ authorName: 'Skipper', role: 'assistant' });
+    expect(visible).not.toHaveProperty('authorId');
+    expect(events.map((event) => event.data)).toEqual([earlier, visible]);
+    expect((await messagesOf(r, ref.thread))[1]).toMatchObject(author);
+  });
+
+  test('a platform mirror uses the saved coordinator, not the current profile', async () => {
+    const profile = teamProfile('operator', 'Skipper');
+    const profiles = new Map(PROFILES).set(profile.id, profile);
+    const ref = {
+      channel: 'slack' as const,
+      chat: 'C1',
+      thread: '1760000000.000001',
+    };
+    const key = threadKey(ref);
+    const id = '1760000002.000001';
+    const r = await rig({
+      profiles,
+      archive: {
+        owns: async (_row, person) => person === 'jo',
+        title: async () => 'Slack',
+        page: async () => ({
+          messages: [
+            {
+              id,
+              author: WEB_ME,
+              role: 'assistant',
+              text: 'heard: check',
+              steps: [],
+              tools: [],
+              outcome: null,
+              createdAt: new Date(0).toISOString(),
+            },
+          ],
+          hasEarlier: false,
+        }),
+      },
+    });
+    const slack = new FakeChannel('BOT', new Set(['UJO']), new Set(['C1']));
+    const canvas = slack.canvas.bind(slack);
+    slack.canvas = (thread, asker) =>
+      Object.assign(canvas(thread, asker), { lastMessageId: () => id });
+    await r.rows.create(ref, profile.id, 'jo');
+    await r.threads.add(slack);
+    const finals: unknown[] = [];
+    const stop = r.streams.bus(key).listen((e) => {
+      if (e.event === 'final') finals.push(e.data);
+    });
+    await r.threads.onMessage({
+      channel: 'slack',
+      chat: ref.chat,
+      threadId: ref.thread,
+      id: '1760000001.000001',
+      authorId: 'UJO',
+      authorIsBot: false,
+      content: 'check',
+      mentionsMe: false,
+    });
+    await settle();
+    stop();
+    profiles.set(profile.id, teamProfile('investigator', 'Scout'));
+    const expected = {
+      id,
+      author: WEB_ME,
+      authorName: 'Skipper',
+      authorId: 'operator',
+    };
+    expect(finals[0]).toMatchObject(expected);
+    expect((await messagesOf(r, encodeURIComponent(key)))[0]).toMatchObject(
+      expected,
+    );
+  });
+
+  test('ordinary agent and personal chat replies remain unattributed', async () => {
+    const profiles = new Map(PROFILES);
+    profiles.set('personal', {
+      ...profiles.get('operator')!,
+      id: 'personal',
+      personalChat: true,
+    });
+    const r = await rig({ profiles });
+    for (const profile of ['personal', 'investigator']) {
+      const response = await r.call('/api/threads', {
+        body: { text: 'hi', profile },
+      });
+      const { thread } = await response.json();
+      expect(thread.profile).toBe(profile);
+      await settle();
+      const reply = (await messagesOf(r, thread.id)).at(-1);
+      expect(reply).toMatchObject({ author: WEB_ME, role: 'assistant' });
+      expect(reply).not.toHaveProperty('authorName');
+      expect(reply).not.toHaveProperty('authorId');
+    }
+  });
 });
 
 describe('the event stream', () => {
@@ -2920,11 +3114,17 @@ describe('thread subagent routes and SSE replay', () => {
       subagents: {
         setGate: async (_row, id, target) =>
           id === subView.id && target.revision === 0,
-        list: async () => [subView],
-        transcript: async (_row, id) =>
+        list: async (_row, canReview) => [
+          canReview
+            ? { ...subView, pendingReview: ['private draft'] }
+            : subView,
+        ],
+        transcript: async (_row, id, canReview) =>
           id === subView.id
             ? {
-                subagent: subView,
+                subagent: canReview
+                  ? { ...subView, pendingReview: ['private draft'] }
+                  : subView,
                 transcript: [
                   { id: 't1', role: 'user', text: 'Fix auth bug' },
                   { id: 't2', role: 'assistant', text: 'Working on it' },
@@ -2934,9 +3134,20 @@ describe('thread subagent routes and SSE replay', () => {
         stop: async (_row, id) => {
           if (id !== subView.id) return false;
           stopped.push(id);
-          return true;
+          return stopped.length === 1 ? true : 'stopping';
         },
-        message: async (_row, id, text, steer, retryRun, retryCreatedAt) => {
+        message: async (
+          _row,
+          id,
+          text,
+          steer,
+          retryRun,
+          retryCreatedAt,
+          steerRun,
+          steerCreatedAt,
+        ) => {
+          if (steer && (steerRun !== 1 || steerCreatedAt !== subView.createdAt))
+            return false;
           if (id !== subView.id) return false;
           if (retryRun !== undefined)
             return retryRun === 1 && retryCreatedAt === subView.createdAt;
@@ -2953,7 +3164,15 @@ describe('thread subagent routes and SSE replay', () => {
 
     const listRes = await r.call(`/api/threads/${thread.id}/subagents`);
     expect(listRes.status).toBe(200);
-    expect(await listRes.json()).toEqual({ subagents: [subView] });
+    expect(await listRes.json()).toEqual({
+      subagents: [{ ...subView, pendingReview: ['private draft'] }],
+    });
+    const base = `/api/threads/${thread.id}/subagents`;
+    for (const path of [base, `${base}/${subView.id}`]) {
+      const viewer = await r.call(path, { login: KID });
+      expect(viewer.status).toBe(200);
+      expect(await viewer.text()).not.toContain('private draft');
+    }
 
     const detailRes = await r.call(
       `/api/threads/${thread.id}/subagents/${subView.id}`,
@@ -3028,7 +3247,12 @@ describe('thread subagent routes and SSE replay', () => {
       `/api/threads/${thread.id}/subagents/${subView.id}/message`,
       {
         method: 'POST',
-        body: { text: 'check tests too', steer: true },
+        body: {
+          text: 'check tests too',
+          steer: true,
+          steerRun: 1,
+          steerCreatedAt: subView.createdAt,
+        },
       },
     );
     expect(msgRes.status).toBe(202);
@@ -3037,6 +3261,18 @@ describe('thread subagent routes and SSE replay', () => {
     ]);
 
     for (const [body, status] of [
+      [{ text: 'Review', steer: true }, 400],
+      [{ text: 'Review', steer: true, steerRun: 1 }, 400],
+      [
+        {
+          text: 'Review',
+          steer: true,
+          steerRun: 2,
+          steerCreatedAt: subView.createdAt,
+        },
+        409,
+      ],
+      [{ text: 'Review', steerRun: 1, steerCreatedAt: subView.createdAt }, 400],
       [{ text: 'Review', retryRun: 1 }, 400],
       [{ text: 'Review', retryCreatedAt: subView.createdAt, retryRun: 1 }, 202],
       [{ text: 'Review', retryCreatedAt: subView.createdAt, retryRun: 2 }, 409],
@@ -3066,6 +3302,11 @@ describe('thread subagent routes and SSE replay', () => {
     );
     expect(stopRes.status).toBe(200);
     expect(stopped).toEqual(['1-alpha']);
+    const stopping = await r.call(`${base}/${subView.id}/stop`, {
+      method: 'POST',
+    });
+    expect(stopping.status).toBe(202);
+    expect(await stopping.json()).toEqual({ stopping: true });
 
     r.streams.subagent(threadKey(webRef(thread.id)), subView);
     const abort = new AbortController();
@@ -3142,4 +3383,102 @@ test('only the signed-in person can write their own identity; template requires 
     personalProfile: { name: 'Skipper' },
   });
   expect(values.has(null)).toBe(false);
+});
+
+test('Team chat selects a published target, filters by grants and refuses cross-Team forks', async () => {
+  const chat = new ChatTargets();
+  const team = {
+    id: 'ops',
+    name: 'Lab',
+    description: 'Maintenance',
+    coordinator: 'operator',
+    members: [],
+    delegationFlow: '',
+  };
+  chat.sync(PROFILES, [team, { ...team, id: 'east' }]);
+  const r = await rig({ profiles: chat.profiles });
+  const me = await (await r.call('/api/me')).json();
+  expect(me.profiles).toContain('team_ops');
+  expect(me.teamTargets.team_ops).toMatchObject({
+    coordinator: 'operator',
+    description: 'Maintenance',
+  });
+  const kid = await (await r.call('/api/me', { login: KID })).json();
+  expect(kid.profiles).not.toContain('team_ops');
+  expect(kid.teamTargets?.team_ops).toBeUndefined();
+  expect(
+    (
+      await r.call('/api/threads', {
+        login: KID,
+        body: { text: 'hi', profile: 'team_ops' },
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (await r.call('/api/threads', { body: { text: '+team:unknown hi' } }))
+      .status,
+  ).toBe(403);
+  const thread = await opened(r, '+team:ops hi');
+  expect(thread.profile).toBe('team_ops');
+  expect(
+    (
+      await r.call(`/api/threads/${thread.id}/fork`, {
+        body: { profile: 'team_east' },
+      })
+    ).status,
+  ).toBe(403);
+  expect((await r.call('/api/admin/teams', { login: KID })).status).toBe(403);
+});
+
+test('sharing a Team with a new Coordinator never grants control over the previous Coordinator’s active work', async () => {
+  const chat = new ChatTargets();
+  const team = {
+    id: 'ops',
+    name: 'Ops',
+    description: '',
+    coordinator: 'operator',
+    members: [],
+    delegationFlow: '',
+  };
+  chat.sync(PROFILES, [team]);
+  let active = chat.profiles.get('team_ops');
+  const r = await rig({
+    profiles: chat.profiles,
+    subagents: {
+      activeTeamProfile: () => active,
+      list: async () => [],
+      transcript: async () => null,
+      setGate: async () => false,
+      stop: async () => false,
+      message: async (
+        _row,
+        _id,
+        _text,
+        _steer,
+        _retryRun,
+        _retryTime,
+        _run,
+        _time,
+        authorize,
+      ) => authorize?.() === true,
+    },
+  });
+  const thread = await opened(r, '+team:ops hello');
+  const path = `/api/threads/${thread.id}`;
+  expect(
+    (await r.call(path, { method: 'PATCH', body: { visibility: 'household' } }))
+      .ok,
+  ).toBe(true);
+  chat.sync(PROFILES, [{ ...team, coordinator: 'investigator' }]);
+  const send = async (login: string) =>
+    (
+      await r.call(`${path}/subagents/1-reader/message`, {
+        login,
+        body: { text: 'Review' },
+      })
+    ).status;
+  expect(await send(KID)).toBe(403);
+  expect(await send(JO)).toBe(202);
+  active = undefined;
+  expect(await send(KID)).toBe(202);
 });
