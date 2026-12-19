@@ -18,7 +18,8 @@ import {
 } from './identity.ts';
 import type { Log } from './log.ts';
 import type { PersonEntry } from './people.ts';
-import { type Profile, profileIdentities, profileWithin } from './profiles.ts';
+import { mayRun } from './people.ts';
+import { type Profile, profileIdentities } from './profiles.ts';
 import type { Threads } from './threads.ts';
 import { webRef } from './web.ts';
 import { AdminError } from './web-admin.ts';
@@ -252,12 +253,12 @@ export class Automations {
   profiles(person: PersonEntry, legacyId?: string): string[] {
     const profiles = this.deps.profiles ?? new Map<string, Profile>();
     const ceiling = profiles.get(person.profile);
-    return ceiling?.mode === 'interactive'
+    return person.agentAccess || ceiling?.mode === 'interactive'
       ? [...profiles.values()]
           .filter(
             (profile) =>
               (!profile.personalChat || profile.id === legacyId) &&
-              profileWithin(profile, ceiling),
+              mayRun(person, profile, ceiling, true),
           )
           .map((profile) => profile.id)
       : [];
@@ -284,7 +285,7 @@ export class Automations {
       ? (await this.deps.store.list(person.id)).find((item) => item.id === id)
       : undefined;
     if (!this.profiles(person, old?.profile).includes(input.profile)) {
-      throw new AdminError(403, 'This agent is outside your grants.');
+      throw new AdminError(403, 'You do not have access to this agent.');
     }
     if (input.model && !this.deps.models?.includes(input.model)) {
       throw new AdminError(400, 'This model is not available.');
@@ -320,7 +321,7 @@ export class Automations {
     if (
       !this.profiles(person, automation.profile).includes(automation.profile)
     ) {
-      throw new AdminError(403, 'This profile is outside your grants.');
+      throw new AdminError(403, 'You do not have access to this agent.');
     }
     return this.dispatch(automation, crypto.randomUUID());
   }

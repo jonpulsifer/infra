@@ -284,6 +284,7 @@ export function testPeopleSide(
         id: 'owner',
         name: 'Owner',
         logins: ['owner@example.com'],
+        ownerLogin: 'owner@example.com',
         voiceId: null,
         profile: 'operator',
         dailyTurns: 1000,

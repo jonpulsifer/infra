@@ -33,7 +33,7 @@ import {
   resolvePrincipalLimits,
 } from './limits.ts';
 import { CHATGPT_PROVIDER } from './model.ts';
-import { isAdmin, type People, type PersonEntry } from './people.ts';
+import { grantKey, isAdmin, type People, type PersonEntry } from './people.ts';
 import type { createPlayground, PlaygroundInput } from './playground.ts';
 import type { PromptSection } from './profile.ts';
 import type { Mode, Profile } from './profiles.ts';
@@ -72,6 +72,7 @@ export interface PrincipalLimitOverview {
   readonly name: string;
   readonly logins: readonly string[];
   readonly profile: string;
+  readonly agentGrants: string[];
   readonly registryProfile: string;
   readonly profileOverride: string | null;
   readonly admin: boolean;
@@ -145,6 +146,7 @@ export interface AdminOverview {
   };
   readonly limits: {
     readonly principals: readonly PrincipalLimitOverview[];
+    readonly teams?: readonly { id: string; displayName: string }[];
     readonly profiles: readonly ProfileLimitOverview[];
   };
   readonly sandboxes: {
@@ -322,6 +324,7 @@ export interface AdminControlDeps {
   readonly people: People;
   readonly settings: RuntimeSettings;
   readonly agents?: AgentRegistry;
+  readonly chatProfiles?: ReadonlyMap<string, Profile>;
   readonly promptSections?: (
     profile: Profile,
     channel: ChannelName,
@@ -393,6 +396,10 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     person.logins.every((login) => deps.people.signedIn(login) === person);
   const registry = deps.agents;
   const agentProfiles = registry?.profiles ?? new Map();
+  const targets = () =>
+    [...(deps.chatProfiles ?? agentProfiles).values()].filter(
+      (p) => p.mode === 'interactive' && !p.personalChat,
+    );
   let agentWrites = Promise.resolve<unknown>(undefined);
   const access = (person: PersonEntry) => {
     if (!registered(person))
@@ -404,8 +411,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       superAdmin,
       canManageAgents:
         !!registry &&
-        registryAdmin &&
-        (!!person.ownerLogin || person.profile === registry.defaultAgent()),
+        (superAdmin ||
+          (registryAdmin && person.profile === registry.defaultAgent())),
     };
   };
   const canManageAgents = (person: PersonEntry) =>
@@ -568,6 +575,9 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           name: person.name,
           logins: person.logins,
           profile: person.profile,
+          agentGrants: targets()
+            .map(grantKey)
+            .filter((key) => current.agentGrants?.[person.id]?.includes(key)),
           registryProfile:
             deps.people.registryProfileOf(person.id) ?? person.profile,
           profileOverride: current.personProfiles[person.id] ?? null,
@@ -680,6 +690,12 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       },
       limits: {
         principals,
+        teams: targets()
+          .filter((p) => p.team)
+          .map((p) => ({
+            id: grantKey(p),
+            displayName: `Team: ${p.displayName ?? p.id} (${p.team?.coordinatorName})`,
+          })),
         profiles,
       },
       sandboxes: {
@@ -1295,26 +1311,29 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         }
         principalLimits = cleanPrincipalOverrides(principalLimits);
       }
-      const personProfiles = patch.personProfiles;
-      if (personProfiles !== undefined) {
-        if (!(actor?.ownerLogin && registered(actor))) {
+      let agentGrants = patch.agentGrants;
+      if (patch.agentGrants) {
+        const allowed = new Set(targets().map(grantKey));
+        if (!actor?.ownerLogin || !registered(actor))
           throw new AdminError(
             403,
-            'Only the installation owner can change agent assignments.',
+            'Only the installation owner can change access.',
           );
-        }
-        for (const [id, profile] of Object.entries(personProfiles)) {
-          if (deps.settings.get().personProfiles[id] === profile) continue;
-          if (!deps.people.get(id)) {
-            throw new AdminError(400, `unknown person id: ${id}`);
-          }
-          if (agentProfiles.get(profile)?.mode !== 'interactive') {
-            throw new AdminError(
-              400,
-              `not an available chat agent: ${profile}`,
-            );
+        for (const [id, ids] of Object.entries(patch.agentGrants)) {
+          if (!deps.people.get(id)) throw new AdminError(400, 'Unknown person');
+          for (const name of ids) {
+            if (!allowed.has(name)) throw new AdminError(400, 'Unknown agent');
           }
         }
+        const saved = deps.settings.get().agentGrants;
+        const next: Record<string, string[]> = { ...patch.agentGrants };
+        for (const { id } of deps.people.list()) {
+          const legacy = saved?.[id]?.filter((key) =>
+            key.startsWith('automation:'),
+          );
+          if (legacy?.length) next[id] = [...(next[id] ?? []), ...legacy];
+        }
+        agentGrants = next;
       }
       let profileLimits = patch.profileLimits;
       if (profileLimits !== undefined) {
@@ -1353,14 +1372,12 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               voicePrompt: patch.voicePrompt.trim() || DEFAULT_VOICE_PERSONA,
             }
           : {}),
+        ...(agentGrants ? { agentGrants } : {}),
         ...(principalLimits !== undefined ? { principalLimits } : {}),
-        ...(personProfiles !== undefined ? { personProfiles } : {}),
         ...(profileLimits !== undefined ? { profileLimits } : {}),
       };
       const next = await deps.settings.update(normalized);
-      if (personProfiles !== undefined) {
-        deps.people.applyProfileOverrides(next.personProfiles);
-      }
+
       if (patch.voiceTranscripts !== undefined) {
         deps.setVoiceTranscripts(next.voiceTranscripts);
       }

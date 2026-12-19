@@ -2088,40 +2088,21 @@ describe('web admin API', () => {
     ).toBe(400);
   });
 
-  test('the owner can assign an active chat agent without changing the registry default', async () => {
-    const { call, settingsStore } = await mount({ owner: true });
-    const save = (personProfiles: Record<string, string>, login = ADMIN) =>
+  test('only the owner can grant agents, without changing personal tool identity', async () => {
+    const { call, settingsStore } = await mount({
+      owner: true,
+      importAgents: true,
+    });
+    const save = (agentGrants: Record<string, string[]>, login = ADMIN) =>
       call('/api/admin/settings', {
         method: 'PATCH',
         login,
-        body: { personProfiles },
+        body: { agentGrants },
       });
-    const profile = async () =>
-      (await (await call('/api/me', { login: KID })).json()).person.profile;
-    expect(await profile()).toBe('investigator');
-    expect((await save({ kid: 'operator' }, KID)).status).toBe(403);
-    expect((await save({ kid: 'investigator' })).status).toBe(400);
-    expect((await save({ ghost: 'operator' })).status).toBe(400);
-    const response = await save({ kid: 'operator' });
-    expect(response.status).toBe(200);
-    const { limits } = await response.json();
-    expect(
-      limits.principals.find((p: { id: string }) => p.id === 'kid'),
-    ).toMatchObject({
-      profile: 'operator',
-      registryProfile: 'investigator',
-      profileOverride: 'operator',
-    });
-    expect(await profile()).toBe('operator');
-    expect((await settingsStore.readAll()).personProfiles).toEqual({
-      kid: 'operator',
-    });
-    expect((await save({})).status).toBe(200);
-    expect(await profile()).toBe('investigator');
-  });
-
-  test('only a registry owner can reassign an agent, even for an existing admin', async () => {
-    const { call } = await mount();
+    expect((await save({ kid: ['source'] }, KID)).status).toBe(403);
+    expect((await save({ kid: ['operator'] })).status).toBe(400);
+    expect((await save({ kid: ['missing'] })).status).toBe(400);
+    expect((await save({ ghost: ['source'] })).status).toBe(400);
     expect(
       (
         await call('/api/admin/settings', {
@@ -2129,9 +2110,49 @@ describe('web admin API', () => {
           body: { personProfiles: { kid: 'operator' } },
         })
       ).status,
+    ).toBe(400);
+    const response = await save({ kid: ['source'] });
+    expect(response.status).toBe(200);
+    const { limits } = await response.json();
+    expect(
+      limits.principals.find((p: { id: string }) => p.id === 'kid'),
+    ).toMatchObject({ profile: 'investigator', agentGrants: ['source'] });
+    expect((await settingsStore.readAll()).agentGrants).toEqual({
+      kid: ['source'],
+    });
+    expect((await save({})).status).toBe(200);
+    expect(await settingsStore.initializeGrants({ kid: ['source'] })).toEqual(
+      {},
+    );
+  });
+  test('editing chat access preserves legacy jobs but cannot introduce new ones', async () => {
+    const { call, settings, settingsStore } = await mount({
+      owner: true,
+      importAgents: true,
+    });
+    await settings.initializeGrants({ jo: ['automation:legacy-job'] });
+    const save = (ids: string[]) =>
+      call('/api/admin/settings', {
+        method: 'PATCH',
+        body: { agentGrants: { jo: ids } },
+      });
+    expect((await save(['automation:new-job'])).status).toBe(400);
+    expect((await save(['source'])).status).toBe(200);
+    expect((await settingsStore.readAll()).agentGrants).toEqual({
+      jo: ['source', 'automation:legacy-job'],
+    });
+  });
+  test('management does not grant ownership of agent access', async () => {
+    const { call } = await mount();
+    expect(
+      (
+        await call('/api/admin/settings', {
+          method: 'PATCH',
+          body: { agentGrants: { kid: [] } },
+        })
+      ).status,
     ).toBe(403);
   });
-
   test('only admins can save shared memory and the store holds the new text', async () => {
     const { call, settingsStore } = await mount();
     const patch = {

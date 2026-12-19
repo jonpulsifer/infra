@@ -48,6 +48,7 @@ export interface CrewSettings {
   readonly maxTurnsPerThread: number | null;
   readonly maxTurnsPerDay: number | null;
   readonly principalLimits: Readonly<Record<string, PrincipalLimitOverride>>;
+  readonly agentGrants: Record<string, string[]> | null;
   readonly personProfiles: Readonly<Record<string, string>>;
   readonly principalModels: Readonly<Record<string, string>>;
   readonly principalSprites: Readonly<Record<string, SpriteRecipe>>;
@@ -161,6 +162,7 @@ const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   maxTurnsPerThread: PositiveLimitSchema,
   maxTurnsPerDay: DailyLimitSchema,
   principalLimits: PrincipalLimitsMapSchema,
+  agentGrants: z.record(z.string(), z.array(z.string())).nullable(),
   personProfiles: PersonProfilesMapSchema,
   principalModels: PrincipalModelsMapSchema,
   principalSprites: z.record(z.string(), SpriteRecipeSchema),
@@ -185,7 +187,7 @@ export const EditableSettingsSchema = z.strictObject({
   maxTurnsPerThread: PositiveLimitSchema.optional(),
   maxTurnsPerDay: DailyLimitSchema.optional(),
   principalLimits: PrincipalLimitsMapSchema.optional(),
-  personProfiles: PersonProfilesMapSchema.optional(),
+  agentGrants: z.record(z.string(), z.array(z.string())).optional(),
   profileLimits: ProfileLimitsMapSchema.optional(),
   sandboxShape: SandboxShapeSchema.optional(),
   sandboxPool: z
@@ -310,6 +312,9 @@ function matchesAgentVersion(
 
 const ROSTER_KEY = 'agentRosterV4';
 export interface SettingsStore {
+  initializeGrants?(
+    grants: Record<string, string[]>,
+  ): Promise<Record<string, string[]>>;
   initializeAgentRoster(bootstrap: () => AgentRoster): Promise<AgentRoster>;
   readAll(): Promise<Partial<CrewSettings>>;
   readGuardrails(): Promise<GuardrailsState>;
@@ -339,6 +344,15 @@ function parseValue<K extends ReadSettingKey>(
 }
 
 export class PostgresSettingsStore implements SettingsStore {
+  async initializeGrants(grants: Record<string, string[]>) {
+    await this
+      .sql`INSERT INTO mate_settings (key,value,updated_at) VALUES ('agentGrants',${JSON.stringify(grants)},${this.clock.now()}) ON CONFLICT (key) DO NOTHING`;
+    const [row] = await this
+      .sql`SELECT value FROM mate_settings WHERE key='agentGrants'`;
+    return z
+      .record(z.string(), z.array(z.string()))
+      .parse(JSON.parse(row.value));
+  }
   constructor(
     private readonly sql: SQL,
     private readonly clock: Clock = systemClock,
@@ -364,6 +378,8 @@ export class PostgresSettingsStore implements SettingsStore {
       if (key === 'agentRoster' && (!parsed.ok || parsed.value === null)) {
         throw new Error('the saved agent roster is invalid');
       }
+      if (key === 'agentGrants' && (!parsed.ok || parsed.value === null))
+        throw new Error('Invalid saved agent access');
       if (parsed.ok) result[key] = parsed.value;
       else if (key === 'rexHosts') result.rexHosts = [];
     }
@@ -564,6 +580,7 @@ export class RuntimeSettings {
       | 'agentRoster'
       | 'agentGuardrails'
       | 'retiredAgentIds'
+      | 'agentGrants'
       | 'personProfiles'
       | 'principalSprites'
       | 'mcpConnections'
@@ -583,6 +600,7 @@ export class RuntimeSettings {
       spaces: [...DEFAULT_SPACES],
       sandboxPool: null,
       retiredAgentIds: [],
+      agentGrants: null,
       personProfiles: {},
       principalSprites: {},
       titleModel: null,
@@ -624,6 +642,16 @@ export class RuntimeSettings {
     return this.current;
   }
 
+  async initializeGrants(grants: Record<string, string[]>) {
+    if (this.current.agentGrants !== null) return;
+    if (!this.store.initializeGrants) {
+      await this.set('agentGrants', grants);
+      return;
+    }
+    const agentGrants = await this.store.initializeGrants(grants);
+    this.current = { ...this.current, agentGrants };
+    this.emit();
+  }
   async set<K extends SettingKey>(
     key: K,
     value: CrewSettings[K],

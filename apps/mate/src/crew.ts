@@ -27,6 +27,7 @@ import { PersonalInstructions, PostgresInstructions } from './instructions.ts';
 import { Kube, type KubeConfig, tokenRequestCredentials } from './kube.ts';
 import { type KubeExecutorDeps, WORKSPACE } from './lease.ts';
 import { createFileLeetifyClient } from './leetify.ts';
+import { resolvePrincipalLimits } from './limits.ts';
 import { type Log, plain } from './log.ts';
 import { combineMcp, createMcpBridge } from './mcp.ts';
 import { CustomConnections } from './mcp-connections.ts';
@@ -41,7 +42,7 @@ import {
   webModelCapabilities,
   webModels,
 } from './model.ts';
-import { personalChatFor, WEB_ME } from './people.ts';
+import { grantKey, legacyGrants, personalChatFor, WEB_ME } from './people.ts';
 import { createPlayground } from './playground.ts';
 import {
   brainProfiles,
@@ -473,11 +474,27 @@ export class Crew {
     const teams = new TeamRegistry(db.sql, agents.profiles, () => syncAgents());
     const syncAgents = () => {
       const current = settings.get();
+      if (current.agentRoster) agents.loadRoster(current.agentRoster);
+      chat.sync(agents.profiles, teams.published());
+      const live = new Set([...chat.profiles.values()].map(grantKey));
       this.edges.channels.web?.people.applyProfileOverrides(
         current.personProfiles,
       );
-      if (current.agentRoster) agents.loadRoster(current.agentRoster);
-      chat.sync(agents.profiles, teams.published());
+      const people = this.edges.channels.web?.people;
+      people?.applyAccess(
+        new Map(
+          people.list().map((p) => [
+            p.id,
+            {
+              all: resolvePrincipalLimits(p, current).superAdmin,
+              ids:
+                current.agentGrants?.[p.id]
+                  ?.filter((key) => live.has(key))
+                  .sort() ?? [],
+            },
+          ]),
+        ),
+      );
       for (const id of profiles.keys()) {
         if (!chat.profiles.has(id)) profiles.delete(id);
       }
@@ -538,6 +555,10 @@ export class Crew {
       if (loaded.agentRoster) {
         await teams.load();
         syncAgents();
+        const people = this.edges.channels.web?.people;
+        if (people && loaded.agentGrants === null) {
+          await settings.initializeGrants(legacyGrants(people, chat.profiles));
+        }
         for (const person of this.edges.channels.web?.people.list() ?? []) {
           const profile = agents.profiles.get(person.profile);
           if (profile?.mode === 'interactive') continue;
@@ -562,7 +583,7 @@ export class Crew {
           );
         }
       }
-      return loaded;
+      return settings.get();
     });
     const oauth =
       brainConfig.elevenLabsMcp && db.sql
@@ -753,6 +774,11 @@ export class Crew {
       promptSource,
       ...(scopedMemory ? { scopedMemory } : {}),
       resolvePerson: (id) => channels.web?.people.get(id),
+      ...(channels.web
+        ? {
+            accessSignal: (id: string) => channels.web!.people.accessSignal(id),
+          }
+        : {}),
       activePerson: (channel, author) =>
         channels.web?.people.onChannel(channel, author)?.id,
       db: { ...db, up: () => db.up() && turnsReady },
@@ -913,6 +939,7 @@ export class Crew {
       ? createAdminControl({
           config,
           people: channels.web.people,
+          chatProfiles: chat.profiles,
           settings,
           agents,
           playground: createPlayground(
@@ -1189,7 +1216,7 @@ export class Crew {
       mcp,
       allowsMcp: (id, name) => {
         const person = channels.web?.people.onChannel('discord', id);
-        const profile = person && agents.profiles.get(person.profile);
+        const profile = person && personalChatFor(person, agents.profiles);
         return !!profile && lists(profile, name);
       },
       github: githubApp,
@@ -1236,7 +1263,9 @@ export class Crew {
               if (!person) return;
               const ref = discordCallRef(id);
               const key = threadKey(ref);
-              await threadStore.create(ref, person.profile, person.id);
+              const personal = personalChatFor(person, agents.profiles);
+              if (!personal) return;
+              await threadStore.create(ref, personal.id, person.id);
               await discordCalls.add(id, {
                 role: role === 'user' ? 'user' : 'assistant',
                 author: role === 'user' ? person.id : 'mate',

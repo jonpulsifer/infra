@@ -235,3 +235,48 @@ test('automations resolve deterministic slug identity and reject githubPolicy wi
   expect(saved.slug).toBe('weekly-check');
   expect(saved.identityEmail).toBe('automation-weekly-check-agent@kthx.dev');
 });
+
+test('legacy job access runs a schedule, never a replacement chat agent or a demoted owner', async () => {
+  const legacy = {
+    ...PROFILES.get(OWNER.profile)!,
+    id: 'legacy-job',
+    mode: 'job' as const,
+  };
+  const profiles = new Map(PROFILES).set(legacy.id, legacy);
+  const job = { ...JOB, profile: legacy.id };
+  const starts: Start[] = [];
+  let owner = {
+    ...OWNER,
+    admin: true,
+    agentAccess: { all: false, ids: ['automation:legacy-job'] },
+  };
+  const scheduler = new Automations({
+    profiles,
+    admin: () => owner,
+    log: silentLog,
+    clock: new FakeClock(),
+    threads: {
+      start: async (input) => {
+        starts.push(input);
+        return true;
+      },
+    },
+    store: {
+      list: async () => [job],
+      save: async () => null,
+      claim: async () => null,
+      dispatched: async () => {},
+    },
+  });
+  await scheduler.run(owner, job.id);
+  owner = { ...owner, admin: false };
+  await expect(scheduler.run(owner, job.id)).rejects.toMatchObject({
+    status: 403,
+  });
+  owner = { ...owner, admin: true };
+  profiles.set(legacy.id, { ...legacy, mode: 'interactive' });
+  await expect(scheduler.run(owner, job.id)).rejects.toMatchObject({
+    status: 403,
+  });
+  expect(starts.map((s) => s.profile)).toEqual([legacy.id]);
+});

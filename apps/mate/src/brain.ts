@@ -148,7 +148,7 @@ import {
 import { currentTeamLimits } from './team-chat.ts';
 import { teamMemoryTool } from './team-memory-tool.ts';
 import type { TeamRegistry } from './teams.ts';
-import { withinThreadCeiling } from './thread-access.ts';
+import { canRunThreadProfile } from './thread-access.ts';
 import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { buildThreadTurnContext } from './threads.ts';
 import { type TurnEvent, TurnTranslator, toolTitle } from './turn.ts';
@@ -208,6 +208,7 @@ export interface PiBrainDeps {
   scopedMemory?: ScopedMemoryReader;
   teams?: Pick<TeamRegistry, 'readMemory' | 'proposeMemory'>;
   resolvePerson?: (id: string) => Person | undefined;
+  accessSignal?: (id: string) => AbortSignal;
   activePerson?: (
     channel: ThreadRef['channel'],
     author: string,
@@ -1036,6 +1037,18 @@ export class PiBrain implements Brain {
     const active = tb.declaredProfile;
     const turn = this.startTurn(tb, sink, context);
     turn.rex = context.rex;
+    const actor = this.deps.activePerson?.(tb.ref.channel, context.asker);
+    const access = actor ? this.deps.accessSignal?.(actor) : undefined;
+    const revoke = () => {
+      if (tb.turn === turn)
+        void this.cancel({
+          key: tb.row.key,
+          ref: tb.ref,
+          resumed: false,
+          interrupted: null,
+        });
+    };
+    access?.addEventListener('abort', revoke, { once: true });
     let result: PromptResult | null = null;
     try {
       if (tb.profile.profile.personalChat) {
@@ -1075,6 +1088,7 @@ export class PiBrain implements Brain {
     } catch (error) {
       result = await this.failed(tb, turn, error);
     } finally {
+      access?.removeEventListener('abort', revoke);
       await this.endTurn(tb, turn, result);
     }
     const notice = turn.translator.fellBack
@@ -1287,7 +1301,15 @@ export class PiBrain implements Brain {
       const live = active
         ? this.deps.profiles.get(tb.row.profile)?.profile
         : declared.profile;
-      if (!withinThreadCeiling(live, ceiling, active))
+      if (
+        !canRunThreadProfile(
+          person,
+          live,
+          ceiling,
+          active,
+          !!tb.row.automationId,
+        )
+      )
         throw new BrainUnavailable('Chat exceeds your current permissions');
     }
     if (

@@ -147,7 +147,7 @@ export function MateSettingsPanel({
     principal === undefined
       ? me?.person.owner === true
       : isSettingsOwner(principal);
-  const adminAllowed = owner && me?.person.admin === true;
+  const adminAllowed = me?.person.admin === true;
   const policyAllowed = adminAllowed && me?.person.superAdmin === true;
   const privileged = metadata?.group === 'Chat administration';
   const needsOverview = adminAllowed && privileged;
@@ -217,7 +217,7 @@ export function MateSettingsPanel({
     );
   }
   const { label: title, description } = metadata;
-  const denied = privileged && (!owner || (me !== null && !adminAllowed));
+  const denied = privileged && me !== null && !adminAllowed;
 
   return (
     <section className="space-y-6">
@@ -513,13 +513,18 @@ function AccountDetails({
               {' '}
               <div>
                 <dt className="font-mono text-xs uppercase text-muted-foreground">
-                  Chat profile
+                  Chat access
                 </dt>
                 <dd className="mt-0.5 font-mono text-sm">
-                  {me.personalProfile
-                    ? 'Personal chat'
-                    : (me.profileNames?.[me.person.profile] ??
-                      me.person.profile)}
+                  {me.person.superAdmin
+                    ? 'All agents'
+                    : me.profiles
+                        .map((id) =>
+                          id === me.personalProfile?.id
+                            ? 'Personal assistant'
+                            : (me.profileNames?.[id] ?? id),
+                        )
+                        .join(', ')}
                 </dd>
               </div>
               {me.turnsToday !== undefined && (
@@ -568,7 +573,7 @@ function AccountDetails({
           </SettingsLink>
           {canManageLimits && (
             <SettingsLink path="/settings/limits" onNavigate={onNavigate}>
-              Manage limits
+              People & Access
             </SettingsLink>
           )}
         </div>
@@ -613,7 +618,8 @@ type PrincipalDraft = {
   unlimited: boolean;
   dailyTurns: string;
   turnsPerThread: string | null;
-  profile: string;
+  agents: string[];
+  superAdmin: boolean;
 };
 
 type ProfileDraft = {
@@ -654,7 +660,8 @@ function initialPrincipalDraft(entry: PrincipalLimitEntry): PrincipalDraft {
       entry.override?.turnsPerThread === null
         ? null
         : String(entry.override?.turnsPerThread ?? ''),
-    profile: entry.profileOverride ?? '',
+    agents: entry.agentGrants ?? [],
+    superAdmin: entry.superAdmin,
   };
 }
 
@@ -671,7 +678,8 @@ function defaultPrincipalDraft(
           dailyTurns: String(entry.defaultDailyTurns),
           turnsPerThread: '',
         }),
-    profile: owner ? '' : saved.profile,
+    agents: owner ? [] : saved.agents,
+    superAdmin: saved.superAdmin,
   };
 }
 
@@ -697,6 +705,8 @@ function buildPrincipalMap(
     const saved = initialPrincipalDraft(entry);
     const draft = drafts[entry.id] ?? saved;
     const override: PrincipalLimitOverride = { ...entry.override };
+    if (draft.superAdmin !== entry.superAdmin)
+      override.superAdmin = draft.superAdmin;
     if (!entry.superAdmin) {
       if (draft.unlimited !== saved.unlimited) {
         if (draft.unlimited) override.unlimited = true;
@@ -847,18 +857,19 @@ function LimitsTab({
   const profileName = (entry: ProfileLimitEntry) =>
     entry.personalChat ? 'Personal chat' : (entry.displayName ?? entry.id);
 
+  const targets = [
+    ...profiles
+      .filter((p) => p.mode === 'interactive' && !p.personalChat)
+      .map((p) => ({ id: p.id, displayName: profileName(p) })),
+    ...(overview.limits?.teams ?? []),
+  ];
   const activePrincipals = useMemo(
     () =>
       Object.fromEntries(
         principals.map((entry) => {
           const saved = initialPrincipalDraft(entry);
           const draft = principalDrafts?.[entry.id];
-          return [
-            entry.id,
-            entry.superAdmin
-              ? { ...saved, profile: draft?.profile ?? saved.profile }
-              : { ...saved, ...draft },
-          ];
+          return [entry.id, { ...saved, ...draft }];
         }),
       ),
     [principals, principalDrafts],
@@ -885,16 +896,18 @@ function LimitsTab({
   const principalCapsDirty = principals.some((entry) => {
     const draft = activePrincipals[entry.id];
     return (
-      !entry.superAdmin &&
       draft !== undefined &&
-      principalLimitsChanged(draft, initialPrincipalDraft(entry))
+      (draft.superAdmin !== entry.superAdmin ||
+        (!entry.superAdmin &&
+          principalLimitsChanged(draft, initialPrincipalDraft(entry))))
     );
   });
   const assignmentsChanged =
     owner &&
     principals.some(
       (entry) =>
-        activePrincipals[entry.id]?.profile !== (entry.profileOverride ?? ''),
+        JSON.stringify(activePrincipals[entry.id]?.agents) !==
+        JSON.stringify(entry.agentGrants ?? []),
     );
   const principalsDirty = principalCapsDirty || assignmentsChanged;
 
@@ -972,20 +985,16 @@ function LimitsTab({
       setError(built.error);
       return;
     }
-    const personProfiles: Record<string, string> = {};
-    if (assignmentsChanged) {
-      for (const entry of principals) {
-        const profile = activePrincipals[entry.id]?.profile;
-        if (profile) personProfiles[entry.id] = profile;
-      }
-    }
+    const agentGrants = Object.fromEntries(
+      principals.map((e) => [e.id, activePrincipals[e.id]?.agents ?? []]),
+    );
     void savePatch(
       {
         ...(built ? { principalLimits: built.value } : {}),
-        ...(assignmentsChanged ? { personProfiles } : {}),
+        ...(assignmentsChanged ? { agentGrants } : {}),
       },
       'principals',
-      'Principal limits saved.',
+      'People & Access saved.',
     );
   }
 
@@ -1148,7 +1157,7 @@ function LimitsTab({
 
       <Card>
         <CardHeader className="flex-col gap-1">
-          <CardTitle>Principal limits</CardTitle>
+          <CardTitle>People & Access</CardTitle>
           <p className="text-sm text-muted-foreground">
             Per-person allowances across web, Discord, Slack, and passkey
             sessions.
@@ -1167,7 +1176,8 @@ function LimitsTab({
                 const defaults = defaultPrincipalDraft(entry, owner);
                 const customized =
                   principalLimitsChanged(draft, defaults) ||
-                  draft.profile !== defaults.profile;
+                  draft.agents.length > 0 ||
+                  draft.superAdmin !== entry.superAdmin;
                 return (
                   <div
                     key={entry.id}
@@ -1180,10 +1190,16 @@ function LimitsTab({
                             {entry.name}
                           </span>
                           <span className="font-mono text-xs text-muted-foreground">
-                            @{entry.id} · {entry.profile}
+                            @{entry.id}
                           </span>
                           <Badge tone={entry.owner ? 'success' : 'idle'}>
-                            {entry.owner ? 'Owner' : 'User'}
+                            {entry.owner
+                              ? 'Owner'
+                              : draft.superAdmin
+                                ? 'Superadmin'
+                                : entry.admin
+                                  ? 'Manager'
+                                  : 'User'}
                           </Badge>
                           {draft.unlimited && (
                             <Badge tone="accent">Unlimited</Badge>
@@ -1208,43 +1224,55 @@ function LimitsTab({
                     </div>
 
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                      <label className="flex flex-col gap-1 text-xs text-foreground">
-                        <span className="text-muted-foreground">
-                          Assigned profile
-                        </span>
-                        <select
-                          aria-label={`${entry.name} assigned profile`}
-                          className="w-full rounded-sm border border-input bg-background p-1.5"
-                          value={draft.profile}
-                          disabled={!owner || busy === 'principals'}
-                          onChange={(event) =>
-                            updatePrincipal(entry.id, {
-                              profile: event.target.value,
-                            })
-                          }
-                        >
-                          <option value="">
-                            Registry default (
-                            {profiles
-                              .filter(
-                                (profile) =>
-                                  profile.id ===
-                                  (entry.registryProfile ?? entry.profile),
-                              )
-                              .map(profileName)[0] ??
-                              entry.registryProfile ??
-                              entry.profile}
-                            )
-                          </option>
-                          {profiles
-                            .filter((agent) => agent.mode === 'interactive')
-                            .map((agent) => (
-                              <option key={agent.id} value={agent.id}>
-                                {profileName(agent)}
-                              </option>
-                            ))}
-                        </select>
-                      </label>
+                      <fieldset className="col-span-full space-y-2 text-sm">
+                        <legend>Access</legend>
+                        <label>
+                          <input
+                            type="checkbox"
+                            aria-label={`${entry.name}: superadmin`}
+                            checked={draft.superAdmin}
+                            disabled={!owner || entry.owner || busy !== null}
+                            onChange={(e) =>
+                              updatePrincipal(entry.id, {
+                                superAdmin: e.target.checked,
+                              })
+                            }
+                          />{' '}
+                          Superadmin
+                        </label>
+                        <p>
+                          {draft.superAdmin
+                            ? 'All agents, management and settings. No usage limits.'
+                            : 'Personal assistant' +
+                              (entry.admin ? ' and management' : '') +
+                              '. Select additional agents below.'}
+                        </p>
+                        {targets.map((a) => (
+                          <label
+                            key={a.id}
+                            className="mr-4 inline-flex items-center gap-2"
+                          >
+                            <input
+                              type="checkbox"
+                              disabled={
+                                !owner || draft.superAdmin || busy !== null
+                              }
+                              aria-label={`${entry.name}: ${a.displayName}`}
+                              checked={
+                                draft.superAdmin || draft.agents.includes(a.id)
+                              }
+                              onChange={(e) =>
+                                updatePrincipal(entry.id, {
+                                  agents: e.target.checked
+                                    ? [...draft.agents, a.id]
+                                    : draft.agents.filter((id) => id !== a.id),
+                                })
+                              }
+                            />
+                            {a.displayName}
+                          </label>
+                        ))}
+                      </fieldset>
                       <label className="flex items-center gap-2 text-xs text-foreground">
                         <input
                           type="checkbox"
@@ -1337,7 +1365,7 @@ function LimitsTab({
                 }
                 onClick={submitPrincipalLimits}
               >
-                {busy === 'principals' ? 'Saving…' : 'Save principal limits'}
+                {busy === 'principals' ? 'Saving…' : 'Save access and limits'}
               </Button>
               <Button
                 type="button"

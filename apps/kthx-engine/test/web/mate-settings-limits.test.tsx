@@ -458,6 +458,7 @@ describe('MateSettingsPanel routed pages', () => {
         node,
         Object.keys(node).find((k) => k.startsWith('__reactProps$'))!,
       ) as {
+        checked?: boolean;
         name?: string;
         value?: string;
         onChange(event: unknown): void;
@@ -608,17 +609,17 @@ describe('MateSettingsPanel routed pages', () => {
     ).toHaveLength(1);
 
     await draw('/settings/limits');
-    expect(visibleText(container)).toContain('People & limits');
+    expect(visibleText(container)).toContain('People & Access');
     expect(visibleText(container)).toContain('Owner');
     expect(visibleText(container)).toContain('User');
-    expect(visibleText(container)).not.toMatch(/super.?admin|\bAdmin\b/i);
-    expect(
-      visibleNodes(container).some((node) =>
-        node.getAttribute('aria-label')?.includes('super-admin'),
-      ),
-    ).toBe(false);
+    expect(visibleText(container)).toContain('Superadmin');
+    const role = visibleNodes(container).find(
+      (n) => n.getAttribute('aria-label') === 'Alex: superadmin',
+    )!;
+    expect(props(role).checked).toBe(false);
+    expect(visibleText(container)).not.toContain('Assigned profile');
     expect(container.textContent).toContain('Session defaults');
-    expect(container.textContent).toContain('Principal limits');
+    expect(container.textContent).toContain('People & Access');
     expect(container.textContent).toContain('Agent budgets');
     expect(container.textContent).toContain('jonathan@pulsifer.ca');
     expect(container.textContent).toContain('14 turns today (unlimited)');
@@ -666,7 +667,7 @@ describe('MateSettingsPanel routed pages', () => {
     await draw('/settings/limits');
     expect(props(daily).value).toBe('19');
     await act(async () => {
-      clickNode(findButtonsByText(container, 'Save principal limits')[0]!);
+      clickNode(findButtonsByText(container, 'Save access and limits')[0]!);
       await flush();
     });
     expect(patches[1]).toEqual({
@@ -686,17 +687,15 @@ describe('MateSettingsPanel routed pages', () => {
       },
     });
     const agent = visibleNodes(container).find(
-      (node) => node.getAttribute('aria-label') === 'Alex assigned profile',
+      (node) => node.getAttribute('aria-label') === 'Alex: builder',
     )!;
-    await act(async () =>
-      props(agent).onChange({ target: { value: 'builder' } }),
-    );
+    await act(async () => props(agent).onChange({ target: { checked: true } }));
     await act(async () => {
-      clickNode(findButtonsByText(container, 'Save principal limits')[0]!);
+      clickNode(findButtonsByText(container, 'Save access and limits')[0]!);
       await flush();
     });
     expect(patches[2]).toEqual({
-      personProfiles: { alex: 'builder', jonathan: 'operator' },
+      agentGrants: { alex: ['builder'], jonathan: [] },
     });
     expect(
       requests.filter((path) => path === 'GET /api/mate/admin/overview'),
@@ -709,11 +708,11 @@ describe('MateSettingsPanel routed pages', () => {
   });
 
   test.each([
-    [false, true, 200],
+    [false, false, 200],
     [true, false, 200],
     [true, false, 403],
   ])(
-    'denies privileged pages without both settings ownership (%s) and Crew admin (%s / %i)',
+    'denies privileged pages without Crew access: settings ownership (%s) and Crew admin (%s / %i)',
     async (owner, admin, status) => {
       const container = dom.document.createElement('div');
       const root = createRoot(container as unknown as Element);
@@ -737,7 +736,7 @@ describe('MateSettingsPanel routed pages', () => {
           );
           await flush();
         });
-        expect(visibleText(container)).toContain('People & limits');
+        expect(visibleText(container)).toContain('People & Access');
         expect(visibleText(container)).toContain('No access');
         expect(visibleText(container)).not.toContain('Personal instructions');
         expect(visibleText(container)).not.toContain('Session defaults');
@@ -757,7 +756,7 @@ describe('MateSettingsPanel routed pages', () => {
           });
           expect(visibleText(container)).toContain('User');
           expect(visibleText(container)).toContain('Tailscale');
-          expect(visibleText(container)).not.toContain('Manage limits');
+          expect(visibleText(container)).not.toContain('People & Access');
         }
         expect(requests).toEqual(['/api/mate/me']);
       } finally {

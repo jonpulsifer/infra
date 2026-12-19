@@ -147,7 +147,10 @@ export function SettingsScreen({
 }) {
   const sessions = useSessionSnapshot();
   const owner = isSettingsOwner(principal);
-  const pages = visibleSettings(owner, canSeeChatAdministration(sessions));
+  const pages = visibleSettings(
+    owner,
+    canSeeChatAdministration(sessions, owner),
+  );
   const route = settingsRoute(path);
   const page =
     route?.page && pages.includes(route.page) ? route.page : undefined;
