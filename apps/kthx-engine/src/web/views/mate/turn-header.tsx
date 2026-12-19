@@ -179,12 +179,10 @@ export function ContextByline({
   const toolTokens = tools?.length
     ? tools.reduce((sum, size) => sum + size.tokens, 0)
     : undefined;
-  const promptWidth = usage
-    ? Math.min(100, (100 * (prompt ?? 0)) / usage.limit)
-    : 0;
-  const toolsWidth = usage
-    ? Math.min(100 - promptWidth, (100 * (toolTokens ?? 0)) / usage.limit)
-    : 0;
+  const other = Math.max(
+    0,
+    (usage?.used ?? 0) - (prompt ?? 0) - (toolTokens ?? 0),
+  );
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
@@ -222,21 +220,30 @@ export function ContextByline({
             </div>
             {usage && (
               <>
-                {(prompt !== undefined || toolTokens !== undefined) && (
+                <div
+                  aria-hidden="true"
+                  className="h-1.5 overflow-hidden rounded-full bg-muted"
+                >
                   <div
-                    aria-hidden="true"
-                    className="flex h-1.5 overflow-hidden rounded-full bg-muted"
+                    className="flex h-full"
+                    style={{
+                      width: `${Math.min(100, (100 * usage.used) / usage.limit)}%`,
+                    }}
                   >
                     <span
                       className="bg-primary"
-                      style={{ width: `${promptWidth}%` }}
+                      style={{ flex: prompt ?? 0 }}
                     />
                     <span
                       className="bg-status-live"
-                      style={{ width: `${toolsWidth}%` }}
+                      style={{ flex: toolTokens ?? 0 }}
+                    />
+                    <span
+                      className="bg-status-building"
+                      style={{ flex: other }}
                     />
                   </div>
-                )}
+                </div>
                 <p className="text-muted-foreground">
                   {usage.used.toLocaleString()} / {usage.limit.toLocaleString()}{' '}
                   tokens ·{' '}
@@ -254,8 +261,11 @@ export function ContextByline({
                         Tools {toolTokens.toLocaleString()}
                       </span>
                     )}
+                    <span className="text-status-building">
+                      Other {other.toLocaleString()}
+                    </span>
                     <span className="basis-full text-muted-foreground">
-                      Estimated input tokens · tool definitions only
+                      Estimated breakdown · Tool definitions only
                     </span>
                   </div>
                 )}

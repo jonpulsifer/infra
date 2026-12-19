@@ -912,7 +912,7 @@ function MateWorkspace({
       </Checkpoint>
     ) : null;
   const selectorClass =
-    'h-11 min-w-0 border-transparent bg-transparent px-1 shadow-none';
+    'h-11 sm:h-7 min-w-0 border-transparent bg-transparent px-1 shadow-none';
   const pickerClass =
     'inline-flex min-w-0 items-center max-sm:w-full [&>button]:min-w-0 [&>button]:border-transparent [&>button]:bg-transparent [&>button]:shadow-none max-sm:[&>button]:h-11 max-sm:[&>button]:px-1 max-sm:[&>button>svg:first-child]:hidden max-sm:[&>button>span:nth-of-type(2)]:hidden max-sm:[&>button>svg:last-child]:hidden';
   const latestReply =
@@ -1359,7 +1359,6 @@ function MateWorkspace({
                     {specialistProfiles.length > 0 ? (
                       <OptionSelector
                         label={personalProfile ? 'Chat with' : 'Agent'}
-                        iconOnly
                         className={selectorClass}
                         value={profile}
                         options={(personalProfile
@@ -1372,7 +1371,7 @@ function MateWorkspace({
                             <AgentMark
                               name={p}
                               sprite={me.profileSprites?.[p]}
-                              className="size-8"
+                              className="size-6"
                             />
                           ),
                         }))}
