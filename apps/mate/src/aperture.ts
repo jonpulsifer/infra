@@ -30,7 +30,6 @@ const luna: Model<'openai-responses'> = {
 
 function anonymous(options?: StreamOptions) {
   const send = options?.fetch ?? globalThis.fetch;
-  // pi requires a key and the SDK can add ambient headers. Allow only the wire format.
   const transport: typeof fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       if (String(input) !== `${baseUrl}/responses` || init?.method !== 'POST')
