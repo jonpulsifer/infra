@@ -1,18 +1,24 @@
-import { useState } from 'react';
+import { type ReactNode, useEffect, useEffectEvent, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { Button } from '../../ui/button.tsx';
 import { api } from './lib/api.ts';
 
 export function IdentityEditor({
-  template = false,
+  templateLayout,
   onSaved,
 }: {
-  template?: boolean;
+  templateLayout?: (
+    content: ReactNode,
+    busy: boolean,
+    dirty: boolean,
+  ) => ReactNode;
   onSaved?: (name: string) => void;
 }) {
+  const template = !!templateLayout;
   const [value, setValue] = useState<{ name: string; soul: string } | null>(
     null,
   );
+  const [original, setOriginal] = useState<typeof value>(null);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(false);
   const [message, setMessage] = useState('');
@@ -26,6 +32,7 @@ export function IdentityEditor({
         save && value ? value : undefined,
       );
       setValue(next);
+      setOriginal(next);
       if (save) {
         onSaved?.(next.name);
         setMessage(
@@ -40,16 +47,12 @@ export function IdentityEditor({
       setBusy(false);
     }
   }
-  return (
-    <details
-      className="mb-4 rounded-lg border border-border bg-card p-4"
-      onToggle={(event) => {
-        if (event.currentTarget.open && !value) void load();
-      }}
-    >
-      <summary className="cursor-pointer font-medium">
-        {template ? 'New User Template' : 'My personal agent'}
-      </summary>
+  const start = useEffectEvent(() => void load());
+  useEffect(() => {
+    if (template) start();
+  }, [template]);
+  const content = (
+    <>
       <p className="my-3 text-sm text-muted-foreground">
         {template
           ? 'Each person gets a private copy on first use. Changes here never overwrite existing agents.'
@@ -119,6 +122,25 @@ export function IdentityEditor({
       <p role="status" className="text-sm">
         {busy ? 'Working…' : message}
       </p>
+    </>
+  );
+  if (templateLayout)
+    return templateLayout(
+      content,
+      busy,
+      value?.name !== original?.name || value?.soul !== original?.soul,
+    );
+  return (
+    <details
+      className="mb-4 rounded-lg border border-border bg-card p-4"
+      onToggle={(event) => {
+        if (event.currentTarget.open && !value) void load();
+      }}
+    >
+      <summary className="cursor-pointer font-medium">
+        My personal agent
+      </summary>
+      {content}
     </details>
   );
 }

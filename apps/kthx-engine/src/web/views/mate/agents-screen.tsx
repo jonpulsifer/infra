@@ -5,7 +5,6 @@ import { ErrorState } from '../../ui/error-state.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { AgentsTab } from './agents.tsx';
 import { AgentSurfaces } from './automations.tsx';
-import { IdentityEditor } from './identity-editor.tsx';
 import { ApiError, api } from './lib/api.ts';
 import type { Me } from './lib/types.ts';
 
@@ -71,9 +70,9 @@ export function AgentsScreen({
           {canSchedule && (
             <AgentSurfaces current="roster" onNavigate={onNavigate} />
           )}
-          {me.person.superAdmin && <IdentityEditor template />}
           <AgentsTab
             key={search}
+            showDefault={me.person.superAdmin === true}
             openSubagents={query.get('section') === 'subagents'}
             initialAgent={query.get('agent')}
             onSchedule={
