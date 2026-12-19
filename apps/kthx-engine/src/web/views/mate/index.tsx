@@ -55,6 +55,7 @@ import {
   defaultAgent,
   profileSprite,
 } from './default-agent.tsx';
+import { GhostFleet } from './ghost-fleet.tsx';
 import { ApiError, api } from './lib/api.ts';
 import { useChatControls } from './lib/chat-controls.ts';
 import { Drafts } from './lib/drafts.ts';
@@ -888,9 +889,9 @@ function MateWorkspace({
       </Checkpoint>
     ) : null;
   const selectorClass =
-    'h-11 sm:h-7 min-w-0 border-transparent bg-transparent px-1 shadow-none';
+    'h-11 sm:h-7 min-w-0 border-transparent bg-transparent px-1 shadow-none max-sm:w-11 max-sm:[&>span]:hidden max-sm:[&>svg:last-child]:hidden';
   const pickerClass =
-    'inline-flex min-w-0 items-center max-sm:w-full [&>button]:min-w-0 [&>button]:border-transparent [&>button]:bg-transparent [&>button]:shadow-none max-sm:[&>button]:h-11 max-sm:[&>button]:px-1 max-sm:[&>button>svg:first-child]:hidden max-sm:[&>button>span:nth-of-type(2)]:hidden max-sm:[&>button>svg:last-child]:hidden';
+    'inline-flex min-w-0 items-center max-sm:w-full [&>button]:min-w-0 [&>button]:border-transparent [&>button]:bg-transparent [&>button]:shadow-none max-sm:[&>button]:h-11 max-sm:[&>button]:w-11 max-sm:[&>button]:px-1';
 
   const openContext = (target: ContextTarget) => {
     setContextTarget(target);
@@ -1301,7 +1302,8 @@ function MateWorkspace({
           {!current ? (
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
               <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center px-3 pt-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:justify-center sm:px-6 sm:py-8">
-                <div className="flex items-center gap-2 max-sm:mt-auto">
+                <GhostFleet />
+                <div className="flex items-center gap-2">
                   <AgentMenu me={me} id={defaultProfile}>
                     <AgentMark
                       name={defaultProfile}
@@ -1363,52 +1365,45 @@ function MateWorkspace({
                     className="mb-2 flex items-center gap-2"
                   >
                     {(personalProfile || specialistProfiles.length > 0) && (
-                      <>
-                        <span className="text-sm font-medium">
-                          {Object.keys(me.teamTargets ?? {}).length
+                      <OptionSelector
+                        label={
+                          personalProfile ||
+                          Object.keys(me.teamTargets ?? {}).length
                             ? 'Chat with'
-                            : 'Agent'}
-                        </span>
-                        <OptionSelector
-                          label={
-                            personalProfile ||
-                            Object.keys(me.teamTargets ?? {}).length
-                              ? 'Chat with'
-                              : 'Agent'
-                          }
-                          className="h-11 min-w-0 border-border bg-card px-2 sm:h-9"
-                          value={profile}
-                          options={(personalProfile
-                            ? [personalProfile, ...specialistProfiles]
-                            : specialistProfiles
-                          ).map((p) => ({
-                            value: p,
-                            label: me.teamTargets?.[p]
-                              ? 'Team · ' + profileLabel(p)
-                              : profileLabel(p),
-                            ...(me.teamTargets?.[p]
-                              ? {
-                                  meta: [
-                                    me.teamTargets[p].coordinator,
-                                    me.teamTargets[p].description,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' · '),
-                                }
-                              : {}),
-                            icon: me.teamTargets?.[p] ? (
-                              <Users className="size-5" />
-                            ) : (
-                              <AgentMark
-                                name={p}
-                                sprite={profileSprite(me, p)}
-                                className="size-6"
-                              />
-                            ),
-                          }))}
-                          onValueChange={setProfile}
-                        />
-                      </>
+                            : 'Agent'
+                        }
+                        className="h-11 min-w-0 border-border bg-card px-2 sm:h-9"
+                        value={profile}
+                        options={(personalProfile
+                          ? [personalProfile, ...specialistProfiles]
+                          : specialistProfiles
+                        ).map((p) => ({
+                          value: p,
+                          label: me.teamTargets?.[p]
+                            ? 'Team · ' + profileLabel(p)
+                            : profileLabel(p),
+                          ...(me.teamTargets?.[p]
+                            ? {
+                                meta: [
+                                  me.teamTargets[p].coordinator,
+                                  me.teamTargets[p].description,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · '),
+                              }
+                            : {}),
+                          icon: me.teamTargets?.[p] ? (
+                            <Users className="size-5" />
+                          ) : (
+                            <AgentMark
+                              name={p}
+                              sprite={profileSprite(me, p)}
+                              className="size-6"
+                            />
+                          ),
+                        }))}
+                        onValueChange={setProfile}
+                      />
                     )}
                   </div>
                   {serviceNotice}

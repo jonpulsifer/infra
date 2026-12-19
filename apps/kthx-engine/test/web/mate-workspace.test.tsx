@@ -660,6 +660,11 @@ describe('MateScreen mounted interactions', () => {
       return null;
     };
     expect(
+      findByAttribute(host, 'class', 'ghost-fleet')?.getAttribute(
+        'aria-hidden',
+      ),
+    ).toBe('true');
+    expect(
       findByAttribute(host, 'aria-label', 'Default agent: Personal chat'),
     ).toBeTruthy();
 
@@ -673,7 +678,7 @@ describe('MateScreen mounted interactions', () => {
 
     const controls = findByAttribute(host, 'id', 'new-chat-options')!;
     expect(controls.getAttribute('class')).not.toContain('max-sm:hidden');
-    expect(controls.textContent).toContain('Agent');
+    expect(controls.textContent).toBe('Personal chat');
     expect(controls.textContent).not.toContain('Private');
     expect(findByAttribute(host, 'aria-label', 'Space')?.textContent).toBe(
       'Private',

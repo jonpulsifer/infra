@@ -693,7 +693,7 @@ function AppSidebarContents({
           )}
         >
           <div className="flex min-w-0 flex-1">
-            <DefaultAgent />
+            <DefaultAgent header />
           </div>
           <Button
             variant="ghost"
@@ -1076,7 +1076,6 @@ function AppSidebarContents({
       <SidebarFooter
         className={cn('items-center bg-brand/5', !collapsed && 'flex-row')}
       >
-        <DefaultAgent label={!collapsed} />
         <AccountMenu
           principal={principal}
           version={version}
