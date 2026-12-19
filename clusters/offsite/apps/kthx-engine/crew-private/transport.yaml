@@ -10,7 +10,7 @@ metadata:
 spec:
   type: ClusterIP
   selector:
-    app.kubernetes.io/name: crew-private
+    app.kubernetes.io/name: crew-proxy-native
   ports:
     - name: tls
       port: 443
@@ -112,17 +112,4 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: tailscale
-          podSelector:
-            matchLabels:
-              tailscale.com/managed: "true"
-              tailscale.com/parent-resource-type: svc
-              tailscale.com/parent-resource: crew-private
-              tailscale.com/parent-resource-ns: kthx
-      ports:
-        - port: 8443
-          protocol: TCP
+  ingress: []
