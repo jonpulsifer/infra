@@ -160,3 +160,11 @@ export function useRailSessions(enabled = true): SessionsState {
 
   return snapshot;
 }
+
+export function useDefaultSprite() {
+  return useSyncExternalStore(
+    subscribe,
+    () => state.me?.defaultSprite,
+    () => undefined,
+  );
+}

@@ -52,7 +52,12 @@ const JO = 'jo@example.com';
 const KID = 'kid@example.com';
 const LOCAL = ['127.0.0.1/32', '::1'];
 const CODEX_MODEL = 'openai-codex/gpt-6-sol';
-const SPRITE = { role: 'Coder', body: 'Cat', color: 'Mint', seed: 0 } as const;
+const SPRITE = {
+  role: 'Coder',
+  body: 'Claws',
+  color: 'Mint',
+  seed: 0,
+} as const;
 
 function registry(joProfile = 'operator'): People {
   return parsePeople({
@@ -864,6 +869,7 @@ describe('PUT /api/me/sprite', () => {
       { sprite: { ...SPRITE, extra: true } },
       { sprite: { ...SPRITE, role: 'Other' } },
       { sprite: { ...SPRITE, body: 'Other' } },
+      { sprite: { ...SPRITE, body: 'Cat' } },
       { sprite: { ...SPRITE, color: 'Other' } },
       { sprite: { ...SPRITE, seed: -1 } },
       { sprite: { ...SPRITE, seed: 0.5 } },

@@ -1,5 +1,5 @@
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
-import type { SpriteRecipe } from '@repo/agent-sprites/recipe';
+import { cast, type SpriteRecipe } from '@repo/agent-sprites/recipe';
 import type { RealtimeModel } from '@repo/mate-voice-speech';
 import { connectRex, REX_PROTOCOL } from '@repo/rex-client';
 import { z } from 'zod';
@@ -1899,7 +1899,9 @@ export class WebApi {
     if (!set) return failed(503, STORE_DOWN);
     const { sprite } = await this.body(
       request,
-      z.strictObject({ sprite: SpriteRecipeSchema.nullable() }),
+      z.strictObject({
+        sprite: SpriteRecipeSchema.extend({ body: z.enum(cast) }).nullable(),
+      }),
     );
     await set(person.id, sprite);
     return json({ defaultSprite: sprite });

@@ -1,139 +1,121 @@
-import { type Role, roles, type SpriteRecipe } from './recipe.ts';
-import type { Drawing, Motion } from './render.ts';
+import type { Actor, Drawing, Motion } from './render.ts';
 
-const hats = [
-  '....nnnnnnnn..../..nn33333333nn../.n3333wwww3333n./.n33333ww33333n./..n333wwww333n../.YYYYYYYYYYYYYY.',
-  '......3333....../....33333333..../...3333333333Y../..3333wwww3333../..333333333333../..YYYYYYYYYYYY33',
-  '...n........n.../..nnn..YY..nnn../..nnnnnnnnnnnn../..nnnwwwwwwnnn../...nnnnnnnnnn.../..333333333333..',
-  '......wwww....../...wwwwwwwwww.../..wwwwwwwwwwww../..wwwwwwwwwwww../...wwwwwwwwww.../...3333333333...',
-];
-type Equipment = { side: 'left' | 'right'; top: number; pixels: string };
-
-const equipment = {
-  Cleaner: {
-    side: 'left',
-    top: -11,
-    pixels:
-      '........Y/........y/........y/.......oy/.......y/.......y/......oy/......y/......y/......y/.....oy/.....YY/....YYY/...YYYY/...oYYo',
-  },
-  Coder: {
-    side: 'right',
-    top: -6,
-    pixels: '.dddddd/.dAAbbd/.dAaabd/.dAbbbd/.dddddd/ddsdsdddd/.nnnnnnn',
-  },
-  Hacker: {
-    side: 'left',
-    top: -9,
-    pixels: '..C/..t/..t/..t/.nnnn/.nCCn/.nddn/.nCdn/.nnnn/.nddnnnn/.nnnn',
-  },
-  Designer: {
-    side: 'left',
-    top: -5,
-    pixels: '..yyyy/.yFyyY/yypryyy/yywyyoy/yyoyyoyy/.yyoyyy/..yyyy',
-  },
-  'Music Maker': {
-    side: 'right',
-    top: -4,
-    pixels: '.VV...VV/VVwnwnVV/VVsnwnVV/VVwnwnVVV/VVsnwnVV/.VV...VV',
-  },
-  Sysadmin: {
-    side: 'left',
-    top: -6,
-    pixels:
-      '.....YY/.....ss/.....bb/.bbbbbb/bb...bb/bb....b/bb....bb/.bb..bb/..bbbb',
-  },
-  Maintenance: {
-    side: 'right',
-    top: -11,
-    pixels:
-      '...s...s/...s...w/...sd.dw/...sddsw/....ssw/.....sw/.....sw/.....sw/......sw/......sw/......sw/......sw',
-  },
-  Wizard: {
-    side: 'left',
-    top: -10,
-    pixels: '..Y/..Y/YYYYY/.YwY/..Yy/...yy/....y/....yy/.....y/.....yy/......y',
-  },
-  Astronaut: {
-    side: 'right',
-    top: -8,
-    pixels:
-      '....s/....d/AbAbdddAbAb/aAaAwYwaAaA/AbAbsssAbAb/....dd/.....dd/......d/......d',
-  },
-  Gardener: {
-    side: 'left',
-    top: -4,
-    pixels:
-      '.....tttt/....tt..t/t...t...t/tt.tttttt/.tttCGGtt/..ttGGGtt/...ttttt',
-  },
-  Chef: {
-    side: 'right',
-    top: -2,
-    pixels: '.ssss/ssssss/dddddndddd/.nnnn/..nn',
-  },
-  Alchemist: {
-    side: 'left',
-    top: -7,
-    pixels:
-      '...YY/...ww/...ww/..wsdw/..wddw/.wCCCCw/.wCtCCww/wCtCCCtw/wCCCCCCw/.wwwwww',
-  },
-} as const satisfies Record<Role, Equipment>;
-
-export function pirate(
-  { box, stamp, flush }: Pick<Drawing, 'box' | 'stamp' | 'flush'>,
-  recipe: SpriteRecipe,
-  m: Pick<Motion, 'work' | 'action' | 'wave' | 'blink'>,
-) {
-  const role = roles.indexOf(recipe.role);
-  const hat = recipe.role === 'Chef' ? 3 : (role + recipe.seed) % 3;
-  const skin = ['F', 'R', 'm', 'T'][(role + recipe.seed) % 4]!;
-  const beard = ['B', 'i', 'o'][Math.floor(role / 4)]!;
-  const patch = hat === 0 || hat === 2;
-  const rows = [
-    ...hats[hat]!.split('/'),
-    '...bbssssssbb...',
-    patch ? '..bsssssskkkkb..' : '..bssssssssssb..',
-    patch ? '..bsskksskkksb..' : '..bsskksskkssb..',
-    patch ? '..YsskksskkksY..' : '..YsskksskkssY..',
-    '..YssssssssssY..',
-    hat === 1 ? '...bsskkkkssb...' : '...bbsskkssbb...',
-    hat === 1 ? '....bssssssb....' : '....bbbbbbbb....',
-    '...333wssw333...',
-    hat === 3 ? '..33wwwwwwww33..' : '..33k33ww33k33..',
-    hat === 3 ? '..33wwwwwwww33..' : '..33k33ww33k33..',
-    hat === 3 ? '..sswww33wwwss..' : '..sskkkkYYkkss..',
-    hat === 3 ? '....wwwwwwww....' : '....33kkkk33....',
-    '....kkk..kkk....',
-    '...iiii..iiii...',
-  ];
-  const edge = (n: number) => Math.round(n * 1.5);
-  const bob = Math.round(m.wave(m.work ? 2 : 1));
-  const tool = equipment[recipe.role];
-  const left = tool.side === 'left';
-  const handLift = (onLeft: boolean) =>
-    m.work ? Math.round(m.action * (onLeft ? 2 : -2)) : 0;
-  for (const [y, row] of rows.entries())
-    for (const [x, c] of [...row].entries()) {
-      if (c === '.') continue;
-      const hand = y >= 14 && y <= 16 && (x < 4 || x >= 12);
-      const lift = hand ? handLift(x < 4) : 0;
-      const blink =
-        m.blink &&
-        y === 8 &&
-        (x === 5 || x === 6 || (!patch && (x === 9 || x === 10)));
-      const ink = c === 's' || blink ? skin : c === 'b' ? beard : c;
-      box(
-        4 + edge(x),
-        1 + edge(y) + bob + lift,
-        ink,
-        edge(x + 1) - edge(x),
-        edge(y + 1) - edge(y),
-      );
-    }
-  const toolY = 1 + edge(16) + bob + handLift(left);
-  for (const [y, row] of tool.pixels.split('/').entries()) {
-    const pixels = left ? row : [...row].reverse().join('');
-    stamp(left ? 1 : 31 - row.length, toolY + tool.top + y, pixels);
+function captain({ box, stamp, line, tile }: Drawing, { x, y }: Motion) {
+  tile(x - 16, y - 12, 32, 21, 'B');
+  box(x - 12, y + 9, 'B', 24, 3);
+  box(x - 13, y - 10, 'T', 26, 13);
+  box(x - 10, y - 8, 'e', 20, 9);
+  box(x - 5, y + 5, 'k', 10, 2);
+  box(x - 4, y + 5, 'w', 5, 1);
+  for (const s of [-1, 1]) {
+    tile(x + s * 16 - 2, y - 4, 4, 6, 'T');
+    tile(x + s * 17 - 2, y + 1, 4, 5, 'Y');
+    box(x + s * 17 - 1, y + 2, 'B', 2, 3);
+    box(x + s * 9, y + 4, 'R', 2, 4);
   }
-  box(left ? 7 : 22, toolY, skin, 3, 1);
-  flush();
+  line(x - 1, y, x + 13, y - 10, 'k', 2);
+  tile(x + 2, y - 6, 10, 7, 'i');
+  box(x + 4, y - 5, 'n', 5, 2);
+  box(x - 18, y - 13, '2', 36, 4);
+  stamp(
+    x - 24,
+    y - 26,
+    '....kkkkkkkk..../..kk33333333kk../.k3322wwww2233k./.k3322wwww2233k./..33222ww22233../.YYYYYYYYYYYYYY.',
+    3,
+  );
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 5; i++) {
+      const u = x + side * (21 - i);
+      box(u - 3, y - 22 + i, 'k', 7, 7);
+      box(u - 2, y - 21 + i, '1', 5, 4);
+      box(u - 2, y - 21 + i, 'Y', 5, 2);
+    }
+    box(x + side * 16 - 1, y - 15, '2', 3, 3);
+  }
+  box(x - 3, y - 18, 'k', 2, 3);
+  box(x + 1, y - 18, 'k', 2, 3);
+  box(x - 18, y - 10, 'o', 36, 2);
+}
+function shipwright({ box, stamp, tile }: Drawing, { x, y, phase }: Motion) {
+  tile(x - 15, y - 16, 30, 24, 'd');
+  tile(x - 17, y - 13, 34, 18, 's');
+  box(x - 13, y - 10, 'i', 26, 13);
+  tile(x + 1, y - 10, 12, 12, 'n');
+  box(x + 3, y - 8, 'h', 8, 8);
+  box(x + 5, y - 6, 'r', 5, 4);
+  stamp(x - 14, y - 14, 'd...d...d...d...d...d...d...d');
+  box(x + 3 + Math.floor(phase * 7), y - 7, 'Y', 2, 6);
+  for (const s of [-1, 1]) {
+    tile(x + s * 18 - 2, y - 8, 4, 11, '2');
+    box(x + s * 18 - 1, y - 8, 'Y', 2, 5);
+  }
+  tile(x - 11, y + 3, 22, 7, 'n');
+  stamp(x - 7, y + 5, 's.s.s.s.', 2);
+  tile(x - 12, y - 23, 24, 10, '2');
+  box(x - 16, y - 18, '3', 32, 6);
+  box(x - 19, y - 14, '1', 38, 3);
+  box(x - 3, y - 24, 'Y', 6, 11);
+  box(x - 1, y - 24, 'w', 2, 10);
+}
+function quartermaster(
+  { box, tile, line, stamp }: Drawing,
+  { x, y, wave }: Motion,
+) {
+  tile(x - 15, y - 16, 30, 19, 's');
+  tile(x - 11, y - 3, 22, 14, 's');
+  box(x - 14, y - 12, 'w', 28, 13);
+  box(x - 10, y - 1, 'w', 20, 10);
+  box(x - 2, y, 'k', 4, 3);
+  for (const s of [-1, 1]) tile(x + s * 8 - 5, y - 9, 10, 9, 'k');
+  for (let i = -2; i <= 2; i++) box(x + i * 4, y + 5, 'd', 2, 5);
+  box(x - 9, y + 5, 'i', 18, 2);
+  stamp(x - 5, y + 10, 'rrhrr/.rhr./..h..', 2);
+  tile(x - 13, y - 21, 26, 10, '2');
+  box(x - 9, y - 24, '3', 18, 6);
+  tile(x - 17, y - 16, 34, 5, '3');
+  box(x - 17, y - 12, '1', 34, 2);
+  for (let i = -1; i <= 1; i++) box(x + 8 * i - 1, y - 15, '4', 3, 2);
+  line(x - 15, y - 13, x - 24, y - 14 + wave(2) * 3, '2', 5);
+  line(x - 15, y - 13, x - 21, y - 6 + wave() * 2, '3', 4);
+  tile(x + 15, y - 1, 4, 5, 'Y');
+}
+export function pirate(g: Drawing, actor: Actor, m: Motion) {
+  const { box, tile } = g;
+  const { x, y, wave, blink, gaze, wait, success } = m;
+  const bones = actor.body === 'Bones';
+  const metal = actor.body === 'Rust';
+  const footY = 52 - success * 5;
+  for (const s of [-1, 1]) {
+    const u = x + s * 7 - 5;
+    const v = footY - (s > 0 ? wait * 4 * Math.max(0, wave(3)) : 0);
+    tile(u, y + 18, 10, Math.max(5, v - y - 15), 'i');
+    tile(u - 1, v, 12, 6, metal ? 'n' : 'B');
+    box(u, v, metal ? 's' : 'R', 10, 2);
+    box(u + 1, v + 3, 'Y', 3, 1);
+  }
+  tile(x - 14, y + 7, 28, 16, '1');
+  box(x - 12, y + 8, '3', 24, 12);
+  box(x - 5, y + 9, 'w', 10, 9);
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 3; i++)
+      box(x + s * (7 - i) - 1, y + 10 + 2 * i, 'Y', 3, 3);
+    box(x + s * 10 - 1, y + 15, 'Y', 2, 2);
+  }
+  box(x - 15, y + 18, 'k', 30, 5);
+  tile(x - 4, y + 18, 8, 5, 'Y');
+  box(x - 2, y + 19, 'B', 4, 3);
+  if (bones) quartermaster(g, m);
+  else if (metal) shipwright(g, m);
+  else captain(g, m);
+  for (const side of bones ? [-1, 1] : [-1]) {
+    const u = x + side * 8 + gaze;
+    if (bones || metal) {
+      if (!blink) box(u - 2, y - 5, 'C', 4, 4);
+    } else if (blink) box(u - 3, y - 2, 'k', 7, 2);
+    else {
+      box(u - 3, y - 6, 'k', 6, 8);
+      box(u - 2, y - 5, 'w', 2, 3);
+    }
+  }
+  if (actor.seed % 2) g.star(x + 10, y - 15);
 }

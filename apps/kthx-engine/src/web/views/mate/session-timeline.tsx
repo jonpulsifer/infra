@@ -1,16 +1,16 @@
 import { ArrowUpRight, Bell, Search, UserRound } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Octopus } from '../../components/identity.tsx';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Input } from '../../ui/input.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
+import { AgentMark } from './agent-mark.tsx';
 import {
   checkpointText,
   lifecycleSection,
   toolStatus,
 } from './lib/activity.ts';
-import type { Message } from './lib/types.ts';
+import type { Message, Thread } from './lib/types.ts';
 import { failureNotice, MessageImage, messageExcerpt } from './messages.tsx';
 
 const filters = ['All', 'Requests', 'Issues', 'Images'] as const;
@@ -45,12 +45,14 @@ function timelineRows(messages: Message[]) {
 }
 
 export function SessionTimeline({
+  agent,
   messages,
   threadId,
   hasEarlier,
   loadEarlier,
   onJump,
 }: {
+  agent?: Pick<Thread, 'sprite' | 'profile'>;
   messages: Message[];
   threadId: string;
   hasEarlier: boolean;
@@ -100,7 +102,12 @@ export function SessionTimeline({
         >
           <span className="mt-0.5 text-muted-foreground">
             {message.role === 'assistant' ? (
-              <Octopus className="size-4" />
+              <AgentMark
+                name={agent?.profile}
+                sprite={agent?.sprite}
+                still
+                className="size-4"
+              />
             ) : message.role === 'notice' ? (
               <Bell aria-hidden="true" className="size-4" />
             ) : (

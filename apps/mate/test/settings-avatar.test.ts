@@ -34,7 +34,7 @@ test('stores per-person sprites across settings reloads and persists a reset', a
   expect(first.get().principalSprites).toEqual({});
   const sprite = {
     role: 'Coder',
-    body: 'Cat',
+    body: 'Rust',
     color: 'Mint',
     seed: 1,
   } as const;

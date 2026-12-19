@@ -12,14 +12,11 @@ export const roles = [
   'Chef',
   'Alchemist',
 ] as const;
-export const bodies = [
-  'Human',
-  'Cat',
-  'Robot',
-  'Inky',
-  'Arcade',
-  'Pirate',
-] as const;
+export const sea = ['Inky', 'Claws', 'Volt'] as const;
+export const crew = ['Pirate', 'Rust', 'Bones'] as const;
+export const cast = [...sea, ...crew] as const;
+export const bodies = [...cast, 'Human', 'Cat', 'Robot', 'Arcade'] as const;
+export type Persona = (typeof cast)[number];
 export const colors = [
   'Pink',
   'Berry',
@@ -43,136 +40,84 @@ export type Inky = (typeof inkys)[number];
 export type AgentSprite = SpriteRecipe | Inky;
 const classes = {
   Cleaner: {
-    body: 'Human',
+    body: 'Bones',
     color: 'Mint',
-    hat: 'kerchief',
     tool: 'broom',
-    eyes: 'none',
-    outfit: 'Sky',
-    tone: 'tan',
     match: /clean|janitor|sweep|tidy|prune/,
   },
   Coder: {
-    body: 'Human',
+    body: 'Inky',
     color: 'Pink',
-    hat: 'tuft',
     tool: 'laptop',
-    eyes: 'glasses',
-    outfit: 'Lilac',
-    tone: 'light',
     match: /code|develop|program|software|build|implement|engineer/,
   },
   Hacker: {
-    body: 'Inky',
+    body: 'Rust',
     color: 'Mint',
-    hat: 'hood',
     tool: 'deck',
-    eyes: 'visor',
-    outfit: 'Ink',
-    tone: 'deep',
     match: /hack|cyber|infosec|secur|audit/,
   },
   Designer: {
-    body: 'Human',
+    body: 'Claws',
     color: 'Berry',
-    hat: 'beret',
     tool: 'palette',
-    eyes: 'none',
-    outfit: 'Mint',
-    tone: 'deep',
     match: /design|illustrat|paint|artist|writer|docs/,
   },
   'Music Maker': {
-    body: 'Cat',
+    body: 'Volt',
     color: 'Lilac',
-    hat: 'phones',
     tool: 'keys',
-    eyes: 'none',
-    outfit: 'Berry',
-    tone: 'tan',
     match: /music|composer|dj|producer|audio|voice/,
   },
   Sysadmin: {
-    body: 'Robot',
+    body: 'Rust',
     color: 'Sky',
-    hat: 'headset',
     tool: 'cable',
-    eyes: 'none',
-    outfit: 'Gold',
-    tone: 'tan',
     match: /admin|network|net sec|support|operator|infra|monitor/,
   },
   Maintenance: {
-    body: 'Human',
+    body: 'Rust',
     color: 'Gold',
-    hat: 'hardhat',
     tool: 'wrench',
-    eyes: 'none',
-    outfit: 'Sky',
-    tone: 'deep',
     match: /mainten|mechanic|electrician|repair|plumb|respond|fix/,
   },
   Wizard: {
-    body: 'Human',
+    body: 'Volt',
     color: 'Lilac',
-    hat: 'wizard',
     tool: 'wand',
-    eyes: 'none',
-    outfit: 'Lilac',
-    tone: 'tan',
     match: /wizard|mage|witch|sorcer|fairy|dream|plan/,
   },
   Astronaut: {
-    body: 'Robot',
+    body: 'Pirate',
     color: 'Sky',
-    hat: 'dome',
-    tool: 'satellite',
-    eyes: 'none',
-    outfit: 'Frost',
-    tone: 'light',
+    tool: 'spyglass',
     match: /astronaut|pilot|cosmonaut|space|weather|explor/,
   },
   Gardener: {
-    body: 'Inky',
+    body: 'Claws',
     color: 'Coral',
-    hat: 'straw',
-    tool: 'watering can',
-    eyes: 'none',
-    outfit: 'Mint',
-    tone: 'light',
+    tool: 'shovel',
     match: /garden|farmer|botan|florist|horticultur|household/,
   },
   Chef: {
-    body: 'Cat',
+    body: 'Pirate',
     color: 'Gold',
-    hat: 'chef',
     tool: 'pan',
-    eyes: 'none',
-    outfit: 'Frost',
-    tone: 'light',
     match: /chef|cook|baker/,
   },
   Alchemist: {
-    body: 'Human',
+    body: 'Bones',
     color: 'Sky',
-    hat: 'goggles',
     tool: 'flask',
-    eyes: 'none',
-    outfit: 'Lilac',
-    tone: 'tan',
     match:
       /alchem|chemist|lab tech|scien|biolog|pharma|investigat|research|review|test|verif/,
   },
 } as const satisfies Record<
   Role,
   {
-    body: SpriteRecipe['body'];
+    body: Persona;
     color: SpriteRecipe['color'];
-    hat: string;
     tool: string;
-    eyes: string;
-    outfit: SpriteRecipe['color'];
-    tone: 'light' | 'tan' | 'deep';
     match: RegExp;
   }
 >;
@@ -211,33 +156,74 @@ export function defaultSprite(
     : automaticSprite(id, displayName);
 }
 
-export function character({ role, body, color, seed }: SpriteRecipe) {
-  const { hat, tool, eyes, outfit, tone } = classes[role];
-  const variant = hash(role + seed);
-  const choose = <T extends string>(list: readonly T[], shift: number) =>
-    list[(variant >>> shift) % list.length]!;
-  const skin = seed ? choose(['light', 'tan', 'deep'], 3) : tone;
-  const cloth = seed
-    ? choose(
-        ['Sky', 'Pink', 'Lilac', 'Mint', 'Gold', 'Berry', 'Ink', 'Frost'],
-        12,
-      )
-    : outfit;
-  const mode = seed
-    ? choose(['normal', 'happy', 'wink', 'normal', 'normal'], 19)
-    : 'normal';
-  const detail = seed ? choose(['scarf', 'patch', 'stars', 'none'], 6) : 'none';
-  return {
-    kind: role,
-    body,
-    color,
-    hat,
-    tool,
-    eyes,
-    skin,
-    cloth,
-    mode,
-    detail,
-    cut: seed ? variant % 4 : 0,
-  };
+export const personas = {
+  Inky: {
+    name: 'Inky',
+    title: 'Octopus · Curious coder',
+    role: 'Coder',
+    color: 'Lilac',
+  },
+  Claws: {
+    name: 'Claws',
+    title: 'Crab · Treasure hunter',
+    role: 'Gardener',
+    color: 'Coral',
+  },
+  Volt: {
+    name: 'Volt',
+    title: 'Jellyfish · Storm conjurer',
+    role: 'Wizard',
+    color: 'Mint',
+  },
+  Pirate: {
+    name: 'Privateer',
+    title: 'Captain · Horizon watcher',
+    role: 'Astronaut',
+    color: 'Berry',
+  },
+  Rust: {
+    name: 'Rust',
+    title: 'Cyborg · Shipwright',
+    role: 'Maintenance',
+    color: 'Sky',
+  },
+  Bones: {
+    name: 'Bones',
+    title: 'Skeleton · Quartermaster',
+    role: 'Alchemist',
+    color: 'Gold',
+  },
+} as const satisfies Record<
+  Persona,
+  { name: string; title: string; role: Role; color: SpriteRecipe['color'] }
+>;
+export function persona(body: Persona): SpriteRecipe {
+  const { role, color } = personas[body];
+  return { body, role, color, seed: 0 };
+}
+const replacements = {
+  Human: 'Pirate',
+  Cat: 'Claws',
+  Robot: 'Rust',
+  Arcade: 'Volt',
+} as const;
+export function resolveSprite(sprite: AgentSprite) {
+  if (typeof sprite === 'string') {
+    const color = {
+      inky: 'Lilac',
+      aurora: 'Mint',
+      abyss: 'Sky',
+      captain: 'Berry',
+    } as const;
+    return { ...persona('Inky'), body: 'Inky' as const, color: color[sprite] };
+  }
+  const { body } = sprite;
+  const resolved =
+    body === 'Human' || body === 'Cat' || body === 'Robot' || body === 'Arcade'
+      ? replacements[body]
+      : body;
+  return { ...sprite, body: resolved };
+}
+export function toolFor(role: Role) {
+  return classes[role].tool;
 }

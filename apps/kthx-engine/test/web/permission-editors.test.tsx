@@ -941,7 +941,7 @@ test('re-enabling omits opt-outs and deletion requires confirmation', async () =
   });
 });
 
-test('the picker stages a class, body and color without changing agent permissions', async () => {
+test('the picker stages a persona, tool and color without changing agent permissions', async () => {
   const result = await edit(<AgentsTab />, async (root, body) => {
     const click = async (label: string) => {
       const button = [...nodes(root), ...nodes(body)].find(
@@ -955,18 +955,15 @@ test('the picker stages a class, body and color without changing agent permissio
       );
     };
     await click('Choose avatar');
-    await click('Classic Inky');
-    await click('Captain');
-    await click('Arcade');
-    await click('Pirate');
-    await click('Wizard');
-    await click('Cat');
+    for (const name of ['Inky', 'Claws', 'Volt', 'Privateer', 'Rust', 'Bones'])
+      await click(name);
+    await click('wand');
     await click('Mint');
     await click('Use avatar');
     expect(root.textContent).toContain('Unsaved changes');
   });
   expect(result).toMatchObject({
-    sprite: { role: 'Wizard', body: 'Cat', color: 'Mint', seed: 0 },
+    sprite: { role: 'Wizard', body: 'Bones', color: 'Mint', seed: 0 },
     tools: null,
     skills: null,
     repositories: [],

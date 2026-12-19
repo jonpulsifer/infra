@@ -1,7 +1,8 @@
 import {
+  type Blend,
+  blend,
   fps,
   frame,
-  frames,
   type Pose,
   palette,
   size,
@@ -9,12 +10,12 @@ import {
 import {
   type AgentSprite,
   defaultSprite,
+  resolveSprite,
   type SpriteRecipe,
 } from '@repo/agent-sprites/recipe';
 import { useEffect, useRef } from 'react';
-import { Octopus } from '../../components/identity.tsx';
 import { cn } from '../../ui/utils.ts';
-import { InkyHD } from './inky-hd.tsx';
+import { useDefaultSprite } from './lib/sessions-store.ts';
 
 const rgba = palette.map((hex) =>
   hex
@@ -26,43 +27,24 @@ const rgba = palette.map((hex) =>
       ]
     : [0, 0, 0, 0],
 );
-function image(recipe: SpriteRecipe, pose: Pose, tick: number) {
-  const data = new ImageData(size, size);
+function image(recipe: SpriteRecipe, pose: Pose | Blend, tick: number) {
   const pixels = frame(recipe, pose, tick);
-  for (let i = 0; i < pixels.length; i++)
-    data.data.set(rgba[pixels[i]!]!, i * 4);
+  const data = new ImageData(size, size);
+  for (let i = 0; i < pixels.length; i++) {
+    const pixel = rgba[pixels[i]!]!;
+    for (let channel = 0; channel < 4; channel++)
+      data.data[4 * i + channel] = pixel[channel]!;
+  }
   return data;
 }
-
-const loops = new Map<string, Set<CanvasRenderingContext2D>>();
-function join(ctx: CanvasRenderingContext2D, recipe: SpriteRecipe, pose: Pose) {
-  const key = JSON.stringify([recipe, pose]);
-  const active = loops.get(key);
-  const viewers = active ?? new Set<CanvasRenderingContext2D>();
-  viewers.add(ctx);
-  if (!active) {
-    loops.set(key, viewers);
-    const cache: ImageData[] = [];
-    let previous = -1;
-    function draw(time: number) {
-      if (!viewers.size) return;
-      const tick = Math.floor((time * fps) / 1000) % frames;
-      if (previous !== tick) {
-        cache[tick] ??= image(recipe, pose, tick);
-        const pixels = cache[tick];
-        for (const viewer of viewers) viewer.putImageData(pixels, 0, 0);
-        previous = tick;
-      }
-      requestAnimationFrame(draw);
-    }
-    requestAnimationFrame(draw);
-  }
-  return () => {
-    viewers.delete(ctx);
-    if (!viewers.size) loops.delete(key);
-  };
+type Draw = (time: number, cache: Map<string, ImageData>) => void;
+const viewers = new Set<Draw>();
+let animation: number;
+function paint(time: number) {
+  const cache = new Map<string, ImageData>();
+  for (const draw of viewers) draw(time, cache);
+  if (viewers.size) animation = requestAnimationFrame(paint);
 }
-
 function Sprite({
   recipe: { role, body, color, seed },
   pose,
@@ -73,35 +55,65 @@ function Sprite({
   still: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const current = useRef<Blend>(blend(pose));
   useEffect(() => {
     const el = ref.current;
     const ctx = el?.getContext?.('2d');
     if (!el || !ctx) return;
     const recipe = { role, body, color, seed };
-    const first = image(recipe, pose, 0);
-    ctx.putImageData(first, 0, 0);
-    if (still || pose === 'idle') return;
+    const key = JSON.stringify([role, body, color, seed, pose]);
+    const from = current.current;
+    const start = performance.now();
+    let previous = -1;
+    function draw(time: number, cache: Map<string, ImageData>) {
+      const tick = Math.floor((time * fps) / 1000);
+      if (tick === previous) return;
+      previous = tick;
+      const k = Math.min(1, Math.max(0, (time - start) / 280));
+      current.current = blend(pose, from, k * k * (3 - 2 * k));
+      let pixels = k === 1 ? cache.get(key) : undefined;
+      if (!pixels) {
+        pixels = image(recipe, current.current, tick);
+        if (k === 1) cache.set(key, pixels);
+      }
+      ctx?.putImageData(pixels, 0, 0);
+    }
+    function freeze() {
+      current.current = blend(pose);
+      ctx?.putImageData(image(recipe, pose, 0), 0, 0);
+    }
+    if (still) {
+      freeze();
+      return;
+    }
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     let visible = false;
-    let leave: (() => void) | undefined;
-    function update() {
-      leave?.();
-      leave = undefined;
-      if (reduced.matches) ctx?.putImageData(first, 0, 0);
-      else if (visible && ctx) leave = join(ctx, recipe, pose);
+    function leave() {
+      if (viewers.delete(draw) && !viewers.size)
+        cancelAnimationFrame(animation);
     }
+    function update() {
+      leave();
+      if (reduced.matches) freeze();
+      else if (visible) {
+        if (!viewers.size) animation = requestAnimationFrame(paint);
+        viewers.add(draw);
+      }
+    }
+    draw(start, new Map());
     const observer = new IntersectionObserver(([entry]) => {
       visible = !!entry?.isIntersecting;
       update();
     });
     observer.observe(el);
     reduced.addEventListener('change', update);
+    update();
     return () => {
       observer.disconnect();
       reduced.removeEventListener('change', update);
-      leave?.();
+      leave();
     };
-  }, [body, color, pose, role, seed, still]);
+  }, [role, body, color, seed, pose, still]);
   return (
     <canvas
       ref={ref}
@@ -109,23 +121,30 @@ function Sprite({
       height={size}
       className="size-full [image-rendering:pixelated]"
       data-pose={pose}
+      data-persona={body}
+      data-color={color}
     />
   );
 }
-
 export function AgentMark({
   name = '',
   sprite = defaultSprite(name),
   live = false,
   still = false,
+  pose = live && !still ? 'work' : 'idle',
   className,
 }: {
   name?: string;
   sprite?: AgentSprite;
   live?: boolean;
+  pose?: Pose;
   still?: boolean;
   className?: string;
 }) {
+  const personal = useDefaultSprite();
+  const recipe = resolveSprite(
+    name && sprite === 'inky' && personal ? personal : sprite,
+  );
   return (
     <span
       aria-hidden="true"
@@ -134,19 +153,7 @@ export function AgentMark({
         className,
       )}
     >
-      {sprite === 'inky' ? (
-        <Octopus
-          className={cn(
-            'size-4/5',
-            !still &&
-              (live ? 'ink-swim' : 'motion-safe:group-hover:animate-wink'),
-          )}
-        />
-      ) : typeof sprite === 'string' ? (
-        <InkyHD design={sprite} working={live && !still} />
-      ) : (
-        <Sprite recipe={sprite} pose={live ? 'work' : 'idle'} still={still} />
-      )}
+      <Sprite recipe={recipe} pose={pose} still={still} />
     </span>
   );
 }

@@ -634,6 +634,16 @@ describe('MateScreen mounted interactions', () => {
           },
           profiles: ['operator', 'builder'],
           profileNames: { operator: 'Crew Operator' },
+          defaultSprite: {
+            role: 'Maintenance',
+            body: 'Rust',
+            color: 'Sky',
+            seed: 0,
+          },
+          profileSprites: {
+            operator: 'inky',
+            builder: { role: 'Gardener', body: 'Cat', color: 'Mint', seed: 1 },
+          },
           spaces: ['ops', 'household'],
         });
       }
@@ -680,15 +690,18 @@ describe('MateScreen mounted interactions', () => {
       const agent = byAria('Agent');
       const space = byAria('Space');
       expect(agent.textContent).toBe('Crew Operator');
-      expect(markOf(agent).childNodes[0]?.tagName).toBe('SVG');
-      expect(all(markOf(agent)).some((n) => n.tagName === 'CANVAS')).toBe(
-        false,
+      expect(markOf(agent).childNodes[0]?.tagName).toBe('CANVAS');
+      expect(markOf(agent).childNodes[0]?.getAttribute('data-persona')).toBe(
+        'Rust',
       );
       expect(space.textContent).toBe('Private');
       expect(hashOf(space)?.getAttribute('aria-hidden')).toBe('true');
 
       await chooseMenuOption(agent, dom.document.body, 'builder');
       expect(agent.textContent).toBe('builder');
+      expect(markOf(agent).childNodes[0]?.getAttribute('data-persona')).toBe(
+        'Claws',
+      );
       expect(markOf(agent).childNodes[0]?.tagName).toBe('CANVAS');
       expect(markOf(agent).childNodes[0]?.getAttribute('data-pose')).toBe(
         'idle',
@@ -2048,7 +2061,7 @@ test('drills into exact retry evidence, returns to task labels and keeps subagen
   }
 });
 
-test('HD Inky only swims while working and gives each copy its own gradient', () => {
+test('legacy Inky designs resolve to distinct palettes, animate live and respect still', () => {
   for (const sprite of ['aurora', 'abyss', 'captain'] as const) {
     const markup = renderToStaticMarkup(
       <>
@@ -2057,11 +2070,13 @@ test('HD Inky only swims while working and gives each copy its own gradient', ()
         <AgentMark sprite={sprite} live still />
       </>,
     );
-    expect(markup.match(/inky-hd-live/g)).toHaveLength(1);
-    const gradients = [...markup.matchAll(/<radialGradient id="([^"]+)"/g)].map(
-      (match) => match[1],
+    expect(markup.match(/data-persona="Inky"/g)).toHaveLength(3);
+    expect(markup.match(/data-pose="work"/g)).toHaveLength(1);
+    expect(markup.match(/data-pose="idle"/g)).toHaveLength(2);
+    expect(markup).toContain(
+      'data-color="' +
+        { aurora: 'Mint', abyss: 'Sky', captain: 'Berry' }[sprite] +
+        '"',
     );
-    expect(new Set(gradients).size).toBe(3);
-    for (const id of gradients) expect(markup).toContain(`url(#${id})`);
   }
 });

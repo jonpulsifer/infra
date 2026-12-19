@@ -1,4 +1,5 @@
 import * as Popover from '@radix-ui/react-popover';
+import type { Pose } from '@repo/agent-sprites';
 import {
   Archive,
   ArchiveRestore,
@@ -255,6 +256,7 @@ function MateWorkspace({
   );
   const [savingDefault, setSavingDefault] = useState(false);
   const [voice, setVoice] = useState(() => me.defaultVoice ?? '');
+  const [listening, setListening] = useState(false);
   const [sending, setSending] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [call, setCall] = useState<CallView | null>(null);
@@ -472,6 +474,7 @@ function MateWorkspace({
   }, [current?.id, current?.source]);
 
   useEffect(() => {
+    setListening(false);
     setPresence({ participants: [], typing: [] });
     setShareOpen(false);
     setActionsOpen(false);
@@ -487,6 +490,55 @@ function MateWorkspace({
     handleSubagentEvent,
   );
   const running = isRunning(view);
+  const [reaction, setReaction] = useState<Pose>('idle');
+  const activeThread = useRef<string | null>(null);
+  const latest = view.messages.at(-1);
+  useEffect(() => {
+    if (running) {
+      activeThread.current = threadId;
+      setReaction('idle');
+      return;
+    }
+    const finished = threadId && activeThread.current === threadId;
+    activeThread.current = null;
+    if (!finished || latest?.role !== 'assistant') {
+      setReaction('idle');
+      return;
+    }
+    setReaction(
+      latest.outcome === 'failed'
+        ? 'error'
+        : latest.outcome === 'done'
+          ? 'success'
+          : 'idle',
+    );
+    const timer = setTimeout(() => setReaction('idle'), 1800);
+    return () => clearTimeout(timer);
+  }, [threadId, running, latest?.role, latest?.outcome]);
+  const [asleep, setAsleep] = useState(false);
+  const resting =
+    !listening && !sending && !running && !busy && !call && reaction === 'idle';
+  useEffect(() => {
+    setAsleep(false);
+    if (!resting) return;
+    const timer = setTimeout(() => setAsleep(true), 90_000);
+    return () => clearTimeout(timer);
+  }, [resting, threadId]);
+  const pose =
+    current?.state === 'queued'
+      ? 'wait'
+      : view.turn
+        ? /^thinking/i.test(view.turn.status ?? '') &&
+          !view.turn.tools.some((tool) => tool.state === 'in_progress')
+          ? 'think'
+          : 'work'
+        : running || sending
+          ? 'think'
+          : listening || call
+            ? 'listen'
+            : resting && asleep
+              ? 'sleep'
+              : reaction;
   const turnModel = runningModel(view);
   const worker =
     view.sandbox === undefined
@@ -755,6 +807,7 @@ function MateWorkspace({
 
   const handleTyping = useCallback(
     (typing: boolean) => {
+      setListening(typing);
       if (!current || current.source || readOnly || !isSharedThread) return;
       if (typingTimerRef.current !== null) {
         clearTimeout(typingTimerRef.current);
@@ -1242,6 +1295,7 @@ function MateWorkspace({
                   <AgentMark
                     name={profile}
                     sprite={me.profileSprites?.[profile]}
+                    pose={pose}
                     className="size-12 sm:size-16"
                   />
                   <Wordmark
@@ -1322,6 +1376,7 @@ function MateWorkspace({
                   {serviceNotice}
                   <Composer
                     variant="hero"
+                    onTyping={handleTyping}
                     audience={
                       <OptionSelector
                         label="Space"
@@ -1525,7 +1580,7 @@ function MateWorkspace({
                       sprite={
                         current.sprite ?? me.profileSprites?.[current.profile]
                       }
-                      live={running}
+                      pose={pose}
                       className="size-8"
                     />
                   </Button>
@@ -1759,6 +1814,7 @@ function MateWorkspace({
                   }
                   timeline={
                     <SessionTimeline
+                      agent={current}
                       messages={view.messages}
                       threadId={current.id}
                       hasEarlier={hasEarlier}
