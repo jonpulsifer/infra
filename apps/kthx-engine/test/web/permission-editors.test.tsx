@@ -525,19 +525,29 @@ test('create an agent from a prompt starter and schedule it without reselecting 
         )!,
       ).onChange({ target: { value: 'reviewer' } }),
     );
-    const persona = () =>
+    const instructions = () =>
       props(
-        nodes(host).find(
-          (n) =>
-            n.tagName === 'TEXTAREA' &&
-            n.parentNode?.textContent?.includes('Persona'),
+        nodes(host).find((n) =>
+          n.getAttribute('placeholder')?.startsWith('How should this agent'),
         )!,
       );
-    expect(persona().value).toBe('Repository persona.');
-    await act(async () =>
-      persona().onChange({ target: { value: 'Careful reviewer.' } }),
-    );
+    const toggle = async (checked: boolean) =>
+      act(async () =>
+        props(
+          nodes(host).find(
+            (n) =>
+              n.tagName === 'INPUT' &&
+              n.parentNode?.textContent?.includes('Inherit default persona'),
+          )!,
+        ).onChange({ target: { checked } }),
+      );
+    expect(instructions().value).toBe('');
+    await toggle(false);
     await click('Reviewer');
+    const custom = `Careful reviewer. ${instructions().value}`;
+    await act(async () =>
+      instructions().onChange({ target: { value: custom } }),
+    );
     const narration = nodes(host).find(
       (n) =>
         n.tagName === 'SELECT' &&
@@ -567,7 +577,7 @@ test('create an agent from a prompt starter and schedule it without reselecting 
       props(background).onChange({ target: { checked: true } }),
     );
     expect(dom.document.body.textContent).toContain(
-      'web: Careful reviewer. (background)',
+      `web: ${custom} (background)`,
     );
     expect(writes).toHaveLength(0);
     const close = nodes(dom.document.body).find(
@@ -578,16 +588,16 @@ test('create an agent from a prompt starter and schedule it without reselecting 
     );
     await submit();
     expect(writes[0]).toMatchObject({
-      persona: 'Careful reviewer.',
+      persona: custom,
       communication: { toolLabels: false },
-      prompt: expect.stringContaining('Review changes'),
+      prompt: '',
       repositories: [],
       tools: null,
       skills: null,
     });
     expect(host.textContent).toContain('Agent saved.');
-    await click('Reset to default');
-    expect(persona().value).toBe('Repository persona.');
+    await toggle(true);
+    expect(instructions().value).toBe(custom);
     await submit();
     expect(writes[1]).not.toHaveProperty('persona');
     expect(writes[1]).toHaveProperty(

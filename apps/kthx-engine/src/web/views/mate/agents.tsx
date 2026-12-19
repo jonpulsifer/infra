@@ -633,10 +633,24 @@ function AgentEditor({
     setDraft((current) => ({ ...current, ...patch }));
     setError('');
   }
-  const persona =
-    draft.persona?.trim() === defaultPersona
-      ? undefined
-      : draft.persona?.trim() || undefined;
+  const inherit = draft.persona == null;
+  const instructions = [draft.persona, draft.prompt]
+    .filter(Boolean)
+    .join('\n\n');
+  const persona = draft.persona?.trim() || undefined;
+  const instructionError =
+    !inherit && !persona
+      ? 'Enter instructions or inherit the default persona.'
+      : (draft.persona?.length ?? 0) > 16_000 || draft.prompt.length > 16_000
+        ? 'Shorten instructions to 16,000 characters before saving.'
+        : '';
+  function editInstructions(text: string, useDefault = inherit) {
+    change(
+      useDefault
+        ? { persona: undefined, prompt: text }
+        : { persona: text, prompt: '' },
+    );
+  }
   const impacts =
     agent && dirty && catalogue.linksRevision
       ? blockImpacts(id, { ...draft, persona }, catalogue.agents)
@@ -646,6 +660,10 @@ function AgentEditor({
     .join('\n');
   async function save(asDraft = false) {
     if (busy || (versioning && agent && !versions)) return;
+    if (instructionError) {
+      setError(instructionError);
+      return;
+    }
     if (
       versioning &&
       agent &&
@@ -1049,44 +1067,36 @@ function AgentEditor({
                       }
                     />
                   </label>
-                  <div className="grid gap-1.5">
-                    <label
-                      data-setting="persona"
-                      className="grid gap-1.5 text-sm font-medium"
-                    >
-                      Persona
-                      <textarea
-                        className={inputClass}
-                        rows={5}
-                        maxLength={16_000}
-                        value={draft.persona ?? defaultPersona}
-                        onChange={(event) =>
-                          change({ persona: event.target.value })
-                        }
-                      />
-                    </label>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs text-muted-foreground">
-                        Sets the agent’s identity and style. Leave blank to use
-                        the default.
-                      </p>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={draft.persona === undefined}
-                        onClick={() => change({ persona: undefined })}
-                      >
-                        Reset to default
-                      </Button>
-                    </div>
-                  </div>
                   <div data-setting="prompt">
                     <PromptField
                       kind="agent"
-                      value={draft.prompt}
-                      onChange={(prompt) => change({ prompt })}
+                      value={instructions}
+                      onChange={(text) => editInstructions(text)}
                     />
+                  </div>
+                  <div data-setting="persona" className="grid gap-2">
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                      <input
+                        type="checkbox"
+                        checked={inherit}
+                        onChange={(event) =>
+                          editInstructions(instructions, event.target.checked)
+                        }
+                      />
+                      Inherit default persona
+                    </label>
+                    <p className="text-xs text-muted-foreground">
+                      {inherit
+                        ? 'Your instructions follow the default persona.'
+                        : 'Your instructions replace the default persona.'}
+                    </p>
+                    {defaultPersona && (
+                      <details className="text-xs text-muted-foreground">
+                        <summary>View default persona</summary>
+                        <p className="whitespace-pre-wrap">{defaultPersona}</p>
+                      </details>
+                    )}
+                    {instructionError && <p role="alert">{instructionError}</p>}
                   </div>
                 </div>
                 <div
@@ -1133,7 +1143,7 @@ function AgentEditor({
                   <Button
                     type="button"
                     variant="outline"
-                    disabled={!id || busy}
+                    disabled={!id || busy || !!instructionError}
                     onClick={() => setPreview(true)}
                   >
                     Preview effective system prompt

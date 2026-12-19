@@ -74,7 +74,7 @@ export function PromptField({
   return (
     <div className="grid min-w-0 gap-1.5">
       <label htmlFor={id} className="text-sm font-medium">
-        {task ? 'Prompt' : 'Additional instructions'}
+        {task ? 'Prompt' : 'Instructions'}
       </label>
       {!task && (
         <p className="text-xs text-muted-foreground">
