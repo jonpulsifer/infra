@@ -13,6 +13,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Apps Gateway | The Gateway, with its own VIP, that serves kthx Apps on a cluster | [Ingress and DNS](../platform/network/ingress-and-dns.md#public-names) |
 | ARC | Actions Runner Controller, which runs the self-hosted GitHub Actions runners | [Build and release](../platform/build-and-release.md) |
 | Artifact | What a kthx Build produces: an image digest or a file tree | [Built apps](../apps/kthx/built-apps.md#concepts) |
+| Assignment | The task a Crew coordinator gives a subagent, including its scope and what counts as done | [Subagents](../apps/mate.md#subagents) |
 | Atlantis | The server on offsite that plans and applies OpenTofu from pull requests | [OpenTofu and Atlantis](../platform/opentofu.md#atlantis) |
 | Auto-upgrade | The daily rebuild of a NixOS host from `main` | [NixOS](../platform/nixos.md#auto-upgrade) |
 | bluenose | The GCP project that holds kthx's storage and identities, and its default Vessel | [Cloud accounts](../platform/cloud.md#google-cloud) |
@@ -59,6 +60,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Registry | `nix/hosts/default.nix`, the list of every host, image and package | [NixOS](../platform/nixos.md#registry) |
 | Retry | In Crew, a new run with fresh instructions in the same background subagent conversation after a failure | [Subagents](../apps/mate.md#subagents) |
 | Root | An OpenTofu directory with its own state | [OpenTofu and Atlantis](../platform/opentofu.md) |
+| Run | One attempt by a Crew subagent to carry out an assignment. A retry starts a new run for the same assignment. | [Subagents](../apps/mate.md#subagents) |
 | Site Magic | UniFi's WireGuard tunnel between the folly and offsite gateways | [Routing and firewall](../platform/network/routing-and-firewall.md) |
 | Skiff | A Bosun microVM that runs one GitHub Actions job and then halts | [Bosun](../apps/bosun.md#terms) |
 | Status | A page's state. `live` runs, `experiment` is a trial, `parked` is in the tree and runs nowhere, `unplugged` is powered off, `off-git` runs from config outside git, and `unverified` is unconfirmed. | [Style guide](style-guide.md#sections) |
