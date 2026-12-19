@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 FROM cgr.dev/chainguard/node:latest-dev@sha256:0bd913931dd2766fd3768a85fb8dfb1d315fe660789c522a229e5415abaa6c36 AS base
 # renovate: datasource=npm depName=bun
-ARG BUN_VERSION=1.4.3
+ARG BUN_VERSION=1.4.5
 ENV BUN_INSTALL=/usr/local
 USER root
 RUN apk add --no-cache bash curl \

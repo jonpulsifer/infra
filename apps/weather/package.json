@@ -12,12 +12,12 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "hono": "4.13.23",
+    "hono": "4.13.26",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
-    "@types/bun": "1.4.3",
+    "@types/bun": "1.4.5",
     "typescript": "7.0.2"
   }
 }
