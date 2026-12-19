@@ -12,6 +12,11 @@ locals {
 
   tsidp_grants = [
     {
+      src = ["autogroup:members"]
+      dst = ["tag:tsidp"]
+      ip  = ["tcp:443"]
+    },
+    {
       src = ["autogroup:owner"]
       dst = ["tag:tsidp"]
       app = {
