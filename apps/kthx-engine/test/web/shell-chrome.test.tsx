@@ -1336,12 +1336,6 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
       expect(
         findNodes(
           host,
-          (n) => n.getAttribute('aria-label') === 'Default agent: Skipper',
-        ),
-      ).toHaveLength(1);
-      expect(
-        findNodes(
-          host,
           (n) => n.getAttribute('data-slot') === 'sidebar-footer',
         )[0]?.textContent,
       ).not.toContain('Skipper');
@@ -1363,10 +1357,11 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
         const fleet = (n: FakeNode) =>
           n.getAttribute('viewBox') === '0 0 64 64' &&
           n.getAttribute('class') === 'size-8 shrink-0';
+        expect(menus).toHaveLength(1);
         expect(
           findNodes(menus[0]!, fleet)[0]?.getAttribute('aria-hidden'),
         ).toBe('true');
-        expect(findNodes(menus[1]!, fleet)).toHaveLength(0);
+        expect(findNodes(root, fleet)).toHaveLength(1);
       }
       checkLogo(host);
 
