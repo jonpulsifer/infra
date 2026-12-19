@@ -40,7 +40,7 @@ The pilot trusts Kubernetes on offsite, including the node and anyone who can cr
    kubectl --context offsite -n spire-server get deployment,pvc
    kubectl --context offsite -n spire-agent get daemonset
    kubectl --context offsite -n spire-agent get cm spire-bundle -o jsonpath='{.data.bundle\.crt}' | openssl x509 -noout -subject -dates
-   job=spire-smoke
+   job=spire-smoke-cold-01
    kubectl --context offsite -n spire-smoke wait --for=condition=complete --timeout=9m job/"$job"
    kubectl --context offsite -n spire-smoke logs job/"$job" -c fetch
    kubectl --context offsite -n spire-smoke logs job/"$job" -c unregistered
