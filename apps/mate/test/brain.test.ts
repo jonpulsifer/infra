@@ -61,6 +61,7 @@ import {
   POOL_OPTIONS,
   PostgresThreadStore,
 } from '../src/store.ts';
+import { ChatTargets } from '../src/team-chat.ts';
 import type { ThreadRow } from '../src/thread-store.ts';
 import { type Wake, Wakes } from '../src/wakes.ts';
 import { withDatabase } from './db.ts';
@@ -2169,4 +2170,74 @@ describe('providerErrorKind', () => {
   ])('%p is %s', (message, kind) => {
     expect(providerErrorKind(message)).toBe(kind as never);
   });
+});
+
+test('A Team Turn reads only the Team note, proposes against its revision and changes Coordinator on the next Turn', async () => {
+  const model = faux();
+  const profiles = new Map(profilesFor(model.setup));
+  const chat = new ChatTargets();
+  const publish = (coordinator: string) => {
+    chat.sync(PROFILES, [
+      {
+        id: 'ops',
+        name: 'Lab',
+        description: 'Maintenance',
+        coordinator,
+        members: [],
+        delegationFlow: '',
+      },
+    ]);
+    const profile = chat.profiles.get('team_ops')!;
+    profiles.set(profile.id, { ...profiles.get(coordinator)!, profile });
+  };
+  publish('operator');
+  const calls: unknown[] = [];
+  const built = build(model, {
+    profiles,
+    scopedMemory: {
+      async read(key) {
+        calls.push(key);
+        return 'unexpected';
+      },
+    },
+    teams: {
+      async readMemory(id) {
+        calls.push(id);
+        return { text: 'a shared decision', revision: 3 };
+      },
+      async proposeMemory(...args) {
+        calls.push(args);
+      },
+    },
+  });
+  const { session } = await opened(built, thread(), 'team_ops');
+  model.script(
+    tool('team_memory_propose', { text: 'first note' }),
+    () => {
+      publish('investigator');
+      return fauxAssistantMessage(fauxText('first'));
+    },
+    tool('team_memory_propose', { text: 'second note' }, 'call-second'),
+    fauxAssistantMessage(fauxText('second')),
+  );
+  const first = await built.brain.prompt(
+    session,
+    'first',
+    new Recorder(),
+    ASKER,
+  );
+  expect(first.stopReason).toBe('end_turn');
+  const second = await built.brain.prompt(
+    session,
+    'second',
+    new Recorder(),
+    ASKER,
+  );
+  expect(second.stopReason).toBe('end_turn');
+  expect(calls).toEqual([
+    'ops',
+    ['ops', 'first note', 3, 'operator'],
+    'ops',
+    ['ops', 'second note', 3, 'investigator'],
+  ]);
 });

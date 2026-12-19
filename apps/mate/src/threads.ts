@@ -90,6 +90,7 @@ import { Progress } from './progress.ts';
 import { EDIT_CADENCE_MS, Reply, RUN_GRACE_MS } from './reply.ts';
 import type { PromptResult } from './sandbox.ts';
 import type { SessionStreams } from './session-stream.ts';
+import { chatAddress } from './team-chat.ts';
 import type {
   AutomationOrigin,
   ThreadRow,
@@ -248,7 +249,7 @@ export function buildThreadTurnContext(
   const identity = resolveTurnIdentity({
     domain,
     agentId: authorizationId(profile),
-    agentName: thread.profile.id,
+    agentName: profile.team?.coordinatorName ?? thread.profile.id,
     automation: resolvedAutomation,
     humanLogin,
     humanName,
@@ -385,7 +386,9 @@ export class Threads {
     return [...this.threads.values()].some(
       (thread) =>
         holdsSlot(thread) &&
-        (thread.profile.id === id || thread.pending[0]?.asked === id),
+        (thread.profile.id === id ||
+          thread.profile.team?.coordinator === id ||
+          thread.pending[0]?.asked === id),
     );
   }
 
@@ -502,6 +505,7 @@ export class Threads {
     const declared = this.profiles.get(id);
     if (
       !declared ||
+      declared.team ||
       this.retiringAgents.has(id) ||
       (!automation && declared.mode === 'interactive')
     ) {
@@ -814,7 +818,7 @@ export class Threads {
   private unknown(asked: string): string {
     const chat = [...this.profiles.values()]
       .filter((profile) => profile.mode === 'interactive')
-      .map((profile) => `+${profile.id}`)
+      .map((profile) => `+${chatAddress(profile.id)}`)
       .join(', ');
     return `${PROFILE_UNKNOWN} +${asked} — open one with ${chat}`;
   }
@@ -1288,7 +1292,7 @@ export class Threads {
       thread.row = row;
       thread.turns = row.turns;
       if (asked && asked !== this.byDefault.id && row.turns === 0) {
-        await this.tell(thread, `${RUNS_AS} ${profile.id}`);
+        await this.tell(thread, `${RUNS_AS} ${chatAddress(profile.id)}`);
         if (thread.removed) return;
       }
       session = await brain.open(row);
@@ -1600,7 +1604,11 @@ export class Threads {
     }
     if (
       profileCap !== null &&
-      !(await store.claimTurn(profile.id, day, profileCap))
+      !(await store.claimTurn(
+        profile.team?.coordinator ?? profile.id,
+        day,
+        profileCap,
+      ))
     ) {
       return `${DAY_SPENT} ${profileCap} ${profile.id} turns is spent — it resets at 00:00 UTC`;
     }

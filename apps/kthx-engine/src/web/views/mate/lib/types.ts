@@ -510,6 +510,7 @@ export type RexHost = {
   isDefault: boolean;
 };
 export type Me = {
+  teamTargets?: Record<string, { coordinator: string; description: string }>;
   defaultSprite?: SpriteRecipe | null;
   spaces?: string[];
   rexHost?: string;

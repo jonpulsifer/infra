@@ -17,6 +17,7 @@ import {
 import { MemorySettingsStore, RuntimeSettings } from '../src/settings.ts';
 import type { SnapshotRecord } from '../src/snapshot-store.ts';
 import { MemoryThreadStore, MemoryTurnTraceStore } from '../src/store.ts';
+import { ChatTargets } from '../src/team-chat.ts';
 import { ThreadTopics } from '../src/thread-topic.ts';
 import { Threads } from '../src/threads.ts';
 import {
@@ -122,6 +123,7 @@ afterEach(() => {
 });
 
 interface RigOptions {
+  chat?: ChatTargets;
   people?: People;
   agents?: AgentRegistry;
   settingsStore?: MemorySettingsStore;
@@ -204,7 +206,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     opts.agents.loadRoster(agentRoster);
   }
   const threads = new Threads({
-    profiles: opts.agents?.profiles ?? PROFILES,
+    profiles: opts.chat?.profiles ?? opts.agents?.profiles ?? PROFILES,
     channels: [],
     brain,
     store: rows,
@@ -268,7 +270,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
       })
     : undefined;
   const api = new WebApi({
-    profiles: opts.agents?.profiles ?? PROFILES,
+    profiles: opts.chat?.profiles ?? opts.agents?.profiles ?? PROFILES,
     admin,
     threads,
     rows,
@@ -3141,4 +3143,49 @@ test('only the signed-in person can write their own identity; template requires 
     personalProfile: { name: 'Skipper' },
   });
   expect(values.has(null)).toBe(false);
+});
+
+test('Team chat selects a published target, filters by grants and refuses cross-Team forks', async () => {
+  const chat = new ChatTargets();
+  const team = {
+    id: 'ops',
+    name: 'Lab',
+    description: 'Maintenance',
+    coordinator: 'operator',
+    members: [],
+    delegationFlow: '',
+  };
+  chat.sync(PROFILES, [team, { ...team, id: 'east' }]);
+  const r = await rig({ chat });
+  const me = await (await r.call('/api/me')).json();
+  expect(me.profiles).toContain('team_ops');
+  expect(me.teamTargets.team_ops).toMatchObject({
+    coordinator: 'operator',
+    description: 'Maintenance',
+  });
+  const kid = await (await r.call('/api/me', { login: KID })).json();
+  expect(kid.profiles).not.toContain('team_ops');
+  expect(kid.teamTargets.team_ops).toBeUndefined();
+  expect(
+    (
+      await r.call('/api/threads', {
+        login: KID,
+        body: { text: 'hi', profile: 'team_ops' },
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (await r.call('/api/threads', { body: { text: '+team:unknown hi' } }))
+      .status,
+  ).toBe(403);
+  const thread = await opened(r, '+team:ops hi');
+  expect(thread.profile).toBe('team_ops');
+  expect(
+    (
+      await r.call(`/api/threads/${thread.id}/fork`, {
+        body: { profile: 'team_east' },
+      })
+    ).status,
+  ).toBe(403);
+  expect((await r.call('/api/admin/teams', { login: KID })).status).toBe(403);
 });

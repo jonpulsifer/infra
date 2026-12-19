@@ -96,6 +96,8 @@ import { escapeSlack, SLACK_WEB_REPLY_MAX } from './slack.ts';
 import type { SnapshotRecord } from './snapshot-store.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import { MemoryMemberStore } from './store.ts';
+import { chatAddress } from './team-chat.ts';
+import { type TeamRegistry, teamRoute } from './teams.ts';
 import type {
   MemberStore,
   SpaceId,
@@ -183,6 +185,8 @@ export interface ThreadSubagentService {
     steer?: boolean,
     retryRun?: number,
     retryCreatedAt?: string,
+    steerRun?: number,
+    steerCreatedAt?: string,
   ): Promise<boolean>;
 }
 
@@ -194,6 +198,7 @@ export interface WebThreads {
 }
 
 export interface WebCore {
+  readonly teams?: TeamRegistry;
   readonly crewSessions?: CrewSessions;
   readonly repoSources?: RepoSources;
   readonly analytics?: (
@@ -553,6 +558,8 @@ const SubagentMessageBody = z.strictObject({
   steer: z.boolean().optional(),
   retryRun: z.number().int().positive().optional(),
   retryCreatedAt: z.string().datetime().optional(),
+  steerRun: z.number().int().positive().optional(),
+  steerCreatedAt: z.string().datetime().optional(),
 });
 const SLACK_ARCHIVE_KEY = /^slack:[A-Z0-9]+:\d+\.\d+$/;
 const SnapshotCreateBody = z.strictObject({
@@ -901,6 +908,12 @@ export class WebApi {
             return failed(400, 'incomplete retry target');
           if (body.retryRun !== undefined && body.steer)
             return failed(400, 'cannot steer a retry');
+          if (
+            (body.steerRun === undefined) !==
+              (body.steerCreatedAt === undefined) ||
+            (body.steerRun !== undefined && !body.steer)
+          )
+            return failed(400, 'Invalid steering target');
           const ok = await service.message(
             access.row,
             subagentId,
@@ -908,7 +921,14 @@ export class WebApi {
             body.steer,
             body.retryRun,
             body.retryCreatedAt,
+            body.steerRun,
+            body.steerCreatedAt,
           );
+          if (!ok && body.steer)
+            return failed(
+              409,
+              'This assignment is no longer available to steer.',
+            );
           if (!ok && body.retryRun !== undefined)
             return failed(
               409,
@@ -1237,6 +1257,22 @@ export class WebApi {
     }
     if (method !== 'GET' && this.stopped) {
       return failed(503, 'Crew is restarting');
+    }
+    if (
+      pathname === '/api/admin/teams' ||
+      pathname.startsWith('/api/admin/teams/')
+    ) {
+      if (
+        request.headers.has('x-mate-member-view') ||
+        !admin.canManageAgents?.(person)
+      )
+        return failed(403, 'Team management unavailable');
+      if (!this.deps.teams) return failed(503, STORE_DOWN);
+      return teamRoute(request, {
+        registry: this.deps.teams,
+        actor: person.id,
+        superAdmin: admin.isSuperAdmin?.(person) === true,
+      });
     }
     if (pathname === '/api/admin/connectors' && method === 'GET') {
       const { oauth, mcp } = this.deps;
@@ -1886,6 +1922,22 @@ export class WebApi {
           }
         : {}),
       ...profileIdentities(profiles, this.profiles),
+      teamTargets: Object.fromEntries(
+        profiles.flatMap((id) => {
+          const team = this.profiles.get(id)?.team;
+          return team
+            ? [
+                [
+                  id,
+                  {
+                    coordinator: team.coordinatorName,
+                    description: team.description,
+                  },
+                ],
+              ]
+            : [];
+        }),
+      ),
       ...(this.deps.admin?.canManageAgents?.(person)
         ? { canManageAgents: true }
         : {}),
@@ -2370,7 +2422,7 @@ export class WebApi {
     const wanted = this.profiles.get(asked);
     if (wanted?.mode !== 'interactive') {
       const chat = profilesFor(person, this.profiles)
-        .map((id) => `+${id}`)
+        .map((id) => `+${chatAddress(id)}`)
         .join(', ');
       return {
         ...own,
@@ -2408,7 +2460,8 @@ export class WebApi {
     const askedProfile = body.profile ?? tag?.id ?? null;
     const shared = visibility !== 'private';
     const { profile, refusal } = this.choose(person, askedProfile, 'create');
-    if (shared && refusal) throw new Refusal(403, refusal);
+    if ((shared || askedProfile?.startsWith('team_')) && refusal)
+      throw new Refusal(403, refusal);
     const id = crypto.randomUUID();
     const ref = webRef(id);
     const profileModel = this.deps.modelFor?.(profile);
@@ -3007,6 +3060,14 @@ export class WebApi {
       throw new Refusal(400, 'invalid fork request');
     }
     const asked = parsed.data.profile ?? source.profile;
+    if (
+      asked !== source.profile &&
+      (asked.startsWith('team_') || source.profile.startsWith('team_'))
+    )
+      throw new Refusal(
+        403,
+        'A Team thread can only fork within the same Team.',
+      );
     const { profile, refusal } = this.choose(person, asked, 'fork');
     if (refusal) throw new Refusal(403, refusal);
     const id = crypto.randomUUID();

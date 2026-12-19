@@ -106,7 +106,8 @@ export function effectiveTurnsPerThread(
       return effective.override.turnsPerThread;
     }
   }
-  const profileOverride = settings.profileLimits[profile.id];
+  const profileOverride =
+    settings.profileLimits[profile.team?.coordinator ?? profile.id];
   if (profileOverride && profileOverride.turnsPerThread !== undefined) {
     return profileOverride.turnsPerThread;
   }
@@ -121,7 +122,8 @@ export function effectiveProfileTurnsPerDay(
   if (person && resolvePrincipalLimits(person, settings).unlimited) {
     return null;
   }
-  const profileOverride = settings.profileLimits[profile.id];
+  const profileOverride =
+    settings.profileLimits[profile.team?.coordinator ?? profile.id];
   if (profileOverride && profileOverride.turnsPerDay !== undefined) {
     return profileOverride.turnsPerDay;
   }

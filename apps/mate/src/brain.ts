@@ -140,6 +140,9 @@ import {
   subagentTools,
   subagentUsage,
 } from './subagents.ts';
+import { currentTeamLimits } from './team-chat.ts';
+import { teamMemoryTool } from './team-memory-tool.ts';
+import type { TeamRegistry } from './teams.ts';
 import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { buildThreadTurnContext } from './threads.ts';
 import { type TurnEvent, TurnTranslator, toolTitle } from './turn.ts';
@@ -198,6 +201,7 @@ export interface BrainTimeouts {
 
 export interface PiBrainDeps {
   scopedMemory?: ScopedMemoryReader;
+  teams?: Pick<TeamRegistry, 'readMemory' | 'proposeMemory'>;
   resolvePerson?: (id: string) => Person | undefined;
   activePerson?: (
     channel: ThreadRef['channel'],
@@ -254,6 +258,7 @@ interface Turn {
   observation?: PromptObservation | undefined;
   userMemory?: string;
   agentMemory?: string;
+  teamMemory?: { text: string; revision: number };
   readonly translator: TurnTranslator;
   readonly asker: string;
   readonly requester?: string;
@@ -986,6 +991,13 @@ export class PiBrain implements Brain {
     body: (turn: Turn) => Promise<PromptResult>,
   ): Promise<PromptResult> {
     this.refreshAgent(tb, context.asker);
+    if (
+      tb.profile.profile.team &&
+      context.turnContext &&
+      context.turnContext.identity.agentId !==
+        tb.profile.profile.team.coordinator
+    )
+      throw new BrainUnavailable('Team coordinator changed. Retry this turn.');
     if (this.deps.resolvePerson) {
       const id = this.deps.activePerson?.(tb.ref.channel, context.asker);
       const person = id && this.deps.resolvePerson(id);
@@ -1016,7 +1028,11 @@ export class PiBrain implements Brain {
             context.asker,
           )) ?? null;
       }
-      if (this.deps.scopedMemory) {
+      if (active.team) {
+        if (!this.deps.teams)
+          throw new BrainUnavailable('Team memory unavailable');
+        turn.teamMemory = await this.deps.teams.readMemory(active.team.id);
+      } else if (this.deps.scopedMemory) {
         const personId = tb.profile.profile.personalChat
           ? this.deps.activePerson?.(tb.ref.channel, context.asker)
           : undefined;
@@ -1231,7 +1247,10 @@ export class PiBrain implements Brain {
   }
 
   private refreshAgent(tb: ThreadBrain, asker: string): void {
-    const declared = this.declaredProfile(tb.row);
+    const declared =
+      tb.turn && tb.declaredProfile.team
+        ? tb.profile
+        : this.declaredProfile(tb.row);
     if (!declared)
       throw new BrainUnavailable('Chat permissions are unavailable');
     const personId = this.deps.activePerson?.(tb.ref.channel, asker);
@@ -1264,7 +1283,7 @@ export class PiBrain implements Brain {
       tb.workspaceReset = 'lost';
     }
     tb.profile = {
-      ...tb.profile,
+      ...(declared.profile.team && !tb.row.model ? declared : tb.profile),
       prompts: declared.prompts,
       profile: runProfile(declared.profile, tb.row.automationId),
     };
@@ -1970,7 +1989,6 @@ export class PiBrain implements Brain {
               item.status === 'aborted'
             )
               return { block: 'Worker unavailable' };
-            if (item.mode !== 'background') return;
             if (item.toolsHeld) return { sleep: { until: api.now() + 1000 } };
             try {
               this.currentPeer(row, meta);
@@ -2096,7 +2114,7 @@ export class PiBrain implements Brain {
                 profile.profile,
                 toolNames,
               ),
-              scopedMemory: turn?.agentMemory,
+              scopedMemory: turn?.teamMemory?.text ?? turn?.agentMemory,
               requester: turn?.requester,
               toolNames,
             };
@@ -2135,6 +2153,33 @@ export class PiBrain implements Brain {
     const orchestration = defineExtension({
       name: ORCHESTRATION_EXTENSION,
       tools: [
+        ...(profile.profile.team && this.deps.teams
+          ? [
+              teamMemoryTool(async (text) => {
+                const thread = this.threads.get(key);
+                const turn = thread?.turn;
+                const team = profile.profile.team;
+                if (
+                  !team ||
+                  !turn?.teamMemory ||
+                  turn.stopped ||
+                  turn.abandoned ||
+                  !this.deps.teams ||
+                  thread?.row.sessionId !== row.sessionId ||
+                  this.declaredProfile(row)?.profile.team?.coordinator !==
+                    team.coordinator
+                )
+                  return false;
+                await this.deps.teams.proposeMemory(
+                  team.id,
+                  text,
+                  turn.teamMemory.revision,
+                  team.coordinator,
+                );
+                return true;
+              }),
+            ]
+          : []),
         ...this.connectorTools(row, profile.profile, dynamicEngineHeaders),
         ...wake,
         ...(ref.channel === 'web' &&
@@ -2171,7 +2216,13 @@ export class PiBrain implements Brain {
                   thread?.turn?.delegationProfile ?? thread?.profile ?? profile;
                 return {
                   ...active,
-                  profile: this.delegationProfile(row, active.profile),
+                  profile: this.delegationProfile(
+                    row,
+                    currentTeamLimits(
+                      active.profile,
+                      this.deps.profiles.get(row.profile)?.profile,
+                    ),
+                  ),
                 };
               },
               profiles: this.deps.profiles,
@@ -2491,7 +2542,15 @@ export class PiBrain implements Brain {
       row.profile !== installed.profile
     )
       throw new ChildDelegationDenied('Child thread unavailable');
-    const parent = this.declaredProfile(row)?.profile;
+    const thread = this.threads.get(installed.key);
+    const installedParent =
+      thread?.turn && thread.profile.profile.team
+        ? thread.profile.profile
+        : undefined;
+    const live = this.declaredProfile(row)?.profile;
+    const parent = installedParent
+      ? currentTeamLimits(installedParent, live)
+      : live;
     const peer = meta.agent
       ? this.deps.profiles.get(meta.agent)?.profile
       : undefined;

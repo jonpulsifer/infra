@@ -1532,7 +1532,7 @@ export class KubeExecutor implements Executor {
       (labels[PROFILE_LABEL] ?? DEFAULT_PROFILE) === profile.id &&
       claimLane(labels, this.deps.profiles) === laneOf(profile) &&
       labels[WORKSPACE_LABEL] === profile.workspace?.key &&
-      (!profile.personalChat ||
+      (!(profile.personalChat || profile.team) ||
         (labels[MINTED_BY_LABEL] ===
           (profile.sandbox.network === READER_NETWORK
             ? MINTED_BY_READER

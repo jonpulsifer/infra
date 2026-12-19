@@ -1349,9 +1349,18 @@ function MateWorkspace({
                   >
                     {(personalProfile || specialistProfiles.length > 0) && (
                       <>
-                        <span className="text-sm font-medium">Agent</span>
+                        <span className="text-sm font-medium">
+                          {Object.keys(me.teamTargets ?? {}).length
+                            ? 'Chat with'
+                            : 'Agent'}
+                        </span>
                         <OptionSelector
-                          label={personalProfile ? 'Chat with' : 'Agent'}
+                          label={
+                            personalProfile ||
+                            Object.keys(me.teamTargets ?? {}).length
+                              ? 'Chat with'
+                              : 'Agent'
+                          }
                           className="h-11 min-w-0 border-border bg-card px-2 sm:h-9"
                           value={profile}
                           options={(personalProfile
@@ -1359,8 +1368,22 @@ function MateWorkspace({
                             : specialistProfiles
                           ).map((p) => ({
                             value: p,
-                            label: profileLabel(p),
-                            icon: (
+                            label: me.teamTargets?.[p]
+                              ? 'Team · ' + profileLabel(p)
+                              : profileLabel(p),
+                            ...(me.teamTargets?.[p]
+                              ? {
+                                  meta: [
+                                    me.teamTargets[p].coordinator,
+                                    me.teamTargets[p].description,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · '),
+                                }
+                              : {}),
+                            icon: me.teamTargets?.[p] ? (
+                              <Users className="size-5" />
+                            ) : (
                               <AgentMark
                                 name={p}
                                 sprite={profileSprite(me, p)}
@@ -1536,7 +1559,12 @@ function MateWorkspace({
                     aria-label={
                       current.profile === personalProfile
                         ? (me.personalProfile?.name ?? 'Personal chat')
-                        : `Agent: ${profileLabel(current.profile) || 'Agent'}`
+                        : me.teamTargets?.[current.profile]
+                          ? 'Team: ' +
+                            profileLabel(current.profile) +
+                            ', Coordinator: ' +
+                            me.teamTargets[current.profile].coordinator
+                          : `Agent: ${profileLabel(current.profile) || 'Agent'}`
                     }
                     title="Inspect session context"
                     onClick={() => openContext({ section: 'turn' })}
