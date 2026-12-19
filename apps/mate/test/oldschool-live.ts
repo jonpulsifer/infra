@@ -32,40 +32,77 @@ const ns = 'spire-smoke';
 function checked(obj: KubeObject, name: string) {
   const m = obj.metadata;
   if (
+    typeof name !== 'string' ||
     !name ||
     m.name !== name ||
     m.namespace !== ns ||
     m.deletionTimestamp ||
-    !m.uid ||
+    typeof m.uid !== 'string' ||
     !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(m.uid)
   )
     throw new Error('Invalid assignment metadata');
   return m.uid;
 }
-export function liveAssignment() {
-  const claim = get<Claim>(ns, 'sandboxclaim', 'sandbox-check');
+type Pod = KubeObject<
+  { serviceAccountName?: string; containers?: { name: string }[] },
+  { phase?: string; conditions?: { type: string; status: string }[] }
+>;
+export interface AssignmentSource {
+  claim(): Claim;
+  worker(name: string): Sandbox;
+  pods(selector: string): { items: Pod[] };
+}
+export const offsite: AssignmentSource = {
+  claim: () => get<Claim>(ns, 'sandboxclaim', 'sandbox-check'),
+  worker: (name) => get<Sandbox>(ns, 'sandbox', name),
+  pods: (selector) => get<{ items: Pod[] }>(ns, 'pods', '-l', selector),
+};
+export function liveAssignment(
+  source: AssignmentSource = offsite,
+  expected?: string,
+) {
+  const claim = source.claim();
   const claimUID = checked(claim, 'sandbox-check');
+  if (
+    claim.kind !== 'SandboxClaim' ||
+    (expected !== undefined && expected !== claimUID)
+  )
+    throw new Error('Unexpected claim');
   const sandbox = claim.status?.sandbox?.name;
-  if (!claimReady(claim) || !sandbox) throw new Error('Claim not ready');
-  const worker = get<Sandbox>(ns, 'sandbox', sandbox);
+  if (
+    !claimReady(claim) ||
+    typeof sandbox !== 'string' ||
+    !/^[a-z0-9][a-z0-9.-]*$/.test(sandbox)
+  )
+    throw new Error('Claim not ready');
+  const worker = source.worker(sandbox);
   const workerUID = checked(worker, sandbox);
   const selector = worker.status?.selector;
-  if (!selector || !ownsWorker(claim, worker) || !isReady(worker))
+  if (
+    worker.kind !== 'Sandbox' ||
+    worker.metadata.ownerReferences?.filter((o) => o.controller === true)
+      .length !== 1 ||
+    typeof selector !== 'string' ||
+    !selector.trim() ||
+    !ownsWorker(claim, worker) ||
+    !isReady(worker)
+  )
     throw new Error('No ready assigned worker');
-  type Pod = KubeObject<
-    Record<string, unknown>,
-    { phase?: string; conditions?: { type: string; status: string }[] }
-  >;
-  const pods = get<{ items: Pod[] }>(ns, 'pods', '-l', selector).items.filter(
-    (p) => runningWorkerPod(workerUID, p),
-  );
+  const pods = source.pods(selector).items;
   const [pod] = pods;
   if (
     pods.length !== 1 ||
     !pod ||
+    pod.kind !== 'Pod' ||
+    !runningWorkerPod(workerUID, pod) ||
+    pod.metadata.ownerReferences?.filter((o) => o.controller === true)
+      .length !== 1 ||
+    pod.spec.serviceAccountName !== 'sandbox-check' ||
+    !Array.isArray(pod.spec.containers) ||
+    pod.spec.containers.filter((c) => c.name === 'fetch').length !== 1 ||
     !pod.metadata.ownerReferences?.some(
       (o) =>
-        o.controller &&
+        o.controller === true &&
         o.uid === workerUID &&
         o.name === sandbox &&
         o.kind === 'Sandbox',

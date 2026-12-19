@@ -75,3 +75,17 @@ Restore the Flux reference in git with a fresh smoke Job name. Verify that the s
 ## Stop the pilot
 
 Remove the `spire.yaml` reference from the Flux root in git. Flux prunes the workloads and RBAC. The server namespace and PVC opt out of pruning. Keep access to both restricted until the owner decides how to retire the keys. The storage class deletes the volume with the claim.
+
+## Preview one sandbox registration
+
+Use only for an owner-approved `spire-smoke/sandbox-check` experiment. Supply the claim UID from the experiment record, not from name lookup. For an offline preview, pipe a private JSON object with `claim` (SandboxClaim), `worker` (Sandbox) and `pods` (the PodList for `worker.status.selector`) to:
+
+```sh
+bun apps/mate/test/oldschool-entry.ts --offline "$CLAIM_UID"
+```
+
+A snapshot cannot prove freshness. Keep it out of Git. Replace `--offline` with `--live` to read offsite twice with `kubectl get`. The command prints one static entry. Repeat the live check before merge and after Flux sync. Stop on any difference: ownership can change between reads or during review.
+
+For a separate registration PR, save only the verified output as `sandbox-check-entry.yaml` beside `smoke-entry.yaml`. Mirror the smoke entry in both the `registrations` generator in `kustomization.yaml` and the entries volume items in `server.yaml`. To withdraw, remove both references and the file in one PR. Confirm Flux rolls the server and the worker cannot renew. Allow three minutes for existing certificates to expire. Withdraw before releasing the claim: the entry itself has no expiry.
+
+`registrations.yaml` enables static entries only. Native ClusterSPIFFEID pod selection needs Kubernetes discovery and cannot verify the SandboxClaim UID and both controller links from pod labels. A warm spare can share the same labels and service account. Keep registration separate from authorization and check ownership again at use.
