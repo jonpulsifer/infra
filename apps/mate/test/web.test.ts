@@ -744,6 +744,7 @@ describe('GET /api/me', () => {
       profiles: ['operator'],
       personalProfile: { id: 'operator', personalChat: true },
       profileNames: { operator: 'Personal chat' },
+      profileDescriptions: { operator: 'Sites · Follow-ups' },
       profileSprites: { operator: 'inky' },
       models: [],
       textOnlyModels: [],

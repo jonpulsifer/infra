@@ -1886,6 +1886,18 @@ export class WebApi {
           }
         : {}),
       ...profileIdentities(profiles, this.profiles),
+      profileDescriptions: Object.fromEntries(
+        profiles.map((id) => {
+          const agent = this.profiles.get(id);
+          const areas = [
+            agent?.workspace && 'Workspace',
+            agent?.siteTools && 'Sites',
+            agent?.teammates?.length && 'Team delegation',
+            agent?.tools.wake && 'Follow-ups',
+          ].filter(Boolean);
+          return [id, areas.join(' · ') || 'General assistance'];
+        }),
+      ),
       ...(this.deps.admin?.canManageAgents?.(person)
         ? { canManageAgents: true }
         : {}),
