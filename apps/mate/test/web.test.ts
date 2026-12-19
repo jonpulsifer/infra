@@ -3100,11 +3100,17 @@ describe('thread subagent routes and SSE replay', () => {
       subagents: {
         setGate: async (_row, id, target) =>
           id === subView.id && target.revision === 0,
-        list: async () => [subView],
-        transcript: async (_row, id) =>
+        list: async (_row, canReview) => [
+          canReview
+            ? { ...subView, pendingReview: ['private draft'] }
+            : subView,
+        ],
+        transcript: async (_row, id, canReview) =>
           id === subView.id
             ? {
-                subagent: subView,
+                subagent: canReview
+                  ? { ...subView, pendingReview: ['private draft'] }
+                  : subView,
                 transcript: [
                   { id: 't1', role: 'user', text: 'Fix auth bug' },
                   { id: 't2', role: 'assistant', text: 'Working on it' },
@@ -3114,9 +3120,20 @@ describe('thread subagent routes and SSE replay', () => {
         stop: async (_row, id) => {
           if (id !== subView.id) return false;
           stopped.push(id);
-          return true;
+          return stopped.length === 1 ? true : 'stopping';
         },
-        message: async (_row, id, text, steer, retryRun, retryCreatedAt) => {
+        message: async (
+          _row,
+          id,
+          text,
+          steer,
+          retryRun,
+          retryCreatedAt,
+          steerRun,
+          steerCreatedAt,
+        ) => {
+          if (steer && (steerRun !== 1 || steerCreatedAt !== subView.createdAt))
+            return false;
           if (id !== subView.id) return false;
           if (retryRun !== undefined)
             return retryRun === 1 && retryCreatedAt === subView.createdAt;
@@ -3133,7 +3150,15 @@ describe('thread subagent routes and SSE replay', () => {
 
     const listRes = await r.call(`/api/threads/${thread.id}/subagents`);
     expect(listRes.status).toBe(200);
-    expect(await listRes.json()).toEqual({ subagents: [subView] });
+    expect(await listRes.json()).toEqual({
+      subagents: [{ ...subView, pendingReview: ['private draft'] }],
+    });
+    const base = '/api/threads/' + thread.id + '/subagents';
+    for (const path of [base, base + '/' + subView.id]) {
+      const viewer = await r.call(path, { login: KID });
+      expect(viewer.status).toBe(200);
+      expect(await viewer.text()).not.toContain('private draft');
+    }
 
     const detailRes = await r.call(
       `/api/threads/${thread.id}/subagents/${subView.id}`,
@@ -3208,7 +3233,12 @@ describe('thread subagent routes and SSE replay', () => {
       `/api/threads/${thread.id}/subagents/${subView.id}/message`,
       {
         method: 'POST',
-        body: { text: 'check tests too', steer: true },
+        body: {
+          text: 'check tests too',
+          steer: true,
+          steerRun: 1,
+          steerCreatedAt: subView.createdAt,
+        },
       },
     );
     expect(msgRes.status).toBe(202);
@@ -3217,6 +3247,18 @@ describe('thread subagent routes and SSE replay', () => {
     ]);
 
     for (const [body, status] of [
+      [{ text: 'Review', steer: true }, 400],
+      [{ text: 'Review', steer: true, steerRun: 1 }, 400],
+      [
+        {
+          text: 'Review',
+          steer: true,
+          steerRun: 2,
+          steerCreatedAt: subView.createdAt,
+        },
+        409,
+      ],
+      [{ text: 'Review', steerRun: 1, steerCreatedAt: subView.createdAt }, 400],
       [{ text: 'Review', retryRun: 1 }, 400],
       [{ text: 'Review', retryCreatedAt: subView.createdAt, retryRun: 1 }, 202],
       [{ text: 'Review', retryCreatedAt: subView.createdAt, retryRun: 2 }, 409],
@@ -3246,6 +3288,11 @@ describe('thread subagent routes and SSE replay', () => {
     );
     expect(stopRes.status).toBe(200);
     expect(stopped).toEqual(['1-alpha']);
+    const stopping = await r.call(base + '/' + subView.id + '/stop', {
+      method: 'POST',
+    });
+    expect(stopping.status).toBe(202);
+    expect(await stopping.json()).toEqual({ stopping: true });
 
     r.streams.subagent(threadKey(webRef(thread.id)), subView);
     const abort = new AbortController();

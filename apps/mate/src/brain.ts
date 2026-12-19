@@ -846,13 +846,27 @@ export class PiBrain implements Brain {
     }
   }
 
-  async cancel(session: BrainSession): Promise<void> {
+  async cancel(session: BrainSession): Promise<boolean> {
     const tb = this.threads.get(session.key);
-    const turn = tb?.turn;
-    if (!tb || !turn) return;
+    if (!tb) return false;
+    const turn = tb.turn;
+    if (!turn) {
+      const reg = await tb.harness.snapshot(SubagentRegistryDoc, CTX);
+      if (
+        this.threads.get(session.key) !== tb ||
+        tb.turn ||
+        !Object.values(reg?.items ?? {}).some(
+          (item) => item.status === 'running',
+        )
+      )
+        return false;
+      this.abortRun(tb);
+      return true;
+    }
     turn.stopped = true;
     if (turn.submission !== null) this.stop(tb, turn);
     else turn.cancelRequested = true;
+    return true;
   }
 
   async release(ref: ThreadRef, reason: TeardownReason): Promise<void> {
@@ -3180,7 +3194,10 @@ export class PiBrain implements Brain {
     return true;
   }
 
-  async stopSubagent(row: ThreadRow, subagentId: string): Promise<boolean> {
+  async stopSubagent(
+    row: ThreadRow,
+    subagentId: string,
+  ): Promise<boolean | 'stopping'> {
     const tb = this.threads.get(row.key);
     if (!tb || tb.broken || tb.row.sessionId !== row.sessionId) return false;
     const stopped = await stopAssignment(
@@ -3197,7 +3214,8 @@ export class PiBrain implements Brain {
       },
       CTX,
     );
-    if (!stopped || stopped.stopping) return false;
+    if (!stopped) return false;
+    if (stopped.stopping) return 'stopping';
     this.emitSubagentUpdate(tb, stopped);
     return true;
   }

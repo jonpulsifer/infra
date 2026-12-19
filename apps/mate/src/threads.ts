@@ -880,12 +880,14 @@ export class Threads {
 
   private async stop(thread: Thread, say: boolean): Promise<void> {
     const running = thread.state === 'turn';
-    if (running) {
-      thread.stopRequested = true;
-      if (thread.session) await this.deps.brain.cancel(thread.session);
-    }
-    const cancelled = (await this.deps.wakes?.cancel(thread.ref)) ?? false;
-    if (say && !running && !cancelled) {
+    if (running) thread.stopRequested = true;
+    const [work, cancelled] = await Promise.all([
+      thread.session && (running || thread.state === 'idle')
+        ? this.deps.brain.cancel(thread.session)
+        : false,
+      this.deps.wakes?.cancel(thread.ref),
+    ]);
+    if (say && !running && !work && !cancelled) {
       await this.say(thread.channel, thread.ref, NOTHING_TO_STOP);
     }
   }

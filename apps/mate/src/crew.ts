@@ -1101,9 +1101,9 @@ export class Crew {
         streams,
         traces,
         subagents: {
-          list: (row) => brain.listSubagents(row),
-          transcript: (row, subagentId) =>
-            brain.subagentTranscript(row, subagentId),
+          list: (row, canDrive) => brain.listSubagents(row, canDrive),
+          transcript: (row, subagentId, canDrive) =>
+            brain.subagentTranscript(row, subagentId, canDrive),
           setGate: (row, id, target) => brain.setWorkerGate(row, id, target),
           stop: (row, subagentId) => brain.stopSubagent(row, subagentId),
           message: (

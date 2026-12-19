@@ -358,6 +358,14 @@ export function SubagentPanel({
       ? selected.toolGate
       : undefined;
   const detailWorker = detail?.subagent;
+  const pendingReview =
+    canDrive &&
+    detailWorker?.createdAt === shown?.createdAt &&
+    detailWorker?.run === shown?.run
+      ? (detailWorker?.pendingReview ?? shown?.pendingReview)
+      : canDrive
+        ? shown?.pendingReview
+        : undefined;
   const detailGate =
     detailWorker?.createdAt === selected?.createdAt &&
     detailWorker?.mode === 'background' &&
@@ -784,14 +792,14 @@ export function SubagentPanel({
                 Last intervention: {shown.lastIntervention}
               </p>
             )}
-            {Boolean(shown.pendingReview?.length) && (
+            {Boolean(pendingReview?.length) && (
               <section className="rounded-md border p-2 text-xs">
                 <h4 className="font-semibold">
                   Unsent messages awaiting review
                 </h4>
                 <p>These messages do not run with a retry.</p>
                 <ul className="list-disc pl-4 whitespace-pre-wrap break-words">
-                  {shown.pendingReview?.map((text, i) => (
+                  {pendingReview?.map((text, i) => (
                     <li key={i}>{text}</li>
                   ))}
                 </ul>

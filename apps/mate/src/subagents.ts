@@ -2129,8 +2129,20 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         context,
       );
       deps.onRegistryHint?.();
-      if (!stopped || stopped.stopping)
-        return errorToolResult('Stop unavailable or not yet confirmed');
+      if (!stopped) return errorToolResult('Stop unavailable');
+      if (stopped.stopping)
+        return {
+          output: [
+            {
+              type: 'text',
+              text:
+                'Stopping subagent ' +
+                record.id +
+                '. Termination is not yet confirmed.',
+            },
+          ],
+          details: { subagent_id: record.id, status: 'stopping' } as JsonValue,
+        };
       return {
         output: [{ type: 'text', text: `Stopped subagent \`${record.id}\`.` }],
         details: { subagent_id: record.id, status: 'aborted' } as JsonValue,

@@ -2692,3 +2692,45 @@ test('successful queued follow-ups advance runs in order and do not reuse an ear
     await brain.releaseHarness(row.ref);
   }
 });
+
+test('Stop entire Turn still reaches background work after the Coordinator answers', async () => {
+  const started = Promise.withResolvers<void>();
+  let launched = false;
+  const { brain, store } = createTestBrain({
+    repoRoot: makeGitRepo(),
+    handler: async (call, _context, options) => {
+      if (isRootCall(call)) {
+        if (launched) return fauxAssistantMessage('Launched');
+        launched = true;
+        return launchWorker(false);
+      }
+      started.resolve();
+      await new Promise<void>((resolve) =>
+        options?.signal?.addEventListener('abort', () => resolve(), {
+          once: true,
+        }),
+      );
+      return fauxAssistantMessage('Interrupted', { stopReason: 'aborted' });
+    },
+  });
+  const row = await store.open(nextRef(), 'operator');
+  const session = await brain.open(row);
+  try {
+    const result = await brain.prompt(session, 'Launch', new Recorder(), ASKER);
+    expect(result.stopReason).toBe('end_turn');
+    await started.promise;
+    const rowView = await waitForWorker(
+      () => brain.listSubagents(row),
+      'running',
+    );
+    expect(await brain.cancel(session)).toBe(true);
+    expect(
+      (await waitForWorker(() => brain.listSubagents(row), 'aborted')).id,
+    ).toBe(rowView.id);
+    expect(await brain.messageSubagent(row, rowView.id, 'Should not run')).toBe(
+      false,
+    );
+  } finally {
+    await brain.releaseHarness(row.ref);
+  }
+});

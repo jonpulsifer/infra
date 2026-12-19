@@ -337,6 +337,7 @@ function MateWorkspace({
   const current = threadId
     ? (threads.find((t) => t.id === threadId) ?? placeholderThread(threadId))
     : null;
+  const currentTeam = current && me.teamTargets?.[current.profile];
   const canDrive = current?.source
     ? current.canDrive === true
     : current?.canDrive !== false;
@@ -1573,11 +1574,8 @@ function MateWorkspace({
                     aria-label={
                       current.profile === personalProfile
                         ? (me.personalProfile?.name ?? 'Personal chat')
-                        : me.teamTargets?.[current.profile]
-                          ? 'Team: ' +
-                            profileLabel(current.profile) +
-                            ', Coordinator: ' +
-                            me.teamTargets[current.profile].coordinator
+                        : currentTeam
+                          ? `Team: ${profileLabel(current.profile)}, Coordinator: ${currentTeam.coordinator}`
                           : `Agent: ${profileLabel(current.profile) || 'Agent'}`
                     }
                     title="Inspect session context"

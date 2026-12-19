@@ -172,12 +172,16 @@ export interface ThreadSubagentService {
     id: string,
     target: z.infer<typeof WorkerGateBody>,
   ): Promise<boolean>;
-  list(row: ThreadRow): Promise<SubagentStreamView[]>;
+  list(
+    row: ThreadRow,
+    includePendingReview: boolean,
+  ): Promise<SubagentStreamView[]>;
   transcript(
     row: ThreadRow,
     subagentId: string,
+    includePendingReview: boolean,
   ): Promise<SubagentDetailView | null>;
-  stop(row: ThreadRow, subagentId: string): Promise<boolean>;
+  stop(row: ThreadRow, subagentId: string): Promise<boolean | 'stopping'>;
   message(
     row: ThreadRow,
     subagentId: string,
@@ -855,7 +859,9 @@ export class WebApi {
         if (access.isCall) return failed(404, 'no such thread');
         const service = this.deps.subagents;
         if (!service) return json({ subagents: [] });
-        return json({ subagents: await service.list(access.row) });
+        return json({
+          subagents: await service.list(access.row, access.canDrive),
+        });
       }
       const threadSubagentAction = THREAD_SUBAGENT_ACTION_PATH.exec(pathname);
       if (threadSubagentAction && method === 'POST') {
@@ -887,6 +893,7 @@ export class WebApi {
           }
           if (!service) return failed(503, 'subagents are unavailable');
           const ok = await service.stop(access.row, subagentId);
+          if (ok === 'stopping') return json({ stopping: true }, 202);
           return ok ? json({ stopped: true }) : failed(404, 'no such subagent');
         }
         if (action === 'message') {
@@ -905,7 +912,7 @@ export class WebApi {
           if (
             (body.steerRun === undefined) !==
               (body.steerCreatedAt === undefined) ||
-            (body.steerRun !== undefined && !body.steer)
+            (body.steerRun !== undefined) !== (body.steer === true)
           )
             return failed(400, 'Invalid steering target');
           const ok = await service.message(
@@ -945,7 +952,11 @@ export class WebApi {
         if (access.isCall) return failed(404, 'no such subagent');
         const service = this.deps.subagents;
         if (!service) return failed(404, 'no such subagent');
-        const detail = await service.transcript(access.row, subagentId);
+        const detail = await service.transcript(
+          access.row,
+          subagentId,
+          access.canDrive,
+        );
         return detail ? json(detail) : failed(404, 'no such subagent');
       }
       const threadSnapshots = THREAD_SNAPSHOTS_PATH.exec(pathname);
