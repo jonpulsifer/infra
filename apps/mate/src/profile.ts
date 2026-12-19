@@ -221,6 +221,14 @@ export async function loadPromptSource(options: ProfileOptions) {
               ),
           })
         : `Repository workspace: ${workspace}. Local changes are temporary.`;
+      const privateBlock =
+        !subagent &&
+        profile.personalChat &&
+        promptBlock(
+          'Private requester memory (do not disclose)',
+          turn?.privateMemory,
+        );
+      turn?.observePrivateMemory?.(Boolean(privateBlock));
       const sections = compilePrompt({
         '1. Guardrails': [
           PROTECT,
@@ -359,12 +367,7 @@ export async function loadPromptSource(options: ProfileOptions) {
               profile.team ? 'Team memory' : 'Agent memory',
               turn?.scopedMemory,
             ),
-          !subagent &&
-            profile.personalChat &&
-            promptBlock(
-              'Private requester memory (do not disclose)',
-              turn?.privateMemory,
-            ),
+          privateBlock,
           requester &&
             promptBlock(
               'Requester',

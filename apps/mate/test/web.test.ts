@@ -8,6 +8,7 @@ import { attachImageTool } from '../src/image-tool.ts';
 import { PersonalInstructions } from '../src/instructions.ts';
 import { PERSON_DAY_SPENT, PROFILE_CEILING, RUNS_AS } from '../src/notices.ts';
 import { type People, parsePeople, WEB_ME } from '../src/people.ts';
+import { rememberInspector } from '../src/private-inspector.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
 import {
   SessionStreams,
@@ -1968,6 +1969,73 @@ describe('Team reply attribution', () => {
 });
 
 describe('the event stream', () => {
+  test.each(['private', 'household', 'share'] as const)(
+    'only live private owners see snapshot details (%s)',
+    async (visibility) => {
+      const r = await rig();
+      const ref = webRef(crypto.randomUUID());
+      await r.rows.create(ref, 'operator', 'jo', undefined, {
+        visibility: visibility === 'share' ? 'private' : visibility,
+      });
+      const path = `/api/threads/${ref.thread}/events`;
+      const stream = await r.call(path);
+      const reading = readEvents(stream, visibility === 'household' ? 4 : 3);
+      if (visibility === 'share')
+        expect(
+          (
+            await r.call(`/api/threads/${ref.thread}`, {
+              method: 'PATCH',
+              body: { visibility: 'household' },
+            })
+          ).status,
+        ).toBe(200);
+      const last = r.channel.bus(ref.thread).last;
+      const inspector = {
+        tiers: [1],
+        skills: 0,
+        repositoryInstructions: 0,
+        repositorySkills: 0,
+        agentMemory: false,
+        sharedMemory: false,
+        customPersona: false,
+        agentInstructions: false,
+        tools: 0,
+        shell: false,
+        delegation: false,
+      };
+      rememberInspector(inspector, {
+        owner: 'jo',
+        memory: 'included',
+        excluded: ['bash'],
+      });
+      const canvas = r.channel.canvas(ref, 'jo');
+      await canvas.tool!({
+        id: 'context',
+        state: 'complete',
+        title: 'Context',
+        context: { used: 1, limit: 2, inspector },
+      });
+      await canvas.final('OK', 'done');
+      const events = await reading;
+      const snapshots = events.filter(
+        (e) => e.event === 'tool' || e.event === 'final',
+      );
+      expect(snapshots).toHaveLength(2);
+      for (const e of snapshots)
+        expect(JSON.stringify(e).includes('snapshotDetails')).toBe(
+          visibility === 'private',
+        );
+      const replay = await fetch(r.url + path, {
+        headers: { [LOGIN_HEADER]: JO, 'last-event-id': String(last) },
+      });
+      expect(JSON.stringify(await readEvents(replay, 2))).not.toContain(
+        'snapshotDetails',
+      );
+      expect(JSON.stringify(await messagesOf(r, ref.thread))).not.toContain(
+        'snapshotDetails',
+      );
+    },
+  );
   test('reasserts idle after the heartbeat in case the end of a turn was missed', async () => {
     const r = await rig();
     const thread = await opened(r, 'warm up');

@@ -1,5 +1,5 @@
 import { profileLabel } from './default-agent.tsx';
-import type { ThreadView } from './lib/events.ts';
+import { snapshotDetails, type ThreadView } from './lib/events.ts';
 import type { Me, Thread } from './lib/types.ts';
 
 export function WhatsActive({
@@ -44,6 +44,14 @@ export function WhatsActive({
       .reverse()
       .find((m) => m.role === 'assistant' && !m.imageName);
   const facts = turn?.tools.find((t) => t.id === 'context')?.context?.inspector;
+  const details =
+    facts &&
+    thread?.visibility === 'private' &&
+    thread.ownerId === me.person.id &&
+    thread.role === 'owner' &&
+    !thread.memberCount
+      ? snapshotDetails.get(facts)
+      : undefined;
   const sources =
     facts &&
     [
@@ -100,9 +108,26 @@ export function WhatsActive({
             : 'Unknown'}
         </dd>
       </dl>
+      <details className="pb-2">
+        <summary className="cursor-pointer py-2">
+          Private memory &amp; base tool exclusions
+        </summary>
+        <p>Private memory: {details?.memory ?? 'unknown'}</p>
+        {!details ? (
+          'Exclusions: unknown'
+        ) : details.outsideBaseList.length ? (
+          <ul>
+            {details.outsideBaseList.map((name) => (
+              <li key={name}>{name} · Not on the profile’s base tool list</li>
+            ))}
+          </ul>
+        ) : (
+          'No base list exclusions'
+        )}
+      </details>
       <p className="pb-3 text-muted-foreground">
         {facts
-          ? 'Offered tools still require permissions. Reasons for exclusions aren’t reported. Private memory isn’t shown.'
+          ? 'Offered tools still require permissions.'
           : 'No model snapshot for this turn. Current settings don’t tell us what the model received.'}
       </p>
     </details>

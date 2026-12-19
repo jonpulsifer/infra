@@ -298,6 +298,51 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     }
   });
 
+  test('private snapshot details stay collapsed, bounded and out of serialized messages', () => {
+    const render = (outsideBaseList: string[], ownerId = 'me') => {
+      const message = asMessage({
+        ...reply,
+        tools: [
+          {
+            ...contextTool(inspector),
+            snapshotDetails: { memory: 'included', outsideBaseList },
+          },
+        ],
+      })!;
+      expect(JSON.stringify(message)).not.toContain('snapshotDetails');
+      return renderToStaticMarkup(
+        <WhatsActive
+          me={{
+            person: { id: 'me', name: 'Me', voice: false, profile: 'p' },
+            profiles: ['p'],
+          }}
+          thread={{
+            id: 't',
+            profile: 'p',
+            title: 'Chat',
+            updatedAt: '',
+            state: 'idle',
+            role: 'owner',
+            visibility: 'private',
+            ownerId,
+          }}
+          view={{ ...emptyView(), messages: [message] }}
+        />,
+      );
+    };
+    const html = render(['bash']);
+    expect(html).toContain('Private memory: included');
+    expect(html).toContain('bash · Not on');
+    expect(html).not.toContain(' open=');
+    for (const denied of [
+      render(['hidden']),
+      render(['bash', 'bash']),
+      render(['bash'], 'other'),
+    ]) {
+      expect(denied).toContain('Private memory: unknown');
+      expect(denied).not.toContain('Not on');
+    }
+  });
   test('Inspector separates session access from last-call memory and tools without exposing content', () => {
     const stored = asMessage({
       ...reply,

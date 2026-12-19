@@ -38,6 +38,7 @@ export interface PromptFacts {
 }
 
 export interface PromptTurn {
+  readonly observePrivateMemory?: (included: boolean) => void;
   readonly observeFacts?: (facts: PromptFacts) => void;
   readonly repository?:
     | import('./repo-source.ts').RepoSourceContext
