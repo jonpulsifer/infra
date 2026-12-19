@@ -771,6 +771,13 @@ function MateWorkspace({
   };
 
   const [archiving, setArchiving] = useState(false);
+  const visibleThread = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    visibleThread.current = threadId;
+    return () => {
+      visibleThread.current = null;
+    };
+  }, [threadId]);
   const archiveSession = async (thread: Thread) => {
     setArchiving(true);
     try {
@@ -780,6 +787,9 @@ function MateWorkspace({
       updateMateThreadPreferences(thread.id, {
         archived: updated.archived ?? false,
       });
+      if (updated.archived && visibleThread.current === thread.id) {
+        onNavigate('/mate');
+      }
     } catch (error) {
       showFlash(
         error instanceof Error
