@@ -589,7 +589,7 @@ export function readBrainConfig(env: Env): BrainConfig {
   const fallbackModel =
     text(env, 'MATE_FALLBACK_MODEL', '') === 'none'
       ? null
-      : modelSpec(env, 'MATE_FALLBACK_MODEL', 'opencode-go/qwen3.8-max');
+      : modelSpec(env, 'MATE_FALLBACK_MODEL', 'aperture/gpt-6-luna');
   if (fallbackModel === model) {
     throw new ConfigError(
       `MATE_FALLBACK_MODEL must differ from MATE_MODEL, both ${model}; set it to none for no fallback`,
@@ -597,9 +597,7 @@ export function readBrainConfig(env: Env): BrainConfig {
   }
   const fallbackThinking = env.MATE_FALLBACK_THINKING?.trim();
   return {
-    chatModel: env.MATE_CHAT_MODEL?.trim()
-      ? modelSpec(env, 'MATE_CHAT_MODEL', '')
-      : null,
+    chatModel: modelSpec(env, 'MATE_CHAT_MODEL', 'openai-codex/gpt-6-luna'),
     model,
     thinking: thinking('MATE_THINKING', text(env, 'MATE_THINKING', 'medium')),
     fallbackModel,
@@ -946,7 +944,7 @@ export function readVoiceConfig(env: Env): VoiceConfig {
   }
   const realtime = voiceRealtime(env, voices);
   return {
-    model: modelSpec(env, 'MATE_VOICE_MODEL', 'opencode-go/gpt-6-luna'),
+    model: modelSpec(env, 'MATE_VOICE_MODEL', 'openai-codex/gpt-6-luna'),
     thinking: thinking(
       'MATE_VOICE_THINKING',
       text(env, 'MATE_VOICE_THINKING', 'off'),

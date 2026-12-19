@@ -525,6 +525,28 @@ export class Crew {
     };
     syncAgents();
     settings.onChange(syncAgents);
+    const configuredFallback = setup.router?.status().fallback;
+    const fallbackChoices = configuredFallback
+      ? availableWebModels.filter(
+          (name) =>
+            name.startsWith('aperture/') || name.startsWith('opencode-go/'),
+        )
+      : [];
+    if (configuredFallback) {
+      settings.onChange(({ fallbackModel }) => {
+        setup.router?.setFallback(
+          fallbackModel && fallbackChoices.includes(fallbackModel)
+            ? profileModel(
+                setup,
+                'fallbackModel',
+                fallbackModel,
+                brainConfig.fallbackThinking ?? brainConfig.thinking,
+                true,
+              )
+            : configuredFallback,
+        );
+      });
+    }
     const voiceChoices = [
       ...new Set([config.voice.model, ...pickerWebModels]),
     ].filter((name) => availableWebModels.includes(name));
@@ -982,7 +1004,12 @@ export class Crew {
           clock,
           chatgpt: chatgpt?.account ?? null,
           opencodeModels,
-          modelChoices: { titleChoices, titleModelOrder, voiceChoices },
+          modelChoices: {
+            fallbackChoices,
+            titleChoices,
+            titleModelOrder,
+            voiceChoices,
+          },
           storeUp: () => db.up() && turnsReady,
           keyReadable: async () =>
             Boolean(

@@ -1859,7 +1859,7 @@ function ConnectionsTab({
           <div>
             <CardTitle>OpenCode Go</CardTitle>
             <p className="text-sm text-muted-foreground">
-              Chat, fallback, and voice provider (<code>mate-opencode</code>).
+              Optional model provider (<code>mate-opencode</code>).
             </p>
           </div>
           <StatusPill
@@ -2057,6 +2057,24 @@ function ControlsTab({
         </CardContent>
       </Card>
 
+      {models?.fallback && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Primary model fallback</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ModelSelect
+              label="When the primary model is unavailable"
+              model={models.fallback}
+              autoLabel="Deployment default"
+              disabled={disableModels}
+              onChange={(fallbackModel) =>
+                void save({ fallbackModel }, 'fallbackModel')
+              }
+            />
+          </CardContent>
+        </Card>
+      )}
       {models && (
         <Card>
           <CardHeader>

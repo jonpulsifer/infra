@@ -52,7 +52,7 @@ describe('config from the environment', () => {
   test('the voice lane has its own model, thinking off, and takes the engine key as a hex hash', () => {
     const voice = readConfig(minimal).voice;
     expect(voice).toEqual({
-      model: 'opencode-go/gpt-6-luna',
+      model: 'openai-codex/gpt-6-luna',
       thinking: 'off',
       timeoutMs: 20_000,
       fillerMs: 1_200,
@@ -316,9 +316,9 @@ describe('config from the environment', () => {
       brain: {
         model: expectedSol,
         thinking: 'medium',
-        fallbackModel: 'opencode-go/qwen3.8-max',
+        fallbackModel: 'aperture/gpt-6-luna',
         fallbackThinking: null,
-        chatModel: null,
+        chatModel: 'openai-codex/gpt-6-luna',
         modelKeyFile: '/var/run/mate/opencode/api-key',
         databaseUrl: null,
         databaseCaFile: '/var/run/mate/db-ca/ca.crt',
@@ -683,19 +683,19 @@ describe('config from the environment', () => {
     }
   });
 
-  test('the fallback is qwen3.8-max unless told otherwise, and none turns it off', () => {
-    expect(readBrainConfig({}).fallbackModel).toBe('opencode-go/qwen3.8-max');
+  test('the fallback is gpt-6-luna unless told otherwise, and none turns it off', () => {
+    expect(readBrainConfig({}).fallbackModel).toBe('aperture/gpt-6-luna');
     expect(
       readBrainConfig({ MATE_FALLBACK_MODEL: ' opencode-go/glm-5.1 ' })
         .fallbackModel,
     ).toBe('opencode-go/glm-5.1');
     expect(
       readBrainConfig({
-        MATE_MODEL: 'opencode-go/qwen3.8-max',
+        MATE_MODEL: 'aperture/gpt-6-luna',
         MATE_FALLBACK_MODEL: 'none',
       }).fallbackModel,
     ).toBeNull();
-    for (const bad of ['qwen3.8-max', 'opencode-go/', 'None']) {
+    for (const bad of ['gpt-6-luna', 'opencode-go/', 'None']) {
       expect(() => readBrainConfig({ MATE_FALLBACK_MODEL: bad })).toThrow(
         'MATE_FALLBACK_MODEL must be provider/model',
       );
@@ -704,7 +704,7 @@ describe('config from the environment', () => {
 
   test('the fallback must differ from the model', () => {
     expect(() =>
-      readBrainConfig({ MATE_MODEL: 'opencode-go/qwen3.8-max' }),
+      readBrainConfig({ MATE_MODEL: 'aperture/gpt-6-luna' }),
     ).toThrow('MATE_FALLBACK_MODEL must differ from MATE_MODEL');
   });
 

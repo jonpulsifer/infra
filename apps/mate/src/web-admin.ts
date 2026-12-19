@@ -122,6 +122,7 @@ export interface SandboxPoolOverview {
 
 export interface AdminOverview {
   readonly modelControls?: {
+    readonly fallback?: ModelControl;
     readonly titles: ModelControl;
     readonly voice: ModelControl;
     readonly realtime: ModelControl | null;
@@ -386,6 +387,7 @@ export interface AdminControlDeps {
   readonly chatgpt: ChatgptAccount | null;
   readonly opencodeModels: readonly string[];
   readonly modelChoices?: {
+    readonly fallbackChoices?: readonly string[];
     readonly titleChoices: readonly string[];
     readonly titleModelOrder: (selected: string | null) => readonly string[];
     readonly voiceChoices: readonly string[];
@@ -714,6 +716,21 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       ...(choices
         ? {
             modelControls: {
+              ...(choices.fallbackChoices?.length &&
+              deps.config.brain.fallbackModel
+                ? {
+                    fallback: {
+                      selected: current.fallbackModel,
+                      choices: choices.fallbackChoices,
+                      effective: [
+                        current.fallbackModel &&
+                        choices.fallbackChoices.includes(current.fallbackModel)
+                          ? current.fallbackModel
+                          : deps.config.brain.fallbackModel,
+                      ],
+                    },
+                  }
+                : {}),
               titles: {
                 selected: current.titleModel,
                 choices: choices.titleChoices,
@@ -1388,6 +1405,12 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           503,
           'Crew cannot save settings while its memory is unreachable',
         );
+      }
+      if (
+        patch.fallbackModel &&
+        !deps.modelChoices?.fallbackChoices?.includes(patch.fallbackModel)
+      ) {
+        throw new AdminError(400, 'This fallback model is not available.');
       }
       if (
         patch.titleModel &&

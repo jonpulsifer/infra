@@ -85,3 +85,38 @@ test('Aperture Luna streams tool calls anonymously outside the subscription rout
     expect.objectContaining({ type: 'toolCall', name: 'lookup' }),
   );
 });
+
+test('Sol without subscription credentials falls back to Aperture Luna', async () => {
+  const setup = createModelSetup({
+    spec: 'openai-codex/gpt-6-sol',
+    thinking: 'medium',
+    fallbackSpec: 'aperture/gpt-6-luna',
+    keyFile: '/missing',
+    credentials: new InMemoryCredentialStore(),
+    log: new RecordingLog(),
+  });
+  const requests: Request[] = [];
+  const transport: typeof fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      requests.push(new Request(input, init));
+      return new Response(
+        'data: {"type":"response.completed","response":{"status":"completed","output":[]}}\n\n',
+        { headers: { 'content-type': 'text/event-stream' } },
+      );
+    },
+    { preconnect: fetch.preconnect },
+  );
+  const result = await setup.models
+    .streamSimple(
+      setup.model,
+      { messages: [{ role: 'user', content: 'hello', timestamp: 1 }] },
+      { fetch: transport },
+    )
+    .result();
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.headers.has('authorization')).toBe(false);
+  expect(result.provider).toBe('aperture');
+  expect(result.model).toBe('gpt-6-luna');
+  expect(result.stopReason).toBe('stop');
+  expect(setup.router?.status().requests.fallback).toBe(1);
+});
