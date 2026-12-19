@@ -7,6 +7,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 
 | Term | Meaning | Page |
 | --- | --- | --- |
+| Agent | A Crew identity with its own instructions and tool limits. Named agents have entries in the roster. | [Agents](../apps/mate.md#agents) |
 | Agent token | A 90-day credential that lets an agent call the kthx MCP endpoint | [Connect an agent to kthx](../runbooks/connect-an-agent-to-kthx.md) |
 | Anchor network | The folly network for the anchors and other lab hosts | [Network](../platform/network.md#networks) |
 | App | In kthx, a source and the Components deployed from it | [Built apps](../apps/kthx/built-apps.md#concepts) |
@@ -54,6 +55,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | offsite | The remote site and its Kubernetes cluster | [Network](../platform/network.md) |
 | Operator key | The owner's age key, a recipient of every SOPS file | [Secrets](../platform/secrets.md#keys-and-recipients) |
 | Owner | The human who runs the lab. Pages name each controller, such as Flux. | [Style guide](style-guide.md#voice) |
+| Personal chat | Crew’s default chat uses your private persona, instructions and memory. It has no entry in the agent roster. | [Agents](../apps/mate.md#agents) |
 | Quick site | A directory that kthx serves at `<name>.kthx.dev` | [Quick sites](../apps/kthx/sites.md) |
 | rackpi5 | The NixOS image that forge boots over HTTP when its NVMe does not boot | [rackpi5](../hosts/rackpi5.md) |
 | Reach | A kthx Component's exposure: `none`, `private` or `public` | [Built apps](../apps/kthx/built-apps.md#addresses-and-config) |
@@ -70,6 +72,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Tailnet | The owner's Tailscale network | [Remote access](../platform/network/remote-access.md) |
 | Target | One runtime on a Vessel, where a kthx Component runs | [Built apps](../apps/kthx/built-apps.md#targets) |
 | Team | In Crew, one coordinator and the roster agents it can call by name. Team membership grants no permissions. | [Agents](../apps/mate.md#agents) |
+| Thread | A Crew conversation with a stable ID and a history of turns | [How Crew works](../apps/mate/how-it-works.md#agents) |
 | Token signer | The key that signs a cluster's ServiceAccount tokens | [PKI](../platform/pki.md#chain) |
 | Tronbyt | The self-hosted Tidbyt server on folly | [Tidbyt apps](../apps/tidbyt.md) |
 | trusted-builds | The GCP project that holds the kthx signing key and attestor | [Cloud accounts](../platform/cloud.md#google-cloud) |
