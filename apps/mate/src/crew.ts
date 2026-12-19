@@ -42,7 +42,7 @@ import {
   webModelCapabilities,
   webModels,
 } from './model.ts';
-import { personalChatFor, profilesFor, WEB_ME } from './people.ts';
+import { grantKey, legacyGrants, personalChatFor, WEB_ME } from './people.ts';
 import { createPlayground } from './playground.ts';
 import {
   brainProfiles,
@@ -474,6 +474,9 @@ export class Crew {
     const teams = new TeamRegistry(db.sql, agents.profiles, () => syncAgents());
     const syncAgents = () => {
       const current = settings.get();
+      if (current.agentRoster) agents.loadRoster(current.agentRoster);
+      chat.sync(agents.profiles, teams.published());
+      const live = new Set([...chat.profiles.values()].map(grantKey));
       this.edges.channels.web?.people.applyProfileOverrides(
         current.personProfiles,
       );
@@ -484,13 +487,14 @@ export class Crew {
             p.id,
             {
               all: resolvePrincipalLimits(p, current).superAdmin,
-              ids: current.agentGrants?.[p.id] ?? [],
+              ids:
+                current.agentGrants?.[p.id]
+                  ?.filter((key) => live.has(key))
+                  .sort() ?? [],
             },
           ]),
         ),
       );
-      if (current.agentRoster) agents.loadRoster(current.agentRoster);
-      chat.sync(agents.profiles, teams.published());
       for (const id of profiles.keys()) {
         if (!chat.profiles.has(id)) profiles.delete(id);
       }
@@ -553,18 +557,7 @@ export class Crew {
         syncAgents();
         const people = this.edges.channels.web?.people;
         if (people && loaded.agentGrants === null) {
-          const grants = Object.fromEntries(
-            people
-              .list()
-              .map((p) => [
-                p.id,
-                profilesFor(
-                  { ...p, agentAccess: undefined },
-                  agents.profiles,
-                ).filter((id) => !agents.profiles.get(id)?.personalChat),
-              ]),
-          );
-          await settings.initializeGrants(grants);
+          await settings.initializeGrants(legacyGrants(people, chat.profiles));
         }
         for (const person of this.edges.channels.web?.people.list() ?? []) {
           const profile = agents.profiles.get(person.profile);
@@ -781,6 +774,11 @@ export class Crew {
       promptSource,
       ...(scopedMemory ? { scopedMemory } : {}),
       resolvePerson: (id) => channels.web?.people.get(id),
+      ...(channels.web
+        ? {
+            accessSignal: (id: string) => channels.web!.people.accessSignal(id),
+          }
+        : {}),
       activePerson: (channel, author) =>
         channels.web?.people.onChannel(channel, author)?.id,
       db: { ...db, up: () => db.up() && turnsReady },
@@ -939,6 +937,7 @@ export class Crew {
       ? createAdminControl({
           config,
           people: channels.web.people,
+          chatProfiles: chat.profiles,
           settings,
           agents,
           playground: createPlayground(

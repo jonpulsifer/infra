@@ -2833,7 +2833,10 @@ export class WebApi {
     request: Request,
     server: Bun.Server<unknown>,
     upgrade: (
-      person: PersonEntry & { threadProfile: string },
+      person: PersonEntry & {
+        threadProfile: string;
+        accessSignal: AbortSignal;
+      },
       thread: string,
       voice: string | null,
       history: readonly Turn[],
@@ -2849,6 +2852,7 @@ export class WebApi {
     )
       return failed(426, 'a call needs a WebSocket upgrade');
     if (!fromCrew(request)) return failed(403, 'a call must come from Crew');
+    const accessSignal = this.deps.people.accessSignal(who.id);
     try {
       const params = new URL(request.url).searchParams;
       const rawVoice = params.get('voice');
@@ -2893,8 +2897,14 @@ export class WebApi {
               content: line.text.slice(0, 1_500),
             }))
         : [];
+      if (accessSignal.aborted) return failed(403, 'Access changed');
       return upgrade(
-        { ...who, name: displayName(request, who), threadProfile },
+        {
+          ...who,
+          name: displayName(request, who),
+          threadProfile,
+          accessSignal,
+        },
         thread,
         voice,
         history,
@@ -3375,6 +3385,7 @@ export class WebApi {
     const id = row.ref.thread;
     const { clock } = this.deps;
     const streams = this.deps.streams ?? this.deps.channel.streams;
+    const accessSignal = this.deps.people.accessSignal(person.id);
     const bus = streams.bus(row.key);
     const frame = (event: WebEvent) => {
       const data =
@@ -3405,13 +3416,25 @@ export class WebApi {
             cleanup();
           }
         };
+        const revoke = () => {
+          if (open) {
+            cleanup();
+            controller.close();
+          }
+        };
         cleanup = () => {
           if (!open) return;
+          accessSignal.removeEventListener('abort', revoke);
           open = false;
           unlisten();
           unwatch();
           if (ping) clock.cancel(ping);
         };
+        if (accessSignal.aborted) {
+          revoke();
+          return;
+        }
+        accessSignal.addEventListener('abort', revoke, { once: true });
         const tick = () => {
           write('event: ping\ndata: {}\n\n');
           if (!busy(this.deps.threads, row.key)) {
@@ -3565,6 +3588,8 @@ export function webSide(options: WebSideOptions): WebSide {
               : undefined;
           return {
             startTask: async (task, onResult) => {
+              if (!profile || person.accessSignal?.aborted)
+                throw new Error('Access changed');
               if (!(await core.rows.touchChat(threadKey(webRef(thread)))))
                 throw new Error(
                   'Restore or fork this archived session to reply',

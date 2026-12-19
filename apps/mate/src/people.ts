@@ -9,7 +9,6 @@ import {
   type Profile,
   personalChatSlot,
   profileWithin,
-  withinCeiling,
 } from './profiles.ts';
 
 export const WEB_ME = 'mate';
@@ -55,13 +54,21 @@ export interface PersonEntry extends Person {
   readonly voiceId: string | null;
   readonly discordId?: string;
   readonly slackId?: string;
-  readonly admin?: boolean;
   readonly superAdmin?: boolean;
 }
 
 export class People {
   private byId: ReadonlyMap<string, PersonEntry> = new Map();
   private byLogin: ReadonlyMap<string, PersonEntry> = new Map();
+  private readonly signals = new Map<string, AbortController>();
+  accessSignal(id: string): AbortSignal {
+    let controller = this.signals.get(id);
+    if (!controller) {
+      controller = new AbortController();
+      this.signals.set(id, controller);
+    }
+    return controller.signal;
+  }
   private access = new Map<string, Person['agentAccess']>();
   applyAccess(access: Map<string, Person['agentAccess']>): void {
     this.access = access;
@@ -93,12 +100,19 @@ export class People {
         ? { ...person, profile }
         : person;
     });
+    const previous = this.byId;
     this.byId = new Map(entries.map((person) => [person.id, person]));
     this.byLogin = new Map(
       entries.flatMap((person) =>
         person.logins.map((login) => [login, person] as const),
       ),
     );
+    for (const person of entries) {
+      if (previous.get(person.id) === person) continue;
+      const signal = this.signals.get(person.id);
+      this.signals.delete(person.id);
+      signal?.abort();
+    }
   }
 
   applyProfileOverrides(overrides: Readonly<Record<string, string>>): void {
@@ -216,6 +230,31 @@ export function readPeople(
   return parsePeople(raw, profiles, ownerLogin);
 }
 
+export function grantKey(profile: Profile): string {
+  if (profile.team) return `${profile.id}@${profile.team.coordinator}`;
+  return profile.mode === 'interactive' && !profile.personalChat
+    ? profile.id
+    : `automation:${profile.id}`;
+}
+
+export function legacyGrants(
+  people: People,
+  profiles: ReadonlyMap<string, Profile>,
+): Record<string, string[]> {
+  return Object.fromEntries(
+    people.list().map((person) => {
+      const legacy = profiles.get(person.profile);
+      const allowed =
+        legacy?.mode === 'interactive'
+          ? [...profiles.values()]
+              .filter((p) => profileWithin(p, legacy))
+              .map(grantKey)
+          : [];
+      return [person.id, allowed];
+    }),
+  );
+}
+
 export function mayRun(
   person: Person,
   profile: Profile,
@@ -224,13 +263,24 @@ export function mayRun(
 ): boolean {
   if (profile.personalChat && !automation)
     return !!person.agentAccess || legacy?.mode === 'interactive';
-  if (person.agentAccess && (profile.mode === 'interactive' || automation))
+  if (person.agentAccess) {
+    if (
+      automation &&
+      ((!person.agentAccess.all && !person.admin) || profile.team)
+    )
+      return false;
+    if (profile.mode !== 'interactive' || profile.personalChat)
+      return (
+        automation &&
+        person.agentAccess.ids.includes(grantKey(profile)) &&
+        legacy?.mode === 'interactive' &&
+        profileWithin(profile, legacy)
+      );
     return (
-      (person.agentAccess.all && profile.mode === 'interactive') ||
-      (profile.mode === 'interactive' &&
-        !profile.personalChat &&
-        person.agentAccess.ids.includes(profile.id))
+      person.agentAccess.all ||
+      person.agentAccess.ids.includes(grantKey(profile))
     );
+  }
   return legacy?.mode === 'interactive' && profileWithin(profile, legacy);
 }
 export function profilesFor(
@@ -240,17 +290,14 @@ export function profilesFor(
   const ceiling = profiles.get(person.profile);
   if (!person.agentAccess && ceiling?.mode !== 'interactive') return [];
   const personal = personalChatSlot(profiles);
-  const ids = (
-    person.agentAccess
-      ? [...profiles.values()].filter(
-          (p) => p.mode === 'interactive' && mayRun(person, p, ceiling),
-        )
-      : ceiling
-        ? withinCeiling(ceiling, profiles)
-        : []
-  )
-    .filter((profile) => !profile.personalChat)
-    .map((profile) => profile.id);
+  const ids = [...profiles.values()]
+    .filter(
+      (p) =>
+        p.mode === 'interactive' &&
+        !p.personalChat &&
+        mayRun(person, p, ceiling),
+    )
+    .map((p) => p.id);
   if (personal) return [personal.id, ...ids];
   if (person.agentAccess) return ids;
   return [person.profile, ...ids.filter((id) => id !== person.profile)];
@@ -265,9 +312,7 @@ export function personalChatFor(
   if (
     slot &&
     person?.agentAccess &&
-    (ceiling?.mode !== 'interactive' ||
-      (!person.agentAccess.all &&
-        (ceiling.personalChat || !person.agentAccess.ids.includes(ceiling.id))))
+    (ceiling?.mode !== 'interactive' || !person.agentAccess.all)
   )
     return composePersonalChat(slot, CHAT_ONLY);
   return slot && ceiling?.mode === 'interactive'

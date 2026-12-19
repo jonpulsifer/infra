@@ -6,6 +6,7 @@ import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { ConfigError } from '../src/config.ts';
 import {
   isAdmin,
+  legacyGrants,
   mayRun,
   parsePeople,
   personalChatFor,
@@ -234,5 +235,57 @@ test('agent access is explicit, revocable and independent of personal tools', ()
     'future',
   ]);
   expect(profilesFor(set(false, []), profiles)).not.toContain('future');
+  const personalOnly = personalChatFor(set(false, [kid.profile]), profiles);
+  expect(personalOnly?.tools.base).toEqual([]);
+  expect(personalOnly?.authorizationId).not.toBe(kid.profile);
   expect(profilesFor(set(true, []), profiles)).toContain('future');
+});
+
+test('migration snapshots effective access and keeps job grants out of chat', () => {
+  const people = parseTestPeople({ people: [jo, kid] });
+  people.applyProfileOverrides({ jo: kid.profile });
+  const profiles = new Map(PROFILES);
+  const reader = profiles.get(kid.profile)!;
+  const job = { ...reader, mode: 'job' as const, id: 'old-job' };
+  profiles.set(job.id, job);
+  const grants = legacyGrants(people, profiles);
+  const old = profilesFor(people.get('jo')!, profiles);
+  people.applyAccess(new Map([[jo.id, { all: false, ids: grants.jo! }]]));
+  const member = { ...people.get('jo')!, admin: true };
+  expect(mayRun({ ...member, admin: false }, job, reader, true)).toBe(false);
+  expect(profilesFor(member, profiles).sort()).toEqual(old.sort());
+  expect(mayRun(member, job, reader, true)).toBe(true);
+  expect(mayRun(member, job, reader)).toBe(false);
+  expect(mayRun(member, { ...job, mode: 'interactive' }, reader, true)).toBe(
+    false,
+  );
+  expect(mayRun(member, { ...job, id: 'future-job' }, reader, true)).toBe(
+    false,
+  );
+  expect(
+    mayRun(
+      member,
+      { ...job, grants: profiles.get('operator')!.grants },
+      reader,
+      true,
+    ),
+  ).toBe(false);
+});
+
+test('access signals expire on a role or grant change, not a settings refresh', () => {
+  const people = parseTestPeople({ people: [jo, kid] });
+  const apply = (all: boolean, ids: string[]) =>
+    people.applyAccess(new Map([[jo.id, { all, ids }]]));
+  apply(true, ['a']);
+  const owner = people.accessSignal(jo.id);
+  const other = people.accessSignal(kid.id);
+  apply(true, ['a']);
+  expect(owner.aborted).toBe(false);
+  apply(false, ['a']);
+  expect(owner.aborted).toBe(true);
+  const member = people.accessSignal(jo.id);
+  expect(member.aborted).toBe(false);
+  apply(false, []);
+  expect(member.aborted).toBe(true);
+  expect(other.aborted).toBe(false);
 });

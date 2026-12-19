@@ -2068,6 +2068,23 @@ describe('web admin API', () => {
       {},
     );
   });
+  test('editing chat access preserves legacy jobs but cannot introduce new ones', async () => {
+    const { call, settings, settingsStore } = await mount({
+      owner: true,
+      importAgents: true,
+    });
+    await settings.initializeGrants({ jo: ['automation:legacy-job'] });
+    const save = (ids: string[]) =>
+      call('/api/admin/settings', {
+        method: 'PATCH',
+        body: { agentGrants: { jo: ids } },
+      });
+    expect((await save(['automation:new-job'])).status).toBe(400);
+    expect((await save(['source'])).status).toBe(200);
+    expect((await settingsStore.readAll()).agentGrants).toEqual({
+      jo: ['source', 'automation:legacy-job'],
+    });
+  });
   test('management does not grant ownership of agent access', async () => {
     const { call } = await mount();
     expect(

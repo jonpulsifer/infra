@@ -980,6 +980,12 @@ function LimitsTab({
   const profileName = (entry: ProfileLimitEntry) =>
     entry.personalChat ? 'Personal chat' : (entry.displayName ?? entry.id);
 
+  const targets = [
+    ...profiles
+      .filter((p) => p.mode === 'interactive' && !p.personalChat)
+      .map((p) => ({ id: p.id, displayName: profileName(p) })),
+    ...(overview.limits?.teams ?? []),
+  ];
   const activePrincipals = useMemo(
     () =>
       Object.fromEntries(
@@ -1364,38 +1370,31 @@ function LimitsTab({
                               (entry.admin ? ' and management' : '') +
                               '. Select additional agents below.'}
                         </p>
-                        {profiles
-                          .filter(
-                            (a) => a.mode === 'interactive' && !a.personalChat,
-                          )
-                          .map((a) => (
-                            <label
-                              key={a.id}
-                              className="mr-4 inline-flex items-center gap-2"
-                            >
-                              <input
-                                type="checkbox"
-                                disabled={
-                                  !owner || draft.superAdmin || busy !== null
-                                }
-                                aria-label={`${entry.name}: ${profileName(a)}`}
-                                checked={
-                                  draft.superAdmin ||
-                                  draft.agents.includes(a.id)
-                                }
-                                onChange={(e) =>
-                                  updatePrincipal(entry.id, {
-                                    agents: e.target.checked
-                                      ? [...draft.agents, a.id]
-                                      : draft.agents.filter(
-                                          (id) => id !== a.id,
-                                        ),
-                                  })
-                                }
-                              />
-                              {profileName(a)}
-                            </label>
-                          ))}
+                        {targets.map((a) => (
+                          <label
+                            key={a.id}
+                            className="mr-4 inline-flex items-center gap-2"
+                          >
+                            <input
+                              type="checkbox"
+                              disabled={
+                                !owner || draft.superAdmin || busy !== null
+                              }
+                              aria-label={`${entry.name}: ${a.displayName}`}
+                              checked={
+                                draft.superAdmin || draft.agents.includes(a.id)
+                              }
+                              onChange={(e) =>
+                                updatePrincipal(entry.id, {
+                                  agents: e.target.checked
+                                    ? [...draft.agents, a.id]
+                                    : draft.agents.filter((id) => id !== a.id),
+                                })
+                              }
+                            />
+                            {a.displayName}
+                          </label>
+                        ))}
                       </fieldset>
                       <label className="flex items-center gap-2 text-xs text-foreground">
                         <input

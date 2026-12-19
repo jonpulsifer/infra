@@ -733,6 +733,7 @@ export type AdminOverview = {
   };
   limits?: {
     principals: PrincipalLimitEntry[];
+    teams?: { id: string; displayName: string }[];
     profiles: ProfileLimitEntry[];
   };
   sandboxes: {

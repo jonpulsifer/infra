@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { LEGACY_PROFILES } from '../src/agent-seeds.ts';
+import { grantKey, mayRun, profilesFor } from '../src/people.ts';
 import {
   authorizationId,
   profileTag,
@@ -107,4 +108,28 @@ test('A publication can revoke but never add teammates to the active Turn or rep
   targets.sync(new Map(), [ops]);
   expect(targets.profiles.has('team_ops')).toBe(false);
   expect(currentTeamLimits(first, undefined).teammates).toEqual([]);
+});
+
+test('a Team grant binds its coordinator without granting direct agent access', () => {
+  const chat = new ChatTargets();
+  chat.sync(LEGACY_PROFILES, [ops]);
+  const team = chat.profiles.get(teamAddress(ops.id))!;
+  const person = {
+    id: 'member',
+    name: 'Member',
+    dailyTurns: 1,
+    profile: named.id,
+    agentAccess: { all: false, ids: [grantKey(team)] },
+  };
+  expect(profilesFor(person, chat.profiles)).toEqual([team.id]);
+  expect(mayRun(person, named, named)).toBe(false);
+  chat.sync(LEGACY_PROFILES, [{ ...ops, coordinator: reader.id, members: [] }]);
+  expect(profilesFor(person, chat.profiles)).toEqual([]);
+  expect(
+    mayRun(
+      { ...person, agentAccess: { all: true, ids: [] } },
+      chat.profiles.get(team.id)!,
+      reader,
+    ),
+  ).toBe(true);
 });
