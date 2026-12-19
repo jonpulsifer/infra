@@ -542,7 +542,8 @@ describe('MateScreen mounted interactions', () => {
     };
 
     const avatar = findByAria(host, 'Agent: operator');
-    expect(avatar?.getAttribute('role')).toBe('img');
+    expect(avatar?.getAttribute('type')).toBe('button');
+    expect(avatar?.getAttribute('aria-describedby')).toBeTruthy();
     expect(
       avatar?.childNodes[0]?.childNodes[0]?.getAttribute('data-persona'),
     ).toBe('Claws');
@@ -1130,22 +1131,18 @@ test('shows each phase from queue through tools and stops on final', () => {
     expect(transcript(queued)).not.toContain('ink-wave');
     return renderToStaticMarkup(<ComposerByline view={view} queued={queued} />);
   };
-  expect(render(true)).toContain('Queued…');
-  expect(render()).toContain('Starting…');
+  expect(render(true)).toContain('Waiting my turn…');
+  expect(render()).toContain('Getting started…');
   view = reduce(view, { type: 'working' });
-  expect(render()).toContain('Thinking…');
-  expect(render()).toMatch(
-    /<button[^>]*data-slot="activity-trigger"[^>]*>.*ink-wave.*Thinking….*<\/button>/s,
-  );
+  expect(render()).toContain('Let me think this through…');
+  expect(render()).toMatch(/role="tooltip".*Let me think this through…/s);
   for (const status of ['thinking…', 'Working...', 'Thinking…']) {
     view = reduce(view, { type: 'live', text: '', status });
-    expect(render()).toContain('Thinking…');
+    expect(render()).toContain('Let me think this through…');
     if (status !== 'Thinking…') expect(render()).not.toContain(status);
   }
   view = reduce(view, { type: 'live', text: 'First words', status: null });
-  expect(render()).toMatch(
-    /<button[^>]*data-slot="activity-trigger"[^>]*>.*ink-wave.*Writing….*<\/button>/s,
-  );
+  expect(render()).toMatch(/role="tooltip".*Putting it into words…/s);
   view = reduce(view, { type: 'live', text: '', status: 'Retrying in 5s' });
   expect(render()).toContain('Retrying in 5s');
   const title = '$ gh pr checks 42';
@@ -1167,15 +1164,15 @@ test('shows each phase from queue through tools and stops on final', () => {
   expect(active).not.toContain(title);
   expect(active).toContain('aria-expanded="false"');
   expect(active).toContain('Check CI');
-  expect(active).not.toMatch(/Thinking…|Writing…/);
+  expect(active).not.toMatch(/Let me think|Putting it into words/);
   view = reduce(view, {
     type: 'tool',
     tool: { id: 'b', title, state: 'complete' },
   });
   expect(render()).not.toContain(title);
-  expect(render()).toMatch(/activity-trigger.*ink-wave.*Thinking…/s);
+  expect(render()).toMatch(/role="tooltip".*Let me think this through…/s);
   view = reduce(view, { type: 'live', text: '', status: 'Retrying in 5s' });
-  expect(render()).toMatch(/activity-trigger.*Retrying in 5s.*<\/button>/s);
+  expect(render()).toMatch(/role="tooltip".*Retrying in 5s/s);
   expect(render()).not.toContain('ink-wave');
   view = reduce(view, { type: 'live', text: '', status: '$ old preview…' });
   expect(render()).not.toContain('old preview');
@@ -1187,10 +1184,8 @@ test('shows each phase from queue through tools and stops on final', () => {
   const streaming = render();
   expect(transcript()).toContain('All green');
   expect(transcript()).not.toContain('turn-header');
-  expect(streaming).toMatch(
-    /activity-trigger.*ink-wave.*Writing….*<\/button>/s,
-  );
-  expect(streaming).not.toContain('Thinking…');
+  expect(streaming).toMatch(/role="tooltip".*Putting it into words…/s);
+  expect(streaming).not.toContain('Let me think');
   expect(transcript()).not.toContain('Copy response');
   const final = asMessage({
     id: 'done',
@@ -1383,7 +1378,7 @@ test('a single progress update needs no activity inspector', () => {
   };
   expect(
     renderToStaticMarkup(<ComposerByline view={view} queued={false} />),
-  ).not.toMatch(/ink-wave|Checking the queue|activity-trigger/);
+  ).not.toMatch(/ink-wave|activity-trigger/);
   const markup = renderToStaticMarkup(
     <MessageList threadId="one" emptyLabel="" view={view} />,
   );

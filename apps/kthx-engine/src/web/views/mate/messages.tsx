@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { AppWindow, Check, Copy, Sparkles } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { consolePath } from '../../impersonation.ts';
 import {
   Checkpoint,
@@ -38,6 +38,7 @@ import { AgentActivity } from './activity.tsx';
 import { Decision, parseDecision } from './decision.tsx';
 import {
   actionTools,
+  activityNote,
   activityReport,
   checkpointText,
   idleCheckpoint,
@@ -295,34 +296,131 @@ type BylineActions = {
   onInspectSubagent?: (subagentId: string) => void;
 };
 
+function AgentBubble({
+  label,
+  children,
+  phase,
+  active,
+}: {
+  label: string;
+  children: ReactNode;
+  phase: string;
+  active: boolean;
+}) {
+  const id = useId();
+  const [replay, setReplay] = useState(0);
+  const [visible, setVisible] = useState(active);
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const previous = useRef(active);
+  useEffect(() => {
+    const show = active || previous.current || replay > 0;
+    previous.current = active;
+    setVisible(show);
+    if (!show) return;
+    const timer = setTimeout(() => setVisible(false), 2400);
+    return () => clearTimeout(timer);
+  }, [phase, active, replay]);
+  const copy =
+    new Map([
+      ['Queued…', 'Waiting my turn…'],
+      ['Starting…', 'Getting started…'],
+      ['Thinking…', 'Let me think this through…'],
+      ['Writing…', 'Putting it into words…'],
+    ]).get(phase) ?? phase;
+  return (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        aria-label={label}
+        aria-describedby={id}
+        className="grid size-11 cursor-pointer place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+        onPointerEnter={(e) => setHover(e.pointerType === 'mouse')}
+        onPointerLeave={() => setHover(false)}
+        onFocus={(e) => setFocus(e.currentTarget.matches(':focus-visible'))}
+        onBlur={() => setFocus(false)}
+        onClick={() => setReplay((n) => n + 1)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            setVisible(false);
+            setHover(false);
+            setFocus(false);
+          }
+        }}
+      >
+        {children}
+      </button>
+      <span
+        id={id}
+        role="tooltip"
+        aria-live="polite"
+        className={cn(
+          'pointer-events-none absolute bottom-full left-0 z-30 mb-2 w-max max-w-[min(20rem,80vw)] transition-opacity motion-reduce:transition-none',
+          !(visible || hover || focus) && 'opacity-0',
+        )}
+      >
+        <span
+          key={`${phase}:${replay}`}
+          className="relative block rounded-xl border bg-popover px-3 py-2 text-[13px] text-popover-foreground shadow-lg motion-safe:animate-in motion-safe:zoom-in-95 motion-safe:slide-in-from-bottom-1 after:absolute after:-bottom-1 after:left-[18px] after:size-2 after:rotate-45 after:border-r after:border-b after:bg-popover"
+        >
+          <span className="line-clamp-3 break-words">{copy}</span>
+        </span>
+      </span>
+    </div>
+  );
+}
 export function ComposerByline({
   view,
   queued,
   children,
+  avatar,
+  agentLabel = 'Agent',
   ...actions
 }: BylineActions & {
   view: ThreadView;
   queued: boolean;
   children?: ReactNode;
+  avatar?: ReactNode;
+  agentLabel?: string;
 }) {
-  const fallback = <div className="ml-auto shrink-0">{children}</div>;
-  if (!view.turn && view.awaiting)
-    return (
-      <>
-        <AgentActivity
-          live
-          report={activityReport([], true)}
-          progress={queued ? 'Queued…' : 'Starting…'}
-        />
-        {fallback}
-      </>
-    );
-  return view.turn ? (
-    <TurnByline turn={view.turn} composer {...actions}>
-      {children}
-    </TurnByline>
-  ) : (
-    fallback
+  const { turn, awaiting } = view;
+  const latest = view.messages.at(-1);
+  const active = !!turn || awaiting || queued;
+  const phase = queued
+    ? 'Queued…'
+    : turn
+      ? (progressLabel(turn) ??
+        activityNote(
+          activityReport(
+            turnActivity(actionTools(turn.tools), turn.steps, turn.text)
+              .entries,
+            true,
+          ),
+          true,
+        ).text ??
+        'Working…')
+      : awaiting
+        ? 'Starting…'
+        : latest?.role !== 'assistant'
+          ? 'Ready when you are.'
+          : latest.outcome === 'failed'
+            ? 'Something went wrong.'
+            : latest.outcome === 'stopped'
+              ? 'Stopped.'
+              : 'All done!';
+  return (
+    <>
+      <AgentBubble label={agentLabel} phase={phase} active={active}>
+        {avatar}
+      </AgentBubble>
+      {turn ? (
+        <TurnByline turn={turn} composer {...actions}>
+          {children}
+        </TurnByline>
+      ) : (
+        <div className="ml-auto shrink-0">{children}</div>
+      )}
+    </>
   );
 }
 
@@ -347,14 +445,10 @@ function TurnByline({
     turn.steps,
     text,
   );
-  const progress = live ? progressLabel(turn) : undefined;
   const hasActivity =
     !live ||
     entries.some(({ kind }) => kind !== 'update') ||
-    entries.length > 1 ||
-    (composer &&
-      progress &&
-      !(entries[0]?.kind === 'update' && entries[0].text === progress));
+    entries.length > 1;
   return (
     <div
       data-slot="turn-header"
@@ -365,7 +459,6 @@ function TurnByline({
           report={activityReport(entries, live)}
           models={models}
           live={live}
-          progress={progress}
           onInspectSubagent={onInspectSubagent}
         />
       )}
