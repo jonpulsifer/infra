@@ -1552,7 +1552,7 @@ test('historical replies do not repeat sandbox controls', () => {
     />,
   );
   expect(markup).not.toContain('Sandbox controls');
-  expect(markup).not.toContain('crew-current');
+  expect(markup.match(/aria-description="crew-current"/g)).toHaveLength(1);
   expect(markup.match(/data-slot="activity-trigger"/g)).toHaveLength(2);
 });
 
@@ -1732,10 +1732,10 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
     );
     expect(host.textContent).toContain('Discord');
     expect(host.textContent).not.toContain('sb-discord-1');
-    expect(host.textContent).toContain('Sandbox controls · Active');
+    expect(host.textContent).not.toContain('Sandbox controls');
     const checkpoint = (node: typeof host): typeof host | null => {
       if (
-        node.getAttribute?.('title') === 'Open checkpoints in Workbench' &&
+        node.getAttribute?.('title') === 'Open runtime in Workbench' &&
         node.textContent.includes('Sandbox')
       )
         return node;
@@ -1745,9 +1745,7 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
       }
       return null;
     };
-    expect(checkpoint(host)?.getAttribute('aria-description')).toBe(
-      'sb-discord-1',
-    );
+
     const title = '⏳ booting a worker and cloning the repo';
     await act(async () => {
       sourceInstance?.emit('state', {
@@ -1792,7 +1790,7 @@ test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, an
     });
 
     expect(host.textContent).not.toContain('sb-discord-2');
-    expect(checkpoint(host)?.textContent).toBe('Sandbox controls · Active');
+    expect(checkpoint(host)?.textContent).toBe('Sandbox ready');
     expect(checkpoint(host)?.getAttribute('aria-description')).toBe(
       'sb-discord-2',
     );

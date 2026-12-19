@@ -83,7 +83,7 @@ import { SessionTimeline } from './session-timeline.tsx';
 import { ShareModal } from './share-modal.tsx';
 import { SnapshotSection } from './snapshot-panel.tsx';
 import { SubagentPanel } from './subagent-panel.tsx';
-import { type ContextTarget, SandboxControls } from './turn-header.tsx';
+import type { ContextTarget } from './turn-header.tsx';
 import { Call, type CallState } from './voice/call.ts';
 import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
 import { ArtifactWorkbench, type WorkbenchTab } from './workbench.tsx';
@@ -1562,8 +1562,7 @@ function MateWorkspace({
                     queued={current.state === 'queued'}
                     onOpenContext={openContext}
                     onInspectSubagent={inspectSubagent}
-                  />
-                  <div className="ml-auto flex shrink-0 items-center">
+                  >
                     <ArtifactGlyph
                       artifacts={artifacts}
                       onOpen={openArtifact}
@@ -1575,19 +1574,7 @@ function MateWorkspace({
                         )
                       }
                     />
-                    {(!!checkpoints || !!worker.sandbox) &&
-                      (sandboxState !== 'none' || snapshots.length > 0) && (
-                        <SandboxControls
-                          state={sandboxState}
-                          worker={
-                            sandboxState === 'active'
-                              ? (worker.sandbox ?? undefined)
-                              : undefined
-                          }
-                          onOpen={openContext}
-                        />
-                      )}
-                  </div>
+                  </ComposerByline>
                 </div>
                 {current.archived && (
                   <div
