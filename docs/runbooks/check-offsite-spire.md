@@ -31,6 +31,21 @@ The pilot trusts Kubernetes on offsite, including the node and anyone who can cr
        -o jsonpath='{.data.KUBELET_ROOT}') flux --context offsite envsubst --strict
    ```
 
+## Check a cold restart
+
+Before the restart merge, record both pod UIDs, the claim UID and volume name, and the public CA fingerprint. Repeat after Flux shows the restart revision and both rollouts finish.
+
+```bash
+for name in spire-server spire-agent; do
+  kubectl --context offsite -n "$name" get pods -l app.kubernetes.io/name="$name" \
+    -o custom-columns='NAME:.metadata.name,UID:.metadata.uid,RESTART:.metadata.annotations.lolwtf\.ca/restart,START:.status.startTime'
+done
+kubectl --context offsite -n spire-server get pvc spire-data -o custom-columns='UID:.metadata.uid,VOLUME:.spec.volumeName'
+kubectl --context offsite -n spire-agent get cm spire-bundle -o jsonpath='{.data.bundle\.crt}' | openssl x509 -noout -fingerprint -sha256
+```
+
+The single server stops briefly under `Recreate`. Require Flux Ready, one ready replacement per controller with a new UID and the restart annotation from git, no old pods, and identical storage and CA values. Stop on any mismatch. Only then merge a separate change with a unique smoke Job name. Require its start time to follow both replacements and check issuance below. An earlier Job cannot prove recovery.
+
 ## Check issuance
 
 1. Check the result after Flux syncs.
