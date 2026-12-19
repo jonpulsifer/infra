@@ -88,7 +88,7 @@ test('Aperture Luna streams tool calls anonymously outside the subscription rout
 
 test('Sol without subscription credentials falls back to Aperture Luna', async () => {
   const setup = createModelSetup({
-    spec: 'openai-codex/gpt-6-sol',
+    spec: 'openai-codex/gpt-6.2-sol',
     thinking: 'medium',
     fallbackSpec: 'aperture/gpt-6-luna',
     keyFile: '/missing',
@@ -119,4 +119,65 @@ test('Sol without subscription credentials falls back to Aperture Luna', async (
   expect(result.model).toBe('gpt-6-luna');
   expect(result.stopReason).toBe('stop');
   expect(setup.router?.status().requests.fallback).toBe(1);
+});
+
+test('large Sol turns and compaction requests fail explicitly before reaching Luna', async () => {
+  const setup = createModelSetup({
+    spec: 'openai-codex/gpt-6.2-sol',
+    thinking: 'medium',
+    fallbackSpec: 'aperture/gpt-6-luna',
+    keyFile: '/missing',
+    credentials: new InMemoryCredentialStore(),
+    log: new RecordingLog(),
+  });
+  expect(setup.model.contextWindow).toBe(500_000);
+  let calls = 0;
+  const transport: typeof fetch = Object.assign(
+    async () => {
+      calls++;
+      throw new Error('unexpected transport');
+    },
+    { preconnect: fetch.preconnect },
+  );
+  const content = 'word '.repeat(210_000);
+  const turn = await setup.models
+    .streamSimple(
+      setup.model,
+      {
+        messages: [{ role: 'user', content, timestamp: 1 }],
+      },
+      { fetch: transport },
+    )
+    .result();
+  const compact = await setup.models.completeSimple(
+    setup.model,
+    {
+      systemPrompt: content,
+      messages: [{ role: 'user', content: 'summarize', timestamp: 1 }],
+    },
+    { fetch: transport, sessionId: 'test:compact:1' },
+  );
+  const measured = await setup.models.completeSimple(
+    setup.model,
+    {
+      messages: [
+        {
+          ...turn,
+          provider: setup.model.provider,
+          model: setup.model.id,
+          stopReason: 'stop',
+          content: [{ type: 'text', text: 'ok' }],
+          usage: { ...turn.usage, totalTokens: 260_000 },
+        },
+      ],
+    },
+    { fetch: transport },
+  );
+  for (const result of [turn, compact, measured]) {
+    expect(result.stopReason).toBe('error');
+    expect(result.errorMessage).toContain('too large for the fallback');
+    expect(result.errorMessage).toContain('272000');
+  }
+  expect(calls).toBe(0);
+  expect(setup.router?.status().requests.fallback).toBe(0);
 });

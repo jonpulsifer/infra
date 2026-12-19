@@ -15,9 +15,14 @@ import {
   type Models,
   type ModelsApiStreamOptions,
   ModelsError,
+  normalizeContext,
   type ProviderResponse,
   type SimpleStreamOptions,
 } from '@earendil-works/pi-ai';
+import {
+  estimateContextTokens,
+  estimateMessageTokens,
+} from '@earendil-works/pi-ai/utils/estimate';
 import { type Clock, type Handle, utc } from './clock.ts';
 import { type Log, plain } from './log.ts';
 import type { Instruments } from './metrics.ts';
@@ -760,10 +765,34 @@ class Router implements ModelRouter {
     const fallback = this.fallback;
     if (!fallback) throw new Error('no fallback to route to');
     const { model, thinking } = fallback;
+    const input = stripForeignThinking(context, model);
+    if (
+      model.contextWindow > 0 &&
+      model.contextWindow < this.primary.contextWindow
+    ) {
+      const transcript = normalizeContext(input);
+      const tokens = Math.max(
+        estimateContextTokens(transcript).tokens,
+        transcript.messages.reduce(
+          (total, message) => total + estimateMessageTokens(message),
+          0,
+        ),
+      );
+      const reserve = Math.min(16_384, model.contextWindow / 10);
+      if (tokens + reserve > model.contextWindow) {
+        const error = failure(
+          model,
+          `${REASONS[reason]}; ${spec(model)}: This request is too large for the fallback (estimated ${tokens} input tokens, ${model.contextWindow} window including reply). Retry when ${spec(this.primary)} is available or start a new thread.`,
+        );
+        out.push({ type: 'error', reason: 'error', error });
+        out.end(error);
+        return;
+      }
+    }
     this.routed(options, 'fallback', reason, model);
     const stream = call(
       model,
-      stripForeignThinking(context, model),
+      input,
       simple ? withReasoning(options, thinking) : options,
     );
     let last: AssistantMessage | undefined;
