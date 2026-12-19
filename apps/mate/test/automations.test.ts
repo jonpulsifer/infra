@@ -281,3 +281,40 @@ test('legacy job access runs a schedule, never a replacement chat agent or a dem
   });
   expect(starts.map((s) => s.profile)).toEqual([legacy.id]);
 });
+
+test('a retired scheduled pin inherits without allowing a new pin or relaxing scoped access', async () => {
+  const starts: Start[] = [];
+  const job = { ...JOB, slug: `scoped-${'a'.repeat(32)}` };
+  const manager = new Automations({
+    store: {
+      list: async () => [job],
+      save: async () => null,
+      claim: async () => crypto.randomUUID(),
+      dispatched: async () => {},
+    },
+    profiles: new Map(PROFILES),
+    models: [],
+    opencodeRetired: true,
+    clock: new FakeClock(Date.parse('2026-12-14T13:00:00Z')),
+    log: silentLog,
+    admin: () => OWNER,
+    isScopedAgent: () => true,
+    threads: {
+      start: async (run) => {
+        starts.push(run);
+        return true;
+      },
+    },
+  });
+  expect((await manager.list(OWNER)).automations[0]?.model).toBeNull();
+  await manager.runDue();
+  expect(starts).toHaveLength(1);
+  expect(starts[0]?.automation?.model).toBeUndefined();
+  expect(job.model).toBe(MODEL);
+  await expect(manager.save(OWNER, job)).rejects.toThrow(
+    /model is not available/,
+  );
+  job.model = 'other/blocked';
+  await manager.runDue();
+  expect(starts).toHaveLength(1);
+});

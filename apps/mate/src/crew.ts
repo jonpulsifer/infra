@@ -104,6 +104,7 @@ import {
   PostgresThreadStore,
   PostgresTurnTraceStore,
 } from './store.ts';
+import { opencodeRetired as isOpencodeRetired } from './stored-model.ts';
 import { readerTalosconfig } from './talosconfig.ts';
 import { ChatTargets } from './team-chat.ts';
 import { TeamRegistry } from './teams.ts';
@@ -289,6 +290,7 @@ export class Crew {
       clock,
       metrics,
     });
+    const opencodeRetired = isOpencodeRetired(setup);
     const profileRoot = brainConfig.profileRoot ?? REPO_ROOT;
     const settings = new RuntimeSettings(
       db.sql
@@ -309,6 +311,7 @@ export class Crew {
         sandboxCap: config.maxSandboxes,
       },
       log,
+      opencodeRetired,
     );
     let previousVoiceModel: string | undefined;
     const syncVoiceModel = () => {
@@ -824,7 +827,7 @@ export class Crew {
       profiles,
       webModels: [
         ...availableWebModels,
-        'opencode-go/gpt-6-luna',
+        ...(opencodeRetired ? [] : ['opencode-go/gpt-6-luna']),
         ...(brainConfig.fallbackModel ? [brainConfig.fallbackModel] : []),
       ],
       mcp,
@@ -900,6 +903,7 @@ export class Crew {
         })
       : null;
     const threads = new Threads({
+      opencodeRetired,
       members,
       spaces: () => settings.get().spaces,
       channels: [],
@@ -1039,6 +1043,7 @@ export class Crew {
     const automations =
       automationStore && channels.web && admin
         ? new Automations({
+            opencodeRetired,
             store: automationStore,
             models: pickerWebModels,
             profiles: agents.profiles,
@@ -1209,6 +1214,7 @@ export class Crew {
           voice: this.edges.voice?.currentVoice?.()?.id ?? null,
         }),
         fallback: () => setup.router?.status().now.route === 'fallback',
+        opencodeRetired,
         models: availableWebModels,
         pickerModels: pickerWebModels,
         ...webModelCapabilities(setup, availableWebModels),

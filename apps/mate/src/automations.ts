@@ -20,6 +20,7 @@ import type { Log } from './log.ts';
 import type { PersonEntry } from './people.ts';
 import { mayRun } from './people.ts';
 import { type Profile, profileIdentities } from './profiles.ts';
+import { storedModel } from './stored-model.ts';
 import type { Threads } from './threads.ts';
 import { webRef } from './web.ts';
 import { AdminError } from './web-admin.ts';
@@ -233,6 +234,7 @@ export class PostgresAutomationStore implements AutomationStore {
 }
 
 export interface AutomationDeps {
+  readonly opencodeRetired?: boolean;
   readonly store: AutomationStore;
   readonly profiles?: ReadonlyMap<string, Profile>;
   readonly models?: readonly string[];
@@ -268,7 +270,11 @@ export class Automations {
     const automations = await this.deps.store.list(person.id);
     const profiles = this.profiles(person);
     return {
-      automations,
+      automations: automations.map((job) =>
+        job.model && !storedModel(job.model, this.deps.opencodeRetired)
+          ? { ...job, model: null }
+          : job,
+      ),
       profiles,
       ...profileIdentities(profiles, this.deps.profiles),
       models: this.deps.models ?? [],
@@ -375,16 +381,20 @@ export class Automations {
   }
 
   private async dispatch(automation: Automation, threadId: string) {
+    const requested = storedModel(
+      automation.model ?? null,
+      this.deps.opencodeRetired,
+    );
     if (
       automation.slug?.match(/^scoped-[a-f0-9]{32}$/) &&
       (!this.deps.isScopedAgent?.(automation.profile) ||
         automation.githubPolicy ||
         automation.siteAccess ||
         automation.enginePolicy ||
-        (automation.model && !this.deps.models?.includes(automation.model)))
+        (requested && !this.deps.models?.includes(requested)))
     )
       throw new AdminError(403, 'Restricted automation is no longer eligible.');
-    const model = this.deps.models?.find((model) => model === automation.model);
+    const model = this.deps.models?.find((model) => model === requested);
     if (automation.model && !model) {
       this.deps.log.warn(
         'automation model unavailable; using profile default',

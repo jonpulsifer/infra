@@ -107,6 +107,7 @@ import { escapeSlack, SLACK_WEB_REPLY_MAX } from './slack.ts';
 import type { SnapshotRecord } from './snapshot-store.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import { MemoryMemberStore } from './store.ts';
+import { storedModel } from './stored-model.ts';
 import { chatAddress } from './team-chat.ts';
 import { type TeamRegistry, teamRoute } from './teams.ts';
 import {
@@ -254,6 +255,7 @@ export interface WebCore {
   readonly workflowConsole?: AutomationConsole;
   readonly sandboxInventory?: () => Promise<readonly SandboxInventoryItem[]>;
   fallback(): boolean;
+  readonly opencodeRetired?: boolean;
   readonly models?: readonly string[];
   readonly pickerModels?: readonly string[];
   readonly textOnlyModels?: readonly string[];
@@ -2407,7 +2409,10 @@ export class WebApi {
       sprite: this.profiles.get(row.profile)?.sprite,
       ...(row.automationId ? { automationId: row.automationId } : {}),
       ...(row.effort ? { effort: row.effort } : {}),
-      model: row.model ?? this.deps.modelFor?.(row.profile) ?? null,
+      model:
+        storedModel(row.model, this.deps.opencodeRetired) ??
+        this.deps.modelFor?.(row.profile) ??
+        null,
       ...(sandbox
         ? { sandbox, workerMetricsUrl: streams.workerMetricsOf(row.key) }
         : {}),
@@ -2623,7 +2628,9 @@ export class WebApi {
       );
     }
     const selected =
-      body.model ?? row.model ?? this.deps.modelFor?.(row.profile);
+      body.model ??
+      storedModel(row.model, this.deps.opencodeRetired) ??
+      this.deps.modelFor?.(row.profile);
     if (
       body.effort &&
       (!selected || !this.deps.modelEfforts?.[selected]?.includes(body.effort))
@@ -3168,11 +3175,17 @@ export class WebApi {
     if (refusal) throw new Refusal(403, refusal);
     const id = crypto.randomUUID();
     const ref = webRef(id);
-    await this.deps.rows.create(ref, profile, person.id, source.model, {
-      effort: source.effort,
-      visibility: 'private',
-      spaceId: null,
-    });
+    await this.deps.rows.create(
+      ref,
+      profile,
+      person.id,
+      storedModel(source.model, this.deps.opencodeRetired),
+      {
+        effort: source.effort,
+        visibility: 'private',
+        spaceId: null,
+      },
+    );
     const history = (
       await this.deps.messages.page(source.ref.thread, { limit: 40 })
     ).reverse();

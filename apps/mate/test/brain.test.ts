@@ -106,10 +106,11 @@ function faux(
   modelId = 'faux-new',
   thinking: ModelSetup['thinking'] = 'off',
   tokensPerSecond?: number,
+  providerId = 'faux',
 ): Faux {
   const provider = fauxProvider({
     api: 'faux',
-    provider: 'faux',
+    provider: providerId,
     tokensPerSecond,
     tokenSize: { min: 3, max: 3 },
     models: [
@@ -2456,4 +2457,44 @@ test('A Team Turn reads only the Team note, proposes against its revision and ch
     'ops',
     ['ops', 'second note', 3, 'investigator'],
   ]);
+});
+
+test('a retired web thread pin inherits without rewriting the stored selection', async () => {
+  const model = faux('faux-new');
+  model.script(fauxAssistantMessage('hello'));
+  const built = build(model, { webModels: ['faux/faux-new'] });
+  const ref: ThreadRef = { ...thread(), channel: 'web' };
+  const pin = 'opencode-go/gpt-6-luna';
+  await built.store.create(ref, 'operator', 'u1', pin);
+  const { session } = await opened(built, ref);
+  await built.brain.prompt(session, 'hi', new Recorder(), ASKER);
+  expect(model.options.map((option) => option.model)).toEqual(['faux-new']);
+  expect((await built.store.get(session.key))?.model).toBe(pin);
+});
+
+test('a retired checkpoint resumes on the profile model after restart', async () => {
+  const asked = gate();
+  const legacy = faux('faux-old', 'off', undefined, 'opencode-go');
+  legacy.script(() => {
+    asked.open();
+    return new Promise(() => {});
+  });
+  const first = build(legacy, { timeouts: { abandonClose: 100 } });
+  const { session, row } = await opened(first);
+  const running = first.brain
+    .prompt(session, 'go', new Recorder(), ASKER)
+    .catch((error: unknown) => error);
+  await asked.wait;
+  await first.brain.abandon();
+  expect(await running).toBeInstanceOf(TurnAbandoned);
+  const current = faux();
+  current.script(fauxAssistantMessage('resumed'));
+  const second = build(current);
+  const reopened = await second.brain.open(row);
+  expect(reopened.interrupted).not.toBeNull();
+  const sink = new Recorder();
+  const resumed = await second.brain.resume(reopened, sink, ASKER);
+  expect(resumed.stopReason).toBe('end_turn');
+  expect(sink.text).toBe('resumed');
+  expect(current.options.map((option) => option.model)).toEqual(['faux-new']);
 });

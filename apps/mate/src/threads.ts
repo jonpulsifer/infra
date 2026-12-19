@@ -89,6 +89,7 @@ import { Progress } from './progress.ts';
 import { EDIT_CADENCE_MS, Reply, RUN_GRACE_MS } from './reply.ts';
 import type { PromptResult } from './sandbox.ts';
 import type { SessionStreams } from './session-stream.ts';
+import { storedModel } from './stored-model.ts';
 import { chatAddress } from './team-chat.ts';
 import { teamTurn } from './team-recovery.ts';
 import { canRunThreadProfile, threadProfile } from './thread-access.ts';
@@ -216,6 +217,7 @@ export type ThreadsConfig = Pick<
 >;
 
 export interface ThreadsDeps {
+  opencodeRetired?: boolean;
   channels: readonly Channel[];
   brain: Brain;
   store: ThreadStore;
@@ -491,6 +493,9 @@ export class Threads {
             seen.add(item.message.id);
             thread.pending.push({
               ...promptData(item),
+              model:
+                storedModel(item.model ?? null, this.deps.opencodeRetired) ??
+                undefined,
               human: true,
               durable: true,
               recovered: item,
