@@ -12,8 +12,19 @@ release() {
   tar -xf -
   python3 -B -m unittest >&2
   mkdir air
-  files=(radio.py programming.py meter.py air/index.html)
-  current=$(cd "$live" && sha256sum "${files[@]}")
+  files=(content.py sync_radio.py programming.py meter.py radio.py air/index.html)
+  snapshot() {
+    local file
+    cd "$live" || return 1
+    for file in "${files[@]}"; do
+      if [[ ! -e $file && ($file == content.py || $file == sync_radio.py) ]]; then
+        echo "absent  $file"
+      else
+        sha256sum "$file" || return 1
+      fi
+    done
+  }
+  current=$(snapshot)
   python3 -B render_meter.py <"$live/air/index.html" >air/index.html
   target=$(sha256sum "${files[@]}")
   if [[ $current == "$target" ]]; then
@@ -35,10 +46,12 @@ release() {
   backup=$(sudo -n mktemp -d "$live/.rollback.XXXXXXXX")
   echo "Rollback directory: $backup" >&2
   for file in "${files[@]}"; do
-    sudo -n cp -p "$live/$file" "$backup/${file##*/}"
+    if [[ -e $live/$file ]]; then
+      sudo -n cp -p "$live/$file" "$backup/${file##*/}"
+    fi
     sudo -n install -m 644 "$file" "$backup/${file##*/}.new"
   done
-  (cd "$live" && sha256sum --quiet -c - <<<"$current")
+  [[ $(snapshot) == "$current" ]]
   activate() {
     for file in "${files[@]}"; do
       sudo -n mv "$backup/${file##*/}.new" "$live/$file" || return 1
@@ -49,7 +62,11 @@ release() {
   if ! activate; then
     echo 'Install failed; restoring previous files.' >&2
     for file in "${files[@]}"; do
-      sudo -n cp -p "$backup/${file##*/}" "$live/$file"
+      if grep -Fxq "absent  $file" <<<"$current"; then
+        sudo -n rm -f "$live/$file"
+      else
+        sudo -n cp -p "$backup/${file##*/}" "$live/$file"
+      fi
     done
     sudo -n systemctl restart radio-folly
     exit 1
@@ -77,6 +94,7 @@ if [[ $key != preview ]]; then
   ssh "${ssh_opts[@]}" "$kiosk" 'systemctl is-active cage-tty1 && sudo -n true'
 fi
 result=$(git archive "$ref" radio.py programming.py meter.py meter.js render_meter.py test_radio.py \
+  content.py sync_radio.py test_content.py \
   | ssh "${ssh_opts[@]}" -J capsule.lolwtf.ca pi@radiopi0.lolwtf.ca "$(declare -f release); release $key")
 if [[ $key == preview || $result == 'Already current; no restart.' ]]; then
   echo "$result"
@@ -93,6 +111,8 @@ $ctl "station/$(jq -r .station <<<"$state")" >/dev/null
 $ctl "vol/$(jq -r .volume <<<"$state")" >/dev/null
 if jq -e .playing <<<"$state" >/dev/null; then
   $ctl start >/dev/null
+else
+  $ctl stop >/dev/null
 fi
 ssh "${ssh_opts[@]}" "$kiosk" 'sudo -n systemctl restart cage-tty1 && systemctl is-active cage-tty1'
 $ctl state | jq -e --argjson before "$state" '

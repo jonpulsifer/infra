@@ -1,0 +1,26 @@
+[Unit]
+Description=Refresh Radio Folly studio programming
+After=network-online.target
+ConditionPathExists=/etc/radio-folly/reader
+
+[Service]
+Type=oneshot
+User=radio-content
+Group=radio-content
+WorkingDirectory=/opt/radio-folly
+ExecStart=/usr/bin/python3 -EsB sync_radio.py
+StateDirectory=radio-folly
+StateDirectoryMode=0755
+UMask=0022
+TimeoutStartSec=20min
+Nice=15
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

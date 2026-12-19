@@ -41,7 +41,11 @@ def title(name):
 
 
 class Rotation:
-    def __init__(self, available):
+    def __init__(self, available, program=None):
+        self.program = program
+        self.assets = {}
+        self.songs_per_break = SONGS_PER_BREAK
+        self.day_only = set(DAY_ONLY)
         self.stations = []
         for index, station in enumerate(STATIONS):
             cuts = [name for name in station if available(name)]
@@ -50,6 +54,16 @@ class Rotation:
             self.stations.append(cuts)
         self.ads = [name for name in ADS if available(name)]
         self.links = {song: link for song, link in LINKS.items() if available(link)}
+        if program:
+            def studio(name):
+                return 'studio-' + name
+            self.assets = {studio(item['id']): item for item in program['assets']}
+            for cuts, additions in zip(self.stations, program['stations']):
+                cuts[:0] = map(studio, additions)
+            self.day_only.update(map(studio, program['dayOnly']))
+            self.ads[:0] = map(studio, program['ads'])
+            self.links.update({studio(k): studio(v) for k, v in program['links'].items()})
+            self.songs_per_break = program['songsPerBreak']
         self.cuts = [0] * len(STATIONS)
         self.opened = set()
         self.songs = self.spot = self.since_link = 0
@@ -63,14 +77,14 @@ class Rotation:
     def tune(self, station, hour, defer_break=False):
         cuts = self.stations[station]
         if not 8 <= hour < 21:
-            while cuts[self.cuts[station]] in DAY_ONLY:
+            while cuts[self.cuts[station]] in self.day_only:
                 self.step(station)
         song = cuts[self.cuts[station]]
         opening = station not in self.opened
         self.opened.add(station)
         if defer_break:
             return song, False
-        if self.ads and self.songs >= SONGS_PER_BREAK:
+        if self.ads and self.songs >= self.songs_per_break:
             spot = self.ads[self.spot]
             self.spot = (self.spot + 1) % len(self.ads)
             self.songs = 0
