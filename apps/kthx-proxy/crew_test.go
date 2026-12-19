@@ -69,7 +69,6 @@ func TestCrewTLS(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.want == 0 {
-				// Observe TLS rejection from the server, not certificate validation by the client.
 				conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 3 * time.Second}, "tcp", ln.Addr().String(), &tls.Config{
 					ServerName: tc.sni, InsecureSkipVerify: true,
 				})

@@ -71,7 +71,6 @@ func runCrew(logger *slog.Logger) {
 		_ = srv.Shutdown(shutdown)
 	}()
 
-	// Load the mounted pair at startup; renewal requires a process restart.
 	if err := srv.ListenAndServeTLS("/etc/crew-tls/tls.crt", "/etc/crew-tls/tls.key"); !errors.Is(err, http.ErrServerClosed) {
 		logger.Error("Crew TLS server exited", "error", err)
 		os.Exit(1)
