@@ -564,7 +564,10 @@ function AccountDetails({
             </>
           )}
         </dl>
-        <div className="flex flex-wrap gap-2">
+        <nav
+          aria-label="Related settings"
+          className="flex flex-wrap gap-2 max-sm:flex-col max-sm:gap-0 max-sm:divide-y max-sm:overflow-hidden max-sm:rounded-lg max-sm:border"
+        >
           <SettingsLink path="/settings/mate" onNavigate={onNavigate}>
             Personal Chat
           </SettingsLink>
@@ -576,7 +579,7 @@ function AccountDetails({
               People & Access
             </SettingsLink>
           )}
-        </div>
+        </nav>
       </CardContent>
     </Card>
   );
@@ -592,7 +595,12 @@ function SettingsLink({
   children: ReactNode;
 }) {
   return (
-    <Button asChild size="sm" variant="outline">
+    <Button
+      asChild
+      size="sm"
+      variant="outline"
+      className="max-sm:h-11 max-sm:justify-start max-sm:rounded-none max-sm:border-0 max-sm:shadow-none max-sm:focus-visible:ring-inset"
+    >
       <a
         href={`#${path}`}
         onClick={(event) => {

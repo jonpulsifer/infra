@@ -616,3 +616,23 @@ test('Inspector puts live work before closed history without opening an old tran
     ),
   ).not.toContain('Transcript');
 });
+
+test('failure recovery follows warnings and precedes handoff details', () => {
+  const worker = {
+    ...failed,
+    error: 'Preview timed out.',
+    handoff: {
+      source: 'structured' as const,
+      status: 'failed' as const,
+      summary: 'Preview timed out.',
+    },
+  };
+  const html = renderToStaticMarkup(retryPanel(worker));
+  expect(html.match(/Preview timed out\./g)).toHaveLength(1);
+  expect(html).toMatch(
+    /Preview timed out.*Check for partial work.*Preview retry.*Handoff.*Transcript/s,
+  );
+  expect(renderToStaticMarkup(retryPanel(worker, false))).toContain(
+    'No retry is available',
+  );
+});

@@ -87,7 +87,7 @@ function RetryForm({
 
   return (
     <form
-      className="space-y-2 border-t border-border p-2.5 text-xs"
+      className="space-y-2 text-xs max-md:[&_button]:min-h-11"
       onSubmit={(event) => {
         event.preventDefault();
         if (!busy && !sent && !confirmation && text.trim()) {
@@ -102,7 +102,7 @@ function RetryForm({
           value={text}
           disabled={busy || sent || confirmation !== null}
           onChange={(event) => setText(event.target.value)}
-          className="mt-1 h-8 w-full rounded-md border border-input bg-background px-2.5"
+          className="mt-1 h-8 max-md:h-11 max-md:text-base w-full rounded-md border border-input bg-background px-2.5"
         />
       </label>
       {error && (
@@ -142,7 +142,12 @@ function RetryForm({
           </div>
         </div>
       ) : (
-        <Button type="submit" size="xs" disabled={busy || !text.trim()}>
+        <Button
+          type="submit"
+          className="max-md:w-full"
+          size="xs"
+          disabled={busy || !text.trim()}
+        >
           Preview retry
         </Button>
       )}
@@ -522,7 +527,12 @@ export function SubagentPanel({
                   : itemMeta.label)}
             </Badge>
           </div>
-          <div className="truncate text-muted-foreground">
+          <div
+            className={cn(
+              'truncate text-muted-foreground',
+              item.status !== 'running' && 'max-md:sr-only',
+            )}
+          >
             Role: {item.role}
             {item.agent ? ` · Agent: ${item.agent}` : ''}
             {item.status === 'running' &&
@@ -531,13 +541,15 @@ export function SubagentPanel({
           </div>
           {needsAttention(item) && (
             <p className="text-muted-foreground">
-              {item.status === 'failed' || item.error
-                ? 'Run error'
-                : item.status !== 'running' &&
-                    item.handoff &&
-                    item.handoff.status !== 'complete'
-                  ? `Handoff: ${item.handoff.status}`
-                  : null}
+              {item.status === 'failed'
+                ? null
+                : item.error
+                  ? 'Run error'
+                  : item.status !== 'running' &&
+                      item.handoff &&
+                      item.handoff.status !== 'complete'
+                    ? `Handoff: ${item.handoff.status}`
+                    : null}
               {canDrive && !!item.pendingReview?.length && (
                 <span> {item.pendingReview.length} unsent</span>
               )}
@@ -551,7 +563,7 @@ export function SubagentPanel({
     });
   return (
     <div className="min-w-0 [overflow-wrap:anywhere]">
-      <div className="border-b p-3 text-xs">
+      <div className="p-3 pb-0 text-xs">
         <h3 className="flex items-center gap-2 font-semibold">
           <Bot aria-hidden="true" className="size-4" />
           Assignments · {subagents.length}
@@ -621,21 +633,28 @@ export function SubagentPanel({
       </div>
       {shown && (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <h3 className="text-sm font-semibold text-foreground">
+                <h3 className="text-sm font-semibold text-foreground max-md:sr-only">
                   {shown.title}
                 </h3>
                 {!actions.stopState(shown) && (
-                  <Badge tone={meta.tone}>{meta.label}</Badge>
+                  <Badge className="max-md:sr-only" tone={meta.tone}>
+                    {meta.label}
+                  </Badge>
                 )}
-                <Badge tone="idle">{shown.mode}</Badge>
               </div>
               <details className="text-xs text-muted-foreground">
                 <summary className="cursor-pointer py-2">
-                  Run details · {subagentUsageLabel(shown)}
+                  Run details
+                  {subagentUsageLabel(shown) !== '—' &&
+                    ` · ${subagentUsageLabel(shown)}`}
                 </summary>
+                <span className="md:hidden">
+                  {shown.title} · {meta.label} ·{' '}
+                </span>
+                <Badge tone="idle">{shown.mode}</Badge>
                 <Started createdAt={shown.createdAt} />
                 {shown.isolation}
                 <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
@@ -702,13 +721,21 @@ export function SubagentPanel({
 
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
             {shown.status === 'failed' && (
-              <p className="text-xs">
+              <div className="space-y-1 text-xs">
+                <p className="font-medium text-destructive">
+                  {shown.error ||
+                    shown.handoff?.summary ||
+                    'Assignment failed.'}
+                </p>
                 {canDrive && retryRun
-                  ? 'Retry is optional. Check for partial work. Preview retry lets you check new instructions before you confirm.'
-                  : 'This run failed. No retry is available to you here.'}
-              </p>
+                  ? 'Retry is optional. Check for partial work before you confirm.'
+                  : 'No retry is available to you here.'}
+              </div>
             )}
             {shown.status !== 'running' &&
+              !(
+                shown.status === 'failed' && shown.handoff?.status === 'failed'
+              ) &&
               (shown.handoff?.status === 'partial' ||
                 shown.handoff?.status === 'blocked' ||
                 shown.handoff?.status === 'failed') && (
@@ -737,6 +764,20 @@ export function SubagentPanel({
                 </ul>
               </section>
             )}
+            {canDrive && retryRun !== undefined && (
+              <RetryForm
+                key={JSON.stringify([
+                  threadId,
+                  shown.id,
+                  shown.createdAt,
+                  retryRun,
+                ])}
+                worker={shown}
+                retryRun={retryRun}
+                busy={acting}
+                onRetry={handleRetry}
+              />
+            )}
             {prompt && (
               <details key={shown.id + shown.createdAt} className="text-xs">
                 <summary className="cursor-pointer py-2 font-semibold">
@@ -746,8 +787,12 @@ export function SubagentPanel({
               </details>
             )}
             {shown.handoff && (
-              <section className="rounded-md border border-border bg-secondary/40 p-2.5 text-xs">
-                <div className="mb-1 flex items-center justify-between gap-2">
+              <details
+                key={`${shown.id}:${shown.run}:handoff`}
+                open={shown.status !== 'failed'}
+                className="text-xs"
+              >
+                <summary className="mb-1 cursor-pointer py-2 space-x-2">
                   <span className="font-semibold text-foreground">Handoff</span>
                   <Badge
                     tone={
@@ -760,10 +805,16 @@ export function SubagentPanel({
                   >
                     {shown.handoff.status}
                   </Badge>
-                </div>
-                <p className="whitespace-pre-wrap text-foreground">
-                  {shown.handoff.summary}
+                </summary>
+                <p className="text-muted-foreground">
+                  Source: {shown.handoff.source || 'worker'}
                 </p>
+                {(shown.status !== 'failed' ||
+                  (shown.error && shown.error !== shown.handoff.summary)) && (
+                  <p className="whitespace-pre-wrap text-foreground">
+                    {shown.handoff.summary}
+                  </p>
+                )}
                 {(['findings', 'artifacts', 'nextSteps'] as const).map(
                   (key) => {
                     const values = shown.handoff?.[key];
@@ -800,10 +851,10 @@ export function SubagentPanel({
                       Verified: {shown.handoff.verification.join(' · ')}
                     </p>
                   )}
-              </section>
+              </details>
             )}
 
-            {shown.error && (
+            {shown.status !== 'failed' && shown.error && (
               <div className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
                 {shown.error}
               </div>
@@ -878,20 +929,6 @@ export function SubagentPanel({
             </details>
           </div>
 
-          {canDrive && retryRun !== undefined && (
-            <RetryForm
-              key={JSON.stringify([
-                threadId,
-                shown.id,
-                shown.createdAt,
-                retryRun,
-              ])}
-              worker={shown}
-              retryRun={retryRun}
-              busy={acting}
-              onRetry={handleRetry}
-            />
-          )}
           {canDrive &&
             !stopping &&
             selected &&
