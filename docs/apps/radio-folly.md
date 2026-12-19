@@ -8,7 +8,7 @@ Radio Folly plays music and Pip's weather breaks through the pHAT BEAT speaker o
 
 ## Use it
 
-The radio starts silent. Play toggles the music, the arrows change stations and the on/off button toggles Pip's voice. Only the kiosk can reach the local controls at `http://radiopi0.lolwtf.ca:8077/studio`.
+The radio plays music on startup. Play toggles the music, the arrows change stations and the on/off button toggles Pip's voice. Only the kiosk can reach the local controls at `http://radiopi0.lolwtf.ca:8077/studio`.
 
 `apps/radio-folly/radioctl` calls the private API over SSH through homepi4. Use `stations` to list stations, `station/1` to select one and `start` to play it.
 
