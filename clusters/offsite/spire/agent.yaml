@@ -105,7 +105,7 @@ spec:
             sources:
               - serviceAccountToken:
                   path: psat
-                  audience: spire-offsite-server
+                  audience: spire-oldschool-server
                   expirationSeconds: 600
               - serviceAccountToken:
                   path: kubelet
@@ -120,5 +120,5 @@ spec:
             sizeLimit: 16Mi
         - name: sockets
           hostPath:
-            path: /run/spire-offsite/sockets
+            path: /run/spire-oldschool/sockets
             type: DirectoryOrCreate
