@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Square } from 'lucide-react';
+import { ChevronDown, Square } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '../../ui/button.tsx';
 import type { AssignmentActions, ChatControls } from './lib/chat-controls.ts';
@@ -76,16 +76,7 @@ export function AssignmentProgress({
     </>
   );
   if (compact)
-    return (
-      <button
-        type="button"
-        className="flex min-h-11 w-full items-center justify-between gap-1 px-3 text-left text-xs font-medium"
-        onClick={() => controls.inspect()}
-      >
-        <span>{summary}</span>
-        <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
-      </button>
-    );
+    return <p className="px-3 py-2 text-xs font-medium">{summary}</p>;
   return (
     <section aria-label="Assignment progress" className="px-3 py-1 text-xs">
       <div className="flex items-center justify-between gap-2">
