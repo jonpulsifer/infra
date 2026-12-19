@@ -1713,6 +1713,78 @@ describe('profiles', () => {
     await call('revoked');
     expect(writes).toBe(1);
   });
+  test('radio checks the private owner turn, live grant and exact studio principal', async () => {
+    const model = faux();
+    const profiles = new Map(profilesFor(model.setup));
+    const id = 'disco-studio';
+    const { CHAT_ONLY } = await import('../src/profiles.ts');
+    const studio = {
+      ...profiles.get('short')!,
+      profile: { ...CHAT_ONLY, id, radio: true, privateSiteTools: [] },
+    };
+    profiles.set(id, studio);
+    let scoped = true;
+    const access = {
+      person: {
+        id: 'u1',
+        ownerLogin: 'owner@example.test',
+        profile: 'operator',
+      },
+      admin: {
+        canManageAgents: () => true,
+        isSuperAdmin: () => true,
+        isScopedAgent: () => scoped,
+        scopedOptions: () => ({ tools: ['radio_folly'] }),
+      },
+    } as unknown as CrewAccess;
+    let count = 0;
+    const built = build(model, {
+      profiles,
+      members: new MemoryMemberStore(),
+      crewAccess: () => access,
+      radio: {
+        tool: (authorize) => ({
+          name: 'radio_folly',
+          description: 'test',
+          parameters: { type: 'object', properties: {} } as never,
+          execute: async () => {
+            if (await authorize()) count++;
+            return { output: [{ type: 'text', text: 'ok' }] };
+          },
+        }),
+      },
+    });
+    const ref: ThreadRef = { ...thread(), channel: 'web' };
+    await built.store.create(ref, id, 'u1');
+    const { session } = await opened(built, ref, id);
+    const run = async (key: string) => {
+      model.script(tool('radio_folly', {}, key), fauxAssistantMessage('done'));
+      await built.brain.prompt(session, 'program', new Recorder(), {
+        ...ASKER,
+        ...(key === 'alias' ? {} : { crewOwner: true }),
+        ...(key === 'other'
+          ? {
+              turnContext: {
+                identity: {
+                  kind: 'agent' as const,
+                  email: 'wrong@example.test',
+                  agentId: id,
+                  displayName: id,
+                },
+              },
+            }
+          : {}),
+      });
+    };
+    await run('alias');
+    await run('other');
+    expect(count).toBe(0);
+    await run('one');
+    expect(count).toBe(1);
+    scoped = false;
+    await run('revoked');
+    expect(count).toBe(1);
+  });
   test('private preview tools recheck the source before executing a stale call', async () => {
     const model = faux();
     const profiles = new Map(profilesFor(model.setup));

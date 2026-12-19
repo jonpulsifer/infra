@@ -66,6 +66,7 @@ import {
   profileIdentities,
   profileTag,
 } from './profiles.ts';
+import type { Radio } from './radio.ts';
 import type { RecallSource } from './recall.ts';
 import { type RepoSources, RepoSourcesUpdate } from './repo-source.ts';
 import { RexHosts, registry } from './rex-hosts.ts';
@@ -218,6 +219,7 @@ export interface WebThreads {
 }
 
 export interface WebCore {
+  readonly radio?: Radio;
   readonly teams?: TeamRegistry;
   readonly crewSessions?: CrewSessions;
   readonly repoSources?: RepoSources;
@@ -610,6 +612,10 @@ export class WebApi {
   ): Promise<Response> {
     const { pathname } = new URL(request.url);
     const { method } = request;
+    if (pathname.startsWith('/api/radio-folly/'))
+      return (
+        this.deps.radio?.feed(request) ?? new Response(null, { status: 404 })
+      );
     if (pathname === '/api/internal/crew-session' && method === 'POST') {
       if (!(await this.verifyProxy(request)))
         return failed(403, 'proxy credential required');

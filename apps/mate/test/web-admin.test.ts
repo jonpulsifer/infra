@@ -236,6 +236,7 @@ describe('web admin API', () => {
       storeUp?: boolean;
       oauth?: McpOAuth;
       mcpInventory?: string[];
+      radio?: boolean;
       owner?: boolean;
       playground?: AdminControlDeps['playground'];
       importAgents?: boolean;
@@ -365,6 +366,7 @@ describe('web admin API', () => {
       ],
     } as never;
     const admin = createAdminControl({
+      radio: options.radio,
       config,
       people,
       settings,
@@ -700,6 +702,26 @@ describe('web admin API', () => {
     expect(settings.get().agentGuardrails).toBeNull();
   });
 
+  test('only the owner may opt the dedicated scoped studio into content publishing', async () => {
+    const { admin, people, agents } = await mount({ owner: true, radio: true });
+    const person = people.get('jo')!;
+    const save = (name: string, tools: string[], readonlySubagents = false) =>
+      admin.saveScopedAgent!(person, name, { tools, readonlySubagents });
+    await expect(save('another', ['radio_folly'])).rejects.toThrow();
+    await expect(
+      save('disco-studio', ['radio_folly', 'read']),
+    ).rejects.toThrow();
+    await expect(save('disco-studio', ['radio_folly'], true)).rejects.toThrow();
+    await save('disco-studio', ['radio_folly']);
+    expect(admin.isScopedAgent?.('disco-studio')).toBe(true);
+    expect(agents.profiles.get('disco-studio')).toMatchObject({
+      radio: true,
+      tools: { base: [], mcp: [], subagents: false },
+      grants: { ssh: false, github: false, kthxSites: false },
+    });
+    await save('disco-studio', []);
+    expect(agents.profiles.get('disco-studio')?.radio).toBeUndefined();
+  });
   test('scoped Crew edits cannot enable unconfigured tools or bypass operator grants', async () => {
     const voice = 'elevenlabs_creative_list_voices';
     const { admin, people, settings } = await mount({

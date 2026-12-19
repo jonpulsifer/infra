@@ -270,6 +270,8 @@ spec:
               value: http://switchboard.elevenlabs.svc.cluster.local:8080
             - name: MATE_ELEVENLABS_KEY_FILE
               value: /var/run/mate/elevenlabs/key
+            - name: MATE_RADIO_READER_SHA256_FILE
+              value: /var/run/mate/radio/sha256
             - name: MATE_DEVICE_VOICE_TOKEN_FILE
               value: /var/run/mate/device-voice/token
             - name: MATE_WEB_VOICE_ID
@@ -305,6 +307,9 @@ spec:
               readOnly: true
             - name: elevenlabs
               mountPath: /var/run/mate/elevenlabs
+              readOnly: true
+            - name: radio-reader
+              mountPath: /var/run/mate/radio
               readOnly: true
             - name: device-voice
               mountPath: /var/run/mate/device-voice
@@ -383,6 +388,13 @@ spec:
           secret:
             secretName: mate-voice-elevenlabs
             optional: true
+        - name: radio-reader
+          secret:
+            secretName: mate-radio-reader
+            optional: true
+            items:
+              - key: sha256
+                path: sha256
         - name: device-voice
           secret:
             secretName: mate-device-voice

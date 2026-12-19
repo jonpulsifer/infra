@@ -14,6 +14,7 @@ from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import content
 from meter import Meter, display
 from programming import CUES, Rotation, alert_level, cue_for, title
 
@@ -80,6 +81,7 @@ class Player:
         self.alert_feed = False
         self.pending_cue = ''
         self.on_air = ''
+        self.rotation = None
         self.level = 0
         self.meter = None
         self.hour = time.localtime().tm_hour
@@ -111,12 +113,20 @@ class Player:
             return 'afternoon'
         return 'evening'
 
+    def refresh(self):
+        program = content.active()
+        if self.rotation is not None and self.rotation.program == program:
+            return False
+        self.rotation = Rotation(lambda name: (MEDIA / (name + '.mp3')).is_file(), program)
+        return True
+
     def state(self):
         with self.lock:
+            asset = self.rotation and self.rotation.assets.get(self.on_air)
             return dict(station=self.station, playing=self.playing, volume=self.volume,
                         voice=self.voice, level=self.level, weather=self.reading[0],
                         pick=self.pick(), error=self.error, on_air=self.on_air,
-                        now_playing=title(self.on_air),
+                        now_playing=asset['title'] if asset else title(self.on_air),
                         alert=('clear', 'warning', 'critical')[self.alert_level]
                         if self.alert_feed else 'unavailable')
 
@@ -172,12 +182,14 @@ def close(proc):
             proc.stdin.close()
 
 
-def decoder(name):
+def decoder(name, rotation=None):
     args = ['mpg123', '-q', '-s', '-m', '-r', '44100']
-    return subprocess.Popen(args + [str(MEDIA / (name + '.mp3'))], stdout=subprocess.PIPE)
+    asset = rotation and rotation.assets.get(name)
+    path = content.ROOT / (asset['sha256'] + '.mp3') if asset else MEDIA / (name + '.mp3')
+    return subprocess.Popen(args + [str(path)], stdout=subprocess.PIPE)
 
 
-def stream(player, device, rotation):
+def stream(player, device):
     bed = speech = sink = None
     track = clip = None
     in_break = played = False
@@ -205,8 +217,9 @@ def stream(player, device, rotation):
                 if track != state['station'] or bed is None or (speech and in_break):
                     close(bed)
                     track = state['station']
-                    player.on_air, in_break = rotation.tune(track, hour, defer)
-                    bed = decoder(player.on_air)
+                    player.refresh()
+                    player.on_air, in_break = player.rotation.tune(track, hour, defer)
+                    bed = decoder(player.on_air, player.rotation)
                     played = False
                 data = bed.stdout.read(CHUNK)
                 if not data:
@@ -217,9 +230,11 @@ def stream(player, device, rotation):
                         raise OSError('station track failed')
                     if failed and not in_break:
                         player.on_air, in_break = str(track), False
+                    elif not in_break and player.refresh():
+                        player.on_air, in_break = player.rotation.tune(track, hour, defer)
                     else:
-                        player.on_air, in_break = rotation.advance(track, in_break, defer, hour)
-                    bed = decoder(player.on_air)
+                        player.on_air, in_break = player.rotation.advance(track, in_break, defer, hour)
+                    bed = decoder(player.on_air, player.rotation)
                     played = False
                     continue
                 played = True
@@ -260,10 +275,9 @@ def stream(player, device, rotation):
 
 
 def audio(player, device):
-    rotation = Rotation(lambda name: (MEDIA / (name + '.mp3')).is_file())
     while True:
         try:
-            stream(player, device, rotation)
+            stream(player, device)
         except (OSError, audioop.error) as exc:
             print('audio:', exc, flush=True)
             with player.lock:
