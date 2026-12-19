@@ -30,7 +30,10 @@ import {
   classifyReference,
   messageReferences,
 } from '../../src/web/views/mate/lib/references.ts';
-import { MessageList } from '../../src/web/views/mate/messages.tsx';
+import {
+  ComposerByline,
+  MessageList,
+} from '../../src/web/views/mate/messages.tsx';
 import { SubagentPanel } from '../../src/web/views/mate/subagent-panel.tsx';
 import { WorkerDetails } from '../../src/web/views/mate/turn-header.tsx';
 import {
@@ -953,10 +956,14 @@ test('loads uploaded pictures from their thread and leaves Markdown pictures as 
 
 test('shows each phase from queue through tools and stops on final', () => {
   let view = emptyView(true);
-  const render = (queued = false) =>
+  const transcript = (queued = false) =>
     renderToStaticMarkup(
       <MessageList queued={queued} view={view} threadId="t" emptyLabel="" />,
     );
+  const render = (queued = false) => {
+    expect(transcript(queued)).not.toContain('ink-wave');
+    return renderToStaticMarkup(<ComposerByline view={view} queued={queued} />);
+  };
   expect(render(true)).toContain('Queued...');
   expect(render()).toContain('Starting…');
   view = reduce(view, { type: 'working' });
@@ -1002,10 +1009,10 @@ test('shows each phase from queue through tools and stops on final', () => {
   expect(render()).not.toContain('old preview');
   view = reduce(view, { type: 'live', text: 'All green', status: null });
   const streaming = render();
-  expect(streaming).toContain('All green');
+  expect(transcript()).toContain('All green');
   expect(streaming).toMatch(/activity-trigger.*Writing\.\.\..*<\/button>/s);
   expect(streaming).not.toContain('Thinking…');
-  expect(streaming).not.toContain('Copy response');
+  expect(transcript()).not.toContain('Copy response');
   const final = asMessage({
     id: 'done',
     role: 'assistant',
@@ -1014,7 +1021,8 @@ test('shows each phase from queue through tools and stops on final', () => {
   });
   if (!final) throw new Error('Invalid fixture');
   view = reduce(view, { type: 'final', message: final });
-  const history = render();
+  const history = transcript();
+  expect(render()).not.toContain('ink-wave');
   expect(history).toContain('Stopped');
   expect(history).not.toMatch(/ink-wave|ink-swim|Thinking…|Working…/i);
 });
@@ -1173,20 +1181,20 @@ test('keeps mixed live issues in the byline and diagnostics behind inspection', 
 });
 
 test('a single progress update needs no activity inspector', () => {
+  const view = {
+    ...emptyView(),
+    turn: {
+      text: '',
+      status: 'Checking the queue',
+      steps: ['Checking the queue'],
+      tools: [],
+    },
+  };
+  expect(
+    renderToStaticMarkup(<ComposerByline view={view} queued={false} />),
+  ).not.toMatch(/ink-wave|Checking the queue|activity-trigger/);
   const markup = renderToStaticMarkup(
-    <MessageList
-      threadId="one"
-      emptyLabel=""
-      view={{
-        ...emptyView(),
-        turn: {
-          text: '',
-          status: null,
-          steps: ['Checking the queue'],
-          tools: [],
-        },
-      }}
-    />,
+    <MessageList threadId="one" emptyLabel="" view={view} />,
   );
   expect(markup).toContain('Checking the queue');
   expect(markup).not.toContain('activity-trigger');
