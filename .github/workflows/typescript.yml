@@ -59,7 +59,6 @@ jobs:
             clusters/*/networking/external-dns/kustomization.yaml
             packages/k6/**
             clusters/folly/apps/k6/**
-            packages/agent-blocks/**
             packages/archive/**
             packages/kthx/**
             packages/mate-hands/**
