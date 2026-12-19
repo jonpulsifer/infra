@@ -1,20 +1,18 @@
+import {
+  type AgentBlock,
+  type AgentBlockKind,
+  agentBlockKinds,
+  agentBlockPatch,
+  agentBlockValues,
+  linkedBlockPatch,
+  matchesBlock,
+} from '@repo/agent-blocks';
 import { useId, useState } from 'react';
 import { Button } from '../../ui/button.tsx';
 import { Input } from '../../ui/input.tsx';
 import { AgentLinkedBlocks } from './agent-linked-blocks.tsx';
-import {
-  type AgentBlock,
-  type AgentBlockKind,
-  agentBlockPatch,
-  agentBlockValues,
-  makeAgentBlock,
-  readAgentBlock,
-} from './lib/agent-blocks.ts';
-import {
-  changedBlockFields,
-  blockKinds as labels,
-  linkedBlockPatch,
-} from './lib/agent-links.ts';
+import { makeAgentBlock, readAgentBlock } from './lib/agent-blocks.ts';
+import { blockLabels as labels } from './lib/agent-links.ts';
 import type { AgentCatalogue, AgentDefinition } from './lib/types.ts';
 
 export function AgentLibrary({
@@ -49,10 +47,11 @@ export function AgentLibrary({
     previewSource &&
     previewSource.id !== agentId &&
     selection &&
-    !changedBlockFields(
+    matchesBlock(
+      selection.block.kind,
       selection.block.values,
-      agentBlockValues(selection.block.kind, previewSource.definition),
-    ).length
+      previewSource.definition,
+    )
       ? previewSource
       : undefined;
 
@@ -110,16 +109,16 @@ export function AgentLibrary({
             className="rounded-md border bg-background p-2"
             value={kind}
             onChange={(event) => {
-              const next = Object.keys(labels).find(
+              const next = agentBlockKinds.find(
                 (key) => key === event.target.value,
-              ) as AgentBlockKind | undefined;
+              );
               if (next) setKind(next);
               resetPreview();
             }}
           >
-            {Object.entries(labels).map(([key, label]) => (
+            {agentBlockKinds.map((key) => (
               <option key={key} value={key}>
-                {label}
+                {labels[key]}
               </option>
             ))}
           </select>

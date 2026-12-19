@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { type AgentRoster, agentEntry } from '../src/agents.ts';
+import { agentBlockKinds, agentBlockValues } from '@repo/agent-blocks';
+import {
+  type AgentDefinition,
+  AgentDefinitionSchema,
+  type AgentRoster,
+  agentEntry,
+  checkBlockPins,
+} from '../src/agents.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
 import {
   DEFAULT_LIMIT_SETTINGS,
@@ -131,6 +138,57 @@ function behavior(store: () => SettingsStore) {
     expect(await settings.commitAgentVersion(id, 2, { ...edit, draft })).toBe(
       true,
     );
+  });
+
+  test('pins survive publication and reload when optional values disappear on the wire', async () => {
+    const settings = await load(store());
+    const roster = settings.get().agentRoster!;
+    const source: AgentDefinition = {
+      ...definition,
+      defaultModel: null,
+      subagentDefaults: { reviewer: { maxTurns: 3, model: undefined } },
+      webNarration: false,
+      persona: undefined,
+    };
+    const linked = AgentDefinitionSchema.parse({
+      ...definition,
+      persona: 'Local',
+      links: Object.fromEntries(
+        agentBlockKinds.map((kind) => [
+          kind,
+          { source: 'source', base: agentBlockValues(kind, source) },
+        ]),
+      ),
+    });
+    const entries = { ...roster.entries, source: agentEntry(source) };
+    expect(checkBlockPins(id, linked, { ...roster, entries })).toBe(true);
+    const next = {
+      ...roster,
+      entries: { ...entries, [id]: agentEntry(linked) },
+    };
+    expect(await settings.commitAgentVersion(id, 0, edit, next)).toBe(true);
+    const restarted = await load(store());
+    const expected = {
+      ...definition,
+      persona: 'Local',
+      links: {
+        instructions: { source: 'source', base: { prompt: '' } },
+        communication: { source: 'source', base: { webNarration: false } },
+        'model-delegation': {
+          source: 'source',
+          base: {
+            defaultModel: null,
+            subagentDefaults: { reviewer: { maxTurns: 3 } },
+          },
+        },
+      },
+    };
+    const saved = restarted.get().agentRoster!.entries[id]!.definition;
+    expect(saved).toStrictEqual(expected);
+    expect(
+      (await restarted.readAgentVersions(id)).history[0]?.definition,
+    ).toStrictEqual(expected);
+    expect(checkBlockPins(id, linked, restarted.get().agentRoster!)).toBe(true);
   });
 
   test('replicas compare both the full roster and history revision', async () => {

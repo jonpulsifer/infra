@@ -1,5 +1,9 @@
-import { type AgentBlockKind, agentBlockValues } from './agent-blocks.ts';
-import { changedBlockFields } from './agent-links.ts';
+import {
+  agentBlockKinds,
+  blockField,
+  changedBlockFields,
+  matchesBlock,
+} from '@repo/agent-blocks';
 import type { AgentCatalogue, AgentDefinition } from './types.ts';
 
 export function linksForReview(agents: AgentCatalogue['agents']) {
@@ -8,16 +12,12 @@ export function linksForReview(agents: AgentCatalogue['agents']) {
   );
   return new Set(
     agents
-      .filter((agent) =>
-        Object.entries(agent.definition.links ?? {}).some(([kind, pin]) => {
+      .filter(({ definition }) =>
+        agentBlockKinds.some((kind) => {
+          const pin = definition.links?.[kind];
+          if (!pin) return false;
           const source = definitions.get(pin.source);
-          return (
-            !source ||
-            changedBlockFields(
-              pin.base,
-              agentBlockValues(kind as AgentBlockKind, source),
-            ).length > 0
-          );
+          return !source || !matchesBlock(kind, pin.base, source);
         }),
       )
       .map((agent) => agent.id),
@@ -26,12 +26,16 @@ export function linksForReview(agents: AgentCatalogue['agents']) {
 
 export function linkedSetting(field: string, definition: AgentDefinition) {
   const key = field.split('.')[0] ?? field;
-  for (const [kind, pin] of Object.entries(definition.links ?? {})) {
-    const values = agentBlockValues(kind as AgentBlockKind, definition);
-    if (Object.hasOwn(values, key))
+  for (const kind of agentBlockKinds) {
+    const pin = definition.links?.[kind];
+    if (!pin) continue;
+    const setting = blockField(kind, key);
+    if (setting)
       return {
         source: pin.source,
-        overridden: changedBlockFields(pin.base, values).includes(key),
+        overridden: changedBlockFields(kind, pin.base, definition).includes(
+          setting,
+        ),
       };
   }
   return undefined;

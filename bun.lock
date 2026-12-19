@@ -109,6 +109,7 @@
         "@radix-ui/react-slot": "1.5.1",
         "@radix-ui/react-tabs": "1.2.2",
         "@radix-ui/react-tooltip": "1.4.2",
+        "@repo/agent-blocks": "workspace:*",
         "@repo/agent-sprites": "workspace:*",
         "@repo/rex-client": "workspace:*",
         "@repo/typescript-config": "workspace:*",
@@ -156,6 +157,7 @@
         "@opentelemetry/resources": "^3.0.0",
         "@opentelemetry/sdk-metrics": "^3.0.0",
         "@opentelemetry/semantic-conventions": "^1.30.0",
+        "@repo/agent-blocks": "workspace:*",
         "@repo/agent-sprites": "workspace:*",
         "@repo/mate-hands": "workspace:*",
         "@repo/mate-voice-protocol": "workspace:*",
@@ -318,6 +320,18 @@
       "name": "wiki",
       "dependencies": {
         "shiki": "^4.0.0",
+      },
+    },
+    "packages/agent-blocks": {
+      "name": "@repo/agent-blocks",
+      "version": "0.1.0",
+      "dependencies": {
+        "zod": "4.6.7",
+      },
+      "devDependencies": {
+        "@repo/typescript-config": "workspace:*",
+        "@types/bun": "1.4.3",
+        "typescript": "7.0.2",
       },
     },
     "packages/agent-sprites": {
@@ -1172,6 +1186,8 @@
     "@remix-run/node-fetch-server": ["@remix-run/node-fetch-server@0.14.2", "", {}, "sha512-1cpM/f5i1ka/9CUMBwZXZp7Bn92x8VQjzg+F4eEe88DlVdNHkAKrf/vvbZoYgdkfy2bWHtGC6LQGLmojEqOF4Q=="],
 
     "@remix-run/route-pattern": ["@remix-run/route-pattern@0.22.1", "", {}, "sha512-czdGJWh09Lapvcqt7Vb09KlrU2PhRJ8xQaI+AItTuD9aDJ5MAgxnS38lnys6Ll+6RJEqPiaUqTwIQhVLwFvv+w=="],
+
+    "@repo/agent-blocks": ["@repo/agent-blocks@workspace:packages/agent-blocks"],
 
     "@repo/agent-sprites": ["@repo/agent-sprites@workspace:packages/agent-sprites"],
 
