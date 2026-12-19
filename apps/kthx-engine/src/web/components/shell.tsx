@@ -694,6 +694,11 @@ function AppSidebarContents({
         >
           <div className="flex min-w-0 flex-1">
             <DefaultAgent header />
+            {!collapsed && (
+              <span className="ml-2 self-center font-mono text-lg font-bold tracking-tight">
+                CREW<span className="text-brand">_</span>
+              </span>
+            )}
           </div>
           <Button
             variant="ghost"

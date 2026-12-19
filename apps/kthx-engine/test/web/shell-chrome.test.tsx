@@ -1362,6 +1362,9 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
           findNodes(menus[0]!, fleet)[0]?.getAttribute('aria-hidden'),
         ).toBe('true');
         expect(findNodes(root, fleet)).toHaveLength(1);
+        expect(root.textContent.includes('CREW_')).toBe(
+          root !== host || aside()?.getAttribute('data-state') !== 'collapsed',
+        );
       }
       checkLogo(host);
 
