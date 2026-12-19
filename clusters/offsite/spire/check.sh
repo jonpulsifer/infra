@@ -20,7 +20,6 @@ if [ "$1" = deny ]; then
   exit 0
 fi
 
-# The Job deadline bounds bootstrap and renewal. Never request key output.
 until result=$(fetch); do /tools/busybox sleep 5; done
 first=''
 while :; do
