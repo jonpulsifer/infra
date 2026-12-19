@@ -376,7 +376,7 @@ test('viewer, held and foreground assignments cannot be steered through either a
   });
   expect(chat.host.textContent).not.toContain('Steer');
   expect(chat.host.textContent).not.toContain('Stop');
-  await chat.click('reviewer · Check formatting');
+  await chat.click('Check formatting');
   expect(chat.inspected).toEqual(['a/1']);
   await chat.render([
     { ...alpha, mode: 'foreground' },
@@ -500,4 +500,16 @@ test('compact assignment summary opens Inspector without inline worker actions',
   await chat.click('2 assignments · 2 running');
   expect(chat.inspected).toEqual([undefined]);
   expect(chat.calls).toEqual([]);
+});
+
+test('assignment summary only appears when work exists', async () => {
+  await using chat = mount();
+  await chat.render([]);
+  expect(chat.host.textContent).not.toContain('assignment');
+  await chat.render([{ ...alpha, status: 'done' }]);
+  expect(chat.host.textContent).not.toContain(alpha.title);
+  await chat.click('1 assignment');
+  expect(chat.host.textContent).toContain(alpha.title);
+  await chat.render([]);
+  expect(chat.host.textContent).not.toContain(alpha.title);
 });

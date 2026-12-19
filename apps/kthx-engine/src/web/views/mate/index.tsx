@@ -1541,11 +1541,6 @@ function MateWorkspace({
 
               <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
                 <PendingWake messages={view.messages} />
-                <AssignmentProgress
-                  compact={mobile}
-                  key={current.id}
-                  controls={controls}
-                />
                 <div className="mb-1 flex min-w-0 items-center gap-0.5">
                   <span
                     role="img"
@@ -1634,62 +1629,75 @@ function MateWorkspace({
                     <TurnStop controls={controls} />
                   </div>
                 )}
-                {canReply && (
-                  <Composer
-                    key={draftKey}
-                    toolbarRight={callControls}
-                    drafts={drafts}
-                    draftKey={draftKey}
-                    inputRef={composerInput}
-                    prefill={null}
-                    running={running}
-                    sending={sending}
-                    disabled={false}
-                    modelPicker={
-                      !current.source && me.models?.length ? (
-                        <div className={pickerClass}>
-                          <ModelPicker
-                            value={replyModel || current.model || ''}
-                            models={pickerModels}
-                            modelEfforts={me.modelEfforts}
-                            textOnlyModels={me.textOnlyModels}
-                            effort={replyEffort}
-                            threadEffort={current.effort}
-                            threadModel={current.model ?? ''}
-                            onPick={(value, effort) =>
-                              setReplyChoice({
-                                thread: current.id,
-                                model: value === current.model ? '' : value,
-                                effort,
-                              })
-                            }
-                            defaultModel={defaultModel}
-                            savingDefault={savingDefault}
-                            onSaveDefault={(next) =>
-                              void saveDefaultModel(next)
-                            }
-                            activeModel={running ? turnModel : undefined}
-                            inputRef={composerInput}
-                          />
-                        </div>
-                      ) : null
-                    }
-                    onTyping={handleTyping}
-                    placeholder={
-                      current.source === 'discord'
-                        ? 'Reply in Discord…'
-                        : current.source === 'slack'
-                          ? 'Reply in Slack…'
-                          : sandboxState === 'suspended' ||
-                              sandboxState === 'snapshotted'
-                            ? 'Reply to resume your workspace…'
-                            : 'Reply…'
-                    }
-                    onSend={handleSend}
+                <div
+                  className={
+                    controls.assignments.length
+                      ? 'rounded-xl bg-card ring-1 ring-border'
+                      : undefined
+                  }
+                >
+                  <AssignmentProgress
+                    compact={mobile}
+                    key={current.id}
                     controls={controls}
-                    onError={showFlash}
                   />
-                )}
+                  {canReply && (
+                    <Composer
+                      key={draftKey}
+                      toolbarRight={callControls}
+                      drafts={drafts}
+                      draftKey={draftKey}
+                      inputRef={composerInput}
+                      prefill={null}
+                      running={running}
+                      sending={sending}
+                      disabled={false}
+                      modelPicker={
+                        !current.source && me.models?.length ? (
+                          <div className={pickerClass}>
+                            <ModelPicker
+                              value={replyModel || current.model || ''}
+                              models={pickerModels}
+                              modelEfforts={me.modelEfforts}
+                              textOnlyModels={me.textOnlyModels}
+                              effort={replyEffort}
+                              threadEffort={current.effort}
+                              threadModel={current.model ?? ''}
+                              onPick={(value, effort) =>
+                                setReplyChoice({
+                                  thread: current.id,
+                                  model: value === current.model ? '' : value,
+                                  effort,
+                                })
+                              }
+                              defaultModel={defaultModel}
+                              savingDefault={savingDefault}
+                              onSaveDefault={(next) =>
+                                void saveDefaultModel(next)
+                              }
+                              activeModel={running ? turnModel : undefined}
+                              inputRef={composerInput}
+                            />
+                          </div>
+                        ) : null
+                      }
+                      onTyping={handleTyping}
+                      placeholder={
+                        current.source === 'discord'
+                          ? 'Reply in Discord…'
+                          : current.source === 'slack'
+                            ? 'Reply in Slack…'
+                            : sandboxState === 'suspended' ||
+                                sandboxState === 'snapshotted'
+                              ? 'Reply to resume your workspace…'
+                              : 'Reply…'
+                      }
+                      onSend={handleSend}
+                      controls={controls}
+                      onError={showFlash}
+                    />
+                  )}
+                </div>
               </div>
             </div>
           )}
