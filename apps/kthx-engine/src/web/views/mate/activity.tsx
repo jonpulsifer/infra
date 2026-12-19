@@ -551,6 +551,9 @@ export function ActivityDetails({
   );
 }
 
+export const activityRow =
+  'inline-flex h-11 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] font-medium sm:h-8';
+
 export function AgentActivity({
   report,
   live,
@@ -580,20 +583,25 @@ export function AgentActivity({
         data-slot="activity-trigger"
         aria-description={totals.join(' · ')}
         title={timing ?? text}
-        className="group/activity inline-flex h-11 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] font-medium text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-secondary sm:h-8"
+        className={cn(
+          activityRow,
+          'group/activity text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-secondary',
+        )}
       >
         {!!attempts.length && <ActivityMeter attempts={attempts} />}
         {status === 'Running' && report.unresolved[0] && (
           <StatusIcon status={report.unresolved[0].status} />
         )}
-        <span className="inline-flex gap-1 text-foreground/80">
-          Activity
-          {text && (
-            <span aria-hidden="true" className="text-muted-foreground">
-              ·
-            </span>
-          )}
-        </span>
+        {(!live || !text) && (
+          <span className="inline-flex gap-1 text-foreground/80">
+            Activity
+            {text && (
+              <span aria-hidden="true" className="text-muted-foreground">
+                ·
+              </span>
+            )}
+          </span>
+        )}
         <span
           aria-live="polite"
           className={cn(

@@ -34,7 +34,7 @@ import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
-import { AgentActivity } from './activity.tsx';
+import { AgentActivity, activityRow } from './activity.tsx';
 import { Decision, parseDecision } from './decision.tsx';
 import {
   actionTools,
@@ -70,19 +70,17 @@ function InkWave() {
 
 function TurnPulse({ label }: { label: string }) {
   return (
-    <div
-      role="status"
-      className="flex min-h-6 items-center gap-2 text-sm text-primary [overflow-wrap:anywhere]"
-    >
+    <div role="status" className={cn(activityRow, 'text-brand')}>
       <InkWave />
-      {label}
+      <span className="truncate">{label}</span>
     </div>
   );
 }
 
 function progressLabel({ status, tools, text }: LiveTurn) {
   if (tools.some((tool) => tool.state === 'in_progress')) return;
-  if (!status) return text ? 'Writing...' : 'Thinking…';
+  if (status && /^writing(…|\.\.\.)?$/i.test(status)) return 'Writing…';
+  if (!status) return text ? 'Writing…' : 'Thinking…';
   if (
     /^(working|thinking)(…|\.\.\.)?$/i.test(status) ||
     status.startsWith('$ ') ||
@@ -331,7 +329,7 @@ export function ComposerByline({
   if (!view.turn && view.awaiting)
     return (
       <>
-        <TurnPulse label={queued ? 'Queued...' : 'Starting…'} />
+        <TurnPulse label={queued ? 'Queued…' : 'Starting…'} />
         {fallback}
       </>
     );
