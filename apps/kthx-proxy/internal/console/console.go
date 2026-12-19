@@ -57,6 +57,7 @@ var strippedInboundHeaders = []string{
 	"X-Mate-Person",
 	"X-Mate-Person-Name",
 	"X-Mate-Login",
+	"X-Kthx-Crew-Session",
 	"X-Kthx-Proxy-Auth",
 	"X-Kthx-Owner-Login",
 	"X-Kthx-Person-Id",
@@ -429,6 +430,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				h.logger.Error("failed reading engine token", "error", err)
 				writeJSONError(w, http.StatusBadGateway, "proxy credential unavailable")
 				return
+			}
+			if crew {
+				req.Header.Set("X-Kthx-Crew-Session", "1")
 			}
 			req.Header.Set("X-Kthx-Proxy-Auth", "Bearer "+tok)
 			req.Header.Set("X-Kthx-Person-Id", resolved.person.ID)

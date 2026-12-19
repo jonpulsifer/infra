@@ -202,6 +202,20 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
     });
     expect(spoofed.status).toBe(403);
 
+    const sessions = new URL('/api/internal/crew-session', server.url);
+    expect(
+      (
+        await fetch(sessions, {
+          method: 'POST',
+          headers: { [LOGIN_HEADER]: 'jo@example.test' },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await fetch(sessions, { method: 'POST', headers: memberHeaders }))
+        .status,
+    ).toBe(503);
+
     const directPeople = await fetch(
       new URL('/api/internal/people', server.url),
       {

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"flag"
 	"log/slog"
@@ -76,7 +75,7 @@ func runConsole(logger *slog.Logger) {
 	var crew *console.CrewAuth
 	if os.Getenv("CREW_OIDC_ENABLED") == "true" {
 		if !strings.EqualFold(crewHost, controlHost) && !strings.EqualFold(crewHost, tailnetHost) {
-			crew, err = loadCrewAuth(crewHost, peopleStore)
+			crew, err = loadCrewAuth(crewHost, peopleStore, mateURL, mateTok)
 		} else {
 			err = errors.New("Crew host must be separate")
 		}
@@ -121,7 +120,7 @@ func runConsole(logger *slog.Logger) {
 	serveWithShutdown(ctx, srv, logger)
 }
 
-func loadCrewAuth(host string, store *people.Store) (*console.CrewAuth, error) {
+func loadCrewAuth(host string, store *people.Store, mateURL *url.URL, mateToken tokens.Source) (*console.CrewAuth, error) {
 	read := func(env string) string {
 		file := os.Getenv(env)
 		if file == "" {
@@ -133,17 +132,10 @@ func loadCrewAuth(host string, store *people.Store) (*console.CrewAuth, error) {
 		}
 		return strings.TrimSpace(string(data))
 	}
-	decode := func(env string) []byte {
-		key, err := base64.StdEncoding.DecodeString(read(env))
-		if err != nil {
-			return nil
-		}
-		return key
-	}
 	return console.NewCrewAuth(console.CrewConfig{
 		Host: host, Issuer: strings.TrimSpace(os.Getenv("CREW_OIDC_ISSUER")), People: store,
 		ClientID: read("CREW_OIDC_CLIENT_ID_FILE"), ClientSecret: read("CREW_OIDC_CLIENT_SECRET_FILE"),
-		AuthKey: decode("CREW_COOKIE_AUTH_KEY_FILE"), EncryptionKey: decode("CREW_COOKIE_ENCRYPTION_KEY_FILE"),
+		Mate: mateURL, MateToken: mateToken,
 	})
 }
 

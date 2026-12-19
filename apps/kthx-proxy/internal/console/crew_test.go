@@ -1,7 +1,6 @@
 package console
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -11,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,6 +20,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/people"
+	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/tokens"
 )
 
 type crewRegistry struct {
@@ -63,9 +64,11 @@ func TestCrewOIDCFlow(t *testing.T) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			claims := map[string]any{"iss": issuer, "sub": "tailscale-user-id", "aud": []string{"crew"}, "exp": time.Now().Add(time.Minute).Unix(), "nonce": q.Get("nonce"), "email": "member@example.test"}
+			claims := map[string]any{"iss": issuer, "sub": "userid:123", "aud": []string{"crew"}, "exp": time.Now().Add(time.Minute).Unix(), "nonce": q.Get("nonce"), "email": "member@example.test"}
 			signingKey := key
 			switch variant.Load() {
+			case "subject":
+				claims["sub"] = "userid:124"
 			case "nonce":
 				claims["nonce"] = "other"
 			case "issuer":
@@ -101,7 +104,42 @@ func TestCrewOIDCFlow(t *testing.T) {
 	defer idp.Close()
 	issuer := idp.URL
 	reg := &crewRegistry{id: "existing-person-id"}
-	cfg := CrewConfig{Host: host, Issuer: issuer, ClientID: "crew", ClientSecret: "test-secret", AuthKey: bytes.Repeat([]byte{1}, 32), EncryptionKey: bytes.Repeat([]byte{2}, 32), People: reg, Client: idp.Client()}
+	var mu sync.Mutex
+	var current string
+	sessions := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		var cmd sessionCommand
+		if r.URL.Path != "/api/internal/crew-session" || r.Method != "POST" || r.Header.Get("X-Mate-Proxy-Auth") != "Bearer mate-tok" || json.NewDecoder(r.Body).Decode(&cmd) != nil || cmd.Host != host || cmd.Issuer != issuer || cmd.Client != "crew" || len(cmd.Digest) != 64 {
+			t.Error("invalid internal session request")
+			w.WriteHeader(400)
+			return
+		}
+		switch cmd.Action {
+		case "create":
+			if cmd.Subject != "userid:123" || cmd.PersonID != "existing-person-id" || cmd.Login != "member@example.test" {
+				w.WriteHeader(403)
+				return
+			}
+			current = cmd.Digest
+			_ = json.NewEncoder(w).Encode(sessionResult{Created: true})
+		case "resolve":
+			if current != cmd.Digest {
+				w.WriteHeader(403)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(sessionResult{Login: "member@example.test", ID: "existing-person-id", Role: "admin"})
+		case "revoke":
+			if current == cmd.Digest {
+				current = ""
+			}
+			_ = json.NewEncoder(w).Encode(sessionResult{Revoked: true})
+		default:
+			w.WriteHeader(400)
+		}
+	}))
+	defer sessions.Close()
+	cfg := CrewConfig{Host: host, Issuer: issuer, ClientID: "crew", ClientSecret: "test-secret", Mate: mustURL(t, sessions.URL), MateToken: tokens.StaticSource("mate-tok"), People: reg, Client: idp.Client()}
 	var seen atomic.Value
 	seen.Store(http.Header{})
 	forwarded := func(name string) string { return seen.Load().(http.Header).Get(name) }
@@ -127,6 +165,7 @@ func TestCrewOIDCFlow(t *testing.T) {
 		}
 		r.Header.Set("Tailscale-User-Login", "alice@example.test")
 		r.Header.Set("X-Kthx-Role", "admin")
+		r.Header.Set("X-Kthx-Crew-Session", "1")
 		r.Header.Set("X-Mate-Crew-Role", "admin")
 		r.Header.Set("Authorization", "Bearer passkey-is-not-crew")
 		w := httptest.NewRecorder()
@@ -165,7 +204,7 @@ func TestCrewOIDCFlow(t *testing.T) {
 	if w := request(two, "GET", "kthx.lolwtf.ca", crewCallback+"?state="+q.Get("state")+"&code=server-code", flow); w.Code != 404 || exchanges.Load() != 0 {
 		t.Fatalf("foreign callback returned %d; exchanges %d", w.Code, exchanges.Load())
 	}
-	for _, v := range []string{"nonce", "issuer", "audience", "multi-audience", "expiry", "signature", "unknown", "email"} {
+	for _, v := range []string{"subject", "nonce", "issuer", "audience", "multi-audience", "expiry", "signature", "unknown", "email"} {
 		t.Run(v, func(t *testing.T) {
 			variant.Store(v)
 			q, flow := begin()
@@ -187,13 +226,13 @@ func TestCrewOIDCFlow(t *testing.T) {
 	if w := request(two, "GET", host, "/", legacy); w.Code != 401 {
 		t.Fatalf("legacy cookie authenticated Crew: %d", w.Code)
 	}
-	if w := request(one, "GET", host, "/internal/auth/session", session, legacy); w.Code != 200 || forwarded("X-Kthx-Person-Id") != reg.id || forwarded("X-Kthx-Role") != "member" || forwarded("Cookie") != "" || forwarded("Authorization") != "" || w.Header().Get("Set-Cookie") != "" {
+	if w := request(one, "GET", host, "/internal/auth/session", session, legacy); w.Code != 200 || forwarded("X-Kthx-Crew-Session") != "1" || forwarded("X-Kthx-Person-Id") != reg.id || forwarded("X-Kthx-Role") != "member" || forwarded("Cookie") != "" || forwarded("Authorization") != "" || w.Header().Get("Set-Cookie") != "" {
 		t.Fatalf("member session not isolated: %d", w.Code)
 	}
 	if w := request(one, "GET", host, "/api/mate/me", session); w.Code != 200 || forwarded("X-Mate-Person") != reg.id || forwarded("X-Mate-Crew-Role") != "member" {
 		t.Fatalf("Mate identity not bound: %d", w.Code)
 	}
-	if w := request(one, "GET", "kthx.lolwtf.ca", "/", session, legacy); w.Code != 200 || forwarded("X-Kthx-Person-Id") != "" || forwarded("Cookie") != "__Host-kthx_session=legacy" {
+	if w := request(one, "GET", "kthx.lolwtf.ca", "/", session, legacy); w.Code != 200 || forwarded("X-Kthx-Crew-Session") != "" || forwarded("X-Kthx-Person-Id") != "" || forwarded("Cookie") != "__Host-kthx_session=legacy" {
 		t.Fatalf("Crew credential leaked into control host: %d", w.Code)
 	}
 	if w := request(one, "GET", host+":443", "/", session); w.Code != 404 {
@@ -210,6 +249,16 @@ func TestCrewOIDCFlow(t *testing.T) {
 	if w := request(one, "GET", host, "/", session); w.Code != 200 || forwarded("X-Kthx-Role") != "member" {
 		t.Fatalf("session retained stale Crew grant: %d", w.Code)
 	}
+	reg.id = "reassigned-person"
+	if w := request(one, "GET", host, "/", session); w.Code != 401 {
+		t.Fatalf("session followed reassigned login: %d", w.Code)
+	}
+	reg.id = "existing-person-id"
+	for _, p := range []string{"/internal/auth/enrol", "/api/mate/internal/crew-session", "/rex", "/member-view/other/", "/api/kthx-grants"} {
+		if w := request(one, "GET", host, p, session); w.Code != 404 {
+			t.Fatalf("unexpected %s status %d", p, w.Code)
+		}
+	}
 	logout := httptest.NewRequest(http.MethodPost, "https://"+host+"/internal/auth/signout", nil)
 	logout.Header.Set("Origin", "https://"+host)
 	logout.AddCookie(session)
@@ -219,9 +268,8 @@ func TestCrewOIDCFlow(t *testing.T) {
 	if out.Code != 200 || len(cookies) != 2 || cookies[0].Name != crewSession || cookies[0].MaxAge != -1 || cookies[1].Name != crewFlow || cookies[1].MaxAge != -1 {
 		t.Fatalf("signout did not clear only Crew cookies: %d", out.Code)
 	}
-	reg.id = "reassigned-person"
-	if w := request(one, "GET", host, "/", session); w.Code != 401 {
-		t.Fatalf("session followed a reassigned login: %d", w.Code)
+	if w := request(two, "GET", host, "/", session); w.Code != 401 {
+		t.Fatalf("revoked session accepted on other replica: %d", w.Code)
 	}
 	disabled := NewHandler(Config{CrewHost: host})
 	if w := request(disabled, "GET", host, crewLogin); w.Code != 404 {

@@ -18,6 +18,7 @@ export interface GateProps {
   readonly gatewayUnlinked?: boolean;
   readonly ownerSignInUrl?: string;
   readonly localPasskey?: boolean;
+  readonly crewSignIn?: boolean;
   readonly onSignedIn: (principal: Principal) => void;
 }
 
@@ -26,6 +27,7 @@ export function Gate({
   gatewayUnlinked = false,
   ownerSignInUrl,
   localPasskey = false,
+  crewSignIn = false,
   onSignedIn,
 }: GateProps) {
   const passkey = claimed ? (
@@ -45,7 +47,7 @@ export function Gate({
           </p>
           <Installation />
         </div>
-        {ownerSignInUrl && (!localPasskey || !claimed) ? (
+        {crewSignIn || (ownerSignInUrl && (!localPasskey || !claimed)) ? (
           <>
             <Card>
               <CardHeader>
@@ -57,22 +59,26 @@ export function Gate({
                   or enrolment token is required.
                 </p>
                 <Button asChild>
-                  <a href={ownerSignInUrl}>Continue on Tailscale</a>
+                  <a href={crewSignIn ? '/__crew/login' : ownerSignInUrl}>
+                    Continue on Tailscale
+                  </a>
                 </Button>
               </CardContent>
             </Card>
-            <Collapsible>
-              <CollapsibleTrigger asChild>
-                <Button variant="ghost" size="sm">
-                  {claimed
-                    ? 'Use a passkey instead'
-                    : 'Set up a fallback passkey (owner only)'}
-                </Button>
-              </CollapsibleTrigger>
-              <CollapsibleContent className="mt-2">
-                {passkey}
-              </CollapsibleContent>
-            </Collapsible>
+            {!crewSignIn && (
+              <Collapsible>
+                <CollapsibleTrigger asChild>
+                  <Button variant="ghost" size="sm">
+                    {claimed
+                      ? 'Use a passkey instead'
+                      : 'Set up a fallback passkey (owner only)'}
+                  </Button>
+                </CollapsibleTrigger>
+                <CollapsibleContent className="mt-2">
+                  {passkey}
+                </CollapsibleContent>
+              </Collapsible>
+            )}
           </>
         ) : (
           passkey

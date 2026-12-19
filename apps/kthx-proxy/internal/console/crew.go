@@ -1,10 +1,15 @@
 package console
 
 import (
+	"bytes"
 	"context"
+	"crypto/hkdf"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -18,6 +23,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/people"
+	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/tokens"
 )
 
 const (
@@ -27,7 +33,7 @@ const (
 	crewSession    = "__Host-crew_session"
 	crewFlow       = "__Host-crew_oidc"
 	crewFlowAge    = 5 * time.Minute
-	crewSessionAge = 8 * time.Hour
+	crewSessionAge = time.Hour
 )
 
 type CrewPeople interface {
@@ -36,21 +42,22 @@ type CrewPeople interface {
 
 type CrewConfig struct {
 	Host, Issuer, ClientID, ClientSecret string
-	AuthKey, EncryptionKey               []byte
+	Mate                                 *url.URL
+	MateToken                            tokens.Source
 	People                               CrewPeople
 	Client                               *http.Client
 }
 
 type CrewAuth struct {
-	cfg           CrewConfig
-	flow, session *securecookie.SecureCookie
-	client        *http.Client
-	mu            sync.RWMutex
-	provider      *oidc.Provider
+	cfg      CrewConfig
+	flow     *securecookie.SecureCookie
+	client   *http.Client
+	mu       sync.RWMutex
+	provider *oidc.Provider
 }
 
 type crewTransaction struct{ State, Nonce, Verifier string }
-type crewIdentity struct{ Login, PersonID string }
+
 type crewRequestKey struct{}
 
 func NewCrewAuth(cfg CrewConfig) (*CrewAuth, error) {
@@ -59,7 +66,7 @@ func NewCrewAuth(cfg CrewConfig) (*CrewAuth, error) {
 	if err != nil || host.Hostname() != cfg.Host || !strings.Contains(cfg.Host, ".") ||
 		strings.ToLower(cfg.Host) != cfg.Host || strings.HasSuffix(cfg.Host, ".") ||
 		issuerErr != nil || !secureEndpoint(issuer) || issuer.RawQuery != "" || cfg.ClientID == "" || cfg.ClientSecret == "" ||
-		len(cfg.AuthKey) != 32 || len(cfg.EncryptionKey) != 32 || subtle.ConstantTimeCompare(cfg.AuthKey, cfg.EncryptionKey) == 1 || cfg.People == nil {
+		cfg.Mate == nil || cfg.MateToken == nil || cfg.People == nil {
 		return nil, errors.New("invalid Crew OIDC configuration")
 	}
 	client := &http.Client{}
@@ -68,10 +75,12 @@ func NewCrewAuth(cfg CrewConfig) (*CrewAuth, error) {
 	}
 	client.Timeout = 8 * time.Second
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	codec := func(age time.Duration) *securecookie.SecureCookie {
-		return securecookie.New(cfg.AuthKey, cfg.EncryptionKey).SetSerializer(securecookie.JSONEncoder{}).MaxAge(int(age.Seconds()))
+	material, err := hkdf.Key(sha256.New, []byte(cfg.ClientSecret), nil, "crew/oidc/flow/v1", 64)
+	if err != nil {
+		return nil, err
 	}
-	return &CrewAuth{cfg: cfg, flow: codec(crewFlowAge), session: codec(crewSessionAge), client: client}, nil
+	flow := securecookie.New(material[:32], material[32:]).SetSerializer(securecookie.JSONEncoder{}).MaxAge(int(crewFlowAge.Seconds()))
+	return &CrewAuth{cfg: cfg, flow: flow, client: client}, nil
 }
 
 func secureEndpoint(u *url.URL) bool {
@@ -178,9 +187,14 @@ func (c *CrewAuth) complete(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusForbidden, "Crew identity is not on the household list")
 		return
 	}
-	value, err := c.session.Encode(c.name(crewSession), crewIdentity{login, person.ID})
-	if err != nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "Crew sign-in unavailable")
+	value := oauth2.GenerateVerifier()
+	result, status := c.session(ctx, value, sessionCommand{Action: "create", Subject: id.Subject, Login: login, PersonID: person.ID})
+	if status != http.StatusOK || !result.Created {
+		if status == http.StatusForbidden {
+			writeJSONError(w, status, "Crew identity was refused")
+		} else {
+			writeJSONError(w, http.StatusServiceUnavailable, "Crew sign-in unavailable")
+		}
 		return
 	}
 	crewCookie(w, crewSession, value, int(crewSessionAge.Seconds()))
@@ -218,6 +232,13 @@ func (c *CrewAuth) authenticate(w http.ResponseWriter, r *http.Request) *caller 
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return nil
 		}
+		if cookie, err := r.Cookie(crewSession); err == nil {
+			result, status := c.session(r.Context(), cookie.Value, sessionCommand{Action: "revoke"})
+			if status != http.StatusOK || !result.Revoked {
+				writeJSONError(w, http.StatusServiceUnavailable, "Crew sign-out unavailable; try again")
+				return nil
+			}
+		}
 		crewCookie(w, crewSession, "", -1)
 		crewCookie(w, crewFlow, "", -1)
 		w.Header().Set("Content-Type", "application/json")
@@ -232,14 +253,20 @@ func (c *CrewAuth) authenticate(w http.ResponseWriter, r *http.Request) *caller 
 		http.NotFound(w, r)
 		return nil
 	}
-	var session crewIdentity
-	if cookie, err := r.Cookie(crewSession); err == nil && c.session.Decode(c.name(crewSession), cookie.Value, &session) == nil && session.PersonID != "" {
-		if person, admin, ok := c.cfg.People.LookupCrew(r.Context(), session.Login, session.PersonID); ok {
-			role := "member"
-			if admin {
-				role = "admin"
+	if cookie, err := r.Cookie(crewSession); err == nil {
+		session, status := c.session(r.Context(), cookie.Value, sessionCommand{Action: "resolve"})
+		if status == http.StatusServiceUnavailable {
+			writeJSONError(w, status, "Crew sessions unavailable")
+			return nil
+		}
+		if status == http.StatusOK && session.ID != "" && (session.Role == "member" || session.Role == "admin") {
+			if person, admin, ok := c.cfg.People.LookupCrew(r.Context(), session.Login, session.ID); ok {
+				role := "member"
+				if admin && session.Role == "admin" {
+					role = "admin"
+				}
+				return &caller{person: person, login: session.Login, role: role}
 			}
-			return &caller{person: person, login: session.Login, role: role}
 		}
 	}
 	if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") && strings.EqualFold(r.Header.Get("Sec-Fetch-Mode"), "navigate") {
@@ -278,4 +305,53 @@ func matchesCrewHost(expected, inbound string) bool {
 		inbound = host
 	}
 	return expected != "" && strings.EqualFold(expected, strings.TrimRight(inbound, "."))
+}
+
+type sessionCommand struct {
+	Action   string `json:"action"`
+	Digest   string `json:"digest"`
+	Host     string `json:"host"`
+	Issuer   string `json:"issuer"`
+	Client   string `json:"client"`
+	Subject  string `json:"subject,omitempty"`
+	Login    string `json:"login,omitempty"`
+	PersonID string `json:"personId,omitempty"`
+}
+
+type sessionResult struct {
+	Created, Revoked bool
+	ID, Login, Role  string
+}
+
+func (c *CrewAuth) session(ctx context.Context, value string, cmd sessionCommand) (sessionResult, int) {
+	var result sessionResult
+	token, err := c.cfg.MateToken.Token()
+	if err != nil || token == "" {
+		return result, http.StatusServiceUnavailable
+	}
+	digest := sha256.Sum256([]byte(value))
+	cmd.Digest = hex.EncodeToString(digest[:])
+	cmd.Host, cmd.Issuer, cmd.Client = c.cfg.Host, c.cfg.Issuer, c.cfg.ClientID
+	body, err := json.Marshal(cmd)
+	if err != nil {
+		return result, http.StatusServiceUnavailable
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.Mate.JoinPath("/api/internal/crew-session").String(), bytes.NewReader(body))
+	if err != nil {
+		return result, http.StatusServiceUnavailable
+	}
+	req.Header.Set("X-Mate-Proxy-Auth", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return result, http.StatusServiceUnavailable
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden {
+		return result, http.StatusForbidden
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&result) != nil {
+		return sessionResult{}, http.StatusServiceUnavailable
+	}
+	return result, http.StatusOK
 }

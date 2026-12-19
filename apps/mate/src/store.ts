@@ -477,6 +477,27 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     CREATE INDEX mate_child_meters_created ON mate_child_meters (created_at)`,
   ],
   [34, "DELETE FROM mate_web_messages WHERE kind = 'note'"],
+  [
+    35,
+    `CREATE TABLE mate_crew_bindings (
+      issuer TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      person_id TEXT NOT NULL,
+      PRIMARY KEY (issuer, subject),
+      UNIQUE (issuer, person_id)
+    );
+    CREATE TABLE mate_crew_sessions (
+      digest TEXT PRIMARY KEY,
+      host TEXT NOT NULL,
+      client TEXT NOT NULL,
+      login TEXT NOT NULL,
+      issuer TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      FOREIGN KEY (issuer, subject) REFERENCES mate_crew_bindings ON DELETE CASCADE
+    );
+    CREATE INDEX mate_crew_sessions_expiry ON mate_crew_sessions (expires_at)`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
