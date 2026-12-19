@@ -265,6 +265,11 @@ test('fresh bootstrap exposes only Default and saved custom agents', () => {
   expect([...registry.profiles.keys()]).toEqual(['operator', 'notes']);
   expect(registry.profiles.get('operator')?.displayName).toBe('Default');
   expect(registry.validate('builder', empty)).toMatch(/retired/);
+  expect(registry.validate('default', empty)).toMatch(/retired/);
+  expect(registry.validate('investigator', empty)).toMatch(/retired/);
+  expect(registry.profiles.get('operator')?.grants).toEqual(
+    PROFILES.get('operator')?.grants,
+  );
 });
 
 test('retired agents stay retired when definitions load after a restart', () => {

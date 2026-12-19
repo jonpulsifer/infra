@@ -43,10 +43,6 @@ const examples = {
       'Writer',
       'Explain how things work in plain language. Check each claim against the source and link to the relevant files.',
     ],
-    [
-      'Investigator',
-      'Investigate the reported issue without changing live state. Separate observations from hypotheses and suggest the next check.',
-    ],
   ],
   automation: [
     [

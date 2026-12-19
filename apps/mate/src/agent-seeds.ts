@@ -1,18 +1,58 @@
 import {
   BASE_TOOLS,
-  builderOverrides,
-  builderPreamble,
   DREAMER_PROFILE,
-  dreamerOverrides,
-  dreamerPreamble,
+  deploymentPreamble,
   type Grants,
-  investigatorOverrides,
-  investigatorPreamble,
-  operatorOverrides,
-  operatorPreamble,
+  githubProjectGuidance,
+  type PreambleOptions,
   type Profile,
-  responderPreamble,
+  worker,
 } from './profiles.ts';
+
+export function readOnlyPreamble(
+  channel: string,
+  options: PreambleOptions,
+): string {
+  return [
+    `You are investigating in a ${channel} thread. Report findings, evidence, and the change you recommend; do not make the change.`,
+    options.hasWorkspace !== false &&
+      worker(options.workspace, options.checkoutRef),
+    options.effectiveGrants?.kube === 'reader' &&
+      'The Kubernetes reader may inspect both contexts, but not read Secrets, exec, or port-forward. Use the Alertmanager or Prometheus service proxy, and docs/runbooks/query-grafana-as-mate.md for retained logs and metrics.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+export function responderPreamble(
+  channel: string,
+  options: PreambleOptions,
+): string {
+  return (
+    readOnlyPreamble(channel, options) +
+    '\n\nStart from the alert rule and its description. Check whether it still fires, and report what owns the fix. The worker is released at turn end.'
+  );
+}
+
+export function readOnlyGuidance(): string {
+  return 'Operate read-only. Do not change files, create worktrees, or modify live state. Delegate only to available read-only roles.';
+}
+
+export function dreamerPreamble(channel: string): string {
+  return `You are reviewing past threads in a ${channel} thread. Propose lessons for the owner to review and save in the web app.`;
+}
+
+export function dreamerOverrides(): string {
+  return 'Only report recommendations. Do not edit files, open a pull request, change live state, or save shared memory.';
+}
+
+export function builderPreamble(channel: string): string {
+  return `You are building quick sites in a ${channel} thread.`;
+}
+
+export function builderOverrides(): string {
+  return 'Work only within the quick-site permissions granted for this turn.';
+}
 
 const FULL: Grants = {
   kube: 'admin',
@@ -56,8 +96,8 @@ const BUILDER: Grants = {
 const operator: Profile = {
   id: 'operator',
   mode: 'interactive',
-  preamble: operatorPreamble,
-  overrides: operatorOverrides,
+  preamble: deploymentPreamble,
+  overrides: githubProjectGuidance,
   model: null,
   tools: {
     base: BASE_TOOLS,
@@ -76,8 +116,8 @@ const operator: Profile = {
 const investigator: Profile = {
   id: 'investigator',
   mode: 'interactive',
-  preamble: investigatorPreamble,
-  overrides: investigatorOverrides,
+  preamble: readOnlyPreamble,
+  overrides: readOnlyGuidance,
   model: { spec: 'opencode-go/qwen3.8-max', thinking: 'medium' },
   tools: {
     base: BASE_TOOLS,

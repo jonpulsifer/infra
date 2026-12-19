@@ -634,7 +634,7 @@ describe('on-demand brokered credentials', () => {
     ],
   ] as const)(
     'scopes Actions permissions for %s',
-    async (_name, profile, githubOperatorActionsWrite, actions, turnOverride) => {
+    async (_name, profile, githubCheckoutActionsWrite, actions, turnOverride) => {
       const minted: {
         repo: string;
         permissions: Readonly<Record<string, string>>;
@@ -651,7 +651,7 @@ describe('on-demand brokered credentials', () => {
       });
       const r = rig({
         credBroker: true,
-        config: { github: true, githubOperatorActionsWrite },
+        config: { github: true, githubCheckoutActionsWrite },
         deps: { githubApp },
       });
       const githubPolicy = turnOverride

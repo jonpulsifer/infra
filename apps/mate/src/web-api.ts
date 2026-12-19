@@ -54,6 +54,7 @@ import { OidcTokenVerifier, type ProxyTokenVerifier } from './oidc.ts';
 import { type People, type PersonEntry, profilesFor } from './people.ts';
 import { PlaygroundSchema } from './playground.ts';
 import {
+  DEFAULT_PROFILE,
   grantsWithin,
   lists,
   type Profile,
@@ -193,7 +194,7 @@ export interface WebCore {
     viewer: AnalyticsViewer,
   ) => Promise<AnalyticsReport>;
   readonly profiles?: ReadonlyMap<string, Profile>;
-  readonly operatorAgent?: () => string;
+  readonly defaultAgent?: () => string;
   readonly threads: WebThreads;
   readonly rows: ThreadStore;
   readonly messages: WebStore;
@@ -1204,7 +1205,7 @@ export class WebApi {
                 tools: [...new Set([...server.tools, ...crewToolNames])],
                 localTools: crewToolNames,
                 grantHint:
-                  'Engine role and app limits apply. Crew management requires an operator admin.',
+                  'Engine role and app limits apply. Crew management requires a qualified administrator.',
               }
             : server;
         return {
@@ -1480,7 +1481,7 @@ export class WebApi {
       pathname.startsWith('/api/admin/agents/')
     ) {
       if (!admin.canManageAgents?.(person))
-        return failed(403, 'this action requires an operator admin');
+        return failed(403, 'this action requires a qualified administrator');
       if (
         pathname === '/api/admin/agents' &&
         method === 'GET' &&
@@ -1661,7 +1662,7 @@ export class WebApi {
     }
     if (pathname === '/api/admin/github/repositories' && method === 'GET') {
       if (!admin.canManageAgents?.(person)) {
-        return failed(403, 'this action requires an operator admin');
+        return failed(403, 'this action requires a qualified administrator');
       }
       if (!admin.githubRepositories) {
         return failed(503, 'GitHub repository discovery is unavailable');
@@ -3384,7 +3385,7 @@ export function webSide(options: WebSideOptions): WebSide {
             },
             ownerName: person.name,
             memory:
-              entry?.profile === (core.operatorAgent?.() ?? 'operator')
+              entry?.profile === (core.defaultAgent?.() ?? DEFAULT_PROFILE)
                 ? core.memory
                 : undefined,
             voicePrompt: core.voicePrompt,

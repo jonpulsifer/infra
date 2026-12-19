@@ -234,7 +234,7 @@ describe('config from the environment', () => {
       readSandboxConfig({
         ...minimal,
         MATE_GITHUB_OPERATOR_ACTIONS_WRITE: 'true',
-      }).githubOperatorActionsWrite,
+      }).githubCheckoutActionsWrite,
     ).toBe(true);
   });
 
@@ -282,7 +282,7 @@ describe('config from the environment', () => {
         spares: 0,
         vault: null,
         github: false,
-        githubOperatorActionsWrite: false,
+        githubCheckoutActionsWrite: false,
         kubeServiceAccount: null,
         kubeReaderServiceAccount: null,
         kubeContext: 'cluster',

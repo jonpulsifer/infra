@@ -1259,15 +1259,20 @@ function LimitsTab({
                         >
                           <option value="">
                             Registry default (
-                            {entry.registryProfile ?? entry.profile})
+                            {profiles.find(
+                              (agent) =>
+                                agent.id ===
+                                (entry.registryProfile ?? entry.profile),
+                            )?.displayName ??
+                              entry.registryProfile ??
+                              entry.profile}
+                            )
                           </option>
                           {profiles
                             .filter((agent) => agent.mode === 'interactive')
                             .map((agent) => (
                               <option key={agent.id} value={agent.id}>
-                                {agent.id === 'operator'
-                                  ? 'Default (operator)'
-                                  : agent.id}
+                                {agent.displayName ?? agent.id}
                               </option>
                             ))}
                         </select>
@@ -1403,7 +1408,7 @@ function LimitsTab({
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-sm font-medium">
-                        {entry.id}
+                        {entry.displayName ?? entry.id}
                       </span>
                       <Badge tone="idle">{entry.mode}</Badge>
                     </div>

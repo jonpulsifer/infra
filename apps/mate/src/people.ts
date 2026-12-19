@@ -2,7 +2,11 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import type { ChannelName, Person } from './channel.ts';
 import { ConfigError } from './config.ts';
-import { type Profile, withinCeiling } from './profiles.ts';
+import {
+  LEGACY_PRIVILEGED_AGENT_ID,
+  type Profile,
+  withinCeiling,
+} from './profiles.ts';
 
 export const WEB_ME = 'mate';
 
@@ -227,7 +231,7 @@ export function isAdmin(
   const all = people.list();
   if (all.some((entry) => entry.ownerLogin || entry.admin === true))
     return false;
-  if (person.profile !== 'operator') return false;
+  if (person.profile !== LEGACY_PRIVILEGED_AGENT_ID) return false;
   if (all.some((entry) => matchesOwner(entry, owners))) {
     return matchesOwner(person, owners);
   }

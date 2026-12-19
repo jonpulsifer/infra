@@ -89,6 +89,7 @@ import { profileModel, webModels } from './model.ts';
 import { promptForTurn } from './profile.ts';
 import {
   HANDOFF_TOOL,
+  LEGACY_PRIVILEGED_AGENT_ID,
   lists,
   type Profile,
   runProfile,
@@ -1809,7 +1810,7 @@ export class PiBrain implements Brain {
         if (policy.allowedCommands && policy.allowedCommands.length > 0) {
           headers['X-Kthx-Engine-Commands'] = policy.allowedCommands.join(',');
         }
-      } else if (profile.profile.id === 'operator') {
+      } else if (profile.profile.id === LEGACY_PRIVILEGED_AGENT_ID) {
         headers['X-Kthx-Engine-Role'] = 'admin';
       }
       return headers;
@@ -1830,7 +1831,8 @@ export class PiBrain implements Brain {
         ? siteToolsForThread({
             threadKey: key,
             ownerLogin: agentIdentityEmail,
-            isOperator: profile.profile.id === 'operator',
+            allowUnboundSites:
+              profile.profile.id === LEGACY_PRIVILEGED_AGENT_ID,
             principalKind: 'agent',
             createdByHuman,
             publicZone: kthxPublicZone ?? 'kthx.dev',
@@ -2025,7 +2027,7 @@ export class PiBrain implements Brain {
         ...this.connectorTools(row, profile.profile, dynamicEngineHeaders),
         ...wake,
         ...(ref.channel === 'web' &&
-        profile.profile.id === 'operator' &&
+        profile.profile.id === LEGACY_PRIVILEGED_AGENT_ID &&
         !row.automationId &&
         row.person &&
         this.deps.crewAccess
@@ -2037,7 +2039,7 @@ export class PiBrain implements Brain {
             }).filter((tool) => lists(profile.profile, tool.name))
           : []),
         ...(ref.channel === 'web' &&
-        profile.profile.id === 'operator' &&
+        profile.profile.id === LEGACY_PRIVILEGED_AGENT_ID &&
         !row.automationId
           ? [
               rexTool(() => {
@@ -2138,7 +2140,7 @@ export class PiBrain implements Brain {
             !members ||
             members.some((m) => m.personId !== row.person)
           )
-            throw Error('Private operator thread required');
+            throw Error('An authorized private thread is required');
           if (tool.name.startsWith(KTHX_TOOL_PREFIX)) {
             return withMcpHeaders(engineHeaders(), () =>
               tool.execute(params, api, context),

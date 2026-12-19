@@ -12,6 +12,7 @@ import { ConfigError } from './config.ts';
 import { type Log, plain } from './log.ts';
 import { profileModel } from './model.ts';
 import {
+  DEFAULT_PROFILE,
   effectiveGrants,
   type Profile,
   SUBAGENT_TOOLS,
@@ -406,7 +407,7 @@ function resolveModel(
   setup: ModelSetup,
   profile: Profile,
   chatModel?: string | null,
-  chatAgents: readonly string[] = ['operator'],
+  chatAgents: readonly string[] = [DEFAULT_PROFILE],
 ) {
   const process = { model: setup.model, thinking: setup.thinking };
   const chat = chatModel
@@ -460,7 +461,7 @@ export function brainProfiles(
   processMs: number,
   profiles: ReadonlyMap<string, Profile>,
   chatModel?: string | null,
-  chatAgents: readonly string[] = ['operator'],
+  chatAgents: readonly string[] = [DEFAULT_PROFILE],
 ): ReadonlyMap<string, BrainProfile> {
   return new Map(
     [...profiles.values()].map((profile) => {

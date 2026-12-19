@@ -479,6 +479,7 @@ export type AgentCatalogue = {
     subagentAccess?: false | 'readonly' | 'full';
     builtIn?: boolean;
     requiredFor?: string;
+    inheritedEngineRole?: 'admin' | 'viewer';
     definition: AgentDefinition;
     tools: string[];
     mcpPatterns?: string[];
@@ -572,6 +573,7 @@ export type PrincipalLimitEntry = {
 };
 
 export type ProfileLimitEntry = {
+  displayName?: string;
   id: string;
   mode: 'interactive' | 'automation' | 'job';
   defaultTurnsPerThread: number | null;

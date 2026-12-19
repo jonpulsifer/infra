@@ -368,7 +368,7 @@ describe('siteToolsForThread', () => {
       siteToolsForThread({
         threadKey: 'web:web:thread-a',
         ownerLogin: 'kid@example.com',
-        isOperator: false,
+        allowUnboundSites: false,
         publicZone: 'kthx.dev',
         client,
         artifacts,
@@ -446,7 +446,7 @@ describe('siteToolsForThread', () => {
       siteToolsForThread({
         threadKey: 'web:web:thread-b',
         ownerLogin: 'kid@example.com',
-        isOperator: false,
+        allowUnboundSites: false,
         publicZone: 'kthx.dev',
         client,
         artifacts,
@@ -481,7 +481,7 @@ describe('siteToolsForThread', () => {
       siteToolsForThread({
         threadKey: 'web:web:thread-b',
         ownerLogin: 'jo@example.com',
-        isOperator: true,
+        allowUnboundSites: true,
         publicZone: 'kthx.dev',
         client,
         artifacts,

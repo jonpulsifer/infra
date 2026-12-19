@@ -3,7 +3,7 @@ title: Query Grafana as Crew
 description: Authenticate with Crew's cluster identity and search metrics or retained logs on either cluster through Grafana.
 ---
 
-Crew uses its short-lived Kubernetes token to reach a query-only Grafana endpoint on each cluster. Operator, investigator and responder threads can use it.
+Crew uses its short-lived Kubernetes token to reach a query-only Grafana endpoint on each cluster. Threads with a configured Kubernetes grant and network access can use it.
 
 ## Authenticate and discover data sources
 

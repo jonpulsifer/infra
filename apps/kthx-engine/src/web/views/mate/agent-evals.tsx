@@ -119,7 +119,7 @@ function previewError(error: unknown, side: 'Live' | 'Draft'): string {
   if (status === 400 || status === 422)
     return `${side} definition was rejected. Check its agent settings and retry.`;
   if (status === 401 || status === 403)
-    return `${side} preview was denied. Check your sign-in and operator access.`;
+    return `${side} preview was denied. Check your sign-in and administrator access.`;
   if (status === 404)
     return `${side} agent was not found. Refresh the agent catalogue before retrying.`;
   return `${side} preview could not be loaded. Check that Mate is reachable and retry.`;
@@ -231,8 +231,8 @@ export function AgentEvals({
         <p className="max-w-2xl text-xs text-muted-foreground">
           Compare assembled prompt sections, including order and text. “Live” is
           the saved definition supplied to this tab. Both previews use current
-          shared context and operator access. No model or agent tools run; a
-          match does not verify behavior or permissions.
+          shared context and administrator access. No model or agent tools run;
+          a match does not verify behavior or permissions.
         </p>
       </header>
       <Comparison

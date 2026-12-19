@@ -12,7 +12,7 @@ This runbook adds a person to Crew's people registry, so that they can use the w
 
 - Get the operator key ([Manage SOPS secrets](manage-sops-secrets.md)), and set `SOPS_AGE_KEY_FILE=~/.config/age/keys.txt`.
 - Get admin access to the tailnet in the Tailscale admin console.
-- Decide the person's profile. `operator` holds every grant, including cluster-admin on both clusters, root SSH and GitHub write. `investigator` reads the clusters and Prometheus, and has no internet egress. `apps/mate/src/profiles.ts` declares each profile and its grants.
+- Choose an active interactive agent with suitable grants. Use the agent’s stored ID from **Agents → Roster**. **Default** has deployment-level access; use a restricted agent for anyone who does not need it.
 
 ## Invite the person to the tailnet
 
@@ -44,7 +44,7 @@ The registry is the key `people.json` of Secret `mate-people`, in `clusters/offs
    | `profile` | An interactive profile, from [Before you start](#before-you-start). |
    | `voiceId` | An ElevenLabs voice id for their calls, or `null` for Crew's default voice. |
    | `discordId`, `slackId` | Optional. With one, the web app also lists Discord or Slack threads that the person started. |
-   | `admin` | Optional boolean. Grants access to the Connections, Controls, and Channels tabs in Settings and `/api/admin/*`. When no person sets `admin: true`, Crew grants admin access to the `operator` matching `MATE_ALLOWED_USER_IDS` or `MATE_SLACK_ALLOWED_USER_IDS` (or any `operator` when none match). |
+   | `admin` | Optional boolean. Grants access to the Connections, Controls, and Channels tabs in Settings and `/api/admin/*`. When no person sets `admin: true`, Crew grants admin access to the person assigned to the legacy privileged ID (`operator`) matching `MATE_ALLOWED_USER_IDS` or `MATE_SLACK_ALLOWED_USER_IDS` (or anyone assigned that ID when none match). |
    | `dailyTurns` | The turns the person may start in a UTC day. |
 
 3. Close the editor. `sops` encrypts the file again.

@@ -130,7 +130,6 @@ export function DeployDetail({
               onNavigate(
                 askMateHref(`Inspect ${focus} for ${view.app}.`, {
                   space: 'ops',
-                  profile: 'operator',
                   context: [
                     view.component,
                     view.target,

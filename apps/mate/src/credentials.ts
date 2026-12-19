@@ -20,8 +20,8 @@ import {
 } from './lease.ts';
 import { type Log, plain } from './log.ts';
 import {
-  DEFAULT_PROFILE,
   type Grants,
+  LEGACY_PRIVILEGED_AGENT_ID,
   type Profile,
   turnTimeoutMs,
 } from './profiles.ts';
@@ -346,11 +346,11 @@ export class TurnCredentials {
     return slug ? `${slug.owner}/${slug.repo}`.toLowerCase() : null;
   }
 
-  private operatorActionsWrite(repo: string): boolean {
+  private checkoutActionsWrite(repo: string): boolean {
     const { profile, turnContext } = this;
     return (
-      this.creds.deps.config.githubOperatorActionsWrite === true &&
-      profile?.id === DEFAULT_PROFILE &&
+      this.creds.deps.config.githubCheckoutActionsWrite === true &&
+      profile?.id === LEGACY_PRIVILEGED_AGENT_ID &&
       profile.mode === 'interactive' &&
       (!profile.githubPolicy || profile.githubPolicyIsDefault === true) &&
       (!turnContext?.githubPolicy ||
@@ -431,7 +431,7 @@ export class TurnCredentials {
         const minted = await app.scopedToken(
           resolved.repo,
           permissions.actions === 'read' &&
-            this.operatorActionsWrite(resolved.repo)
+            this.checkoutActionsWrite(resolved.repo)
             ? { ...permissions, actions: 'write' }
             : permissions,
         );

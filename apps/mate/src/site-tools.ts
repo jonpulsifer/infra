@@ -678,7 +678,7 @@ function said(text: string, isError = false): ToolExecutionResult {
 export interface ThreadSiteToolDeps {
   readonly threadKey: string;
   readonly ownerLogin: string;
-  readonly isOperator: boolean;
+  readonly allowUnboundSites: boolean;
   readonly principalKind?: 'human' | 'agent';
   readonly createdByHuman?: string | null;
   readonly publicZone: string;
@@ -693,7 +693,8 @@ export function siteToolsForThread(
   const principalKind = deps.principalKind ?? 'human';
   const caller: CallerIdentity = {
     ownerLogin: deps.ownerLogin,
-    role: principalKind === 'human' && deps.isOperator ? 'admin' : 'member',
+    role:
+      principalKind === 'human' && deps.allowUnboundSites ? 'admin' : 'member',
     ...(deps.principalKind ? { principalKind: deps.principalKind } : {}),
     ...(deps.createdByHuman ? { createdBy: deps.createdByHuman } : {}),
   };
@@ -701,7 +702,7 @@ export function siteToolsForThread(
   const siteUrlFor = (site: string) => `https://${site}.${deps.publicZone}`;
 
   const ensureThreadAccess = async (site: string): Promise<string | null> => {
-    if (deps.isOperator && principalKind === 'human') return null;
+    if (deps.allowUnboundSites && principalKind === 'human') return null;
     if (principalKind === 'agent' && deps.client.listGrants) {
       const grants = await deps.client
         .listGrants(caller, site)
@@ -718,7 +719,7 @@ export function siteToolsForThread(
     }
     const bound = await deps.artifacts.get(deps.threadKey, site);
     if (!bound) {
-      return `Site "${site}" is not bound to this thread. Non-operator turns can only modify artifacts created or bound in the active thread.`;
+      return `Site "${site}" is not bound to this thread. Restricted turns can only modify artifacts created or bound in the active thread.`;
     }
     return null;
   };

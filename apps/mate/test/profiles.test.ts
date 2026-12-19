@@ -1,15 +1,17 @@
 import { describe, expect, test } from 'bun:test';
-import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
+import {
+  LEGACY_PROFILES as PROFILES,
+  readOnlyPreamble,
+} from '../src/agent-seeds.ts';
 import { ConfigError } from '../src/config.ts';
 import {
   type BaseTool,
+  deploymentPreamble,
   effectiveGrants,
   type Grants,
   grantsWithin,
-  investigatorPreamble,
   lists,
   type Network,
-  operatorPreamble,
   type Profile,
   profileTag,
   strayTag,
@@ -349,7 +351,7 @@ describe('strayTag', () => {
 
 describe('the preambles', () => {
   test('operator preamble scopes workspace and credential guidance', () => {
-    const text = operatorPreamble('Slack', {
+    const text = deploymentPreamble('Slack', {
       ...OPTIONS,
       effectiveGrants: operator.grants,
     });
@@ -362,19 +364,19 @@ describe('the preambles', () => {
     expect(text).toContain('Nix builds run in CI');
     expect(text).toContain('docs/runbooks/query-grafana-as-mate.md');
     expect(text).toContain('Talos credentials are read-only');
-    const noWorkspace = operatorPreamble('Slack', {
+    const noWorkspace = deploymentPreamble('Slack', {
       ...OPTIONS,
       hasWorkspace: false,
       effectiveGrants: operator.grants,
     });
     expect(noWorkspace).toBe('You are answering in a Slack thread.');
-    const noGrants = operatorPreamble('Slack', OPTIONS);
+    const noGrants = deploymentPreamble('Slack', OPTIONS);
     expect(noGrants).not.toContain('Talos credentials');
     expect(noGrants).not.toContain('Grafana');
   });
 
   test('investigator asks for read-only evidence and scopes Kubernetes guidance to the reader', () => {
-    const text = investigatorPreamble('Discord', {
+    const text = readOnlyPreamble('Discord', {
       ...OPTIONS,
       effectiveGrants: investigator.grants,
     });
@@ -384,14 +386,14 @@ describe('the preambles', () => {
     expect(text).toContain('Alertmanager or Prometheus service proxy');
     expect(text).not.toContain('Commit and push');
     expect(text).not.toContain('kthx_');
-    expect(investigatorPreamble('Discord', OPTIONS)).not.toContain(
+    expect(readOnlyPreamble('Discord', OPTIONS)).not.toContain(
       'Kubernetes reader',
     );
   });
 
   test.each([
-    ['operator', operatorPreamble],
-    ['investigator', investigatorPreamble],
+    ['operator', deploymentPreamble],
+    ['investigator', readOnlyPreamble],
   ])('%s leaves the identity to the persona', (_, preamble) => {
     expect(preamble('Slack', OPTIONS)).not.toContain('You are Crew');
   });
@@ -492,7 +494,7 @@ describe('responder', () => {
   test('its preamble keeps the read-only guidance and starts from the alert', () => {
     const context = { ...OPTIONS, effectiveGrants: responder.grants };
     const text = responder.preamble('Slack', context);
-    expect(text).toStartWith(investigatorPreamble('Slack', context));
+    expect(text).toStartWith(readOnlyPreamble('Slack', context));
     expect(text).toContain('Start from the alert rule and its description');
     expect(text).toContain(
       'Check whether it still fires, and report what owns the fix',

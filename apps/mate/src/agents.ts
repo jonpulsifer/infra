@@ -8,7 +8,12 @@ import {
   roles,
 } from '@repo/agent-sprites/recipe';
 import { z } from 'zod';
-import { LEGACY_PROFILES } from './agent-seeds.ts';
+import {
+  builderOverrides,
+  dreamerOverrides,
+  LEGACY_PROFILES,
+  readOnlyGuidance,
+} from './agent-seeds.ts';
 import type { GithubAppConfig } from './config.ts';
 import {
   EngineAccessPolicySchema,
@@ -21,23 +26,17 @@ import {
 import { agentEmail, DEFAULT_IDENTITY_DOMAIN } from './identity.ts';
 import {
   BASE_TOOLS,
-  builderOverrides,
-  builderPreamble,
   DEFAULT_PROFILE,
   DREAMER_PROFILE,
-  dreamerOverrides,
-  dreamerPreamble,
+  deploymentPreamble,
+  githubProjectGuidance,
   grantsWithin,
   HANDOFF_TOOL,
-  investigatorOverrides,
-  investigatorPreamble,
+  LEGACY_PRIVILEGED_AGENT_ID,
   MCP_PATTERN,
   type Mode,
   NETWORKS,
-  operatorOverrides,
-  operatorPreamble,
   type Profile,
-  responderPreamble,
   SUBAGENT_TOOLS,
   WORKTREE_TOOL,
 } from './profiles.ts';
@@ -264,30 +263,32 @@ export const LegacyAgentRosterSchema = z
   );
 type LegacyAgentRoster = z.infer<typeof LegacyAgentRosterSchema>;
 
-const PREAMBLES = {
-  workspace: (
-    channel: string,
-    { workspace }: import('./profiles.ts').PreambleOptions,
-  ) =>
-    `You are answering in ${channel}. The first workspace tool starts a worker at ${workspace}. The worker and local changes are temporary.`,
-  infrastructure: operatorPreamble,
-  inspection: investigatorPreamble,
-  alerts: responderPreamble,
-  recall: dreamerPreamble,
-  sites: builderPreamble,
-} satisfies Record<string, Profile['preamble']>;
-const OVERRIDES = {
-  none: () => '',
-  infrastructure: operatorOverrides,
-  inspection: investigatorOverrides,
+const repositoryPreamble: Profile['preamble'] = (channel, { workspace }) =>
+  `You are answering in ${channel}. The first workspace tool starts a worker at ${workspace}. The worker and local changes are temporary.`;
+
+const LEGACY_INSTRUCTIONS = {
+  inspection: readOnlyGuidance,
   report: dreamerOverrides,
   sites: builderOverrides,
-} satisfies Record<string, Profile['overrides']>;
+};
 const limit = z.number().int().positive().nullable();
-const CapabilitiesSchema = z.strictObject({
+const LegacyCapabilitiesSchema = z.strictObject({
   mode: z.enum(['interactive', 'automation', 'job']),
-  preamble: z.enum(Object.keys(PREAMBLES) as (keyof typeof PREAMBLES)[]),
-  overrides: z.enum(Object.keys(OVERRIDES) as (keyof typeof OVERRIDES)[]),
+  preamble: z.enum([
+    'workspace',
+    'infrastructure',
+    'inspection',
+    'alerts',
+    'recall',
+    'sites',
+  ]),
+  overrides: z.enum([
+    'none',
+    'infrastructure',
+    'inspection',
+    'report',
+    'sites',
+  ]),
   model: z
     .strictObject({
       spec: z.string(),
@@ -323,12 +324,19 @@ const CapabilitiesSchema = z.strictObject({
   workspace: z.enum(['deployment', 'repositories']),
   defaultGithubAccess: z.enum(['read', 'contribute']).nullable(),
 });
+const CapabilitiesSchema = LegacyCapabilitiesSchema.omit({
+  preamble: true,
+  overrides: true,
+}).extend({
+  instructions: z.string().optional(),
+  projectGithubAuthorization: z.boolean().optional(),
+});
 type Capabilities = z.infer<typeof CapabilitiesSchema>;
 
-const RosterEntries = z.record(
+const LegacyRosterEntries = z.record(
   AgentId,
   z.strictObject({
-    capabilities: CapabilitiesSchema.safeExtend({
+    capabilities: LegacyCapabilitiesSchema.safeExtend({
       ownerSections: z.array(z.string()).nullable().optional(),
     }).transform(
       ({ ownerSections: _removed, ...capabilities }) => capabilities,
@@ -339,7 +347,7 @@ const RosterEntries = z.record(
 
 export const AgentRosterV2Schema = z
   .strictObject({
-    entries: RosterEntries,
+    entries: LegacyRosterEntries,
     roles: RolesSchema,
     retired: z.array(AgentId),
   })
@@ -349,9 +357,9 @@ export const AgentRosterV2Schema = z
     ),
   );
 
-export const AgentRosterSchema = z
+export const AgentRosterV3Schema = z
   .strictObject({
-    entries: RosterEntries,
+    entries: LegacyRosterEntries,
     roles: z.strictObject({ operator: AgentId }),
     retired: z.array(AgentId),
   })
@@ -360,18 +368,107 @@ export const AgentRosterSchema = z
       validRole(entries, roles.operator, retired, 'operator') &&
       entries[roles.operator]?.definition.displayName === 'Default',
   );
+export const AgentRosterSchema = z
+  .strictObject({
+    entries: z.record(
+      AgentId,
+      z.strictObject({
+        capabilities: CapabilitiesSchema,
+        definition: AgentDefinitionSchema,
+      }),
+    ),
+    defaultAgent: AgentId,
+    retired: z.array(AgentId),
+  })
+  .refine(
+    ({ entries, defaultAgent, retired }) =>
+      validBinding(entries, defaultAgent, retired, DEFAULT_CEILING) &&
+      entries[defaultAgent]?.definition.displayName === 'Default',
+  );
 export type AgentRoster = z.infer<typeof AgentRosterSchema>;
 
+type V3Roster = z.infer<typeof AgentRosterV3Schema>;
+
+export function migrateAgentRosterV3(previous: V3Roster): AgentRoster {
+  const entries = Object.fromEntries(
+    Object.entries(previous.entries).map(
+      ([
+        id,
+        {
+          capabilities: { preamble, overrides, ...capabilities },
+          definition,
+        },
+      ]) => {
+        const instructions = [
+          preamble === 'inspection' || preamble === 'alerts'
+            ? 'Report findings, evidence, and the change you recommend; do not make the change.'
+            : '',
+          preamble === 'alerts'
+            ? 'Start from the alert rule and its description. Check whether it still fires, and report what owns the fix.'
+            : '',
+          preamble === 'recall'
+            ? 'Propose lessons for the owner to review and save in the web app.'
+            : '',
+          preamble === 'sites' ? 'You are building quick sites.' : '',
+          overrides === 'inspection' ||
+          overrides === 'report' ||
+          overrides === 'sites'
+            ? LEGACY_INSTRUCTIONS[overrides]()
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+        return [
+          id,
+          {
+            capabilities: {
+              ...capabilities,
+              ...(instructions ? { instructions } : {}),
+              ...(overrides === 'infrastructure'
+                ? { projectGithubAuthorization: true }
+                : {}),
+            },
+            definition,
+          },
+        ];
+      },
+    ),
+  );
+  return AgentRosterSchema.parse({
+    entries,
+    defaultAgent: previous.roles.operator,
+    retired: previous.retired,
+  });
+}
+
 function validRole(
-  entries: z.infer<typeof RosterEntries>,
+  entries: Record<
+    string,
+    { capabilities: Pick<Capabilities, 'mode' | 'grants' | 'sandbox'> }
+  >,
   id: string,
   retired: string[],
   role: LegacyAgentRole,
 ): boolean {
+  return validBinding(entries, id, retired, ROLE_CEILINGS[role]);
+}
+
+function validBinding(
+  entries: Record<
+    string,
+    { capabilities: Pick<Capabilities, 'mode' | 'grants' | 'sandbox'> }
+  >,
+  id: string,
+  retired: string[],
+  ceiling: {
+    mode: Mode;
+    grants: Profile['grants'];
+    sandbox: Pick<Profile['sandbox'], 'network'>;
+  },
+): boolean {
   const caps = Object.hasOwn(entries, id)
     ? entries[id]?.capabilities
     : undefined;
-  const ceiling = ROLE_CEILINGS[role];
   return Boolean(
     id !== 'custodian' &&
       !retired.includes(id) &&
@@ -386,8 +483,6 @@ const SITE_GROUP = 'site_*';
 const SUBAGENT_GROUP = 'subagent_*';
 const CUSTOM = {
   mode: 'interactive',
-  preamble: 'workspace',
-  overrides: 'none',
   model: null,
   tools: {
     base: BASE_TOOLS,
@@ -413,20 +508,22 @@ const CUSTOM = {
   defaultGithubAccess: null,
 } as const;
 
-const ROLE_CEILINGS = {
-  operator: {
-    mode: 'interactive',
-    sandbox: { network: 'mate-sandbox' },
-    grants: {
-      kube: 'admin',
-      github: true,
-      ssh: true,
-      talos: true,
-      kthxSites: true,
-      switchboard: true,
-      vault: true,
-    },
+const DEFAULT_CEILING = {
+  mode: 'interactive',
+  sandbox: { network: 'mate-sandbox' },
+  grants: {
+    kube: 'admin',
+    github: true,
+    ssh: true,
+    talos: true,
+    kthxSites: true,
+    switchboard: true,
+    vault: true,
   },
+} as const;
+
+const ROLE_CEILINGS = {
+  operator: DEFAULT_CEILING,
   household: {
     mode: 'interactive',
     sandbox: { network: 'mate-sandbox-reader' },
@@ -480,7 +577,18 @@ export function migrateAgentRoster(legacy: LegacyAgentRoster): AgentRoster {
 function convertLegacyRoster(legacy: LegacyAgentRoster) {
   const entries = Object.fromEntries(
     Object.entries(legacy.entries).map(([id, { preset, definition }]) => {
-      if (preset === null) return [id, { capabilities: CUSTOM, definition }];
+      if (preset === null)
+        return [
+          id,
+          {
+            capabilities: {
+              ...CUSTOM,
+              preamble: 'workspace',
+              overrides: 'none',
+            },
+            definition,
+          },
+        ];
       const template = LEGACY_PROFILES.get(preset);
       if (!template || !Object.hasOwn(SEED_RENDERING, preset))
         throw new Error(`Unknown legacy capability preset: ${preset}`);
@@ -542,34 +650,59 @@ export function migrateAgentRosterV2(
       return [[id, entry]];
     }),
   );
-  return AgentRosterSchema.parse({
-    entries,
-    roles: { operator },
-    retired: [...retired],
-  });
+  return migrateAgentRosterV3(
+    AgentRosterV3Schema.parse({
+      entries,
+      roles: { operator },
+      retired: [...retired],
+    }),
+  );
 }
 
 export function importAgentRoster(
   definitions: AgentDefinitions,
   retired: readonly string[],
 ): AgentRoster {
-  const roles = { ...SEED_ROLES };
-  const required = new Set<string>(Object.values(roles));
-  const inactive = retired.filter((id) => !required.has(id));
-  const entries = Object.fromEntries(
-    [...new Set([...LEGACY_PROFILES.keys(), ...Object.keys(definitions)])]
-      .filter((id) => id !== 'custodian' && !inactive.includes(id))
-      .map((id) => [
-        id,
-        {
-          preset: LEGACY_PROFILES.has(id) ? id : null,
-          definition: Object.hasOwn(definitions, id)
-            ? (definitions[id] ?? EMPTY)
-            : EMPTY,
-        },
-      ]),
+  const retiredIds = new Set([
+    ...retired.filter((id) => id !== DEFAULT_PROFILE),
+    ...[...LEGACY_PROFILES.keys()].filter((id) => id !== DEFAULT_PROFILE),
+  ]);
+  const custom = Object.fromEntries(
+    Object.entries(definitions)
+      .filter(
+        ([id]) =>
+          id !== 'custodian' && id !== DEFAULT_PROFILE && !retiredIds.has(id),
+      )
+      .map(([id, definition]) => [id, agentEntry(definition)]),
   );
-  return migrateAgentRoster({ entries, roles, retired: inactive });
+  const defaultEntry: AgentRoster['entries'][string] = {
+    capabilities: {
+      ...CUSTOM,
+      workspace: 'deployment',
+      defaultGithubAccess: 'contribute',
+      projectGithubAuthorization: true,
+      tools: {
+        ...CUSTOM.tools,
+        base: [...BASE_TOOLS],
+        mcp: ['kthx_*'],
+        wake: true,
+        recall: true,
+      },
+      grants: DEFAULT_CEILING.grants,
+      sandbox: { network: 'mate-sandbox', spares: true },
+    },
+    definition: {
+      ...(Object.hasOwn(definitions, DEFAULT_PROFILE)
+        ? (definitions[DEFAULT_PROFILE] ?? EMPTY)
+        : EMPTY),
+      displayName: 'Default',
+    },
+  };
+  return AgentRosterSchema.parse({
+    entries: { [DEFAULT_PROFILE]: defaultEntry, ...custom },
+    defaultAgent: DEFAULT_PROFILE,
+    retired: [...retiredIds],
+  });
 }
 
 export function agentEntry(
@@ -923,6 +1056,7 @@ export interface AgentCatalogue {
     peerOptions?: Array<{ id: string; roles: string[]; reason?: string }>;
     subagentAccess: NonNullable<Profile['tools']['subagents']>;
     requiredFor?: string;
+    inheritedEngineRole: 'admin' | 'viewer';
     definition: AgentDefinition;
     tools: readonly string[];
     mcpPatterns: readonly string[];
@@ -949,7 +1083,7 @@ export class AgentRegistry {
     private readonly models: readonly string[] = [],
     private readonly identityDomain: string = DEFAULT_IDENTITY_DOMAIN,
     private readonly githubAllowedRepos: readonly string[] = [],
-    private readonly operatorMcp: readonly string[] = [],
+    private readonly defaultMcp: readonly string[] = [],
     private readonly inventory?: {
       available(): readonly string[];
       privatePrefixes: readonly string[];
@@ -1019,28 +1153,26 @@ export class AgentRegistry {
     return emptyGithubPolicy();
   }
 
-  agentFor(role: 'operator'): string {
-    return this.roster?.roles[role] ?? DEFAULT_PROFILE;
+  defaultAgent(): string {
+    return this.roster?.defaultAgent ?? DEFAULT_PROFILE;
   }
 
   private requiredFor(id: string): string | undefined {
-    return id === this.agentFor('operator')
-      ? 'Crew’s default agent'
-      : undefined;
+    return id === this.defaultAgent() ? 'Crew’s default agent' : undefined;
   }
 
   private withConnectors(
     capabilities: Capabilities,
     id: string,
-    operator: string,
+    defaultAgent: string,
   ): Capabilities {
-    if (id !== operator || !this.operatorMcp.length) return capabilities;
+    if (id !== defaultAgent || !this.defaultMcp.length) return capabilities;
     const tools = capabilities.tools;
     return {
       ...capabilities,
       tools: {
         ...tools,
-        mcp: [...new Set([...tools.mcp, ...this.operatorMcp])],
+        mcp: [...new Set([...tools.mcp, ...this.defaultMcp])],
       },
     };
   }
@@ -1052,7 +1184,7 @@ export class AgentRegistry {
         ? entries[id]?.capabilities
         : undefined;
     return capabilities
-      ? this.withConnectors(capabilities, id, this.agentFor('operator'))
+      ? this.withConnectors(capabilities, id, this.defaultAgent())
       : undefined;
   }
 
@@ -1071,13 +1203,13 @@ export class AgentRegistry {
 
   private mcpAccess(
     capabilities: Capabilities | typeof CUSTOM,
-    operator: boolean,
+    isDefault: boolean,
   ) {
     const { tools } = capabilities;
     const readOnly = this.inventory?.readOnlyPrefixes ?? [];
     const ownerOnly = this.inventory?.ownerPrefixes ?? [];
     const custom =
-      !operator &&
+      !isDefault &&
       isDeepStrictEqual(
         { ...capabilities, tools: { ...tools, mcp: [] } },
         CUSTOM,
@@ -1088,13 +1220,13 @@ export class AgentRegistry {
         (pattern) => !ownerOnly.some((prefix) => pattern.startsWith(prefix)),
       ),
     );
-    if (custom || operator)
+    if (custom || isDefault)
       for (const prefix of readOnly) mcpPatterns.add(`${prefix}*`);
     return {
       mcpPatterns: [...mcpPatterns],
       privateMcpPrefixes: custom
         ? [...(this.inventory?.privatePrefixes ?? []), ...ownerOnly]
-        : operator
+        : isDefault
           ? ownerOnly
           : [],
     };
@@ -1147,7 +1279,7 @@ export class AgentRegistry {
     const ceiling = capabilities ?? CUSTOM;
     const { mcpPatterns, privateMcpPrefixes: privatePrefixes } = this.mcpAccess(
       ceiling,
-      id === this.agentFor('operator'),
+      id === this.defaultAgent(),
     );
     const options = new Set([...toolsFor(ceiling), ...mcpPatterns]);
     const selected = new Set(value.tools);
@@ -1229,7 +1361,7 @@ export class AgentRegistry {
           : undefined;
       if (
         profiles.has(id) &&
-        previous?.roles.operator === roster.roles.operator &&
+        previous?.defaultAgent === roster.defaultAgent &&
         prior?.capabilities === capabilities &&
         prior.definition === definition
       )
@@ -1237,18 +1369,18 @@ export class AgentRegistry {
       const templateWithConnectors = this.withConnectors(
         capabilities,
         id,
-        roster.roles.operator,
+        roster.defaultAgent,
       );
       const {
         workspace: workspaceKind,
-        preamble,
-        overrides,
+        instructions,
+        projectGithubAuthorization,
         ...template
       } = templateWithConnectors;
       const deployment = workspaceKind === 'deployment';
       const enabled = new Set(definition.tools ?? toolsFor(template));
       const { mcpPatterns, privateMcpPrefixes: privatePrefixes } =
-        this.mcpAccess(templateWithConnectors, id === roster.roles.operator);
+        this.mcpAccess(templateWithConnectors, id === roster.defaultAgent);
       const skills =
         definition.skills?.filter((name) => this.skills.includes(name)) ??
         (deployment ? null : []);
@@ -1279,13 +1411,17 @@ export class AgentRegistry {
         displayName: definition.displayName ?? undefined,
         sprite:
           definition.sprite ??
-          defaultSprite(
-            id,
-            definition.displayName,
-            id === roster.roles.operator,
-          ),
-        preamble: PREAMBLES[preamble],
-        overrides: OVERRIDES[overrides],
+          defaultSprite(id, definition.displayName, id === roster.defaultAgent),
+        preamble: deployment ? deploymentPreamble : repositoryPreamble,
+        overrides: (grants, login) =>
+          [
+            projectGithubAuthorization
+              ? githubProjectGuidance(grants, login)
+              : '',
+            instructions,
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
         tools: {
           base: template.tools.base.filter((name) => enabled.has(name)),
           mcp: [...enabled].filter((name) => withinMcp(mcpPatterns, name)),
@@ -1371,9 +1507,11 @@ export class AgentRegistry {
           mode,
           workspace: capabilities.workspace,
           requiredFor: this.requiredFor(id),
+          inheritedEngineRole:
+            id === LEGACY_PRIVILEGED_AGENT_ID ? 'admin' : 'viewer',
           definition: this.roster?.entries[id]?.definition ?? EMPTY,
           tools: toolsFor(capabilities),
-          ...this.mcpAccess(capabilities, id === this.agentFor('operator')),
+          ...this.mcpAccess(capabilities, id === this.defaultAgent()),
           peerOptions: this.peerOptions(profile),
           subagentAccess: capabilities.tools.subagents ?? false,
         };
