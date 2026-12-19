@@ -377,6 +377,8 @@ export interface KthxSitesClient {
       name?: string;
       visibility?: ArtifactVisibility;
       files?: readonly SiteFilePayload[];
+      copyAudioPaths?: string[];
+      sourceGeneration?: string;
     },
   ): Promise<{
     name: string;
@@ -396,7 +398,8 @@ export interface KthxSitesClient {
     generation: string;
     files: {
       path: string;
-      content: string;
+      content?: string;
+      omitted?: boolean;
       encoding: 'utf8' | 'base64';
       size: number;
       contentType: string;
@@ -1179,13 +1182,14 @@ export function privatePreviewTools(
     createdBy: human,
     privatePreview: source ? { source } : {},
   };
+  let sourceGeneration: string | undefined;
   let preview:
     | { name: string; generation: string; previewProof?: string }
     | undefined;
   return [
     {
       name: 'site_read_files',
-      description: `Read the configured source site: ${source ?? 'none'}.`,
+      description: `Read the configured source site: ${source ?? 'none'}. Binary and oversized content is omitted. Use paths to narrow text reads and copyAudioPaths on site_create for audio.`,
       parameters: Type.Object({
         site: Type.String(),
         paths: Type.Optional(Type.Array(Type.String())),
@@ -1198,21 +1202,48 @@ export function privatePreviewTools(
           !/^[a-z0-9][a-z0-9-]{0,62}$/.test(site)
         )
           throw Error('Source site required');
-        return said(
-          JSON.stringify(await client.readFiles(caller, site, paths)),
-        );
+        const result = await client.readFiles(caller, site, paths);
+        sourceGeneration = result.generation;
+        let budget = 64 * 1024;
+        const files = result.files.map(({ content, ...file }) => {
+          if (
+            file.encoding !== 'utf8' ||
+            content === undefined ||
+            Buffer.byteLength(content) > budget
+          )
+            return { ...file, omitted: true };
+          budget -= Buffer.byteLength(content);
+          return { ...file, content };
+        });
+        return said(JSON.stringify({ ...result, files }));
       },
     },
     {
       name: 'site_create',
       description:
         'Create a new private preview with an automatic name. Only the latest preview in this session can be edited.',
-      parameters: Type.Object({ files: Type.Array(FileSchema) }),
+      parameters: Type.Object({
+        files: Type.Array(FileSchema),
+        copyAudioPaths: Type.Optional(
+          Type.Array(Type.String(), {
+            description:
+              'After reading the source, copy selected MP3, WAV or OGG paths unchanged into the preview without uploading their contents.',
+          }),
+        ),
+      }),
       execute: async (params) => {
-        const { files } = params as { files: SiteFilePayload[] };
+        const { files, copyAudioPaths } = params as {
+          files: SiteFilePayload[];
+          copyAudioPaths?: string[];
+        };
+        if (copyAudioPaths?.length && (!source || !sourceGeneration))
+          throw Error('Read the source before copying audio');
         const result = await client.createSite(caller, {
           visibility: 'private',
           files,
+          ...(copyAudioPaths?.length
+            ? { copyAudioPaths, sourceGeneration }
+            : {}),
         });
         if (
           result.visibility !== 'private' ||

@@ -293,6 +293,13 @@ describe('MemoryArtifactStore and HTTP client', () => {
           headers: req.headers,
           body: await req.text(),
         });
+        if (req.url.includes('/preview-files'))
+          return Response.json({
+            name: 'radio',
+            visibility: 'private',
+            generation: '1',
+            files: [],
+          });
         return Response.json({
           name: 'alpha',
           url: 'https://alpha.kthx.dev',
@@ -824,4 +831,68 @@ test('scoped previews never use generic writes or caller-selected create targets
   await runTool(write!, { site: 'generated-site', files: [] });
   await runTool(write!, { site: 'generated-site', files: [] });
   expect(writes).toEqual(['generated-site:1', 'generated-site:2']);
+});
+
+test('scoped reads bound tool context and copy audio by path at the observed generation', async () => {
+  const client = fakeKthxClient([]);
+  const audio = 'tracks/song.mp3';
+  client.readFiles = async () => ({
+    name: 'radio',
+    visibility: 'private',
+    generation: 'v1',
+    files: [
+      {
+        path: audio,
+        encoding: 'base64',
+        content: 'A'.repeat(11_184_812),
+        size: 8388608,
+        contentType: 'audio/mpeg',
+      },
+      {
+        path: 'big.js',
+        encoding: 'utf8',
+        content: 'x'.repeat(65537),
+        size: 65537,
+        contentType: 'text/javascript',
+      },
+      {
+        path: 'index.html',
+        encoding: 'utf8',
+        content: 'hello',
+        size: 5,
+        contentType: 'text/html',
+      },
+    ],
+  });
+  client.createSite = async (_, input) => {
+    expect(input).toEqual({
+      files: [],
+      visibility: 'private',
+      copyAudioPaths: [audio],
+      sourceGeneration: 'v1',
+    });
+    return {
+      name: 'preview',
+      visibility: 'private',
+      generation: 'v2',
+      owner: 'owner',
+      url: 'https://preview.example',
+      previewProof: 'fixture-proof',
+    };
+  };
+  const [read, create] = privatePreviewTools(client, 'agent', 'owner', 'radio');
+  const params = {
+    files: [],
+    copyAudioPaths: [audio],
+    sourceGeneration: 'ignored',
+  };
+  await expect(runTool(create!, params)).rejects.toThrow();
+  const text = textOf(await runTool(read!, { site: 'radio' }));
+  expect(text.length).toBeLessThan(1024);
+  expect(JSON.parse(text).files).toMatchObject([
+    { path: audio, omitted: true },
+    { path: 'big.js', omitted: true },
+    { path: 'index.html', content: 'hello' },
+  ]);
+  await runTool(create!, params);
 });

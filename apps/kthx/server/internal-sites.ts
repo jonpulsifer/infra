@@ -204,16 +204,24 @@ function privateObjectName(site: string, path: string): string {
 async function listActiveFiles(
   ctx: Ctx,
   marker: Marker,
+  selection?: { paths: Set<string> | null },
 ): Promise<Map<string, Uint8Array>> {
+  let remaining = MAX_DEPLOY_BYTES;
   const files = new Map<string, Uint8Array>();
   if (isPrivateStorage(marker.visibility)) {
     const prefix = `${PRIVATE_PREFIX}/${marker.name}/`;
     const names = (await ctx.depot.list?.(prefix)) ?? [];
     for (const objectName of names) {
       const path = objectName.slice(prefix.length);
-      const stream = await ctx.depot.open(objectName, MAX_READ_BYTES);
+      if (selection?.paths && !selection.paths.has(path)) continue;
+      const stream = await ctx.depot.open(
+        objectName,
+        selection ? remaining : MAX_READ_BYTES,
+      );
       if (stream === null) continue;
-      files.set(path, new Uint8Array(await new Response(stream).arrayBuffer()));
+      const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+      remaining -= bytes.byteLength;
+      files.set(path, bytes);
     }
     return files;
   }
@@ -226,14 +234,18 @@ async function listActiveFiles(
   });
   for (const object of objects) {
     const path = object.name.slice(prefix.length);
-    if (path === MARKER) continue;
+    if (path === MARKER || (selection?.paths && !selection.paths.has(path)))
+      continue;
     const bytes = await readSiteObject(
       ctx.sites.bucket,
       marker.name,
       path,
-      MAX_READ_BYTES,
+      selection ? remaining : MAX_READ_BYTES,
     );
-    if (bytes !== null) files.set(path, bytes);
+    if (bytes !== null) {
+      remaining -= bytes.byteLength;
+      files.set(path, bytes);
+    }
   }
   return files;
 }
@@ -609,6 +621,59 @@ async function createSite(
     (visibility !== 'private' || read.json.name !== undefined)
   )
     return refuse('FORBIDDEN', ctx.id);
+  if (read.json.copyAudioPaths !== undefined) {
+    const paths = read.json.copyAudioPaths;
+    if (
+      !previewSource ||
+      previewSource === '-' ||
+      !Array.isArray(paths) ||
+      !paths.length ||
+      paths.length + files.length > MAX_DEPLOY_FILES
+    )
+      return refuse('MALFORMED_REQUEST', ctx.id);
+    const selected = new Set<string>();
+    const inline = new Set(files.map((f) => f.path));
+    for (const path of paths) {
+      if (
+        typeof path !== 'string' ||
+        cleanRelativePath(path) !== path ||
+        !contentType(path).startsWith('audio/') ||
+        inline.has(path) ||
+        selected.has(path)
+      )
+        return refuse('MALFORMED_REQUEST', ctx.id);
+      selected.add(path);
+    }
+    const marker = await readMarker(ctx.sites.bucket, previewSource);
+    const human = normalizeSubject(
+      request.headers.get('x-kthx-created-by') ?? '',
+    );
+    if (
+      !marker ||
+      (marker.owner !== human &&
+        !roleSatisfies(
+          await internalSiteRole(request, ctx, marker, login),
+          'viewer',
+        ))
+    )
+      return refuse('FORBIDDEN', ctx.id);
+    if (marker.generation !== read.json.sourceGeneration)
+      return refuse('PRECONDITION_FAILED', ctx.id);
+    const audio = await listActiveFiles(ctx, marker, { paths: selected });
+    if (
+      (await readMarker(ctx.sites.bucket, previewSource))?.generation !==
+      marker.generation
+    )
+      return refuse('PRECONDITION_FAILED', ctx.id);
+    let total = files.reduce((sum, file) => sum + file.bytes.byteLength, 0);
+    for (const path of selected) {
+      const bytes = audio.get(path);
+      if (!bytes) return refuse('NOT_FOUND', ctx.id);
+      total += bytes.byteLength;
+      if (total > MAX_DEPLOY_BYTES) return refuse('MALFORMED_REQUEST', ctx.id);
+      files.push({ path, bytes });
+    }
+  }
   let chosenName: string | null = null;
   if (read.json.name !== undefined) {
     if (typeof read.json.name !== 'string') {
@@ -715,7 +780,6 @@ async function readFiles(
     return refuse('FORBIDDEN', ctx.id);
   }
 
-  const all = await listActiveFiles(ctx, marker);
   const pathsParam = new URL(request.url).searchParams.get('paths');
   const wanted = pathsParam
     ? new Set(
@@ -726,9 +790,16 @@ async function readFiles(
       )
     : null;
 
+  const all = await listActiveFiles(
+    ctx,
+    marker,
+    previewHuman ? { paths: wanted } : undefined,
+  );
+  let textBudget = 64 * 1024;
   const items: Array<{
     path: string;
-    content: string;
+    content?: string;
+    omitted?: boolean;
     encoding: 'utf8' | 'base64';
     size: number;
     contentType: string;
@@ -744,6 +815,17 @@ async function readFiles(
       type === 'application/xml' ||
       type === 'image/svg+xml' ||
       type === 'application/manifest+json';
+    if (previewHuman && (!isText || bytes.byteLength > textBudget)) {
+      items.push({
+        path,
+        omitted: true,
+        encoding: isText ? 'utf8' : 'base64',
+        size: bytes.byteLength,
+        contentType: type,
+      });
+      continue;
+    }
+    textBudget -= bytes.byteLength;
     items.push({
       path,
       content: isText

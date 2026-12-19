@@ -773,7 +773,12 @@ test('preview writes require current generation, private visibility and original
 
 test('Mate private source delegation and preview edits leave no agent grants', async () => {
   const source = 'radio-source';
-  const audio = { path: 'clip.mp3', encoding: 'base64', content: '/wAB' };
+  const bytes = Buffer.alloc(8 * 1024 * 1024, 0xff);
+  const audio = {
+    path: 'clip.mp3',
+    encoding: 'base64',
+    content: bytes.toString('base64'),
+  };
   const created = await kthx().fetch(
     internalAsk('/api/internal/sites', ALICE, {
       method: 'POST',
@@ -806,13 +811,48 @@ test('Mate private source delegation and preview edits leave no agent grants', a
   expect((await scoped(path, 'PUT', {})).status).toBe(403);
   const read = await scoped(path);
   expect(read.status).toBe(200);
-  expect(await read.json()).toMatchObject({
-    name: source,
-    canWrite: false,
-    generation: expect.any(String),
-    files: [{ ...audio, size: 3, contentType: 'audio/mpeg' }],
-  });
-  const payload = { visibility: 'private', files: [audio] };
+  const responseText = await read.text();
+  expect(responseText.length).toBeLessThan(1024);
+  const manifest = JSON.parse(responseText) as {
+    generation: string;
+    files: unknown[];
+  };
+  expect(manifest.files).toEqual([
+    {
+      path: audio.path,
+      encoding: 'base64',
+      size: bytes.length,
+      contentType: 'audio/mpeg',
+      omitted: true,
+    },
+  ]);
+  expect(manifest).toMatchObject({ name: source, canWrite: false });
+  const payload = {
+    visibility: 'private',
+    files: [],
+    copyAudioPaths: [audio.path],
+    sourceGeneration: manifest.generation,
+  };
+  expect((await scoped('preview-create', 'POST', payload, ADMIN)).status).toBe(
+    403,
+  );
+  for (const invalid of ['../clip.mp3', 'index.html'])
+    expect(
+      (
+        await scoped('preview-create', 'POST', {
+          ...payload,
+          copyAudioPaths: [invalid],
+        })
+      ).status,
+    ).toBe(400);
+  expect(
+    (
+      await scoped('preview-create', 'POST', {
+        ...payload,
+        sourceGeneration: 'stale',
+      })
+    ).ok,
+  ).toBe(false);
   expect(
     (await scoped('preview-create', 'POST', { ...payload, name: 'chosen' }))
       .status,
@@ -830,6 +870,10 @@ test('Mate private source delegation and preview edits leave no agent grants', a
     url: expect.any(String),
     generation: expect.any(String),
   });
+  const copied = await Bun.file(
+    `${kthx().depotDir}/private-sites/${result.name}/${audio.path}`,
+  ).arrayBuffer();
+  expect(bytes.equals(Buffer.from(copied))).toBe(true);
   const target = `${result.name}/preview-files`;
   expect((await scoped(target)).status).toBe(403);
   const update = {
