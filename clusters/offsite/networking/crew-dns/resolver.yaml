@@ -20,11 +20,36 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        - name: copy-coredns-without-file-capabilities
+          image: docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              umask 077
+              rm -f /run/crew-dns/coredns.tmp /run/crew-dns/coredns
+              cat /coredns-image/coredns > /run/crew-dns/coredns.tmp
+              chmod 0500 /run/crew-dns/coredns.tmp
+              mv -f /run/crew-dns/coredns.tmp /run/crew-dns/coredns
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: coredns-image
+              mountPath: /coredns-image
+              readOnly: true
+            - name: coredns-bin
+              mountPath: /run/crew-dns
       containers:
         - name: coredns
-          image: coredns/coredns:1.15.0
+          image: docker.io/coredns/coredns:1.15.0@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26
+          command: ["/run/crew-dns/coredns"]
           args: ["-conf", "/etc/coredns/Corefile"]
           securityContext:
             allowPrivilegeEscalation: false
@@ -39,7 +64,17 @@ spec:
             - name: config
               mountPath: /etc/coredns
               readOnly: true
+            - name: coredns-bin
+              mountPath: /run/crew-dns
+              readOnly: true
       volumes:
+        - name: coredns-image
+          image:
+            reference: docker.io/coredns/coredns:1.15.0@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26
+            pullPolicy: IfNotPresent
+        - name: coredns-bin
+          emptyDir:
+            sizeLimit: 128Mi
         - name: config
           configMap:
             name: crew-dns
