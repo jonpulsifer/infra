@@ -5,7 +5,6 @@ import { ErrorState } from '../../ui/error-state.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { AgentsTab } from './agents.tsx';
 import { AgentSurfaces } from './automations.tsx';
-import { IdentityEditor } from './identity-editor.tsx';
 import { ApiError, api } from './lib/api.ts';
 import type { Me } from './lib/types.ts';
 import { TeamBuilder } from './team-builder.tsx';
@@ -107,23 +106,21 @@ export function AgentsScreen({
           {teams ? (
             <TeamBuilder onDirtyChange={setDirty} />
           ) : (
-            <>
-              {me.person.superAdmin && <IdentityEditor template />}
-              <AgentsTab
-                key={search}
-                onDirtyChange={setDirty}
-                openSubagents={query.get('section') === 'subagents'}
-                initialAgent={query.get('agent')}
-                onSchedule={
-                  canSchedule
-                    ? (agent) =>
-                        onNavigate(
-                          `/mate/automations/new?agent=${encodeURIComponent(agent)}`,
-                        )
-                    : undefined
-                }
-              />
-            </>
+            <AgentsTab
+              showDefault={me.person.superAdmin === true}
+              key={search}
+              onDirtyChange={setDirty}
+              openSubagents={query.get('section') === 'subagents'}
+              initialAgent={query.get('agent')}
+              onSchedule={
+                canSchedule
+                  ? (agent) =>
+                      onNavigate(
+                        `/mate/automations/new?agent=${encodeURIComponent(agent)}`,
+                      )
+                  : undefined
+              }
+            />
           )}
         </>
       ) : (

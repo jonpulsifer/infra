@@ -1120,3 +1120,104 @@ test('saving a draft does not publish, and explicit publish uses the refreshed h
     dom.restore();
   }
 });
+
+test('only superadmins start on Default and edit the starter identity without specialist actions', async () => {
+  const dom = installDomShim();
+  const container = dom.document.createElement('div');
+  const root = createRoot(container as unknown as Element);
+  const original = globalThis.fetch;
+  const requests: unknown[] = [];
+  const render = (superAdmin: boolean, path = '/agents') =>
+    act(async () => {
+      globalThis.fetch = (async (input, init) => {
+        if (String(input).endsWith('/me'))
+          return Response.json({
+            person: { admin: true, superAdmin, id: 'me' },
+            canManageAgents: true,
+          });
+        if (String(input).endsWith('/admin/new-user-template')) {
+          requests.push(init?.body ? JSON.parse(String(init.body)) : 'load');
+          return Response.json({ name: 'Starter', soul: 'Hello' });
+        }
+        return Response.json({
+          agents: [
+            {
+              id: 'helper',
+              mode: 'interactive',
+              tools: [],
+              definition: {
+                prompt: '',
+                setup: '',
+                tools: null,
+                skills: null,
+                repositories: [],
+              },
+            },
+          ],
+          repositories: [],
+          skills: [],
+          customTools: [],
+        });
+      }) as typeof fetch;
+      root.render(
+        <Screen
+          key={String(superAdmin) + path}
+          path={path}
+          onNavigate={() => {}}
+        />,
+      );
+    });
+  try {
+    await render(false);
+    expect(container.textContent).not.toContain('Built-in template');
+    expect(container.textContent).toContain('Save agent');
+    await render(true, '/agents?agent=helper');
+    expect(container.textContent).toContain('Save agent');
+    expect(requests).toEqual([]);
+    await render(true);
+    const roster = nodes(container).find(
+      (n) => n.getAttribute('aria-label') === 'Agent roster',
+    )!;
+    expect(roster.childNodes[0]?.textContent).toContain('Default');
+    expect(roster.childNodes[0]?.getAttribute('aria-pressed')).toBe('true');
+    expect(container.textContent).toContain('private copy');
+    for (const label of [
+      'Delete agent',
+      'Schedule',
+      'Save agent',
+      'New User Template',
+    ])
+      expect(container.textContent).not.toContain(label);
+    const soul = nodes(container).find(
+      (n) => n.getAttribute('aria-label') === 'SOUL.md',
+    )!;
+    await act(async () =>
+      props(soul).onChange({ target: { value: 'Changed' } }),
+    );
+    const click = (label: string) =>
+      act(async () =>
+        props(
+          nodes(container).find(
+            (n) => n.tagName === 'BUTTON' && n.textContent === label,
+          )!,
+        ).onClick(),
+      );
+    const confirm = window.confirm;
+    try {
+      window.confirm = () => false;
+      await click('New agent');
+      expect(props(soul).value).toBe('Changed');
+      expect(container.textContent).toContain('Save template');
+    } finally {
+      window.confirm = confirm;
+    }
+    await click('Save template');
+    expect(requests).toEqual(['load', { name: 'Starter', soul: 'Changed' }]);
+    await click('New agent');
+    expect(container.textContent).toContain('Display name');
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = original;
+    dom.restore();
+  }
+});

@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   Wrench,
 } from 'lucide-react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import {
   resources,
   ScopePicker,
@@ -46,6 +46,7 @@ import { AgentPlayground } from './agent-playground.tsx';
 import { AgentTeam } from './agent-team.tsx';
 import { AgentVersionsPanel } from './agent-versions.tsx';
 import { Options, PromptField } from './crew-studio.tsx';
+import { IdentityEditor } from './identity-editor.tsx';
 import { linksForReview } from './lib/agent-link-status.ts';
 import { blockImpacts } from './lib/agent-links.ts';
 import { api } from './lib/api.ts';
@@ -113,12 +114,18 @@ export function useUnsavedBuilderDraft(
   }, [dirty, onDirtyChange]);
 }
 
+const DEFAULT = ':default';
 export function AgentsTab({
+  showDefault = false,
   onSchedule,
   onDirtyChange,
   openSubagents = false,
   initialAgent = null,
-}: BuilderActions & { openSubagents?: boolean; initialAgent?: string | null }) {
+}: BuilderActions & {
+  showDefault?: boolean;
+  openSubagents?: boolean;
+  initialAgent?: string | null;
+}) {
   const [saved, setSaved] = useState(false);
   const [rawCatalogue, setCatalogue] = useState<AgentCatalogue | null>(null);
   const [selected, setSelected] = useState<string | null | undefined>(
@@ -157,7 +164,7 @@ export function AgentsTab({
     ...rawCatalogue,
     agents: rawCatalogue.agents.filter((agent) => !agent.personalChat),
   };
-  if (!catalogue.agents.length && selected === undefined)
+  if (!showDefault && !catalogue.agents.length && selected === undefined)
     return (
       <>
         <PageHeader
@@ -180,6 +187,37 @@ export function AgentsTab({
         </EmptyState>
       </>
     );
+  function onSelect(id: string | null) {
+    setSelected(id);
+    setSaved(false);
+  }
+  if (
+    showDefault &&
+    (selected === DEFAULT ||
+      (selected === undefined && !(openSubagents && catalogue.agents.length)))
+  )
+    return (
+      <IdentityEditor
+        templateLayout={(content, busy, dirty) => (
+          <Roster
+            catalogue={catalogue}
+            showDefault
+            activeId={DEFAULT}
+            busy={busy}
+            dirty={dirty}
+            onDirtyChange={onDirtyChange}
+            onSelect={onSelect}
+          >
+            <Card className="min-w-0 xl:col-span-2">
+              <CardHeader>
+                <CardTitle>Default</CardTitle>
+              </CardHeader>
+              <CardContent>{content}</CardContent>
+            </Card>
+          </Roster>
+        )}
+      />
+    );
   const activeId = selected === undefined ? catalogue.agents[0]?.id : selected;
   const agent = catalogue.agents.find(({ id }) => id === activeId);
   if (activeId != null && !agent)
@@ -201,11 +239,9 @@ export function AgentsTab({
       agent={agent}
       saved={saved}
       onSchedule={onSchedule}
+      showDefault={showDefault}
       onDirtyChange={onDirtyChange}
-      onSelect={(id) => {
-        setSelected(id);
-        setSaved(false);
-      }}
+      onSelect={onSelect}
       onDelete={(next) => {
         setSaved(false);
         setCatalogue((current) => ({
@@ -359,7 +395,123 @@ function AgentRemovalDialog({
   );
 }
 
+function Roster({
+  catalogue,
+  activeId,
+  showDefault,
+  busy,
+  dirty,
+  onSelect,
+  children,
+  onDirtyChange,
+}: Pick<BuilderActions, 'onDirtyChange'> & {
+  catalogue: AgentCatalogue;
+  activeId: string | null;
+  showDefault: boolean;
+  busy: boolean;
+  dirty: boolean;
+  onSelect: (id: string | null) => void;
+  children: ReactNode;
+}) {
+  function select(next: string | null) {
+    if (next === activeId) return;
+    if (dirty && !window.confirm('Discard unsaved agent changes?')) return;
+    onSelect(next);
+  }
+  useUnsavedBuilderDraft(dirty, onDirtyChange);
+  const pendingLinks = useMemo(
+    () => linksForReview(catalogue.agents),
+    [catalogue.agents],
+  );
+  const entries = catalogue.agents.map((entry) => ({
+    value: entry.id,
+    label: entry.definition.displayName ?? entry.id,
+    sprite: avatar(entry),
+    meta:
+      (entry.workspace === 'deployment' || entry.builtIn
+        ? 'Deployment workspace'
+        : 'Repository workspace') +
+      ' · ' +
+      entry.mode,
+  }));
+  if (showDefault)
+    entries.unshift({
+      value: DEFAULT,
+      label: 'Default',
+      sprite: defaultSprite('default', 'Default', true),
+      meta: 'Built-in template',
+    });
+  return (
+    <>
+      <PageHeader
+        eyebrow="Crew"
+        title="Agents"
+        description={rosterDescription}
+        actions={
+          activeId !== null && (
+            <Button disabled={busy} onClick={() => select(null)}>
+              <Plus aria-hidden="true" />
+              New agent
+            </Button>
+          )
+        }
+      />
+      <div className="grid items-start gap-4 md:grid-cols-[11rem_minmax(0,1fr)] xl:grid-cols-[11rem_minmax(0,1fr)_17rem]">
+        {entries.length > 0 && (
+          <OptionSelector
+            fullWidth
+            label="Switch agent"
+            placeholder="Switch agent…"
+            className="md:hidden"
+            disabled={busy}
+            value={activeId ?? ''}
+            options={entries.map((entry) => ({
+              ...entry,
+              meta: pendingLinks.has(entry.value)
+                ? 'Review linked blocks'
+                : entry.meta,
+              icon: <AgentMark sprite={entry.sprite} className="size-6" />,
+            }))}
+            onValueChange={select}
+          />
+        )}
+        <div
+          className="hidden min-w-0 flex-col gap-1 p-1 md:flex"
+          aria-label="Agent roster"
+          role="group"
+        >
+          {entries.map((entry) => (
+            <button
+              key={entry.value}
+              type="button"
+              disabled={busy}
+              aria-pressed={entry.value === activeId}
+              onClick={() => select(entry.value)}
+              className="group flex shrink-0 items-center gap-2.5 rounded-xl border border-transparent px-2 py-2 text-left hover:bg-muted aria-pressed:border-brand/25 aria-pressed:bg-brand/10"
+            >
+              <AgentMark sprite={entry.sprite} />
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-medium">
+                  {entry.label}
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  {entry.meta}
+                  {pendingLinks.has(entry.value) && (
+                    <span className="block text-primary">Review links</span>
+                  )}
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+        {children}
+      </div>
+    </>
+  );
+}
+
 function AgentEditor({
+  showDefault,
   openSubagents,
   catalogue,
   agent,
@@ -370,6 +522,7 @@ function AgentEditor({
   saved,
   onSelect,
 }: BuilderActions & {
+  showDefault: boolean;
   openSubagents: boolean;
   saved: boolean;
   onSelect: (id: string | null) => void;
@@ -452,17 +605,6 @@ function AgentEditor({
   const [error, setError] = useState('');
   const dirty =
     id !== (agent?.id ?? '') || draft !== (agent?.definition ?? NEW);
-  function select(next: string | null) {
-    if (next === (agent?.id ?? null)) return;
-    if (
-      dirty &&
-      draft !== snapshot &&
-      !window.confirm('Discard unsaved agent changes?')
-    )
-      return;
-    onSelect(next);
-  }
-  useUnsavedBuilderDraft(dirty && snapshot !== draft, onDirtyChange);
   const tools = agent?.tools ?? catalogue.customTools;
   const privatePrefixes =
     (agent ? agent.privateMcpPrefixes : catalogue.customPrivateMcpPrefixes) ??
@@ -579,73 +721,15 @@ function AgentEditor({
           onDelete={onDelete}
         />
       )}
-      <PageHeader
-        eyebrow="Crew"
-        title="Agents"
-        description={rosterDescription}
-        actions={
-          agent && (
-            <Button disabled={busy} onClick={() => select(null)}>
-              <Plus aria-hidden="true" />
-              New agent
-            </Button>
-          )
-        }
-      />
-      <div className="grid items-start gap-4 md:grid-cols-[11rem_minmax(0,1fr)] xl:grid-cols-[11rem_minmax(0,1fr)_17rem]">
-        {catalogue.agents.length > 0 && (
-          <OptionSelector
-            fullWidth
-            label="Switch agent"
-            placeholder="Switch agent…"
-            className="md:hidden"
-            disabled={busy}
-            value={agent?.id ?? ''}
-            options={catalogue.agents.map((entry) => ({
-              value: entry.id,
-              label: entry.definition.displayName ?? entry.id,
-              icon: <AgentMark sprite={avatar(entry)} className="size-6" />,
-              meta: pendingLinks.has(entry.id)
-                ? 'Review linked blocks'
-                : entry.workspace === 'deployment' || entry.builtIn
-                  ? 'Deployment workspace'
-                  : 'Repository workspace',
-            }))}
-            onValueChange={select}
-          />
-        )}
-        <div
-          className="hidden min-w-0 flex-col gap-1 p-1 md:flex"
-          aria-label="Agent roster"
-          role="group"
-        >
-          {catalogue.agents.map((entry) => (
-            <button
-              key={entry.id}
-              type="button"
-              disabled={busy}
-              aria-pressed={entry === agent}
-              onClick={() => select(entry.id)}
-              className="group flex shrink-0 items-center gap-2.5 rounded-xl border border-transparent px-2 py-2 text-left hover:bg-muted aria-pressed:border-brand/25 aria-pressed:bg-brand/10"
-            >
-              <AgentMark sprite={avatar(entry)} />
-              <span className="min-w-0">
-                <span className="block truncate text-sm font-medium">
-                  {entry.definition.displayName ?? entry.id}
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {entry.workspace === 'deployment' || entry.builtIn
-                    ? 'Deployment workspace'
-                    : 'Repository workspace'}{' '}
-                  · {entry.mode}
-                  {pendingLinks.has(entry.id) && (
-                    <span className="block text-primary">Review links</span>
-                  )}
-                </span>
-              </span>
-            </button>
-          ))}
-        </div>
+      <Roster
+        catalogue={catalogue}
+        activeId={agent?.id ?? null}
+        showDefault={showDefault}
+        busy={busy}
+        dirty={dirty && draft !== snapshot}
+        onDirtyChange={onDirtyChange}
+        onSelect={onSelect}
+      >
         <Card className="min-w-0 gap-0 pt-0 pb-0">
           <CardHeader className="group flex-wrap items-center rounded-t-xl border-b bg-linear-to-r from-brand/10 to-transparent py-4">
             <SpritePicker
@@ -1336,7 +1420,7 @@ function AgentEditor({
           draft={draft}
           settings={settings}
         />
-      </div>
+      </Roster>
     </>
   );
 }
