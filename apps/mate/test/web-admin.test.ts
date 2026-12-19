@@ -427,7 +427,12 @@ describe('web admin API', () => {
       spaces: () => settings.get().spaces,
       customConnections,
       mcp: customConnections,
-      profiles: PROFILES,
+      configured: {
+        github: false,
+        vault: false,
+        kube: { admin: false, reader: false },
+      },
+      profiles: options.fixtureAgents ? agents.profiles : PROFILES,
       threads,
       rows,
       messages,
@@ -1369,6 +1374,17 @@ describe('web admin API', () => {
     const catalogue = await call('/api/admin/agents');
     expect(catalogue.status).toBe(200);
     const data = await catalogue.json();
+    const permissions = data.agents.find(
+      (a: { id: string }) => a.id === 'source',
+    ).permissions;
+    expect(permissions.eligible).toBe(true);
+    expect(permissions.ceiling).toContain('GitHub');
+    expect(permissions.effective).not.toContain('GitHub');
+    expect(Object.keys(permissions).sort()).toEqual([
+      'ceiling',
+      'effective',
+      'eligible',
+    ]);
     expect(data.settings).toMatchObject({
       maxTurns: { min: 1, max: 80 },
       githubPolicy: { label: 'GitHub grants' },

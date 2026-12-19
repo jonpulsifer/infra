@@ -62,12 +62,14 @@ export function changedFields(live: AgentDefinition, draft: AgentDefinition) {
   );
 }
 export function Inspector({
+  permissions,
   settings = {},
   area,
   field,
   choose,
   draft,
 }: {
+  permissions?: AgentCatalogue['agents'][number]['permissions'];
   settings: Settings | undefined;
   area: Area;
   field: string;
@@ -92,6 +94,33 @@ export function Inspector({
       className="md:col-start-2 xl:col-start-3 min-w-0 space-y-3 rounded-xl border bg-card p-4 text-sm xl:sticky xl:top-4 xl:max-h-[80vh] xl:overflow-auto"
     >
       <h3 className="font-medium">Inspector</h3>
+      <section className="space-y-1 text-xs">
+        <h4 className="font-medium">Effective permissions · published agent</h4>
+        {permissions ? (
+          <>
+            <p>Grant ceiling: {permissions.ceiling.join(', ') || 'None'}</p>
+            <p>
+              Your chat access:{' '}
+              {permissions.eligible ? 'Eligible' : 'Not eligible'}
+            </p>
+            {permissions.eligible && (
+              <p>
+                After deployment checks:{' '}
+                {permissions.effective
+                  ? permissions.effective.join(', ') || 'None'
+                  : 'Unknown'}
+              </p>
+            )}
+            <p className="text-muted-foreground">
+              Only GitHub, Vault and Kubernetes are checked for configuration.
+              Session restrictions, tools, resource policies and credentials can
+              limit actual use. Draft edits do not apply.
+            </p>
+          </>
+        ) : (
+          <p>No published permission summary available.</p>
+        )}
+      </section>
       <input
         type="search"
         aria-label="Search agent settings"

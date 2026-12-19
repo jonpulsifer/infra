@@ -8,6 +8,8 @@ Crew is a coding and operations assistant in the kthx console, Discord and Slack
 
 Shared web threads accept prompts from people with permission to drive the agent. If you can only read a thread, use **Fork as Builder** to start a private copy you can drive.
 
+Personal chat is separate from named agents. In **Agents**, the inspector shows the grant ceiling for the live agent and whether your account and session qualify for chat. Crew checks GitHub, Vault and Kubernetes configuration before it lists eligible grants. Tools, credentials and resource policies can restrict a turn further. Editing an agent does not assign it to you.
+
 ## Use it
 
 | Channel | Address | Who can reach it |

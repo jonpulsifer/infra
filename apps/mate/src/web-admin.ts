@@ -480,7 +480,10 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       !access(person).superAdmin ||
       !canManageAgents(person)
     )
-      throw new AdminError(403, 'Owner operator required.');
+      throw new AdminError(
+        403,
+        'This action requires owner access and Crew superadmin privileges.',
+      );
     const operator = agentProfiles.get(person.profile)!;
     const available = registry.availableTools();
     const tools = [
