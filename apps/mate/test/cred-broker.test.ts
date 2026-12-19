@@ -9,6 +9,7 @@ import { ExecutorClient } from '../src/executor.ts';
 import type { Log } from '../src/log.ts';
 import type { KthxSitesClient } from '../src/site-tools.ts';
 import { OPERATOR } from './executor-support.ts';
+import { withPeer } from './oldschool-peer.ts';
 import { FakeClock } from './support.ts';
 
 const quietLog: Log = {
@@ -136,7 +137,10 @@ function pipePair(clock: FakeClock) {
 }
 
 describe('TurnCredentials credential broker', () => {
-  async function setup(wait?: () => Promise<void>) {
+  async function setup(
+    wait?: () => Promise<void>,
+    owner?: { human: string; agent: string },
+  ) {
     const writes: string[] = [];
     const clock = new FakeClock(1_700_000_000_000);
     const pair = pipePair(clock);
@@ -245,6 +249,7 @@ describe('TurnCredentials credential broker', () => {
           kind: 'agent',
           email: `${agentId}-agent@kthx.dev`,
           displayName: agentId,
+          ...(owner ? { createdByHuman: owner.human } : {}),
           agentId,
         },
         githubPolicy: {
@@ -258,7 +263,7 @@ describe('TurnCredentials credential broker', () => {
       });
 
     const target = { sandbox: 'sb', pod: 'pod-1' };
-    const turn = makeTurn('coder', 'jonpulsifer/infra');
+    const turn = makeTurn(owner?.agent ?? 'coder', 'jonpulsifer/infra');
     await turn.stamp(target, client);
     if (!stale) throw new Error('missing broker');
     return {
@@ -360,6 +365,92 @@ describe('TurnCredentials credential broker', () => {
   const github = { kind: 'github', repo: 'jonpulsifer/infra' } as const;
   const site = { kind: 'kthx', site: 'demo', role: 'editor' } as const;
   const ended = { ok: false, error: 'credential lease has ended' };
+  test('Oldschool mTLS binds a warm pod to one Crew assignment', async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const owner = {
+      human: 'operator@example.test',
+      agent: 'coder',
+      uid: crypto.randomUUID(),
+    };
+    const {
+      turn,
+      stale,
+      scopedCalls,
+      mintedKthx,
+      revokedTokens,
+      makeTurn,
+      client,
+      target,
+    } = await setup(() => {
+      if (!mintedKthx.length) return Promise.resolve();
+      entered.resolve();
+      return release.promise;
+    }, owner);
+    const assignment = { ...owner, turn };
+    let current = assignment;
+    const uri = `spiffe://oldschool.lolwtf.ca/test/crew/pod/${owner.uid}`;
+    try {
+      const exercise = async (presented: string) =>
+        withPeer(presented, async (peer) => {
+          const request = (req: Parameters<typeof stale>[0]) => {
+            if (
+              peer.destroyed ||
+              !peer.authorized ||
+              peer.getPeerCertificate().subjectaltname !== `URI:${uri}` ||
+              current.uid !== assignment.uid ||
+              current.human !== assignment.human ||
+              current.agent !== assignment.agent ||
+              current.turn !== assignment.turn
+            )
+              return Promise.resolve(ended);
+            return stale(req);
+          };
+          if (presented !== uri) {
+            expect(await request(github)).toEqual(ended);
+            return;
+          }
+          const next = makeTurn('coder', github.repo);
+          for (const change of [
+            { uid: crypto.randomUUID() },
+            { agent: 'other' },
+            { human: 'other@example.test' },
+            { turn: next },
+          ]) {
+            current = { ...assignment, ...change };
+            expect(await request(github)).toEqual(ended);
+          }
+          expect(scopedCalls).toHaveLength(0);
+          current = assignment;
+          expect(await request(site)).toMatchObject({ ok: true });
+          expect(mintedKthx).toMatchObject([
+            { caller: { ownerLogin: 'coder-agent@kthx.dev' } },
+          ]);
+          const pending = request(github);
+          await entered.promise;
+          turn.seal();
+          expect(await request(site)).toEqual(ended);
+          current = { ...assignment, turn: next };
+          await next.stamp(target, client);
+          try {
+            expect(await request(site)).toEqual(ended);
+            release.resolve();
+            expect(await pending).toEqual(ended);
+            expect(revokedTokens).toHaveLength(1);
+            expect(mintedKthx).toHaveLength(1);
+          } finally {
+            next.seal();
+            await next.revoke();
+          }
+        });
+      await exercise('spiffe://oldschool.lolwtf.ca/smoke');
+      await exercise(uri);
+    } finally {
+      release.resolve();
+      turn.seal();
+      await turn.revoke();
+    }
+  });
 
   test('a sealed broker cannot mint or reclaim a warm executor from another identity', async () => {
     const {
