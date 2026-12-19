@@ -679,6 +679,7 @@ export interface ThreadSiteToolDeps {
   readonly threadKey: string;
   readonly ownerLogin: string;
   readonly allowUnboundSites: boolean;
+  readonly access?: import('./github-policy.ts').SiteAccessPolicy;
   readonly principalKind?: 'human' | 'agent';
   readonly createdByHuman?: string | null;
   readonly publicZone: string;
@@ -701,7 +702,12 @@ export function siteToolsForThread(
 
   const siteUrlFor = (site: string) => `https://${site}.${deps.publicZone}`;
 
+  const allowedSites = deps.access?.allowedSites;
+  const allowsSite = (site: string) =>
+    allowedSites == null || allowedSites.includes(site);
+  const siteDenied = 'This site is outside the current site grants.';
   const ensureThreadAccess = async (site: string): Promise<string | null> => {
+    if (!allowsSite(site)) return siteDenied;
     if (deps.allowUnboundSites && principalKind === 'human') return null;
     if (principalKind === 'agent' && deps.client.listGrants) {
       const grants = await deps.client
@@ -742,6 +748,8 @@ export function siteToolsForThread(
           visibility?: ArtifactVisibility;
           files: SiteFilePayload[];
         };
+        if (allowedSites && (!input.name || !allowsSite(input.name)))
+          return said(siteDenied, true);
         const visibility = input.visibility ?? 'unlisted';
         const created = await deps.client.createSite(caller, {
           ...(input.name ? { name: input.name } : {}),
@@ -853,6 +861,7 @@ export function siteToolsForThread(
     execute: async (params) => {
       try {
         const input = params as unknown as { site: string; paths?: string[] };
+        if (!allowsSite(input.site)) return said(siteDenied, true);
         const res = await deps.client.readFiles(
           caller,
           input.site,
@@ -898,7 +907,12 @@ export function siteToolsForThread(
           input.scope ?? (principalKind === 'agent' ? 'accessible' : 'mine'),
           input.after,
         );
-        return said(JSON.stringify(res));
+        return said(
+          JSON.stringify({
+            ...res,
+            items: res.items.filter((item) => allowsSite(item.name)),
+          }),
+        );
       } catch (error) {
         return said(
           error instanceof Error ? error.message : String(error),
@@ -978,6 +992,7 @@ export function siteToolsForThread(
         if (caller.role !== 'admin') {
           return said('Only an admin can change a site’s owner.', true);
         }
+        if (!allowsSite(input.site)) return said(siteDenied, true);
         const res = await deps.client.setOwner(
           caller,
           input.site,
@@ -1049,6 +1064,7 @@ export function siteToolsForThread(
           limit?: number;
           offset?: number;
         };
+        if (!allowsSite(input.site)) return said(siteDenied, true);
         const res = await deps.client.queryDb(caller, input.site, {
           ...(input.collection !== undefined
             ? { collection: input.collection }
@@ -1101,6 +1117,18 @@ export function siteToolsForThread(
     },
   };
 
+  if (deps.access?.maxRole === 'viewer')
+    return [readFilesTool, listTool, dbQueryTool];
+  if (deps.access?.maxRole === 'editor')
+    return [
+      createTool,
+      writeFilesTool,
+      readFilesTool,
+      listTool,
+      visibilityTool,
+      dbQueryTool,
+      dbWriteTool,
+    ];
   return [
     createTool,
     writeFilesTool,

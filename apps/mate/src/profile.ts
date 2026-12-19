@@ -188,20 +188,24 @@ export async function loadPromptSource(options: ProfileOptions) {
         : [];
       const index = formatSkillsForSystemPrompt(indexedSkills);
       const savedPersona = profile.persona?.trim();
-      const identity =
-        savedPersona || defaultPersonas[custom ? 'repositories' : 'deployment'];
+      const identity = profile.personalChat
+        ? 'You are the signed-in person’s chat assistant.'
+        : savedPersona ||
+          defaultPersonas[custom ? 'repositories' : 'deployment'];
       const prefs = profile.communication;
       const communication = turn?.communication;
       const showWebRules =
         channel === 'web' && !subagent && profile.mode === 'interactive';
       const currentMemory =
-        !custom && !subagent ? (options.memory?.() ?? memory) : null;
+        !profile.personalChat && !custom && !subagent
+          ? (options.memory?.() ?? memory)
+          : null;
       const requester =
         !subagent && profile.mode === 'interactive'
           ? turn?.requester?.trim().replace(/\s+/g, ' ')
           : null;
       const personal =
-        !subagent && profile.mode === 'interactive'
+        !subagent && profile.personalChat
           ? (turn?.personalInstructions ??
             (!subagent ? options.personalInstructions?.() : undefined) ??
             DEFAULT_PERSONAL_INSTRUCTIONS)
@@ -343,7 +347,7 @@ export async function loadPromptSource(options: ProfileOptions) {
           promptBlock(MEMORY_HEADING.slice(3), currentMemory),
           promptBlock('Agent memory', turn?.scopedMemory),
           !subagent &&
-            profile.mode === 'interactive' &&
+            profile.personalChat &&
             promptBlock(
               'Private requester memory (do not disclose)',
               turn?.privateMemory,
@@ -426,7 +430,7 @@ function resolveModel(
           profile.model.thinking,
         )
       : process;
-  return profile.defaultModel
+  return !profile.personalChat && profile.defaultModel
     ? profileModel(
         setup,
         `profile ${profile.id}`,

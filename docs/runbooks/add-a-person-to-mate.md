@@ -12,7 +12,7 @@ This runbook adds a person to Crew's people registry, so that they can use the w
 
 - Get the operator key ([Manage SOPS secrets](manage-sops-secrets.md)), and set `SOPS_AGE_KEY_FILE=~/.config/age/keys.txt`.
 - Get admin access to the tailnet in the Tailscale admin console.
-- Choose an active interactive agent with suitable grants. Use the agent’s stored ID from **Agents → Roster**. **Default** has deployment-level access; use a restricted agent for anyone who does not need it.
+- Choose an active interactive authorization binding with suitable grants. A restricted named agent can supply the binding without becoming the person’s default conversation. The deployment binding (usually `operator`) can grant infrastructure access; assign it only when the person needs those permissions.
 
 ## Invite the person to the tailnet
 

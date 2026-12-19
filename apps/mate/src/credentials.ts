@@ -20,6 +20,7 @@ import {
 } from './lease.ts';
 import { type Log, plain } from './log.ts';
 import {
+  authorizationId,
   type Grants,
   LEGACY_PRIVILEGED_AGENT_ID,
   type Profile,
@@ -350,7 +351,8 @@ export class TurnCredentials {
     const { profile, turnContext } = this;
     return (
       this.creds.deps.config.githubCheckoutActionsWrite === true &&
-      profile?.id === LEGACY_PRIVILEGED_AGENT_ID &&
+      profile !== undefined &&
+      authorizationId(profile) === LEGACY_PRIVILEGED_AGENT_ID &&
       profile.mode === 'interactive' &&
       (!profile.githubPolicy || profile.githubPolicyIsDefault === true) &&
       (!turnContext?.githubPolicy ||

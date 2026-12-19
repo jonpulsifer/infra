@@ -314,6 +314,13 @@ describe('web admin API', () => {
     );
     if (options.importAgents) {
       await saveLegacySetting('agentDefinitions', {
+        source: {
+          prompt: 'Keep this prompt',
+          tools: ['read'],
+          skills: [],
+          repositories: [],
+          setup: '',
+        },
         operator: {
           prompt: 'Keep this prompt',
           tools: ['read'],
@@ -799,7 +806,7 @@ describe('web admin API', () => {
 
   test('linked blocks pin published values without propagating writes or granting tools', async () => {
     const { call, settings } = await mount({ importAgents: true });
-    const source = settings.get().agentRoster!.entries.operator!.definition;
+    const source = settings.get().agentRoster!.entries.source!.definition;
     const version = async () =>
       (await (await call('/api/admin/agents')).json()).linksRevision as string;
     const first = await version();
@@ -813,7 +820,7 @@ describe('web admin API', () => {
     };
     const link = (prompt: string) => ({
       ...target,
-      links: { instructions: { source: 'operator', base: { prompt } } },
+      links: { instructions: { source: 'source', base: { prompt } } },
     });
     const post = (
       id: string,
@@ -840,7 +847,7 @@ describe('web admin API', () => {
             ...target,
             links: {
               instructions: {
-                source: 'operator',
+                source: 'source',
                 base: { prompt: source.prompt, tools: ['read'] },
               },
             },
@@ -870,8 +877,8 @@ describe('web admin API', () => {
     const second = await version();
     expect(second).not.toEqual(first);
     const updated = { ...source, prompt: 'A new shared instruction' };
-    expect((await post('operator', updated, first, 0)).status).toBe(409);
-    expect((await post('operator', updated, second, 0)).status).toBe(200);
+    expect((await post('source', updated, first, 0)).status).toBe(409);
+    expect((await post('source', updated, second, 0)).status).toBe(200);
     expect(settings.get().agentRoster!.entries.notes!.definition).toMatchObject(
       pinned,
     );
@@ -896,21 +903,21 @@ describe('web admin API', () => {
       prompt: 'local edit',
       tools: [],
       links: {
-        instructions: { source: 'operator', base: { prompt: updated.prompt } },
+        instructions: { source: 'source', base: { prompt: updated.prompt } },
       },
     });
     expect((await post('notes', target, second, 3)).status).toBe(200);
     expect(await version()).toEqual(first);
-    expect(
-      settings.get().agentRoster!.entries.operator!.definition.prompt,
-    ).toBe(updated.prompt);
+    expect(settings.get().agentRoster!.entries.source!.definition.prompt).toBe(
+      updated.prompt,
+    );
   });
   const playgroundOptions = {
     models: [FALLBACK],
     maxMessages: 21,
     maxCharacters: 16000,
   };
-  const playgroundPath = '/api/admin/agents/operator/playground';
+  const playgroundPath = '/api/admin/agents/source/playground';
   const draftInput = {
     model: FALLBACK,
     definition: {
@@ -979,7 +986,7 @@ describe('web admin API', () => {
       { model: 'unknown/forbidden' },
       { tools: [] },
       { messages: [{ role: 'system', text: 'no' }] },
-      { definition: { ...draftInput.definition, setup: 'exit 1' } },
+      { definition: { ...draftInput.definition, tools: ['invalid_tool'] } },
     ]) {
       expect(
         (
@@ -1034,9 +1041,9 @@ describe('web admin API', () => {
   });
   test('draft history is private to managers and publishing requires a fresh revision', async () => {
     const { call, settings } = await mount({ importAgents: true });
-    const path = '/api/admin/agents/operator/versions';
+    const path = '/api/admin/agents/source/versions';
     const current = () =>
-      settings.get().agentRoster!.entries.operator!.definition;
+      settings.get().agentRoster!.entries.source!.definition;
     const live = current();
     const definition = { ...live, prompt: 'Proposed instructions' };
     const change = (action: string, expected?: number) =>
@@ -1084,7 +1091,7 @@ describe('web admin API', () => {
           body: {
             action: 'publish',
             expected: published.revision,
-            definition: { ...definition, setup: 'echo denied' },
+            definition: { ...definition, tools: ['invalid_tool'] },
           },
         })
       ).status,
@@ -1138,45 +1145,27 @@ describe('web admin API', () => {
         })
       ).status,
     ).toBe(400);
-    const saved = await call(path, {
-      method: 'PUT',
-      body: {
-        ...definition,
-        displayName: 'Lab operator',
-        persona: '  You are a field engineer.  ',
-      },
-    });
-    expect(saved.status).toBe(200);
-    expect(await saved.json()).toMatchObject({
-      agents: expect.arrayContaining([
-        expect.objectContaining({
-          id: 'operator',
-          identityEmail: 'operator-agent@kthx.dev',
-          definition: expect.objectContaining({ displayName: 'Default' }),
-        }),
-      ]),
-    });
+    const saved = await call(path, { method: 'PUT', body: definition });
+    expect(saved.status).toBe(400);
+    expect((await call(path + '/versions')).status).toBe(404);
+    const catalogue = await (await call('/api/admin/agents')).json();
+    expect(catalogue.agents.map(({ id }: { id: string }) => id)).toEqual([
+      'source',
+    ]);
+    const overview = await (await call('/api/admin/overview')).json();
+    expect(overview.limits.profiles).toContainEqual(
+      expect.objectContaining({ id: 'operator', personalChat: true }),
+    );
+    expect(
+      overview.limits.profiles.find(({ id }: { id: string }) => id === 'source')
+        ?.personalChat,
+    ).toBeUndefined();
     await saveLegacySetting('agentDefinitions', {});
     const reloaded = await settings.load(true);
-    expect(reloaded.agentRoster?.entries.operator).toMatchObject({
-      capabilities: { grants: { kube: 'admin' } },
-      definition: {
-        displayName: 'Default',
-        persona: 'You are a field engineer.',
-        prompt: 'Keep this prompt',
-      },
-    });
+    expect(reloaded.agentRoster?.entries.operator?.definition).toEqual(
+      definition,
+    );
     expect(reloaded.agentRoster?.entries.investigator).toBeUndefined();
-    expect((await call(path, { method: 'PUT', body: definition })).status).toBe(
-      200,
-    );
-    const reset = await settings.load(true);
-    expect(
-      reset.agentRoster?.entries.operator?.definition.persona,
-    ).toBeUndefined();
-    expect(reset.agentRoster?.entries.operator?.definition.prompt).toBe(
-      'Keep this prompt',
-    );
   });
 
   test('migrates the stored preset roster without overwriting legacy data or later edits', async () => {
@@ -1498,7 +1487,7 @@ describe('web admin API', () => {
     scheduled = false;
     expect(
       (await call('/api/admin/agents/operator', { method: 'DELETE' })).status,
-    ).toBe(409);
+    ).toBe(404);
     const deleted = await remove();
     expect(deleted.status).toBe(200);
     expect(await deleted.json()).not.toMatchObject({
@@ -1602,9 +1591,9 @@ describe('web admin API', () => {
     const agents = new AgentRegistry([], null);
     agents.loadRoster(roster);
     expect(
-      agents.catalogue().agents.find(({ id }) => id === 'active')
-        ?.inheritedEngineRole,
-    ).toBe('viewer');
+      agents.catalogue().agents.find(({ id }) => id === 'active'),
+    ).toBeUndefined();
+    expect(agents.profiles.get('active')?.personalChat).toBe(true);
     expect(agents.profiles.has('default')).toBe(false);
     expect(agents.profiles.has('investigator')).toBe(false);
     const [untouched] =

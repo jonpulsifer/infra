@@ -17,6 +17,7 @@ import { type Clock, type Handle, systemClock } from '../src/clock.ts';
 import type { BrainConfig, Config, SandboxConfig } from '../src/config.ts';
 import { discordListener, STOP_PREFIX } from '../src/discord.ts';
 import type { Log } from '../src/log.ts';
+import { People } from '../src/people.ts';
 import type { Database } from '../src/store.ts';
 import {
   GUILD,
@@ -272,4 +273,26 @@ export async function eventually(
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
     await Bun.sleep(10);
   }
+}
+
+/** Register the platform caller even when the test does not serve HTTP. */
+export function testPeopleSide(
+  slackId?: string,
+): import('../src/web-api.ts').WebSide {
+  return {
+    people: new People([
+      {
+        id: 'owner',
+        name: 'Owner',
+        logins: ['owner@example.com'],
+        voiceId: null,
+        profile: 'operator',
+        dailyTurns: 1000,
+        discordId: OWNER,
+        ...(slackId ? { slackId } : {}),
+      },
+    ]),
+    setLane() {},
+    open: () => ({ port: null, async start() {}, stop() {}, async close() {} }),
+  };
 }

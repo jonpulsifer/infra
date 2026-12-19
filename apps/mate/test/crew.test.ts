@@ -27,6 +27,7 @@ import {
   RealClock,
   type TestDatabase,
   testDatabase,
+  testPeopleSide,
 } from './crew-support.ts';
 import { withDatabase } from './db.ts';
 import { cleanUp, tempDir } from './executor-support.ts';
@@ -167,6 +168,7 @@ async function boot(options: BootOptions = {}): Promise<Booted> {
       ? { ...db, ready: options.databaseReady }
       : db,
     channels: {
+      web: testPeopleSide(SLACK_USER),
       discord: {
         start: (threads) => discord.listener.start(threads),
         stop: () => {
@@ -377,8 +379,8 @@ describe('stopping', () => {
         },
       });
       await eventually(
-        () => clock.armed().filter((ms) => ms === MCP_RETRY_MS).length === 3,
-        'the wakes, archive sweep and MCP bridge',
+        () => clock.armed().filter((ms) => ms === MCP_RETRY_MS).length === 4,
+        'the wakes, archive sweep, automations and MCP bridge',
       );
       expect(clock.armed()).toContain(SPARE_SWEEP_MS);
       expect(clock.armed()).toContain(RETENTION_SWEEP_MS);

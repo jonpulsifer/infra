@@ -259,11 +259,15 @@ test('saved agents compose capabilities without changing existing grants', () =>
   ).toBe(false);
 });
 
-test('fresh bootstrap exposes only Default and saved custom agents', () => {
+test('fresh bootstrap keeps the personal wire profile outside the named roster', () => {
   const registry = new AgentRegistry([], null);
   registry.loadRoster(importAgentRoster({ notes: empty }, []));
   expect([...registry.profiles.keys()]).toEqual(['operator', 'notes']);
-  expect(registry.profiles.get('operator')?.displayName).toBe('Default');
+  expect(registry.profiles.get('operator')).toMatchObject({
+    displayName: 'Personal chat',
+    personalChat: true,
+  });
+  expect(registry.catalogue().agents.map(({ id }) => id)).toEqual(['notes']);
   expect(registry.validate('builder', empty)).toMatch(/retired/);
   expect(registry.validate('default', empty)).toMatch(/retired/);
   expect(registry.validate('investigator', empty)).toMatch(/retired/);
@@ -576,9 +580,7 @@ test('agents resolve @kthx.dev identity emails and persist githubPolicy, siteAcc
   expect(catalogue.agents.find((a) => a.id === 'triage')?.identityEmail).toBe(
     'triage-agent@kthx.dev',
   );
-  expect(catalogue.agents.find((a) => a.id === 'operator')?.identityEmail).toBe(
-    'operator-agent@kthx.dev',
-  );
+  expect(catalogue.agents.find((a) => a.id === 'operator')).toBeUndefined();
   expect(
     agents.validate('triage', {
       ...empty,
@@ -794,31 +796,34 @@ test('team choices narrow named peers without granting access or hiding eligible
   const parent = { ...empty, tools: ['read', 'subagent_*'], teammates: [] };
   registry.loadRoster(
     importAgentRoster(
-      { operator: parent, checker: empty, plain: { ...empty, tools: [] } },
+      { coordinator: parent, checker: empty, plain: { ...empty, tools: [] } },
       [],
     ),
   );
   const options = registry.catalogue().agents;
-  const operator = options.find((a) => a.id === 'operator')!;
-  expect(registry.profiles.get('operator')?.teammates).toEqual([]);
+  const coordinator = options.find((a) => a.id === 'coordinator')!;
+  expect(registry.profiles.get('coordinator')?.teammates).toEqual([]);
+  expect(coordinator.peerOptions?.map((p) => p.id)).not.toContain('operator');
   expect(registry.profiles.get('checker')?.teammates).toBeUndefined();
-  expect(operator.peerOptions?.map((p) => p.id)).not.toContain('operator');
+  expect(coordinator.peerOptions?.map((p) => p.id)).not.toContain(
+    'coordinator',
+  );
   expect(
-    operator.peerOptions?.find((p) => p.id === 'checker')?.roles,
+    coordinator.peerOptions?.find((p) => p.id === 'checker')?.roles,
   ).toContain('reviewer');
   expect(
     options
       .find((a) => a.id === 'plain')
-      ?.peerOptions?.find((p) => p.id === 'operator'),
+      ?.peerOptions?.find((p) => p.id === 'coordinator'),
   ).toMatchObject({ roles: [], reason: expect.any(String) });
   expect(
-    registry.validate('operator', { ...parent, teammates: ['operator'] }),
+    registry.validate('coordinator', { ...parent, teammates: ['coordinator'] }),
   ).toMatch(/own teammate/);
   expect(
-    registry.validate('operator', { ...parent, teammates: ['missing'] }),
+    registry.validate('coordinator', { ...parent, teammates: ['missing'] }),
   ).toMatch(/current roster/);
   expect(
-    registry.validate('operator', { ...parent, teammates: ['checker'] }),
+    registry.validate('coordinator', { ...parent, teammates: ['checker'] }),
   ).toBeNull();
   expect(
     AgentDefinitionSchema.safeParse({

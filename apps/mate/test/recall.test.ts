@@ -436,3 +436,21 @@ describe('the tools', () => {
     expect(JSON.stringify(past.output)).toContain('page 2 is past the end');
   });
 });
+
+test('person-scoped recall filters search and direct transcript lookup', async () => {
+  const { sql } = database();
+  const now = Date.now();
+  const message = user('Mine');
+  const own = await seed([message], now);
+  const other = await seed([user('Private to another person')], now);
+  const unowned = await seed([user('Unattributed')], now);
+  await sql`UPDATE mate_threads SET person = 'alice' WHERE key = ${own}`;
+  await sql`UPDATE mate_threads SET person = 'bob' WHERE key = ${other}`;
+  const reader = source().forPerson('alice');
+  expect(
+    (await reader.threads(now - 1, now + 1, 10)).map(({ key }) => key),
+  ).toEqual([own]);
+  expect(await reader.messages(own)).toEqual([message]);
+  expect(await reader.messages(other)).toBeNull();
+  expect(await reader.messages(unowned)).toBeNull();
+});

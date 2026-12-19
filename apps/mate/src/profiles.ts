@@ -2,10 +2,13 @@ import type { ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai'
 import type { AgentSprite } from '@repo/agent-sprites/recipe';
 import type { AgentDefinition, AgentWorkspace } from './agents.ts';
 import { ConfigError } from './config.ts';
-import type {
-  EngineAccessPolicy,
-  GithubPolicy,
-  SiteAccessPolicy,
+import {
+  type EngineAccessPolicy,
+  EngineRoleSchema,
+  type GithubPolicy,
+  isGithubPolicyWithin,
+  type SiteAccessPolicy,
+  SiteRoleSchema,
 } from './github-policy.ts';
 import { RECALL_TOOLS } from './recall.ts';
 import { SITE_TOOL_SET } from './site-tools.ts';
@@ -109,6 +112,9 @@ export function profileIdentities(
 export interface Profile {
   readonly sprite?: AgentSprite;
   readonly id: string;
+  readonly personalChat?: true;
+  /** Credential identity of the authenticated person's assigned policy. */
+  readonly authorizationId?: string;
   readonly displayName?: string | undefined;
   readonly webNarration?: boolean | undefined;
   readonly sitePalette?: boolean | undefined;
@@ -159,7 +165,55 @@ export interface Profile {
 }
 
 export function runProfile(profile: Profile, automationId?: string): Profile {
-  return automationId ? { ...profile, mode: 'job' } : profile;
+  return automationId
+    ? { ...profile, personalChat: undefined, mode: 'job' }
+    : profile;
+}
+
+export function authorizationId(profile: Profile): string {
+  return profile.authorizationId ?? profile.id;
+}
+
+export function personalChatSlot(
+  profiles: ReadonlyMap<string, Profile>,
+): Profile | undefined {
+  return [...profiles.values()].find((profile) => profile.personalChat);
+}
+
+const personalProfiles = new WeakMap<Profile, WeakMap<Profile, Profile>>();
+
+/** The slot provides identity on the wire, never authority. */
+export function composePersonalChat(slot: Profile, ceiling: Profile): Profile {
+  let variants = personalProfiles.get(slot);
+  if (!variants) {
+    variants = new WeakMap();
+    personalProfiles.set(slot, variants);
+  }
+  const existing = variants.get(ceiling);
+  if (existing) return existing;
+  const profile: Profile = {
+    ...ceiling,
+    id: slot.id,
+    authorizationId: ceiling.id,
+    personalChat: true,
+    displayName: slot.displayName,
+    sprite: slot.sprite,
+    preamble: deploymentPreamble,
+    overrides: ceiling.personalChat ? ceiling.overrides : () => '',
+    persona: undefined,
+    prompt: undefined,
+    model: null,
+    defaultModel: undefined,
+    communication: undefined,
+    webNarration: undefined,
+    sitePalette: undefined,
+    delegationFlow: undefined,
+    teammates: undefined,
+    specialists: undefined,
+    subagentDefaults: undefined,
+  };
+  variants.set(ceiling, profile);
+  return profile;
 }
 
 export function deploymentPreamble(
@@ -272,14 +326,70 @@ export function grantsWithin(inner: Grants, outer: Grants): boolean {
   );
 }
 
+function allowsSubset(
+  parent?: readonly string[] | null,
+  child?: readonly string[] | null,
+): boolean {
+  return (
+    parent == null || (child?.every((item) => parent.includes(item)) ?? false)
+  );
+}
+
+export function profileWithin(profile: Profile, ceiling: Profile): boolean {
+  if (!grantsWithin(profile.grants, ceiling.grants)) return false;
+  if (profile === ceiling) return true;
+  if (
+    profile.grants.github &&
+    ceiling.githubPolicy &&
+    (!profile.githubPolicy ||
+      !isGithubPolicyWithin(profile.githubPolicy, ceiling.githubPolicy))
+  )
+    return false;
+  if (
+    profile.grants.kthxSites &&
+    ceiling.siteAccess &&
+    (!allowsSubset(
+      ceiling.siteAccess.allowedSites,
+      profile.siteAccess?.allowedSites,
+    ) ||
+      SiteRoleSchema.options.indexOf(profile.siteAccess?.maxRole ?? 'admin') >
+        SiteRoleSchema.options.indexOf(ceiling.siteAccess.maxRole ?? 'admin'))
+  )
+    return false;
+  const parent = ceiling.enginePolicy ?? {
+    role:
+      authorizationId(ceiling) === LEGACY_PRIVILEGED_AGENT_ID
+        ? 'admin'
+        : 'viewer',
+  };
+  if (
+    profile.tools.mcp.some((name) => name.startsWith('kthx_')) ||
+    profile.privateMcp?.some((name) => name.startsWith('kthx_'))
+  ) {
+    const child = profile.enginePolicy ?? {
+      role:
+        authorizationId(profile) === LEGACY_PRIVILEGED_AGENT_ID
+          ? 'admin'
+          : 'viewer',
+    };
+    if (
+      EngineRoleSchema.options.indexOf(child.role) >
+        EngineRoleSchema.options.indexOf(parent.role) ||
+      !allowsSubset(parent.allowedApps, child.allowedApps) ||
+      !allowsSubset(parent.allowedCommands, child.allowedCommands)
+    )
+      return false;
+  }
+  return true;
+}
+
 export function withinCeiling(
   ceiling: Profile,
   profiles: ReadonlyMap<string, Profile>,
 ): Profile[] {
   return [...profiles.values()].filter(
     (profile) =>
-      profile.mode === 'interactive' &&
-      grantsWithin(profile.grants, ceiling.grants),
+      profile.mode === 'interactive' && profileWithin(profile, ceiling),
   );
 }
 
@@ -289,7 +399,12 @@ export function sweepable(
 ): string[] {
   const base = profiles.get(defaultId);
   return [...profiles.values()]
-    .filter((profile) => base && sameGrants(profile.grants, base.grants))
+    .filter(
+      (profile) =>
+        !profile.personalChat &&
+        base &&
+        sameGrants(profile.grants, base.grants),
+    )
     .map((profile) => profile.id);
 }
 

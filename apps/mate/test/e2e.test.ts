@@ -37,6 +37,7 @@ import {
   OWNER,
   RealClock,
   testDatabase,
+  testPeopleSide,
 } from './crew-support.ts';
 import { withDatabase } from './db.ts';
 import {
@@ -200,7 +201,7 @@ async function boot(
     metrics,
     kube: cluster.fake.config(),
     database: testDatabase(database().sql),
-    channels: { discord: discord.listener, slack: null },
+    channels: { discord: discord.listener, slack: null, web: testPeopleSide() },
     providers: [model.provider, model.budgetProvider],
     tuning: {
       threads: { editCadenceMs: 20, runGraceMs: 20 },

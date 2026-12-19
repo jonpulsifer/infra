@@ -403,6 +403,7 @@ export function validateSubagentDelegation(options: {
   if (!access) {
     return `Profile ${parentProfile.id} cannot launch subagents`;
   }
+  if (agentProfile?.personalChat) return 'Personal chat is not a teammate.';
   if (agentProfile) {
     if (parentProfile.delegationLimits?.length) {
       const { delegationLimits, ...base } = parentProfile;

@@ -34,6 +34,7 @@ export interface RecalledThread {
 }
 
 export interface RecallSource {
+  forPerson?(person: string): RecallSource;
   threads(
     since: number,
     until: number,
@@ -62,7 +63,12 @@ export class PostgresRecallSource implements RecallSource {
   constructor(
     private readonly sql: SQL,
     private readonly options: RecallProfiles | (() => RecallProfiles),
+    private readonly person?: string,
   ) {}
+
+  forPerson(person: string): RecallSource {
+    return new PostgresRecallSource(this.sql, this.options, person);
+  }
 
   async threads(
     since: number,
@@ -77,6 +83,7 @@ export class PostgresRecallSource implements RecallSource {
       FROM (
         SELECT * FROM mate_threads
         WHERE updated_at >= ${since} AND updated_at < ${until}
+          ${this.person !== undefined ? this.sql`AND person = ${this.person}` : this.sql``}
           ${
             exclude.length > 0
               ? this
@@ -112,7 +119,8 @@ export class PostgresRecallSource implements RecallSource {
 
   async messages(key: string): Promise<Message[] | null> {
     const [thread]: { session_id: string }[] = await this
-      .sql`SELECT session_id FROM mate_threads WHERE key = ${key}`;
+      .sql`SELECT session_id FROM mate_threads WHERE key = ${key}
+        ${this.person !== undefined ? this.sql`AND person = ${this.person}` : this.sql``}`;
     if (!thread) return null;
     const rows: { record: string }[] = await this.sql`
       SELECT record FROM pi_entries

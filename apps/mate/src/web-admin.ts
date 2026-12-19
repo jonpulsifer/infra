@@ -23,6 +23,7 @@ import { systemClock } from './clock.ts';
 import type { Config } from './config.ts';
 import type { DiscoveredRepo } from './github-app.ts';
 import { normalizeRepoName } from './github-policy.ts';
+import { agentEmail } from './identity.ts';
 import type { TokenSource } from './lease.ts';
 import {
   cleanPrincipalOverrides,
@@ -86,6 +87,7 @@ export interface PrincipalLimitOverview {
 }
 
 export interface ProfileLimitOverview {
+  readonly personalChat?: true;
   readonly displayName?: string | undefined;
   readonly id: string;
   readonly mode: Mode;
@@ -248,6 +250,7 @@ export interface AdminControl {
   ): Promise<GuardrailsView>;
   canManageAgents?(person: PersonEntry): boolean;
   agents?(): AgentCatalogue;
+  personalChatSiteIdentity?(): string | undefined;
   previewAgent?(
     id: string,
     definition: AgentDefinition,
@@ -592,6 +595,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         return {
           id: profile.id,
           displayName: profile.displayName,
+          ...(profile.personalChat ? { personalChat: true as const } : {}),
           mode: profile.mode,
           defaultTurnsPerThread: profile.budget.turnsPerThread,
           defaultTurnsPerDay: profile.budget.turnsPerDay,
@@ -762,6 +766,10 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     ...(registry
       ? {
           agents: () => registry.catalogue(),
+          personalChatSiteIdentity: () =>
+            registry.profiles.get(registry.defaultAgent())?.personalChat
+              ? agentEmail(registry.defaultAgent(), deps.config.identityDomain)
+              : undefined,
           playgroundOptions(person: PersonEntry) {
             return allowPlayground(person) &&
               deps.playground?.options.models.length
@@ -779,6 +787,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 403,
                 'Superadmin and agent management required.',
               );
+            if (id === registry.defaultAgent())
+              throw new AdminError(404, 'Agent unavailable.');
             const runner = deps.playground;
             if (!runner || !deps.storeUp() || signal.aborted)
               throw new AdminError(503, 'Playground unavailable.');
@@ -828,6 +838,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             if (!canManageAgents(person))
               throw new AdminError(403, 'Qualified administrator required.');
             const roster = rosterForWrite();
+            if (id === roster.defaultAgent)
+              throw new AdminError(404, 'Agent unavailable.');
             const live = Object.hasOwn(roster.entries, id)
               ? roster.entries[id]?.definition
               : undefined;
@@ -848,6 +860,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           ) {
             if (!canManageAgents(person))
               throw new AdminError(403, 'Qualified administrator required');
+            if (id === registry.defaultAgent())
+              throw new AdminError(404, 'Agent unavailable.');
             if (!deps.promptSections)
               throw new AdminError(503, 'Preview unavailable');
             const error = registry.validate(id, definition, owner);
@@ -1044,6 +1058,11 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               }
               if (change && !canManageAgents(change.person))
                 throw new AdminError(403, 'Qualified administrator required.');
+              if (id === roster.defaultAgent)
+                throw new AdminError(
+                  400,
+                  'Personal chat is not an editable agent.',
+                );
               if (change?.createOnly && Object.hasOwn(roster.entries, id))
                 throw conflict();
               if (
@@ -1099,12 +1118,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 ...roster,
                 entries: {
                   ...entries,
-                  [id]: agentEntry(
-                    id === roster.defaultAgent
-                      ? { ...definition, displayName: 'Default' }
-                      : definition,
-                    existing,
-                  ),
+                  [id]: agentEntry(definition, existing),
                 },
               };
               if (

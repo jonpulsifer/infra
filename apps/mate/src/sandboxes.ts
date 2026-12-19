@@ -42,6 +42,7 @@ import {
 } from './lease.ts';
 import { plain } from './log.ts';
 import {
+  authorizationId,
   DEFAULT_PROFILE,
   laneOf,
   type Network,
@@ -1334,7 +1335,8 @@ export class KubeExecutor implements Executor {
     image: string,
     shape: SandboxShape,
   ): Promise<void> {
-    const canonical = this.deps.profiles?.get(profile.id) ?? profile;
+    const canonical =
+      this.deps.profiles?.get(authorizationId(profile)) ?? profile;
     const name = this.templateName(canonical);
     const desired = workerTemplate({
       name,
@@ -1349,7 +1351,8 @@ export class KubeExecutor implements Executor {
   }
 
   private async syncPool(profile: Profile): Promise<void> {
-    const canonical = this.deps.profiles?.get(profile.id) ?? profile;
+    const canonical =
+      this.deps.profiles?.get(authorizationId(profile)) ?? profile;
     const name = this.poolName(canonical);
     const replicas = canonical.sandbox.spares ? this.deps.config.spares : 0;
     const desired = {
@@ -1528,7 +1531,14 @@ export class KubeExecutor implements Executor {
       labels[EXECUTOR_LABEL] === EXECUTOR &&
       (labels[PROFILE_LABEL] ?? DEFAULT_PROFILE) === profile.id &&
       claimLane(labels, this.deps.profiles) === laneOf(profile) &&
-      labels[WORKSPACE_LABEL] === profile.workspace?.key;
+      labels[WORKSPACE_LABEL] === profile.workspace?.key &&
+      (!profile.personalChat ||
+        (labels[MINTED_BY_LABEL] ===
+          (profile.sandbox.network === READER_NETWORK
+            ? MINTED_BY_READER
+            : MINTED_BY) &&
+          (claim.spec.warmPoolRef as { name?: string } | undefined)?.name ===
+            this.poolName(profile)));
     if (fits) return claim;
     this.deps.log.warn(
       'dropped a claim made for another executor, agent or workspace',
@@ -1927,7 +1937,7 @@ export class KubeExecutor implements Executor {
   }
 
   private templateName(profile: Profile): string {
-    return `crew-${guildTag(this.deps.guildId)}-${profile.id}`;
+    return `crew-${guildTag(this.deps.guildId)}-${authorizationId(profile)}`;
   }
 
   private poolName(profile: Profile): string {

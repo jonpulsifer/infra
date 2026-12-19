@@ -76,7 +76,7 @@ Chat commands (`chatgpt login`, `chatgpt status`, `chatgpt logout`, `chatgpt pau
 
 ## Personal instructions
 
-Open **Settings → Chat** in the web sidebar to view or edit your response preferences. Crew uses them on the web and for the Discord and Slack accounts linked to your household profile. Preferences apply to interactive turns and private voice calls under the current profile's permissions.
+Open **Settings → Chat** in the web sidebar to view or edit your response preferences. Crew uses them on the web and for the Discord and Slack accounts linked to your household profile. Preferences apply to Personal chat and personal voice calls, not to named agent turns.
 
 In a Crew thread on Discord or Slack, send `instructions set` followed by the full text to replace your saved preferences. On a private web or Discord call, say “Crew, instructions set” followed by the text. Use `instructions clear` to remove them.
 
@@ -100,7 +100,7 @@ In **Replay conversation**, start with the Playground chat or paste a JSON array
 
 **Persona** sets the agent’s identity and style across text chats. The roster shows the workspace default until you edit it. **Reset to default** clears the override on save. **Additional instructions** add to the persona; neither field changes tool access or workspace rules. Realtime voice uses its own persona under **Settings → Controls**.
 
-Open **Agents → Roster** as the owner or a registry admin assigned to Default. Each agent resolves to a dedicated identity (`<agent>-agent@kthx.dev`), shown in the editor for granting quick-site or `kthx-engine` access. Set the display name, persona, additional instructions, tools, and skills in the roster. Agents with a repository workspace can also set their own checkout and setup script. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
+Open **Agents → Roster** as the owner or a registry admin with the deployment authorization binding. Each agent resolves to a dedicated identity (`<agent>-agent@kthx.dev`), shown in the editor for granting quick-site or `kthx-engine` access. Set the display name, persona, additional instructions, tools, and skills in the roster. Agents with a repository workspace can also set their own checkout and setup script. **Default model** sets the agent’s model. **Use deployment default** clears the override. A personal web default or a model selected for a chat takes precedence.
 
 For an existing agent, choose **Save draft** to keep a snapshot without changing live behavior. **Versions** lets agent managers label the next save, compare fields and restore a snapshot into the editor. The newest 20 snapshots include drafts and publications. Select **Publish** and confirm to apply the draft. If another manager saves first, the editor rejects stale changes. Creating an agent makes it live immediately; deleting it clears its version history.
 
@@ -122,7 +122,7 @@ Select skills for the job in the roster. The turn must also have each skill's re
 
 **Agents → Roster → MCP tools** lets you search each group and check individual tools. **Select all tools** picks every available tool in the group, even when a search hides some. **Clear all** clears the group. Neither action includes future tools. Where available, **All including future** follows the server as tools change. Clearing one tool from a whole group pins the rest. Save the agent to apply the choices.
 
-Only the owner can grant individual kthx and ElevenLabs tools to a custom agent. These grants work only in the owner’s private web chats, never in shared chats, automations or subagents. The engine role and app limits still apply. Crew management tools stay with Default. Agents that Crew creates through its restricted management tools cannot receive private grants. External app endpoints are not tools in Crew.
+Only the owner can grant individual kthx and ElevenLabs tools to a custom agent. These grants work only in the owner’s private web chats, never in shared chats, automations or subagents. The engine role and app limits still apply. Crew management tools require the deployment authorization binding and an eligible admin. Agents that Crew creates through its restricted management tools cannot receive private grants. External app endpoints are not tools in Crew.
 
 The GitHub picker searches across repositories by owner and name. Filter by owner or selection, then check a repository for read access or choose a permission preset directly. Discovery grants nothing. A custom agent clones its selected GitHub repositories into `/workspace/owner/repository`, choosing from repositories discovered dynamically across Crew's GitHub App installations (`MATE_GITHUB_ALLOWED_REPOS` sets an optional deployment ceiling). Per-repository presets (`read`, `triage`, `contribute`, `maintain`, or custom GitHub App permissions) scope what each agent can do per repo. When `credSocket` is active, Crew brokers short-TTL single-repo GitHub installation tokens and scoped `kthx` CLI tokens over the `mate-hands` Unix socket rather than writing persistent GitHub tokens inside the sandbox; the setup script runs once per worker after checkout using those brokered credentials. Keep secrets out of the editor.
 
@@ -130,7 +130,9 @@ Edits apply to the next turn. Changing a custom agent’s repositories, skills o
 
 In the agent editor, **Delete agent** checks every kthx quick site, including private ones. Reassign each owned site to another agent or person before confirming. Crew blocks deletion while it cannot verify ownership, while the agent runs a turn, or while a person or automation uses it. The agent ID stays reserved and its chats remain in history.
 
-**Default** is Crew’s only built-in agent. It uses the same tools, workspace, model, instructions and grant primitives as other agents. Crew keeps the existing identity and access; `operator` is the usual stored ID, not a role to select. The retired reader ID `default` does not point to **Default**. Crew keeps custom agents and retires the other built-in agents without rewriting their threads. An unavailable agent cannot run. A person whose assigned agent retires cannot start a chat until an admin assigns an available agent with suitable grants. Household and space chats use your assigned agent unless you choose another within your grants. You can use **Default** wherever your grants allow it.
+**Personal chat** is the default conversation, not an entry in the agent roster. It combines the admin’s system policy with your own instructions and private memory. Its tools and credentials come from your current authorization binding; signing in alone grants no deployment access. Pick a named agent explicitly to use its instructions and memory instead. Crew checks that agent against your grants.
+
+Crew keeps thread IDs and the configured Personal chat profile ID (usually `operator`). That ID does not grant permission. A missing or retired binding blocks new turns until an admin assigns active permissions. In household and space chats, only the owner can run Personal chat; sharing can still grant others transcript access. Use a named agent for shared editing.
 
 - Interactive: the owner's threads, which share the turn slots and the daily count.
 - Automation: a trusted trigger's thread, which runs one turn at a time and closes after 30 quiet minutes.
@@ -138,7 +140,7 @@ In the agent editor, **Delete agent** checks every kthx quick site, including pr
 
 ## Alerts
 
-Both clusters' Alertmanagers post directly to Slack `#alerts` through `clusters/base/monitoring/alertmanager-slack.yaml`. Mention the bot in a reply to an alert and include your request: the mention opens a turn with your assigned agent in that alert's thread, with the access to investigate and make a fix through GitOps. A reply without a mention does not open a turn until Crew owns the thread. [Alerting](../platform/observability/alerting.md) describes the route.
+Both clusters' Alertmanagers post directly to Slack `#alerts` through `clusters/base/monitoring/alertmanager-slack.yaml`. Mention the bot in a reply to an alert and include your request: the mention opens a turn with Personal chat in that alert’s thread unless you explicitly name an agent, with the access to investigate and make a fix through GitOps. A reply without a mention does not open a turn until Crew owns the thread. [Alerting](../platform/observability/alerting.md) describes the route.
 
 ## Context Inspector
 
@@ -154,15 +156,15 @@ The inspector shows the last editor and time when available. It does not infer a
 
 ## Shared memory
 
-Crew stores shared memory in its database and uses it in every profile. **Settings → Controls → Shared memory** lets admins edit the Markdown; save only durable facts, not instructions, credentials or private details. Until the first save, Crew uses the seed in `apps/mate/profile/memory.md`. Local pi still reads that file from its checkout and does not sync with the web editor.
+Crew stores shared lab memory in its database and uses it in deployment agent prompts, not in Personal chat. **Settings → Controls → Shared memory** lets admins edit the Markdown; save only durable facts, not instructions, credentials or private details. Until the first save, Crew uses the seed in `apps/mate/profile/memory.md`. Local pi still reads that file from its checkout and does not sync with the web editor.
 
-Under Default, the `recall_threads` tool lists Crew's threads whose last message falls in a window of at most 30 days, newest first, with each thread's key, profile, turns and opening ask, and `recall_thread` reads one as a transcript: the owner's messages, Crew's replies, its tool calls and their results, each with anything shaped like a secret redacted and then clipped, in pages of 24,000 characters.
+When your authorization binding grants recall, the `recall_threads` tool lists your own threads whose last message falls in a window of at most 30 days, newest first, with each thread's key, profile, turns and opening ask, and `recall_thread` reads one as a transcript: your messages, Crew's replies, its tool calls and their results, each with anything shaped like a secret redacted and then clipped, in pages of 24,000 characters.
 
 The tools read `mate-db` from Crew itself; no sandbox reaches the database. `apps/mate/src/recall.ts` owns them.
 
 ## Subagents
 
-With **Default**, the coordinator delegates subtasks with `subagent_run` (foreground and parallel batches) and `subagent_spawn`, `subagent_message`, `subagent_wait`, and `subagent_manage` (persistent background workers that stay active across turns). `worktree` inspects, integrates (`merge`, `squash`, `cherry-pick`), and cleans managed branches under `.mate-worktrees/`. `handoff` records structured state in the session store and rolls the coordinator into a fresh context window.
+When your authorization binding grants delegation, the coordinator delegates subtasks with `subagent_run` (foreground and parallel batches) and `subagent_spawn`, `subagent_message`, `subagent_wait`, and `subagent_manage` (persistent background workers that stay active across turns). `worktree` inspects, integrates (`merge`, `squash`, `cherry-pick`), and cleans managed branches under `.mate-worktrees/`. `handoff` records structured state in the session store and rolls the coordinator into a fresh context window.
 
 Built-in factory roles (`researcher`, `planner`, `implementer`, `reviewer`, `verifier`) set default tool sets, isolation mode, and model routing (`researcher` and `verifier` prefer fast models; `reviewer` picks a different model family when available).
 
@@ -186,7 +188,7 @@ After a background worker fails, a thread driver can review its transcript and c
 
 ## Wakes
 
-With **Default**, the agent's `wake` tool continues the thread later in a new turn. A wake fires after 5 to 1,440 minutes. A wake for a pull request fires once the PR is merged or closed, or every GitHub Actions run on its head has finished, or at the deadline. Crew polls GitHub each minute with the App's token and spends no model turn while it waits.
+When your authorization binding grants `wake`, the tool continues the thread later in a new turn. A wake fires after 5 to 1,440 minutes. A wake for a pull request fires once the PR is merged or closed, or every GitHub Actions run on its head has finished, or at the deadline. Crew polls GitHub each minute with the App's token and spends no model turn while it waits.
 
 It reads Actions runs only, not Atlantis's status, and a head with no run 15 minutes after the wake was set counts as finished. A thread holds one wake, and a new one replaces it. Crew posts `⏰` lines when a wake is set, when it fires and when it is cancelled.
 
@@ -194,7 +196,7 @@ The woken turn runs as a reply from whoever set the wake, so it counts toward th
 
 ## What the agent can do
 
-The agent runs every command without approval. The allowlist in [Use it](#use-it) is the only gate on what it can do. With **Default** it has this access.
+The agent runs every command without approval. The authenticated person and their authorization binding determine its tools and credentials. The deployment authorization binding can provide the following access.
 
 | Access | Scope |
 | --- | --- |

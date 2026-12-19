@@ -148,6 +148,7 @@ export interface VoiceWorkDeps {
     adopt(ref: ThreadRef): void;
   };
   recall: RecallSource | null;
+  recallFor?(ownerDiscordId: string): RecallSource | null;
   mcp?: McpBridge | null;
   allowsMcp?(ownerDiscordId: string, name: string): boolean;
   github?: RepoReader | null;
@@ -757,7 +758,9 @@ export class Voice {
       {
         ...(startTask ? { startTask } : {}),
         threadState: (key) => work?.threads.stateOf(key),
-        recall: work?.recall ?? null,
+        recall: work?.recallFor
+          ? work.recallFor(call.ownerId)
+          : (work?.recall ?? null),
         now: () => this.options.clock.now(),
         people: () => this.people(call),
         ownerName: this.ownerLabel(call),

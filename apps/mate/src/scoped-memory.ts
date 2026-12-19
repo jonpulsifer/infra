@@ -143,7 +143,7 @@ export class PostgresScopedMemory implements ScopedMemoryStore {
 
 export type TurnMemoryIdentity = Readonly<{
   personId?: string;
-  agentId: string;
+  agentId?: string;
   workflowName?: string;
 }>;
 
@@ -153,7 +153,7 @@ export async function readTurnMemory(
 ) {
   const [privateUser, agent, workflow] = await Promise.all([
     personId ? store.read({ scope: 'user', id: personId }) : '',
-    store.read({ scope: 'agent', id: agentId }),
+    agentId ? store.read({ scope: 'agent', id: agentId }) : '',
     workflowName ? store.read({ scope: 'workflow', id: workflowName }) : '',
   ]);
   return { privateUser, agent, workflow };

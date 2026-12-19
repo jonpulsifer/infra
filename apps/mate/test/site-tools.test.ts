@@ -743,3 +743,27 @@ describe('WebApi artifact routes', () => {
     expect(afterDel.artifacts).toEqual([]);
   });
 });
+
+test('native site tools enforce the current site allowlist and role before delegation', async () => {
+  const calls: Parameters<typeof fakeKthxClient>[0] = [];
+  const tools = siteToolsForThread({
+    threadKey: 'web:web:restricted',
+    ownerLogin: 'notes-agent@kthx.dev',
+    allowUnboundSites: false,
+    principalKind: 'agent',
+    publicZone: 'kthx.dev',
+    client: fakeKthxClient(calls),
+    artifacts: new MemoryArtifactStore(new FakeClock(0)),
+    access: { allowedSites: ['allowed'], maxRole: 'viewer' },
+  });
+  expect(tools.map(({ name }) => name)).toEqual([
+    'site_read_files',
+    'site_list',
+    'site_db_query',
+  ]);
+  const read = tools.find(({ name }) => name === 'site_read_files')!;
+  expect((await runTool(read, { site: 'outside' })).isError).toBe(true);
+  expect(calls).toEqual([]);
+  await runTool(read, { site: 'allowed' });
+  expect(calls.at(-1)).toMatchObject({ method: 'readFiles', site: 'allowed' });
+});
