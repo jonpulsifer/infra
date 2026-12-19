@@ -691,7 +691,6 @@ export class RuntimeSettings {
         'The settings store does not support agent version writes',
       );
     }
-    // Compare against the stored roster, not the inherited runtime view.
     const roster = normalizeAgentRoster(
       this.opencodeRetired ? this.rawRoster : this.current.agentRoster,
     );

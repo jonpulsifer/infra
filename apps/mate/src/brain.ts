@@ -399,7 +399,6 @@ export function withSession(
     return context;
   };
   const tagged = {
-    // Interrupted generations resolve the checkpoint before root.configure can run.
     getModel: ((provider, id) =>
       (provider === 'opencode-go' ? retiredCheckpointModel?.() : undefined) ??
       models.getModel(provider, id)) satisfies Models['getModel'],
