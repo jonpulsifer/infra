@@ -8,20 +8,16 @@ import {
   AssistantEntry,
   type ConversationId,
   configure,
-  defineDoc,
-  defineSignal,
   defineTask,
   type EntryRecord,
+  LiveDoc,
   type RegistrySnapshot,
   type SettledSubmissionRecord,
-  type SignalResult,
-  type SubmissionId,
   SubmissionSettled,
   type TaskId,
   type ToolExecutionApi,
   type ToolExecutionResult,
   type ToolRegistration,
-  type Tx,
   UsageDoc,
   type UsageState,
 } from '@earendil-works/pi-durable';
@@ -46,6 +42,29 @@ import { redact } from './redact.ts';
 import { spec } from './route.ts';
 import { SKILL_TOOL_NAMES } from './skill-tools.ts';
 import {
+  admitInitial,
+  admitMessage,
+  clonePlain,
+  confirmStopped,
+  deliverSignalsViaCommit,
+  markStopping,
+  retryableRun,
+  runNumber,
+  STOP_KEY,
+  StopAnchorSignal,
+  SubagentDoneSignal,
+  type SubagentHandoff,
+  SubagentMetaDoc,
+  type SubagentMetaState,
+  type SubagentRecord,
+  SubagentRegistryDoc,
+  type SubagentStatus,
+  type SubagentWaiter,
+  type SubagentWorktreeRef,
+  settleBackground,
+  stopAssignment,
+} from './subagent-lifecycle.ts';
+import {
   enabledSubagentRoles,
   needsIsolatedSandbox,
   peerToolBoundaryFingerprint,
@@ -68,157 +87,24 @@ import {
   type WorktreeIntegrateStrategy,
 } from './worktrees.ts';
 
-export type SubagentStatus = 'running' | 'idle' | 'done' | 'failed' | 'aborted';
-
-export type SubagentHandoff = {
-  summary: string;
-  status: 'complete' | 'partial' | 'blocked' | 'failed';
-  findings?: string[];
-  filesChanged?: string[];
-  verification?: string[];
-  nextSteps?: string[];
-  artifacts?: string[];
-  rawText?: string;
-  source: 'structured' | 'text-fallback';
-};
-
-export type SubagentWorktreeRef = {
-  id: string;
-  path: string;
-  branch: string;
-  baseSha: string;
-  repoRoot: string;
-};
-
-export type SubagentRecord = {
-  id: string;
-  parentConversationId: ConversationId;
-  conversationId: ConversationId;
-  ownerTaskId: TaskId;
-  anchorTaskId?: TaskId;
-  reporterTaskId?: TaskId;
-  mode: 'foreground' | 'background';
-  role: string;
-  agent?: string;
-  title: string;
-  model: string;
-  thinking: ThinkingLevel;
-  isolation: SubagentIsolation;
-  cwd: string;
-  worktree?: SubagentWorktreeRef;
-  ephemeralProfileId?: string;
-  status: SubagentStatus;
-  notifyParentOnDone: boolean;
-  reporterRunSeq: number;
-  maxTurns?: number;
-  toolsHeld?: boolean;
-  gateRevision?: number;
-  waitingMessage?: boolean;
-  messageRun?: number;
-  activeSubmissionId?: SubmissionId;
-  createdAt: number;
-  updatedAt: number;
-  finishedAt?: number;
-  turns: number;
-  toolCount: number;
-  currentTool?: string | null;
-  costUsd: number;
-  costEstimated?: boolean;
-  totalTokens?: number;
-  handoff?: SubagentHandoff;
-  error?: string;
-};
-
-export type SubagentWaiter = {
-  taskId: TaskId;
-  key: string;
-  targetIds: string[];
-  mode: 'all' | 'any';
-};
-
-export type SubagentRegistryState = {
-  nextId: number;
-  items: Record<string, SubagentRecord>;
-  waiters: Record<string, SubagentWaiter>;
-};
-
-export const SubagentRegistryDoc = defineDoc<SubagentRegistryState>({
-  kind: 'mate.subagents',
-  version: 1,
-  scope: 'session',
-  initial: () => ({ nextId: 1, items: {}, waiters: {} }),
-  checkpointWhen: () => true,
-});
-
-export type SubagentMetaState = {
-  readOnly?: boolean;
-  subagentId: string;
-  role: string;
-  agent?: string;
-  title: string;
-  isolation: SubagentIsolation;
-  cwd: string;
-  worktree?: SubagentWorktreeRef;
-  ephemeralProfileId?: string;
-  peerToolBoundaryFingerprint?: string;
-  instructions: string;
-  latestHandoff?: SubagentHandoff;
-};
-
-export function matchesWorker(item: SubagentRecord, meta: SubagentMetaState) {
-  return (
-    meta.subagentId === item.id &&
-    meta.role === item.role &&
-    meta.agent === item.agent &&
-    meta.ephemeralProfileId === item.agent &&
-    item.ephemeralProfileId ===
-      (item.isolation === 'ephemeral-sandbox' ? item.agent : undefined) &&
-    meta.isolation === item.isolation
-  );
-}
-
-export const SubagentMetaDoc = defineDoc<SubagentMetaState>({
-  kind: 'mate.subagent.meta',
-  version: 1,
-  scope: 'conversation',
-  history: 'latest',
-  fork: 'initial',
-  initial: () => ({
-    subagentId: '',
-    role: 'researcher',
-    title: '',
-    isolation: 'shared',
-    cwd: WORKSPACE,
-    instructions: '',
-  }),
-  checkpointWhen: () => true,
-});
-
-export const StopAnchorSignal = defineSignal({
-  name: 'mate.subagent.stop',
-  version: 1,
-  schema: Type.Object({
-    reason: Type.String(),
-  }),
-});
-
-export const SubagentDoneSignal = defineSignal({
-  name: 'mate.subagent.done',
-  version: 1,
-  schema: Type.Object({
-    subagentId: Type.String(),
-    status: Type.String(),
-  }),
-});
+export {
+  matchesWorker,
+  StopAnchorSignal,
+  SubagentDoneSignal,
+  type SubagentHandoff,
+  SubagentMetaDoc,
+  type SubagentMetaState,
+  type SubagentRecord,
+  SubagentRegistryDoc,
+  type SubagentRegistryState,
+  type SubagentStatus,
+  type SubagentWaiter,
+  type SubagentWorktreeRef,
+} from './subagent-lifecycle.ts';
 
 const FALLBACK_TEXT_MAX = 8_000;
 const SUMMARY_MAX = 300;
 const DEFAULT_WAIT_TIMEOUT_S = 300;
-const STOP_KEY = 'stop';
-
-function clonePlain<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
-}
 
 const codexCatalog = new Map(
   openaiCodexProvider()
@@ -324,30 +210,38 @@ export function extractHandoffFromConversation(options: {
   readonly worktree?: WorktreeInspection | null;
 }): SubagentHandoff {
   const { meta, entries, settled, worktree } = options;
-  const base: SubagentHandoff = meta?.latestHandoff
-    ? {
-        ...meta.latestHandoff,
-        summary: redact(meta.latestHandoff.summary),
-      }
-    : (() => {
-        const raw = assistantTextFromEntries(entries);
-        const clipped =
-          raw.length > FALLBACK_TEXT_MAX
-            ? `${raw.slice(0, FALLBACK_TEXT_MAX - 1)}…`
-            : raw;
-        const status: SubagentHandoff['status'] =
-          settled?.status === 'done' ? 'complete' : 'failed';
-        return {
-          summary: raw
-            ? firstSummaryLine(raw)
-            : settled?.status === 'unanswered'
-              ? `Failed (${settled.reason}${typeof settled.detail === 'string' && settled.detail ? `: ${redact(settled.detail)}` : ''})`
-              : 'Completed with no report_handoff output.',
-          status,
-          ...(clipped ? { rawText: clipped } : {}),
-          source: 'text-fallback' as const,
-        };
-      })();
+  const base: SubagentHandoff =
+    meta?.latestHandoff &&
+    (!settled ||
+      !meta.handoffSubmission ||
+      meta.handoffSubmission === settled.id)
+      ? {
+          ...meta.latestHandoff,
+          summary: redact(meta.latestHandoff.summary),
+        }
+      : (() => {
+          const raw = assistantTextFromEntries(
+            settled?.entry === undefined
+              ? entries
+              : entries.filter((entry) => entry.id >= settled.entry!),
+          );
+          const clipped =
+            raw.length > FALLBACK_TEXT_MAX
+              ? `${raw.slice(0, FALLBACK_TEXT_MAX - 1)}…`
+              : raw;
+          const status: SubagentHandoff['status'] =
+            settled?.status === 'done' ? 'complete' : 'failed';
+          return {
+            summary: raw
+              ? firstSummaryLine(raw)
+              : settled?.status === 'unanswered'
+                ? `Failed (${settled.reason}${typeof settled.detail === 'string' && settled.detail ? `: ${redact(settled.detail)}` : ''})`
+                : 'Completed with no report_handoff output.',
+            status,
+            ...(clipped ? { rawText: clipped } : {}),
+            source: 'text-fallback' as const,
+          };
+        })();
 
   if (!worktree) return base;
   const worktreeNotes: string[] = [];
@@ -477,26 +371,34 @@ function resolveWithin(root: string, candidate?: string): string {
   return resolved;
 }
 
+function lifecycleLabel(record: SubagentRecord) {
+  const run = runNumber(record);
+  const createdAt = new Date(record.createdAt).toISOString();
+  const retry = record.coordinatorRetried
+    ? 'human retry required'
+    : `retry_run=${run}, retry_created_at=${createdAt}`;
+  const target = record.stopping
+    ? 'stopping'
+    : record.status === 'running'
+      ? `steer_run=${run}, steer_created_at=${createdAt}`
+      : retryableRun(record)
+        ? retry
+        : `run=${run}`;
+  return record.mode === 'background' ? ` · ${target}` : '';
+}
+
+function publicRecord({ pendingReview: _, ...record }: SubagentRecord) {
+  return record;
+}
+
 function formatHandoffForCoordinator(
-  record: Pick<
-    SubagentRecord,
-    | 'id'
-    | 'role'
-    | 'agent'
-    | 'model'
-    | 'isolation'
-    | 'worktree'
-    | 'turns'
-    | 'costUsd'
-    | 'costEstimated'
-    | 'totalTokens'
-  >,
+  record: SubagentRecord,
   status: SubagentStatus,
   handoff: SubagentHandoff,
   worktreeInspection?: WorktreeInspection | null,
 ): string {
   const lines = [
-    `Subagent \`${record.id}\` (${record.role}${record.agent ? `/${record.agent}` : ''}) finished with status \`${status}\` (handoff: ${handoff.status}, model: ${record.model}, turns: ${record.turns}, usage: ${usageLabel(record)}).`,
+    `Subagent \`${record.id}\` (${record.role}${record.agent ? `/${record.agent}` : ''}) finished with status \`${status}\` (handoff: ${handoff.status}, model: ${record.model}, turns: ${record.turns}, usage: ${usageLabel(record)})${lifecycleLabel(record)}.`,
     `Summary: ${handoff.summary}`,
   ];
   if (record.worktree) {
@@ -544,31 +446,6 @@ function formatSubagentParentUpdate(
   worktreeInspection?: WorktreeInspection | null,
 ): string {
   return `[Subagent update: ${record.id}]\n${formatHandoffForCoordinator(record, status, handoff, worktreeInspection)}`;
-}
-
-async function deliverSignalsViaCommit(
-  runSignal: (
-    fn: (tx: Tx) => Promise<SignalResult>,
-    context: Context,
-  ) => Promise<unknown>,
-  waiters: readonly SubagentWaiter[],
-  subagentId: string,
-  status: string,
-  context: Context,
-): Promise<void> {
-  for (const waiter of waiters) {
-    if (waiter.targetIds.length > 0 && !waiter.targetIds.includes(subagentId)) {
-      continue;
-    }
-    await runSignal(
-      (tx) =>
-        tx.signal(waiter.taskId, SubagentDoneSignal, waiter.key, {
-          subagentId,
-          status,
-        }),
-      context,
-    ).catch(() => {});
-  }
 }
 
 export const SubagentAnchorTask = defineTask<
@@ -620,11 +497,20 @@ export interface ReporterTaskInput {
   readonly notifyParentOnDone: boolean;
 }
 
-export type ReporterTaskState = {
-  phase: 'watch';
-  nextSeq: number;
-  lastReportedAnswerId?: number;
-};
+export type ReporterTaskState =
+  | {
+      phase: 'watch';
+      nextSeq: number;
+      lastReportedAnswerId?: number;
+    }
+  | {
+      phase: 'notify';
+      nextSeq: number;
+      lastReportedAnswerId?: number;
+      status: SubagentStatus;
+      waiters: SubagentWaiter[];
+      summary?: string;
+    };
 
 export const SubagentReporterTask = defineTask<
   ReporterTaskInput,
@@ -684,7 +570,13 @@ export const SubagentReporterTask = defineTask<
       const [meta, usage, ctxView] = await Promise.all([
         runtime.snapshot(SubagentMetaDoc, childConversationId, context),
         runtime.snapshot(UsageDoc, childConversationId, context),
-        runtime.context(childConversationId, context),
+        runtime.context(
+          childConversationId,
+          context,
+          settled?.status === 'done' && settled.answer !== undefined
+            ? { at: settled.answer }
+            : undefined,
+        ),
       ]);
       const env = meta?.worktree
         ? await runtime.env(context).catch(() => undefined)
@@ -703,7 +595,7 @@ export const SubagentReporterTask = defineTask<
       const toolCount = countToolCalls(ctxView.entries);
       const totals = subagentUsage(usage);
       const now = runtime.now();
-      let nextStatus: SubagentStatus =
+      const nextStatus: SubagentStatus =
         settled?.status === 'done'
           ? 'idle'
           : settled?.reason === 'aborted'
@@ -716,103 +608,106 @@ export const SubagentReporterTask = defineTask<
             )
           : undefined;
 
-      const regSnap = await runtime.snapshot(SubagentRegistryDoc, context);
-      const existingRecord = regSnap?.items[subagentId];
-      const previewRecord: SubagentRecord | null = existingRecord
-        ? {
-            ...existingRecord,
-            status: nextStatus,
-            handoff,
-            turns,
-            toolCount,
-            ...totals,
-            currentTool: null,
-            updatedAt: now,
-            finishedAt: now,
-            ...(error ? { error } : {}),
-          }
-        : null;
-
       const duplicateAnswer =
         settled?.status === 'done' && settled.answer === lastReportedAnswerId;
-      if (notifyParentOnDone && previewRecord && !duplicateAnswer) {
-        const notifiedMemoKey = `notified-${nextSeq}`;
-        const alreadyNotified = await runtime.memo<boolean>(
-          notifiedMemoKey,
-          context,
-        );
-        if (!alreadyNotified) {
-          const parent = await runtime.conversation(
-            parentConversationId,
-            context,
-          );
-          if (parent) {
-            await parent
-              .submit(
-                {
-                  type: 'input',
-                  content: formatSubagentParentUpdate(
-                    previewRecord,
-                    nextStatus,
-                    handoff,
-                    worktreeInspection,
-                  ),
-                  whenBusy: 'followUp',
-                  onAbort: 'withdraw',
-                },
-                context,
-              )
-              .catch(() => {});
-          }
-          await runtime.memo(notifiedMemoKey, true, context);
-        }
-      }
-
-      let matchingWaiters: SubagentWaiter[] = [];
+      const parent =
+        notifyParentOnDone && !duplicateAnswer
+          ? await runtime.conversation(parentConversationId, context)
+          : undefined;
+      const nextAnswerId =
+        settled?.status === 'done' ? settled.answer : lastReportedAnswerId;
+      const delivery = (
+        status: SubagentStatus,
+        waiters: SubagentWaiter[],
+        summary?: string,
+      ) => ({
+        status: 'running' as const,
+        checkpoint: {
+          phase: 'notify' as const,
+          nextSeq,
+          status,
+          waiters,
+          ...(summary && waiters.some((w) => w.messageRun !== undefined)
+            ? { summary }
+            : {}),
+          ...(nextAnswerId !== undefined
+            ? { lastReportedAnswerId: nextAnswerId }
+            : {}),
+        },
+      });
       await runtime.commit(async (tx) => {
         const reg = await tx.doc(SubagentRegistryDoc);
         const current = reg.items[subagentId];
         if (
-          current &&
-          (current.reporterRunSeq !== nextSeq || current.waitingMessage)
+          !current ||
+          !settled ||
+          current.stopping ||
+          current.status !== 'running' ||
+          current.waitingMessage ||
+          current.conversationId !== childConversationId ||
+          current.activeSubmissionId !== settled.id
         )
-          return;
-        matchingWaiters = clonePlain(Object.values(reg.waiters));
-        if (current) {
-          if (current.status === 'aborted') nextStatus = 'aborted';
-          current.status = nextStatus;
-          delete current.toolsHeld;
-          current.handoff = handoff;
-          current.turns = turns;
-          current.toolCount = toolCount;
-          Object.assign(current, totals);
-          current.currentTool = null;
-          current.updatedAt = now;
-          current.finishedAt = now;
-          delete current.activeSubmissionId;
-          if (error) current.error = error;
-          else delete current.error;
-        }
-        return undefined;
-      }, context);
-
-      if (matchingWaiters.length > 0) {
-        await deliverSignalsViaCommit(
-          async (fn, ctx) => {
-            await runtime.commit(async (tx) => {
-              await fn(tx);
-              return undefined;
-            }, ctx);
-          },
-          matchingWaiters,
-          subagentId,
-          nextStatus,
-          context,
+          return delivery('idle', []);
+        const result = {
+          status: nextStatus,
+          handoff,
+          turns,
+          toolCount,
+          ...totals,
+          ...(error ? { error } : {}),
+        };
+        const preview = { ...current, ...result };
+        delete preview.activeSubmissionId;
+        const waited = Object.values(reg.waiters).some(
+          (w) =>
+            w.targetIds.includes(current.id) &&
+            w.messageRun === runNumber(current),
         );
-      }
+        const summary = formatHandoffForCoordinator(
+          preview,
+          nextStatus,
+          handoff,
+          worktreeInspection,
+        );
+        if (parent && !waited && nextStatus !== 'aborted') {
+          await parent.admit(tx, {
+            type: 'input',
+            content: formatSubagentParentUpdate(
+              preview,
+              nextStatus,
+              handoff,
+              worktreeInspection,
+            ),
+            whenBusy: 'followUp',
+            onAbort: 'withdraw',
+          });
+        }
+        const waiters = await settleBackground(tx, reg, current, result, now);
+        return delivery(nextStatus, waiters, summary);
+      }, context);
+    },
+    notify: async (task, runtime, context) => {
+      const { subagentId } = task.input;
+      const {
+        waiters: matchingWaiters,
+        summary,
+        status: nextStatus,
+        nextSeq,
+        lastReportedAnswerId: nextAnswerId,
+      } = task.state.checkpoint;
+      await deliverSignalsViaCommit(
+        (fn, ctx) =>
+          runtime.commit(async (tx) => {
+            await fn(tx);
+            return undefined;
+          }, ctx),
+        matchingWaiters,
+        subagentId,
+        nextStatus,
+        context,
+        summary,
+      );
 
-      const nextAnswerId =
-        settled?.status === 'done' ? settled.answer : lastReportedAnswerId;
       await runtime.commit(
         () =>
           nextStatus === 'aborted'
@@ -842,23 +737,27 @@ export const SubagentReporterTask = defineTask<
     },
   },
   abort: async (task, runtime, context) => {
-    const { subagentId } = task.input;
-    const now = runtime.now();
+    const { subagentId, childConversationId } = task.input;
     let waiters: SubagentWaiter[] = [];
     await runtime.commit(async (tx) => {
-      const reg = await tx.doc(SubagentRegistryDoc);
-      waiters = clonePlain(Object.values(reg.waiters));
-      const item = reg.items[subagentId];
-      if (item && (item.status === 'running' || item.status === 'idle')) {
-        item.status = 'aborted';
-        delete item.toolsHeld;
-        item.currentTool = null;
-        item.updatedAt = now;
-        item.finishedAt = now;
-        delete item.activeSubmissionId;
-      }
+      const item = (await tx.doc(SubagentRegistryDoc)).items[subagentId];
+      if (item && (item.status === 'running' || item.status === 'idle'))
+        await markStopping(tx, item, runtime.now());
       return undefined;
     }, context);
+    const child = await runtime.conversation(childConversationId, context);
+    if (child) {
+      await child.waitForIdle(context);
+      await runtime.commit(async (tx) => {
+        const reg = await tx.doc(SubagentRegistryDoc);
+        const item = reg.items[subagentId];
+        if (item?.stopping) {
+          confirmStopped(item, runtime.now());
+          waiters = clonePlain(Object.values(reg.waiters));
+        }
+        return undefined;
+      }, context);
+    }
     if (waiters.length > 0) {
       await deliverSignalsViaCommit(
         async (fn, ctx) => {
@@ -935,6 +834,9 @@ export function reportHandoffTool(): ToolRegistration<
       };
       await api.commit(async (tx) => {
         const meta = await tx.doc(SubagentMetaDoc, api.conversationId);
+        const live = await tx.doc(LiveDoc, api.conversationId);
+        const submission = live.run?.inputs[0];
+        if (submission !== undefined) meta.handoffSubmission = submission;
         meta.latestHandoff = handoff;
       }, context);
       return {
@@ -1011,7 +913,11 @@ function launchParameters(ids: string[]) {
 
 const SUBAGENT_MESSAGE_PARAMETERS = Type.Object({
   id: Type.String({ description: 'Target background subagent ID.' }),
-  message: Type.String({ description: 'Message or steering instruction.' }),
+  message: Type.String({ description: 'Fresh instructions.' }),
+  retry_run: Type.Optional(Type.Integer({ minimum: 1 })),
+  retry_created_at: Type.Optional(Type.String()),
+  steer_run: Type.Optional(Type.Integer({ minimum: 1 })),
+  steer_created_at: Type.Optional(Type.String()),
   steer: Type.Optional(
     Type.Boolean({
       description: 'Inject mid-run at the next tool boundary when true.',
@@ -1066,6 +972,7 @@ const WORKTREE_PARAMETERS = Type.Object({
 
 type RunCheckpoint = {
   messageRun?: number;
+  reporterWait?: boolean;
   subagentId: string;
   conversationId: ConversationId;
   notifyKey: string;
@@ -1416,11 +1323,14 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
       ) => {
         try {
           if (timedOut) {
-            const child = await api.conversation(
-              checkpoint.conversationId,
+            const stopped = await stopAssignment(
+              api,
+              checkpoint.subagentId,
+              { actor: 'coordinator', now: () => api.now() },
               context,
             );
-            await child?.abort(context);
+            if (stopped?.stopping)
+              return errorToolResult('Timed out; stop unconfirmed');
           }
           const settledSignal = timedOut
             ? undefined
@@ -1474,6 +1384,10 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
             const reg = await tx.doc(SubagentRegistryDoc);
             const item = reg.items[checkpoint.subagentId];
             if (item) {
+              if (item.stopping) {
+                finalStatus = 'running';
+                return;
+              }
               if (item.status === 'aborted') finalStatus = 'aborted';
               item.status = finalStatus;
               item.handoff = handoff;
@@ -1512,7 +1426,10 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
           };
         } finally {
           if (checkpoint.isolation === 'ephemeral-sandbox') {
-            await deps.releaseEphemeral?.(checkpoint.subagentId);
+            const record = (await api.snapshot(SubagentRegistryDoc, context))
+              ?.items[checkpoint.subagentId];
+            if (!record?.stopping)
+              await deps.releaseEphemeral?.(checkpoint.subagentId);
           }
         }
       };
@@ -1624,26 +1541,17 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
 
       deps.onRegistryHint?.();
 
-      const child = await api.conversation(conversationId, context);
-      if (!child) {
-        return errorToolResult('Failed to open child conversation handle');
-      }
-      const submission = await child.submit(
-        {
-          type: 'input',
-          content: args.prompt,
-          notify: { taskId: api.taskId, key: notifyKey },
-        },
-        context,
-      );
-      await api.commit(async (tx) => {
-        const reg = await tx.doc(SubagentRegistryDoc);
-        const item = reg.items[plan.subagentId];
-        if (item) {
-          item.activeSubmissionId = submission.id;
-          item.updatedAt = api.now();
-        }
-      }, context);
+      if (
+        !(await admitInitial(
+          api,
+          plan.subagentId,
+          conversationId,
+          args.prompt,
+          { taskId: api.taskId, key: notifyKey },
+          context,
+        ))
+      )
+        return errorToolResult('Child unavailable or stopped before admission');
 
       const nextCheckpoint: RunCheckpoint = {
         subagentId: plan.subagentId,
@@ -1668,22 +1576,17 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
     cancel: async (_args, api, context) => {
       const checkpoint = api.checkpoint as RunCheckpoint | undefined;
       if (!checkpoint) return;
-      const now = api.now();
-      await api.commit(async (tx) => {
-        const reg = await tx.doc(SubagentRegistryDoc);
-        const item = reg.items[checkpoint.subagentId];
-        if (item && item.status === 'running') {
-          item.status = 'aborted';
-          item.currentTool = null;
-          item.updatedAt = now;
-          item.finishedAt = now;
-          delete item.activeSubmissionId;
-        }
-      }, context);
+      await stopAssignment(
+        api,
+        checkpoint.subagentId,
+        {
+          actor: 'coordinator',
+          now: () => api.now(),
+          release: deps.releaseEphemeral,
+        },
+        context,
+      );
       deps.onRegistryHint?.();
-      if (checkpoint.isolation === 'ephemeral-sandbox') {
-        await deps.releaseEphemeral?.(checkpoint.subagentId);
-      }
     },
   };
 
@@ -1817,28 +1720,17 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
 
       deps.onRegistryHint?.();
 
-      const child = await api.conversation(created.conversationId, context);
-      if (!child) {
-        return errorToolResult(
-          'Failed to open background subagent conversation',
-        );
-      }
-      const submission = await child.submit(
-        {
-          type: 'input',
-          content: args.prompt,
-          notify: { taskId: created.reporterTaskId, key: 'run-1' },
-        },
-        context,
-      );
-      await api.commit(async (tx) => {
-        const reg = await tx.doc(SubagentRegistryDoc);
-        const item = reg.items[plan.subagentId];
-        if (item?.status === 'running' && !item.messageRun) {
-          item.activeSubmissionId = submission.id;
-          item.updatedAt = api.now();
-        }
-      }, context);
+      if (
+        !(await admitInitial(
+          api,
+          plan.subagentId,
+          created.conversationId,
+          args.prompt,
+          { taskId: created.reporterTaskId, key: 'run-1' },
+          context,
+        ))
+      )
+        return errorToolResult('Child unavailable or stopped before admission');
 
       const info = {
         subagent_id: plan.subagentId,
@@ -1868,256 +1760,183 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
   const messageTool: ToolRegistration<typeof SUBAGENT_MESSAGE_PARAMETERS> = {
     name: SUBAGENT_MESSAGE_TOOL,
     description:
-      'Send a steer (mid-turn) or follow-up message to an existing background subagent, optionally waiting for it to finish.',
+      'Follow up, steer a running assignment (steer=true, steer_run and steer_created_at), or explicitly retry a failed assignment once (retry_run and retry_created_at). Use the exact run and creation time from subagent_manage. Wait optionally.',
     parameters: SUBAGENT_MESSAGE_PARAMETERS,
     replay: 'unsafe',
     execute: async (args, api, context) => {
       const checkpoint = api.checkpoint as RunCheckpoint | undefined;
       if (api.wake !== undefined && checkpoint) {
-        const timedOut = api.wake.reason === 'expired';
-        if (timedOut) {
-          const child = await api.conversation(
+        const { notifyKey, subagentId, messageRun } = checkpoint;
+        await api.commit(async (tx) => {
+          const reg = await tx.doc(SubagentRegistryDoc);
+          delete reg.waiters[notifyKey];
+        }, context);
+        if (api.wake.reason === 'expired') {
+          await stopAssignment(
+            api,
+            subagentId,
+            {
+              actor: 'coordinator',
+              now: () => api.now(),
+              expectedRun: messageRun,
+              release: deps.releaseEphemeral,
+            },
+            context,
+          );
+          return errorToolResult('Timed out waiting for subagent');
+        }
+        if (!checkpoint.reporterWait) {
+          const signal = await api.readSignal(
+            SubmissionSettled,
+            notifyKey,
+            context,
+          );
+          const settled = signal?.kind === 'value' ? signal.value : undefined;
+          const meta = await api.snapshot(
+            SubagentMetaDoc,
             checkpoint.conversationId,
             context,
           );
-          await child?.abort(context);
-        }
-        const settledSignal = timedOut
-          ? undefined
-          : await api.readSignal(
-              SubmissionSettled,
-              checkpoint.notifyKey,
-              context,
+          const entries = await readChildEntries(
+            api,
+            checkpoint.conversationId,
+            context,
+          );
+          const handoff = extractHandoffFromConversation({
+            meta,
+            entries,
+            settled,
+          });
+          const status =
+            settled?.status === 'done'
+              ? 'idle'
+              : settled?.reason === 'aborted'
+                ? 'aborted'
+                : 'failed';
+          const waiters = await api.commit(async (tx) => {
+            const reg = await tx.doc(SubagentRegistryDoc);
+            const item = reg.items[subagentId];
+            if (
+              !item?.waitingMessage ||
+              item.messageRun !== messageRun ||
+              item.stopping ||
+              item.status !== 'running'
+            )
+              return [];
+            return settleBackground(
+              tx,
+              reg,
+              item,
+              {
+                status,
+                handoff,
+                turns: countAssistantTurns(entries),
+                toolCount: countToolCalls(entries),
+                costUsd: item.costUsd,
+              },
+              api.now(),
             );
-        const settled =
-          settledSignal?.kind === 'value' ? settledSignal.value : undefined;
-        const [meta, usage, entries] = await Promise.all([
-          api.snapshot(SubagentMetaDoc, checkpoint.conversationId, context),
-          api.snapshot(UsageDoc, checkpoint.conversationId, context),
-          readChildEntries(api, checkpoint.conversationId, context),
-        ]);
-        const worktreeInspection =
-          checkpoint.worktree && api.env
-            ? await inspectWorktree(
-                api.env,
-                checkpoint.worktree,
-                context,
-              ).catch(() => null)
-            : null;
-        const handoff = extractHandoffFromConversation({
-          meta,
-          entries,
-          settled,
-          worktree: worktreeInspection,
-        });
-        const turns = countAssistantTurns(entries);
-        const toolCount = countToolCalls(entries);
-        const totals = subagentUsage(usage);
-        const now = api.now();
-        let nextStatus: SubagentStatus = timedOut
-          ? 'aborted'
-          : settled?.status === 'done'
-            ? 'idle'
-            : settled?.reason === 'aborted'
-              ? 'aborted'
-              : 'failed';
-        let snapshotRecord: SubagentRecord | null = null;
-        let waiters: SubagentWaiter[] = [];
-        await api.commit(async (tx) => {
-          const reg = await tx.doc(SubagentRegistryDoc);
-          const item = reg.items[checkpoint.subagentId];
-          if (
-            checkpoint.messageRun !== undefined &&
-            item?.messageRun !== checkpoint.messageRun
-          )
-            return;
-          waiters = clonePlain(Object.values(reg.waiters));
-          if (item) {
-            if (item.status === 'aborted') nextStatus = 'aborted';
-            item.status = nextStatus;
-            delete item.toolsHeld;
-            item.handoff = handoff;
-            item.turns = turns;
-            item.toolCount = toolCount;
-            Object.assign(item, totals);
-            item.currentTool = null;
-            item.updatedAt = now;
-            item.finishedAt = now;
-            delete item.activeSubmissionId;
-            snapshotRecord = clonePlain(item);
-          }
-        }, context);
-        if (waiters.length > 0) {
+          }, context);
           await deliverSignalsViaCommit(
             (fn, ctx) => api.commit(fn, ctx),
             waiters,
-            checkpoint.subagentId,
-            nextStatus,
+            subagentId,
+            status,
             context,
           );
-        }
-        deps.onRegistryHint?.();
-        const text = snapshotRecord
-          ? formatHandoffForCoordinator(
-              snapshotRecord,
-              nextStatus,
-              handoff,
-              worktreeInspection,
-            )
-          : handoff.summary;
-        return {
-          output: [{ type: 'text', text }],
-          isError: nextStatus === 'failed' || nextStatus === 'aborted',
-          details: {
-            subagentId: checkpoint.subagentId,
-            status: nextStatus,
-            handoff,
-            turns,
-            ...totals,
-          } as unknown as JsonValue,
-        };
-      }
-
-      const wait = args.wait ?? false;
-      const steer = args.steer ?? false;
-      const lookup = await api.commit(async (tx) => {
-        const reg = await tx.doc(SubagentRegistryDoc);
-        const item = reg.items[args.id];
-        if (!item)
-          return { ok: false as const, error: `Unknown subagent ${args.id}` };
-        if (item.mode !== 'background' || !item.reporterTaskId) {
           return {
-            ok: false as const,
-            error: `Subagent ${args.id} is not a background subagent`,
+            output: [{ type: 'text', text: handoff.summary }],
+            isError: status !== 'idle',
           };
         }
-        if (item.status === 'aborted') {
-          return {
-            ok: false as const,
-            error: `Subagent ${args.id} was stopped and cannot accept new messages`,
-          };
-        }
-        const meta = await tx.doc(SubagentMetaDoc, item.conversationId);
-        const denied = {
-          ok: false as const,
-          error: `Child delegation unavailable for subagent ${args.id}`,
-        };
-        if (!matchesWorker(item, meta)) return denied;
-        if (item.agent !== undefined && item.agent !== parent.id) {
-          if (!item.agent || item.isolation !== 'ephemeral-sandbox') {
-            return denied;
-          }
-          try {
-            if (deps.currentPeer?.(meta)?.id !== item.agent) return denied;
-          } catch {
-            return denied;
-          }
-        }
-        if (item.toolsHeld)
-          return { ok: false as const, error: 'Worker tools are on hold' };
-        item.waitingMessage = wait;
-        item.messageRun = (item.messageRun ?? item.reporterRunSeq) + 1;
-        if (!wait) {
-          item.reporterRunSeq += 1;
-        }
-        item.status = 'running';
-        item.updatedAt = api.now();
-        return {
-          ok: true as const,
-          record: clonePlain(item),
-        };
-      }, context);
-      if (!lookup.ok) return errorToolResult(lookup.error);
-
-      deps.onRegistryHint?.();
-
-      const child = await api.conversation(
-        lookup.record.conversationId,
-        context,
-      );
-      if (!child) {
-        return errorToolResult(`Conversation missing for subagent ${args.id}`);
-      }
-
-      if (!wait) {
-        const submission = await child.submit(
-          {
-            type: 'input',
-            content: args.message,
-            whenBusy: steer ? 'steer' : 'followUp',
-            notify: {
-              taskId: lookup.record.reporterTaskId!,
-              key: `run-${lookup.record.reporterRunSeq}`,
-            },
-          },
+        const signal = await api.readSignal(
+          SubagentDoneSignal,
+          notifyKey,
           context,
         );
-        await api.commit(async (tx) => {
-          const reg = await tx.doc(SubagentRegistryDoc);
-          const item = reg.items[args.id];
-          if (
-            item?.status === 'running' &&
-            item.messageRun === lookup.record.messageRun
-          ) {
-            item.activeSubmissionId = submission.id;
-            item.updatedAt = api.now();
-          }
-        }, context);
+        if (signal?.kind !== 'value')
+          return errorToolResult('Missing subagent handoff');
+        const { status, summary } = signal.value;
         return {
           output: [
             {
               type: 'text',
-              text: `Delivered ${steer ? 'steer' : 'follow-up'} message to subagent \`${args.id}\` (submission ${submission.id}).`,
+              text: summary ?? `Subagent ${subagentId}: ${status}`,
+            },
+          ],
+          isError: status !== 'idle',
+          details: { subagentId, status, run: messageRun } as JsonValue,
+        };
+      }
+      const notifyKey = `msg-${api.callId}`;
+      const admitted = await admitMessage(
+        api,
+        {
+          id: args.id,
+          text: args.message,
+          steer: args.steer,
+          retryRun: args.retry_run,
+          retryCreatedAt: args.retry_created_at,
+          steerRun: args.steer_run,
+          steerCreatedAt: args.steer_created_at,
+          actor: 'coordinator',
+          parentId: parent.id,
+          currentPeer: deps.currentPeer,
+          now: () => api.now(),
+          ...(args.wait
+            ? { wait: { taskId: api.taskId, key: notifyKey } }
+            : {}),
+        },
+        context,
+      );
+      if (!admitted.ok) return errorToolResult(admitted.error);
+      deps.onRegistryHint?.();
+      const { record, submissionId, run } = admitted;
+      if (!args.wait) {
+        const mode = args.steer
+          ? 'steer'
+          : args.retry_run
+            ? 'retry'
+            : 'followUp';
+        return {
+          output: [
+            {
+              type: 'text',
+              text: `Accepted ${mode} for subagent \`${args.id}\` (run ${run}).`,
             },
           ],
           details: {
             subagent_id: args.id,
             status: 'running',
-            mode: steer ? 'steer' : 'followUp',
-            submission_id: submission.id,
-          } as unknown as JsonValue,
+            mode,
+            submission_id: submissionId,
+            run,
+          } as JsonValue,
         };
       }
-
-      const notifyKey = `msg-${api.callId}`;
-      const submission = await child.submit(
-        {
-          type: 'input',
-          content: args.message,
-          whenBusy: steer ? 'steer' : 'followUp',
-          notify: { taskId: api.taskId, key: notifyKey },
-        },
-        context,
-      );
-      await api.commit(async (tx) => {
-        const reg = await tx.doc(SubagentRegistryDoc);
-        const item = reg.items[args.id];
-        if (
-          item?.status === 'running' &&
-          item.messageRun === lookup.record.messageRun
-        ) {
-          item.activeSubmissionId = submission.id;
-          item.updatedAt = api.now();
-        }
-      }, context);
-      const until = args.timeout_seconds
-        ? api.now() + args.timeout_seconds * 1_000
-        : undefined;
       const nextCheckpoint: RunCheckpoint = {
         subagentId: args.id,
-        messageRun: lookup.record.messageRun,
-        conversationId: lookup.record.conversationId,
+        messageRun: run,
+        conversationId: record.conversationId,
         notifyKey,
-        isolation: lookup.record.isolation,
-        ...(lookup.record.worktree ? { worktree: lookup.record.worktree } : {}),
-        ...(until !== undefined ? { until } : {}),
+        isolation: record.isolation,
+        reporterWait: true,
       };
       return {
         kind: 'sleep',
-        signals: [SubmissionSettled.key(notifyKey)],
-        ...(until !== undefined ? { until } : {}),
+        signals: [SubagentDoneSignal.key(notifyKey)],
+        ...(args.timeout_seconds
+          ? { until: api.now() + args.timeout_seconds * 1000 }
+          : {}),
         checkpoint: nextCheckpoint,
       };
+    },
+    cancel: async (_args, api, context) => {
+      const key = (api.checkpoint as RunCheckpoint | undefined)?.notifyKey;
+      if (key)
+        await api.commit(async (tx) => {
+          delete (await tx.doc(SubagentRegistryDoc)).waiters[key];
+        }, context);
     },
   };
 
@@ -2134,48 +1953,46 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
       const targetIdsFromArgs =
         args.ids && args.ids.length > 0 ? args.ids : undefined;
 
-      const evalWait = async () => {
-        const reg = await api.snapshot(SubagentRegistryDoc, context);
-        const items = reg?.items ?? {};
-        const targets =
+      const attempt = (prevCheckpoint?.attempt ?? 0) + 1;
+      const waitKey = `${api.callId}:${attempt}`;
+      const until =
+        prevCheckpoint?.until ??
+        now + (args.timeout_seconds ?? DEFAULT_WAIT_TIMEOUT_S) * 1_000;
+      const timedOut = api.wake?.reason === 'expired';
+      const { satisfied, targets, items } = await api.commit(async (tx) => {
+        const reg = await tx.doc(SubagentRegistryDoc);
+        if (prevCheckpoint?.waitKey) delete reg.waiters[prevCheckpoint.waitKey];
+        const selected =
           prevCheckpoint?.targetIds ??
           targetIdsFromArgs ??
-          Object.values(items)
+          Object.values(reg.items)
             .filter(
               (item) => item.mode === 'background' && item.status === 'running',
             )
             .map((item) => item.id);
-        if (targets.length === 0) {
-          return {
-            satisfied: true,
-            targets: Object.values(items).map((item) => item.id),
-            items,
-          };
-        }
-        const resolved = targets
-          .map((id) => items[id])
-          .filter((item): item is SubagentRecord => item !== undefined);
+        const targets = selected.length ? selected : Object.keys(reg.items);
+        const resolved = selected
+          .map((id) => reg.items[id])
+          .filter((item) => item !== undefined);
         const satisfied =
           resolved.length === 0 ||
           (mode === 'any'
             ? resolved.some((item) => item.status !== 'running')
             : resolved.every((item) => item.status !== 'running'));
-        return { satisfied, targets, items };
-      };
-
-      const { satisfied, targets, items } = await evalWait();
-      const timedOut = api.wake?.reason === 'expired';
+        if (!satisfied && !timedOut)
+          reg.waiters[waitKey] = {
+            taskId: api.taskId,
+            key: waitKey,
+            targetIds: [...targets],
+            mode,
+          };
+        return { satisfied, targets, items: clonePlain(reg.items) };
+      }, context);
       if (satisfied || timedOut) {
-        if (prevCheckpoint?.waitKey) {
-          await api.commit(async (tx) => {
-            const reg = await tx.doc(SubagentRegistryDoc);
-            delete reg.waiters[prevCheckpoint.waitKey];
-          }, context);
-        }
         const summaryLines = targets.map((id) => {
           const item = items[id];
           if (!item) return `- \`${id}\`: unknown subagent`;
-          return `- \`${item.id}\` (${item.role}, \`${item.status}\`): ${item.handoff?.summary ?? 'running'}`;
+          return `- \`${item.id}\` (${item.role}, \`${item.status}\`)${lifecycleLabel(item)}: ${item.handoff?.summary ?? 'running'}`;
         });
         const header = timedOut
           ? 'Timed out waiting for subagents:'
@@ -2195,28 +2012,11 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
             timed_out: timedOut,
             subagents: targets
               .map((id) => items[id])
-              .filter((item): item is SubagentRecord => item !== undefined),
+              .filter((item): item is SubagentRecord => item !== undefined)
+              .map(publicRecord),
           } as unknown as JsonValue,
         };
       }
-
-      const attempt = (prevCheckpoint?.attempt ?? 0) + 1;
-      const waitKey = `${api.callId}:${attempt}`;
-      const until =
-        prevCheckpoint?.until ??
-        now + (args.timeout_seconds ?? DEFAULT_WAIT_TIMEOUT_S) * 1_000;
-      await api.commit(async (tx) => {
-        const reg = await tx.doc(SubagentRegistryDoc);
-        if (prevCheckpoint?.waitKey) {
-          delete reg.waiters[prevCheckpoint.waitKey];
-        }
-        reg.waiters[waitKey] = {
-          taskId: api.taskId,
-          key: waitKey,
-          targetIds: [...targets],
-          mode,
-        };
-      }, context);
 
       const nextCheckpoint: WaitCheckpoint = {
         attempt,
@@ -2260,11 +2060,13 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         }
         const lines = items.map(
           (item) =>
-            `- \`${item.id}\` · ${item.role}${item.agent ? `/${item.agent}` : ''} · ${item.status} · ${item.isolation}${item.worktree ? ` (${item.worktree.branch})` : ''} · ${item.model} · turns=${item.turns} · ${usageLabel(item)}${item.handoff ? ` — ${item.handoff.summary}` : ''}`,
+            `- \`${item.id}\` · ${item.role}${item.agent ? `/${item.agent}` : ''} · ${item.status}${lifecycleLabel(item)} · ${item.isolation}${item.worktree ? ` (${item.worktree.branch})` : ''} · ${item.model} · turns=${item.turns} · ${usageLabel(item)}${item.handoff ? ` — ${item.handoff.summary}` : ''}`,
         );
         return {
           output: [{ type: 'text', text: lines.join('\n') }],
-          details: { subagents: items } as unknown as JsonValue,
+          details: {
+            subagents: items.map(publicRecord),
+          } as unknown as JsonValue,
         };
       }
 
@@ -2307,7 +2109,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
             },
           ],
           details: {
-            record,
+            record: publicRecord(record),
             meta,
             usage,
             entriesCount: entries.length,
@@ -2316,53 +2118,22 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         };
       }
 
-      const child = await api.conversation(record.conversationId, context);
-      await child?.abort(context);
-      const taskSignals = [record.anchorTaskId, record.reporterTaskId].filter(
-        (id): id is TaskId => id !== undefined,
+      const stopped = await stopAssignment(
+        api,
+        record.id,
+        {
+          actor: 'coordinator',
+          now: () => api.now(),
+          release: deps.releaseEphemeral,
+        },
+        context,
       );
-      for (const taskId of taskSignals) {
-        await api
-          .commit(
-            (tx) =>
-              tx.signal(taskId, StopAnchorSignal, STOP_KEY, {
-                reason: 'stopped',
-              }),
-            context,
-          )
-          .catch(() => {});
-      }
-      let waiters: SubagentWaiter[] = [];
-      const now = api.now();
-      await api.commit(async (tx) => {
-        const currentReg = await tx.doc(SubagentRegistryDoc);
-        waiters = clonePlain(Object.values(currentReg.waiters));
-        const item = currentReg.items[args.id!];
-        if (item) {
-          item.status = 'aborted';
-          delete item.toolsHeld;
-          item.currentTool = null;
-          item.updatedAt = now;
-          item.finishedAt = now;
-          delete item.activeSubmissionId;
-        }
-      }, context);
-      if (waiters.length > 0) {
-        await deliverSignalsViaCommit(
-          (fn, ctx) => api.commit(fn, ctx),
-          waiters,
-          args.id,
-          'aborted',
-          context,
-        );
-      }
-      if (record.isolation === 'ephemeral-sandbox') {
-        await deps.releaseEphemeral?.(record.id);
-      }
       deps.onRegistryHint?.();
+      if (!stopped || stopped.stopping)
+        return errorToolResult('Stop unavailable or not yet confirmed');
       return {
-        output: [{ type: 'text', text: `Stopped subagent \`${args.id}\`.` }],
-        details: { subagent_id: args.id, status: 'aborted' } as JsonValue,
+        output: [{ type: 'text', text: `Stopped subagent \`${record.id}\`.` }],
+        details: { subagent_id: record.id, status: 'aborted' } as JsonValue,
       };
     },
   };

@@ -27,7 +27,7 @@ import {
   getCurrentSystemPrompt,
   getCurrentTools,
 } from '@earendil-works/pi-ai/utils/transcript';
-import { MemoryStorage } from '@earendil-works/pi-durable';
+import { LiveDoc, MemoryStorage } from '@earendil-works/pi-durable';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { LEGACY_PROFILES as PROFILES } from '../src/agent-seeds.ts';
 import { PiBrain, type SessionSource } from '../src/brain.ts';
@@ -39,6 +39,12 @@ import type { Profile } from '../src/profiles.ts';
 import type { PromptSink, Update } from '../src/sandbox.ts';
 import type { SubagentStreamView } from '../src/session-stream.ts';
 import { MemoryThreadStore } from '../src/store.ts';
+import {
+  admitMessage,
+  confirmWhenIdle,
+  SubagentRegistryDoc,
+  stopAssignment,
+} from '../src/subagent-lifecycle.ts';
 import { SUBAGENT_ROLE_IDS } from '../src/subagent-roles.ts';
 import {
   SubagentMetaDoc,
@@ -2026,7 +2032,9 @@ test.each([
       agent,
       ephemeralProfileId: isolation === 'ephemeral-sandbox' ? agent : undefined,
       isolation,
-      status: 'idle',
+      status: steer ? 'running' : 'idle',
+      ...(steer ? { activeSubmissionId: 'first' } : {}),
+      createdAt: 1,
       reporterRunSeq: 1,
       updatedAt: 1,
     };
@@ -2061,9 +2069,13 @@ test.each([
     }).find(({ name }) => name === 'subagent_message')!;
     const api = {
       now: () => 2,
+      snapshot: () => ({ items: { [item.id]: item } }),
       commit: (fn: (tx: unknown) => unknown) =>
         fn({
+          task: () => ({ state: { status: 'sleeping' } }),
           doc: (definition: unknown, id?: string) => {
+            if (definition === LiveDoc)
+              return steer ? { run: { inputs: ['first'] } } : {};
             if (definition !== SubagentMetaDoc)
               return { items: { [item.id]: item } };
             expect(id).toBe(item.conversationId);
@@ -2071,14 +2083,26 @@ test.each([
           },
         }),
       conversation: () => ({
-        submit: (submission: unknown) => {
+        admit: (tx: unknown, submission: unknown) => {
+          expect(tx).toBeDefined();
           submissions.push(submission);
-          return { id: 'submission' };
+          return 'submission';
         },
       }),
     };
     const result = await tool.execute(
-      { id: item.id, message: 'Continue', steer, wait },
+      {
+        id: item.id,
+        message: 'Continue',
+        steer,
+        wait,
+        ...(steer
+          ? {
+              steer_run: 1,
+              steer_created_at: new Date(item.createdAt).toISOString(),
+            }
+          : {}),
+      },
       api as never,
       BACKGROUND_CONTEXT,
     );
@@ -2086,16 +2110,26 @@ test.each([
       expect(checks).toBe(notPeer ? 0 : 1);
       expect(hints).toBe(1);
       expect(submissions).toEqual([
-        {
-          type: 'input',
-          content: 'Continue',
-          whenBusy: steer ? 'steer' : 'followUp',
-          notify: { taskId: 'reporter', key: 'run-2' },
-        },
+        steer
+          ? {
+              type: 'write',
+              entry: {
+                kind: 'mate.subagent.steer',
+                data: 'Continue',
+                model: [{ role: 'user', content: 'Continue', timestamp: 2 }],
+              },
+            }
+          : {
+              type: 'input',
+              content: 'Continue',
+              whenBusy: 'reject',
+              notify: { taskId: 'reporter', key: 'run-2' },
+            },
       ]);
       expect(item).toMatchObject({
         status: 'running',
-        activeSubmissionId: 'submission',
+        activeSubmissionId: steer ? 'first' : 'submission',
+        reporterRunSeq: steer ? 1 : 2,
       });
     } else {
       expect(result).toMatchObject({ isError: true });
@@ -2166,6 +2200,495 @@ test('personal chat rebases tools on the current owner grant and refuses unknown
     ).rejects.toThrow('Chat permissions are unavailable');
     expect(calls).toHaveLength(2);
   } finally {
+    await brain.releaseHarness(row.ref);
+  }
+});
+
+function launchWorker(notify = false) {
+  return fauxAssistantMessage(
+    fauxToolCall('subagent_spawn', {
+      role: 'researcher',
+      prompt: 'Inspect the project',
+      notify_on_done: notify,
+    }),
+    { stopReason: 'toolUse' },
+  );
+}
+
+async function waitForWorker(
+  read: () => Promise<SubagentStreamView[]>,
+  status: SubagentStreamView['status'],
+) {
+  for (let i = 0; i < 100; i++) {
+    const [view] = await read();
+    if (view?.status === status) return view;
+    await Bun.sleep(10);
+  }
+  throw Error(`Worker did not reach ${status}`);
+}
+
+test('failed run preserves unsent messages privately across reopening and retries without replaying them', async () => {
+  const started = Promise.withResolvers<void>();
+  const proceed = Promise.withResolvers<void>();
+  const streams: SubagentStreamView[] = [];
+  const inputs: string[][] = [];
+  let launched = false;
+  const { brain, store } = createTestBrain({
+    repoRoot: makeGitRepo(),
+    onSubagent: (_, view) => streams.push(view),
+    handler: async (call) => {
+      if (isRootCall(call)) {
+        if (launched) return fauxAssistantMessage('Launched');
+        launched = true;
+        return launchWorker(true);
+      }
+      inputs.push(call.userTexts);
+      if (inputs.length > 1) return fauxAssistantMessage('Recovered');
+      started.resolve();
+      await proceed.promise;
+      return fauxAssistantMessage([], {
+        stopReason: 'error',
+        errorMessage: 'invalid input',
+      });
+    },
+  });
+  const row = await store.open(nextRef(), 'operator');
+  const session = await brain.open(row);
+  try {
+    const turn = brain.prompt(session, 'Launch', new Recorder(), ASKER);
+    await started.promise;
+    const worker = await waitForWorker(
+      () => brain.listSubagents(row),
+      'running',
+    );
+    expect(
+      await brain.messageSubagent(row, worker.id, 'Private follow-up'),
+    ).toBe(true);
+    expect(
+      await brain.messageSubagent(
+        row,
+        worker.id,
+        'Private steer',
+        true,
+        undefined,
+        undefined,
+        worker.run,
+        worker.createdAt,
+      ),
+    ).toBe(true);
+    expect(
+      await brain.messageSubagent(row, worker.id, 'Another follow-up'),
+    ).toBe(true);
+    proceed.resolve();
+    await turn;
+    const failed = await waitForWorker(
+      () => brain.listSubagents(row),
+      'failed',
+    );
+    expect(failed.retryRun).toBe(1);
+    expect(failed.pendingReview).toBeUndefined();
+    expect(
+      await brain.listSubagents({ ...row, sessionId: 'stale' }, true),
+    ).toEqual([]);
+    expect(
+      await brain.subagentTranscript(
+        { ...row, sessionId: 'stale' },
+        worker.id,
+        true,
+      ),
+    ).toBeNull();
+    expect(streams.every((view) => !view.pendingReview)).toBe(true);
+    expect(inputs).toHaveLength(1);
+    await brain.releaseHarness(row.ref);
+    await brain.open(row);
+    const detail = await brain.subagentTranscript(row, worker.id, true);
+    expect(detail?.subagent.pendingReview).toEqual([
+      'Private follow-up',
+      'Private steer',
+      'Another follow-up',
+    ]);
+    expect(
+      (await brain.subagentTranscript(row, worker.id))?.subagent.pendingReview,
+    ).toBeUndefined();
+    expect(
+      await brain.messageSubagent(
+        row,
+        worker.id,
+        'Fresh only',
+        false,
+        failed.retryRun,
+        worker.createdAt,
+      ),
+    ).toBe(true);
+    const recovered = await waitForWorker(
+      () => brain.listSubagents(row, true),
+      'idle',
+    );
+    expect(recovered.run).toBe(2);
+    expect(recovered.pendingReview).toEqual(detail?.subagent.pendingReview);
+    expect(inputs).toHaveLength(2);
+    expect(inputs[1]).toEqual(['Inspect the project', 'Fresh only']);
+  } finally {
+    proceed.resolve();
+    await brain.releaseHarness(row.ref);
+  }
+});
+
+test('coordinator explicitly retries exactly one failed run per assignment across restart; human retains authority', async () => {
+  let worker: SubagentStreamView | undefined;
+  let action: 'launch' | 'implicit' | 'stale' | 'retry' | undefined = 'launch';
+  const results: { isError: boolean; text: string }[] = [];
+  let attempts = 0;
+  const { brain, store } = createTestBrain({
+    repoRoot: makeGitRepo(),
+    handler: (call) => {
+      if (!isRootCall(call)) {
+        attempts++;
+        return attempts === 3
+          ? fauxAssistantMessage('Success')
+          : fauxAssistantMessage([], {
+              stopReason: 'error',
+              errorMessage: 'invalid input',
+            });
+      }
+      const requested = action;
+      action = undefined;
+      if (requested === 'launch') return launchWorker();
+      if (requested && worker)
+        return fauxAssistantMessage(
+          fauxToolCall('subagent_message', {
+            id: worker.id,
+            message: 'Recover from failure',
+            wait: true,
+            ...(requested === 'implicit'
+              ? {}
+              : {
+                  retry_run: requested === 'stale' ? 9 : worker.retryRun,
+                  retry_created_at: worker.createdAt,
+                }),
+          }),
+          { stopReason: 'toolUse' },
+        );
+      const result = call.toolResults.at(-1);
+      if (result?.name === 'subagent_message') results.push(result);
+      return fauxAssistantMessage('Finished');
+    },
+  });
+  const row = await store.open(nextRef(), 'operator');
+  let session = await brain.open(row);
+  try {
+    await brain.prompt(session, 'Launch', new Recorder(), ASKER);
+    worker = await waitForWorker(() => brain.listSubagents(row), 'failed');
+    for (const request of ['implicit', 'stale', 'retry'] as const) {
+      action = request;
+      await brain.prompt(session, request, new Recorder(), ASKER);
+      expect(results.at(-1)?.isError).toBe(true);
+      expect(attempts).toBe(request === 'retry' ? 2 : 1);
+    }
+    await brain.releaseHarness(row.ref);
+    session = await brain.open(row);
+    worker = await waitForWorker(() => brain.listSubagents(row), 'failed');
+    expect(worker.retryRun).toBe(2);
+    action = 'retry';
+    await brain.prompt(session, 'Again', new Recorder(), ASKER);
+    expect(results.at(-1)?.text).toContain('human must decide');
+    expect(attempts).toBe(2);
+    expect(
+      await brain.messageSubagent(
+        row,
+        worker.id,
+        'Human retry',
+        false,
+        worker.retryRun,
+        worker.createdAt,
+      ),
+    ).toBe(true);
+    await waitForWorker(() => brain.listSubagents(row), 'idle');
+    expect(attempts).toBe(3);
+  } finally {
+    await brain.releaseHarness(row.ref);
+  }
+});
+
+for (const boundary of ['tool', 'answer'])
+  test(`steer targets one live run at the ${boundary} boundary, records activity and never starts another turn`, async () => {
+    const started = Promise.withResolvers<void>();
+    const proceed = Promise.withResolvers<void>();
+    let launched = false;
+    let childCalls = 0;
+    const { brain, store, calls } = createTestBrain({
+      repoRoot: makeGitRepo(),
+      handler: async (call) => {
+        if (isRootCall(call)) {
+          if (launched) return fauxAssistantMessage('Launched');
+          launched = true;
+          return launchWorker();
+        }
+        if (++childCalls > 1) return fauxAssistantMessage('Read complete');
+        started.resolve();
+        await proceed.promise;
+        return boundary === 'tool'
+          ? fauxAssistantMessage(fauxToolCall('read', { path: 'README.md' }), {
+              stopReason: 'toolUse',
+            })
+          : fauxAssistantMessage('Done');
+      },
+    });
+    const row = await store.open(nextRef(), 'operator');
+    const session = await brain.open(row);
+    try {
+      const turn = brain.prompt(session, 'Launch', new Recorder(), ASKER);
+      await started.promise;
+      await turn;
+      const worker = await waitForWorker(
+        () => brain.listSubagents(row),
+        'running',
+      );
+      const steer = (run?: number, at?: string) =>
+        brain.messageSubagent(
+          row,
+          worker.id,
+          'Check that file',
+          true,
+          undefined,
+          undefined,
+          run,
+          at,
+        );
+      expect(await steer()).toBe(false);
+      expect(await steer(2, worker.createdAt)).toBe(false);
+      expect(await steer(1, 'old')).toBe(false);
+      expect(await steer(worker.run, worker.createdAt)).toBe(true);
+      proceed.resolve();
+      const after = await waitForWorker(() => brain.listSubagents(row), 'idle');
+      expect(after.run).toBe(worker.run);
+      expect(after.lastIntervention).toContain('Steer');
+      expect(await steer(worker.run, worker.createdAt)).toBe(false);
+      expect(childCalls).toBe(boundary === 'tool' ? 2 : 1);
+      if (boundary === 'tool')
+        expect(
+          calls.filter((call) => !isRootCall(call)).at(-1)?.userTexts,
+        ).toContain('Check that file');
+      expect(calls.filter(isRootCall)).toHaveLength(2);
+      await brain.prompt(session, 'Status', new Recorder(), ASKER);
+      const awareness = calls.filter(isRootCall).at(-1)?.systemPrompt;
+      expect(awareness).toContain('Steer');
+      expect(awareness).not.toContain('Check that file');
+    } finally {
+      proceed.resolve();
+      await brain.releaseHarness(row.ref);
+    }
+  });
+
+test('stop closes both admission paths before abort and only signals or releases after confirmed idle', async () => {
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const idle = Promise.withResolvers<void>();
+  const worker = {
+    id: 'worker',
+    mode: 'background',
+    isolation: 'ephemeral-sandbox',
+    status: 'running',
+    conversationId: 'child',
+    reporterTaskId: 'reporter',
+    anchorTaskId: 'anchor',
+    activeSubmissionId: 'first',
+    reporterRunSeq: 1,
+    createdAt: 1,
+  };
+  const registry = {
+    items: { worker },
+    waiters: { key: { taskId: 'wait', key: 'key', targetIds: ['worker'] } },
+  };
+  const events: string[] = [];
+  const tx = {
+    doc: (doc: unknown) =>
+      doc === SubagentRegistryDoc ? registry : { items: [] },
+    appendEntry: () => events.push('activity'),
+    signal: (id: string) => events.push(id),
+  };
+  const host = {
+    snapshot: () => structuredClone(registry),
+    commit: async (fn: (tx: unknown) => unknown) => fn(tx),
+    conversation: async () => ({
+      async abort() {
+        events.push('abort');
+        throw Error('delivery uncertain');
+      },
+      async waitForIdle() {
+        await idle.promise;
+      },
+      async admit() {
+        events.push('admit');
+      },
+    }),
+  };
+  const stalled = {
+    ...host,
+    conversation: async () => {
+      entered.resolve();
+      await resume.promise;
+      return host.conversation();
+    },
+  };
+  const caller = {
+    actor: 'human' as const,
+    now: () => 2,
+    release: async () => {
+      events.push('release');
+    },
+  };
+  const message = {
+    ...caller,
+    id: worker.id,
+    text: 'Do not launch',
+    parentId: 'operator',
+  };
+  const follow = admitMessage(
+    stalled as never,
+    { ...message, actor: 'coordinator' },
+    BACKGROUND_CONTEXT,
+  );
+  await entered.promise;
+  const marked = await stopAssignment(
+    host as never,
+    worker.id,
+    caller,
+    BACKGROUND_CONTEXT,
+  );
+  expect(marked).toMatchObject({
+    status: 'running',
+    stopping: true,
+    activeSubmissionId: 'first',
+  });
+  expect(marked?.finishedAt).toBeUndefined();
+  const confirming = confirmWhenIdle(
+    host as never,
+    marked!,
+    caller,
+    BACKGROUND_CONTEXT,
+  );
+  resume.resolve();
+  expect((await follow).ok).toBe(false);
+  expect(
+    (await admitMessage(host as never, message, BACKGROUND_CONTEXT)).ok,
+  ).toBe(false);
+  expect(events).toEqual(['activity', 'abort']);
+  idle.resolve();
+  expect((await confirming)?.status).toBe('aborted');
+  expect(events).toEqual([
+    'activity',
+    'abort',
+    'anchor',
+    'reporter',
+    'wait',
+    'release',
+  ]);
+  expect(
+    (await admitMessage(host as never, message, BACKGROUND_CONTEXT)).ok,
+  ).toBe(false);
+});
+
+test('stop withdraws already queued follow-ups without launching them or waking the parent', async () => {
+  const started = Promise.withResolvers<void>();
+  let launched = false;
+  let childCalls = 0;
+  const { brain, store, calls } = createTestBrain({
+    repoRoot: makeGitRepo(),
+    handler: async (call, _ctx, options) => {
+      if (isRootCall(call)) {
+        if (launched) return fauxAssistantMessage('Launched');
+        launched = true;
+        return launchWorker(true);
+      }
+      childCalls++;
+      started.resolve();
+      await new Promise<void>((resolve) =>
+        options?.signal?.addEventListener('abort', () => resolve(), {
+          once: true,
+        }),
+      );
+      return fauxAssistantMessage('Interrupted', { stopReason: 'aborted' });
+    },
+  });
+  const row = await store.open(nextRef(), 'operator');
+  const session = await brain.open(row);
+  try {
+    const turn = brain.prompt(session, 'Launch', new Recorder(), ASKER);
+    await started.promise;
+    const worker = await waitForWorker(
+      () => brain.listSubagents(row),
+      'running',
+    );
+    expect(
+      await brain.messageSubagent(row, worker.id, 'Queued instruction'),
+    ).toBe(true);
+    const [stop, follow] = await Promise.all([
+      brain.stopSubagent(row, worker.id),
+      brain.messageSubagent(row, worker.id, 'Concurrent instruction'),
+    ]);
+    expect(stop).toBe(true);
+    expect(follow).toBe(false);
+    await turn;
+    const after = await waitForWorker(
+      () => brain.listSubagents(row),
+      'aborted',
+    );
+    expect(after.toolGate).toBeUndefined();
+    expect(after.retryRun).toBeUndefined();
+    expect(childCalls).toBe(1);
+    expect(calls.filter(isRootCall)).toHaveLength(2);
+  } finally {
+    await brain.cancel(session);
+    await brain.releaseHarness(row.ref);
+  }
+});
+
+test('successful queued follow-ups advance runs in order and do not reuse an earlier handoff', async () => {
+  const started = Promise.withResolvers<void>();
+  const proceed = Promise.withResolvers<void>();
+  let launched = false;
+  const inputs: string[] = [];
+  const { brain, store } = createTestBrain({
+    repoRoot: makeGitRepo(),
+    handler: async (call) => {
+      if (isRootCall(call)) {
+        if (launched) return fauxAssistantMessage('Launched');
+        launched = true;
+        return launchWorker(true);
+      }
+      inputs.push(call.userTexts.at(-1)!);
+      if (inputs.length > 1)
+        return fauxAssistantMessage(`Answered ${inputs.at(-1)}`);
+      started.resolve();
+      await proceed.promise;
+      return fauxAssistantMessage(
+        fauxToolCall('report_handoff', { summary: 'Initial handoff' }),
+        { stopReason: 'toolUse' },
+      );
+    },
+  });
+  const row = await store.open(nextRef(), 'operator');
+  const session = await brain.open(row);
+  try {
+    const turn = brain.prompt(session, 'Launch', new Recorder(), ASKER);
+    await started.promise;
+    const worker = await waitForWorker(
+      () => brain.listSubagents(row),
+      'running',
+    );
+    expect(await brain.messageSubagent(row, worker.id, 'First')).toBe(true);
+    expect(await brain.messageSubagent(row, worker.id, 'Second')).toBe(true);
+    expect((await brain.listSubagents(row))[0]?.run).toBe(1);
+    proceed.resolve();
+    await turn;
+    const after = await waitForWorker(() => brain.listSubagents(row), 'idle');
+    expect(after.run).toBe(3);
+    expect(after.handoff?.summary).toBe('Answered Second');
+    expect(inputs).toEqual(['Inspect the project', 'First', 'Second']);
+  } finally {
+    proceed.resolve();
+    await brain.cancel(session);
     await brain.releaseHarness(row.ref);
   }
 });
