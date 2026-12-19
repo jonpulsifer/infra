@@ -88,7 +88,7 @@ const inputClass =
   'w-full min-w-0 rounded-lg border border-input bg-background px-2.5 py-1.5 text-[13px]';
 
 const rosterDescription =
-  'Build named specialists with a role, a workspace and just the access they need.';
+  'Personal chat is your own assistant. Named agents have separate permissions. Editing an agent does not grant you access to run it.';
 
 type BuilderActions = {
   onSchedule?: ((agent: string) => void) | undefined;
@@ -1446,6 +1446,7 @@ function AgentEditor({
           </CardContent>
         </Card>
         <Inspector
+          permissions={agent?.permissions}
           area={area}
           field={field}
           choose={inspect}

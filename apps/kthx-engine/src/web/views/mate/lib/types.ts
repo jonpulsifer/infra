@@ -525,6 +525,11 @@ export type AgentCatalogue = {
     builtIn?: boolean;
     personalChat?: true;
     requiredFor?: string;
+    permissions?: {
+      ceiling: string[];
+      eligible: boolean;
+      effective?: string[];
+    };
     inheritedEngineRole?: 'admin' | 'viewer';
     definition: AgentDefinition;
     tools: string[];

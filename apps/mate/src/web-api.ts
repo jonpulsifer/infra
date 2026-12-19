@@ -3,7 +3,11 @@ import { cast, type SpriteRecipe } from '@repo/agent-sprites/recipe';
 import type { RealtimeModel } from '@repo/mate-voice-speech';
 import { connectRex, REX_PROTOCOL } from '@repo/rex-client';
 import { z } from 'zod';
-import { AgentDefinitionSchema, SpriteRecipeSchema } from './agents.ts';
+import {
+  type AgentCatalogue,
+  AgentDefinitionSchema,
+  SpriteRecipeSchema,
+} from './agents.ts';
 import type { AnalyticsReport, AnalyticsViewer } from './analytics.ts';
 import {
   type AutomationConsole,
@@ -59,6 +63,9 @@ import {
 } from './people.ts';
 import { PlaygroundSchema } from './playground.ts';
 import {
+  type Configured,
+  effectiveGrants,
+  type Grants,
   lists,
   type Profile,
   personalChatSlot,
@@ -226,6 +233,7 @@ export interface WebCore {
     days: number,
     viewer: AnalyticsViewer,
   ) => Promise<AnalyticsReport>;
+  readonly configured?: Configured;
   readonly profiles?: ReadonlyMap<string, Profile>;
   readonly defaultAgent?: () => string;
   readonly threads: WebThreads;
@@ -1422,7 +1430,7 @@ export class WebApi {
     }
     if (pathname === '/api/admin/site-principals' && method === 'GET') {
       if (!admin.canManageAgents?.(person))
-        return failed(403, 'Operator admin required');
+        return failed(403, 'Crew agent management access required');
       const schedules = await this.deps.automations?.list(person);
       const personalIdentity = admin.personalChatSiteIdentity?.();
       return Response.json(
@@ -1614,7 +1622,7 @@ export class WebApi {
           : admin.playgroundOptions?.(person);
         return Response.json(
           {
-            ...admin.agents(),
+            ...this.inspectCatalogue(admin.agents(), person),
             versioning: !!admin.agentVersions,
             ...(playground ? { playground } : {}),
           },
@@ -1693,7 +1701,10 @@ export class WebApi {
               label: body.label,
             },
           );
-          return Response.json({ ...catalogue, versioning: true }, { headers });
+          return Response.json(
+            { ...this.inspectCatalogue(catalogue, person), versioning: true },
+            { headers },
+          );
         }
       }
       const id = /^\/api\/admin\/agents\/([a-z][a-z0-9-]{0,30})$/.exec(
@@ -1740,17 +1751,20 @@ export class WebApi {
       }
       if (id && method === 'DELETE' && admin.deleteAgent) {
         return json({
-          ...(await admin.deleteAgent(id, person)),
+          ...this.inspectCatalogue(await admin.deleteAgent(id, person), person),
           versioning: !!admin.agentVersions,
         });
       }
       if (id && method === 'PUT' && admin.saveAgent) {
         return json(
-          await admin.saveAgent(
-            id,
-            await this.body(request, AgentDefinitionSchema),
-            managesConnectors(admin, person),
-            { person },
+          this.inspectCatalogue(
+            await admin.saveAgent(
+              id,
+              await this.body(request, AgentDefinitionSchema),
+              managesConnectors(admin, person),
+              { person },
+            ),
+            person,
           ),
         );
       }
@@ -1902,6 +1916,52 @@ export class WebApi {
 
   private spaces() {
     return this.deps.spaces?.() ?? DEFAULT_SPACES;
+  }
+
+  private inspectCatalogue(catalogue: AgentCatalogue, person: PersonEntry) {
+    const current = this.deps.people.get(person.id);
+    const configured = this.deps.configured;
+    const labels = (g: Grants) =>
+      [
+        g.kube && `Kubernetes (${g.kube})`,
+        g.github && 'GitHub',
+        g.ssh && 'SSH',
+        g.talos && 'Talos',
+        g.kthxSites && 'Sites',
+        g.switchboard && 'Switchboard',
+        g.vault && 'Vault',
+      ].filter(Boolean);
+    return {
+      ...catalogue,
+      agents: catalogue.agents.map((agent) => {
+        const profile = this.profiles.get(agent.id);
+        if (!profile || profile.personalChat) return agent;
+        const eligible =
+          profile.mode === 'interactive' &&
+          !!current &&
+          [current, person].every((caller) =>
+            canRunThreadProfile(
+              caller,
+              profile,
+              this.profiles.get(caller.profile),
+            ),
+          );
+        return {
+          ...agent,
+          permissions: {
+            ceiling: labels(profile.grants),
+            eligible,
+            ...(eligible && configured
+              ? {
+                  effective: labels(
+                    effectiveGrants(profile.grants, configured),
+                  ),
+                }
+              : {}),
+          },
+        };
+      }),
+    };
   }
 
   private async me(person: PersonEntry, request: Request): Promise<Response> {

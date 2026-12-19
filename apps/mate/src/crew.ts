@@ -347,6 +347,14 @@ export class Crew {
       }
     };
     const realtimeVoiceModel = () => settings.get().realtimeVoiceModel;
+    const configured = {
+      github: githubApp !== null,
+      vault: sandbox.vault !== null,
+      kube: {
+        admin: sandbox.kubeServiceAccount !== null,
+        reader: sandbox.kubeReaderServiceAccount !== null,
+      },
+    };
     const promptSource = await loadPromptSource({
       root: profileRoot,
       guardrails: () => settings.get().agentGuardrails ?? DEFAULT_GUARDRAILS,
@@ -363,14 +371,7 @@ export class Crew {
       githubLogin: () => githubApp?.botLogin ?? null,
       workspace: WORKSPACE,
       checkoutRef: sandbox.checkoutRef,
-      configured: {
-        github: githubApp !== null,
-        vault: sandbox.vault !== null,
-        kube: {
-          admin: sandbox.kubeServiceAccount !== null,
-          reader: sandbox.kubeReaderServiceAccount !== null,
-        },
-      },
+      configured,
       log,
     });
     const availableWebModels = webModels(setup, brainConfig.chatModel);
@@ -1088,6 +1089,7 @@ export class Crew {
         ...(db.sql ? { crewSessions: new CrewSessions(db.sql) } : {}),
         threads,
         profiles: chat.profiles,
+        configured,
         teams,
         defaultAgent: () => agents.defaultAgent(),
         rows: threadStore,
