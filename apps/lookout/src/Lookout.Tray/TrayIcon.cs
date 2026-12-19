@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
+using System.Net.Http;
 using System.Windows.Forms;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -9,6 +11,19 @@ namespace Lookout.Tray;
 
 public sealed class TrayIcon(PipeClient client) : IDisposable
 {
+    private const string Settings = @"HKEY_CURRENT_USER\Software\Lookout";
+    internal static readonly bool Portable = !string.Equals(Environment.ProcessPath,
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Lookout", "Tray", "Lookout.Tray.exe"),
+        StringComparison.OrdinalIgnoreCase);
+    internal static readonly Version TrayVersion = new(typeof(TrayIcon).Assembly.GetName().Version!.ToString(3));
+    private readonly DispatcherTimer updates = new() { Interval = TimeSpan.FromHours(6) };
+    private readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    {
+        Timeout = TimeSpan.FromSeconds(15),
+        MaxResponseContentBufferSize = 256 * 1024,
+    };
+    private bool checking;
+    private string? notified;
     private readonly NotifyIcon icon = new() { Visible = true, Text = "Lookout" };
     private readonly Dictionary<(bool Dark, int State), Icon> icons = new();
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(30) };
@@ -26,7 +41,9 @@ public sealed class TrayIcon(PipeClient client) : IDisposable
         deckhand = new DeckhandHost(text => icon.ShowBalloonTip(5000, "Deckhand", text, ToolTipIcon.Info),
             () => flyout?.Toggle());
         deckhand.Restore();
-        flyout = new Flyout(SendAsync, deckhand);
+        flyout = new Flyout(SendAsync, deckhand, CheckForUpdatesAsync);
+        try { notified = Registry.GetValue(Settings, "LastUpdateNotice", null) as string; }
+        catch (Exception) { }
         icon.MouseUp += (_, e) =>
         {
             if (e.Button is MouseButtons.Left or MouseButtons.Right) flyout.Toggle(e.Button == MouseButtons.Right);
@@ -35,6 +52,32 @@ public sealed class TrayIcon(PipeClient client) : IDisposable
         timer.Tick += async (_, _) => await PollAsync();
         timer.Start();
         _ = PollAsync();
+        updates.Tick += async (_, _) => await CheckForUpdatesAsync();
+        updates.Start();
+        _ = CheckForUpdatesAsync();
+    }
+
+    private async Task CheckForUpdatesAsync()
+    {
+        if (checking || flyout is null) return;
+        checking = true;
+        flyout.ShowUpdate(null);
+        try
+        {
+            var result = await UpdateCheck.FetchAsync(http, TrayVersion, CancellationToken.None);
+            if (flyout is null) return;
+            flyout.ShowUpdate(result);
+            if (!result.ShouldNotify(notified)) return;
+
+            var title = $"Lookout {result.Approved} is available";
+            const string body = "Right-click Lookout for update details and release notes.";
+            if (Portable) icon.ShowBalloonTip(10_000, title, body, ToolTipIcon.Info);
+            else toasts?.Show(title, body);
+            notified = result.Approved!.ToString();
+            try { Registry.SetValue(Settings, "LastUpdateNotice", notified); }
+            catch (Exception) { }
+        }
+        finally { checking = false; }
     }
 
     private async Task PollAsync()
@@ -122,6 +165,8 @@ public sealed class TrayIcon(PipeClient client) : IDisposable
     public void Dispose()
     {
         timer.Stop();
+        updates.Stop();
+        http.Dispose();
         deckhand?.Dispose();
         icon.Visible = false;
         icon.Dispose();

@@ -13,6 +13,7 @@ public sealed record Policy(
     AgentPolicy? Agent = null)
 {
     public const int CurrentSchema = 1;
+    public const string DefaultUrl = "https://raw.githubusercontent.com/jonpulsifer/infra/main/apps/lookout/policy/policy.json";
 
     public static Policy Parse(string json)
     {
@@ -26,6 +27,8 @@ public sealed record Policy(
         {
             throw new PolicyException("intervalMinutes must be at least 5");
         }
+        if (policy.WindowsExporter is null || policy.OhmGraphite is null || policy.Vector is null)
+            throw new PolicyException("policy is missing a component");
         policy.WindowsExporter.Validate("windowsExporter");
         policy.OhmGraphite.Validate("ohmGraphite");
         policy.Vector.Validate("vector");
@@ -45,7 +48,7 @@ public abstract record ComponentPolicy(string Version, string Url, string Sha256
         {
             throw new PolicyException($"{name}.url must be an https URL");
         }
-        if (!Hex64.IsMatch(Sha256)) throw new PolicyException($"{name}.sha256 must be 64 hex characters");
+        if (Sha256 is null || !Hex64.IsMatch(Sha256)) throw new PolicyException($"{name}.sha256 must be 64 hex characters");
     }
 }
 
@@ -84,7 +87,7 @@ public sealed record VectorPolicy(string Version, string Url, string Sha256, str
     {
         base.Validate(name);
         if (!Uri.TryCreate(ConfigUrl, UriKind.Absolute, out _)) throw new PolicyException($"{name}.configUrl is not a URL");
-        if (!Guid.IsMatch(ProductCode)) throw new PolicyException($"{name}.productCode must be a braced GUID");
+        if (ProductCode is null || !Guid.IsMatch(ProductCode)) throw new PolicyException($"{name}.productCode must be a braced GUID");
     }
 }
 
@@ -95,7 +98,8 @@ public sealed record AgentPolicy(string Version, string Url, string Sha256) : Co
     public override void Validate(string name)
     {
         base.Validate(name);
-        if (!ThreePart.IsMatch(Version)) throw new PolicyException($"{name}.version must be major.minor.patch");
+        if (!ThreePart.IsMatch(Version) || !System.Version.TryParse(Version, out _))
+            throw new PolicyException($"{name}.version must be major.minor.patch");
     }
 }
 

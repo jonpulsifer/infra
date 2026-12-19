@@ -17,6 +17,16 @@ public class AgentUpdaterTests
     }
 
     [Fact]
+    public async Task NeverLaunchesAnOlderMsiEvenForAStaleCachedPolicy()
+    {
+        var system = new FakeSystem();
+        var updater = new AgentUpdater(system, "0.10.0");
+        Assert.Null(await updater.UpdateAsync(WithAgent("0.9.9"), CancellationToken.None));
+        Assert.Empty(system.Commands);
+        Assert.Empty(system.Detached);
+    }
+
+    [Fact]
     public async Task StartsMsiexecDetachedOnAVerifiedDownload()
     {
         var system = new FakeSystem();

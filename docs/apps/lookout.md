@@ -19,15 +19,17 @@ dotnet publish apps/lookout/src/Lookout.Tray -c Release -o apps/lookout/out/port
 | `Lookout.Tray.exe` | Runs without installation. Without the service, Overview checks process names every 30 seconds. A running process does not prove health or version. |
 | `Lookout.msi` | Starts the tray at sign-in and installs the service. It manages the agents in [Install Windows monitoring](../runbooks/install-windows-monitoring.md). |
 
-Left-click for Overview or right-click for Actions. Choose Deckhand for USB and deck controls. Escape hides the panel. Exit tray releases USB and leaves the service running.
+Left-click for Overview, right-click for Actions. Deckhand controls USB and decks. Escape hides the panel. Exit tray releases USB but leaves the service running.
 
 With the service, the badge shows green for healthy, amber for attention and red for down. Grey means no report. The tray notifies on changes. Actions opens Grafana, Event Viewer and `C:\ProgramData\Lookout\status.json`. A pause holds the schedule for an hour. Sync now runs through a pause.
 
-## How it works
-
 The WPF panel follows the Windows theme and accent. Acrylic falls back to a solid background with high contrast, transparency off or no backdrop support.
 
-The tray talks to the LocalSystem service over the named pipe `lookout`. The service reads [the policy](lookout/decisions.md#policy-and-convergence) from git. It checks the MSI hash before starting its own update.
+## Updates
+
+At startup and every six hours the tray checks [the policy](lookout/decisions.md#policy-and-convergence) on `main`. It notifies once per newer version. Actions → Check for updates reads the policy without a sync. Release notes opens the matching release.
+
+The LocalSystem service verifies the MSI hash and installs newer versions on sync. Replace portable copies manually. A preview ahead of policy stays on its version.
 
 ## Limits
 

@@ -111,6 +111,7 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <TextBlock x:Name="Meta" Style="{StaticResource Secondary}" Margin="2,3,2,8" />
+              <Button Style="{StaticResource Action}" Tag="&#xE895;" x:Name="UpdateShortcut" Click="OnUpdates" Visibility="Collapsed" />
               <Button Style="{StaticResource Action}" Tag="&#xE765;" x:Name="DeckShortcut" Click="OnDeckhand" />
             </StackPanel>
           </TabItem>
@@ -155,6 +156,19 @@
           </TabItem>
           <TabItem Header="Actions" x:Name="Actions">
             <StackPanel>
+              <Border Style="{StaticResource Card}">
+                <StackPanel>
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Secondary}" x:Name="CheckedAt" />
+                    <TextBlock x:Name="TrayBuild" FontWeight="SemiBold" />
+                  </DockPanel>
+                  <TextBlock x:Name="UpdateStatus" Style="{StaticResource Secondary}" Margin="0,4,0,10" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button x:Name="CheckButton" Content="Check for updates" Click="OnCheck" />
+                    <Button x:Name="ReleaseButton" Content="Release notes" Click="OnRelease" Margin="8,0,0,0" Visibility="Collapsed" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
               <Button Style="{StaticResource Action}" Tag="&#xE765;" x:Name="QuickDeck" Click="OnDeckhand" />
               <Button Style="{StaticResource Action}" Tag="&#xE769;" x:Name="QuickUsb" Click="OnUsb" />
               <Separator Margin="0,5" />

@@ -17,16 +17,20 @@ public partial class Flyout : Window
     private static readonly TimeSpan ClickSlack = TimeSpan.FromMilliseconds(400);
 
     private readonly Func<PipeRequest, Task<bool>> send;
+    private readonly Func<Task> checkForUpdates;
+    private UpdateCheck? update;
     private readonly DeckhandHost host;
     private StatusReport? latest;
     private DateTimeOffset hiddenAt = DateTimeOffset.MinValue;
     private bool updating;
 
-    internal Flyout(Func<PipeRequest, Task<bool>> send, DeckhandHost host)
+    internal Flyout(Func<PipeRequest, Task<bool>> send, DeckhandHost host, Func<Task> checkForUpdates)
     {
         this.send = send;
         this.host = host;
+        this.checkForUpdates = checkForUpdates;
         InitializeComponent();
+        TrayBuild.Text = $"Lookout {TrayIcon.TrayVersion} · {(TrayIcon.Portable ? "Portable" : "Installed")}";
         Machine.Text = $"Lookout  ·  {Environment.MachineName}";
         Decks.Items.Add("Follow game");
         foreach (var name in Deckhand.Profile.Names) Decks.Items.Add(name);
@@ -79,6 +83,7 @@ public partial class Flyout : Window
     public void Update(StatusReport? status, bool reachable, ProcessSnapshot? watch = null)
     {
         latest = status;
+        RenderUpdate();
         OverallDot.Fill = StatusColors.Brush(status?.Overall);
         ServiceControls.Visibility = reachable ? Visibility.Visible : Visibility.Collapsed;
         StatusButton.IsEnabled = status is not null;
@@ -87,7 +92,7 @@ public partial class Flyout : Window
         if (watch is not null)
         {
             Headline.Text = watch.Summary;
-            Subline.Text = "Process watch only. Install the Lookout service for health checks, updates and sync.";
+            Subline.Text = "Process watch only. Install the Lookout service for health checks, automatic updates and sync.";
             Components.ItemsSource = watch.Running.Select(name => new ComponentRow(name, StatusColors.Brush(Overall.Healthy), $"{name}.exe", "Running"))
                 .Concat(watch.Missing.Select(name => new ComponentRow(name, StatusColors.Brush(null), $"{name}.exe", "Not running"))).ToList();
             Meta.Text = $"Last check {DateTime.Now:HH:mm:ss}";
@@ -113,6 +118,49 @@ public partial class Flyout : Window
             string.Join("\n", c.Problems.Prepend(c.InstalledVersion ?? "Not installed")),
             !c.Healthy ? "Down" : c.Current ? "Current" : "Drifted")).ToList();
         Meta.Text = status is null ? "" : string.Join("  ·  ", MetaParts(status));
+    }
+
+    internal void ShowUpdate(UpdateCheck? result)
+    {
+        update = result;
+        CheckButton.IsEnabled = result is not null;
+        CheckedAt.Text = result is null ? "" : $"Checked {DateTime.Now:HH:mm}";
+        RenderUpdate();
+    }
+
+    private void RenderUpdate()
+    {
+        var available = update?.Available == true;
+        UpdateShortcut.Visibility = ReleaseButton.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+        UpdateShortcut.Content = $"Lookout {update?.Approved} available";
+        UpdateStatus.Text = update switch
+        {
+            null => "Checking for updates…",
+            { Failed: true } => "Could not check for updates. Try again later.",
+            { Approved: null } => "No version is set for rollout.",
+            { Available: false } check when check.Running == check.Approved => "Up to date.",
+            { Available: false } check => $"Ahead of the rollout ({check.Approved}).",
+            _ => $"Version {update.Approved} available. {UpdateHint(update.Approved)}",
+        };
+    }
+
+    private string UpdateHint(Version approved)
+    {
+        if (TrayIcon.Portable) return "Portable copies update manually. The MSI installs a service.";
+        if (latest is null) return "Waiting for the Lookout service.";
+        if (Version.TryParse(latest.AgentVersion, out var agent) && agent >= approved)
+            return "The service is current. Exit and reopen Lookout from Start.";
+        if (!latest.PolicyFetchOk) return "The service cannot refresh its policy. Use Sync now to retry.";
+        if (latest.PolicySource != Policy.DefaultUrl) return "The service follows its own policy. This check uses main.";
+        if (latest.Paused) return "Automatic updates are paused. Sync now overrides the pause.";
+        return "Installs on the next service sync. Choose Sync now to start sooner.";
+    }
+
+    private void OnUpdates(object sender, RoutedEventArgs e) => Tabs.SelectedItem = Actions;
+    private async void OnCheck(object sender, RoutedEventArgs e) => await checkForUpdates();
+    private void OnRelease(object sender, RoutedEventArgs e)
+    {
+        if (update is { Available: true }) Open($"https://github.com/jonpulsifer/infra/releases/tag/lookout-v{update.Approved}");
     }
 
     private void UpdateDeck()
