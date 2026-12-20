@@ -26,7 +26,7 @@ tests:
               deployment: ate-api-server
             exp_annotations:
               message: "Agent Substrate deployment ate-system/ate-api-server has no available replicas"
-              description: "ate-system/ate-api-server has reported zero available replicas for five minutes on folly. Check pod events and logs with kubectl --context folly -n ate-system describe deploy ate-api-server."
+              description: "ate-system/ate-api-server has reported zero available replicas for five minutes on folly. Check pod events and logs with kubectl --context folly -n ate-system describe deploy ate-api-server. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
 
   - interval: 1m
     input_series:
@@ -47,7 +47,7 @@ tests:
               daemonset: atelet
             exp_annotations:
               message: "Agent Substrate atelet DaemonSet has unavailable pods"
-              description: "ate-system/atelet has 1 unavailable pod(s) for five minutes on folly. Check kubectl --context folly -n ate-system get ds atelet and swell node status."
+              description: "ate-system/atelet has 1 unavailable pod(s) for five minutes on folly. Check kubectl --context folly -n ate-system get ds atelet and swell node status. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
 
   - interval: 1m
     input_series:
@@ -63,7 +63,7 @@ tests:
               pod: substrate-db-1
             exp_annotations:
               message: "Agent Substrate PostgreSQL collector is down"
-              description: "CNPG metrics for ate-system/substrate-db have been unavailable for five minutes on folly. Check kubectl --context folly -n ate-system get cluster substrate-db."
+              description: "CNPG metrics for ate-system/substrate-db have been unavailable for five minutes on folly. Check kubectl --context folly -n ate-system get cluster substrate-db. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
 
   - interval: 1m
     input_series:
@@ -81,7 +81,7 @@ tests:
               pod: substrate-db-1
             exp_annotations:
               message: "Agent Substrate PostgreSQL WAL archiving is failing"
-              description: "ate-system/substrate-db recorded failed WAL archive attempts in the last 15 minutes on folly. Check ObjectStore/garage and Garage availability."
+              description: "ate-system/substrate-db recorded failed WAL archive attempts in the last 15 minutes on folly. Check ObjectStore/garage and Garage availability. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
 
   - interval: 1m
     input_series:
@@ -101,4 +101,4 @@ tests:
               persistentvolumeclaim: substrate-db-1
             exp_annotations:
               message: "Agent Substrate PostgreSQL PVC substrate-db-1 is below 15% free space"
-              description: "ate-system/substrate-db-1 has 10% free space on folly. Review actor count, WAL retention, and PVC sizing."
+              description: "ate-system/substrate-db-1 has 10% free space on folly. Review actor count, WAL retention, and PVC sizing. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
