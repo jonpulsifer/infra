@@ -1,0 +1,21 @@
+---
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - service-account.yaml
+  - network-policy.yaml
+patches:
+  - path: native-patch.yaml
+  - path: mate-patch.yaml
+  - target:
+      group: helm.toolkit.fluxcd.io
+      version: v2
+      kind: HelmRelease
+      name: kthx-engine
+      namespace: kthx-engine
+    patch: |-
+      - op: add
+        path: /spec/values/env/-
+        value:
+          name: KTHX_ENGINE_CREW_PROXY_ISSUER
+          value: https://oidc.lolwtf.ca/offsite

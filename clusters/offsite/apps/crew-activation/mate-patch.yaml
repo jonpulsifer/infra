@@ -1,0 +1,14 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mate
+  namespace: mate
+spec:
+  template:
+    spec:
+      containers:
+        - name: mate
+          env:
+            - name: MATE_CREW_PROXY_ISSUER
+              value: https://oidc.lolwtf.ca/offsite

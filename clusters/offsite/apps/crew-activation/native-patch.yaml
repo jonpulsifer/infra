@@ -1,0 +1,65 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crew-proxy-native
+  namespace: kthx
+  annotations:
+    secret.reloader.stakater.com/reload: crew-private-tls,crew-oidc-client
+spec:
+  template:
+    spec:
+      serviceAccountName: crew-proxy-native
+      automountServiceAccountToken: false
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
+      containers:
+        - name: kthx-proxy
+          env:
+            - name: CREW_OIDC_ENABLED
+              value: "true"
+            - name: CREW_OIDC_ISSUER
+              value: https://idp.${TAILNET_DOMAIN}
+            - name: CREW_OIDC_CLIENT_ID_FILE
+              value: /etc/crew-oidc/client-id
+            - name: CREW_OIDC_CLIENT_SECRET_FILE
+              value: /etc/crew-oidc/client-secret
+            - name: MATE_UPSTREAM
+              value: http://mate.mate.svc.cluster.local:8081
+            - name: ENGINE_UPSTREAM
+              value: http://kthx-engine.kthx-engine.svc.cluster.local:3000
+            - name: MATE_TOKEN_FILE
+              value: /var/run/crew/tokens/mate-token
+            - name: ENGINE_TOKEN_FILE
+              value: /var/run/crew/tokens/engine-token
+          volumeMounts:
+            - name: crew-oidc-client
+              mountPath: /etc/crew-oidc
+              readOnly: true
+            - name: crew-tokens
+              mountPath: /var/run/crew/tokens
+              readOnly: true
+      volumes:
+        - name: crew-oidc-client
+          secret:
+            secretName: crew-oidc-client
+            defaultMode: 0440
+            items:
+              - key: client-id
+                path: client-id
+              - key: client-secret
+                path: client-secret
+        - name: crew-tokens
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken:
+                  audience: crew-mate
+                  expirationSeconds: 3600
+                  path: mate-token
+              - serviceAccountToken:
+                  audience: crew-engine
+                  expirationSeconds: 3600
+                  path: engine-token
