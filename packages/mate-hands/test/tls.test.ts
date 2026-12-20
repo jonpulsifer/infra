@@ -8,7 +8,7 @@ import { pipePair } from '../src/tls.ts';
 import { MAIN, removeScratch, scratch } from './support.ts';
 
 afterEach(removeScratch);
-test('TLS stdio carries hello', async () => {
+test('TLS stdio permits probes but refuses commands and file access', async () => {
   const child = spawn(process.execPath, [
     '--preload',
     `${import.meta.dir}/identity.ts`,
@@ -53,6 +53,23 @@ test('TLS stdio carries hello', async () => {
       id: 2,
       error: { message: 'writeFiles disabled on TLS stdio' },
     });
+    for (const [method, params] of [
+      ['exec', { command: `touch '${path}'` }],
+      ['readBinaryFile', { path }],
+      ['reader.open', { path }],
+      ['writeFile', { path, content: 'marker' }],
+      ['previewRequest', {}],
+    ] as const) {
+      const reply = once(lines, 'line');
+      client.write(`${JSON.stringify({ id: 3, method, params })}\n`);
+      expect(JSON.parse((await reply)[0])).toMatchObject({
+        id: 3,
+        error: { message: `${method} disabled on TLS stdio` },
+      });
+    }
+    const pong = once(lines, 'line');
+    client.write('{"id":4,"method":"ping"}\n');
+    expect(JSON.parse((await pong)[0])).toEqual({ id: 4, result: null });
     expect(await Bun.file(path).exists()).toBe(false);
     const exited = once(child, 'exit');
     client.end();
