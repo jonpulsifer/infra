@@ -70,6 +70,7 @@ import {
   TRANSIENT_MS,
   unroutedModels,
 } from '../src/route.ts';
+import { topicModel } from '../src/thread-topic.ts';
 import {
   FakeClock,
   NOON_UTC,
@@ -89,6 +90,7 @@ function catalog(models: readonly Model<Api>[], id: string): Model<Api> {
 }
 
 const SOL = catalog(openaiCodexProvider().getModels(), 'gpt-6-sol');
+const LUNA = catalog(openaiCodexProvider().getModels(), 'gpt-6-luna');
 const BACKUP = {
   ...catalog(apertureProvider().getModels(), 'gpt-6-luna'),
   cost: { input: 2, output: 6, cacheRead: 0, cacheWrite: 0 },
@@ -350,7 +352,7 @@ function rig(
       apiKey: credential.access,
     }),
   };
-  const codex = new Scripted(CHATGPT_PROVIDER, [SOL], { oauth });
+  const codex = new Scripted(CHATGPT_PROVIDER, [SOL, LUNA], { oauth });
   const aperture = new Scripted('aperture', [BACKUP], {
     apiKey: {
       name: 'Aperture',
@@ -1724,3 +1726,63 @@ const ZERO_USAGE: AssistantMessage['usage'] = {
   totalTokens: 0,
   cost: NO_COST,
 };
+
+describe('subscription lanes', () => {
+  test('Luna keeps its identity and deadline, then shares the outage with Sol', async () => {
+    const made = await signedIn();
+    made.codex.script(
+      { text: 'first' },
+      { fail: 'busy', status: 429, started: true },
+    );
+    made.aperture.script({ text: 'second' }, { text: 'third' });
+    const first = await made.models.completeSimple(LUNA, HELLO, {
+      timeoutMs: 8000,
+    });
+    expect(first.model).toBe(LUNA.id);
+    expect(first.provider).toBe(CHATGPT_PROVIDER);
+    expect(made.events[0]?.model.id).toBe(LUNA.id);
+    expect(made.codex.calls[0]?.timeoutMs).toBe(8000);
+    expect(made.codex.payloads).toEqual([]);
+    const events = await collect(
+      made.models.streamSimple(LUNA, HELLO, {
+        onPayload: () => ({ private: true }),
+        sessionId: SESSION,
+      }),
+    );
+    expect(events.filter((e) => e.type === 'start')).toHaveLength(1);
+    expect(made.aperture.payloads).toEqual([]);
+    expect(made.aperture.calls[0]?.sessionId).toBe(SESSION);
+    expect((await ask(made)).provider).toBe('aperture');
+    expect(made.codex.calls.map((c) => c.model)).toEqual([LUNA.id, LUNA.id]);
+    expect(made.aperture.calls).toHaveLength(2);
+  });
+  test('titles use the configured backup without a sign-in', async () => {
+    const made = rig();
+    const topic = {
+      title: 'Weather forecast',
+      summary: 'Forecast for tomorrow.',
+    };
+    made.aperture.script({ text: JSON.stringify(topic) });
+    expect(
+      await topicModel(made.models, [LUNA])(['weather'], 'thread'),
+    ).toEqual(topic);
+    expect(made.aperture.calls[0]?.timeoutMs).toBe(8000);
+    expect(made.codex.calls).toHaveLength(0);
+  });
+  test('no replay after partial Luna output or cancellation during an outage', async () => {
+    const made = await signedIn();
+    made.codex.script({ failAfter: 'usage limit', text: 'partial' });
+    expect((await made.models.completeSimple(LUNA, HELLO)).stopReason).toBe(
+      'error',
+    );
+    expect(made.router.status().now.route).toBe('fallback');
+    expect(
+      (
+        await made.models.completeSimple(LUNA, HELLO, {
+          signal: AbortSignal.abort(),
+        })
+      ).stopReason,
+    ).toBe('aborted');
+    expect(made.aperture.calls).toHaveLength(0);
+  });
+});

@@ -37,10 +37,9 @@ import {
   CHATGPT_PROVIDER,
   chatgptModel,
   createModelSetup,
-  pickerModels,
   profileModel,
-  webModelCapabilities,
-  webModels,
+  refreshAperture,
+  webModelCatalog,
 } from './model.ts';
 import { grantKey, legacyGrants, personalChatFor, WEB_ME } from './people.ts';
 import { createPlayground } from './playground.ts';
@@ -289,6 +288,14 @@ export class Crew {
       clock,
       metrics,
     });
+    const discovery = setup.direct.getProvider('aperture')?.refreshModels;
+    const refresh = async () => {
+      const ok = await refreshAperture(setup, this.startup.signal);
+      if (!ok && !this.startup.signal.aborted)
+        log.warn('Aperture discovery failed; retaining previous models');
+      return ok;
+    };
+    if (discovery) await refresh();
     const opencodeRetired = isOpencodeRetired(setup);
     const profileRoot = brainConfig.profileRoot ?? REPO_ROOT;
     const settings = new RuntimeSettings(
@@ -377,8 +384,18 @@ export class Crew {
       configured,
       log,
     });
-    const availableWebModels = webModels(setup, brainConfig.chatModel);
-    const pickerWebModels = pickerModels(setup, brainConfig.chatModel);
+    const catalog = webModelCatalog(
+      setup,
+      brainConfig.chatModel,
+      config.voice.model,
+    );
+    const {
+      availableWebModels,
+      pickerWebModels,
+      voiceChoices,
+      fallbackChoices,
+      capabilities,
+    } = catalog;
     const customConnections = new CustomConnections(
       settings,
       brainConfig.mcpServers.flatMap((s) => s.custom ?? []),
@@ -525,27 +542,22 @@ export class Crew {
     syncAgents();
     settings.onChange(syncAgents);
     const configuredFallback = setup.router?.status().fallback;
-    const fallbackChoices = configuredFallback
-      ? availableWebModels.filter((name) => name.startsWith('aperture/'))
-      : [];
-    if (configuredFallback) {
-      settings.onChange(({ fallbackModel }) => {
-        setup.router?.setFallback(
-          fallbackModel && fallbackChoices.includes(fallbackModel)
-            ? profileModel(
-                setup,
-                'fallbackModel',
-                fallbackModel,
-                brainConfig.fallbackThinking ?? brainConfig.thinking,
-                true,
-              )
-            : configuredFallback,
-        );
-      });
-    }
-    const voiceChoices = [
-      ...new Set([config.voice.model, ...pickerWebModels]),
-    ].filter((name) => availableWebModels.includes(name));
+    const syncFallback = () => {
+      if (!configuredFallback) return;
+      const { fallbackModel } = settings.get();
+      setup.router?.setFallback(
+        fallbackModel && fallbackChoices.includes(fallbackModel)
+          ? profileModel(
+              setup,
+              'fallbackModel',
+              fallbackModel,
+              brainConfig.fallbackThinking ?? brainConfig.thinking,
+              true,
+            )
+          : configuredFallback,
+      );
+    };
+    if (configuredFallback) settings.onChange(syncFallback);
     syncVoiceModel();
     settings.onChange(syncVoiceModel);
     const threadStore = db.sql
@@ -818,10 +830,7 @@ export class Crew {
       ...(instructions ? { instructions } : {}),
       setup,
       profiles,
-      webModels: [
-        ...availableWebModels,
-        ...(brainConfig.fallbackModel ? [brainConfig.fallbackModel] : []),
-      ],
+      webModels: availableWebModels,
       mcp,
       members,
       wakes,
@@ -950,9 +959,7 @@ export class Crew {
           agents,
           playground: createPlayground(
             setup.direct,
-            pickerWebModels.filter((model) =>
-              availableWebModels.includes(model),
-            ),
+            pickerWebModels,
             () => settings.get().agentGuardrails ?? DEFAULT_GUARDRAILS,
           ),
           promptSections: async (profile, channel, requester, person) => {
@@ -1056,7 +1063,7 @@ export class Crew {
             },
             log,
             scopedWorkflowAgent(
-              setup.direct,
+              setup.models,
               setup.model,
               Bun.env.MATE_WORKFLOW_AGENT_DIGESTS,
               scopedMemory ?? undefined,
@@ -1078,7 +1085,7 @@ export class Crew {
       : new MemoryWebStore(clock);
     const topics = new ThreadTopics(
       threadStore,
-      topicModel(setup.direct, () =>
+      topicModel(setup.models, () =>
         titleModelOrder(settings.get().titleModel).flatMap((name) => {
           const slash = name.indexOf('/');
           const model = setup.direct.getModel(
@@ -1197,7 +1204,7 @@ export class Crew {
         opencodeRetired,
         models: availableWebModels,
         pickerModels: pickerWebModels,
-        ...webModelCapabilities(setup, availableWebModels),
+        ...capabilities,
         modelDefaults: () => settings.get().principalModels,
         setModelDefault: (person, model) =>
           settings.setDefaultModel(person, model),
@@ -1331,6 +1338,18 @@ export class Crew {
       void executorReady.then((ready) => {
         if (ready && !this.stopping) automations.start();
       });
+    const watchModels = async () => {
+      const { signal } = this.startup;
+      while (!signal.aborted) {
+        await clock.sleep(300_000, signal).catch(() => {});
+        if (signal.aborted || !(await refresh())) continue;
+        catalog.sync();
+        syncFallback();
+        syncVoiceModel();
+      }
+    };
+    if (discovery)
+      void watchModels().catch(() => log.warn('Aperture refresh stopped'));
     return {
       threadStore,
       threads,

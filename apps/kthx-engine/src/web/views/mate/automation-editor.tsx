@@ -16,7 +16,7 @@ import { AgentMark } from './agent-mark.tsx';
 import { Options, PromptField } from './crew-studio.tsx';
 import { api } from './lib/api.ts';
 import { nextRunDay, useScheduleClock, WEEKDAYS } from './lib/automations.ts';
-import { groupModels, modelName } from './lib/models.ts';
+import { groupModels, modelDisplayName } from './lib/models.ts';
 import type {
   AutomationCatalogue,
   AutomationInput,
@@ -273,14 +273,14 @@ function ScheduleForm({
                     <option value="">Use agent default</option>
                     {model && !models.includes(model) && (
                       <option value={model} disabled>
-                        {modelName(model)} (unavailable)
+                        {modelDisplayName(model)} (unavailable)
                       </option>
                     )}
                     {groupModels(models).map(({ label, provider, models }) => (
                       <optgroup key={provider} label={label}>
                         {models.map((item) => (
                           <option key={item} value={item}>
-                            {modelName(item)}
+                            {modelDisplayName(item)}
                           </option>
                         ))}
                       </optgroup>

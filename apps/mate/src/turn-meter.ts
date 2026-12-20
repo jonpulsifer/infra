@@ -16,6 +16,14 @@ export interface SandboxUsage {
   readonly netTxBytes: number | null;
 }
 
+export interface ServingMeter {
+  readonly fallbackMessages: number;
+  readonly errors: number;
+  readonly billedUsd: number | null;
+  readonly estimatedUsd: number | null;
+  readonly unknownCosts: number;
+}
+
 export interface TurnTokens {
   readonly input: number;
   readonly cacheRead: number;

@@ -50,7 +50,7 @@ import { IdentityEditor } from './identity-editor.tsx';
 import { linksForReview } from './lib/agent-link-status.ts';
 import { blockImpacts } from './lib/agent-links.ts';
 import { api } from './lib/api.ts';
-import { modelName } from './lib/models.ts';
+import { modelDisplayName } from './lib/models.ts';
 import type {
   AgentCatalogue,
   AgentDefinition,
@@ -1247,12 +1247,13 @@ function AgentEditor({
                         {draft.defaultModel &&
                           !catalogue.models.includes(draft.defaultModel) && (
                             <option value={draft.defaultModel} disabled>
-                              {modelName(draft.defaultModel)} (unavailable)
+                              {modelDisplayName(draft.defaultModel)}{' '}
+                              (unavailable)
                             </option>
                           )}
                         {catalogue.models.map((model) => (
                           <option key={model} value={model}>
-                            {modelName(model)}
+                            {modelDisplayName(model)}
                           </option>
                         ))}
                       </select>
@@ -1784,7 +1785,7 @@ function SubagentOptions({
               {spec?.readOnly && <Badge variant="outline">Read-only</Badge>}
               <span className="ml-auto break-all text-muted-foreground">
                 {model
-                  ? `Fixed · ${modelName(model)}`
+                  ? `Fixed · ${modelDisplayName(model)}`
                   : routing
                     ? labels[routing]
                     : autoLabel}
@@ -1916,12 +1917,12 @@ function SubagentOptions({
                   <optgroup label="Fixed model">
                     {model && !models.includes(model) && (
                       <option disabled value={model}>
-                        {modelName(model)} (unavailable)
+                        {modelDisplayName(model)} (unavailable)
                       </option>
                     )}
                     {models.map((id) => (
                       <option key={id} value={id}>
-                        {modelName(id)}
+                        {modelDisplayName(id)}
                       </option>
                     ))}
                   </optgroup>

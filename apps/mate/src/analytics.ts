@@ -4,13 +4,19 @@ import { publicationMarkers } from './settings.ts';
 import type { SubagentRecord } from './subagents.ts';
 import { subscriptionEstimate } from './subscription-cost.ts';
 import type { ToolSample } from './tool-usage.ts';
-import type { TurnMeterStore, TurnRecord, TurnTokens } from './turn-meter.ts';
+import type {
+  ServingMeter,
+  TurnMeterStore,
+  TurnRecord,
+  TurnTokens,
+} from './turn-meter.ts';
 
 type ModelUsage = TurnTokens & {
   model: string;
   messages: number | null;
   costUsd?: number | null;
   apiEquivalentUsd?: number | null;
+  serving?: ServingMeter;
 };
 type ToolUsage = ToolSample & { name: string; calls: number; errors: number };
 export interface TurnActivity {
@@ -36,7 +42,12 @@ export class ActivityCounter {
     this.retries++;
   }
 
-  message(model: string, tokens: TurnTokens, costUsd: number | null) {
+  message(
+    model: string,
+    tokens: TurnTokens,
+    costUsd: number | null,
+    observation?: { fallback: boolean; error: boolean; billed: boolean },
+  ) {
     const previous = this.models.get(model);
     const estimate = subscriptionEstimate(model, tokens);
     const equivalent =
@@ -46,7 +57,29 @@ export class ActivityCounter {
           ? null
           : (previous?.apiEquivalentUsd ?? 0) + estimate;
     const total = (previous?.costUsd ?? 0) + (costUsd ?? 0);
+    const prior = previous?.serving;
+    const serving =
+      observation && (!previous || prior)
+        ? {
+            fallbackMessages:
+              (prior?.fallbackMessages ?? 0) + Number(observation.fallback),
+            errors: (prior?.errors ?? 0) + Number(observation.error),
+            billedUsd:
+              observation.billed && knownCost(costUsd)
+                ? (prior?.billedUsd ?? 0) + costUsd
+                : (prior?.billedUsd ?? null),
+            estimatedUsd:
+              !observation.billed &&
+              estimate === undefined &&
+              knownCost(costUsd)
+                ? (prior?.estimatedUsd ?? 0) + costUsd
+                : (prior?.estimatedUsd ?? null),
+            unknownCosts:
+              (prior?.unknownCosts ?? 0) + Number(!knownCost(costUsd)),
+          }
+        : undefined;
     this.models.set(model, {
+      ...(serving ? { serving } : {}),
       ...(equivalent !== undefined ? { apiEquivalentUsd: equivalent } : {}),
       model,
       costUsd:

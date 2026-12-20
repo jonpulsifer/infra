@@ -698,3 +698,35 @@ test('workflow run drilldown uses a separate read-only trace request', async () 
     dom.restore();
   }
 });
+
+test('provider details separate bills and estimates without assigning mixed turn latency', () => {
+  const model = {
+    ...turn.models[0]!,
+    model: 'aperture/example',
+    serving: {
+      fallbackMessages: 1,
+      errors: 1,
+      billedUsd: 0,
+      estimatedUsd: 0.25,
+      unknownCosts: 1,
+    },
+  };
+  const mixed = {
+    ...turn,
+    models: [model, { ...model, model: 'openai-codex/example' }],
+  };
+  const html = renderToStaticMarkup(
+    <ModelOperations
+      turns={[mixed]}
+      include={(m) => m.model === model.model}
+    />,
+  );
+  expect(html).toContain('Aperture');
+  expect(html).not.toContain('ChatGPT subscription');
+  expect(html).toContain('Fallback messages: 1 · Errors: 1');
+  expect(html).toContain(
+    'Billed $0.00 · estimated $0.25 · Unpriced messages: 1',
+  );
+  expect(html).toContain('p90 over 0 turns');
+  expect(analyticsCSV([mixed], [])).toContain('billedUsd');
+});

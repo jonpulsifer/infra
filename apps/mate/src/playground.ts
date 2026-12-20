@@ -115,29 +115,37 @@ export function createPlayground(
   allowed: readonly string[],
   guardrails: () => string | null,
 ) {
-  const choices = new Map<string, Model<Api>>();
-  for (const name of new Set(allowed)) {
-    const slash = name.indexOf('/');
-    if (slash < 1 || name.length > 200 || slash === name.length - 1) continue;
-    const model = models.getModel(name.slice(0, slash), name.slice(slash + 1));
-    if (
-      model?.input.includes('text') &&
-      Number.isSafeInteger(model.maxTokens) &&
-      model.maxTokens > 0 &&
-      `${model.provider}/${model.id}` === name
-    ) {
-      choices.set(name, model);
+  function current() {
+    const choices = new Map<string, Model<Api>>();
+    for (const name of new Set(allowed)) {
+      const slash = name.indexOf('/');
+      if (slash < 1 || name.length > 200 || slash === name.length - 1) continue;
+      const model = models.getModel(
+        name.slice(0, slash),
+        name.slice(slash + 1),
+      );
+      if (
+        model?.input.includes('text') &&
+        Number.isSafeInteger(model.maxTokens) &&
+        model.maxTokens > 0 &&
+        `${model.provider}/${model.id}` === name
+      ) {
+        choices.set(name, model);
+      }
     }
-  }
 
+    return choices;
+  }
   return {
-    options: { models: [...choices.keys()], maxMessages, maxCharacters },
+    get options() {
+      return { models: [...current().keys()], maxMessages, maxCharacters };
+    },
     async run(input: PlaygroundInput, signal: AbortSignal) {
       const cancelled = new Error('Playground request cancelled.');
       if (signal.aborted) throw cancelled;
       const parsed = PlaygroundSchema.safeParse(input);
       if (!parsed.success) throw new Error('Invalid playground input.');
-      const model = choices.get(parsed.data.model);
+      const model = current().get(parsed.data.model);
       if (!model) throw new Error('Playground model is not available.');
 
       const controller = new AbortController();

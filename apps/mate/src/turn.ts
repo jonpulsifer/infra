@@ -293,6 +293,7 @@ export class TurnTranslator {
   private routing: string | null = null;
   private readonly routes = new Set<Route>();
   private lastModel: string | null = null;
+  private fallbackModel: string | null = null;
   private fallbackRefused = false;
   private shown = '';
   private stopped = false;
@@ -335,6 +336,10 @@ export class TurnTranslator {
 
   routed(event: RouteEvent): void {
     this.routes.add(event.route);
+    this.fallbackModel =
+      event.route === 'fallback'
+        ? `${event.model.provider}/${event.model.id}`
+        : null;
     if (event.route === 'fallback' && event.reason) this.fallbackRefused = true;
     this.routing =
       event.route === 'fallback' && event.reason
@@ -628,14 +633,21 @@ export class TurnTranslator {
     this.tokens.cacheWrite += cacheWrite;
     this.tokens.output += output;
     const subscription = message.provider === CHATGPT_PROVIDER;
-    const total = subscription ? 0 : cost?.total;
+    const billed = cost?.totalFromProvider === true;
+    const total = subscription && !billed ? 0 : cost?.total;
     this.activity.message(
       model,
       tokens,
       knownCost(total) && (total > 0 || cost?.totalFromProvider || subscription)
         ? total
         : null,
+      {
+        fallback: this.fallbackModel === model,
+        error: message.stopReason === 'error',
+        billed,
+      },
     );
+    this.fallbackModel = null;
     if (this.profile) this.metrics.modelUsage?.(model, this.profile, tokens);
     if (knownCost(total)) this.costUsd += total;
     if (message.stopReason !== 'aborted' || this.shown) this.rest(message);
