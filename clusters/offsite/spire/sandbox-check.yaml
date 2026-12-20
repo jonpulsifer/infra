@@ -1,0 +1,173 @@
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sandbox-check
+  namespace: spire-smoke
+automountServiceAccountToken: false
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: sandbox-check
+  namespace: spire-smoke
+spec:
+  service: false
+  networkPolicyManagement: Unmanaged
+  envVarsInjectionPolicy: Disallowed
+  volumeClaimTemplatesPolicy: Disallowed
+  podTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sandbox-check
+        spire-pilot: crew-agent
+    spec:
+      serviceAccountName: sandbox-check
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: oldschool
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: install-shell
+          image: docker.io/library/busybox:1.38.0-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c
+          command: ["sh", "-ec", "cp /bin/busybox /tools/busybox"]
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources: &resources
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - {name: tools, mountPath: /tools}
+      containers:
+        - name: fetch
+          image: &agent ghcr.io/spiffe/spire-agent:1.16.1@sha256:9b3cc5ecf69dfb4ae942a5910614600d5ec6aff4a86e1eb71662949bf9a80c7a
+          command: &check
+            - /tools/busybox
+            - sh
+            - -eu
+            - -c
+            - |
+              umask 077
+              role=$1
+              shift
+              if [ "$role" = fetch ]; then set -- -write /identity/next; fi
+              while :; do
+                if [ "$role" = fetch ]; then
+                  /tools/busybox rm -rf /identity/next
+                  /tools/busybox mkdir /identity/next
+                fi
+                if result=$(/opt/spire/bin/spire-agent api fetch x509 -socketPath /run/spire/sockets/agent.sock -timeout 10s "$@" 2>&1); then
+                  if [ "$role" != fetch ]; then
+                    echo 'FAIL: unregistered sibling received an identity'
+                    exit 1
+                  fi
+                  if ! printf '%s\n' "$result" | /tools/busybox awk '
+                    /^SPIFFE ID:/ { ids++; id=$3 }
+                    END { exit !(ids == 1 && id == "spiffe://oldschool.lolwtf.ca/crew/agent") }'; then
+                    echo 'FAIL: unexpected identity'
+                    exit 1
+                  fi
+                  /tools/busybox rm -rf /identity/current
+                  /tools/busybox mv /identity/next /identity/current
+                  echo 'Issued Crew agent identity'
+                else
+                  if [ "$role" = fetch ]; then /tools/busybox rm -rf /identity/current; fi
+                  case "$result" in
+                    *'code = PermissionDenied desc = no identity issued') echo 'Denied: no identity issued' ;;
+                    *) echo 'FAIL: missing explicit denial'; exit 1 ;;
+                  esac
+                fi
+                unset result
+                /tools/busybox sleep 30
+              done
+          args: [check, fetch]
+          securityContext: *restricted
+          resources: *resources
+          volumeMounts:
+            - {name: identity, mountPath: /identity}
+            - {name: sockets, mountPath: /run/spire/sockets, readOnly: true}
+            - {name: tools, mountPath: /tools, readOnly: true}
+        - name: unregistered
+          image: *agent
+          command: *check
+          args: [check, deny]
+          securityContext: *restricted
+          resources: *resources
+          volumeMounts:
+            - {name: sockets, mountPath: /run/spire/sockets, readOnly: true}
+            - {name: tools, mountPath: /tools, readOnly: true}
+        - name: tls
+          image: cgr.dev/chainguard/node:latest@sha256:a456d3b6566fab350837b6ea487a00261b297da744ea96ccd73ab8d7e0b98ff5
+          command: [node, -e]
+          args:
+            - |
+              const fs = require('node:fs');
+              const tls = require('node:tls');
+              const dir = '/identity/current/';
+              const read = name => fs.readFileSync(dir + name);
+              let server, generation;
+              setInterval(() => {
+                try {
+                  const stamp = fs.statSync(dir).mtimeMs;
+                  if (Date.now() - stamp > 45000) throw Error();
+                  if (stamp === generation) return;
+                  const options = {
+                    cert: read('svid.0.pem'), key: read('svid.0.key'),
+                    minVersion: 'TLSv1.3',
+                    handshakeTimeout: 5000
+                  };
+                  const next = tls.createServer(options, socket => {
+                    const timer = setTimeout(() => socket.end(), 30000);
+                    socket.on('error', () => socket.destroy());
+                    socket.once('close', () => clearTimeout(timer));
+                  });
+                  server?.close();
+                  server = next.listen(8443, '127.0.0.1');
+                  generation = stamp;
+                } catch {
+                  server?.close();
+                  server = generation = undefined;
+                }
+              }, 1000);
+          securityContext: *restricted
+          resources: *resources
+          volumeMounts:
+            - {name: identity, mountPath: /identity, readOnly: true}
+      volumes:
+        - name: identity
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        - name: tools
+          emptyDir: {}
+        - name: sockets
+          hostPath:
+            path: /run/spire-oldschool/sockets
+            type: Directory
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: sandbox-check
+  namespace: spire-smoke
+spec:
+  replicas: 0
+  sandboxTemplateRef:
+    name: sandbox-check
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxClaim
+metadata:
+  name: sandbox-check
+  namespace: spire-smoke
+spec:
+  warmPoolRef:
+    name: sandbox-check
