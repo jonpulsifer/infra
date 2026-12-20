@@ -32,7 +32,7 @@ account lookups with credential-readiness. The dish check needs neither.
 - `wan`: the gateway's 24-hour monitor availability from `stat/health`, the
   `wan-failover` lines in the gateway journal (it logs a monitor only when it
   loses packets; `wgsts1000` release and control pairs are the site-to-site
-  WireGuard to offsite flapping), and the WAN bytes per hour.
+  WireGuard to Old School flapping), and the WAN bytes per hour.
 - `client <term>`: the client's `5minutes.user` report. `rx_bytes` is upload
   from the client and `tx_bytes` is download to it. A healthy link holds
   satisfaction above 95 and retries under 15%. Client events come from the

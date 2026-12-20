@@ -66,11 +66,11 @@ Velero skips a PVC bound to a hostPath volume. Migrate any such claim to a `loca
 
 Velero copies only volumes that a running pod names in `backup.velero.io/backup-volumes`. A backup can show `Completed` even when Velero skips a volume. Check `VeleroBackupWarnings` for gaps.
 
-`mise run backup:coverage [context]` checks claims on folly by default. It accepts annotated volumes, CloudNativePG claims, ephemeral sandboxes and exclusions in `scripts/backup-coverage.exclusions`. It fails on any other claim. The check verifies configuration, not a successful backup.
+`mise run backup:coverage [context]` checks claims on Folly by default. `oldschool` selects the `offsite` context. It accepts annotated volumes, CloudNativePG claims, ephemeral sandboxes and exclusions in `scripts/backup-coverage.exclusions`. It fails on any other claim. The check verifies configuration, not a successful backup.
 
 ## Rules
 
-- Annotate each new persistent app volume or document its exclusion. Run `mise run backup:coverage folly` and `mise run backup:coverage offsite` before you merge.
+- Annotate each new persistent app volume or document its exclusion. Run `mise run backup:coverage folly` and `mise run backup:coverage oldschool` before you merge.
 - Keep `backup-crypt` in 1Password. Losing its passwords makes the GCS copy and Velero file backups unreadable.
 - Label backup CronJobs `lolwtf.ca/backup: "true"` for `BackupJobStale`, `BackupJobMissed` and `BackupJobFailed`. Omit the monthly restore drill, which exceeds the eight-day limit.
 - Give a new database an `ObjectStore` and a `ScheduledBackup`. It has no backup without them.

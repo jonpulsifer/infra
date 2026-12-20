@@ -2,7 +2,7 @@
 name: multi-cluster
 requires: [bash]
 description: >-
-  Add or change a Kubernetes resource that both the folly and offsite clusters
+  Add or change a Kubernetes resource that both the Folly and Old School clusters
   run, through clusters/base/. Use when a change should apply to both
   clusters.
 metadata:
@@ -32,8 +32,8 @@ cover what an agent needs beyond it. The `kubernetes-gitops` skill applies too.
   `clusters/base/flux-system/` objects substitute nothing.
 - A resource that differs in more than its substitutions goes in each
   cluster's directory.
-- folly has `nodes/` and offsite has `garage/`. A change that renders on one
-  cluster can fail on the other.
+- Folly has `clusters/folly/nodes/` and Old School has `clusters/offsite/garage/`.
+  A change that renders on one cluster can fail on the other.
 - Render both clusters with `mise run k8s:render-apps`. For one directory,
   such as `apps` or `monitoring`, run `kubectl kustomize clusters/<site>/<dir>`
   for each site.

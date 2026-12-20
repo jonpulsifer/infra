@@ -3,6 +3,8 @@ set -euo pipefail
 
 readonly PROXY=/api/v1/namespaces/monitoring/services/prom-stack-kube-prometheus-alertmanager:9093/proxy/api/v2/alerts
 filter=${1:-}
+filters=(-e "$filter")
+if [[ ${filter,,} == oldschool ]]; then filters+=(-e $'^offsite\t'); fi
 
 emit() {
   local ctx=$1 json
@@ -11,7 +13,7 @@ emit() {
     return 0
   fi
   jq -r --arg ctx "$ctx" '
-    def rank: {critical: 0, warning: 1, info: 2}[.labels.severity] // 3;
+    def rank: {critical: 0, warning: 1, info: 2}[.labels.severity // ""] // 3;
     sort_by(rank, .labels.alertname)[]
     | [ $ctx,
         (.labels.severity // "-"),
@@ -29,5 +31,5 @@ emit() {
     ctx=$(basename "$dir")
     [[ $ctx == base ]] && continue
     emit "$ctx"
-  done | { grep -i -- "$filter" || true; }
+  done | { grep -i "${filters[@]}" || true; }
 } | column -t -s"$(printf '\t')"

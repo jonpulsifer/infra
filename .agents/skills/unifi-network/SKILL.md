@@ -50,7 +50,7 @@ what an agent needs beyond them.
   `${TMPDIR:-/tmp}/.unifi-cookies-<uid>` and `${TMPDIR:-/tmp}/.unifi-csrf-<uid>`.
   Delete both before you switch consoles, after you switch back, and after a
   password rotation.
-- For offsite's console, set `OP_UNIFI_ITEM` to the `uuid` of
+- For Old School's console, set `OP_UNIFI_ITEM` to the `uuid` of
   `ephemeral.onepassword_item.unifi` in
   `terraform/network/unifi/offsite/versions.tf`. Set `UNIFI_HOST` to that
   item's URL, as the runbook shows.
