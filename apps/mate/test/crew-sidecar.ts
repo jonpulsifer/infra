@@ -1,6 +1,5 @@
 import { PROTOCOL_VERSION } from '@repo/mate-hands/protocol';
 
-// Only public program text and paths cross exec argv. TLS starts at byte zero.
 export function identityScript(root = '') {
   return String.raw`
 import { readFileSync, chmodSync } from 'node:fs';
@@ -75,10 +74,16 @@ const issue = () => socket.write(Buffer.from([ops.shift()]));
 socket.on('error',fail).once('connect',issue).on('data',chunk=>{
   if (chunk.length !== 1 || ![78,89].includes(chunk[0])) fail();
   replies += chunk;
-  if (ops.length) issue();
+  process.stdout.write(chunk);
+  if (replies.length === 3) {
+    process.stdin.once("data",ack=>{
+      if (ack.length !== 1 || ack[0] !== 33) fail();
+      issue();
+    });
+  } else if (ops.length) issue();
   else socket.end();
 }).on('close',()=>{
   if (replies.length !== 4) fail();
-  process.stdout.write(replies,()=>process.exit(0));
+  process.exit(0);
 });`;
 }

@@ -33,7 +33,9 @@ function ownership(uid: string) {
   };
   const claim = offsite.claim();
   const worker = offsite.worker(assignedSandbox(ref, claim));
-  const { items } = offsite.pods(assignedSelector(ref, claim, worker));
+  const items = completePods(
+    offsite.pods(assignedSelector(ref, claim, worker)),
+  );
   crewAssignment({ ...ref, container: 'task' }, claim, worker, items);
   return crewAssignment(ref, claim, worker, items);
 }
@@ -63,7 +65,6 @@ async function proof(
       githubTokenMinted() {},
       crewBrokerDecision(sample: CrewSample) {
         samples.push(sample);
-        turn.seal();
       },
     } as never,
     githubApp: {
@@ -164,7 +165,6 @@ async function proof(
     client = await ExecutorClient.connect(stream, { epoch: 1, log });
     const set = client.setHostRequestHandler.bind(client);
     let requests = 0;
-    // Production shadow is observational; this fixture also gates issuance and release.
     client.setHostRequestHandler = (handler, observer) => {
       if (!handler) return set(null);
       if (!observer) throw Error('missing turn observer');
@@ -179,10 +179,13 @@ async function proof(
     };
     turn['attachBroker'](client, bound);
     const task = run('task', taskScript(root));
-    task.child.stdin.end();
     let output = '';
     task.child.stdout.on('data', (chunk) => {
       if (output.length <= 4) output += chunk;
+      if (output === (drift ? 'NNN' : 'NYN')) {
+        turn.seal();
+        task.child.stdin.end('!');
+      } else if (output.length >= 3 && !turn.isSealed) task.child.kill();
     });
     expect(await task.closed).toBe(0);
     expect(await closed).toBe(0);
@@ -248,3 +251,28 @@ test.skipIf(uid === undefined)(
   },
   90000,
 );
+function completePods(
+  pods: ReturnType<typeof offsite.pods> & {
+    kind?: string;
+    apiVersion?: string;
+    metadata?: { continue?: string };
+  },
+) {
+  if (pods.metadata?.continue) throw Error('Incomplete pod list');
+  return pods.kind === 'PodList' && pods.apiVersion === 'v1'
+    ? pods.items.map((pod) => ({ ...pod, kind: pod.kind ?? 'Pod' }))
+    : pods.items;
+}
+
+test('only typed v1 PodLists supply an omitted Pod kind', () => {
+  const items = JSON.parse('[{"metadata":{"name":"fixture"},"spec":{}}]');
+  expect(
+    completePods({ items, kind: 'PodList', apiVersion: 'v1' })[0]?.kind,
+  ).toBe('Pod');
+  expect(
+    completePods({ items, kind: 'List', apiVersion: 'v1' })[0]?.kind,
+  ).toBeUndefined();
+  expect(() => completePods({ items, metadata: { continue: 'next' } })).toThrow(
+    'Incomplete',
+  );
+});
