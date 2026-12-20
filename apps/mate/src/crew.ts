@@ -1186,6 +1186,7 @@ export class Crew {
         kthxPublicZone: config.kthxSites?.publicZone ?? 'kthx.dev',
         memory: () => settings.get().dreamMemory,
         spaces: () => settings.get().spaces,
+        voicePolicy: () => settings.get(),
         voicePrompt: () => settings.get().voicePrompt,
         realtimeVoiceModel,
         limits: () => settings.get(),
@@ -1221,6 +1222,7 @@ export class Crew {
       leetify,
       memory: () => settings.get().dreamMemory,
       discordVoiceName: () => settings.get().discordVoiceName,
+      voicePolicy: () => settings.get(),
       voicePrompt: () => settings.get().voicePrompt,
       realtimeVoiceModel,
       ...(channels.web

@@ -712,6 +712,14 @@ export type SandboxPoolOverview = {
   runtimes: string[];
 };
 
+export type VoicePolicy = {
+  voiceToolsDisabled: boolean;
+  voiceSharedToolsDisabled: boolean;
+  voiceMcpDisabled: boolean;
+  voicePrivateLookupsDisabled: boolean;
+  voiceDelegationDisabled: boolean;
+  voiceConfirmTasks: boolean;
+};
 export type AdminOverview = {
   modelControls?: {
     fallback?: ModelControl;
@@ -722,7 +730,7 @@ export type AdminOverview = {
   providers: {
     codex: CodexSnapshot;
   };
-  settings: {
+  settings: Partial<VoicePolicy> & {
     voiceTranscripts: boolean;
     spaces?: string[];
     discordVoiceName: string;
@@ -821,7 +829,7 @@ export type TurnMeterSummary = {
   shapes: Record<string, number>;
 };
 
-export type EditableAdminSettings = {
+export type EditableAdminSettings = Partial<VoicePolicy> & {
   titleModel?: string | null;
   fallbackModel?: string | null;
   voiceAssistantModel?: string | null;

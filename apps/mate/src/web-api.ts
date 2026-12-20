@@ -91,6 +91,7 @@ import {
   type SessionStreams,
   type SubagentStreamView,
 } from './session-stream.ts';
+import type { VoicePolicy } from './settings.ts';
 import {
   DEFAULT_SPACES,
   EditableSettingsSchema,
@@ -280,6 +281,7 @@ export interface WebCore {
   readonly github?: (RepoReader & { readonly repositoryUrl?: string }) | null;
   readonly leetify?: LeetifyClient | null;
   readonly memory?: () => string;
+  voicePolicy?: () => VoicePolicy;
   readonly voicePrompt?: () => string;
   realtimeVoiceModel?: () => RealtimeModel | null;
   readonly discordVoice?: () => {
@@ -3799,6 +3801,7 @@ export function webSide(options: WebSideOptions): WebSide {
               entry.profile === core.defaultAgent?.()
                 ? core.memory
                 : undefined,
+            voicePolicy: core.voicePolicy,
             voicePrompt: core.voicePrompt,
             realtimeVoiceModel: core.realtimeVoiceModel,
             now: () => clock.now(),

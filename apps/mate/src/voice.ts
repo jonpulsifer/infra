@@ -28,6 +28,7 @@ import type { VoiceRealtimeConfig } from './config.ts';
 import type { PersonalInstructions } from './instructions.ts';
 import type { LeetifyClient } from './leetify.ts';
 import { type Log, plain } from './log.ts';
+import type { VoicePolicy } from './settings.ts';
 import type { VoiceLane } from './speech-engine.ts';
 import type { ThreadState } from './threads.ts';
 import { discordTurnPrompt, realtimeDiscordPrompt } from './voice-lane.ts';
@@ -153,6 +154,7 @@ export interface VoiceWorkDeps {
   leetify?: LeetifyClient | null;
   memory?: () => string;
   discordVoiceName?: () => string;
+  voicePolicy?: () => VoicePolicy;
   voicePrompt?: () => string;
   realtimeVoiceModel?: () => RealtimeModel | null;
   startWebTask?(
@@ -275,6 +277,7 @@ export class Voice {
   private unsubMcp: (() => void) | null = null;
   private started: StartedTask[] = [];
   private engineContext: EngineCallContext | null = null;
+  private privacyEpoch = 0;
   private readonly sharedCalls = new WeakSet<Call>();
   private readonly archiveWrites = new WeakMap<
     Call,
@@ -765,6 +768,9 @@ export class Voice {
           : undefined;
     return voiceTools(
       {
+        voicePolicy: work?.voicePolicy,
+        privacyEpoch: () => this.privacyEpoch,
+        shared: () => !this.privateCall(call),
         ...(startTask ? { startTask } : {}),
         threadState: (key) => work?.threads.stateOf(key),
         recall: null,
@@ -782,18 +788,6 @@ export class Voice {
         switchVoice: (target) => this.handleToolVoiceSwitch(call, target),
       },
       context,
-    ).map((tool) =>
-      (tool.scope ?? 'private') === 'room'
-        ? tool
-        : {
-            ...tool,
-            execute: (args) =>
-              this.privateCall(call)
-                ? tool.execute(args)
-                : Promise.resolve(
-                    `That tool is only available when ${this.ownerLabel(call)} is alone in the channel.`,
-                  ),
-          },
     );
   }
 
@@ -819,6 +813,7 @@ export class Voice {
   }
 
   private markShared(call: Call): void {
+    if (!this.privateCall(call)) this.privacyEpoch++;
     if (this.inChannel(call).some((id) => id !== call.ownerId))
       this.sharedCalls.add(call);
   }
@@ -1064,9 +1059,8 @@ export class Voice {
   }
 
   private realtimeToolsFor(call: Call): VoiceTool[] {
-    return this.privateCall(call)
-      ? this.realtimeTools
-      : this.realtimeTools.filter((tool) => tool.scope === 'room');
+    if (this.call !== call) return [];
+    return this.realtimeTools.filter((tool) => tool.available?.() !== false);
   }
 
   private refreshRealtimeTools(call: Call): void {
@@ -1328,7 +1322,9 @@ export class Voice {
         if (name === START_TASK_TOOL) await session.waitForTranscript();
         else if (name === SWITCH_VOICE_TOOL)
           await session.waitForTranscript(500);
-        return executeVoiceTool(this.realtimeTools, name, args, log);
+        if (this.call !== call || this.realtime !== session)
+          return 'Call ended.';
+        return executeVoiceTool(this.realtimeToolsFor(call), name, args, log);
       },
       onToolBatchDone: (results) => {
         if (this.call !== call || this.realtime !== session) return true;

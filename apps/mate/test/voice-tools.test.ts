@@ -8,6 +8,7 @@ import {
   LeetifyClient,
 } from '../src/leetify.ts';
 import type { RecallSource } from '../src/recall.ts';
+import { voiceDefaults } from '../src/settings.ts';
 import type { ThreadState } from '../src/threads.ts';
 import {
   CANCEL_TIMER_TOOL,
@@ -71,6 +72,110 @@ function harness(options: { recall?: RecallSource | null } = {}) {
 }
 
 describe('the voice tools', () => {
+  test.each([true, false])(
+    'strict task confirmation binds a single task and expires (realtime=%s)',
+    async (realtime) => {
+      let heard = 'yes';
+      let now = 0;
+      let epoch = 0;
+      const started: string[] = [];
+      const tools = voiceTools(
+        {
+          realtime,
+          voicePolicy: () => ({ ...voiceDefaults, voiceConfirmTasks: true }),
+          privacyEpoch: () => epoch,
+          now: () => now,
+          people: async () => '',
+          recall: null,
+          threadState: () => undefined,
+          startTask: async (task) => {
+            started.push(task);
+            return 'key';
+          },
+        },
+        { lastHeard: () => heard, started: [] },
+      );
+      const run = (task: string) =>
+        tools
+          .find((t) => t.name === START_TASK_TOOL)!
+          .execute({ task, readOnly: true });
+      const challenge = async (task: string) => {
+        const result = await run(task);
+        expect(result).toContain('Not started yet');
+        heard = result.match(/confirm \d{4}/)![0];
+      };
+      await challenge('check');
+      await challenge('change');
+      epoch++;
+      await challenge('change');
+      now = 60_001;
+      await challenge('change');
+      expect(started).toEqual([]);
+      await run('change');
+      await challenge('change');
+      expect(started).toEqual(['change']);
+    },
+  );
+
+  test('policy narrows discovery and blocks stale cached tools when permissions or channel change', async () => {
+    const policy = { ...voiceDefaults };
+    let shared = false;
+    const build = () =>
+      voiceTools(
+        {
+          voicePolicy: () => policy,
+          shared: () => shared,
+          now: () => 0,
+          people: async () => '',
+          recall: null,
+          threadState: () => undefined,
+          startTask: async () => 'key',
+          github: { read: async <T>() => [] as T },
+          mcpTools: [
+            {
+              name: 'weather',
+              voice: true,
+              description: 'weather',
+              parameters: Type.Object({}),
+              replay: 'unsafe',
+              execute: async () => ({ output: [] }),
+            },
+          ],
+          allowsMcp: () => true,
+        },
+        { lastHeard: () => '', started: [] },
+      );
+    const cached = build();
+    const execute = (name: string) =>
+      cached
+        .find((t) => t.name === name)!
+        .execute({ task: 'test', readOnly: true });
+    shared = true;
+    expect(await execute(START_TASK_TOOL)).toContain('Disabled');
+    expect(await execute(GITHUB_PR_STATUS_TOOL)).toContain('Disabled');
+    expect(await execute(CURRENT_TIME_TOOL)).toContain('UTC');
+    shared = false;
+    policy.voicePrivateLookupsDisabled = true;
+    policy.voiceDelegationDisabled = true;
+    policy.voiceMcpDisabled = true;
+    for (const name of [
+      START_TASK_TOOL,
+      TASK_STATUS_TOOL,
+      GITHUB_PR_STATUS_TOOL,
+      'weather',
+    ]) {
+      expect(build().some((t) => t.name === name)).toBe(false);
+      expect(await execute(name)).toContain('Disabled');
+    }
+    policy.voiceSharedToolsDisabled = true;
+    expect(await execute(CURRENT_TIME_TOOL)).toContain('UTC');
+    shared = true;
+    expect(await execute(CURRENT_TIME_TOOL)).toContain('Disabled');
+    shared = false;
+    policy.voiceToolsDisabled = true;
+    expect(build()).toEqual([]);
+    expect(await execute(CURRENT_TIME_TOOL)).toContain('Disabled');
+  });
   test('start_task records the task first, then starts it once the owner said yes', async () => {
     const h = harness();
     const start = h.tool(START_TASK_TOOL);

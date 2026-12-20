@@ -23,7 +23,17 @@ import { type SandboxShape, SandboxShapeSchema } from './sandbox-shape.ts';
 import { inheritedDefinition, storedModel } from './stored-model.ts';
 import { VOICE_PROMPT_MAX } from './voice-lane.ts';
 
-export interface CrewSettings {
+export const voiceDefaults = {
+  voiceToolsDisabled: false,
+  voiceSharedToolsDisabled: false,
+  voiceMcpDisabled: false,
+  voicePrivateLookupsDisabled: false,
+  voiceDelegationDisabled: false,
+  voiceConfirmTasks: false,
+};
+export type VoicePolicy = typeof voiceDefaults;
+
+export interface CrewSettings extends VoicePolicy {
   readonly mcpConnections: McpConnections;
   readonly rexHosts: RexRows | null;
 
@@ -152,6 +162,12 @@ const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   voiceAssistantModel: ModelOverrideSchema,
   realtimeVoiceModel: RealtimeOverrideSchema,
 
+  voiceToolsDisabled: z.boolean(),
+  voiceSharedToolsDisabled: z.boolean(),
+  voiceMcpDisabled: z.boolean(),
+  voicePrivateLookupsDisabled: z.boolean(),
+  voiceDelegationDisabled: z.boolean(),
+  voiceConfirmTasks: z.boolean(),
   voiceTranscripts: z.boolean(),
   discordVoiceName: DiscordVoiceName,
   voicePrompt: VoicePromptSchema,
@@ -180,6 +196,12 @@ export const EditableSettingsSchema = z.strictObject({
   fallbackModel: ModelOverrideSchema.optional(),
   voiceAssistantModel: ModelOverrideSchema.optional(),
   realtimeVoiceModel: RealtimeOverrideSchema.optional(),
+  voiceToolsDisabled: z.boolean().optional(),
+  voiceSharedToolsDisabled: z.boolean().optional(),
+  voiceMcpDisabled: z.boolean().optional(),
+  voicePrivateLookupsDisabled: z.boolean().optional(),
+  voiceDelegationDisabled: z.boolean().optional(),
+  voiceConfirmTasks: z.boolean().optional(),
   voiceTranscripts: z.boolean().optional(),
   discordVoiceName: DiscordVoiceName.optional(),
   voicePrompt: VoicePromptSchema.optional(),
@@ -382,6 +404,7 @@ export class PostgresSettingsStore implements SettingsStore {
       if (key === 'agentGrants' && (!parsed.ok || parsed.value === null))
         throw new Error('Invalid saved agent access');
       if (parsed.ok) result[key] = parsed.value;
+      else if (Object.hasOwn(voiceDefaults, key)) result[key] = true;
       else if (key === 'rexHosts') result.rexHosts = [];
     }
     return result as Partial<CrewSettings>;
@@ -563,6 +586,7 @@ export class RuntimeSettings {
     private readonly store: SettingsStore,
     defaults: Omit<
       CrewSettings,
+      | keyof VoicePolicy
       | 'spaces'
       | 'sandboxPool'
       | 'agentRoster'
@@ -594,6 +618,7 @@ export class RuntimeSettings {
       fallbackModel: null,
       voiceAssistantModel: null,
       realtimeVoiceModel: null,
+      ...voiceDefaults,
       ...defaults,
     };
   }
@@ -643,6 +668,8 @@ export class RuntimeSettings {
       this.current = loaded;
       this.emit();
     } catch (error) {
+      if (initializeRoster)
+        this.current = { ...this.current, voiceToolsDisabled: true };
       this.log.warn('Crew settings could not be loaded', {
         error: plain(error),
       });

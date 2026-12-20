@@ -162,7 +162,11 @@ export class Talk {
         this.finish(run, SORRY);
         return;
       }
-      const tools = speaker.owner ? (this.options.tools ?? []) : [];
+      const tools = speaker.owner
+        ? (this.options.tools ?? []).filter(
+            (tool) => tool.available?.() !== false,
+          )
+        : [];
       const preferences = speaker.owner
         ? await this.options.preferences?.()
         : null;

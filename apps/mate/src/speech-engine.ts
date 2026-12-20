@@ -279,7 +279,8 @@ export class SpeechEngine {
         call.transcript?.('user', last.content);
       }
       let said = '';
-      const tools = call?.tools ?? [];
+      const tools =
+        call?.tools.filter((tool) => tool.available?.() !== false) ?? [];
       const news = call?.news.splice(0) ?? [];
       const preferences = await call?.preferences?.();
       if (!live()) return;

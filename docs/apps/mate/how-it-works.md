@@ -62,7 +62,11 @@ The Discord owner uses `/join`, `/voice` and `/leave`. For voice-only servers, g
 
 `/voice-transcript` controls copying to the home call thread. Turning it off leaves live transcription, provider retention and task posts unchanged. Private home calls can still appear in the owner's web history.
 
-Discord Realtime combines active microphones. Speaker labels cannot authenticate the person speaking. Shared calls offer room-safe tools. Private calls can start tasks. Realtime skips the read-back confirmation that other modes require for changes.
+Discord Realtime combines active microphones. Speaker labels cannot authenticate the person speaking. Shared calls offer room-safe tools. Private calls can start tasks.
+
+Admins set limits under Agents → Voice → Capabilities. Limits narrow direct voice tools, not chat permissions. Browser tasks go to the current chat. Discord tasks use the home call thread or a personal web chat through the caller’s account link. Turn off delegation to prevent new tasks and status checks. No voice setting selects another agent. New restrictions block subsequent tool calls, not work in progress. Reconnect to refresh tool lists.
+
+By default, realtime has no server confirmation gate. Other modes require a yes unless the model marks work read-only. To cover every task, require confirmation. Say “confirm” and the four-digit code within one minute for the same task. This checks the transcript, not identity. It does not cover direct tools, personal instruction commands, slash commands or button speakers.
 
 ## A turn
 
