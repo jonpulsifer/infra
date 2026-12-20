@@ -101,14 +101,9 @@ locals {
       apiVersion = "v1alpha1"
       kind       = "KubeAPIServerConfig"
       extraArgs = {
-        feature-gates  = local.certificate_gate_args
-        runtime-config = "certificates.k8s.io/v1beta1=true"
+        "feature-gates"  = local.certificate_gate_args
+        "runtime-config" = "certificates.k8s.io/v1beta1=true"
       }
-    }),
-    yamlencode({
-      apiVersion = "v1alpha1"
-      kind       = "KubeControllerManagerConfig"
-      extraArgs  = { feature-gates = local.certificate_gate_args }
     }),
     yamlencode({
       apiVersion = "v1alpha1"
@@ -168,7 +163,10 @@ locals {
       yamlencode({
         apiVersion = "v1alpha1"
         kind       = "KubeControllerManagerConfig"
-        extraArgs  = { "bind-address" = "0.0.0.0" }
+        extraArgs = {
+          "bind-address"  = "0.0.0.0"
+          "feature-gates" = local.certificate_gate_args
+        }
       }),
       yamlencode({
         apiVersion = "v1alpha1"
