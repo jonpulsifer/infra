@@ -144,7 +144,7 @@ spec:
           resources: *sandboxResources
           volumeMounts:
             - {name: task-tmp, mountPath: /tmp}
-            - {name: bridge, mountPath: /bridge}
+            - {name: bridge, mountPath: /bridge, readOnly: true}
       volumes:
         - name: bridge
           emptyDir: {medium: Memory, sizeLimit: 1Mi}
