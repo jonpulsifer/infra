@@ -1896,6 +1896,7 @@ describe('web admin API', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       settings: VoicePolicy & {
+        apertureBudget: import('../src/settings.ts').CrewSettings['apertureBudget'];
         voiceTranscripts: boolean;
         discordVoiceName: string;
         voiceTuning: import('../src/voice-tuning.ts').VoiceTuning;

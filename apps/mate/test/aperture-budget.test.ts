@@ -5,6 +5,7 @@ import {
   type Accounting,
   AperturePolicy,
   BudgetRefusal,
+  postgresBudget,
   reservations,
 } from '../src/aperture-budget.ts';
 import { systemClock } from '../src/clock.ts';
@@ -14,6 +15,7 @@ import {
   defaultProviders,
   refreshAperture,
 } from '../src/model.ts';
+import { withDatabase } from './db.ts';
 
 function usage(total: number, totalFromProvider = false): Usage {
   return {
@@ -196,4 +198,31 @@ test('priced streams settle catalog estimates before returning results', async (
     .result();
   expect(result.stopReason).toBe('stop');
   expect(state).toMatchObject({ held: 0, billed: 0, estimated: 200 });
+});
+
+const database = withDatabase();
+test('Postgres serializes competing reservations across gates and retains settlement', async () => {
+  const { sql } = database();
+  const gate = () =>
+    postgresBudget(sql, { ...systemClock, now: () => 0 }, silentLog);
+  const [base] = apertureProvider().getModels();
+  if (!base) throw new Error('missing model');
+  const model = {
+    ...base,
+    contextWindow: 250000,
+    maxTokens: 250000,
+    cost: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+  };
+  expect(await gate().reserve(model)).toBeNull();
+  await sql`INSERT INTO mate_settings (key,value,updated_at) VALUES ('apertureBudget',${JSON.stringify({ dailyUsd: 1, alertPercent: 80 })},0)`;
+  const results = await Promise.allSettled(
+    Array.from({ length: 6 }, () => gate().reserve(model)),
+  );
+  const accepted = results.filter((r) => r.status === 'fulfilled');
+  expect(accepted).toHaveLength(2);
+  for (const r of results)
+    if (r.status === 'rejected') expect(r.reason).toBeInstanceOf(BudgetRefusal);
+  expect((await gate().status()).heldUsd).toBe(1);
+  await Promise.all(accepted.map((r) => r.value?.(usage(0.25, true))));
+  expect(await gate().status()).toMatchObject({ heldUsd: 0, billedUsd: 0.5 });
 });
