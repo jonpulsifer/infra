@@ -149,7 +149,6 @@ export async function resolveCrewAssignment(
     }
   >(`/api/v1/${ns}/pods`, { query: { labelSelector } });
   if (pods.metadata?.continue) throw Error('Incomplete pod list');
-  // Typed PodList responses can omit kind on individual items.
   const items =
     pods.kind === 'PodList' && pods.apiVersion === 'v1'
       ? pods.items.map((pod) => ({ ...pod, kind: pod.kind ?? 'Pod' }))
