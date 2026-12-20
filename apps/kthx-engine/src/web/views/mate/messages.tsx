@@ -1,4 +1,5 @@
 import * as Popover from '@radix-ui/react-popover';
+import * as Tooltip from '@radix-ui/react-tooltip';
 import { AppWindow, Check, Copy, Sparkles } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { consolePath } from '../../impersonation.ts';
@@ -362,39 +363,49 @@ function AgentBubble({
   }, [phase, active, replay]);
 
   return (
-    <div className="flex min-w-11 max-w-[55%] items-center gap-1">
-      <button
-        type="button"
-        aria-label={label}
-        aria-describedby={id}
-        className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-ring"
-        onPointerEnter={(e) => setHover(e.pointerType === 'mouse')}
-        onPointerLeave={() => setHover(false)}
-        onFocus={(e) => setFocus(e.currentTarget.matches(':focus-visible'))}
-        onBlur={() => setFocus(false)}
-        onClick={() => setReplay((n) => n + 1)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            setVisible(false);
-            setHover(false);
-            setFocus(false);
-          }
-        }}
-      >
-        {children}
-      </button>
-      <span
-        id={id}
-        role="tooltip"
-        aria-live="polite"
-        className={cn(
-          'min-w-0 max-w-80 rounded-xl bg-muted px-2 py-1 text-xs text-muted-foreground',
-          !(visible || hover || focus) && 'sr-only',
-        )}
-      >
-        <span className="line-clamp-2 [overflow-wrap:anywhere]">{phase}</span>
-      </span>
-    </div>
+    <Tooltip.Provider>
+      <Tooltip.Root open={visible || hover || focus} disableHoverableContent>
+        <Tooltip.Trigger asChild>
+          <button
+            type="button"
+            aria-label={label}
+            aria-describedby={id}
+            className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+            onPointerEnter={(e) => setHover(e.pointerType === 'mouse')}
+            onPointerLeave={() => setHover(false)}
+            onFocus={(e) => setFocus(e.currentTarget.matches(':focus-visible'))}
+            onBlur={() => setFocus(false)}
+            onClick={() => setReplay((n) => n + 1)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setVisible(false);
+                setHover(false);
+                setFocus(false);
+              }
+            }}
+          >
+            {children}
+          </button>
+        </Tooltip.Trigger>
+        <span id={id} role="tooltip" aria-live="polite" className="sr-only">
+          {phase}
+        </span>
+        <Tooltip.Portal>
+          <Tooltip.Content
+            aria-hidden="true"
+            side="top"
+            align="start"
+            sideOffset={3}
+            collisionPadding={8}
+            hideWhenDetached
+            className="pointer-events-none z-50 w-max max-w-[min(20rem,80vw)] rounded-xl border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-lg [overflow-wrap:anywhere] motion-safe:animate-in motion-safe:zoom-in-95"
+          >
+            {phase}
+            <Tooltip.Arrow className="fill-popover" width={12} height={6} />
+          </Tooltip.Content>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+    </Tooltip.Provider>
   );
 }
 export function ComposerByline({
