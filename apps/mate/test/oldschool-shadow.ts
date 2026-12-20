@@ -12,12 +12,11 @@ type Observe = (
   peer: TLSSocket,
 ) => Promise<void>;
 
-// Only the controller's direct transport supplies the socket, never the worker.
 export function shadowSession(
   owner: Owner,
   current: () => Owner | undefined,
   read: () => Assignment,
-  forward: (
+  directForward: (
     assignment: Assignment,
     run: (peer: TLSSocket) => Promise<void>,
   ) => Promise<void>,
@@ -37,7 +36,7 @@ export function shadowSession(
     a.uid === uid &&
     a.target.pod === pod &&
     a.target.sandbox === sandbox;
-  return forward(before, async (bound) => {
+  return directForward(before, async (bound) => {
     let active = true;
     try {
       await observe((peer) => {
