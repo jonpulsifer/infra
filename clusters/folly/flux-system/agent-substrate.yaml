@@ -56,7 +56,22 @@ spec:
   interval: 1h0m0s
   path: ./clusters/folly/agent-substrate/workers
   prune: true
-  suspend: true
+  suspend: false
+  sourceRef:
+    kind: GitRepository
+    name: infra
+  dependsOn:
+    - name: agent-substrate-control
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: agent-substrate-canary
+  namespace: flux-system
+spec:
+  interval: 1h0m0s
+  path: ./clusters/folly/agent-substrate/canary
+  prune: true
   sourceRef:
     kind: GitRepository
     name: infra
