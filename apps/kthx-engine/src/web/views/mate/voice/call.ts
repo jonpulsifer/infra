@@ -25,6 +25,7 @@ export class Call {
     private readonly voice: string,
     private readonly handlers: CallHandlers,
     readonly mode: 'talk' | 'listen' = 'talk',
+    private readonly preview?: { persona: string },
   ) {
     this.context = new AudioContext({ latencyHint: 'interactive' });
     void this.context.resume();
@@ -51,6 +52,7 @@ export class Call {
       if (this.ended) return this.release();
       await this.context.resume();
 
+      if (this.ended) return;
       const source = this.context.createMediaStreamSource(this.stream);
       this.capture = new AudioWorkletNode(this.context, 'mate-capture', {
         numberOfInputs: 1,
@@ -68,14 +70,31 @@ export class Call {
       await this.context.resume();
     }
 
+    if (this.ended) return;
     const socket = new WebSocket(
-      talkUrl(location, this.thread, this.voice, this.mode),
+      talkUrl(
+        location,
+        this.preview ? null : this.thread,
+        this.voice,
+        this.preview ? 'preview' : this.mode,
+      ),
     );
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
+    if (this.preview)
+      socket.onopen = () => {
+        if (!this.ended)
+          socket.send(
+            JSON.stringify({ type: 'preview', persona: this.preview?.persona }),
+          );
+      };
     if (this.capture) {
       this.capture.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
-        if (socket.readyState === WebSocket.OPEN) socket.send(event.data);
+        if (
+          (!this.preview || this.state === 'live') &&
+          socket.readyState === WebSocket.OPEN
+        )
+          socket.send(event.data);
       };
     }
     socket.onmessage = (event: MessageEvent<ArrayBuffer | string>) =>
@@ -89,6 +108,7 @@ export class Call {
   }
 
   private receive(data: ArrayBuffer | string): void {
+    if (this.ended) return;
     if (typeof data !== 'string') {
       this.player.enqueue(data);
       return;
@@ -124,7 +144,7 @@ export class Call {
       socket.send(JSON.stringify({ type: 'hangup' }));
       setTimeout(() => socket.close(1000), HANGUP_GRACE_MS);
     }
-    this.end('you hung up', false);
+    this.end('you hung up', socket?.readyState !== WebSocket.OPEN);
   }
 
   private end(reason: string, closeSocket = true): void {

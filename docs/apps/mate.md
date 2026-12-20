@@ -39,7 +39,7 @@ Superadmins can [run workflows](../runbooks/run-crew-workflows.md). Publishing a
 ## Settings and administration
 
 - Set budgets in Limits. Only the [installation owner](kthx/security.md#household-console) can delegate superadmin access. Unlimited turns grant no permissions.
-- Connections & channels shows provider and channel status. Use Controls for shared memory and guardrails. Admins use Agents → Voice for the shared realtime persona, voice models, Discord name and transcript copying. Choose your browser voice in the Voice call menu.
+- Connections & channels shows provider and channel status. Use Controls for shared memory and guardrails. Admins use Agents → Voice for the shared realtime persona, voice models, Discord name and transcript copying. Use Test voice to try the draft with your microphone and a browser voice. Stop the test before trying new edits. Tests use realtime audio without saving the persona, creating a chat, running tools or joining Discord.
 - Analytics shows [worker usage](mate/how-it-works.md#turn-meter), tokens, tools and costs. ChatGPT estimates use API rates, not subscription charges.
 
 Use Add custom MCP to connect a trusted tool server. Supply a public HTTPS endpoint without credentials, query strings or redirects. Its slug prefixes tool names. Grant tools separately in Agent Builder. Reconnecting restores existing grants.

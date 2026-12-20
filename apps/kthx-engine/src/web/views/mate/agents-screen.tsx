@@ -107,6 +107,7 @@ export function AgentsScreen({
             <TeamBuilder onDirtyChange={setDirty} />
           ) : (
             <AgentsTab
+              voiceAccount={me}
               showVoice={me.person.admin === true}
               showDefault={me.person.superAdmin === true}
               key={search}
@@ -126,6 +127,7 @@ export function AgentsScreen({
         </>
       ) : me.person.admin === true ? (
         <VoiceEditor
+          account={me}
           layout={(content, _busy, changed) => (
             <VoiceDraft dirty={changed} setDirty={setDirty}>
               {content}

@@ -1,15 +1,19 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { api } from './lib/api.ts';
-import type { AdminOverview, EditableAdminSettings } from './lib/types.ts';
+import type { AdminOverview, EditableAdminSettings, Me } from './lib/types.ts';
 import { ModelSelect } from './model-select.tsx';
+
+import { Call } from './voice/call.ts';
 
 const VOICE_PROMPT_LIMIT = 8000;
 export function VoiceEditor({
+  account,
   layout,
 }: {
+  account?: Me;
   layout: (content: ReactNode, busy: boolean, dirty: boolean) => ReactNode;
 }) {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -189,6 +193,9 @@ export function VoiceEditor({
               className="w-full rounded-sm border border-input bg-background p-3 text-sm text-foreground focus-visible:border-ring focus-visible:outline-none"
             />
           </label>
+          {account?.person.voice && account.person.voicePreview && (
+            <VoiceTest persona={voicePrompt} account={account} />
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-2">
               <Button
@@ -235,5 +242,80 @@ export function VoiceEditor({
     </div>,
     busy !== null,
     discordVoiceName !== savedName || voicePrompt !== savedVoicePrompt,
+  );
+}
+
+function VoiceTest({ account, persona }: { account: Me; persona: string }) {
+  const [voice, setVoice] = useState(account.defaultVoice ?? '');
+  const [status, setStatus] = useState(
+    'Test the current draft without saving or starting tasks.',
+  );
+  const current = useRef<Call | null>(null);
+  useEffect(
+    () => () => {
+      const call = current.current;
+      current.current = null;
+      call?.hangup();
+    },
+    [],
+  );
+  function toggle() {
+    if (current.current) {
+      current.current.hangup();
+      return;
+    }
+    setStatus('Connecting…');
+    try {
+      const call = new Call(
+        null,
+        voice,
+        {
+          onState(state, reason) {
+            if (current.current !== call) return;
+            if (state === 'ended') {
+              current.current = null;
+              setStatus(
+                reason === 'you hung up'
+                  ? 'Test stopped.'
+                  : `Test ended: ${reason}`,
+              );
+            } else if (state === 'live')
+              setStatus('Live — speak now. Restart to hear new edits.');
+          },
+          onMessage() {},
+        },
+        'talk',
+        { persona },
+      );
+      current.current = call;
+    } catch {
+      setStatus('Could not start browser audio.');
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      {account.voices?.length ? (
+        <select
+          className="rounded-sm border border-input bg-background p-2"
+          aria-label="Test voice selection"
+          value={voice}
+          disabled={!!current.current}
+          onChange={(e) => setVoice(e.target.value)}
+        >
+          {!account.defaultVoice && <option value="">Personal default</option>}
+          {account.voices.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.label}
+            </option>
+          ))}
+        </select>
+      ) : null}
+      <Button type="button" size="sm" variant="outline" onClick={toggle}>
+        {current.current ? 'Stop test' : 'Test voice'}
+      </Button>
+      <span role="status" className="text-xs text-muted-foreground">
+        {status}
+      </span>
+    </div>
   );
 }

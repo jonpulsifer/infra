@@ -311,6 +311,7 @@ export interface WebApiDeps extends WebCore {
   readonly log: Log;
   readonly metrics: Pick<Instruments, 'webMessage'>;
   readonly pingMs?: number;
+  readonly previewAvailable?: () => boolean;
   readonly defaultVoice?: () => boolean;
   readonly voices?: readonly VoiceOption[];
   readonly defaultVoiceId?: string | null;
@@ -1998,6 +1999,15 @@ export class WebApi {
     };
   }
 
+  private canPreview(person: PersonEntry, request: Request): boolean {
+    return (
+      !request.headers.has('x-mate-member-view') &&
+      this.deps.admin?.isAdmin(person) === true &&
+      (person.voiceId !== null || this.deps.defaultVoice?.() === true) &&
+      this.deps.previewAvailable?.() === true
+    );
+  }
+
   private async me(person: PersonEntry, request: Request): Promise<Response> {
     const { rows, clock } = this.deps;
     const defaultVoice = this.deps.defaultVoice?.() === true;
@@ -2037,6 +2047,7 @@ export class WebApi {
         name: displayName(request, person),
         ...(person.ownerLogin ? { owner: true } : {}),
         profile: person.profile,
+        ...(this.canPreview(person, request) ? { voicePreview: true } : {}),
         voice: !memberView && (person.voiceId !== null || defaultVoice),
         admin: this.deps.admin?.isAdmin(person) ?? false,
         ...((this.deps.admin?.isSuperAdmin?.(person) ?? effective?.superAdmin)
@@ -2924,7 +2935,7 @@ export class WebApi {
       thread: string,
       voice: string | null,
       history: readonly Turn[],
-      mode: CallMode,
+      mode: CallMode | 'preview',
     ) => Response | undefined,
   ): Promise<Response | undefined> {
     const who = await this.identify(request, server);
@@ -2947,6 +2958,28 @@ export class WebApi {
         voice = found.id;
       }
       const modeParam = params.get('mode');
+      if (params.getAll('mode').includes('preview')) {
+        if (!this.canPreview(who, request) || accessSignal.aborted)
+          return failed(403, 'Voice preview unavailable');
+        if (
+          params.getAll('mode').length !== 1 ||
+          params.getAll('thread').length !== 1 ||
+          params.get('thread') !== 'preview'
+        )
+          return failed(400, 'Invalid preview');
+        return upgrade(
+          {
+            ...who,
+            name: displayName(request, who),
+            threadProfile: who.profile,
+            accessSignal,
+          },
+          '',
+          voice,
+          [],
+          'preview',
+        );
+      }
       const mode: CallMode = modeParam === 'listen' ? 'listen' : 'talk';
       const raw = params.get('thread');
       if (raw && !/^[0-9a-f-]{36}$/i.test(raw))
@@ -3673,6 +3706,7 @@ export function webSide(options: WebSideOptions): WebSide {
       });
       const handlers = talkHandlers({
         config: options.voice ?? null,
+        previewModel: () => core.realtimeVoiceModel?.() ?? null,
         clock,
         log,
         ...(core.instructions ? { instructions: core.instructions } : {}),
@@ -3819,6 +3853,8 @@ export function webSide(options: WebSideOptions): WebSide {
         log,
         metrics,
         webCalls: handlers.calls,
+        previewAvailable: () =>
+          !!options.voice?.realtime && handlers.available(),
         defaultVoice: () => handlers.available(),
         voices: options.voice?.voices ?? [],
         defaultVoiceId: options.voice?.voiceId ?? null,

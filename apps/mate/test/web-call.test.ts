@@ -1083,3 +1083,83 @@ test('access revocation disconnects talkers and listeners without disturbing oth
   expect(other.browser.closed).toBeNull();
   h.calls.stop();
 });
+
+test('preview waits for a bounded draft and never joins a room or uses account work', async () => {
+  const rt = new FakeSpeechSocket('preview');
+  const handlers = talkHandlers({
+    config: {
+      ...CONFIG,
+      realtime: { model: 'eleven_realtime_v1_max', maxDurationSecs: 3600 },
+    },
+    clock: new FakeClock(),
+    log: new RecordingLog(),
+    keyPresent: () => true,
+    readKey: async () => 'test',
+    connect: () => {
+      queueMicrotask(() => rt.open());
+      return rt as unknown as SpeechSocket;
+    },
+    work: () => {
+      throw Error('unexpected account access');
+    },
+    transcript: () => {
+      throw Error('unexpected transcript');
+    },
+  });
+  const access = new AbortController();
+  function open() {
+    const browser = new Browser();
+    const data: TalkSocketData = {
+      kind: 'talk',
+      mode: 'preview',
+      person: { ...BEN, accessSignal: access.signal },
+      thread: '',
+      voice: 'spuds',
+      history: [],
+      call: null,
+    };
+    const ws = Object.assign(browser, { data }) as never;
+    handlers.websocket.open?.(ws);
+    return { ws, browser, data };
+  }
+  for (const msg of [
+    '{}',
+    Buffer.alloc(FRAME_BYTES),
+    JSON.stringify({ type: 'preview', persona: 'a'.repeat(8001) }),
+  ]) {
+    const { ws, browser } = open();
+    handlers.websocket.message(ws, msg);
+    expect(browser.closed?.code).toBe(1008);
+  }
+  const { ws, browser, data } = open();
+  expect(data.call).toBeNull();
+  handlers.websocket.message(
+    ws,
+    JSON.stringify({
+      type: 'preview',
+      persona: 'Speak like a lighthouse keeper.',
+    }),
+  );
+  await settle();
+  rt.receive({ type: 'session.created' });
+  expect(rt.sent[0]).toMatchObject({
+    type: 'session.update',
+    session: {
+      instructions: expect.stringContaining('lighthouse keeper'),
+      tools: [],
+      audio: { output: { voice: 'NOpBlnGInO9m6vDvFkFC' } },
+    },
+  });
+  expect(handlers.calls?.size).toBe(0);
+  expect(handlers.calls?.peersFor('')).toEqual([]);
+  expect(browser.of('ready')).toHaveLength(0);
+  rt.receive({ type: 'session.updated' });
+  expect(browser.of('ready')).toHaveLength(1);
+  rt.receive({
+    type: 'conversation.item.input_audio_transcription.completed',
+    transcript: 'start a task',
+  });
+  access.abort();
+  expect(browser.closed?.reason).toBe('Access changed');
+  expect(data.call?.open).toBe(false);
+});

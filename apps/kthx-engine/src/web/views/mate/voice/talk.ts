@@ -97,15 +97,16 @@ export function talkUrl(
   location: { protocol: string; host: string },
   thread: string | null,
   voice = '',
-  mode: 'talk' | 'listen' = 'talk',
+  mode: 'talk' | 'listen' | 'preview' = 'talk',
 ): string {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
   const query = [];
-  if (thread) query.push(`thread=${encodeURIComponent(thread)}`);
+  if (mode === 'preview') query.push('thread=preview');
+  else if (thread) query.push(`thread=${encodeURIComponent(thread)}`);
   if (voice) {
     query.push(`voice=${encodeURIComponent(voice)}`);
   }
-  if (mode === 'listen') query.push('mode=listen');
+  if (mode !== 'talk') query.push(`mode=${mode}`);
   return `${scheme}://${location.host}${consolePath('/talk')}${query.length ? `?${query.join('&')}` : ''}`;
 }
 

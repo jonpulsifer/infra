@@ -22,6 +22,7 @@ import {
   formatVoiceClock,
   REALTIME_TOOL_GUIDANCE,
   realtimeTaskGuidance,
+  VOICE_PROMPT_MAX,
 } from './voice-lane.ts';
 import { Talk } from './voice-talk.ts';
 import {
@@ -47,7 +48,7 @@ export const PLAYOUT_SLACK_MS = 300;
 export const IDLE_CHECK_MS = 15_000;
 const BYTES_PER_MS = (TTS_OUTPUT_RATE * 2) / 1_000;
 const REALTIME_HISTORY_CAP = 20;
-const DEVICE_CALL_MAX_SECS = 300;
+const ISOLATED_CALL_MAX_SECS = 300;
 
 export type CallMode = 'talk' | 'listen';
 
@@ -72,6 +73,11 @@ export type ToBrowser =
   | { type: 'call_peers'; peers: CallPeer[] }
   | { type: 'hush' }
   | { type: 'ended'; reason: string };
+
+const Preview = z.strictObject({
+  type: z.literal('preview'),
+  persona: z.string().max(VOICE_PROMPT_MAX).trim(),
+});
 
 const FromBrowser = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hangup') }),
@@ -115,6 +121,7 @@ export interface SpeechTimers {
 }
 
 export interface WebCallOptions extends CallRequest {
+  preview?: { persona: string; model: RealtimeModel | null };
   config: WebVoiceConfig;
   connect: Connect;
   readKey(): Promise<string>;
@@ -221,7 +228,7 @@ export class WebCall {
   private pendingVoiceSwitch: VoiceOption | null = null;
   private realtimeHistory: RealtimeHistoryItem[] = [];
   private cachedPrefs: string | null = null;
-  private deviceReady = false;
+  private realtimeReady = false;
   readonly counts: WebCallCounts = {
     framesIn: 0,
     framesOut: 0,
@@ -259,7 +266,9 @@ export class WebCall {
       this.send(pcm);
     });
     if (config.realtime) {
-      const tools = this.tools(() => this.lastHeard, true);
+      const tools = options.preview
+        ? []
+        : this.tools(() => this.lastHeard, true);
       this.activeTools = tools;
       this.realtime = this.createRealtimeSession(this.activeVoiceId, [
         ...this.realtimeHistory,
@@ -335,7 +344,8 @@ export class WebCall {
       person: person.id,
       realtime: this.realtime !== null,
     });
-    if (!this.options.device) this.sendJson({ type: 'ready', thread });
+    if (!this.options.device && !this.options.preview)
+      this.sendJson({ type: 'ready', thread });
     if (this.activeVoice) {
       this.sendJson({
         type: 'voice',
@@ -355,7 +365,7 @@ export class WebCall {
     if (
       this.ended ||
       (this.options.device &&
-        (!this.deviceReady || data.length !== FRAME_BYTES))
+        (!this.realtimeReady || data.length !== FRAME_BYTES))
     )
       return;
     let bytes = Buffer.concat([this.partial, Buffer.from(data)]);
@@ -383,7 +393,7 @@ export class WebCall {
         this.end('hangup');
         return;
       }
-      if (this.options.device) return;
+      if (this.options.device || this.options.preview) return;
       const target = findVoiceById(
         this.options.config.voices,
         parsed.data.voice,
@@ -481,6 +491,13 @@ export class WebCall {
     prefs: string | null = this.cachedPrefs,
   ): string {
     const { person, clock, work } = this.options;
+    if (this.options.preview) {
+      return [
+        `You are Crew, speaking live in a browser voice preview with ${person.name}. You have no tools or task access.`,
+        this.options.preview.persona || DEFAULT_VOICE_PERSONA,
+        formatVoiceClock(clock.now()),
+      ].join('\n\n');
+    }
     if (this.options.device) {
       return 'You are Mate on a button-operated speaker. Keep replies brief and conversational. Use only the listed tools for live lookups. You have no access to the owner’s account or history and cannot start other tasks.';
     }
@@ -513,14 +530,18 @@ export class WebCall {
     };
     const session = new RealtimeSession({
       api: config.api,
-      model: work?.realtimeVoiceModel?.() ?? config.realtime!.model,
+      model:
+        options.preview?.model ??
+        work?.realtimeVoiceModel?.() ??
+        config.realtime!.model,
       voiceId,
       instructions: this.buildRealtimeInstructions(),
       tools: realtimeToolDefs(this.activeTools),
       history,
-      maxDurationSecs: options.device
-        ? Math.min(config.realtime!.maxDurationSecs, DEVICE_CALL_MAX_SECS)
-        : config.realtime!.maxDurationSecs,
+      maxDurationSecs:
+        options.device || options.preview
+          ? Math.min(config.realtime!.maxDurationSecs, ISOLATED_CALL_MAX_SECS)
+          : config.realtime!.maxDurationSecs,
       readKey,
       connect,
       playback: this.playback,
@@ -532,8 +553,12 @@ export class WebCall {
       ...(timers?.clearTicker ? { clearTicker: timers.clearTicker } : {}),
       now: () => clock.now(),
       onReady: () => {
-        if (options.device && !this.ended && this.realtime === session) {
-          this.deviceReady = true;
+        if (
+          (options.device || options.preview) &&
+          !this.ended &&
+          this.realtime === session
+        ) {
+          this.realtimeReady = true;
           this.sendJson({ type: 'ready', thread: options.thread });
         }
       },
@@ -552,7 +577,7 @@ export class WebCall {
         if (this.ended || this.realtime !== session) return;
         this.lastActivity = clock.now();
         this.sendJson({ type: 'heard', text, final });
-        if (!final) return;
+        if (!final || options.preview) return;
         this.lastHeard = text;
         this.pushRealtimeHistory('user', text);
         options.transcript('user', text);
@@ -563,7 +588,7 @@ export class WebCall {
         this.lastActivity = clock.now();
         this.saying = final ? '' : text;
         this.sendJson({ type: 'saying', text });
-        if (final) {
+        if (final && !options.preview) {
           this.pushRealtimeHistory('agent', text);
           options.transcript('agent', text);
         }
@@ -847,6 +872,7 @@ interface RoomPeer {
 
 export class WebCalls {
   private readonly calls = new Map<string, WebCall>();
+  private readonly previews = new Map<string, WebCall>();
   private readonly rooms = new Map<string, Set<RoomPeer>>();
   private lane: VoiceLane | null = null;
 
@@ -943,6 +969,44 @@ export class WebCalls {
     return this.calls.size;
   }
 
+  preview(
+    person: TalkPerson,
+    socket: CallSocket,
+    voice: string | null,
+    persona: string,
+    model: RealtimeModel | null,
+  ): WebCall {
+    const { config, clock, log, connect, readKey } = this.options;
+    if (!config.realtime) throw new Error('Realtime voice unavailable');
+    this.previews.get(person.id)?.end('replaced');
+    const revoke = () => call.end('Access changed');
+    const call: WebCall = new WebCall({
+      person,
+      socket,
+      voice,
+      preview: { persona, model },
+      thread: '',
+      config,
+      clock,
+      log,
+      connect: connect ?? connectWithHeaders,
+      readKey:
+        readKey ?? (async () => (await Bun.file(config.keyFile).text()).trim()),
+      lane: null,
+      work: null,
+      transcript: () => {},
+      onTaskResult: () => {},
+      onEnd: () => {
+        person.accessSignal?.removeEventListener('abort', revoke);
+        this.previews.delete(person.id);
+      },
+    });
+    person.accessSignal?.addEventListener('abort', revoke, { once: true });
+    this.previews.set(person.id, call);
+    call.start();
+    return call;
+  }
+
   open(request: CallRequest): WebCall {
     const { config, clock, log, timers } = this.options;
     const { person } = request;
@@ -1022,7 +1086,8 @@ export class WebCalls {
   }
 
   stop(reason = 'restarting'): void {
-    for (const call of [...this.calls.values()]) call.end(reason);
+    for (const call of [...this.calls.values(), ...this.previews.values()])
+      call.end(reason);
   }
 }
 
@@ -1031,7 +1096,7 @@ export interface TalkSocketData {
   voice: string | null;
   person: TalkPerson;
   thread: string;
-  mode: CallMode;
+  mode: CallMode | 'preview';
   device?: boolean;
   history: readonly Turn[];
   call: WebCall | null;
@@ -1043,6 +1108,7 @@ export interface Upgrader {
 }
 
 export interface TalkDeps {
+  previewModel?: () => RealtimeModel | null;
   usesPersonalInstructions?: (person: TalkPerson) => boolean;
   deviceTools?: () => VoiceWork['mcpTools'];
   instructions?: PersonalInstructions;
@@ -1075,7 +1141,7 @@ export interface TalkHandlers {
     thread: string,
     voice?: string | null,
     history?: readonly Turn[],
-    mode?: CallMode,
+    mode?: CallMode | 'preview',
     device?: boolean,
   ): Response | undefined;
 }
@@ -1145,6 +1211,7 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
           ws.close(1008, 'Access changed');
           return;
         }
+        if (mode === 'preview') return;
         if (mode === 'listen') {
           ws.data.leaveListener = calls.joinListener(thread, person, {
             send: (data) => {
@@ -1180,6 +1247,33 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
         });
       },
       message(ws, data) {
+        if (ws.data.mode === 'preview' && !ws.data.call) {
+          const { person, voice } = ws.data;
+          let raw: unknown;
+          if (typeof data === 'string' && data.length <= MAX_FRAME_BYTES) {
+            try {
+              raw = JSON.parse(data);
+            } catch {}
+          }
+          const draft = Preview.safeParse(raw);
+          if (
+            !calls ||
+            !config?.realtime ||
+            person.accessSignal?.aborted ||
+            !draft.success
+          ) {
+            ws.close(1008, 'Invalid preview');
+            return;
+          }
+          ws.data.call = calls.preview(
+            person,
+            ws,
+            voice,
+            draft.data.persona,
+            deps.previewModel?.() ?? null,
+          );
+          return;
+        }
         if (ws.data.mode === 'listen') {
           if (typeof data === 'string') {
             let parsed: unknown = null;

@@ -21,6 +21,13 @@ describe('the talk socket', () => {
 
   test('sends the selected voice with or without a thread', () => {
     const page = { protocol: 'https:', host: 'mate.example.ts.net' };
+    for (const thread of [null, 'existing']) {
+      const url = new URL(talkUrl(page, thread, 'spuds', 'preview'));
+      expect(url.href).toBe(
+        'wss://mate.example.ts.net/talk?thread=preview&voice=spuds&mode=preview',
+      );
+      expect(url.searchParams.get('thread')).not.toMatch(/^[0-9a-f-]{36}$/i);
+    }
     expect(talkUrl(page, null, 'spuds')).toBe(
       'wss://mate.example.ts.net/talk?voice=spuds',
     );

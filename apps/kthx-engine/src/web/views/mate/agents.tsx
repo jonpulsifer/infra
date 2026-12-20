@@ -118,6 +118,7 @@ export function useUnsavedBuilderDraft(
 const VOICE = ':voice';
 const DEFAULT = ':default';
 export function AgentsTab({
+  voiceAccount,
   showVoice = false,
   showDefault = false,
   onSchedule,
@@ -125,6 +126,7 @@ export function AgentsTab({
   openSubagents = false,
   initialAgent = null,
 }: BuilderActions & {
+  voiceAccount?: import('./lib/types.ts').Me;
   showVoice?: boolean;
   showDefault?: boolean;
   openSubagents?: boolean;
@@ -234,6 +236,7 @@ export function AgentsTab({
   )
     return (
       <VoiceEditor
+        account={voiceAccount}
         layout={(content, busy, dirty) => (
           <Roster
             catalogue={catalogue}

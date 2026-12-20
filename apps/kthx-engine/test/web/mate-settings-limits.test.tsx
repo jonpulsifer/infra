@@ -931,7 +931,12 @@ test.each([true, false])(
         case '/api/mate/me':
           return Response.json(
             makeMe({
-              person: { ...makeMe().person, owner: false, superAdmin: false },
+              person: {
+                ...makeMe().person,
+                owner: false,
+                superAdmin: false,
+                voicePreview: true,
+              },
               canManageAgents,
             }),
           );
@@ -972,6 +977,12 @@ test.each([true, false])(
       act(() =>
         props(persona).onChange({ target: { value: 'Short answers' } }),
       );
+      const preview = visibleNodes(container).find(
+        (n) => n.tagName === 'BUTTON' && n.textContent === 'Test voice',
+      )!;
+      act(() => props(preview).onClick());
+      expect(container.textContent).toContain('Could not start browser audio.');
+      expect(patches).toEqual([]);
       if (canManageAgents) {
         const confirm = window.confirm;
         let prompted = false;
