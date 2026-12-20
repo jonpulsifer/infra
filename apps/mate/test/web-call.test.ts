@@ -3,6 +3,7 @@ import type { SpeechSocket } from '@repo/mate-voice-speech';
 import { Type } from 'typebox';
 import type { WebVoiceConfig } from '../src/config.ts';
 import { deviceCall } from '../src/device-call.ts';
+import { voiceDefaults } from '../src/settings.ts';
 import type { VoiceLane } from '../src/speech-engine.ts';
 import {
   type CallSocket,
@@ -256,6 +257,7 @@ describe('a browser call', () => {
   });
 
   test('the lane receives the thread tools including switch_voice', async () => {
+    const policy = { ...voiceDefaults };
     const seen: { tools: string[]; prompt?: string }[] = [];
     const h = harness({
       async *reply(_turns, _signal, _id, tools = [], say = {}) {
@@ -273,6 +275,7 @@ describe('a browser call', () => {
       socket: browser,
       voice: 'spuds',
       work: {
+        voicePolicy: () => policy,
         startTask: async () => 't-anna',
         threadState: () => 'idle',
         recall: null,
@@ -294,6 +297,13 @@ describe('a browser call', () => {
     ]);
     expect(seen[0]?.prompt).toContain('browser voice call with Anna');
     expect(seen[0]?.prompt).toContain('plain spoken English');
+    policy.voiceToolsDisabled = true;
+    h.scribe()?.receive({
+      message_type: 'committed_transcript',
+      text: 'again',
+    });
+    await settle();
+    expect(seen[1]?.tools).toEqual([]);
   });
 
   test('a restarted call on the same thread hears the exact pending task result', async () => {
@@ -770,6 +780,7 @@ describe('a browser call on ElevenLabs Realtime', () => {
   });
 
   test('runs Realtime start_task directly, emits tool activity events, and supports timers and memory', async () => {
+    const policy = { ...voiceDefaults };
     const clock = new FakeClock(Date.parse('2026-12-05T22:00:00Z'));
     const log = new RecordingLog();
     const sockets: FakeSpeechSocket[] = [];
@@ -802,6 +813,7 @@ describe('a browser call on ElevenLabs Realtime', () => {
       thread: 't-anna',
       socket: browser,
       work: {
+        voicePolicy: () => policy,
         startTask: async (task) => {
           started.push(task);
           return 'web:t-anna';
@@ -869,6 +881,18 @@ describe('a browser call on ElevenLabs Realtime', () => {
       },
       { type: 'response.create' },
     ]);
+    policy.voiceDelegationDisabled = true;
+    rt.receive({ type: 'response.created' });
+    rt.receive({
+      type: 'response.function_call_arguments.done',
+      call_id: 'c3',
+      name: 'start_task',
+      arguments: JSON.stringify({ task: 'another task', readOnly: true }),
+    });
+    rt.receive({ type: 'response.done', response: { status: 'completed' } });
+    await settle();
+    expect(started).toEqual(['reboot the router']);
+    expect(JSON.stringify(rt.sent)).toContain('Disabled by voice policy');
     call.end('hangup');
   });
 

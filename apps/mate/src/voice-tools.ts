@@ -17,6 +17,7 @@ import {
 import { type Log, plain } from './log.ts';
 import type { RecallSource } from './recall.ts';
 import { recallTools } from './recall.ts';
+import type { VoicePolicy } from './settings.ts';
 import type { ThreadState } from './threads.ts';
 import { formatVoiceList, resolveVoice, type VoiceOption } from './voices.ts';
 import type { RepoReader } from './wakes.ts';
@@ -48,6 +49,7 @@ export interface VoiceTool<TParameters extends TSchema = TSchema> {
   readonly description: string;
   readonly parameters: TParameters;
   readonly sideEffect: boolean;
+  available?(): boolean;
   readonly scope?: VoiceToolScope;
   execute(args: Static<TParameters>): Promise<string>;
 }
@@ -59,6 +61,9 @@ export interface StartedTask {
 }
 
 export interface VoiceWork {
+  voicePolicy?: () => VoicePolicy;
+  privacyEpoch?: () => number;
+  shared?: () => boolean;
   startTask?: (
     task: string,
     onResult: (result: string | null) => void,
@@ -471,13 +476,19 @@ export function voiceTools(
   let pending: string | null = null;
   const tools: VoiceTool[] = [];
 
+  let challenge:
+    | { task: string; code: string; expires: number; epoch?: number }
+    | undefined;
+
   if (work.startTask) {
     const startTask = work.startTask;
     const start: VoiceTool<typeof START_PARAMETERS> = {
       name: START_TASK_TOOL,
-      description: realtime
-        ? 'Delegate any homelab, infrastructure, cluster, pod, host, IP address, system spec, NetBox, DNS, Flux, logs, kthx app, repo, code, PR, or investigation request to the full sandbox agent (bash, kubectl on folly and offsite, ssh, git, GitHub, NetBox, kthx, and all repo skills). Call this immediately whenever the caller asks for real data or action not covered by a direct quick tool. Never ask permission first unless the request is clearly destructive or irreversible. The result is read aloud when it finishes.'
-        : "Start work in the call's text thread using the available tools. A read-only task (readOnly true: look something up, check, report) starts at once. Anything that changes something is read back first: the first call only records the task, you read it back in one sentence and ask for a yes, and the work starts on a second call after a yes. The result is announced on the call when the work settles.",
+      description: work.voicePolicy?.().voiceConfirmTasks
+        ? 'Request a task in the text thread. Read back the task and request the exact confirmation phrase returned by the tool. Retry with the identical task only after confirmation.'
+        : realtime
+          ? 'Delegate any homelab, infrastructure, cluster, pod, host, IP address, system spec, NetBox, DNS, Flux, logs, kthx app, repo, code, PR, or investigation request to the full sandbox agent (bash, kubectl on folly and offsite, ssh, git, GitHub, NetBox, kthx, and all repo skills). Call this immediately whenever the caller asks for real data or action not covered by a direct quick tool. Never ask permission first unless the request is clearly destructive or irreversible. The result is read aloud when it finishes.'
+          : "Start work in the call's text thread using the available tools. A read-only task (readOnly true: look something up, check, report) starts at once. Anything that changes something is read back first: the first call only records the task, you read it back in one sentence and ask for a yes, and the work starts on a second call after a yes. The result is announced on the call when the work settles.",
       parameters: START_PARAMETERS,
       sideEffect: true,
       scope: 'private',
@@ -485,7 +496,36 @@ export function voiceTools(
         const words = task.trim();
         if (!words) return 'No task was given.';
         let confirmed = words;
-        if (!realtime) {
+        if (work.voicePolicy?.().voiceConfirmTasks) {
+          pending = null;
+          const heard = context
+            .lastHeard()
+            .trim()
+            .toLowerCase()
+            .replace(/[.!]$/, '')
+            .replace(/[, ]+/g, '');
+          if (
+            !challenge ||
+            challenge.task !== words ||
+            challenge.epoch !== work.privacyEpoch?.() ||
+            work.now() >= challenge.expires ||
+            heard !== `confirm${challenge.code}`
+          ) {
+            let code: string;
+            do {
+              code = String(randomInt(1000, 10000));
+            } while (heard === `confirm${code}` || code === challenge?.code);
+            challenge = {
+              task: words,
+              code,
+              epoch: work.privacyEpoch?.(),
+              expires: work.now() + 60_000,
+            };
+            return `Not started yet. Read back the full task: "${words}". Ask ${who} to say "confirm ${code}" within one minute. Call start_task with exactly the same task after they confirm.`;
+          }
+          challenge = undefined;
+        } else if (!realtime) {
+          challenge = undefined;
           if (readOnly) pending = words;
           if (
             pending === null ||
@@ -646,6 +686,7 @@ export function voiceTools(
       scope: 'private',
       execute: async ({ pr }) => clipOutput(await readPullStatus(github, pr)),
     };
+
     tools.push(prStatus as VoiceTool);
   }
 
@@ -698,10 +739,14 @@ export function voiceTools(
     }
   }
 
+  const mcp = new Set<string>();
   const seen = new Set(tools.map((tool) => tool.name));
+  seen.add(START_TASK_TOOL);
+  seen.add(TASK_STATUS_TOOL);
   for (const tool of work.mcpTools ?? []) {
     if (seen.has(tool.name) || !tool.voice || !work.allowsMcp?.(tool.name))
       continue;
+    mcp.add(tool.name);
     seen.add(tool.name);
     const voice = fromRegistration(tool, 'room', VOICE_TOOL_OUTPUT_MAX);
     tools.push({
@@ -714,7 +759,33 @@ export function voiceTools(
     });
   }
 
-  return tools;
+  function allowed(tool: VoiceTool, live: boolean) {
+    const policy = work.voicePolicy?.();
+    const { name, scope } = tool;
+    if (policy?.voiceToolsDisabled) return false;
+    if (
+      live &&
+      work.shared?.() &&
+      (scope !== 'room' || policy?.voiceSharedToolsDisabled)
+    )
+      return false;
+    if (mcp.has(name) && policy?.voiceMcpDisabled) return false;
+    if (name === START_TASK_TOOL || name === TASK_STATUS_TOOL)
+      return !policy?.voiceDelegationDisabled;
+    if (scope === 'private' && policy?.voicePrivateLookupsDisabled)
+      return false;
+    return true;
+  }
+  return tools
+    .filter((tool) => allowed(tool, false))
+    .map((tool) => ({
+      ...tool,
+      available: () => allowed(tool, true),
+      execute: (args) =>
+        allowed(tool, true)
+          ? tool.execute(args)
+          : Promise.resolve('Disabled by voice policy.'),
+    }));
 }
 
 export function speakerTools(tools: readonly BridgedTool[]): VoiceTool[] {

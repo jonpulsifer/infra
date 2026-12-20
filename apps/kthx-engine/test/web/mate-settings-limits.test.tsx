@@ -60,6 +60,8 @@ function makeOverview(
       voiceTranscripts: false,
       discordVoiceName: '',
       voicePrompt: 'Voice prompt',
+      voiceToolsDisabled: false,
+      voiceDelegationDisabled: false,
       defaultVoicePrompt: 'Voice prompt',
       dreamMemory: '# Memory',
       maxTurnsPerThread: 30,
@@ -958,7 +960,9 @@ test.each([true, false])(
           string,
           {
             onClick(): void;
-            onChange(event: { target: { value: string } }): void;
+            onChange(event: {
+              target: { value?: string; checked?: boolean };
+            }): void;
           }
         >
       )[key]!;
@@ -1009,6 +1013,16 @@ test.each([true, false])(
       });
       expect(patches).toEqual([{ voicePrompt: 'Short answers' }]);
       expect(container.textContent).toContain('Voice persona saved.');
+      expect(container.textContent).toContain('Discord · shared');
+      const limit = visibleNodes(container).find(
+        (n) =>
+          n.getAttribute('aria-label') === 'Disable task delegation and status',
+      )!;
+      await act(async () => {
+        props(limit).onChange({ target: { checked: true } });
+        await flush();
+      });
+      expect(patches.at(-1)).toEqual({ voiceDelegationDisabled: true });
     } finally {
       await act(async () => root.unmount());
       globalThis.fetch = realFetch;

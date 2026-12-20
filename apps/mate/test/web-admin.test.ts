@@ -14,7 +14,11 @@ import { elevenLabs, McpOAuth, postgresGrant } from '../src/mcp-oauth.ts';
 import { chatgptModel, createModelSetup } from '../src/model.ts';
 import { type People, parsePeople } from '../src/people.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
-import { PostgresSettingsStore, RuntimeSettings } from '../src/settings.ts';
+import {
+  PostgresSettingsStore,
+  RuntimeSettings,
+  type VoicePolicy,
+} from '../src/settings.ts';
 import { MemoryThreadStore, migrateThreads } from '../src/store.ts';
 import { Threads } from '../src/threads.ts';
 import { DEFAULT_VOICE_PERSONA } from '../src/voice-lane.ts';
@@ -1862,6 +1866,25 @@ describe('web admin API', () => {
     expect(failed.codex.lastError?.message).toContain('HTTP 404');
   });
 
+  test('persists voice restrictions but rejects agent routing and non-boolean limits', async () => {
+    const { call, settingsStore } = await mount();
+    const patch = (body: Record<string, unknown>) =>
+      call('/api/admin/settings', { method: 'PATCH', body });
+    const policy = {
+      voiceConfirmTasks: true,
+      voiceSharedToolsDisabled: true,
+      voiceDelegationDisabled: true,
+    };
+    const saved = await patch(policy);
+    expect(saved.status).toBe(200);
+    expect((await saved.json()).settings).toMatchObject(policy);
+    expect((await patch({ voiceDelegationDisabled: 'false' })).status).toBe(
+      400,
+    );
+    expect((await patch({ voiceAgent: 'admin' })).status).toBe(400);
+    expect(await settingsStore.readAll()).toMatchObject(policy);
+  });
+
   test('persists runtime settings to Postgres and updates live handlers', async () => {
     const { call, settingsStore, getVoiceTranscripts } = await mount();
     const res = await call('/api/admin/settings', {
@@ -1872,7 +1895,7 @@ describe('web admin API', () => {
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
-      settings: {
+      settings: VoicePolicy & {
         voiceTranscripts: boolean;
         discordVoiceName: string;
         voicePrompt: string;
@@ -1894,6 +1917,12 @@ describe('web admin API', () => {
       spaces: ['ops', 'household'],
       voiceTranscripts: true,
       discordVoiceName: '',
+      voiceToolsDisabled: false,
+      voiceSharedToolsDisabled: false,
+      voiceMcpDisabled: false,
+      voicePrivateLookupsDisabled: false,
+      voiceDelegationDisabled: false,
+      voiceConfirmTasks: false,
       voicePrompt: DEFAULT_VOICE_PERSONA,
       defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
       dreamMemory: '# Seed memory',

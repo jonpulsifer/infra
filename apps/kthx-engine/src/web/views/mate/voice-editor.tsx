@@ -3,11 +3,24 @@ import { Button } from '../../ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { api } from './lib/api.ts';
-import type { AdminOverview, EditableAdminSettings, Me } from './lib/types.ts';
+import type {
+  AdminOverview,
+  EditableAdminSettings,
+  Me,
+  VoicePolicy,
+} from './lib/types.ts';
 import { ModelSelect } from './model-select.tsx';
 
 import { Call } from './voice/call.ts';
 
+const controls: [keyof VoicePolicy, string][] = [
+  ['voiceToolsDisabled', 'Disable all voice tools'],
+  ['voiceSharedToolsDisabled', 'Disable tools in shared Discord'],
+  ['voiceMcpDisabled', 'Disable direct MCP tools'],
+  ['voicePrivateLookupsDisabled', 'Disable direct GitHub and recall tools'],
+  ['voiceDelegationDisabled', 'Disable task delegation and status'],
+  ['voiceConfirmTasks', 'Require confirmation for every task'],
+];
 const VOICE_PROMPT_LIMIT = 8000;
 export function VoiceEditor({
   account,
@@ -54,6 +67,19 @@ export function VoiceEditor({
       false,
       false,
     );
+  const policy = overview.settings;
+  const delegates =
+    !policy.voiceToolsDisabled && !policy.voiceDelegationDisabled;
+  const privateSummary = policy.voiceToolsDisabled
+    ? 'No tools.'
+    : `${[
+        'Built-ins',
+        policy.voiceMcpDisabled ? 'no MCP' : 'eligible MCP',
+        policy.voicePrivateLookupsDisabled
+          ? 'no private lookups'
+          : 'eligible private lookups',
+        delegates ? 'delegation where available' : 'no delegation',
+      ].join(' · ')}.`;
   const savedName = overview.settings.discordVoiceName ?? '';
   const discordVoiceName = nameDraft ?? savedName;
   const models = overview.modelControls;
@@ -237,6 +263,75 @@ export function VoiceEditor({
               {VOICE_PROMPT_LIMIT.toLocaleString()}
             </span>
           </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Capabilities</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4 text-sm">
+          <p>
+            These limits only remove access. Account, agent and connection
+            permissions still apply. Changes save immediately. Reconnect to
+            refresh the tool list.
+          </p>
+          {policy.voiceToolsDisabled === undefined ? (
+            <p>Voice limits are unavailable on this server.</p>
+          ) : (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {controls.map(([key, label]) => (
+                  <label key={key} className="flex items-center gap-2">
+                    <input
+                      aria-label={label}
+                      type="checkbox"
+                      className="size-4 accent-primary"
+                      disabled={disableModels || policy[key] === undefined}
+                      checked={policy[key] === true}
+                      onChange={(event) =>
+                        void save({ [key]: event.target.checked }, key)
+                      }
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+              <div className="space-y-2 rounded-md border p-3">
+                <p>
+                  <strong>Browser:</strong> {privateSummary}{' '}
+                  {delegates && 'Tasks go to the current chat.'}
+                </p>
+                <p>
+                  <strong>Discord · owner alone:</strong> {privateSummary} No
+                  recall.{' '}
+                  {delegates &&
+                    'Tasks go to the home call thread when available, otherwise to a linked personal web chat.'}
+                </p>
+                <p>
+                  <strong>Discord · shared:</strong>{' '}
+                  {policy.voiceToolsDisabled || policy.voiceSharedToolsDisabled
+                    ? 'No tools.'
+                    : `Room tools only${policy.voiceMcpDisabled ? '' : ', including eligible voice MCP tools'}.`}{' '}
+                  No delegation, task status, private GitHub lookup or recall.
+                  Realtime mixes speakers.
+                </p>
+                <p>
+                  <strong>Task confirmation:</strong>{' '}
+                  {!delegates
+                    ? 'Delegation off.'
+                    : policy.voiceConfirmTasks
+                      ? 'Every task requires “confirm” and the four-digit code within one minute. A transcript is not proof of identity.'
+                      : 'Realtime has no enforced confirmation. Turn-based calls ask for a yes unless the model marks the task read-only.'}
+                </p>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                No agent selection. Direct tool limits do not restrict the tools
+                of a delegated chat. Limits do not cancel running work or affect
+                slash commands, personal instruction commands or device
+                speakers. Previews never have tools.
+              </p>
+            </>
+          )}
         </CardContent>
       </Card>
     </div>,

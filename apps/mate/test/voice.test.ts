@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { SpeechSocket } from '@repo/mate-voice-speech';
 import type { GatewaySendPayload } from 'discord-api-types/v10';
 import { Type } from 'typebox';
+import { voiceDefaults } from '../src/settings.ts';
 import {
   CLOSE_PROTOCOL,
   CLOSE_QUIET,
@@ -967,6 +968,7 @@ describe('a mention', () => {
   });
 
   test('resolves Discord nicknames, tracks presence on /join channel:, allows room tools in shared rooms, and works in secondary guilds', async () => {
+    const policy = { ...voiceDefaults };
     const clock = new FakeClock(Date.parse('2026-12-05T22:00:00Z'));
     const log = new RecordingLog();
     const rtSockets: {
@@ -1052,6 +1054,7 @@ describe('a mention', () => {
         stateOf: () => undefined,
         adopt: () => {},
       },
+      voicePolicy: () => policy,
       allowsMcp: (id, name) => id === OWNER && name === 'weather_current',
       mcp: {
         tools: () => [
@@ -1173,6 +1176,14 @@ describe('a mention', () => {
     expect(sharedUpdate?.session?.instructions).toContain(
       'In the voice channel right now: Jon, Nate (talking)',
     );
+    policy.voiceSharedToolsDisabled = true;
+    rt.sent.length = 0;
+    voice.syncPrompt();
+    await Bun.sleep(10);
+    const limited = rt.sent.find((m) => m.type === 'session.update') as {
+      session: { tools: unknown[] };
+    };
+    expect(limited.session.tools).toEqual([]);
   });
 
   test('reconnects boundedly on unexpected Realtime disconnects and re-seeds transcript history', async () => {

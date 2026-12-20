@@ -140,6 +140,7 @@ export function webVoicePrompt(
     nowMs?: number;
     memory?: string | null;
     persona?: string | null;
+    canStartTask?: boolean;
     voiceLabel?: string | null;
   },
 ): string {
@@ -157,7 +158,7 @@ export function webVoicePrompt(
       intro,
       persona,
       formatVoiceClock(extra?.nowMs ?? Date.now()),
-      `${REALTIME_TOOL_GUIDANCE} ${realtimeTaskGuidance(name, true)}`,
+      `${REALTIME_TOOL_GUIDANCE} ${extra?.canStartTask === false ? 'Task delegation is unavailable.' : realtimeTaskGuidance(name, true)}`,
       clippedMemory,
     ]
       .filter(Boolean)
@@ -165,7 +166,7 @@ export function webVoicePrompt(
   }
   return `You are Crew, speaking aloud in a browser voice call with ${name}, who is part of the household this homelab belongs to. Your words are read out by a text-to-speech voice.
 Answer in one or two short sentences of plain spoken English, forty words at most. No lists, no headings, no markdown, no code, no URLs, no ids read aloud.
-You have a few tools. Say a few words before calling one, and keep the answer short after it. When ${name} asks for work, call start_task right away rather than describing what you would do or asking first. Work that takes longer than a moment goes to this call's text thread through start_task: the first call records the task, you read it back and ask for a yes, and after ${name} says yes you call start_task again. Once start_task says the work started, say so in a few words and stop; do not call task_status or anything else in the same turn.`;
+Use only the current tool list. If start_task is absent, delegation is unavailable. Follow the exact confirmation request returned by the tool instead of a generic yes when it requires a code. Say a few words before calling one, and keep the answer short after it. When ${name} asks for work, call start_task right away rather than describing what you would do or asking first. Work that takes longer than a moment goes to this call's text thread through start_task: the first call records the task, you read it back and ask for a yes, and after ${name} says yes you call start_task again. Once start_task says the work started, say so in a few words and stop; do not call task_status or anything else in the same turn.`;
 }
 
 class BrowserPlayback implements SpeechPlayback {
@@ -504,6 +505,9 @@ export class WebCall {
     const base = webVoicePrompt(person.name, true, {
       nowMs: clock.now(),
       memory: work?.memory?.() ?? null,
+      canStartTask: this.activeTools.some(
+        (tool) => tool.name === START_TASK_TOOL && tool.available?.() !== false,
+      ),
       persona: work?.voicePrompt?.() ?? null,
       voiceLabel: this.activeVoice?.label ?? null,
     });
@@ -615,6 +619,7 @@ export class WebCall {
         } else if (name === SWITCH_VOICE_TOOL) {
           await session.waitForTranscript(500);
         }
+        if (this.ended || this.realtime !== session) return 'Call ended.';
         return executeVoiceTool(this.activeTools, name, args, log);
       },
       onToolBatchDone: (results) => {
@@ -743,6 +748,7 @@ export class WebCall {
   }
 
   private tools(lastHeard: () => string, realtime = false): VoiceTool[] {
+    if (this.options.preview) return [];
     if (this.options.device)
       return speakerTools(this.options.deviceTools ?? []);
     const { work, person, config } = this.options;

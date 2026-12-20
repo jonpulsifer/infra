@@ -138,6 +138,12 @@ export interface AdminOverview {
   readonly settings: {
     readonly voiceTranscripts: boolean;
     readonly discordVoiceName: string;
+    readonly voiceToolsDisabled: boolean;
+    readonly voiceSharedToolsDisabled: boolean;
+    readonly voiceMcpDisabled: boolean;
+    readonly voicePrivateLookupsDisabled: boolean;
+    readonly voiceDelegationDisabled: boolean;
+    readonly voiceConfirmTasks: boolean;
     readonly voicePrompt: string;
     readonly defaultVoicePrompt: string;
     readonly spaces: string[];
@@ -748,6 +754,12 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       settings: {
         voiceTranscripts: current.voiceTranscripts,
         discordVoiceName: current.discordVoiceName,
+        voiceToolsDisabled: current.voiceToolsDisabled,
+        voiceSharedToolsDisabled: current.voiceSharedToolsDisabled,
+        voiceMcpDisabled: current.voiceMcpDisabled,
+        voicePrivateLookupsDisabled: current.voicePrivateLookupsDisabled,
+        voiceDelegationDisabled: current.voiceDelegationDisabled,
+        voiceConfirmTasks: current.voiceConfirmTasks,
         voicePrompt: current.voicePrompt || DEFAULT_VOICE_PERSONA,
         defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
         spaces: current.spaces,
