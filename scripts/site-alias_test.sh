@@ -26,6 +26,5 @@ grep -q '^offsite .*Generic' "$work/alerts"
 grep -q '^folly .*oldschool' "$work/alerts"
 if grep -q '^folly .*Generic' "$work/alerts"; then exit 1; fi
 
-# The second argument stops validation before the Asterisk toolchain starts.
 if bash .github/scripts/pbx-check.sh oldschool missing-overlay >"$work/pbx" 2>&1; then exit 1; fi
 grep -q 'no PBX overlay at clusters/missing-overlay/apps/pbx' "$work/pbx"
