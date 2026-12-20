@@ -21,3 +21,32 @@ unchanged.
 Verify policy verdicts, not just timeouts. The policies rely on trusted nodes,
 cluster administrators, and trusted writers in `kthx` and `tailscale`. They
 are not a host boundary.
+
+## Separate app activation
+
+The native proxy image supports `CREW_OIDC_ENABLED=true`; the Deployment keeps
+it false. The container workflow pins the image separately, so activation
+requires a separate reviewed GitOps change after the native Deployment pins
+an image with that support. Do not enable Crew on the shared proxy.
+
+- Set `MATE_UPSTREAM` and `ENGINE_UPSTREAM` to the offsite service origins.
+  Native mode fetches the household registry from Mate, without a file or
+  owner fallback. It uses no kthx, device voice, Rex or tailnet-header auth.
+- Supply the approved issuer in `CREW_OIDC_ISSUER` and mount the provisioned
+  client ID and secret as `CREW_OIDC_CLIENT_ID_FILE` and
+  `CREW_OIDC_CLIENT_SECRET_FILE`. The redirect URI is
+  `https://crew.kthx.dev/internal/auth/tailscale/callback`.
+- Keep service account automount disabled. Use only the audience-bound Mate
+  and engine token projections (`MATE_TOKEN_FILE`, `ENGINE_TOKEN_FILE`).
+  Review each verifier's accepted subject and scope before activation; do not
+  grant Kubernetes API permissions or change existing account assignments.
+- Keep the current ingress boundary. Permit egress only to cluster DNS, the
+  selected Mate and engine backends on their service ports, and the approved
+  issuer on HTTPS for discovery, token exchange and signing keys. No generic
+  Internet egress or new DNS records are needed.
+- Keep exact TLS SNI and Host checks. A TCP readiness probe only verifies the
+  listener; verify `/readyz` through the private TLS path for registry readiness.
+  Verify the browser redirect and callback, refusal without a session or for
+  an unauthorized login, and a chat stream that lasts beyond ten seconds.
+  Exact `GET /healthz` still works without sign-in; health aliases and wrong
+  SNI or authority do not succeed.
