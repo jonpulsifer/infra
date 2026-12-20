@@ -1,0 +1,104 @@
+---
+rule_files:
+  - agent-substrate.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="ate-system",deployment="ate-api-server"}'
+        values: 1x5 0x10
+      - series: 'kube_daemonset_status_number_unavailable{namespace="ate-system",daemonset="atelet"}'
+        values: 0x15
+      - series: 'cnpg_collector_up{namespace="ate-system",pod="substrate-db-1"}'
+        values: 1x15
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: AgentSubstrateDeploymentUnavailable
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: AgentSubstrateDeploymentUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: ate-system
+              deployment: ate-api-server
+            exp_annotations:
+              message: "Agent Substrate deployment ate-system/ate-api-server has no available replicas"
+              description: "ate-system/ate-api-server has reported zero available replicas for five minutes on folly. Check pod events and logs with kubectl --context folly -n ate-system describe deploy ate-api-server."
+
+  - interval: 1m
+    input_series:
+      - series: 'kube_daemonset_status_number_unavailable{namespace="ate-system",daemonset="atelet"}'
+        values: 0x2 1x10
+      - series: 'cnpg_collector_up{namespace="ate-system",pod="substrate-db-1"}'
+        values: 1x12
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AgentSubstrateAteletUnavailable
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: AgentSubstrateAteletUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: ate-system
+              daemonset: atelet
+            exp_annotations:
+              message: "Agent Substrate atelet DaemonSet has unavailable pods"
+              description: "ate-system/atelet has 1 unavailable pod(s) for five minutes on folly. Check kubectl --context folly -n ate-system get ds atelet and swell node status."
+
+  - interval: 1m
+    input_series:
+      - series: 'cnpg_collector_up{namespace="ate-system",pod="substrate-db-1"}'
+        values: 1x2 0x10
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: AgentSubstrateDatabaseDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: ate-system
+              pod: substrate-db-1
+            exp_annotations:
+              message: "Agent Substrate PostgreSQL collector is down"
+              description: "CNPG metrics for ate-system/substrate-db have been unavailable for five minutes on folly. Check kubectl --context folly -n ate-system get cluster substrate-db."
+
+  - interval: 1m
+    input_series:
+      - series: 'cnpg_collector_up{namespace="ate-system",pod="substrate-db-1"}'
+        values: 1x25
+      - series: 'cnpg_pg_stat_archiver_failed_count{namespace="ate-system",pod="substrate-db-1"}'
+        values: 0x5 2x20
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: AgentSubstrateDatabaseArchiveFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: ate-system
+              pod: substrate-db-1
+            exp_annotations:
+              message: "Agent Substrate PostgreSQL WAL archiving is failing"
+              description: "ate-system/substrate-db recorded failed WAL archive attempts in the last 15 minutes on folly. Check ObjectStore/garage and Garage availability."
+
+  - interval: 1m
+    input_series:
+      - series: 'cnpg_collector_up{namespace="ate-system",pod="substrate-db-1"}'
+        values: 1x25
+      - series: 'kubelet_volume_stats_available_bytes{namespace="ate-system",persistentvolumeclaim="substrate-db-1"}'
+        values: 500x25
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="ate-system",persistentvolumeclaim="substrate-db-1"}'
+        values: 5000x25
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: AgentSubstrateDatabaseVolumeLow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: ate-system
+              persistentvolumeclaim: substrate-db-1
+            exp_annotations:
+              message: "Agent Substrate PostgreSQL PVC substrate-db-1 is below 15% free space"
+              description: "ate-system/substrate-db-1 has 10% free space on folly. Review actor count, WAL retention, and PVC sizing."

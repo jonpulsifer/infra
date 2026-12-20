@@ -1,0 +1,59 @@
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: agent-substrate
+  namespace: monitoring
+  labels:
+    release: prom-stack
+spec:
+  groups:
+    - name: agent-substrate
+      rules:
+        - alert: AgentSubstrateDeploymentUnavailable
+          expr: >
+            kube_deployment_status_replicas_available{namespace=~"ate-system|ate-workers|podcertificate-controller-system",deployment=~"ate-api-server|ate-controller|ate-idp-server|atenet-egress|atenet-router|gvisor-canary|podcertificate-controller"} == 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            message: "Agent Substrate deployment {{ $labels.namespace }}/{{ $labels.deployment }} has no available replicas"
+            description: "{{ $labels.namespace }}/{{ $labels.deployment }} has reported zero available replicas for five minutes on folly. Check pod events and logs with kubectl --context folly -n {{ $labels.namespace }} describe deploy {{ $labels.deployment }}."
+        - alert: AgentSubstrateAteletUnavailable
+          expr: kube_daemonset_status_number_unavailable{namespace="ate-system",daemonset="atelet"} > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            message: "Agent Substrate atelet DaemonSet has unavailable pods"
+            description: "ate-system/atelet has {{ $value }} unavailable pod(s) for five minutes on folly. Check kubectl --context folly -n ate-system get ds atelet and swell node status."
+        - alert: AgentSubstrateDatabaseDown
+          expr: >
+            cnpg_collector_up{namespace="ate-system",pod=~"substrate-db-.*"} == 0
+            or absent(cnpg_collector_up{namespace="ate-system"})
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            message: "Agent Substrate PostgreSQL collector is down"
+            description: "CNPG metrics for ate-system/substrate-db have been unavailable for five minutes on folly. Check kubectl --context folly -n ate-system get cluster substrate-db."
+        - alert: AgentSubstrateDatabaseArchiveFailing
+          expr: increase(cnpg_pg_stat_archiver_failed_count{namespace="ate-system"}[15m]) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            message: "Agent Substrate PostgreSQL WAL archiving is failing"
+            description: "ate-system/substrate-db recorded failed WAL archive attempts in the last 15 minutes on folly. Check ObjectStore/garage and Garage availability."
+        - alert: AgentSubstrateDatabaseVolumeLow
+          expr: >
+            (
+              kubelet_volume_stats_available_bytes{namespace="ate-system",persistentvolumeclaim="substrate-db-1"}
+              / kubelet_volume_stats_capacity_bytes{namespace="ate-system",persistentvolumeclaim="substrate-db-1"}
+            ) < 0.15
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            message: "Agent Substrate PostgreSQL PVC substrate-db-1 is below 15% free space"
+            description: "ate-system/substrate-db-1 has {{ $value | humanizePercentage }} free space on folly. Review actor count, WAL retention, and PVC sizing."
