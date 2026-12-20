@@ -239,6 +239,7 @@ export interface ExecutorInstruments {
   ): void;
   executorCall(method: string, result: ExecutorCallResult, ms: number): void;
   executorDropped(reason: ExecutorDropReason): void;
+  crewBrokerDecision?(sample: import('./crew-shadow.ts').CrewSample): void;
   githubTokenMinted(result: string): void;
   githubTokenStamped(result: string): void;
   teardown(reason: TeardownReason): void;

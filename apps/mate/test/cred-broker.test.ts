@@ -6,6 +6,7 @@ import {
   PROTOCOL_VERSION,
 } from '@repo/mate-hands/protocol';
 import { Credentials } from '../src/credentials.ts';
+import { type CrewSample, crewShadowStream } from '../src/crew-shadow.ts';
 import { ExecutorClient } from '../src/executor.ts';
 import type { Log } from '../src/log.ts';
 import type { KthxSitesClient } from '../src/site-tools.ts';
@@ -153,6 +154,7 @@ describe('TurnCredentials credential broker', () => {
       target?: { sandbox: string; pod: string };
     },
     link?: Link,
+    shadow?: { samples: CrewSample[]; podUID: string; enabled?: boolean },
   ) {
     const writes: string[] = [];
     const clock = new FakeClock(1_700_000_000_000);
@@ -165,27 +167,11 @@ describe('TurnCredentials credential broker', () => {
     const revokedKthx: unknown[] = [];
 
     pair.wireWorker({ credSocket: '/tmp/cred.sock' });
-    const client = await ExecutorClient.connect(pair.stream as never, {
-      epoch: 1,
-      log: quietLog,
-      clock,
-    });
-    const origCall = client.call.bind(client);
-    client.call = (async (method: string, params: unknown, opts?: unknown) => {
-      if (method === 'writeFiles') {
-        writes.push(JSON.stringify(params));
-        const p = params as { files: { path: string; content: string }[] };
-        for (const f of p.files) {
-          if (f.content) writtenFiles.push(f.path);
-        }
-      }
-      return origCall(method as never, params as never, opts as never);
-    }) as typeof client.call;
-
     const creds = new Credentials({
       kube: {} as never,
       namespace: 'mate',
       config: {
+        crewBrokerShadow: shadow?.enabled ?? !!shadow,
         imageFile: '/img',
         runtimeClasses: [],
         nodeLabel: null,
@@ -211,6 +197,12 @@ describe('TurnCredentials credential broker', () => {
       },
       log: quietLog,
       clock,
+      metrics: {
+        githubTokenMinted() {},
+        crewBrokerDecision(sample: CrewSample) {
+          shadow?.samples.push(sample);
+        },
+      } as never,
       credentialTtlMs: 300_000,
       githubApp: {
         author: { name: 'mate[bot]', email: 'mate@users.noreply.github.com' },
@@ -247,15 +239,6 @@ describe('TurnCredentials credential broker', () => {
       } as Partial<KthxSitesClient> as KthxSitesClient,
     });
 
-    type Handler = NonNullable<
-      Parameters<ExecutorClient['setHostRequestHandler']>[0]
-    >;
-    let stale: Handler | undefined;
-    const set = client.setHostRequestHandler.bind(client);
-    client.setHostRequestHandler = (handler) => {
-      if (handler) stale ??= handler;
-      return set(handler);
-    };
     const makeTurn = (agentId: string, repo: string) =>
       creds.turn(OPERATOR, {
         identity: {
@@ -277,6 +260,50 @@ describe('TurnCredentials credential broker', () => {
 
     const target = owner?.target ?? { sandbox: 'sb', pod: 'pod-1' };
     const turn = makeTurn(owner?.agent ?? 'coder', 'jonpulsifer/infra');
+    const bound = {
+      ...target,
+      human: owner?.human ?? '',
+      agent: owner?.agent ?? '',
+      turn,
+      claimUID: crypto.randomUUID(),
+      workerUID: crypto.randomUUID(),
+      podUID: shadow?.podUID ?? '',
+    };
+    const transport =
+      link && shadow
+        ? crewShadowStream(
+            link.peer,
+            bound,
+            () => ({ ...bound, podUID: shadow.podUID }),
+            pair.stream as never,
+          )
+        : pair.stream;
+    const client = await ExecutorClient.connect(transport as never, {
+      epoch: 1,
+      log: quietLog,
+      clock,
+    });
+    const origCall = client.call.bind(client);
+    client.call = (async (method: string, params: unknown, opts?: unknown) => {
+      if (method === 'writeFiles') {
+        writes.push(JSON.stringify(params));
+        const p = params as { files: { path: string; content: string }[] };
+        for (const f of p.files) {
+          if (f.content) writtenFiles.push(f.path);
+        }
+      }
+      return origCall(method as never, params as never, opts as never);
+    }) as typeof client.call;
+
+    type Handler = NonNullable<
+      Parameters<ExecutorClient['setHostRequestHandler']>[0]
+    >;
+    let stale: Handler | undefined;
+    const set = client.setHostRequestHandler.bind(client);
+    client.setHostRequestHandler = (handler, observer) => {
+      if (handler) stale ??= handler;
+      return set(handler, observer);
+    };
     await turn.stamp(target, client);
     if (!stale) throw new Error('missing broker');
     return {
@@ -378,6 +405,93 @@ describe('TurnCredentials credential broker', () => {
   const github = { kind: 'github', repo: 'jonpulsifer/infra' } as const;
   const site = { kind: 'kthx', site: 'demo', role: 'editor' } as const;
   const ended = { ok: false, error: 'credential lease has ended' };
+  test('exec cannot supply shadow evidence even via worker parameters', async () => {
+    const samples: CrewSample[] = [];
+    const { pair, turn, client } = await setup(
+      undefined,
+      undefined,
+      undefined,
+      { samples, podUID: 'ignored' },
+    );
+    await pair.askFromWorker({ ...github, shadow: 'would-match' });
+    await pair.askFromWorker(site);
+    await turn.withCheckoutCredentials(client, github.repo, async () => {
+      await pair.askFromWorker({ ...github, kind: 'git' });
+    });
+    await pair.askFromWorker({ kind: 'unbounded' });
+    expect(samples).toEqual(
+      (['github', 'kthx', 'checkout', 'other'] as const).map((provider) => ({
+        provider,
+        actual: provider === 'other' ? 'deny' : 'allow',
+        shadow: 'unavailable',
+      })),
+    );
+    turn.seal();
+    await turn.revoke();
+    await client.close();
+  });
+  test('disabled shadow produces no samples', async () => {
+    const samples: CrewSample[] = [];
+    const { pair, turn, client } = await setup(
+      undefined,
+      undefined,
+      undefined,
+      { samples, podUID: 'ignored', enabled: false },
+    );
+    await pair.askFromWorker(site);
+    expect(samples).toEqual([]);
+    turn.seal();
+    await turn.revoke();
+    await client.close();
+  });
+  for (const stale of ['assignment', 'handler'])
+    test(`generic Crew peer rechecks late ${stale}`, async () => {
+      await withPeer(
+        'spiffe://oldschool.lolwtf.ca/crew/agent',
+        async (peer, worker) => {
+          const samples: CrewSample[] = [];
+          const shadow = { samples, podUID: crypto.randomUUID() };
+          const entered = Promise.withResolvers<void>();
+          const release = Promise.withResolvers<void>();
+          let pending = false;
+          const { pair, turn, client, target, makeTurn } = await setup(
+            async () => {
+              if (pending) {
+                entered.resolve();
+                await release.promise;
+              }
+            },
+            { agent: 'coder', human: 'owner' },
+            { peer, worker },
+            shadow,
+          );
+          try {
+            await pair.askFromWorker(site);
+            await pair.askFromWorker({ ...github, repo: 'other/repo' });
+            pending = true;
+            const reply = pair.askFromWorker(github);
+            await entered.promise;
+            if (stale === 'assignment') shadow.podUID = crypto.randomUUID();
+            else await makeTurn('coder', github.repo).stamp(target, client);
+            release.resolve();
+            await reply;
+            expect(samples).toEqual([
+              { provider: 'kthx', actual: 'allow', shadow: 'would-match' },
+              { provider: 'github', actual: 'deny', shadow: 'would-match' },
+              {
+                provider: 'github',
+                actual: stale === 'assignment' ? 'allow' : 'deny',
+                shadow: 'deny',
+              },
+            ]);
+          } finally {
+            turn.seal();
+            await turn.revoke();
+            await client.close();
+          }
+        },
+      );
+    });
   test.skipIf(process.env.CREW_ROTATION_PROOF !== '1')(
     'Oldschool broker transport rotates mutual trust',
     async () => {

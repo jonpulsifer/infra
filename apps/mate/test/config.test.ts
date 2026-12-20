@@ -282,6 +282,7 @@ describe('config from the environment', () => {
         spares: 0,
         vault: null,
         github: false,
+        crewBrokerShadow: false,
         githubCheckoutActionsWrite: false,
         kubeServiceAccount: null,
         kubeReaderServiceAccount: null,

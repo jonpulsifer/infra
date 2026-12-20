@@ -197,6 +197,7 @@ export function getInstruments(): Instruments {
   const ended = meter.createCounter('mate_turns_ended_total');
   const resumes = meter.createCounter('mate_turn_resumes_total');
   const teardowns = meter.createCounter('mate_teardowns_total');
+  const crewDecisions = meter.createCounter('mate_crew_broker_decisions_total');
   const tokenMints = meter.createCounter('mate_github_token_mints_total');
   const tokenStamps = meter.createCounter('mate_github_token_stamps_total');
   const connects = meter.createCounter('mate_hands_connects_total');
@@ -293,6 +294,8 @@ export function getInstruments(): Instruments {
     githubAppReady: (ready) => {
       appReady = ready;
     },
+    crewBrokerDecision: ({ provider, actual, shadow }) =>
+      crewDecisions.add(1, { provider, actual, shadow }),
     githubTokenMinted: (result) => tokenMints.add(1, { result }),
     githubTokenStamped: (result) => tokenStamps.add(1, { result }),
     minted: (result: MintResult, sample?: MintSample) => {
@@ -435,6 +438,8 @@ export function lazyInstruments(): Instruments {
       getInstruments().executorCall(method, result, ms),
     executorDropped: (reason) => getInstruments().executorDropped(reason),
     githubAppReady: (ready) => getInstruments().githubAppReady(ready),
+    crewBrokerDecision: (sample) =>
+      getInstruments().crewBrokerDecision?.(sample),
     githubTokenMinted: (result) => getInstruments().githubTokenMinted(result),
     githubTokenStamped: (result) => getInstruments().githubTokenStamped(result),
     teardown: (reason) => getInstruments().teardown(reason),
