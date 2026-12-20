@@ -726,6 +726,24 @@ export type VoicePolicy = {
   voiceDelegationDisabled: boolean;
   voiceConfirmTasks: boolean;
 };
+type StreamHealth = {
+  attempts: number;
+  errors: number;
+  completed: number;
+  meanMs: number | null;
+};
+export type ProviderHealthSnapshot = {
+  primary: StreamHealth;
+  fallback: StreamHealth;
+  direct: StreamHealth;
+  failures: Record<string, number>;
+  masked: number;
+  trials: number;
+  retries: number;
+  recoveries: number;
+  lastRecoveryMs: number | null;
+};
+
 export type AdminOverview = {
   modelControls?: {
     fallback?: ModelControl;
@@ -735,6 +753,7 @@ export type AdminOverview = {
   };
   providers: {
     codex: CodexSnapshot;
+    health?: ProviderHealthSnapshot;
   };
   settings: Partial<VoicePolicy> & {
     voiceTranscripts: boolean;
@@ -745,6 +764,13 @@ export type AdminOverview = {
     defaultVoicePrompt: string;
     dreamMemory: string;
     maxTurnsPerThread?: number | null;
+    apertureSpend?: {
+      day: string;
+      billedUsd: number;
+      estimatedUsd: number;
+      heldUsd: number;
+    } | null;
+    apertureBudget?: { dailyUsd: number; alertPercent: number } | null;
     maxTurnsPerDay?: number | null;
     defaultMaxTurnsPerThread?: number;
     defaultMaxTurnsPerDay?: number;
@@ -848,6 +874,7 @@ export type EditableAdminSettings = Partial<VoicePolicy> & {
   voicePrompt?: string;
   dreamMemory?: string;
   maxTurnsPerThread?: number | null;
+  apertureBudget?: { dailyUsd: number; alertPercent: number } | null;
   maxTurnsPerDay?: number | null;
   principalLimits?: Record<string, PrincipalLimitOverride>;
   agentGrants?: Record<string, string[]>;

@@ -298,7 +298,13 @@ type BylineActions = {
 };
 
 function bubbleProgress(turn: LiveTurn) {
-  const phase = progressLabel(turn);
+  const phase =
+    turn.status?.startsWith('↪️ ') &&
+    turn.steps.some(
+      (step) => step.startsWith('Model: ') && step.includes(' · Fallback:'),
+    )
+      ? 'Thinking…'
+      : progressLabel(turn);
   if (phase && phase !== 'Thinking…') return phase;
   const { entries } = turnActivity(
     actionTools(turn.tools),
@@ -464,6 +470,7 @@ function TurnByline({
     turn.steps,
     text,
   );
+  const route = models.at(-1);
   const hasActivity =
     !live ||
     entries.some(({ kind }) => kind !== 'update') ||
@@ -480,6 +487,14 @@ function TurnByline({
           live={live}
           onInspectSubagent={onInspectSubagent}
         />
+      )}
+      {route && (
+        <span
+          data-slot="turn-model"
+          className="mx-1 min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]"
+        >
+          {route}
+        </span>
       )}
       {composer && <div className="flex-1" />}
       {children}

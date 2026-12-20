@@ -2,6 +2,8 @@ import { fileURLToPath } from 'node:url';
 import type { Provider } from '@earendil-works/pi-ai';
 import { AgentRegistry } from './agents.ts';
 import { CrewAnalytics } from './analytics.ts';
+import { apertureProvider } from './aperture.ts';
+import { postgresBudget } from './aperture-budget.ts';
 import { PostgresAutomationConsole } from './automation-console.ts';
 import { Automations, PostgresAutomationStore } from './automations.ts';
 import {
@@ -37,6 +39,7 @@ import {
   CHATGPT_PROVIDER,
   chatgptModel,
   createModelSetup,
+  defaultProviders,
   profileModel,
   refreshAperture,
   webModelCatalog,
@@ -277,13 +280,26 @@ export class Crew {
       this.chatgptPrimary() && db.sql
         ? new PostgresCredentialStore({ db, log, clock, metrics })
         : null;
+    const budget = db.sql ? postgresBudget(db.sql, clock, log) : null;
     const setup = createModelSetup({
       spec: brainConfig.model,
       thinking: brainConfig.thinking,
       fallbackSpec: brainConfig.fallbackModel,
       fallbackThinking: brainConfig.fallbackThinking,
       credentials: credentials ?? undefined,
-      ...(this.edges.providers ? { providers: this.edges.providers } : {}),
+      providers:
+        this.edges.providers ??
+        defaultProviders().map((p) =>
+          p.id === 'aperture'
+            ? apertureProvider(
+                fetch,
+                budget?.reserve ??
+                  (async () => {
+                    throw new Error('Budget unavailable');
+                  }),
+              )
+            : p,
+        ),
       log,
       clock,
       metrics,
@@ -956,6 +972,7 @@ export class Crew {
           people: channels.web.people,
           chatProfiles: chat.profiles,
           settings,
+          apertureStatus: budget?.status,
           agents,
           playground: createPlayground(
             setup.direct,
@@ -1003,6 +1020,7 @@ export class Crew {
           rows: threadStore,
           clock,
           chatgpt: chatgpt?.account ?? null,
+          providerHealth: setup.router?.health,
           modelChoices: {
             fallbackChoices,
             titleChoices,

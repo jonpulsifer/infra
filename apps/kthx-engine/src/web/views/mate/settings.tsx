@@ -24,6 +24,7 @@ import {
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Logo } from '../../ui/logo.tsx';
 import { parseGfm } from '../../ui/parse-gfm.ts';
+import { ApertureBudget } from './aperture-budget.tsx';
 import { Connectors } from './connectors.tsx';
 import { IdentityEditor } from './identity-editor.tsx';
 import {
@@ -51,6 +52,7 @@ import type {
   SandboxShape,
 } from './lib/types.ts';
 import { ModelSelect } from './model-select.tsx';
+import { ProviderHealth } from './provider-health.tsx';
 import { RexHostsTab } from './rex-hosts.tsx';
 import { ScopedMemory } from './scoped-memory.tsx';
 import { SpritePicker } from './sprite-picker.tsx';
@@ -1041,6 +1043,18 @@ function LimitsTab({
           {error}
         </p>
       )}
+      <ApertureBudget
+        key={JSON.stringify(overview.settings.apertureBudget)}
+        settings={overview.settings}
+        busy={busy !== null}
+        save={(apertureBudget) =>
+          void savePatch(
+            { apertureBudget },
+            'aperture',
+            'Aperture budget saved.',
+          )
+        }
+      />
       {message && (
         <p role="status" className="text-sm text-status-live">
           {message}
@@ -1576,6 +1590,9 @@ function ConnectionsTab({
         </a>
       )}
       <Eyebrow>Model providers</Eyebrow>
+      {overview.providers.health && (
+        <ProviderHealth health={overview.providers.health} />
+      )}
       {actionError && (
         <ErrorState
           title="Action failed"

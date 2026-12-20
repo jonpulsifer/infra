@@ -11,6 +11,7 @@ import {
   initialRoster,
   SpriteRecipeSchema,
 } from './agents.ts';
+import { AperturePolicy } from './aperture-budget.ts';
 import { type Clock, systemClock } from './clock.ts';
 import type { PrincipalLimitOverride, ProfileLimitOverride } from './limits.ts';
 import { type Log, plain } from './log.ts';
@@ -55,6 +56,7 @@ export interface CrewSettings extends VoicePolicy {
   readonly voicePrompt: string;
   readonly spaces: string[];
   readonly dreamMemory: string;
+  readonly apertureBudget?: z.infer<typeof AperturePolicy>;
   readonly chatgptPausedUntil: number | null;
   readonly maxTurnsPerThread: number | null;
   readonly maxTurnsPerDay: number | null;
@@ -180,6 +182,7 @@ const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   voicePrompt: VoicePromptSchema,
   spaces: SpacesSchema,
   dreamMemory: DreamMemorySchema,
+  apertureBudget: AperturePolicy,
   chatgptPausedUntil: z.number().int().positive().nullable(),
   maxTurnsPerThread: PositiveLimitSchema,
   maxTurnsPerDay: DailyLimitSchema,
@@ -216,6 +219,7 @@ export const EditableSettingsSchema = z.strictObject({
   spaces: SpacesSchema.optional(),
   dreamMemory: DreamMemorySchema.optional(),
   maxTurnsPerThread: PositiveLimitSchema.optional(),
+  apertureBudget: AperturePolicy.optional(),
   maxTurnsPerDay: DailyLimitSchema.optional(),
   principalLimits: PrincipalLimitsMapSchema.optional(),
   agentGrants: z.record(z.string(), z.array(z.string())).optional(),
@@ -391,7 +395,7 @@ export class PostgresSettingsStore implements SettingsStore {
 
   async readAll(): Promise<Partial<CrewSettings>> {
     const rows: { key: string; value: string }[] = await this
-      .sql`SELECT key, value FROM mate_settings WHERE key NOT LIKE ${`${AGENT_VERSIONS_PREFIX}%`}`;
+      .sql`SELECT key, value FROM mate_settings WHERE key NOT LIKE 'aperture-spend:%' AND key NOT LIKE ${`${AGENT_VERSIONS_PREFIX}%`}`;
     const result: Partial<Record<keyof CrewSettings, unknown>> = {};
     for (const row of rows) {
       if (row.key === 'agentRoster') continue;

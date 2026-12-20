@@ -837,7 +837,43 @@ describe('a failure before any content', () => {
       'sse',
       undefined,
     ]);
+    expect(made.router.health.snapshot()).toMatchObject({
+      primary: { attempts: 3, errors: 1, completed: 2 },
+      fallback: { attempts: 1, errors: 0, completed: 1 },
+      failures: { limit: 1 },
+      masked: 1,
+      trials: 1,
+      recoveries: 1,
+      lastRecoveryMs: 30 * MINUTE_MS + RESET_SLACK_MS,
+    });
     expect(made.log.of('ChatGPT answers again')).toHaveLength(1);
+  });
+
+  test('stream latency excludes time between calls and aborted or failed streams', async () => {
+    const made = await signedIn();
+    made.codex.script({ text: 'ok' });
+    const message = await ask(made);
+    const health = made.router.health;
+    for (const [durationMs, stopReason] of [
+      [100, 'stop'],
+      [300, 'toolUse'],
+      [900, 'aborted'],
+      [900, 'error'],
+    ] as const) {
+      await made.clock.advance(MINUTE_MS);
+      const stream = health.observe(
+        'direct',
+        createAssistantMessageEventStream(),
+      );
+      stream.end({ ...message, durationMs, stopReason });
+      await stream.result();
+    }
+    expect(health.snapshot().direct).toEqual({
+      attempts: 4,
+      errors: 1,
+      completed: 2,
+      meanMs: 200,
+    });
   });
 
   test('only one request tries ChatGPT at a time; the rest keep the fallback', async () => {
@@ -860,6 +896,10 @@ describe('a failure before any content', () => {
     answer({ text: 'back' });
     expect((await trial).provider).toBe(CHATGPT_PROVIDER);
     expect(made.codex.calls).toHaveLength(2);
+    expect(made.router.health.snapshot()).toMatchObject({
+      masked: 1,
+      fallback: { attempts: 2 },
+    });
   });
 
   test('a WebSocket limit with no reset backs off 5 minutes, then 10', async () => {

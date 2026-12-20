@@ -87,7 +87,10 @@ export function runningModel(view: ThreadView): string | null {
   const steps = view.turn?.steps ?? [];
   for (let index = steps.length - 1; index >= 0; index--) {
     const step = steps[index] ?? '';
-    if (step.startsWith('Model: ')) return step.slice('Model: '.length).trim();
+    if (step.startsWith('Model: '))
+      return (
+        step.slice('Model: '.length).split(' · Fallback:', 1)[0]?.trim() || null
+      );
   }
   return null;
 }

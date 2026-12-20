@@ -1136,7 +1136,7 @@ export class PiBrain implements Brain {
       ) {
         continue;
       }
-      tb.turn?.translator.routed(event);
+      tb.turn?.translator.routed(event, event.sessionId === tb.row.sessionId);
       return;
     }
   }
@@ -2611,6 +2611,8 @@ export class PiBrain implements Brain {
       if (!turn?.live) return;
       for (const event of changes) {
         try {
+          if (event.type === 'auto_retry_start' && this.deps.setup.router)
+            this.deps.setup.router.health.retries++;
           turn.translator.event(event);
         } catch (error) {
           this.deps.log.warn('a view change could not be drawn', {

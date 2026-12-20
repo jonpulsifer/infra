@@ -292,6 +292,7 @@ export class TurnTranslator {
   private retrying: string | null = null;
   private routing: string | null = null;
   private readonly routes = new Set<Route>();
+  private modelLabel: string | null = null;
   private lastModel: string | null = null;
   private fallbackModel: string | null = null;
   private fallbackRefused = false;
@@ -334,17 +335,18 @@ export class TurnTranslator {
     return this.fallbackRefused;
   }
 
-  routed(event: RouteEvent): void {
+  routed(event: RouteEvent, parent = true): void {
     this.routes.add(event.route);
-    this.fallbackModel =
-      event.route === 'fallback'
-        ? `${event.model.provider}/${event.model.id}`
-        : null;
-    if (event.route === 'fallback' && event.reason) this.fallbackRefused = true;
-    this.routing =
-      event.route === 'fallback' && event.reason
-        ? `↪️ ${event.model.id} is answering — ${REASONS[event.reason]}`
-        : null;
+    if (!parent) return;
+    const model = `${event.model.provider}/${event.model.id}`;
+    const reason =
+      event.route === 'fallback' && event.reason ? REASONS[event.reason] : null;
+    this.publishModel(model, reason ? `${model} · Fallback: ${reason}` : model);
+    this.fallbackModel = event.route === 'fallback' ? model : null;
+    if (reason) this.fallbackRefused = true;
+    this.routing = reason
+      ? `↪️ ${event.model.id} is answering — ${reason}`
+      : null;
     this.refresh();
   }
 
@@ -598,11 +600,15 @@ export class TurnTranslator {
 
   private showModel(message: AssistantMessage): string {
     const model = `${message.provider}/${message.model}`;
-    if (this.profile && this.lastModel !== model) {
-      this.lastModel = model;
-      this.send({ kind: 'model', model });
-    }
+    if (this.lastModel !== model) this.publishModel(model, model);
     return model;
+  }
+
+  private publishModel(model: string, label: string): void {
+    if (!this.profile || this.modelLabel === label) return;
+    this.lastModel = model;
+    this.modelLabel = label;
+    this.send({ kind: 'model', model: label });
   }
 
   private ended(message: AssistantMessage | null): void {
