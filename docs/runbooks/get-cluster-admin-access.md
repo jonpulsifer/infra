@@ -6,6 +6,7 @@ description: Get kubectl access to folly and offsite by signing in at Google or 
 Use this runbook to get `kubectl` access to the `folly` and `offsite` clusters, or to withdraw it. `mise run kube:login <site>` adds the cluster, a user that signs in at Google, or at tsidp on the tailnet, through kubelogin and the context `<site>` to `~/.kube/config`, the way `gcloud container clusters get-credentials` does for GKE. The API server maps the signed-in account to the user `google:<email>` or `tailscale:<login>`, and `clusters/base/cluster-access-rbac.yaml` says what that user may do. The admin client certificate from `talosctl kubeconfig`, which is in `system:masters`, stays for break-glass.
 
 `<site>` is `folly` or `offsite`, and `<provider>` is `google`, the default, or `tailscale`.
+For Old School, `kube:login`, `k8s:diagnose`, `flux:diagnose` and `deploy:verify` also accept `oldschool`. Use `offsite` in `kubectl` commands and file paths.
 
 ## Before you start
 

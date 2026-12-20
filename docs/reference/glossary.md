@@ -39,7 +39,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Flux Kustomization | A Flux object that applies one directory of `clusters/` | [Kubernetes](../platform/kubernetes.md#how-state-reaches-a-cluster) |
 | FML | Folly Mountain Laboratories, the name of the lab's private certificate chain | [PKI](../platform/pki.md) |
 | `fml` | offsite's console name for folly, and folly's home WLAN | [Network](../platform/network.md) |
-| folly | The home site and its Kubernetes cluster | [Network](../platform/network.md) |
+| folly | Folly Mountain Labs and its Kubernetes cluster | [Network](../platform/network.md) |
 | Follow-up | A message to a Crew background subagent. If the subagent is busy, the message waits until its current run ends. | [Subagents](../apps/mate.md#subagents) |
 | Function | In kthx, a JavaScript `fetch` handler on Workers or Cloud Run | [Built apps](../apps/kthx/built-apps.md#concepts) |
 | `future` | The folly network with an IPv6 prefix from the WAN | [Network](../platform/network.md#networks) |
@@ -54,7 +54,8 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | kthx engine | The controller in `apps/kthx-engine` that builds and deploys built apps | [kthx](../apps/kthx.md#how-it-works) |
 | Lab resolvers | capsule and spore, which serve lab DNS and time | [Ingress and DNS](../platform/network/ingress-and-dns.md#lab-dns-and-time) |
 | `nest` | folly's console name for offsite | [Network](../platform/network.md) |
-| offsite | The remote site and its Kubernetes cluster | [Network](../platform/network.md) |
+| offsite | The Kubernetes cluster at Old School and its command context | [Network](../platform/network.md) |
+| oldschool | The site name for Old School. Its cluster uses `offsite`. | [Network](../platform/network.md) |
 | Operator key | The owner's age key, a recipient of every SOPS file | [Secrets](../platform/secrets.md#keys-and-recipients) |
 | Owner | The human who runs the lab. Pages name each controller, such as Flux. | [Style guide](style-guide.md#voice) |
 | Personal chat | Crew’s default chat uses your private persona, instructions and memory. It has no entry in the agent roster. | [Agents](../apps/mate.md#agents) |

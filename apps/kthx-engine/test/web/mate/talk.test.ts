@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { ago } from '../../../src/web/views/mate/lib/time.ts';
+import { micLevel } from '../../../src/web/views/mate/voice/call.ts';
 import {
   emptyTranscript,
   parseTalk,
@@ -120,4 +121,25 @@ describe('ago', () => {
     expect(ago('2026-12-01T09:00:00Z', now)).toContain('3 hours');
     expect(ago('not a date', now)).toBe('');
   });
+});
+
+test('preview distinguishes unavailable latency from zero and rejects malformed counts', () => {
+  const sample = {
+    type: 'preview_stats',
+    latencyMs: null,
+    interruptions: 0,
+  } as const;
+  expect(parseTalk(JSON.stringify(sample))).toEqual(sample);
+  expect(parseTalk(JSON.stringify({ ...sample, latencyMs: 0 }))).toMatchObject({
+    latencyMs: 0,
+  });
+  expect(
+    parseTalk(JSON.stringify({ ...sample, interruptions: -1 })),
+  ).toBeNull();
+});
+
+test('mic meter distinguishes no samples, silence and full scale', () => {
+  expect(micLevel(new ArrayBuffer(0))).toBeNull();
+  expect(micLevel(new ArrayBuffer(2))).toBe(0);
+  expect(micLevel(new Uint8Array([0, 128]).buffer)).toBe(100);
 });

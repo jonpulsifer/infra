@@ -19,6 +19,7 @@ export type TalkMessage =
   | { type: 'saying'; text: string; speakerName?: string }
   | { type: 'tool'; name: string; state: 'running' | 'done' | 'error' }
   | { type: 'call_peers'; peers: CallPeer[] }
+  | { type: 'preview_stats'; latencyMs: number | null; interruptions: number }
   | { type: 'hush' }
   | { type: 'ended'; reason: string };
 
@@ -81,6 +82,18 @@ export function parseTalk(data: string): TalkMessage | null {
               }))
           : [],
       };
+    case 'preview_stats': {
+      const { latencyMs, interruptions } = v;
+      return (latencyMs === null ||
+        (typeof latencyMs === 'number' &&
+          Number.isFinite(latencyMs) &&
+          latencyMs >= 0)) &&
+        typeof interruptions === 'number' &&
+        Number.isSafeInteger(interruptions) &&
+        interruptions >= 0
+        ? { type: 'preview_stats', latencyMs, interruptions }
+        : null;
+    }
     case 'hush':
       return { type: 'hush' };
     case 'ended':

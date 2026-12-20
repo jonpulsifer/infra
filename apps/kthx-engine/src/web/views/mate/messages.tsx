@@ -1,7 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
-import * as Tooltip from '@radix-ui/react-tooltip';
 import { AppWindow, Check, Copy, Sparkles } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { consolePath } from '../../impersonation.ts';
 import {
   Checkpoint,
@@ -347,6 +346,7 @@ function AgentBubble({
   phase: string;
   active: boolean;
 }) {
+  const id = useId();
   const [replay, setReplay] = useState(0);
   const [visible, setVisible] = useState(active);
   const [hover, setHover] = useState(false);
@@ -356,57 +356,47 @@ function AgentBubble({
     const show = active || previous.current || replay > 0;
     previous.current = active;
     setVisible(show);
-    if (!show) return;
+    if (active || !show) return;
     const timer = setTimeout(() => setVisible(false), 2400);
     return () => clearTimeout(timer);
   }, [phase, active, replay]);
 
   return (
-    <Tooltip.Provider>
-      <Tooltip.Root open={visible || hover || focus} disableHoverableContent>
-        <Tooltip.Trigger asChild>
-          <button
-            type="button"
-            aria-label={label}
-            className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-ring"
-            onPointerEnter={(e) => setHover(e.pointerType === 'mouse')}
-            onPointerLeave={() => setHover(false)}
-            onFocus={(e) => setFocus(e.currentTarget.matches(':focus-visible'))}
-            onBlur={() => setFocus(false)}
-            onClick={() => setReplay((n) => n + 1)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                setVisible(false);
-                setHover(false);
-                setFocus(false);
-              }
-            }}
-          >
-            {children}
-          </button>
-        </Tooltip.Trigger>
-        <Tooltip.Portal>
-          <Tooltip.Content
-            side="top"
-            align="start"
-            sideOffset={2}
-            collisionPadding={8}
-            hideWhenDetached
-            aria-label={phase}
-            className="pointer-events-none z-50 w-max max-w-[min(20rem,80vw)] rounded-xl border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-lg"
-          >
-            <span
-              key={`${phase}:${replay}`}
-              aria-live="polite"
-              className="block break-words motion-safe:animate-in motion-safe:zoom-in-95"
-            >
-              {phase}
-            </span>
-            <Tooltip.Arrow className="fill-popover" width={10} height={5} />
-          </Tooltip.Content>
-        </Tooltip.Portal>
-      </Tooltip.Root>
-    </Tooltip.Provider>
+    <div className="flex min-w-11 max-w-[55%] items-center gap-1">
+      <button
+        type="button"
+        aria-label={label}
+        aria-describedby={id}
+        className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+        onPointerEnter={(e) => setHover(e.pointerType === 'mouse')}
+        onPointerLeave={() => setHover(false)}
+        onFocus={(e) => setFocus(e.currentTarget.matches(':focus-visible'))}
+        onBlur={() => setFocus(false)}
+        onClick={() => setReplay((n) => n + 1)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            setVisible(false);
+            setHover(false);
+            setFocus(false);
+          }
+        }}
+      >
+        {children}
+      </button>
+      <span
+        id={id}
+        role="tooltip"
+        aria-live="polite"
+        className={cn(
+          'min-w-0 max-w-80 rounded-xl bg-muted px-2 py-1 text-xs text-muted-foreground',
+          !(visible || hover || focus) && 'sr-only',
+        )}
+      >
+        <span className="sm:line-clamp-2 [overflow-wrap:anywhere]">
+          {phase}
+        </span>
+      </span>
+    </div>
   );
 }
 export function ComposerByline({
@@ -495,7 +485,7 @@ function TurnByline({
           onInspectSubagent={onInspectSubagent}
         />
       )}
-      {route && (
+      {!composer && route && (
         <span
           data-slot="turn-model"
           className="mx-1 min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]"

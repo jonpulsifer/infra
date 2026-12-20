@@ -52,6 +52,7 @@ export function visiblePosition(viewport: HTMLDivElement): Position | null {
 
 export function ReadingPosition({
   drafts,
+  sendCount,
   thread,
   oldest,
   count,
@@ -60,6 +61,7 @@ export function ReadingPosition({
   children,
 }: {
   drafts: Drafts;
+  sendCount: number;
   thread: string;
   oldest?: string;
   count: number;
@@ -68,10 +70,18 @@ export function ReadingPosition({
   children: ReactNode;
 }) {
   const key = `reading:${thread}`;
-  const { scrollToMessage } = useMessageScroller();
+  const { scrollToMessage, scrollToEnd } = useMessageScroller();
   const viewport = useRef<HTMLDivElement>(null);
   const [initial] = useState(() => readPosition(drafts.read(key)));
   const pending = useRef(initial);
+  const previousSend = useRef(sendCount);
+  useLayoutEffect(() => {
+    if (previousSend.current === sendCount) return;
+    previousSend.current = sendCount;
+    pending.current = null;
+    drafts.write(key, null);
+    scrollToEnd({ behavior: 'instant' });
+  }, [sendCount, drafts, key, scrollToEnd]);
   const pages = useRef(0);
   const lastPage = useRef<string | undefined>(undefined);
   const [loading, setLoading] = useState(false);

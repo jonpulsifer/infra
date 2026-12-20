@@ -11,6 +11,7 @@ import {
   type SpeechSocket,
   stripAudioTags,
 } from '../src/index.ts';
+import type { VoiceSample } from '../src/sequence.ts';
 
 class FakeSocket {
   readyState = 0;
@@ -309,7 +310,9 @@ describe('RealtimeSession', () => {
     const calls: [string, Record<string, unknown>][] = [];
     const userLines: [string, boolean][] = [];
     let bargeIns = 0;
+    const samples: VoiceSample[] = [];
     const session = new RealtimeSession({
+      observe: (sample) => samples.push(sample),
       api: 'https://api.test',
       model: 'eleven_realtime_v1_max',
       voiceId: 'voice123456',
@@ -401,6 +404,18 @@ describe('RealtimeSession', () => {
     socket.receive({ type: 'input_audio_buffer.speech_started' });
     expect(bargeIns).toBe(1);
     expect(playback.aborts).toBe(1);
+    for (let i = 0; i < 100; i++)
+      socket.receive({ type: 'response.output_audio.delta', delta: 'AQID' });
+    expect(samples.filter((s) => s.stage === 'suppressed')).toHaveLength(1);
+    expect(samples.map((s) => s.stage)).toContain('interrupt');
+    expect(samples.find((s) => s.stage === 'tool_end')).toMatchObject({
+      tool: 1,
+      response: 1,
+      turn: 1,
+    });
+    expect(JSON.stringify(samples)).not.toMatch(
+      /task_status|yes go ahead|AQID|all done/,
+    );
     expect(playback.stops).toBe(1);
 
     socket.receive({
@@ -811,4 +826,75 @@ describe('RealtimeSession', () => {
     expect(socket.sent).toEqual([]);
     session.stop();
   });
+});
+
+test('out-of-order audio and completions never claim first audio for the next response or change forwarding', async () => {
+  const samples: VoiceSample[] = [];
+  let now = 100;
+  const playback = new FakePlayback();
+  const socket = new FakeSocket('', {});
+  const session = new RealtimeSession({
+    api: 'https://api.test',
+    model: 'eleven_realtime_v1_max',
+    voiceId: 'voice',
+    instructions: '',
+    readKey: async () => 'k',
+    connect: () => socket as unknown as SpeechSocket,
+    playback,
+    log: quiet,
+    connectTimeoutMs: 50,
+    setTimer: noTimer,
+    clearTimer: noClear,
+    setTicker: noTimer as unknown as typeof setInterval,
+    clearTicker: noClear as unknown as typeof clearInterval,
+    onEnd() {},
+    now: () => now,
+    observe: (s) => samples.push(s),
+  });
+  await session.start();
+  socket.open();
+  socket.receive({ type: 'session.updated' });
+  const old = { id: 'private-old' };
+  socket.receive({ type: 'response.created', response: old });
+  session.cancelResponse();
+  socket.receive({
+    type: 'response.done',
+    response: { ...old, status: 'cancelled' },
+  });
+  socket.receive({ type: 'input_audio_buffer.committed' });
+  socket.receive({ type: 'response.created', response: { id: 'private-new' } });
+  socket.receive({ type: 'response.done', response: old });
+  const frame = {
+    type: 'response.output_audio.delta',
+    response_id: old.id,
+    delta: 'AQID',
+  };
+  for (let i = 0; i < 50; i++) socket.receive(frame);
+  now += 280;
+  socket.receive({ ...frame, response_id: 'private-new' });
+  socket.receive({ type: 'response.output_audio.done' });
+  socket.receive({ ...frame, response_id: 'private-new' });
+  session.stop();
+  expect(playback.chunks).toHaveLength(52);
+  expect(samples.map((s) => s.stage)).toEqual([
+    'ready',
+    'created',
+    'cancel',
+    'cancelled',
+    'commit',
+    'created',
+    'unexpected_end',
+    'late_audio',
+    'first_audio',
+    'audio_end',
+    'end',
+  ]);
+  expect(samples.find((s) => s.stage === 'first_audio')).toMatchObject({
+    response: 2,
+    turn: 1,
+    latencyMs: 280,
+    late: 50,
+  });
+  expect(samples.at(-1)?.late).toBe(51);
+  expect(JSON.stringify(samples)).not.toMatch(/private-|AQID/);
 });

@@ -473,6 +473,11 @@ function VoiceTest({
   const [status, setStatus] = useState(
     'Test the current draft without saving or starting tasks.',
   );
+  const [stats, setStats] = useState<{
+    latencyMs: number | null;
+    interruptions: number;
+  } | null>(null);
+  const [level, setLevel] = useState<number | null>(null);
   const current = useRef<Call | null>(null);
   useEffect(
     () => () => {
@@ -487,6 +492,8 @@ function VoiceTest({
       current.current.hangup();
       return;
     }
+    setStats(null);
+    setLevel(null);
     setStatus('Connecting…');
     try {
       const call = new Call(
@@ -505,7 +512,13 @@ function VoiceTest({
             } else if (state === 'live')
               setStatus('Live — speak now. Restart to hear new edits.');
           },
-          onMessage() {},
+          onLevel(value) {
+            if (current.current === call) setLevel(value);
+          },
+          onMessage(message) {
+            if (current.current === call && message.type === 'preview_stats')
+              setStats(message);
+          },
         },
         'talk',
         { persona, tuning },
@@ -539,6 +552,23 @@ function VoiceTest({
       <span role="status" className="text-xs text-muted-foreground">
         {status}
       </span>
+      {current.current && (
+        <div className="flex w-full flex-wrap items-center gap-3 text-xs tabular-nums">
+          <span>
+            Mic level{' '}
+            {level === null ? (
+              'unavailable'
+            ) : (
+              <meter aria-label="Mic level" value={level} min={0} max={100} />
+            )}
+          </span>
+          <span>
+            Commit to first audio:{' '}
+            {stats?.latencyMs == null ? 'unavailable' : `${stats.latencyMs} ms`}
+          </span>
+          <span>Interruptions: {stats?.interruptions ?? 'unavailable'}</span>
+        </div>
+      )}
     </div>
   );
 }

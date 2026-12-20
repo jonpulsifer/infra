@@ -254,6 +254,10 @@ export class RecordingInstruments implements Instruments {
   personCapped(person: string): void {
     this.personCaps.push(person);
   }
+  readonly voiceEvents: Parameters<Instruments['discordVoice']>[] = [];
+  discordVoice(...args: Parameters<Instruments['discordVoice']>) {
+    this.voiceEvents.push(args);
+  }
   gatewayClosed(code: number, fatal: boolean): void {
     this.closes.push({ code, fatal });
   }
