@@ -12,6 +12,5 @@ resources:
   - node-features.yaml
   - nodes.yaml
   - oauth2-proxy.yaml
-  - pcr-probe.yaml
   - restore-drill.yaml
   - tinkerbell.yaml
