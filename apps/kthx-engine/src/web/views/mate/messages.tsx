@@ -1,6 +1,7 @@
 import * as Popover from '@radix-ui/react-popover';
+import * as Tooltip from '@radix-ui/react-tooltip';
 import { AppWindow, Check, Copy, Sparkles } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { consolePath } from '../../impersonation.ts';
 import {
   Checkpoint,
@@ -346,7 +347,6 @@ function AgentBubble({
   phase: string;
   active: boolean;
 }) {
-  const id = useId();
   const [replay, setReplay] = useState(0);
   const [visible, setVisible] = useState(active);
   const [hover, setHover] = useState(false);
@@ -362,44 +362,51 @@ function AgentBubble({
   }, [phase, active, replay]);
 
   return (
-    <div className="relative shrink-0">
-      <button
-        type="button"
-        aria-label={label}
-        aria-describedby={id}
-        className="grid size-11 cursor-pointer place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-ring"
-        onPointerEnter={(e) => setHover(e.pointerType === 'mouse')}
-        onPointerLeave={() => setHover(false)}
-        onFocus={(e) => setFocus(e.currentTarget.matches(':focus-visible'))}
-        onBlur={() => setFocus(false)}
-        onClick={() => setReplay((n) => n + 1)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            setVisible(false);
-            setHover(false);
-            setFocus(false);
-          }
-        }}
-      >
-        {children}
-      </button>
-      <span
-        id={id}
-        role="tooltip"
-        aria-live="polite"
-        className={cn(
-          'pointer-events-none absolute bottom-full left-0 z-30 mb-1.5 w-max max-w-[min(20rem,80vw)] transition-opacity motion-reduce:transition-none',
-          !(visible || hover || focus) && 'opacity-0',
-        )}
-      >
-        <span
-          key={`${phase}:${replay}`}
-          className="relative block rounded-xl border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-lg motion-safe:animate-in motion-safe:zoom-in-95 motion-safe:slide-in-from-bottom-1 after:absolute after:-bottom-1 after:left-[18px] after:size-2 after:rotate-45 after:border-r after:border-b after:bg-popover"
-        >
-          <span className="line-clamp-2 break-words">{phase}</span>
-        </span>
-      </span>
-    </div>
+    <Tooltip.Provider>
+      <Tooltip.Root open={visible || hover || focus} disableHoverableContent>
+        <Tooltip.Trigger asChild>
+          <button
+            type="button"
+            aria-label={label}
+            className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+            onPointerEnter={(e) => setHover(e.pointerType === 'mouse')}
+            onPointerLeave={() => setHover(false)}
+            onFocus={(e) => setFocus(e.currentTarget.matches(':focus-visible'))}
+            onBlur={() => setFocus(false)}
+            onClick={() => setReplay((n) => n + 1)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setVisible(false);
+                setHover(false);
+                setFocus(false);
+              }
+            }}
+          >
+            {children}
+          </button>
+        </Tooltip.Trigger>
+        <Tooltip.Portal>
+          <Tooltip.Content
+            side="top"
+            align="start"
+            sideOffset={2}
+            collisionPadding={8}
+            hideWhenDetached
+            aria-label={phase}
+            className="pointer-events-none z-50 w-max max-w-[min(20rem,80vw)] rounded-xl border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-lg"
+          >
+            <span
+              key={`${phase}:${replay}`}
+              aria-live="polite"
+              className="block break-words motion-safe:animate-in motion-safe:zoom-in-95"
+            >
+              {phase}
+            </span>
+            <Tooltip.Arrow className="fill-popover" width={10} height={5} />
+          </Tooltip.Content>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+    </Tooltip.Provider>
   );
 }
 export function ComposerByline({
