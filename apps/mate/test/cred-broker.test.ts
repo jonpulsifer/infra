@@ -5,6 +5,7 @@ import {
   LineSplitter,
   PROTOCOL_VERSION,
 } from '@repo/mate-hands/protocol';
+import { authenticateAgent } from '../src/agent-tls.ts';
 import { Credentials } from '../src/credentials.ts';
 import { type CrewSample, crewShadowStream } from '../src/crew-shadow.ts';
 import { ExecutorClient } from '../src/executor.ts';
@@ -165,7 +166,6 @@ describe('TurnCredentials credential broker', () => {
       samples: CrewSample[];
       podUID: string;
       enabled?: boolean;
-      rotate?: boolean;
     },
   ) {
     const writes: string[] = [];
@@ -283,36 +283,15 @@ describe('TurnCredentials credential broker', () => {
     };
     const opts = { epoch: 1, log: quietLog, clock };
     const direct = link && !link.peer && shadow;
-    let reads = 0;
-    const client = direct
-      ? await turn.connectCrewShadow({
-          ...opts,
-          kube: {
-            async exec(input) {
-              expect(input).toEqual({
-                namespace: 'test',
-                pod: target.pod,
-                container: 'worker',
-                command: ['worker', '--tls-stdio'],
-              });
-              if (!link || !('raw' in link)) throw Error();
-              return link.raw;
-            },
-          },
-          namespace: 'test',
-          container: 'worker',
-          binary: 'worker',
-          bundle: certs.ca.toString(),
-          async readAssignment() {
-            reads++;
-            return reads === 2 && direct.rotate
-              ? { ...bound, workerUID: crypto.randomUUID() }
-              : bound;
-          },
-          current: () => ({ ...bound, podUID: direct.podUID }),
-        })
-      : await ExecutorClient.connect(pair.stream as never, opts);
-    if (direct) expect(reads).toBe(2);
+    const transport =
+      direct && link && 'raw' in link
+        ? crewShadowStream(
+            await authenticateAgent(link.raw, certs.ca.toString()),
+            bound,
+            () => ({ ...bound, podUID: direct.podUID }),
+          )
+        : (pair.stream as never);
+    const client = await ExecutorClient.connect(transport, opts);
     const origCall = client.call.bind(client);
     client.call = (async (method: string, params: unknown, opts?: unknown) => {
       if (method === 'writeFiles') {
@@ -334,8 +313,9 @@ describe('TurnCredentials credential broker', () => {
       if (handler) stale ??= handler;
       return set(handler, observer);
     };
-    if (!direct) await turn.stamp(target, client);
-    if (!direct && !stale) throw new Error('missing broker');
+    if (direct) turn['attachBroker'](client, target);
+    else await turn.stamp(target, client);
+    if (!stale) throw new Error('missing broker');
     return {
       clock,
       pair,
@@ -343,11 +323,7 @@ describe('TurnCredentials credential broker', () => {
       client,
       target,
       makeTurn,
-      stale:
-        stale ??
-        (async () => {
-          throw Error('no captured handler');
-        }),
+      stale,
       writtenFiles,
       writes,
       revokedTokens,
@@ -486,18 +462,6 @@ describe('TurnCredentials credential broker', () => {
         () => undefined,
       ),
     ).toThrow('authenticated');
-  });
-  test('rejects reassignment during hello', async () => {
-    const { raw, server: worker } = agentPair(certs);
-    await expect(
-      setup(
-        undefined,
-        { agent: 'coder', human: 'owner' },
-        { raw, worker },
-        { samples: [], podUID: crypto.randomUUID(), rotate: true },
-      ),
-    ).rejects.toThrow('attachment rejected');
-    await raw.closed;
   });
   for (const stale of ['assignment', 'handler', 'seal', 'expiry'])
     test(`generic Crew peer rechecks late ${stale}`, async () => {

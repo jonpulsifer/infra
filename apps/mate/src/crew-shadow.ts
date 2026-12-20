@@ -22,7 +22,7 @@ export interface CrewObserver {
 }
 const evidence = new WeakMap<
   ExecStream,
-  (observer: CrewObserver) => CrewSample['shadow']
+  (observer: Pick<CrewObserver, 'owns'>) => CrewSample['shadow']
 >();
 
 export function matchesAssignment(
@@ -85,6 +85,17 @@ export function crewShadowStream(
   return stream;
 }
 
+export function measureCrewShadow(
+  stream: ExecStream,
+  observer: Pick<CrewObserver, 'owns'>,
+): CrewSample['shadow'] {
+  try {
+    return evidence.get(stream)?.(observer) ?? 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}
+
 export function beginCrewObservation(
   stream: ExecStream,
   observer: CrewObserver | undefined,
@@ -98,16 +109,10 @@ export function beginCrewObservation(
       : kind === 'github' || kind === 'git'
         ? 'github'
         : 'other';
-  function check(): CrewSample['shadow'] {
-    try {
-      return (observer && evidence.get(stream)?.(observer)) || 'unavailable';
-    } catch {
-      return 'unavailable';
-    }
-  }
-  const before = check();
+  const before = measureCrewShadow(stream, observer);
   return (allowed: boolean) => {
-    const shadow = before === 'would-match' ? check() : before;
+    const shadow =
+      before === 'would-match' ? measureCrewShadow(stream, observer) : before;
     try {
       observer.record({ provider, actual: allowed ? 'allow' : 'deny', shadow });
     } catch {}
