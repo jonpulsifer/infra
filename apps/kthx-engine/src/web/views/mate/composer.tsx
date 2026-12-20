@@ -102,7 +102,7 @@ export function Composer({
 
   const updateText = (next: string) => {
     setText(next);
-    drafts.write(draftKey, next || null);
+    drafts.write(draftKey, next || (prefill ? '' : null));
     onTyping?.(next.trim().length > 0);
   };
 
@@ -198,7 +198,7 @@ export function Composer({
     if (sent) {
       slash.close();
       drafts.sent(draftKey, text);
-      setText('');
+      setText((current) => (current === text ? '' : current));
       setItems([]);
       onTyping?.(false);
     }

@@ -33,9 +33,7 @@ import { usePoll } from '../../poll.ts';
 import { Checkpoint } from '../../ui/ai-elements/checkpoint.tsx';
 import {
   Conversation,
-  ConversationContent,
   ConversationItem,
-  ConversationScrollButton,
 } from '../../ui/ai-elements/conversation.tsx';
 import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
 import { Alert, AlertDescription } from '../../ui/alert.tsx';
@@ -84,6 +82,7 @@ import type {
 import { useThreadView } from './lib/useThreadView.ts';
 import { ArtifactGlyph, ComposerByline, MessageList } from './messages.tsx';
 import { ModelPicker } from './model-picker.tsx';
+import { ReadingPosition } from './reading-position.tsx';
 import { SessionContext } from './session-context.tsx';
 import { SessionTimeline } from './session-timeline.tsx';
 import { ShareModal } from './share-modal.tsx';
@@ -1414,7 +1413,14 @@ function MateWorkspace({
             >
               <Conversation key={current.id}>
                 <ConversationNavigator ref={navigatorRef} />
-                <ConversationContent>
+                <ReadingPosition
+                  drafts={drafts}
+                  thread={current.id}
+                  oldest={view.messages[0]?.id}
+                  count={view.messages.length}
+                  hasEarlier={hasEarlier}
+                  loadEarlier={loadEarlier}
+                >
                   {hasEarlier && (
                     <ConversationItem messageId="load-earlier">
                       <div className="flex justify-center">
@@ -1455,8 +1461,7 @@ function MateWorkspace({
                       {serviceNotice}
                     </ConversationItem>
                   )}
-                </ConversationContent>
-                <ConversationScrollButton />
+                </ReadingPosition>
               </Conversation>
 
               {webThread && !current.archived && readOnly && (
