@@ -4,9 +4,10 @@ import { parseArgs } from 'node:util';
 import { runCredCli } from './cred-broker.ts';
 import { Daemon, type Fields, type Log, limitsFor } from './daemon.ts';
 import { HANDS_VERSION } from './protocol.ts';
+import { secureStdio } from './tls.ts';
 
 const USAGE =
-  'usage: mate-hands --epoch N [--cwd DIR] [--state-dir DIR] [--watchdog-ms MS] [--max-read-bytes N] [--shell PATH]';
+  'usage: mate-hands --epoch N [--tls-stdio] [--cwd DIR] [--state-dir DIR] [--watchdog-ms MS] [--max-read-bytes N] [--shell PATH]';
 const DEFAULT_WATCHDOG_MS = 30_000;
 const DEFAULT_MAX_READ_BYTES = 8 * 1024 * 1024;
 
@@ -29,6 +30,7 @@ function args() {
   try {
     return parseArgs({
       options: {
+        'tls-stdio': { type: 'boolean' },
         epoch: { type: 'string' },
         cwd: { type: 'string' },
         'state-dir': { type: 'string' },
@@ -80,11 +82,13 @@ async function main(): Promise<void> {
           DEFAULT_MAX_READ_BYTES,
       ),
       log,
-      credBroker: process.env.MATE_HANDS_CRED_BROKER !== '0',
+      credBroker:
+        !values['tls-stdio'] && process.env.MATE_HANDS_CRED_BROKER !== '0',
     },
     {
-      stdin: process.stdin,
-      stdout: process.stdout,
+      ...(values['tls-stdio']
+        ? await secureStdio()
+        : { stdin: process.stdin, stdout: process.stdout }),
       exit: (code) => process.exit(code),
     },
   );
