@@ -89,6 +89,7 @@ function registry(joProfile = 'operator'): People {
 }
 
 interface Rig {
+  readonly api: WebApi;
   readonly log: RecordingLog;
   readonly url: string;
   readonly channel: WebChannel;
@@ -302,6 +303,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     people,
     trustedProxies: opts.trusted ?? LOCAL,
     proxyAuth: { verify: async (token) => token === 'valid' },
+    previewAvailable: () => opts.defaultVoice === true,
     defaultVoice: () => opts.defaultVoice ?? false,
     voices,
     defaultVoiceId: 'WxSn1mAg3IRQM6KmJoAQ',
@@ -321,6 +323,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
   });
   const url = `http://127.0.0.1:${server.port}`;
   const built: Rig = {
+    api,
     log,
     url,
     instructions,
@@ -4029,3 +4032,37 @@ test.each(['legacy', 'explicit'])(
     expect(await send(KID)).toBe(403);
   },
 );
+
+test('preview requires admin and voice availability and bypasses thread creation', async () => {
+  const server = {
+    requestIP: () => ({ address: '127.0.0.1' }),
+  } as unknown as Bun.Server<unknown>;
+  for (const defaultVoice of [false, true]) {
+    const r = await rig({ agents: new AgentRegistry([], null), defaultVoice });
+    const preview = (login: string, extra = '') =>
+      r.api.call(
+        new Request(`${r.url}/talk?mode=preview${extra}`, {
+          headers: {
+            [LOGIN_HEADER]: login,
+            origin: r.url,
+            upgrade: 'websocket',
+          },
+        }),
+        server,
+        (_, thread, voice, history, mode) =>
+          Response.json({ thread, voice, history, mode }),
+      );
+    expect((await preview(KID))?.status).toBe(403);
+    const res = await preview(JO);
+    if (defaultVoice) {
+      expect(await res?.json()).toEqual({
+        thread: '',
+        voice: null,
+        history: [],
+        mode: 'preview',
+      });
+      expect((await preview(JO, '&thread=abc'))?.status).toBe(400);
+    } else expect(res?.status).toBe(403);
+    expect((await (await r.call('/api/threads')).json()).threads).toEqual([]);
+  }
+});

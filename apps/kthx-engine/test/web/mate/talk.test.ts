@@ -21,6 +21,9 @@ describe('the talk socket', () => {
 
   test('sends the selected voice with or without a thread', () => {
     const page = { protocol: 'https:', host: 'mate.example.ts.net' };
+    expect(talkUrl(page, null, 'spuds', 'preview')).toBe(
+      'wss://mate.example.ts.net/talk?voice=spuds&mode=preview',
+    );
     expect(talkUrl(page, null, 'spuds')).toBe(
       'wss://mate.example.ts.net/talk?voice=spuds',
     );

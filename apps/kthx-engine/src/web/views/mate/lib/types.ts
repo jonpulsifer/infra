@@ -575,6 +575,7 @@ export type Me = {
     name: string;
     profile: string;
     voice: boolean;
+    voicePreview?: boolean;
     owner?: boolean;
     admin?: boolean;
     superAdmin?: boolean;
