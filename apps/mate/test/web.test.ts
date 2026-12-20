@@ -4039,9 +4039,9 @@ test('preview requires admin and voice availability and bypasses thread creation
   } as unknown as Bun.Server<unknown>;
   for (const defaultVoice of [false, true]) {
     const r = await rig({ agents: new AgentRegistry([], null), defaultVoice });
-    const preview = (login: string, extra = '') =>
+    const preview = (login: string, query = 'mode=preview&thread=preview') =>
       r.api.call(
-        new Request(`${r.url}/talk?mode=preview${extra}`, {
+        new Request(`${r.url}/talk?${query}`, {
           headers: {
             [LOGIN_HEADER]: login,
             origin: r.url,
@@ -4061,7 +4061,14 @@ test('preview requires admin and voice availability and bypasses thread creation
         history: [],
         mode: 'preview',
       });
-      expect((await preview(JO, '&thread=abc'))?.status).toBe(400);
+      for (const query of [
+        'mode=preview',
+        'mode=preview&thread=abc',
+        'mode=preview&thread=preview&thread=preview',
+        'mode=preview&thread=preview&mode=talk',
+      ])
+        expect((await preview(JO, query))?.status).toBe(400);
+      expect((await preview(JO, 'thread=preview'))?.status).toBe(400);
     } else expect(res?.status).toBe(403);
     expect((await (await r.call('/api/threads')).json()).threads).toEqual([]);
   }

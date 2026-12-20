@@ -2945,7 +2945,11 @@ export class WebApi {
       if (params.getAll('mode').includes('preview')) {
         if (!this.canPreview(who, request) || accessSignal.aborted)
           return failed(403, 'Voice preview unavailable');
-        if (params.getAll('mode').length !== 1 || params.has('thread'))
+        if (
+          params.getAll('mode').length !== 1 ||
+          params.getAll('thread').length !== 1 ||
+          params.get('thread') !== 'preview'
+        )
           return failed(400, 'Invalid preview');
         return upgrade(
           {

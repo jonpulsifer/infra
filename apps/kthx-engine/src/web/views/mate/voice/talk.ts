@@ -101,7 +101,8 @@ export function talkUrl(
 ): string {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
   const query = [];
-  if (thread) query.push(`thread=${encodeURIComponent(thread)}`);
+  if (mode === 'preview') query.push('thread=preview');
+  else if (thread) query.push(`thread=${encodeURIComponent(thread)}`);
   if (voice) {
     query.push(`voice=${encodeURIComponent(voice)}`);
   }
