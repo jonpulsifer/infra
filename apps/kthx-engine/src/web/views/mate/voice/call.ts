@@ -1,3 +1,4 @@
+import type { VoiceTuning } from '../lib/types.ts';
 import { CAPTURE_WORKLET_SOURCE } from './capture-worklet-source.ts';
 import { Player } from './playback.ts';
 import { parseTalk, type TalkMessage, talkUrl } from './talk.ts';
@@ -25,7 +26,7 @@ export class Call {
     private readonly voice: string,
     private readonly handlers: CallHandlers,
     readonly mode: 'talk' | 'listen' = 'talk',
-    private readonly preview?: { persona: string },
+    private readonly preview?: { persona: string; tuning?: VoiceTuning },
   ) {
     this.context = new AudioContext({ latencyHint: 'interactive' });
     void this.context.resume();
@@ -85,7 +86,11 @@ export class Call {
       socket.onopen = () => {
         if (!this.ended)
           socket.send(
-            JSON.stringify({ type: 'preview', persona: this.preview?.persona }),
+            JSON.stringify({
+              type: 'preview',
+              persona: this.preview?.persona,
+              tuning: this.preview?.tuning,
+            }),
           );
       };
     if (this.capture) {

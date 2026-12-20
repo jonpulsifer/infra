@@ -44,6 +44,7 @@ import {
   type VoiceToolContext,
   voiceTools,
 } from './voice-tools.ts';
+import { realtimeTuning, type VoiceTuning } from './voice-tuning.ts';
 import {
   formatVoiceList,
   resolveVoice,
@@ -155,6 +156,7 @@ export interface VoiceWorkDeps {
   memory?: () => string;
   discordVoiceName?: () => string;
   voicePolicy?: () => VoicePolicy;
+  voiceTuning?: () => VoiceTuning;
   voicePrompt?: () => string;
   realtimeVoiceModel?: () => RealtimeModel | null;
   startWebTask?(
@@ -1282,6 +1284,7 @@ export class Voice {
       model: this.work?.realtimeVoiceModel?.() ?? config.model,
       voiceId: this.currentVoiceId(),
       instructions: initialPrompt,
+      ...realtimeTuning(this.work?.voiceTuning?.()),
       tools: realtimeToolDefs(this.realtimeToolsFor(call)),
       history,
       eagerness: initialEagerness,

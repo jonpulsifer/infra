@@ -1898,6 +1898,7 @@ describe('web admin API', () => {
       settings: VoicePolicy & {
         voiceTranscripts: boolean;
         discordVoiceName: string;
+        voiceTuning: import('../src/voice-tuning.ts').VoiceTuning;
         voicePrompt: string;
         defaultVoicePrompt: string;
         spaces: string[];
@@ -1923,6 +1924,12 @@ describe('web admin API', () => {
       voicePrivateLookupsDisabled: false,
       voiceDelegationDisabled: false,
       voiceConfirmTasks: false,
+      voiceTuning: {
+        interruptions: true,
+        eagerness: 'default',
+        pace: 'default',
+        replyLength: 'default',
+      },
       voicePrompt: DEFAULT_VOICE_PERSONA,
       defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
       dreamMemory: '# Seed memory',
@@ -2175,14 +2182,38 @@ describe('web admin API', () => {
       '# A reviewed fact',
     );
 
+    const voiceTuning = {
+      interruptions: false,
+      eagerness: 'high',
+      pace: 'slower',
+      replyLength: 'brief',
+    } as const;
+    for (const invalid of [
+      { pace: 'fastest' },
+      { interruptions: 1 },
+      { replyLength: 'infinite' },
+      { eagerness: -1 },
+      { tools: true },
+    ]) {
+      expect(
+        (
+          await call('/api/admin/settings', {
+            method: 'PATCH',
+            body: { voiceTuning: { ...voiceTuning, ...invalid } },
+          })
+        ).status,
+      ).toBe(400);
+    }
     const savedPrompt = await call('/api/admin/settings', {
       method: 'PATCH',
       body: {
+        voiceTuning,
         discordVoiceName: ' Orbit ',
         voicePrompt: '  Custom voice persona.  ',
       },
     });
     expect(savedPrompt.status).toBe(200);
+    expect((await settingsStore.readAll()).voiceTuning).toEqual(voiceTuning);
     expect((await settingsStore.readAll()).discordVoiceName).toBe('Orbit');
     expect((await savedPrompt.json()).settings.voicePrompt).toBe(
       'Custom voice persona.',

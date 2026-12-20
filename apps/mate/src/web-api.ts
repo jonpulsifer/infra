@@ -133,6 +133,7 @@ import {
   type ThreadState,
   utcDay,
 } from './threads.ts';
+import type { VoiceTuning } from './voice-tuning.ts';
 import { findVoiceById, type VoiceOption, voiceIdToOption } from './voices.ts';
 import type { RepoReader } from './wakes.ts';
 import { WebChannel, type WebEvent, webRef } from './web.ts';
@@ -282,6 +283,7 @@ export interface WebCore {
   readonly leetify?: LeetifyClient | null;
   readonly memory?: () => string;
   voicePolicy?: () => VoicePolicy;
+  readonly voiceTuning?: () => VoiceTuning;
   readonly voicePrompt?: () => string;
   realtimeVoiceModel?: () => RealtimeModel | null;
   readonly discordVoice?: () => {
@@ -3802,6 +3804,7 @@ export function webSide(options: WebSideOptions): WebSide {
                 ? core.memory
                 : undefined,
             voicePolicy: core.voicePolicy,
+            voiceTuning: core.voiceTuning,
             voicePrompt: core.voicePrompt,
             realtimeVoiceModel: core.realtimeVoiceModel,
             now: () => clock.now(),

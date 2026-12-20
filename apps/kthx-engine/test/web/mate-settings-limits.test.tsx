@@ -59,6 +59,12 @@ function makeOverview(
     settings: {
       voiceTranscripts: false,
       discordVoiceName: '',
+      voiceTuning: {
+        interruptions: true,
+        eagerness: 'default',
+        pace: 'default',
+        replyLength: 'default',
+      },
       voicePrompt: 'Voice prompt',
       voiceToolsDisabled: false,
       voiceDelegationDisabled: false,
@@ -981,6 +987,10 @@ test.each([true, false])(
       act(() =>
         props(persona).onChange({ target: { value: 'Short answers' } }),
       );
+      const pace = visibleNodes(container).find(
+        (n) => n.getAttribute('aria-label') === 'Speaking pace',
+      )!;
+      act(() => props(pace).onChange({ target: { value: 'faster' } }));
       const preview = visibleNodes(container).find(
         (n) => n.tagName === 'BUTTON' && n.textContent === 'Test voice',
       )!;
@@ -1013,6 +1023,21 @@ test.each([true, false])(
       });
       expect(patches).toEqual([{ voicePrompt: 'Short answers' }]);
       expect(container.textContent).toContain('Voice persona saved.');
+      const saveTuning = visibleNodes(container).find(
+        (n) => n.tagName === 'BUTTON' && n.textContent === 'Save tuning',
+      )!;
+      await act(async () => {
+        props(saveTuning).onClick();
+        await flush();
+      });
+      expect(patches.at(-1)).toEqual({
+        voiceTuning: {
+          interruptions: true,
+          eagerness: 'default',
+          replyLength: 'default',
+          pace: 'faster',
+        },
+      });
       expect(container.textContent).toContain('Discord · shared');
       const limit = visibleNodes(container).find(
         (n) =>
