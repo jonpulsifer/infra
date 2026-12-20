@@ -30,7 +30,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mate-voice
-          image: ghcr.io/jonpulsifer/mate-voice:latest@sha256:5a129718f907774d1f0105ca53cb13cad75e04937cd1804928c96adfbb6f4e1f
+          image: ghcr.io/jonpulsifer/mate-voice:latest@sha256:7d42ef3f1e96ba060881fa8dceb9c87933c32e8707cc18791a12cbd7bf69fb96
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
