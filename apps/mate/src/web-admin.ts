@@ -42,6 +42,7 @@ import type { createPlayground, PlaygroundInput } from './playground.ts';
 import type { PromptSection } from './profile.ts';
 import { lists, type Mode, type Profile } from './profiles.ts';
 import { DEFAULT_GUARDRAILS } from './prompt-defaults.ts';
+import type { ProviderHealth } from './provider-health.ts';
 import { RADIO_PROFILE, RADIO_TOOL } from './radio.ts';
 import type { RexRows } from './rex-hosts.ts';
 import {
@@ -134,6 +135,7 @@ export interface AdminOverview {
       readable: false;
       models: never[];
     };
+    readonly health?: ReturnType<ProviderHealth['snapshot']>;
     readonly codex: ChatgptSnapshot;
   };
   readonly settings: {
@@ -393,6 +395,7 @@ export interface AdminControlDeps {
   };
   readonly rows?: Pick<ThreadStore, 'personTurns'>;
   readonly clock?: Clock;
+  readonly providerHealth?: ProviderHealth | undefined;
   readonly chatgpt: ChatgptAccount | null;
   readonly modelChoices?: {
     readonly fallbackChoices?: readonly string[];
@@ -710,6 +713,9 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       : null;
     return {
       providers: {
+        ...(deps.providerHealth
+          ? { health: deps.providerHealth.snapshot() }
+          : {}),
         opencodeGo: { configured: false, readable: false, models: [] },
         codex:
           deps.chatgpt?.snapshot() ??

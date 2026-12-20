@@ -2611,6 +2611,8 @@ export class PiBrain implements Brain {
       if (!turn?.live) return;
       for (const event of changes) {
         try {
+          if (event.type === 'auto_retry_start' && this.deps.setup.router)
+            this.deps.setup.router.health.retries++;
           turn.translator.event(event);
         } catch (error) {
           this.deps.log.warn('a view change could not be drawn', {

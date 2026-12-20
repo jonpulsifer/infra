@@ -33,6 +33,7 @@ import {
   SIGNED_OUT,
 } from './notices.ts';
 import { withPromptHarness } from './prompt-compiler.ts';
+import { ProviderHealth } from './provider-health.ts';
 import { redact } from './redact.ts';
 
 export const CHATGPT_PROVIDER = 'openai-codex';
@@ -132,6 +133,7 @@ export interface RouterStatus {
 }
 
 export interface ModelRouter {
+  readonly health: ProviderHealth;
   onRoute(listener: (event: RouteEvent) => void): () => void;
   onTokenRefused(listener: (again: boolean) => void): () => void;
   claimNotice(): string | null;
@@ -335,6 +337,7 @@ function backoff(first: number, streak: number): number {
 }
 
 class Router implements ModelRouter {
+  readonly health: ProviderHealth;
   readonly models: Models;
   private readonly routeListeners = new Set<(event: RouteEvent) => void>();
   private readonly refusedListeners = new Set<(again: boolean) => void>();
@@ -361,6 +364,7 @@ class Router implements ModelRouter {
     private readonly inner: Models,
     private readonly options: RouteOptions,
   ) {
+    this.health = new ProviderHealth(options.clock);
     this.primary = unpriced(options.primary);
     this.fallback = options.fallback;
     this.models = routedModels(inner, (model, context, streamOptions, simple) =>
@@ -507,7 +511,10 @@ class Router implements ModelRouter {
       requested.provider !== CHATGPT_PROVIDER ||
       (!this.fallback && !same(requested, this.primary))
     ) {
-      return passThrough(call, requested, context, options);
+      return this.health.observe(
+        'direct',
+        passThrough(call, requested, context, options),
+      );
     }
     const out = createAssistantMessageEventStream();
     this.drive(out, call, unpriced(requested), context, options, simple).catch(
@@ -567,9 +574,11 @@ class Router implements ModelRouter {
     attempt: Attempt,
   ): Promise<void> {
     const fallback = this.fallback;
+    if (attempt.trial) this.health.trials++;
     const refused = await this.probe();
     if (this.cancelled(out, attempt.model, options)) return;
     if (refused) {
+      this.health.failed(refused);
       this.options.metrics?.primaryFailed(refused);
       if (!fallback) return this.forward(out, attempt.model, options, refused);
       this.fail(refused, attempt);
@@ -581,6 +590,7 @@ class Router implements ModelRouter {
         options,
         simple,
         refused,
+        true,
       );
     }
     const heard: Heard = { response: null, model: null };
@@ -670,6 +680,7 @@ class Router implements ModelRouter {
         },
       },
     );
+    if (!searchProbe) this.health.observe('primary', stream);
     let start: AssistantMessageEvent | null = null;
     let committed = false;
     let last: AssistantMessage | undefined;
@@ -741,6 +752,7 @@ class Router implements ModelRouter {
     }
     const status = heard.response?.status ?? null;
     const reason = classify(message, status);
+    this.health.failed(reason);
     this.options.metrics?.primaryFailed(reason);
     this.options.log.warn('ChatGPT failed before answering', {
       reason,
@@ -767,6 +779,7 @@ class Router implements ModelRouter {
       options,
       simple,
       reason,
+      true,
     );
   }
 
@@ -810,6 +823,7 @@ class Router implements ModelRouter {
     options: SimpleStreamOptions | undefined,
     simple: boolean,
     reason: RouteReason,
+    afterFailure = false,
   ): Promise<void> {
     if (this.cancelled(out, requested, options)) return;
     if (same(requested, this.primary) && isSearchProbe(context)) {
@@ -860,6 +874,7 @@ class Router implements ModelRouter {
       input,
       simple ? withReasoning(safe, thinking) : safe,
     );
+    this.health.observe('fallback', stream, afterFailure);
     let last: AssistantMessage | undefined;
     for await (const event of stream) {
       if (event.type === 'error' && event.error.stopReason === 'error') {
@@ -922,6 +937,7 @@ class Router implements ModelRouter {
     if (message.stopReason === 'aborted') return;
     const reason = classify(message, heard.response?.status ?? null);
     if (reason !== 'limit' && reason !== 'transient') return;
+    this.health.failed(reason);
     this.options.metrics?.primaryFailed(reason);
     this.fail(
       reason,
@@ -1031,6 +1047,7 @@ class Router implements ModelRouter {
     this.limitStreak = 0;
     this.rejectedStreak = 0;
     this.refreshAsked = null;
+    if (this.outage) this.health.recovered(this.outage.since);
     if (this.outage) this.close('a trial request');
   }
 

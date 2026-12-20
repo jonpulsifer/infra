@@ -51,6 +51,7 @@ import type {
   SandboxShape,
 } from './lib/types.ts';
 import { ModelSelect } from './model-select.tsx';
+import { ProviderHealth } from './provider-health.tsx';
 import { RexHostsTab } from './rex-hosts.tsx';
 import { ScopedMemory } from './scoped-memory.tsx';
 import { SpritePicker } from './sprite-picker.tsx';
@@ -1576,6 +1577,9 @@ function ConnectionsTab({
         </a>
       )}
       <Eyebrow>Model providers</Eyebrow>
+      {overview.providers.health && (
+        <ProviderHealth health={overview.providers.health} />
+      )}
       {actionError && (
         <ErrorState
           title="Action failed"

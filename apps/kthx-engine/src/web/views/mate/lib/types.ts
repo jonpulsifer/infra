@@ -726,6 +726,24 @@ export type VoicePolicy = {
   voiceDelegationDisabled: boolean;
   voiceConfirmTasks: boolean;
 };
+type StreamHealth = {
+  attempts: number;
+  errors: number;
+  completed: number;
+  meanMs: number | null;
+};
+export type ProviderHealthSnapshot = {
+  primary: StreamHealth;
+  fallback: StreamHealth;
+  direct: StreamHealth;
+  failures: Record<string, number>;
+  masked: number;
+  trials: number;
+  retries: number;
+  recoveries: number;
+  lastRecoveryMs: number | null;
+};
+
 export type AdminOverview = {
   modelControls?: {
     fallback?: ModelControl;
@@ -735,6 +753,7 @@ export type AdminOverview = {
   };
   providers: {
     codex: CodexSnapshot;
+    health?: ProviderHealthSnapshot;
   };
   settings: Partial<VoicePolicy> & {
     voiceTranscripts: boolean;

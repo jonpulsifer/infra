@@ -1003,6 +1003,7 @@ export class Crew {
           rows: threadStore,
           clock,
           chatgpt: chatgpt?.account ?? null,
+          providerHealth: setup.router?.health,
           modelChoices: {
             fallbackChoices,
             titleChoices,
