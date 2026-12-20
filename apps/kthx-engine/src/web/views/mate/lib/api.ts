@@ -167,36 +167,9 @@ export const api = {
     call<{
       servers: Connector[];
       canGrantPrivateMcp?: boolean;
-      canManageMcp?: boolean;
       canManageRepoSources?: boolean;
-      canAddMcp?: boolean;
       endpoints?: { title: string; access: string; url: string }[];
     }>('/api/mate/admin/connectors'),
-  addMcp: (body: { label: string; slug: string; url: string }) =>
-    call('/api/mate/admin/connectors/custom', { method: 'POST', body }),
-  setMcpSlug: (name: string, slug: string) =>
-    call('/api/mate/admin/connectors/custom', {
-      method: 'PUT',
-      body: { name, slug },
-    }),
-  setMcpConnected: (name: string, connected: boolean) =>
-    call('/api/mate/admin/connectors/custom', {
-      method: 'PUT',
-      body: { name, connected },
-    }),
-  startElevenLabs: () =>
-    call<{ url: string }>('/api/mate/admin/connectors/elevenlabs/login', {
-      method: 'POST',
-    }),
-  disconnectElevenLabs: () =>
-    call<{ revoked: boolean }>('/api/mate/admin/connectors/elevenlabs/login', {
-      method: 'DELETE',
-    }),
-  enableElevenLabs: (tools: string[]) =>
-    call('/api/mate/admin/connectors/elevenlabs/tools', {
-      method: 'PUT',
-      body: { tools },
-    }),
   me: () => call<Me>('/api/mate/me'),
   setDefaultSprite: (sprite: SpriteRecipe | null) =>
     call<{ defaultSprite: SpriteRecipe | null }>('/api/mate/me/sprite', {

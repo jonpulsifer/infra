@@ -115,7 +115,7 @@ function smokeConfig(env: Record<string, string | undefined>): Config {
       ...brain,
       ...answering,
       chatModel: null,
-      mcpServers: [],
+      mcp: null,
       sessionRetentionDays: 0,
     },
     githubApp: null,

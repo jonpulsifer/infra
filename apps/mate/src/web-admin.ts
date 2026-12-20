@@ -848,7 +848,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       system: {
         storeUp: deps.storeUp(),
         githubConfigured: deps.githubConfigured,
-        mcpServers: deps.config.brain.mcpServers.map((server) => server.name),
+        mcpServers: deps.config.brain.mcp ? ['gateway'] : [],
         turnMinutes: Math.round(deps.config.sandbox.turnTimeoutMs / 60_000),
         voiceModel: realtimeModel ?? voiceModel,
       },

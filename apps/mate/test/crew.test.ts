@@ -374,7 +374,7 @@ describe('stopping', () => {
         config: {
           brain: {
             sessionRetentionDays: 30,
-            mcpServers: [{ name: 'kthx', url: mcp.url, token: null }],
+            mcp: { url: mcp.url, tokenFile: null },
           },
         },
       });

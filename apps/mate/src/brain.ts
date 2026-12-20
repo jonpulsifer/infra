@@ -2512,7 +2512,6 @@ export class PiBrain implements Brain {
     const tools = [
       ...previews,
       ...(radio ? [radio] : []),
-      ...(this.deps.mcp?.ownerTools?.() ?? []),
       ...(this.deps.mcp?.tools() ?? []).filter(
         (tool) =>
           tool.name.startsWith(KTHX_TOOL_PREFIX) &&

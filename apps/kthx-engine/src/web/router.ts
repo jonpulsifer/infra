@@ -1,8 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { AGENTS_PATH } from './agents-path.ts';
 
-export const ELEVENLABS_SIGN_IN = '/settings/mate/connections/elevenlabs';
-
 function subscribe(onChange: () => void): () => void {
   addEventListener('popstate', onChange);
   return () => removeEventListener('popstate', onChange);

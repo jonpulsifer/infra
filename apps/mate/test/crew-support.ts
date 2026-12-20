@@ -118,7 +118,7 @@ export function crewConfig(overrides: ConfigOverrides = {}): Config {
       chatModel: null,
       databaseUrl: null,
       databaseCaFile: '/nonexistent/ca.crt',
-      mcpServers: [],
+      mcp: null,
       profileRoot: profileRoot(),
       sessionRetentionDays: 0,
       ...brain,

@@ -9,8 +9,6 @@ import {
 import { ChatgptAccount, ChatgptKeeper } from '../src/chatgpt.ts';
 import { readConfig } from '../src/config.ts';
 import { PostgresCredentialStore } from '../src/credential-store.ts';
-import { CustomConnections } from '../src/mcp-connections.ts';
-import { elevenLabs, McpOAuth, postgresGrant } from '../src/mcp-oauth.ts';
 import { chatgptModel, createModelSetup } from '../src/model.ts';
 import { type People, parsePeople } from '../src/people.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
@@ -220,7 +218,6 @@ describe('web admin API', () => {
   async function mount(
     options: {
       storeUp?: boolean;
-      oauth?: McpOAuth;
       mcpInventory?: string[];
       radio?: boolean;
       owner?: boolean;
@@ -419,17 +416,8 @@ describe('web admin API', () => {
       busy: (id) => busy(threads, id),
     });
     await threads.add(channel);
-    const customConnections = new CustomConnections(
-      settings,
-      [],
-      { log, clock },
-      'http://127.0.0.1:1',
-    );
-    customConnections.start();
     const api = new WebApi({
       spaces: () => settings.get().spaces,
-      customConnections,
-      mcp: customConnections,
       configured: {
         github: false,
         vault: false,
@@ -452,7 +440,6 @@ describe('web admin API', () => {
           return person && admin.isAdmin(person) ? person : undefined;
         },
       }),
-      ...(options.oauth ? { oauth: options.oauth } : {}),
       sandboxInventory: options.sandboxInventory,
       analytics: options.analytics,
       channel,
@@ -538,104 +525,36 @@ describe('web admin API', () => {
   );
 
   test.each([false, true])(
-    'custom MCP settings are owner-only and Crew is part of kthx (owner: %s)',
+    'connector inventory is read-only and Crew is part of kthx (owner: %s)',
     async (owner) => {
-      const { call, settingsStore } = await mount({ owner });
+      const { call } = await mount({ owner });
       const path = '/api/admin/connectors';
       const data = (await (await call(path)).json()) as {
         servers: { name: string; tools: string[] }[];
         canAddMcp: boolean;
+        canManageMcp: boolean;
       };
-      expect(data.canAddMcp).toBe(owner);
+      expect(data.canAddMcp).toBe(false);
+      expect(data.canManageMcp).toBe(false);
       expect(data.servers.map((s) => s.name)).toEqual(['kthx']);
       expect(data.servers[0]?.tools).toContain('kthx_crewList');
-      const url = path + '/custom';
-      const body = {
-        slug: 'sea',
-        label: 'Tides',
-        url: 'https://tide.example.com/mcp',
-      };
       expect(
         (
-          await call(url, {
+          await call(path + '/custom', {
             method: 'POST',
-            body,
-            origin: 'https://other.test',
+            body: {
+              slug: 'sea',
+              label: 'Tides',
+              url: 'https://tide.example.com/mcp',
+            },
           })
         ).status,
-      ).toBe(403);
-      expect((await call(url, { method: 'POST', body })).status).toBe(
-        owner ? 200 : 403,
-      );
-      const saved = (await settingsStore.readAll()).mcpConnections;
-      expect(saved?.added.length ?? 0).toBe(owner ? 1 : 0);
-      const name = saved?.added[0]?.name ?? 'weather';
-      if (owner) expect(name).toBe('sea');
+      ).toBe(404);
       expect(
-        (await call(url, { method: 'PUT', body: { name, connected: false } }))
-          .status,
-      ).toBe(owner ? 200 : 403);
-      if (owner)
-        expect(
-          (await settingsStore.readAll()).mcpConnections?.disabled,
-        ).toEqual([name]);
+        (await call(path + '/elevenlabs/login', { method: 'POST' })).status,
+      ).toBe(404);
     },
   );
-  test('the hosted connector refuses other admins', async () => {
-    const oauth = new McpOAuth(
-      elevenLabs,
-      postgresGrant(database().sql, 'other'),
-    );
-    const { call } = await mount({ oauth });
-    expect(
-      (await call('/api/admin/connectors/elevenlabs/login', { method: 'POST' }))
-        .status,
-    ).toBe(403);
-  });
-
-  test('owner can connect and disconnect without credentials in the browser or logs', async () => {
-    const store = postgresGrant(database().sql, 'owner');
-    const oauth = new McpOAuth(elevenLabs, store, async () =>
-      Response.json({
-        access_token: 'example-access',
-        refresh_token: 'example-refresh',
-        token_type: 'Bearer',
-        expires_in: 3600,
-      }),
-    );
-    const { call, log } = await mount({ oauth, owner: true });
-    const base = '/api/admin/connectors/elevenlabs';
-    expect(
-      (await call(`${base}/login`, { method: 'POST', origin: null })).status,
-    ).toBe(403);
-    const start = await call(`${base}/login`, { method: 'POST' });
-    expect(start.status).toBe(200);
-    const state = new URL((await start.json()).url).searchParams.get('state');
-    const callback = await call(
-      `${base}/callback?state=${state}&code=example-code`,
-    );
-    expect(callback.status).toBe(303);
-    expect(callback.headers.get('location')).toBe(
-      '/settings/mate/connections/connected',
-    );
-    expect((await store.load())?.access).toBe('example-access');
-    expect(await (await call('/api/admin/connectors')).text()).not.toContain(
-      'example-',
-    );
-    expect(
-      (
-        await call(`${base}/tools`, {
-          method: 'PUT',
-          body: { tools: ['invented'] },
-        })
-      ).status,
-    ).toBe(409);
-    expect((await call(`${base}/login`, { method: 'DELETE' })).status).toBe(
-      200,
-    );
-    expect(await store.load()).toBeNull();
-    expect(JSON.stringify(log)).not.toContain('example-access');
-  });
 
   test('guardrails require superadmin and keep audited revisions under concurrent edits', async () => {
     const { call, settings, settingsStore } = await mount({ owner: true });

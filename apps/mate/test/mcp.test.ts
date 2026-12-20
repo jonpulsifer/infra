@@ -707,75 +707,44 @@ describe('several servers', () => {
     return { bridge, metrics };
   }
 
-  test('a missing proxy credential never falls back to a shared bearer token', async () => {
+  test('a missing token file never sends a request', async () => {
     const server = serve(new FakeMcp({ tools: [tool('listApps')] }));
     const metrics = new RecordingMcpInstruments();
     const bridge = createMcpBridge({
-      name: 'kthx',
-      prefix: KTHX_TOOL_PREFIX,
+      name: 'gateway',
+      prefix: '',
       url: server.url,
-      token: TOKEN,
-      proxyTokenFile: '/missing/kthx-token',
+      tokenFile: '/missing/mcp-token',
       log: new RecordingLog(),
       clock: new FakeClock(),
       metrics,
     });
     bridges.push(bridge);
     bridge.start();
-    await eventually(() => metrics.up.length === 1, 'no proxy credential');
+    await eventually(() => metrics.up.length === 1, 'no gateway credential');
     expect(server.requests).toEqual([]);
     expect(bridge.tools()).toEqual([]);
   });
 
-  test('custom bridge distinguishes voice, speaker, and owner-only inventory without name checks', async () => {
+  test('empty prefix groups status entries by tool prefix before underscore', async () => {
     const server = serve(
-      new FakeMcp({ tools: [tool('today'), tool('later')] }),
+      new FakeMcp({
+        tools: [tool('weather_now'), tool('kthx_listApps')],
+      }),
     );
-    for (const access of ['owner', 'read-only'] as const) {
-      const custom = {
-        name: 'tides',
-        label: 'Tide tables',
-        url: server.url,
-        access,
-        ...(access === 'read-only'
-          ? { voice: ['today'], speaker: ['later'] }
-          : {}),
-      };
-      const bridge = createMcpBridge({
-        name: custom.name,
-        prefix: 'tides_',
-        url: server.url,
-        custom,
-        log: new RecordingLog(),
-      });
-      bridges.push(bridge);
-      bridge.start();
-      expect(await bridge.ready(MCP_CONNECT_TIMEOUT_MS)).toBe(true);
-      expect(bridge.status?.()[0]).toMatchObject({
-        label: custom.label,
-        access,
-        online: true,
-      });
-      if (access === 'owner') {
-        expect(bridge.tools()).toEqual([]);
-        expect(
-          bridge
-            .ownerTools?.()
-            .map((t) => t.name)
-            .sort(),
-        ).toEqual(['tides_later', 'tides_today']);
-      } else {
-        expect(bridge.ownerTools?.()).toEqual([]);
-        expect(named(bridge, 'tides_today')).toMatchObject({
-          voice: true,
-          speaker: false,
-        });
-        expect(named(bridge, 'tides_later')).toMatchObject({
-          voice: false,
-          speaker: true,
-        });
-      }
-    }
+    const bridge = createMcpBridge({
+      name: 'gateway',
+      prefix: '',
+      url: server.url,
+      log: new RecordingLog(),
+    });
+    bridges.push(bridge);
+    bridge.start();
+    expect(await bridge.ready(MCP_CONNECT_TIMEOUT_MS)).toBe(true);
+    expect(bridge.status?.()).toEqual([
+      { name: 'kthx', online: true, tools: ['kthx_listApps'] },
+      { name: 'weather', online: true, tools: ['weather_now'] },
+    ]);
   });
   test('a server with no token sends no Authorization header, under its own prefix', async () => {
     const server = serve(new FakeMcp({ tools: [tool('forecast')] }));

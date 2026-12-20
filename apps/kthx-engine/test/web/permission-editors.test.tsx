@@ -258,87 +258,30 @@ test('bulk agent grants snapshot only eligible tools, including those hidden by 
   });
 });
 
-test('Connections can select 300 current tools, clear or reset the draft and save once', async () => {
+test('Connections displays read-only server status and filters tools', async () => {
   const dom = installDomShim();
   const host = dom.document.createElement('div');
   const root = createRoot(host as unknown as Element);
   const original = globalThis.fetch;
-  const tools = Array.from({ length: 300 }, (_, i) => `elevenlabs_voice_${i}`);
-  let enabled = [tools[0]!];
-  const writes: unknown[] = [];
-  const button = (label: string) =>
-    props(
-      nodes(host).find(
-        (n) => n.tagName === 'BUTTON' && n.textContent === label,
-      )!,
-    );
-  const click = (label: string) =>
-    act(async () => {
-      const control = button(label);
-      expect(control.disabled).toBeFalsy();
-      control.onClick();
-    });
+  const tools = Array.from({ length: 300 }, (_, i) => `weather_station_${i}`);
   try {
-    globalThis.fetch = (async (input, init) => {
-      if (init?.method === 'PUT') {
-        const body = JSON.parse(String(init.body));
-        writes.push([String(input), body]);
-        enabled = body.tools;
-        return Response.json({ ok: true });
-      }
-      return Response.json({
+    globalThis.fetch = (async () =>
+      Response.json({
         servers: [
-          { name: 'elevenlabs', connected: true, online: true, tools, enabled },
-          { name: 'weather', online: true, tools: ['weather_current'] },
+          { name: 'weather', online: true, tools },
           { name: 'kthx', online: true, tools: ['kthx_listApps'] },
         ],
-      });
-    }) as typeof fetch;
+      })) as unknown as typeof fetch;
     await act(async () => root.render(<Connectors />));
-    const group = (label: string) =>
-      nodes(host).find((n) => n.getAttribute('aria-label') === label)!
-        .textContent;
-    expect(group('Built-in MCP')).toContain('kthx_listApps');
-    expect(group('Built-in MCP')).not.toContain('weather_current');
-    expect(group('External MCP')).toContain('weather_current');
-    expect(group('External MCP')).toContain('elevenlabs_voice_299');
-    expect(group('External MCP')).not.toContain('kthx_listApps');
-    expect(
-      nodes(host).filter(
-        (n) => n.tagName === 'BUTTON' && n.textContent === 'Select all tools',
-      ),
-    ).toHaveLength(1);
+    expect(host.textContent).toContain('2 of 2 MCP servers online');
+    expect(host.textContent).toContain('weather_station_299');
+    expect(host.textContent).toContain('kthx_listApps');
     const search = nodes(host).find(
-      (n) => n.getAttribute('aria-label') === 'Search ElevenLabs tools',
+      (n) => n.getAttribute('aria-label') === 'Search Weather tools',
     )!;
-    const filter = nodes(host).find(
-      (n) =>
-        n.tagName === 'LABEL' &&
-        n.textContent.startsWith('Show disabled tools only'),
-    )!;
-    const toggle = nodes(filter).find((n) => n.tagName === 'INPUT')!;
-    act(() => props(toggle).onChange({ target: { checked: true } }));
-    expect(host.textContent).not.toContain('elevenlabs_voice_0');
-    expect(host.textContent).toContain('elevenlabs_voice_299');
-    act(() => props(search).onChange({ target: { value: 'voice_299' } }));
-    expect(host.textContent).not.toContain('elevenlabs_voice_298');
-    expect(host.textContent).not.toContain('elevenlabs_voice_0');
-    await click('Select all tools');
-    expect(host.textContent).toContain('300 of 300 tools selected');
-    expect(host.textContent).toContain('No disabled tools.');
-    await click('Clear all');
-    expect(host.textContent).toContain('0 of 300 tools selected');
-    await click('Reset');
-    expect(host.textContent).toContain('1 of 300 tools enabled');
-    expect(host.textContent).toContain('elevenlabs_voice_299');
-    expect(button('Save tools').disabled).toBe(true);
-    await click('Select all tools');
-    expect(writes).toEqual([]);
-    await click('Save tools');
-    expect(writes).toEqual([
-      ['/api/mate/admin/connectors/elevenlabs/tools', { tools }],
-    ]);
-    expect(host.textContent).toContain('300 of 300 tools enabled');
+    act(() => props(search).onChange({ target: { value: 'station_299' } }));
+    expect(host.textContent).not.toContain('weather_station_298');
+    expect(host.textContent).toContain('weather_station_299');
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = original;
