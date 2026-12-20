@@ -1,5 +1,4 @@
-import { Readable, Writable } from 'node:stream';
-import type { TLSSocket } from 'node:tls';
+import { type AgentStream, verifiedAgent } from './agent-tls.ts';
 import type { ExecutorTarget } from './executor-env.ts';
 import type { ExecStream } from './kube.ts';
 
@@ -23,22 +22,13 @@ export interface CrewObserver {
 }
 const evidence = new WeakMap<
   ExecStream,
-  (observer: CrewObserver) => CrewSample['shadow']
+  (observer: Pick<CrewObserver, 'owns'>) => CrewSample['shadow']
 >();
 
-export function crewShadowStream(
-  peer: TLSSocket,
-  assignment: CrewAssignment,
-  current: () => CrewAssignment | undefined,
-  lifecycle: Pick<ExecStream, 'closed' | 'close'>,
-): ExecStream {
-  const stream: ExecStream = Object.freeze({
-    stdout: Readable.toWeb(peer) as unknown as ExecStream['stdout'],
-    stdin: Writable.toWeb(peer) as ExecStream['stdin'],
-    closed: lifecycle.closed,
-    close: () => lifecycle.close(),
-  });
-  const bound = { ...assignment };
+export function matchesAssignment(
+  bound: CrewAssignment,
+  now: CrewAssignment | undefined,
+) {
   const keys = [
     'sandbox',
     'pod',
@@ -56,6 +46,27 @@ export function crewShadowStream(
         typeof uid === 'string' &&
         /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(uid),
     );
+  return (
+    !!now &&
+    validChain &&
+    !!bound.turn &&
+    now.turn === bound.turn &&
+    keys.every(
+      (k) =>
+        typeof bound[k] === 'string' &&
+        !!bound[k].trim() &&
+        bound[k] === now[k],
+    )
+  );
+}
+export function crewShadowStream(
+  stream: AgentStream,
+  assignment: CrewAssignment,
+  current: () => CrewAssignment | undefined,
+): AgentStream {
+  if (!verifiedAgent(stream) || evidence.has(stream) || !stream.isCurrent())
+    throw new Error('expected fresh authenticated agent');
+  const bound = Object.freeze({ ...assignment });
   let stale = false;
   evidence.set(stream, (observer) => {
     if (stale) return 'deny';
@@ -63,28 +74,26 @@ export function crewShadowStream(
     const now = current();
     if (!now) return 'unavailable';
     if (
-      !validChain ||
-      !bound.turn ||
-      now.turn !== bound.turn ||
-      !keys.every(
-        (k) =>
-          typeof bound[k] === 'string' &&
-          bound[k].trim() &&
-          bound[k] === now[k],
-      ) ||
+      !matchesAssignment(bound, now) ||
       !observer.owns(bound) ||
-      peer.destroyed ||
-      !peer.readable ||
-      !peer.writable ||
-      peer.authorized !== true ||
-      peer.getPeerCertificate().subjectaltname !==
-        'URI:spiffe://oldschool.lolwtf.ca/crew/agent'
+      !stream.isCurrent()
     )
       return 'deny';
     stale = false;
     return 'would-match';
   });
   return stream;
+}
+
+export function measureCrewShadow(
+  stream: ExecStream,
+  observer: Pick<CrewObserver, 'owns'>,
+): CrewSample['shadow'] {
+  try {
+    return evidence.get(stream)?.(observer) ?? 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
 }
 
 export function beginCrewObservation(
@@ -100,16 +109,10 @@ export function beginCrewObservation(
       : kind === 'github' || kind === 'git'
         ? 'github'
         : 'other';
-  function check(): CrewSample['shadow'] {
-    try {
-      return (observer && evidence.get(stream)?.(observer)) || 'unavailable';
-    } catch {
-      return 'unavailable';
-    }
-  }
-  const before = check();
+  const before = measureCrewShadow(stream, observer);
   return (allowed: boolean) => {
-    const shadow = before === 'would-match' ? check() : before;
+    const shadow =
+      before === 'would-match' ? measureCrewShadow(stream, observer) : before;
     try {
       observer.record({ provider, actual: allowed ? 'allow' : 'deny', shadow });
     } catch {}

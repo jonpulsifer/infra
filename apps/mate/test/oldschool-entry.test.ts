@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { render } from './oldschool-entry.ts';
+import { liveAssignment } from './oldschool-live.ts';
 
 function object(kind: string, name: string, n: number) {
   return {
@@ -135,3 +136,16 @@ for (const [reason, mutate] of Object.entries(denied))
     mutate(f);
     expect(() => render(expected, f.source)).toThrow();
   });
+
+test('direct proof pins the trusted claim and harness, not fetch', () => {
+  const { source, pod, claim } = fixture();
+  const expected = claim.metadata.uid;
+  const read = () => liveAssignment(source, expected, 'harness');
+  expect(read).toThrow();
+  pod.spec.containers = [{ name: 'harness' }];
+  expect(read().uid).toBe(pod.metadata.uid);
+  expect(() => liveAssignment(source, expected)).toThrow();
+  expect(() =>
+    liveAssignment(source, crypto.randomUUID(), 'harness'),
+  ).toThrow();
+});

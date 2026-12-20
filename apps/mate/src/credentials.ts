@@ -1,8 +1,19 @@
 import type { CredRequest, CredResponse } from '@repo/mate-hands/protocol';
+import { authenticateAgent } from './agent-tls.ts';
 import type { AgentWorkspace } from './agents.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
 import { repoSlug, type SandboxConfig } from './config.ts';
-import { type ExecutorClient, HARNESS_CONTAINER } from './executor.ts';
+import {
+  type CrewAssignment,
+  crewShadowStream,
+  matchesAssignment,
+  measureCrewShadow,
+} from './crew-shadow.ts';
+import {
+  EXECUTOR_BINARY,
+  ExecutorClient,
+  HARNESS_CONTAINER,
+} from './executor.ts';
 import type { ExecutorTarget } from './executor-env.ts';
 import { GithubAppError } from './github-app.ts';
 import {
@@ -10,7 +21,7 @@ import {
   type GithubPolicy,
   resolveRepoTokenRequest,
 } from './github-policy.ts';
-import type { ExecClose, Kube } from './kube.ts';
+import type { ExecClose, ExecStream, Kube } from './kube.ts';
 import {
   AGENT_HOME,
   type ExecutorInstruments,
@@ -345,6 +356,93 @@ export class TurnCredentials {
         this.turnContext.identity.createdByHuman === createdByHuman,
       record: (sample) => metrics.crewBrokerDecision?.(sample),
     };
+  }
+
+  async probeCrewShadow(opts: {
+    timeoutMs?: number;
+    epoch: number;
+    container: string;
+    bundle: string;
+    readAssignment(): Promise<CrewAssignment | undefined>;
+    current(): CrewAssignment | undefined;
+  }) {
+    const { config, kube, namespace, log } = this.creds.deps;
+    const { epoch, timeoutMs = 10000 } = opts;
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 10000)
+      throw new Error('invalid Crew probe timeout');
+    const available = () =>
+      config.crewBrokerShadow === true && !this.sealed && !this.broker;
+    if (!available() || !Number.isSafeInteger(epoch) || epoch < 1)
+      throw new Error('Crew shadow unavailable');
+    const run = async () => {
+      const before = await opts.readAssignment();
+      const owns = (a: CrewAssignment) => {
+        const identity = this.turnContext?.identity;
+        return (
+          available() &&
+          a.turn === this &&
+          identity?.kind === 'agent' &&
+          a.agent === identity.agentId &&
+          a.human === identity.createdByHuman
+        );
+      };
+      if (
+        finished ||
+        !before ||
+        !owns(before) ||
+        !matchesAssignment(before, before)
+      )
+        throw new Error('invalid Crew assignment');
+      const bound = Object.freeze({ ...before });
+      const raw = await kube.exec({
+        namespace,
+        pod: bound.pod,
+        container: opts.container,
+        command: [EXECUTOR_BINARY, '--epoch', String(epoch), '--tls-stdio'],
+        timeoutMs,
+      });
+      if (finished) {
+        raw.close();
+        throw new Error('Crew probe expired');
+      }
+      transport = raw;
+      const stream = await authenticateAgent(raw, opts.bundle);
+      transport = stream;
+      if (finished) {
+        stream.close();
+        throw new Error('Crew probe expired');
+      }
+      const client = await ExecutorClient.connect(stream, {
+        epoch,
+        log,
+        helloTimeoutMs: 5000,
+      });
+      if (client.hello.credSocket !== undefined)
+        throw new Error('unexpected credential socket');
+      const after = await opts.readAssignment();
+      if (finished || !matchesAssignment(bound, after) || !owns(bound))
+        throw new Error('Crew assignment changed');
+      crewShadowStream(stream, bound, () => opts.current());
+      return {
+        epoch,
+        protocol: client.hello.protocol,
+        shadow: measureCrewShadow(stream, { owns }),
+      };
+    };
+    let finished = false;
+    let transport: ExecStream | undefined;
+    const deadline = Promise.withResolvers<never>();
+    const timer = setTimeout(
+      () => deadline.reject(new Error('Crew probe expired')),
+      timeoutMs,
+    );
+    try {
+      return await Promise.race([run(), deadline.promise]);
+    } finally {
+      finished = true;
+      clearTimeout(timer);
+      transport?.close();
+    }
   }
 
   private attachBroker(client: ExecutorClient, target: ExecutorTarget): void {

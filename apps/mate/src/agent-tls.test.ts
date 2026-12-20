@@ -1,42 +1,15 @@
 import { expect, setSystemTime, test } from 'bun:test';
-import { Duplex } from 'node:stream';
-import type { ReadableStream as NodeReadable } from 'node:stream/web';
-import { TLSSocket } from 'node:tls';
 import { PROTOCOL_VERSION } from '@repo/mate-hands/protocol';
-import { identityPair } from '../test/oldschool-peer.ts';
+import { identityPair, agentPair as pair } from '../test/oldschool-peer.ts';
 import { RecordingLog } from '../test/support.ts';
-import { authenticateAgent } from './agent-tls.ts';
+import { authenticateAgent, verifiedAgent } from './agent-tls.ts';
 import { ExecutorClient } from './executor.ts';
-import type { ExecClose, ExecStream } from './kube.ts';
 
 const uri = 'spiffe://oldschool.lolwtf.ca/crew/agent';
 const valid = identityPair(uri);
-function pair(credentials = valid) {
-  const input = new TransformStream<Uint8Array, Uint8Array>();
-  const output = new TransformStream<Uint8Array, Uint8Array>();
-  const server = new TLSSocket(
-    Duplex.fromWeb({
-      readable: input.readable as unknown as NodeReadable<Uint8Array>,
-      writable: output.writable,
-    }),
-    { isServer: true, ...credentials.worker },
-  );
-  server.on('error', () => server.destroy());
-  const closed = Promise.withResolvers<ExecClose>();
-  const raw: ExecStream = {
-    stdout: output.readable,
-    stdin: input.writable,
-    closed: closed.promise,
-    close() {
-      server.destroy();
-      closed.resolve({ code: 1000, reason: '', status: null });
-    },
-  };
-  return { raw, server };
-}
 
 test('executor hello and ping use the authenticated stream', async () => {
-  const { raw, server } = pair();
+  const { raw, server } = pair(valid);
   const methods: string[] = [];
   let pending = '';
   server.on('data', (chunk) => {
@@ -52,6 +25,8 @@ test('executor hello and ping use the authenticated stream', async () => {
     }
   });
   const stream = await authenticateAgent(raw, valid.ca.toString(), 1000);
+  expect(verifiedAgent(stream)).toBe(true);
+  expect(verifiedAgent({ ...stream })).toBe(false);
   const client = await ExecutorClient.connect(stream, {
     epoch: 1,
     log: new RecordingLog(),
@@ -84,7 +59,7 @@ for (const name of ['wrong URI', 'extra SAN', 'other issuer', 'empty bundle'])
     await raw.closed;
   });
 test('silent peer times out', async () => {
-  const { raw } = pair();
+  const { raw } = pair(valid);
   await expect(
     authenticateAgent(
       { ...raw, stdout: new ReadableStream() },
@@ -95,7 +70,7 @@ test('silent peer times out', async () => {
   await raw.closed;
 });
 test('expiry invalidates the stream before another write', async () => {
-  const { raw } = pair();
+  const { raw } = pair(valid);
   const stream = await authenticateAgent(raw, valid.ca.toString());
   try {
     setSystemTime(new Date(stream.expiresAt));
@@ -109,7 +84,7 @@ test('expiry invalidates the stream before another write', async () => {
   }
 });
 test('raw close interrupts handshake', async () => {
-  const { raw } = pair();
+  const { raw } = pair(valid);
   const connecting = authenticateAgent(raw, valid.ca.toString());
   raw.close();
   await expect(connecting).rejects.toThrow('agent TLS closed');

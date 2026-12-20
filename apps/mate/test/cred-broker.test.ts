@@ -1,10 +1,11 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setSystemTime, test } from 'bun:test';
 import type { TLSSocket } from 'node:tls';
 import {
   encode,
   LineSplitter,
   PROTOCOL_VERSION,
 } from '@repo/mate-hands/protocol';
+import { authenticateAgent } from '../src/agent-tls.ts';
 import { Credentials } from '../src/credentials.ts';
 import { type CrewSample, crewShadowStream } from '../src/crew-shadow.ts';
 import { ExecutorClient } from '../src/executor.ts';
@@ -12,7 +13,7 @@ import type { Log } from '../src/log.ts';
 import type { KthxSitesClient } from '../src/site-tools.ts';
 import { OPERATOR } from './executor-support.ts';
 import { liveAssignment, withLivePeer } from './oldschool-live.ts';
-import { identityPair, withPeer } from './oldschool-peer.ts';
+import { agentPair, identityPair, withPeer } from './oldschool-peer.ts';
 import { FakeClock } from './support.ts';
 
 const quietLog: Log = {
@@ -21,7 +22,14 @@ const quietLog: Log = {
   error() {},
 };
 
-type Link = { peer: TLSSocket; worker: TLSSocket };
+const certs = identityPair('spiffe://oldschool.lolwtf.ca/crew/agent');
+type Link =
+  | { peer: TLSSocket; worker: TLSSocket }
+  | {
+      peer?: undefined;
+      worker: TLSSocket;
+      raw: ReturnType<typeof agentPair>['raw'];
+    };
 function pipePair(clock: FakeClock, link?: Link) {
   let sendHost!: (line: string) => void;
   let closeHost!: () => void;
@@ -31,7 +39,7 @@ function pipePair(clock: FakeClock, link?: Link) {
   const stdout = new ReadableStream<Uint8Array>({
     start(ctrl) {
       if (link) {
-        link.peer.on('data', (chunk: Buffer) => ctrl.enqueue(chunk));
+        link.peer?.on('data', (chunk: Buffer) => ctrl.enqueue(chunk));
         sendHost = (line) => link.worker.write(`${line}\n`);
       } else sendHost = (line) => ctrl.enqueue(encoder.encode(`${line}\n`));
       closeHost = () => {
@@ -50,7 +58,7 @@ function pipePair(clock: FakeClock, link?: Link) {
   link?.worker.on('data', (chunk: Buffer) => workerSplitter.push(chunk));
   const stdin = new WritableStream<Uint8Array>({
     write(chunk) {
-      if (link) link.peer.write(chunk);
+      if (link?.peer) link.peer.write(chunk);
       else workerSplitter.push(chunk);
     },
   });
@@ -154,7 +162,11 @@ describe('TurnCredentials credential broker', () => {
       target?: { sandbox: string; pod: string };
     },
     link?: Link,
-    shadow?: { samples: CrewSample[]; podUID: string; enabled?: boolean },
+    shadow?: {
+      samples: CrewSample[];
+      podUID: string;
+      enabled?: boolean;
+    },
   ) {
     const writes: string[] = [];
     const clock = new FakeClock(1_700_000_000_000);
@@ -269,20 +281,17 @@ describe('TurnCredentials credential broker', () => {
       workerUID: crypto.randomUUID(),
       podUID: shadow?.podUID ?? '',
     };
+    const opts = { epoch: 1, log: quietLog, clock };
+    const direct = link && !link.peer && shadow;
     const transport =
-      link && shadow
+      direct && link && 'raw' in link
         ? crewShadowStream(
-            link.peer,
+            await authenticateAgent(link.raw, certs.ca.toString()),
             bound,
-            () => ({ ...bound, podUID: shadow.podUID }),
-            pair.stream as never,
+            () => ({ ...bound, podUID: direct.podUID }),
           )
-        : pair.stream;
-    const client = await ExecutorClient.connect(transport as never, {
-      epoch: 1,
-      log: quietLog,
-      clock,
-    });
+        : (pair.stream as never);
+    const client = await ExecutorClient.connect(transport, opts);
     const origCall = client.call.bind(client);
     client.call = (async (method: string, params: unknown, opts?: unknown) => {
       if (method === 'writeFiles') {
@@ -304,7 +313,8 @@ describe('TurnCredentials credential broker', () => {
       if (handler) stale ??= handler;
       return set(handler, observer);
     };
-    await turn.stamp(target, client);
+    if (direct) turn['attachBroker'](client, target);
+    else await turn.stamp(target, client);
     if (!stale) throw new Error('missing broker');
     return {
       clock,
@@ -444,53 +454,72 @@ describe('TurnCredentials credential broker', () => {
     await turn.revoke();
     await client.close();
   });
-  for (const stale of ['assignment', 'handler'])
+  test('refuses a forged stream', () => {
+    expect(() =>
+      crewShadowStream(
+        { isCurrent: () => true } as never,
+        {} as never,
+        () => undefined,
+      ),
+    ).toThrow('authenticated');
+  });
+  for (const stale of ['assignment', 'handler', 'seal', 'expiry'])
     test(`generic Crew peer rechecks late ${stale}`, async () => {
-      await withPeer(
-        'spiffe://oldschool.lolwtf.ca/crew/agent',
-        async (peer, worker) => {
-          const samples: CrewSample[] = [];
-          const shadow = { samples, podUID: crypto.randomUUID() };
-          const entered = Promise.withResolvers<void>();
-          const release = Promise.withResolvers<void>();
-          let pending = false;
-          const { pair, turn, client, target, makeTurn } = await setup(
-            async () => {
-              if (pending) {
-                entered.resolve();
-                await release.promise;
-              }
-            },
-            { agent: 'coder', human: 'owner' },
-            { peer, worker },
-            shadow,
-          );
-          try {
-            await pair.askFromWorker(site);
-            await pair.askFromWorker({ ...github, repo: 'other/repo' });
-            pending = true;
-            const reply = pair.askFromWorker(github);
-            await entered.promise;
-            if (stale === 'assignment') shadow.podUID = crypto.randomUUID();
-            else await makeTurn('coder', github.repo).stamp(target, client);
-            release.resolve();
-            await reply;
-            expect(samples).toEqual([
-              { provider: 'kthx', actual: 'allow', shadow: 'would-match' },
-              { provider: 'github', actual: 'deny', shadow: 'would-match' },
-              {
-                provider: 'github',
-                actual: stale === 'assignment' ? 'allow' : 'deny',
-                shadow: 'deny',
-              },
-            ]);
-          } finally {
-            turn.seal();
-            await turn.revoke();
-            await client.close();
+      const { raw, server: worker } = agentPair(certs);
+      const samples: CrewSample[] = [];
+      const shadow = { samples, podUID: crypto.randomUUID() };
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      let pending = false;
+      const { pair, turn, client } = await setup(
+        async () => {
+          if (pending) {
+            entered.resolve();
+            await release.promise;
           }
         },
+        { agent: 'coder', human: 'owner' },
+        { raw, worker },
+        shadow,
       );
+      try {
+        await pair.askFromWorker(site);
+        await pair.askFromWorker({ ...github, repo: 'other/repo' });
+        pending = true;
+        const reply = pair.askFromWorker(github);
+        await entered.promise;
+        if (stale === 'assignment') shadow.podUID = crypto.randomUUID();
+        else if (stale === 'handler') client.setHostRequestHandler(null);
+        else if (stale === 'expiry')
+          setSystemTime(new Date(Date.now() + 172800000));
+        else turn.seal();
+        release.resolve();
+        if (stale === 'expiry') {
+          try {
+            expect((await client.closed).reason).toBe('agent TLS expired');
+            expect(samples.at(-1)?.shadow).toBe('deny');
+          } finally {
+            setSystemTime();
+          }
+          return;
+        }
+        expect(await reply).toMatchObject({ ok: stale === 'assignment' });
+        turn.seal();
+        expect(await pair.askFromWorker(site)).toMatchObject({ ok: false });
+        expect(samples).toEqual([
+          { provider: 'kthx', actual: 'allow', shadow: 'would-match' },
+          { provider: 'github', actual: 'deny', shadow: 'would-match' },
+          {
+            provider: 'github',
+            actual: stale === 'assignment' ? 'allow' : 'deny',
+            shadow: 'deny',
+          },
+        ]);
+      } finally {
+        turn.seal();
+        await turn.revoke();
+        await client.close();
+      }
     });
   test.skipIf(process.env.CREW_ROTATION_PROOF !== '1')(
     'Oldschool broker transport rotates mutual trust',
