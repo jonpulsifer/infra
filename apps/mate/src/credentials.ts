@@ -365,7 +365,7 @@ export class TurnCredentials {
     timeoutMs?: number;
     epoch: number;
     container: string;
-    bundle: string;
+    bundle: () => string;
     readAssignment(): Promise<CrewAssignment | undefined>;
     current(): CrewAssignment | undefined;
   }) {

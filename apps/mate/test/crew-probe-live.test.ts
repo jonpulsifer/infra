@@ -109,12 +109,14 @@ test.skipIf(expected === undefined)(
         },
       },
     );
+    let bundle = '';
     const read = () => {
       const { target, claimUID, workerUID, uid } = liveAssignment(
         offsite,
         expected,
         'harness',
       );
+      bundle = liveBundle();
       assignedPod ??= target.pod;
       return {
         ...target,
@@ -130,7 +132,7 @@ test.skipIf(expected === undefined)(
       const result = await turn.probeCrewShadow({
         epoch,
         container,
-        bundle: liveBundle(),
+        bundle: () => bundle,
         readAssignment: async () => read(),
         current: read,
       });

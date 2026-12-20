@@ -43,7 +43,7 @@ function fixture(exec: (opts: ExecOptions) => Promise<ExecStream>) {
   const opts = {
     epoch: 37,
     container: 'harness',
-    bundle: identity.ca.toString(),
+    bundle: () => identity.ca.toString(),
     readAssignment: async () => assignment,
     current: () => assignment,
   };
@@ -192,3 +192,25 @@ for (const scenario of ['seal', 'replace'])
     expect(reads).toBe(2);
     expect(greeted).toBe(false);
   });
+
+test('probe drains retired trust before hello', async () => {
+  const { raw, server } = agentPair(identity);
+  const { turn, assignment, opts } = fixture(async () => raw);
+  let greeted = false;
+  server.once('data', () => {
+    greeted = true;
+  });
+  let reads = 0;
+  await expect(
+    turn.probeCrewShadow({
+      ...opts,
+      async readAssignment() {
+        ++reads;
+        return assignment;
+      },
+      bundle: () => (reads === 1 ? opts.bundle() : ''),
+    }),
+  ).rejects.toThrow('assignment changed');
+  await raw.closed;
+  expect(greeted).toBe(false);
+});
