@@ -1,15 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { connect, type TLSSocket } from 'node:tls';
-import type { KubeObject } from '../src/kube.ts';
 import {
-  type Claim,
-  claimReady,
-  isReady,
-  ownsWorker,
-  runningWorkerPod,
-  type Sandbox,
-} from '../src/sandboxes.ts';
+  assignedSandbox,
+  assignedSelector,
+  crewAssignment,
+  type CrewPod as Pod,
+} from '../src/crew-assignment.ts';
+import type { Claim, Sandbox } from '../src/sandboxes.ts';
 
 function get<T>(namespace: string, ...args: string[]): T {
   try {
@@ -29,24 +27,6 @@ function get<T>(namespace: string, ...args: string[]): T {
   }
 }
 const ns = 'spire-smoke';
-function checked(obj: KubeObject, name: string) {
-  const m = obj.metadata;
-  if (
-    typeof name !== 'string' ||
-    !name ||
-    m.name !== name ||
-    m.namespace !== ns ||
-    m.deletionTimestamp ||
-    typeof m.uid !== 'string' ||
-    !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(m.uid)
-  )
-    throw new Error('Invalid assignment metadata');
-  return m.uid;
-}
-type Pod = KubeObject<
-  { serviceAccountName?: string; containers?: { name: string }[] },
-  { phase?: string; conditions?: { type: string; status: string }[] }
->;
 export interface AssignmentSource {
   claim(): Claim;
   worker(name: string): Sandbox;
@@ -63,60 +43,27 @@ export function liveAssignment(
   container: 'fetch' | 'harness' = 'fetch',
 ) {
   const claim = source.claim();
-  const claimUID = checked(claim, 'sandbox-check');
-  if (
-    claim.kind !== 'SandboxClaim' ||
-    (expected !== undefined && expected !== claimUID)
-  )
-    throw new Error('Unexpected claim');
-  const sandbox = claim.status?.sandbox?.name;
-  if (
-    !claimReady(claim) ||
-    typeof sandbox !== 'string' ||
-    !/^[a-z0-9][a-z0-9.-]*$/.test(sandbox)
-  )
-    throw new Error('Claim not ready');
+  const ref = {
+    namespace: ns,
+    name: 'sandbox-check',
+    uid: expected ?? claim.metadata.uid ?? '',
+    serviceAccount: 'sandbox-check',
+    container,
+  };
+  const sandbox = assignedSandbox(ref, claim);
   const worker = source.worker(sandbox);
-  const workerUID = checked(worker, sandbox);
-  const selector = worker.status?.selector;
-  if (
-    worker.kind !== 'Sandbox' ||
-    worker.metadata.ownerReferences?.filter((o) => o.controller === true)
-      .length !== 1 ||
-    typeof selector !== 'string' ||
-    !selector.trim() ||
-    !ownsWorker(claim, worker) ||
-    !isReady(worker)
-  )
-    throw new Error('No ready assigned worker');
-  const pods = source.pods(selector).items;
-  const [pod] = pods;
-  if (
-    pods.length !== 1 ||
-    !pod ||
-    pod.kind !== 'Pod' ||
-    !runningWorkerPod(workerUID, pod) ||
-    pod.metadata.ownerReferences?.filter((o) => o.controller === true)
-      .length !== 1 ||
-    pod.spec.serviceAccountName !== 'sandbox-check' ||
-    !Array.isArray(pod.spec.containers) ||
-    pod.spec.containers.filter((c) => c.name === container).length !== 1 ||
-    !pod.metadata.ownerReferences?.some(
-      (o) =>
-        o.controller === true &&
-        o.uid === workerUID &&
-        o.name === sandbox &&
-        o.kind === 'Sandbox',
-    ) ||
-    pod.status?.conditions?.find((c) => c.type === 'Ready')?.status !== 'True'
-  )
-    throw new Error('Expected one ready owned pod');
-  const uid = checked(pod, pod.metadata.name);
+  const pods = source.pods(assignedSelector(ref, claim, worker));
+  const {
+    claimUID,
+    workerUID,
+    podUID: uid,
+    pod,
+  } = crewAssignment(ref, claim, worker, pods.items);
   return {
     claimUID,
     workerUID,
     uid,
-    target: { sandbox, pod: pod.metadata.name },
+    target: { sandbox, pod },
     uri: `spiffe://oldschool.lolwtf.ca/crew/pod/${uid}`,
   };
 }
