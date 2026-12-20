@@ -1915,6 +1915,7 @@ describe('web admin API', () => {
       };
     };
     expect(body.settings).toEqual({
+      apertureBudget: null,
       spaces: ['ops', 'household'],
       voiceTranscripts: true,
       discordVoiceName: '',
