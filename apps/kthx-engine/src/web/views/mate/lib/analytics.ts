@@ -7,6 +7,13 @@ export interface ModelUsage {
   messages: number | null;
   costUsd?: number | null;
   apiEquivalentUsd?: number | null;
+  serving?: {
+    fallbackMessages: number;
+    errors: number;
+    billedUsd: number | null;
+    estimatedUsd: number | null;
+    unknownCosts: number;
+  };
 }
 export interface ToolUsage {
   name: string;
@@ -321,6 +328,7 @@ export function analyticsCSV(turns: MeterTurn[], children: ChildUsage[]) {
         cacheWrite: m.cacheWrite,
         messages: m.messages,
         modelCostUsd: m.costUsd,
+        ...m.serving,
         apiEquivalentUsd:
           m.apiEquivalentUsd === null ? 'unknown' : m.apiEquivalentUsd,
       });

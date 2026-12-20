@@ -321,6 +321,13 @@ describe('the translator', () => {
         ...tokens,
         messages: 1,
         costUsd: index === 0 ? 0 : null,
+        serving: {
+          fallbackMessages: 0,
+          errors: 0,
+          billedUsd: null,
+          estimatedUsd: null,
+          unknownCosts: index,
+        },
         ...(index === 0 ? { apiEquivalentUsd: 0.0000779 } : {}),
       })),
     );
@@ -686,6 +693,46 @@ describe('the translator', () => {
     });
     expect(turn.route).toBe('fallback');
     expect(turn.fellBack).toBe(false);
+  });
+
+  test('separates reported zero, estimates and missing prices on fallback', () => {
+    const model = { provider: 'aperture', id: 'gpt-6-luna' } as Model<Api>;
+    turn.routed({ route: 'fallback', reason: 'limit', model });
+    for (const [total, totalFromProvider] of [
+      [0, true],
+      [0.5, false],
+      [0, false],
+    ] as const) {
+      turn.event(
+        ended(
+          assistant('', {
+            provider: model.provider,
+            model: model.id,
+            stopReason: !total && !totalFromProvider ? 'error' : 'stop',
+            usage: {
+              input: 1,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              cost: { total, totalFromProvider },
+            },
+          }),
+        ),
+      );
+    }
+    expect(turn.activity.snapshot().models).toMatchObject([
+      {
+        model: 'aperture/gpt-6-luna',
+        costUsd: null,
+        serving: {
+          fallbackMessages: 1,
+          errors: 1,
+          billedUsd: 0,
+          estimatedUsd: 0.5,
+          unknownCosts: 1,
+        },
+      },
+    ]);
   });
 
   test('sums the cost of every request in the run', () => {

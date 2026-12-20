@@ -6,6 +6,8 @@ import {
   type MeterTurn,
   type ModelUsage,
   measure,
+  measuredSum,
+  provider,
   publicationSplit,
   sum,
   tokens,
@@ -174,9 +176,10 @@ export function AgentOperations({
   return (
     <Panel title="Agent operations">
       <p className={note}>
-        Cost covers coordinator turns only. Totals use measured turns; partial
-        totals are not full-window estimates. Retry counts are automatic model
-        retry starts. Latency is measured for the whole turn.
+        Coordinator cost includes estimates and legacy costs of unknown origin.
+        Totals use measured turns; partial totals are not full-window estimates.
+        Retry counts are automatic model retry starts. Latency is measured for
+        the whole turn.
       </p>
       {!profiles.length && (
         <p className={note}>No agent activity in this window.</p>
@@ -254,6 +257,79 @@ export function AgentOperations({
   );
 }
 
+function ServingProviders({
+  turns,
+  include,
+}: {
+  turns: MeterTurn[];
+  include: (m: ModelUsage) => boolean;
+}) {
+  const groups = group(
+    turns.flatMap((turn) =>
+      turn.models
+        .filter((m) => m.serving && include(m))
+        .map((model) => ({ turn, model })),
+    ),
+    (e) => provider(e.model.model),
+  );
+  if (!groups.length) return null;
+  return (
+    <Panel title="Serving providers">
+      <p className={note}>
+        Coordinator messages with provider detail only. Errors count failed
+        responses, not hidden retries. Latency includes tool time and requires a
+        whole turn served by the selected provider and models. Billed USD
+        requires a provider-reported total. Estimates use model rates;
+        subscription API equivalents are separate. A dash means no readings.
+      </p>
+      <div className={grid}>
+        {groups.map(([name, entries]) => {
+          const rows = [...new Set(entries.map((e) => e.turn))].filter((t) =>
+            t.models.every(
+              (m) => m.serving && include(m) && provider(m.model) === name,
+            ),
+          );
+          const models = entries.map((e) => e.model);
+          const data = models.map((m) => m.serving!);
+          const duration = measure(rows, (t) => t.durationMs, 'p90').value;
+          const first = measure(rows, (t) => t.firstTokenMs, 'p90').value;
+          const billed = measuredSum(data.map((d) => d.billedUsd));
+          const estimated = measuredSum(data.map((d) => d.estimatedUsd));
+          return (
+            <section key={name} className="rounded-lg border p-3 text-sm">
+              <h4 className="font-semibold">
+                {name === 'openai-codex'
+                  ? 'ChatGPT subscription'
+                  : name === 'aperture'
+                    ? 'Aperture'
+                    : name}
+              </h4>
+              <p>
+                {count(sum(models.map((m) => m.messages ?? 0)))} messages ·{' '}
+                {count(sum(models.map(tokens)))} tokens
+              </p>
+              <p>
+                Fallback messages: {sum(data.map((d) => d.fallbackMessages))} ·{' '}
+                Errors: {sum(data.map((d) => d.errors))}
+              </p>
+              <p>
+                p90 over {rows.length} turns · duration{' '}
+                {duration === null ? '—' : seconds(duration)} · first token{' '}
+                {first === null ? '—' : seconds(first)}
+              </p>
+              <p>
+                Billed {billed === null ? '—' : price(billed)} · estimated{' '}
+                {estimated === null ? '—' : price(estimated)} · Unpriced
+                messages: {sum(data.map((d) => d.unknownCosts))}
+              </p>
+            </section>
+          );
+        })}
+      </div>
+    </Panel>
+  );
+}
+
 export function ModelOperations({
   turns,
   include,
@@ -268,75 +344,80 @@ export function ModelOperations({
     ({ model }) => model.model,
   );
   return (
-    <Panel title="Model cost and token details">
-      <p className={note}>
-        Latency covers the whole turn, including tool time, only when one model
-        handled every recorded message. Mixed and last-model-only turns are
-        excluded from latency. Costs are metered USD, not subscription bills.
-      </p>
-      {!groups.length && <p className={note}>No matching model activity.</p>}
-      {groups.map(([name, entries]) => {
-        const exclusive = entries.flatMap(({ row, model }) =>
-          row.models.length === 1 &&
-          model.messages !== null &&
-          model.messages > 0
-            ? [row]
-            : [],
-        );
-        const tokenData = measure(entries, ({ model }) => tokens(model));
-        const costData = measure(entries, ({ model }) => model.costUsd);
-        return (
-          <details className="min-w-0 rounded-lg border p-3" key={name}>
-            <summary className="cursor-pointer break-words font-medium">
-              {name} · {count(tokenData.value)} tokens ·{' '}
-              {costData.value === null
-                ? 'Cost unavailable'
-                : price(costData.value)}
-              {costData.value !== null &&
-              costData.readings.length < entries.length
-                ? ' (partial)'
-                : ''}
-            </summary>
-            <div className={`mt-3 ${grid}`}>
-              <Metric
-                label="Model tokens"
-                unit="model records"
-                data={{
-                  ...tokenData,
-                  readings: tokenData.readings.map(({ row, value }) => ({
-                    row: row.row,
-                    value,
-                  })),
-                }}
-                format={amount}
-              />
-              <Metric
-                label="Model cost (USD)"
-                unit="model records"
-                data={{
-                  ...costData,
-                  readings: costData.readings.map(({ row, value }) => ({
-                    row: row.row,
-                    value,
-                  })),
-                }}
-                format={price}
-              />
-              <Metric
-                label="Single-model duration p90"
-                data={measure(exclusive, (t) => t.durationMs, 'p90')}
-                format={seconds}
-              />
-              <Metric
-                label="Single-model first token p90"
-                data={measure(exclusive, (t) => t.firstTokenMs, 'p90')}
-                format={seconds}
-              />
-            </div>
-          </details>
-        );
-      })}
-    </Panel>
+    <>
+      <ServingProviders turns={turns} include={include} />
+      <Panel title="Model cost and token details">
+        <p className={note}>
+          Latency covers the whole turn, including tool time, only when one
+          model handled every recorded message. Mixed and last-model-only turns
+          are excluded from latency. Totals combine provider costs, estimates
+          and legacy amounts of unknown origin. Subscription coverage counts as
+          zero incremental cost, not a bill.
+        </p>
+        {!groups.length && <p className={note}>No matching model activity.</p>}
+        {groups.map(([name, entries]) => {
+          const exclusive = entries.flatMap(({ row, model }) =>
+            row.models.length === 1 &&
+            model.messages !== null &&
+            model.messages > 0
+              ? [row]
+              : [],
+          );
+          const tokenData = measure(entries, ({ model }) => tokens(model));
+          const costData = measure(entries, ({ model }) => model.costUsd);
+          return (
+            <details className="min-w-0 rounded-lg border p-3" key={name}>
+              <summary className="cursor-pointer break-words font-medium">
+                {name} · {count(tokenData.value)} tokens ·{' '}
+                {costData.value === null
+                  ? 'Cost unavailable'
+                  : price(costData.value)}
+                {costData.value !== null &&
+                costData.readings.length < entries.length
+                  ? ' (partial)'
+                  : ''}
+              </summary>
+              <div className={`mt-3 ${grid}`}>
+                <Metric
+                  label="Model tokens"
+                  unit="model records"
+                  data={{
+                    ...tokenData,
+                    readings: tokenData.readings.map(({ row, value }) => ({
+                      row: row.row,
+                      value,
+                    })),
+                  }}
+                  format={amount}
+                />
+                <Metric
+                  label="Model cost (USD)"
+                  unit="model records"
+                  data={{
+                    ...costData,
+                    readings: costData.readings.map(({ row, value }) => ({
+                      row: row.row,
+                      value,
+                    })),
+                  }}
+                  format={price}
+                />
+                <Metric
+                  label="Single-model duration p90"
+                  data={measure(exclusive, (t) => t.durationMs, 'p90')}
+                  format={seconds}
+                />
+                <Metric
+                  label="Single-model first token p90"
+                  data={measure(exclusive, (t) => t.firstTokenMs, 'p90')}
+                  format={seconds}
+                />
+              </div>
+            </details>
+          );
+        })}
+      </Panel>
+    </>
   );
 }
 
@@ -403,7 +484,8 @@ export function WorkerSpend({ records }: { records: ChildUsage[] }) {
     <Panel title="Worker spend (USD)">
       <p className={note}>
         Separate from coordinator cost. Spend sums the latest reported costs for
-        the filtered children, not a full-window estimate.
+        the filtered children. Unmarked amounts may include catalog estimates
+        and are not verified bills.
       </p>
       {records.length ? (
         <>

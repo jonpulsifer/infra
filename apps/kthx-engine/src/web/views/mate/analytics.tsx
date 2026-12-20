@@ -172,7 +172,7 @@ function Totals({
           icon={<DollarSign />}
           value={spend(stats.cost)}
           color={mint}
-          note={`USD · ${stats.priced} of ${s.turns.length} turns priced`}
+          note={`USD incl. estimates · ${stats.priced} of ${s.turns.length} turns priced`}
           values={trend.map((p) => p.cost)}
           onClick={() => go('agents')}
         />
