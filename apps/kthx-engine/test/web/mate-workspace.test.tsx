@@ -2434,3 +2434,48 @@ test('pins only the pending wake across replies and replacements', () => {
   expect(render(scheduled, '⏰ wake\nCheck progress')).toBe('');
   expect(render(watching, '⏰ PR #42 at abc: 1 success')).toBe('');
 });
+
+test('a watch moves between the idle byline and transcript checkpoint', () => {
+  const watch = asMessage({
+    id: 'watch',
+    role: 'notice',
+    text: '⏰ watching PR #42; checking back when its checks finish, or at 11:00',
+  })!;
+  const done = asMessage({
+    id: 'done',
+    role: 'notice',
+    text: '⏰ PR #42 at abc: 1 success',
+  })!;
+  for (const [awaiting, messages, pinned] of [
+    [false, [watch], true],
+    [true, [watch], false],
+    [
+      false,
+      [
+        watch,
+        asMessage({ id: 'reply', role: 'user', text: 'Still waiting?' })!,
+        done,
+      ],
+      false,
+    ],
+  ] as const) {
+    const view = { ...emptyView(false), awaiting, messages: [...messages] };
+    const byline = renderToStaticMarkup(
+      <ComposerByline view={view} queued={false} />,
+    );
+    const history = renderToStaticMarkup(
+      <MessageList view={view} threadId="t" emptyLabel="" />,
+    );
+    expect(byline.includes('Watching PR')).toBe(pinned);
+    if (messages.includes(done)) {
+      expect(byline + history).not.toContain('Watching PR');
+      expect(history).toContain('Follow-up started: #42');
+      expect(history).toContain('Still waiting?');
+      expect(history).toContain(`data-slot="checkpoint"`);
+      continue;
+    }
+    expect((byline + history).match(/Watching PR #42/g)).toHaveLength(1);
+    expect(byline + history).toContain('Until checks finish or 11:00');
+    if (!pinned) expect(history).toContain('data-slot="checkpoint"');
+  }
+});

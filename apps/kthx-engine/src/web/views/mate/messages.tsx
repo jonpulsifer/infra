@@ -53,6 +53,8 @@ import {
   IdleCheckpoint,
   noticeStyle,
   type OpenContext,
+  PendingWake,
+  pendingWake,
   SandboxCheckpoint,
   WakeCheckpoint,
 } from './turn-header.tsx';
@@ -429,6 +431,7 @@ export function ComposerByline({
       <AgentBubble label={agentLabel} phase={phase} active={active}>
         {avatar}
       </AgentBubble>
+      {!turn && !awaiting && <PendingWake messages={view.messages} />}
       {turn ? (
         <TurnByline turn={turn} composer {...actions}>
           {children}
@@ -734,6 +737,7 @@ export function MessageList({
   readonly onDecision?: (text: string) => void;
 }) {
   const { messages, turn, awaiting, notice } = view;
+  const activeWake = pendingWake(messages);
 
   if (messages.length === 0 && !turn && !awaiting) {
     return (
@@ -786,6 +790,10 @@ export function MessageList({
     <>
       {messages.map((message, index) => {
         if (
+          (message === activeWake
+            ? !turn && !awaiting
+            : message.role === 'notice' &&
+              message.text.startsWith('⏰ watching PR #')) ||
           message === staleRelease ||
           failureNotice(messages[index - 1], message)
         )
