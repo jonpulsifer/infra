@@ -53,6 +53,7 @@ export interface DaemonOptions {
   log: Log;
   usage?: UsageSources;
   credBroker?: boolean;
+  tlsStdio?: boolean;
 }
 
 export interface Stdio {
@@ -160,7 +161,7 @@ export class Daemon {
     stdin.on('end', () => void this.stop('stdin closed', EXIT.clean));
     stdin.on('error', () => void this.stop('stdin failed', EXIT.clean));
     stdout.on('error', () => void this.stop('stdout failed', EXIT.clean));
-    if (this.options.credBroker !== false) {
+    if (!this.options.tlsStdio && this.options.credBroker !== false) {
       const credSocketDir = mkdtempSync(join(this.options.tmp, 'mh-cred-'));
       chmodSync(credSocketDir, 0o700);
       const credSocketPath = join(credSocketDir, 'cred.sock');
@@ -447,12 +448,14 @@ export class Daemon {
       this.files.write(this.path(p), content(p), false, signal),
     appendFile: (p, signal) =>
       this.files.write(this.path(p), content(p), true, signal),
-    writeFiles: (p, signal) =>
-      this.files.writeFiles(
+    writeFiles: (p, signal) => {
+      if (this.options.tlsStdio) throw bad('writeFiles disabled on TLS stdio');
+      return this.files.writeFiles(
         this.writes(p),
         mode(p, 'dirMode') ?? DIR_MODE,
         signal,
-      ),
+      );
+    },
     renameFile: (p) =>
       this.files.rename(this.path(p, 'from'), this.path(p, 'to')),
     fileInfo: (p) => this.files.fileInfo(this.path(p)),
