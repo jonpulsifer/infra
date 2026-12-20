@@ -11,7 +11,6 @@ resources:
   - monitoring.yaml
   - networking.yaml
   - oauth2-proxy.yaml
-  - pcr-probe.yaml
   - restore-drill.yaml
   - spire.yaml
 patches:
