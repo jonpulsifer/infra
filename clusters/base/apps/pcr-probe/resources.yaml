@@ -1,0 +1,244 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pcr-probe
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate
+  namespace: pcr-probe
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: signer-api
+  namespace: pcr-probe
+spec:
+  endpointSelector:
+    matchLabels:
+      app: signer
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: signer
+  namespace: pcr-probe
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: consumer
+  namespace: pcr-probe
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: signer
+  namespace: pcr-probe
+rules:
+  - apiGroups: [certificates.k8s.io]
+    resources: [podcertificaterequests]
+    verbs: [list]
+  - apiGroups: [certificates.k8s.io]
+    resources: [podcertificaterequests/status]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: signer
+  namespace: pcr-probe
+subjects:
+  - kind: ServiceAccount
+    name: signer
+    namespace: pcr-probe
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: signer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: pcr-probe-6f83
+rules:
+  - apiGroups: [certificates.k8s.io]
+    resources: [signers]
+    resourceNames: [probe.kthx.dev/pcr-6f83]
+    verbs: [sign]
+  - apiGroups: [certificates.k8s.io]
+    resources: [clustertrustbundles]
+    resourceNames: [pcr-probe-6f83]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: pcr-probe-6f83
+subjects:
+  - kind: ServiceAccount
+    name: signer
+    namespace: pcr-probe
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: pcr-probe-6f83
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: signer
+  namespace: pcr-probe
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        app: signer
+    spec:
+      serviceAccountName: signer
+      automountServiceAccountToken: true
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: probe
+          image: docker.io/library/golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe
+          command: [go, run, /src/main.go, sign]
+          env:
+            - name: GOCACHE
+              value: /tmp/cache
+            - name: GOTOOLCHAIN
+              value: local
+            - name: GOPROXY
+              value: "off"
+            - name: CGO_ENABLED
+              value: "0"
+            - name: GOMAXPROCS
+              value: "2"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: source
+              mountPath: /src
+              readOnly: true
+            - name: work
+              mountPath: /tmp
+      volumes:
+        - name: source
+          configMap:
+            name: probe
+        - name: work
+          emptyDir:
+            medium: Memory
+            sizeLimit: 512Mi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: consumer
+  namespace: pcr-probe
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        app: consumer
+    spec:
+      serviceAccountName: consumer
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: probe
+          image: docker.io/library/golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe
+          command: [go, run, /src/main.go, verify]
+          env:
+            - name: GOCACHE
+              value: /tmp/cache
+            - name: GOTOOLCHAIN
+              value: local
+            - name: GOPROXY
+              value: "off"
+            - name: CGO_ENABLED
+              value: "0"
+            - name: GOMAXPROCS
+              value: "2"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: source
+              mountPath: /src
+              readOnly: true
+            - name: work
+              mountPath: /tmp
+            - name: projection
+              mountPath: /projection
+              readOnly: true
+      volumes:
+        - name: source
+          configMap:
+            name: probe
+        - name: work
+          emptyDir:
+            medium: Memory
+            sizeLimit: 512Mi
+        - name: projection
+          projected:
+            defaultMode: 0440
+            sources:
+              - podCertificate:
+                  signerName: probe.kthx.dev/pcr-6f83
+                  keyType: ED25519
+                  maxExpirationSeconds: 3600
+                  credentialBundlePath: credential
+              - clusterTrustBundle:
+                  name: pcr-probe-6f83
+                  path: trust
