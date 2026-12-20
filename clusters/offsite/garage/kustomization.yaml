@@ -5,6 +5,7 @@ namespace: garage
 resources:
   - namespace.yaml
   - external-secret.yaml
+  - garage-substrate.sops.yaml
   - config-map.yaml
   - stateful-set.yaml
 configMapGenerator:

@@ -72,6 +72,9 @@ spec:
             - secretRef:
                 name: garage-crew
                 optional: true
+            - secretRef:
+                name: garage-substrate
+                optional: true
           volumeMounts:
             - name: bootstrap
               mountPath: /bootstrap
