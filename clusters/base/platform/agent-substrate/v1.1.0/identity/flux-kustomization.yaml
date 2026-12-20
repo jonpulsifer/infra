@@ -1,0 +1,54 @@
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: agent-substrate-identity
+  namespace: flux-system
+spec:
+  interval: 1h0m0s
+  path: ./manifests/ate-install
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: agent-substrate-identity
+  dependsOn:
+    - name: agent-substrate-crds
+    - name: agent-substrate-state
+  healthChecks:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: podcertificate-controller
+      namespace: podcertificate-controller-system
+  patches:
+    - target:
+        kind: Namespace
+        name: podcertificate-controller-system
+      patch: |-
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: podcertificate-controller-system
+          labels:
+            pod-security.kubernetes.io/enforce: restricted
+            pod-security.kubernetes.io/enforce-version: latest
+    - target:
+        kind: Deployment
+        name: podcertificate-controller
+        namespace: podcertificate-controller-system
+      patch: |-
+        - op: replace
+          path: /spec/template/spec/containers/0/image
+          value: ghcr.io/agent-substrate/substrate/podcertcontroller:v1.1.0@sha256:01871f613942b12b8a91a5887b10f00fa04e2c2dbefdc0a280458523b81d9573
+        - op: replace
+          path: /spec/template/spec/securityContext
+          value:
+            seccompProfile:
+              type: RuntimeDefault
+        - op: add
+          path: /spec/template/spec/containers/0/resources
+          value:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi

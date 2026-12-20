@@ -1,0 +1,185 @@
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: substrate-db
+  namespace: ate-system
+  labels:
+    app.kubernetes.io/name: substrate-db
+    app.kubernetes.io/part-of: agent-substrate
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  instances: 1
+  enableSuperuserAccess: false
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: garage
+        serverName: substrate-db-folly
+  storage:
+    storageClass: local-path
+    size: 5Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  monitoring:
+    enablePodMonitor: true
+  managed:
+    roles:
+      - name: substrate_owner
+        ensure: present
+        login: false
+        inherit: true
+        superuser: false
+        createdb: false
+        createrole: false
+        replication: false
+      - name: substrate_readwrite
+        ensure: present
+        login: false
+        inherit: true
+        superuser: false
+        createdb: false
+        createrole: false
+        replication: false
+      - name: substrate_owner_user
+        ensure: present
+        login: true
+        inherit: false
+        superuser: false
+        createdb: false
+        createrole: false
+        replication: false
+        inRoles:
+          - substrate_owner
+        passwordSecret:
+          name: substrate-db-owner
+      - name: substrate_readwrite_user
+        ensure: present
+        login: true
+        inherit: false
+        superuser: false
+        createdb: false
+        createrole: false
+        replication: false
+        inRoles:
+          - substrate_readwrite
+        passwordSecret:
+          name: substrate-db-readwrite
+  bootstrap:
+    initdb:
+      database: atepg
+      owner: atepg
+      encoding: UTF8
+      localeCollate: C
+      localeCType: C
+      dataChecksums: true
+      postInitSQL:
+        - CREATE ROLE substrate_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
+        - CREATE ROLE substrate_readwrite NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
+      postInitApplicationSQL:
+        - CREATE SCHEMA substrate AUTHORIZATION substrate_owner
+        - REVOKE CREATE ON SCHEMA public FROM PUBLIC
+        - REVOKE ALL ON SCHEMA substrate FROM PUBLIC
+        - GRANT USAGE ON SCHEMA substrate TO substrate_readwrite
+        - ALTER DEFAULT PRIVILEGES FOR ROLE substrate_owner IN SCHEMA substrate GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO substrate_readwrite
+        - ALTER DEFAULT PRIVILEGES FOR ROLE substrate_owner IN SCHEMA substrate GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO substrate_readwrite
+        - ALTER DEFAULT PRIVILEGES FOR ROLE substrate_owner IN SCHEMA substrate GRANT EXECUTE ON ROUTINES TO substrate_readwrite
+        - ALTER DEFAULT PRIVILEGES FOR ROLE substrate_owner IN SCHEMA substrate GRANT USAGE ON TYPES TO substrate_readwrite
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: garage
+  namespace: ate-system
+  labels:
+    app.kubernetes.io/name: substrate-db
+    app.kubernetes.io/part-of: agent-substrate
+spec:
+  retentionPolicy: 30d
+  configuration:
+    destinationPath: s3://cnpg/substrate-folly/
+    endpointURL: ${GARAGE_S3_ENDPOINT}
+    s3Credentials:
+      accessKeyId:
+        name: garage-cnpg
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: garage-cnpg
+        key: ACCESS_SECRET_KEY
+      region:
+        name: garage-cnpg
+        key: REGION
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: substrate-db
+  namespace: ate-system
+  labels:
+    app.kubernetes.io/name: substrate-db
+    app.kubernetes.io/part-of: agent-substrate
+spec:
+  schedule: "0 35 5 * * *"
+  method: plugin
+  immediate: true
+  backupOwnerReference: self
+  cluster:
+    name: substrate-db
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: substrate-db
+  namespace: ate-system
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: substrate-db
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: ate-api-server
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: substrate-db
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cloudnative-pg
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: substrate-db
+      ports:
+        - protocol: TCP
+          port: 8000
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 9187

@@ -1,0 +1,64 @@
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: agent-substrate-state
+  namespace: flux-system
+spec:
+  interval: 1h0m0s
+  path: ./clusters/offsite/agent-substrate/state
+  prune: false
+  sourceRef:
+    kind: GitRepository
+    name: infra
+  dependsOn:
+    - name: config
+    - name: cloudnative-pg
+    - name: barman-cloud
+    - name: onepassword-connect
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: cluster-settings
+      - kind: ConfigMap
+        name: cluster-topology
+  healthChecks:
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      name: substrate-db
+      namespace: ate-system
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: agent-substrate-flux
+  namespace: flux-system
+spec:
+  interval: 1h0m0s
+  path: ./clusters/offsite/agent-substrate/flux
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: infra
+  dependsOn:
+    - name: agent-substrate-state
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: agent-substrate-workers
+  namespace: flux-system
+spec:
+  interval: 1h0m0s
+  path: ./clusters/offsite/agent-substrate/workers
+  prune: true
+  suspend: true
+  sourceRef:
+    kind: GitRepository
+    name: infra
+  dependsOn:
+    - name: agent-substrate-control

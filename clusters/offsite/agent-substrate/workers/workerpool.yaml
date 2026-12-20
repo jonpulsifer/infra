@@ -1,0 +1,28 @@
+---
+apiVersion: ate.dev/v1
+kind: WorkerPool
+metadata:
+  name: gvisor-canary
+  namespace: ate-workers
+spec:
+  replicas: 1
+  workerImage: ghcr.io/agent-substrate/substrate/ateworker-gvisor:v1.1.0@sha256:f2743fde2cf0a479ea4e0e058c62e4a3ca6ac09b3054384c1b3ce34aced9f6ca
+  sandboxClasses:
+    - name: gvisor
+      configRef:
+        name: gvisor-default
+  template:
+    nodeSelector:
+      lolwtf.ca/sandbox: "true"
+    tolerations:
+      - key: lolwtf.ca/sandbox
+        operator: Equal
+        value: "true"
+        effect: NoSchedule
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: "2"
+        memory: 2Gi
