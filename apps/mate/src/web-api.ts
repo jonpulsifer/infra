@@ -79,7 +79,7 @@ import {
   profileTag,
 } from './profiles.ts';
 import type { Radio } from './radio.ts';
-import type { RecallSource } from './recall.ts';
+import { privateRecall, type RecallSource } from './recall.ts';
 import { type RepoSources, RepoSourcesUpdate } from './repo-source.ts';
 import { RexHosts, registry } from './rex-hosts.ts';
 import { grantRex, type RexGrant } from './rex-tool.ts';
@@ -3706,8 +3706,20 @@ export function webSide(options: WebSideOptions): WebSide {
             },
             threadState: (key) => core.threads.stateOf(key),
             recall:
-              profile?.tools.recall && entry
-                ? (core.recall?.forPerson?.(entry.id) ?? null)
+              profile?.tools.recall && !profile.team && entry && core.recall
+                ? privateRecall(
+                    core.recall,
+                    core.rows,
+                    core.members,
+                    threadKey(webRef(thread)),
+                    () =>
+                      person.accessSignal?.aborted ||
+                      !handlers.calls
+                        ?.peersFor(thread)
+                        .every((peer) => peer.id === person.id)
+                        ? undefined
+                        : people.get(person.id)?.id,
+                  )
                 : null,
             github: profile?.grants.github ? (core.github ?? null) : null,
             leetify: core.leetify ?? null,

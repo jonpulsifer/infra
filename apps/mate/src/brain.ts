@@ -106,6 +106,7 @@ import {
   type Radio,
 } from './radio.ts';
 import {
+  privateRecall,
   RECALL_THREAD_TOOL,
   type RecallSource,
   recallTools,
@@ -2003,23 +2004,23 @@ export class PiBrain implements Brain {
       wakes && lists(profile.profile, WAKE_TOOL)
         ? [wakeTool(ref, () => this.asker(key), wakes)]
         : [];
-    const requesterRecall = () => {
-      const asker = this.asker(key);
-      const id = asker && this.deps.activePerson?.(ref.channel, asker);
-      return id ? recall?.forPerson?.(id) : undefined;
-    };
     const recalls =
       recall && lists(profile.profile, RECALL_THREAD_TOOL)
         ? recallTools(
-            this.deps.resolvePerson
-              ? {
-                  threads: (since, until, limit) =>
-                    requesterRecall()?.threads(since, until, limit) ??
-                    Promise.resolve([]),
-                  messages: (id) =>
-                    requesterRecall()?.messages(id) ?? Promise.resolve(null),
-                }
-              : recall,
+            privateRecall(
+              recall,
+              this.deps.store,
+              this.deps.members,
+              key,
+              () => {
+                const asker = this.asker(key);
+                if (ref.channel !== 'web' || !asker || profile.profile.team)
+                  return;
+                const person = this.deps.activePerson?.(ref.channel, asker);
+                return person === row.person ? person : undefined;
+              },
+              row.sessionId,
+            ),
             () => this.clock.now(),
           )
         : [];

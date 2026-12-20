@@ -28,7 +28,6 @@ import type { VoiceRealtimeConfig } from './config.ts';
 import type { PersonalInstructions } from './instructions.ts';
 import type { LeetifyClient } from './leetify.ts';
 import { type Log, plain } from './log.ts';
-import type { RecallSource } from './recall.ts';
 import type { VoiceLane } from './speech-engine.ts';
 import type { ThreadState } from './threads.ts';
 import { discordTurnPrompt, realtimeDiscordPrompt } from './voice-lane.ts';
@@ -148,8 +147,6 @@ export interface VoiceWorkDeps {
     stateOf(key: string): ThreadState | undefined;
     adopt(ref: ThreadRef): void;
   };
-  recall: RecallSource | null;
-  recallFor?(ownerDiscordId: string): RecallSource | null;
   mcp?: McpBridge | null;
   allowsMcp?(ownerDiscordId: string, name: string): boolean;
   github?: RepoReader | null;
@@ -770,9 +767,7 @@ export class Voice {
       {
         ...(startTask ? { startTask } : {}),
         threadState: (key) => work?.threads.stateOf(key),
-        recall: work?.recallFor
-          ? work.recallFor(call.ownerId)
-          : (work?.recall ?? null),
+        recall: null,
         now: () => this.options.clock.now(),
         people: () => this.people(call),
         ownerName: this.ownerLabel(call),
