@@ -1,6 +1,6 @@
 ---
 title: weatherpi4
-description: A Raspberry Pi 4 kiosk at offsite that shows the Weather Hub full screen and is reached over the tailnet.
+description: A Raspberry Pi 4 kiosk at Old School that shows the Weather Hub full screen and is reached over the tailnet.
 specs:
   vendor: Raspberry Pi
   model: Raspberry Pi 4 Model B Rev 1.4 (8 GB)
@@ -13,7 +13,7 @@ specs:
   os: NixOS 26.05 (Yarara)
 ---
 
-weatherpi4 is a Raspberry Pi 4 kiosk at offsite that shows the [Weather Hub](../apps/hub.md). `nix/hosts/weatherpi4.nix` uses `nix/profiles/pi4-kiosk.nix`, the same profile as [homepi4](homepi4.md).
+weatherpi4 is a Raspberry Pi 4 kiosk at Old School that shows the [Weather Hub](../apps/hub.md). `nix/hosts/weatherpi4.nix` uses `nix/profiles/pi4-kiosk.nix`, the same profile as [homepi4](homepi4.md).
 
 ## What it runs
 
@@ -22,7 +22,7 @@ weatherpi4 is a Raspberry Pi 4 kiosk at offsite that shows the [Weather Hub](../
 
 ## Reach
 
-Reach it at [`weatherpi4.<tailnet>`](index.md#reach-a-host). It joins the `Goggly` WLAN on offsite's Default network, declared in `terraform/network/unifi/offsite/wlans.tf`, and no `lolwtf.ca` record names it.
+Reach it at [`weatherpi4.<tailnet>`](index.md#reach-a-host). It joins the `Goggly` WLAN on Old School's Default network, declared in `terraform/network/unifi/offsite/wlans.tf`, and no `lolwtf.ca` record names it.
 
 ## Quirks
 

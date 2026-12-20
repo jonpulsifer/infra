@@ -195,8 +195,9 @@ def node_state(node):
     }
 
 def probe_state(probe):
+    name = probe.get("name", "?")
     return {
-        "name": probe.get("name", "?"),
+        "name": "Old School" if name == "offsite" else name,
         "ok": probe.get("ok", False),
         "ms": probe.get("ms", 0),
     }
@@ -562,7 +563,7 @@ def get_schema():
             schema.Toggle(
                 id = "show_net",
                 name = "Network page",
-                desc = "Show WAN/offsite/LB probe status.",
+                desc = "Show WAN/Old School/LB probe status.",
                 icon = "networkWired",
                 default = True,
             ),

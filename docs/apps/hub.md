@@ -1,16 +1,16 @@
 ---
 title: Weather Hub
-description: A web dashboard on offsite that shows the owner's WeatherFlow Tempest weather stations, on the kiosk displays and on phones.
+description: A web dashboard on Old School that shows the owner's WeatherFlow Tempest weather stations, on the kiosk displays and on phones.
 status: live
 ---
 
-The Weather Hub shows the owner's Tempest stations on the [weatherpi4](../hosts/weatherpi4.md) kiosk and on phones. It runs on the offsite [Kubernetes](../platform/kubernetes.md) cluster.
+The Weather Hub shows the owner's Tempest stations on the [weatherpi4](../hosts/weatherpi4.md) kiosk and on phones. It runs on the Old School [Kubernetes](../platform/kubernetes.md) cluster.
 
 ## Use it
 
 | Surface | Address | Who can reach it |
 | --- | --- | --- |
-| Dashboard | `https://hub.lolwtf.ca` | Clients that route to offsite's load-balancer range, with no sign-in |
+| Dashboard | `https://hub.lolwtf.ca` | Clients that route to Old School's load-balancer range, with no sign-in |
 | Kiosk | The display of weatherpi4 | People at the display |
 | Snapshot API | `GET https://hub.lolwtf.ca/api/weather` | Same as the dashboard |
 
@@ -31,11 +31,11 @@ Displays poll the same snapshot every 30 seconds. When its build ID differs from
 
 ## Restart access
 
-`POST /api/exit` accepts LAN, tailnet and loopback callers. `apps/hub/app/lib/exit-guard.ts` trusts only the last `X-Forwarded-For` entry, which the offsite Gateway appends. A caller can forge earlier entries. Missing addresses, cross-site requests and `GET` fail. Narrow access with `EXIT_ALLOWED_CIDRS` in the HelmRelease.
+`POST /api/exit` accepts LAN, tailnet and loopback callers. `apps/hub/app/lib/exit-guard.ts` trusts only the last `X-Forwarded-For` entry, which the Old School Gateway appends. A caller can forge earlier entries. Missing addresses, cross-site requests and `GET` fail. Narrow access with `EXIT_ALLOWED_CIDRS` in the HelmRelease.
 
 ## Operate
 
-No alert rule is specific to the hub. The default kube-prometheus-stack rules on offsite cover its pod. If a kiosk shows an error page or a blank screen, see [Repair a kiosk](../runbooks/repair-a-kiosk.md).
+No alert rule is specific to the hub. The default kube-prometheus-stack rules on Old School cover its pod. If a kiosk shows an error page or a blank screen, see [Repair a kiosk](../runbooks/repair-a-kiosk.md).
 
 ## Reference
 

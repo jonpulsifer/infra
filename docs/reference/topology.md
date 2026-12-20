@@ -9,7 +9,7 @@ Two JSON files are the single source of truth for the lab's network facts: addre
 
 | File | Holds | Keys |
 | --- | --- | --- |
-| `clusters/<site>/config/cluster-topology.json` | One cluster: its node, pod, service and load-balancer ranges, API server, gateway router and BGP ASNs. On offsite it also holds the address of each node | `CLUSTER_NAME`, `API_SERVER_*`, `ROUTER_IP`, `*_CIDR`, `LB_RANGE`, `CLUSTER_DNS`, `BGP_*_ASN`, on folly `K8S_DHCP_CIDR`, the Kubernetes network's DHCP pool inside `K8S_NODE_CIDR`, and on offsite `NODE_ADDRESSES` |
+| `clusters/<site>/config/cluster-topology.json` | One cluster: its node, pod, service and load-balancer ranges, API server, gateway router and BGP ASNs. On Old School it also holds the address of each node | `CLUSTER_NAME`, `API_SERVER_*`, `ROUTER_IP`, `*_CIDR`, `LB_RANGE`, `CLUSTER_DNS`, `BGP_*_ASN`, on Folly `K8S_DHCP_CIDR`, the Kubernetes network's DHCP pool inside `K8S_NODE_CIDR`, and on Old School `NODE_ADDRESSES` |
 | `clusters/folly/config/anchor-topology.json` | The folly lab: the Anchor network, `future` and bootstrap ranges, the bootstrap VLAN ID, and the addresses of lab hosts and Windows desktops | `ANCHOR_CIDR`, `FUTURE_CIDR`, `BOOTSTRAP_CIDR`, `BOOTSTRAP_VLAN`, `<HOST>_IP`, `SPORE_BOOTSTRAP_IP` |
 
 Print the keys and values of a file with `jq .data <file>`.
@@ -26,7 +26,7 @@ Readers parse the values into the types they need:
 | --- | --- | --- |
 | List | Comma-separated string | `CLUSTER_DNS` |
 | Number | Quoted string | `API_SERVER_PORT` |
-| Map | JSON object inside a string | offsite's `NODE_ADDRESSES`, which maps host names to addresses |
+| Map | JSON object inside a string | Old School's `NODE_ADDRESSES`, which maps host names to addresses |
 
 ## Readers
 
@@ -44,9 +44,9 @@ On folly, only the `monitoring` and `storage` Flux Kustomizations substitute fro
 
 | Check | What it enforces | Where it runs |
 | --- | --- | --- |
-| Topology contract | Each `cluster-topology.json` is the `flux-system/cluster-topology` ConfigMap, has flat string data and every required key, holds valid addresses, CIDRs, port and ASNs, and does not overlap the other cluster. offsite's `NODE_ADDRESSES` is a JSON object of hostname to address, each address is in `K8S_NODE_CIDR` and belongs to one node, and `API_SERVER_IP` is a node's address. folly's file must not set `NODE_ADDRESSES`, and must set `K8S_DHCP_CIDR` inside `K8S_NODE_CIDR`, clear of `ROUTER_IP` and `API_SERVER_IP`. | `.github/workflows/topology-contract.yml`, with the conftest policy `.github/policy/cluster-topology.rego` |
+| Topology contract | Each `cluster-topology.json` is the `flux-system/cluster-topology` ConfigMap, has flat string data and every required key, holds valid addresses, CIDRs, port and ASNs, and does not overlap the other cluster. Old School's `NODE_ADDRESSES` is a JSON object of hostname to address, each address is in `K8S_NODE_CIDR` and belongs to one node, and `API_SERVER_IP` is a node's address. Folly's file must not set `NODE_ADDRESSES`, and must set `K8S_DHCP_CIDR` inside `K8S_NODE_CIDR`, clear of `ROUTER_IP` and `API_SERVER_IP`. | `.github/workflows/topology-contract.yml`, with the conftest policy `.github/policy/cluster-topology.rego` |
 | Anchor address preconditions | Each lab host address in `anchor-topology.json` matches its reservation in `terraform/network/unifi/folly/clients.yaml` | The plan of `terraform/network/unifi/folly` |
-| Node addresses outside DHCP | On folly no [hardware inventory](inventory.md) address is in `K8S_DHCP_CIDR`, and a node with a static address in the Talos module is in `K8S_NODE_CIDR` and outside `K8S_DHCP_CIDR`. On offsite each node has a MAC under `k8s` in `terraform/network/unifi/offsite/clients.yaml`, reserved at its `NODE_ADDRESSES` value. | The plans of `terraform/network/unifi/<site>` and `clusters/folly/talos` |
+| Node addresses outside DHCP | On Folly no [hardware inventory](inventory.md) address is in `K8S_DHCP_CIDR`, and a node with a static address in the Talos module is in `K8S_NODE_CIDR` and outside `K8S_DHCP_CIDR`. On Old School each node has a MAC under `k8s` in `terraform/network/unifi/offsite/clients.yaml`, reserved at its `NODE_ADDRESSES` value. | The plans of `terraform/network/unifi/<site>` and `clusters/folly/talos` |
 | Node addresses | A folly node's address is in `K8S_NODE_CIDR`, is shared with no other node, and `API_SERVER_IP` is a node's address | The plan of `terraform/netbox/folly` |
 | Nix evaluation | Every host still evaluates with the new values | `nix-ci.yaml`, on a change to any topology file |
 
@@ -57,9 +57,9 @@ The topology contract does not check `anchor-topology.json`.
 - Keep every `data` value a string. Kubernetes rejects a ConfigMap with any other value, and Flux substitutes only strings.
 - A change to a topology file gets no Atlantis autoplan, because `ATLANTIS_AUTOPLAN_FILE_LIST` matches no `.json` file. Plan and apply each root that reads the file, as [OpenTofu and Atlantis](../platform/opentofu.md#rules) describes.
 - Change a lab host address in `anchor-topology.json` and `clients.yaml` in the same pull request, or the precondition fails the plan.
-- A folly node's address is in `clusters/folly/inventory/nodes.yaml`; the Talos root manages the declared nodes NetBox holds `active` or `failed`. An offsite node's address is in `NODE_ADDRESSES` only, and its MAC is in `terraform/network/unifi/offsite/clients.yaml`. A folly node's DNS record and static address follow its address, and an offsite node's DNS record and reservation. The roots that read it are `terraform/network/unifi/<site>`, `terraform/network/cloudflare` for offsite, `clusters/<site>/talos`, and `terraform/netbox/folly` for folly.
-- Some files hold a literal copy of a topology value: the FRR files, whose offsite `neighbor` lines are the `NODE_ADDRESSES` values, `terraform/network/tailscale/policy/` and the addresses pinned in app manifests. Change them in the same pull request, as the [Network rules](../platform/network.md#rules) describe.
-- folly's `cluster-topology.json` carries no `NODE_ADDRESSES`, because folly's node addresses come from the NetBox export. offsite has no NetBox, so its file carries them. `.github/policy/cluster-topology.rego`
+- A Folly node's address is in `clusters/folly/inventory/nodes.yaml`; the Talos root manages the declared nodes NetBox holds `active` or `failed`. An Old School node's address is in `NODE_ADDRESSES` only, and its MAC is in `terraform/network/unifi/offsite/clients.yaml`. A Folly node's DNS record and static address follow its address, and an Old School node's DNS record and reservation. The roots that read it are `terraform/network/unifi/<site>`, `terraform/network/cloudflare` for Old School, `clusters/<site>/talos`, and `terraform/netbox/folly` for Folly.
+- Some files hold a literal copy of a topology value: the FRR files, whose Old School `neighbor` lines are the `NODE_ADDRESSES` values, `terraform/network/tailscale/policy/` and the addresses pinned in app manifests. Change them in the same pull request, as the [Network rules](../platform/network.md#rules) describe.
+- Folly's `cluster-topology.json` carries no `NODE_ADDRESSES`, because Folly's node addresses come from the NetBox export. Old School has no NetBox, so its file carries them. `.github/policy/cluster-topology.rego`
 - Put a setting that is not a network fact, such as a time zone or a DNS zone for Apps, in `cluster-settings`: `clusters/base/cluster-settings.yaml`, patched by `clusters/<site>/config/cluster-settings.yaml`.
 - `CATHY_IP` and `PBX_SIP_VIP` are addresses in folly's `cluster-settings`, for the [PBX](../apps/pbx.md). `CATHY_IP` is the office phone on Management, which neither topology file covers, and the folly `apps` Flux Kustomization does not substitute from `anchor-topology`. `terraform/network/unifi/folly/voip.tf` checks `CATHY_IP` against `clients.yaml`.
 

@@ -9,7 +9,7 @@ Every Kubernetes node runs Talos Linux. Atlantis applies `clusters/<site>/talos/
 
 | Site | Installer | Network |
 | --- | --- | --- |
-| offsite | Image Factory | DHCP |
+| Old School | Image Factory | DHCP |
 | folly | Signed `talos-installer-folly` | Static `net0`, gateway `ROUTER_IP`, anchor DNS |
 
 On folly, `tpm_nodes` sets `lolwtf.ca/tpm`, disables kexec and requests LUKS2 encryption of `STATE` and `EPHEMERAL` at install. Each reboot must pass through systemd-stub for the TPM to unseal the disks. `encrypted_nodes` controls encryption in running configurations.
@@ -21,12 +21,12 @@ On folly, `tpm_nodes` sets `lolwtf.ca/tpm`, disables kexec and requests LUKS2 en
 - Keep the Secure Boot and PCR signing keys in `talos-secureboot`. Disk unlock depends on PCR 7 and a signed PCR 11 policy.
 - Preserve extension order. It affects the Image Factory schematic ID that install media must match.
 - Publish folly's installer before changing `talos_version`. Use the version tag alone in the root. A digest there can trigger reinstallation.
-- Change `install_generation` (`generation` on offsite) with the installer. The replacement `talos_machine` upgrades only on a version change. Changing `image` alone triggers an immediate upgrade without a drain.
+- Change `install_generation` (`generation` on Old School) with the installer. The replacement `talos_machine` upgrades only on a version change. Changing `image` alone triggers an immediate upgrade without a drain.
 - Add a node to `encrypted_nodes` only after a reinstall formats encrypted volumes. Declaring a plain volume encrypted prevents the next boot.
 
 ### Bootstrap credentials
 
-On folly, [fleetd](../../apps/fleetd.md) issues a token per install and approves it for one worker. The root gives `fleet_workers` a token that cannot authorize a join. Nodes using the bundle token, including control planes, need [owner approval](../../runbooks/install-talos-on-a-node.md#approve-the-nodes-first-certificate). Offsite approves its own nodes.
+On Folly, [fleetd](../../apps/fleetd.md) issues a token per install and approves it for one worker. The root gives `fleet_workers` a token that cannot authorize a join. Nodes using the bundle token, including control planes, need [owner approval](../../runbooks/install-talos-on-a-node.md#approve-the-nodes-first-certificate). Old School approves its own nodes.
 
 A running kubelet renews its client certificate without the token. A [Kubernetes CA rotation](../pki.md#rejoin-fleetds-workers-after-a-ca-rotation) removes that certificate, so fleet workers need reinstallation.
 

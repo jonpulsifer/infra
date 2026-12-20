@@ -1,14 +1,14 @@
 ---
-title: Operate the offsite PBX
-description: Check the offsite PBX, which hands every call on the voip.ms sub-account 168847_elevenlabs to the ElevenLabs troll agent, and find why a call failed.
+title: Operate the Old School PBX
+description: Check the Old School PBX, which hands every call on the voip.ms sub-account 168847_elevenlabs to the ElevenLabs troll agent, and find why a call failed.
 ---
 
-This runbook checks the offsite [PBX](../apps/pbx.md). That Asterisk takes every call voip.ms delivers to the sub-account `168847_elevenlabs` and hands it to the troll agent at [ElevenLabs](../apps/elevenlabs.md). Use it when `PBXDown` or `PBXTrunkNotRegistered` fires on offsite, or when a troll call fails.
+This runbook checks the Old School [PBX](../apps/pbx.md). That Asterisk takes every call voip.ms delivers to the sub-account `168847_elevenlabs` and hands it to the troll agent at [ElevenLabs](../apps/elevenlabs.md). Use it when `PBXDown` or `PBXTrunkNotRegistered` fires on Old School, or when a troll call fails.
 
 ## Before you start
 
-- Get `kubectl` access to offsite ([Get cluster admin access](get-cluster-admin-access.md)).
-- Get access to offsite's VictoriaLogs.
+- Get `kubectl` access to Old School ([Get cluster admin access](get-cluster-admin-access.md)).
+- Get access to Old School's VictoriaLogs.
 
 The config is `clusters/offsite/apps/pbx/`. A merge under that directory or `clusters/base/apps/pbx/` restarts the pod, and so does a change to its `pbx-secrets`.
 
@@ -37,7 +37,7 @@ The config is `clusters/offsite/apps/pbx/`. A merge under that directory or `clu
 > [!NOTE]
 > The caller ID on a transferred call is whatever voip.ms presents. The dialplan logs it and passes it to the agent, and routes on nothing it carries.
 
-1. In offsite's VictoriaLogs, query the call events.
+1. In Old School's VictoriaLogs, query the call events.
 
    ```text
    {namespace="pbx", container="asterisk"} "pbx-event"
@@ -51,7 +51,7 @@ The config is `clusters/offsite/apps/pbx/`. A merge under that directory or `clu
 
 ## If something goes wrong
 
-Offsite refuses every call the agent does not take before it answers, so voip.ms sees that call fail.
+Old School refuses every call the agent does not take before it answers, so voip.ms sees that call fail.
 
 | Symptom | Cause | Action |
 | --- | --- | --- |

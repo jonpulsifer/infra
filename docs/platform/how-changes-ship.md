@@ -21,7 +21,7 @@ Every change to the lab ships from git. A pull request (PR) declares the change,
 
 `clusters/<site>/bootstrap/` installs CoreDNS before `flux-operator` and the FluxInstance. Flux needs cluster DNS to reconcile. The FluxInstance syncs the `infra` GitRepository at `refs/heads/main`. The Kustomizations in `clusters/<site>/flux-system/` name the paths Flux applies.
 
-folly syncs every hour, and offsite every five minutes. To sync a merge sooner, reconcile the `infra` GitRepository. A reconcile of a Flux Kustomization alone applies the revision that Flux already has.
+Folly syncs every hour, and Old School every five minutes. To sync a merge sooner, reconcile the `infra` GitRepository. A reconcile of a Flux Kustomization alone applies the revision that Flux already has.
 
 Flux applies the manifests under `clusters/`. [kthx](../apps/kthx.md) owns the resources of each [App](../apps/kthx/built-apps.md) it deploys, and [who owns what](../apps/kthx/security.md#who-owns-what) states that boundary.
 

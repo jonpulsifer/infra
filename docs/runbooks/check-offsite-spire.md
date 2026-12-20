@@ -1,11 +1,11 @@
 ---
-title: Check the offsite SPIRE pilot
-description: Review the gate for offsite workload identity, verify the smoke Job and stop the pilot through Flux.
+title: Check the Old School SPIRE pilot
+description: Review the gate for Old School workload identity, verify the smoke Job and stop the pilot through Flux.
 ---
 
 `clusters/offsite/flux-system/kustomization.yaml` includes `spire.yaml`. Flux reconciles the isolated Oldschool pilot from `clusters/offsite/spire/`. Check issuance after a sync or recovery.
 
-The pilot trusts Kubernetes on offsite, including the node and anyone who can create pods in the pilot namespaces. It makes no hardware claim. The pilot uses `oldschool` as the site name. The node has the same name, but the site identity does not depend on the node name. The Kubernetes context and repository paths use `offsite`. The trust domain `oldschool.lolwtf.ca` keeps the site's identities separate from folly's `lolwtf.ca`. In a SPIFFE ID it identifies the site, not a DNS endpoint. SPIRE needs no DNS record for it. There is no federation, external listener, JWT issuer service or Crew integration.
+The pilot trusts Kubernetes on Old School, including the node and anyone who can create pods in the pilot namespaces. It makes no hardware claim. The pilot uses `oldschool` as the site name. The node has the same name, but the site identity does not depend on the node name. The Kubernetes context and repository paths use `offsite`. The trust domain `oldschool.lolwtf.ca` keeps the site's identities separate from Folly's `lolwtf.ca`. In a SPIFFE ID it identifies the site, not a DNS endpoint. SPIRE needs no DNS record for it. There is no federation, external listener, JWT issuer service or Crew integration.
 
 ## Check prerequisites
 
@@ -109,7 +109,7 @@ Use only for an owner-approved `spire-smoke/sandbox-check` experiment. Supply th
 bun apps/mate/test/oldschool-entry.ts --offline "$CLAIM_UID"
 ```
 
-A snapshot cannot prove freshness. Keep it out of Git. Replace `--offline` with `--live` to read offsite twice with `kubectl get`. The command prints one static entry. Repeat the live check before merge and after Flux sync. Stop on any difference: ownership can change between reads or during review.
+A snapshot cannot prove freshness. Keep it out of Git. Replace `--offline` with `--live` to query the Old School cluster twice with `kubectl get`. The command prints one static entry. Repeat the live check before merge and after Flux sync. Stop on any difference: ownership can change between reads or during review.
 
 For a separate registration PR, save only the verified output as `sandbox-check-entry.yaml` beside `smoke-entry.yaml`. Mirror the smoke entry in both the `registrations` generator in `kustomization.yaml` and the entries volume items in `server.yaml`. To withdraw, remove both references and the file in one PR. Confirm Flux rolls the server and the worker cannot renew. Allow three minutes for existing certificates to expire. Withdraw before releasing the claim: the entry itself has no expiry.
 

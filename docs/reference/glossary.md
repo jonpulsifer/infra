@@ -16,7 +16,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | ARC | Actions Runner Controller, which runs the self-hosted GitHub Actions runners | [Build and release](../platform/build-and-release.md) |
 | Artifact | What a kthx Build produces: an image digest or a file tree | [Built apps](../apps/kthx/built-apps.md#concepts) |
 | Assignment | The task a Crew coordinator gives a subagent, including its scope and what counts as done | [Subagents](../apps/mate.md#subagents) |
-| Atlantis | The server on offsite that plans and applies OpenTofu from pull requests | [OpenTofu and Atlantis](../platform/opentofu.md#atlantis) |
+| Atlantis | The server on Old School that plans and applies OpenTofu from pull requests | [OpenTofu and Atlantis](../platform/opentofu.md#atlantis) |
 | Auto-upgrade | The daily rebuild of a NixOS host from `main` | [NixOS](../platform/nixos.md#auto-upgrade) |
 | bluenose | The GCP project that holds kthx's storage and identities, and its default Vessel | [Cloud accounts](../platform/cloud.md#google-cloud) |
 | Bootstrap root | The OpenTofu root in `clusters/<site>/bootstrap/` that installs Flux on a cluster | [How changes ship](../platform/how-changes-ship.md#kubernetes) |
@@ -38,7 +38,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Fleet baseline | The NixOS modules of each deployable host | [NixOS](../platform/nixos.md) |
 | Flux Kustomization | A Flux object that applies one directory of `clusters/` | [Kubernetes](../platform/kubernetes.md#how-state-reaches-a-cluster) |
 | FML | Folly Mountain Laboratories, the name of the lab's private certificate chain | [PKI](../platform/pki.md) |
-| `fml` | offsite's console name for folly, and folly's home WLAN | [Network](../platform/network.md) |
+| `fml` | Old School's console name for Folly, and Folly's home WLAN | [Network](../platform/network.md) |
 | folly | Folly Mountain Labs and its Kubernetes cluster | [Network](../platform/network.md) |
 | Follow-up | A message to a Crew background subagent. If the subagent is busy, the message waits until its current run ends. | [Subagents](../apps/mate.md#subagents) |
 | Function | In kthx, a JavaScript `fetch` handler on Workers or Cloud Run | [Built apps](../apps/kthx/built-apps.md#concepts) |
@@ -53,9 +53,9 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | kthx Apps tunnel | The Cloudflare Tunnel named `spindrift`, for public kthx names | [Ingress and DNS](../platform/network/ingress-and-dns.md#public-names) |
 | kthx engine | The controller in `apps/kthx-engine` that builds and deploys built apps | [kthx](../apps/kthx.md#how-it-works) |
 | Lab resolvers | capsule and spore, which serve lab DNS and time | [Ingress and DNS](../platform/network/ingress-and-dns.md#lab-dns-and-time) |
-| `nest` | folly's console name for offsite | [Network](../platform/network.md) |
+| `nest` | Folly's console name for Old School | [Network](../platform/network.md) |
 | offsite | The Kubernetes cluster at Old School and its command context | [Network](../platform/network.md) |
-| oldschool | The site name for Old School. Its cluster uses `offsite`. | [Network](../platform/network.md) |
+| oldschool | The site name for Old School and the hostname of its [worker](../hosts/oldschool.md). The cluster uses `offsite`. | [Network](../platform/network.md) |
 | Operator key | The owner's age key, a recipient of every SOPS file | [Secrets](../platform/secrets.md#keys-and-recipients) |
 | Owner | The human who runs the lab. Pages name each controller, such as Flux. | [Style guide](style-guide.md#voice) |
 | Personal chat | Crew’s default chat uses your private persona, instructions and memory. It has no entry in the agent roster. | [Agents](../apps/mate.md#agents) |
@@ -67,7 +67,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Root | An OpenTofu directory with its own state | [OpenTofu and Atlantis](../platform/opentofu.md) |
 | Run | One attempt by a Crew subagent to carry out an assignment. A retry starts a new run for the same assignment. | [Subagents](../apps/mate.md#subagents) |
 | Scoped memory | A Crew note for one person, agent or workflow. The note is separate from thread history and shared lab memory. | [Scoped memory](../apps/mate.md#scoped-memory) |
-| Site Magic | UniFi's WireGuard tunnel between the folly and offsite gateways | [Routing and firewall](../platform/network/routing-and-firewall.md) |
+| Site Magic | UniFi's WireGuard tunnel between the Folly and Old School gateways | [Routing and firewall](../platform/network/routing-and-firewall.md) |
 | Skiff | A Bosun microVM that runs one GitHub Actions job and then halts | [Bosun](../apps/bosun.md#terms) |
 | Status | A page's state. `live` runs, `experiment` is a trial, `parked` is in the tree and runs nowhere, `unplugged` is powered off, `off-git` runs from config outside git, and `unverified` is unconfirmed. | [Style guide](style-guide.md#sections) |
 | Steer | An instruction that redirects a Crew background subagent during its current run | [Subagents](../apps/mate.md#subagents) |

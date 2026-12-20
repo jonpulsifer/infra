@@ -1,17 +1,17 @@
 ---
 title: PBX
-description: Asterisk connects the office phone to voip.ms on folly and routes calls to ElevenLabs on offsite.
+description: Asterisk connects the office phone to voip.ms on Folly and routes calls to ElevenLabs on Old School.
 status: live
 ---
 
-The office phone, cathy, registers four lines with the Asterisk phone switch on folly. Each line has its own voip.ms sub-account. A second switch on offsite sends callers to the [ElevenLabs](elevenlabs.md) troll agent.
+The office phone, cathy, registers four lines with the Asterisk phone switch on Folly. Each line has its own voip.ms sub-account. A second switch on Old School sends callers to the [ElevenLabs](elevenlabs.md) troll agent.
 
 ## Use it
 
 | Site | Connection | Runbook |
 | --- | --- | --- |
 | folly | SIP on port 5060 and `/cathy.xml` over HTTP at `PBX_SIP_VIP`, only from `CATHY_IP` | [Operate the office phone](../runbooks/operate-the-office-phone.md) |
-| offsite | Outbound registration to voip.ms for `168847_elevenlabs` | [Operate the offsite PBX](../runbooks/operate-the-offsite-pbx.md) |
+| Old School | Outbound registration to voip.ms for `168847_elevenlabs` | [Operate the Old School PBX](../runbooks/operate-the-offsite-pbx.md) |
 
 ## Limits
 
@@ -23,7 +23,7 @@ The office phone, cathy, registers four lines with the Asterisk phone switch on 
 
 On line 4, contacts ring through. Unknown callers press 5 to ring or go to the agent. Folly handles calls locally while `PBX_TROLL_EXTENSION` is empty. See [Screen callers](../runbooks/screen-callers-on-the-office-phone.md).
 
-Offsite refuses calls the agent cannot take before answering. Otherwise voip.ms reports a successful transfer and folly skips its fallback.
+Old School refuses calls the agent cannot take before answering. Otherwise voip.ms reports a successful transfer and Folly skips its fallback.
 
 Both sites use TLS and encrypted media for voip.ms. Keep `externalTrafficPolicy: Local` on folly's handset Service. The access rules need the handset's source address.
 

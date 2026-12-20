@@ -1,13 +1,13 @@
 ---
 title: Install kthx
-description: Install the kthx engine on the offsite cluster, from the OpenTofu roots to household sign-in.
+description: Install the kthx engine on the Old School cluster, from the OpenTofu roots to household sign-in.
 ---
 
-Use this runbook to install the kthx engine on the offsite cluster, or to rebuild it. The engine is the `web` and `reconciler` processes of `apps/kthx-engine/` and their database. [kthx](../apps/kthx.md#use-it) lists the live addresses.
+Use this runbook to install the kthx engine on the Old School cluster, or to rebuild it. The engine is the `web` and `reconciler` processes of `apps/kthx-engine/` and their database. [kthx](../apps/kthx.md#use-it) lists the live addresses.
 
 ## Before you start
 
-- Get Atlantis access ([Apply an OpenTofu change](apply-an-opentofu-change.md)), the operator age key ([Manage SOPS secrets](manage-sops-secrets.md)), and offsite access ([Get cluster admin access](get-cluster-admin-access.md)).
+- Get Atlantis access ([Apply an OpenTofu change](apply-an-opentofu-change.md)), the operator age key ([Manage SOPS secrets](manage-sops-secrets.md)), and Old School access ([Get cluster admin access](get-cluster-admin-access.md)).
 - Use the household admin login named by `KTHX_ENGINE_OWNER_LOGIN` in `clusters/offsite/apps/kthx-engine/helm-release.yaml`. The fallback passkey uses kthx's `control.host` in `clusters/offsite/apps/kthx/helm-release.yaml`.
 - `<public-hostname>` is the `KTHX_ENGINE_PUBLIC_HOSTNAME` value in `helm-release.yaml`. The Cloudflare tunnel forwards the GitHub webhook and `/mcp` to it.
 - For another namespace, change `spindrift` in `namespace.yaml` and on each line that this command prints:
@@ -28,7 +28,7 @@ Use this runbook to install the kthx engine on the offsite cluster, or to rebuil
 
 2. Make sure each Kubernetes Target cluster declares an Apps Gateway and binds the Target ClusterRoles.
 
-   offsite declares both in `gateway.yaml` and `target-rbac.yaml`, and folly in `clusters/folly/apps/kthx-engine-target/`.
+   Old School declares both in `gateway.yaml` and `target-rbac.yaml`, and Folly in `clusters/folly/apps/kthx-engine-target/`.
 
 ## Write the installation Secret
 

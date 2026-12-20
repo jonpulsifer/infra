@@ -27,7 +27,7 @@ The owner and agents use [kthx](../kthx.md) to deploy GitHub repositories or arc
 
 | Target | Vessel | A Deploy creates |
 | --- | --- | --- |
-| `kubernetes` | folly or offsite | HelmRelease or Argo CD Application for `app-<app>` |
+| `kubernetes` | Folly or Old School | HelmRelease or Argo CD Application for `app-<app>` |
 | `cloudrun` | bluenose | Service or job |
 | `static` | bluenose | Firebase Hosting release |
 | `vercel` | Vercel team | Prebuilt deployment |

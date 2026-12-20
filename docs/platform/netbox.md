@@ -23,7 +23,7 @@ Every part runs on capsule.
 
 Open `https://capsule.<tailnet>`, which the [tailnet grants](network/remote-access.md#grants) open to the owner. Sign in as `admin` with the password in the 1Password item `netbox-folly`. Scripts use the write-enabled `admin` token `netbox/api-token` in `nix/secrets/capsule.sops.yaml`, also `api-token` in that item.
 
-fleetd on spore and Atlantis on offsite use HTTP on port 8080 at capsule's Anchor address. Capsule admits the other anchors and offsite's node, VIP and pod ranges.
+fleetd on spore and Atlantis on Old School use HTTP on port 8080 at capsule's Anchor address. Capsule admits the other anchors and Old School's node, VIP and pod ranges.
 
 To add a node, add its entry to `clusters/folly/inventory/nodes.yaml` in a pull request; Atlantis applies it as a `planned` device. [Provision a node](../runbooks/provision-a-node.md) has the steps.
 
