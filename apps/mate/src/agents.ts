@@ -765,6 +765,7 @@ export interface AgentCatalogue {
     identityEmail: string;
     mode: Mode;
     workspace: Capabilities['workspace'];
+    inheritedGithubPolicy?: GithubPolicy;
     peerOptions?: Array<{ id: string; roles: string[]; reason?: string }>;
     subagentAccess: NonNullable<Profile['tools']['subagents']>;
     requiredFor?: string;
@@ -1297,6 +1298,10 @@ export class AgentRegistry {
             identityEmail: agentEmail(id, this.identityDomain),
             mode,
             workspace: capabilities.workspace,
+            inheritedGithubPolicy:
+              capabilities.workspace === 'deployment'
+                ? this.resolveGithubPolicy(capabilities, EMPTY)
+                : undefined,
             requiredFor: this.requiredFor(id),
             inheritedEngineRole: 'viewer',
             definition: this.roster?.entries[id]?.definition ?? EMPTY,

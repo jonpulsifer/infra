@@ -1278,6 +1278,7 @@ function AgentEditor({
                     >
                       <Workspace
                         deploymentWorkspace={deploymentWorkspace}
+                        inheritedGithubPolicy={agent?.inheritedGithubPolicy}
                         catalogue={catalogue}
                         draft={draft}
                         busy={busy}
@@ -1509,12 +1510,14 @@ function AgentEditor({
 
 function Workspace({
   deploymentWorkspace,
+  inheritedGithubPolicy,
   catalogue,
   draft,
   busy,
   change,
 }: {
   deploymentWorkspace: boolean;
+  inheritedGithubPolicy?: AgentDefinition['githubPolicy'];
   catalogue: AgentCatalogue;
   draft: AgentDefinition;
   busy: boolean;
@@ -1525,11 +1528,52 @@ function Workspace({
       <fieldset className="min-w-0 space-y-2">
         <legend className="text-sm font-medium">Repositories</legend>
         {deploymentWorkspace ? (
-          <p className="text-sm text-muted-foreground">
-            This agent uses a Crew workspace template. You can change its
-            prompt, model, and permissions here. Create an agent with a
-            repository workspace for a different checkout or setup script.
-          </p>
+          <>
+            <p className="text-sm text-muted-foreground">
+              GitHub access does not change the template checkout or setup
+              script. Maintain allows workflow and check writes.
+            </p>
+            {inheritedGithubPolicy ? (
+              <>
+                {draft.githubPolicy ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => change({ githubPolicy: undefined })}
+                  >
+                    Restore inherited access
+                  </Button>
+                ) : (
+                  <p className="text-sm">
+                    Access is inherited. Editing a grant saves the full
+                    selection for this agent.
+                  </p>
+                )}
+                <RepositoryGrants
+                  fallback={catalogue.repositories}
+                  value={
+                    draft.githubPolicy?.mode === 'none'
+                      ? []
+                      : (draft.githubPolicy ?? inheritedGithubPolicy).repos
+                  }
+                  busy={busy}
+                  onChange={(repos) =>
+                    change({
+                      githubPolicy: {
+                        mode: repos.length ? 'selected' : 'none',
+                        repos,
+                      },
+                    })
+                  }
+                />
+              </>
+            ) : (
+              <p className="text-sm">
+                GitHub grants are unavailable for this template.
+              </p>
+            )}
+          </>
         ) : (
           <>
             <p className="text-sm text-muted-foreground">

@@ -210,6 +210,26 @@ test('GitHub discovery updates selectable workspaces without granting them to th
   expect(agents.profiles.get('operator')?.githubPolicy?.repos).toEqual([
     { repo: 'lab/infra', preset: 'contribute' },
   ]);
+  const roster = fixtureRoster({ helper: empty }, []);
+  roster.entries.helper!.capabilities.workspace = 'deployment';
+  roster.entries.helper!.capabilities.defaultGithubAccess = 'contribute';
+  agents.loadRoster(roster);
+  const template = agents.catalogue().agents.find(({ id }) => id === 'helper');
+  expect(template?.inheritedGithubPolicy).toEqual({
+    mode: 'selected',
+    repos: [{ repo: 'lab/infra', preset: 'contribute' }],
+  });
+  expect(template?.definition.githubPolicy).toBeUndefined();
+  expect(
+    agents.validate('helper', {
+      ...empty,
+      githubPolicy: {
+        mode: 'selected',
+        repos: [{ repo: 'lab/infra', preset: 'maintain' }],
+      },
+    }),
+  ).toBeNull();
+  agents.loadRoster(fixtureRoster({}, []));
   const helper = {
     ...empty,
     repositories: [{ name: 'team/tools', access: 'read' as const }],

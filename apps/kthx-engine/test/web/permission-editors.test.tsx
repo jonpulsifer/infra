@@ -26,6 +26,7 @@ function props(node: FakeNode) {
 async function edit(
   editor: ReactNode,
   change: (root: FakeNode, body: FakeNode) => void | Promise<void>,
+  template = false,
 ) {
   const dom = installDomShim();
   const container = dom.document.createElement('div');
@@ -48,6 +49,16 @@ async function edit(
         id: 'helper',
         mode: 'interactive',
         builtIn: false,
+        workspace: template ? 'deployment' : 'repositories',
+        inheritedGithubPolicy: template
+          ? {
+              mode: 'selected',
+              repos: [
+                { repo: 'lab/notes', preset: 'contribute' },
+                { repo: 'lab/wiki', preset: 'read' },
+              ],
+            }
+          : undefined,
         tools: ['subagent_*', 'weather_*'],
         mcpPatterns: ['weather_*', 'tides_*'],
         privateMcpPrefixes: ['kthx_', 'elevenlabs_'],
@@ -344,6 +355,36 @@ test('Connections can select 300 current tools, clear or reset the draft and sav
     globalThis.fetch = original;
     dom.restore();
   }
+});
+
+test('template grants preserve other repositories without changing checkout', async () => {
+  const result = await edit(
+    <AgentsTab />,
+    (root) => {
+      const picker = nodes(root).find(
+        (n) => n.getAttribute('aria-label') === 'GitHub access for lab/notes',
+      )!;
+      expect(props(picker).value).toBe('contribute');
+      act(() => props(picker).onChange({ target: { value: 'maintain' } }));
+    },
+    true,
+  );
+  expect(result).toMatchObject({
+    repositories: [],
+    setup: '',
+    githubPolicy: {
+      mode: 'selected',
+      repos: [
+        { repo: 'lab/notes', preset: 'maintain' },
+        { repo: 'lab/wiki', preset: 'read' },
+      ],
+    },
+  });
+});
+
+test('template grants stay inherited until explicitly changed', async () => {
+  const result = await edit(<AgentsTab />, () => {}, true);
+  expect(result).not.toHaveProperty('githubPolicy');
 });
 
 test('GitHub picker searches selected and available repos and keeps filtered grants', async () => {
