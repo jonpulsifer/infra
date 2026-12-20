@@ -13,6 +13,7 @@ const production = Bun.env.NODE_ENV !== 'development';
 const result = await Bun.build({
   entrypoints: [join(import.meta.dir, 'src/web/client/index.html')],
   outdir: OUT,
+  publicPath: '/',
   target: 'browser',
   splitting: true,
   minify: true,

@@ -417,7 +417,7 @@ func (h *Handler) writeSignIn(w http.ResponseWriter, r *http.Request, site, visi
 		if host == "" {
 			continue
 		}
-		link := "https://" + host + "/#/open-site/" + site + "?next=" + url.QueryEscape(next)
+		link := "https://" + host + "/open-site/" + site + "?next=" + url.QueryEscape(next)
 		_, _ = fmt.Fprintf(w, `<p><a style="color:#ffa5dc" href="%s" target="_blank" rel="noopener noreferrer">Open via %s</a></p>`, html.EscapeString(link), html.EscapeString(host))
 	}
 }

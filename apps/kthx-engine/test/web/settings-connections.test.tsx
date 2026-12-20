@@ -237,7 +237,7 @@ describe('Build infrastructure Settings', () => {
       (node) =>
         node.tagName === 'A' && node.textContent.trim() === 'Supply chain',
     );
-    expect(link.getAttribute('href')).toBe('#/builds');
+    expect(link.getAttribute('href')).toBe('/builds');
     await click(link);
     expect(navigated).toEqual(['/builds']);
   });

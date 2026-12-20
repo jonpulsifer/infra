@@ -316,9 +316,9 @@ const DEFAULT_PRINCIPAL: Principal = {
 };
 
 const DEVELOPER_TITLES: Readonly<Record<string, string>> = {
-  '/cli': 'CLI',
-  '/sdk': 'SDK',
-  '/mcp': 'MCP',
+  '/developer/cli': 'CLI',
+  '/developer/sdk': 'SDK',
+  '/developer/mcp': 'MCP',
 };
 
 function siteNameOf(path: string): string | null {
@@ -555,9 +555,9 @@ export function Screen({
       />
     );
   }
-  if (path === '/cli') return <CliScreen />;
-  if (path === '/sdk') return <SdkScreen />;
-  if (path === '/mcp')
+  if (path === '/developer/cli') return <CliScreen />;
+  if (path === '/developer/sdk') return <SdkScreen />;
+  if (path === '/developer/mcp')
     return (
       <McpScreen
         onNavigate={isSettingsOwner(principal) ? onNavigate : undefined}

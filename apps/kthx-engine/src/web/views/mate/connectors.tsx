@@ -216,7 +216,7 @@ function ConnectorRow({
     try {
       if (action === 'login') {
         if (switchOrigin) {
-          window.location.assign(`${signInOrigin}/#${ELEVENLABS_SIGN_IN}`);
+          window.location.assign(`${signInOrigin}${ELEVENLABS_SIGN_IN}`);
           return;
         }
         window.location.assign((await api.startElevenLabs()).url);

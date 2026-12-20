@@ -54,12 +54,12 @@ test('no user bookmark substitutes an unrelated chat panel or exposes admin cont
       expect(page).not.toContain('Loading settings');
       expect(page).not.toContain('administration');
       expect(page).not.toContain('Agent tokens');
-      expect(page).not.toContain('href="#/settings/targets');
+      expect(page).not.toContain('href="/settings/targets');
     }
   }
 });
 
-test('settings destinations, callbacks, and old Crew bookmarks resolve precisely', () => {
+test('settings destinations, callbacks, and Crew paths resolve precisely', () => {
   for (const [from, to] of [
     ['/settings', '/settings/account'],
     ['/targets', '/settings/targets'],
@@ -69,8 +69,8 @@ test('settings destinations, callbacks, and old Crew bookmarks resolve precisely
     ['/settings/mate/connections/elevenlabs', '/settings/channels/elevenlabs'],
     ['/settings/mate/connections/failed', '/settings/channels/failed'],
     ['/settings/mate/connections/connected', '/settings/channels/connected'],
-    [routePath('/mate', '#settings/controls'), '/settings/controls'],
-    [routePath('/mate', '#settings/sandboxes'), '/settings/workers'],
+    [routePath('/settings/mate/controls'), '/settings/controls'],
+    [routePath('/settings/mate/sandboxes'), '/settings/workers'],
   ] as const)
     expect(settingsRoute(from)?.path).toBe(to);
   expect(settingsRoute('/settings/targets/north%2Fcluster')?.targetId).toBe(

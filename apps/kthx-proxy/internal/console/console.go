@@ -323,7 +323,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					requestPath == "/api/mate/admin/connectors/elevenlabs/callback" && strings.Contains(req.Header.Get("Accept"), "text/html") {
 					w.Header().Set("Cache-Control", "no-store")
 					w.Header().Set("Referrer-Policy", "no-referrer")
-					w.Header().Set("Location", "/#/settings/mate/connections/elevenlabs")
+					w.Header().Set("Location", "/settings/mate/connections/elevenlabs")
 					w.WriteHeader(http.StatusSeeOther)
 					return
 				}

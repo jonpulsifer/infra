@@ -8,10 +8,11 @@ import { commandNames } from '../../src/commands/registry.ts';
 import type { Database } from '../../src/db/client.ts';
 import { BOSUN_PATHS, type BosunRouteDeps } from '../../src/web/bosun-route.ts';
 import { BundleMissingError, bundleRoutes } from '../../src/web/bundle.ts';
+import { clientPaths } from '../../src/web/client-paths.ts';
 import { pathFor } from '../../src/web/dispatch.ts';
 import { GITHUB_SETUP_PATH } from '../../src/web/github-setup-route.ts';
 import { MCP_PATH } from '../../src/web/mcp-route.ts';
-import { routePath } from '../../src/web/router.ts';
+import { historyEntry, routePath } from '../../src/web/router.ts';
 import { HEALTH_PATH, READY_PATH, webRoutes } from '../../src/web/routes.ts';
 import {
   STATUS_PATH,
@@ -223,11 +224,15 @@ describe('the production client comes from a built bundle', () => {
 
     const routes = await bundleRoutes(dist);
     expect(Object.keys(routes)).toHaveLength(
-      entries.filter((entry) => entry.isFile()).length + 3,
+      entries.filter((entry) => entry.isFile()).length + clientPaths.length,
     );
     expect(routes['/']).toBeDefined();
+    expect(routes['/mate/*']).toBeDefined();
+    expect(routes['/settings/*']).toBeDefined();
+    expect(routes[MCP_PATH]).toBeUndefined();
     const document = await routes['/']?.text();
-    for (const path of ['/mate', '/agents', '/settings/mate/agents']) {
+    expect(document).not.toMatch(/(?:src|href)="\.\//);
+    for (const path of clientPaths) {
       expect(await routes[path]?.text()).toBe(document);
     }
     for (const file of files.filter((name) => name !== 'index.html')) {
@@ -250,12 +255,11 @@ describe('the production client comes from a built bundle', () => {
     const routes = await bundleRoutes(dist);
     expect(routes['/']!.headers.get('cache-control')).toBe('no-cache');
 
-    for (const path of ['/mate', '/agents', '/settings/mate/agents']) {
+    for (const path of clientPaths) {
       expect(routes[path]?.headers.get('cache-control')).toBe('no-cache');
     }
     const asset = Object.entries(routes).find(
-      ([path]) =>
-        !['/', '/mate', '/agents', '/settings/mate/agents'].includes(path),
+      ([path]) => !['/', ...clientPaths].includes(path),
     );
     expect(asset).toBeDefined();
     expect(asset![1].headers.get('cache-control')).toContain('immutable');
@@ -323,27 +327,23 @@ describe('the production entry carries no build toolchain', () => {
   });
 });
 
-test('Crew bookmarks keep threads and settings through the console redirect', () => {
-  expect(routePath('/mate', '')).toBe('/mate');
-  expect(routePath('/mate', '#abc')).toBe('/mate/abc');
-  expect(routePath('/mate', '#slack%3A123')).toBe('/mate/slack%3A123');
-  expect(routePath('/mate', '#settings/controls')).toBe(
-    '/settings/mate/controls',
-  );
-  expect(routePath('/mate', '#/apps')).toBe('/apps');
-  expect(routePath('/', '')).toBe('/');
+test('console routes preserve encoded session IDs and search values', () => {
+  expect(routePath('/mate')).toBe('/mate');
+  expect(routePath('/mate/slack%3A123')).toBe('/mate/slack%3A123');
+  expect(routePath('/')).toBe('/');
+  const query = '?agent=docs%2Freviewer&section=subagents';
+  expect(routePath('/agents', query)).toBe(`/agents${query}`);
+  expect(routePath('/settings/mate/agents', query)).toBe(`/agents${query}`);
 });
 
-test('agent bookmarks resolve to the workspace without rewriting query values', () => {
-  const query = '?agent=docs%2Freviewer&section=subagents';
-  expect(routePath('/', `#/agents${query}`)).toBe(`/agents${query}`);
-  expect(routePath('/', `#/settings/mate/agents${query}`)).toBe(
-    `/agents${query}`,
-  );
-  expect(routePath('/mate', `#settings/agents${query}`)).toBe(
-    `/agents${query}`,
-  );
-  expect(routePath('/agents', '', query)).toBe(`/agents${query}`);
-  expect(routePath('/settings/mate/agents', '', query)).toBe(`/agents${query}`);
-  expect(routePath('/agents', '#/mate', query)).toBe('/mate');
+test('draft prompts and context stay out of request URLs', () => {
+  const search = '?space=ops&ask=Check+this&context=a%2Fb';
+  expect(historyEntry('/mate' + search)).toEqual({
+    state: { mateSearch: search },
+    url: '/mate?space=ops',
+  });
+  expect(historyEntry('/mate/t1?trace=1')).toEqual({
+    state: null,
+    url: '/mate/t1?trace=1',
+  });
 });

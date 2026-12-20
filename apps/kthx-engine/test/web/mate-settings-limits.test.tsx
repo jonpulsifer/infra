@@ -397,7 +397,7 @@ describe('MateSettingsPanel routed pages', () => {
       visibleNodes(container)
         .filter((node) => node.tagName === 'A')
         .map((node) => node.getAttribute('href')),
-    ).toEqual(['#/settings/mate', '#/settings/memory', '#/settings/limits']);
+    ).toEqual(['/settings/mate', '/settings/memory', '/settings/limits']);
     expect(requests).toEqual(['GET /api/mate/me']);
 
     const clickNode = (node: typeof container) => {
@@ -511,7 +511,7 @@ describe('MateSettingsPanel routed pages', () => {
     });
     expect(logins).toBe(0);
     expect(destinations).toEqual([
-      'https://console.example.com/#/settings/mate/connections/elevenlabs',
+      'https://console.example.com/settings/mate/connections/elevenlabs',
     ]);
     location.origin = 'https://console.example.com';
     await draw('/settings/mate');

@@ -45,7 +45,7 @@ function RecentDeploys({
           {read.value[0].deploys.map((row) => (
             <li key={row.id}>
               <a
-                href={`#/deploys/${row.id}`}
+                href={`/deploys/${row.id}`}
                 className="-mx-2 flex flex-col gap-1 rounded-lg px-2 py-2.5 hover:bg-secondary"
               >
                 <span className="flex items-center gap-2">

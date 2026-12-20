@@ -58,7 +58,7 @@ export function matchesMember(view: MemberView, principal: Principal | null) {
 }
 
 function reload(path: string) {
-  history.replaceState(null, '', `/#${path}`);
+  history.replaceState(null, '', path);
   location.reload();
 }
 

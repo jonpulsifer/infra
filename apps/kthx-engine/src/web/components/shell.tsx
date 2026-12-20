@@ -182,9 +182,27 @@ export const WORKSPACE: readonly (RailDestination & {
 ];
 
 export const DEVELOPER: readonly RailDestination[] = [
-  { key: 'cli', label: 'CLI', icon: Terminal, path: '/cli', roots: ['/cli'] },
-  { key: 'sdk', label: 'SDK', icon: Code, path: '/sdk', roots: ['/sdk'] },
-  { key: 'mcp', label: 'MCP', icon: Bot, path: '/mcp', roots: ['/mcp'] },
+  {
+    key: 'cli',
+    label: 'CLI',
+    icon: Terminal,
+    path: '/developer/cli',
+    roots: ['/developer/cli'],
+  },
+  {
+    key: 'sdk',
+    label: 'SDK',
+    icon: Code,
+    path: '/developer/sdk',
+    roots: ['/developer/sdk'],
+  },
+  {
+    key: 'mcp',
+    label: 'MCP',
+    icon: Bot,
+    path: '/developer/mcp',
+    roots: ['/developer/mcp'],
+  },
 ];
 
 export const FOOTER_SETTINGS: RailDestination = {

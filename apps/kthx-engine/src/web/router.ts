@@ -1,35 +1,54 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { AGENTS_PATH } from './agents-path.ts';
 
 export const ELEVENLABS_SIGN_IN = '/settings/mate/connections/elevenlabs';
 
 function subscribe(onChange: () => void): () => void {
-  addEventListener('hashchange', onChange);
-  return () => removeEventListener('hashchange', onChange);
+  addEventListener('popstate', onChange);
+  return () => removeEventListener('popstate', onChange);
 }
 
 export function canonicalAgentsPath(path: string): string {
   return path.replace(/^\/(?:settings\/mate\/)?agents\/?(?=\?|$)/, AGENTS_PATH);
 }
 
-export function routePath(pathname = '/', hash = '', search = ''): string {
-  const raw = hash.replace(/^#/, '');
-  if (pathname === '/mate' && !raw.startsWith('/')) {
-    const roster = /^settings\/agents\/?(?=\?|$)/;
-    if (roster.test(raw)) return raw.replace(roster, AGENTS_PATH);
-    if (raw === 'settings' || raw.startsWith('settings/'))
-      return raw === 'settings'
-        ? '/settings/account'
-        : `/settings/mate/${raw.slice('settings/'.length)}`;
-    return raw ? `/mate/${raw}` : '/mate';
-  }
-  if (!raw && canonicalAgentsPath(pathname) === AGENTS_PATH)
-    return `${AGENTS_PATH}${search}`;
-  return canonicalAgentsPath(raw.startsWith('/') ? raw : `/${raw}`);
+export function routePath(pathname: string, search = ''): string {
+  return canonicalAgentsPath(pathname + search);
 }
 
 function currentPath(): string {
-  return routePath(location.pathname, location.hash, location.search);
+  const draft = globalThis.history?.state?.mateSearch;
+  return routePath(
+    location.pathname,
+    location.pathname === '/mate' && typeof draft === 'string'
+      ? draft
+      : location.search,
+  );
+}
+
+export function historyEntry(next: string) {
+  if (next.startsWith('/mate?')) {
+    const search = next.slice('/mate'.length);
+    const params = new URLSearchParams(search);
+    if (params.has('ask') || params.has('context')) {
+      params.delete('ask');
+      params.delete('context');
+      const query = params.toString();
+      return {
+        state: { mateSearch: search },
+        url: query ? '/mate?' + query : '/mate',
+      };
+    }
+  }
+  return { state: null, url: next };
+}
+
+export function navigate(next: string): void {
+  if (!next.startsWith('/') || next.startsWith('//') || next === currentPath())
+    return;
+  const { state, url } = historyEntry(next);
+  history.pushState(state, '', url);
+  window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
 function serverPath(): string {
@@ -44,10 +63,6 @@ export interface Route {
 
 export function useRoute(): Route {
   const path = useSyncExternalStore(subscribe, currentPath, serverPath);
-
-  const navigate = useCallback((next: string) => {
-    location.hash = next;
-  }, []);
 
   return {
     path,

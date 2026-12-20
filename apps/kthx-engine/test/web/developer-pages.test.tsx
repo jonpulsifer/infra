@@ -223,17 +223,23 @@ describe('the routes reach the pages ahead of an App name', () => {
   const navigate = () => undefined;
 
   test('each path opens its screen', () => {
-    expect(Screen({ path: '/cli', onNavigate: navigate }).type).toBe(CliScreen);
-    expect(Screen({ path: '/sdk', onNavigate: navigate }).type).toBe(SdkScreen);
-    expect(Screen({ path: '/mcp', onNavigate: navigate }).type).toBe(McpScreen);
+    expect(Screen({ path: '/developer/cli', onNavigate: navigate }).type).toBe(
+      CliScreen,
+    );
+    expect(Screen({ path: '/developer/sdk', onNavigate: navigate }).type).toBe(
+      SdkScreen,
+    );
+    expect(Screen({ path: '/developer/mcp', onNavigate: navigate }).type).toBe(
+      McpScreen,
+    );
   });
 
   test('titles, crumbs and the palette name each page', () => {
     const verbs = paletteItems(null);
     for (const [path, label] of [
-      ['/cli', 'CLI'],
-      ['/sdk', 'SDK'],
-      ['/mcp', 'MCP'],
+      ['/developer/cli', 'CLI'],
+      ['/developer/sdk', 'SDK'],
+      ['/developer/mcp', 'MCP'],
     ] as const) {
       expect(titleOf(path)).toStartWith(`${label} · `);
       expect(crumbsFor(path)).toEqual([{ label }]);

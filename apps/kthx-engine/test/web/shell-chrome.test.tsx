@@ -215,9 +215,9 @@ describe('the active-entry rule: the most specific matching root wins', () => {
   });
 
   test('the Developer pages light their own entries', () => {
-    expect(activeKey('/cli', ALL)).toBe('cli');
-    expect(activeKey('/sdk', ALL)).toBe('sdk');
-    expect(activeKey('/mcp', ALL)).toBe('mcp');
+    expect(activeKey('/developer/cli', ALL)).toBe('cli');
+    expect(activeKey('/developer/sdk', ALL)).toBe('sdk');
+    expect(activeKey('/developer/mcp', ALL)).toBe('mcp');
   });
 
   test('Agents owns its roster and automation routes', () => {
@@ -275,8 +275,8 @@ describe('exactly one row lights, in the desktop rail, for a sample of paths', (
     '/deploys/1187',
     '/apps/some-app',
     '/sites/acme',
-    '/cli',
-    '/mcp',
+    '/developer/cli',
+    '/developer/mcp',
   ]) {
     test(path, () => {
       const aside = withinAside(shell(path));
@@ -1229,7 +1229,7 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
       expect(platform.getAttribute('aria-expanded')).toBe('false');
       await togglePlatform();
       expect(platform.getAttribute('aria-expanded')).toBe('true');
-      for (const path of ['/apps', '/deploys', '/cli'])
+      for (const path of ['/apps', '/deploys', '/developer/cli'])
         expect(
           findNodes(aside()!, (n) => n.getAttribute('href') === path),
         ).toHaveLength(1);

@@ -603,7 +603,7 @@ function SettingsLink({
       className="max-sm:h-11 max-sm:justify-start max-sm:rounded-none max-sm:border-0 max-sm:shadow-none max-sm:focus-visible:ring-inset"
     >
       <a
-        href={`#${path}`}
+        href={path}
         onClick={(event) => {
           if (
             event.button !== 0 ||
@@ -1563,7 +1563,7 @@ function ConnectionsTab({
     <div className="space-y-4">
       {canManageAgents && overview.system.githubConfigured && (
         <a
-          href="#/agents"
+          href="/agents"
           className="flex items-center gap-3 rounded-2xl border bg-card p-4 hover:bg-muted"
         >
           <Logo name="github" />

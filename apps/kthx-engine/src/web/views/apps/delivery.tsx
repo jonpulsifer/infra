@@ -88,7 +88,7 @@ function RevisionCard({
     <a
       className={nodeClass(selected)}
       aria-current={selected ? 'page' : undefined}
-      href={`#/deploys/${row.id}${release ? '/release' : ''}`}
+      href={`/deploys/${row.id}${release ? '/release' : ''}`}
     >
       <Eyebrow>
         <span className="flex items-center gap-1.5">
@@ -245,7 +245,7 @@ export function DeliveryFlow({
             {arrow}
             <a
               className={nodeClass()}
-              href={deployId === null ? undefined : `#/deploys/${deployId}`}
+              href={deployId === null ? undefined : `/deploys/${deployId}`}
             >
               <span className="flex items-center gap-2 font-semibold">
                 <Rocket className="size-4" />
@@ -300,7 +300,7 @@ export function DeliveryFlow({
         {next != null ? (
           <a
             className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
-            href={`#/deploys/${next}${!release && !build ? '/release' : ''}`}
+            href={`/deploys/${next}${!release && !build ? '/release' : ''}`}
           >
             {build
               ? 'Inspect deploy'
@@ -454,7 +454,7 @@ export function ReleaseHistory({
                 <div className="flex flex-wrap items-center gap-2">
                   <a
                     className="font-medium hover:text-brand"
-                    href={`#/deploys/${row.id}`}
+                    href={`/deploys/${row.id}`}
                   >
                     Deploy #{row.id}
                   </a>
@@ -540,13 +540,13 @@ export function ReleaseHistory({
             </code>
             <a
               className="text-brand hover:underline"
-              href={`#/builds/${live.buildId}`}
+              href={`/builds/${live.buildId}`}
             >
               Inspect Build #{live.buildId} →
             </a>
             <a
               className="text-brand hover:underline"
-              href={`#/deploys/${live.id}`}
+              href={`/deploys/${live.id}`}
             >
               Inspect deploy evidence →
             </a>
