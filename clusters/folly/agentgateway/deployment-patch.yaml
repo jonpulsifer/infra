@@ -1,0 +1,61 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentgateway
+  namespace: agentgateway
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: build-ca-bundle
+          image: docker.io/curlimages/curl:8.24.0@sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77d14f69bc1324002f1bbfee3a
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              cat /etc/ssl/certs/ca-certificates.crt /run/servicedns.podcert.ate.dev/trust-bundle.pem > /ca/ca-bundle.crt
+          volumeMounts:
+            - name: servicedns-ca
+              mountPath: /run/servicedns.podcert.ate.dev
+              readOnly: true
+            - name: ca-bundle
+              mountPath: /ca
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      containers:
+        - name: agentgateway
+          env:
+            - name: SSL_CERT_FILE
+              value: /ca/ca-bundle.crt
+          volumeMounts:
+            - name: ca-bundle
+              mountPath: /ca
+              readOnly: true
+      volumes:
+        - name: ca-bundle
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: servicedns-ca
+          projected:
+            defaultMode: 420
+            sources:
+              - clusterTrustBundle:
+                  labelSelector:
+                    matchLabels:
+                      podcert.ate.dev/canarying: live
+                  path: trust-bundle.pem
+                  signerName: servicedns.podcert.ate.dev/identity

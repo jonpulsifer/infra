@@ -1,0 +1,43 @@
+---
+rule_files:
+  - agentgateway.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="agentgateway",deployment="agentgateway"}'
+        values: 1x5 0x10
+      - series: 'up{namespace="agentgateway",job="agentgateway"}'
+        values: 1x15
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: AgentgatewayDown
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: AgentgatewayDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: agentgateway
+              deployment: agentgateway
+            exp_annotations:
+              message: "agentgateway has no available replicas on folly"
+              description: "agentgateway/agentgateway has reported zero available replicas for five minutes on folly. Check kubectl --context folly -n agentgateway describe deploy agentgateway."
+
+  - interval: 1m
+    input_series:
+      - series: 'up{namespace="agentgateway",job="agentgateway"}'
+        values: 1x2 0x10
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: AgentgatewayNotScraped
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: agentgateway
+              job: agentgateway
+            exp_annotations:
+              message: "Prometheus cannot scrape agentgateway on folly"
+              description: "Metrics for agentgateway/agentgateway have been unavailable for five minutes on folly. Check ServiceMonitor/agentgateway and pod readiness."
