@@ -3,6 +3,7 @@ import type { Pose } from '@repo/agent-sprites';
 import {
   Archive,
   ArchiveRestore,
+  ArrowLeft,
   GitFork,
   Globe,
   Hash,
@@ -11,6 +12,7 @@ import {
   PanelRight,
   Phone,
   RefreshCw,
+  SquarePen,
   Star,
   Users,
   X,
@@ -84,6 +86,7 @@ import { ArtifactGlyph, ComposerByline, MessageList } from './messages.tsx';
 import { ModelPicker } from './model-picker.tsx';
 import { ReadingPosition } from './reading-position.tsx';
 import { SessionContext } from './session-context.tsx';
+import { SessionMenu } from './session-menu.tsx';
 import { SessionTimeline } from './session-timeline.tsx';
 import { ShareModal } from './share-modal.tsx';
 import { SnapshotSection } from './snapshot-panel.tsx';
@@ -907,7 +910,7 @@ function MateWorkspace({
   const selectorClass =
     'h-11 sm:h-7 min-w-0 px-1 max-sm:w-11 max-sm:[&>span]:hidden max-sm:[&>svg:last-child]:hidden';
   const pickerClass =
-    'inline-flex min-w-0 items-center max-sm:w-full [&>button]:min-w-0 max-sm:[&>button]:h-11 max-sm:[&>button]:w-11 max-sm:[&>button]:px-1';
+    'inline-flex min-w-0 items-center max-sm:w-11 [&>button]:min-w-0 max-sm:[&>button]:h-11 max-sm:[&>button]:w-11 max-sm:[&>button]:px-1';
 
   const openContext = (target: ContextTarget) => {
     setContextTarget(target);
@@ -1036,19 +1039,21 @@ function MateWorkspace({
         {current ? (
           <header
             data-chat-header=""
-            className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-border bg-card px-1 py-1 lg:gap-2 lg:px-4 lg:py-2"
+            className="sticky top-0 z-20 flex shrink-0 md:flex-wrap items-center justify-between gap-1 border-b border-border bg-card px-1 py-1 lg:gap-2 lg:px-4 lg:py-2"
           >
             {sidebarTrigger}
-            <div className="flex min-w-0 items-center gap-2 max-lg:flex-1">
-              <SessionDot thread={current} />
-              <h1 className="truncate text-sm font-semibold">
-                {currentTeam && (
-                  <span className="mr-2 text-muted-foreground">
-                    Team · {profileLabel(current.profile)}
-                  </span>
-                )}
-                {current.title || 'Untitled session'}
-              </h1>
+            <div className="flex min-w-0 items-center gap-2 max-lg:flex-1 max-md:flex-wrap max-md:gap-x-1 max-md:gap-y-0.5 max-md:[&>[data-slot=badge]]:max-w-full">
+              <div className="flex min-w-0 items-center gap-2 max-md:w-full">
+                <SessionDot thread={current} />
+                <h1 className="truncate text-sm font-semibold">
+                  {currentTeam && (
+                    <span className="mr-2 text-muted-foreground">
+                      Team · {profileLabel(current.profile)}
+                    </span>
+                  )}
+                  {current.title || 'Untitled session'}
+                </h1>
+              </div>
 
               {current.source && (
                 <Badge tone="idle">
@@ -1100,13 +1105,27 @@ function MateWorkspace({
               )}
             </div>
 
-            <div className="flex lg:hidden">
+            <div className="flex shrink-0 lg:hidden">
+              {mobilePane === 'chat' && (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="New chat"
+                  className="size-11 md:hidden"
+                  onClick={() => onNavigate('/mate')}
+                >
+                  <SquarePen aria-hidden="true" />
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 className="size-11 aria-pressed:bg-muted"
-                aria-label="Workbench"
+                aria-label={
+                  mobilePane === 'chat' ? 'Workbench' : 'Back to chat'
+                }
                 aria-pressed={mobilePane === 'workbench'}
                 onClick={() => {
                   if (mobilePane === 'chat') {
@@ -1115,10 +1134,15 @@ function MateWorkspace({
                   } else setMobilePane('chat');
                 }}
               >
-                <PanelRight aria-hidden="true" />
+                {mobilePane === 'chat' ? (
+                  <PanelRight aria-hidden="true" />
+                ) : (
+                  <ArrowLeft aria-hidden="true" />
+                )}
               </Button>
+              <SessionMenu header thread={current} onNavigate={onNavigate} />
             </div>
-            <div className="flex items-center lg:gap-2">
+            <div className="hidden md:flex items-center lg:gap-2">
               {current.favourite !== undefined && (
                 <Button
                   type="button"
@@ -1235,20 +1259,20 @@ function MateWorkspace({
           className="flex min-h-0 flex-1 flex-col lg:flex-row"
         >
           {!current ? (
-            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden max-sm:[container:chat-start_/size]">
               <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center px-3 pt-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:justify-center sm:px-6 sm:py-8">
-                <div className="shrink-0 max-sm:mt-auto">
+                <div className="shrink-0 max-sm:mt-auto [@container_chat-start_(height<540px)]:hidden">
                   <AgentMenu me={me} id={defaultProfile}>
                     <GhostFleet />
                   </AgentMenu>
                 </div>
-                <h1 className="mt-2 text-center text-xl sm:mt-3 font-semibold tracking-tight text-foreground sm:text-3xl">
+                <h1 className="mt-2 text-center text-xl [@container_chat-start_(height<350px)]:sr-only sm:mt-3 font-semibold tracking-tight text-foreground sm:text-3xl">
                   Ready, {firstName}. What are we shipping?
                 </h1>
                 <div
                   className={cn(
                     'mt-2.5 flex flex-wrap items-center justify-center gap-2 font-mono text-xs text-muted-foreground',
-                    !capped && !me.fallback && 'max-sm:hidden',
+                    !capped && !me.fallback && !targetSpace && 'max-sm:hidden',
                   )}
                 >
                   <span
@@ -1277,7 +1301,7 @@ function MateWorkspace({
                       type="button"
                       onClick={() => setTargetSpace(null)}
                       title="Clear target space"
-                      className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2 py-0.5 text-secondary-foreground hover:opacity-80 max-sm:hidden"
+                      className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2 py-0.5 text-secondary-foreground hover:opacity-80 max-sm:min-h-11 max-sm:max-w-full max-sm:break-all"
                     >
                       #{targetSpace}
                       <X aria-hidden="true" className="size-3" />
@@ -1449,12 +1473,12 @@ function MateWorkspace({
                     queued={current.state === 'queued'}
                     inspect={inspect}
                     view={{ ...view, ...worker, sandboxState }}
-                    onOpenContext={mobile ? undefined : openContext}
+                    onOpenContext={openContext}
                     threadId={threadId}
                     emptyLabel={current.title || 'Chat'}
                     artifacts={artifacts}
                     shared={isSharedThread}
-                    onInspectSubagent={mobile ? undefined : controls.inspect}
+                    onInspectSubagent={controls.inspect}
                   />
                   {serviceNotice && (
                     <ConversationItem messageId="crew-service-notice">
@@ -1496,7 +1520,7 @@ function MateWorkspace({
                 </div>
               )}
 
-              <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
+              <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-2 max-sm:max-h-[60%] max-sm:overflow-y-auto max-sm:overscroll-contain pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
                 <div className="mb-1 flex min-w-0 items-center gap-0.5">
                   <ComposerByline
                     key={threadId}
@@ -1517,8 +1541,8 @@ function MateWorkspace({
                     }
                     view={view}
                     queued={current.state === 'queued'}
-                    onOpenContext={mobile ? undefined : openContext}
-                    onInspectSubagent={mobile ? undefined : controls.inspect}
+                    onOpenContext={openContext}
+                    onInspectSubagent={controls.inspect}
                   >
                     <ArtifactGlyph
                       artifacts={artifacts}

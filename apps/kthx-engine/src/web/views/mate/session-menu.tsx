@@ -31,9 +31,11 @@ import type { Thread } from './lib/types.ts';
 
 export function SessionMenu({
   thread,
+  header = false,
   onNavigate,
 }: {
   thread: Thread;
+  header?: boolean;
   onNavigate: (path: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -79,11 +81,19 @@ export function SessionMenu({
         <DropdownMenuTrigger
           disabled={busy}
           aria-label={`Actions for ${thread.title || 'Untitled session'}`}
-          className="absolute right-0 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:opacity-100 group-hover/menu-item:opacity-100 group-focus-within/menu-item:opacity-100 data-[state=open]:opacity-100 max-md:size-11 md:pointer-fine:opacity-0"
+          className={
+            header
+              ? 'flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-muted data-[state=open]:bg-muted md:hidden'
+              : 'absolute right-0 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:opacity-100 group-hover/menu-item:opacity-100 group-focus-within/menu-item:opacity-100 data-[state=open]:opacity-100 max-md:size-11 md:pointer-fine:opacity-0'
+          }
         >
           <Ellipsis className="size-4" aria-hidden="true" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent
+          align="end"
+          collisionPadding={8}
+          className="max-md:min-w-48 max-md:[&_[role=menuitem]]:min-h-11 max-md:[&_[role=menuitem]]:text-base"
+        >
           {thread.favourite !== undefined && (
             <DropdownMenuItem
               onSelect={() => void run(pin, 'Could not update favourite')}
