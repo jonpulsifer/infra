@@ -511,3 +511,32 @@ test('composer stays clear of progress and opens Inspector via slash command', a
   await chat.render([{ ...alpha, status: 'done' }]);
   expect(chat.host.textContent).not.toContain(alpha.title);
 });
+
+test('switching sessions restores each unsent draft independently', async () => {
+  await using chat = mount();
+  await chat.render([], true, 'first');
+  await chat.type('Keep this');
+  await chat.render([], true, 'second');
+  expect(chat.input().value).toBe('');
+  await chat.type('Second draft');
+  await chat.render([], true, 'first');
+  expect(chat.input().value).toBe('Keep this');
+  await chat.render([], true, 'second');
+  expect(chat.input().value).toBe('Second draft');
+});
+
+test('a send completing does not erase the next draft', async () => {
+  await using chat = mount();
+  await chat.render();
+  await chat.type('First message');
+  await act(async () => {
+    chat.props('FORM').onSubmit({ preventDefault() {} });
+    chat.input().onChange({
+      currentTarget: { value: 'Second message' },
+      nativeEvent: {},
+    });
+  });
+  expect(chat.messages[0]?.text).toBe('First message');
+  expect(chat.input().value).toBe('Second message');
+  expect(chat.drafts.read('t/1')).toBe('Second message');
+});
