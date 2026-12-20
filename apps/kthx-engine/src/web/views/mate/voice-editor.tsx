@@ -8,11 +8,44 @@ import type {
   EditableAdminSettings,
   Me,
   VoicePolicy,
+  VoiceTuning,
 } from './lib/types.ts';
 import { ModelSelect } from './model-select.tsx';
 
 import { Call } from './voice/call.ts';
 
+const defaultTuning: VoiceTuning = {
+  interruptions: true,
+  eagerness: 'default',
+  pace: 'default',
+  replyLength: 'default',
+};
+const tuningChoices = [
+  [
+    'eagerness',
+    'End of turn',
+    {
+      default: 'Call default',
+      low: 'Wait longer',
+      medium: 'Balanced',
+      high: 'Respond sooner',
+    },
+  ],
+  [
+    'pace',
+    'Speaking pace',
+    { default: 'Persona default', slower: 'Slower', faster: 'Faster' },
+  ],
+  [
+    'replyLength',
+    'Reply length',
+    {
+      default: 'Persona default',
+      brief: 'One short sentence',
+      detailed: 'A few sentences',
+    },
+  ],
+] as const;
 const controls: [keyof VoicePolicy, string][] = [
   ['voiceToolsDisabled', 'Disable all voice tools'],
   ['voiceSharedToolsDisabled', 'Disable tools in shared Discord'],
@@ -50,6 +83,7 @@ export function VoiceEditor({
   const [error, setError] = useState('');
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [voicePromptDraft, setVoicePromptDraft] = useState<string | null>(null);
+  const [tuningDraft, setTuningDraft] = useState<VoiceTuning | null>(null);
   if (!overview)
     return layout(
       error ? (
@@ -68,6 +102,11 @@ export function VoiceEditor({
       false,
     );
   const policy = overview.settings;
+  const savedTuning = policy.voiceTuning ?? defaultTuning;
+  const tuning = tuningDraft ?? savedTuning;
+  const tuningDirty =
+    tuning.interruptions !== savedTuning.interruptions ||
+    tuningChoices.some(([key]) => tuning[key] !== savedTuning[key]);
   const delegates =
     !policy.voiceToolsDisabled && !policy.voiceDelegationDisabled;
   const privateSummary = policy.voiceToolsDisabled
@@ -95,6 +134,7 @@ export function VoiceEditor({
     try {
       const next = await api.updateAdminSettings(patch);
       setOverview(next);
+      if (label === 'voiceTuning') setTuningDraft(null);
       if (label === 'discordVoiceName') setNameDraft(null);
       if (label === 'voicePrompt') setVoicePromptDraft(null);
       setMessage(
@@ -207,6 +247,80 @@ export function VoiceEditor({
           >
             Save Discord name
           </button>
+          {policy.voiceTuning && models?.realtime !== null && (
+            <fieldset disabled={busy !== null} className="space-y-3 text-sm">
+              <legend>Conversation tuning</legend>
+              <p className="text-xs text-muted-foreground">
+                New ElevenLabs realtime sessions in browser and Discord only.
+                End of turn uses meaning and pauses, not a fixed silence timer.
+                Defaults: balanced in private, longer waits in shared Discord.
+                Pace and length are suggestions, not limits.
+              </p>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={tuning.interruptions}
+                  onChange={(e) =>
+                    setTuningDraft({
+                      ...tuning,
+                      interruptions: e.target.checked,
+                    })
+                  }
+                />
+                Allow speech to interrupt a reply
+              </label>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {tuningChoices.map(([key, label, choices]) => (
+                  <label key={key} className="grid gap-1">
+                    {label}
+                    <select
+                      aria-label={label}
+                      className="rounded-sm border border-input bg-background p-2"
+                      value={tuning[key]}
+                      onChange={(e) =>
+                        setTuningDraft({ ...tuning, [key]: e.target.value })
+                      }
+                    >
+                      {Object.entries(choices).map(([value, text]) => (
+                        <option key={value} value={value}>
+                          {text}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setTuningDraft(defaultTuning)}
+                >
+                  Reset tuning
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={!tuningDirty}
+                  onClick={() => setTuningDraft(null)}
+                >
+                  Discard tuning
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={disableModels || !tuningDirty}
+                  onClick={() =>
+                    void save({ voiceTuning: tuning }, 'voiceTuning')
+                  }
+                >
+                  Save tuning
+                </Button>
+              </div>
+            </fieldset>
+          )}
           <label className="grid gap-1 text-sm">
             Realtime voice persona
             <textarea
@@ -220,7 +334,11 @@ export function VoiceEditor({
             />
           </label>
           {account?.person.voice && account.person.voicePreview && (
-            <VoiceTest persona={voicePrompt} account={account} />
+            <VoiceTest
+              tuning={policy.voiceTuning ? tuning : undefined}
+              persona={voicePrompt}
+              account={account}
+            />
           )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-2">
@@ -336,11 +454,21 @@ export function VoiceEditor({
       </Card>
     </div>,
     busy !== null,
-    discordVoiceName !== savedName || voicePrompt !== savedVoicePrompt,
+    tuningDirty ||
+      discordVoiceName !== savedName ||
+      voicePrompt !== savedVoicePrompt,
   );
 }
 
-function VoiceTest({ account, persona }: { account: Me; persona: string }) {
+function VoiceTest({
+  account,
+  persona,
+  tuning,
+}: {
+  account: Me;
+  persona: string;
+  tuning?: VoiceTuning;
+}) {
   const [voice, setVoice] = useState(account.defaultVoice ?? '');
   const [status, setStatus] = useState(
     'Test the current draft without saving or starting tasks.',
@@ -380,7 +508,7 @@ function VoiceTest({ account, persona }: { account: Me; persona: string }) {
           onMessage() {},
         },
         'talk',
-        { persona },
+        { persona, tuning },
       );
       current.current = call;
     } catch {

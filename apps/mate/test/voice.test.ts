@@ -1581,6 +1581,12 @@ describe('a mention', () => {
         adopt: () => {},
       },
       voicePrompt: () => currentPrompt,
+      voiceTuning: () => ({
+        interruptions: false,
+        eagerness: 'high',
+        pace: 'slower',
+        replyLength: 'brief',
+      }),
     });
     const bridgeSocket = new FakeSocket();
     bridgeSocket.sendBinary = () => {};
@@ -1618,6 +1624,16 @@ describe('a mention', () => {
       (rt.sent[0] as { session?: { instructions?: string } }).session
         ?.instructions,
     ).toContain('Initial custom voice persona.');
+    expect(rt.sent[0]).toMatchObject({
+      session: {
+        instructions: expect.stringContaining('slower pace'),
+        audio: {
+          input: {
+            turn_detection: { interrupt_response: false, eagerness: 'high' },
+          },
+        },
+      },
+    });
     rt.receive({ type: 'session.updated' });
     rt.sent.length = 0;
 
@@ -1631,6 +1647,7 @@ describe('a mention', () => {
     expect(updates[0]?.session.instructions).toContain(
       'Updated custom voice persona.',
     );
+    expect(updates[0]?.session.instructions).toContain('slower pace');
     expect(updates[0]?.session.tools).toBeUndefined();
     expect(updates[0]?.session.audio).toBeUndefined();
   });

@@ -22,6 +22,11 @@ import { RexHosts, type RexRows } from './rex-hosts.ts';
 import { type SandboxShape, SandboxShapeSchema } from './sandbox-shape.ts';
 import { inheritedDefinition, storedModel } from './stored-model.ts';
 import { VOICE_PROMPT_MAX } from './voice-lane.ts';
+import {
+  defaultVoiceTuning,
+  type VoiceTuning,
+  VoiceTuningSchema,
+} from './voice-tuning.ts';
 
 export const voiceDefaults = {
   voiceToolsDisabled: false,
@@ -46,6 +51,7 @@ export interface CrewSettings extends VoicePolicy {
 
   readonly voiceTranscripts: boolean;
   readonly discordVoiceName: string;
+  readonly voiceTuning: VoiceTuning;
   readonly voicePrompt: string;
   readonly spaces: string[];
   readonly dreamMemory: string;
@@ -170,6 +176,7 @@ const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   voiceConfirmTasks: z.boolean(),
   voiceTranscripts: z.boolean(),
   discordVoiceName: DiscordVoiceName,
+  voiceTuning: VoiceTuningSchema,
   voicePrompt: VoicePromptSchema,
   spaces: SpacesSchema,
   dreamMemory: DreamMemorySchema,
@@ -204,6 +211,7 @@ export const EditableSettingsSchema = z.strictObject({
   voiceConfirmTasks: z.boolean().optional(),
   voiceTranscripts: z.boolean().optional(),
   discordVoiceName: DiscordVoiceName.optional(),
+  voiceTuning: VoiceTuningSchema.optional(),
   voicePrompt: VoicePromptSchema.optional(),
   spaces: SpacesSchema.optional(),
   dreamMemory: DreamMemorySchema.optional(),
@@ -587,6 +595,7 @@ export class RuntimeSettings {
     defaults: Omit<
       CrewSettings,
       | keyof VoicePolicy
+      | 'voiceTuning'
       | 'spaces'
       | 'sandboxPool'
       | 'agentRoster'
@@ -618,6 +627,7 @@ export class RuntimeSettings {
       fallbackModel: null,
       voiceAssistantModel: null,
       realtimeVoiceModel: null,
+      voiceTuning: defaultVoiceTuning,
       ...voiceDefaults,
       ...defaults,
     };

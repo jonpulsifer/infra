@@ -39,6 +39,11 @@ import {
   type VoiceWork,
   voiceTools,
 } from './voice-tools.ts';
+import {
+  realtimeTuning,
+  type VoiceTuning,
+  VoiceTuningSchema,
+} from './voice-tuning.ts';
 import { findVoiceById, type VoiceOption, voiceIdToOption } from './voices.ts';
 
 export const TALK_PATH = '/talk';
@@ -76,6 +81,7 @@ export type ToBrowser =
 
 const Preview = z.strictObject({
   type: z.literal('preview'),
+  tuning: VoiceTuningSchema.optional(),
   persona: z.string().max(VOICE_PROMPT_MAX).trim(),
 });
 
@@ -102,6 +108,7 @@ export interface CallSocket {
 
 export type CallWork = Omit<VoiceWork, 'people'> & {
   readonly memory?: () => string;
+  readonly voiceTuning?: () => VoiceTuning;
   readonly voicePrompt?: () => string;
   realtimeVoiceModel?: () => RealtimeModel | null;
 };
@@ -121,7 +128,11 @@ export interface SpeechTimers {
 }
 
 export interface WebCallOptions extends CallRequest {
-  preview?: { persona: string; model: RealtimeModel | null };
+  preview?: {
+    tuning?: VoiceTuning;
+    persona: string;
+    model: RealtimeModel | null;
+  };
   config: WebVoiceConfig;
   connect: Connect;
   readKey(): Promise<string>;
@@ -540,6 +551,9 @@ export class WebCall {
         config.realtime!.model,
       voiceId,
       instructions: this.buildRealtimeInstructions(),
+      ...realtimeTuning(
+        options.preview ? options.preview.tuning : work?.voiceTuning?.(),
+      ),
       tools: realtimeToolDefs(this.activeTools),
       history,
       maxDurationSecs:
@@ -981,6 +995,7 @@ export class WebCalls {
     voice: string | null,
     persona: string,
     model: RealtimeModel | null,
+    tuning?: VoiceTuning,
   ): WebCall {
     const { config, clock, log, connect, readKey } = this.options;
     if (!config.realtime) throw new Error('Realtime voice unavailable');
@@ -990,7 +1005,7 @@ export class WebCalls {
       person,
       socket,
       voice,
-      preview: { persona, model },
+      preview: { persona, model, tuning },
       thread: '',
       config,
       clock,
@@ -1277,6 +1292,7 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
             voice,
             draft.data.persona,
             deps.previewModel?.() ?? null,
+            draft.data.tuning,
           );
           return;
         }

@@ -77,6 +77,9 @@ export interface RealtimeSessionOptions {
   history?: readonly RealtimeHistoryItem[];
   language?: string;
   eagerness?: RealtimeEagerness;
+  eagernessOverride?: RealtimeEagerness;
+  interruptResponse?: boolean;
+  speakingGuidance?: string;
   maxDurationSecs?: number;
   sendSilence?: boolean;
   readKey(): Promise<string>;
@@ -425,6 +428,7 @@ export class RealtimeSession {
         }
         return;
       case 'input_audio_buffer.speech_started':
+        if (this.options.interruptResponse === false) return;
         if (!this.responseActive && this.options.playback.idle) return;
         this.counts.bargeIns += 1;
         this.hushedResponse = true;
@@ -548,6 +552,21 @@ export class RealtimeSession {
     }
   }
 
+  private withGuidance(instructions: string): string {
+    return this.options.speakingGuidance
+      ? `${instructions}\n\n${this.options.speakingGuidance}`
+      : instructions;
+  }
+
+  private turnDetection(eagerness: RealtimeEagerness) {
+    return {
+      type: 'semantic_vad',
+      eagerness: this.options.eagernessOverride ?? eagerness,
+      create_response: true,
+      interrupt_response: this.options.interruptResponse ?? true,
+    };
+  }
+
   private sendInitialUpdate(): void {
     this.initialUpdateSent = true;
     this.dirtySession = false;
@@ -557,7 +576,7 @@ export class RealtimeSession {
       session: {
         type: 'realtime',
         model: this.options.model,
-        instructions: this.instructions,
+        instructions: this.withGuidance(this.instructions),
         output_modalities: ['audio'],
         max_duration_seconds:
           this.options.maxDurationSecs ?? REALTIME_DEFAULT_MAX_DURATION_SECS,
@@ -565,12 +584,7 @@ export class RealtimeSession {
           input: {
             format: { type: 'audio/pcm', rate: REALTIME_SAMPLE_RATE },
             transcription: { language: this.options.language ?? 'en' },
-            turn_detection: {
-              type: 'semantic_vad',
-              eagerness: this.eagerness,
-              create_response: true,
-              interrupt_response: true,
-            },
+            turn_detection: this.turnDetection(this.eagerness),
           },
           output: {
             format: { type: 'audio/pcm' },
@@ -592,7 +606,9 @@ export class RealtimeSession {
       type: 'session.update',
       session: {
         type: 'realtime',
-        ...(instructions !== undefined ? { instructions } : {}),
+        ...(instructions !== undefined
+          ? { instructions: this.withGuidance(instructions) }
+          : {}),
         ...(tools !== undefined
           ? {
               tools: wireTools(tools),
@@ -603,12 +619,7 @@ export class RealtimeSession {
           ? {
               audio: {
                 input: {
-                  turn_detection: {
-                    type: 'semantic_vad',
-                    eagerness,
-                    create_response: true,
-                    interrupt_response: true,
-                  },
+                  turn_detection: this.turnDetection(eagerness),
                 },
               },
             }

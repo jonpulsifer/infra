@@ -712,6 +712,12 @@ export type SandboxPoolOverview = {
   runtimes: string[];
 };
 
+export type VoiceTuning = {
+  interruptions: boolean;
+  eagerness: 'default' | 'low' | 'medium' | 'high';
+  pace: 'default' | 'slower' | 'faster';
+  replyLength: 'default' | 'brief' | 'detailed';
+};
 export type VoicePolicy = {
   voiceToolsDisabled: boolean;
   voiceSharedToolsDisabled: boolean;
@@ -734,6 +740,7 @@ export type AdminOverview = {
     voiceTranscripts: boolean;
     spaces?: string[];
     discordVoiceName: string;
+    voiceTuning?: VoiceTuning;
     voicePrompt: string;
     defaultVoicePrompt: string;
     dreamMemory: string;
@@ -837,6 +844,7 @@ export type EditableAdminSettings = Partial<VoicePolicy> & {
   voiceTranscripts?: boolean;
   spaces?: string[];
   discordVoiceName?: string;
+  voiceTuning?: VoiceTuning;
   voicePrompt?: string;
   dreamMemory?: string;
   maxTurnsPerThread?: number | null;

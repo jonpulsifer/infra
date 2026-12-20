@@ -679,6 +679,12 @@ describe('a browser call on ElevenLabs Realtime', () => {
         threadState: () => 'turn',
         recall: null,
         now: () => clock.now(),
+        voiceTuning: () => ({
+          interruptions: true,
+          eagerness: 'low',
+          pace: 'faster',
+          replyLength: 'detailed',
+        }),
         realtimeVoiceModel: () => 'eleven_realtime_v1_mini',
       },
       transcript: (role, text) => lines.push([role, text]),
@@ -694,7 +700,13 @@ describe('a browser call on ElevenLabs Realtime', () => {
       type: 'session.update',
       session: {
         model: 'eleven_realtime_v1_mini',
-        audio: { output: { voice: 'NOpBlnGInO9m6vDvFkFC' } },
+        instructions: expect.stringMatching(/faster pace.*few sentences/),
+        audio: {
+          input: {
+            turn_detection: { eagerness: 'low', interrupt_response: true },
+          },
+          output: { voice: 'NOpBlnGInO9m6vDvFkFC' },
+        },
       },
     });
     rt.receive({ type: 'session.updated' });
@@ -1150,6 +1162,16 @@ test('preview waits for a bounded draft and never joins a room or uses account w
     '{}',
     Buffer.alloc(FRAME_BYTES),
     JSON.stringify({ type: 'preview', persona: 'a'.repeat(8001) }),
+    JSON.stringify({
+      type: 'preview',
+      persona: 'ok',
+      tuning: {
+        interruptions: false,
+        eagerness: 'high',
+        replyLength: 'brief',
+        pace: 'invalid',
+      },
+    }),
   ]) {
     const { ws, browser } = open();
     handlers.websocket.message(ws, msg);
@@ -1162,6 +1184,12 @@ test('preview waits for a bounded draft and never joins a room or uses account w
     JSON.stringify({
       type: 'preview',
       persona: 'Speak like a lighthouse keeper.',
+      tuning: {
+        interruptions: false,
+        eagerness: 'high',
+        pace: 'slower',
+        replyLength: 'brief',
+      },
     }),
   );
   await settle();
@@ -1169,9 +1197,16 @@ test('preview waits for a bounded draft and never joins a room or uses account w
   expect(rt.sent[0]).toMatchObject({
     type: 'session.update',
     session: {
-      instructions: expect.stringContaining('lighthouse keeper'),
+      instructions: expect.stringMatching(
+        /lighthouse keeper[\s\S]*slower pace.*one short sentence/,
+      ),
       tools: [],
-      audio: { output: { voice: 'NOpBlnGInO9m6vDvFkFC' } },
+      audio: {
+        input: {
+          turn_detection: { interrupt_response: false, eagerness: 'high' },
+        },
+        output: { voice: 'NOpBlnGInO9m6vDvFkFC' },
+      },
     },
   });
   expect(handlers.calls?.size).toBe(0);

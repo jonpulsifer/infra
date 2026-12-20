@@ -1194,6 +1194,7 @@ export class Crew {
         memory: () => settings.get().dreamMemory,
         spaces: () => settings.get().spaces,
         voicePolicy: () => settings.get(),
+        voiceTuning: () => settings.get().voiceTuning,
         voicePrompt: () => settings.get().voicePrompt,
         realtimeVoiceModel,
         limits: () => settings.get(),
@@ -1230,6 +1231,7 @@ export class Crew {
       memory: () => settings.get().dreamMemory,
       discordVoiceName: () => settings.get().discordVoiceName,
       voicePolicy: () => settings.get(),
+      voiceTuning: () => settings.get().voiceTuning,
       voicePrompt: () => settings.get().voicePrompt,
       realtimeVoiceModel,
       ...(channels.web

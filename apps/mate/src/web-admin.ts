@@ -63,6 +63,7 @@ import type { ThreadStore } from './thread-store.ts';
 import { utcDay } from './threads.ts';
 import type { TurnMeterSummary } from './turn-meter.ts';
 import { DEFAULT_VOICE_PERSONA } from './voice-lane.ts';
+import type { VoiceTuning } from './voice-tuning.ts';
 
 export class AdminError extends Error {
   constructor(
@@ -144,6 +145,7 @@ export interface AdminOverview {
     readonly voicePrivateLookupsDisabled: boolean;
     readonly voiceDelegationDisabled: boolean;
     readonly voiceConfirmTasks: boolean;
+    readonly voiceTuning: VoiceTuning;
     readonly voicePrompt: string;
     readonly defaultVoicePrompt: string;
     readonly spaces: string[];
@@ -760,6 +762,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         voicePrivateLookupsDisabled: current.voicePrivateLookupsDisabled,
         voiceDelegationDisabled: current.voiceDelegationDisabled,
         voiceConfirmTasks: current.voiceConfirmTasks,
+        voiceTuning: current.voiceTuning,
         voicePrompt: current.voicePrompt || DEFAULT_VOICE_PERSONA,
         defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
         spaces: current.spaces,
