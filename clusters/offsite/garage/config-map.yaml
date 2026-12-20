@@ -97,6 +97,12 @@ data:
         crew=$(ensure_bucket crew-snapshots)
         grant Allow "$crew" "$CREW_ACCESS_KEY_ID" "$owner"
       fi
+
+      if [ -n "${SUBSTRATE_ACCESS_KEY_ID:-}" ] && [ -n "${SUBSTRATE_SECRET_ACCESS_KEY:-}" ]; then
+        import_key substrate "$SUBSTRATE_ACCESS_KEY_ID" "$SUBSTRATE_SECRET_ACCESS_KEY"
+        substrate=$(ensure_bucket substrate-snapshots)
+        grant Allow "$substrate" "$SUBSTRATE_ACCESS_KEY_ID" "$owner"
+      fi
       echo "garage bootstrap complete"
     }
 
