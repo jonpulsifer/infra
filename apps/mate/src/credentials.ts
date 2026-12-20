@@ -302,6 +302,10 @@ export class TurnCredentials {
     private readonly turnContext?: TurnIdentityContext,
   ) {}
 
+  get isSealed(): boolean {
+    return this.sealed;
+  }
+
   seal(): void {
     this.sealed = true;
     this.detachBroker();
