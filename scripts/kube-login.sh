@@ -2,12 +2,16 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: kube-login.sh <folly|offsite> [--provider google|tailscale]" >&2
+  echo "usage: kube-login.sh <folly|oldschool|offsite> [--provider google|tailscale]" >&2
   exit 2
 }
 
 site=${1:-}
 case "$site" in
+  oldschool)
+    site=offsite
+    shift
+    ;;
   folly | offsite) shift ;;
   *) usage ;;
 esac

@@ -112,7 +112,8 @@ export function diagnostics(run) {
       omittedRuns: Math.max(0, runs.size - 4),
     };
   }
-  function cluster(mode, site, ns, resource) {
+  function cluster(mode, requestedSite, ns, resource) {
+    const site = requestedSite === 'oldschool' ? 'offsite' : requestedSite;
     const get = (kind, name, namespace = ns, ...extra) =>
       read(`${namespace}/${kind}/${name}`, [
         'kubectl',
@@ -364,7 +365,7 @@ if (import.meta.main) {
     rest.length ||
     (mode === 'pr'
       ? !/^\d+$/.test(site) || ns !== undefined
-      : !['folly', 'offsite'].includes(site) ||
+      : !['folly', 'oldschool', 'offsite'].includes(site) ||
         !valid(ns) ||
         !valid(resource?.split('/').at(-1)) ||
         !(mode === 'k8s'

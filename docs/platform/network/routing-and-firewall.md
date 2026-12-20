@@ -1,22 +1,22 @@
 ---
 title: Routing and firewall
-description: How UniFi and Cilium route and filter cluster traffic between sites and on folly's boot network.
+description: How UniFi and Cilium route and filter cluster traffic between sites and on Folly's boot network.
 ---
 
 Cilium announces pod and load-balancer addresses (VIPs) to each site's UniFi gateway over BGP. Site Magic connects the gateways over WireGuard.
 
 ## Routes
 
-Each node with `bgp-enabled` opens a session to `ROUTER_IP`. `terraform/modules/talos-cluster/patches.tf` sets the label. The FRR routing daemon at folly listens across `K8S_NODE_CIDR`. Offsite needs a neighbor per node from `NODE_ADDRESSES`.
+Each node with `bgp-enabled` opens a session to `ROUTER_IP`. `terraform/modules/talos-cluster/patches.tf` sets the label. The FRR routing daemon at Folly listens across `K8S_NODE_CIDR`. Old School needs a neighbor per node from `NODE_ADDRESSES`.
 
 The gateways exchange `CILIUM_POD_CIDR` and `LB_RANGE` over BGP. Folly also advertises `ANCHOR_CIDR`. OSPF takes precedence for subnets in the consoles' Site Magic lists.
 
 ## Firewall
 
-UniFi determines the source zone by incoming interface. Folly's `Lab` zone contains Anchor and Kubernetes. Keep Management, `future` and offsite's Kubernetes network in `Internal`. Offsite relies on built-in `Internal` and `Vpn` rules.
+UniFi determines the source zone by incoming interface. Folly's `Lab` zone contains Anchor and Kubernetes. Keep Management, `future` and Old School's Kubernetes network in `Internal`. Old School relies on built-in `Internal` and `Vpn` rules.
 
 - Include node, VIP and pod ranges in cross-site policies. Folly drops other `Lab` to `Vpn` traffic.
-- Offsite's cluster reaches only capsule on Anchor, for SSH (22) and NetBox (8080). Use capsule as the SSH jump host. Offsite's Default network has no Anchor access.
+- Old School's cluster reaches only capsule on Anchor, for SSH (22) and NetBox (8080). Use capsule as the SSH jump host. Old School's Default network has no Anchor access.
 - Keep `folly_lb_to_nest_lan` for VIP replies to Default. Folly nodes and pods cannot initiate connections there.
 - Use Cilium to restrict tunnel traffic to folly VIPs and pods. The gateway allows it.
 
@@ -47,7 +47,7 @@ Only spore's port carries `bootstrap`, tagged. The VLAN has no DHCP server for l
 
 ## Where it lives
 
-- `terraform/network/unifi/`: `folly/bgp-folly.conf`, `offsite/bgp.conf` and folly's `firewall.tf`, `bootstrap.tf` and `k8s.tf`
+- `terraform/network/unifi/`: `folly/bgp-folly.conf`, `offsite/bgp.conf` and Folly's `firewall.tf`, `bootstrap.tf` and `k8s.tf`
 - `clusters/<site>/networking/cilium/`: pools and BGP
 - `clusters/base/networking/cilium-policies/`: shared policies
 
