@@ -1,0 +1,70 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: crew-proxy-native-egress
+  namespace: kthx
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: crew-proxy-native
+      io.cilium.k8s.policy.serviceaccount: crew-proxy-native
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchName: mate.mate.svc.cluster.local
+              - matchName: kthx-engine.kthx-engine.svc.cluster.local
+              - matchName: idp.${TAILNET_DOMAIN}
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: mate
+            app.kubernetes.io/name: mate
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kthx-engine
+            app.kubernetes.io/name: kthx-engine
+            app.kubernetes.io/component: web
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
+    - toFQDNs:
+        - matchName: idp.${TAILNET_DOMAIN}
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: mate-crew-native-ingress
+  namespace: mate
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: mate
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kthx
+            app.kubernetes.io/name: crew-proxy-native
+            io.cilium.k8s.policy.serviceaccount: crew-proxy-native
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
