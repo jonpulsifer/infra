@@ -23,7 +23,7 @@ capsule is a Raspberry Pi 5 on folly's [Anchor network](../platform/network.md#n
 
 ## Reach
 
-Reach it at `capsule.lolwtf.ca` or [`capsule.<tailnet>`](index.md#reach-a-host). It is the SSH jump host for offsite Crew sandboxes. See [Routing and firewall](../platform/network/routing-and-firewall.md).
+Reach it at `capsule.lolwtf.ca` or [`capsule.<tailnet>`](index.md#reach-a-host). It is the SSH jump host for Old School Crew sandboxes. See [Routing and firewall](../platform/network/routing-and-firewall.md).
 
 ## Quirks
 

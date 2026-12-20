@@ -132,7 +132,7 @@ Use `attach_image` with `/tmp/preview.png` to share the result with thread reade
 
 ## How it works
 
-Crew keeps conversations in [Postgres](mate/how-it-works.md#session-store). The first workspace tool leases a sandbox on offsite or folly. [How Crew works](mate/how-it-works.md) covers routing, credentials and recovery.
+Crew keeps conversations in [Postgres](mate/how-it-works.md#session-store). The first workspace tool leases a sandbox on Old School or Folly. [How Crew works](mate/how-it-works.md) covers routing, credentials and recovery.
 
 ## Evals
 

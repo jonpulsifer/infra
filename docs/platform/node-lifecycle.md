@@ -42,7 +42,7 @@ See [Identity](identity.md#terms) for the credential terms and [fleet-boot](nixo
 | Component | What it owns | Where it lives |
 | --- | --- | --- |
 | Nodes file | Node hardware, switch port, address, BMC type and optional approved EK binding. A wipe requires the node’s own `disk_serial`. | `clusters/folly/inventory/nodes.yaml` |
-| `terraform/netbox/folly` | The device, its address and cable, its declared custom fields, the custom field definitions, fleetd's webhook | Atlantis on offsite |
+| `terraform/netbox/folly` | The device, its address and cable, its declared custom fields, the custom field definitions, fleetd's webhook | Atlantis on Old School |
 | NetBox | Status, `desired_action`, verdicts, MACs | capsule |
 | fleetd | Attestation, the LDevID and LAK, install codes, renewal, provisioning attempts, the rendered config, retirement | spore |
 | [Boot plane](nixos/talos-boot.md) | Kea, dnsmasq TFTP, nginx and the signed iPXE and fleet-boot images | spore |

@@ -9,13 +9,13 @@ Backups write to a Garage S3 store at each site. A CronJob copies each store to 
 
 | Part | Job | Where it runs |
 | --- | --- | --- |
-| Garage | Stores the buckets `velero`, `cnpg` and `etcd`, and folly's `netbox` and `openbao` | A NixOS service on [spore](../hosts/spore.md), [capsule](../hosts/capsule.md) and [forge](../hosts/forge.md) for folly, a StatefulSet on [oldschool](../hosts/oldschool.md)'s `data` volume for offsite |
+| Garage | Stores the buckets `velero`, `cnpg` and `etcd`, and Folly's `netbox` and `openbao` | A NixOS service on [spore](../hosts/spore.md), [capsule](../hosts/capsule.md) and [forge](../hosts/forge.md) for Folly, a StatefulSet on [oldschool](../hosts/oldschool.md)'s `data` volume for Old School |
 | Velero | Backs up objects, and the volumes of pods with the annotation `backup.velero.io/backup-volumes` | The `velero` namespace |
 | barman-cloud plugin | Archives each database's base backups and WAL, through an `ObjectStore` named `garage` | The `cloudnative-pg` namespace |
 | `etcd-snapshot` | Snapshots the cluster's etcd through the Talos API into `etcd/<site>/` | The `backups` namespace on each site |
 | `openbao-snapshot` | Snapshots OpenBao's Raft store, the whole FML PKI, into `openbao/` | forge, `nix/services/openbao-snapshot.nix` |
 | `backup-push` | Syncs the buckets in `BACKUP_PUSH_BUCKETS` to GCS through an rclone crypt remote | The `backups` namespace |
-| `restore-drill` | Recovers the kthx database on offsite, and the tronbyt database on folly, into a throwaway cluster | The `restore-drill` namespace on each site |
+| `restore-drill` | Recovers the kthx database on Old School, and the tronbyt database on Folly, into a throwaway cluster | The `restore-drill` namespace on each site |
 
 ## Schedule
 
@@ -25,9 +25,9 @@ Backups write to a Garage S3 store at each site. A CronJob copies each store to 
 | CNPG `ScheduledBackup` | Daily, 01:00 to 04:00 Halifax |
 | etcd snapshot | 02:30 Halifax |
 | `openbao-snapshot` | 03:30 Halifax |
-| `backup-push` | `BACKUP_PUSH_SCHEDULE`: weekly on folly, because of Starlink, and daily on offsite |
-| `restore-drill` | 06:00 Halifax: the 1st of the month on offsite, the 15th on folly |
-| Crew session snapshot | Offsite uploads at 05:00 Halifax; folly pulls at 06:00 Halifax |
+| `backup-push` | `BACKUP_PUSH_SCHEDULE`: weekly on Folly, because of Starlink, and daily on Old School |
+| `restore-drill` | 06:00 Halifax: the 1st of the month on Old School, the 15th on Folly |
+| Crew session snapshot | Old School uploads at 05:00 Halifax; Folly pulls at 06:00 Halifax |
 
 Folly’s `mate-db-pull` job downloads only the current day’s Crew dump. If the transfer fails or the gzip check fails, the previous local file stays in place. The snapshot is a recovery file, not a running replica.
 
@@ -82,12 +82,12 @@ Velero copies only volumes that a running pod names in `backup.velero.io/backup-
 - `nix/services/garage.nix` and `scripts/garage-bucket.sh`: Garage on the anchors, and a new bucket
 - `nix/services/openbao-snapshot.nix`: the OpenBao snapshot
 - `clusters/<site>/etcd-snapshot/`: the etcd snapshots
-- `clusters/offsite/garage/`: offsite's Garage
+- `clusters/offsite/garage/`: Old School's Garage
 - `scripts/backup-coverage.sh`, `scripts/backup-coverage.exclusions`: the volume coverage check
 - `clusters/base/platform/velero/`, `barman-cloud/`, `backups/`: Velero, the plugin and `backup-push`
 - `clusters/base/platform/kthx-engine-target/backup/`: the store the kthx Datastores archive to
 - `clusters/offsite/apps/restore-drill/`, `clusters/folly/apps/restore-drill/`: the restore drill
-- `clusters/folly/apps/kthx-standby/`: async CNPG warm-standby replicas on folly pulling base backups and WAL from offsite Garage (`OFFSITE_GARAGE_S3_ENDPOINT`)
+- `clusters/folly/apps/kthx-standby/`: async CNPG warm-standby replicas on Folly pulling base backups and WAL from Old School Garage (`OFFSITE_GARAGE_S3_ENDPOINT`)
 - `clusters/<site>/config/cluster-settings.yaml`: `GARAGE_S3_ENDPOINT`, `OFFSITE_GARAGE_S3_ENDPOINT`, `BACKUP_PUSH_SCHEDULE`, `BACKUP_PUSH_BUCKETS`
 - `terraform/gcp/projects/homelab-ng/backups.tf`: the buckets
 - `clusters/base/monitoring/backup-rules.yaml`, `clusters/base/monitoring/etcd-snapshot-rules.yaml`: the alerts

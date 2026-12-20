@@ -3,7 +3,7 @@ title: OpenTofu and Atlantis
 description: The OpenTofu roots that declare the network, cloud accounts, identity and cluster bootstrap, and the Atlantis server that plans and applies them from pull requests.
 ---
 
-OpenTofu (`tofu`) declares the network, [cloud accounts](cloud.md), [PKI](pki.md) and cluster bootstrap. Atlantis on offsite plans and applies each root, a directory with its own state, from a pull request (PR).
+OpenTofu (`tofu`) declares the network, [cloud accounts](cloud.md), [PKI](pki.md) and cluster bootstrap. Atlantis on Old School plans and applies each root, a directory with its own state, from a pull request (PR).
 
 ## Parts
 

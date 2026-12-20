@@ -3,7 +3,7 @@ title: Identity
 description: How folly identifies nodes and workloads, and how people sign in to Kubernetes.
 ---
 
-SPIRE on [spore](../hosts/spore.md) issues credentials to folly nodes and their pods in the trust domain `lolwtf.ca`. The [offsite pilot](../runbooks/check-offsite-spire.md) has a separate trust domain and makes no hardware claim. For human access, see [People on the tailnet](#people-on-the-tailnet).
+SPIRE on [spore](../hosts/spore.md) issues credentials to Folly nodes and their pods in the trust domain `lolwtf.ca`. The [Old School pilot](../runbooks/check-offsite-spire.md) has a separate trust domain and makes no hardware claim. For human access, see [People on the tailnet](#people-on-the-tailnet).
 
 ## Terms
 

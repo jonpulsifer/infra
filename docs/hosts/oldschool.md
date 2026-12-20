@@ -1,6 +1,6 @@
 ---
 title: oldschool
-description: An HP EliteDesk 800 G3 mini PC that is the offsite cluster's worker node, on Talos Linux.
+description: An HP EliteDesk 800 G3 mini PC that is the Old School cluster's worker node, on Talos Linux.
 specs:
   vendor: HP
   model: EliteDesk 800 G3 DM 35W
@@ -15,12 +15,12 @@ specs:
   tpm: none
 ---
 
-oldschool is the worker node of the offsite [Kubernetes](../platform/kubernetes.md) cluster. It runs Talos Linux, and `clusters/offsite/talos/` configures it.
+oldschool is the worker node of the Old School [Kubernetes](../platform/kubernetes.md) cluster. It runs Talos Linux, and `clusters/offsite/talos/` configures it.
 
 ## What it runs
 
 - Pods. The `data` volume at `/var/mnt/data` holds the `local-path` volumes on oldschool, including the [kthx](../apps/kthx.md) Postgres volume.
-- offsite's [backup](../platform/backups.md) Garage store, a StatefulSet in `clusters/offsite/garage/` on the host network, with data in `/var/mnt/data/garage`.
+- Old School's [backup](../platform/backups.md) Garage store, a StatefulSet in `clusters/offsite/garage/` on the host network, with data in `/var/mnt/data/garage`.
 
 ## Reach
 
@@ -28,4 +28,4 @@ Reach it at `oldschool.lolwtf.ca` with `talosctl --context offsite --nodes oldsc
 
 ## Quirks
 
-- A JetKVM gives its console video and keyboard. The kernel lists it as the USB device `JetKVM USB Emulation Device`. See [Unmanaged devices at offsite](index.md#unmanaged-devices-at-offsite).
+- A JetKVM gives its console video and keyboard. The kernel lists it as the USB device `JetKVM USB Emulation Device`. See [Unmanaged devices at Old School](index.md#unmanaged-devices-at-old-school).

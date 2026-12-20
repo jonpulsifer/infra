@@ -54,7 +54,7 @@ Only listed proxies on [`kthx.<tailnet>`](../../hosts/index.md#reach-a-host) can
 
 ## Federation
 
-Offsite's `kthx-engine/kthx-engine` ServiceAccount uses separate projected tokens:
+Old School's `kthx-engine/kthx-engine` ServiceAccount uses separate projected tokens:
 
 - GCP: `kthx-engine-controller@bluenose` through `fml-pool` (`terraform/gcp/projects/bluenose/iam.tf`).
 - folly: `federated:system:serviceaccount:kthx-engine:kthx-engine` (`clusters/folly/talos/patches.tf`).

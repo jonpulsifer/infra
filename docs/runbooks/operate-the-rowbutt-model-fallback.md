@@ -8,7 +8,7 @@ description: Check which model answers Crew, pause ChatGPT from the web app or s
 ## Before you start
 
 - Have admin access in `clusters/offsite/apps/mate/people.sops.yaml` ([Add a person to Crew](add-a-person-to-mate.md)) and reach `https://kthx.<tailnet>.ts.net/mate` on the tailnet.
-- For the log check, get `kubectl` access to offsite ([Get cluster admin access](get-cluster-admin-access.md)).
+- For the log check, get `kubectl` access to Old School ([Get cluster admin access](get-cluster-admin-access.md)).
 
 ## Check the route
 

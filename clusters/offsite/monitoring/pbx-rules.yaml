@@ -16,8 +16,8 @@ spec:
           labels:
             severity: warning
           annotations:
-            message: The offsite PBX is down — the troll line has no host
-            description: "Prometheus has had no metrics from the offsite PBX for five minutes. PBXTrunkNotRegistered cannot fire while this does, because its series come from the PBX itself, and voip.ms has nowhere to deliver a call on 168847_elevenlabs. Check the pbx Deployment with kubectl --context offsite -n pbx; the render-config and asterisk logs say why it stopped. https://docs.kthx.dev/runbooks/operate-the-offsite-pbx/"
+            message: The Old School PBX is down — the troll line has no host
+            description: "Prometheus has had no metrics from the Old School PBX for five minutes. PBXTrunkNotRegistered cannot fire while this does, because its series come from the PBX itself, and voip.ms has nowhere to deliver a call on 168847_elevenlabs. Check the pbx Deployment with kubectl --context offsite -n pbx; the render-config and asterisk logs say why it stopped. https://docs.kthx.dev/runbooks/operate-the-offsite-pbx/"
         - alert: PBXTrunkNotRegistered
           expr: asterisk_pjsip_outbound_registration_status{namespace="pbx"} != 1
           for: 5m

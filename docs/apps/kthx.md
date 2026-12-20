@@ -4,7 +4,7 @@ description: The lab's hosting product for quick sites and built apps on the int
 status: live
 ---
 
-The owner and agents use kthx to host apps on the internet or the lab network. The quick-site server and kthx engine run on the offsite [Kubernetes](../platform/kubernetes.md) cluster.
+The owner and agents use kthx to host apps on the internet or the lab network. The quick-site server and kthx engine run on the Old School [Kubernetes](../platform/kubernetes.md) cluster.
 
 | Kind | You give it | You get |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ The owner and agents use kthx to host apps on the internet or the lab network. T
 | --- | --- | --- |
 | Quick sites | `https://<name>.kthx.dev` | Anyone for public and unlisted sites. Internal and private sites require [sign-in](kthx/sites.md#use-it). |
 | Directory, SDK, agent reference and CLI | `https://kthx.dev` | Anyone |
-| Fallback console | `https://kthx.lolwtf.ca` | The owner with a passkey on the lab or offsite LAN |
+| Fallback console | `https://kthx.lolwtf.ca` | The owner with a passkey on the lab or Old School LAN |
 | Household console, Crew and quick sites | [`https://kthx.<tailnet>`](../hosts/index.md#reach-a-host) and `https://kthx-folly.<tailnet>` | Household registry members |
 | Built apps over Model Context Protocol (MCP) | `https://kthx-engine.lolwtf.dev/mcp` | Internet clients with an agent token |
 
@@ -31,11 +31,11 @@ The owner and agents use kthx to host apps on the internet or the lab network. T
 
 ## How it works
 
-Quick sites and built apps share the kthx Apps tunnel (`kthx-engine`) and `kthx-apps` Gateway on offsite. The console proxy routes household requests to the engine, Crew and quick sites. On folly it also handles Rex WebSockets locally.
+Quick sites and built apps share the kthx Apps tunnel (`kthx-engine`) and `kthx-apps` Gateway on Old School. The console proxy routes household requests to the engine, Crew and quick sites. On Folly it also handles Rex WebSockets locally.
 
 Flux installs quick sites from git and the engine from an OCI chart. The engine deploys Apps and reports drift. Correcting drift requires another Deploy. [Build and release](../platform/build-and-release.md#rules) covers chart changes.
 
-The two offsite CloudNativePG clusters, `kthx-db` and `spindrift`, have asynchronous standbys on folly (`clusters/folly/apps/kthx-standby/`). If the engine loses its database, `/readyz` fails without forcing a restart.
+The two Old School CloudNativePG clusters, `kthx-db` and `spindrift`, have asynchronous standbys on Folly (`clusters/folly/apps/kthx-standby/`). If the engine loses its database, `/readyz` fails without forcing a restart.
 
 ## Operate
 

@@ -51,7 +51,7 @@ Atlantis, Crew and the kthx engine trust the cluster's API server through `clust
    yq -r '.certs.k8s.crt' $T/secrets.yaml | base64 -d > <checkout>/clusters/<site>/config/kubernetes-ca.pem
    ```
 
-2. In the cutover pull request, write the kthx engine's CA bundle: offsite's pin, then folly's.
+2. In the cutover pull request, write the kthx engine's CA bundle: Old School's pin, then Folly's.
 
    ```bash
    cd <checkout>; f=clusters/offsite/apps/kthx-engine/ca-bundle.yaml

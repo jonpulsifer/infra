@@ -1,6 +1,6 @@
 ---
 title: clankerbanker
-description: A public pay-per-call API at clankerbanker.ca, a kthx built app on offsite, that sells fortunes, dice rolls, storage and model answers to bots for USDC over x402.
+description: A public pay-per-call API at clankerbanker.ca, a kthx built app on Old School, that sells fortunes, dice rolls, storage and model answers to bots for USDC over x402.
 status: live
 ---
 
@@ -34,9 +34,9 @@ A person can also scan a QR code on the web page and send USDC from a phone. Tho
 
 The quote in `PAYMENT-REQUIRED` uses `PUBLIC_ORIGIN`. Keep it HTTPS because x402 clients reject the plain HTTP URL behind the tunnel. PayAI verifies and settles payments. If neither `PAY_TO_EVM` nor `PAY_TO_SOLANA` is set, paid routes return 503.
 
-The [kthx built app](kthx/built-apps.md) runs on offsite as `clankerbanker-web` in `app-clankerbanker`. The `clankerbanker` Datastore holds the ledger, stored values and bearer tokens.
+The [kthx built app](kthx/built-apps.md) runs on Old School as `clankerbanker-web` in `app-clankerbanker`. The `clankerbanker` Datastore holds the ledger, stored values and bearer tokens.
 
-Cloudflare holds the `clankerbanker.ca` zone. The [kthx Apps tunnel](../platform/network/ingress-and-dns.md#public-names) carries the apex and `*.clankerbanker.ca` to the offsite Apps Gateway. `www` redirects to the apex.
+Cloudflare holds the `clankerbanker.ca` zone. The [kthx Apps tunnel](../platform/network/ingress-and-dns.md#public-names) carries the apex and `*.clankerbanker.ca` to the Old School Apps Gateway. `www` redirects to the apex.
 
 ## Operate
 

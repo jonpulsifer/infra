@@ -3,7 +3,7 @@ title: Inspect the UniFi network
 description: Read the live state of a UniFi console with the read-only unifi.sh helper, and compare it with terraform/network/unifi/.
 ---
 
-Use this runbook to read the live networks, devices, clients and BGP of a site before you change `terraform/network/unifi/`. `.agents/skills/unifi-network/unifi.sh` reads a UniFi console, the web app on each site's gateway, through its Network API. The gateway is a UDM Pro at folly and a UCG Max at offsite. The helper reads the folly console by default, and environment variables select the offsite console.
+Use this runbook to read the live networks, devices, clients and BGP of a site before you change `terraform/network/unifi/`. `.agents/skills/unifi-network/unifi.sh` reads a UniFi console, the web app on each site's gateway, through its Network API. The gateway is a UDM Pro at Folly and a UCG Max at Old School. The helper reads the Folly console by default, and environment variables select the Old School console.
 
 The API commands only read. `ssh` runs any command as `root` on the gateway. Change the network through OpenTofu, as [Apply an OpenTofu change](apply-an-opentofu-change.md) describes.
 
@@ -71,7 +71,7 @@ The API commands only read. `ssh` runs any command as `root` on the gateway. Cha
    .agents/skills/unifi-network/unifi.sh bgp
    ```
 
-   Result: `IPv4 Unicast Summary:`, then one line for each peer. The peers are the folly Kubernetes nodes and the offsite gateway.
+   Result: `IPv4 Unicast Summary:`, then one line for each peer. The peers are the Folly Kubernetes nodes and the Old School gateway.
 
 2. Read the routes that BGP learned.
 
@@ -81,7 +81,7 @@ The API commands only read. `ssh` runs any command as `root` on the gateway. Cha
 
    Result: The route table. Each route that BGP learned starts with `B`.
 
-## Read the offsite console
+## Read the Old School console
 
 The helper keeps one login session in `${TMPDIR:-/tmp}` for all consoles.
 
@@ -91,7 +91,7 @@ The helper keeps one login session in `${TMPDIR:-/tmp}` for all consoles.
    rm -f "${TMPDIR:-/tmp}/.unifi-cookies-$(id -u)" "${TMPDIR:-/tmp}/.unifi-csrf-$(id -u)"
    ```
 
-2. Set the 1Password item and the address of the offsite console. `<item>` is the `uuid` of `ephemeral.onepassword_item.unifi` in `terraform/network/unifi/offsite/versions.tf`.
+2. Set the 1Password item and the address of the Old School console. `<item>` is the `uuid` of `ephemeral.onepassword_item.unifi` in `terraform/network/unifi/offsite/versions.tf`.
 
    ```bash
    export OP_UNIFI_ITEM=<item>
@@ -122,7 +122,7 @@ The helper keeps one login session in `${TMPDIR:-/tmp}` for all consoles.
 | `bgp` or `ssh` prints nothing. | The SSH host name does not resolve. | Set `UNIFI_SSH_HOST=<udm>`. |
 | The helper prints `error: could not read UniFi username from op`. | The identity, vault, item or field may be unavailable. | Repeat the metadata check and ask the owner to verify scope and item configuration. |
 | The helper prints `error: login failed (no CSRF token returned)`. | The console refused the login. | Make sure that `UNIFI_HOST` and `OP_UNIFI_ITEM` name the same console. |
-| `sysinfo` or `summary` shows `Controller : null`. | The login session belongs to another console. | Do step 1 of [Read the offsite console](#read-the-offsite-console). |
+| `sysinfo` or `summary` shows `Controller : null`. | The login session belongs to another console. | Do step 1 of [Read the Old School console](#read-the-old-school-console). |
 | `integ` prints `error: UNIFI_API_KEY not set`. | `integ` reads the Integration API, which needs an API key. | Set `UNIFI_API_KEY`. |
 
 ## Related
