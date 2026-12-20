@@ -63,6 +63,7 @@ export function scopedPoolMetrics(
     executorCall: (method, result, ms) =>
       target.executorCall(method, result, ms),
     executorDropped: (reason) => target.executorDropped(reason),
+    crewBrokerDecision: (sample) => target.crewBrokerDecision?.(sample),
     githubTokenMinted: (result) => target.githubTokenMinted(result),
     githubTokenStamped: (result) => target.githubTokenStamped(result),
     teardown: (reason) => target.teardown(reason),

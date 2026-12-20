@@ -290,7 +290,11 @@ export class TurnCredentials {
   private readonly scopedTokens = new Set<string>();
   private readonly brokerGithubTokens = new Map<string, Handle>();
   private readonly brokerKthxTokenIds = new Set<string>();
-  private broker?: { client: ExecutorClient; current: () => boolean };
+  private broker?: {
+    target: ExecutorTarget;
+    client: ExecutorClient;
+    current: () => boolean;
+  };
   private sealed = false;
 
   constructor(
@@ -316,13 +320,41 @@ export class TurnCredentials {
     this.broker = undefined;
   }
 
-  private attachBroker(client: ExecutorClient): void {
+  private observer(
+    target: ExecutorTarget,
+    checkout: boolean,
+    current: () => boolean,
+  ): import('./crew-shadow.ts').CrewObserver | undefined {
+    const { config, metrics } = this.creds.deps;
+    if (!config.crewBrokerShadow || !metrics?.crewBrokerDecision) return;
+    const { sandbox, pod } = target;
+    const { agentId, createdByHuman } = this.turnContext?.identity ?? {};
+    return {
+      checkout,
+      owns: (a) =>
+        !this.sealed &&
+        current() &&
+        this.broker?.current() === true &&
+        a.turn === this &&
+        a.sandbox === sandbox &&
+        a.pod === pod &&
+        a.agent === agentId &&
+        a.human === createdByHuman &&
+        this.turnContext?.identity.kind === 'agent' &&
+        this.turnContext.identity.agentId === agentId &&
+        this.turnContext.identity.createdByHuman === createdByHuman,
+      record: (sample) => metrics.crewBrokerDecision?.(sample),
+    };
+  }
+
+  private attachBroker(client: ExecutorClient, target: ExecutorTarget): void {
     if (this.sealed) return;
     this.detachBroker();
-    const current: () => boolean = client.setHostRequestHandler((req) =>
-      this.handleBrokerRequest(req, current),
+    const current: () => boolean = client.setHostRequestHandler(
+      (req) => this.handleBrokerRequest(req, current),
+      this.observer(target, false, () => current()),
     );
-    this.broker = { client, current };
+    this.broker = { client, current, target };
   }
 
   private effectiveGithubPolicy(): GithubPolicy {
@@ -394,23 +426,27 @@ export class TurnCredentials {
     if (!client.hello.credSocket) return clone();
     if (this.broker?.client !== client || !this.broker.current())
       throw new Error('credential lease has ended');
+    const { target } = this.broker;
     let failure: string | undefined;
-    const current: () => boolean = client.setHostRequestHandler(async (req) => {
-      if (!current() || req.kind !== 'git' || req.repo !== repo) {
-        return { ok: false, error: 'credential unavailable during checkout' };
-      }
-      const result = await this.brokerGithubToken(current, repo, true);
-      if (!result.ok) failure = result.error;
-      return result;
-    });
-    this.broker = { client, current };
+    const current: () => boolean = client.setHostRequestHandler(
+      async (req) => {
+        if (!current() || req.kind !== 'git' || req.repo !== repo) {
+          return { ok: false, error: 'credential unavailable during checkout' };
+        }
+        const result = await this.brokerGithubToken(current, repo, true);
+        if (!result.ok) failure = result.error;
+        return result;
+      },
+      this.observer(target, true, () => current()),
+    );
+    this.broker = { client, current, target };
     try {
       await clone();
     } catch (error) {
       if (failure) throw new Error(`could not clone ${repo}: ${failure}`);
       throw error;
     } finally {
-      if (current()) this.attachBroker(client);
+      if (current()) this.attachBroker(client, target);
     }
   }
 
@@ -605,7 +641,7 @@ export class TurnCredentials {
   async stamp(target: ExecutorTarget, client: ExecutorClient): Promise<void> {
     const useBroker = Boolean(client.hello.credSocket);
     if (useBroker) {
-      this.attachBroker(client);
+      this.attachBroker(client, target);
     } else this.detachBroker();
     if (this.workspace) {
       if (useBroker) {
