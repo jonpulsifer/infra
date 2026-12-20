@@ -2273,7 +2273,7 @@ test('keeps verified recoveries distinct from open failures without an inline dr
   ]);
 });
 
-test('shows the live task and waveform with one route label', () => {
+test('shows live activity without a model label', () => {
   const view = {
     ...emptyView(),
     turn: {
@@ -2296,7 +2296,7 @@ test('shows the live task and waveform with one route label', () => {
   expect(markup).toMatch(
     /data-slot="turn-header".*activity-trigger.*1 running.*Testing failure cases.*Four probes passed\./s,
   );
-  expect(markup).toContain('>provider/current</span>');
+  expect(markup).not.toContain('>provider/current</span>');
   const fallback = {
     ...view,
     turn: {
@@ -2313,11 +2313,11 @@ test('shows the live task and waveform with one route label', () => {
   const html = renderToStaticMarkup(
     <ConversationWithByline view={fallback} threadId="thread" emptyLabel="" />,
   );
-  expect(html).toContain(
+  expect(html).not.toContain(
     '>provider/second · Fallback: ChatGPT is paused</span>',
   );
   expect(html).not.toContain('is answering');
-  expect(html.match(/data-slot="turn-model"/g)).toHaveLength(1);
+  expect(html).not.toContain('data-slot="turn-model"');
   expect(markup).not.toMatch(
     />current<|Inky|Running cat|cat &gt;|Copy response|ink-wave|trace-collapsible/,
   );
