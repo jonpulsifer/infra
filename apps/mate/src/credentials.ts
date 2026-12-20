@@ -1,8 +1,18 @@
 import type { CredRequest, CredResponse } from '@repo/mate-hands/protocol';
+import { authenticateAgent } from './agent-tls.ts';
 import type { AgentWorkspace } from './agents.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
 import { repoSlug, type SandboxConfig } from './config.ts';
-import { type ExecutorClient, HARNESS_CONTAINER } from './executor.ts';
+import {
+  type CrewAssignment,
+  crewShadowStream,
+  matchesAssignment,
+} from './crew-shadow.ts';
+import {
+  ExecutorClient,
+  type ExecutorOptions,
+  HARNESS_CONTAINER,
+} from './executor.ts';
 import type { ExecutorTarget } from './executor-env.ts';
 import { GithubAppError } from './github-app.ts';
 import {
@@ -282,6 +292,58 @@ export class Credentials {
 }
 
 export class TurnCredentials {
+  async connectCrewShadow(
+    opts: ExecutorOptions & {
+      kube: Pick<Kube, 'exec'>;
+      namespace: string;
+      container: string;
+      binary: string;
+      bundle: string;
+      readAssignment(): Promise<CrewAssignment | undefined>;
+      current(): CrewAssignment | undefined;
+    },
+  ): Promise<ExecutorClient> {
+    const available = () =>
+      this.creds.deps.config.crewBrokerShadow && !this.sealed && !this.broker;
+    if (!available()) throw new Error('Crew shadow unavailable');
+    const before = await opts.readAssignment();
+    const identity = this.turnContext?.identity;
+    if (
+      !before ||
+      before.turn !== this ||
+      identity?.kind !== 'agent' ||
+      before.agent !== identity.agentId ||
+      before.human !== identity.createdByHuman ||
+      !matchesAssignment(before, before) ||
+      !available()
+    )
+      throw new Error('invalid Crew assignment');
+    const bound = Object.freeze({ ...before });
+    const raw = await opts.kube.exec({
+      namespace: opts.namespace,
+      pod: bound.pod,
+      container: opts.container,
+      command: [opts.binary, '--tls-stdio'],
+    });
+    const stream = await authenticateAgent(raw, opts.bundle);
+    try {
+      const client = await ExecutorClient.connect(stream, opts);
+      const after = await opts.readAssignment();
+      if (
+        !matchesAssignment(bound, after) ||
+        !matchesAssignment(bound, opts.current()) ||
+        !available() ||
+        !client.hello.credSocket
+      )
+        throw new Error('Crew shadow attachment rejected');
+      crewShadowStream(stream, bound, () => opts.current());
+      this.attachBroker(client, { sandbox: bound.sandbox, pod: bound.pod });
+      return client;
+    } catch (error) {
+      stream.close();
+      throw error;
+    }
+  }
   stamped = false;
   private minted: Promise<Minted> | null = null;
   private round = 0;

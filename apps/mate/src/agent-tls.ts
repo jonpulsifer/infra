@@ -6,7 +6,13 @@ import type { ExecClose, ExecStream } from './kube.ts';
 
 const identity = 'URI:spiffe://oldschool.lolwtf.ca/crew/agent';
 
+const verified = new WeakSet<ExecStream>();
+declare const proof: unique symbol;
+export function verifiedAgent(stream: ExecStream): stream is AgentStream {
+  return verified.has(stream);
+}
 export interface AgentStream extends ExecStream {
+  readonly [proof]: true;
   readonly expiresAt: number;
   isCurrent(): boolean;
 }
@@ -82,7 +88,7 @@ export function authenticateAgent(
           clearTimeout(timer);
           function isCurrent() {
             if (Date.now() >= expiresAt) finish('agent TLS expired');
-            if (tls.destroyed) close();
+            if (tls.destroyed || !tls.readable || !tls.writable) close();
             return !ended;
           }
           function watch() {
@@ -112,14 +118,16 @@ export function authenticateAgent(
             close,
             abort: close,
           });
-          resolve({
+          const stream = Object.freeze({
             stdout,
             stdin,
             closed: closed.promise,
             close,
             expiresAt,
             isCurrent,
-          });
+          }) as AgentStream;
+          verified.add(stream);
+          resolve(stream);
         } catch {
           close();
         }

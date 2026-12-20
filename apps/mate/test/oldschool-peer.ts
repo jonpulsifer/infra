@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
-import { connect, createServer, type TLSSocket } from 'node:tls';
+import { connect, createServer, TLSSocket } from 'node:tls';
 
 function certificate(san: string, issuer?: { key: string; cert: Buffer }) {
   const key = generateKeyPairSync('ec', {
@@ -109,4 +109,31 @@ export function identityPair(uri: string) {
     host: certificate('DNS:localhost', root),
     worker: certificate(`URI:${uri}`, root),
   };
+}
+
+import { Duplex } from 'node:stream';
+import type { ReadableStream as NodeReadable } from 'node:stream/web';
+import type { ExecClose, ExecStream } from '../src/kube.ts';
+export function agentPair(credentials: ReturnType<typeof identityPair>) {
+  const input = new TransformStream<Uint8Array, Uint8Array>();
+  const output = new TransformStream<Uint8Array, Uint8Array>();
+  const server = new TLSSocket(
+    Duplex.fromWeb({
+      readable: input.readable as unknown as NodeReadable<Uint8Array>,
+      writable: output.writable,
+    }),
+    { isServer: true, ...credentials.worker },
+  );
+  server.on('error', () => server.destroy());
+  const closed = Promise.withResolvers<ExecClose>();
+  const raw: ExecStream = {
+    stdout: output.readable,
+    stdin: input.writable,
+    closed: closed.promise,
+    close() {
+      server.destroy();
+      closed.resolve({ code: 1000, reason: '', status: null });
+    },
+  };
+  return { raw, server };
 }
