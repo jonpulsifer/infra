@@ -277,6 +277,39 @@ describe('the translator', () => {
       textChars: 7,
     });
   });
+  test('publishes parent routes before text without duplicating assistant events', () => {
+    const shown: string[] = [];
+    const translator = new TurnTranslator(
+      {
+        update(update) {
+          if (update.kind === 'model') shown.push(update.model);
+        },
+      },
+      clock,
+      metrics,
+      0,
+      'operator',
+    );
+    const model = { provider: 'test', id: 'second' } as Model<Api>;
+    const primary = { provider: 'test', id: 'first' } as Model<Api>;
+    translator.routed({ route: 'primary', reason: null, model: primary });
+    translator.routed({ route: 'fallback', reason: 'paused', model });
+    expect(shown).toEqual([
+      'test/first',
+      'test/second · Fallback: ChatGPT is paused',
+    ]);
+    translator.routed(
+      { route: 'primary', reason: null, model: primary },
+      false,
+    );
+    translator.event(
+      ended(assistant('', { provider: model.provider, model: model.id })),
+    );
+    translator.routed({ route: 'fallback', reason: 'paused', model });
+    expect(translator.model).toBe('test/second');
+    expect(shown).toHaveLength(2);
+  });
+
   test('labels model changes and counts usage under the actual model', () => {
     const shown: string[] = [];
     const samples: unknown[][] = [];

@@ -1136,7 +1136,7 @@ export class PiBrain implements Brain {
       ) {
         continue;
       }
-      tb.turn?.translator.routed(event);
+      tb.turn?.translator.routed(event, event.sessionId === tb.row.sessionId);
       return;
     }
   }

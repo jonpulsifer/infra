@@ -1628,7 +1628,7 @@ test('combines a failed turn and its diagnostic into one retry confirmation', ()
   expect(markup).toContain('>Retry<');
 });
 
-test('keeps the model route in context details without a visible model label', () => {
+test('shows the latest saved model and keeps route history in context details', () => {
   const message = asMessage({
     id: 'm',
     role: 'assistant',
@@ -1650,7 +1650,8 @@ test('keeps the model route in context details without a visible model label', (
   expect(markup).toContain(
     'aria-description="openai-codex/first → retired/second"',
   );
-  expect(markup).not.toMatch(/>second<|model switch/);
+  expect(markup).toContain('>retired/second</span>');
+  expect(markup.match(/data-slot="turn-model"/g)).toHaveLength(1);
   expect(markup).toMatch(/stroke-dasharray="81 100".*<\/button>.*All clear/s);
   expect(markup).not.toContain('Context 81%');
   expect(markup).not.toContain('Agent activity');
@@ -2272,7 +2273,7 @@ test('keeps verified recoveries distinct from open failures without an inline dr
   ]);
 });
 
-test('shows the live task and waveform without a model label', () => {
+test('shows the live task and waveform with one route label', () => {
   const view = {
     ...emptyView(),
     turn: {
@@ -2295,6 +2296,28 @@ test('shows the live task and waveform without a model label', () => {
   expect(markup).toMatch(
     /data-slot="turn-header".*activity-trigger.*1 running.*Testing failure cases.*Four probes passed\./s,
   );
+  expect(markup).toContain('>provider/current</span>');
+  const fallback = {
+    ...view,
+    turn: {
+      ...view.turn,
+      tools: [],
+      status: '↪️ second is answering — ChatGPT is paused',
+      steps: [
+        ...view.turn.steps,
+        'Model: provider/second · Fallback: ChatGPT is paused',
+      ],
+    },
+  };
+  expect(runningModel(fallback)).toBe('provider/second');
+  const html = renderToStaticMarkup(
+    <ConversationWithByline view={fallback} threadId="thread" emptyLabel="" />,
+  );
+  expect(html).toContain(
+    '>provider/second · Fallback: ChatGPT is paused</span>',
+  );
+  expect(html).not.toContain('is answering');
+  expect(html.match(/data-slot="turn-model"/g)).toHaveLength(1);
   expect(markup).not.toMatch(
     />current<|Inky|Running cat|cat &gt;|Copy response|ink-wave|trace-collapsible/,
   );
