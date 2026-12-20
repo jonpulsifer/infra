@@ -60,6 +60,7 @@ export const offsite: AssignmentSource = {
 export function liveAssignment(
   source: AssignmentSource = offsite,
   expected?: string,
+  container: 'fetch' | 'harness' = 'fetch',
 ) {
   const claim = source.claim();
   const claimUID = checked(claim, 'sandbox-check');
@@ -99,7 +100,7 @@ export function liveAssignment(
       .length !== 1 ||
     pod.spec.serviceAccountName !== 'sandbox-check' ||
     !Array.isArray(pod.spec.containers) ||
-    pod.spec.containers.filter((c) => c.name === 'fetch').length !== 1 ||
+    pod.spec.containers.filter((c) => c.name === container).length !== 1 ||
     !pod.metadata.ownerReferences?.some(
       (o) =>
         o.controller === true &&
@@ -119,13 +120,7 @@ export function liveAssignment(
     uri: `spiffe://oldschool.lolwtf.ca/crew/pod/${uid}`,
   };
 }
-export async function withLivePeer(
-  live: ReturnType<typeof liveAssignment> & { port: number },
-  run: (peer: TLSSocket) => Promise<void>,
-) {
-  const { port, uri } = live;
-  if (!Number.isInteger(port) || port < 1 || port > 65535)
-    throw new Error('Invalid proof port');
+export function liveBundle() {
   const ca = get<{ data: Record<string, string> }>(
     'spire-agent',
     'configmap',
@@ -133,6 +128,17 @@ export async function withLivePeer(
   ).data['bundle.crt'];
   if (!ca?.includes('-----BEGIN CERTIFICATE-----'))
     throw new Error('Missing SPIRE bundle');
+  return ca;
+}
+
+export async function withLivePeer(
+  live: ReturnType<typeof liveAssignment> & { port: number },
+  run: (peer: TLSSocket) => Promise<void>,
+) {
+  const { port, uri } = live;
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw new Error('Invalid proof port');
+  const ca = liveBundle();
   const peer = connect({
     host: '127.0.0.1',
     port,
