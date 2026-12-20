@@ -78,7 +78,7 @@ spec:
             app: ate-idp-server
       toPorts:
         - ports:
-            - port: "443"
+            - port: "8443"
               protocol: TCP
     - toFQDNs:
         - matchName: oidc.lolwtf.ca
