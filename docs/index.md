@@ -1,13 +1,14 @@
 ---
 title: Home
-description: "The owner's homelab at two sites, folly and offsite, managed as code: its apps, platform, hosts and runbooks."
+description: "The owner's homelab at two sites, Folly and Old School, managed as code: its apps, platform, hosts and runbooks."
 cards: [apps, platform]
 ---
 
 This wiki explains how to use, operate and change the owner's homelab.
 The [infra repository](https://github.com/jonpulsifer/infra) declares its configuration.
 
-The lab has two sites: folly at home and offsite at a remote site.
+The lab has two sites: Folly (`folly`) at Folly Mountain Labs and Old School (`oldschool`).
+Use `offsite` for the Old School cluster in commands and repository paths.
 Each site has a UniFi network and a Kubernetes cluster. Kubernetes nodes run Talos Linux.
 NixOS hosts run supporting services. OpenTofu declares network and cloud resources.
 
