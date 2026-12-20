@@ -415,13 +415,15 @@ export class TurnCredentials {
         throw new Error('Crew probe expired');
       }
       transport = raw;
-      const stream = await authenticateAgent(raw, opts.bundle);
+      let cachedBundle = opts.bundle();
+      const stream = await authenticateAgent(raw, () => cachedBundle);
       transport = stream;
       if (finished) {
         stream.close();
         throw new Error('Crew probe expired');
       }
       const recheck = (now: CrewAssignment | undefined) => {
+        cachedBundle = opts.bundle();
         if (
           finished ||
           !matchesAssignment(bound, now) ||

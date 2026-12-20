@@ -64,7 +64,7 @@ export function authenticateAgent(
       timer = setTimeout(() => finish('agent TLS timeout'), timeoutMs);
       const readBundle = typeof bundle === 'string' ? () => bundle : bundle;
       let snapshot = readBundle();
-      const { ca, roots } = parseBundle(snapshot);
+      const { ca, roots: handshakeAnchors } = parseBundle(snapshot);
       transport = Duplex.fromWeb({
         readable: raw.stdout as unknown as NodeReadable<Uint8Array>,
         writable: raw.stdin,
@@ -100,10 +100,8 @@ export function authenticateAgent(
             try {
               const current = readBundle();
               if (current !== snapshot) {
-                // TLS does not expose a portable verified path. Drain on removal
-                // of any handshake anchor, even for peers on a surviving root.
                 const updated = parseBundle(current);
-                for (const root of roots)
+                for (const root of handshakeAnchors)
                   if (!updated.roots.has(root))
                     finish('agent TLS trust retired');
                 snapshot = current;
