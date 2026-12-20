@@ -1,14 +1,19 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"io"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -38,7 +43,7 @@ func TestCrewTLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := crewServer(ln.Addr().String())
+	srv := crewServer(ln.Addr().String(), nil)
 	srv.TLSConfig.Certificates = []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}
 	done := make(chan error, 1)
 	go func() { done <- srv.ServeTLS(ln, "", "") }()
@@ -105,5 +110,87 @@ func TestCrewTLS(t *testing.T) {
 				t.Fatalf("rejected request returned markers %q/%q", route, backend)
 			}
 		})
+	}
+}
+
+func TestNativeCrewApp(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	t.Setenv("CREW_OIDC_ENABLED", "false")
+	if app, err := nativeCrewApp(ctx, slog.Default()); app != nil || err != nil {
+		t.Fatalf("disabled mode: handler=%v error=%v", app, err)
+	}
+	t.Setenv("CREW_OIDC_ENABLED", "yes")
+	if app, err := nativeCrewApp(ctx, slog.Default()); app != nil || err == nil {
+		t.Fatal("invalid switch accepted")
+	}
+	t.Setenv("CREW_OIDC_ENABLED", "true")
+	t.Setenv("ENGINE_UPSTREAM", "")
+	t.Setenv("MATE_UPSTREAM", "")
+	if app, err := nativeCrewApp(ctx, slog.Default()); app != nil || err == nil {
+		t.Fatal("missing upstream accepted")
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/internal/people" {
+			t.Errorf("unauthenticated request reached upstream: %s", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer upstream.Close()
+	t.Setenv("MATE_UPSTREAM", upstream.URL)
+	t.Setenv("ENGINE_UPSTREAM", upstream.URL)
+	t.Setenv("CREW_OIDC_ISSUER", "https://issuer.example")
+	t.Setenv("CREW_HOST", "ignored.example")
+	dir := t.TempDir()
+	for _, name := range []string{"MATE_TOKEN_FILE", "ENGINE_TOKEN_FILE", "CREW_OIDC_CLIENT_ID_FILE", "CREW_OIDC_CLIENT_SECRET_FILE"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("test-value"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv(name, path)
+	}
+	t.Setenv("CREW_OIDC_CLIENT_SECRET_FILE", filepath.Join(dir, "missing"))
+	if app, err := nativeCrewApp(ctx, slog.Default()); app != nil || err == nil {
+		t.Fatal("missing OIDC credential accepted")
+	}
+	t.Setenv("CREW_OIDC_CLIENT_SECRET_FILE", filepath.Join(dir, "CREW_OIDC_CLIENT_SECRET_FILE"))
+	app, err := nativeCrewApp(ctx, slog.Default())
+	if err != nil || app == nil {
+		t.Fatalf("enabled mode: handler=%v error=%v", app, err)
+	}
+	srv := crewServer(":0", app)
+	if srv.WriteTimeout != 0 || srv.ReadHeaderTimeout <= 0 || srv.IdleTimeout <= 0 {
+		t.Fatal("unexpected timeout configuration")
+	}
+	for _, tc := range []struct {
+		path, host string
+		want       int
+	}{
+		{"/", crewTLSHost, http.StatusSeeOther},
+		{"/", "ignored.example", http.StatusMisdirectedRequest},
+		{"/api/mate/threads", crewTLSHost, http.StatusUnauthorized},
+		{"/internal/auth/tailscale/callback", crewTLSHost, http.StatusForbidden},
+		{"/readyz", crewTLSHost, http.StatusServiceUnavailable},
+		{"/healthz", crewTLSHost, http.StatusOK},
+		{"/healthz?x=1", crewTLSHost, http.StatusNotFound},
+		{"/%68ealthz", crewTLSHost, http.StatusNotFound},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "https://"+tc.host+tc.path, nil)
+		r.TLS.ServerName = crewTLSHost
+		r.RequestURI = tc.path
+		r.Header.Set("X-Forwarded-Host", crewTLSHost)
+		r.Header.Set("Tailscale-User-Login", "spoof@example.org")
+		if tc.path == "/" {
+			r.Header.Set("Accept", "text/html")
+			r.Header.Set("Sec-Fetch-Mode", "navigate")
+		}
+		w := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Errorf("%s %s: status %d, want %d", tc.host, tc.path, w.Code, tc.want)
+		}
+		if tc.want == http.StatusSeeOther && w.Header().Get("Location") != "/__crew/login" {
+			t.Errorf("unexpected sign-in redirect: %q", w.Header().Get("Location"))
+		}
 	}
 }
