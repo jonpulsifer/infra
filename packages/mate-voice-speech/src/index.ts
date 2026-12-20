@@ -37,6 +37,7 @@ export {
   scribeUrl,
   VAD_SILENCE_SECS,
 } from './scribe.ts';
+export type { VoiceSample } from './sequence.ts';
 export {
   CONNECTING,
   type Connect,

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Sequence, type VoiceSample } from './sequence.ts';
 import {
   CONNECTING,
   type Connect,
@@ -92,6 +93,7 @@ export interface RealtimeSessionOptions {
   setTicker?: typeof setInterval;
   clearTicker?: typeof clearInterval;
   now?: () => number;
+  observe?(sample: VoiceSample): void;
   onReady?(): void;
   onBargeIn?(): void;
   onUserSpeechCommitted?(): void;
@@ -146,12 +148,14 @@ export const RealtimeEvent = z.looseObject({
   type: maybe(z.string()),
   delta: maybe(z.string()),
   transcript: maybe(z.string()),
+  response_id: maybe(z.string().max(256)),
   item_id: maybe(z.string()),
   call_id: maybe(z.string()),
   name: maybe(z.string()),
   arguments: maybe(z.string()),
   response: maybe(
     z.looseObject({
+      id: maybe(z.string().max(256)),
       status: maybe(z.string()),
     }),
   ),
@@ -239,7 +243,10 @@ export class RealtimeSession {
     errors: 0,
   };
 
+  private readonly sequence?: Sequence;
   constructor(private readonly options: RealtimeSessionOptions) {
+    if (options.observe)
+      this.sequence = new Sequence(() => this.now(), options.observe);
     this.instructions = options.instructions;
     this.tools = options.tools ?? [];
     this.eagerness = options.eagerness ?? 'medium';
@@ -316,7 +323,10 @@ export class RealtimeSession {
   hear(pcm24k: Buffer): void {
     if (this.ended || pcm24k.length === 0) return;
     this.counts.heardFrames += 1;
-    if (!this.open) return;
+    if (!this.open) {
+      if (this.sequence) this.sequence.beforeReady++;
+      return;
+    }
     this.pendingAudio =
       this.pendingAudio.length === 0
         ? pcm24k
@@ -340,6 +350,7 @@ export class RealtimeSession {
         (this.responseActive || this.responsePending || this.runningTools))
     ) {
       this.queued.push({ text: trimmed, respond });
+      this.sequence?.emit('queued', { queued: this.queued.length });
       return;
     }
     this.sendMessageItem('user', trimmed);
@@ -373,6 +384,7 @@ export class RealtimeSession {
     }
     this.flushPlayback();
     if (this.open && (this.responseActive || this.responsePending)) {
+      this.sequence?.emit('cancel');
       this.sendJson({ type: 'response.cancel' });
     }
   }
@@ -423,13 +435,16 @@ export class RealtimeSession {
           this.seedHistory();
           this.lastSentAt = this.now();
           this.startTicker();
+          this.sequence?.emit('ready');
           this.options.onReady?.();
           this.drainQueued();
         }
         return;
       case 'input_audio_buffer.speech_started':
+        this.sequence?.emit('speech');
         if (this.options.interruptResponse === false) return;
         if (!this.responseActive && this.options.playback.idle) return;
+        this.sequence?.emit('interrupt');
         this.counts.bargeIns += 1;
         this.hushedResponse = true;
         this.flushPlayback();
@@ -437,6 +452,7 @@ export class RealtimeSession {
         return;
       case 'input_audio_buffer.committed':
         if (event.item_id) this.trackTranscript(event.item_id);
+        this.sequence?.commit();
         this.options.onUserSpeechCommitted?.();
         return;
       case 'conversation.item.input_audio_transcription.delta': {
@@ -464,6 +480,7 @@ export class RealtimeSession {
         this.resolveTranscript(event.item_id);
         return;
       case 'response.created':
+        this.sequence?.created(event.response?.id);
         this.responseActive = true;
         this.responsePending = false;
         this.hushedResponse = false;
@@ -471,6 +488,8 @@ export class RealtimeSession {
         this.pendingTools = [];
         return;
       case 'response.output_audio.delta': {
+        if (event.delta)
+          this.sequence?.audio(this.hushedResponse, event.response_id);
         if (this.hushedResponse) return;
         const delta = event.delta;
         if (!delta) return;
@@ -482,6 +501,7 @@ export class RealtimeSession {
         return;
       }
       case 'response.output_audio.done':
+        this.sequence?.finish('audio_end', event.response_id);
         this.stream?.end();
         this.stream = null;
         return;
@@ -516,6 +536,10 @@ export class RealtimeSession {
         }
         return;
       case 'response.done': {
+        this.sequence?.finish(
+          event.response?.status === 'cancelled' ? 'cancelled' : 'done',
+          event.response?.id,
+        );
         this.responseActive = false;
         this.responsePending = false;
         this.hushedResponse = false;
@@ -657,6 +681,7 @@ export class RealtimeSession {
 
   private requestResponse(): void {
     if (!this.open || this.responseActive || this.responsePending) return;
+    this.sequence?.emit('request');
     this.responsePending = true;
     this.sendJson({ type: 'response.create' });
   }
@@ -668,6 +693,7 @@ export class RealtimeSession {
     this.runningTools = true;
     try {
       const execute = async (call: PendingToolCall) => {
+        const finishTool = this.sequence?.tool();
         this.counts.toolCalls += 1;
         if (!this.ended && this.socket === socket) {
           this.options.onToolStart?.(call.name);
@@ -691,6 +717,7 @@ export class RealtimeSession {
         if (!this.ended && this.socket === socket) {
           this.options.onToolEnd?.(call.name, isError);
         }
+        finishTool?.(isError);
         return {
           callId: call.callId,
           name: call.name,
@@ -745,6 +772,7 @@ export class RealtimeSession {
     ) {
       return;
     }
+    this.sequence?.emit('drain', { queued: this.queued.length });
     let respond = false;
     while (this.queued.length > 0) {
       const next = this.queued.shift()!;
@@ -840,6 +868,7 @@ export class RealtimeSession {
 
   private end(reason: string): void {
     if (this.ended) return;
+    this.sequence?.emit('end');
     this.ended = true;
     this.clearConnectTimer();
     this.stopTicker();

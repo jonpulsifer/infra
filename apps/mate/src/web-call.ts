@@ -76,6 +76,7 @@ export type ToBrowser =
   | { type: 'saying'; text: string; speakerName?: string }
   | { type: 'tool'; name: string; state: 'running' | 'done' | 'error' }
   | { type: 'call_peers'; peers: CallPeer[] }
+  | { type: 'preview_stats'; latencyMs: number | null; interruptions: number }
   | { type: 'hush' }
   | { type: 'ended'; reason: string };
 
@@ -543,7 +544,29 @@ export class WebCall {
       ...this.options,
       options: this.options,
     };
+    let latencyMs: number | null = null;
+    let interruptions = 0;
     const session = new RealtimeSession({
+      observe: options.preview
+        ? (sample) => {
+            if (this.ended || this.realtime !== session) return;
+            switch (sample.stage) {
+              case 'ready':
+              case 'commit':
+                latencyMs = null;
+                break;
+              case 'interrupt':
+                interruptions++;
+                break;
+              case 'first_audio':
+                latencyMs = sample.latencyMs ?? null;
+                break;
+              default:
+                return;
+            }
+            this.sendJson({ type: 'preview_stats', latencyMs, interruptions });
+          }
+        : undefined,
       api: config.api,
       model:
         options.preview?.model ??

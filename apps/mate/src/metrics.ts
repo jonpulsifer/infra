@@ -3,6 +3,7 @@ import {
   metrics,
   type ObservableGauge,
 } from '@opentelemetry/api';
+import type { VoiceSample } from '@repo/mate-voice-speech';
 import type { McpInstruments } from './brain-inputs.ts';
 import type { ChannelName, InboundDropReason } from './channel.ts';
 import type { SessionStartLimit } from './guard.ts';
@@ -66,6 +67,10 @@ export interface Instruments
     McpInstruments,
     TurnMeterInstruments {
   identifyLimit(limit: SessionStartLimit): void;
+  discordVoice(
+    stage: VoiceSample['stage'] | 'reconnect' | 'control_drop' | 'send_drop',
+    latencyMs?: number,
+  ): void;
   gatewayClosed(code: number, fatal: boolean): void;
   queueDepth(depth: number, lane: Lane): void;
   turnsRunning(count: number, lane: Lane): void;
@@ -191,6 +196,11 @@ export function getInstruments(): Instruments {
     if (primary === null) return;
     result.observe(primary ? 1 : 0);
   });
+  const voiceEvents = meter.createCounter('mate_discord_voice_events_total');
+  const voiceLatency = meter.createHistogram(
+    'mate_discord_voice_first_audio_milliseconds',
+    { unit: 'ms' },
+  );
   const closes = meter.createCounter('mate_gateway_closes_total');
   const mints = meter.createCounter('mate_mints_total');
   const turns = meter.createCounter('mate_turns_total');
@@ -273,6 +283,11 @@ export function getInstruments(): Instruments {
   const instruments: Instruments = {
     identifyLimit: (limit) => {
       latest = { limit, readAt: Date.now() };
+    },
+    discordVoice: (stage, latencyMs) => {
+      voiceEvents.add(1, { stage });
+      if (stage === 'first_audio' && latencyMs !== undefined)
+        voiceLatency.record(latencyMs);
     },
     gatewayClosed: (code, fatal) =>
       closes.add(1, { code: String(code), fatal: String(fatal) }),
@@ -424,6 +439,8 @@ export function getInstruments(): Instruments {
 export function lazyInstruments(): Instruments {
   return {
     identifyLimit: (limit) => getInstruments().identifyLimit(limit),
+    discordVoice: (stage, latencyMs) =>
+      getInstruments().discordVoice(stage, latencyMs),
     gatewayClosed: (code, fatal) => getInstruments().gatewayClosed(code, fatal),
     sandboxesLive: (count) => getInstruments().sandboxesLive(count),
     sandboxWaiters: (count, lane) =>

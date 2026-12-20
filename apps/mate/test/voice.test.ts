@@ -852,7 +852,33 @@ describe('a mention', () => {
     await Bun.sleep(5);
 
     expect(binaryOut).toEqual([Buffer.from([7, 8, 9, 10])]);
-    expect(bridgeSocket.types()).toContain('audio_end');
+    expect(
+      bridgeSocket.frames.find((f) => f.type === 'audio_end'),
+    ).toMatchObject({
+      trace: {
+        voiceCall: expect.any(String),
+        voiceSession: expect.any(String),
+        stream: 1,
+        response: 1,
+        sent: 1,
+        dropped: 0,
+      },
+    });
+    const timeline = log.entries
+      .filter((e) => e.msg === 'voice: sequence' || e.msg === 'voice: playback')
+      .map((e) => e.fields);
+    expect(timeline.map((e) => e?.order)).toEqual(timeline.map((_, i) => i));
+    expect(new Set(timeline.map((e) => e?.voiceSession)).size).toBe(1);
+    expect(JSON.stringify(timeline)).not.toContain(OWNER);
+    expect(JSON.stringify(timeline)).not.toContain('Ready.');
+    expect(
+      bridgeSocket.frames.find((f) => f.type === 'audio_end'),
+    ).toMatchObject({
+      trace: {
+        voiceSession: timeline[0]?.voiceSession,
+        voiceCall: timeline[0]?.voiceCall,
+      },
+    });
     expect(archived).toEqual([[OWNER, 'agent', 'Ready.']]);
 
     rt.receive({ type: 'response.created' });

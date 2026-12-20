@@ -53,6 +53,10 @@ function buckets(instrumentName: string, boundaries: number[]): ViewOptions {
 
 const VIEWS: ViewOptions[] = [
   buckets(
+    'mate_discord_voice_first_audio_milliseconds',
+    [100, 250, 500, 750, 1000, 1500, 2000, 3000, 5000, 10000, 30000],
+  ),
+  buckets(
     'mate_turn_first_token_milliseconds',
     [250, 500, 1_000, 2_500, 5_000, 10_000, 30_000, 60_000, 120_000],
   ),

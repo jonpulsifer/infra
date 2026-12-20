@@ -111,3 +111,26 @@ describe('protocol', () => {
     });
   });
 });
+
+test('trace is optional and malformed metadata cannot block a stop', () => {
+  const trace = {
+    voiceCall: crypto.randomUUID(),
+    voiceSession: crypto.randomUUID(),
+    stream: 2,
+    response: 3,
+    sent: 4,
+    dropped: 0,
+  };
+  expect(decodeFromMate(encode({ type: 'audio_end', trace }))).toEqual({
+    type: 'audio_end',
+    trace,
+  });
+  expect(
+    decodeFromMate(
+      JSON.stringify({
+        type: 'stop_playback',
+        trace: { ...trace, voiceCall: OWNER },
+      }),
+    ),
+  ).toMatchObject({ type: 'stop_playback', trace: undefined });
+});

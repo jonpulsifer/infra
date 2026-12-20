@@ -84,6 +84,8 @@ describe('the SDK', () => {
         ),
       ).toBe(true);
       getInstruments().gatewayClosed(4004, true);
+      getInstruments().discordVoice('interrupt');
+      getInstruments().discordVoice('first_audio', 350);
       getInstruments().minted('ok', { source: 'fresh', mintMs: 42_000 });
       getInstruments().executorConnected('ok', {
         reconnect: false,
@@ -116,6 +118,12 @@ describe('the SDK', () => {
     expect(bodies).toHaveLength(1);
     const sent = bodies[0] ?? '';
     expect(sent).toContain('mate_gateway_closes_total');
+    expect(sent).toContain('mate_discord_voice_events_total');
+    expect(sent).toContain('interrupt');
+    expect(sent).not.toMatch(/voiceCall|voiceSession/);
+    expect(
+      boundsOf(sent, 'mate_discord_voice_first_audio_milliseconds'),
+    ).toContain(500);
     expect(sent).toContain('4004');
     expect(sent).toContain('mate_mint_duration_milliseconds');
     expect(sent).toContain('mate_exec_open_milliseconds');

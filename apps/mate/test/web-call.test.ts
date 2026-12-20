@@ -1120,7 +1120,8 @@ test('access revocation disconnects talkers and listeners without disturbing oth
   h.calls.stop();
 });
 
-test('preview waits for a bounded draft and never joins a room or uses account work', async () => {
+test.each([false, true])('isolated preview, interrupt=%s', checkPreview);
+async function checkPreview(interruptions: boolean) {
   const rt = new FakeSpeechSocket('preview');
   const handlers = talkHandlers({
     config: {
@@ -1185,7 +1186,7 @@ test('preview waits for a bounded draft and never joins a room or uses account w
       type: 'preview',
       persona: 'Speak like a lighthouse keeper.',
       tuning: {
-        interruptions: false,
+        interruptions,
         eagerness: 'high',
         pace: 'slower',
         replyLength: 'brief',
@@ -1203,7 +1204,10 @@ test('preview waits for a bounded draft and never joins a room or uses account w
       tools: [],
       audio: {
         input: {
-          turn_detection: { interrupt_response: false, eagerness: 'high' },
+          turn_detection: {
+            interrupt_response: interruptions,
+            eagerness: 'high',
+          },
         },
         output: { voice: 'NOpBlnGInO9m6vDvFkFC' },
       },
@@ -1214,6 +1218,18 @@ test('preview waits for a bounded draft and never joins a room or uses account w
   expect(browser.of('ready')).toHaveLength(0);
   rt.receive({ type: 'session.updated' });
   expect(browser.of('ready')).toHaveLength(1);
+  expect(browser.of('preview_stats')).toEqual([
+    { type: 'preview_stats', latencyMs: null, interruptions: 0 },
+  ]);
+  rt.receive({ type: 'input_audio_buffer.committed' });
+  rt.receive({ type: 'response.created' });
+  rt.receive({ type: 'response.output_audio.delta', delta: 'AAAA' });
+  rt.receive({ type: 'input_audio_buffer.speech_started' });
+  expect(browser.of('preview_stats').at(-1)).toEqual({
+    type: 'preview_stats',
+    latencyMs: expect.any(Number),
+    interruptions: interruptions ? 1 : 0,
+  });
   rt.receive({
     type: 'conversation.item.input_audio_transcription.completed',
     transcript: 'start a task',
@@ -1221,4 +1237,4 @@ test('preview waits for a bounded draft and never joins a room or uses account w
   access.abort();
   expect(browser.closed?.reason).toBe('Access changed');
   expect(data.call?.open).toBe(false);
-});
+}

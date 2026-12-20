@@ -28,6 +28,7 @@ import type { VoiceRealtimeConfig } from './config.ts';
 import type { PersonalInstructions } from './instructions.ts';
 import type { LeetifyClient } from './leetify.ts';
 import { type Log, plain } from './log.ts';
+import { getInstruments } from './metrics.ts';
 import type { VoicePolicy } from './settings.ts';
 import type { VoiceLane } from './speech-engine.ts';
 import type { ThreadState } from './threads.ts';
@@ -66,8 +67,8 @@ export const REALTIME_HISTORY_CAP = 20;
 export const REALTIME_CLOCK_REFRESH_MS = 15 * 60_000;
 
 export interface LinkSocket {
-  send(text: string): void;
-  sendBinary?(pcm: Buffer | Uint8Array): void;
+  send(text: string): unknown;
+  sendBinary?(pcm: Buffer | Uint8Array): unknown;
   close(code: number, reason: string): void;
 }
 
@@ -261,12 +262,22 @@ export class Voice {
   private readonly heartbeatMs: number;
   private lane: VoiceLane | null = null;
   private talk: Talk | null = null;
+  private readonly voiceCalls = new WeakMap<Call, string>();
+  private voiceCall(call: Call) {
+    let id = this.voiceCalls.get(call);
+    if (!id) {
+      id = crypto.randomUUID();
+      this.voiceCalls.set(call, id);
+    }
+    return id;
+  }
   private realtime: RealtimeSession | null = null;
   private realtimeEnded = false;
   private realtimeLastHeard = '';
   private realtimeTools: VoiceTool[] = [];
   private realtimeTimerHost: VoiceTimers | null = null;
   private realtimeHistory: RealtimeHistoryItem[] = [];
+  private reconnectFrames = 0;
   private realtimeReconnects = 0;
   private realtimeReconnectTimer: Handle | null = null;
   private realtimeClockAt = 0;
@@ -511,7 +522,10 @@ export class Voice {
       ownerId: userId,
       ...(realtime ? { realtime: true } : {}),
     });
-    log.info('voice: joining', { channelId, realtime });
+    log.info('voice: joining', {
+      voiceCall: this.voiceCall(this.call),
+      realtime,
+    });
     return { ok: true };
   }
 
@@ -554,6 +568,7 @@ export class Voice {
     if (socket !== this.socket) return;
     this.lastHeard = this.options.clock.now();
     const call = this.call;
+    if (this.realtimeReconnectTimer) this.reconnectFrames++;
     if (
       !call?.realtime ||
       !this.options.realtime ||
@@ -572,7 +587,10 @@ export class Voice {
     this.bridgeRealtime = false;
     this.stopBeat();
     const call = this.call;
-    this.options.log.warn('voice: bridge link lost', { inCall: call !== null });
+    this.options.log.warn('voice: bridge link lost', {
+      inCall: call !== null,
+      voiceCall: call ? this.voiceCall(call) : undefined,
+    });
     this.endTalk();
     if (!call) return;
     this.call = null;
@@ -1231,26 +1249,83 @@ export class Voice {
       this.options.realtimeReadKey ??
       (async () => (await Bun.file(config.keyFile).text()).trim());
     const timers = this.options.realtimeTimers;
+    const voiceCall = this.voiceCall(call);
+    const voiceSession = crypto.randomUUID();
+    const { discordVoice } = getInstruments();
+    let order = 0;
+    let stream = 0;
+    let response = 0;
+    let sent = 0;
+    let dropped = 0;
     let activeStream = false;
+    let streamResponse = 0;
+    const trace = () => ({
+      voiceCall,
+      voiceSession,
+      stream,
+      response: streamResponse,
+      sent,
+      dropped,
+    });
+    const boundary = (type: 'audio_end' | 'stop_playback') => {
+      const data = trace();
+      const forwarded = this.send({ type, trace: data });
+      log.info('voice: playback', {
+        ...data,
+        order: ++order,
+        currentResponse: response,
+        stage: type,
+        forwarded,
+      });
+      if (!forwarded) discordVoice('control_drop');
+    };
+    log.info('voice: sequence', {
+      voiceCall,
+      voiceSession,
+      stage: 'start',
+      order,
+      seq: 0,
+      reconnectFrames: this.reconnectFrames,
+    });
+    this.reconnectFrames = 0;
     const playback: SpeechPlayback = {
       get idle() {
         return !activeStream;
       },
       openStream: () => {
         activeStream = true;
+        stream++;
+        streamResponse = response;
+        sent = dropped = 0;
+        log.info('voice: playback', {
+          ...trace(),
+          order: ++order,
+          stage: 'open',
+        });
         let open = true;
         return {
           get open() {
             return open;
           },
           write: (pcm) => {
-            if (open) this.sendBinary(pcm);
+            if (open) {
+              if (this.sendBinary(pcm)) sent++;
+              else {
+                if (++dropped === 1)
+                  log.info('voice: playback', {
+                    ...trace(),
+                    stage: 'send_drop',
+                    order: ++order,
+                  });
+                discordVoice('send_drop');
+              }
+            }
           },
           end: () => {
             if (!open) return;
             open = false;
             activeStream = false;
-            this.send({ type: 'audio_end' });
+            boundary('audio_end');
           },
           abort: () => {
             if (!open) return;
@@ -1261,7 +1336,7 @@ export class Voice {
       },
       stop: () => {
         activeStream = false;
-        this.send({ type: 'stop_playback' });
+        boundary('stop_playback');
       },
     };
     const initialEagerness: RealtimeEagerness = this.privateCall(call)
@@ -1299,6 +1374,16 @@ export class Voice {
       ...(timers?.setTicker ? { setTicker: timers.setTicker } : {}),
       ...(timers?.clearTicker ? { clearTicker: timers.clearTicker } : {}),
       now: () => clock.now(),
+      observe: (sample) => {
+        if (sample.stage === 'created') response = sample.response;
+        log.info('voice: sequence', {
+          voiceCall,
+          voiceSession,
+          order: ++order,
+          ...sample,
+        });
+        discordVoice(sample.stage, sample.latencyMs);
+      },
       onReady: () => {
         if (this.call === call && this.realtime === session) {
           this.realtimeReconnects = 0;
@@ -1351,6 +1436,8 @@ export class Voice {
           this.lastRealtimeToolsKey = '';
           this.lastRealtimeEagerness = null;
           log.warn('voice: realtime conversation ended', {
+            voiceCall,
+            voiceSession,
             reason,
             ...session.counts,
           });
@@ -1362,7 +1449,10 @@ export class Voice {
           ) {
             this.realtimeReconnects += 1;
             const delayMs = 1_000 * this.realtimeReconnects;
+            discordVoice('reconnect');
             log.warn('voice: scheduling realtime reconnect', {
+              voiceCall,
+              voiceSession,
               attempt: this.realtimeReconnects,
               delayMs,
             });
@@ -1427,6 +1517,7 @@ export class Voice {
   }
 
   private endTalk(): void {
+    this.reconnectFrames = 0;
     this.engineContext = null;
     this.spoke.clear();
     this.realtimeEnded = false;
@@ -1521,6 +1612,7 @@ export class Voice {
     if (state.status === 'destroyed') this.endTalk();
     if (was !== state.status) {
       log.info('voice: call state', {
+        voiceCall: this.voiceCall(call),
         status: state.status,
         ownerFrames: state.ownerFrames,
         rejoins: state.rejoins,
@@ -1571,8 +1663,7 @@ export class Voice {
     const socket = this.socket;
     if (!socket) return false;
     try {
-      socket.send(encode(message));
-      return true;
+      return socket.send(encode(message)) !== 0;
     } catch (error) {
       this.options.log.warn('voice: send to the bridge failed', {
         error: plain(error),
@@ -1585,12 +1676,8 @@ export class Voice {
     const socket = this.socket;
     if (!socket?.sendBinary) return false;
     try {
-      socket.sendBinary(pcm);
-      return true;
-    } catch (error) {
-      this.options.log.warn('voice: binary send to the bridge failed', {
-        error: plain(error),
-      });
+      return socket.sendBinary(pcm) !== 0;
+    } catch {
       return false;
     }
   }
