@@ -1211,14 +1211,6 @@ export class Crew {
       }) ?? null;
     this.edges.voice?.setWork({
       threads,
-      recall: null,
-      recallFor: (id) => {
-        const person = channels.web?.people.onChannel('discord', id);
-        const profile = person && personalChatFor(person, agents.profiles);
-        return person && profile?.tools.recall
-          ? (recall?.forPerson(person.id) ?? null)
-          : null;
-      },
       mcp,
       allowsMcp: (id, name) => {
         const person = channels.web?.people.onChannel('discord', id);

@@ -610,9 +610,10 @@ function asSandboxState(
   return sandbox ? 'active' : 'none';
 }
 
-function asVisibility(raw: string | null | undefined): ThreadVisibility {
-  if (raw === 'household' || raw === 'space') return raw;
-  return 'private';
+function asVisibility(
+  raw: string | null | undefined,
+): ThreadVisibility | undefined {
+  if (raw === 'private' || raw === 'household' || raw === 'space') return raw;
 }
 
 function toRow(row: Row): ThreadRow {

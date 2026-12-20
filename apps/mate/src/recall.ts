@@ -8,6 +8,7 @@ import type { SQL } from 'bun';
 import { Type } from 'typebox';
 import { plain } from './log.ts';
 import { redact } from './redact.ts';
+import type { MemberStore, ThreadStore } from './thread-store.ts';
 import { candidate, category } from './tool-usage.ts';
 
 export const RECALL_THREADS_TOOL = 'recall_threads';
@@ -53,6 +54,43 @@ interface ThreadRow {
 }
 
 const TITLE_ENTRIES = 8;
+
+export function privateRecall(
+  source: RecallSource,
+  rows: ThreadStore,
+  members: MemberStore | null | undefined,
+  key: string,
+  requester: () => string | undefined,
+  sessionId?: string,
+): RecallSource {
+  async function authorized() {
+    const person = requester();
+    if (!person || !members) return;
+    const [row, participants] = await Promise.all([
+      rows.get(key),
+      members.listForThread(key),
+    ]);
+    if (
+      row?.ref.channel !== 'web' ||
+      row.visibility !== 'private' ||
+      row.spaceId ||
+      row.person !== person ||
+      row.automationId ||
+      row.automationOrigin ||
+      row.turn?.team ||
+      (sessionId !== undefined && row.sessionId !== sessionId) ||
+      participants.some((member) => member.personId !== person) ||
+      requester() !== person
+    )
+      return;
+    return source.forPerson?.(person);
+  }
+  return {
+    threads: async (since, until, limit) =>
+      (await authorized())?.threads(since, until, limit) ?? [],
+    messages: async (id) => (await authorized())?.messages(id) ?? null,
+  };
+}
 
 type RecallProfiles = {
   readonly defaultProfile: string;

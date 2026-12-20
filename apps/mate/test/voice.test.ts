@@ -432,7 +432,6 @@ describe('a mention', () => {
         stateOf: () => undefined,
         adopt: () => {},
       },
-      recall: null,
       archiveLine: async (id, owner, role, words) => {
         lines.push([id, owner, role, words]);
       },
@@ -519,7 +518,6 @@ describe('a mention', () => {
         stateOf: () => 'turn',
         adopt: (ref) => adopted.push(ref.thread),
       },
-      recall: null,
     });
     voice.setLane({
       async *reply(turns, _signal, _id, tools = []) {
@@ -597,7 +595,6 @@ describe('a mention', () => {
         stateOf: () => undefined,
         adopt: (ref) => adopted.push(ref.thread),
       },
-      recall: null,
     });
     voice.setLane({
       async *reply() {
@@ -643,7 +640,6 @@ describe('a mention', () => {
         stateOf: () => undefined,
         adopt: () => {},
       },
-      recall: null,
     });
     voice.setLane({
       async *reply(turns, _signal, _id, tools = []) {
@@ -782,7 +778,6 @@ describe('a mention', () => {
         stateOf: () => undefined,
         adopt: () => {},
       },
-      recall: null,
       realtimeVoiceModel: () => 'eleven_realtime_v1_mini',
       archiveLine: async (_id, owner, role, text) => {
         archived.push([owner, role, text]);
@@ -1057,7 +1052,6 @@ describe('a mention', () => {
         stateOf: () => undefined,
         adopt: () => {},
       },
-      recall: null,
       allowsMcp: (id, name) => id === OWNER && name === 'weather_current',
       mcp: {
         tools: () => [
@@ -1575,7 +1569,6 @@ describe('a mention', () => {
         stateOf: () => undefined,
         adopt: () => {},
       },
-      recall: null,
       voicePrompt: () => currentPrompt,
     });
     const bridgeSocket = new FakeSocket();

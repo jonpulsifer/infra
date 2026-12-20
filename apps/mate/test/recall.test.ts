@@ -8,6 +8,7 @@ import {
   entryMessages,
   PostgresRecallSource,
   pageOf,
+  privateRecall,
   RECALL_LIST_MAX,
   RECALL_PAGE_CHARS,
   RECALL_THREAD_TOOL,
@@ -16,6 +17,7 @@ import {
   recallTools,
   renderTranscript,
 } from '../src/recall.ts';
+import { MemoryMemberStore, MemoryThreadStore } from '../src/store.ts';
 import { withDatabase } from './db.ts';
 
 const database = withDatabase();
@@ -307,6 +309,67 @@ describe('the tools', () => {
     ]);
     expect(() => run(RECALL_THREADS_TOOL, {})).toThrow();
     expect(() => run(RECALL_THREAD_TOOL, { page: 0, key: 'k' })).toThrow();
+  });
+
+  test('only a verified private owner can list, report or read transcripts', async () => {
+    const rows = new MemoryThreadStore();
+    const members = new MemoryMemberStore();
+    const src = fake();
+    const scoped = {
+      ...src,
+      forPerson: (id: string) => {
+        expect(id).toBe('alice');
+        return src;
+      },
+    };
+    const since = '2026-10-12T06:00:00Z';
+    const key = 'slack:C1:p-9';
+    async function denied(reader: RecallSource) {
+      await run(RECALL_THREADS_TOOL, { since }, reader);
+      await run(RECALL_THREADS_TOOL, { since, report: 'tool_usage' }, reader);
+      await run(RECALL_THREAD_TOOL, { key }, reader);
+      expect(src.asked).toEqual([]);
+    }
+    await denied(
+      privateRecall(scoped, rows, members, 'unknown', () => 'alice'),
+    );
+    for (const channel of ['slack', 'discord', 'web'] as const) {
+      const row = await rows.open(
+        { channel, chat: 'c', thread: 't' },
+        'operator',
+        'alice',
+      );
+      const reader = privateRecall(
+        scoped,
+        rows,
+        members,
+        row.key,
+        () => 'alice',
+      );
+      await denied(reader);
+      await rows.patch(row.key, { visibility: 'private' });
+      if (channel !== 'web') {
+        await denied(reader);
+        continue;
+      }
+      await denied(privateRecall(scoped, rows, members, row.key, () => 'bob'));
+      await denied(
+        privateRecall(scoped, rows, undefined, row.key, () => 'alice'),
+      );
+      await run(RECALL_THREADS_TOOL, { since, report: 'tool_usage' }, reader);
+      expect(src.asked.at(-1)).toBe(key);
+      src.asked.length = 0;
+      await members.upsert({
+        threadKey: row.key,
+        personId: 'bob',
+        role: 'viewer',
+        addedBy: 'alice',
+      });
+      await denied(reader);
+      await members.remove(row.key, 'bob');
+      await rows.patch(row.key, { visibility: 'space' });
+      await denied(reader);
+    }
   });
 
   test('usage reports count visible calls without arguments or output', async () => {

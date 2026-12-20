@@ -1985,6 +1985,10 @@ describe('profiles', () => {
     const model = faux();
     const read: string[] = [];
     const recall: RecallSource = {
+      forPerson: (id) => {
+        expect(id).toBe(ASKER.asker);
+        return recall;
+      },
       threads: async () => [],
       messages: async (key) => {
         read.push(key);
@@ -2003,8 +2007,18 @@ describe('profiles', () => {
         ),
     );
     const mcp = new FakeBridge([kthxTool('kthx_x'), kthxTool('weather_y')]);
-    const built = build(model, { recall, mcp });
-    const { session } = await opened(built);
+    const built = build(model, {
+      recall,
+      mcp,
+      members: new MemoryMemberStore(),
+      activePerson: (_, id) => id,
+    });
+    const row = await built.store.open(
+      { ...thread(), channel: 'web' },
+      'operator',
+      ASKER.asker,
+    );
+    const session = await built.brain.open(row);
     const sink = new Recorder();
     await built.brain.prompt(session, 'what did we say?', sink, ASKER);
     expect(first[0]?.tools).toEqual(
@@ -2015,10 +2029,19 @@ describe('profiles', () => {
         'weather_y',
         'recall_thread',
         'recall_threads',
+        'rex_run',
       ].sort(),
     );
     expect(read).toEqual(['slack:C1:p-1']);
     expect(sink.text).toContain('owner: earlier ask');
+
+    await built.store.patch(row.key, { visibility: 'household' });
+    model.script(
+      () => tool('recall_thread', { key: 'slack:C1:p-1' }),
+      () => fauxAssistantMessage('done'),
+    );
+    await built.brain.prompt(session, 'again', new Recorder(), ASKER);
+    expect(read).toEqual(['slack:C1:p-1']);
 
     const asked = seen(model);
     const dreaming = await opened(built, thread(), 'dreamer');
