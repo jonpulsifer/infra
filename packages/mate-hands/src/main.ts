@@ -82,8 +82,8 @@ async function main(): Promise<void> {
           DEFAULT_MAX_READ_BYTES,
       ),
       log,
-      credBroker:
-        !values['tls-stdio'] && process.env.MATE_HANDS_CRED_BROKER !== '0',
+      tlsStdio: Boolean(values['tls-stdio']),
+      credBroker: process.env.MATE_HANDS_CRED_BROKER !== '0',
     },
     {
       ...(values['tls-stdio']

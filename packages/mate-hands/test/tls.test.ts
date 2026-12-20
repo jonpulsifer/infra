@@ -28,13 +28,32 @@ test('TLS stdio carries hello', async () => {
       ca: Buffer.from(cert, 'base64'),
     });
     await once(client, 'secureConnect');
-    const response = once(createInterface({ input: client }), 'line');
+    const lines = createInterface({ input: client });
+    const response = once(lines, 'line');
     client.write('{"id":1,"method":"hello","params":{}}\n');
     const [answer] = await response;
     expect(JSON.parse(answer).result).toMatchObject({
       epoch: 37,
       protocol: PROTOCOL_VERSION,
     });
+    expect(JSON.parse(answer).result.credSocket).toBeUndefined();
+    const path = `${scratch('stamp')}/.git-credentials`;
+    const refused = once(lines, 'line');
+    client.write(
+      JSON.stringify({
+        id: 2,
+        method: 'writeFiles',
+        params: {
+          files: [{ path, content: 'marker', mode: 0o600 }],
+          dirMode: 0o700,
+        },
+      }) + '\n',
+    );
+    expect(JSON.parse((await refused)[0])).toMatchObject({
+      id: 2,
+      error: { message: 'writeFiles disabled on TLS stdio' },
+    });
+    expect(await Bun.file(path).exists()).toBe(false);
     const exited = once(child, 'exit');
     client.end();
     expect((await exited)[0]).toBe(0);

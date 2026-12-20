@@ -30,7 +30,6 @@ export function pipePair(
   readable: NodeJS.ReadableStream,
   writable: NodeJS.WritableStream,
 ) {
-  // Bun accepts Node pipe pairs here, but its declarations only list web stream pairs.
   return Duplex.from({ readable, writable } as unknown as Parameters<
     typeof Duplex.from
   >[0]);
