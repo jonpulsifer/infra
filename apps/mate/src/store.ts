@@ -793,6 +793,12 @@ export class PostgresThreadStore implements ThreadStore {
     return rows.length > 0;
   }
 
+  async rename(key: string, title: string): Promise<void> {
+    await this.sql`UPDATE mate_threads SET topic = jsonb_set(
+      COALESCE(topic, '{"summary":""}'::jsonb), '{title}', to_jsonb(${title}::text)
+    ) WHERE key = ${key}`;
+  }
+
   async setTopic(key: string, topic: ThreadTopic): Promise<void> {
     await this
       .sql`UPDATE mate_threads SET topic = ${JSON.stringify(topic)}::text::jsonb WHERE key = ${key} AND topic IS NULL`;
@@ -1006,6 +1012,15 @@ export class MemoryThreadStore implements ThreadStore {
       updatedAt: now,
     });
     return true;
+  }
+
+  async rename(key: string, title: string): Promise<void> {
+    const row = this.rows.get(key);
+    if (row)
+      this.rows.set(key, {
+        ...row,
+        topic: { title, summary: row.topic?.summary ?? '' },
+      });
   }
 
   async setTopic(key: string, topic: ThreadTopic): Promise<void> {

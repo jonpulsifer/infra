@@ -159,6 +159,7 @@ export interface ThreadStore {
     cap: number | null,
   ): Promise<boolean>;
   personTurns(person: string, day: string): Promise<number>;
+  rename(key: string, title: string): Promise<void>;
   setTopic(key: string, topic: ThreadTopic): Promise<void>;
   patch(key: string, patch: ThreadRowPatch): Promise<void>;
   touchChat(key: string): Promise<boolean>;

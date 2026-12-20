@@ -58,6 +58,7 @@ import { ApiError, api } from './lib/api.ts';
 import { chatAccess, useChatControls } from './lib/chat-controls.ts';
 import { Drafts } from './lib/drafts.ts';
 import { isRunning, runningModel } from './lib/events.ts';
+import { setSessionArchived } from './lib/session-actions.ts';
 import {
   publishMateMe,
   publishMateThreads,
@@ -781,13 +782,8 @@ function MateWorkspace({
   const archiveSession = async (thread: Thread) => {
     setArchiving(true);
     try {
-      const updated = await api.patchThread(thread.id, {
-        archived: !thread.archived,
-      });
-      updateMateThreadPreferences(thread.id, {
-        archived: updated.archived ?? false,
-      });
-      if (updated.archived && visibleThread.current === thread.id) {
+      const archived = await setSessionArchived(thread, !thread.archived);
+      if (archived && visibleThread.current === thread.id) {
         onNavigate('/mate');
       }
     } catch (error) {

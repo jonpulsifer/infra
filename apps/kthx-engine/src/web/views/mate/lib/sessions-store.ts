@@ -79,7 +79,9 @@ export function upsertMateThread(thread: Thread): void {
 
 export function updateMateThreadPreferences(
   id: string,
-  patch: Pick<Thread, 'archived' | 'favourite'>,
+  patch: Partial<
+    Pick<Thread, 'archived' | 'favourite' | 'title' | 'topicPending'>
+  >,
 ): void {
   setState((prev) => ({
     ...prev,

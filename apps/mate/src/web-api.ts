@@ -380,11 +380,14 @@ const Create = Post.extend({
   spaceId: SpaceSchema.nullable().optional(),
 });
 
-const ThreadPatchBody = z.strictObject({
-  archived: z.boolean().optional(),
-  visibility: z.enum(['private', 'household', 'space']).optional(),
-  spaceId: SpaceSchema.nullable().optional(),
-});
+const ThreadPatchBody = z.union([
+  z.strictObject({ title: z.string().trim().min(1).max(120) }),
+  z.strictObject({
+    archived: z.boolean().optional(),
+    visibility: z.enum(['private', 'household', 'space']).optional(),
+    spaceId: SpaceSchema.nullable().optional(),
+  }),
+]);
 
 const MemberPutBody = z.strictObject({
   personId: z.string().min(1),
@@ -3026,30 +3029,34 @@ export class WebApi {
       throw new Refusal(403, 'only the thread owner can update this session');
     }
     const patch = await this.body(request, ThreadPatchBody);
-    const sharing =
-      patch.visibility !== undefined || patch.spaceId !== undefined;
-    const nextVis =
-      patch.visibility ??
-      (patch.spaceId ? 'space' : (access.row.visibility ?? 'private'));
-    const nextSpace =
-      nextVis === 'space'
-        ? (patch.spaceId ?? access.row.spaceId ?? null)
-        : null;
-    if (
-      sharing &&
-      nextSpace &&
-      nextSpace !== access.row.spaceId &&
-      !this.spaces().includes(nextSpace)
-    )
-      throw new Refusal(400, 'Unknown space');
-    if (sharing && nextVis === 'space' && !nextSpace) {
-      throw new Refusal(400, 'spaceId is required for space visibility');
+    if ('title' in patch) {
+      await this.deps.rows.rename(access.row.key, patch.title);
+    } else {
+      const sharing =
+        patch.visibility !== undefined || patch.spaceId !== undefined;
+      const nextVis =
+        patch.visibility ??
+        (patch.spaceId ? 'space' : (access.row.visibility ?? 'private'));
+      const nextSpace =
+        nextVis === 'space'
+          ? (patch.spaceId ?? access.row.spaceId ?? null)
+          : null;
+      if (
+        sharing &&
+        nextSpace &&
+        nextSpace !== access.row.spaceId &&
+        !this.spaces().includes(nextSpace)
+      )
+        throw new Refusal(400, 'Unknown space');
+      if (sharing && nextVis === 'space' && !nextSpace) {
+        throw new Refusal(400, 'spaceId is required for space visibility');
+      }
+      await this.deps.rows.patch(access.row.key, {
+        ...(sharing ? { visibility: nextVis, spaceId: nextSpace } : {}),
+        ...(patch.archived !== undefined ? { archived: patch.archived } : {}),
+      });
+      if (sharing) this.invalidatePrivateStreams(access.row.key);
     }
-    await this.deps.rows.patch(access.row.key, {
-      ...(sharing ? { visibility: nextVis, spaceId: nextSpace } : {}),
-      ...(patch.archived !== undefined ? { archived: patch.archived } : {}),
-    });
-    if (sharing) this.invalidatePrivateStreams(access.row.key);
     const updated = await this.deps.rows.get(access.row.key);
     if (!updated) throw new Refusal(404, 'no such thread');
     const first =

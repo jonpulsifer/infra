@@ -82,6 +82,7 @@ import { isAutomationThread } from '../views/mate/lib/admin.ts';
 import { useRailSessions } from '../views/mate/lib/sessions-store.ts';
 import { defaultSpaces } from '../views/mate/lib/spaces.ts';
 import type { Thread } from '../views/mate/lib/types.ts';
+import { SessionMenu } from '../views/mate/session-menu.tsx';
 import { Breadcrumbs } from './breadcrumbs.tsx';
 import {
   CommandPalette,
@@ -1037,6 +1038,7 @@ function AppSidebarContents({
                               tooltip={label}
                               className={cn(
                                 'h-7 text-xs max-md:min-h-11',
+                                !collapsed && 'pr-8 max-md:pr-11',
                                 pull && !collapsed && 'h-auto min-h-7 py-1',
                               )}
                               aria-label={`${label}, ${detail}${session.favourite ? ', favourite' : ''}${session.spaceId ? `, #${session.spaceId}` : ''}${pullCount ? `, ${pullCount} linked pull requests` : ''}`}
@@ -1078,6 +1080,12 @@ function AppSidebarContents({
                                 </span>
                               )}
                             </SidebarMenuButton>
+                            {!collapsed && (
+                              <SessionMenu
+                                thread={session}
+                                onNavigate={navigateAndClose}
+                              />
+                            )}
                           </SidebarMenuItem>
                         </Fragment>
                       );
