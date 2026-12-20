@@ -205,7 +205,7 @@ export function Sidebar({
         {openMobile ? (
           <SheetContent
             side="left"
-            className="w-[18rem] max-w-[85vw] gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground md:hidden [&>button]:top-1.5 [&>button]:right-1.5 [&>button]:size-11"
+            className="w-[22rem] max-w-[90vw] gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground md:hidden [&>button]:top-1.5 [&>button]:right-1.5 [&>button]:size-11"
           >
             <SheetHeader className="sr-only">
               <SheetTitle>Navigation</SheetTitle>
@@ -214,7 +214,7 @@ export function Sidebar({
             <MobileSheetContext.Provider value={true}>
               <div
                 data-slot="sidebar-mobile"
-                className="flex h-full min-h-0 flex-col"
+                className="flex h-full min-h-0 flex-col pb-[env(safe-area-inset-bottom)]"
               >
                 {children}
               </div>

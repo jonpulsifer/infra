@@ -1,4 +1,4 @@
-import { Link2, Paperclip, Send, Square } from 'lucide-react';
+import { Link2, Paperclip, Plus, Send, Square } from 'lucide-react';
 import {
   type ClipboardEvent,
   type FormEvent,
@@ -21,6 +21,12 @@ import {
   PromptInputTools,
 } from '../../ui/ai-elements/prompt-input.tsx';
 import { Button } from '../../ui/button.tsx';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../ui/dropdown-menu.tsx';
 import { Input } from '../../ui/field.tsx';
 import {
   ACCEPT,
@@ -325,7 +331,7 @@ export function Composer({
       <PromptInputBody>
         <PromptInputTextarea
           ref={textarea}
-          className="max-sm:field-sizing-content max-sm:min-h-12 max-sm:max-h-[25dvh] max-sm:text-base pointer-coarse:text-base"
+          className="max-sm:field-sizing-content max-sm:min-h-11 max-sm:max-h-[min(25dvh,9rem)] max-sm:text-base pointer-coarse:text-base"
           value={text}
           disabled={disabled}
           rows={rows ?? (variant === 'hero' ? 3 : 2)}
@@ -369,10 +375,47 @@ export function Composer({
               event.currentTarget.value = '';
             }}
           />
+          {!disabled && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <PromptInputButton
+                  size="icon-sm"
+                  className="size-11 sm:hidden"
+                  aria-label="Add attachment or link"
+                >
+                  <Plus aria-hidden="true" />
+                </PromptInputButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                side="top"
+                align="start"
+                collisionPadding={8}
+                className="w-56"
+              >
+                <DropdownMenuItem
+                  className="min-h-11"
+                  disabled={
+                    reading || sending || items.length >= MAX_ATTACHMENTS
+                  }
+                  onSelect={() => fileInput.current?.click()}
+                >
+                  <Paperclip />
+                  Files or screenshots
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="min-h-11"
+                  onSelect={() => setRefOpen((open) => !open)}
+                >
+                  <Link2 />
+                  {refOpen ? 'Close reference' : 'Add a reference'}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           {!disabled && items.length < MAX_ATTACHMENTS && (
             <PromptInputButton
               size="icon-sm"
-              className="max-sm:size-11"
+              className="max-sm:hidden"
               aria-label="Attach files or screenshots"
               disabled={reading || sending}
               title="Attach text files or screenshots (images up to 4 MiB combined)"
@@ -384,7 +427,7 @@ export function Composer({
           {!disabled && (
             <PromptInputButton
               size="icon-sm"
-              className="max-sm:size-11"
+              className="max-sm:hidden"
               aria-label="Add a reference"
               title="Add a reference link"
               onClick={() => setRefOpen((open) => !open)}

@@ -684,7 +684,11 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     expect(host.textContent).toContain('Session summary');
     const actions = (n: FakeNode) =>
       n.getAttribute('aria-label') === 'Session actions';
-    const pane = (n: FakeNode) => n.getAttribute('aria-label') === 'Workbench';
+    const pane = (n: FakeNode) =>
+      n.tagName === 'BUTTON' &&
+      ['Workbench', 'Back to chat'].includes(
+        n.getAttribute('aria-label') ?? '',
+      );
     expect(findNodes(host, actions)).toHaveLength(0);
     const star = (n: FakeNode) => n.getAttribute('aria-label') === 'Favourite';
     expect(findNodes(host, star)[0]?.getAttribute('aria-pressed')).toBe(

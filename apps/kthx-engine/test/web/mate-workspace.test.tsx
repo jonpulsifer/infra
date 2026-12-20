@@ -566,11 +566,15 @@ describe('MateScreen mounted interactions', () => {
     );
 
     expect(findByAria(host, 'Inspector')).toBeNull();
+    expect(findByAria(host, 'New chat')).toBeTruthy();
+    expect(findByAria(host, 'Actions for Cluster check')).toBeTruthy();
+    expect(findByAria(host, 'Add attachment or link')).toBeTruthy();
     const bench = findByAria(host, 'Workbench')!;
     const key = Object.keys(bench).find((key) =>
       key.startsWith('__reactProps$'),
     )!;
     await act(async () => Reflect.get(bench, key).onClick());
+    expect(findByAria(host, 'Back to chat')).toBeTruthy();
     expect(host.textContent).toContain('Archive session');
     expect(host.textContent).toContain('Share');
     expect(host.textContent).toContain('Inspector');

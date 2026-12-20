@@ -1224,10 +1224,39 @@ export function AppShell({
   );
   const isTerminal = path === '/terminal';
   const fixedViewport = isChat || isTerminal;
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!isChat || !viewport) return;
+    const style = document.documentElement.style;
+    function reset() {
+      style.removeProperty('--chat-height');
+      style.removeProperty('--chat-top');
+    }
+    const sync = () => {
+      if (viewport.scale !== 1) {
+        reset();
+        return;
+      }
+      style.setProperty('--chat-height', `${viewport.height}px`);
+      style.setProperty('--chat-top', `${viewport.offsetTop}px`);
+    };
+    sync();
+    viewport.addEventListener('resize', sync);
+    viewport.addEventListener('scroll', sync);
+    return () => {
+      viewport.removeEventListener('resize', sync);
+      viewport.removeEventListener('scroll', sync);
+      reset();
+    };
+  }, [isChat]);
 
   return (
     <SidebarProvider
-      className={fixedViewport ? 'h-dvh overflow-hidden' : undefined}
+      className={cn(
+        fixedViewport && 'h-dvh overflow-hidden',
+        isChat &&
+          'max-md:fixed max-md:inset-x-0 max-md:top-[var(--chat-top,0px)] max-md:h-[var(--chat-height,100dvh)] max-md:min-h-0',
+      )}
     >
       <Sidebar>
         <AppSidebarContents
@@ -1267,7 +1296,7 @@ export function AppShell({
             'z-30 flex h-14 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-6',
           )}
         >
-          <SidebarTrigger className="md:hidden" />
+          <SidebarTrigger className="size-11 md:hidden" />
           <Roflcopter flyover />
           <Breadcrumbs
             path={path}
