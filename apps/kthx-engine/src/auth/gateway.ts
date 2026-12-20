@@ -54,7 +54,7 @@ function isCrewConsoleRequest(request: Request): boolean {
   const { host, pathname } = new URL(request.url);
   if (
     host !== 'crew.kthx.dev' ||
-    request.headers.get('x-kthx-crew-session') !== '1' ||
+    request.headers.get('X-Kthx-Crew-Session') !== '1' ||
     !request.headers.get(PROXY_PERSON_LOGIN_HEADER)?.trim() ||
     request.headers.has(PROXY_PRINCIPAL_KIND_HEADER)
   )
