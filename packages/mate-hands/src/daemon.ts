@@ -348,6 +348,10 @@ export class Daemon {
       this.fail(id, protocolError('unknown_method', `no method ${method}`));
       return;
     }
+    if (this.options.tlsStdio && method !== 'hello' && method !== 'ping') {
+      this.fail(id, bad(`${method} disabled on TLS stdio`));
+      return;
+    }
     const call: Call = {
       method,
       controller: new AbortController(),
@@ -449,7 +453,6 @@ export class Daemon {
     appendFile: (p, signal) =>
       this.files.write(this.path(p), content(p), true, signal),
     writeFiles: (p, signal) => {
-      if (this.options.tlsStdio) throw bad('writeFiles disabled on TLS stdio');
       return this.files.writeFiles(
         this.writes(p),
         mode(p, 'dirMode') ?? DIR_MODE,

@@ -8,7 +8,7 @@ import { RecordingLog } from './support.ts';
 const uri = 'spiffe://oldschool.lolwtf.ca/crew/agent';
 type Identity = ReturnType<typeof identityPair>;
 
-async function connect(identity: Identity, bundle: string) {
+async function connect(identity: Identity, bundle: string | (() => string)) {
   const { raw, server } = agentPair(identity);
   let pending = '';
   server.on('data', (chunk) => {
@@ -49,33 +49,37 @@ async function denied(identity: Identity, bundle: string) {
   }
 }
 
-test('executor root rollover refreshes trust on reconnect, not on established streams', async () => {
+test('executor root rollover drains established sessions on trust retirement', async () => {
   const old = identityPair(uri);
   const next = identityPair(uri);
   const initial = old.ca.toString();
   const newOnly = next.ca.toString();
   const overlap = `${initial}\n${newOnly}`;
+  let current = initial;
   const sessions: Awaited<ReturnType<typeof connect>>[] = [];
-  async function open(identity: Identity, bundle: string) {
-    const session = await connect(identity, bundle);
+  async function open(identity: Identity) {
+    const session = await connect(identity, () => current);
     sessions.push(session);
     await session.client.call('ping', {});
     return session;
   }
   try {
-    const original = await open(old, initial);
+    const original = await open(old);
     await denied(next, initial);
-    const draining = await open(old, overlap);
-    const replacement = await open(next, overlap);
+    current = overlap;
+    await original.client.call('ping', {});
+    const draining = await open(old);
+    const replacement = await open(next);
     await denied(identityPair(uri), overlap);
     await denied(old, newOnly);
-    await open(next, newOnly);
-    for (const { client, stream } of [original, draining]) {
-      await client.call('ping', {});
-      await client.close();
+    current = newOnly;
+    const fresh = await open(next);
+    for (const { client, stream } of [original, draining, replacement]) {
+      expect((await stream.closed).reason).toBe('agent TLS trust retired');
+      await client.closed;
       expect(stream.isCurrent()).toBe(false);
     }
-    await replacement.client.call('ping', {});
+    await fresh.client.call('ping', {});
     await denied(old, newOnly);
   } finally {
     for (const { client } of sessions) await client.close();

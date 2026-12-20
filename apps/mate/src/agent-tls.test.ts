@@ -89,3 +89,15 @@ test('raw close interrupts handshake', async () => {
   raw.close();
   await expect(connecting).rejects.toThrow('agent TLS closed');
 });
+test('idle expiry closes without application traffic', async () => {
+  const { raw } = pair(valid);
+  const stream = await authenticateAgent(raw, valid.ca.toString());
+  try {
+    setSystemTime(new Date(stream.expiresAt));
+    expect((await stream.closed).reason).toBe('agent TLS expired');
+    await raw.closed;
+  } finally {
+    setSystemTime();
+    stream.close();
+  }
+});

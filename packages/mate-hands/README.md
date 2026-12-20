@@ -6,7 +6,7 @@ A daemon kills every process group it started, and exits, on stdin EOF, on `shut
 
 ## TLS over stdio
 
-`--tls-stdio` requires a short-lived server certificate and key on a memory mount at `/run/mate-hands/tls/tls.crt` and `/run/mate-hands/tls/tls.key`. The daemon waits up to ten seconds for TLS before claiming an epoch. It opens no listener, disables the credential broker and never falls back to plaintext. The controller must verify the worker identity. TLS does not authenticate the controller; access to the exec stream remains the authorization boundary. Treat commands running as the worker as able to read its mounted key.
+`--tls-stdio` requires a short-lived server certificate and key on a memory mount at `/run/mate-hands/tls/tls.crt` and `/run/mate-hands/tls/tls.key`. The daemon waits up to ten seconds for TLS before claiming an epoch. It opens no listener, disables the credential broker and never falls back to plaintext. The controller must verify the worker identity. TLS does not authenticate the controller; access to the exec stream remains the authorization boundary. The pilot accepts only `hello` and `ping` requests, plus `cancel` and `shutdown` notifications. This restriction does not isolate the mount from other processes. Do not run ordinary workers or untrusted commands with access to the key mount.
 
 TLS mode rejects `writeFiles` because the controller uses it to stamp credentials when the broker is absent. This also excludes skill uploads. Use only for a fresh, credential-free shadow that skips stamping; ordinary file and shell calls still work.
 
