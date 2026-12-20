@@ -356,18 +356,18 @@ function AgentBubble({
     const show = active || previous.current || replay > 0;
     previous.current = active;
     setVisible(show);
-    if (!show) return;
+    if (active || !show) return;
     const timer = setTimeout(() => setVisible(false), 2400);
     return () => clearTimeout(timer);
   }, [phase, active, replay]);
 
   return (
-    <div className="relative shrink-0">
+    <div className="flex min-w-11 max-w-[55%] items-center gap-1">
       <button
         type="button"
         aria-label={label}
         aria-describedby={id}
-        className="grid size-11 cursor-pointer place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+        className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-ring"
         onPointerEnter={(e) => setHover(e.pointerType === 'mouse')}
         onPointerLeave={() => setHover(false)}
         onFocus={(e) => setFocus(e.currentTarget.matches(':focus-visible'))}
@@ -388,16 +388,11 @@ function AgentBubble({
         role="tooltip"
         aria-live="polite"
         className={cn(
-          'pointer-events-none absolute bottom-full left-0 z-30 mb-1.5 w-max max-w-[min(20rem,80vw)] transition-opacity motion-reduce:transition-none',
-          !(visible || hover || focus) && 'opacity-0',
+          'min-w-0 max-w-80 rounded-xl bg-muted px-2 py-1 text-xs text-muted-foreground',
+          !(visible || hover || focus) && 'sr-only',
         )}
       >
-        <span
-          key={`${phase}:${replay}`}
-          className="relative block rounded-xl border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-lg motion-safe:animate-in motion-safe:zoom-in-95 motion-safe:slide-in-from-bottom-1 after:absolute after:-bottom-1 after:left-[18px] after:size-2 after:rotate-45 after:border-r after:border-b after:bg-popover"
-        >
-          <span className="line-clamp-2 break-words">{phase}</span>
-        </span>
+        <span className="line-clamp-2 [overflow-wrap:anywhere]">{phase}</span>
       </span>
     </div>
   );
@@ -488,7 +483,7 @@ function TurnByline({
           onInspectSubagent={onInspectSubagent}
         />
       )}
-      {route && (
+      {!composer && route && (
         <span
           data-slot="turn-model"
           className="mx-1 min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]"
