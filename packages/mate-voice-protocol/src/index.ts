@@ -26,6 +26,18 @@ export type CallState = z.infer<typeof CallState>;
 
 const dispatch = z.looseObject({ guild_id: snowflake.optional() });
 
+const trace = z
+  .object({
+    voiceCall: z.uuid(),
+    voiceSession: z.uuid(),
+    stream: z.number().int().nonnegative(),
+    response: z.number().int().nonnegative(),
+    sent: z.number().int().nonnegative(),
+    dropped: z.number().int().nonnegative(),
+  })
+  .optional()
+  .catch(undefined);
+export type PlaybackTrace = z.infer<typeof trace>;
 export const FromMate = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello'), protocol: z.number().int() }),
   z.object({
@@ -39,8 +51,8 @@ export const FromMate = z.discriminatedUnion('type', [
   z.object({ type: z.literal('voice_server'), data: dispatch }),
   z.object({ type: z.literal('speak'), text: z.string(), final: z.boolean() }),
   z.object({ type: z.literal('announce'), text: z.string() }),
-  z.object({ type: z.literal('audio_end') }),
-  z.object({ type: z.literal('stop_playback') }),
+  z.object({ type: z.literal('audio_end'), trace }),
+  z.object({ type: z.literal('stop_playback'), trace }),
   z.object({ type: z.literal('set_voice'), voiceId: z.string().min(1) }),
   z.object({ type: z.literal('leave') }),
   z.object({ type: z.literal('heartbeat') }),

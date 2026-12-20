@@ -50,6 +50,7 @@ describe('mixPcm16', () => {
 
 describe('RealtimeRelay', () => {
   test('mixes owner and guest Opus frames into 24 kHz mono PCM, evicts idle guests, and plays 24 kHz audio back', () => {
+    const log = capturingLog();
     const audioOut: Buffer[] = [];
     const ticks: (() => void)[] = [];
     let now = 1_000;
@@ -66,8 +67,11 @@ describe('RealtimeRelay', () => {
         },
       }),
       playback,
-      log: capturingLog(),
-      onAudio: (pcm) => audioOut.push(pcm),
+      log,
+      onAudio: (pcm) => {
+        audioOut.push(pcm);
+        return true;
+      },
       setTicker: ((fn: () => void) => {
         ticks.push(fn);
         return 1;
@@ -92,7 +96,27 @@ describe('RealtimeRelay', () => {
 
     relay.play(Buffer.alloc(100, 1));
     expect(relay.counts.audioIn).toBe(1);
-    relay.endAudio();
+    const trace = {
+      voiceCall: crypto.randomUUID(),
+      voiceSession: crypto.randomUUID(),
+      response: 1,
+      stream: 1,
+      sent: 1,
+      dropped: 0,
+    };
+    now += 30;
+    relay.endAudio(trace);
+    expect(log.lines.find((l) => l.stage === 'end')).toMatchObject({
+      ...trace,
+      batch: 1,
+      received: 1,
+      spanMs: 30,
+    });
+    expect(log.lines.find((l) => l.stage === 'start')).toMatchObject({
+      batch: 1,
+      ageMs: 30,
+    });
+    expect(JSON.stringify(log.lines)).not.toContain(OWNER);
     relay.hush();
     expect(relay.counts.hushes).toBe(1);
 
@@ -115,7 +139,7 @@ describe('RealtimeRelay', () => {
       }),
       playback: new Playback(player as unknown as AudioPlayer),
       log,
-      onAudio: () => {},
+      onAudio: () => true,
       setTicker: ((fn: () => void) => {
         ticks.push(fn);
         return 1;
@@ -155,7 +179,10 @@ describe('RealtimeRelay', () => {
       }),
       playback,
       log: capturingLog(),
-      onAudio: (pcm) => audioOut.push(pcm),
+      onAudio: (pcm) => {
+        audioOut.push(pcm);
+        return true;
+      },
       setTicker: ((fn: () => void) => {
         ticks.push(fn);
         return 1;

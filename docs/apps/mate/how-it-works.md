@@ -68,6 +68,16 @@ Admins set limits under Agents → Voice → Capabilities. Limits narrow direct 
 
 By default, realtime has no server confirmation gate. Other modes require a yes unless the model marks work read-only. To cover every task, require confirmation. Say “confirm” and the four-digit code within one minute for the same task. This checks the transcript, not identity. It does not cover direct tools, personal instruction commands, slash commands or button speakers.
 
+### Trace a Discord realtime reply
+
+In [Grafana](../../runbooks/query-grafana-as-mate.md), check `sum by (stage) (increase(mate_discord_voice_events_total[15m]))` and the `mate_discord_voice_first_audio_milliseconds` histogram. The counter tracks transitions, not audio frames, except that `send_drop` counts each failed binary send. IDs appear only in logs.
+
+1. Search offsite logs for "voice: sequence" in the call window. Filter by `voiceCall`, then sort by `order` within each `voiceSession` for sequence and playback events. The relay has its own order. A provider reconnect or voice switch starts a new session. Check reconnect delay, `reconnectFrames` (input lost during backoff) and `beforeReady` (input before provider readiness). Bridge adoption starts a new call ID.
+2. Expect `commit → created → first_audio → audio_end → done`. Turn counts commits and response counts creations; neither implies a one-to-one pairing. Check tool durations, injection queue depth at `queued` and `drain`, and explicit requests. After an interrupt or cancel, `suppressed` means Crew ignores audio. `late_audio` means audio outside the active response or a provider ID mismatch; Crew can still forward it. Each anomaly counter on a response reports its running total, not a delta. Without provider IDs, overlap and stale completions are ambiguous.
+3. Match "voice: playback" to "voice: relay" by session and stream at end or hush. Compare `sent` and `received` at end. A missing control message leaves the raw stream without that match. Use `relay` and `batch` for "voice: player": start age includes queue and jitter delay. Check depth, underruns and retire before idle. On input, compare cumulative gate, overflow and link drop counts. Player start does not prove anyone hears audio.
+
+**Test voice** shows local mic level, interruptions and time from the latest provider speech commit to first audio at Crew, not speaker latency. Missing samples show as unavailable. The preview has no tools and does not join a room.
+
 ## A turn
 
 1. Crew calls the model. Conversation alone needs no worker.

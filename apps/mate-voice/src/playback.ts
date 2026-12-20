@@ -41,7 +41,9 @@ export interface PlaybackStream {
   readonly open: boolean;
 }
 
+type Transition = (stage: 'start' | 'underrun' | 'idle' | 'retire') => void;
 interface Stream {
+  observe?: Transition;
   pending: Buffer[];
   pendingBytes: number;
   source: PassThrough | null;
@@ -88,6 +90,9 @@ export class Playback {
     });
   }
 
+  get depth(): number {
+    return this.queue.length + Number(this.current !== null);
+  }
   get idle(): boolean {
     return (
       this.queue.length === 0 &&
@@ -100,8 +105,9 @@ export class Playback {
     this.enqueue(pcm);
   }
 
-  openStream(): PlaybackStream {
+  openStream(observe?: Transition): PlaybackStream {
     const stream: Stream = {
+      observe,
       pending: [],
       pendingBytes: 0,
       source: null,
@@ -167,10 +173,12 @@ export class Playback {
       current.source = null;
       if (!current.ended) {
         this.underruns++;
+        current.observe?.('underrun');
         this.prime(current);
         return;
       }
       current.done = true;
+      current.observe?.('idle');
     }
     this.next();
   }
@@ -245,6 +253,7 @@ export class Playback {
     stream.pendingBytes = 0;
     stream.source = source;
     stream.sourceBytes = pcm.length;
+    stream.observe?.('start');
     source.write(pcm);
     if (stream.ended) this.closeSource(stream);
     this.played++;
@@ -274,6 +283,7 @@ export class Playback {
     item.pendingBytes = 0;
     item.ended = true;
     item.done = true;
+    item.observe?.('retire');
   }
 
   private clearTimer(stream: Stream): void {

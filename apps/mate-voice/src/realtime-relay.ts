@@ -1,3 +1,4 @@
+import type { PlaybackTrace } from '@repo/mate-voice-protocol';
 import { REALTIME_SAMPLE_RATE } from '@repo/mate-voice-speech';
 import {
   downmixToMono,
@@ -53,7 +54,7 @@ export interface RealtimeRelayOptions {
   decoder(): Decoder;
   playback: Playback;
   log: Log;
-  onAudio(pcm24k: Buffer): void;
+  onAudio(pcm24k: Buffer): boolean;
   setTicker?: typeof setInterval;
   clearTicker?: typeof clearInterval;
   now?: () => number;
@@ -82,6 +83,36 @@ export class RealtimeRelay {
   private stream: PlaybackStream | null = null;
   private ticker: ReturnType<typeof setInterval> | null = null;
   private stopped = false;
+  private readonly relay = crypto.randomUUID();
+  private order = 0;
+  private batch = 0;
+  private received = 0;
+  private inputDrops = 0;
+  private overflows = 0;
+  private openedAt: number | null = null;
+  private snapshot(
+    stage: 'open' | 'end' | 'hush' | 'stop',
+    trace?: PlaybackTrace,
+  ) {
+    const { depth, played, flushed, underruns, errors } = this.options.playback;
+    this.options.log.info('voice: relay', {
+      ...trace,
+      relay: this.relay,
+      order: ++this.order,
+      batch: this.batch,
+      stage,
+      received: this.received,
+      spanMs: this.openedAt === null ? null : this.now() - this.openedAt,
+      depth,
+      played,
+      flushed,
+      underruns,
+      errors,
+      overflows: this.overflows,
+      inputDrops: this.inputDrops,
+      gated: this.counts.gatedFrames,
+    });
+  }
   private loudStreak = 0;
   private gateOpenUntil = 0;
   private lastDecodeWarnAt = 0;
@@ -133,7 +164,10 @@ export class RealtimeRelay {
     speaker.lastAt = now;
     if (userId === this.options.ownerId) this.counts.ownerFrames += 1;
     else this.counts.otherFrames += 1;
-    if (speaker.queue.length >= MAX_SPEAKER_QUEUE) speaker.queue.shift();
+    if (speaker.queue.length >= MAX_SPEAKER_QUEUE) {
+      speaker.queue.shift();
+      this.overflows++;
+    }
     speaker.queue.push(pcm24k);
     this.ensureTicker();
   }
@@ -141,30 +175,54 @@ export class RealtimeRelay {
   play(pcm24k: Buffer): void {
     if (this.stopped || pcm24k.length === 0) return;
     this.counts.audioIn += 1;
-    if (!this.stream?.open) {
-      this.stream = this.options.playback.openStream();
+    if (!this.received) {
+      this.batch++;
+      this.openedAt = this.now();
+      this.snapshot('open');
     }
+    if (!this.stream?.open) {
+      const batch = this.batch;
+      const queuedAt = this.now();
+      this.stream = this.options.playback.openStream((stage) =>
+        this.options.log.info('voice: player', {
+          relay: this.relay,
+          batch,
+          order: ++this.order,
+          stage,
+          ageMs: this.now() - queuedAt,
+          depth: this.options.playback.depth,
+        }),
+      );
+    }
+    this.received++;
     this.stream.write(upsampleToStereo48k(pcm24k, REALTIME_SAMPLE_RATE));
   }
 
-  endAudio(): void {
+  endAudio(trace?: PlaybackTrace): void {
+    this.snapshot('end', trace);
+    this.received = 0;
+    this.openedAt = null;
     if (!this.stream) return;
     this.stream.end();
     this.stream = null;
   }
 
-  hush(): void {
+  hush(trace?: PlaybackTrace): void {
     this.counts.hushes += 1;
     this.loudStreak = 0;
     this.gateOpenUntil = 0;
     this.stream?.abort();
     this.stream = null;
     this.options.playback.stop();
+    this.snapshot('hush', trace);
+    this.received = 0;
+    this.openedAt = null;
   }
 
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
+    this.snapshot('stop');
     this.loudStreak = 0;
     this.gateOpenUntil = 0;
     this.stopTicker();
@@ -211,7 +269,7 @@ export class RealtimeRelay {
       this.gateOpenUntil = 0;
     }
     this.counts.mixedFrames += 1;
-    this.options.onAudio(mixed);
+    if (this.options.onAudio(mixed) === false) this.inputDrops++;
   }
 
   private ensureTicker(): void {

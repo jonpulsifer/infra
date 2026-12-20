@@ -32,7 +32,7 @@ export interface BridgeDeps {
   realtime?: (call: {
     playback: Playback;
     ownerId: string;
-    onAudio(pcm24k: Buffer): void;
+    onAudio(pcm24k: Buffer): boolean;
   }) => RealtimeRelay;
 }
 
@@ -104,10 +104,10 @@ export class Bridge {
         else this.unvoicedChars += message.text.length;
         return;
       case 'audio_end':
-        this.relay?.endAudio();
+        this.relay?.endAudio(message.trace);
         return;
       case 'stop_playback':
-        if (this.relay) this.relay.hush();
+        if (this.relay) this.relay.hush(message.trace);
         else if (this.speech) this.speech.hush();
         else this.call?.playback.stop();
         return;
@@ -145,7 +145,7 @@ export class Bridge {
         playback: call.playback,
         ownerId: call.state().ownerId,
         onAudio: (pcm24k) => {
-          link.sendBinary?.(pcm24k);
+          return link.sendBinary?.(pcm24k) ?? false;
         },
       });
       return;
