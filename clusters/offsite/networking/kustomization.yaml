@@ -10,7 +10,6 @@ resources:
   - external-dns.yaml
   - tailscale.yaml
   - tailscale-connectors.yaml
-  - crew-dns.yaml
 patches:
   - target:
       group: helm.toolkit.fluxcd.io

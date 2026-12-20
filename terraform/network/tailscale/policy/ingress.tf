@@ -1,7 +1,6 @@
 locals {
   ingress_tag_owners = {
     "tag:crew-ingress" = ["tag:k8s-operator"]
-    "tag:crew-dns"     = ["tag:k8s-operator"]
     "tag:kthx-ingress" = ["tag:k8s-operator"]
     "tag:mate-ingress" = ["tag:k8s-operator"]
   }
@@ -20,26 +19,6 @@ locals {
   ]
 
   ingress_tests = [
-    {
-      src    = "jonathan@pulsifer.ca"
-      accept = ["tag:crew-dns:53"]
-      proto  = "tcp"
-    },
-    {
-      src    = "jonathan@pulsifer.ca"
-      accept = ["tag:crew-dns:53"]
-      proto  = "udp"
-    },
-    {
-      src   = "tag:k8s"
-      deny  = ["tag:crew-dns:53"]
-      proto = "tcp"
-    },
-    {
-      src   = "tag:k8s"
-      deny  = ["tag:crew-dns:53"]
-      proto = "udp"
-    },
     {
       src    = "jonathan@pulsifer.ca"
       accept = ["tag:crew-ingress:443"]
