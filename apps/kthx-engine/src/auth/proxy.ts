@@ -179,14 +179,20 @@ class IssuerKeyCache {
 
 export class OidcProxyVerifier implements ProxyAuthenticator {
   readonly #config: ProxyAuthConfig;
+  readonly #singleAudience: boolean;
   readonly #issuers = new Map<string, IssuerKeyCache>();
   readonly #now: () => number;
 
   constructor(
     config: ProxyAuthConfig,
-    options: { fetch?: FetchFn; now?: () => number } = {},
+    options: {
+      fetch?: FetchFn;
+      now?: () => number;
+      singleAudience?: boolean;
+    } = {},
   ) {
     this.#config = config;
+    this.#singleAudience = options.singleAudience ?? false;
     const fetchFn: FetchFn =
       options.fetch ?? ((input, init) => fetch(input, init));
     this.#now = options.now ?? Date.now;
@@ -234,6 +240,7 @@ export class OidcProxyVerifier implements ProxyAuthenticator {
       ? this.#config.subject
       : [this.#config.subject];
     if (!audiences.includes(this.#config.audience)) return false;
+    if (this.#singleAudience && audiences.length !== 1) return false;
     if (
       typeof claims.sub !== 'string' ||
       !allowedSubjects.includes(claims.sub)

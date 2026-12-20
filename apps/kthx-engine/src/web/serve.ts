@@ -33,6 +33,9 @@ export const PROXY_EXTRA_ISSUERS_VAR = engineEnvVar(
   'KTHX_ENGINE_PROXY_EXTRA_ISSUERS',
 );
 export const PROXY_AUDIENCE_VAR = engineEnvVar('KTHX_ENGINE_PROXY_AUDIENCE');
+export const CREW_PROXY_ISSUER_VAR = engineEnvVar(
+  'KTHX_ENGINE_CREW_PROXY_ISSUER',
+);
 export const PROXY_SUBJECT_VAR = engineEnvVar('KTHX_ENGINE_PROXY_SUBJECT');
 export const AGENT_SUBJECTS_VAR = engineEnvVar('KTHX_ENGINE_AGENT_SUBJECTS');
 export const TAILNET_HOSTNAME_VAR = engineEnvVar(
@@ -202,7 +205,18 @@ export async function start(
     ? await bindInstallationOwner({ db, clock: systemClock }, ownerLogin)
     : undefined;
 
+  const crewProxyIssuer = readEnv(Bun.env, CREW_PROXY_ISSUER_VAR)?.trim();
   const auth: EnrolmentDeps & GatewayDeps = {
+    crewProxy: crewProxyIssuer
+      ? new OidcProxyVerifier(
+          {
+            issuer: crewProxyIssuer,
+            audience: 'crew-engine',
+            subject: 'system:serviceaccount:kthx:crew-proxy-native',
+          },
+          { singleAudience: true },
+        )
+      : null,
     db,
     clock: systemClock,
     ...(owner ? { owner } : {}),

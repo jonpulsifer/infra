@@ -88,6 +88,7 @@ export interface WebConfig {
   readonly deviceVoiceTokenFile?: string | null;
   readonly trustedProxies: readonly string[];
   readonly proxyAuth?: ProxyAuthConfig | null;
+  readonly crewProxyIssuer?: string;
 }
 
 export interface SlackConfig {
@@ -1123,6 +1124,9 @@ export function readWebConfig(env: Env): WebConfig {
       .split(',')
       .map((entry) => entry.trim())
       .filter(Boolean),
+    ...(env.MATE_CREW_PROXY_ISSUER?.trim()
+      ? { crewProxyIssuer: env.MATE_CREW_PROXY_ISSUER.trim() }
+      : {}),
     ...(issuer
       ? {
           proxyAuth: {

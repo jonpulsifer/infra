@@ -521,3 +521,117 @@ describe('proxy OIDC authentication and member role gating', () => {
     ).toBe(404);
   });
 });
+
+test('the dedicated Crew workload authenticates only human Crew console requests', async () => {
+  const { issuer, fetchMock, sign } = await makeSigningFixture();
+  const now = 1_760_000_000_000;
+  const subject = 'system:serviceaccount:kthx:crew-proxy-native';
+  const options = { fetch: fetchMock, now: () => now };
+  const deps: GatewayDeps = {
+    db: dummyDb,
+    clock: { now: () => new Date(now) },
+    relyingParty: {
+      id: 'crew.kthx.dev',
+      name: 'Crew',
+      origin: 'https://crew.kthx.dev',
+    },
+    gateway: null,
+    proxy: new OidcProxyVerifier(
+      { issuer, audience: 'kthx-engine', subject: 'legacy' },
+      options,
+    ),
+    crewProxy: new OidcProxyVerifier(
+      { issuer, audience: 'crew-engine', subject },
+      { ...options, singleAudience: true },
+    ),
+  };
+  const claims = {
+    iss: issuer,
+    aud: ['crew-engine'],
+    sub: subject,
+    exp: now / 1000 + 300,
+  };
+  const token = await sign(claims);
+  const request = (
+    credential: string,
+    {
+      path = '/internal/auth/session',
+      host = 'crew.kthx.dev',
+      method = 'GET',
+      crew = '1',
+      kind = '',
+      role = 'member',
+    } = {},
+  ) =>
+    new Request(`https://${host}${path}`, {
+      method,
+      headers: {
+        [PROXY_AUTH_HEADER]: `Bearer ${credential}`,
+        [PROXY_PERSON_ID_HEADER]: 'crew-member',
+        [PROXY_PERSON_NAME_HEADER]: 'Crew member',
+        [PROXY_PERSON_LOGIN_HEADER]: 'member@example.test',
+        [PROXY_ROLE_HEADER]: role,
+        'x-kthx-crew-session': crew,
+        ...(kind ? { [PROXY_PRINCIPAL_KIND_HEADER]: kind } : {}),
+      },
+    });
+  expect(await authenticateRequest(request(token), deps)).toMatchObject({
+    kind: 'authenticated',
+    principal: { kind: 'human', role: 'member', installationOwner: false },
+  });
+  expect(
+    (
+      await authenticateRequest(
+        request(token, { path: pathFor('listApps'), method: 'POST' }),
+        deps,
+      )
+    ).kind,
+  ).toBe('authenticated');
+  const admin = await authenticateRequest(
+    request(token, { role: 'admin' }),
+    deps,
+  );
+  if (admin.kind !== 'authenticated') throw new Error('Crew admin was refused');
+  expect(isCommandAllowedForPrincipal('mintAgentToken', admin.principal)).toBe(
+    false,
+  );
+  expect(
+    (await authenticateRequest(request(token), { ...deps, crewProxy: null }))
+      .kind,
+  ).toBe('forbidden');
+  for (const override of [
+    { crew: '' },
+    { host: 'legacy.example.test' },
+    { path: '/mcp', method: 'POST' },
+    { path: '/internal/auth/credentials' },
+    { kind: 'agent' },
+  ]) {
+    expect(
+      (await authenticateRequest(request(token, override), deps)).kind,
+    ).toBe('forbidden');
+  }
+  for (const override of [
+    { aud: ['crew-mate'] },
+    { aud: ['crew-engine', 'kthx-engine'] },
+    { sub: 'legacy' },
+    { iss: `${issuer}/other` },
+  ]) {
+    expect(
+      (
+        await authenticateRequest(
+          request(await sign({ ...claims, ...override })),
+          deps,
+        )
+      ).kind,
+    ).toBe('forbidden');
+  }
+  const legacy = await sign({ ...claims, aud: 'kthx-engine', sub: 'legacy' });
+  expect(
+    (
+      await authenticateRequest(
+        request(legacy, { crew: '', host: 'legacy.example.test' }),
+        deps,
+      )
+    ).kind,
+  ).toBe('authenticated');
+});
