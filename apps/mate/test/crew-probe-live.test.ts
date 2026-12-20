@@ -130,7 +130,7 @@ test.skipIf(expected === undefined)(
       const result = await turn.probeCrewShadow({
         epoch,
         container,
-        bundle: liveBundle(),
+        bundle: liveBundle,
         readAssignment: async () => read(),
         current: read,
       });

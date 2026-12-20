@@ -17,9 +17,24 @@ export interface AgentStream extends ExecStream {
   isCurrent(): boolean;
 }
 
+function parseBundle(bundle: string) {
+  const pemBlock =
+    /-----BEGIN CERTIFICATE-----[\s\w+/=]+-----END CERTIFICATE-----/g;
+  const ca = bundle.match(pemBlock);
+  if (!ca || bundle.replace(pemBlock, '').trim()) throw new Error();
+
+  const roots = new Set(
+    ca.map((pem) => {
+      const cert = new X509Certificate(pem);
+      if (!cert.ca) throw new Error();
+      return cert.fingerprint256;
+    }),
+  );
+  return { ca, roots };
+}
 export function authenticateAgent(
   raw: ExecStream,
-  bundle: string,
+  bundle: string | (() => string),
   timeoutMs = 5000,
 ): Promise<AgentStream> {
   return new Promise((resolve, reject) => {
@@ -47,15 +62,9 @@ export function authenticateAgent(
         throw new Error();
       const deadline = performance.now() + timeoutMs;
       timer = setTimeout(() => finish('agent TLS timeout'), timeoutMs);
-      const pemBlock =
-        /-----BEGIN CERTIFICATE-----[\s\w+/=]+-----END CERTIFICATE-----/g;
-      const ca = bundle.match(pemBlock);
-      if (
-        !ca ||
-        bundle.replace(pemBlock, '').trim() ||
-        ca.some((pem) => !new X509Certificate(pem).ca)
-      )
-        throw new Error();
+      const readBundle = typeof bundle === 'string' ? () => bundle : bundle;
+      let snapshot = readBundle();
+      const { ca, roots: handshakeAnchors } = parseBundle(snapshot);
       transport = Duplex.fromWeb({
         readable: raw.stdout as unknown as NodeReadable<Uint8Array>,
         writable: raw.stdin,
@@ -87,6 +96,19 @@ export function authenticateAgent(
             return close();
           clearTimeout(timer);
           function isCurrent() {
+            if (ended) return false;
+            try {
+              const current = readBundle();
+              if (current !== snapshot) {
+                const updated = parseBundle(current);
+                for (const root of handshakeAnchors)
+                  if (!updated.roots.has(root))
+                    finish('agent TLS trust retired');
+                snapshot = current;
+              }
+            } catch {
+              finish('agent TLS trust unavailable');
+            }
             if (Date.now() >= expiresAt) finish('agent TLS expired');
             if (tls.destroyed || !tls.readable || !tls.writable) close();
             return !ended;
@@ -95,7 +117,7 @@ export function authenticateAgent(
             if (isCurrent())
               timer = setTimeout(
                 watch,
-                Math.min(2147483647, Math.max(1, expiresAt - Date.now())),
+                Math.min(1000, Math.max(1, expiresAt - Date.now())),
               );
           }
           watch();
