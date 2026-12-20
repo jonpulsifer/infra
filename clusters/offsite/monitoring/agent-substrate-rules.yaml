@@ -18,7 +18,7 @@ spec:
             severity: warning
           annotations:
             message: "Agent Substrate deployment {{ $labels.namespace }}/{{ $labels.deployment }} has no available replicas"
-            description: "{{ $labels.namespace }}/{{ $labels.deployment }} has reported zero available replicas for five minutes on offsite. Check pod events and logs with kubectl --context offsite -n {{ $labels.namespace }} describe deploy {{ $labels.deployment }}."
+            description: "{{ $labels.namespace }}/{{ $labels.deployment }} has reported zero available replicas for five minutes on offsite. Check pod events and logs with kubectl --context offsite -n {{ $labels.namespace }} describe deploy {{ $labels.deployment }}. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
         - alert: AgentSubstrateAteletUnavailable
           expr: kube_daemonset_status_number_unavailable{namespace="ate-system",daemonset="atelet"} > 0
           for: 5m
@@ -26,7 +26,7 @@ spec:
             severity: warning
           annotations:
             message: "Agent Substrate atelet DaemonSet has unavailable pods"
-            description: "ate-system/atelet has {{ $value }} unavailable pod(s) for five minutes on offsite. Check kubectl --context offsite -n ate-system get ds atelet and hotrod node status."
+            description: "ate-system/atelet has {{ $value }} unavailable pod(s) for five minutes on offsite. Check kubectl --context offsite -n ate-system get ds atelet and hotrod node status. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
         - alert: AgentSubstrateDatabaseDown
           expr: >
             cnpg_collector_up{namespace="ate-system",pod=~"substrate-db-.*"} == 0
@@ -36,7 +36,7 @@ spec:
             severity: warning
           annotations:
             message: "Agent Substrate PostgreSQL collector is down"
-            description: "CNPG metrics for ate-system/substrate-db have been unavailable for five minutes on offsite. Check kubectl --context offsite -n ate-system get cluster substrate-db."
+            description: "CNPG metrics for ate-system/substrate-db have been unavailable for five minutes on offsite. Check kubectl --context offsite -n ate-system get cluster substrate-db. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
         - alert: AgentSubstrateDatabaseArchiveFailing
           expr: increase(cnpg_pg_stat_archiver_failed_count{namespace="ate-system"}[15m]) > 0
           for: 5m
@@ -44,7 +44,7 @@ spec:
             severity: warning
           annotations:
             message: "Agent Substrate PostgreSQL WAL archiving is failing"
-            description: "ate-system/substrate-db recorded failed WAL archive attempts in the last 15 minutes on offsite. Check ObjectStore/garage and Garage availability."
+            description: "ate-system/substrate-db recorded failed WAL archive attempts in the last 15 minutes on offsite. Check ObjectStore/garage and Garage availability. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
         - alert: AgentSubstrateDatabaseVolumeLow
           expr: >
             (
@@ -56,4 +56,4 @@ spec:
             severity: warning
           annotations:
             message: "Agent Substrate PostgreSQL PVC substrate-db-1 is below 15% free space"
-            description: "ate-system/substrate-db-1 has {{ $value | humanizePercentage }} free space on offsite. Review actor count, WAL retention, and PVC sizing."
+            description: "ate-system/substrate-db-1 has {{ $value | humanizePercentage }} free space on offsite. Review actor count, WAL retention, and PVC sizing. https://docs.kthx.dev/runbooks/operate-agent-substrate/"

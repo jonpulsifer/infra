@@ -124,6 +124,8 @@ sections:
           - runbooks/add-a-tpm-node-to-spire.md
           - runbooks/check-offsite-spire.md
           - runbooks/operate-postgres.md
+          - runbooks/place-a-substrate-actor.md
+          - runbooks/operate-agent-substrate.md
           - runbooks/restore-a-database.md
           - runbooks/recover-a-re-created-database.md
           - runbooks/restore-a-volume.md
