@@ -2,7 +2,7 @@
 name: kubernetes-gitops
 requires: [bash]
 description: >-
-  Change or inspect Kubernetes state on the folly and offsite clusters through
+  Change or inspect Kubernetes state on the Folly and Old School clusters through
   Flux. Use when editing anything under clusters/, forcing a Flux sync, or
   finding why a merged manifest has not taken effect.
 metadata:
@@ -18,6 +18,7 @@ beyond them.
 
 ## Notes
 
+- Old School uses `offsite` in paths and contexts. `oldschool` is also a worker name.
 - Pass `--context folly` or `--context offsite` to every `kubectl` and `flux`
   command. For a kubectl plugin such as `cnpg`, put `--context` after the
   plugin name.

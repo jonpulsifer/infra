@@ -29,7 +29,7 @@ Both sites use TLS and encrypted media for voip.ms. Keep `externalTrafficPolicy:
 
 ## Operate
 
-Dialplan changes and `pbx-secrets` rotations restart the pod. Changes to `pbx-elevenlabs` or the handset addresses take effect on restart. Keep `mise run pbx:check` isolated on loopback. Invalid registrations can block all lines.
+Dialplan changes and `pbx-secrets` rotations restart the pod. Changes to `pbx-elevenlabs` or the handset addresses take effect on restart. `mise run pbx:check oldschool` checks only the Old School overlay. Keep `mise run pbx:check` isolated on loopback. Invalid registrations can block all lines.
 
 `PBXDown` means missing metrics. `PBXTrunkNotRegistered` covers carrier registration and `PBXHandsetOffline` covers folly's phone. The dashboard and Smiirl show folly only. Vector redacts SIP credentials before storage, but raw pod logs can expose them.
 

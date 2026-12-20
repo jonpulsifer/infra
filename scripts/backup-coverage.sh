@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly CTX=${1:-folly}
+CTX=${1:-folly}
+if [[ $CTX == oldschool ]]; then CTX=offsite; fi
+readonly CTX
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 readonly DIR
 readonly EXCLUSIONS=$DIR/backup-coverage.exclusions

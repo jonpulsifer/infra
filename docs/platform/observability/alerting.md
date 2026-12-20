@@ -17,7 +17,7 @@ Both clusters send to Slack independently. Crew’s read-only webhook responder 
 
 ## Who can post an alert
 
-Alertmanager has no authentication. Old School admits Prometheus, Grafana, the API server and host-network pods on its node. `mise run alerts` uses the API server’s service proxy. Crew’s sandbox has no direct egress to Alertmanager, but its node and cluster privileges allow it to post alerts ([How Crew works](../../apps/mate/how-it-works.md#network)).
+Alertmanager has no authentication. Old School admits Prometheus, Grafana, the API server and host-network pods on its node. `mise run alerts oldschool` includes the `offsite` cluster and any rows that match the worker name. `mise run alerts` uses the API server’s service proxy. Crew’s sandbox has no direct egress to Alertmanager, but its node and cluster privileges allow it to post alerts ([How Crew works](../../apps/mate/how-it-works.md#network)).
 
 ## Rules
 

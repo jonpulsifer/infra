@@ -2,8 +2,10 @@
 
 This repository is a homelab managed as code. It holds the NixOS hosts, two
 Kubernetes clusters, OpenTofu for the cloud and the network, and first-party
-apps and images. `folly` is the cluster at home, and `offsite` is the cluster at
-a remote site. The wiki at [docs.kthx.dev](https://docs.kthx.dev) is built
+apps and images. Folly and Old School are the two sites. Use `folly` and `offsite`
+for cluster contexts and repository paths. The site alias `oldschool` is also
+an individual worker hostname. Distinguish the site from the node.
+The wiki at [docs.kthx.dev](https://docs.kthx.dev) is built
 from `docs/`.
 
 This file holds the rules to know before your first edit and points to the
@@ -100,7 +102,7 @@ Read these values from their file. Do not copy them.
 
 | Facts | Source |
 | --- | --- |
-| Cluster addresses and CIDRs, API server endpoints, BGP ASNs, and offsite's node addresses | `clusters/<site>/config/cluster-topology.json` |
+| Cluster addresses and CIDRs, API server endpoints, BGP ASNs, and Old School's node addresses | `clusters/<site>/config/cluster-topology.json` |
 | Anchor CIDR, the CIDR of folly's `future` network, and lab host addresses | `clusters/folly/config/anchor-topology.json` |
 | folly's nodes: name, serial, model, class, switch port, address, BMC | `clusters/folly/inventory/nodes.yaml`, which `terraform/netbox/folly` applies into NetBox |
 | folly's node lifecycle and runtime facts: status, `desired_action`, MACs, attestation | NetBox at `https://capsule.<tailnet>` |
