@@ -265,6 +265,12 @@ describe('a thread row', () => {
       topic,
       updatedAt: fresh.updatedAt,
     });
+    await store.rename(fresh.key, 'My title');
+    await store.setTopic(fresh.key, topic);
+    expect(await store.get(fresh.key)).toMatchObject({
+      topic: { ...topic, title: 'My title' },
+      updatedAt: fresh.updatedAt,
+    });
     expect(await store.get(old.key)).toMatchObject({
       topic,
       updatedAt: old.updatedAt,

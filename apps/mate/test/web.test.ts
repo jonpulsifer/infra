@@ -1137,6 +1137,25 @@ describe('threads', () => {
     });
   });
 
+  test('only the owner can rename a shared session with a nonempty title', async () => {
+    const r = await rig();
+    const thread = await opened(r, 'original');
+    const patch = (body: object, login = JO) =>
+      r.call(`/api/threads/${thread.id}`, { method: 'PATCH', body, login });
+    expect((await patch({ visibility: 'household' })).status).toBe(200);
+    expect((await patch({ title: 'Not mine' }, KID)).status).toBe(403);
+    expect((await patch({ title: '   ' })).status).toBe(400);
+    expect((await patch({ title: 'x'.repeat(121) })).status).toBe(400);
+    expect(
+      await (await patch({ title: '  New title  ' })).json(),
+    ).toMatchObject({
+      thread: { title: 'New title', visibility: 'household' },
+    });
+    expect(await (await r.call('/api/threads?scope=web')).json()).toMatchObject(
+      { threads: [{ id: thread.id, title: 'New title' }] },
+    );
+  });
+
   test('an owner can archive and restore a shared web session without changing access or history', async () => {
     const r = await rig();
     const thread = await opened(r, 'keep this history');

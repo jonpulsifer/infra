@@ -366,6 +366,7 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     });
 
     for (const s of sessions) expect(markup).toContain(s.title);
+    expect(markup).toContain('aria-label="Actions for Deploy triage"');
     expect(markup).toContain('12/400');
     expect(markup).not.toContain('4t');
     expect(markup).toContain('2 linked pull requests');
