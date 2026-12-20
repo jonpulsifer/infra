@@ -3,8 +3,14 @@ import { spawn } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
 import { PROTOCOL_VERSION } from '@repo/mate-hands/protocol';
 import { Credentials, TurnCredentials } from '../src/credentials.ts';
+import { resolveCrewAssignment } from '../src/crew-assignment.ts';
 import { EXECUTOR_BINARY } from '../src/executor.ts';
-import type { ExecOptions, ExecStream } from '../src/kube.ts';
+import {
+  type ExecOptions,
+  type ExecStream,
+  Kube,
+  kubeconfigConfig,
+} from '../src/kube.ts';
 import { liveAssignment, liveBundle, offsite } from './oldschool-live.ts';
 import { RecordingLog } from './support.ts';
 
@@ -14,6 +20,13 @@ test.skipIf(expected === undefined)(
   async () => {
     if (!expected?.trim())
       throw Error('Trusted sandbox-check claim UID required');
+    const kube = new Kube(
+      await kubeconfigConfig(
+        process.env.KUBECONFIG?.split(':').find(Boolean) ??
+          `${process.env.HOME}/.kube/config`,
+        'offsite',
+      ),
+    );
     const epoch = Date.now();
     const namespace = 'spire-smoke';
     const container = 'harness';
@@ -115,7 +128,6 @@ test.skipIf(expected === undefined)(
         expected,
         'harness',
       );
-      assignedPod ??= target.pod;
       return {
         ...target,
         claimUID,
@@ -131,7 +143,17 @@ test.skipIf(expected === undefined)(
         epoch,
         container,
         bundle: liveBundle,
-        readAssignment: async () => read(),
+        readAssignment: async () => {
+          const assignment = await resolveCrewAssignment(kube, {
+            namespace,
+            name: 'sandbox-check',
+            uid: expected,
+            serviceAccount: 'sandbox-check',
+            container,
+          });
+          assignedPod ??= assignment.pod;
+          return { ...assignment, turn, human, agent };
+        },
         current: read,
       });
       expect(result).toEqual({

@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test';
+import { resolveCrewAssignment } from '../src/crew-assignment.ts';
+import type { RequestOptions } from '../src/kube.ts';
 import { render } from './oldschool-entry.ts';
 import { liveAssignment } from './oldschool-live.ts';
 
@@ -148,4 +150,62 @@ test('direct proof pins the trusted claim and harness, not fetch', () => {
   expect(() =>
     liveAssignment(source, crypto.randomUUID(), 'harness'),
   ).toThrow();
+});
+
+test('trusted claim confines GETs and selector to its namespace', async () => {
+  const { claim, worker, pod, items } = fixture();
+  const ref = {
+    namespace: 'spire-smoke',
+    name: 'sandbox-check',
+    uid: claim.metadata.uid,
+    serviceAccount: 'sandbox-check',
+    container: 'fetch',
+  };
+  const calls: unknown[] = [];
+  const responses = [
+    claim,
+    worker,
+    {
+      kind: 'PodList',
+      apiVersion: 'v1',
+      items: items.map((p) => ({ ...p, kind: undefined })),
+      metadata: {},
+    },
+  ];
+  const kube = {
+    async json<T>(path: string, opts?: RequestOptions) {
+      calls.push([path, opts]);
+      return responses.shift() as T;
+    },
+  };
+  expect(await resolveCrewAssignment(kube, ref)).toEqual({
+    claimUID: ref.uid,
+    sandbox: 'worker',
+    workerUID: worker.metadata.uid,
+    pod: 'pod',
+    podUID: pod.metadata.uid,
+  });
+  expect(calls).toEqual([
+    [
+      '/apis/extensions.agents.x-k8s.io/v1beta1/namespaces/spire-smoke/sandboxclaims/sandbox-check',
+      undefined,
+    ],
+    [
+      '/apis/agents.x-k8s.io/v1beta1/namespaces/spire-smoke/sandboxes/worker',
+      undefined,
+    ],
+    [
+      '/api/v1/namespaces/spire-smoke/pods',
+      { query: { labelSelector: 'sandbox=worker' } },
+    ],
+  ]);
+  await expect(
+    resolveCrewAssignment(kube, { ...ref, name: '../escape' }),
+  ).rejects.toThrow();
+  expect(calls).toHaveLength(3);
+  responses.push(claim);
+  await expect(
+    resolveCrewAssignment(kube, { ...ref, uid: crypto.randomUUID() }),
+  ).rejects.toThrow();
+  expect(calls).toHaveLength(4);
 });
