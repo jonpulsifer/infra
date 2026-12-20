@@ -2,7 +2,15 @@ import { and, eq, ne } from 'drizzle-orm';
 import type { Principal } from '../commands/types.ts';
 import type { GatewayAuthConfig } from '../config/manifest.ts';
 import { users } from '../db/schema.ts';
-import { authenticateProxyRequest, type ProxyAuthenticator } from './proxy.ts';
+import { COMMAND_PATH_PREFIX } from '../web/command-path.ts';
+import { ATTEMPT_LOG_TEXT_PATH, STREAM_PATHS } from '../web/stream-path.ts';
+import { UPLOAD_PATH } from '../web/upload-path.ts';
+import {
+  authenticateProxyRequest,
+  PROXY_PERSON_LOGIN_HEADER,
+  PROXY_PRINCIPAL_KIND_HEADER,
+  type ProxyAuthenticator,
+} from './proxy.ts';
 import { isClaimed, resolveSession } from './session.ts';
 import {
   type AuthDeps,
@@ -15,6 +23,7 @@ import {
 export interface GatewayDeps extends AuthDeps {
   readonly gateway: GatewayAuthConfig | null;
   readonly proxy?: ProxyAuthenticator | null;
+  readonly crewProxy?: ProxyAuthenticator | null;
   readonly ownerSignInUrl?: string;
 }
 
@@ -41,11 +50,48 @@ function isProxiedOwner(principal: Principal, login: string): boolean {
   );
 }
 
+function isCrewConsoleRequest(request: Request): boolean {
+  const { host, pathname } = new URL(request.url);
+  if (
+    host !== 'crew.kthx.dev' ||
+    request.headers.get('x-kthx-crew-session') !== '1' ||
+    !request.headers.get(PROXY_PERSON_LOGIN_HEADER)?.trim() ||
+    request.headers.has(PROXY_PRINCIPAL_KIND_HEADER)
+  )
+    return false;
+  if (request.method === 'GET') {
+    return (
+      pathname === '/internal/auth/session' ||
+      pathname === ATTEMPT_LOG_TEXT_PATH ||
+      STREAM_PATHS.some((path) => pathname === path)
+    );
+  }
+  return (
+    request.method === 'POST' &&
+    (pathname === UPLOAD_PATH ||
+      (pathname.startsWith(`${COMMAND_PATH_PREFIX}/`) &&
+        /^[a-zA-Z0-9]+$/.test(pathname.slice(COMMAND_PATH_PREFIX.length + 1))))
+  );
+}
+
 export async function authenticateRequest(
   request: Request,
   deps: GatewayDeps,
 ): Promise<RequestAuthentication> {
   const proxied = await authenticateProxyRequest(request, deps.proxy);
+  if (
+    proxied?.kind === 'forbidden' &&
+    deps.crewProxy &&
+    isCrewConsoleRequest(request)
+  ) {
+    const crew = await authenticateProxyRequest(request, deps.crewProxy);
+    if (crew?.kind === 'authenticated') {
+      return {
+        ...crew,
+        principal: { ...crew.principal, installationOwner: false },
+      };
+    }
+  }
   if (proxied !== null) {
     if (
       proxied.kind === 'authenticated' &&

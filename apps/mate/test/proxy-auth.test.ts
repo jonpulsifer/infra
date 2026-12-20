@@ -138,6 +138,14 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
       channel,
       people,
       trustedProxies: ['127.0.0.1/32', '::1'],
+      crewProxyAuth: new OidcTokenVerifier(
+        {
+          issuer,
+          audience: 'crew-mate',
+          subject: 'system:serviceaccount:kthx:crew-proxy-native',
+        },
+        { fetch: fetchMock, now: () => now, singleAudience: true },
+      ),
       proxyAuth: new OidcTokenVerifier(
         {
           issuer,
@@ -193,6 +201,70 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
       headers: { ...memberHeaders, [PROXY_CREW_ROLE_HEADER]: 'admin' },
     });
     expect(refusedAdmin.status).toBe(403);
+
+    const crewClaims = {
+      iss: issuer,
+      aud: ['crew-mate'],
+      sub: 'system:serviceaccount:kthx:crew-proxy-native',
+      exp: now / 1000 + 300,
+    };
+    const crewToken = await sign(crewClaims);
+    const crewRequest = (
+      path: string,
+      options: {
+        credential?: string;
+        host?: string;
+        role?: string;
+        method?: string;
+      } = {},
+    ) =>
+      api.fetch(
+        new Request(`http://${options.host ?? 'crew.kthx.dev'}${path}`, {
+          method: options.method,
+          headers: {
+            ...memberHeaders,
+            [PROXY_AUTH_HEADER]: `Bearer ${options.credential ?? crewToken}`,
+            [PROXY_CREW_ROLE_HEADER]: options.role ?? 'member',
+          },
+        }),
+        server,
+      );
+    expect((await crewRequest('/api/me')).status).toBe(200);
+    expect(
+      (
+        await crewRequest('/api/internal/people', {
+          host: 'mate.mate.svc.cluster.local',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await crewRequest('/api/internal/crew-session', { method: 'POST' }))
+        .status,
+    ).toBe(503);
+    expect((await crewRequest('/api/internal/crew-session')).status).toBe(403);
+    expect((await crewRequest('/api/internal/people?extra=1')).status).toBe(
+      403,
+    );
+    expect((await crewRequest('/api/impersonations')).status).toBe(403);
+    expect(
+      (await crewRequest('/api/me', { host: 'legacy.example.test' })).status,
+    ).toBe(403);
+    expect((await crewRequest('/api/me', { role: '' })).status).toBe(403);
+    expect((await crewRequest('/api/me', { role: 'admin' })).status).toBe(403);
+    for (const override of [
+      { aud: ['crew-engine'] },
+      { aud: ['crew-mate', 'mate'] },
+      { sub: 'legacy' },
+      { iss: `${issuer}/other` },
+    ]) {
+      expect(
+        (
+          await crewRequest('/api/me', {
+            credential: await sign({ ...crewClaims, ...override }),
+          })
+        ).status,
+      ).toBe(403);
+    }
 
     const spoofed = await fetch(new URL('/api/me', server.url), {
       headers: {

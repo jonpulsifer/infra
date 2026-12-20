@@ -306,6 +306,7 @@ export interface WebApiDeps extends WebCore {
   readonly people: People;
   readonly trustedProxies: readonly string[];
   readonly proxyAuth?: ProxyTokenVerifier | null;
+  readonly crewProxyAuth?: ProxyTokenVerifier | null;
   readonly clock: Clock;
   readonly log: Log;
   readonly metrics: Pick<Instruments, 'webMessage'>;
@@ -632,14 +633,14 @@ export class WebApi {
     request: Request,
     server: Pick<Bun.Server<unknown>, 'requestIP'>,
   ): Promise<Response> {
-    const { pathname } = new URL(request.url);
+    const { pathname, search } = new URL(request.url);
     const { method } = request;
     if (pathname.startsWith('/api/radio-folly/'))
       return (
         this.deps.radio?.feed(request) ?? new Response(null, { status: 404 })
       );
     if (pathname === '/api/internal/crew-session' && method === 'POST') {
-      if (!(await this.verifyProxy(request)))
+      if (!(await this.verifyProxy(request, search === '')))
         return failed(403, 'proxy credential required');
       if (!this.deps.crewSessions)
         return failed(503, 'session store unavailable');
@@ -658,7 +659,7 @@ export class WebApi {
       }
     }
     if (pathname === '/api/internal/people' && method === 'GET') {
-      const ok = await this.verifyProxy(request);
+      const ok = await this.verifyProxy(request, search === '');
       if (!ok) return failed(403, 'proxy credential required');
       return json({
         people: this.deps.people.list().map((person) => ({
@@ -1855,13 +1856,19 @@ export class WebApi {
     return failed(404, 'no such route');
   }
 
-  private async verifyProxy(request: Request): Promise<boolean> {
+  private async verifyProxy(
+    request: Request,
+    allowCrew = false,
+  ): Promise<boolean> {
     const raw = request.headers.get(PROXY_AUTH_HEADER)?.trim();
-    if (!raw || !this.deps.proxyAuth) return false;
+    if (!raw) return false;
     const bearer = raw.startsWith('Bearer ')
       ? raw.slice('Bearer '.length).trim()
       : null;
-    return this.deps.proxyAuth.verify(bearer);
+    if (await this.deps.proxyAuth?.verify(bearer)) return true;
+    return (
+      allowCrew && (await this.deps.crewProxyAuth?.verify(bearer)) === true
+    );
   }
 
   private async identify(
@@ -1869,7 +1876,17 @@ export class WebApi {
     server: Pick<Bun.Server<unknown>, 'requestIP'>,
   ): Promise<PersonEntry | Response> {
     if (request.headers.has(PROXY_AUTH_HEADER)) {
-      if (!(await this.verifyProxy(request))) {
+      const { host, pathname } = new URL(request.url);
+      const crewRole = request.headers.get(PROXY_CREW_ROLE_HEADER);
+      const allowCrew =
+        host === 'crew.kthx.dev' &&
+        (crewRole === 'member' || crewRole === 'admin') &&
+        pathname.startsWith('/api/') &&
+        !/^\/api\/(?:internal|impersonations|rex(?:-local)?)(?:\/|$)/.test(
+          pathname,
+        ) &&
+        !request.headers.has('x-mate-member-view');
+      if (!(await this.verifyProxy(request, allowCrew))) {
         return failed(403, 'the proxy credential was refused');
       }
       const personId = request.headers.get(PROXY_PERSON_HEADER)?.trim();
@@ -1886,7 +1903,6 @@ export class WebApi {
         (login && !person.logins.includes(login))
       )
         return failed(403, 'Crew does not know this person');
-      const crewRole = request.headers.get(PROXY_CREW_ROLE_HEADER);
       if (crewRole !== null) {
         if (
           !personId ||
@@ -3767,6 +3783,16 @@ export function webSide(options: WebSideOptions): WebSide {
         ...(config.rexFleetHosts
           ? { rexFleetHosts: config.rexFleetHosts }
           : {}),
+        crewProxyAuth: config.crewProxyIssuer
+          ? new OidcTokenVerifier(
+              {
+                issuer: config.crewProxyIssuer,
+                audience: 'crew-mate',
+                subject: 'system:serviceaccount:kthx:crew-proxy-native',
+              },
+              { singleAudience: true },
+            )
+          : null,
         proxyAuth: config.proxyAuth
           ? new OidcTokenVerifier(config.proxyAuth)
           : null,
