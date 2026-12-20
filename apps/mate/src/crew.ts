@@ -1063,7 +1063,7 @@ export class Crew {
             },
             log,
             scopedWorkflowAgent(
-              setup.direct,
+              setup.models,
               setup.model,
               Bun.env.MATE_WORKFLOW_AGENT_DIGESTS,
               scopedMemory ?? undefined,
@@ -1085,7 +1085,7 @@ export class Crew {
       : new MemoryWebStore(clock);
     const topics = new ThreadTopics(
       threadStore,
-      topicModel(setup.direct, () =>
+      topicModel(setup.models, () =>
         titleModelOrder(settings.get().titleModel).flatMap((name) => {
           const slash = name.indexOf('/');
           const model = setup.direct.getModel(

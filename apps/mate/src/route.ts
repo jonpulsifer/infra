@@ -168,6 +168,7 @@ type Admission =
   | { readonly kind: 'fallback'; readonly reason: RouteReason };
 
 interface Attempt {
+  readonly model: Model<Api>;
   readonly trial: boolean;
   readonly generation: number;
 }
@@ -502,33 +503,41 @@ class Router implements ModelRouter {
     simple: boolean,
   ): AssistantMessageEventStream {
     const call = direct(this.inner, simple);
-    if (!same(requested, this.primary)) {
+    if (
+      requested.provider !== CHATGPT_PROVIDER ||
+      (!this.fallback && !same(requested, this.primary))
+    ) {
       return passThrough(call, requested, context, options);
     }
     const out = createAssistantMessageEventStream();
-    this.drive(out, call, context, options, simple).catch((error) => {
-      this.options.log.error('the model router failed', {
-        error: plain(error),
-      });
-      const message = failure(this.primary, "Crew's model router failed");
-      out.push({ type: 'error', reason: 'error', error: message });
-      out.end(message);
-    });
+    this.drive(out, call, unpriced(requested), context, options, simple).catch(
+      (error) => {
+        this.options.log.error('the model router failed', {
+          error: plain(error),
+        });
+        const message = failure(requested, "Crew's model router failed");
+        out.push({ type: 'error', reason: 'error', error: message });
+        out.end(message);
+      },
+    );
     return out;
   }
 
   private async drive(
     out: AssistantMessageEventStream,
     call: Call,
+    model: Model<Api>,
     context: Context,
     options: SimpleStreamOptions | undefined,
     simple: boolean,
   ): Promise<void> {
-    const admitted = this.admit();
+    if (this.cancelled(out, model, options)) return;
+    const admitted = this.admit(model);
     if (admitted.kind === 'fallback') {
       return this.toFallback(
         out,
         call,
+        model,
         context,
         options,
         simple,
@@ -559,21 +568,30 @@ class Router implements ModelRouter {
   ): Promise<void> {
     const fallback = this.fallback;
     const refused = await this.probe();
+    if (this.cancelled(out, attempt.model, options)) return;
     if (refused) {
       this.options.metrics?.primaryFailed(refused);
-      if (!fallback) return this.forward(out, options, refused);
+      if (!fallback) return this.forward(out, attempt.model, options, refused);
       this.fail(refused, attempt);
-      return this.toFallback(out, call, context, options, simple, refused);
+      return this.toFallback(
+        out,
+        call,
+        attempt.model,
+        context,
+        options,
+        simple,
+        refused,
+      );
     }
     const heard: Heard = { response: null, model: null };
-    const guidance = searchGuidance(this.primary);
+    const guidance = searchGuidance(attempt.model, this.primary);
     const codex = guidance !== undefined;
     const searchProbe = codex && isSearchProbe(context);
-    const primaryContext = stripForeignThinking(context, this.primary);
+    const primaryContext = stripForeignThinking(context, attempt.model);
     let searched = false;
     let cited = false;
     const stream = call(
-      this.primary,
+      attempt.model,
       searchProbe
         ? {
             messages: [
@@ -596,7 +614,14 @@ class Router implements ModelRouter {
           : primaryContext,
       {
         ...options,
-        ...(fallback ? { timeoutMs: PRIMARY_TIMEOUT_MS } : {}),
+        ...(fallback
+          ? {
+              timeoutMs: Math.min(
+                options?.timeoutMs ?? PRIMARY_TIMEOUT_MS,
+                PRIMARY_TIMEOUT_MS,
+              ),
+            }
+          : {}),
         ...(attempt.trial || searchProbe ? { transport: 'sse' } : {}),
         ...(codex && !searchProbe
           ? {
@@ -671,7 +696,8 @@ class Router implements ModelRouter {
         continue;
       }
       if (event.type === 'error') {
-        if (searchProbe) return this.forward(out, options, 'rejected');
+        if (searchProbe)
+          return this.forward(out, attempt.model, options, 'rejected');
         return this.early(out, call, context, options, simple, event, {
           heard,
           attempt,
@@ -679,11 +705,11 @@ class Router implements ModelRouter {
       }
       committed = true;
       this.succeed(attempt);
-      this.routed(options, 'primary', null, this.primary);
+      this.routed(options, 'primary', null, attempt.model);
       if (heard.response) {
         await options?.onResponse?.(
           heard.response,
-          heard.model ?? this.primary,
+          heard.model ?? attempt.model,
         );
       }
       if (start) out.push(start);
@@ -705,10 +731,10 @@ class Router implements ModelRouter {
     const message = event.error;
     const aborted =
       message.stopReason === 'aborted' || options?.signal?.aborted === true;
-    if (aborted || isContextOverflow(message, this.primary.contextWindow)) {
+    if (aborted || isContextOverflow(message, attempt.model.contextWindow)) {
       if (!aborted) this.succeed(attempt);
       else this.release(attempt);
-      this.routed(options, 'primary', null, this.primary);
+      this.routed(options, 'primary', null, attempt.model);
       out.push(event);
       out.end(message);
       return;
@@ -725,7 +751,7 @@ class Router implements ModelRouter {
       fallback: fallback ? spec(fallback.model) : null,
     });
     if (!fallback) {
-      return this.forward(out, options, reason, message);
+      return this.forward(out, attempt.model, options, reason, message);
     }
     this.fail(reason, attempt, {
       resetMs:
@@ -733,11 +759,20 @@ class Router implements ModelRouter {
       status,
       backend: true,
     });
-    return this.toFallback(out, call, context, options, simple, reason);
+    return this.toFallback(
+      out,
+      call,
+      attempt.model,
+      context,
+      options,
+      simple,
+      reason,
+    );
   }
 
   private forward(
     out: AssistantMessageEventStream,
+    model: Model<Api>,
     options: SimpleStreamOptions | undefined,
     reason: Failure,
     message?: AssistantMessage,
@@ -746,29 +781,50 @@ class Router implements ModelRouter {
       message && reason !== 'auth' && reason !== 'unconfigured'
         ? message
         : {
-            ...(message ?? failure(this.primary, '')),
+            ...(message ?? failure(model, '')),
             errorMessage: REASONS[reason],
           };
-    this.routed(options, 'primary', null, this.primary);
+    this.routed(options, 'primary', null, model);
     out.push({ type: 'error', reason: 'error', error: said });
     out.end(said);
+  }
+
+  private cancelled(
+    out: AssistantMessageEventStream,
+    model: Model<Api>,
+    options?: SimpleStreamOptions,
+  ): boolean {
+    if (!options?.signal?.aborted) return false;
+    const error = failure(model, 'Request aborted');
+    error.stopReason = 'aborted';
+    out.push({ type: 'error', reason: 'aborted', error });
+    out.end(error);
+    return true;
   }
 
   private async toFallback(
     out: AssistantMessageEventStream,
     call: Call,
+    requested: Model<Api>,
     context: Context,
     options: SimpleStreamOptions | undefined,
     simple: boolean,
     reason: RouteReason,
   ): Promise<void> {
+    if (this.cancelled(out, requested, options)) return;
+    if (same(requested, this.primary) && isSearchProbe(context)) {
+      const error = failure(requested, REASONS[reason]);
+      out.push({ type: 'error', reason: 'error', error });
+      out.end(error);
+      return;
+    }
     const fallback = this.fallback;
     if (!fallback) throw new Error('no fallback to route to');
     const { model, thinking } = fallback;
     const input = stripForeignThinking(context, model);
     if (
       model.contextWindow > 0 &&
-      model.contextWindow < this.primary.contextWindow
+      model.contextWindow < requested.contextWindow
     ) {
       const transcript = normalizeContext(input);
       const tokens = Math.max(
@@ -782,7 +838,7 @@ class Router implements ModelRouter {
       if (tokens + reserve > model.contextWindow) {
         const error = failure(
           model,
-          `${REASONS[reason]}; ${spec(model)}: This request is too large for the fallback (estimated ${tokens} input tokens, ${model.contextWindow} window including reply). Retry when ${spec(this.primary)} is available or start a new thread.`,
+          `${REASONS[reason]}; ${spec(model)}: This request is too large for the fallback (estimated ${tokens} input tokens, ${model.contextWindow} window including reply). Retry when ${spec(requested)} is available or start a new thread.`,
         );
         out.push({ type: 'error', reason: 'error', error });
         out.end(error);
@@ -790,10 +846,19 @@ class Router implements ModelRouter {
       }
     }
     this.routed(options, 'fallback', reason, model);
+    const safe: SimpleStreamOptions = {
+      fetch: options?.fetch,
+      signal: options?.signal,
+      sessionId: options?.sessionId,
+      maxTokens: options?.maxTokens,
+      timeoutMs: options?.timeoutMs,
+      temperature: options?.temperature,
+      onResponse: options?.onResponse,
+    };
     const stream = call(
       model,
       input,
-      simple ? withReasoning(options, thinking) : options,
+      simple ? withReasoning(safe, thinking) : safe,
     );
     let last: AssistantMessage | undefined;
     for await (const event of stream) {
@@ -824,11 +889,11 @@ class Router implements ModelRouter {
     return auth ? null : 'unconfigured';
   }
 
-  private admit(): Admission {
+  private admit(model: Model<Api>): Admission {
     const generation = this.generation;
     const primary: Admission = {
       kind: 'primary',
-      attempt: { trial: false, generation },
+      attempt: { model, trial: false, generation },
     };
     if (!this.fallback) return primary;
     const now = this.options.clock.now();
@@ -837,7 +902,7 @@ class Router implements ModelRouter {
     const open = this.outage;
     if (!open) return primary;
     if (open.until !== null && now >= open.until && this.trying === null) {
-      this.trying = { trial: true, generation };
+      this.trying = { model, trial: true, generation };
       return { kind: 'primary', attempt: this.trying };
     }
     return { kind: 'fallback', reason: open.reason };
@@ -860,7 +925,7 @@ class Router implements ModelRouter {
     this.options.metrics?.primaryFailed(reason);
     this.fail(
       reason,
-      { trial: false, generation: attempt.generation },
+      { ...attempt, trial: false },
       {
         resetMs:
           reason === 'limit' ? resetAfterMs(message, heard.response) : null,
