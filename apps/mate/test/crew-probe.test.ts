@@ -118,7 +118,8 @@ test('credential-free probe interoperates with mate-hands TLS stdio', async () =
       protocol: PROTOCOL_VERSION,
       shadow: 'would-match',
     });
-    expect(events).toEqual(['read', 'exec', 'read', 'close']);
+    expect(events).toEqual(['read', 'exec', 'read', 'read', 'close']);
+    await expect(turn.probeCrewShadow(opts)).rejects.toThrow('unavailable');
     expect(turn.stamped).toBe(false);
   } finally {
     stop?.();
@@ -161,4 +162,33 @@ for (const scenario of ['socket', 'reassignment', 'stale', 'timeout'])
       );
     await raw.closed;
     expect(greeted).toBe(true);
+  });
+
+for (const scenario of ['seal', 'replace'])
+  test(`probe fences ${scenario} after TLS before hello`, async () => {
+    const { server, raw } = agentPair(identity);
+    const { turn, assignment, opts } = fixture(async () => raw);
+    let greeted = false;
+    server.once('data', () => {
+      greeted = true;
+    });
+    let reads = 0;
+    const probe = turn.probeCrewShadow({
+      ...opts,
+      async readAssignment() {
+        if (++reads === 1) return assignment;
+        if (scenario === 'seal') {
+          turn.seal();
+          return new Promise<never>(() => {});
+        }
+        return { ...assignment, workerUID: crypto.randomUUID() };
+      },
+    });
+    await expect(turn.probeCrewShadow(opts)).rejects.toThrow('unavailable');
+    await expect(probe).rejects.toThrow(
+      scenario === 'seal' ? 'probe expired' : 'assignment changed',
+    );
+    await raw.closed;
+    expect(reads).toBe(2);
+    expect(greeted).toBe(false);
   });

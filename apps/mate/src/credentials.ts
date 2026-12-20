@@ -307,6 +307,8 @@ export class TurnCredentials {
     current: () => boolean;
   };
   private sealed = false;
+  private probeStarted = false;
+  private cancelProbe?: () => void;
 
   constructor(
     private readonly creds: Credentials,
@@ -323,6 +325,7 @@ export class TurnCredentials {
 
   seal(): void {
     this.sealed = true;
+    this.cancelProbe?.();
     this.detachBroker();
   }
 
@@ -372,8 +375,14 @@ export class TurnCredentials {
       throw new Error('invalid Crew probe timeout');
     const available = () =>
       config.crewBrokerShadow === true && !this.sealed && !this.broker;
-    if (!available() || !Number.isSafeInteger(epoch) || epoch < 1)
+    if (
+      this.probeStarted ||
+      !available() ||
+      !Number.isSafeInteger(epoch) ||
+      epoch < 1
+    )
       throw new Error('Crew shadow unavailable');
+    this.probeStarted = true;
     const run = async () => {
       const before = await opts.readAssignment();
       const owns = (a: CrewAssignment) => {
@@ -412,6 +421,16 @@ export class TurnCredentials {
         stream.close();
         throw new Error('Crew probe expired');
       }
+      const recheck = (now: CrewAssignment | undefined) => {
+        if (
+          finished ||
+          !matchesAssignment(bound, now) ||
+          !owns(bound) ||
+          !stream.isCurrent()
+        )
+          throw new Error('Crew assignment changed');
+      };
+      recheck(await opts.readAssignment());
       const client = await ExecutorClient.connect(stream, {
         epoch,
         log,
@@ -419,9 +438,7 @@ export class TurnCredentials {
       });
       if (client.hello.credSocket !== undefined)
         throw new Error('unexpected credential socket');
-      const after = await opts.readAssignment();
-      if (finished || !matchesAssignment(bound, after) || !owns(bound))
-        throw new Error('Crew assignment changed');
+      recheck(await opts.readAssignment());
       crewShadowStream(stream, bound, () => opts.current());
       return {
         epoch,
@@ -432,14 +449,16 @@ export class TurnCredentials {
     let finished = false;
     let transport: ExecStream | undefined;
     const deadline = Promise.withResolvers<never>();
-    const timer = setTimeout(
-      () => deadline.reject(new Error('Crew probe expired')),
-      timeoutMs,
-    );
+    this.cancelProbe = () => {
+      finished = true;
+      deadline.reject(new Error('Crew probe expired'));
+    };
+    const timer = setTimeout(this.cancelProbe, timeoutMs);
     try {
       return await Promise.race([run(), deadline.promise]);
     } finally {
       finished = true;
+      this.cancelProbe = undefined;
       clearTimeout(timer);
       transport?.close();
     }
@@ -447,6 +466,7 @@ export class TurnCredentials {
 
   private attachBroker(client: ExecutorClient, target: ExecutorTarget): void {
     if (this.sealed) return;
+    this.cancelProbe?.();
     this.detachBroker();
     const current: () => boolean = client.setHostRequestHandler(
       (req) => this.handleBrokerRequest(req, current),
