@@ -39,9 +39,9 @@ Both clusters run the self-signed Kubernetes CA from their secrets bundle, so no
 | Workload | Cluster | Gets |
 | --- | --- | --- |
 | ESO store `gcp-secret-manager` | Both | Secret Manager in `bluenose` |
-| Prowler | offsite | Read access to the GCP organization |
-| kthx | offsite | See [Ownership and security](../apps/kthx/security.md#federation) |
-| Crew database backup | offsite | Write access to the `homelab-ng-mate` bucket. See [How Crew works](../apps/mate/how-it-works.md#session-store). |
+| Prowler | Old School | Read access to the GCP organization |
+| kthx | Old School | See [Ownership and security](../apps/kthx/security.md#federation) |
+| Crew database backup | Old School | Write access to the `homelab-ng-mate` bucket. See [How Crew works](../apps/mate/how-it-works.md#session-store). |
 | `backups:backup-push` | Both | Access to the `homelab-ng-backups-<site>` bucket of its site. See [Backups](backups.md). |
 
 Each API server also accepts tokens from the other cluster, for the ServiceAccounts `atlantis/atlantis`, `mate/mate-sandbox-admin`, `mate/mate-sandbox-reader` and `spindrift/spindrift` only. RBAC in `clusters/` binds them as `federated:<subject>`.

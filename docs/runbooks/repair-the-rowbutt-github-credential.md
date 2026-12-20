@@ -10,7 +10,7 @@ This runbook repairs the GitHub credential of [Crew](../apps/mate.md). Crew make
 
 ## Before you start
 
-- Get `kubectl` access to offsite ([Get cluster admin access](get-cluster-admin-access.md)).
+- Get `kubectl` access to Old School ([Get cluster admin access](get-cluster-admin-access.md)).
 - Get write access to the `homelab` vault in 1Password.
 - Get admin access to the GitHub App.
 - Install `gh`.

@@ -9,7 +9,7 @@ Two Talos Linux clusters run the lab's [workloads](workloads.md): `folly` at hom
 
 | Part | Job |
 | --- | --- |
-| [optiplex](../hosts/optiplex.md) and [retrofit](../hosts/retrofit.md) | Control planes for folly and offsite, respectively |
+| [optiplex](../hosts/optiplex.md) and [retrofit](../hosts/retrofit.md) | Control planes for Folly and Old School, respectively |
 | [Workers](../hosts/index.md) | Run pods alongside the control planes |
 | `clusters/<site>/bootstrap/` | Installs CoreDNS, `flux-operator` and the `FluxInstance` through Atlantis |
 | `clusters/base/platform/` | Shared controllers, including `local-path` storage on each node's `data` volume |
@@ -25,7 +25,7 @@ Two Talos Linux clusters run the lab's [workloads](workloads.md): `folly` at hom
 
 Pods default to `runc`. [Crew](../apps/mate.md) can select `kata-clh` (a Cloud Hypervisor microVM). `packages/charts/app/` defaults to `gvisor` (a user-space kernel).
 
-On offsite, sandbox workloads select [hotrod](../hosts/hotrod.md) by `lolwtf.ca/sandbox` and tolerate its `NoSchedule` taint. Cluster-wide DaemonSets need that toleration too. Folly's classes use `general` without taints.
+On Old School, sandbox workloads select [hotrod](../hosts/hotrod.md) by `lolwtf.ca/sandbox` and tolerate its `NoSchedule` taint. Cluster-wide DaemonSets need that toleration too. Folly's classes use `general` without taints.
 
 The kubelet sets taints at registration. NodeRestriction blocks later kubelet changes, so an existing node needs a separate owner-approved `kubectl taint`.
 

@@ -979,7 +979,7 @@ check_troll_transfer() {
       '"CHANNEL(hangup_handler_pop)="' \
       '"NOTICE,pbx-event kind=troll-miss line=line4 caller=6135550109 site=offsite why=UNSUPPORTED"' \
       "$next") \
-      || wrong+=("the troll probe did not offer offsite and undo it before $next; missing or out of order: $missing")
+      || wrong+=("the troll probe did not offer Old School and undo it before $next; missing or out of order: $missing")
     seen=$(grep -F '("Local/daily@pbx-check-inbound-' "$log" || true)
     [[ $seen != *'] Transfer("'* && $seen != *site=offsite* ]] \
       || wrong+=("a caller over the day's twenty was still transferred")
@@ -1018,13 +1018,13 @@ check_troll_transfer() {
     quiesce
   fi
   if ((${#wrong[@]})); then
-    fail "the offsite hand-off" "${wrong[@]}"
+    fail "the Old School hand-off" "${wrong[@]}"
   elif [[ -z $TROLL_EXTENSION ]]; then
     say "    with PBX_TROLL_EXTENSION empty, no screened caller is transferred"
   elif [[ $RENDER_MODE == degraded ]]; then
-    say "    a screened stranger is offered to offsite (extension $TROLL_EXTENSION) and, the transfer undone and the agent off, held in a sink"
+    say "    a screened stranger is offered to Old School (extension $TROLL_EXTENSION) and, the transfer undone and the agent off, held in a sink"
   else
-    say "    a screened stranger is offered to offsite first, counted and time-limited, and falls through when refused; a challenged or timed-out one is held in a sink; a taken one hangs up with no held line; *29 and a caller over the day's twenty are never transferred"
+    say "    a screened stranger is offered to Old School first, counted and time-limited, and falls through when refused; a challenged or timed-out one is held in a sink; a taken one hangs up with no held line; *29 and a caller over the day's twenty are never transferred"
   fi
 }
 
@@ -1267,7 +1267,7 @@ check_agent_host() {
   ((i < 50)) || fail "the pbx-event helper did not name a PJSIP channel's endpoint as its line"
   quiesce
   check_trunk_identifies static
-  ((SITE_FAILURES > before)) || say "    offsite probes: a caller at s, one digit or a DID reaches the agent with its mode and caller headers; a miss and the agent's two calls and twenty a day refuse unanswered; pbx-event names the endpoint; only an answered call is counted"
+  ((SITE_FAILURES > before)) || say "    Old School probes: a caller at s, one digit or a DID reaches the agent with its mode and caller headers; a miss and the agent's two calls and twenty a day refuse unanswered; pbx-event names the endpoint; only an answered call is counted"
 }
 
 check_site() {
@@ -1319,8 +1319,12 @@ run_checks() {
 }
 
 main() {
-  local -a sites=("$@") failed=()
+  local -a sites=() failed=()
   local site
+  for site in "$@"; do
+    if [[ $site == oldschool ]]; then site=offsite; fi
+    sites+=("$site")
+  done
   if ((${#sites[@]} == 0)); then
     for site in clusters/*/apps/pbx; do
       site=${site#clusters/}

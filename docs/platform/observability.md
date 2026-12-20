@@ -24,11 +24,11 @@ Clients that route to a cluster's load-balancer range reach its addresses.
 | folly Grafana | `https://grafana.lolwtf.ca` | Grafana |
 | folly Prometheus and Alertmanager | `https://prom.lolwtf.ca`, `https://am.lolwtf.ca` | None |
 | folly log write endpoint | `https://logs.lolwtf.ca/insert` | None |
-| offsite Grafana | `https://grafana-offsite.lolwtf.ca` | Grafana |
+| Old School Grafana | `https://grafana-offsite.lolwtf.ca` | Grafana |
 
 ## Alerts and logs
 
-Alertmanager routes alerts to Slack `#alerts`, and on offsite a firing `critical` alert to the owner's phone as well. [Alerting](observability/alerting.md) has the routes, the selector rules and who can post an alert.
+Alertmanager routes alerts to Slack `#alerts`, and on Old School a firing `critical` alert to the owner's phone as well. [Alerting](observability/alerting.md) has the routes, the selector rules and who can post an alert.
 
 Filter logs by `cluster` and `job` (`kubernetes`, `talos`, `talos-kernel` or `windows-eventlog`). Vector receives Talos logs on each node’s loopback. It redacts credentials from `pbx` and `elevenlabs` pod logs.
 
@@ -44,7 +44,7 @@ At 09:17 local time each day, `k6-scenarios` recreates the `scenarios` TestRun o
 
 ## Rules
 
-- Label each ServiceMonitor and PrometheusRule, and each PodMonitor on folly, `release: prom-stack`, or Prometheus ignores it. offsite selects every PodMonitor. On folly, `CNPGBackupStale` depends on a labelled database PodMonitor.
+- Label each ServiceMonitor and PrometheusRule, and each PodMonitor on Folly, `release: prom-stack`, or Prometheus ignores it. Old School selects every PodMonitor. On Folly, `CNPGBackupStale` depends on a labelled database PodMonitor.
 - Route only `/insert` of VictoriaLogs out of the cluster. It has no authentication, so another path exposes every log.
 - Keep Prometheus, VictoriaLogs and Tempo off folly’s control plane. Their writes compete with etcd for disk access.
 - Run `mise run k8s:check-rules` after a rule change, or a broken rule fails CI.

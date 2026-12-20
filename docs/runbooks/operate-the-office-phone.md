@@ -106,12 +106,12 @@ filter that drops those lines.
 | `lineN: Couldn't negotiate stream ...`, handset shows 488 | The handset offers SRTP on every call (`Secure_Call_Setting` is phone-wide); the line endpoint must accept SDES. |
 | Call connects, silent both ways | The RTP port range in `config/rtp.conf` and the ingress range for the pod's own RTP ports in `clusters/base/apps/pbx/network-policy.yaml` disagree. `rtp show settings` shows what Asterisk uses. |
 | `401` → `100 Trying` → bare `503` on one sub-account while another works | voip.ms fraud protection holding a sub-account that started a new calling pattern. Settings look identical; voip.ms support releases it. |
-| `REFER` from `vms-1994` answered `4xx`, `5xx` or `603`, or a `NOTIFY` whose sipfrag is a final status of `300` or more, or that ends the subscription below `200` | voip.ms refused to move a screened caller to the internal extension of `168847_elevenlabs`, and folly dials Jonathan itself, or holds the caller in a sink after a `401` or `407`. A `NOTIFY` of `100 Trying` or `180 Ringing` is progress, and any `2xx` is the transfer done. The log has `kind=troll-miss site=offsite why=FAILURE-<code>`. When `168847_1994` starts sending REFERs, or `168847_elevenlabs` takes its first calls, the refusal can be the fraud hold above; voip.ms support releases it. |
+| `REFER` from `vms-1994` answered `4xx`, `5xx` or `603`, or a `NOTIFY` whose sipfrag is a final status of `300` or more, or that ends the subscription below `200` | voip.ms refused to move a screened caller to the internal extension of `168847_elevenlabs`, and Folly dials Jonathan itself, or holds the caller in a sink after a `401` or `407`. A `NOTIFY` of `100 Trying` or `180 Ringing` is progress, and any `2xx` is the transfer done. The log has `kind=troll-miss site=offsite why=FAILURE-<code>`. When `168847_1994` starts sending REFERs, or `168847_elevenlabs` takes its first calls, the refusal can be the fraud hold above; voip.ms support releases it. |
 | A line will not register | The source address reaching the PBX is not the handset's: check the VIP's `externalTrafficPolicy: Local` and both policies naming `CATHY_IP`. |
 | A caller on line 4 hears "press five", or is held in a queue | Line 4 screens every caller who is not a contact. See [Screen callers on the office phone](screen-callers-on-the-office-phone.md). |
 | `elevenlabs`: no reply to the INVITE, and no TLS error | The PBX cannot reach `sip.rtc.elevenlabs.io` on 5061. Check the egress policy and DNS. |
 | `elevenlabs`: `SSL_ERROR_SSL (Handshake)` | The TLS handshake or certificate check failed. Check `ca_list_file` and `verify_server` in `transport-tls` against the server's certificate. |
-| `elevenlabs`: `401` twice, then the leg ends | ElevenLabs rejects the credentials: the reconciler on offsite has not re-sent the item, or the pod has not restarted since it changed. Reloader does not watch `pbx-elevenlabs`. |
+| `elevenlabs`: `401` twice, then the leg ends | ElevenLabs rejects the credentials: the reconciler on Old School has not re-sent the item, or the pod has not restarted since it changed. Reloader does not watch `pbx-elevenlabs`. |
 | `elevenlabs`: `404` | `agent-did` is not the number imported at ElevenLabs, leading `+` included. |
 | The agent answers, then silence, and the call ends 30 s later | Its audio never reaches the pod, and `rtp_timeout` ends the leg. |
 
@@ -137,7 +137,7 @@ filter that drops those lines.
   can reach a trunk, when a trunk identifies by anything but `header` or a
   folly trunk stops taking voip.ms's DID-form call, when a prompt is missing
   from `pbx-sounds`, or when the open, contact, 911-callback, press-5 or spam
-  route changes. On offsite, it fails when a caller stops reaching the agent
+  route changes. On Old School, it fails when a caller stops reaching the agent
   with its headers, when a miss or a cap answers the caller, or when the held
   count changes.
   `.github/workflows/pbx.yml` runs it on every PBX change.

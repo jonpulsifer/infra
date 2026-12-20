@@ -10,7 +10,7 @@ This runbook replaces the App-Level Token of the Slack app behind [Crew](../apps
 
 ## Before you start
 
-- Get `kubectl` access to offsite ([Get cluster admin access](get-cluster-admin-access.md)).
+- Get `kubectl` access to Old School ([Get cluster admin access](get-cluster-admin-access.md)).
 - Get write access to the `homelab` vault in 1Password.
 - Get admin access to the Slack app.
 

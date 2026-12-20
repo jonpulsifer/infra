@@ -55,7 +55,7 @@ If the old `Cluster` still runs, stop the writers of the database first. The bac
 
 3. For a plain manifest, copy the `serverName`, `bootstrap.recovery` and `externalClusters` from `packages/charts/app/templates/database.yaml`.
 
-4. If the `Cluster` is offsite's `kthx-db` or folly's `tronbyt`, set `serverName: <new>` in `clusters/<site>/apps/restore-drill/cluster.yaml`.
+4. If the `Cluster` is Old School's `kthx-db` or Folly's `tronbyt`, set `serverName: <new>` in `clusters/<site>/apps/restore-drill/cluster.yaml`.
 
 5. Open a PR and merge it, as [Apply a Kubernetes change](apply-a-kubernetes-change.md) describes.
 

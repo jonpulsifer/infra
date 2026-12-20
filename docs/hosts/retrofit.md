@@ -1,6 +1,6 @@
 ---
 title: retrofit
-description: An HP EliteDesk 800 G2 mini PC that is the offsite cluster's only control-plane node, on Talos Linux.
+description: An HP EliteDesk 800 G2 mini PC that is the Old School cluster's only control-plane node, on Talos Linux.
 specs:
   vendor: HP
   model: EliteDesk 800 G2 DM 65W
@@ -15,7 +15,7 @@ specs:
   tpm: TPM 1.2, too old for systemd-cryptenroll
 ---
 
-retrofit is the only control-plane node of the offsite [Kubernetes](../platform/kubernetes.md) cluster. It runs Talos Linux, and `clusters/offsite/talos/` configures it.
+retrofit is the only control-plane node of the Old School [Kubernetes](../platform/kubernetes.md) cluster. It runs Talos Linux, and `clusters/offsite/talos/` configures it.
 
 ## What it runs
 
@@ -30,4 +30,4 @@ Reach it at `retrofit.lolwtf.ca` with `talosctl --context offsite`, as [Issue a 
 
 ## Quirks
 
-- When retrofit reboots, the offsite API stops. There is no remote console or power control.
+- When retrofit reboots, the Old School API stops. There is no remote console or power control.

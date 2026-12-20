@@ -1,6 +1,6 @@
 ---
 title: Weather API
-description: An API on offsite that answers Canadian weather questions from Environment Canada and the family's Tempest stations, for apps and for Crew.
+description: An API on Old School that answers Canadian weather questions from Environment Canada and the family's Tempest stations, for apps and for Crew.
 status: live
 ---
 

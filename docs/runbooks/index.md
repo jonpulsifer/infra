@@ -30,7 +30,7 @@ Runbooks are the step-by-step procedures that the owner and agents follow to cha
 - [Issue a talosconfig](issue-a-talosconfig.md): mint the owner's and Crew's Talos API credentials and store them in 1Password
 - [Rotate the cluster bootstrap token](rotate-the-cluster-bootstrap-token.md): replace folly's cluster-wide bootstrap token in the Talos bundle, apply it, and delete the old one
 - [Add a TPM node to SPIRE](add-a-tpm-node-to-spire.md): read a node's TPM endorsement key hash, admit it on spore, and make sure its agent serves SVIDs
-- [Check the offsite SPIRE pilot](check-offsite-spire.md): review the rollout gate and check the smoke identity
+- [Check the Old School SPIRE pilot](check-offsite-spire.md): review the rollout gate and check the smoke identity
 - [Operate Postgres](operate-postgres.md): connect to, inspect and restart the CloudNativePG databases
 - [Restore a database](restore-a-database.md): restore a Postgres database from its barman backups, and run the restore drill
 - [Recover a re-created database](recover-a-re-created-database.md): bring a database back when its `Cluster` is created again under the same name
@@ -58,7 +58,7 @@ Runbooks are the step-by-step procedures that the owner and agents follow to cha
 
 ## Apps
 
-- [Install kthx](install-kthx.md): install the kthx engine on the offsite cluster
+- [Install kthx](install-kthx.md): install the kthx engine on the Old School cluster
 - [Connect an agent to kthx](connect-an-agent-to-kthx.md): mint an agent token and connect an MCP client, Crew or the workstation
 - [Add a person to Crew](add-a-person-to-mate.md): give someone Crew's web app with their own profile, voice and daily turns
 - [Connect Deckhand](connect-deckhand.md): set up a Keybow 2040 as a Windows macro pad
@@ -73,7 +73,7 @@ Runbooks are the step-by-step procedures that the owner and agents follow to cha
 - [Connect an agent to the wiki](connect-an-agent-to-the-wiki.md): add the wiki's MCP endpoint to an MCP client
 - [Operate the office phone](operate-the-office-phone.md): check, change and debug the office phone and the folly PBX
 - [Screen callers on the office phone](screen-callers-on-the-office-phone.md): add a contact who skips the press-5 screen, use the star codes, and render the prompts
-- [Operate the offsite PBX](operate-the-offsite-pbx.md): check the offsite PBX that hands calls to the troll agent, and find why a call failed
+- [Operate the Old School PBX](operate-the-offsite-pbx.md): check the Old School PBX that hands calls to the troll agent, and find why a call failed
 - [Run a Slurm demo](run-a-slurm-demo.md): reach the Slinky login pod on folly, run the demo scripts, drain a worker, and call the REST API
 
 ## Every change

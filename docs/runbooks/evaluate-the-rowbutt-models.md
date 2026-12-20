@@ -21,7 +21,7 @@ Read the thread behind each disagreement before accepting either model's decisio
 
 ## Before you start
 
-- Get `kubectl` access to offsite ([Get cluster admin access](get-cluster-admin-access.md)).
+- Get `kubectl` access to Old School ([Get cluster admin access](get-cluster-admin-access.md)).
 - `aperture/gpt-6-luna` needs no key but requires access to the in-cluster `crew-aperture` service. The database port-forward alone does not provide that access. For Codex, set `MATE_EVALS_CREDENTIALS_FILE` to a pi-ai JSON credential file with an `openai-codex` entry. Use a separate sign-in: the replay refreshes OAuth credentials in place, and a second refresher breaks Crew’s sign-in.
 - A replay spends the candidate's tokens: each decision sends the thread's whole context so far.
 

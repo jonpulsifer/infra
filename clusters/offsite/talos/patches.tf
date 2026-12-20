@@ -38,6 +38,13 @@ locals {
     }
   }]
 
+  certificate_gates = {
+    ClusterTrustBundle           = true
+    ClusterTrustBundleProjection = true
+    PodCertificateRequest        = true
+  }
+  certificate_gate_args = join(",", [for gate, enabled in local.certificate_gates : "${gate}=${enabled}"])
+
   cluster_patches = [
     yamlencode({
       apiVersion = "v1alpha1"
@@ -52,6 +59,7 @@ locals {
       apiVersion                          = "v1alpha1"
       kind                                = "KubeletConfig"
       defaultRuntimeSeccompProfileEnabled = true
+      config                              = { featureGates = local.certificate_gates }
     }),
     yamlencode({
       apiVersion = "v1alpha1"
@@ -82,6 +90,14 @@ locals {
   ]
 
   controlplane_patches = [
+    yamlencode({
+      apiVersion = "v1alpha1"
+      kind       = "KubeAPIServerConfig"
+      extraArgs = {
+        "feature-gates"  = local.certificate_gate_args
+        "runtime-config" = "certificates.k8s.io/v1beta1=true"
+      }
+    }),
     yamlencode({
       apiVersion = "v1alpha1"
       kind       = "KubeServiceAccountConfig"
@@ -140,7 +156,10 @@ locals {
       yamlencode({
         apiVersion = "v1alpha1"
         kind       = "KubeControllerManagerConfig"
-        extraArgs  = { "bind-address" = "0.0.0.0" }
+        extraArgs = {
+          "bind-address"  = "0.0.0.0"
+          "feature-gates" = local.certificate_gate_args
+        }
       }),
       yamlencode({
         apiVersion = "v1alpha1"

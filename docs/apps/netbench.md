@@ -1,10 +1,10 @@
 ---
 title: netbench
-description: An internal web tool on the folly cluster that runs iperf3 tests from a pod to Kubernetes nodes, NixOS lab hosts outside Kubernetes and the offsite cluster.
+description: An internal web tool on the Folly cluster that runs iperf3 tests from a pod to Kubernetes nodes, NixOS lab hosts outside Kubernetes and the Old School cluster.
 status: live
 ---
 
-netbench is a web page for network tests inside the lab. It runs `iperf3`, which measures bandwidth, jitter, packet loss and retransmits, from a pod on folly to a named target. The owner uses it to test the node network, the paths between LANs and the Site Magic tunnel to offsite, which [Network](../platform/network.md) describes.
+netbench is a web page for network tests inside the lab. It runs `iperf3`, which measures bandwidth, jitter, packet loss and retransmits, from a pod on Folly to a named target. The owner uses it to test the node network, the paths between LANs and the Site Magic tunnel to Old School, which [Network](../platform/network.md) describes.
 
 ## Use it
 
@@ -18,7 +18,7 @@ Select a target, TCP or UDP, a duration, the number of parallel streams, and opt
 | --- | --- | --- |
 | `node` | A folly pod to a folly node | The `iperf3` DaemonSet |
 | `lan` | A folly pod to a NixOS host outside Kubernetes, on another network | `services.iperf3` from `nix/services/iperf3.nix` |
-| `cross-cluster` | A folly pod to an offsite node, through the Site Magic tunnel | The `iperf3` DaemonSet on offsite |
+| `cross-cluster` | A Folly pod to an Old School node, through the Site Magic tunnel | The `iperf3` DaemonSet on Old School |
 
 For HTTP load tests, use k6. See [Observability](../platform/observability.md).
 

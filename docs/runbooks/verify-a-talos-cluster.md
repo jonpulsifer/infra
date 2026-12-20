@@ -12,7 +12,7 @@ Use this runbook after [Rebuild a cluster on Talos](rebuild-a-cluster-on-talos.m
 
 - Get `kubectl` access, and the cluster's context in `~/.talos/config`, as [Get cluster admin access](get-cluster-admin-access.md) describes.
 
-`<site>` is `folly` or `offsite`, and `<addr>` is a node's address: on folly its `address` in `clusters/folly/inventory/nodes.yaml`, the [nodes file](../reference/inventory.md), and on offsite its entry in `NODE_ADDRESSES` in `clusters/offsite/config/cluster-topology.json`.
+`<site>` is `folly` or `offsite`, and `<addr>` is a node's address: on Folly its `address` in `clusters/folly/inventory/nodes.yaml`, the [nodes file](../reference/inventory.md), and on Old School its entry in `NODE_ADDRESSES` in `clusters/offsite/config/cluster-topology.json`.
 
 ## Check the nodes
 
@@ -99,7 +99,7 @@ Use this runbook after [Rebuild a cluster on Talos](rebuild-a-cluster-on-talos.m
 
    Result: `https://oidc.lolwtf.ca/<site>`, and the same key ID twice.
 
-2. Comment `atlantis plan -d clusters/folly/bootstrap` on a pull request. Atlantis on offsite uses a federated token for folly.
+2. Comment `atlantis plan -d clusters/folly/bootstrap` on a pull request. Atlantis on Old School uses a federated token for Folly.
 
    Result: A plan, with no `Unauthorized`.
 

@@ -1,10 +1,10 @@
 ---
 title: Switchboard
-description: A Bun service on offsite that places phone calls through ElevenLabs.
+description: A Bun service on Old School that places phone calls through ElevenLabs.
 status: live
 ---
 
-Switchboard rings the owner for Crew and offsite Alertmanager. Crew can also send a mission caller to an approved number or edit an [ElevenLabs](elevenlabs.md) persona.
+Switchboard rings the owner for Crew and Old School Alertmanager. Crew can also send a mission caller to an approved number or edit an [ElevenLabs](elevenlabs.md) persona.
 
 ## Use it
 

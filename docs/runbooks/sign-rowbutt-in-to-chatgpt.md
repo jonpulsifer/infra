@@ -12,7 +12,7 @@ This runbook connects [Crew](../apps/mate.md) to the owner's ChatGPT subscriptio
 
 - Have admin access in `clusters/offsite/apps/mate/people.sops.yaml` ([Add a person to Crew](add-a-person-to-mate.md)) and reach `https://kthx.<tailnet>.ts.net/mate` on the tailnet.
 - Sign in to your own ChatGPT account in a browser.
-- For the log check, get `kubectl` access to offsite ([Get cluster admin access](get-cluster-admin-access.md)).
+- For the log check, get `kubectl` access to Old School ([Get cluster admin access](get-cluster-admin-access.md)).
 
 ## Sign in
 

@@ -120,7 +120,7 @@ Use this runbook to restore a Postgres database from the backups of the barman-c
 
 ## Run the restore drill
 
-The `restore-drill` CronJob recovers a database from the site's Garage into a throwaway cluster. On offsite it recovers kthx and fails unless the `sites` table of the `kthx` database has rows. On folly it recovers tronbyt and fails unless the `tronbyt` database has tables in its `public` schema.
+The `restore-drill` CronJob recovers a database from the site's Garage into a throwaway cluster. On Old School it recovers kthx and fails unless the `sites` table of the `kthx` database has rows. On Folly it recovers tronbyt and fails unless the `tronbyt` database has tables in its `public` schema.
 
 1. Start a drill. `<site>` is `offsite` or `folly`.
 
@@ -136,7 +136,7 @@ The `restore-drill` CronJob recovers a database from the site's Garage into a th
    kubectl logs job/restore-drill-now -c drill -n restore-drill --context <site>
    ```
 
-   Result: `recovered kthx-db: <n> rows in kthx.sites` on offsite, or `recovered tronbyt: <n> tables in the public schema` on folly.
+   Result: `recovered kthx-db: <n> rows in kthx.sites` on Old School, or `recovered tronbyt: <n> tables in the public schema` on Folly.
 
 3. Delete the Job.
 

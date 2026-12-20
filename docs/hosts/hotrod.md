@@ -1,6 +1,6 @@
 ---
 title: hotrod
-description: An HP ProDesk 600 G6 mini PC that is the offsite cluster's sandbox node, the worker that runs the untrusted work, on Talos Linux.
+description: An HP ProDesk 600 G6 mini PC that is the Old School cluster's sandbox node, the worker that runs the untrusted work, on Talos Linux.
 specs:
   vendor: HP
   model: ProDesk 600 G6 Desktop Mini PC
@@ -16,7 +16,7 @@ specs:
   tpm: TPM 2.0
 ---
 
-hotrod is the sandbox worker of the offsite [Kubernetes](../platform/kubernetes.md) cluster. `clusters/offsite/talos/talos.tf` declares its `lolwtf.ca/sandbox` label and taint.
+hotrod is the sandbox worker of the Old School [Kubernetes](../platform/kubernetes.md) cluster. `clusters/offsite/talos/talos.tf` declares its `lolwtf.ca/sandbox` label and taint.
 
 ## What it runs
 
@@ -30,4 +30,4 @@ Reach it at `hotrod.lolwtf.ca` with `talosctl --context offsite`. It runs no SSH
 ## Quirks
 
 - The NVMe holds `EPHEMERAL` and the `data` volume. A local volume pins its pod to this node; the pod must tolerate the taint.
-- The driver loads, but offsite exposes no GPU resource to pods.
+- The driver loads, but Old School exposes no GPU resource to pods.

@@ -15,7 +15,7 @@ Use this runbook to boot a NixOS node into the Talos Linux installer without a U
 - On folly, you need `kubectl` access, as [Get cluster admin access](get-cluster-admin-access.md) describes, and `openssl`.
 - Get the schematic ID from `tofu -chdir=clusters/<site>/talos output -raw schematic_id`, and the version from `talos_version` in `clusters/<site>/talos/talos.tf`.
 
-`<node>` is the host name, and `<addr>` is its address: on folly its `address` in `clusters/folly/inventory/nodes.yaml`, the [nodes file](../reference/inventory.md), and on offsite its entry in `NODE_ADDRESSES` in `clusters/offsite/config/cluster-topology.json`.
+`<node>` is the host name, and `<addr>` is its address: on Folly its `address` in `clusters/folly/inventory/nodes.yaml`, the [nodes file](../reference/inventory.md), and on Old School its entry in `NODE_ADDRESSES` in `clusters/offsite/config/cluster-topology.json`.
 
 ## Load the installer
 
@@ -135,7 +135,7 @@ The `clusters/<site>/talos/` apply installs Talos and reboots the node. Then do 
 
 ## Approve the node's first certificate
 
-On folly, the controller manager approves no kubelet certificate that a bootstrap token asks for: an admission policy in `clusters/folly/tinkerbell-access/node-client-approval.yaml` refuses it the approval. [fleetd](../apps/fleetd.md) approves only a worker that it installs. A node that joins with the cluster's token, such as a control plane, waits for you. A cluster that Talos bootstrapped approves its first nodes itself until Flux applies that file. `KubeletCSRPending` fires when a request waits an hour. offsite approves its nodes itself.
+On Folly, the controller manager approves no kubelet certificate that a bootstrap token asks for: an admission policy in `clusters/folly/tinkerbell-access/node-client-approval.yaml` refuses it the approval. [fleetd](../apps/fleetd.md) approves only a worker that it installs. A node that joins with the cluster's token, such as a control plane, waits for you. A cluster that Talos bootstrapped approves its first nodes itself until Flux applies that file. `KubeletCSRPending` fires when a request waits an hour. Old School approves its nodes itself.
 
 1. Find the node's request.
 

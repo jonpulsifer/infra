@@ -9,7 +9,7 @@ description: How Crew runs conversations and tools, limits access and recovers i
 
 | Part | Job |
 | --- | --- |
-| `mate` on offsite | Connects chat channels, calls models, manages workers and issues credentials. |
+| `mate` on Old School | Connects chat channels, calls models, manages workers and issues credentials. |
 | Worker | Runs `mate-hands`, the file and shell executor, in a sandbox pod. |
 | `mate-voice` | Connects Discord audio to Crew. Crew owns the gateway session. |
 | `mate-db` | Keeps conversations, settings and work in progress in Postgres. |
@@ -72,7 +72,7 @@ By default, realtime has no server confirmation gate. Other modes require a yes 
 
 In [Grafana](../../runbooks/query-grafana-as-mate.md), check `sum by (stage) (increase(mate_discord_voice_events_total[15m]))` and the `mate_discord_voice_first_audio_milliseconds` histogram. The counter tracks transitions, not audio frames, except that `send_drop` counts each failed binary send. IDs appear only in logs.
 
-1. Search offsite logs for "voice: sequence" in the call window. Filter by `voiceCall`, then sort by `order` within each `voiceSession` for sequence and playback events. The relay has its own order. A provider reconnect or voice switch starts a new session. Check reconnect delay, `reconnectFrames` (input lost during backoff) and `beforeReady` (input before provider readiness). Bridge adoption starts a new call ID.
+1. Search Old School logs for "voice: sequence" in the call window. Filter by `voiceCall`, then sort by `order` within each `voiceSession` for sequence and playback events. The relay has its own order. A provider reconnect or voice switch starts a new session. Check reconnect delay, `reconnectFrames` (input lost during backoff) and `beforeReady` (input before provider readiness). Bridge adoption starts a new call ID.
 2. Expect `commit → created → first_audio → audio_end → done`. Turn counts commits and response counts creations; neither implies a one-to-one pairing. Check tool durations, injection queue depth at `queued` and `drain`, and explicit requests. After an interrupt or cancel, `suppressed` means Crew ignores audio. `late_audio` means audio outside the active response or a provider ID mismatch; Crew can still forward it. Each anomaly counter on a response reports its running total, not a delta. Without provider IDs, overlap and stale completions are ambiguous.
 3. Match "voice: playback" to "voice: relay" by session and stream at end or hush. Compare `sent` and `received` at end. A missing control message leaves the raw stream without that match. Use `relay` and `batch` for "voice: player": start age includes queue and jitter delay. Check depth, underruns and retire before idle. On input, compare cumulative gate, overflow and link drop counts. Player start does not prove anyone hears audio.
 
@@ -115,7 +115,7 @@ The model key, GitHub App key and database credentials stay in Crew's pod. The [
 | Grant | Boundary |
 | --- | --- |
 | GitHub and kthx sites | `mate-hands` requests short-lived tokens for the permitted repositories or site identity. |
-| Kubernetes | Both clusters accept the offsite token with audience `api`. A copy can outlive the turn until expiry. |
+| Kubernetes | Both clusters accept the Old School token with audience `api`. A copy can outlive the turn until expiry. |
 | SSH | `rowbutt` has passwordless sudo. Anchor hosts use `MATE_SANDBOX_LAB_JUMP`, normally capsule. |
 | Talos | `/home/agent/.talos/config` must carry only `os:reader`. See [Issue a talosconfig](../../runbooks/issue-a-talosconfig.md). |
 | 1Password Connect | Restrict the token to Agent Sandbox. Commands can read anything the vault permits. |

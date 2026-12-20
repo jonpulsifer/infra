@@ -4,24 +4,24 @@ description: How the PBX, Switchboard and Crew use ElevenLabs and which settings
 status: live
 ---
 
-ElevenLabs hosts voice agents for the [PBX](pbx.md) and [Switchboard](switchboard.md). Every 15 minutes the `elevenlabs-reconcile` CronJob on offsite checks the account against `clusters/offsite/apps/elevenlabs/desired/`.
+ElevenLabs hosts voice agents for the [PBX](pbx.md) and [Switchboard](switchboard.md). Every 15 minutes the `elevenlabs-reconcile` CronJob on Old School checks the account against `clusters/offsite/apps/elevenlabs/desired/`.
 
 ## Use it
 
 | Connection | Purpose | Configuration |
 | --- | --- | --- |
-| Inbound SIP | Folly sends screened callers and offsite sends all callers to the troll agent | `phone-number.json` |
+| Inbound SIP | Folly sends screened callers and Old School sends all callers to the troll agent | `phone-number.json` |
 | Outbound SIP | Switchboard rings the owner or calls a mission target | `outbound-number.json` |
-| Speech Engine | ElevenLabs connects to [Crew](mate/how-it-works.md) over the offsite tunnel | `speech-engines/` |
+| Speech Engine | ElevenLabs connects to [Crew](mate/how-it-works.md) over the Old School tunnel | `speech-engines/` |
 
 Edit tools, limits, judges and number bindings in Git. Agent files seed the greeting, closing message, prompt and speech settings only at creation. Edit those through Switchboard. Speech Engines require a library voice, not an Instant Voice Clone.
 
 ## Limits
 
 - Limit the write key to the reconciler and Switchboard in the `elevenlabs` namespace. It can redirect calls and spend the balance shared with the office phone.
-- Only the offsite PBX should register `168847_elevenlabs`. A second registration can take its calls. For outbound calls, voip.ms requires this sub-account as the SIP From user.
+- Only the Old School PBX should register `168847_elevenlabs`. A second registration can take its calls. For outbound calls, voip.ms requires this sub-account as the SIP From user.
 - Switchboard uses UDP and unencrypted media. The PBX registers over TLS. Check both paths after changing the shared account's encrypted SIP setting in voip.ms. Keep premium and international calling off.
-- Rotating the inbound credentials restarts the offsite PBX and drops active calls. Folly uses the new credentials on its next restart.
+- Rotating the inbound credentials restarts the Old School PBX and drops active calls. Folly uses the new credentials on its next restart.
 
 ## How it works
 
