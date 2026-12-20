@@ -138,7 +138,6 @@ spec:
             items:
               - {key: agents.yaml, path: agents.yaml}
               - {key: smoke-entry.yaml, path: smoke-entry.yaml}
-              - {key: sandbox-check-entry.yaml, path: sandbox-check-entry.yaml}
         - name: api
           projected:
             sources:
