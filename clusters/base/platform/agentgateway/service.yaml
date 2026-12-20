@@ -1,0 +1,21 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentgateway
+  namespace: agentgateway
+  labels:
+    app.kubernetes.io/name: agentgateway
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: agentgateway
+  ports:
+    - name: mcp
+      port: 3000
+      targetPort: mcp
+      protocol: TCP
+    - name: stats
+      port: 15020
+      targetPort: stats
+      protocol: TCP

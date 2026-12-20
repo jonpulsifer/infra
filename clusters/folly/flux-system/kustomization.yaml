@@ -4,6 +4,7 @@ kind: Kustomization
 resources:
   - ../../base/flux-system
   - agent-substrate.yaml
+  - agentgateway.yaml
   - apps.yaml
   - arc-runners.yaml
   - config.yaml

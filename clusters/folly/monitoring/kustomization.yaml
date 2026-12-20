@@ -4,6 +4,7 @@ kind: Kustomization
 resources:
   - kube-prometheus.yaml
   - agent-substrate-rules.yaml
+  - agentgateway-rules.yaml
   - grafana-dashboards
   - local-node-exporters.yaml
   - windows-exporters.yaml
