@@ -1,6 +1,13 @@
 import { expect, test } from 'bun:test';
 import { InMemoryCredentialStore } from '@earendil-works/pi-ai';
-import { createModelSetup, pickerModels, profileModel } from '../src/model.ts';
+import { apertureProvider } from '../src/aperture.ts';
+import {
+  createModelSetup,
+  pickerModels,
+  profileModel,
+  refreshAperture,
+  webModelCatalog,
+} from '../src/model.ts';
 import { RecordingLog } from './support.ts';
 
 test('Aperture Luna streams tool calls anonymously outside the subscription router', async () => {
@@ -177,4 +184,124 @@ test('large Sol turns and compaction requests fail explicitly before reaching Lu
   }
   expect(calls).toBe(0);
   expect(setup.router?.status().requests.fallback).toBe(0);
+});
+
+test('Aperture refresh lists only versioned Responses tiers and retains last good catalog', async () => {
+  const rates = {
+    input: '0.000002',
+    output: '0.00001',
+    input_cache_read: '0.0000005',
+    input_cache_write: '0',
+  };
+  const row = {
+    id: 'gpt-6.1-terra',
+    supported_endpoints: ['/v1/responses'],
+    context_window_tokens: 500000,
+    max_output_tokens: 32768,
+    pricing: {
+      ...rates,
+      tiers: [{ ...rates, above_input_tokens: 120000, input: '0.000004' }],
+    },
+  };
+  let data: unknown[] = [
+    row,
+    row,
+    { ...row, id: 'gpt-6.2-sol', pricing: { ...rates, input: '-3' } },
+    { ...row, id: 'gpt-7-luna', supported_endpoints: [] },
+    { ...row, id: 'gpt-7-astra' },
+    { ...row, id: 'gpt-7-sol-preview' },
+    null,
+  ];
+  let credentials: RequestCredentials | undefined;
+  const requests: Request[] = [];
+  const send: typeof fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      credentials = init?.credentials;
+      requests.push(new Request(input, init));
+      return Response.json({ data });
+    },
+    { preconnect: fetch.preconnect },
+  );
+  const setup = createModelSetup({
+    spec: 'aperture/gpt-6-luna',
+    thinking: 'medium',
+    providers: [apertureProvider(send)],
+    credentials: new InMemoryCredentialStore(),
+    log: new RecordingLog(),
+  });
+  const catalog = webModelCatalog(setup, null, 'aperture/gpt-6-luna');
+  const { pickerWebModels, capabilities } = catalog;
+  const refresh = () => refreshAperture(setup, new AbortController().signal);
+  expect(await refresh()).toBe(true);
+  expect(requests[0]?.url).toBe(
+    'http://crew-aperture.tailscale.svc.cluster.local/v1/models',
+  );
+  catalog.sync();
+  expect(pickerWebModels).toContain('aperture/gpt-6.1-terra');
+  expect(capabilities.modelEfforts['aperture/gpt-6.1-terra']).toContain('high');
+  expect(requests[0]?.redirect).toBe('error');
+  expect(credentials).toBe('omit');
+  expect([...(requests[0]?.headers.keys() ?? [])]).toEqual([]);
+  expect(pickerModels(setup).sort()).toEqual([
+    'aperture/gpt-6-luna',
+    'aperture/gpt-6.1-terra',
+    'aperture/gpt-6.2-sol',
+  ]);
+  expect(setup.direct.getModel('aperture', row.id)).toMatchObject({
+    contextWindow: 272000,
+    maxTokens: 32768,
+    cost: {
+      input: 2,
+      output: 10,
+      cacheRead: 0.5,
+      cacheWrite: 0,
+      tiers: [
+        {
+          inputTokensAbove: 120000,
+          input: 4,
+          output: 10,
+          cacheRead: 0.5,
+          cacheWrite: 0,
+        },
+      ],
+    },
+  });
+  expect(setup.direct.getModel('aperture', 'gpt-6.2-sol')?.cost.input).toBe(0);
+  const model = profileModel(
+    setup,
+    'test',
+    'aperture/gpt-6.1-terra',
+    'medium',
+  ).model;
+  const transport: typeof fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      requests.push(new Request(input, init));
+      return new Response(
+        'data: {"type":"response.completed","response":{"status":"completed","output":[]}}\n\n',
+        { headers: { 'content-type': 'text/event-stream' } },
+      );
+    },
+    { preconnect: fetch.preconnect },
+  );
+  const result = await setup.models
+    .streamSimple(
+      model,
+      { messages: [{ role: 'user', content: 'hello', timestamp: 1 }] },
+      { fetch: transport },
+    )
+    .result();
+  expect(result.stopReason).toBe('stop');
+  expect(await requests[1]?.json()).toMatchObject({ model: 'gpt-6.1-terra' });
+  data = [];
+  expect(await refresh()).toBe(false);
+  expect(pickerModels(setup)).toContain('aperture/gpt-6.1-terra');
+  data = [{ ...row, id: 'gpt-7-luna' }];
+  expect(await refresh()).toBe(true);
+  catalog.sync();
+  expect(pickerWebModels).not.toContain('aperture/gpt-6.1-terra');
+  expect(capabilities.modelEfforts['aperture/gpt-6.1-terra']).toBeUndefined();
+  expect(pickerModels(setup).sort()).toEqual([
+    'aperture/gpt-6-luna',
+    'aperture/gpt-7-luna',
+  ]);
 });

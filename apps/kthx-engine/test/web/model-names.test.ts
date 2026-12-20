@@ -6,6 +6,7 @@ test('model labels distinguish versions and variants without shortening unknown 
     'openai-codex/gpt-6.3-astra': 'Astra 6.3',
     'openai-codex/gpt-6-luna': 'Luna 6',
     'aperture/gpt-6-luna': 'Luna 6 (Aperture)',
+    'aperture/gpt-6.2-sol': 'Sol 6.2 (Aperture)',
     'retired/legacy-model': 'legacy-model',
   }))
     expect(modelDisplayName(spec)).toBe(label);

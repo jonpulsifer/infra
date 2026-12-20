@@ -205,3 +205,58 @@ export function webModelCapabilities(
   );
   return { modelEfforts, textOnlyModels };
 }
+
+export async function refreshAperture(setup: ModelSetup, signal: AbortSignal) {
+  const result = await setup.direct.refresh({
+    providers: ['aperture'],
+    allowNetwork: true,
+    signal,
+  });
+  return !result.aborted && !result.errors.size;
+}
+
+export function webModelCatalog(
+  setup: ModelSetup,
+  chat: string | null | undefined,
+  voice: string,
+) {
+  const availableWebModels: string[] = [];
+  const pickerWebModels: string[] = [];
+  const voiceChoices: string[] = [];
+  const fallbackChoices: string[] = [];
+  const capabilities = webModelCapabilities(setup, []);
+  function replace(target: string[], values: string[]) {
+    target.splice(0, target.length, ...values);
+  }
+  function sync() {
+    const available = webModels(setup, chat);
+    const picker = pickerModels(setup, chat);
+    const next = webModelCapabilities(setup, available);
+    replace(availableWebModels, available);
+    replace(pickerWebModels, picker);
+    replace(
+      voiceChoices,
+      [...new Set([voice, ...picker])].filter((name) =>
+        available.includes(name),
+      ),
+    );
+    if (setup.router?.status().fallback)
+      replace(
+        fallbackChoices,
+        available.filter((name) => name.startsWith('aperture/')),
+      );
+    for (const key of Object.keys(capabilities.modelEfforts))
+      delete capabilities.modelEfforts[key];
+    Object.assign(capabilities.modelEfforts, next.modelEfforts);
+    replace(capabilities.textOnlyModels, next.textOnlyModels);
+  }
+  sync();
+  return {
+    availableWebModels,
+    pickerWebModels,
+    voiceChoices,
+    fallbackChoices,
+    capabilities,
+    sync,
+  };
+}

@@ -14,13 +14,12 @@ export function modelName(spec: string): string {
 }
 
 export function modelDisplayName(spec: string): string {
-  if (spec === 'aperture/gpt-6-luna') return 'Luna 6 (Aperture)';
   const id = modelName(spec);
   const match = /^gpt-(\d+(?:\.\d+)*)-(astra|sol|luna|terra)$/.exec(id);
   if (match) {
     const [, version, alias] = match;
     if (alias)
-      return `${alias.charAt(0).toUpperCase()}${alias.slice(1)} ${version}`;
+      return `${alias.charAt(0).toUpperCase()}${alias.slice(1)} ${version}${spec.startsWith('aperture/') ? ' (Aperture)' : ''}`;
   }
   return id;
 }
