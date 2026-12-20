@@ -62,3 +62,13 @@ test('PR follow-up never infers permission from passing CI', () => {
     'investigate checks',
   );
 });
+
+test('Old School diagnostics use the existing offsite context', () => {
+  const calls = [];
+  const d = diagnostics((args) => {
+    calls.push(args);
+    throw Error();
+  });
+  d.cluster('k8s', 'oldschool', 'example', 'deployment/app');
+  expect(calls[0].slice(0, 3)).toEqual(['kubectl', '--context', 'offsite']);
+});
