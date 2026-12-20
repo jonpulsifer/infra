@@ -153,6 +153,13 @@ export interface AdminOverview {
     readonly spaces: string[];
     readonly dreamMemory: string;
     readonly maxTurnsPerThread: number | null;
+    readonly apertureBudget?: EditableSettings['apertureBudget'];
+    readonly apertureSpend?: {
+      day: string;
+      billedUsd: number;
+      estimatedUsd: number;
+      heldUsd: number;
+    } | null;
     readonly maxTurnsPerDay: number | null;
     readonly defaultMaxTurnsPerThread: number;
     readonly defaultMaxTurnsPerDay: number;
@@ -375,6 +382,12 @@ export interface AdminControlDeps {
   readonly playground?: Playground | undefined;
   readonly config: Config;
   readonly people: People;
+  apertureStatus?(): Promise<{
+    day: string;
+    billedUsd: number;
+    estimatedUsd: number;
+    heldUsd: number;
+  }>;
   readonly settings: RuntimeSettings;
   readonly agents?: AgentRegistry;
   readonly chatProfiles?: ReadonlyMap<string, Profile>;
@@ -774,6 +787,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         spaces: current.spaces,
         dreamMemory: current.dreamMemory,
         maxTurnsPerThread: current.maxTurnsPerThread,
+        apertureBudget: current.apertureBudget ?? null,
+        apertureSpend: await deps.apertureStatus?.().catch(() => null),
         maxTurnsPerDay: current.maxTurnsPerDay,
         defaultMaxTurnsPerThread: deps.config.maxTurnsPerThread,
         defaultMaxTurnsPerDay: deps.config.maxTurnsPerDay,

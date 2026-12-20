@@ -764,6 +764,13 @@ export type AdminOverview = {
     defaultVoicePrompt: string;
     dreamMemory: string;
     maxTurnsPerThread?: number | null;
+    apertureSpend?: {
+      day: string;
+      billedUsd: number;
+      estimatedUsd: number;
+      heldUsd: number;
+    } | null;
+    apertureBudget?: { dailyUsd: number; alertPercent: number } | null;
     maxTurnsPerDay?: number | null;
     defaultMaxTurnsPerThread?: number;
     defaultMaxTurnsPerDay?: number;
@@ -867,6 +874,7 @@ export type EditableAdminSettings = Partial<VoicePolicy> & {
   voicePrompt?: string;
   dreamMemory?: string;
   maxTurnsPerThread?: number | null;
+  apertureBudget?: { dailyUsd: number; alertPercent: number } | null;
   maxTurnsPerDay?: number | null;
   principalLimits?: Record<string, PrincipalLimitOverride>;
   agentGrants?: Record<string, string[]>;

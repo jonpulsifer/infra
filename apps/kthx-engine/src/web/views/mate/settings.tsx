@@ -24,6 +24,7 @@ import {
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Logo } from '../../ui/logo.tsx';
 import { parseGfm } from '../../ui/parse-gfm.ts';
+import { ApertureBudget } from './aperture-budget.tsx';
 import { Connectors } from './connectors.tsx';
 import { IdentityEditor } from './identity-editor.tsx';
 import {
@@ -1042,6 +1043,18 @@ function LimitsTab({
           {error}
         </p>
       )}
+      <ApertureBudget
+        key={JSON.stringify(overview.settings.apertureBudget)}
+        settings={overview.settings}
+        busy={busy !== null}
+        save={(apertureBudget) =>
+          void savePatch(
+            { apertureBudget },
+            'aperture',
+            'Aperture budget saved.',
+          )
+        }
+      />
       {message && (
         <p role="status" className="text-sm text-status-live">
           {message}

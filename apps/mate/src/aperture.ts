@@ -1,4 +1,7 @@
 import {
+  type AssistantMessage,
+  type AssistantMessageEventStream,
+  createAssistantMessageEventStream,
   createProvider,
   type Model,
   type Provider,
@@ -6,6 +9,7 @@ import {
 } from '@earendil-works/pi-ai';
 import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy';
 import { z } from 'zod';
+import { BudgetRefusal, type Reserve } from './aperture-budget.ts';
 
 const baseUrl = 'http://crew-aperture.tailscale.svc.cluster.local/v1';
 const luna: Model<'openai-responses'> = {
@@ -30,7 +34,13 @@ const luna: Model<'openai-responses'> = {
   },
 };
 
-function anonymous(options?: StreamOptions) {
+function anonymous(options?: StreamOptions, limit?: number) {
+  if (limit !== undefined)
+    options = {
+      ...options,
+      maxRetries: 0,
+      maxTokens: Math.min(options?.maxTokens ?? limit, limit),
+    };
   const send = options?.fetch ?? globalThis.fetch;
   const transport: typeof fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -146,6 +156,7 @@ async function discover(send: typeof fetch, signal: AbortSignal) {
 
 export function apertureProvider(
   send: typeof fetch = globalThis.fetch,
+  reserve?: Reserve,
 ): Provider<'openai-responses'> {
   let catalog = new Map([[luna.id, { ...luna }]]);
   function selected(id: string) {
@@ -154,6 +165,57 @@ export function apertureProvider(
     return model;
   }
   const responses = openAIResponsesApi();
+  function guarded(
+    id: string,
+    start: (
+      model: typeof luna,
+      limited: boolean,
+    ) => AssistantMessageEventStream,
+  ) {
+    const model = { ...selected(id) };
+    if (!reserve) return start(model, false);
+    const out = createAssistantMessageEventStream();
+    void (async () => {
+      const settle = await reserve(model);
+      const stream = start(model, !!settle);
+      for await (const event of stream) {
+        if (event.type === 'done' || event.type === 'error') {
+          const result = event.type === 'done' ? event.message : event.error;
+          if (settle) await settle(result.usage);
+          out.push(event);
+          out.end(result);
+          return;
+        }
+        out.push(event);
+      }
+      throw new Error('Missing terminal event');
+    })().catch((cause) => {
+      const error: AssistantMessage = {
+        role: 'assistant',
+        content: [],
+        api: model.api,
+        provider: model.provider,
+        model: model.id,
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: 'error',
+        errorMessage:
+          cause instanceof BudgetRefusal
+            ? cause.message
+            : 'Aperture request or budget accounting unavailable.',
+        timestamp: Date.now(),
+      };
+      out.push({ type: 'error', reason: 'error', error });
+      out.end(error);
+    });
+    return out;
+  }
   const provider = createProvider<'openai-responses'>({
     id: luna.provider,
     name: 'Aperture',
@@ -170,9 +232,21 @@ export function apertureProvider(
     },
     api: {
       stream: (model, context, options) =>
-        responses.stream(selected(model.id), context, anonymous(options)),
+        guarded(model.id, (selected, limited) =>
+          responses.stream(
+            selected,
+            context,
+            anonymous(options, limited ? selected.maxTokens : undefined),
+          ),
+        ),
       streamSimple: (model, context, options) =>
-        responses.streamSimple(selected(model.id), context, anonymous(options)),
+        guarded(model.id, (selected, limited) =>
+          responses.streamSimple(
+            selected,
+            context,
+            anonymous(options, limited ? selected.maxTokens : undefined),
+          ),
+        ),
     },
   });
   return {
