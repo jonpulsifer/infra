@@ -274,6 +274,7 @@ function MateWorkspace({
   const [voice, setVoice] = useState(() => me.defaultVoice ?? '');
   const [listening, setListening] = useState(false);
   const [sending, setSending] = useState(false);
+  const [sendCount, setSendCount] = useState(0);
   const [flash, setFlash] = useState<string | null>(null);
   const [call, setCall] = useState<CallView | null>(null);
   const [discordVoice, setDiscordVoice] = useState<DiscordVoice>({
@@ -718,6 +719,7 @@ function MateWorkspace({
           ...(!current.source && replyEffort ? { effort: replyEffort } : {}),
         });
         if (sent) add(sent);
+        if (replyThread.current === threadId) setSendCount((n) => n + 1);
         void refreshThreads();
         return true;
       } catch (error) {
@@ -1438,6 +1440,7 @@ function MateWorkspace({
               <Conversation key={current.id}>
                 <ConversationNavigator ref={navigatorRef} />
                 <ReadingPosition
+                  sendCount={sendCount}
                   drafts={drafts}
                   thread={current.id}
                   oldest={view.messages[0]?.id}
