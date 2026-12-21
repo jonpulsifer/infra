@@ -319,7 +319,49 @@ export function checkpointText(text: string) {
   return text.replace(/^\p{Extended_Pictographic}\uFE0F? /u, '');
 }
 
-export function wakeCopy(text: string) {
+export function wakeDeadline(text: string) {
+  const iso =
+    /^⏰ (?:checking back at |watching PR #\d+; checking back when its checks finish, or at )(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)$/.exec(
+      text,
+    )?.[1];
+  return iso ? Date.parse(iso) : Number.NaN;
+}
+function wakeRemaining(ms: number) {
+  if (ms <= 0) return 'soon';
+  if (ms < 60000) return 'in less than a minute';
+  const minutes = ms / 60000;
+  const unit = minutes >= 1440 ? 'day' : minutes >= 60 ? 'hour' : 'minute';
+  const n =
+    unit === 'minute'
+      ? Math.ceil(minutes)
+      : Math.round(minutes / (unit === 'hour' ? 60 : 1440));
+  return 'in ' + n + ' ' + unit + (n === 1 ? '' : 's');
+}
+export function wakeCopy(text: string, now?: number) {
+  const due = wakeDeadline(text);
+  if (Number.isFinite(due)) {
+    if (now !== undefined) {
+      const pr = /watching PR (#\d+)/.exec(text)?.[1];
+      const label = 'Checking back ' + wakeRemaining(due - now);
+      return {
+        summary: pr
+          ? 'Watching PR ' + pr + ' · ' + label + ' or when checks finish'
+          : label,
+        detail: '',
+      };
+    }
+    const date = new Date(due);
+    text = text.replace(
+      date.toISOString(),
+      date.toLocaleString('en-CA', {
+        timeZone: 'America/Halifax',
+        weekday: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }) + ' Atlantic',
+    );
+  }
   const [line = '', ...note] = text.slice('⏰ '.length).split('\n');
   const watch =
     /^watching PR (#\d+); checking back when its checks finish, or at (.+)$/.exec(

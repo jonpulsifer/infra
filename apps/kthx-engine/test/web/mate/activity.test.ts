@@ -272,3 +272,29 @@ test('only reports combined time with complete timings and prioritizes unresolve
     }),
   ).toBe('2 tests failed');
 });
+
+test('pending wake counts down while history keeps Atlantic time', () => {
+  const iso = '2026-12-22T09:20:00.000Z';
+  const text = '⏰ checking back at ' + iso;
+  for (const [minutes, label] of [
+    [2880, 'in 2 days'],
+    [1440, 'in 1 day'],
+    [120, 'in 2 hours'],
+    [60, 'in 1 hour'],
+    [5, 'in 5 minutes'],
+    [1, 'in 1 minute'],
+    [0.5, 'in less than a minute'],
+    [0, 'soon'],
+  ] as const) {
+    expect(wakeCopy(text, Date.parse(iso) - minutes * 60000).summary).toBe(
+      'Checking back ' + label,
+    );
+  }
+  expect(wakeCopy(text).summary).toContain('05:20 Atlantic');
+  expect(
+    wakeCopy(
+      '⏰ watching PR #7; checking back when its checks finish, or at ' + iso,
+      Date.parse(iso) - 300000,
+    ).summary,
+  ).toContain('Checking back in 5 minutes');
+});

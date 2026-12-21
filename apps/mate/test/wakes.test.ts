@@ -85,6 +85,19 @@ function pullsAnswering(answer: () => PullState | Error): PullRequests {
 }
 
 describe('setting a wake', () => {
+  test('posts the web deadline for the countdown', async () => {
+    const { wakes, target, clock } = rig();
+    await wakes.schedule({
+      ref: { ...THREAD, channel: 'web' },
+      asker: OWNER,
+      minutes: 5,
+      note: 'check',
+      pr: null,
+    });
+    expect(target.posts[0]!.text).toBe(
+      '⏰ checking back at ' + new Date(clock.now() + 300000).toISOString(),
+    );
+  });
   test('stores one wake a thread, says when in the thread, and a new one replaces it', async () => {
     const { wakes, store, target, clock } = rig();
     await wakes.schedule({
