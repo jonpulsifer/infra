@@ -254,23 +254,7 @@ RUN set -eux; \
       sleep 0.1; \
     done; \
     curl -sf http://127.0.0.1:18080/healthz | grep -q '^ok$'; \
-    bun -e '
-      const ws = new WebSocket("ws://127.0.0.1:19000/");
-      ws.binaryType = "arraybuffer";
-      const timer = setTimeout(() => process.exit(1), 5000);
-      ws.addEventListener("open", () => {
-        ws.send("{\"init\":true,\"epoch\":2}\n{\"id\":1,\"method\":\"hello\",\"params\":{}}\n");
-      });
-      ws.addEventListener("message", (event) => {
-        const text = typeof event.data === "string" ? event.data : Buffer.from(event.data).toString("utf8");
-        if (text.includes("\"protocol\":2")) {
-          clearTimeout(timer);
-          ws.close();
-          process.exit(0);
-        }
-      });
-      ws.addEventListener("error", () => process.exit(1));
-    ' >"$d/serve-out"; \
+    bun -e 'const ws = new WebSocket("ws://127.0.0.1:19000/"); ws.binaryType = "arraybuffer"; const t = setTimeout(() => process.exit(1), 5000); ws.addEventListener("open", () => ws.send("{\"init\":true,\"epoch\":2}\n{\"id\":1,\"method\":\"hello\",\"params\":{}}\n")); ws.addEventListener("message", (e) => { const s = typeof e.data === "string" ? e.data : Buffer.from(e.data).toString("utf8"); if (s.includes("\"protocol\":2")) { clearTimeout(t); ws.close(); process.exit(0); } }); ws.addEventListener("error", () => process.exit(1));' >"$d/serve-out"; \
     kill "$srv"; wait "$srv" 2>/dev/null || true; \
     trap - EXIT; \
     rm -rf "$d"
