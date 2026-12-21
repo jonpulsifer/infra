@@ -530,6 +530,7 @@ export type AgentCatalogue = {
     identityEmail?: string;
     mode: string;
     workspace?: 'deployment' | 'repositories';
+    inheritedGithubPolicy?: GithubPolicy;
     peerOptions?: Array<{ id: string; roles: string[]; reason?: string }>;
     subagentAccess?: false | 'readonly' | 'full';
     builtIn?: boolean;

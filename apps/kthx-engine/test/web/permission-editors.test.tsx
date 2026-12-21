@@ -26,6 +26,8 @@ function props(node: FakeNode) {
 async function edit(
   editor: ReactNode,
   change: (root: FakeNode, body: FakeNode) => void | Promise<void>,
+  template = false,
+  denied = false,
 ) {
   const dom = installDomShim();
   const container = dom.document.createElement('div');
@@ -48,6 +50,16 @@ async function edit(
         id: 'helper',
         mode: 'interactive',
         builtIn: false,
+        workspace: template ? 'deployment' : 'repositories',
+        inheritedGithubPolicy: template
+          ? {
+              mode: 'selected',
+              repos: [
+                { repo: 'lab/notes', preset: 'contribute' },
+                { repo: 'lab/wiki', preset: 'read' },
+              ],
+            }
+          : undefined,
         tools: ['subagent_*', 'weather_*'],
         mcpPatterns: ['weather_*', 'tides_*'],
         privateMcpPrefixes: ['kthx_', 'elevenlabs_'],
@@ -57,6 +69,7 @@ async function edit(
           tools: null,
           skills: null,
           repositories: [],
+          ...(denied ? { githubPolicy: { mode: 'none', repos: [] } } : {}),
           enginePolicy: { role: 'viewer', allowedCommands: ['listApps'] },
           siteAccess: { maxRole: 'viewer' },
         },
@@ -287,6 +300,36 @@ test('Connections displays read-only server status and filters tools', async () 
     globalThis.fetch = original;
     dom.restore();
   }
+});
+
+test('template grants preserve other repositories without changing checkout', async () => {
+  const result = await edit(
+    <AgentsTab />,
+    (root) => {
+      const picker = nodes(root).find(
+        (n) => n.getAttribute('aria-label') === 'GitHub access for lab/notes',
+      )!;
+      expect(props(picker).value).toBe('contribute');
+      act(() => props(picker).onChange({ target: { value: 'maintain' } }));
+    },
+    true,
+  );
+  expect(result).toMatchObject({
+    repositories: [],
+    setup: '',
+    githubPolicy: {
+      mode: 'selected',
+      repos: [
+        { repo: 'lab/notes', preset: 'maintain' },
+        { repo: 'lab/wiki', preset: 'read' },
+      ],
+    },
+  });
+});
+
+test('template grants stay inherited until explicitly changed', async () => {
+  const result = await edit(<AgentsTab />, () => {}, true);
+  expect(result).not.toHaveProperty('githubPolicy');
 });
 
 test('GitHub picker searches selected and available repos and keeps filtered grants', async () => {
@@ -1174,4 +1217,25 @@ test('only superadmins start on Default and edit the starter identity without sp
     globalThis.fetch = original;
     dom.restore();
   }
+});
+
+test('restoring inherited template access removes an explicit denial', async () => {
+  const result = await edit(
+    <AgentsTab />,
+    (root) => {
+      const restore = nodes(root).find(
+        (n) =>
+          n.tagName === 'BUTTON' &&
+          n.textContent === 'Restore inherited access',
+      )!;
+      act(() => props(restore).onClick());
+      const picker = nodes(root).find(
+        (n) => n.getAttribute('aria-label') === 'GitHub access for lab/notes',
+      )!;
+      expect(props(picker).value).toBe('contribute');
+    },
+    true,
+    true,
+  );
+  expect(result).not.toHaveProperty('githubPolicy');
 });
