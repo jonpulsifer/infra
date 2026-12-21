@@ -116,14 +116,6 @@ export function Composer({
   const slash = useSlashPicker(controls, text, updateText, () =>
     textarea.current?.focus(),
   );
-  const compact =
-    variant === 'docked' &&
-    !running &&
-    !audience &&
-    !refOpen &&
-    !items.length &&
-    !disabled &&
-    !slash.picker;
   const steering = controls?.steering;
   const wasSteering = useRef(false);
   useEffect(() => {
@@ -258,13 +250,7 @@ export function Composer({
   return (
     <PromptInput
       onSubmit={handleSubmit}
-      className={
-        compact
-          ? 'opacity-100! max-sm:flex-row! max-sm:items-end max-sm:p-1 max-sm:[&>[data-slot=prompt-input-footer]]:contents!'
-          : !disabled
-            ? 'opacity-100!'
-            : undefined
-      }
+      className={!disabled ? 'opacity-100!' : undefined}
     >
       {slash.picker}
       {items.length > 0 && (
@@ -343,11 +329,7 @@ export function Composer({
         </div>
       )}
 
-      <PromptInputBody
-        className={
-          compact ? 'max-sm:min-w-0 max-sm:flex-1 max-sm:p-0' : undefined
-        }
-      >
+      <PromptInputBody>
         <PromptInputTextarea
           ref={textarea}
           onTouchStart={(e) => {
@@ -469,13 +451,7 @@ export function Composer({
             </PromptInputButton>
           )}
           {modelPicker && (
-            <div
-              className={
-                compact
-                  ? 'flex min-w-0 flex-wrap items-center gap-1 max-sm:shrink-0'
-                  : 'flex min-w-0 flex-wrap items-center gap-1 max-sm:flex-1'
-              }
-            >
+            <div className="flex min-w-0 flex-wrap items-center gap-1 max-sm:flex-1">
               {modelPicker}
             </div>
           )}
