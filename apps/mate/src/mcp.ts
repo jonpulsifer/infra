@@ -87,21 +87,30 @@ class ServerBridge implements McpBridge {
   }
 
   status() {
-    return [
-      {
-        name: this.options.name,
-        ...(this.options.custom
-          ? {
-              access: this.options.custom.access,
-              ...(this.options.custom.label
-                ? { label: this.options.custom.label }
-                : {}),
-            }
-          : {}),
+    if (this.options.prefix !== '' || this.listed.size === 0) {
+      return [
+        {
+          name: this.options.name,
+          online: !!this.current,
+          tools: [...this.listed.keys()].sort(),
+        },
+      ];
+    }
+    const grouped = new Map<string, string[]>();
+    for (const name of [...this.listed.keys()].sort()) {
+      const cut = name.indexOf('_');
+      const server = cut > 0 ? name.slice(0, cut) : this.options.name;
+      const list = grouped.get(server) ?? [];
+      list.push(name);
+      grouped.set(server, list);
+    }
+    return [...grouped.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([name, tools]) => ({
+        name,
         online: !!this.current,
-        tools: [...this.listed.keys()].sort(),
-      },
-    ];
+        tools,
+      }));
   }
 
   async reload(name: string) {
@@ -119,18 +128,7 @@ class ServerBridge implements McpBridge {
   }
 
   tools(): readonly BridgedTool[] {
-    return this.options.oauth || this.options.custom?.access === 'owner'
-      ? []
-      : [...this.listed.values()].map((entry) => entry.tool);
-  }
-
-  ownerTools(): readonly BridgedTool[] {
-    const { oauth, custom } = this.options;
-    return [...this.listed.values()]
-      .map((entry) => entry.tool)
-      .filter((tool) =>
-        oauth ? oauth.enabled.includes(tool.name) : custom?.access === 'owner',
-      );
+    return [...this.listed.values()].map((entry) => entry.tool);
   }
 
   onChange(listener: () => void): () => void {
@@ -145,7 +143,7 @@ class ServerBridge implements McpBridge {
   }
 
   ready(timeoutMs: number): Promise<boolean> {
-    if (this.everListed || this.options.oauth) return Promise.resolve(true);
+    if (this.everListed) return Promise.resolve(true);
     if (this.closed) return Promise.resolve(false);
     return new Promise((resolve) => {
       const done = (up: boolean) => {
@@ -178,74 +176,38 @@ class ServerBridge implements McpBridge {
   }
 
   private async attempt(): Promise<void> {
-    const { name, url, token, proxyTokenFile, discoveryHeaders, log, metrics } =
+    const { name, url, token, tokenFile, discoveryHeaders, log, metrics } =
       this.options;
     const client = new Client({ name: 'mate', version: '1' });
     try {
-      const { oauth } = this.options;
-      if (oauth && !(await oauth.access())) {
-        metrics?.mcpUp(name, false);
-        this.listed.clear();
-        this.notify();
-        return;
-      }
       await client.connect(
         new StreamableHTTPClientTransport(new URL(url), {
           requestInit: token
             ? { headers: { Authorization: `Bearer ${token}` } }
             : {},
           fetch: async (input, init) => {
-            if (this.options.custom) {
-              if (this.closed) throw new Error('MCP connection unavailable');
-              const signal = init?.signal
-                ? AbortSignal.any([this.shutdown.signal, init.signal])
-                : this.shutdown.signal;
-              if (!this.options.relay)
-                return fetch(input, { ...init, signal, redirect: 'error' });
-              if (String(input) !== url)
-                throw new Error('MCP endpoint mismatch');
-              if (init?.method !== 'POST')
-                return new Response(null, { status: 405 });
-              const headers = new Headers(init.headers);
-              headers.set('X-Mcp-Endpoint', url);
-              return fetch(this.options.relay, {
-                ...init,
-                headers,
-                signal,
-                redirect: 'error',
-              });
-            }
             const headers = new Headers(init?.headers);
-            if (oauth) {
-              const access = await oauth.access();
-              if (!access || String(input) !== url)
-                throw new Error('Unauthorized MCP request');
-              headers.set('Authorization', `Bearer ${access}`);
-              return fetch(input, { ...init, headers, redirect: 'error' });
-            }
-            if (proxyTokenFile) {
-              headers.delete('Authorization');
+            if (tokenFile) {
               try {
-                const jwt = readFileSync(proxyTokenFile, 'utf8').trim();
-                if (jwt) headers.set('X-Kthx-Proxy-Auth', `Bearer ${jwt}`);
+                const jwt = readFileSync(tokenFile, 'utf8').trim();
+                if (jwt) headers.set('Authorization', `Bearer ${jwt}`);
               } catch (error) {
-                log.warn('kthx-engine proxy token could not be read', {
-                  file: proxyTokenFile,
+                log.warn('MCP token file could not be read', {
+                  file: tokenFile,
                   error: redact(plain(error)),
                 });
               }
-              if (!headers.has('X-Kthx-Proxy-Auth'))
-                throw new Error('MCP proxy credential unavailable');
+              if (!headers.has('Authorization'))
+                throw new Error('MCP credential unavailable');
             }
             const extra = mcpTurnHeaders.getStore();
-            const applied =
-              extra ?? (proxyTokenFile ? discoveryHeaders : undefined);
+            const applied = extra ?? discoveryHeaders;
             if (applied) {
               for (const [k, v] of Object.entries(applied)) {
                 headers.set(k, v);
               }
             }
-            if (!proxyTokenFile && !extra) return fetch(input, init);
+            if (!tokenFile && !applied) return fetch(input, init);
             return fetch(input, { ...init, headers });
           },
         }),
@@ -274,10 +236,7 @@ class ServerBridge implements McpBridge {
       if (this.closed) return;
       metrics?.mcpUp(name, false);
       log.warn(`${name} MCP unreachable`, {
-        error:
-          this.options.oauth || this.options.relay
-            ? 'Hosted MCP unavailable'
-            : redact(plain(error)),
+        error: redact(plain(error)),
         retryMs: MCP_RETRY_MS,
       });
     }
@@ -334,10 +293,7 @@ class ServerBridge implements McpBridge {
     if (connection.inflight === 0) void this.shut(connection);
     this.options.metrics?.mcpUp(this.options.name, false);
     this.options.log.warn(`${this.options.name} MCP connection lost`, {
-      error:
-        this.options.oauth || this.options.relay
-          ? 'Hosted MCP unavailable'
-          : redact(plain(error)),
+      error: redact(plain(error)),
     });
     void this.connect();
   }
@@ -349,15 +305,6 @@ class ServerBridge implements McpBridge {
 
   private merge(tools: readonly McpTool[]): void {
     let changed = false;
-    if (this.options.oauth || this.options.relay) {
-      const live = new Set(tools.map((tool) => tool.name));
-      for (const name of this.listed.keys()) {
-        if (!live.has(this.owners.get(name) ?? '')) {
-          this.listed.delete(name);
-          changed = true;
-        }
-      }
-    }
     for (const tool of namingOrder(tools, this.options.prefix)) {
       const name = this.nameFor(tool.name);
       const signature = JSON.stringify([tool.description, tool.inputSchema]);
@@ -411,17 +358,8 @@ class ServerBridge implements McpBridge {
   }
 
   private bridge(tool: McpTool, name: string): BridgedTool {
-    const { custom } = this.options;
     return {
       name,
-      ...(custom?.access === 'read-only'
-        ? {
-            voice:
-              custom.voice === '*' ||
-              custom.voice?.includes(tool.name) === true,
-            speaker: custom.speaker?.includes(tool.name) === true,
-          }
-        : {}),
       description:
         tool.description ?? `The ${this.options.name} ${tool.name} tool.`,
       parameters: tool.inputSchema as unknown as TSchema,
@@ -437,14 +375,8 @@ class ServerBridge implements McpBridge {
     args: Record<string, unknown>,
     { abortSignal: signal }: Context,
   ): Promise<ToolExecutionResult> {
-    const { name: server, metrics, oauth } = this.options;
-    const exposed = this.names.get(name) ?? '';
-    if (
-      this.closed ||
-      (this.options.relay && !this.listed.has(exposed)) ||
-      (oauth && (!this.listed.has(exposed) || !oauth.enabled.includes(exposed)))
-    )
-      return failed('Tool not enabled');
+    const { name: server, metrics } = this.options;
+    if (this.closed) return failed('Tool not enabled');
     const connection = this.current;
     if (!connection) {
       metrics?.mcpCall(server, 'unavailable');
@@ -467,15 +399,11 @@ class ServerBridge implements McpBridge {
       if (failure === 'down') {
         metrics?.mcpCall(server, 'unavailable');
         this.down(connection, error);
-        return failed(
-          oauth
-            ? unreachable(server)
-            : `${unreachable(server)}: ${redact(plain(error))}`,
-        );
+        return failed(`${unreachable(server)}: ${redact(plain(error))}`);
       }
       metrics?.mcpCall(server, 'error');
       if (failure === 'unclear') void this.check(connection);
-      return failed(oauth ? 'Hosted MCP request failed' : redact(plain(error)));
+      return failed(redact(plain(error)));
     }
     const text = bounded(server, resultText(result));
     if (result.isError) {
@@ -597,7 +525,6 @@ function bounded(server: string, text: string): string {
 
 export function combineMcp(bridges: readonly McpBridge[]): McpBridge {
   return {
-    ownerTools: () => bridges.flatMap((b) => b.ownerTools?.() ?? []),
     status: () => bridges.flatMap((b) => b.status?.() ?? []),
     async reload(name) {
       await Promise.all(bridges.map((b) => b.reload?.(name)));

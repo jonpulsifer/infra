@@ -326,28 +326,10 @@ describe('MateSettingsPanel routed pages', () => {
             {
               name: 'weather',
               label: 'Weather',
-              access: 'read-only',
               online: true,
               tools: ['weather_forecast'],
             },
             { name: 'kthx', online: true, tools: ['kthx_crewList'] },
-            {
-              name: 'custom0123456789abcdef',
-              label: 'Notes',
-              generatedSlug: true,
-              access: 'owner',
-              disconnected: true,
-              online: false,
-              tools: [],
-            },
-            {
-              name: 'elevenlabs',
-              online: false,
-              connected: false,
-              signInHost: 'console.example.com',
-              enabled: [],
-              tools: [],
-            },
           ],
         });
       if (path === '/api/mate/admin/settings' && method === 'PATCH') {
@@ -429,11 +411,7 @@ describe('MateSettingsPanel routed pages', () => {
       ),
     ).toBe(false);
     for (const text of [
-      '2 of 3 MCP servers online',
-      'Add custom MCP',
-      'Disconnect',
-      'Connect ElevenLabs',
-      'Sign in on console.example.com',
+      '2 of 2 MCP servers online',
       'https://docs.example.com/mcp',
       'weather_forecast',
       'kthx_crewList',
@@ -441,21 +419,15 @@ describe('MateSettingsPanel routed pages', () => {
       'OpenAI Codex',
     ])
       expect(container.textContent).toContain(text);
-    await act(async () => {
-      clickNode(findButtonsByText(container, 'Disconnect')[0]!);
-      await flush();
-    });
-    expect(changes).toEqual([]);
-    await act(async () => {
-      clickNode(findButtonsByText(container, 'Confirm disconnect')[0]!);
-      await flush();
-    });
-    expect(changes).toEqual([{ name: 'weather', connected: false }]);
-    await act(async () => {
-      clickNode(findButtonsByText(container, 'Add custom MCP')[0]!);
-      await flush();
-    });
-    expect(container.textContent).toContain('MCP endpoint');
+    expect(container.textContent).not.toContain('Add custom MCP');
+    expect(container.textContent).not.toContain('Connect ElevenLabs');
+    expect(
+      visibleNodes(container).find(
+        (node) => node.getAttribute('aria-label') === 'MCP connections',
+      )?.textContent,
+    ).not.toContain('GitHub App');
+    location.origin = 'https://console.example.com';
+    await draw('/settings/mate');
     const descendants = visibleNodes;
     const props = (node: typeof container) =>
       Reflect.get(
@@ -469,60 +441,6 @@ describe('MateSettingsPanel routed pages', () => {
         onToggle(event: unknown): void;
         onSubmit(event: unknown): void;
       };
-    const form = descendants(container).find(
-      (node) =>
-        node.tagName === 'FORM' && node.textContent?.includes('MCP endpoint'),
-    )!;
-    const input = (name: string) =>
-      props(
-        descendants(form).find(
-          (node) => node.tagName === 'INPUT' && props(node).name === name,
-        )!,
-      );
-    const url = 'https://tides.example.com/mcp';
-    await act(async () => {
-      input('custom-mcp-label').onChange({ target: { value: 'Tides' } });
-      input('custom-mcp-url').onChange({ target: { value: url } });
-    });
-    await act(async () => {
-      expect(form.textContent).toContain('tides_search');
-      input('custom-mcp-slug').onChange({ target: { value: 'sea' } });
-    });
-    await act(async () => {
-      props(form).onSubmit({ preventDefault() {} });
-      await flush();
-    });
-    expect(changes[1]).toEqual({ label: 'Tides', slug: 'sea', url });
-    expect(
-      descendants(container).find(
-        (node) => node.getAttribute('aria-label') === 'MCP connections',
-      )?.textContent,
-    ).not.toContain('GitHub App');
-    await act(async () =>
-      clickNode(findButtonsByText(container, 'Choose tool slug')[0]!),
-    );
-    const rename = descendants(container).find(
-      (node) =>
-        node.tagName === 'FORM' && node.textContent.includes('notes_search'),
-    )!;
-    await act(async () => {
-      props(rename).onSubmit({ preventDefault() {} });
-      await flush();
-    });
-    expect(changes[2]).toEqual({
-      name: 'custom0123456789abcdef',
-      slug: 'notes',
-    });
-    await act(async () => {
-      clickNode(findButtonsByText(container, 'Continue with a passkey')[0]!);
-      await flush();
-    });
-    expect(logins).toBe(0);
-    expect(destinations).toEqual([
-      'https://console.example.com/settings/mate/connections/elevenlabs',
-    ]);
-    location.origin = 'https://console.example.com';
-    await draw('/settings/mate');
     const selectAvatar = async (label: string) => {
       for (const text of ['Choose avatar', label, 'Use avatar']) {
         const button = descendants(dom.document.body).find(
@@ -568,20 +486,6 @@ describe('MateSettingsPanel routed pages', () => {
     await act(async () =>
       props(prompt).onChange({ target: { value: 'Keep replies short' } }),
     );
-    await draw('/settings/mate/connections/elevenlabs');
-    expect(visibleText(container)).toContain('Connections & channels');
-    expect(visibleText(container)).not.toContain('Personal instructions');
-    await draw('/settings/channels/failed');
-    expect(visibleText(container)).toContain('ElevenLabs sign-in failed');
-    await draw('/settings/channels/connected');
-    expect(visibleText(container)).not.toContain('ElevenLabs sign-in failed');
-    expect(visibleText(container)).toContain('OpenAI Codex');
-    await act(async () => {
-      clickNode(findButtonsByText(container, 'Connect ElevenLabs')[0]!);
-      await flush();
-    });
-    expect(logins).toBe(1);
-    expect(destinations.at(-1)).toBe('https://provider.example.com/authorize');
     await draw('/settings/mate');
     expect(visibleText(container)).not.toContain('Interfaces and channels');
     expect(props(prompt).value).toBe('Keep replies short');

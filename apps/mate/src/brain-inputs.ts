@@ -71,10 +71,7 @@ export interface BrainProfile {
   readonly turnTimeoutMs: number;
 }
 
-export type BridgedTool = ToolRegistration & {
-  readonly voice?: boolean;
-  readonly speaker?: boolean;
-};
+export type BridgedTool = ToolRegistration;
 
 export const KTHX_TOOL_PREFIX = 'kthx_';
 
@@ -87,14 +84,11 @@ export interface McpInstruments {
 }
 
 export interface McpBridgeOptions {
-  readonly custom?: import('./config.ts').CustomMcpServer;
-  readonly relay?: string;
   readonly name: string;
   readonly prefix: string;
   readonly url: string;
   readonly token?: string;
-  readonly oauth?: import('./mcp-oauth.ts').McpOAuth;
-  readonly proxyTokenFile?: string | null;
+  readonly tokenFile?: string | null;
   readonly discoveryHeaders?: Record<string, string>;
   readonly log: Log;
   readonly clock?: Clock;
@@ -102,12 +96,8 @@ export interface McpBridgeOptions {
 }
 
 export interface McpStatus {
-  generatedSlug?: boolean;
-  disconnected?: boolean;
   localTools?: string[];
-  host?: string;
   label?: string;
-  access?: 'read-only' | 'owner';
   prefix?: string;
   grantHint?: string;
   name: string;
@@ -115,7 +105,6 @@ export interface McpStatus {
   tools: string[];
 }
 export interface McpBridge {
-  ownerTools?(): readonly BridgedTool[];
   status?(): McpStatus[];
   reload?(name: string): Promise<void>;
   tools(): readonly BridgedTool[];

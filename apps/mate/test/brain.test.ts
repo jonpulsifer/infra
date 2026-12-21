@@ -1852,24 +1852,23 @@ describe('profiles', () => {
     await run('two');
     expect(seenSites).toEqual(['radio']);
   });
-  test('custom grants are private to the operator and rechecked when a member joins', async () => {
+  test('private kthx grants are restricted to the operator and rechecked when a member joins', async () => {
     const model = faux();
     let calls = 0;
-    const grant = kthxTool('elevenlabs_voices', async () => {
-      calls++;
-      return 'voices';
-    });
-    const mcp = Object.assign(
-      new FakeBridge([kthxTool('kthx_listApps'), kthxTool('kthx_deleteApp')]),
-      { ownerTools: () => [grant, kthxTool('elevenlabs_other')] },
-    );
+    const mcp = new FakeBridge([
+      kthxTool('kthx_listApps', async () => {
+        calls++;
+        return 'apps';
+      }),
+      kthxTool('kthx_deleteApp'),
+    ]);
     const profiles = new Map(profilesFor(model.setup));
     profiles.set('short', {
       ...profiles.get('short')!,
       profile: {
         ...SHORT,
         tools: { ...SHORT.tools, mcp: [] },
-        privateMcp: ['elevenlabs_voices', 'kthx_listApps'],
+        privateMcp: ['kthx_listApps'],
       },
     });
     const members = new MemoryMemberStore();
@@ -1894,12 +1893,10 @@ describe('profiles', () => {
     const { session, row } = await opened(built, ref, 'short');
     const asked = seen(model);
     await built.brain.prompt(session, 'check', new Recorder(), ASKER);
-    expect(asked[0]?.tools).toContain('elevenlabs_voices');
-    expect(asked[0]?.tools).not.toContain('elevenlabs_other');
     expect(asked[0]?.tools).toContain('kthx_listApps');
     expect(asked[0]?.tools).not.toContain('kthx_deleteApp');
     model.script(
-      tool('elevenlabs_voices', {}, 'one'),
+      tool('kthx_listApps', {}, 'one'),
       fauxAssistantMessage('done'),
     );
     await built.brain.prompt(session, 'list', new Recorder(), ASKER);
@@ -1911,7 +1908,7 @@ describe('profiles', () => {
       addedBy: 'u1',
     });
     model.script(
-      tool('elevenlabs_voices', {}, 'two'),
+      tool('kthx_listApps', {}, 'two'),
       fauxAssistantMessage('denied'),
     );
     await built.brain.prompt(session, 'again', new Recorder(), ASKER);
@@ -1923,7 +1920,6 @@ describe('profiles', () => {
     const other = await opened(built, shared, 'short');
     const sharedAsked = seen(model);
     await built.brain.prompt(other.session, 'check', new Recorder(), ASKER);
-    expect(sharedAsked[0]?.tools).not.toContain('elevenlabs_voices');
     expect(sharedAsked[0]?.tools).not.toContain('kthx_listApps');
   });
 

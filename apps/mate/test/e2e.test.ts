@@ -11,7 +11,6 @@ import {
 import type { Server } from 'bun';
 import { agentEntry, initialRoster } from '../src/agents.ts';
 import { type ThreadRef, threadKey } from '../src/channel.ts';
-import { type McpServerConfig, readBrainConfig } from '../src/config.ts';
 import { Crew } from '../src/crew.ts';
 import { EXECUTOR_BINARY } from '../src/executor.ts';
 import { Epochs } from '../src/executor-env.ts';
@@ -303,10 +302,6 @@ function gate() {
   return { wait, open };
 }
 
-function mcpServer(name: McpServerConfig['name'], server: FakeMcp) {
-  return { name, url: server.url, token: name === 'kthx' ? TOKEN : null };
-}
-
 describe('a turn', () => {
   test(
     'a chat-only turn answers and creates no Sandbox',
@@ -467,7 +462,7 @@ describe('a restart mid-turn', () => {
       const deploy = new FakeMcp({
         tools: [
           {
-            name: 'deploy',
+            name: 'kthx_deploy',
             description: 'Deploys an app',
             inputSchema: {
               type: 'object',
@@ -478,7 +473,7 @@ describe('a restart mid-turn', () => {
         ],
       }).start();
       servers.push(deploy);
-      deploy.handlers.set('deploy', async () => {
+      deploy.handlers.set('kthx_deploy', async () => {
         await held.wait;
         return { content: [{ type: 'text', text: 'too late' }] };
       });
@@ -486,7 +481,7 @@ describe('a restart mid-turn', () => {
         discord,
         r,
         [tool('kthx_deploy', { app: 'wishin' }, 'c-kthx')],
-        { brain: { mcpServers: [mcpServer('kthx', deploy)] } },
+        { brain: { mcp: { url: deploy.url, tokenFile: null } } },
       );
       const { message, threadId, key } = await start(first, 'deploy wishin');
       await eventually(
@@ -502,7 +497,7 @@ describe('a restart mid-turn', () => {
         discord,
         r,
         [fauxAssistantMessage('kthx went quiet; try again later')],
-        { brain: { mcpServers: [mcpServer('kthx', empty)] } },
+        { brain: { mcp: { url: empty.url, tokenFile: null } } },
       );
       await settled(discord, { channelId: CHANNEL, message }, key);
 
@@ -736,18 +731,10 @@ describe('profiles', () => {
             kthx: { origin: ORIGIN, gcp: null },
           },
           brain: {
-            mcpServers: [
-              mcpServer('kthx', serving('deploy')),
-              ...readBrainConfig({
-                MATE_MCP_SERVERS: JSON.stringify([
-                  {
-                    name: 'weather',
-                    url: serving('now', 'later').url,
-                    access: 'read-only',
-                  },
-                ]),
-              }).mcpServers,
-            ],
+            mcp: {
+              url: serving('kthx_deploy', 'weather_now', 'weather_later').url,
+              tokenFile: null,
+            },
           },
           githubApiBase: github.base,
         },

@@ -15,10 +15,6 @@ import { AperturePolicy } from './aperture-budget.ts';
 import { type Clock, systemClock } from './clock.ts';
 import type { PrincipalLimitOverride, ProfileLimitOverride } from './limits.ts';
 import { type Log, plain } from './log.ts';
-import {
-  type McpConnections,
-  McpConnectionsSchema,
-} from './mcp-connections.ts';
 import { RexHosts, type RexRows } from './rex-hosts.ts';
 import { type SandboxShape, SandboxShapeSchema } from './sandbox-shape.ts';
 import { inheritedDefinition, storedModel } from './stored-model.ts';
@@ -40,7 +36,6 @@ export const voiceDefaults = {
 export type VoicePolicy = typeof voiceDefaults;
 
 export interface CrewSettings extends VoicePolicy {
-  readonly mcpConnections: McpConnections;
   readonly rexHosts: RexRows | null;
 
   readonly agentRoster: AgentRoster | null;
@@ -161,7 +156,6 @@ const EMPTY_GUARDRAILS: GuardrailsState = {
 };
 
 const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
-  mcpConnections: McpConnectionsSchema,
   rexHosts: RexHosts.nullable(),
 
   agentRoster: AgentRosterSchema.nullable(),
@@ -408,8 +402,6 @@ export class PostgresSettingsStore implements SettingsStore {
       const key = row.key === ROSTER_KEY ? 'agentRoster' : row.key;
       if (!isSettingKey(key)) continue;
       const parsed = parseValue(key, row.value);
-      if (key === 'mcpConnections' && !parsed.ok)
-        throw new Error('Invalid saved MCP connections');
       if (key === 'agentRoster' && (!parsed.ok || parsed.value === null)) {
         throw new Error('the saved agent roster is invalid');
       }
@@ -607,7 +599,6 @@ export class RuntimeSettings {
       | 'agentGrants'
       | 'personProfiles'
       | 'principalSprites'
-      | 'mcpConnections'
       | 'rexHosts'
       | 'titleModel'
       | 'fallbackModel'
@@ -618,7 +609,6 @@ export class RuntimeSettings {
     private readonly opencodeRetired = false,
   ) {
     this.current = {
-      mcpConnections: { added: [], disabled: [] },
       rexHosts: null,
       agentRoster: null,
       agentGuardrails: null,

@@ -134,7 +134,6 @@ describe('the voice tools', () => {
           mcpTools: [
             {
               name: 'weather',
-              voice: true,
               description: 'weather',
               parameters: Type.Object({}),
               replay: 'unsafe',
@@ -339,7 +338,6 @@ describe('the voice tools', () => {
     const mcpTools: BridgedTool[] = [
       {
         name: 'weather_current',
-        voice: true,
         description: 'Current weather',
         parameters: Type.Object({}),
         replay: 'unsafe',
@@ -441,7 +439,7 @@ describe('the voice tools', () => {
     expect(
       await byName(LEETIFY_PROFILE_TOOL).execute({ steam64Id: '765' }),
     ).toContain('Premier 19000');
-    expect(tools.find((one) => one.name === 'kthx_list_apps')).toBeUndefined();
+    expect(byName('kthx_list_apps').scope).toBe('room');
     expect(await byName('weather_current').execute({})).toBe(
       'Halifax: -2 C, clear.',
     );
