@@ -29,6 +29,7 @@ import { type Log, plain } from './log.ts';
 import type { Profile } from './profiles.ts';
 import type { SandboxImage } from './sandbox-image.ts';
 import {
+  assertEphemeralCapacity,
   type LeaseDeps,
   type SandboxHandle,
   SandboxSlots,
@@ -74,8 +75,6 @@ import type { ThreadStore } from './thread-store.ts';
 
 const CHECKOUT_DEPTH = 50;
 const CHECKOUT_TIMEOUT_MS = 120_000;
-const MAX_SUBAGENT_SANDBOXES = 2;
-const MAX_SUBAGENT_SANDBOXES_PER_PARENT = 1;
 const READER_NETWORK = 'mate-sandbox-reader';
 const KUBECONFIG_FILE = `${AGENT_HOME}/${KUBECONFIG_PATH}`;
 
@@ -729,20 +728,11 @@ export class SubstrateExecutor implements PoolExecutor {
     options: EphemeralSandboxOptions,
   ): Promise<EphemeralSandboxHandle> {
     const parentKey = threadKey(options.parentRef);
-    const maxGlobal = this.deps.maxSubagentSandboxes ?? MAX_SUBAGENT_SANDBOXES;
-    if (this.ephemerals.size >= maxGlobal) {
-      throw new Error(
-        `at most ${maxGlobal} ephemeral subagent sandboxes may run at once`,
-      );
-    }
-    const forParent = [...this.ephemerals].filter(
-      (item) => item.parentKey === parentKey,
-    ).length;
-    if (forParent >= MAX_SUBAGENT_SANDBOXES_PER_PARENT) {
-      throw new Error(
-        `at most ${MAX_SUBAGENT_SANDBOXES_PER_PARENT} ephemeral subagent sandbox may run per thread at once`,
-      );
-    }
+    assertEphemeralCapacity(
+      this.ephemerals,
+      parentKey,
+      this.deps.maxSubagentSandboxes,
+    );
     const ephemeralProfile: Profile = {
       ...options.profile,
       mode: 'job',

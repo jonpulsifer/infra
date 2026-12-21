@@ -50,6 +50,7 @@ import {
 } from './profiles.ts';
 import { redact } from './redact.ts';
 import {
+  assertEphemeralCapacity,
   type ClaimRef,
   type LeaseDeps,
   type SandboxHandle,
@@ -122,8 +123,6 @@ export const SURFACE_LABEL = 'lolwtf.ca/surface';
 export const GUILD_LABEL = 'lolwtf.ca/guild';
 export const SUBAGENT_LABEL = 'lolwtf.ca/subagent';
 export const PARENT_THREAD_LABEL = 'lolwtf.ca/parent-thread';
-const DEFAULT_MAX_SUBAGENT_SANDBOXES = 2;
-const MAX_SUBAGENT_SANDBOXES_PER_PARENT = 1;
 const EXECUTOR = String(PROTOCOL_VERSION);
 const LANE_LABEL = 'lolwtf.ca/turn-lane';
 export const TURN_ANNOTATION = 'lolwtf.ca/turn-started';
@@ -579,21 +578,11 @@ export class KubeExecutor implements Executor {
     options: EphemeralSandboxOptions,
   ): Promise<EphemeralSandboxHandle> {
     const parentKey = threadKey(options.parentRef);
-    const maxGlobal =
-      this.deps.maxSubagentSandboxes ?? DEFAULT_MAX_SUBAGENT_SANDBOXES;
-    if (this.ephemerals.size >= maxGlobal) {
-      throw new Error(
-        `at most ${maxGlobal} ephemeral subagent sandboxes may run at once`,
-      );
-    }
-    const forParent = [...this.ephemerals].filter(
-      (item) => item.parentKey === parentKey,
-    ).length;
-    if (forParent >= MAX_SUBAGENT_SANDBOXES_PER_PARENT) {
-      throw new Error(
-        `at most ${MAX_SUBAGENT_SANDBOXES_PER_PARENT} ephemeral subagent sandbox may run per thread at once`,
-      );
-    }
+    assertEphemeralCapacity(
+      this.ephemerals,
+      parentKey,
+      this.deps.maxSubagentSandboxes,
+    );
     const ephemeralProfile: Profile = {
       ...options.profile,
       mode: 'job',
