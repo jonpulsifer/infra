@@ -33,7 +33,7 @@ The render check reports errors. It does not print the objects.
 
 | Workload | Cluster | Page |
 | --- | --- | --- |
-| kthx quick-site server | Old School | [Quick sites](../apps/kthx/sites.md) |
+| kthx site server | Old School | [Sites](../apps/kthx/sites.md) |
 | kthx built-app engine | Old School. It deploys built apps to both clusters. | [Built apps](../apps/kthx/built-apps.md) |
 | clankerbanker | Old School, as a kthx built app | [clankerbanker](../apps/clankerbanker.md) |
 | Crew | Old School | [Crew](../apps/mate.md) |

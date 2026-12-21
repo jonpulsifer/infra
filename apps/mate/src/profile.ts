@@ -135,7 +135,7 @@ function effectiveAuthorization(
       'Host SSH credentials are scoped to authorized hosts and operations.',
     siteAccess &&
       [...available].some((name) => SITE_TOOL_SET.has(name)) &&
-      `Quick-site policy: up to ${siteAccess.maxRole ?? 'the assigned role'}${siteAccess.allowedSites ? ` on ${siteAccess.allowedSites.join(', ') || 'no allowed sites'}` : ''}.`,
+      `Site policy: up to ${siteAccess.maxRole ?? 'the assigned role'}${siteAccess.allowedSites ? ` on ${siteAccess.allowedSites.join(', ') || 'no allowed sites'}` : ''}.`,
     enginePolicy &&
       enginePolicy.role !== 'none' &&
       [...available].some((name) => name.startsWith('kthx_')) &&
@@ -289,12 +289,12 @@ export async function loadPromptSource(options: ProfileOptions) {
             'Use wake to continue the thread after a later check or when a PR’s checks finish. Give a note if special follow-up is needed.',
           siteTools.length > 0 &&
             promptBlock(
-              'Quick-site artifacts',
+              'Site artifacts',
               profile.privateSiteTools?.length
                 ? 'Read only the configured source. Create an automatically named private preview and edit only the latest preview in this session. Never publish or modify the source.'
                 : canBuildSite
                   ? KTHX_SITE_GUIDANCE.split('\n').slice(2).join('\n')
-                  : 'Use the granted quick-site tools and respect their site-specific authorization.',
+                  : 'Use the granted site tools and respect their site-specific authorization.',
             ),
         ],
         '3. Repository Map': [
@@ -350,7 +350,7 @@ export async function loadPromptSource(options: ProfileOptions) {
                 WEB_HANDOFF,
               canBuildSite &&
                 (communication?.sitePalette ?? profile.sitePalette ?? true) &&
-                'For quick sites, default to dark violet with acid pink and lime accents to match the kthx console.',
+                'For sites, default to dark violet with acid pink and lime accents to match the kthx console.',
             ]
               .filter(Boolean)
               .join('\n\n'),

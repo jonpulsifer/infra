@@ -1,5 +1,5 @@
 ---
-title: Quick sites
+title: Sites
 description: How the owner and agents publish directories at <name>.kthx.dev and control who can browse or change them.
 status: live
 ---

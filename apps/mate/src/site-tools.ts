@@ -673,7 +673,7 @@ export function createHttpKthxSitesClient(
   };
 }
 
-export const KTHX_SITE_GUIDANCE = `# Quick-Site Artifacts (kthx)
+export const KTHX_SITE_GUIDANCE = `# Site Artifacts (kthx)
 You can build and update live interactive web apps directly with \`site_create\` and \`site_write_files\` (no build step or container cold start).
 - Default visibility is \`unlisted\` (shareable at \`https://<name>.kthx.dev\`, hidden from public directory). Use \`household\` for private family/ops dashboards.
 - Include \`<script src="/api/sdk.js"></script>\` for same-origin backends via \`window.kthx\`:
@@ -760,7 +760,7 @@ export function siteToolsForThread(
   const createTool: ToolRegistration = {
     name: 'site_create',
     description:
-      'Create a new kthx quick site and bind it to this thread as a live artifact. Visibility defaults to unlisted.',
+      'Create a new kthx site and bind it to this thread as a live artifact. Visibility defaults to unlisted.',
     parameters: Type.Object({
       name: Type.Optional(Type.String()),
       title: Type.Optional(Type.String()),
@@ -819,7 +819,7 @@ export function siteToolsForThread(
   const writeFilesTool: ToolRegistration = {
     name: 'site_write_files',
     description:
-      'Write or update files on an existing kthx quick site and bump its artifact revision.',
+      'Write or update files on an existing kthx site and bump its artifact revision.',
     parameters: Type.Object({
       site: Type.String({ minLength: 1 }),
       title: Type.Optional(Type.String()),
@@ -880,7 +880,7 @@ export function siteToolsForThread(
 
   const readFilesTool: ToolRegistration = {
     name: 'site_read_files',
-    description: 'Read current file contents of an existing kthx quick site.',
+    description: 'Read current file contents of an existing kthx site.',
     parameters: Type.Object({
       site: Type.String({ minLength: 1 }),
       paths: Type.Optional(Type.Array(Type.String())),
@@ -907,7 +907,7 @@ export function siteToolsForThread(
   const listTool: ToolRegistration = {
     name: 'site_list',
     description:
-      'List quick sites: accessible/owned sites, the public directory, or (for an admin) every site with its owner.',
+      'List sites: accessible/owned sites, the public directory, or (for an admin) every site with its owner.',
     parameters: Type.Object({
       after: Type.Optional(
         Type.String({
@@ -952,7 +952,7 @@ export function siteToolsForThread(
   const visibilityTool: ToolRegistration = {
     name: 'site_set_visibility',
     description:
-      'Change visibility of a kthx quick site (private | household | unlisted | public).',
+      'Change visibility of a kthx site (private | household | unlisted | public).',
     parameters: Type.Object({
       site: Type.String({ minLength: 1 }),
       visibility: VisibilitySchema,
@@ -1003,7 +1003,7 @@ export function siteToolsForThread(
   const ownerTool: ToolRegistration = {
     name: 'site_set_owner',
     description:
-      'Hand a kthx quick site to another login, or take it back. An admin only. The owner is a login such as a person’s email; omit it to make the caller the owner.',
+      'Hand a kthx site to another login, or take it back. An admin only. The owner is a login such as a person’s email; omit it to make the caller the owner.',
     parameters: Type.Object({
       site: Type.String({ minLength: 1 }),
       owner: Type.Optional(
@@ -1037,7 +1037,7 @@ export function siteToolsForThread(
 
   const deleteTool: ToolRegistration = {
     name: 'site_delete',
-    description: 'Delete a kthx quick site and unbind it from this thread.',
+    description: 'Delete a kthx site and unbind it from this thread.',
     parameters: Type.Object({
       site: Type.String({ minLength: 1 }),
     }),
@@ -1072,7 +1072,7 @@ export function siteToolsForThread(
   const dbQueryTool: ToolRegistration = {
     name: 'site_db_query',
     description:
-      'Query a kthx quick site document database collection (list collections when collection is omitted).',
+      'Query a kthx site document database collection (list collections when collection is omitted).',
     parameters: Type.Object({
       site: Type.String({ minLength: 1 }),
       collection: Type.Optional(Type.String()),
@@ -1114,7 +1114,7 @@ export function siteToolsForThread(
   const dbWriteTool: ToolRegistration = {
     name: 'site_db_write',
     description:
-      'Create one quick-site document only if absent (expectedEtag: null), or patch one only if its current etag matches. Requires site editor access.',
+      'Create one site document only if absent (expectedEtag: null), or patch one only if its current etag matches. Requires site editor access.',
     parameters: Type.Object({
       site: Type.String({ minLength: 1 }),
       collection: Type.String({ minLength: 1 }),

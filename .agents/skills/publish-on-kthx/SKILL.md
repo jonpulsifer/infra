@@ -2,7 +2,7 @@
 name: publish-on-kthx
 requires: [site_create, site_write_files]
 description: >-
-  Put a directory on the internet as a kthx quick site with the kthx CLI, or
+  Put a directory on the internet as a kthx site with the kthx CLI, or
   drive kthx built apps through the kthx MCP tools. Use when asked to publish,
   list, restore or delete a site on kthx.dev, or to build and deploy an app
   through kthx.
@@ -13,13 +13,13 @@ metadata:
 # Publish on kthx
 
 kthx is the lab's hosting product, `docs/apps/kthx.md`. It has two kinds of
-app: a quick site, a directory served at `https://<name>.kthx.dev`
+app: a site, a directory served at `https://<name>.kthx.dev`
 (`docs/apps/kthx/sites.md`), and a built app, a repository built and deployed
 to a cluster or a cloud (`docs/apps/kthx/built-apps.md`). `packages/kthx/skill.md`
-is the API reference a quick site's own code uses: `window.kthx`, `/api/db`,
+is the API reference a site's own code uses: `window.kthx`, `/api/db`,
 `/api/ws`, `/api/files`, `/api/ai` and `/api/mcp`.
 
-## Quick sites
+## Sites
 
 Inside Mate, use the native `site_*` tools to create a site, update its files and set its visibility. The artifact workbench previews the site in its thread.
 

@@ -1,9 +1,9 @@
 ---
 title: Restore a site
-description: Copy a kthx quick site's files back from the noncurrent object versions that the sites bucket keeps.
+description: Copy a kthx site's files back from the noncurrent object versions that the sites bucket keeps.
 ---
 
-Use this runbook when a deploy or `kthx rm` lost files of a [quick site](../apps/kthx/sites.md). The `bluenose-kthx-sites` bucket keeps three noncurrent versions of each object for 30 days, so a file can come back for that long. A site's database is not in the bucket.
+Use this runbook when a deploy or `kthx rm` lost files of a [site](../apps/kthx/sites.md). The `bluenose-kthx-sites` bucket keeps three noncurrent versions of each object for 30 days, so a file can come back for that long. A site's database is not in the bucket.
 
 ## Before you start
 
@@ -51,5 +51,5 @@ Use this runbook when a deploy or `kthx rm` lost files of a [quick site](../apps
 
 ## Related
 
-- [Quick sites](../apps/kthx/sites.md)
+- [Sites](../apps/kthx/sites.md)
 - [Restore a database](restore-a-database.md)

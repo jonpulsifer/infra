@@ -1,9 +1,9 @@
 # kthx
 
-This package is kthx quick sites: `server/` answers `kthx.dev` and the
+This package is kthx sites: `server/` answers `kthx.dev` and the
 `/api/*` and `/files/*` of `<name>.kthx.dev`, and `cli/` is the `kthx` command
 line. nginx serves a site's own files from the sites bucket. See
-[Quick sites](https://docs.kthx.dev/apps/kthx/sites/).
+[Sites](https://docs.kthx.dev/apps/kthx/sites/).
 
 ## Run
 

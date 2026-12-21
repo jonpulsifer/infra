@@ -447,7 +447,7 @@ describe('the tailnet identity host', () => {
     expect(env.find((e) => e.name === 'KTHX_IDENTITY_HOST')?.value).toBe(host);
   });
 
-  test('routes the household console while preserving quick-site APIs and CLI downloads', async () => {
+  test('routes the household console while preserving site APIs and CLI downloads', async () => {
     const objects = await render({
       ...VALUES,
       identity: {

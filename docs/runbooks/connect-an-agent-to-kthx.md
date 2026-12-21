@@ -70,7 +70,7 @@ Use this runbook to give an MCP client the commands of the kthx built-apps conso
 
 5. Ask the client to call `getDeveloperSurfaces`. The tool is read-only.
 
-   Result: The endpoint's private and public URLs, and the quick-site origin and zone.
+   Result: The endpoint's private and public URLs, and the site origin and zone.
 
 ## Give Crew a token
 
@@ -120,7 +120,7 @@ The `mate` pi package connects pi on the owner's workstation to the engine. `pi/
 6. Start pi from a shell where `op` is signed in.
 7. Ask pi to call the kthx tool `getDeveloperSurfaces`. The tool is read-only.
 
-   Result: The endpoint's private and public URLs, and the quick-site origin and zone.
+   Result: The endpoint's private and public URLs, and the site origin and zone.
 
 The extension sends this `Authorization` header, a command that pi runs in a shell:
 

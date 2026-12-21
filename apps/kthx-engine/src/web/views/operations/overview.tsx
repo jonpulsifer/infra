@@ -109,7 +109,7 @@ export function Overview({
   onNavigate,
   isAdmin = true,
   settingsOwner = isAdmin,
-  quickSites,
+  siteCount,
   datastoreCount,
   pinnedArtifacts,
   opsThreads,
@@ -123,7 +123,7 @@ export function Overview({
   readonly onNavigate: (path: string) => void;
   readonly isAdmin?: boolean;
   readonly settingsOwner?: boolean;
-  readonly quickSites?: number | null;
+  readonly siteCount?: number | null;
   readonly datastoreCount?: number;
   readonly pinnedArtifacts?: readonly Artifact[];
   readonly opsThreads?: readonly Thread[];
@@ -226,14 +226,14 @@ export function Overview({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {quickSites !== undefined && (
+          {siteCount !== undefined && (
             <Button
               variant="ghost"
               size="sm"
               onClick={() => onNavigate('/apps')}
             >
               <Globe aria-hidden="true" />
-              Quick sites · {quickSites ?? 'Unavailable'}
+              Sites · {siteCount ?? 'Unavailable'}
             </Button>
           )}
           {datastoreCount !== undefined && (
@@ -662,7 +662,7 @@ export function OverviewScreen({
     <Overview
       apps={inventory.rows.flatMap((r) => (r.kind === 'app' ? [r.app] : []))}
       datastoreCount={datastores.datastores.length}
-      quickSites={inventory.sites.state === 'ok' ? inventory.sites.total : null}
+      siteCount={inventory.sites.state === 'ok' ? inventory.sites.total : null}
       builds={builds.builds}
       deploys={deploys.deploys}
       targets={targets.targets}

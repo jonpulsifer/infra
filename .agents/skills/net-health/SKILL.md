@@ -45,7 +45,7 @@ over ends at now.
 ## The report page
 
 `site/index.html` renders `data.js` as the page at <https://net.kthx.dev>, a
-kthx quick site the owner's workstation token claimed on 2026-10-13. Refresh it
+kthx site the owner's workstation token claimed on 2026-10-13. Refresh it
 with `site`, then deploy; the site's `kthx.json` stays outside this repository.
 
 ```bash

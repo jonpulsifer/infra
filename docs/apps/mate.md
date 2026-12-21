@@ -64,7 +64,7 @@ In Agents → Agent Builder, managers choose a persona, model, tools and [skills
 - Playground and Replay send test content to the selected provider and can incur charges. Redact sensitive text first. Neither runs tools.
 - Choose GitHub permissions per repository. Discovery grants nothing. Save work before changing repositories, skills or setup scripts. These changes can replace the checkout.
 - Select all tools includes hidden search results, but excludes future tools. All including future tracks changes. Individual owner grants for kthx and ElevenLabs require private owner web chats.
-- Before deletion, reassign quick sites and remove dependencies. Deletion clears version history but reserves the ID and preserves chats.
+- Before deletion, reassign sites and remove dependencies. Deletion clears version history but reserves the ID and preserves chats.
 
 ## Alerts
 
