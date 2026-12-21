@@ -3035,6 +3035,12 @@ export class WebApi {
       if (sharing && nextVis === 'space' && !nextSpace) {
         throw new Refusal(400, 'spaceId is required for space visibility');
       }
+      if (patch.archived && !access.row.archived && !access.isCall) {
+        if (busy(this.deps.threads, access.row.key)) {
+          return failed(409, 'Stop the turn before archiving this session');
+        }
+        await this.deps.snapshots?.suspend(access.row.ref);
+      }
       await this.deps.rows.patch(access.row.key, {
         ...(sharing ? { visibility: nextVis, spaceId: nextSpace } : {}),
         ...(patch.archived !== undefined ? { archived: patch.archived } : {}),
