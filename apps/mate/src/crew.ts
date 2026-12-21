@@ -1567,7 +1567,6 @@ export class Crew {
         privateKey,
         owner: app.owner,
         repo: app.repo,
-        extraRepos: app.extraRepos,
         turnTimeoutMs: config.sandbox.turnTimeoutMs,
         clock,
         log,

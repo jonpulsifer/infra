@@ -586,7 +586,6 @@ describe('on-demand brokered credentials', () => {
     keyFile: '/app-key',
     owner: 'jonpulsifer',
     repo: 'infra',
-    extraRepos: ['wishlist'],
   });
   registry.loadRoster(
     fixtureRoster(

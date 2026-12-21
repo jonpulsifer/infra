@@ -26,11 +26,7 @@ import type { Clock } from './clock.ts';
 import { systemClock } from './clock.ts';
 import type { Config } from './config.ts';
 import type { DiscoveredRepo } from './github-app.ts';
-import {
-  isPermissionsWithin,
-  normalizeRepoName,
-  permissionsForEntry,
-} from './github-policy.ts';
+import { isPermissionsWithin, permissionsForEntry } from './github-policy.ts';
 import { agentEmail } from './identity.ts';
 import type { TokenSource } from './lease.ts';
 import {
@@ -1461,23 +1457,17 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               }
             }
             if (fallback && deps.config.githubApp) {
-              const owner = deps.config.githubApp.owner;
-              for (const name of [
-                deps.config.githubApp.repo,
-                ...deps.config.githubApp.extraRepos,
-              ]) {
-                const fullName =
-                  normalizeRepoName(`${owner}/${name}`) ?? `${owner}/${name}`;
-                if (ceiling.length === 0 || ceiling.includes(fullName)) {
-                  repositories.push({
-                    fullName,
-                    owner,
-                    name,
-                    installationId: 0,
-                    private: true,
-                    defaultBranch: 'main',
-                  });
-                }
+              const { owner, repo: name } = deps.config.githubApp;
+              const fullName = `${owner}/${name}`.toLowerCase();
+              if (ceiling.length === 0 || ceiling.includes(fullName)) {
+                repositories.push({
+                  fullName,
+                  owner,
+                  name,
+                  installationId: 0,
+                  private: true,
+                  defaultBranch: 'main',
+                });
               }
             }
             return {

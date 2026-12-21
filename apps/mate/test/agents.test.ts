@@ -201,7 +201,6 @@ test('GitHub discovery updates selectable workspaces without granting them to th
   const agents = new AgentRegistry([], {
     owner: 'lab',
     repo: 'infra',
-    extraRepos: [],
     appId: '1',
     keyFile: 'unused',
   });

@@ -539,7 +539,6 @@ describe('config from the environment', () => {
       keyFile: '/var/run/mate/github-app/private-key',
       owner: 'jonpulsifer',
       repo: 'infra',
-      extraRepos: [],
     });
     expect(
       readSandboxConfig({ ...minimal, MATE_GITHUB_APP_ID: '334190' }).github,
@@ -559,17 +558,11 @@ describe('config from the environment', () => {
     ).toThrow('while a GitHub App is configured');
   });
 
-  test("the token's extra repositories are the checkout owner's, named once", () => {
-    const extra = (value: string) =>
-      readConfig({
-        ...minimal,
-        MATE_GITHUB_APP_ID: '334190',
-        MATE_GITHUB_EXTRA_REPOS: value,
-      }).githubApp?.extraRepos;
-    expect(extra(' wishlist, infra ,wishlist,')).toEqual(['wishlist']);
-    expect(() => extra('jonpulsifer/wishlist')).toThrow(
-      "repository names of the checkout's owner",
-    );
+  test('a stale extra repository setting cannot extend the checkout', () => {
+    const env = { ...minimal, MATE_GITHUB_APP_ID: '334190' };
+    expect(
+      readConfig({ ...env, MATE_GITHUB_EXTRA_REPOS: 'wishlist' }).githubApp,
+    ).toEqual(readConfig(env).githubApp);
   });
 
   test('kthx is two independent halves, each off until its URL is set', () => {

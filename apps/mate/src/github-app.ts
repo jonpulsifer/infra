@@ -78,7 +78,6 @@ export interface GithubAppOptions {
   readonly privateKey: string;
   readonly owner: string;
   readonly repo: string;
-  readonly extraRepos?: readonly string[];
   readonly turnTimeoutMs: number;
   readonly clock: Clock;
   readonly log: Log;
@@ -163,22 +162,16 @@ export class GithubApp {
     names: readonly string[],
     access: RepositoryAccess,
   ): Promise<InstallationToken> {
-    const { owner, repo, extraRepos = [] } = this.options;
-    const allowed = new Map(
-      [repo, ...extraRepos].map((name) => [
-        `${owner}/${name}`.toLowerCase(),
-        name,
-      ]),
-    );
-    const repositories = names.flatMap((name) => allowed.get(name) ?? []);
-    if (!names.length || repositories.length !== names.length) {
+    const { owner, repo } = this.options;
+    const checkout = `${owner}/${repo}`.toLowerCase();
+    if (names.length !== 1 || names[0] !== checkout) {
       throw new GithubAppError(
         0,
         'repository scope is outside the configured GitHub App',
       );
     }
     return this.mint({
-      repositories,
+      repositories: [repo],
       permissions: access === 'read' ? { contents: 'read' } : TOKEN_PERMISSIONS,
     });
   }
@@ -430,7 +423,7 @@ export class GithubApp {
 
   private async mint(
     scope: TokenScope = {
-      repositories: [this.options.repo, ...(this.options.extraRepos ?? [])],
+      repositories: [this.options.repo],
       permissions: TOKEN_PERMISSIONS,
     },
   ): Promise<InstallationToken> {
