@@ -70,9 +70,6 @@ spec:
             - secretRef:
                 name: garage
             - secretRef:
-                name: garage-crew
-                optional: true
-            - secretRef:
                 name: garage-substrate
                 optional: true
           volumeMounts:

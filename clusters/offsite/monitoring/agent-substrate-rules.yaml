@@ -12,7 +12,7 @@ spec:
       rules:
         - alert: AgentSubstrateDeploymentUnavailable
           expr: >
-            kube_deployment_status_replicas_available{namespace=~"ate-system|ate-workers|podcertificate-controller-system",deployment=~"ate-api-server|ate-controller|ate-idp-server|atenet-egress|atenet-router|gvisor-canary|podcertificate-controller"} == 0
+            kube_deployment_status_replicas_available{namespace=~"ate-system|ate-workers|podcertificate-controller-system",deployment=~"ate-api-server|ate-controller|ate-idp-server|atenet-egress|atenet-router|crew|gvisor-canary|podcertificate-controller"} == 0
           for: 5m
           labels:
             severity: warning
