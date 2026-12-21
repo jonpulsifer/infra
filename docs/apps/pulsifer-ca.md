@@ -13,7 +13,7 @@ pulsifer.ca is the owner's personal website, with an about page, posts, talks an
 | Site | `https://pulsifer.ca` | Anyone |
 | CV | `https://pulsifer.ca/cv.pdf` | Anyone |
 
-To change the site, edit the files in `apps/pulsifer.ca/content/` and merge a pull request. To preview a change, run the dev server from the app's directory. `serve` and `build` both run the `cv` task, so the preview needs Nix with flakes enabled.
+To change the site, edit the files in `apps/pulsifer.ca/content/` and merge a pull request. To preview a change, run the dev server from the app's directory. `serve` and `build` both run the `cv` task, so the preview needs curl, sha256sum and unzip.
 
 ```bash
 cd apps/pulsifer.ca
@@ -25,7 +25,7 @@ The dev server listens on `http://localhost:1313`.
 
 ## How it works
 
-`apps/pulsifer.ca/mise.toml` pins Hugo, the Tailwind standalone CLI, pandoc and Typst, and defines the tasks. `mise run build` compiles `css/main.css`, renders `content/cv.md` to `static/cv.pdf` with pandoc and Typst, and runs `hugo --minify`. The CV fonts come from the nixpkgs of the repository flake. The theme is in `themes/wip/`.
+`apps/pulsifer.ca/mise.toml` pins Hugo, the Tailwind standalone CLI, pandoc and Typst, and defines the tasks. `mise run build` compiles `css/main.css`, renders `content/cv.md` to `static/cv.pdf` with pandoc and Typst, and runs `hugo --minify`. The CV task checks each font archive against its SHA-256 pin before extraction. The theme is in `themes/wip/`.
 
 `.github/workflows/pulsifer-ca.yml` runs the build on each change under `apps/pulsifer.ca/`. On `main`, it pushes `public/` to the `gh-pages` branch of this repository.
 

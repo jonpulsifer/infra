@@ -4,8 +4,10 @@ component:
 build:
   frontend: railpack
   command: null
-  outputDirectory: dist
+  outputDirectory: apps/wiki/dist
 watchPaths:
+  - kthx.yaml
+  - railpack.json
   - apps/wiki
   - docs
   - apps/kthx-engine/src/web/client/diagrams

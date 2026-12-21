@@ -17,8 +17,8 @@ mise run cv          # content/cv.md to static/cv.pdf
 ```
 
 The Tailwind CLI compiles `css/main.css` into `assets/css/built.css`, which git
-ignores. The layouts are in `themes/wip/`. `mise run cv` gets its fonts from
-the flake's nixpkgs, so it needs Nix.
+ignores. `mise run cv` needs curl, sha256sum and unzip to fetch and verify the
+font archives. The layouts are in `themes/wip/`.
 
 ## Deploy
 

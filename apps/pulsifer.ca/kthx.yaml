@@ -7,5 +7,3 @@ build:
   outputDirectory: public
 watchPaths:
   - apps/pulsifer.ca
-  - flake.nix
-  - flake.lock
