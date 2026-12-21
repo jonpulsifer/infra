@@ -1,0 +1,8 @@
+*
+!flake.nix
+!flake.lock
+!apps/pulsifer.ca
+apps/pulsifer.ca/public
+apps/pulsifer.ca/dist
+apps/pulsifer.ca/static/cv.pdf
+apps/pulsifer.ca/assets/css/built.css
