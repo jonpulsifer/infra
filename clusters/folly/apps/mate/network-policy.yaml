@@ -48,11 +48,11 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            io.kubernetes.pod.namespace: weather
-            app.kubernetes.io/name: weather
+            io.kubernetes.pod.namespace: agentgateway
+            app.kubernetes.io/name: agentgateway
       toPorts:
         - ports:
-            - port: "8080"
+            - port: "3000"
               protocol: TCP
     - toEndpoints:
         - matchLabels:

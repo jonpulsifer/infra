@@ -27,6 +27,5 @@ resources:
   - service.yaml
   - peer-service.yaml
   - deployment.yaml
-  - mcp-relay.yaml
   - voice-deployment.yaml
   - tailnet-ingress.yaml

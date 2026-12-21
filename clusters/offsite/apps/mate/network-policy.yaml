@@ -61,10 +61,11 @@ spec:
   egress:
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: mate-mcp-relay
+            io.kubernetes.pod.namespace: agentgateway
+            app.kubernetes.io/name: agentgateway
       toPorts:
         - ports:
-            - port: "8080"
+            - port: "3000"
               protocol: TCP
     - toEndpoints:
         - matchLabels:
@@ -166,23 +167,6 @@ spec:
       toPorts:
         - ports:
             - port: "5432"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            io.kubernetes.pod.namespace: kthx-engine
-            app.kubernetes.io/name: kthx-engine
-            app.kubernetes.io/component: web
-      toPorts:
-        - ports:
-            - port: "3000"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            io.kubernetes.pod.namespace: weather
-            app.kubernetes.io/name: weather
-      toPorts:
-        - ports:
-            - port: "8080"
               protocol: TCP
     - toEndpoints:
         - matchLabels:
