@@ -27,7 +27,7 @@ Pods default to `runc`. [Crew](../apps/mate.md) can select `kata-clh` (a Cloud H
 
 On Old School, sandbox workloads select [hotrod](../hosts/hotrod.md) by `lolwtf.ca/sandbox` and tolerate its `NoSchedule` taint. Cluster-wide DaemonSets need that toleration too. Folly's classes use `general` without taints.
 
-Both clusters also run independent Agent Substrate installs with gVisor workers pinned to `hotrod` on Old School and `swell` on Folly. Each site uses its own trust roots, database, Garage bucket, and alert rules.
+Both clusters run independent Agent Substrate installs with gVisor workers pinned to `hotrod` on Old School and `swell` on Folly. Each site uses its own trust roots, database, Garage bucket, and alert rules. [Crew](../apps/mate.md) runs its sandboxes as Agent Substrate gVisor actors on Old School (`WorkerPool/crew` in `ate-workers`). Both clusters also run standalone `agentgateway` (`clusters/offsite/agentgateway/`, `clusters/folly/agentgateway/`) for MCP tool routing.
 
 The kubelet sets taints at registration. NodeRestriction blocks later kubelet changes, so an existing node needs a separate owner-approved `kubectl taint`.
 
