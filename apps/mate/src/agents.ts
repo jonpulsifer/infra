@@ -806,9 +806,7 @@ export class AgentRegistry {
     },
   ) {
     this.configuredRepos = github
-      ? [github.repo, ...github.extraRepos].map((repo) =>
-          `${github.owner}/${repo}`.toLowerCase(),
-        )
+      ? [`${github.owner}/${github.repo}`.toLowerCase()]
       : [];
     this.repositories = this.configuredRepos;
   }

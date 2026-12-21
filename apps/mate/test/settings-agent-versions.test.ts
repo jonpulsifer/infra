@@ -65,6 +65,32 @@ function replace(roster: AgentRoster, name: string) {
 }
 
 function behavior(store: () => SettingsStore) {
+  test('a checkout-only restart preserves imported grants and partial revocations', async () => {
+    const first = await load(store());
+    const checkout = { repo: 'org/app', preset: 'contribute' as const };
+    const extra = { repo: 'org/extra', preset: 'contribute' as const };
+    const added = { repo: 'org/new', preset: 'triage' as const };
+    const initial = {
+      owner: 'owner',
+      agent: 'primary',
+      checkout: checkout.repo,
+      revision: 1,
+      repos: [checkout, extra],
+      checkoutActionsWrite: true,
+    };
+    expect(await first.savePersonalGithub(initial)).toBe(true);
+    const saved = { ...initial, revision: 2, repos: [checkout, extra, added] };
+    expect(await first.savePersonalGithub(saved)).toBe(true);
+    const restart = await load(store());
+    expect(
+      await restart.savePersonalGithub({ ...initial, repos: [checkout] }),
+    ).toBe(false);
+    expect(restart.get().personalGithub).toEqual(saved);
+    const revoked = { ...saved, revision: 3, repos: [checkout, added] };
+    expect(await restart.savePersonalGithub(revoked)).toBe(true);
+    expect((await load(store())).get().personalGithub).toEqual(revoked);
+  });
+
   test('personal grants seed once, reject stale or rebound writes and retain empty revocations', async () => {
     const first = await load(store());
     const second = await load(store());

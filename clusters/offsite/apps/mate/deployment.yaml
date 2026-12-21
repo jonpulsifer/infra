@@ -176,8 +176,6 @@ spec:
               value: "5027196"
             - name: MATE_GITHUB_APP_KEY_FILE
               value: /var/run/mate/github-app/private-key
-            - name: MATE_GITHUB_EXTRA_REPOS
-              value: wishlist
             - name: MATE_GITHUB_OPERATOR_ACTIONS_WRITE
               value: "true"
             - name: MATE_CONNECT_SECRET

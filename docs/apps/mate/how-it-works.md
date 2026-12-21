@@ -27,7 +27,7 @@ Each `mate_threads` row keeps its target. Personal chat resolves the caller's cu
 
 `agentRosterV4` in `mate_settings` holds the roster and retired IDs. If Crew detects older settings without V4, restore the current V4 row before restarting.
 
-`personalGithub` in `mate_settings` binds the owner's Personal chat grants to the default agent and checkout. Crew seeds the row once from the checkout, `MATE_GITHUB_EXTRA_REPOS` and the checkout Actions setting. An empty list revokes all repository credentials. Keep the row across restarts. A stale revision cannot overwrite a newer save.
+`personalGithub` in `mate_settings` binds the owner's Personal chat grants to the default agent and checkout. Crew seeds a missing row from the checkout and its Actions setting. On restart, Crew uses the grants in the row, including repositories outside the checkout. An empty list revokes all repository credentials. A stale revision cannot overwrite a newer save.
 
 GitOps controls the App credentials, checkout, optional `MATE_GITHUB_ALLOWED_REPOS` ceiling and `MATE_GITHUB_OPERATOR_ACTIONS_WRITE` ceiling. New grants require fresh App discovery. Personal additions do not extend other users, agents or schedules. When a grant exceeds the deployment defaults, Crew isolates delegated workers and caps their GitHub access at the intersection of both policies.
 

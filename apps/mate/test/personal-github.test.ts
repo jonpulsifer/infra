@@ -25,7 +25,6 @@ const config = readConfig({
   MATE_ALLOWED_CHANNEL_IDS: '1509024937422356532',
   MATE_SANDBOX_IMAGE_FILE: '/unused',
   MATE_CHECKOUT_REPO: 'https://github.com/org/app',
-  MATE_GITHUB_EXTRA_REPOS: 'extra',
   MATE_GITHUB_OPERATOR_ACTIONS_WRITE: 'true',
   MATE_GITHUB_APP_ID: '1',
 });
@@ -34,10 +33,15 @@ registry.setDiscoveredRepositories(['org/new']);
 registry.loadRoster(initialRoster());
 const slot = registry.profiles.get('primary')!;
 const existing = seedPersonalGithub('owner', slot, checkout, true);
+const imported = { repo: 'org/extra', preset: 'contribute' as const };
 const added = { repo: 'org/new', preset: 'triage' as const };
-const updated = { ...existing, revision: 2, repos: [...existing.repos, added] };
+const updated = {
+  ...existing,
+  revision: 2,
+  repos: [...existing.repos, imported, added],
+};
 
-test('migration uses effective configured defaults, not discovery, and respects the deployment ceilings', () => {
+test('fresh defaults use only the checkout and saved grants respect the deployment ceilings', () => {
   expect(personalGithubEligible(slot)).toBe(true);
   expect(
     personalGithubEligible({ ...slot, githubPolicyIsDefault: false }),
@@ -48,15 +52,12 @@ test('migration uses effective configured defaults, not discovery, and respects 
   expect(existing).toMatchObject({
     revision: 1,
     checkoutActionsWrite: true,
-    repos: [
-      { repo: checkout, preset: 'contribute' },
-      { repo: 'org/extra', preset: 'contribute' },
-    ],
+    repos: [{ repo: checkout, preset: 'contribute' }],
   });
   expect(
     seedPersonalGithub('owner', slot, checkout, true, ['org/extra']),
   ).toMatchObject({
-    repos: [{ repo: 'org/extra', preset: 'contribute' }],
+    repos: [],
     checkoutActionsWrite: false,
   });
   expect(
@@ -119,7 +120,7 @@ test('an existing personal thread gets the current owner policy without changing
   expect(before).not.toBe(active);
   expect(personalChatFor(people.get('owner'), registry.profiles)).toBe(active);
   expect(threadProfile(slot, people.get('owner'), slot)).toBe(active);
-  expect(active.githubPolicy?.repos).toContainEqual(added);
+  expect(active.githubPolicy?.repos).toEqual(updated.repos);
   expect(slot.githubPolicy?.repos).toEqual(existing.repos);
   expect(
     personalChatFor(people.get('other'), registry.profiles)?.githubPolicy,
@@ -163,7 +164,6 @@ test('personal additions cannot widen the worker boundary', () => {
   const worker = jobProfile(parentProfile);
   expect(worker.githubPolicy?.repos.map((entry) => entry.repo)).toEqual([
     checkout,
-    'org/extra',
   ]);
   expect(worker.personalCheckout?.actionsWrite).toBe(false);
   const agentProfile = {

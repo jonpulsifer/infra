@@ -713,6 +713,29 @@ describe('web admin API', () => {
         400,
       );
     });
+    test.each([
+      ['', [repo]],
+      ['org/other', []],
+    ] as const)(
+      'offline discovery offers only the checkout within ceiling %s',
+      async (allowed, expected) => {
+        const { call } = await mount({
+          owner: true,
+          personal: { actions: true, offline: true, allowed },
+        });
+        const response = await call('/api/admin/github/repositories', {
+          login,
+        });
+        expect(response.status).toBe(200);
+        const result = await response.json();
+        expect(result.fallback).toBe(true);
+        expect(
+          result.repositories.map(
+            ({ fullName }: { fullName: string }) => fullName,
+          ),
+        ).toEqual([...expected]);
+      },
+    );
     test('a discovery outage blocks grants but not revocation', async () => {
       const { call, settings } = await mount({
         owner: true,

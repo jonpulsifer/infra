@@ -269,13 +269,18 @@ describe('a mint', () => {
     }
   });
 
-  test('names the extra repositories alongside the checkout, with the same permissions', async () => {
-    const { app, github } = build({ extraRepos: ['wishlist'] });
+  test('discovery does not widen checkout tokens', async () => {
+    const { app, github } = build();
     try {
+      await app.listRepositories();
+      await expect(
+        app.repositoryToken(['jonpulsifer/wishlist'], 'read-write'),
+      ).rejects.toThrow('outside');
       await app.token();
-      const [call] = github.of('/app/installations/42/access_tokens');
-      const body = JSON.parse(call?.body ?? '{}');
-      expect(body.repositories).toEqual(['infra', 'wishlist']);
+      const calls = github.of('/app/installations/42/access_tokens');
+      expect(calls).toHaveLength(2);
+      const body = JSON.parse(calls[1]?.body ?? '{}');
+      expect(body.repositories).toEqual(['infra']);
       expect(body.permissions.contents).toBe('write');
     } finally {
       github.stop();
@@ -486,9 +491,18 @@ test('git is handed the constant username an installation token wants', () => {
 });
 
 test('custom repository scopes never fall back to the deployment token', async () => {
-  const { app, github } = build({ extraRepos: ['wishlist'] });
+  const { app, github } = build();
   try {
-    await app.repositoryToken(['jonpulsifer/wishlist'], 'read');
+    await expect(
+      app.repositoryToken(['jonpulsifer/wishlist'], 'read'),
+    ).rejects.toThrow('outside');
+    await expect(
+      app.repositoryToken(
+        ['jonpulsifer/infra', 'jonpulsifer/wishlist'],
+        'read-write',
+      ),
+    ).rejects.toThrow('outside');
+    await app.repositoryToken(['jonpulsifer/infra'], 'read');
     await app.repositoryToken(['jonpulsifer/infra'], 'read-write');
     await expect(
       app.repositoryToken(['other/wishlist'], 'read'),
@@ -501,7 +515,7 @@ test('custom repository scopes never fall back to the deployment token', async (
         .of('/app/installations/42/access_tokens')
         .map(({ body }) => JSON.parse(body)),
     ).toEqual([
-      { repositories: ['wishlist'], permissions: { contents: 'read' } },
+      { repositories: ['infra'], permissions: { contents: 'read' } },
       {
         repositories: ['infra'],
         permissions: {

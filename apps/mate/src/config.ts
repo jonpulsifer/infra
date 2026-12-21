@@ -255,7 +255,6 @@ export interface GithubAppConfig {
   readonly keyFile: string;
   readonly owner: string;
   readonly repo: string;
-  readonly extraRepos: readonly string[];
 }
 
 type Env = Record<string, string | undefined>;
@@ -607,23 +606,7 @@ function githubApp(env: Env, checkoutRepo: string): GithubAppConfig | null {
       '/var/run/mate/github-app/private-key',
     ),
     ...slug,
-    extraRepos: extraRepos(env, slug.repo),
   };
-}
-
-function extraRepos(env: Env, checkout: string): string[] {
-  const names = (env.MATE_GITHUB_EXTRA_REPOS ?? '')
-    .split(',')
-    .map((name) => name.trim())
-    .filter(Boolean);
-  for (const name of names) {
-    if (!/^[A-Za-z0-9._-]+$/.test(name)) {
-      throw new ConfigError(
-        `MATE_GITHUB_EXTRA_REPOS takes repository names of the checkout's owner, got ${name}`,
-      );
-    }
-  }
-  return [...new Set(names)].filter((name) => name !== checkout);
 }
 
 export function repoSlug(url: string): { owner: string; repo: string } | null {
