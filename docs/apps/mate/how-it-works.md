@@ -7,6 +7,10 @@ description: How Crew runs conversations and tools, limits access and recovers i
 
 ## Parts
 
+![Crew architecture across Old School, Folly, agentgateway, and Agent Substrate](../../assets/crew-architecture.svg)
+
+Crew splits control, tool routing, and execution across `mate`, `agentgateway`, and Agent Substrate on Old School. Folly runs a separate `edge` replica for the `speechpi2` voice button.
+
 | Part | Job |
 | --- | --- |
 | `mate` on Old School | Connects chat channels, calls models, manages workers and issues credentials. |
@@ -81,6 +85,10 @@ In [Grafana](../../runbooks/query-grafana-as-mate.md), check `sum by (stage) (in
 
 ## A turn
 
+![Sequence of a Crew workspace turn through Agent Substrate, atenet-router WebSocket tunneling, atenet-egress, and synchronous snapshots](../../assets/crew-turn-lifecycle.svg)
+
+Each workspace turn creates or resumes an Agent Substrate actor, enforces its egress policy, and connects over WebSocket inside mTLS CONNECT before clearing credentials and suspending.
+
 1. Crew calls the model. Conversation alone needs no worker.
 2. The first workspace tool leases an Agent Substrate actor in the `crew` atespace, applies per-actor `EgressPolicy` through `atenet-egress`, and connects to `mate-hands --serve` over WebSocket inside mTLS CONNECT via `atenet-router` (`atenet-router.ate-system.svc:8444`, `--route-timeout=1h`). Crew supplies the turn's credentials.
 3. At turn end, Crew clears credential files, revokes GitHub tokens and closes the executor session.
@@ -106,6 +114,14 @@ A web model choice overrides the agent default. It applies to subsequent replies
 For Codex, `apps/mate/src/route.ts` tries ChatGPT first. A failure before any text, reasoning or tool call can send the same request to `MATE_FALLBACK_MODEL`. Cancellation and context overflow do not trigger fallback.
 
 Threads share the wait before retry. One request tests recovery while others stay on the fallback. A manual [pause](../../runbooks/operate-the-rowbutt-model-fallback.md#pause-and-resume) survives a restart.
+
+## MCP gateway
+
+![Standalone agentgateway MCP routing and authorization on Old School and Folly](../../assets/crew-mcp-routing.svg)
+
+Both clusters run standalone `agentgateway` on port `3000` at `/mcp` with strict JWT validation (`audience: agentgateway`). The gateway strips the caller's `Authorization` header, enforces CEL `mcpAuthorization` rules, and prefixes tool names with `<target>_`.
+
+Add new MCP backends and authorization rules in `clusters/offsite/agentgateway/configmap.yaml` and `clusters/folly/agentgateway/configmap.yaml`. Allow egress in the matching `network-policy.yaml` file and allow ingress from `agentgateway` on in-cluster targets.
 
 ## Credentials
 

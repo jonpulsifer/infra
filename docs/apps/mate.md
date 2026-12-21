@@ -132,7 +132,9 @@ Use `attach_image` with `/tmp/preview.png` to share the result with thread reade
 
 ## How it works
 
-Crew keeps conversations in [Postgres](mate/how-it-works.md#session-store). The first workspace tool leases an Agent Substrate actor on Old School (`WorkerPool/crew`, gVisor). [How Crew works](mate/how-it-works.md) covers routing, credentials and recovery.
+![Crew architecture across Old School, Folly, agentgateway, and Agent Substrate](../assets/crew-architecture.svg)
+
+Crew keeps conversations in [Postgres](mate/how-it-works.md#session-store). The first workspace tool leases an Agent Substrate actor on Old School (`WorkerPool/crew`, gVisor). [How Crew works](mate/how-it-works.md) covers [MCP routing](mate/how-it-works.md#mcp-gateway), credentials and recovery.
 
 ## Evals
 

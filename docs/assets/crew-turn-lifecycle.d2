@@ -1,0 +1,28 @@
+vars: {
+  d2-config: {
+    theme-id: 0
+    dark-theme-id: 200
+    pad: 24
+  }
+}
+
+shape: sequence_diagram
+
+mate: "Crew (mate)"
+api: "ate-api-server"
+router: "atenet-router"
+actor: "WorkerPool/crew (gVisor)"
+egress: "atenet-egress"
+services: "Mirror, caches & GitHub"
+
+mate -> api: "1. EnsureActorTemplate + CreateActor (crew/<name>)"
+mate -> api: "2. CreateActorEgressPolicy (profile rules)"
+mate -> api: "3. ResumeActor (boot mate-hands --serve, /healthz:8080)"
+mate -> router: "4. mTLS CONNECT <actor>:9000 + Upgrade: websocket"
+router -> actor: "5. Verify SPIFFE ID + forward WebSocket (:9000)"
+mate -> actor: "6. init + hello + write short-lived turn credentials"
+actor -> egress: "7. Clone repo and run workspace tools"
+egress -> services: "8. Proxy HTTP/HTTPS/TLS-SNI (git-mirror :8080, caches, GitHub)"
+mate -> actor: "9. Clear credentials, revoke GitHub token, close WebSocket"
+mate -> api: "10. SuspendActor (SYNCHRONOUS snapshot to Garage)"
+mate -> api: "11. Next turn: ResumeActor (restore memory + durable dirs)"

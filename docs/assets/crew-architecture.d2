@@ -1,0 +1,85 @@
+vars: {
+  d2-config: {
+    layout-engine: elk
+    theme-id: 0
+    dark-theme-id: 200
+    pad: 20
+  }
+}
+
+direction: down
+
+callers: "Callers and channels" {
+  grid-columns: 4
+  web: "Web console\nkthx-proxy"
+  discord: "Discord\n+ mate-voice"
+  slack: Slack
+  speechpi2: "speechpi2\n(Folly button)"
+}
+
+offsite: "Old School (offsite)" {
+  control: "Crew control (mate namespace)" {
+    mate: "mate\nMATE_SANDBOXES=substrate"
+    db: "mate-db\nPostgres (CNPG)" {shape: cylinder}
+    mirror: "mate-git-mirror\nHTTP :8080 (read-only)"
+    npm: "mate-npm-cache\n:4873"
+    turbo: "mate-turbo-cache\n:3000 RW / :3001 RO"
+    mate -> db: "sessions & state"
+  }
+
+  gateway: "MCP gateway (agentgateway namespace)" {
+    gw: "agentgateway\n:3000/mcp\nJWT aud: agentgateway"
+    weather: "weather\nweather_* (:8080/mcp)"
+    kthx: "kthx-engine\nkthx_* (:3000/mcp)"
+    gw -> weather: "any valid JWT"
+    gw -> kthx: "sa/mate only\naud: kthx-engine"
+  }
+
+  substrate: "Agent Substrate (ate-system and ate-workers)" {
+    api: "ate-api-server\n:443 gRPC\naud: api.ate-system.svc"
+    sdb: "substrate-db\n+ Garage snapshots" {shape: cylinder}
+    router: "atenet-router\n:8444 mTLS CONNECT\nWebSocket (--route-timeout=1h)"
+    pool: "WorkerPool/crew (gVisor, hotrod)\nmate-hands --serve\n:9000 WS / :8080 /healthz\n/home/agent & /workspace"
+    egress: "atenet-egress\nHTTP / HTTPS / TLS-SNI"
+    api -> sdb: "state & snapshots"
+    router -> pool: "SPIFFE mTLS -> :9000"
+    pool -> egress: "per-actor EgressPolicy"
+  }
+
+  control.mate -> gateway.gw: ":3000/mcp (SA JWT)"
+  control.mate -> substrate.api: ":443 control API"
+  control.mate -> substrate.router: ":8444 mTLS WebSocket"
+  substrate.egress -> control.mirror: ":8080"
+  substrate.egress -> control.npm: ":4873"
+  substrate.egress -> control.turbo: ":3000 / :3001"
+}
+
+folly: "Folly (folly)" {
+  proxy: "kthx-proxy"
+  edge: "mate\nedge mode"
+  fgw: "agentgateway\n:3000/mcp"
+  fweather: "weather\nweather_* (:8080/mcp)"
+  proxy -> edge: "/talk/device"
+  edge -> fgw: "SA JWT"
+  fgw -> fweather: "any valid JWT"
+}
+
+external: "External services" {
+  grid-columns: 4
+  llm: "ChatGPT (primary)\nAperture (fallback)"
+  eleven: "ElevenLabs\nRealtime"
+  github: "GitHub API\n& git (:443)"
+  k8s: "Kubernetes APIs\n(offsite & folly)"
+}
+
+callers.web -> offsite.control.mate
+callers.discord -> offsite.control.mate
+callers.slack -> offsite.control.mate
+callers.speechpi2 -> folly.proxy
+
+offsite.control.mate -> external.llm
+offsite.control.mate -> external.eleven
+offsite.control.mate -> external.github
+offsite.substrate.egress -> external.github: ":443 TLS"
+offsite.substrate.egress -> external.k8s: "443 / 6443 TLS"
+folly.edge -> external.eleven

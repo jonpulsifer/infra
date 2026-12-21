@@ -1,0 +1,52 @@
+vars: {
+  d2-config: {
+    layout-engine: elk
+    theme-id: 0
+    dark-theme-id: 200
+    pad: 20
+  }
+}
+
+direction: right
+
+offsite: "Old School (offsite)" {
+  callers: "Callers" {
+    mate: "mate\nsa/mate\naud: agentgateway"
+    workers: "ate-workers actors\nidp.ate-system.svc JWT"
+  }
+
+  gw: "agentgateway (:3000/mcp)" {
+    auth: "Validate JWT\noidc.lolwtf.ca/offsite\nor idp.ate-system.svc"
+    strip: "Strip Authorization\nCEL mcpAuthorization\nprefixMode: always"
+    auth -> strip
+  }
+
+  targets: "MCP targets" {
+    weather: "weather (:8080/mcp)\nweather_*"
+    kthx: "kthx-engine (:3000/mcp)\nkthx_*"
+  }
+
+  callers.mate -> gw.auth: "SA JWT"
+  callers.workers -> gw.auth: "actor JWT"
+  gw.strip -> targets.weather: "any valid JWT"
+  gw.strip -> targets.kthx: "jwt.sub == sa/mate\nx-kthx-proxy-auth\n(aud: kthx-engine)"
+}
+
+folly: "Folly (folly)" {
+  callers: "Callers" {
+    edge: "mate (edge mode)\naud: agentgateway"
+    workers: "ate-workers actors\nidp.ate-system.svc JWT"
+  }
+
+  gw: "agentgateway (:3000/mcp)" {
+    auth: "Validate JWT\noidc.lolwtf.ca/folly\nor idp.ate-system.svc"
+    strip: "Strip Authorization\nCEL mcpAuthorization\nprefixMode: always"
+    auth -> strip
+  }
+
+  weather: "weather (:8080/mcp)\nweather_*"
+
+  callers.edge -> gw.auth: "SA JWT"
+  callers.workers -> gw.auth: "actor JWT"
+  gw.strip -> weather: "any valid JWT"
+}

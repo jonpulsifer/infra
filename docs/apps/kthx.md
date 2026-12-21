@@ -27,7 +27,7 @@ The owner and agents use kthx to host apps on the internet or the lab network. T
 - Settings → Memory shows the personal note, its last editor and the last request context that includes it when Crew has a record. Inclusion does not imply influence. Pause skips the note on new personal chat turns, even after edits. Resume restores inclusion. Forget removes the note. Neither pause nor forget changes earlier transcripts, recall or turns in progress. Agent, workflow, team and global notes have separate audiences and controls.
 - Overview shows Target health. The owner can inspect each Target's checks.
 - Settings → Build infrastructure checks bucket metadata and registry reachability. Neither check proves a build can upload files or push images.
-- Settings → Connections & channels lists MCP servers. The owner adds endpoints in [Crew](mate.md). Listing an endpoint in `KTHX_ENGINE_EXTERNAL_MCP_APPS` grants no tools or payment rights.
+- Settings → Connections & channels shows channel and gateway status. MCP backends and authorization rules live in `clusters/offsite/agentgateway/configmap.yaml` and `clusters/folly/agentgateway/configmap.yaml`. Listing an endpoint in `KTHX_ENGINE_EXTERNAL_MCP_APPS` grants no tools or payment rights.
 
 ## How it works
 
