@@ -1159,8 +1159,45 @@ describe('threads', () => {
     );
   });
 
+  test('archive refuses a running turn', async () => {
+    const held = Promise.withResolvers<void>();
+    const r = await rig({
+      script: () => [{ until: held.promise }, { text: 'done' }],
+    });
+    const thread = await opened(r, 'busy');
+    try {
+      expect(
+        (
+          await r.call(`/api/threads/${thread.id}`, {
+            method: 'PATCH',
+            body: { archived: true },
+          })
+        ).status,
+      ).toBe(409);
+    } finally {
+      held.resolve();
+      await settle(80);
+    }
+  });
+
   test('an owner can archive and restore a shared web session without changing access or history', async () => {
-    const r = await rig();
+    const suspended: string[] = [];
+    const r = await rig({
+      snapshots: {
+        list: async () => [],
+        capture: async () => {
+          throw new Error('unexpected capture');
+        },
+        restore: async () => {
+          throw new Error('unexpected restore');
+        },
+        remove: async () => false,
+        suspend: async (ref) => {
+          suspended.push(ref.thread);
+          return 'suspended';
+        },
+      },
+    });
     const thread = await opened(r, 'keep this history');
     const path = `/api/threads/${thread.id}`;
     const patch = (body: object, login = JO) =>
@@ -1203,6 +1240,7 @@ describe('threads', () => {
         canStop: true,
       },
     });
+    expect(suspended).toEqual([thread.id]);
   });
 
   test('archiving a suspended workspace does not bump its session in the list', async () => {
@@ -3456,6 +3494,11 @@ describe('thread snapshot and suspend routes', () => {
       },
     });
     const thread = await opened(r, 'suspend failure');
+    const archive = await r.call(`/api/threads/${thread.id}`, {
+      method: 'PATCH',
+      body: { archived: true },
+    });
+    expect(archive.status).toBe(413);
     const suspendRes = await r.call(
       `/api/threads/${thread.id}/sandbox/suspend`,
       {
