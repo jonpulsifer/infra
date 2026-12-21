@@ -65,6 +65,52 @@ function replace(roster: AgentRoster, name: string) {
 }
 
 function behavior(store: () => SettingsStore) {
+  test('personal grants seed once, reject stale or rebound writes and retain empty revocations', async () => {
+    const first = await load(store());
+    const second = await load(store());
+    const checkout = 'org/app';
+    const initial = {
+      owner: 'owner',
+      agent: 'primary',
+      checkout,
+      revision: 1,
+      repos: [{ repo: checkout, preset: 'contribute' as const }],
+      checkoutActionsWrite: true,
+    };
+    const races = await Promise.all([
+      first.savePersonalGithub(initial),
+      second.savePersonalGithub(initial),
+    ]);
+    expect(races.sort()).toEqual([false, true]);
+    for (const change of [
+      { owner: 'other' },
+      { agent: 'other' },
+      { checkout: 'org/other' },
+    ]) {
+      expect(
+        await first.savePersonalGithub({
+          ...initial,
+          revision: 2,
+          checkoutActionsWrite: false,
+          ...change,
+        }),
+      ).toBe(false);
+    }
+    const revoked = {
+      ...initial,
+      revision: 2,
+      repos: [],
+      checkoutActionsWrite: false,
+    };
+    expect(await first.savePersonalGithub(revoked)).toBe(true);
+    expect(await second.savePersonalGithub({ ...initial, revision: 2 })).toBe(
+      false,
+    );
+    expect(second.get().personalGithub).toEqual(revoked);
+    const restart = await load(store());
+    expect(await restart.savePersonalGithub(initial)).toBe(false);
+    expect(restart.get().personalGithub).toEqual(revoked);
+  });
   test('drafts preserve live state; publication uses the next roster; deletion purges history', async () => {
     const settings = await load(store());
     const roster = replace(settings.get().agentRoster!, original.displayName);
@@ -251,6 +297,14 @@ describe('Postgres agent versions', () => {
     await database().sql`DELETE FROM mate_settings`;
   });
   behavior(store);
+
+  test('invalid grants cannot trigger a second import', async () => {
+    await database()
+      .sql`INSERT INTO mate_settings (key,value,updated_at) VALUES ('personalGithub','null',0)`;
+    await expect(store().readAll()).rejects.toThrow(
+      'Invalid saved Personal chat GitHub access',
+    );
+  });
 
   test('rolls the roster back if history fails', async () => {
     const settings = await load(store());

@@ -3,7 +3,11 @@ import { useEffect, useState } from 'react';
 import { RepoSearch } from '../../components/repo-picker.tsx';
 import { Button } from '../../ui/button.tsx';
 import { api } from './lib/api.ts';
-import type { AgentDefinition, GithubRepoPolicyEntry } from './lib/types.ts';
+import type {
+  AgentDefinition,
+  GithubPreset,
+  GithubRepoPolicyEntry,
+} from './lib/types.ts';
 import { githubPresets } from './permission-options.tsx';
 
 export function workspaceGrants(
@@ -41,12 +45,14 @@ export function RepositoryGrants({
   onChange,
   busy,
   limit,
+  allowedPresets,
   fallback = [],
 }: {
   value: GithubRepoPolicyEntry[];
   onChange(value: GithubRepoPolicyEntry[]): void;
   busy: boolean;
   limit?: number;
+  allowedPresets?: readonly GithubPreset[];
   fallback?: readonly string[];
 }) {
   const [query, setQuery] = useState('');
@@ -99,13 +105,20 @@ export function RepositoryGrants({
       (scope === 'All' || selected.has(name) === (scope === 'Selected')) &&
       terms.every((term) => name.includes(term)),
   );
+  function presets(assignable = true) {
+    return githubPresets(assignable).map((option) =>
+      allowedPresets && !allowedPresets.includes(option.value)
+        ? { ...option, disabled: true }
+        : option,
+    );
+  }
   function assign(name: string, preset: string) {
     const entry = selected.get(name);
     if (!preset) {
       onChange(value.filter((row) => row !== entry));
       return;
     }
-    const choice = githubPresets(names.has(name)).find(
+    const choice = presets(names.has(name)).find(
       (p) => p.value === preset && !p.disabled,
     );
     if (!choice || entry?.preset === choice.value) return;
@@ -237,7 +250,7 @@ export function RepositoryGrants({
                   onChange={(e) => assign(name, e.target.value)}
                 >
                   <option value="">No access</option>
-                  {githubPresets(assignable)
+                  {presets(assignable)
                     .filter((p) => !p.disabled || p.value === entry?.preset)
                     .map((p) => (
                       <option
@@ -268,8 +281,9 @@ export function RepositoryGrants({
       </ul>
       <details className="border-t px-3 py-2 text-xs text-muted-foreground">
         <summary className="cursor-pointer">Compare permissions</summary>
-        {githubPresets().map(
+        {presets().map(
           (p) =>
+            !p.disabled &&
             'note' in p && (
               <p key={p.value} className="mt-1">
                 <b>{p.title}</b> · {p.note}
