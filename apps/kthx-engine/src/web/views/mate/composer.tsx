@@ -96,6 +96,7 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null);
   const ownInput = useRef<HTMLTextAreaElement>(null);
   const textarea = inputRef ?? ownInput;
+  const swipe = useRef<number | null>(null);
 
   useEffect(() => {
     setText(drafts.read(draftKey) ?? prefill ?? '');
@@ -115,6 +116,14 @@ export function Composer({
   const slash = useSlashPicker(controls, text, updateText, () =>
     textarea.current?.focus(),
   );
+  const compact =
+    variant === 'docked' &&
+    !running &&
+    !audience &&
+    !refOpen &&
+    !items.length &&
+    !disabled &&
+    !slash.picker;
   const steering = controls?.steering;
   const wasSteering = useRef(false);
   useEffect(() => {
@@ -249,7 +258,13 @@ export function Composer({
   return (
     <PromptInput
       onSubmit={handleSubmit}
-      className={!disabled ? 'opacity-100!' : undefined}
+      className={
+        compact
+          ? 'opacity-100! max-sm:flex-row! max-sm:items-end max-sm:p-1 max-sm:[&>[data-slot=prompt-input-footer]]:contents!'
+          : !disabled
+            ? 'opacity-100!'
+            : undefined
+      }
     >
       {slash.picker}
       {items.length > 0 && (
@@ -328,9 +343,27 @@ export function Composer({
         </div>
       )}
 
-      <PromptInputBody>
+      <PromptInputBody
+        className={
+          compact ? 'max-sm:min-w-0 max-sm:flex-1 max-sm:p-0' : undefined
+        }
+      >
         <PromptInputTextarea
           ref={textarea}
+          onTouchStart={(e) => {
+            swipe.current =
+              e.touches.length === 1 && !e.currentTarget.scrollTop
+                ? e.touches[0]!.clientY
+                : null;
+          }}
+          onTouchEnd={(e) => {
+            if (
+              swipe.current !== null &&
+              e.changedTouches[0]!.clientY - swipe.current > 60
+            )
+              e.currentTarget.blur();
+            swipe.current = null;
+          }}
           className="max-sm:field-sizing-content max-sm:min-h-11 max-sm:max-h-[min(25dvh,9rem)] max-sm:text-base pointer-coarse:text-base"
           value={text}
           disabled={disabled}
@@ -380,7 +413,7 @@ export function Composer({
               <DropdownMenuTrigger asChild>
                 <PromptInputButton
                   size="icon-sm"
-                  className="size-11 sm:hidden"
+                  className="size-11 max-sm:order-first sm:hidden"
                   aria-label="Add attachment or link"
                 >
                   <Plus aria-hidden="true" />
@@ -436,7 +469,13 @@ export function Composer({
             </PromptInputButton>
           )}
           {modelPicker && (
-            <div className="flex min-w-0 flex-wrap items-center gap-1 max-sm:flex-1">
+            <div
+              className={
+                compact
+                  ? 'flex min-w-0 flex-wrap items-center gap-1 max-sm:shrink-0'
+                  : 'flex min-w-0 flex-wrap items-center gap-1 max-sm:flex-1'
+              }
+            >
               {modelPicker}
             </div>
           )}
@@ -451,7 +490,7 @@ export function Composer({
             status={sending ? 'submitted' : 'ready'}
             aria-label={running ? 'Queue message' : 'Send'}
             disabled={!canSubmit}
-            className="max-sm:size-11 max-sm:p-0"
+            className="max-sm:size-11 max-sm:p-0 enabled:shadow-md enabled:shadow-primary/30 disabled:opacity-30"
           >
             <Send aria-hidden="true" className="size-3.5" />
             <span className="max-sm:sr-only">{running ? 'Queue' : 'Send'}</span>

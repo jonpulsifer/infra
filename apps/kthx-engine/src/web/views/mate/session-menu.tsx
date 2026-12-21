@@ -4,6 +4,7 @@ import {
   Ellipsis,
   Link2,
   Pencil,
+  SquarePen,
   Star,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -94,6 +95,15 @@ export function SessionMenu({
           collisionPadding={8}
           className="max-md:min-w-48 max-md:[&_[role=menuitem]]:min-h-11 max-md:[&_[role=menuitem]]:text-base"
         >
+          {header && (
+            <DropdownMenuItem
+              className="sm:hidden"
+              onSelect={() => onNavigate('/mate')}
+            >
+              <SquarePen />
+              New chat
+            </DropdownMenuItem>
+          )}
           {thread.favourite !== undefined && (
             <DropdownMenuItem
               onSelect={() => void run(pin, 'Could not update favourite')}
