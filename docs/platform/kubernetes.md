@@ -25,9 +25,9 @@ Two Talos Linux clusters run the lab's [workloads](workloads.md): `folly` at hom
 
 Pods default to `runc`. `kata-clh` (a Cloud Hypervisor microVM) is available as a RuntimeClass. `packages/charts/app/` defaults to `gvisor` (a user-space kernel).
 
-On Old School, sandbox workloads select [hotrod](../hosts/hotrod.md) by `lolwtf.ca/sandbox` and tolerate its `NoSchedule` taint. Cluster-wide DaemonSets need that toleration too. Folly's classes use `general` without taints.
+On Old School, the sandbox canary selects [hotrod](../hosts/hotrod.md) by `lolwtf.ca/sandbox` and tolerates its `NoSchedule` taint. Cluster-wide DaemonSets need that toleration too. Folly's classes use `general` without taints.
 
-Both clusters run independent Agent Substrate installs with gVisor workers pinned to `hotrod` on Old School and `swell` on Folly. Each site uses its own trust roots, database, Garage bucket, and alert rules. [Crew](../apps/mate.md) runs its sandboxes as Agent Substrate gVisor actors on Old School (`WorkerPool/crew` in `ate-workers`). Both clusters also run standalone `agentgateway` (`clusters/offsite/agentgateway/`, `clusters/folly/agentgateway/`) for MCP tool routing.
+Both clusters run independent Agent Substrate installs with gVisor workers on `hotrod` and `oldschool` at Old School and `swell` at Folly. Each site uses its own trust roots, database, Garage bucket, and alert rules. [Crew](../apps/mate.md) runs its sandboxes as Agent Substrate gVisor actors on Old School (`WorkerPool/crew` in `ate-workers`). Both clusters also run standalone `agentgateway` (`clusters/offsite/agentgateway/`, `clusters/folly/agentgateway/`) for MCP tool routing.
 
 The kubelet sets taints at registration. NodeRestriction blocks later kubelet changes, so an existing node needs a separate owner-approved `kubectl taint`.
 

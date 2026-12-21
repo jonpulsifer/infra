@@ -105,7 +105,7 @@ Interactive workers run on Agent Substrate with durable `home` (`/home/agent`) a
 
 ## Worker shape
 
-`clusters/offsite/agent-substrate/workers/workerpool-crew.yaml` defines `WorkerPool/crew` in `ate-workers`, running gVisor workers pinned to `hotrod`. Admins tune per-turn resource limits under Settings → Workers & Rex hosts; changes apply to new actor templates.
+`clusters/offsite/agent-substrate/workers/workerpool-crew.yaml` defines `WorkerPool/crew` in `ate-workers`, running gVisor workers on `hotrod` (preferred) and `oldschool`. Admins tune per-turn resource limits under Settings → Workers & Rex hosts; changes apply to new actor templates.
 
 ## Turn meter
 

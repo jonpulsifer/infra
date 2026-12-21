@@ -26,7 +26,7 @@ spec:
             severity: warning
           annotations:
             message: "Agent Substrate atelet DaemonSet has unavailable pods"
-            description: "ate-system/atelet has {{ $value }} unavailable pod(s) for five minutes on offsite. Check kubectl --context offsite -n ate-system get ds atelet and hotrod node status. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
+            description: "ate-system/atelet has {{ $value }} unavailable pod(s) for five minutes on offsite. Check kubectl --context offsite -n ate-system get ds atelet and node status on hotrod and oldschool. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
         - alert: AgentSubstrateDatabaseDown
           expr: >
             cnpg_collector_up{namespace="ate-system",pod=~"substrate-db-.*"} == 0
