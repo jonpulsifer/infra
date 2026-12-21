@@ -974,8 +974,8 @@
     {
       "id": 20,
       "type": "timeseries",
-      "title": "Warm spares",
-      "description": "What the last sweep left the pool holding Ready, against MATE_SPARES. Ready below wanted for longer than a sweep or two is a pool that has stopped refilling, and nothing else on this dashboard shows it: threads still get their answers, at the cold start on the panels to the left.",
+      "title": "Substrate worker pool",
+      "description": "Ready vs desired replicas for the ate-workers/crew Agent Substrate gVisor worker pool. Ready below desired means workers cannot schedule or register with ate-api-server.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1035,7 +1035,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "mate_spares_ready",
+          "expr": "kube_deployment_status_replicas_ready{namespace=\"ate-workers\",deployment=\"crew\"}",
           "refId": "A",
           "legendFormat": "ready"
         },
@@ -1044,9 +1044,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "mate_spares_wanted",
+          "expr": "kube_deployment_spec_replicas{namespace=\"ate-workers\",deployment=\"crew\"}",
           "refId": "B",
-          "legendFormat": "wanted"
+          "legendFormat": "desired"
         }
       ]
     },
@@ -1423,8 +1423,8 @@
     {
       "id": 26,
       "type": "timeseries",
-      "title": "kthx MCP bridge up",
-      "description": "1 while mate holds a listing of the kthx engine's tools and reaches the engine, 0 while it retries. No series means MATE_KTHX_MCP_URL or KTHX_AGENT_TOKEN is unset, and the agent has no kthx tools.",
+      "title": "MCP gateway up",
+      "description": "1 while mate holds a tool listing from agentgateway, 0 while it retries. No series means MATE_MCP_URL is unset and the agent has no gateway MCP tools.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2724,7 +2724,7 @@
       "id": 39,
       "type": "timeseries",
       "title": "Sandbox disk per turn",
-      "description": "Bytes the sandbox's cgroup read and wrote during a turn. Under kata-clh, cAdvisor counts virtio-fs writes as zero; this does not.",
+      "description": "Bytes the sandbox's cgroup read and wrote during a turn.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

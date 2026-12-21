@@ -299,7 +299,7 @@ tests:
               severity: warning
             exp_annotations:
               message: "Crew cannot connect a thread to a worker"
-              description: "Crew failed to acquire or connect to a worker more than twice in thirty minutes. Check `kubectl --context offsite -n mate get sandboxclaims` for binding failures, then inspect the bound Sandbox and Pod for image, runtime or scheduling failures. For ready workers, check pods/exec permissions and the executor protocol version. The result label on mate_hands_connects_total records connection outcomes."
+              description: "Crew failed to acquire or connect to a worker more than twice in thirty minutes. Check `kubectl --context offsite -n ate-workers get workerpool crew` and `ate-system` pods (`ate-api-server`, `atenet-router`, `atelet`) for scheduling, auth, or tunnel failures. The result label on mate_hands_connects_total records connection outcomes."
       - eval_time: 60m
         alertname: MateTurnsFailing
         exp_alerts: []
