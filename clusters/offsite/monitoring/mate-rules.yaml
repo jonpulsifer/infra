@@ -192,19 +192,6 @@ spec:
             message: "ChatGPT is failing mate's requests"
             description: "ChatGPT failed mate's model requests in the last thirty minutes for a reason other than its usage limit or the sign-in: more than five `transient` or `store` failures, or a `rejected` one. MATE_FALLBACK_MODEL answers each of those requests, and the breaker then keeps ChatGPT off for a minute after a `transient` or `store` failure and fifteen minutes or more after a `rejected` one, so turns run on the fallback. `reason` on `mate_model_primary_failures_total` says which: `transient` is chatgpt.com out of reach, a 5xx or a timeout, which is mate's CiliumNetworkPolicy, DNS or OpenAI; `rejected` is ChatGPT refusing the request, such as a model the plan lacks or instructions it will not take; `store` is mate-db, which MateStoreFailing also watches. Mention mate with `chatgpt status` for the last failure, and read mate's log: `kubectl --context offsite logs -n mate deploy/mate | grep 'ChatGPT failed'`. `chatgpt pause` keeps every turn on the fallback while you look. The runbook at https://docs.kthx.dev/runbooks/operate-the-rowbutt-model-fallback/ has the checks."
 
-        - alert: MateWarmPoolShort
-          expr: |
-            max_over_time(mate_spares_ready[20m])
-            < min_over_time(mate_spares_wanted[20m])
-            and ignoring(pod, instance)
-            mate_spares_ready offset 20m < mate_spares_wanted offset 20m
-          for: 0m
-          labels:
-            severity: warning
-          annotations:
-            message: "Crew has too few ready workers"
-            description: "For twenty minutes the operator pool has had fewer ready workers than MATE_SPARES requests. New threads may wait for a cold start. Check the desired and ready replica counts with `kubectl --context offsite -n mate get sandboxwarmpools`, then inspect the pool events and its SandboxTemplate."
-
         - alert: MateTurnBudgetNearlySpent
           expr: sum without (profile, mode) (increase(mate_turns_total{mode!~"automation|job"}[24h])) > 96
           for: 0m

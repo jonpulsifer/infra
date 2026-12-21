@@ -15,7 +15,6 @@ spec:
     - name: config
     - name: cloudnative-pg
     - name: barman-cloud
-    - name: agent-sandbox-crds
   decryption:
     provider: sops
     secretRef:

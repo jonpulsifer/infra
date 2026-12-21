@@ -810,41 +810,6 @@ tests:
 
   - interval: 1m
     input_series:
-      - series: 'mate_spares_ready{exported_job="mate",otel_scope_name="mate",job="opentelemetry-collector",namespace="monitoring",instance="10.101.1.173:8889"}'
-        values: 1x10 0x50
-      - series: 'mate_spares_wanted{exported_job="mate",otel_scope_name="mate",job="opentelemetry-collector",namespace="monitoring",instance="10.101.1.173:8889"}'
-        values: 1x60
-    alert_rule_test:
-      - eval_time: 25m
-        alertname: MateWarmPoolShort
-        exp_alerts: []
-      - eval_time: 35m
-        alertname: MateWarmPoolShort
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              exported_job: mate
-              otel_scope_name: mate
-              job: opentelemetry-collector
-              namespace: monitoring
-              instance: 10.101.1.173:8889
-            exp_annotations:
-              message: "Crew has too few ready workers"
-              description: "For twenty minutes the operator pool has had fewer ready workers than MATE_SPARES requests. New threads may wait for a cold start. Check the desired and ready replica counts with `kubectl --context offsite -n mate get sandboxwarmpools`, then inspect the pool events and its SandboxTemplate."
-
-  - interval: 1m
-    input_series:
-      - series: 'mate_spares_ready{exported_job="mate",otel_scope_name="mate",job="opentelemetry-collector",namespace="monitoring",instance="10.101.1.173:8889"}'
-        values: 0x60
-      - series: 'mate_spares_wanted{exported_job="mate",otel_scope_name="mate",job="opentelemetry-collector",namespace="monitoring",instance="10.101.1.173:8889"}'
-        values: 0x60
-    alert_rule_test:
-      - eval_time: 45m
-        alertname: MateWarmPoolShort
-        exp_alerts: []
-
-  - interval: 1m
-    input_series:
       - series: 'cnpg_collector_up{namespace="mate",cluster="mate-db",pod="mate-db-1",job="mate/mate-db"}'
         values: 1x10 0x20
     alert_rule_test:
