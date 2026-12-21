@@ -42,7 +42,7 @@ Superadmins can [run workflows](../runbooks/run-crew-workflows.md). Publishing a
 - Connections & channels shows provider and channel status. Use Controls for shared memory and guardrails. Admins use Agents → Voice for the shared realtime persona, voice models, Discord name and transcript copying. Conversation tuning applies to new ElevenLabs realtime sessions in the browser and Discord, not turn-based calls or device speakers. Speech interrupts replies by default. End of turn uses semantic detection, not a silence timer: private calls start at balanced and shared Discord waits longer. Pace and reply length guide the model without hard limits. Save tuning and persona separately. Use Test voice to try both drafts with your microphone and a browser voice. Stop the test before trying new edits. Tests use realtime audio without saving the persona, creating a chat, running tools or joining Discord.
 - Analytics shows [worker usage](mate/how-it-works.md#turn-meter), tokens, tools and costs. ChatGPT estimates use API rates, not subscription charges.
 
-Use Add custom MCP to connect a trusted tool server. Supply a public HTTPS endpoint without credentials, query strings or redirects. Its slug prefixes tool names. Grant tools separately in Agent Builder. Reconnecting restores existing grants.
+Crew reaches MCP tool servers through standalone `agentgateway` at `http://agentgateway.agentgateway.svc.cluster.local:3000/mcp` using a projected ServiceAccount token (`audience: agentgateway`). The gateway exposes `weather_*` tools on both clusters and `kthx_*` tools on Old School for the `mate` ServiceAccount.
 
 For [ElevenLabs](elevenlabs.md), the owner connects on `kthx.lolwtf.ca` and saves a tool selection. Both the connection and the agent must allow each tool. Generations spend workspace credits.
 
@@ -132,7 +132,7 @@ Use `attach_image` with `/tmp/preview.png` to share the result with thread reade
 
 ## How it works
 
-Crew keeps conversations in [Postgres](mate/how-it-works.md#session-store). The first workspace tool leases a sandbox on Old School or Folly. [How Crew works](mate/how-it-works.md) covers routing, credentials and recovery.
+Crew keeps conversations in [Postgres](mate/how-it-works.md#session-store). The first workspace tool leases an Agent Substrate actor on Old School (`WorkerPool/crew`, gVisor). [How Crew works](mate/how-it-works.md) covers routing, credentials and recovery.
 
 ## Evals
 
@@ -155,5 +155,5 @@ Set `replicas` to `0` in `clusters/offsite/apps/mate/deployment.yaml` to stop ch
 ## Reference
 
 - Source: `apps/mate/`, `images/mate-sandbox/`, `packages/mate-hands/` and `packages/pi-store-postgres/`
-- Manifests: `clusters/offsite/apps/mate/` and `clusters/folly/apps/mate/`
+- Manifests: `clusters/offsite/apps/mate/`, `clusters/folly/apps/mate/`, `clusters/offsite/agent-substrate/workers/workerpool-crew.yaml`, `clusters/offsite/agentgateway/` and `clusters/folly/agentgateway/`
 - [Deckhand](../runbooks/connect-deckhand.md) and [kthx access](../runbooks/connect-an-agent-to-kthx.md#give-crew-a-token)

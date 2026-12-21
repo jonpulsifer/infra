@@ -48,7 +48,7 @@ Each site owns its database, certificate authorities, SOPS secrets, Garage bucke
 
 1. Add the new pinned upstream revision and image digests under `clusters/base/platform/agent-substrate/`.
 2. Point only the target site's `clusters/<site>/agent-substrate/flux/kustomization.yaml` at the new directory.
-3. Update `workerImage` in `clusters/<site>/agent-substrate/workers/workerpool.yaml` in the same pull request.
+3. Update `workerImage` in `clusters/<site>/agent-substrate/workers/workerpool.yaml` (and `clusters/offsite/agent-substrate/workers/workerpool-crew.yaml` on Old School) in the same pull request.
 4. Run validation before you push.
 
    ```bash
@@ -72,7 +72,7 @@ Each site owns its database, certificate authorities, SOPS secrets, Garage bucke
 
    Result: the site returns to the pinned release without touching the other site.
 
-4. To drain workers without removing the control plane, set `replicas: 0` in `clusters/<site>/agent-substrate/workers/workerpool.yaml`.
+4. To drain workers without removing the control plane, set `replicas: 0` in `clusters/<site>/agent-substrate/workers/workerpool.yaml` (and `clusters/offsite/agent-substrate/workers/workerpool-crew.yaml` on Old School).
 
 ## Rotate trust roots and secrets
 
@@ -85,6 +85,8 @@ Each site owns its database, certificate authorities, SOPS secrets, Garage bucke
 
 - There is no automatic cross-site failover, actor migration, or shared snapshot bucket.
 - `EgressPolicy` authorizes hostname, port, and protocol only. It does not restrict HTTP path or method.
+- `atenet-egress` proxies HTTP, HTTPS, and TLS-SNI traffic only. Raw TCP protocols (such as SSH, Talos API, and Postgres) are outside `atenet-egress`.
+- On both clusters, `clusters/base/platform/agent-substrate/v1.1.0/control/flux-kustomization.yaml` lists `system:serviceaccount:mate:mate` in `--authz-bootstrap-owners`, allows `spiffe://cluster.local/ns/mate/sa/mate` in `--ingress-allowed-spiffe-ids`, and sets `--route-timeout=1h` on `atenet-router`.
 - `kubectl-ate proxy actor` uses a Kubernetes `PodCertificateRequest` for `ate-system/atenet-client`, governed by kubeconfig RBAC rather than `AccessPolicy`.
 - `atelet` logs cache-growth warnings for `--sandbox-asset-cache-max-bytes` and `--snapshot-cache-max-bytes`. Monitor disk pressure on `hotrod` and `swell`.
 - `clusters/<site>/monitoring/agent-substrate-rules.yaml` alerts on `kube-state-metrics`, `kubelet`, and CNPG metrics only.

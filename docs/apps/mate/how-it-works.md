@@ -10,7 +10,8 @@ description: How Crew runs conversations and tools, limits access and recovers i
 | Part | Job |
 | --- | --- |
 | `mate` on Old School | Connects chat channels, calls models, manages workers and issues credentials. |
-| Worker | Runs `mate-hands`, the file and shell executor, in a sandbox pod. |
+| Worker | Runs `mate-hands --serve` inside an Agent Substrate gVisor actor in `ate-workers` (`WorkerPool/crew`). Crew connects over mTLS HTTP/2 CONNECT with WebSocket framing through `atenet-router`. |
+| `agentgateway` | Standalone MCP proxy on both clusters (`clusters/offsite/agentgateway/`, `clusters/folly/agentgateway/`). Serves `weather_*` tools on both clusters and `kthx_*` tools on Old School for `mate`. |
 | `mate-voice` | Connects Discord audio to Crew. Crew owns the gateway session. |
 | `mate-db` | Keeps conversations, settings and work in progress in Postgres. |
 
@@ -81,20 +82,18 @@ In [Grafana](../../runbooks/query-grafana-as-mate.md), check `sum by (stage) (in
 ## A turn
 
 1. Crew calls the model. Conversation alone needs no worker.
-2. The first workspace tool leases a worker. Crew starts `mate-hands` and supplies the turn's credentials.
-3. At turn end, Crew clears credential files, revokes GitHub tokens and stops the executor and its child processes.
+2. The first workspace tool leases an Agent Substrate actor in the `crew` atespace, applies per-actor `EgressPolicy` through `atenet-egress`, and connects to `mate-hands --serve` over WebSocket inside mTLS CONNECT via `atenet-router` (`atenet-router.ate-system.svc:8444`, `--route-timeout=1h`). Crew supplies the turn's credentials.
+3. At turn end, Crew clears credential files, revokes GitHub tokens and closes the executor session.
 
 If the worker dies, the tool fails. The next call can start a new worker.
 
 ## Workspace snapshots
 
-Interactive workers can suspend with `/home/agent` and `/workspace` on persistent volumes. Jobs use temporary volumes. For longer storage, Crew archives files to Garage. Only Crew receives the archive credentials.
-
-Use Checkpoints → Save between turns. Restore applies at the next worker start. `apps/mate/src/snapshot-archive.ts` excludes known credential paths, caches and `.mate-worktrees`. Keep secrets out of other files and save subagent work separately.
+Interactive workers run on Agent Substrate with durable `home` (`/home/agent`) and `workspace` (`/workspace`) directories. Suspending an actor captures a synchronous memory and filesystem snapshot (`DURABILITY_MODE_SYNCHRONOUS`) in Agent Substrate object storage; resuming restores that snapshot. Subagent work runs in isolated ephemeral actors.
 
 ## Worker shape
 
-Admins choose the pool, runtime and resources under Settings → Workers & Rex hosts. Changes affect new workers. An unavailable runtime falls back to `runc`, which shares the node kernel. A `Pending` worker may need a smaller shape or a lower concurrency cap.
+`clusters/offsite/agent-substrate/workers/workerpool-crew.yaml` defines `WorkerPool/crew` in `ate-workers`, running gVisor workers pinned to `hotrod`. Admins tune per-turn resource limits under Settings → Workers & Rex hosts; changes apply to new actor templates.
 
 ## Turn meter
 
@@ -124,7 +123,9 @@ Limit `serviceaccounts/token` in `clusters/offsite/apps/mate/rbac.yaml` to the t
 
 ## Network
 
-Keep worker labels aligned with the Cilium selectors in `clusters/offsite/apps/mate/`. The baseline permits internal caches, test Postgres and the git mirror. Readers depend on the mirror because they cannot reach GitHub directly. It polls every 30 seconds.
+Each actor receives a per-actor `EgressPolicy` built by `buildEgressRules` in `apps/mate/src/substrate-sandboxes.ts` and enforced by `atenet-egress`. The policy permits the read-only HTTP smart-git mirror (`mate-git-mirror.mate.svc.cluster.local:8080`), the npm cache (`:4873`), and the Turborepo cache (`:3000` read-write for writer profiles, `:3001` read-only for reader profiles). `clusters/offsite/apps/mate/` network policies admit `ate-system/atenet-egress` to those services. The mirror polls every 30 seconds.
+
+`atenet-egress` proxies HTTP, HTTPS, and TLS-SNI traffic only. Raw TCP protocols such as SSH, Talos API, and Postgres fall outside `atenet-egress`.
 
 Use the [Grafana query proxy](../../runbooks/query-grafana-as-mate.md) for retained logs and metrics. Read-only access to the Kubernetes API does not imply safe access to every service's GET endpoints.
 
@@ -145,7 +146,7 @@ Reconnecting a browser replays the display, not commands. A server restart can r
 
 ## Subagents and handoffs
 
-[Delegation](../mate.md#subagents) stops after one level. No child can exceed its parent's grants. Writers with the same profile can share a worker through separate git worktrees. Named peers need isolated temporary pods even when permissions match.
+[Delegation](../mate.md#subagents) stops after one level. No child can exceed its parent's grants. Writers with the same profile can share a worker through separate git worktrees. Named peers run in isolated ephemeral Agent Substrate actors even when permissions match.
 
 A background handoff updates the assignment without starting a Coordinator turn. Use `subagent_wait` to include the result in the current answer.
 
