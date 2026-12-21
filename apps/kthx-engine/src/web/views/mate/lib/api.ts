@@ -303,6 +303,13 @@ export const api = {
         body: { action, definition, expected, label, linksRevision },
       },
     ),
+  savePersonalGithub: (
+    policy: NonNullable<AgentCatalogue['personalGithub']>['policy'],
+  ) =>
+    call<NonNullable<AgentCatalogue['personalGithub']>>(
+      '/api/mate/admin/agents/personal-chat/github',
+      { method: 'PUT', body: { policy } },
+    ),
   saveAgent: (id: string, body: AgentDefinition) =>
     call<AgentCatalogue>(`/api/mate/admin/agents/${encodeURIComponent(id)}`, {
       method: 'PUT',

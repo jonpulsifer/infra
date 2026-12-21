@@ -494,6 +494,7 @@ export type AgentPlaygroundResult = {
   costUsd: number | null;
 };
 export type AgentCatalogue = {
+  personalGithub?: { inherited: GithubPolicy; policy: GithubPolicy | null };
   playground?: { models: string[]; maxMessages: number; maxCharacters: number };
   versioning?: boolean;
   linksRevision?: string;

@@ -37,6 +37,7 @@ import { deckhandPairing } from './deckhand.ts';
 import { DEVICE_TALK_PATH, deviceCall } from './device-call.ts';
 import { DISCORD_WEB_REPLY_MAX } from './discord.ts';
 import { isDiscordCall } from './discord-call.ts';
+import { GithubPolicySchema } from './github-policy.ts';
 import { Impersonations } from './impersonation.ts';
 import {
   INSTRUCTIONS_MAX,
@@ -438,6 +439,17 @@ class Refusal extends Error {
   ) {
     super(message);
   }
+}
+
+function isDirectOwner(request: Request, person: PersonEntry): boolean {
+  const header = request.headers.has(PROXY_AUTH_HEADER)
+    ? PROXY_LOGIN_HEADER
+    : LOGIN_HEADER;
+  return (
+    !!person.ownerLogin &&
+    !request.headers.has('x-mate-member-view') &&
+    request.headers.get(header)?.trim().toLowerCase() === person.ownerLogin
+  );
 }
 
 function displayName(request: Request, person: PersonEntry): string {
@@ -1636,6 +1648,20 @@ export class WebApi {
     ) {
       if (!admin.canManageAgents?.(person))
         return failed(403, 'this action requires a qualified administrator');
+      const directOwner =
+        isDirectOwner(request, person) && admin.isSuperAdmin?.(person) === true;
+      if (
+        pathname === '/api/admin/agents/personal-chat/github' &&
+        method === 'PUT' &&
+        admin.savePersonalGithub
+      ) {
+        if (!directOwner) return failed(403, 'Installation owner required.');
+        const { policy } = await this.body(
+          request,
+          z.strictObject({ policy: GithubPolicySchema.strict().nullable() }),
+        );
+        return json(await admin.savePersonalGithub(person, policy));
+      }
       if (
         pathname === '/api/admin/agents' &&
         method === 'GET' &&
@@ -1647,6 +1673,9 @@ export class WebApi {
         return Response.json(
           {
             ...this.inspectCatalogue(admin.agents(), person),
+            ...(directOwner && admin.personalGithub
+              ? { personalGithub: admin.personalGithub() }
+              : {}),
             versioning: !!admin.agentVersions,
             ...(playground ? { playground } : {}),
           },
@@ -2816,19 +2845,9 @@ export class WebApi {
     rex?: RexGrant,
   ): Promise<void> {
     const threadId = row.ref.thread;
-    const login = request?.headers
-      .get(
-        request.headers.has(PROXY_AUTH_HEADER)
-          ? PROXY_LOGIN_HEADER
-          : LOGIN_HEADER,
-      )
-      ?.trim()
-      .toLowerCase();
     const crewOwner =
       !!request &&
-      !!person.ownerLogin &&
-      login === person.ownerLogin &&
-      !request.headers.has('x-mate-member-view') &&
+      isDirectOwner(request, person) &&
       row.person === person.id &&
       (row.visibility ?? 'private') === 'private' &&
       !row.automationId;

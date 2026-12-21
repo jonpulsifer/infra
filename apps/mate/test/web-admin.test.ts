@@ -12,7 +12,7 @@ import { PostgresCredentialStore } from '../src/credential-store.ts';
 import { CustomConnections } from '../src/mcp-connections.ts';
 import { elevenLabs, McpOAuth, postgresGrant } from '../src/mcp-oauth.ts';
 import { chatgptModel, createModelSetup } from '../src/model.ts';
-import { type People, parsePeople } from '../src/people.ts';
+import { type People, parsePeople, personalChatFor } from '../src/people.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
 import {
   PostgresSettingsStore,
@@ -745,6 +745,52 @@ describe('web admin API', () => {
     await expect(
       admin.saveScopedAgent!(person, 'disco', { prompt: 'Replace' }),
     ).rejects.toMatchObject({ status: 400 });
+  });
+  test('only the direct owner can change Personal Chat GitHub access, not its definition', async () => {
+    const { call, agents, people, settings } = await mount({ owner: true });
+    const login = 'owner@example.test';
+    const path = '/api/admin/agents';
+    const save = (body: unknown, as = login) =>
+      call(path + '/personal-chat/github', { method: 'PUT', login: as, body });
+    const before = structuredClone(settings.get().agentRoster!);
+    const policy = {
+      mode: 'selected',
+      repos: [{ repo: 'jonpulsifer/infra', preset: 'maintain' }],
+    };
+    expect(await (await call(path)).json()).not.toHaveProperty(
+      'personalGithub',
+    );
+    expect(await (await call(path, { login })).json()).toMatchObject({
+      personalGithub: { policy: null },
+    });
+    expect((await save({ policy }, ADMIN)).status).toBe(403);
+    expect((await save({ policy, prompt: 'change' })).status).toBe(400);
+    expect(
+      (
+        await save({
+          policy: { mode: 'selected', repos: [{ repo: 'other/private' }] },
+        })
+      ).status,
+    ).toBe(400);
+    expect(settings.get().agentRoster).toEqual(before);
+    expect((await save({ policy })).status).toBe(200);
+    const expected = structuredClone(before);
+    Object.assign(expected.entries[expected.defaultAgent]!.definition, {
+      githubPolicy: policy,
+    });
+    expect(settings.get().agentRoster).toEqual(expected);
+    const runtime = () => personalChatFor(people.get('jo'), agents.profiles);
+    expect(runtime()).toMatchObject({
+      githubPolicy: policy,
+      githubPolicyIsDefault: false,
+    });
+    expect((await save({ policy: { mode: 'none', repos: [] } })).status).toBe(
+      200,
+    );
+    expect(runtime()?.githubPolicy?.mode).toBe('none');
+    expect((await save({ policy: null })).status).toBe(200);
+    expect(runtime()?.githubPolicyIsDefault).toBe(true);
+    expect(settings.get().agentRoster).toEqual(before);
   });
   test('a linked alias does not inherit the direct installation owner turn grant', async () => {
     const { call, brain } = await mount({ owner: true });

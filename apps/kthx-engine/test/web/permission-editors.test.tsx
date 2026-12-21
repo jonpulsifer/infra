@@ -33,6 +33,13 @@ async function edit(
   const root = createRoot(container as unknown as Element);
   const original = globalThis.fetch;
   const catalogue = {
+    personalGithub: {
+      policy: null,
+      inherited: {
+        mode: 'selected',
+        repos: [{ repo: 'lab/notes', preset: 'contribute' }],
+      },
+    },
     models: ['fast'],
     subagentRoles: [
       {
@@ -80,6 +87,8 @@ async function edit(
   const writes: unknown[] = [];
   try {
     globalThis.fetch = (async (input, init) => {
+      if (String(input).endsWith('/admin/new-user-template'))
+        return Response.json({ name: 'Chat', soul: '' });
       if (String(input).endsWith('/admin/connectors'))
         return Response.json({
           canGrantPrivateMcp: true,
@@ -135,6 +144,11 @@ async function edit(
             next: null,
           },
         });
+      if (String(input).endsWith('/personal-chat/github')) {
+        const body = JSON.parse(String(init?.body));
+        writes.push(body);
+        return Response.json({ ...catalogue.personalGithub, ...body });
+      }
       if (init?.method === 'PUT') writes.push(JSON.parse(String(init.body)));
       return Response.json(catalogue);
     }) as typeof fetch;
@@ -355,6 +369,22 @@ test('Connections can select 300 current tools, clear or reset the draft and sav
     globalThis.fetch = original;
     dom.restore();
   }
+});
+
+test('Personal Chat saves only the explicit GitHub override', async () => {
+  const result = await edit(<AgentsTab showDefault />, (root) => {
+    const picker = nodes(root).find(
+      (n) => n.getAttribute('aria-label') === 'GitHub access for lab/notes',
+    )!;
+    expect(props(picker).value).toBe('contribute');
+    act(() => props(picker).onChange({ target: { value: 'maintain' } }));
+  });
+  expect(result).toEqual({
+    policy: {
+      mode: 'selected',
+      repos: [{ repo: 'lab/notes', preset: 'maintain' }],
+    },
+  });
 });
 
 test('template grants preserve other repositories without changing checkout', async () => {
