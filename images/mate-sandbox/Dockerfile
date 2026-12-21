@@ -254,8 +254,8 @@ RUN set -eux; \
       sleep 0.1; \
     done; \
     curl -sf http://127.0.0.1:18080/healthz | grep -q '^ok$'; \
-    printf '%s\n%s\n' '{"init":true,"epoch":2}' '{"id":1,"method":"hello","params":{}}' \
-      | nc -q 1 127.0.0.1 19000 >"$d/serve-out"; \
+    (printf '%s\n%s\n' '{"init":true,"epoch":2}' '{"id":1,"method":"hello","params":{}}'; sleep 1) \
+      | nc -q 0 127.0.0.1 19000 >"$d/serve-out"; \
     grep -q '"protocol":2' "$d/serve-out"; \
     kill "$srv"; wait "$srv" 2>/dev/null || true; \
     trap - EXIT; \
