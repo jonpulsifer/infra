@@ -53,7 +53,7 @@ one; route a wanted address to the serving site instead.
 `trust-a-computer/` is a family-friendly, approximately eight-minute illustrated
 talk about machine trust. It uses the lab's attestation and identity design as
 an example, not ElevenLabs infrastructure. The self-contained `index.html` is
-served as a kthx quick site at `https://trust-a-computer.kthx.dev`. Arrow keys or buttons
+served as a kthx site at `https://trust-a-computer.kthx.dev`. Arrow keys or buttons
 change slides; N opens speaker notes; printing produces a handout.
 
 To redeploy as the site's owner, run

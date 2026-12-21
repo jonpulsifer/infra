@@ -12,6 +12,6 @@ output "kthx_bucket" {
 }
 
 output "kthx_sites_bucket" {
-  description = "The kthx quick-site bucket, one folder per site."
+  description = "The kthx site bucket, one folder per site."
   value       = google_storage_bucket.kthx_sites.name
 }

@@ -1351,7 +1351,7 @@ export class WebApi {
           admin.isSuperAdmin?.(person) === true && !!this.deps.repoSources,
         endpoints: [
           {
-            title: 'Quick sites',
+            title: 'Sites',
             access: 'Owner only · replace the site name',
             url: `https://<site>.${this.deps.kthxPublicZone ?? 'kthx.dev'}/api/mcp`,
           },

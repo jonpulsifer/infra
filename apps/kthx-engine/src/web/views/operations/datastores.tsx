@@ -119,7 +119,7 @@ export function SiteDatabaseInspector({
           {name}
         </SheetTitle>
         <SheetDescription className="text-xs">
-          Postgres · Quick site database
+          Postgres · Site database
           {site &&
             ` · ${formatBytes(site.usage.dbBytes)} of ${formatBytes(site.quotas.dbBytes)}`}
         </SheetDescription>

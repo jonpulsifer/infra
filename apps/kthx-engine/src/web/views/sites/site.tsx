@@ -207,8 +207,8 @@ function SiteOverview({
                 site.release === null
                   ? 'Not deployed'
                   : release
-                    ? `Quick site · release ${site.release}`
-                    : 'Quick site · live',
+                    ? `Site · release ${site.release}`
+                    : 'Site · live',
             },
           ]}
           ingress={{
@@ -297,7 +297,7 @@ function SiteOverview({
                   onClick={() =>
                     onNavigate(
                       askMateHref(
-                        `Graduate quick site "${site.name}" (${site.url}) into a built kthx App`,
+                        `Graduate site "${site.name}" (${site.url}) into a built kthx App`,
                         {
                           space: 'ops',
                           context: `Read the files for ${site.name} at release ${release?.n ?? 'latest'}, then inspect available kthx-engine deployment targets and propose a target for the app.`,
@@ -383,7 +383,7 @@ export function SiteDetail({
             )}
           </div>
           <div className="flex items-center gap-1 text-xs text-muted-foreground">
-            <span className="shrink-0">Quick site ·</span>
+            <span className="shrink-0">Site ·</span>
             <span className="sr-only">Address</span>
             <span className="truncate" title={site.url}>
               {site.url}

@@ -47,11 +47,11 @@ export function dreamerOverrides(): string {
 }
 
 export function builderPreamble(channel: string): string {
-  return `You are building quick sites in a ${channel} thread.`;
+  return `You are building sites in a ${channel} thread.`;
 }
 
 export function builderOverrides(): string {
-  return 'Work only within the quick-site permissions granted for this turn.';
+  return 'Work only within the site permissions granted for this turn.';
 }
 
 const FULL: Grants = {

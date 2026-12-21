@@ -49,7 +49,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Hull | The kernel, initrd and manifest that a skiff boots from | [Bosun](../apps/bosun.md#terms) |
 | `infra` GitRepository | Flux's copy of this repository | [How changes ship](../platform/how-changes-ship.md#kubernetes) |
 | Inspector | The Crew chat view for assignments, transcripts, costs and execution controls | [Subagents](../apps/mate.md#subagents) |
-| kthx | The lab's hosting product, with quick sites and built apps | [kthx](../apps/kthx.md) |
+| kthx | The lab's hosting product, with sites and built apps | [kthx](../apps/kthx.md) |
 | kthx Apps tunnel | The Cloudflare Tunnel named `spindrift`, for public kthx names | [Ingress and DNS](../platform/network/ingress-and-dns.md#public-names) |
 | kthx engine | The controller in `apps/kthx-engine` that builds and deploys built apps | [kthx](../apps/kthx.md#how-it-works) |
 | Lab resolvers | capsule and spore, which serve lab DNS and time | [Ingress and DNS](../platform/network/ingress-and-dns.md#lab-dns-and-time) |
@@ -59,7 +59,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Operator key | The owner's age key, a recipient of every SOPS file | [Secrets](../platform/secrets.md#keys-and-recipients) |
 | Owner | The human who runs the lab. Pages name each controller, such as Flux. | [Style guide](style-guide.md#voice) |
 | Personal chat | Crew’s default chat uses your private persona, instructions and memory. It has no entry in the agent roster. | [Agents](../apps/mate.md#agents) |
-| Quick site | A directory that kthx serves at `<name>.kthx.dev` | [Quick sites](../apps/kthx/sites.md) |
+| Site | A directory that kthx serves at `<name>.kthx.dev` | [Sites](../apps/kthx/sites.md) |
 | rackpi5 | The NixOS image that forge boots over HTTP when its NVMe does not boot | [rackpi5](../hosts/rackpi5.md) |
 | Reach | A kthx Component's exposure: `none`, `private` or `public` | [Built apps](../apps/kthx/built-apps.md#addresses-and-config) |
 | Registry | `nix/hosts/default.nix`, the list of every host, image and package | [NixOS](../platform/nixos.md#registry) |

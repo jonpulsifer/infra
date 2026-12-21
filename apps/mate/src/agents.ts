@@ -549,9 +549,9 @@ const AGENT_SETTINGS = {
       'Label groups of tool calls so readers can follow substantive web-chat work. Turn it off for less chatter. The communication tool-label setting and session overrides take precedence.',
   },
   sitePalette: {
-    label: 'Quick-site palette',
+    label: 'Site palette',
     description:
-      'Use the console’s default colors for new quick sites. Turn this off for neutral or project-specific styling; session overrides take precedence and this does not grant site access.',
+      'Use the console’s default colors for new sites. Turn this off for neutral or project-specific styling; session overrides take precedence and this does not grant site access.',
   },
   persona: {
     label: 'Persona',
@@ -594,7 +594,7 @@ const AGENT_SETTINGS = {
       'Restrict GitHub credentials by repository and permission. Without an explicit policy, repository access selects read or contribute grants; without repositories, the agent’s configured GitHub defaults apply if available. Choose no access to block GitHub grants explicitly.',
   },
   siteAccess: {
-    label: 'Quick-site grants',
+    label: 'Site grants',
     description:
       'Limit accessible sites and cap the role on each. An omitted site list adds no site restriction, while an empty list allows none. The policy only narrows access already granted to the agent or requester.',
   },

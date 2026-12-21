@@ -89,8 +89,8 @@ export function ArtifactGlyph({
       <Popover.Trigger asChild>
         <button
           type="button"
-          aria-label="Quick sites"
-          title="Quick sites"
+          aria-label="Sites"
+          title="Sites"
           className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-primary hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
         >
           <AppWindow
@@ -108,14 +108,14 @@ export function ArtifactGlyph({
         >
           <Popover.Content
             forceMount
-            aria-label="Quick sites"
+            aria-label="Sites"
             side="top"
             align="end"
             sideOffset={5}
             collisionPadding={10}
             className="z-50 max-h-64 w-[min(16rem,80vw)] overflow-y-auto rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl"
           >
-            <p className="px-2 py-1 text-xs font-medium">Quick sites</p>
+            <p className="px-2 py-1 text-xs font-medium">Sites</p>
             {artifacts.map((item) => (
               <Popover.Close key={item.site} asChild>
                 <Button

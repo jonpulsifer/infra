@@ -531,7 +531,7 @@ test('compiles exactly five ordered tiers, with only granted tools and scoped po
   expect(text).toContain('### Tenant policy');
   expect(text).toContain('Never expose plaintext secrets');
   expect(text).toContain('`read`, `site_create`, `skill_load`');
-  expect(text).toContain('Quick-site artifacts');
+  expect(text).toContain('Site artifacts');
   expect(text).not.toContain('site_write_files');
   expect(text).not.toContain('subagent_run');
   expect(text).not.toContain('Review before integration.');
