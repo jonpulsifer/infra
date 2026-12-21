@@ -102,3 +102,84 @@ tests:
             exp_annotations:
               message: "Agent Substrate PostgreSQL PVC substrate-db-1 is below 15% free space"
               description: "ate-system/substrate-db-1 has 10% free space on folly. Review actor count, WAL retention, and PVC sizing. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
+
+  - interval: 1m
+    input_series:
+      - series: 'ate_workerpool_ready_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="gvisor-canary"}'
+        values: '2x5 1x10'
+      - series: 'ate_workerpool_desired_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="gvisor-canary"}'
+        values: '2x15'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AgentSubstratePoolDegraded
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: AgentSubstratePoolDegraded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              ate_workerpool_name: gvisor-canary
+            exp_annotations:
+              message: "Agent Substrate worker pool is below target"
+              description: "Check worker pod events and registration with ate-api-server on folly. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
+
+  - interval: 1m
+    input_series:
+      - series: 'ate_workerpool_ready_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="gvisor-canary"}'
+        values: '1x5 stale _x9'
+      - series: 'ate_workerpool_desired_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="gvisor-canary"}'
+        values: '1x15'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AgentSubstratePoolTelemetryMissing
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: AgentSubstratePoolTelemetryMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              ate_workerpool_name: gvisor-canary
+              ate_workerpool_namespace: ate-workers
+            exp_annotations:
+              message: "Agent Substrate worker pool metrics are missing"
+              description: "Check ate-controller and the OpenTelemetry collector on folly. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
+
+  - interval: 1m
+    input_series:
+      - series: 'ate_scheduler_assignment_duration_seconds_count{ate_workerpool_namespace="ate-workers",ate_workerpool_name="gvisor-canary",ate_scheduler_outcome="no_capacity"}'
+        values: '0+1x15'
+      - series: 'ate_scheduler_assignment_duration_seconds_count{ate_workerpool_namespace="ate-workers",ate_workerpool_name="gvisor-canary",ate_scheduler_outcome="assigned"}'
+        values: '0+5x15'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AgentSubstratePoolSaturated
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: AgentSubstratePoolSaturated
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              ate_workerpool_name: gvisor-canary
+            exp_annotations:
+              message: "Agent Substrate repeatedly lacks capacity"
+              description: "Compare scheduler rejections with CPU, memory and actor allocations on folly. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
+
+  - interval: 1m
+    input_series:
+      - series: 'rpc_server_call_duration_seconds_count{exported_job="atelet",rpc_method="atelet.Atelet/Checkpoint",rpc_response_status_code="INTERNAL"}'
+        values: '0+1x15'
+      - series: 'rpc_server_call_duration_seconds_count{exported_job="atelet",rpc_method="atelet.Atelet/Restore",rpc_response_status_code="OK"}'
+        values: '0+1x15'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AgentSubstrateSnapshotFailing
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: AgentSubstrateSnapshotFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              rpc_method: atelet.Atelet/Checkpoint
+            exp_annotations:
+              message: "Agent Substrate snapshot RPCs repeatedly fail"
+              description: "Check atelet logs and snapshot storage on folly. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
