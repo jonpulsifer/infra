@@ -369,7 +369,10 @@ export class Wakes {
 }
 
 function scheduledLine(wake: Wake): string {
-  const at = atlantic(wake.dueAt);
+  const at =
+    wake.ref.channel === 'web'
+      ? new Date(wake.dueAt).toISOString()
+      : atlantic(wake.dueAt);
   return wake.pr === null
     ? `${WAKE_MARK} checking back at ${at}`
     : `${WAKE_MARK} watching PR #${wake.pr}; checking back when its checks finish, or at ${at}`;

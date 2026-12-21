@@ -16,7 +16,7 @@ import {
   Server,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Checkpoint } from '../../ui/ai-elements/checkpoint.tsx';
 import { ContextRing } from '../../ui/ai-elements/context.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -29,6 +29,7 @@ import {
   lifecycleSection,
   toolStatus,
   wakeCopy,
+  wakeDeadline,
 } from './lib/activity.ts';
 import type { Message, Thread, ToolCall } from './lib/types.ts';
 
@@ -88,6 +89,14 @@ export function pendingWake(messages: readonly Message[]) {
 
 export function PendingWake({ messages }: { messages: readonly Message[] }) {
   const wake = pendingWake(messages);
+  const due = wakeDeadline(wake?.text ?? '');
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!Number.isFinite(due)) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(timer);
+  }, [due]);
   if (!wake) return null;
   const { Icon, tone } = wakeStyle(wake.text);
   return (
@@ -96,7 +105,12 @@ export function PendingWake({ messages }: { messages: readonly Message[] }) {
       className="flex min-w-0 items-center gap-1.5 text-xs font-medium [overflow-wrap:anywhere]"
     >
       <Icon aria-hidden="true" className={cn('size-4 shrink-0', tone)} />
-      <span className={tone}>{wakeCopy(wake.text).summary}</span>
+      <span
+        title={Number.isFinite(due) ? wakeCopy(wake.text).summary : undefined}
+        className={tone}
+      >
+        {wakeCopy(wake.text, now).summary}
+      </span>
     </div>
   );
 }
