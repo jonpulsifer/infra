@@ -22,10 +22,12 @@ import {
 
 const dirs: string[] = [];
 const servers: http2.Http2SecureServer[] = [];
+const sessions: http2.ServerHttp2Session[] = [];
 const clients: SubstrateApi[] = [];
 
 afterEach(async () => {
   while (clients.length > 0) clients.pop()?.close();
+  while (sessions.length > 0) sessions.pop()?.destroy();
   while (servers.length > 0) {
     const server = servers.pop()!;
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -202,6 +204,9 @@ describe('substrate-api protobuf and gRPC client', () => {
       key: certs.key,
       cert: certs.cert,
     });
+    server.on('session', (session) => {
+      sessions.push(session);
+    });
     server.on('stream', (stream: http2.ServerHttp2Stream, headers) => {
       const path = String(headers[':path'] ?? '');
       seen.push({
@@ -209,7 +214,6 @@ describe('substrate-api protobuf and gRPC client', () => {
         auth: headers.authorization as string | undefined,
         ct: headers['content-type'] as string | undefined,
       });
-      stream.resume();
       stream.on('end', () => {
         if (path.endsWith('/CreateAtespace')) {
           stream.respond(
@@ -271,6 +275,7 @@ describe('substrate-api protobuf and gRPC client', () => {
           { endStream: true },
         );
       });
+      stream.resume();
     });
     servers.push(server);
     await new Promise<void>((resolve) =>
@@ -283,6 +288,7 @@ describe('substrate-api protobuf and gRPC client', () => {
       apiUrl: `https://127.0.0.1:${port}`,
       caFile: certs.caFile,
       tokenFile: certs.tokenFile,
+      timeoutMs: 3_000,
     });
     clients.push(api);
 

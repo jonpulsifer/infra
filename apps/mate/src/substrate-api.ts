@@ -772,8 +772,25 @@ export class SubstrateApi implements SubstrateClient {
       req.on('error', (error) => {
         done(error);
       });
+      req.on('close', () => {
+        done(
+          new SubstrateApiError(
+            GRPC_STATUS.CANCELLED,
+            `${method} stream closed`,
+          ),
+        );
+      });
       req.on('end', () => {
-        const statusRaw = trailerStatus ?? headerStatus ?? '0';
+        const statusRaw = trailerStatus ?? headerStatus;
+        if (statusRaw === undefined) {
+          done(
+            new SubstrateApiError(
+              GRPC_STATUS.UNKNOWN,
+              `${method} closed without grpc-status`,
+            ),
+          );
+          return;
+        }
         const status = Number.parseInt(statusRaw, 10);
         if (!Number.isInteger(status) || status !== GRPC_STATUS.OK) {
           const message = decodeGrpcMessage(trailerMessage ?? headerMessage);
@@ -982,6 +999,6 @@ export class SubstrateApi implements SubstrateClient {
   close(): void {
     const session = this.session;
     this.session = null;
-    session?.close();
+    session?.destroy();
   }
 }
