@@ -24,6 +24,7 @@ import type {
   GuardrailsState,
   Me,
   Message,
+  PersonalGithubSettings,
   PersonSummary,
   PromptSection,
   RexHost,
@@ -149,6 +150,8 @@ export type RepoSourceSnapshot = {
 const teamsPath = '/api/mate/admin/teams';
 const teamPath = (id: string) => `${teamsPath}/${encodeURIComponent(id)}`;
 const repoSourcePath = '/api/mate/admin/connectors/github/repository-sources';
+const personalGithubPath = '/api/mate/admin/github/personal';
+export const personalGithubPresets = ['read', 'triage', 'contribute'] as const;
 export const api = {
   chatIdentity: (template: boolean, value?: { name: string; soul: string }) =>
     call<{ name: string; soul: string }>(
@@ -225,6 +228,23 @@ export const api = {
       method: 'POST',
       body: { id, decision, expectedRevision },
     }),
+  personalGithub: (signal?: AbortSignal) =>
+    call<PersonalGithubSettings>(personalGithubPath, { signal }),
+  savePersonalGithub: ({
+    revision,
+    repos,
+    checkoutActionsWrite,
+  }: PersonalGithubSettings) => {
+    const grants = repos.map(({ repo, preset }) => {
+      const allowed = personalGithubPresets.find((p) => p === preset);
+      if (!allowed) throw new Error(`Choose a supported preset for ${repo}.`);
+      return { repo, preset: allowed };
+    });
+    return call<PersonalGithubSettings>(personalGithubPath, {
+      method: 'PUT',
+      body: { expectedRevision: revision, repos: grants, checkoutActionsWrite },
+    });
+  },
   githubRepositories: (refresh = false) =>
     call<{
       repositories: DiscoveredRepository[];

@@ -52,6 +52,7 @@ import type {
   SandboxShape,
 } from './lib/types.ts';
 import { ModelSelect } from './model-select.tsx';
+import { PersonalGithub } from './personal-github.tsx';
 import { ProviderHealth } from './provider-health.tsx';
 import { RexHostsTab } from './rex-hosts.tsx';
 import { ScopedMemory } from './scoped-memory.tsx';
@@ -332,6 +333,9 @@ export function MateSettingsPanel({
                     <>
                       <ConnectionsTab
                         canManageAgents={me.canManageAgents === true}
+                        canManagePersonalGithub={
+                          me.canManagePersonalGithub === true
+                        }
                         overview={overview}
                         onCodexChange={updateCodex}
                         onRefresh={loadOverview}
@@ -1530,12 +1534,14 @@ function LimitsTab({
 
 function ConnectionsTab({
   canManageAgents,
+  canManagePersonalGithub,
   overview,
   onCodexChange,
   onRefresh,
 }: {
   readonly overview: AdminOverview;
   canManageAgents: boolean;
+  canManagePersonalGithub: boolean;
   onCodexChange(codex: CodexSnapshot): void;
   onRefresh(): Promise<void>;
 }) {
@@ -1589,6 +1595,7 @@ function ConnectionsTab({
           </div>
         </a>
       )}
+      {canManagePersonalGithub && <PersonalGithub />}
       <Eyebrow>Model providers</Eyebrow>
       {overview.providers.health && (
         <ProviderHealth health={overview.providers.health} />
