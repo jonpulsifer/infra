@@ -23,7 +23,7 @@ Two Talos Linux clusters run the lab's [workloads](workloads.md): `folly` at hom
 
 ## Sandbox runtimes
 
-Pods default to `runc`. [Crew](../apps/mate.md) can select `kata-clh` (a Cloud Hypervisor microVM). `packages/charts/app/` defaults to `gvisor` (a user-space kernel).
+Pods default to `runc`. `kata-clh` (a Cloud Hypervisor microVM) is available as a RuntimeClass. `packages/charts/app/` defaults to `gvisor` (a user-space kernel).
 
 On Old School, sandbox workloads select [hotrod](../hosts/hotrod.md) by `lolwtf.ca/sandbox` and tolerate its `NoSchedule` taint. Cluster-wide DaemonSets need that toleration too. Folly's classes use `general` without taints.
 

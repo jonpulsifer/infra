@@ -21,7 +21,7 @@ The engine deletes only namespaces labelled `app.kubernetes.io/managed-by: kthx-
 | --- | --- | --- |
 | Owner | Tailscale or fallback passkey | All console actions |
 | Agent on `/mcp` | Bearer token or verified [Crew](../mate.md) identity | `role`, optional `allowedApps` and `allowedCommands` |
-| Crew | `system:serviceaccount:mate:mate` for `kthx-engine`, fallback `mate-kthx-agent` | Agent or automation scope. Discovery cannot execute tools. |
+| Crew | `system:serviceaccount:agentgateway:agentgateway` via `agentgateway` (`KTHX_ENGINE_AGENT_SUBJECTS`) | Requires `jwt.sub == "system:serviceaccount:mate:mate"` at `agentgateway`. Discovery cannot execute tools. |
 | `kthx-bot` | Private GitHub App on `jonpulsifer` | Connected repositories and workflows |
 
 Agents cannot mint tokens, replace installation settings, connect Targets or probe clusters. Console sign-out leaves agent tokens valid.
