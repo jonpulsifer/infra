@@ -66,7 +66,7 @@ spec:
       - name: KTHX_ENGINE_PROXY_SUBJECT
         value: system:serviceaccount:kthx:kthx-proxy
       - name: KTHX_ENGINE_AGENT_SUBJECTS
-        value: system:serviceaccount:mate:mate,system:serviceaccount:agentgateway:agentgateway
+        value: system:serviceaccount:agentgateway:agentgateway
     envFromSecret: kthx-engine-env
     serviceAccount:
       token:

@@ -238,8 +238,10 @@ spec:
               value: mate-sandbox-kthx
             - name: MATE_KTHX_GCP_CONFIGMAP
               value: mate-kthx-gcp
-            - name: MATE_KTHX_MCP_URL
-              value: http://kthx-engine.kthx-engine.svc.cluster.local:3000/mcp
+            - name: MATE_MCP_URL
+              value: http://agentgateway.agentgateway.svc.cluster.local:3000/mcp
+            - name: MATE_MCP_TOKEN_FILE
+              value: /var/run/mate/mcp-token/token
             - name: MATE_KTHX_INTERNAL_URL
               value: http://kthx.kthx.svc.cluster.local:8080
             - name: MATE_KTHX_TOKEN_FILE
@@ -250,22 +252,6 @@ spec:
               value: kthx.dev
             - name: MATE_CREDENTIAL_TTL_SECONDS
               value: "300"
-            - name: MATE_KTHX_ENGINE_TOKEN_FILE
-              value: /var/run/mate/kthx-engine-token/token
-            - name: KTHX_AGENT_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: mate-kthx-agent
-                  key: KTHX_AGENT_TOKEN
-                  optional: true
-            - name: MATE_ELEVENLABS_MCP
-              value: "true"
-            - name: MATE_MCP_RELAY_URL
-              value: http://mate-mcp-relay.mate.svc.cluster.local:8080/mcp
-            - name: MATE_MCP_SERVERS
-              value: >-
-                [{"name":"weather","label":"Weather","url":"http://weather.weather.svc.cluster.local:8080/mcp",
-                "access":"read-only","voice":"*","speaker":["current_conditions","forecast","alerts"]}]
             - name: MATE_SWITCHBOARD_URL
               value: http://switchboard.elevenlabs.svc.cluster.local:8080
             - name: MATE_ELEVENLABS_KEY_FILE
@@ -320,8 +306,8 @@ spec:
             - name: kthx-token
               mountPath: /var/run/mate/kthx-token
               readOnly: true
-            - name: kthx-engine-token
-              mountPath: /var/run/mate/kthx-engine-token
+            - name: mcp-token
+              mountPath: /var/run/mate/mcp-token
               readOnly: true
             - name: folly-ca
               mountPath: /var/run/mate/folly-ca
@@ -406,11 +392,11 @@ spec:
                   audience: kthx
                   expirationSeconds: 3600
                   path: token
-        - name: kthx-engine-token
+        - name: mcp-token
           projected:
             sources:
               - serviceAccountToken:
-                  audience: kthx-engine
+                  audience: agentgateway
                   expirationSeconds: 3600
                   path: token
         - name: folly-ca

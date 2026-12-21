@@ -61,7 +61,6 @@
     ],
     "mate": [
       "clusters/offsite/apps/mate/deployment.yaml",
-      "clusters/offsite/apps/mate/mcp-relay.yaml",
       "clusters/folly/apps/mate/deployment.yaml"
     ],
     "mate-sandbox": [
