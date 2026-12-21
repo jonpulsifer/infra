@@ -113,9 +113,6 @@ spec:
             - {port: "8080", protocol: TCP}
     - fromEndpoints:
         - matchLabels:
-            io.kubernetes.pod.namespace: mate
-            app.kubernetes.io/name: mate
-        - matchLabels:
             io.kubernetes.pod.namespace: agentgateway
             app.kubernetes.io/name: agentgateway
       toPorts:

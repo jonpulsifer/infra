@@ -131,7 +131,7 @@ If the `jonpulsifer` App is deleted or unusable, do this procedure. `<slug>` is 
 | `gh` prints `no token in`, or git prints `could not read Username`. | The turn has no token. | Read the `could not mint` and `could not stamp` lines in the Crew log. |
 | The log shows `could not mint`. | Crew could not make the token. | Do [Check the credential](#check-the-credential). |
 | The log shows `could not stamp`. | The executor connection could not write the turn's files into the sandbox: the link dropped, or `pods/exec` into the sandbox failed. | Read the `error` field of the line. |
-| The push does not end. | The sandbox egress policy blocks the host. | Read `clusters/offsite/apps/mate/sandbox-network-policy.yaml`. |
+| The push does not end. | The sandbox egress policy blocks the host. | Read `buildEgressRules` in `apps/mate/src/substrate-sandboxes.ts`. |
 
 ## Related
 

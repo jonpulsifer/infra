@@ -18,50 +18,6 @@ metadata:
     app.kubernetes.io/part-of: mate
 rules:
   - apiGroups:
-      - agents.x-k8s.io
-    resources:
-      - sandboxes
-    verbs:
-      - create
-      - get
-      - list
-      - watch
-      - patch
-      - delete
-  - apiGroups:
-      - extensions.agents.x-k8s.io
-    resources:
-      - sandboxclaims
-    verbs:
-      - create
-      - get
-      - list
-      - watch
-      - patch
-      - delete
-  - apiGroups:
-      - extensions.agents.x-k8s.io
-    resources:
-      - sandboxtemplates
-      - sandboxwarmpools
-    verbs:
-      - create
-      - patch
-  - apiGroups:
-      - ""
-    resources:
-      - pods
-    verbs:
-      - list
-      - watch
-  - apiGroups:
-      - ""
-    resources:
-      - pods/exec
-    verbs:
-      - get
-      - create
-  - apiGroups:
       - ""
     resources:
       - serviceaccounts/token
@@ -70,12 +26,6 @@ rules:
       - mate-sandbox-reader
     verbs:
       - create
-  - apiGroups:
-      - cilium.io
-    resources:
-      - ciliumendpoints
-    verbs:
-      - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

@@ -95,49 +95,6 @@ spec:
               memory: 128Mi
             limits:
               memory: 1Gi
-        - name: daemon
-          image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:e465cf50f4a6645e9dc566d6af390465adcc46bdf419026a2930269748c10cec
-          imagePullPolicy: IfNotPresent
-          command:
-            - /usr/bin/tini
-            - --
-            - git
-            - daemon
-            - --reuseaddr
-            - --export-all
-            - --informative-errors
-            - --base-path=/srv/git
-            - --listen=0.0.0.0
-            - --port=9418
-            - /srv/git
-          env:
-            - name: HOME
-              value: /srv/git
-          ports:
-            - name: git
-              containerPort: 9418
-          readinessProbe:
-            exec:
-              command: ["test", "-f", "/srv/git/ready"]
-            periodSeconds: 5
-          volumeMounts:
-            - name: git
-              mountPath: /srv/git
-              readOnly: true
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            runAsNonRoot: true
-            capabilities:
-              drop: ["ALL"]
-            seccompProfile:
-              type: RuntimeDefault
-          resources:
-            requests:
-              cpu: 50m
-              memory: 64Mi
-            limits:
-              memory: 1Gi
         - name: http
           image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:e465cf50f4a6645e9dc566d6af390465adcc46bdf419026a2930269748c10cec
           imagePullPolicy: IfNotPresent
@@ -210,10 +167,6 @@ spec:
   selector:
     app.kubernetes.io/name: mate-git-mirror
   ports:
-    - name: git
-      port: 9418
-      targetPort: git
-      protocol: TCP
     - name: http
       port: 8080
       targetPort: http
@@ -232,16 +185,6 @@ spec:
     matchLabels:
       app.kubernetes.io/name: mate-git-mirror
   ingress:
-    - fromEndpoints:
-        - matchExpressions:
-            - key: lolwtf.ca/hands
-              operator: Exists
-      toPorts:
-        - ports:
-            - port: "9418"
-              protocol: TCP
-            - port: "8080"
-              protocol: TCP
     - fromEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: ate-system

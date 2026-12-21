@@ -105,8 +105,8 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            io.kubernetes.pod.namespace: mate
-            app.kubernetes.io/name: mate-sandbox
+            io.kubernetes.pod.namespace: ate-system
+            app: atenet-egress
 ---
 apiVersion: v1
 kind: Service
