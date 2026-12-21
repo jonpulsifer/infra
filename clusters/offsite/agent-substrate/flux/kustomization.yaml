@@ -20,9 +20,15 @@ patches:
             namespace: ate-system
           patch: |-
             - op: add
-              path: /spec/template/spec/nodeSelector
+              path: /spec/template/spec/affinity
               value:
-                lolwtf.ca/sandbox: "true"
+                nodeAffinity:
+                  requiredDuringSchedulingIgnoredDuringExecution:
+                    nodeSelectorTerms:
+                      - matchExpressions:
+                          - key: kubernetes.io/hostname
+                            operator: In
+                            values: [hotrod, oldschool]
             - op: replace
               path: /spec/template/spec/tolerations
               value:

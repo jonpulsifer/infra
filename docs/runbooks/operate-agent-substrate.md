@@ -25,7 +25,7 @@ Each site owns its database, certificate authorities, SOPS secrets, Garage bucke
    kubectl --context "$SITE" -n podcertificate-controller-system get pods -o wide
    ```
 
-   Result: every Kustomization shows `Ready=True` and `atelet` runs only on `hotrod` (`offsite`) or `swell` (`folly`).
+   Result: every Kustomization shows `Ready=True` and `atelet` runs on `hotrod` and `oldschool` (`offsite`) or `swell` (`folly`).
 
 2. Make sure CloudNativePG archiving and backups succeed.
 
@@ -88,7 +88,7 @@ Each site owns its database, certificate authorities, SOPS secrets, Garage bucke
 - `atenet-egress` proxies HTTP, HTTPS, and TLS-SNI traffic only. Raw TCP protocols (such as SSH, Talos API, and Postgres) are outside `atenet-egress`.
 - On both clusters, `clusters/base/platform/agent-substrate/v1.1.0/control/flux-kustomization.yaml` lists `system:serviceaccount:mate:mate` in `--authz-bootstrap-owners`, allows `spiffe://cluster.local/ns/mate/sa/mate` in `--ingress-allowed-spiffe-ids`, and sets `--route-timeout=1h` on `atenet-router`.
 - `kubectl-ate proxy actor` uses a Kubernetes `PodCertificateRequest` for `ate-system/atenet-client`, governed by kubeconfig RBAC rather than `AccessPolicy`.
-- `atelet` logs cache-growth warnings for `--sandbox-asset-cache-max-bytes` and `--snapshot-cache-max-bytes`. Monitor disk pressure on `hotrod` and `swell`.
+- `atelet` logs cache-growth warnings for `--sandbox-asset-cache-max-bytes` and `--snapshot-cache-max-bytes`. Monitor disk pressure on `hotrod`, `oldschool` and `swell`.
 - `clusters/<site>/monitoring/agent-substrate-rules.yaml` alerts on `kube-state-metrics`, `kubelet`, and CNPG metrics only.
 
 ## If something goes wrong
@@ -96,7 +96,7 @@ Each site owns its database, certificate authorities, SOPS secrets, Garage bucke
 | Symptom | Cause | Action |
 | --- | --- | --- |
 | `AgentSubstrateDeploymentUnavailable` | Control plane or worker deployment has zero ready replicas | Inspect pod events and logs in that namespace |
-| `AgentSubstrateAteletUnavailable` | `atelet` failed or node is unready | Inspect `ate-system/atelet` and `hotrod` or `swell` |
+| `AgentSubstrateAteletUnavailable` | `atelet` failed or node is unready | Inspect `ate-system/atelet` and `hotrod`, `oldschool` or `swell` |
 | `AgentSubstrateDatabaseDown` | `substrate-db` collector is down | Check `cluster/substrate-db` and `PodMonitor` |
 | `AgentSubstrateDatabaseArchiveFailing` | WAL push to Garage failed | Check Garage health and `ObjectStore/garage` |
 | `AgentSubstrateDatabaseVolumeLow` | `substrate-db-1` PVC is below 15% free | Remove unused actors or expand the PVC |
