@@ -102,7 +102,7 @@ spec:
             - name: MATE_TURN_MINUTES
               value: "45"
             - name: MATE_QUIET_MINUTES
-              value: "30"
+              value: "15"
             - name: MATE_MAX_TURNS_PER_THREAD
               value: "30"
             - name: MATE_MAX_TURNS_PER_DAY
