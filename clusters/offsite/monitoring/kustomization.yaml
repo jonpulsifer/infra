@@ -41,3 +41,14 @@ patches:
       - op: replace
         path: /spec/values/image/tag
         value: 0.63.0-debian
+configMapGenerator:
+  - name: dashboards-crew
+    namespace: monitoring
+    files:
+      - crew-capacity.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
+      annotations:
+        kustomize.toolkit.fluxcd.io/substitute: disabled

@@ -175,6 +175,8 @@ tests:
     input_series:
       - series: 'ate_scheduler_assignment_duration_seconds_count{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew",ate_scheduler_outcome="no_capacity"}'
         values: '0+1x15'
+      - series: 'ate_scheduler_assignment_duration_seconds_count{ate_scheduler_outcome="no_capacity"}'
+        values: '0+1x15'
       - series: 'ate_scheduler_assignment_duration_seconds_count{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew",ate_scheduler_outcome="assigned"}'
         values: '0+5x15'
     alert_rule_test:
@@ -187,6 +189,11 @@ tests:
           - exp_labels:
               severity: warning
               ate_workerpool_name: crew
+            exp_annotations:
+              message: "Agent Substrate repeatedly lacks capacity"
+              description: "Compare scheduler rejections with CPU, memory and actor allocations on offsite. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
+          - exp_labels:
+              severity: warning
             exp_annotations:
               message: "Agent Substrate repeatedly lacks capacity"
               description: "Compare scheduler rejections with CPU, memory and actor allocations on offsite. https://docs.kthx.dev/runbooks/operate-agent-substrate/"

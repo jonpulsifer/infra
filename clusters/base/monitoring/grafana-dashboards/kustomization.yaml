@@ -8,6 +8,7 @@ configMapGenerator:
       - agent-substrate.json
       - bosun.json
       - flux.json
+      - site-health.json
       - mate.json
       - kthx-engine.json
 generatorOptions:

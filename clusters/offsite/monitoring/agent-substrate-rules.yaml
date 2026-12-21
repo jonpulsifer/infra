@@ -81,7 +81,7 @@ spec:
             description: "Check ate-controller and the OpenTelemetry collector on offsite. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
         - alert: AgentSubstratePoolSaturated
           expr: >
-            sum by (ate_workerpool_name) (increase(ate_scheduler_assignment_duration_seconds_count{ate_workerpool_namespace="ate-workers",ate_scheduler_outcome="no_capacity"}[10m])) > 2
+            sum by (ate_workerpool_name) (increase(ate_scheduler_assignment_duration_seconds_count{ate_scheduler_outcome="no_capacity"}[10m])) > 2
           for: 5m
           labels:
             severity: warning
