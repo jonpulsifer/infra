@@ -186,7 +186,7 @@ describe('a tool call has a title a human can read', () => {
     });
   }
 
-  test('quick-site labels retain long slugs but omit non-slug arguments', () => {
+  test('site labels retain long slugs but omit non-slug arguments', () => {
     const site = 'community-radio-programming-dashboard';
     expect(toolTitle('site_read_files', { site })).toBe(
       `site: read files ${site}`,

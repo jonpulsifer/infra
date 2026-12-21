@@ -42,7 +42,7 @@ Superadmins can [run workflows](../runbooks/run-crew-workflows.md). Publishing a
 - Connections & channels shows provider and channel status. Use Controls for shared memory and guardrails. Admins use Agents → Voice for the shared realtime persona, voice models, Discord name and transcript copying. Conversation tuning applies to new ElevenLabs realtime sessions in the browser and Discord, not turn-based calls or device speakers. Speech interrupts replies by default. End of turn uses semantic detection, not a silence timer: private calls start at balanced and shared Discord waits longer. Pace and reply length guide the model without hard limits. Save tuning and persona separately. Use Test voice to try both drafts with your microphone and a browser voice. Stop the test before trying new edits. Tests use realtime audio without saving the persona, creating a chat, running tools or joining Discord.
 - Analytics shows [worker usage](mate/how-it-works.md#turn-meter), tokens, tools and costs. ChatGPT estimates use API rates, not subscription charges.
 
-Use Add custom MCP to connect a trusted tool server. Supply a public HTTPS endpoint without credentials, query strings or redirects. Its slug prefixes tool names. Grant tools separately in Agent Builder. Reconnecting restores existing grants.
+Crew reaches MCP tool servers through standalone `agentgateway` at `http://agentgateway.agentgateway.svc.cluster.local:3000/mcp` using a projected ServiceAccount token (`audience: agentgateway`). The gateway exposes `weather_*` tools on both clusters and `kthx_*` tools on Old School for the `mate` ServiceAccount.
 
 For [ElevenLabs](elevenlabs.md), the owner connects on `kthx.lolwtf.ca` and saves a tool selection. Both the connection and the agent must allow each tool. Generations spend workspace credits.
 
@@ -56,13 +56,15 @@ Choose a chat model separately from the [call voice](mate/how-it-works.md#voice)
 
 Personal chat uses your authorization, instructions and private memory. Choose a named agent for shared editing. The Agents inspector shows whether you can chat with it. Editing an agent does not assign it to you.
 
+The installation owner manages Personal chat repositories under Settings → Connections & channels. Sign in with the owner login, refresh the GitHub App list, choose Read, Triage or Contribute, then save. Discovery grants nothing. Choose No access to revoke a grant. Changes apply on the next turn, including in open chats, without changing the checkout. Actions write requires Contribute on the checkout and [deployment approval](mate/how-it-works.md#agents).
+
 In Agents → Agent Builder, managers choose a persona, model, tools and [skills](mate/how-it-works.md#scoped-skills-and-repository-trust).
 
 - A new agent goes live immediately. For existing agents, Save draft and restoring a version leave live behavior unchanged until Publish. Library links copy settings, not permissions.
 - Playground and Replay send test content to the selected provider and can incur charges. Redact sensitive text first. Neither runs tools.
 - Choose GitHub permissions per repository. Discovery grants nothing. Save work before changing repositories, skills or setup scripts. These changes can replace the checkout.
 - Select all tools includes hidden search results, but excludes future tools. All including future tracks changes. Individual owner grants for kthx and ElevenLabs require private owner web chats.
-- Before deletion, reassign quick sites and remove dependencies. Deletion clears version history but reserves the ID and preserves chats.
+- Before deletion, reassign sites and remove dependencies. Deletion clears version history but reserves the ID and preserves chats.
 
 ## Alerts
 
@@ -132,7 +134,9 @@ Use `attach_image` with `/tmp/preview.png` to share the result with thread reade
 
 ## How it works
 
-Crew keeps conversations in [Postgres](mate/how-it-works.md#session-store). The first workspace tool leases a sandbox on Old School or Folly. [How Crew works](mate/how-it-works.md) covers routing, credentials and recovery.
+![Crew architecture across Old School, Folly, agentgateway, and Agent Substrate](../assets/crew-architecture.svg)
+
+Crew keeps conversations in [Postgres](mate/how-it-works.md#session-store). The first workspace tool leases an Agent Substrate actor on Old School (`WorkerPool/crew`, gVisor). [How Crew works](mate/how-it-works.md) covers [MCP routing](mate/how-it-works.md#mcp-gateway), credentials and recovery.
 
 ## Evals
 
@@ -155,5 +159,5 @@ Set `replicas` to `0` in `clusters/offsite/apps/mate/deployment.yaml` to stop ch
 ## Reference
 
 - Source: `apps/mate/`, `images/mate-sandbox/`, `packages/mate-hands/` and `packages/pi-store-postgres/`
-- Manifests: `clusters/offsite/apps/mate/` and `clusters/folly/apps/mate/`
+- Manifests: `clusters/offsite/apps/mate/`, `clusters/folly/apps/mate/`, `clusters/offsite/agent-substrate/workers/workerpool-crew.yaml`, `clusters/offsite/agentgateway/` and `clusters/folly/agentgateway/`
 - [Deckhand](../runbooks/connect-deckhand.md) and [kthx access](../runbooks/connect-an-agent-to-kthx.md#give-crew-a-token)

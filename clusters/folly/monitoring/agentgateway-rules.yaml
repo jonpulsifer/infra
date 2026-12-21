@@ -1,0 +1,31 @@
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: agentgateway
+  namespace: monitoring
+  labels:
+    release: prom-stack
+spec:
+  groups:
+    - name: agentgateway
+      rules:
+        - alert: AgentgatewayDown
+          expr: >
+            kube_deployment_status_replicas_available{namespace="agentgateway",deployment="agentgateway"} == 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            message: "agentgateway has no available replicas on folly"
+            description: "agentgateway/agentgateway has reported zero available replicas for five minutes on folly. Check kubectl --context folly -n agentgateway describe deploy agentgateway."
+        - alert: AgentgatewayNotScraped
+          expr: >
+            up{namespace="agentgateway",job="agentgateway"} == 0
+            or absent(up{namespace="agentgateway",job="agentgateway"})
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            message: "Prometheus cannot scrape agentgateway on folly"
+            description: "Metrics for agentgateway/agentgateway have been unavailable for five minutes on folly. Check ServiceMonitor/agentgateway and pod readiness."

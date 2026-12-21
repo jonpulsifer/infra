@@ -5,6 +5,8 @@ resources:
   - secret.sops.yaml
   - kube-prometheus.yaml
   - tempo.yaml
+  - agent-substrate-rules.yaml
+  - agentgateway-rules.yaml
   - kthx-engine-rules.yaml
   - kthx-rules.yaml
   - mate-rules.yaml

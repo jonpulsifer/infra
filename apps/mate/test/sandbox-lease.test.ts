@@ -11,7 +11,11 @@ import {
   type RequestOptions,
 } from '../src/kube.ts';
 import { EXECUTOR_LABEL, START_BUDGET_MS } from '../src/lease.ts';
-import { PREEMPT_IDLE_MS, SandboxSlots } from '../src/sandbox-lease.ts';
+import {
+  assertEphemeralCapacity,
+  PREEMPT_IDLE_MS,
+  SandboxSlots,
+} from '../src/sandbox-lease.ts';
 import {
   sandboxLabels,
   sandboxName,
@@ -1034,4 +1038,18 @@ describe('boot and release', () => {
     expect(r.metrics.teardowns).toEqual(['quiet']);
     expect(r.log.entries.filter((e) => e.level !== 'info')).toEqual([]);
   });
+});
+
+test('three ephemeral children share the pool budget and release capacity', () => {
+  const active = new Set<{ parentKey: string }>();
+  for (let i = 0; i < 3; i++) {
+    assertEphemeralCapacity(active, 'a');
+    active.add({ parentKey: 'a' });
+  }
+  expect(() => assertEphemeralCapacity(active, 'b')).toThrow('at most 3');
+  expect(() => assertEphemeralCapacity(active, 'a', 4)).toThrow('per thread');
+  assertEphemeralCapacity(active, 'b', 4);
+  active.delete([...active][0]!);
+  expect(() => assertEphemeralCapacity(active, 'b', 2)).toThrow('at most 2');
+  assertEphemeralCapacity(active, 'a');
 });

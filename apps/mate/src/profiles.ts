@@ -146,6 +146,12 @@ export interface Profile {
   readonly workspace?: AgentWorkspace;
   readonly githubPolicy?: GithubPolicy;
   readonly githubPolicyIsDefault?: boolean;
+  readonly personalCheckout?: {
+    readonly repo: string;
+    readonly contribute: boolean;
+    readonly actionsWrite: boolean;
+    readonly workerPolicy?: GithubPolicy;
+  };
   readonly siteAccess?: SiteAccessPolicy;
   readonly enginePolicy?: EngineAccessPolicy;
   readonly mode: Mode;
@@ -174,10 +180,23 @@ export interface Profile {
   readonly budget: Budget;
 }
 
+export function jobProfile(profile: Profile): Profile {
+  const checkout = profile.personalCheckout;
+  return {
+    ...profile,
+    personalChat: undefined,
+    mode: 'job',
+    ...(checkout
+      ? {
+          githubPolicy: checkout.workerPolicy ?? profile.githubPolicy,
+          personalCheckout: { ...checkout, actionsWrite: false },
+        }
+      : {}),
+  };
+}
+
 export function runProfile(profile: Profile, automationId?: string): Profile {
-  return automationId
-    ? { ...profile, personalChat: undefined, mode: 'job' }
-    : profile;
+  return automationId ? jobProfile(profile) : profile;
 }
 
 export function authorizationId(profile: Profile): string {

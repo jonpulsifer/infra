@@ -1160,6 +1160,11 @@ test('shows each phase from queue through tools and stops on final', () => {
     expect(transcript(queued)).not.toContain('ink-wave');
     return renderToStaticMarkup(<ComposerByline view={view} queued={queued} />);
   };
+  expect(
+    renderToStaticMarkup(
+      <ComposerByline view={view} queued={false} onInspect={() => {}} />,
+    ),
+  ).toContain('Open activity inspector');
   expect(render(true)).toContain('Queued…');
   expect(render()).toContain('Starting…');
   view = reduce(view, { type: 'working' });
@@ -1651,6 +1656,9 @@ test('shows the latest saved model and keeps route history in context details', 
     'aria-description="openai-codex/first → retired/second"',
   );
   expect(markup).toContain('>retired/second</span>');
+  expect(markup).toMatch(
+    /data-slot="activity-trigger"[^>]*>.*data-slot="turn-model".*>second<\/span><\/span><\/button>/s,
+  );
   expect(markup.match(/data-slot="turn-model"/g)).toHaveLength(1);
   expect(markup).toMatch(/stroke-dasharray="81 100".*<\/button>.*All clear/s);
   expect(markup).not.toContain('Context 81%');
@@ -2505,4 +2513,31 @@ test('a watch moves between the idle byline and transcript checkpoint', () => {
     expect(byline + history).toContain('Until checks finish or 11:00');
     if (!pinned) expect(history).toContain('data-slot="checkpoint"');
   }
+});
+
+test('mobile groups nearby messages only for the same speaker', () => {
+  const render = (author: string, minute: number) =>
+    renderToStaticMarkup(
+      <MessageList
+        threadId="group"
+        emptyLabel=""
+        view={{
+          ...emptyView(),
+          messages: ['Ada', author].map(
+            (name, i) =>
+              asMessage({
+                id: `m${i}`,
+                role: 'user',
+                author: name,
+                authorId: name,
+                text: 'hello',
+                createdAt: `2026-12-13T07:0${i ? minute : 0}:00.000Z`,
+              })!,
+          ),
+        }}
+      />,
+    );
+  expect(render('Ada', 1)).toContain('max-sm:-mt-2');
+  expect(render('Bob', 1)).not.toContain('max-sm:-mt-2');
+  expect(render('Ada', 6)).not.toContain('max-sm:-mt-2');
 });

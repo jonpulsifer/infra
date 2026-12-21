@@ -61,10 +61,27 @@ spec:
   egress:
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: mate-mcp-relay
+            io.kubernetes.pod.namespace: agentgateway
+            app.kubernetes.io/name: agentgateway
       toPorts:
         - ports:
-            - port: "8080"
+            - port: "3000"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: ate-system
+            app: ate-api-server
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: ate-system
+            app: atenet-router
+      toPorts:
+        - ports:
+            - port: "8444"
               protocol: TCP
     - toEndpoints:
         - matchLabels:
@@ -127,12 +144,6 @@ spec:
             - port: "443"
               protocol: TCP
     - toFQDNs:
-        - matchName: folly.${SECRET_DOMAIN}
-      toPorts:
-        - ports:
-            - port: "6443"
-              protocol: TCP
-    - toFQDNs:
         - matchName: auth.openai.com
         - matchName: chatgpt.com
       toPorts:
@@ -169,23 +180,6 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            io.kubernetes.pod.namespace: kthx-engine
-            app.kubernetes.io/name: kthx-engine
-            app.kubernetes.io/component: web
-      toPorts:
-        - ports:
-            - port: "3000"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            io.kubernetes.pod.namespace: weather
-            app.kubernetes.io/name: weather
-      toPorts:
-        - ports:
-            - port: "8080"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
             io.kubernetes.pod.namespace: monitoring
             app.kubernetes.io/name: opentelemetry-collector
             app.kubernetes.io/instance: opentelemetry-collector
@@ -200,11 +194,4 @@ spec:
       toPorts:
         - ports:
             - port: "8080"
-              protocol: TCP
-    - toEntities:
-        - host
-        - remote-node
-      toPorts:
-        - ports:
-            - port: "3900"
               protocol: TCP

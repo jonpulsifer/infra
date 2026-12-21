@@ -191,8 +191,8 @@ describe('artifact workbench contracts and glyph', () => {
         />
       </>,
     );
-    expect(markup.match(/aria-label="Quick sites"/g)).toHaveLength(1);
-    expect(markup).toContain(`title="Quick sites"`);
+    expect(markup.match(/aria-label="Sites"/g)).toHaveLength(1);
+    expect(markup).toContain(`title="Sites"`);
     expect(markup).not.toContain('Open in Workbench');
   });
 });
@@ -743,13 +743,13 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     expect(host.textContent).toContain('+14');
     expect(host.textContent).toContain('−0');
     expect(iframe1?.parentNode?.hasAttribute('hidden')).toBe(true);
-    const quickSites = findNodes(
+    const sitesButton = findNodes(
       host,
-      (n) => n.getAttribute('aria-label') === 'Quick sites',
+      (n) => n.getAttribute('aria-label') === 'Sites',
     )[0];
-    expect(quickSites).toBeDefined();
-    await click(host, (n) => n === quickSites);
-    expect(quickSites?.getAttribute('aria-expanded')).toBe('true');
+    expect(sitesButton).toBeDefined();
+    await click(host, (n) => n === sitesButton);
+    expect(sitesButton?.getAttribute('aria-expanded')).toBe('true');
     await click(dom.document.body, (n) => n.textContent === 'Chore Board · v1');
     expect(workbenchTabs(host)[3]?.getAttribute('aria-selected')).toBe('true');
     expect(host.textContent).not.toContain('Session summary');
@@ -768,7 +768,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     });
 
     expect(
-      findNodes(host, (n) => n.getAttribute('aria-label') === 'Quick sites'),
+      findNodes(host, (n) => n.getAttribute('aria-label') === 'Sites'),
     ).toHaveLength(1);
     const iframe2 = findNodes(host, (n) => n.tagName === 'IFRAME')[0];
     expect(iframe2?.getAttribute('src')).toContain('?_preview=2');

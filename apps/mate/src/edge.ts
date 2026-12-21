@@ -5,7 +5,7 @@ import { type Clock, systemClock } from './clock.ts';
 import type { EdgeConfig } from './config.ts';
 import { DEVICE_TALK_PATH, deviceCall } from './device-call.ts';
 import type { Log } from './log.ts';
-import { combineMcp, createMcpBridge } from './mcp.ts';
+import { createMcpBridge } from './mcp.ts';
 import { type TalkSocketData, talkHandlers } from './web-call.ts';
 
 export interface EdgeDeps {
@@ -27,24 +27,22 @@ export interface EdgeServer {
 
 export function startEdge(config: EdgeConfig, deps: EdgeDeps): EdgeServer {
   const clock = deps.clock ?? systemClock;
-  const mcp = combineMcp(
-    config.mcpServers.map((custom) =>
-      createMcpBridge({
-        custom,
-        name: custom.name,
-        prefix: `${custom.name}_`,
-        url: custom.url,
+  const mcp = config.mcp
+    ? createMcpBridge({
+        name: 'gateway',
+        prefix: '',
+        url: config.mcp.url,
+        ...(config.mcp.tokenFile ? { tokenFile: config.mcp.tokenFile } : {}),
         clock,
         log: deps.log,
-      }),
-    ),
-  );
-  mcp.start();
+      })
+    : null;
+  mcp?.start();
   const handlers = talkHandlers({
     config: config.voice,
     clock,
     log: deps.log,
-    deviceTools: () => deps.deviceTools?.() ?? mcp.tools(),
+    deviceTools: () => deps.deviceTools?.() ?? mcp?.tools() ?? [],
     work: () => null,
     transcript: () => {},
     ...(deps.connect ? { connect: deps.connect } : {}),
@@ -95,7 +93,7 @@ export function startEdge(config: EdgeConfig, deps: EdgeDeps): EdgeServer {
       handlers.calls?.stop('restarting');
       await webServer.stop(true);
       await healthServer.stop(true);
-      await mcp.close();
+      await mcp?.close();
     },
   };
 }

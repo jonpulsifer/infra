@@ -1,4 +1,5 @@
 import * as Popover from '@radix-ui/react-popover';
+import * as Tooltip from '@radix-ui/react-tooltip';
 import { AppWindow, Check, Copy, Sparkles } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { consolePath } from '../../impersonation.ts';
@@ -88,8 +89,8 @@ export function ArtifactGlyph({
       <Popover.Trigger asChild>
         <button
           type="button"
-          aria-label="Quick sites"
-          title="Quick sites"
+          aria-label="Sites"
+          title="Sites"
           className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-primary hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
         >
           <AppWindow
@@ -107,14 +108,14 @@ export function ArtifactGlyph({
         >
           <Popover.Content
             forceMount
-            aria-label="Quick sites"
+            aria-label="Sites"
             side="top"
             align="end"
             sideOffset={5}
             collisionPadding={10}
             className="z-50 max-h-64 w-[min(16rem,80vw)] overflow-y-auto rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl"
           >
-            <p className="px-2 py-1 text-xs font-medium">Quick sites</p>
+            <p className="px-2 py-1 text-xs font-medium">Sites</p>
             {artifacts.map((item) => (
               <Popover.Close key={item.site} asChild>
                 <Button
@@ -249,13 +250,27 @@ export function MessageImage({
   });
 }
 
+function sameGroup(message: Message, other?: Message) {
+  const author = message.authorId ?? message.author;
+  return (
+    !!author &&
+    other?.role === 'user' &&
+    other.kind === message.kind &&
+    (other.authorId ?? other.author) === author &&
+    other.authorName === message.authorName &&
+    Math.abs(Date.parse(message.createdAt) - Date.parse(other.createdAt)) <
+      5 * 60_000
+  );
+}
 function UserBubble({
+  continues,
   message,
   threadId,
   showAuthor = false,
 }: {
   readonly message: Message;
   readonly threadId: string | null;
+  readonly continues: boolean;
   readonly showAuthor?: boolean;
 }) {
   const speaker = message.authorName || message.author;
@@ -285,7 +300,10 @@ function UserBubble({
         <Timestamp
           compact
           at={message.createdAt}
-          className="block text-right text-[10px] leading-none tabular-nums text-muted-foreground"
+          className={cn(
+            'block text-right text-[10px] leading-none tabular-nums text-muted-foreground',
+            continues && 'max-sm:sr-only',
+          )}
         />
       </MessageContent>
     </AIMessage>
@@ -339,11 +357,13 @@ function AgentBubble({
   label,
   children,
   phase,
+  onInspect,
   active,
 }: {
   label: string;
   children: ReactNode;
   phase: string;
+  onInspect?: () => void;
   active: boolean;
 }) {
   const id = useId();
@@ -362,42 +382,54 @@ function AgentBubble({
   }, [phase, active, replay]);
 
   return (
-    <div className="flex min-w-11 max-w-[55%] items-center gap-1">
-      <button
-        type="button"
-        aria-label={label}
-        aria-describedby={id}
-        className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-ring"
-        onPointerEnter={(e) => setHover(e.pointerType === 'mouse')}
-        onPointerLeave={() => setHover(false)}
-        onFocus={(e) => setFocus(e.currentTarget.matches(':focus-visible'))}
-        onBlur={() => setFocus(false)}
-        onClick={() => setReplay((n) => n + 1)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            setVisible(false);
-            setHover(false);
-            setFocus(false);
-          }
-        }}
-      >
-        {children}
-      </button>
-      <span
-        id={id}
-        role="tooltip"
-        aria-live="polite"
-        className={cn(
-          'min-w-0 max-w-80 rounded-xl bg-muted px-2 py-1 text-xs text-muted-foreground',
-          !(visible || hover || focus) && 'sr-only',
-        )}
-      >
-        <span className="line-clamp-2 [overflow-wrap:anywhere]">{phase}</span>
-      </span>
-    </div>
+    <Tooltip.Provider>
+      <Tooltip.Root open={visible || hover || focus} disableHoverableContent>
+        <Tooltip.Trigger asChild>
+          <button
+            type="button"
+            aria-label={label}
+            aria-describedby={id}
+            aria-description={onInspect ? 'Open activity inspector' : undefined}
+            className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+            onPointerEnter={(e) => setHover(e.pointerType === 'mouse')}
+            onPointerLeave={() => setHover(false)}
+            onFocus={(e) => setFocus(e.currentTarget.matches(':focus-visible'))}
+            onBlur={() => setFocus(false)}
+            onClick={() => (onInspect ? onInspect() : setReplay((n) => n + 1))}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setVisible(false);
+                setHover(false);
+                setFocus(false);
+              }
+            }}
+          >
+            {children}
+          </button>
+        </Tooltip.Trigger>
+        <span id={id} role="tooltip" aria-live="polite" className="sr-only">
+          {phase}
+        </span>
+        <Tooltip.Portal>
+          <Tooltip.Content
+            aria-hidden="true"
+            side="top"
+            align="start"
+            sideOffset={3}
+            collisionPadding={8}
+            hideWhenDetached
+            className="pointer-events-none z-50 w-max max-w-[min(20rem,80vw)] rounded-xl border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-lg [overflow-wrap:anywhere] motion-safe:animate-in motion-safe:zoom-in-95"
+          >
+            {phase}
+            <Tooltip.Arrow className="fill-popover" width={12} height={6} />
+          </Tooltip.Content>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+    </Tooltip.Provider>
   );
 }
 export function ComposerByline({
+  onInspect,
   view,
   queued,
   children,
@@ -410,6 +442,7 @@ export function ComposerByline({
   children?: ReactNode;
   avatar?: ReactNode;
   agentLabel?: string;
+  onInspect?: () => void;
 }) {
   const { turn, awaiting } = view;
   const latest = view.messages.at(-1);
@@ -429,7 +462,12 @@ export function ComposerByline({
               : 'All done!';
   return (
     <>
-      <AgentBubble label={agentLabel} phase={phase} active={active}>
+      <AgentBubble
+        onInspect={onInspect}
+        label={agentLabel}
+        phase={phase}
+        active={active}
+      >
         {avatar}
       </AgentBubble>
       {!turn && !awaiting && <PendingWake messages={view.messages} />}
@@ -465,7 +503,7 @@ function TurnByline({
     turn.steps,
     text,
   );
-  const route = models.at(-1);
+
   const hasActivity =
     !live ||
     entries.some(({ kind }) => kind !== 'update') ||
@@ -477,20 +515,15 @@ function TurnByline({
     >
       {hasActivity && (
         <AgentActivity
+          mobileAction={copy && <CopyTextAction text={text} />}
+          model={composer ? undefined : models.at(-1)}
           report={activityReport(entries, live)}
           models={models}
           live={live}
           onInspectSubagent={onInspectSubagent}
         />
       )}
-      {!composer && route && (
-        <span
-          data-slot="turn-model"
-          className="mx-1 min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]"
-        >
-          {route}
-        </span>
-      )}
+
       {composer && <div className="flex-1" />}
       {children}
       <ContextByline
@@ -508,7 +541,11 @@ function TurnByline({
             }))
         }
       />
-      {copy && <CopyTextAction text={text} />}
+      {copy && (
+        <div className="hidden sm:contents">
+          <CopyTextAction text={text} />
+        </div>
+      )}
     </div>
   );
 }
@@ -810,9 +847,16 @@ export function MessageList({
           return null;
         const next = messages[index + 1];
         if (message.role === 'user') {
+          const previous = messages[index - 1];
+          const grouped = sameGroup(message, previous);
           return (
-            <ConversationItem key={message.id} messageId={message.id}>
+            <ConversationItem
+              className={grouped ? 'max-sm:-mt-2' : undefined}
+              key={message.id}
+              messageId={message.id}
+            >
               <UserBubble
+                continues={sameGroup(message, next)}
                 message={message}
                 threadId={threadId}
                 showAuthor={

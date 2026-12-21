@@ -82,6 +82,28 @@ export interface SlotsOptions {
   evict(key: string, wanted: () => boolean): Promise<boolean>;
 }
 
+const MAX_CHILDREN_PER_THREAD = 3;
+
+export function assertEphemeralCapacity(
+  active: ReadonlySet<{ parentKey: string }>,
+  parentKey: string,
+  poolLimit = 3,
+): void {
+  if (active.size >= poolLimit) {
+    throw new Error(
+      `at most ${poolLimit} ephemeral subagent sandboxes may run at once`,
+    );
+  }
+  if (
+    [...active].filter((item) => item.parentKey === parentKey).length >=
+    MAX_CHILDREN_PER_THREAD
+  ) {
+    throw new Error(
+      `at most ${MAX_CHILDREN_PER_THREAD} ephemeral subagent sandboxes may run per thread at once`,
+    );
+  }
+}
+
 export class SandboxSlots {
   private readonly holders = new Map<string, Holder>();
   private readonly waiters: Waiter[] = [];

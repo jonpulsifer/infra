@@ -28,7 +28,7 @@ The Cloudflare root declares the zones, the Cloudflare Tunnels that [Ingress and
 | --- | --- |
 | `lolwtf.ca` | Lab hosts, cluster services and API servers, the wiki redirect, and the cluster OIDC documents |
 | `lolwtf.dev` | The default zone for App names (`KTHX_ENGINE_DOMAIN`) |
-| `kthx.dev` | [kthx](../apps/kthx.md) at the apex, [the wiki](../apps/wiki.md) at `docs.kthx.dev`, and quick sites at `<name>.kthx.dev` |
+| `kthx.dev` | [kthx](../apps/kthx.md) at the apex, [the wiki](../apps/wiki.md) at `docs.kthx.dev`, and sites at `<name>.kthx.dev` |
 | `clankerbanker.ca` | [clankerbanker](../apps/clankerbanker.md) |
 | `embarrassing.ca` | App names |
 | `pulsifer.ca` | [pulsifer.ca](../apps/pulsifer-ca.md) on GitHub Pages, and mail on Google Workspace |

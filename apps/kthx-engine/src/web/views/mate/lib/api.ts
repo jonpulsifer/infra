@@ -24,6 +24,7 @@ import type {
   GuardrailsState,
   Me,
   Message,
+  PersonalGithubSettings,
   PersonSummary,
   PromptSection,
   RexHost,
@@ -149,6 +150,8 @@ export type RepoSourceSnapshot = {
 const teamsPath = '/api/mate/admin/teams';
 const teamPath = (id: string) => `${teamsPath}/${encodeURIComponent(id)}`;
 const repoSourcePath = '/api/mate/admin/connectors/github/repository-sources';
+const personalGithubPath = '/api/mate/admin/github/personal';
+export const personalGithubPresets = ['read', 'triage', 'contribute'] as const;
 export const api = {
   chatIdentity: (template: boolean, value?: { name: string; soul: string }) =>
     call<{ name: string; soul: string }>(
@@ -167,36 +170,9 @@ export const api = {
     call<{
       servers: Connector[];
       canGrantPrivateMcp?: boolean;
-      canManageMcp?: boolean;
       canManageRepoSources?: boolean;
-      canAddMcp?: boolean;
       endpoints?: { title: string; access: string; url: string }[];
     }>('/api/mate/admin/connectors'),
-  addMcp: (body: { label: string; slug: string; url: string }) =>
-    call('/api/mate/admin/connectors/custom', { method: 'POST', body }),
-  setMcpSlug: (name: string, slug: string) =>
-    call('/api/mate/admin/connectors/custom', {
-      method: 'PUT',
-      body: { name, slug },
-    }),
-  setMcpConnected: (name: string, connected: boolean) =>
-    call('/api/mate/admin/connectors/custom', {
-      method: 'PUT',
-      body: { name, connected },
-    }),
-  startElevenLabs: () =>
-    call<{ url: string }>('/api/mate/admin/connectors/elevenlabs/login', {
-      method: 'POST',
-    }),
-  disconnectElevenLabs: () =>
-    call<{ revoked: boolean }>('/api/mate/admin/connectors/elevenlabs/login', {
-      method: 'DELETE',
-    }),
-  enableElevenLabs: (tools: string[]) =>
-    call('/api/mate/admin/connectors/elevenlabs/tools', {
-      method: 'PUT',
-      body: { tools },
-    }),
   me: () => call<Me>('/api/mate/me'),
   setDefaultSprite: (sprite: SpriteRecipe | null) =>
     call<{ defaultSprite: SpriteRecipe | null }>('/api/mate/me/sprite', {
@@ -252,6 +228,23 @@ export const api = {
       method: 'POST',
       body: { id, decision, expectedRevision },
     }),
+  personalGithub: (signal?: AbortSignal) =>
+    call<PersonalGithubSettings>(personalGithubPath, { signal }),
+  savePersonalGithub: ({
+    revision,
+    repos,
+    checkoutActionsWrite,
+  }: PersonalGithubSettings) => {
+    const grants = repos.map(({ repo, preset }) => {
+      const allowed = personalGithubPresets.find((p) => p === preset);
+      if (!allowed) throw new Error(`Choose a supported preset for ${repo}.`);
+      return { repo, preset: allowed };
+    });
+    return call<PersonalGithubSettings>(personalGithubPath, {
+      method: 'PUT',
+      body: { expectedRevision: revision, repos: grants, checkoutActionsWrite },
+    });
+  },
   githubRepositories: (refresh = false) =>
     call<{
       repositories: DiscoveredRepository[];

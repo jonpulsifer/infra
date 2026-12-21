@@ -374,7 +374,7 @@ describe('stopping', () => {
         config: {
           brain: {
             sessionRetentionDays: 30,
-            mcpServers: [{ name: 'kthx', url: mcp.url, token: null }],
+            mcp: { url: mcp.url, tokenFile: null },
           },
         },
       });
@@ -522,7 +522,6 @@ describe('a degraded start', () => {
           keyFile: '/nonexistent/github-app/private-key',
           owner: 'jonpulsifer',
           repo: 'infra',
-          extraRepos: [],
         },
       },
       models: [fauxAssistantMessage('no pushing today')],

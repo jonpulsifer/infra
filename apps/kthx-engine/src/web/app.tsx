@@ -10,7 +10,7 @@ import {
   stopImpersonating,
 } from './impersonation.ts';
 import { isAdminPrincipal, isSettingsOwner } from './role.ts';
-import { canonicalAgentsPath, ELEVENLABS_SIGN_IN, useRoute } from './router.ts';
+import { canonicalAgentsPath, useRoute } from './router.ts';
 import { SESSION_EXPIRED_EVENT } from './session-events.ts';
 import { settingsRoute } from './settings-path.ts';
 import { THEMES, type Theme, useTheme } from './theme.ts';
@@ -203,7 +203,7 @@ export function App() {
         gatewayUnlinked={gate.gatewayUnlinked}
         ownerSignInUrl={ownerSignInUrl}
         crewSignIn={crewSignIn}
-        localPasskey={route.path === ELEVENLABS_SIGN_IN || !!openSite}
+        localPasskey={!!openSite}
         onSignedIn={(principal) => {
           resetSessionsStore();
           setGate({ state: 'signed-in', principal });

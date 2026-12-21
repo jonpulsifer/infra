@@ -1,0 +1,14 @@
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: agent-substrate-identity
+  namespace: flux-system
+spec:
+  interval: 24h
+  url: https://github.com/agent-substrate/substrate
+  ref:
+    commit: "16a64bfcacc70d0c151d3a4be810fe87632f34a5"
+  ignore: |
+    /*
+    !/manifests/ate-install/pod-certificate-controller.yaml

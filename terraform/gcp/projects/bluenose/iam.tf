@@ -104,7 +104,7 @@ resource "google_service_account_iam_member" "kthx_workload_identity" {
 
 resource "google_service_account" "kthx_sites" {
   account_id   = "kthx-sites"
-  display_name = "kthx quick-site file server"
+  display_name = "kthx site file server"
 }
 
 resource "google_service_account_iam_member" "kthx_sites_workload_identity" {
@@ -115,7 +115,7 @@ resource "google_service_account_iam_member" "kthx_sites_workload_identity" {
 
 resource "google_service_account" "kthx_deployer" {
   account_id   = "kthx-deployer"
-  display_name = "kthx quick-site deployer for mate sandboxes"
+  display_name = "kthx site deployer for mate sandboxes"
 }
 
 resource "google_service_account_iam_member" "kthx_deployer_workload_identity" {

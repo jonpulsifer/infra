@@ -9,8 +9,6 @@ import {
 import { ChatgptAccount, ChatgptKeeper } from '../src/chatgpt.ts';
 import { readConfig } from '../src/config.ts';
 import { PostgresCredentialStore } from '../src/credential-store.ts';
-import { CustomConnections } from '../src/mcp-connections.ts';
-import { elevenLabs, McpOAuth, postgresGrant } from '../src/mcp-oauth.ts';
 import { chatgptModel, createModelSetup } from '../src/model.ts';
 import { type People, parsePeople } from '../src/people.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
@@ -220,7 +218,7 @@ describe('web admin API', () => {
   async function mount(
     options: {
       storeUp?: boolean;
-      oauth?: McpOAuth;
+      personal?: { actions: boolean; allowed?: string; offline?: boolean };
       mcpInventory?: string[];
       radio?: boolean;
       owner?: boolean;
@@ -236,6 +234,15 @@ describe('web admin API', () => {
     const metrics = new RecordingInstruments();
     const people = peopleRegistry(options.owner);
     const config = readConfig({
+      ...(options.personal
+        ? {
+            MATE_GITHUB_APP_ID: '1',
+            MATE_GITHUB_OPERATOR_ACTIONS_WRITE: String(
+              options.personal.actions,
+            ),
+            MATE_GITHUB_ALLOWED_REPOS: options.personal.allowed ?? '',
+          }
+        : {}),
       DISCORD_TOKEN: 'token',
       MATE_GUILD_ID: '1509024936717455381',
       MATE_ALLOWED_USER_IDS: '308072071949320204',
@@ -288,7 +295,7 @@ describe('web admin API', () => {
     );
     const agents = new AgentRegistry(
       [],
-      null,
+      config.githubApp,
       [FALLBACK],
       undefined,
       [],
@@ -330,6 +337,16 @@ describe('web admin API', () => {
       await settingsStore.write('agentRoster', fixtureRoster({}, []));
     const loaded = await settings.load(true);
     if (loaded.agentRoster) agents.loadRoster(loaded.agentRoster);
+    if (options.personal) {
+      await settings.savePersonalGithub({
+        owner: 'jo',
+        agent: 'operator',
+        checkout: 'jonpulsifer/infra',
+        revision: 1,
+        repos: [],
+        checkoutActionsWrite: false,
+      });
+    }
     account = new ChatgptAccount({
       models: setup.direct,
       keeper,
@@ -347,16 +364,19 @@ describe('web admin API', () => {
     await keeper.check();
     let voiceTranscripts = false;
     const githubApp = {
-      listRepositories: async () => [
-        {
-          fullName: 'jonpulsifer/infra',
-          owner: 'jonpulsifer',
-          name: 'infra',
-          installationId: 42,
-          private: true,
-          defaultBranch: 'main',
-        },
-      ],
+      listRepositories: async () => {
+        if (options.personal?.offline) throw new Error('Discovery unavailable');
+        return (options.personal ? ['infra', 'notes'] : ['infra']).map(
+          (name) => ({
+            fullName: `jonpulsifer/${name}`,
+            owner: 'jonpulsifer',
+            name,
+            installationId: 42,
+            private: true,
+            defaultBranch: 'main',
+          }),
+        );
+      },
     } as never;
     const admin = createAdminControl({
       radio: options.radio,
@@ -419,17 +439,8 @@ describe('web admin API', () => {
       busy: (id) => busy(threads, id),
     });
     await threads.add(channel);
-    const customConnections = new CustomConnections(
-      settings,
-      [],
-      { log, clock },
-      'http://127.0.0.1:1',
-    );
-    customConnections.start();
     const api = new WebApi({
       spaces: () => settings.get().spaces,
-      customConnections,
-      mcp: customConnections,
       configured: {
         github: false,
         vault: false,
@@ -452,12 +463,12 @@ describe('web admin API', () => {
           return person && admin.isAdmin(person) ? person : undefined;
         },
       }),
-      ...(options.oauth ? { oauth: options.oauth } : {}),
       sandboxInventory: options.sandboxInventory,
       analytics: options.analytics,
       channel,
       people,
       trustedProxies: LOCAL,
+      proxyAuth: { verify: async (token) => token === 'valid' },
       fallback: () => setup.router?.status().now.route === 'fallback',
       clock,
       log,
@@ -476,10 +487,17 @@ describe('web admin API', () => {
         body?: unknown;
         login?: string;
         origin?: string | null;
+        memberView?: boolean;
+        proxyLogin?: string;
       } = {},
     ) => {
       const headers = new Headers();
       headers.set(LOGIN_HEADER, init.login ?? ADMIN);
+      if (init.memberView) headers.set('x-mate-member-view', 'member');
+      if (init.proxyLogin) {
+        headers.set('x-mate-proxy-auth', 'Bearer valid');
+        headers.set('x-mate-login', init.proxyLogin);
+      }
       const method = init.method ?? 'GET';
       if (method !== 'GET' && init.origin !== null) {
         headers.set('origin', init.origin ?? origin);
@@ -538,103 +556,231 @@ describe('web admin API', () => {
   );
 
   test.each([false, true])(
-    'custom MCP settings are owner-only and Crew is part of kthx (owner: %s)',
+    'connector inventory is read-only and Crew is part of kthx (owner: %s)',
     async (owner) => {
-      const { call, settingsStore } = await mount({ owner });
+      const { call } = await mount({ owner });
       const path = '/api/admin/connectors';
       const data = (await (await call(path)).json()) as {
         servers: { name: string; tools: string[] }[];
         canAddMcp: boolean;
+        canManageMcp: boolean;
       };
-      expect(data.canAddMcp).toBe(owner);
+      expect(data.canAddMcp).toBe(false);
+      expect(data.canManageMcp).toBe(false);
       expect(data.servers.map((s) => s.name)).toEqual(['kthx']);
       expect(data.servers[0]?.tools).toContain('kthx_crewList');
-      const url = path + '/custom';
-      const body = {
-        slug: 'sea',
-        label: 'Tides',
-        url: 'https://tide.example.com/mcp',
-      };
       expect(
         (
-          await call(url, {
+          await call(path + '/custom', {
             method: 'POST',
-            body,
-            origin: 'https://other.test',
+            body: {
+              slug: 'sea',
+              label: 'Tides',
+              url: 'https://tide.example.com/mcp',
+            },
           })
         ).status,
-      ).toBe(403);
-      expect((await call(url, { method: 'POST', body })).status).toBe(
-        owner ? 200 : 403,
-      );
-      const saved = (await settingsStore.readAll()).mcpConnections;
-      expect(saved?.added.length ?? 0).toBe(owner ? 1 : 0);
-      const name = saved?.added[0]?.name ?? 'weather';
-      if (owner) expect(name).toBe('sea');
+      ).toBe(404);
       expect(
-        (await call(url, { method: 'PUT', body: { name, connected: false } }))
-          .status,
-      ).toBe(owner ? 200 : 403);
-      if (owner)
-        expect(
-          (await settingsStore.readAll()).mcpConnections?.disabled,
-        ).toEqual([name]);
+        (await call(path + '/elevenlabs/login', { method: 'POST' })).status,
+      ).toBe(404);
     },
   );
-  test('the hosted connector refuses other admins', async () => {
-    const oauth = new McpOAuth(
-      elevenLabs,
-      postgresGrant(database().sql, 'other'),
-    );
-    const { call } = await mount({ oauth });
-    expect(
-      (await call('/api/admin/connectors/elevenlabs/login', { method: 'POST' }))
-        .status,
-    ).toBe(403);
-  });
 
-  test('owner can connect and disconnect without credentials in the browser or logs', async () => {
-    const store = postgresGrant(database().sql, 'owner');
-    const oauth = new McpOAuth(elevenLabs, store, async () =>
-      Response.json({
-        access_token: 'example-access',
-        refresh_token: 'example-refresh',
-        token_type: 'Bearer',
-        expires_in: 3600,
-      }),
+  describe('Personal chat GitHub access', () => {
+    const login = 'owner@example.test';
+    const path = '/api/admin/github/personal';
+    const repo = 'jonpulsifer/infra';
+    const body = {
+      expectedRevision: 1,
+      repos: [{ repo, preset: 'contribute' }],
+      checkoutActionsWrite: true,
+    };
+    test('only the direct owner can view and save access', async () => {
+      const { call, settings } = await mount({
+        owner: true,
+        personal: { actions: true },
+      });
+      await settings.set('principalLimits', { alex: { superAdmin: true } });
+      for (const denied of [
+        { login: ADMIN },
+        { login: OTHER_OP },
+        { login: KID },
+        { login, memberView: true },
+        { login, proxyLogin: ADMIN },
+      ]) {
+        expect((await call(path, denied)).status).toBe(403);
+        expect(
+          (await call(path, { ...denied, method: 'PUT', body })).status,
+        ).toBe(403);
+        expect(await (await call('/api/me', denied)).json()).not.toHaveProperty(
+          'canManagePersonalGithub',
+        );
+      }
+      expect(await (await call('/api/me', { login })).json()).toHaveProperty(
+        'canManagePersonalGithub',
+        true,
+      );
+      const initial = await call(path, { proxyLogin: login });
+      expect(initial.headers.get('cache-control')).toBe('no-store');
+      expect(await initial.json()).toEqual({
+        revision: 1,
+        checkout: repo,
+        actionsWriteAllowed: true,
+        checkoutActionsWrite: false,
+        repos: [],
+      });
+      expect(
+        (await call(path, { login, method: 'PUT', body, origin: null })).status,
+      ).toBe(403);
+      const save = () => call(path, { login, method: 'PUT', body });
+      const results = await Promise.all([save(), save()]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect(await (await call(path, { login })).json()).toMatchObject({
+        revision: 2,
+        repos: body.repos,
+        checkoutActionsWrite: true,
+      });
+      expect((await save()).status).toBe(409);
+    });
+    test('rejects uninstalled repositories, unsupported grants and illegal Actions writes', async () => {
+      const { call } = await mount({
+        owner: true,
+        personal: { actions: false },
+      });
+      const entry = body.repos[0]!;
+      for (const repos of [
+        [{ ...entry, repo: 'org/unknown' }],
+        [{ ...entry, repo: '../test' }],
+        [entry, { ...entry, repo: repo.toUpperCase() }],
+        [{ ...entry, preset: 'maintain' }],
+        [{ ...entry, permissions: { actions: 'write' } }],
+      ]) {
+        expect(
+          (
+            await call(path, {
+              login,
+              method: 'PUT',
+              body: { ...body, repos, checkoutActionsWrite: false },
+            })
+          ).status,
+        ).toBe(400);
+      }
+      expect((await call(path, { login, method: 'PUT', body })).status).toBe(
+        400,
+      );
+      expect(
+        (
+          await call(path, {
+            login,
+            method: 'PUT',
+            body: { ...body, checkoutActionsWrite: false },
+          })
+        ).status,
+      ).toBe(200);
+    });
+    test('finding an additional App repository leaves it ungranted until the owner saves', async () => {
+      const { call, agents, settings } = await mount({
+        owner: true,
+        personal: { actions: true },
+      });
+      const entry = { repo: 'jonpulsifer/notes', preset: 'triage' };
+      expect(
+        (await call('/api/admin/github/repositories?refresh=1', { login }))
+          .status,
+      ).toBe(200);
+      expect(settings.get().personalGithub?.repos).toEqual([]);
+      const save = await call(path, {
+        login,
+        method: 'PUT',
+        body: {
+          expectedRevision: 1,
+          repos: [entry],
+          checkoutActionsWrite: false,
+        },
+      });
+      expect(await save.json()).toMatchObject({ revision: 2, repos: [entry] });
+      expect(agents.profiles.get('operator')?.githubPolicy?.repos).toEqual([
+        { repo, preset: 'contribute' },
+      ]);
+    });
+    test('enforces the deployment ceiling even with fresh discovery', async () => {
+      const { call } = await mount({
+        owner: true,
+        personal: { actions: true, allowed: 'org/other' },
+      });
+      expect((await call(path, { login, method: 'PUT', body })).status).toBe(
+        400,
+      );
+    });
+    test.each([
+      ['', [repo]],
+      ['org/other', []],
+    ] as const)(
+      'offline discovery offers only the checkout within ceiling %s',
+      async (allowed, expected) => {
+        const { call } = await mount({
+          owner: true,
+          personal: { actions: true, offline: true, allowed },
+        });
+        const response = await call('/api/admin/github/repositories', {
+          login,
+        });
+        expect(response.status).toBe(200);
+        const result = await response.json();
+        expect(result.fallback).toBe(true);
+        expect(
+          result.repositories.map(
+            ({ fullName }: { fullName: string }) => fullName,
+          ),
+        ).toEqual([...expected]);
+      },
     );
-    const { call, log } = await mount({ oauth, owner: true });
-    const base = '/api/admin/connectors/elevenlabs';
-    expect(
-      (await call(`${base}/login`, { method: 'POST', origin: null })).status,
-    ).toBe(403);
-    const start = await call(`${base}/login`, { method: 'POST' });
-    expect(start.status).toBe(200);
-    const state = new URL((await start.json()).url).searchParams.get('state');
-    const callback = await call(
-      `${base}/callback?state=${state}&code=example-code`,
-    );
-    expect(callback.status).toBe(303);
-    expect(callback.headers.get('location')).toBe(
-      '/settings/mate/connections/connected',
-    );
-    expect((await store.load())?.access).toBe('example-access');
-    expect(await (await call('/api/admin/connectors')).text()).not.toContain(
-      'example-',
-    );
-    expect(
-      (
-        await call(`${base}/tools`, {
-          method: 'PUT',
-          body: { tools: ['invented'] },
-        })
-      ).status,
-    ).toBe(409);
-    expect((await call(`${base}/login`, { method: 'DELETE' })).status).toBe(
-      200,
-    );
-    expect(await store.load()).toBeNull();
-    expect(JSON.stringify(log)).not.toContain('example-access');
+    test('a discovery outage blocks grants but not revocation', async () => {
+      const { call, settings } = await mount({
+        owner: true,
+        personal: { actions: true, offline: true },
+      });
+      expect((await call(path, { login, method: 'PUT', body })).status).toBe(
+        503,
+      );
+      await settings.savePersonalGithub({
+        ...settings.get().personalGithub!,
+        revision: 2,
+        repos: [{ repo, preset: 'contribute' }],
+        checkoutActionsWrite: true,
+      });
+      const downgrade = {
+        ...body,
+        expectedRevision: 2,
+        repos: [{ repo, preset: 'read' }],
+      };
+      expect(
+        (await call(path, { login, method: 'PUT', body: downgrade })).status,
+      ).toBe(400);
+      expect(
+        (
+          await call(path, {
+            login,
+            method: 'PUT',
+            body: { ...downgrade, checkoutActionsWrite: false },
+          })
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await call(path, {
+            login,
+            method: 'PUT',
+            body: {
+              expectedRevision: 3,
+              repos: [],
+              checkoutActionsWrite: false,
+            },
+          })
+        ).status,
+      ).toBe(200);
+    });
   });
 
   test('guardrails require superadmin and keep audited revisions under concurrent edits', async () => {

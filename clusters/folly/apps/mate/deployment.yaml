@@ -45,7 +45,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mate
-          image: ghcr.io/jonpulsifer/mate:latest@sha256:89223c246edfca60f412d98c276f59e35e63b6d1deb93bb4c3abbee277eaf332
+          image: ghcr.io/jonpulsifer/mate:latest@sha256:ea8dcc3a6948e97a671a25ec99c8d2c120e394789aad4c512b2b77b59187a089
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -71,10 +71,10 @@ spec:
               value: WxSn1mAg3IRQM6KmJoAQ
             - name: MATE_VOICES
               value: pvc:PVC=WxSn1mAg3IRQM6KmJoAQ,spuds:Spuds Oxley=NOpBlnGInO9m6vDvFkFC,vector:Vector=NoiYxL9g25M4orC8Q0ls
-            - name: MATE_MCP_SERVERS
-              value: >-
-                [{"name":"weather","label":"Weather","url":"http://weather.weather.svc.cluster.local:8080/mcp",
-                "access":"read-only","voice":"*","speaker":["current_conditions","forecast","alerts"]}]
+            - name: MATE_MCP_URL
+              value: http://agentgateway.agentgateway.svc.cluster.local:3000/mcp
+            - name: MATE_MCP_TOKEN_FILE
+              value: /var/run/mate/mcp-token/token
             - name: MATE_OTEL_ENDPOINT
               value: http://opentelemetry-collector.monitoring.svc.cluster.local:4318
             - name: TMPDIR
@@ -89,6 +89,9 @@ spec:
               readOnly: true
             - name: device-voice
               mountPath: /var/run/mate/device-voice
+              readOnly: true
+            - name: mcp-token
+              mountPath: /var/run/mate/mcp-token
               readOnly: true
           readinessProbe:
             httpGet:
@@ -125,6 +128,13 @@ spec:
             items:
               - key: token
                 path: token
+        - name: mcp-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: agentgateway
+                  expirationSeconds: 3600
+                  path: token
 ---
 apiVersion: v1
 kind: Service

@@ -1,0 +1,41 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../base/platform/agent-substrate/v1.1.0/crds
+  - ../../../base/platform/agent-substrate/v1.1.0/identity
+  - ../../../base/platform/agent-substrate/v1.1.0/control
+patches:
+  - target:
+      kind: Kustomization
+      name: agent-substrate-control
+      namespace: flux-system
+    patch: |-
+      - op: add
+        path: /spec/patches/-
+        value:
+          target:
+            kind: DaemonSet
+            name: atelet
+            namespace: ate-system
+          patch: |-
+            - op: add
+              path: /spec/template/spec/affinity
+              value:
+                nodeAffinity:
+                  requiredDuringSchedulingIgnoredDuringExecution:
+                    nodeSelectorTerms:
+                      - matchExpressions:
+                          - key: kubernetes.io/hostname
+                            operator: In
+                            values: [hotrod, oldschool]
+            - op: replace
+              path: /spec/template/spec/tolerations
+              value:
+                - key: ate.dev/sandboxClass
+                  operator: Exists
+                  effect: NoSchedule
+                - key: lolwtf.ca/sandbox
+                  operator: Equal
+                  value: "true"
+                  effect: NoSchedule

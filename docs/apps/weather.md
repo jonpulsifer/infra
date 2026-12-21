@@ -10,8 +10,8 @@ The Weather API combines Meteorological Service of Canada (MSC) data with the fa
 
 | Surface | Address | Who can reach it |
 | --- | --- | --- |
-| Tools | The `weather_*` tools in Crew | Agents with a grant for the custom server or individual tools |
-| MCP | `https://weather.<tailnet>/mcp`, and `http://weather.weather.svc.cluster.local:8080/mcp` in the cluster | The owner over the tailnet, and Crew's bot pod |
+| Tools | The `weather_*` tools in Crew | Agents with a grant for `weather_*` gateway tools |
+| MCP | `https://weather.<tailnet>/mcp`, and `http://weather.weather.svc.cluster.local:8080/mcp` in the cluster | The owner over the tailnet, and `agentgateway` in the cluster |
 | HTTP | `GET /v1` lists the operations, and `GET /v1/<operation>` runs one | Same as MCP |
 
 `<tailnet>` is the tailnet name in `terraform/network/tailscale/fleet.tf.json`. A question with no place goes to home, the first entry of `WEATHER_PLACES`. A place is a configured name, a Tempest station, a Canadian town, or `lat,lon`. Answers are metric, and times are in the place's zone.

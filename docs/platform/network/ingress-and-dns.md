@@ -19,7 +19,7 @@ For `<host>.lolwtf.ca`, OpenTofu reads Folly's [nodes file](../../reference/inve
 | --- | --- |
 | folly | [SPIRE](../identity.md) discovery and keys at `spire.lolwtf.ca` |
 | Old School | Atlantis at `tf.lolwtf.ca` and Crew's JWT-protected `voice.lolwtf.ca/speech-engine` |
-| [kthx](../../apps/kthx.md) Apps at Old School | Public Apps, quick sites, the GitHub webhook and [build queue](../../apps/bosun.md) |
+| [kthx](../../apps/kthx.md) Apps at Old School | Public Apps, sites, the GitHub webhook and [build queue](../../apps/bosun.md) |
 
 Cluster Apps use a separate Apps Gateway. `reach: private` publishes an A record at its VIP. `reach: public` publishes a proxied CNAME to the tunnel.
 

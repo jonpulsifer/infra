@@ -31,9 +31,7 @@ import { type KubeExecutorDeps, WORKSPACE } from './lease.ts';
 import { createFileLeetifyClient } from './leetify.ts';
 import { resolvePrincipalLimits } from './limits.ts';
 import { type Log, plain } from './log.ts';
-import { combineMcp, createMcpBridge } from './mcp.ts';
-import { CustomConnections } from './mcp-connections.ts';
-import { elevenLabs, McpOAuth, postgresGrant } from './mcp-oauth.ts';
+import { createMcpBridge } from './mcp.ts';
 import type { Instruments } from './metrics.ts';
 import {
   CHATGPT_PROVIDER,
@@ -45,6 +43,12 @@ import {
   webModelCatalog,
 } from './model.ts';
 import { grantKey, legacyGrants, personalChatFor, WEB_ME } from './people.ts';
+import {
+  checkoutName,
+  personalGithubEligible,
+  personalGithubView,
+  seedPersonalGithub,
+} from './personal-github.ts';
 import { createPlayground } from './playground.ts';
 import {
   brainProfiles,
@@ -64,6 +68,7 @@ import {
 import { githubRepoSourceReader } from './repo-source-github.ts';
 import { fileImage } from './sandbox-image.ts';
 import {
+  type PoolExecutor,
   PooledExecutor,
   PoolMetricsAggregator,
   scopedPoolMetrics,
@@ -107,6 +112,8 @@ import {
   PostgresTurnTraceStore,
 } from './store.ts';
 import { opencodeRetired as isOpencodeRetired } from './stored-model.ts';
+import { SubstrateApi } from './substrate-api.ts';
+import { SubstrateExecutor } from './substrate-sandboxes.ts';
 import { readerTalosconfig } from './talosconfig.ts';
 import { ChatTargets } from './team-chat.ts';
 import { TeamRegistry } from './teams.ts';
@@ -190,7 +197,7 @@ interface Chatgpt {
 interface Running {
   threadStore: ThreadStore;
   threads: Threads;
-  executor: KubeExecutor | PooledExecutor;
+  executor: PoolExecutor | PooledExecutor;
   executorReady: Promise<boolean>;
   brain: PiBrain;
   mcp: McpBridge | null;
@@ -412,21 +419,6 @@ export class Crew {
       fallbackChoices,
       capabilities,
     } = catalog;
-    const customConnections = new CustomConnections(
-      settings,
-      brainConfig.mcpServers.flatMap((s) => s.custom ?? []),
-      { log, clock, metrics },
-      brainConfig.mcpRelay,
-    );
-    let connections = settings.get().mcpConnections;
-    settings.onChange((current) => {
-      connections = current.mcpConnections;
-    });
-    const customPrefixes = (access: 'owner' | 'read-only') =>
-      brainConfig.mcpServers
-        .filter((server) => server.custom?.access === access)
-        .map((server) => `${server.name}_`);
-    const readOnlyPrefixes = customPrefixes('read-only');
     const peerEntries: {
       peer: NonNullable<Config['peerSandboxes']>[number];
       ca: string;
@@ -464,41 +456,33 @@ export class Crew {
       })),
     ];
     const poolNames = poolOverviews.map((pool) => pool.name);
+    const readOnlyPrefixes = () => [
+      ...new Set([
+        'weather_',
+        ...(mcp?.status?.() ?? [])
+          .map((server) => `${server.name}_`)
+          .filter((prefix) => prefix !== 'kthx_'),
+      ]),
+    ];
     const agents = new AgentRegistry(
       [...promptSource.skills.keys()].sort(),
       githubApp ? config.githubApp : null,
       pickerWebModels,
       config.identityDomain,
       config.githubAllowedRepos,
-      brainConfig.elevenLabsMcp && db.sql ? ['elevenlabs_*'] : [],
+      [],
       {
         available: () => [
           ...crewToolNames,
           ...(mcp?.status?.() ?? []).flatMap((server) =>
-            server.online
-              ? server.tools.filter(
-                  (name) =>
-                    server.name !== oauth?.provider.name ||
-                    oauth?.enabled.includes(name),
-                )
-              : [],
+            server.online ? server.tools : [],
           ),
         ],
-        readOnlyPrefixes,
-        get ownerPrefixes() {
-          return [
-            ...customPrefixes('owner'),
-            ...connections.added.map((s) => `${s.name}_`),
-          ];
+        get readOnlyPrefixes() {
+          return readOnlyPrefixes();
         },
-        privatePrefixes: [
-          ...(brainConfig.mcpServers.some(
-            (server) => server.name === 'kthx' && server.proxyTokenFile,
-          )
-            ? ['kthx_']
-            : []),
-          ...(brainConfig.elevenLabsMcp && db.sql ? ['elevenlabs_'] : []),
-        ],
+        ownerPrefixes: [],
+        privatePrefixes: brainConfig.mcp ? ['kthx_'] : [],
         sandboxPools: poolNames,
         defaultPersonas: promptSource.defaultPersonas,
       },
@@ -515,12 +499,19 @@ export class Crew {
         current.personProfiles,
       );
       const people = this.edges.channels.web?.people;
+      const saved = current.personalGithub;
       people?.applyAccess(
         new Map(
           people.list().map((p) => [
             p.id,
             {
               all: resolvePrincipalLimits(p, current).superAdmin,
+              ...(saved &&
+              p.ownerLogin &&
+              saved.owner === p.id &&
+              saved.agent === p.profile
+                ? { personalGithub: personalGithubView(saved, config) }
+                : {}),
               ids:
                 current.agentGrants?.[p.id]
                   ?.filter((key) => live.has(key))
@@ -582,15 +573,13 @@ export class Crew {
     let turnsReady = false;
     const settingsReady = db.ready.then(async () => {
       const load = () =>
-        settings.load(true, (roster, loaded) => {
-          customConnections.checkNames(loaded.mcpConnections);
-          connections = loaded.mcpConnections;
+        settings.load(true, (roster) => {
           agents.loadRoster(roster, (compiled) =>
             validateProfiles(
               compiled,
               sandbox,
               roster.defaultAgent,
-              readOnlyPrefixes,
+              readOnlyPrefixes(),
             ),
           );
         });
@@ -604,6 +593,33 @@ export class Crew {
         await teams.load();
         syncAgents();
         const people = this.edges.channels.web?.people;
+        const owner = people?.list().find((p) => p.ownerLogin);
+        const checkout = checkoutName(config);
+        const operator = agents.profiles.get(agents.defaultAgent());
+        if (
+          !loaded.personalGithub &&
+          owner &&
+          owner.profile === operator?.id &&
+          operator &&
+          githubApp &&
+          checkout &&
+          personalGithubEligible(operator)
+        ) {
+          const initial = seedPersonalGithub(
+            owner.id,
+            operator,
+            checkout,
+            sandbox.githubCheckoutActionsWrite === true,
+            config.githubAllowedRepos,
+          );
+          if (await settings.savePersonalGithub(initial)) {
+            log.info('Personal chat GitHub grants imported', {
+              count: initial.repos.length,
+            });
+          } else if (!settings.get().personalGithub) {
+            throw new Error('Personal chat GitHub access is unavailable');
+          }
+        }
         if (people && loaded.agentGrants === null) {
           await settings.initializeGrants(legacyGrants(people, chat.profiles));
         }
@@ -633,11 +649,7 @@ export class Crew {
       }
       return settings.get();
     });
-    const oauth =
-      brainConfig.elevenLabsMcp && db.sql
-        ? new McpOAuth(elevenLabs, postgresGrant(db.sql, elevenLabs.name))
-        : null;
-    const mcp = this.openMcp(oauth, customConnections);
+    const mcp = this.openMcp();
     const kthxSites = config.kthxSites
       ? createHttpKthxSitesClient(config.kthxSites)
       : null;
@@ -690,24 +702,53 @@ export class Crew {
       talosconfig: await this.readTalosconfig(config.talosconfigFile),
       ...executorTuning,
     };
-    const primaryExecutor = new KubeExecutor(
-      {
-        ...sharedExecutorDeps,
-        kube,
-        config: sandbox,
-        clusterName: sandbox.kubeContext,
-        reconcileThreads: !hasPeers,
-        shape: () =>
-          usableShape(settings.get().sandboxShape, runtimesFor(sandbox)),
-        metrics: poolMetrics
-          ? scopedPoolMetrics(metrics, sandbox.kubeContext, true, poolMetrics)
-          : metrics,
-        ...(objects ? { objects } : {}),
-        clusterCa: this.edges.kube.ca ?? null,
-      },
-      layout,
-    );
-    const peerExecutors = new Map<string, KubeExecutor>();
+    const primaryExecutor: PoolExecutor =
+      sandbox.backend === 'substrate' && sandbox.substrate
+        ? new SubstrateExecutor({
+            ...sharedExecutorDeps,
+            substrate: new SubstrateApi({
+              apiUrl: sandbox.substrate.apiUrl,
+              caFile: sandbox.substrate.caFile,
+              tokenFile: sandbox.substrate.tokenFile,
+            }),
+            substrateConfig: sandbox.substrate,
+            kube,
+            config: sandbox,
+            clusterName: sandbox.kubeContext,
+            shape: () => usableShape(settings.get().sandboxShape, ['gvisor']),
+            metrics: poolMetrics
+              ? scopedPoolMetrics(
+                  metrics,
+                  sandbox.kubeContext,
+                  true,
+                  poolMetrics,
+                )
+              : metrics,
+            clusterCa: this.edges.kube.ca ?? null,
+          })
+        : new KubeExecutor(
+            {
+              ...sharedExecutorDeps,
+              kube,
+              config: sandbox,
+              clusterName: sandbox.kubeContext,
+              reconcileThreads: !hasPeers,
+              shape: () =>
+                usableShape(settings.get().sandboxShape, runtimesFor(sandbox)),
+              metrics: poolMetrics
+                ? scopedPoolMetrics(
+                    metrics,
+                    sandbox.kubeContext,
+                    true,
+                    poolMetrics,
+                  )
+                : metrics,
+              ...(objects ? { objects } : {}),
+              clusterCa: this.edges.kube.ca ?? null,
+            },
+            layout,
+          );
+    const peerExecutors = new Map<string, PoolExecutor>();
     for (const { peer, ca } of peerEntries) {
       const peerKube = new Kube({
         server: peer.apiUrl,
@@ -1150,8 +1191,6 @@ export class Crew {
         discordCalls,
         topics,
         mcp,
-        customConnections,
-        oauth,
         recall,
         github: githubApp,
         leetify,
@@ -1528,7 +1567,6 @@ export class Crew {
         privateKey,
         owner: app.owner,
         repo: app.repo,
-        extraRepos: app.extraRepos,
         turnTimeoutMs: config.sandbox.turnTimeoutMs,
         clock,
         log,
@@ -1575,51 +1613,27 @@ export class Crew {
     }
   }
 
-  private openMcp(
-    oauth: McpOAuth | null,
-    custom: CustomConnections,
-  ): McpBridge {
+  private openMcp(): McpBridge | null {
     const { config, clock, log, metrics } = this.edges;
-    const { mcpServers } = config.brain;
+    const gateway = config.brain.mcp;
+    if (!gateway) return null;
     const domain = config.identityDomain ?? 'kthx.dev';
-    const bridges = mcpServers
-      .filter((server) => !server.custom)
-      .map((server) => {
-        log.info(`${server.name} mcp on`, { url: server.url });
-        return createMcpBridge({
-          name: server.name,
-          prefix: `${server.name}_`,
-          url: server.url,
-          ...(server.token ? { token: server.token } : {}),
-          ...(server.proxyTokenFile
-            ? {
-                proxyTokenFile: server.proxyTokenFile,
-                discoveryHeaders: {
-                  'X-Kthx-Owner-Login': `mate@${domain}`,
-                  'X-Kthx-Principal-Kind': 'agent',
-                  'X-Kthx-Engine-Role': 'none',
-                  'X-Kthx-Engine-Discovery': '1',
-                },
-              }
-            : {}),
-          log,
-          clock,
-          metrics,
-        });
-      });
-    if (oauth)
-      bridges.push(
-        createMcpBridge({
-          name: oauth.provider.name,
-          prefix: `${oauth.provider.name}_`,
-          url: oauth.provider.resource,
-          oauth,
-          log,
-          clock,
-          metrics,
-        }),
-      );
-    const bridge = combineMcp([...bridges, custom]);
+    log.info('gateway mcp on', { url: gateway.url });
+    const bridge = createMcpBridge({
+      name: 'gateway',
+      prefix: '',
+      url: gateway.url,
+      ...(gateway.tokenFile ? { tokenFile: gateway.tokenFile } : {}),
+      discoveryHeaders: {
+        'X-Kthx-Owner-Login': `mate@${domain}`,
+        'X-Kthx-Principal-Kind': 'agent',
+        'X-Kthx-Engine-Role': 'none',
+        'X-Kthx-Engine-Discovery': '1',
+      },
+      log,
+      clock,
+      metrics,
+    });
     bridge.start();
     return bridge;
   }

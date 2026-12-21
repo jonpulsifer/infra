@@ -58,7 +58,7 @@ Set `reach` to `none`, `private` or `public`. Pin a compatible [DNS zone](../../
 
 - Websites and exposed services can add a vanity label to their canonical `<app>-<component>.<zone>` address. `@` selects the apex, which kthx cannot update or delete.
 - If names collide, only the older Component can deploy.
-- The engine reserves quick-site names before vanity or zone changes and each Deploy. App deletion releases only current placements' names, and none if workloads remain.
+- The engine reserves site names before vanity or zone changes and each Deploy. App deletion releases only current placements' names, and none if workloads remain.
 
 Rollback restores a release's Artifact and pinned [Secret Manager](../../platform/secrets.md) versions. It locks the App but keeps current reach, authentication and Datastore attachments.
 

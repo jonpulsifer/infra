@@ -115,7 +115,7 @@ tests:
               instance: 10.101.1.173:8889
             exp_annotations:
               message: "mate turns have waited a quarter of an hour for a sandbox"
-              description: "An interactive turn has waited fifteen minutes for a sandbox slot, and its thread's sandbox card still says it is waiting. Slots exist only while the owner sets a sandbox cap in Settings → Sandboxes; with no cap a turn never waits here. It takes the slot of any thread idle for five minutes, never a busy one. An automation or job turn, such as the daily custodian, also takes a free slot and keeps it for its whole turn, of up to MATE_TURN_MINUTES, so this alert is expected while one runs and the cap is small. Check that first: `mate_turns_running{lane=\"automation\"}` is 1 while one runs, and `kubectl --context offsite get sandboxes -n mate -L lolwtf.ca/profile` names the holders and their profiles. Otherwise this is mate's slot bookkeeping: a holder still busy after its turn ended, a missed wake-up, or a gauge that never came back down. Read mate's log (`kubectl --context offsite logs -n mate deploy/mate`), then restart mate, which rebuilds its slots from the Sandboxes that exist and resumes the running turns: `kubectl --context offsite -n mate rollout restart deploy/mate`. If the custodian's turns keep starving the owner's threads, raise or clear the sandbox cap in Settings → Sandboxes."
+              description: "An interactive turn has waited fifteen minutes for a sandbox slot, and its thread's sandbox card still says it is waiting. Slots exist only while the owner sets a sandbox cap in Settings → Sandboxes; with no cap a turn never waits here. It takes the slot of any thread idle for five minutes, never a busy one. An automation or job turn, such as the daily custodian, also takes a free slot and keeps it for its whole turn, of up to MATE_TURN_MINUTES, so this alert is expected while one runs and the cap is small. Check that first: `mate_turns_running{lane=\"automation\"}` is 1 while one runs, and `kubectl --context offsite -n ate-workers get pods` shows worker health. Otherwise this is mate's slot bookkeeping: a holder still busy after its turn ended, a missed wake-up, or a gauge that never came back down. Read mate's log (`kubectl --context offsite logs -n mate deploy/mate`), then restart mate, which rebuilds its slots from the Sandboxes that exist and resumes the running turns: `kubectl --context offsite -n mate rollout restart deploy/mate`. If the custodian's turns keep starving the owner's threads, raise or clear the sandbox cap in Settings → Sandboxes."
       - eval_time: 14m
         alertname: MateThreadsQueued
         exp_alerts: []
@@ -169,7 +169,7 @@ tests:
               instance: 10.101.1.173:8889
             exp_annotations:
               message: "mate turns have waited a quarter of an hour for a sandbox"
-              description: "An interactive turn has waited fifteen minutes for a sandbox slot, and its thread's sandbox card still says it is waiting. Slots exist only while the owner sets a sandbox cap in Settings → Sandboxes; with no cap a turn never waits here. It takes the slot of any thread idle for five minutes, never a busy one. An automation or job turn, such as the daily custodian, also takes a free slot and keeps it for its whole turn, of up to MATE_TURN_MINUTES, so this alert is expected while one runs and the cap is small. Check that first: `mate_turns_running{lane=\"automation\"}` is 1 while one runs, and `kubectl --context offsite get sandboxes -n mate -L lolwtf.ca/profile` names the holders and their profiles. Otherwise this is mate's slot bookkeeping: a holder still busy after its turn ended, a missed wake-up, or a gauge that never came back down. Read mate's log (`kubectl --context offsite logs -n mate deploy/mate`), then restart mate, which rebuilds its slots from the Sandboxes that exist and resumes the running turns: `kubectl --context offsite -n mate rollout restart deploy/mate`. If the custodian's turns keep starving the owner's threads, raise or clear the sandbox cap in Settings → Sandboxes."
+              description: "An interactive turn has waited fifteen minutes for a sandbox slot, and its thread's sandbox card still says it is waiting. Slots exist only while the owner sets a sandbox cap in Settings → Sandboxes; with no cap a turn never waits here. It takes the slot of any thread idle for five minutes, never a busy one. An automation or job turn, such as the daily custodian, also takes a free slot and keeps it for its whole turn, of up to MATE_TURN_MINUTES, so this alert is expected while one runs and the cap is small. Check that first: `mate_turns_running{lane=\"automation\"}` is 1 while one runs, and `kubectl --context offsite -n ate-workers get pods` shows worker health. Otherwise this is mate's slot bookkeeping: a holder still busy after its turn ended, a missed wake-up, or a gauge that never came back down. Read mate's log (`kubectl --context offsite logs -n mate deploy/mate`), then restart mate, which rebuilds its slots from the Sandboxes that exist and resumes the running turns: `kubectl --context offsite -n mate rollout restart deploy/mate`. If the custodian's turns keep starving the owner's threads, raise or clear the sandbox cap in Settings → Sandboxes."
       - eval_time: 9m
         alertname: MateThreadsQueued
         exp_alerts: []
@@ -229,7 +229,7 @@ tests:
               instance: 10.101.1.173:8889
             exp_annotations:
               message: "mate turns have waited a quarter of an hour for a sandbox"
-              description: "An interactive turn has waited fifteen minutes for a sandbox slot, and its thread's sandbox card still says it is waiting. Slots exist only while the owner sets a sandbox cap in Settings → Sandboxes; with no cap a turn never waits here. It takes the slot of any thread idle for five minutes, never a busy one. An automation or job turn, such as the daily custodian, also takes a free slot and keeps it for its whole turn, of up to MATE_TURN_MINUTES, so this alert is expected while one runs and the cap is small. Check that first: `mate_turns_running{lane=\"automation\"}` is 1 while one runs, and `kubectl --context offsite get sandboxes -n mate -L lolwtf.ca/profile` names the holders and their profiles. Otherwise this is mate's slot bookkeeping: a holder still busy after its turn ended, a missed wake-up, or a gauge that never came back down. Read mate's log (`kubectl --context offsite logs -n mate deploy/mate`), then restart mate, which rebuilds its slots from the Sandboxes that exist and resumes the running turns: `kubectl --context offsite -n mate rollout restart deploy/mate`. If the custodian's turns keep starving the owner's threads, raise or clear the sandbox cap in Settings → Sandboxes."
+              description: "An interactive turn has waited fifteen minutes for a sandbox slot, and its thread's sandbox card still says it is waiting. Slots exist only while the owner sets a sandbox cap in Settings → Sandboxes; with no cap a turn never waits here. It takes the slot of any thread idle for five minutes, never a busy one. An automation or job turn, such as the daily custodian, also takes a free slot and keeps it for its whole turn, of up to MATE_TURN_MINUTES, so this alert is expected while one runs and the cap is small. Check that first: `mate_turns_running{lane=\"automation\"}` is 1 while one runs, and `kubectl --context offsite -n ate-workers get pods` shows worker health. Otherwise this is mate's slot bookkeeping: a holder still busy after its turn ended, a missed wake-up, or a gauge that never came back down. Read mate's log (`kubectl --context offsite logs -n mate deploy/mate`), then restart mate, which rebuilds its slots from the Sandboxes that exist and resumes the running turns: `kubectl --context offsite -n mate rollout restart deploy/mate`. If the custodian's turns keep starving the owner's threads, raise or clear the sandbox cap in Settings → Sandboxes."
       - eval_time: 16m
         alertname: MateThreadsQueued
         exp_alerts:
@@ -267,7 +267,7 @@ tests:
               instance: 10.101.1.173:8889
             exp_annotations:
               message: "mate turns have waited a quarter of an hour for a sandbox"
-              description: "An interactive turn has waited fifteen minutes for a sandbox slot, and its thread's sandbox card still says it is waiting. Slots exist only while the owner sets a sandbox cap in Settings → Sandboxes; with no cap a turn never waits here. It takes the slot of any thread idle for five minutes, never a busy one. An automation or job turn, such as the daily custodian, also takes a free slot and keeps it for its whole turn, of up to MATE_TURN_MINUTES, so this alert is expected while one runs and the cap is small. Check that first: `mate_turns_running{lane=\"automation\"}` is 1 while one runs, and `kubectl --context offsite get sandboxes -n mate -L lolwtf.ca/profile` names the holders and their profiles. Otherwise this is mate's slot bookkeeping: a holder still busy after its turn ended, a missed wake-up, or a gauge that never came back down. Read mate's log (`kubectl --context offsite logs -n mate deploy/mate`), then restart mate, which rebuilds its slots from the Sandboxes that exist and resumes the running turns: `kubectl --context offsite -n mate rollout restart deploy/mate`. If the custodian's turns keep starving the owner's threads, raise or clear the sandbox cap in Settings → Sandboxes."
+              description: "An interactive turn has waited fifteen minutes for a sandbox slot, and its thread's sandbox card still says it is waiting. Slots exist only while the owner sets a sandbox cap in Settings → Sandboxes; with no cap a turn never waits here. It takes the slot of any thread idle for five minutes, never a busy one. An automation or job turn, such as the daily custodian, also takes a free slot and keeps it for its whole turn, of up to MATE_TURN_MINUTES, so this alert is expected while one runs and the cap is small. Check that first: `mate_turns_running{lane=\"automation\"}` is 1 while one runs, and `kubectl --context offsite -n ate-workers get pods` shows worker health. Otherwise this is mate's slot bookkeeping: a holder still busy after its turn ended, a missed wake-up, or a gauge that never came back down. Read mate's log (`kubectl --context offsite logs -n mate deploy/mate`), then restart mate, which rebuilds its slots from the Sandboxes that exist and resumes the running turns: `kubectl --context offsite -n mate rollout restart deploy/mate`. If the custodian's turns keep starving the owner's threads, raise or clear the sandbox cap in Settings → Sandboxes."
 
   - interval: 1m
     input_series:
@@ -299,7 +299,7 @@ tests:
               severity: warning
             exp_annotations:
               message: "Crew cannot connect a thread to a worker"
-              description: "Crew failed to acquire or connect to a worker more than twice in thirty minutes. Check `kubectl --context offsite -n mate get sandboxclaims` for binding failures, then inspect the bound Sandbox and Pod for image, runtime or scheduling failures. For ready workers, check pods/exec permissions and the executor protocol version. The result label on mate_hands_connects_total records connection outcomes."
+              description: "Crew failed to acquire or connect to a worker more than twice in thirty minutes. Check `kubectl --context offsite -n ate-workers get workerpool crew` and `ate-system` pods (`ate-api-server`, `atenet-router`, `atelet`) for scheduling, auth, or tunnel failures. The result label on mate_hands_connects_total records connection outcomes."
       - eval_time: 60m
         alertname: MateTurnsFailing
         exp_alerts: []
@@ -412,7 +412,7 @@ tests:
               severity: warning
             exp_annotations:
               message: "mate is failing to mint GitHub tokens"
-              description: "More than one installation token mint failed in the last thirty minutes against a credential that is otherwise working, so some threads got a sandbox that cannot push and others did not. Read the reason mate recorded: `kubectl --context offsite logs -n mate deploy/mate | grep -i github`. Compare `mate_github_token_stamps_total`, which counts the step after this one — a token minted and written into the sandbox pod — because a mint that works and a stamp that does not leaves the same thread unable to push. The runbook at https://docs.kthx.dev/runbooks/repair-the-rowbutt-github-credential/ has the checks."
+              description: "More than one installation token mint failed in the last thirty minutes against a credential that is otherwise working, so some threads got a sandbox that cannot push and others did not. Read the reason mate recorded: `kubectl --context offsite logs -n mate deploy/mate | grep -i github`. Compare `mate_github_token_stamps_total`, which counts the step after this one — a token minted and written into the sandbox — because a mint that works and a stamp that does not leaves the same thread unable to push. The runbook at https://docs.kthx.dev/runbooks/repair-the-rowbutt-github-credential/ has the checks."
       - eval_time: 60m
         alertname: MateGitHubTokenMintFailing
         exp_alerts: []
@@ -429,7 +429,7 @@ tests:
               severity: warning
             exp_annotations:
               message: "mate is failing to mint GitHub tokens"
-              description: "More than one installation token mint failed in the last thirty minutes against a credential that is otherwise working, so some threads got a sandbox that cannot push and others did not. Read the reason mate recorded: `kubectl --context offsite logs -n mate deploy/mate | grep -i github`. Compare `mate_github_token_stamps_total`, which counts the step after this one — a token minted and written into the sandbox pod — because a mint that works and a stamp that does not leaves the same thread unable to push. The runbook at https://docs.kthx.dev/runbooks/repair-the-rowbutt-github-credential/ has the checks."
+              description: "More than one installation token mint failed in the last thirty minutes against a credential that is otherwise working, so some threads got a sandbox that cannot push and others did not. Read the reason mate recorded: `kubectl --context offsite logs -n mate deploy/mate | grep -i github`. Compare `mate_github_token_stamps_total`, which counts the step after this one — a token minted and written into the sandbox — because a mint that works and a stamp that does not leaves the same thread unable to push. The runbook at https://docs.kthx.dev/runbooks/repair-the-rowbutt-github-credential/ has the checks."
       - eval_time: 60m
         alertname: MateGitHubTokenMintFailing
         exp_alerts: []
@@ -703,7 +703,7 @@ tests:
               instance: 10.101.1.173:8889
             exp_annotations:
               message: "mate turns have waited a quarter of an hour for a sandbox"
-              description: "An interactive turn has waited fifteen minutes for a sandbox slot, and its thread's sandbox card still says it is waiting. Slots exist only while the owner sets a sandbox cap in Settings → Sandboxes; with no cap a turn never waits here. It takes the slot of any thread idle for five minutes, never a busy one. An automation or job turn, such as the daily custodian, also takes a free slot and keeps it for its whole turn, of up to MATE_TURN_MINUTES, so this alert is expected while one runs and the cap is small. Check that first: `mate_turns_running{lane=\"automation\"}` is 1 while one runs, and `kubectl --context offsite get sandboxes -n mate -L lolwtf.ca/profile` names the holders and their profiles. Otherwise this is mate's slot bookkeeping: a holder still busy after its turn ended, a missed wake-up, or a gauge that never came back down. Read mate's log (`kubectl --context offsite logs -n mate deploy/mate`), then restart mate, which rebuilds its slots from the Sandboxes that exist and resumes the running turns: `kubectl --context offsite -n mate rollout restart deploy/mate`. If the custodian's turns keep starving the owner's threads, raise or clear the sandbox cap in Settings → Sandboxes."
+              description: "An interactive turn has waited fifteen minutes for a sandbox slot, and its thread's sandbox card still says it is waiting. Slots exist only while the owner sets a sandbox cap in Settings → Sandboxes; with no cap a turn never waits here. It takes the slot of any thread idle for five minutes, never a busy one. An automation or job turn, such as the daily custodian, also takes a free slot and keeps it for its whole turn, of up to MATE_TURN_MINUTES, so this alert is expected while one runs and the cap is small. Check that first: `mate_turns_running{lane=\"automation\"}` is 1 while one runs, and `kubectl --context offsite -n ate-workers get pods` shows worker health. Otherwise this is mate's slot bookkeeping: a holder still busy after its turn ended, a missed wake-up, or a gauge that never came back down. Read mate's log (`kubectl --context offsite logs -n mate deploy/mate`), then restart mate, which rebuilds its slots from the Sandboxes that exist and resumes the running turns: `kubectl --context offsite -n mate rollout restart deploy/mate`. If the custodian's turns keep starving the owner's threads, raise or clear the sandbox cap in Settings → Sandboxes."
       - eval_time: 45m
         alertname: MateThreadsQueued
         exp_alerts:
@@ -807,41 +807,6 @@ tests:
             exp_annotations:
               message: "mate's Discord identify budget is approaching its reserve"
               description: "Fewer than 40% of the day's IDENTIFYs are left, against a reserve of 20% that mate will not spend into — below that it stops connecting until Discord's reset, and exhausting the budget outright makes Discord rotate the bot token. Something is reconnecting: read the pod for `gateway closed` lines and their codes, and check whether the Deployment is rolling (the digest-bump CD opens a PR per build)."
-
-  - interval: 1m
-    input_series:
-      - series: 'mate_spares_ready{exported_job="mate",otel_scope_name="mate",job="opentelemetry-collector",namespace="monitoring",instance="10.101.1.173:8889"}'
-        values: 1x10 0x50
-      - series: 'mate_spares_wanted{exported_job="mate",otel_scope_name="mate",job="opentelemetry-collector",namespace="monitoring",instance="10.101.1.173:8889"}'
-        values: 1x60
-    alert_rule_test:
-      - eval_time: 25m
-        alertname: MateWarmPoolShort
-        exp_alerts: []
-      - eval_time: 35m
-        alertname: MateWarmPoolShort
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              exported_job: mate
-              otel_scope_name: mate
-              job: opentelemetry-collector
-              namespace: monitoring
-              instance: 10.101.1.173:8889
-            exp_annotations:
-              message: "Crew has too few ready workers"
-              description: "For twenty minutes the operator pool has had fewer ready workers than MATE_SPARES requests. New threads may wait for a cold start. Check the desired and ready replica counts with `kubectl --context offsite -n mate get sandboxwarmpools`, then inspect the pool events and its SandboxTemplate."
-
-  - interval: 1m
-    input_series:
-      - series: 'mate_spares_ready{exported_job="mate",otel_scope_name="mate",job="opentelemetry-collector",namespace="monitoring",instance="10.101.1.173:8889"}'
-        values: 0x60
-      - series: 'mate_spares_wanted{exported_job="mate",otel_scope_name="mate",job="opentelemetry-collector",namespace="monitoring",instance="10.101.1.173:8889"}'
-        values: 0x60
-    alert_rule_test:
-      - eval_time: 45m
-        alertname: MateWarmPoolShort
-        exp_alerts: []
 
   - interval: 1m
     input_series:

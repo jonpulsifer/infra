@@ -4,12 +4,15 @@ import { parseArgs } from 'node:util';
 import { runCredCli } from './cred-broker.ts';
 import { Daemon, type Fields, type Log, limitsFor } from './daemon.ts';
 import { HANDS_VERSION } from './protocol.ts';
+import { runServe } from './serve.ts';
 import { secureStdio } from './tls.ts';
 
 const USAGE =
-  'usage: mate-hands --epoch N [--tls-stdio] [--cwd DIR] [--state-dir DIR] [--watchdog-ms MS] [--max-read-bytes N] [--shell PATH]';
+  'usage: mate-hands --epoch N [--tls-stdio] [--cwd DIR] [--state-dir DIR] [--watchdog-ms MS] [--max-read-bytes N] [--shell PATH]\n       mate-hands --serve [--port PORT] [--health-port PORT] [--cwd DIR] [--state-dir DIR] [--watchdog-ms MS] [--max-read-bytes N] [--shell PATH]';
 const DEFAULT_WATCHDOG_MS = 30_000;
 const DEFAULT_MAX_READ_BYTES = 8 * 1024 * 1024;
+const DEFAULT_SERVE_PORT = 9000;
+const DEFAULT_HEALTH_PORT = 8080;
 
 function line(level: string, msg: string, fields?: Fields): void {
   const entry = { ts: new Date().toISOString(), level, msg, ...fields };
@@ -30,6 +33,9 @@ function args() {
   try {
     return parseArgs({
       options: {
+        serve: { type: 'boolean' },
+        port: { type: 'string' },
+        'health-port': { type: 'string' },
         'tls-stdio': { type: 'boolean' },
         epoch: { type: 'string' },
         cwd: { type: 'string' },
@@ -63,24 +69,61 @@ async function main(): Promise<void> {
     process.stdout.write(`mate-hands ${HANDS_VERSION}\n`);
     return;
   }
-  const epoch = positive(values.epoch, 'epoch');
-  if (epoch === undefined) usage('--epoch is required');
   const home = homedir();
   const stateHome = process.env.XDG_STATE_HOME || join(home, '.local', 'state');
+  const cwd = resolve(values.cwd ?? process.cwd());
+  const stateDir = resolve(
+    values['state-dir'] ?? join(stateHome, 'mate-hands'),
+  );
+  const watchdogMs =
+    positive(values['watchdog-ms'], 'watchdog-ms') ?? DEFAULT_WATCHDOG_MS;
+  const maxReadBytes =
+    positive(values['max-read-bytes'], 'max-read-bytes') ??
+    DEFAULT_MAX_READ_BYTES;
+  const shell = values.shell ?? '/bin/bash';
+  if (values.serve) {
+    const port = positive(values.port, 'port') ?? DEFAULT_SERVE_PORT;
+    const healthPort =
+      positive(values['health-port'], 'health-port') ?? DEFAULT_HEALTH_PORT;
+    if (port > 65535) usage('--port must be between 1 and 65535');
+    if (healthPort > 65535) usage('--health-port must be between 1 and 65535');
+    const server = await runServe({
+      port,
+      healthPort,
+      cwd,
+      stateDir,
+      shell,
+      watchdogMs,
+      maxReadBytes,
+      log,
+    });
+    await new Promise<void>((resolveStop) => {
+      let stopping = false;
+      const stop = (signal: 'SIGTERM' | 'SIGINT') => {
+        if (stopping) return;
+        stopping = true;
+        void server.close().finally(() => {
+          resolveStop();
+          process.exit(128 + constants.signals[signal]);
+        });
+      };
+      process.on('SIGTERM', () => stop('SIGTERM'));
+      process.on('SIGINT', () => stop('SIGINT'));
+    });
+    return;
+  }
+  const epoch = positive(values.epoch, 'epoch');
+  if (epoch === undefined) usage('--epoch is required');
   const daemon = new Daemon(
     {
       epoch,
-      cwd: resolve(values.cwd ?? process.cwd()),
+      cwd,
       home,
       tmp: tmpdir(),
-      shell: values.shell ?? '/bin/bash',
-      stateDir: resolve(values['state-dir'] ?? join(stateHome, 'mate-hands')),
-      watchdogMs:
-        positive(values['watchdog-ms'], 'watchdog-ms') ?? DEFAULT_WATCHDOG_MS,
-      limits: limitsFor(
-        positive(values['max-read-bytes'], 'max-read-bytes') ??
-          DEFAULT_MAX_READ_BYTES,
-      ),
+      shell,
+      stateDir,
+      watchdogMs,
+      limits: limitsFor(maxReadBytes),
       log,
       tlsStdio: Boolean(values['tls-stdio']),
       credBroker: process.env.MATE_HANDS_CRED_BROKER !== '0',

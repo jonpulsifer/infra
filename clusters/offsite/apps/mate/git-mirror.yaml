@@ -45,7 +45,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: sync
-          image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:a3bbcba8e51024c76176a806cfad0b38cab3a3d3d015b1c41ffbbf74b74734f9
+          image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:35bd8f6405cc30c4048c4f3d570bfd2b56f0ef066788188544843358d28f848a
           imagePullPolicy: IfNotPresent
           command:
             - /usr/bin/tini
@@ -95,30 +95,27 @@ spec:
               memory: 128Mi
             limits:
               memory: 1Gi
-        - name: daemon
-          image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:a3bbcba8e51024c76176a806cfad0b38cab3a3d3d015b1c41ffbbf74b74734f9
+        - name: http
+          image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:35bd8f6405cc30c4048c4f3d570bfd2b56f0ef066788188544843358d28f848a
           imagePullPolicy: IfNotPresent
           command:
             - /usr/bin/tini
             - --
-            - git
-            - daemon
-            - --reuseaddr
-            - --export-all
-            - --informative-errors
-            - --base-path=/srv/git
-            - --listen=0.0.0.0
-            - --port=9418
-            - /srv/git
+            - bun
+            - /usr/local/lib/mate-git-http-mirror.ts
           env:
             - name: HOME
               value: /srv/git
+            - name: PORT
+              value: "8080"
           ports:
-            - name: git
-              containerPort: 9418
+            - name: http
+              containerPort: 8080
+              protocol: TCP
           readinessProbe:
-            exec:
-              command: ["test", "-f", "/srv/git/ready"]
+            httpGet:
+              path: /healthz
+              port: http
             periodSeconds: 5
           volumeMounts:
             - name: git
@@ -137,7 +134,7 @@ spec:
               cpu: 50m
               memory: 64Mi
             limits:
-              memory: 1Gi
+              memory: 512Mi
       volumes:
         - name: git
           persistentVolumeClaim:
@@ -170,9 +167,9 @@ spec:
   selector:
     app.kubernetes.io/name: mate-git-mirror
   ports:
-    - name: git
-      port: 9418
-      targetPort: git
+    - name: http
+      port: 8080
+      targetPort: http
       protocol: TCP
 ---
 apiVersion: cilium.io/v2
@@ -189,12 +186,12 @@ spec:
       app.kubernetes.io/name: mate-git-mirror
   ingress:
     - fromEndpoints:
-        - matchExpressions:
-            - key: lolwtf.ca/hands
-              operator: Exists
+        - matchLabels:
+            io.kubernetes.pod.namespace: ate-system
+            app: atenet-egress
       toPorts:
         - ports:
-            - port: "9418"
+            - port: "8080"
               protocol: TCP
   egress:
     - toEndpoints:

@@ -236,10 +236,13 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: mate-sandbox
+            io.kubernetes.pod.namespace: ate-system
+            app: atenet-egress
       toPorts:
         - ports:
             - port: "3000"
+              protocol: TCP
+            - port: "3001"
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
@@ -247,14 +250,6 @@ spec:
       toPorts:
         - ports:
             - port: "3000"
-              protocol: TCP
-    - fromEndpoints:
-        - matchExpressions:
-            - key: lolwtf.ca/hands
-              operator: Exists
-      toPorts:
-        - ports:
-            - port: "3001"
               protocol: TCP
   egressDeny:
     - toEntities:

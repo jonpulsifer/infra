@@ -14,6 +14,7 @@ import { AgentDefinitionSchema, AgentRegistry } from '../src/agents.ts';
 import { parsePeer, STAMP_TIMEOUT_MS } from '../src/credentials.ts';
 import { GITHUB_PRESET_PERMISSIONS } from '../src/github-policy.ts';
 import { resolveTurnIdentity } from '../src/identity.ts';
+import { withPersonalGithub } from '../src/personal-github.ts';
 import { type Profile, runProfile } from '../src/profiles.ts';
 import {
   begin,
@@ -585,7 +586,6 @@ describe('on-demand brokered credentials', () => {
     keyFile: '/app-key',
     owner: 'jonpulsifer',
     repo: 'infra',
-    extraRepos: ['wishlist'],
   });
   registry.loadRoster(
     fixtureRoster(
@@ -602,8 +602,109 @@ describe('on-demand brokered credentials', () => {
     ),
   );
   const savedOperator = registry.profiles.get('operator')!;
+  const personal = (checkoutActionsWrite: boolean) =>
+    withPersonalGithub(savedOperator, {
+      checkout: 'jonpulsifer/infra',
+      revision: 2,
+      actionsWriteAllowed: true,
+      checkoutActionsWrite,
+      repos: ['jonpulsifer/infra', 'jonpulsifer/wishlist'].map((repo) => ({
+        repo,
+        preset: 'contribute',
+      })),
+    });
+
+  test('the same worker gets new broker permissions next turn and rejects stale grants after revocation', async () => {
+    const minted: string[] = [];
+    const app = new FakeApp();
+    const githubApp = Object.assign(app, {
+      async scopedToken(
+        repo: string,
+        permissions: Readonly<Record<string, string>>,
+      ) {
+        minted.push(repo);
+        expect(permissions).toEqual(GITHUB_PRESET_PERMISSIONS.triage);
+        return { ...(await app.token()), expiresAt: Date.now() + 600_000 };
+      },
+    });
+    const r = rig({
+      credBroker: true,
+      config: { github: true },
+      deps: { githubApp },
+    });
+    const thread = r.executor.thread(THREAD, new Hooks(), personal(false));
+    const repo = 'org/new';
+    const active = withPersonalGithub(savedOperator, {
+      checkout: 'jonpulsifer/infra',
+      revision: 3,
+      actionsWriteAllowed: true,
+      checkoutActionsWrite: false,
+      repos: [{ repo, preset: 'triage' }],
+    });
+    const revoked = withPersonalGithub(savedOperator, {
+      checkout: 'jonpulsifer/infra',
+      revision: 4,
+      actionsWriteAllowed: true,
+      checkoutActionsWrite: false,
+      repos: [],
+    });
+    const request = async (profile: Profile) => {
+      const t = begin(
+        thread,
+        {
+          identity: resolveTurnIdentity({ agentId: profile.id }),
+          githubPolicy: active.githubPolicy,
+        },
+        profile,
+      );
+      try {
+        expect((await thread.env.exists('.', C)).ok).toBe(true);
+        return await Bun.spawn(
+          [process.execPath, DAEMON, 'cred', 'github', '--repo', repo],
+          {
+            env: {
+              ...process.env,
+              MATE_HANDS_SOCKET: t.lease.current()!.hello.credSocket,
+            },
+            stdout: 'ignore',
+            stderr: 'ignore',
+          },
+        ).exited;
+      } finally {
+        await t.lease.finish();
+        t.end();
+      }
+    };
+    expect(await request(active)).toBe(0);
+    expect(await request(revoked)).not.toBe(0);
+    expect(minted).toEqual([repo]);
+    expect(app.revoked).toHaveLength(1);
+  });
+
+  test('personal profiles never stamp the legacy multi-repository token', async () => {
+    const r = credentialled();
+    await turn(r, undefined, personal(false));
+    expect(r.app?.asked).toBe(0);
+  });
 
   test.each([
+    ['personal checkout enabled', personal(true), true, 'write', false],
+    ['personal checkout disabled', personal(false), true, 'read', false],
+    [
+      'personal checkout beyond deployment ceiling',
+      personal(true),
+      false,
+      'read',
+      false,
+    ],
+    ['explicit personal turn', personal(true), true, 'read', true],
+    [
+      'non-interactive personal profile',
+      runProfile(personal(true), 'job'),
+      true,
+      'read',
+      false,
+    ],
     ['interactive operator opted in', OPERATOR, true, 'write', false],
     ['interactive operator by default', OPERATOR, false, 'read', false],
     ['scheduled operator', SCHEDULED_OPERATOR, true, 'read', false],

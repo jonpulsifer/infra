@@ -10,7 +10,7 @@ The owner manages [kthx](../kthx.md) infrastructure through git and [built apps]
 | Controller | Resources | Source |
 | --- | --- | --- |
 | OpenTofu through Atlantis | Vessels, tunnels, signing keys | `terraform/` |
-| Flux | Engine, quick sites, Target permissions, image policy | `clusters/` |
+| Flux | Engine, sites, Target permissions, image policy | `clusters/` |
 | Engine | App namespaces, releases, DNS, Datastores, Targets, build routes | Database (export settings from the console) |
 
 The engine deletes only namespaces labelled `app.kubernetes.io/managed-by: kthx-engine`. Target permissions exclude Secrets. External Secrets delivers Postgres credentials. Valkey relies on ingress policy alone.
@@ -21,7 +21,7 @@ The engine deletes only namespaces labelled `app.kubernetes.io/managed-by: kthx-
 | --- | --- | --- |
 | Owner | Tailscale or fallback passkey | All console actions |
 | Agent on `/mcp` | Bearer token or verified [Crew](../mate.md) identity | `role`, optional `allowedApps` and `allowedCommands` |
-| Crew | `system:serviceaccount:mate:mate` for `kthx-engine`, fallback `mate-kthx-agent` | Agent or automation scope. Discovery cannot execute tools. |
+| Crew | `system:serviceaccount:agentgateway:agentgateway` via `agentgateway` (`KTHX_ENGINE_AGENT_SUBJECTS`) | Requires `jwt.sub == "system:serviceaccount:mate:mate"` at `agentgateway`. Discovery cannot execute tools. |
 | `kthx-bot` | Private GitHub App on `jonpulsifer` | Connected repositories and workflows |
 
 Agents cannot mint tokens, replace installation settings, connect Targets or probe clusters. Console sign-out leaves agent tokens valid.
@@ -48,7 +48,7 @@ The proxy checks Crew's registry, replaces identity headers and supplies per-ser
 
 Settings → Account → Impersonate gives the owner one non-admin view for 15 minutes. Edits and messages are real. Logs identify both people. Choose Stop impersonating to exit. Starting another view or restarting Crew also ends it.
 
-## Quick-site trust
+## Site trust
 
 Only listed proxies on [`kthx.<tailnet>`](../../hosts/index.md#reach-a-host) can assert `Tailscale-User-Login`. `KTHX_ADMIN_LOGINS` can delete every site. Agents need [site grants](sites.md#use-it) even with engine admin access.
 
@@ -58,7 +58,7 @@ Old School's `kthx-engine/kthx-engine` ServiceAccount uses separate projected to
 
 - GCP: `kthx-engine-controller@bluenose` through `fml-pool` (`terraform/gcp/projects/bluenose/iam.tf`).
 - folly: `federated:system:serviceaccount:kthx-engine:kthx-engine` (`clusters/folly/talos/patches.tf`).
-- Quick sites: audience `kthx`, which neither Kubernetes API accepts.
+- Sites: audience `kthx`, which neither Kubernetes API accepts.
 
 Vercel and Cloudflare require [stored tokens](#secrets).
 

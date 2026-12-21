@@ -744,8 +744,7 @@ export function voiceTools(
   seen.add(START_TASK_TOOL);
   seen.add(TASK_STATUS_TOOL);
   for (const tool of work.mcpTools ?? []) {
-    if (seen.has(tool.name) || !tool.voice || !work.allowsMcp?.(tool.name))
-      continue;
+    if (seen.has(tool.name) || !work.allowsMcp?.(tool.name)) continue;
     mcp.add(tool.name);
     seen.add(tool.name);
     const voice = fromRegistration(tool, 'room', VOICE_TOOL_OUTPUT_MAX);
@@ -790,7 +789,7 @@ export function voiceTools(
 
 export function speakerTools(tools: readonly BridgedTool[]): VoiceTool[] {
   return tools
-    .filter((tool) => tool.speaker)
+    .filter((tool) => tool.name.startsWith('weather_'))
     .map((tool) => fromRegistration(tool, 'room', VOICE_TOOL_OUTPUT_MAX));
 }
 

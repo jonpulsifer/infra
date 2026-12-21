@@ -180,6 +180,7 @@ RUN set -eux; \
     rm /tmp/kthx.tgz
 
 COPY images/mate-sandbox/kthx /usr/local/bin/kthx
+COPY --chmod=0644 images/mate-sandbox/git-http-mirror.ts /usr/local/lib/mate-git-http-mirror.ts
 
 COPY images/mate-sandbox/mise.toml /etc/mise/config.toml
 
@@ -244,6 +245,18 @@ RUN set -eux; \
     printf '%s\n' '{"id":1,"method":"hello","params":{}}' \
       | mate-hands --epoch 1 --cwd "$d" --state-dir "$d/state" >"$d/out"; \
     grep -q '"protocol":2' "$d/out"; \
+    bun build --no-bundle /usr/local/lib/mate-git-http-mirror.ts >/dev/null; \
+    mate-hands --serve --port 19000 --health-port 18080 --cwd "$d" --state-dir "$d/serve-state" & \
+    srv=$!; \
+    trap 'kill "$srv" 2>/dev/null || true' EXIT; \
+    for _ in $(seq 1 30); do \
+      curl -sf http://127.0.0.1:18080/healthz >/dev/null && break; \
+      sleep 0.1; \
+    done; \
+    curl -sf http://127.0.0.1:18080/healthz | grep -q '^ok$'; \
+    bun -e 'const ws = new WebSocket("ws://127.0.0.1:19000/"); ws.binaryType = "arraybuffer"; const t = setTimeout(() => process.exit(1), 5000); ws.addEventListener("open", () => ws.send("{\"init\":true,\"epoch\":2}\n{\"id\":1,\"method\":\"hello\",\"params\":{}}\n")); ws.addEventListener("message", (e) => { const s = typeof e.data === "string" ? e.data : Buffer.from(e.data).toString("utf8"); if (s.includes("\"protocol\":2")) { clearTimeout(t); ws.close(); process.exit(0); } }); ws.addEventListener("error", () => process.exit(1));' >"$d/serve-out"; \
+    kill "$srv"; wait "$srv" 2>/dev/null || true; \
+    trap - EXIT; \
     rm -rf "$d"
 
 ENTRYPOINT ["/usr/bin/tini", "--"]

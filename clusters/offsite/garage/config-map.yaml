@@ -92,10 +92,10 @@ data:
         grant Deny "$bucket" "$PUSH_ACCESS_KEY_ID" '{"write": true, "owner": true}'
       done
 
-      if [ -n "${CREW_ACCESS_KEY_ID:-}" ] && [ -n "${CREW_SECRET_ACCESS_KEY:-}" ]; then
-        import_key crew "$CREW_ACCESS_KEY_ID" "$CREW_SECRET_ACCESS_KEY"
-        crew=$(ensure_bucket crew-snapshots)
-        grant Allow "$crew" "$CREW_ACCESS_KEY_ID" "$owner"
+      if [ -n "${SUBSTRATE_ACCESS_KEY_ID:-}" ] && [ -n "${SUBSTRATE_SECRET_ACCESS_KEY:-}" ]; then
+        import_key substrate "$SUBSTRATE_ACCESS_KEY_ID" "$SUBSTRATE_SECRET_ACCESS_KEY"
+        substrate=$(ensure_bucket substrate-snapshots)
+        grant Allow "$substrate" "$SUBSTRATE_ACCESS_KEY_ID" "$owner"
       fi
       echo "garage bootstrap complete"
     }

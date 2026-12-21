@@ -21,6 +21,14 @@ export type GithubPolicy = {
   repos: GithubRepoPolicyEntry[];
 };
 
+export type PersonalGithubSettings = {
+  revision: number;
+  checkout: string;
+  repos: GithubRepoPolicyEntry[];
+  checkoutActionsWrite: boolean;
+  actionsWriteAllowed: boolean;
+};
+
 export type SiteGrantRole = 'viewer' | 'editor' | 'admin';
 
 export type SiteAccessPolicy = {
@@ -571,6 +579,7 @@ export type Me = {
   rexTargets?: RexTargetView[];
   rexRegistry?: { approved: string[]; rows: RexHost[] };
   canManageAgents?: boolean;
+  canManagePersonalGithub?: boolean;
   person: {
     id: string;
     name: string;

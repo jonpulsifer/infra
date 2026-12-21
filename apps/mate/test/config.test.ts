@@ -271,6 +271,8 @@ describe('config from the environment', () => {
       readConfig(minimal);
     expect({ sandbox, brain, githubApp, sshKeyFile, talosconfigFile }).toEqual({
       sandbox: {
+        backend: 'kube',
+        substrate: null,
         imageFile: '/var/run/mate/sandbox-image/image',
         runtimeClasses: [],
         nodeLabel: null,
@@ -322,7 +324,7 @@ describe('config from the environment', () => {
         chatModel: 'openai-codex/gpt-6-luna',
         databaseUrl: null,
         databaseCaFile: '/var/run/mate/db-ca/ca.crt',
-        mcpServers: [],
+        mcp: null,
         profileRoot: null,
         sessionRetentionDays: 0,
       },
@@ -537,7 +539,6 @@ describe('config from the environment', () => {
       keyFile: '/var/run/mate/github-app/private-key',
       owner: 'jonpulsifer',
       repo: 'infra',
-      extraRepos: [],
     });
     expect(
       readSandboxConfig({ ...minimal, MATE_GITHUB_APP_ID: '334190' }).github,
@@ -557,28 +558,22 @@ describe('config from the environment', () => {
     ).toThrow('while a GitHub App is configured');
   });
 
-  test("the token's extra repositories are the checkout owner's, named once", () => {
-    const extra = (value: string) =>
-      readConfig({
-        ...minimal,
-        MATE_GITHUB_APP_ID: '334190',
-        MATE_GITHUB_EXTRA_REPOS: value,
-      }).githubApp?.extraRepos;
-    expect(extra(' wishlist, infra ,wishlist,')).toEqual(['wishlist']);
-    expect(() => extra('jonpulsifer/wishlist')).toThrow(
-      "repository names of the checkout's owner",
-    );
+  test('a stale extra repository setting cannot extend the checkout', () => {
+    const env = { ...minimal, MATE_GITHUB_APP_ID: '334190' };
+    expect(
+      readConfig({ ...env, MATE_GITHUB_EXTRA_REPOS: 'wishlist' }).githubApp,
+    ).toEqual(readConfig(env).githubApp);
   });
 
   test('kthx is two independent halves, each off until its URL is set', () => {
-    const url = 'http://spindrift.spindrift.svc.cluster.local:3000/mcp';
+    const url = 'http://agentgateway.agentgateway.svc.cluster.local:3000/mcp';
     const halves = (env: Record<string, string>) => {
       const config = readConfig(env);
-      return { cli: config.sandbox.kthx, mcp: config.brain.mcpServers };
+      return { cli: config.sandbox.kthx, mcp: config.brain.mcp };
     };
     expect(halves(minimal)).toEqual({
       cli: { origin: null, gcp: null },
-      mcp: [],
+      mcp: null,
     });
 
     expect(
@@ -588,7 +583,7 @@ describe('config from the environment', () => {
       }),
     ).toEqual({
       cli: { origin: 'https://kthx.example.test', gcp: null },
-      mcp: [],
+      mcp: null,
     });
 
     expect(
@@ -638,12 +633,12 @@ describe('config from the environment', () => {
     expect(
       halves({
         ...minimal,
-        MATE_KTHX_MCP_URL: url,
-        KTHX_AGENT_TOKEN: 'kthx_a',
+        MATE_MCP_URL: url,
+        MATE_MCP_TOKEN_FILE: '/var/run/mate/mcp-token/token',
       }),
     ).toEqual({
       cli: { origin: null, gcp: null },
-      mcp: [{ name: 'kthx', url, token: 'kthx_a' }],
+      mcp: { url, tokenFile: '/var/run/mate/mcp-token/token' },
     });
 
     for (const bad of ['kthx.example.test', 'ftp://kthx.example.test', ':']) {
@@ -653,8 +648,8 @@ describe('config from the environment', () => {
       expect(() =>
         readSandboxConfig({ ...minimal, MATE_KTHX_API_URL: bad }),
       ).toThrow('MATE_KTHX_API_URL must be an http(s) URL');
-      expect(() => readConfig({ ...minimal, MATE_KTHX_MCP_URL: bad })).toThrow(
-        'MATE_KTHX_MCP_URL must be an http(s) URL',
+      expect(() => readConfig({ ...minimal, MATE_MCP_URL: bad })).toThrow(
+        'MATE_MCP_URL must be an http(s) URL',
       );
     }
   });
@@ -748,85 +743,48 @@ describe('config from the environment', () => {
     });
   });
 
-  test('the kthx tools need both the MCP URL and the agent token', () => {
-    const url = 'http://spindrift.spindrift.svc.cluster.local:3000/mcp';
-    expect(readBrainConfig({ MATE_KTHX_MCP_URL: url }).mcpServers).toEqual([]);
-    expect(readBrainConfig({ KTHX_AGENT_TOKEN: 'kthx_a' }).mcpServers).toEqual(
-      [],
-    );
+  test('reads the MCP gateway URL and optional token file', () => {
+    const url = 'http://agentgateway.agentgateway.svc.cluster.local:3000/mcp';
+    expect(readBrainConfig({}).mcp).toBeNull();
     expect(
-      readBrainConfig({ MATE_KTHX_MCP_URL: url, KTHX_AGENT_TOKEN: ' kthx_a\n' })
-        .mcpServers,
-    ).toEqual([{ name: 'kthx', url, token: 'kthx_a' }]);
+      readSandboxConfig({
+        MATE_SANDBOX_IMAGE_FILE: '/var/run/mate/sandbox-image/image',
+        MATE_SANDBOXES: 'substrate',
+      }).substrate,
+    ).toEqual({
+      apiUrl: 'https://api.ate-system.svc:443',
+      routerAddr: 'atenet-router.ate-system.svc:8444',
+      atespace: 'crew',
+      workerPool: 'crew',
+      caFile: '/var/run/mate/substrate-ca/trust-bundle.pem',
+      tokenFile: '/var/run/mate/substrate-token/token',
+      clientBundleFile: '/var/run/mate/substrate-id/credential-bundle.pem',
+      actorPort: 9000,
+      healthPort: 8080,
+      extraEgressHosts: [],
+    });
     expect(() =>
-      readBrainConfig({
-        MATE_KTHX_MCP_URL: 'spindrift',
-        KTHX_AGENT_TOKEN: 'a',
+      readSandboxConfig({
+        MATE_SANDBOX_IMAGE_FILE: '/var/run/mate/sandbox-image/image',
+        MATE_SANDBOXES: 'docker',
       }),
-    ).toThrow('MATE_KTHX_MCP_URL must be an http(s) URL');
-  });
-
-  test('custom servers follow kthx and do not inherit its credentials', () => {
-    const custom: import('../src/config.ts').CustomMcpServer[] = [
-      {
-        name: 'weather',
-        url: 'http://weather.test/mcp',
-        access: 'read-only',
-        voice: '*',
-        speaker: ['forecast'],
-      },
-      {
-        name: 'tides',
-        label: 'Tides',
-        url: 'https://tides.test/mcp',
-        access: 'owner',
-      },
-    ];
-    const env = { MATE_MCP_SERVERS: JSON.stringify(custom) };
-    const servers = custom.map((server) => ({
-      name: server.name,
-      url: server.url,
-      token: null,
-      custom: server,
-    }));
-    expect(readBrainConfig(env).mcpServers).toEqual(servers);
-    const url = 'https://engine.test/mcp';
+    ).toThrow('MATE_SANDBOXES must be kube or substrate');
+    expect(readBrainConfig({ MATE_MCP_URL: url }).mcp).toEqual({
+      url,
+      tokenFile: null,
+    });
     expect(
       readBrainConfig({
-        ...env,
-        MATE_KTHX_MCP_URL: url,
-        KTHX_AGENT_TOKEN: 'kthx_a',
-      }).mcpServers,
-    ).toEqual([{ name: 'kthx', url, token: 'kthx_a' }, ...servers]);
-    const one = custom[0];
-    for (const invalid of [
-      '{',
-      'null',
-      JSON.stringify(custom.concat(custom)),
-      ...[
-        ...[
-          'crew',
-          'site',
-          'elevenlabs',
-          'kthx',
-          'recall',
-          'subagent',
-          'bad_prefix',
-          'constructor',
-        ].map((name) => ({ name })),
-        { access: 'owner' },
-        { access: undefined },
-        { url: 'file:///not-http' },
-        { url: 'https://example.test/?token=hidden' },
-        { url: 'https://me:private@example.test' },
-        { speaker: ['*'] },
-        { unknown: true },
-      ].map((patch) => JSON.stringify([{ ...one, ...patch }])),
-    ]) {
-      expect(() => readBrainConfig({ MATE_MCP_SERVERS: invalid })).toThrow(
-        'MATE_MCP_SERVERS',
-      );
-    }
+        MATE_MCP_URL: url,
+        MATE_MCP_TOKEN_FILE: ' /var/run/mate/mcp-token/token ',
+      }).mcp,
+    ).toEqual({
+      url,
+      tokenFile: '/var/run/mate/mcp-token/token',
+    });
+    expect(() => readBrainConfig({ MATE_MCP_URL: 'spindrift' })).toThrow(
+      'MATE_MCP_URL must be an http(s) URL',
+    );
   });
 
   test('sessions are kept for good unless a retention is set', () => {

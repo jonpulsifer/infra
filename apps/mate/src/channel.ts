@@ -1,4 +1,5 @@
 import type { ImageContent } from '@earendil-works/pi-ai';
+import type { PersonalGithubView } from './personal-github.ts';
 
 export type ChannelName = 'discord' | 'slack' | 'web';
 
@@ -19,6 +20,7 @@ export interface Person {
   readonly agentAccess?: {
     readonly all: boolean;
     readonly ids: readonly string[];
+    readonly personalGithub?: PersonalGithubView;
   };
   readonly id: string;
   readonly name: string;

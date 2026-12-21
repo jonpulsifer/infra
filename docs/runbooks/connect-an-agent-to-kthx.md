@@ -70,44 +70,33 @@ Use this runbook to give an MCP client the commands of the kthx built-apps conso
 
 5. Ask the client to call `getDeveloperSurfaces`. The tool is read-only.
 
-   Result: The endpoint's private and public URLs, and the quick-site origin and zone.
+   Result: The endpoint's private and public URLs, and the site origin and zone.
 
 ## Give Crew a token
 
-[Crew](../apps/mate.md) runs every command without approval, so the warning above applies in full. Crew reaches the engine in the cluster, and the ExternalSecret `mate-kthx-agent` in namespace `mate` gives Crew the token as `KTHX_AGENT_TOKEN`. Crew bridges the engine's tools into the agent as `kthx_*` tools. Crew reads the token when it starts. Reloader restarts Crew when the Secret changes, but not when the first sync creates the Secret.
+[Crew](../apps/mate.md) runs every command without approval, so the warning above applies in full. Crew reaches the engine through `agentgateway` on Old School. `mate` presents a projected ServiceAccount token (`audience: agentgateway`), and `agentgateway` checks `jwt.sub == "system:serviceaccount:mate:mate"` before forwarding to `kthx-engine` with its own projected token (`audience: kthx-engine`, admitted by `KTHX_ENGINE_AGENT_SUBJECTS=system:serviceaccount:agentgateway:agentgateway`).
 
-1. Mint an agent token as above.
-2. In the `homelab` vault in 1Password, create an API Credential item titled `mate kthx agent token`.
-3. Put the token in the item's `credential` field.
-4. Make sure the ExternalSecret has synced. It refreshes on its interval.
+1. Make sure `agentgateway` is ready on Old School.
 
    ```bash
-   kubectl --context offsite -n mate get externalsecret mate-kthx-agent
+   kubectl --context offsite -n agentgateway get deploy agentgateway
    ```
 
-   Result: `STATUS` is `SecretSynced`.
+   Result: `READY` shows `1/1`.
 
-5. Read how long ago Crew started.
+2. Make sure Crew lists the gateway tools at startup.
 
    ```bash
-   kubectl --context offsite -n mate get pods -l app.kubernetes.io/name=mate
+   kubectl --context offsite -n mate logs deploy/mate | grep 'gateway MCP listed' | tail -n 1
    ```
 
-   Result: The pod is `Running`, and its `AGE` is the time since it started.
+   Result: the log prints `gateway MCP listed` with a positive `tools` count.
 
-6. If Crew started before the sync, restart Crew.
-
-   ```bash
-   kubectl --context offsite -n mate rollout restart deploy/mate
-   ```
-
-   Result: `deployment.apps/mate restarted`.
-
-7. In a Crew thread, ask which `kthx` tools the agent has.
+3. In a Crew thread, ask which `kthx` tools the agent has.
 
    Result: Crew names tools whose names start with `kthx_`.
 
-A revoked or expired token makes the engine refuse Crew. After the next restart the agent has no `kthx_*` tools, and until then their calls fail. Mint a new token, and update the item.
+If `kthx_*` tools are missing, check `clusters/offsite/agentgateway/configmap.yaml`, `clusters/offsite/agentgateway/network-policy.yaml`, and `KTHX_ENGINE_AGENT_SUBJECTS` in `clusters/offsite/apps/kthx-engine/helm-release.yaml`.
 
 ## Give the workstation a token
 
@@ -131,7 +120,7 @@ The `mate` pi package connects pi on the owner's workstation to the engine. `pi/
 6. Start pi from a shell where `op` is signed in.
 7. Ask pi to call the kthx tool `getDeveloperSurfaces`. The tool is read-only.
 
-   Result: The endpoint's private and public URLs, and the quick-site origin and zone.
+   Result: The endpoint's private and public URLs, and the site origin and zone.
 
 The extension sends this `Authorization` header, a command that pi runs in a shell:
 

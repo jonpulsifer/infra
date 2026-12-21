@@ -25,12 +25,17 @@ export class ConfigError extends Error {
 
 export type MateRole = 'primary' | 'edge';
 
+export interface McpGatewayConfig {
+  readonly url: string;
+  readonly tokenFile: string | null;
+}
+
 export interface EdgeConfig {
   readonly port: number;
   readonly webPort: number;
   readonly voice: WebVoiceConfig;
   readonly deviceVoiceTokenFile: string;
-  readonly mcpServers: readonly CustomMcpServer[];
+  readonly mcp: McpGatewayConfig | null;
 }
 
 export interface PeerSandboxConfig {
@@ -143,19 +148,9 @@ export interface BrainConfig {
   readonly fallbackThinking: ThinkingLevel | null;
   readonly databaseUrl: string | null;
   readonly databaseCaFile: string;
-  readonly elevenLabsMcp?: boolean;
-  readonly mcpRelay?: string;
-  readonly mcpServers: readonly McpServerConfig[];
+  readonly mcp: McpGatewayConfig | null;
   readonly profileRoot: string | null;
   readonly sessionRetentionDays: number;
-}
-
-export interface McpServerConfig {
-  readonly name: string;
-  readonly custom?: CustomMcpServer;
-  readonly url: string;
-  readonly token: string | null;
-  readonly proxyTokenFile?: string | null;
 }
 
 export interface NodeLabel {
@@ -192,7 +187,22 @@ export interface SandboxCacheConfig {
   readonly testDatabaseUrl: string | null;
 }
 
+export interface SubstrateConfig {
+  readonly apiUrl: string;
+  readonly routerAddr: string;
+  readonly atespace: string;
+  readonly workerPool: string;
+  readonly caFile: string;
+  readonly tokenFile: string;
+  readonly clientBundleFile: string;
+  readonly actorPort: number;
+  readonly healthPort: number;
+  readonly extraEgressHosts: readonly string[];
+}
+
 export interface SandboxConfig {
+  readonly backend?: 'kube' | 'substrate';
+  readonly substrate?: SubstrateConfig | null;
   readonly imageFile: string;
   readonly runtimeClasses: readonly string[];
   readonly nodeLabel: NodeLabel | null;
@@ -245,7 +255,6 @@ export interface GithubAppConfig {
   readonly keyFile: string;
   readonly owner: string;
   readonly repo: string;
-  readonly extraRepos: readonly string[];
 }
 
 type Env = Record<string, string | undefined>;
@@ -485,90 +494,11 @@ function modelSpec(env: Env, key: string, fallback: string): string {
   return model;
 }
 
-const reservedMcpNames = new Set([
-  'kthx',
-  'crew',
-  'elevenlabs',
-  'site',
-  'recall',
-  'report',
-  'attach',
-  'rex',
-  'subagent',
-  'leetify',
-  'github',
-  'start',
-  'task',
-  'current',
-  'set',
-  'cancel',
-  'roll',
-  'switch',
-  'channel',
-  'constructor',
-]);
-export const generatedMcpName = /^custom[a-f0-9]{16}$/;
-export const McpSlug = z
-  .string()
-  .regex(/^[a-z][a-z0-9]{0,30}$/)
-  .refine(
-    (name) => !reservedMcpNames.has(name) && !generatedMcpName.test(name),
-    'Choose a different tool slug. This one is reserved.',
-  );
-const toolNames = z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(256);
-const customServer = z
-  .strictObject({
-    name: McpSlug,
-    label: z.string().trim().min(1).max(60).optional(),
-    url: z.url({ protocol: /^https?$/ }).refine((value) => {
-      const url = new URL(value);
-      return !url.username && !url.password && !url.search && !url.hash;
-    }),
-    access: z.enum(['read-only', 'owner']),
-    voice: z.union([z.literal('*'), toolNames]).optional(),
-    speaker: toolNames.optional(),
-  })
-  .refine(
-    (server) =>
-      server.access === 'read-only' || (!server.voice && !server.speaker),
-  );
-export type CustomMcpServer = z.infer<typeof customServer>;
-
-function customMcpServers(env: Env): CustomMcpServer[] {
-  const raw = env.MATE_MCP_SERVERS?.trim();
-  if (!raw) return [];
-  try {
-    const servers = z.array(customServer).max(32).parse(JSON.parse(raw));
-    if (new Set(servers.map((s) => s.name)).size === servers.length)
-      return servers;
-  } catch {}
-  throw new ConfigError(
-    'MATE_MCP_SERVERS must list distinct, valid MCP servers with an explicit access policy',
-  );
-}
-
-function mcpServers(env: Env): McpServerConfig[] {
-  const kthxUrl = httpUrl(env, 'MATE_KTHX_MCP_URL');
-  const token = env.KTHX_AGENT_TOKEN?.trim() || null;
-  const proxyTokenFile = text(env, 'MATE_KTHX_ENGINE_TOKEN_FILE', '') || null;
-  return [
-    ...(kthxUrl && (token || proxyTokenFile)
-      ? [
-          {
-            name: 'kthx' as const,
-            url: kthxUrl,
-            token,
-            ...(proxyTokenFile ? { proxyTokenFile } : {}),
-          },
-        ]
-      : []),
-    ...customMcpServers(env).map((custom) => ({
-      name: custom.name,
-      url: custom.url,
-      token: null,
-      custom,
-    })),
-  ];
+function mcpGateway(env: Env): McpGatewayConfig | null {
+  const url = httpUrl(env, 'MATE_MCP_URL');
+  if (!url) return null;
+  const tokenFile = env.MATE_MCP_TOKEN_FILE?.trim() || null;
+  return { url, tokenFile };
 }
 
 function newestCodexSol(): string {
@@ -605,11 +535,7 @@ export function readBrainConfig(env: Env): BrainConfig {
       : null,
     databaseUrl: env.DATABASE_URL?.trim() || null,
     databaseCaFile: text(env, 'MATE_DB_CA_FILE', '/var/run/mate/db-ca/ca.crt'),
-    ...(env.MATE_ELEVENLABS_MCP === 'true' ? { elevenLabsMcp: true } : {}),
-    ...(env.MATE_MCP_RELAY_URL
-      ? { mcpRelay: httpUrl(env, 'MATE_MCP_RELAY_URL')! }
-      : {}),
-    mcpServers: mcpServers(env),
+    mcp: mcpGateway(env),
     profileRoot: env.MATE_PROFILE_DIR?.trim() || null,
     sessionRetentionDays: integer(env, 'MATE_SESSION_RETENTION_DAYS', 0, 0),
   };
@@ -680,23 +606,7 @@ function githubApp(env: Env, checkoutRepo: string): GithubAppConfig | null {
       '/var/run/mate/github-app/private-key',
     ),
     ...slug,
-    extraRepos: extraRepos(env, slug.repo),
   };
-}
-
-function extraRepos(env: Env, checkout: string): string[] {
-  const names = (env.MATE_GITHUB_EXTRA_REPOS ?? '')
-    .split(',')
-    .map((name) => name.trim())
-    .filter(Boolean);
-  for (const name of names) {
-    if (!/^[A-Za-z0-9._-]+$/.test(name)) {
-      throw new ConfigError(
-        `MATE_GITHUB_EXTRA_REPOS takes repository names of the checkout's owner, got ${name}`,
-      );
-    }
-  }
-  return [...new Set(names)].filter((name) => name !== checkout);
 }
 
 export function repoSlug(url: string): { owner: string; repo: string } | null {
@@ -793,7 +703,52 @@ export function readSnapshotConfig(env: Env): SnapshotConfig {
   };
 }
 
+function readSubstrateConfig(env: Env): SubstrateConfig {
+  const apiUrl =
+    httpUrl(env, 'MATE_SUBSTRATE_API_URL') ?? 'https://api.ate-system.svc:443';
+  const extraEgressHosts = (env.MATE_SUBSTRATE_EXTRA_EGRESS_HOSTS ?? '')
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  return {
+    apiUrl: apiUrl.replace(/\/+$/, ''),
+    routerAddr: text(
+      env,
+      'MATE_SUBSTRATE_ROUTER_ADDR',
+      'atenet-router.ate-system.svc:8444',
+    ),
+    atespace: text(env, 'MATE_SUBSTRATE_ATESPACE', 'crew'),
+    workerPool: text(env, 'MATE_SUBSTRATE_WORKER_POOL', 'crew'),
+    caFile: text(
+      env,
+      'MATE_SUBSTRATE_CA_FILE',
+      '/var/run/mate/substrate-ca/trust-bundle.pem',
+    ),
+    tokenFile: text(
+      env,
+      'MATE_SUBSTRATE_TOKEN_FILE',
+      '/var/run/mate/substrate-token/token',
+    ),
+    clientBundleFile: text(
+      env,
+      'MATE_SUBSTRATE_CLIENT_BUNDLE_FILE',
+      '/var/run/mate/substrate-id/credential-bundle.pem',
+    ),
+    actorPort: integer(env, 'MATE_SUBSTRATE_ACTOR_PORT', 9000),
+    healthPort: integer(env, 'MATE_SUBSTRATE_HEALTH_PORT', 8080),
+    extraEgressHosts,
+  };
+}
+
 export function readSandboxConfig(env: Env): SandboxConfig {
+  const rawBackend = (env.MATE_SANDBOXES ?? 'kube').trim().toLowerCase();
+  if (rawBackend !== 'kube' && rawBackend !== 'substrate') {
+    throw new ConfigError(
+      `MATE_SANDBOXES must be kube or substrate, got ${rawBackend}`,
+    );
+  }
+  const backend = rawBackend;
+  const substrate = backend === 'substrate' ? readSubstrateConfig(env) : null;
   const turnTimeoutMs = integer(env, 'MATE_TURN_MINUTES', 45) * 60_000;
   if (turnTimeoutMs >= TTL_MS) {
     throw new ConfigError(
@@ -818,6 +773,8 @@ export function readSandboxConfig(env: Env): SandboxConfig {
   }
   const bandwidth = egressBandwidth(env, 'MATE_SANDBOX_EGRESS_BANDWIDTH');
   return {
+    backend,
+    substrate,
     imageFile: required(env, 'MATE_SANDBOX_IMAGE_FILE'),
     runtimeClasses: runtimeClasses(env, 'MATE_SANDBOX_RUNTIME_CLASSES'),
     nodeLabel: nodeLabel(env, 'MATE_SANDBOX_NODE_LABEL'),
@@ -1211,9 +1168,7 @@ export function readEdgeConfig(env: Env): EdgeConfig {
     webPort: integer(env, 'MATE_WEB_PORT', 8081),
     voice,
     deviceVoiceTokenFile,
-    mcpServers: customMcpServers(env).filter(
-      (server) => server.speaker?.length,
-    ),
+    mcp: mcpGateway(env),
   };
 }
 

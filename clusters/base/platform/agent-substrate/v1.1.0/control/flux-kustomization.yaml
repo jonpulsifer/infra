@@ -1,0 +1,313 @@
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: agent-substrate-control
+  namespace: flux-system
+spec:
+  interval: 1h0m0s
+  path: ./manifests/ate-install
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: agent-substrate-control
+  dependsOn:
+    - name: agent-substrate-identity
+    - name: agent-substrate-state
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: cluster-settings
+      - kind: ConfigMap
+        name: cluster-topology
+  healthChecks:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: ate-api-server
+      namespace: ate-system
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: ate-idp-server
+      namespace: ate-system
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: ate-controller
+      namespace: ate-system
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: atenet-router
+      namespace: ate-system
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: atenet-egress
+      namespace: ate-system
+    - apiVersion: apps/v1
+      kind: DaemonSet
+      name: atelet
+      namespace: ate-system
+  patches:
+    - target:
+        kind: Namespace
+        name: ate-system
+      patch: |-
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: ate-system
+          labels:
+            pod-security.kubernetes.io/enforce: privileged
+            pod-security.kubernetes.io/enforce-version: latest
+    - target:
+        kind: Deployment
+        name: ate-api-server
+        namespace: ate-system
+      patch: |-
+        - op: replace
+          path: /spec/replicas
+          value: 1
+        - op: replace
+          path: /spec/template/spec/initContainers/0/image
+          value: ghcr.io/agent-substrate/substrate/objectstore-plugin:v1.1.0@sha256:de4d9899e9db92e00c54d20df5af0e0dddff19ffc617ce5ba7355346b395cc23
+        - op: replace
+          path: /spec/template/spec/initContainers/0/env/0/value
+          value: s3
+        - op: add
+          path: /spec/template/spec/initContainers/0/env/-
+          value:
+            name: AWS_REGION
+            value: garage
+        - op: add
+          path: /spec/template/spec/initContainers/0/env/-
+          value:
+            name: AWS_ENDPOINT_URL
+            value: ${GARAGE_S3_ENDPOINT}
+        - op: add
+          path: /spec/template/spec/initContainers/0/env/-
+          value:
+            name: AWS_S3_USE_PATH_STYLE
+            value: "true"
+        - op: add
+          path: /spec/template/spec/initContainers/0/envFrom/-
+          value:
+            secretRef:
+              name: substrate-s3-credentials
+        - op: add
+          path: /spec/template/spec/initContainers/0/resources
+          value:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+        - op: replace
+          path: /spec/template/spec/containers/0/image
+          value: ghcr.io/agent-substrate/substrate/ateapi:v1.1.0@sha256:e080410ac721e9d6afd6ce4cc4eb2faef583c46182b2452d5e2724fa3160eb81
+        - op: add
+          path: /spec/template/spec/containers/0/args/-
+          value: --authz-bootstrap-owners=system:serviceaccount:ate-system:substrate-operator,system:serviceaccount:mate:mate
+        - op: add
+          path: /spec/template/spec/containers/0/resources
+          value:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+        - op: remove
+          path: /spec/template/spec/containers/0/volumeMounts/3
+        - op: replace
+          path: /spec/template/spec/volumes/8/secret/secretName
+          value: substrate-db-ca
+        - op: remove
+          path: /spec/template/spec/volumes/3
+    - target:
+        kind: Deployment
+        name: ate-idp-server
+        namespace: ate-system
+      patch: |-
+        - op: replace
+          path: /spec/replicas
+          value: 1
+        - op: replace
+          path: /spec/template/spec/containers/0/image
+          value: ghcr.io/agent-substrate/substrate/ate-idp-server:v1.1.0@sha256:5f97994eebd1aff72339589a0b968897bdd94da0273a495f13a5de8dcfcfdc6b
+        - op: add
+          path: /spec/template/spec/containers/0/args/-
+          value: --issuer=https://idp.ate-system.svc
+        - op: add
+          path: /spec/template/spec/containers/0/resources
+          value:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+    - target:
+        kind: Deployment
+        name: ate-controller
+        namespace: ate-system
+      patch: |-
+        - op: replace
+          path: /spec/template/spec/containers/0/image
+          value: ghcr.io/agent-substrate/substrate/atecontroller:v1.1.0@sha256:2ce724f0f04be47eb7bd132fc225226004a9dcef57c43429e6fd060a9858cc5c
+        - op: add
+          path: /spec/template/spec/containers/0/resources
+          value:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+    - target:
+        kind: Deployment
+        name: atenet-router
+        namespace: ate-system
+      patch: |-
+        - op: replace
+          path: /spec/template/spec/containers/0/image
+          value: ghcr.io/agent-substrate/substrate/atenet:v1.1.0@sha256:1e52990f535f54ade5c7a67206471eaf0eb6d3f3789bb64996576e7782c7ab96
+        - op: add
+          path: /spec/template/spec/containers/0/args/-
+          value: --ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client,spiffe://cluster.local/ns/mate/sa/mate
+        - op: add
+          path: /spec/template/spec/containers/0/args/-
+          value: --route-timeout=1h
+        - op: add
+          path: /spec/template/spec/containers/0/resources
+          value:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+        - op: replace
+          path: /spec/template/spec/containers/1/image
+          value: ghcr.io/agent-substrate/substrate/envoy-dataplane:v1.1.0@sha256:c9adc883356672d16de1f87b34fbe7814026f4216071fb8de611c44155023f40
+        - op: add
+          path: /spec/template/spec/containers/1/resources
+          value:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+    - target:
+        kind: Deployment
+        name: atenet-egress
+        namespace: ate-system
+      patch: |-
+        - op: replace
+          path: /spec/template/spec/initContainers/0/image
+          value: ghcr.io/agent-substrate/substrate/atenet:v1.1.0@sha256:1e52990f535f54ade5c7a67206471eaf0eb6d3f3789bb64996576e7782c7ab96
+        - op: replace
+          path: /spec/template/spec/initContainers/0/env/0/value
+          value: 300MiB
+        - op: replace
+          path: /spec/template/spec/initContainers/0/resources
+          value:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+        - op: replace
+          path: /spec/template/spec/containers/0/image
+          value: ghcr.io/agent-substrate/substrate/envoy-dataplane:v1.1.0@sha256:c9adc883356672d16de1f87b34fbe7814026f4216071fb8de611c44155023f40
+        - op: add
+          path: /spec/template/spec/containers/0/resources
+          value:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+        - op: replace
+          path: /spec/template/spec/containers/1/image
+          value: ghcr.io/agent-substrate/substrate/atenet:v1.1.0@sha256:1e52990f535f54ade5c7a67206471eaf0eb6d3f3789bb64996576e7782c7ab96
+        - op: add
+          path: /spec/template/spec/containers/1/resources
+          value:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+    - target:
+        kind: DaemonSet
+        name: atelet
+        namespace: ate-system
+      patch: |-
+        - op: replace
+          path: /spec/template/spec/initContainers/0/image
+          value: ghcr.io/agent-substrate/substrate/objectstore-plugin:v1.1.0@sha256:de4d9899e9db92e00c54d20df5af0e0dddff19ffc617ce5ba7355346b395cc23
+        - op: replace
+          path: /spec/template/spec/initContainers/0/args/4
+          value: --asset-staging-capacity=2Gi
+        - op: add
+          path: /spec/template/spec/initContainers/0/args/-
+          value: --upload-memory-budget=224Mi
+        - op: replace
+          path: /spec/template/spec/initContainers/0/env/0/value
+          value: s3
+        - op: add
+          path: /spec/template/spec/initContainers/0/env/-
+          value:
+            name: AWS_REGION
+            value: garage
+        - op: add
+          path: /spec/template/spec/initContainers/0/env/-
+          value:
+            name: AWS_ENDPOINT_URL
+            value: ${GARAGE_S3_ENDPOINT}
+        - op: add
+          path: /spec/template/spec/initContainers/0/env/-
+          value:
+            name: AWS_S3_USE_PATH_STYLE
+            value: "true"
+        - op: add
+          path: /spec/template/spec/initContainers/0/envFrom/-
+          value:
+            secretRef:
+              name: substrate-s3-credentials
+        - op: replace
+          path: /spec/template/spec/initContainers/0/resources
+          value:
+            requests:
+              cpu: 50m
+              memory: 384Mi
+            limits:
+              memory: 768Mi
+        - op: replace
+          path: /spec/template/spec/containers/0/image
+          value: ghcr.io/agent-substrate/substrate/atelet:v1.1.0@sha256:aed639fdf2d89ea5fcbd43ee66892894042ac8e8ed9a49827eb5c7f80dc2b7d9
+        - op: replace
+          path: /spec/template/spec/containers/0/args
+          value:
+            - --grpc-server-cred-bundle=/run/podidentity.podcert.ate.dev/credential-bundle.pem
+            - --client-ca-certs=/run/podidentity.podcert.ate.dev/trust-bundle.pem
+            - --ateapi-ca-file=/run/servicedns.podcert.ate.dev/trust-bundle.pem
+            - --drain-delay=0s
+            - --drain-timeout=5m
+            - --objectstore-plugin-socket=/run/objectstore-plugin/node.sock
+        - op: replace
+          path: /spec/template/spec/containers/0/resources
+          value:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+        - op: remove
+          path: /spec/template/spec/containers/0/volumeMounts/9
+        - op: remove
+          path: /spec/template/spec/containers/0/volumeMounts/8
+        - op: remove
+          path: /spec/template/spec/volumes/8
+        - op: remove
+          path: /spec/template/spec/volumes/7
+        - op: replace
+          path: /spec/template/spec/tolerations
+          value:
+            - key: ate.dev/sandboxClass
+              operator: Exists
+              effect: NoSchedule

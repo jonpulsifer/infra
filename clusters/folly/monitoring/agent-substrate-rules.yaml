@@ -1,0 +1,97 @@
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: agent-substrate
+  namespace: monitoring
+  labels:
+    release: prom-stack
+spec:
+  groups:
+    - name: agent-substrate
+      rules:
+        - alert: AgentSubstrateDeploymentUnavailable
+          expr: >
+            kube_deployment_status_replicas_available{namespace=~"ate-system|ate-workers|podcertificate-controller-system",deployment=~"ate-api-server|ate-controller|ate-idp-server|atenet-egress|atenet-router|gvisor-canary|podcertificate-controller"} == 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            message: "Agent Substrate deployment {{ $labels.namespace }}/{{ $labels.deployment }} has no available replicas"
+            description: "{{ $labels.namespace }}/{{ $labels.deployment }} has reported zero available replicas for five minutes on folly. Check pod events and logs with kubectl --context folly -n {{ $labels.namespace }} describe deploy {{ $labels.deployment }}. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
+        - alert: AgentSubstrateAteletUnavailable
+          expr: kube_daemonset_status_number_unavailable{namespace="ate-system",daemonset="atelet"} > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            message: "Agent Substrate atelet DaemonSet has unavailable pods"
+            description: "ate-system/atelet has {{ $value }} unavailable pod(s) for five minutes on folly. Check kubectl --context folly -n ate-system get ds atelet and swell node status. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
+        - alert: AgentSubstrateDatabaseDown
+          expr: >
+            cnpg_collector_up{namespace="ate-system",pod=~"substrate-db-.*"} == 0
+            or absent(cnpg_collector_up{namespace="ate-system"})
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            message: "Agent Substrate PostgreSQL collector is down"
+            description: "CNPG metrics for ate-system/substrate-db have been unavailable for five minutes on folly. Check kubectl --context folly -n ate-system get cluster substrate-db. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
+        - alert: AgentSubstrateDatabaseArchiveFailing
+          expr: increase(cnpg_pg_stat_archiver_failed_count{namespace="ate-system"}[15m]) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            message: "Agent Substrate PostgreSQL WAL archiving is failing"
+            description: "ate-system/substrate-db recorded failed WAL archive attempts in the last 15 minutes on folly. Check ObjectStore/garage and Garage availability. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
+        - alert: AgentSubstrateDatabaseVolumeLow
+          expr: >
+            (
+              kubelet_volume_stats_available_bytes{namespace="ate-system",persistentvolumeclaim="substrate-db-1"}
+              / kubelet_volume_stats_capacity_bytes{namespace="ate-system",persistentvolumeclaim="substrate-db-1"}
+            ) < 0.15
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            message: "Agent Substrate PostgreSQL PVC substrate-db-1 is below 15% free space"
+            description: "ate-system/substrate-db-1 has {{ $value | humanizePercentage }} free space on folly. Review actor count, WAL retention, and PVC sizing. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
+        - alert: AgentSubstratePoolDegraded
+          expr: >
+            max by (ate_workerpool_name) (ate_workerpool_ready_workers{ate_workerpool_namespace="ate-workers"})
+            < max by (ate_workerpool_name) (ate_workerpool_desired_workers{ate_workerpool_namespace="ate-workers"})
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            message: "Agent Substrate worker pool is below target"
+            description: "Check worker pod events and registration with ate-api-server on folly. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
+        - alert: AgentSubstratePoolTelemetryMissing
+          expr: >
+            absent(ate_workerpool_ready_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="gvisor-canary"})
+            or absent(ate_workerpool_desired_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="gvisor-canary"})
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            message: "Agent Substrate worker pool metrics are missing"
+            description: "Check ate-controller and the OpenTelemetry collector on folly. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
+        - alert: AgentSubstratePoolSaturated
+          expr: >
+            sum by (ate_workerpool_name) (increase(ate_scheduler_assignment_duration_seconds_count{ate_workerpool_namespace="ate-workers",ate_scheduler_outcome="no_capacity"}[10m])) > 2
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            message: "Agent Substrate repeatedly lacks capacity"
+            description: "Compare scheduler rejections with CPU, memory and actor allocations on folly. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
+        - alert: AgentSubstrateSnapshotFailing
+          expr: >
+            sum by (rpc_method) (increase(rpc_server_call_duration_seconds_count{exported_job="atelet",rpc_method=~"atelet[.]Atelet/(Checkpoint|Restore)",rpc_response_status_code=~".+",rpc_response_status_code!="OK"}[15m])) > 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            message: "Agent Substrate snapshot RPCs repeatedly fail"
+            description: "Check atelet logs and snapshot storage on folly. https://docs.kthx.dev/runbooks/operate-agent-substrate/"

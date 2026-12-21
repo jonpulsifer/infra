@@ -974,8 +974,7 @@
     {
       "id": 20,
       "type": "timeseries",
-      "title": "Warm spares",
-      "description": "What the last sweep left the pool holding Ready, against MATE_SPARES. Ready below wanted for longer than a sweep or two is a pool that has stopped refilling, and nothing else on this dashboard shows it: threads still get their answers, at the cold start on the panels to the left.",
+      "title": "Substrate worker pool",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1035,7 +1034,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "mate_spares_ready",
+          "expr": "max by (ate_workerpool_name) (ate_workerpool_ready_workers{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"})",
           "refId": "A",
           "legendFormat": "ready"
         },
@@ -1044,9 +1043,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "mate_spares_wanted",
+          "expr": "max by (ate_workerpool_name) (ate_workerpool_desired_workers{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"})",
           "refId": "B",
-          "legendFormat": "wanted"
+          "legendFormat": "desired"
         }
       ]
     },
@@ -1423,8 +1422,8 @@
     {
       "id": 26,
       "type": "timeseries",
-      "title": "kthx MCP bridge up",
-      "description": "1 while mate holds a listing of the kthx engine's tools and reaches the engine, 0 while it retries. No series means MATE_KTHX_MCP_URL or KTHX_AGENT_TOKEN is unset, and the agent has no kthx tools.",
+      "title": "MCP gateway up",
+      "description": "1 while mate holds a tool listing from agentgateway, 0 while it retries. No series means MATE_MCP_URL is unset and the agent has no gateway MCP tools.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2402,7 +2401,7 @@
     {
       "id": 34,
       "type": "row",
-      "title": "What a turn costs the sandbox",
+      "title": "Turn performance and Crew pool resources",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -2569,8 +2568,7 @@
     {
       "id": 37,
       "type": "timeseries",
-      "title": "Sandbox CPU per turn",
-      "description": "CPU seconds the sandbox's cgroup spent during a turn, read by mate-hands inside the sandbox, so a microVM's own overhead is not in it.",
+      "title": "Crew actor CPU · pool total",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2586,6 +2584,7 @@
           "custom": {
             "drawStyle": "line",
             "fillOpacity": 10,
+            "lineInterpolation": "stepAfter",
             "lineWidth": 1,
             "pointSize": 5,
             "showPoints": "never",
@@ -2595,6 +2594,7 @@
               "mode": "none"
             }
           },
+          "decimals": 2,
           "mappings": [],
           "min": 0,
           "thresholds": {
@@ -2606,7 +2606,7 @@
               }
             ]
           },
-          "unit": "s"
+          "unit": "cores"
         },
         "overrides": []
       },
@@ -2628,26 +2628,16 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le, shape) (rate(mate_turn_sandbox_cpu_seconds_bucket[6h])))",
+          "expr": "sum(rate(ate_actor_stats_cpu_time_seconds_total{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}[5m]))",
           "refId": "A",
-          "legendFormat": "{{shape}} p50"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "histogram_quantile(0.9, sum by (le, shape) (rate(mate_turn_sandbox_cpu_seconds_bucket[6h])))",
-          "refId": "B",
-          "legendFormat": "{{shape}} p90"
+          "legendFormat": "cores"
         }
       ]
     },
     {
       "id": 38,
       "type": "timeseries",
-      "title": "Sandbox peak memory",
-      "description": "The sandbox cgroup's memory high-water mark so far, read inside the sandbox at the end of each turn. A reused sandbox can carry an earlier turn's peak.",
+      "title": "Crew actor working set · pool total",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2663,6 +2653,7 @@
           "custom": {
             "drawStyle": "line",
             "fillOpacity": 10,
+            "lineInterpolation": "stepAfter",
             "lineWidth": 1,
             "pointSize": 5,
             "showPoints": "never",
@@ -2672,6 +2663,7 @@
               "mode": "none"
             }
           },
+          "decimals": 2,
           "mappings": [],
           "min": 0,
           "thresholds": {
@@ -2705,26 +2697,16 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le, shape) (rate(mate_turn_sandbox_memory_peak_bytes_bucket[6h])))",
+          "expr": "sum(ate_actor_stats_memory_working_set_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"})",
           "refId": "A",
-          "legendFormat": "{{shape}} p50"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "histogram_quantile(0.9, sum by (le, shape) (rate(mate_turn_sandbox_memory_peak_bytes_bucket[6h])))",
-          "refId": "B",
-          "legendFormat": "{{shape}} p90"
+          "legendFormat": "working set"
         }
       ]
     },
     {
       "id": 39,
       "type": "timeseries",
-      "title": "Sandbox disk per turn",
-      "description": "Bytes the sandbox's cgroup read and wrote during a turn. Under kata-clh, cAdvisor counts virtio-fs writes as zero; this does not.",
+      "title": "Crew actor slots",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2740,6 +2722,7 @@
           "custom": {
             "drawStyle": "line",
             "fillOpacity": 10,
+            "lineInterpolation": "stepAfter",
             "lineWidth": 1,
             "pointSize": 5,
             "showPoints": "never",
@@ -2749,6 +2732,7 @@
               "mode": "none"
             }
           },
+          "decimals": 0,
           "mappings": [],
           "min": 0,
           "thresholds": {
@@ -2760,7 +2744,7 @@
               }
             ]
           },
-          "unit": "bytes"
+          "unit": "short"
         },
         "overrides": []
       },
@@ -2782,9 +2766,18 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.9, sum by (le, direction, shape) (rate(mate_turn_sandbox_io_bytes_bucket[6h])))",
+          "expr": "sum(ate_worker_actor_allocated{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"})",
           "refId": "A",
-          "legendFormat": "{{direction}} {{shape}} p90"
+          "legendFormat": "allocated"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(ate_worker_actor_capacity{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"})",
+          "refId": "B",
+          "legendFormat": "capacity"
         }
       ]
     },

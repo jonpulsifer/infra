@@ -1201,7 +1201,7 @@ function AgentEditor({
                           })
                         }
                       />
-                      Use the kthx palette for quick sites
+                      Use the kthx palette for sites
                     </label>
                   )}
                 </div>

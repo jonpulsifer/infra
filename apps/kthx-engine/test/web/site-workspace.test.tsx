@@ -51,7 +51,7 @@ describe('the site workspace', () => {
     );
     const text = words(flow);
     expect(text).toContain('Source Static files Artifact Bundle');
-    expect(text).toContain('Deploy Quick site · release 7');
+    expect(text).toContain('Deploy Site · release 7');
     expect(text).not.toContain('Build');
     expect(flow).toContain('href="https://acme.sites.example"');
   });

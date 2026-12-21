@@ -9,7 +9,7 @@ data:
 
   GARAGE_S3_ENDPOINT: http://oldschool.lolwtf.ca:3900
   BACKUP_PUSH_BUCKETS: "velero cnpg etcd"
-  BACKUP_PUSH_SCHEDULE: "0 5 * * *"
+  BACKUP_PUSH_SCHEDULE: "20 5 * * *"
 
   KUBELET_ROOT: /var/lib/kubelet
   NODE_DATA_ROOT: /var/mnt/data

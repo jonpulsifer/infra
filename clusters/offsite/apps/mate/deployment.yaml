@@ -5,7 +5,7 @@ metadata:
   name: mate
   namespace: mate
   annotations:
-    secret.reloader.stakater.com/reload: mate-discord,mate-slack,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-kthx-agent,mate-db-app,mate-db-ca,mate-people,mate-radio-reader
+    secret.reloader.stakater.com/reload: mate-discord,mate-slack,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-db-app,mate-db-ca,mate-people,mate-radio-reader
   labels:
     app.kubernetes.io/name: mate
     app.kubernetes.io/part-of: mate
@@ -22,7 +22,7 @@ spec:
         app.kubernetes.io/name: mate
         app.kubernetes.io/part-of: mate
       annotations:
-        secret.reloader.stakater.com/reload: mate-discord,mate-slack,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-kthx-agent,mate-db-app,mate-db-ca,mate-people
+        secret.reloader.stakater.com/reload: mate-discord,mate-slack,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-db-app,mate-db-ca,mate-people
     spec:
       terminationGracePeriodSeconds: 45
       serviceAccountName: mate
@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mate
-          image: ghcr.io/jonpulsifer/mate:latest@sha256:89223c246edfca60f412d98c276f59e35e63b6d1deb93bb4c3abbee277eaf332
+          image: ghcr.io/jonpulsifer/mate:latest@sha256:ea8dcc3a6948e97a671a25ec99c8d2c120e394789aad4c512b2b77b59187a089
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -102,51 +102,19 @@ spec:
             - name: MATE_TURN_MINUTES
               value: "45"
             - name: MATE_QUIET_MINUTES
-              value: "30"
+              value: "15"
             - name: MATE_MAX_TURNS_PER_THREAD
               value: "30"
             - name: MATE_MAX_TURNS_PER_DAY
               value: "400"
-            - name: MATE_SANDBOX_NODE_LABEL
-              value: lolwtf.ca/sandbox=true
-            - name: MATE_SANDBOX_RUNTIME_CLASSES
-              value: kata-clh
             - name: MATE_CHECKOUT_MIRROR
-              value: git://mate-git-mirror.mate.svc.cluster.local/infra.git
-            - name: MATE_SPARES
-              value: "1"
-            - name: MATE_SANDBOX_STORAGE_CLASS
-              value: local-path
-            - name: MATE_SANDBOX_HOME_SIZE
-              value: 5Gi
-            - name: MATE_SANDBOX_WORKSPACE_SIZE
-              value: 15Gi
+              value: http://mate-git-mirror.mate.svc.cluster.local:8080/infra.git
             - name: MATE_SANDBOX_NPM_REGISTRY
               value: http://mate-npm-cache.mate.svc.cluster.local:4873
             - name: MATE_SANDBOX_TURBO_API
               value: http://mate-turbo-cache.mate.svc.cluster.local:3000
             - name: MATE_SANDBOX_TURBO_RO_API
               value: http://mate-turbo-cache-ro.mate.svc.cluster.local:3001
-            - name: MATE_SANDBOX_TEST_DATABASE_URL
-              value: postgres://postgres:postgres@mate-test-db.mate.svc.cluster.local:5432/spindrift
-            - name: MATE_SNAPSHOT_S3_ENDPOINT
-              value: ${GARAGE_S3_ENDPOINT}
-            - name: MATE_SNAPSHOT_S3_BUCKET
-              value: crew-snapshots
-            - name: MATE_SNAPSHOT_S3_REGION
-              value: garage
-            - name: MATE_SNAPSHOT_S3_ACCESS_KEY_ID
-              valueFrom:
-                secretKeyRef:
-                  name: mate-snapshots-s3
-                  key: MATE_SNAPSHOT_S3_ACCESS_KEY_ID
-                  optional: true
-            - name: MATE_SNAPSHOT_S3_SECRET_ACCESS_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: mate-snapshots-s3
-                  key: MATE_SNAPSHOT_S3_SECRET_ACCESS_KEY
-                  optional: true
             - name: MATE_PORT
               value: "8080"
             - name: MATE_WEB_PORT
@@ -171,7 +139,21 @@ spec:
             - name: MATE_OTEL_ENDPOINT
               value: http://opentelemetry-collector.monitoring.svc.cluster.local:4318
             - name: MATE_SANDBOXES
-              value: kube
+              value: substrate
+            - name: MATE_SUBSTRATE_API_URL
+              value: https://api.ate-system.svc:443
+            - name: MATE_SUBSTRATE_ROUTER_ADDR
+              value: atenet-router.ate-system.svc:8444
+            - name: MATE_SUBSTRATE_ATESPACE
+              value: crew
+            - name: MATE_SUBSTRATE_WORKER_POOL
+              value: crew
+            - name: MATE_SUBSTRATE_CA_FILE
+              value: /var/run/mate/substrate-ca/trust-bundle.pem
+            - name: MATE_SUBSTRATE_TOKEN_FILE
+              value: /var/run/mate/substrate-token/token
+            - name: MATE_SUBSTRATE_CLIENT_BUNDLE_FILE
+              value: /var/run/mate/substrate-id/credential-bundle.pem
             - name: MATE_CHAT_MODEL
               value: openai-codex/gpt-6-luna
             - name: MATE_THINKING
@@ -194,8 +176,6 @@ spec:
               value: "5027196"
             - name: MATE_GITHUB_APP_KEY_FILE
               value: /var/run/mate/github-app/private-key
-            - name: MATE_GITHUB_EXTRA_REPOS
-              value: wishlist
             - name: MATE_GITHUB_OPERATOR_ACTIONS_WRITE
               value: "true"
             - name: MATE_CONNECT_SECRET
@@ -208,22 +188,6 @@ spec:
               value: offsite
             - name: MATE_SANDBOX_KUBE_PEERS
               value: folly
-            - name: MATE_PEER_SANDBOX_NAME
-              value: folly
-            - name: MATE_PEER_SANDBOX_API_URL
-              value: https://folly.${SECRET_DOMAIN}:6443
-            - name: MATE_PEER_SANDBOX_CA_FILE
-              value: /var/run/mate/folly-ca/ca.crt
-            - name: MATE_PEER_SANDBOX_NAMESPACE
-              value: mate
-            - name: MATE_PEER_SANDBOX_EGRESS_BANDWIDTH
-              value: "3M"
-            - name: MATE_PEER_SANDBOX_SPARES
-              value: "0"
-            - name: MATE_PEER_SANDBOX_RUNTIME_CLASSES
-              value: kata-clh,gvisor
-            - name: MATE_PEER_SANDBOX_STORAGE_CLASS
-              value: local-path
             - name: MATE_SSH_KEY_FILE
               value: /var/run/mate/ssh/private-key
             - name: MATE_TALOSCONFIG_FILE
@@ -238,8 +202,10 @@ spec:
               value: mate-sandbox-kthx
             - name: MATE_KTHX_GCP_CONFIGMAP
               value: mate-kthx-gcp
-            - name: MATE_KTHX_MCP_URL
-              value: http://kthx-engine.kthx-engine.svc.cluster.local:3000/mcp
+            - name: MATE_MCP_URL
+              value: http://agentgateway.agentgateway.svc.cluster.local:3000/mcp
+            - name: MATE_MCP_TOKEN_FILE
+              value: /var/run/mate/mcp-token/token
             - name: MATE_KTHX_INTERNAL_URL
               value: http://kthx.kthx.svc.cluster.local:8080
             - name: MATE_KTHX_TOKEN_FILE
@@ -250,22 +216,6 @@ spec:
               value: kthx.dev
             - name: MATE_CREDENTIAL_TTL_SECONDS
               value: "300"
-            - name: MATE_KTHX_ENGINE_TOKEN_FILE
-              value: /var/run/mate/kthx-engine-token/token
-            - name: KTHX_AGENT_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: mate-kthx-agent
-                  key: KTHX_AGENT_TOKEN
-                  optional: true
-            - name: MATE_ELEVENLABS_MCP
-              value: "true"
-            - name: MATE_MCP_RELAY_URL
-              value: http://mate-mcp-relay.mate.svc.cluster.local:8080/mcp
-            - name: MATE_MCP_SERVERS
-              value: >-
-                [{"name":"weather","label":"Weather","url":"http://weather.weather.svc.cluster.local:8080/mcp",
-                "access":"read-only","voice":"*","speaker":["current_conditions","forecast","alerts"]}]
             - name: MATE_SWITCHBOARD_URL
               value: http://switchboard.elevenlabs.svc.cluster.local:8080
             - name: MATE_ELEVENLABS_KEY_FILE
@@ -320,11 +270,17 @@ spec:
             - name: kthx-token
               mountPath: /var/run/mate/kthx-token
               readOnly: true
-            - name: kthx-engine-token
-              mountPath: /var/run/mate/kthx-engine-token
+            - name: mcp-token
+              mountPath: /var/run/mate/mcp-token
               readOnly: true
-            - name: folly-ca
-              mountPath: /var/run/mate/folly-ca
+            - name: substrate-ca
+              mountPath: /var/run/mate/substrate-ca
+              readOnly: true
+            - name: substrate-id
+              mountPath: /var/run/mate/substrate-id
+              readOnly: true
+            - name: substrate-token
+              mountPath: /var/run/mate/substrate-token
               readOnly: true
           readinessProbe:
             httpGet:
@@ -406,13 +362,33 @@ spec:
                   audience: kthx
                   expirationSeconds: 3600
                   path: token
-        - name: kthx-engine-token
+        - name: mcp-token
           projected:
             sources:
               - serviceAccountToken:
-                  audience: kthx-engine
+                  audience: agentgateway
                   expirationSeconds: 3600
                   path: token
-        - name: folly-ca
-          configMap:
-            name: mate-folly-ca
+        - name: substrate-ca
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  labelSelector:
+                    matchLabels:
+                      podcert.ate.dev/canarying: live
+                  path: trust-bundle.pem
+                  signerName: servicedns.podcert.ate.dev/identity
+        - name: substrate-id
+          projected:
+            sources:
+              - podCertificate:
+                  credentialBundlePath: credential-bundle.pem
+                  keyType: ECDSAP256
+                  signerName: podidentity.podcert.ate.dev/identity
+        - name: substrate-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: api.ate-system.svc
+                  expirationSeconds: 3600
+                  path: token

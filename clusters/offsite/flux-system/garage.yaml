@@ -14,6 +14,10 @@ spec:
   dependsOn:
     - name: onepassword-connect
     - name: config
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age
   postBuild:
     substituteFrom:
       - kind: ConfigMap

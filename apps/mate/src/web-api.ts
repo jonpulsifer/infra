@@ -51,12 +51,6 @@ import {
   type SessionLimitsSettings,
 } from './limits.ts';
 import { type Log, plain } from './log.ts';
-import {
-  type CustomConnections,
-  NewConnection,
-  UpdateConnection,
-} from './mcp-connections.ts';
-import type { McpOAuth } from './mcp-oauth.ts';
 import type { Instruments } from './metrics.ts';
 import { PROFILE_UNKNOWN, STORE_DOWN } from './notices.ts';
 import { OidcTokenVerifier, type ProxyTokenVerifier } from './oidc.ts';
@@ -66,6 +60,7 @@ import {
   personalChatFor,
   profilesFor,
 } from './people.ts';
+import { PersonalGithubChange } from './personal-github.ts';
 import { PlaygroundSchema } from './playground.ts';
 import { liveTool } from './private-inspector.ts';
 import {
@@ -277,8 +272,6 @@ export interface WebCore {
   ) => Promise<void>;
   readonly recall?: RecallSource | null;
   readonly mcp?: McpBridge | null;
-  readonly oauth?: McpOAuth | null;
-  readonly customConnections?: CustomConnections;
   readonly github?: (RepoReader & { readonly repositoryUrl?: string }) | null;
   readonly leetify?: LeetifyClient | null;
   readonly memory?: () => string;
@@ -1333,124 +1326,37 @@ export class WebApi {
       });
     }
     if (pathname === '/api/admin/connectors' && method === 'GET') {
-      const { oauth, mcp } = this.deps;
+      const { mcp } = this.deps;
       const manage = managesConnectors(admin, person);
-      const inventory = mcp?.status?.() ?? [];
+      const inventory = [...(mcp?.status?.() ?? [])];
       if (!inventory.some((s) => s.name === 'kthx'))
         inventory.push({ name: 'kthx', online: true, tools: [] });
-      const servers = inventory.map((server) => {
-        if (server.access === 'owner' && !manage)
-          return { ...server, tools: [] };
-        if (server.name !== oauth?.provider.name)
-          return server.name === 'kthx'
-            ? {
-                ...server,
-                tools: [...new Set([...server.tools, ...crewToolNames])],
-                localTools: crewToolNames,
-                grantHint:
-                  'Engine role and app limits apply. Crew management requires a qualified administrator.',
-              }
-            : server;
-        return {
-          ...server,
-          tools: manage ? server.tools : [],
-          label: 'ElevenLabs',
-          connected: oauth.connected,
-          ...(manage
-            ? {
-                enabled: oauth.enabled,
-                signInHost: new URL(oauth.provider.redirect).host,
-              }
-            : {}),
-        };
-      });
+      const servers = inventory.map((server) =>
+        server.name === 'kthx'
+          ? {
+              ...server,
+              tools: [...new Set([...server.tools, ...crewToolNames])],
+              localTools: crewToolNames,
+              grantHint:
+                'Engine role and app limits apply. Crew management requires a qualified administrator.',
+            }
+          : server,
+      );
       return json({
         servers,
-        canAddMcp: manage && !!this.deps.customConnections?.canAdd,
-        canManageMcp: manage && !!this.deps.customConnections,
+        canAddMcp: false,
+        canManageMcp: false,
         canGrantPrivateMcp: manage,
         canManageRepoSources:
           admin.isSuperAdmin?.(person) === true && !!this.deps.repoSources,
         endpoints: [
           {
-            title: 'Quick sites',
+            title: 'Sites',
             access: 'Owner only · replace the site name',
             url: `https://<site>.${this.deps.kthxPublicZone ?? 'kthx.dev'}/api/mcp`,
           },
         ],
       });
-    }
-    if (
-      pathname === '/api/admin/connectors/custom' &&
-      (method === 'POST' || method === 'PUT')
-    ) {
-      if (!managesConnectors(admin, person))
-        return failed(403, 'Owner required');
-      const custom = this.deps.customConnections;
-      if (!custom) return failed(503, 'Custom connections unavailable');
-      const input =
-        method === 'POST'
-          ? await this.body(request, NewConnection)
-          : await this.body(request, UpdateConnection);
-      const error = await custom.change(input);
-      if (error) return failed(409, error);
-      return json({ ok: true });
-    }
-    const oauth = this.deps.oauth;
-    const prefix = `/api/admin/connectors/${oauth?.provider.name}/`;
-    if (oauth && pathname.startsWith(prefix)) {
-      if (!managesConnectors(admin, person))
-        return failed(403, 'Owner required');
-      const action = pathname.slice(prefix.length);
-      const name = oauth.provider.name;
-      const bridge = this.deps.mcp;
-      if (method === 'GET' && action === 'callback') {
-        let result = 'failed';
-        try {
-          if (!this.stopped) {
-            await oauth.finish(person.id, new URL(request.url).searchParams);
-            result = 'connected';
-            void bridge?.reload?.(name).catch(() => {});
-          }
-        } catch {
-          result = 'failed';
-        }
-        return new Response(null, {
-          status: 303,
-          headers: {
-            location: `/settings/mate/connections/${result}`,
-            'cache-control': 'no-store',
-            'referrer-policy': 'no-referrer',
-          },
-        });
-      }
-      if (method === 'POST' && action === 'login') {
-        return Response.json(
-          { url: oauth.start(person.id) },
-          { headers: { 'cache-control': 'no-store' } },
-        );
-      }
-      if (method === 'DELETE' && action === 'login') {
-        const revoked = await oauth.disconnect();
-        await bridge?.reload?.(name);
-        return json({ revoked });
-      }
-      if (method === 'PUT' && action === 'tools') {
-        const { tools } = await this.body(
-          request,
-          z.strictObject({ tools: z.array(z.string().max(64)).max(512) }),
-        );
-        const current = bridge?.status?.().find((s) => s.name === name);
-        if (
-          !oauth.connected ||
-          !current?.online ||
-          tools.some((t) => !current.tools.includes(t))
-        )
-          return failed(409, 'Refresh the tool list before saving');
-        await oauth.enable([...new Set(tools)]);
-        await bridge?.reload?.(name);
-        return json({ ok: true });
-      }
     }
     if (pathname === '/api/admin/site-principals' && method === 'GET') {
       if (!admin.canManageAgents?.(person))
@@ -1820,6 +1726,22 @@ export class WebApi {
         return Response.json(result.snapshot, { headers });
       }
     }
+    if (
+      pathname === '/api/admin/github/personal' &&
+      (method === 'GET' || method === 'PUT')
+    ) {
+      const current = this.ownerGithub(person, request);
+      if (!current || !admin.savePersonalGithub)
+        return failed(403, 'Owner access required.');
+      const view =
+        method === 'GET'
+          ? current
+          : await admin.savePersonalGithub(
+              person,
+              await this.body(request, PersonalGithubChange),
+            );
+      return Response.json(view, { headers: { 'cache-control': 'no-store' } });
+    }
     if (pathname === '/api/admin/github/repositories' && method === 'GET') {
       if (!admin.canManageAgents?.(person)) {
         return failed(403, 'this action requires a qualified administrator');
@@ -2012,6 +1934,22 @@ export class WebApi {
     );
   }
 
+  private directOwner(person: PersonEntry, request: Request) {
+    const header = request.headers.has(PROXY_AUTH_HEADER)
+      ? PROXY_LOGIN_HEADER
+      : LOGIN_HEADER;
+    return (
+      !!person.ownerLogin &&
+      !request.headers.has('x-mate-member-view') &&
+      request.headers.get(header)?.trim().toLowerCase() === person.ownerLogin
+    );
+  }
+
+  private ownerGithub(person: PersonEntry, request: Request) {
+    if (!this.directOwner(person, request)) return;
+    return this.deps.admin?.personalGithub?.(person);
+  }
+
   private async me(person: PersonEntry, request: Request): Promise<Response> {
     const { rows, clock } = this.deps;
     const defaultVoice = this.deps.defaultVoice?.() === true;
@@ -2097,6 +2035,9 @@ export class WebApi {
           return [id, areas.join(' · ') || 'General assistance'];
         }),
       ),
+      ...(this.ownerGithub(person, request)
+        ? { canManagePersonalGithub: true }
+        : {}),
       ...(this.deps.admin?.canManageAgents?.(person)
         ? { canManageAgents: true }
         : {}),
@@ -2816,19 +2757,9 @@ export class WebApi {
     rex?: RexGrant,
   ): Promise<void> {
     const threadId = row.ref.thread;
-    const login = request?.headers
-      .get(
-        request.headers.has(PROXY_AUTH_HEADER)
-          ? PROXY_LOGIN_HEADER
-          : LOGIN_HEADER,
-      )
-      ?.trim()
-      .toLowerCase();
     const crewOwner =
       !!request &&
-      !!person.ownerLogin &&
-      login === person.ownerLogin &&
-      !request.headers.has('x-mate-member-view') &&
+      this.directOwner(person, request) &&
       row.person === person.id &&
       (row.visibility ?? 'private') === 'private' &&
       !row.automationId;
@@ -3103,6 +3034,12 @@ export class WebApi {
         throw new Refusal(400, 'Unknown space');
       if (sharing && nextVis === 'space' && !nextSpace) {
         throw new Refusal(400, 'spaceId is required for space visibility');
+      }
+      if (patch.archived && !access.row.archived && !access.isCall) {
+        if (busy(this.deps.threads, access.row.key)) {
+          return failed(409, 'Stop the turn before archiving this session');
+        }
+        await this.deps.snapshots?.suspend(access.row.ref);
       }
       await this.deps.rows.patch(access.row.key, {
         ...(sharing ? { visibility: nextVis, spaceId: nextSpace } : {}),

@@ -96,6 +96,7 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null);
   const ownInput = useRef<HTMLTextAreaElement>(null);
   const textarea = inputRef ?? ownInput;
+  const swipe = useRef<number | null>(null);
 
   useEffect(() => {
     setText(drafts.read(draftKey) ?? prefill ?? '');
@@ -331,6 +332,20 @@ export function Composer({
       <PromptInputBody>
         <PromptInputTextarea
           ref={textarea}
+          onTouchStart={(e) => {
+            swipe.current =
+              e.touches.length === 1 && !e.currentTarget.scrollTop
+                ? e.touches[0]!.clientY
+                : null;
+          }}
+          onTouchEnd={(e) => {
+            if (
+              swipe.current !== null &&
+              e.changedTouches[0]!.clientY - swipe.current > 60
+            )
+              e.currentTarget.blur();
+            swipe.current = null;
+          }}
           className="max-sm:field-sizing-content max-sm:min-h-11 max-sm:max-h-[min(25dvh,9rem)] max-sm:text-base pointer-coarse:text-base"
           value={text}
           disabled={disabled}
@@ -380,7 +395,7 @@ export function Composer({
               <DropdownMenuTrigger asChild>
                 <PromptInputButton
                   size="icon-sm"
-                  className="size-11 sm:hidden"
+                  className="size-11 max-sm:order-first sm:hidden"
                   aria-label="Add attachment or link"
                 >
                   <Plus aria-hidden="true" />
@@ -451,7 +466,7 @@ export function Composer({
             status={sending ? 'submitted' : 'ready'}
             aria-label={running ? 'Queue message' : 'Send'}
             disabled={!canSubmit}
-            className="max-sm:size-11 max-sm:p-0"
+            className="max-sm:size-11 max-sm:p-0 enabled:shadow-md enabled:shadow-primary/30 disabled:opacity-30"
           >
             <Send aria-hidden="true" className="size-3.5" />
             <span className="max-sm:sr-only">{running ? 'Queue' : 'Send'}</span>

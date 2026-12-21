@@ -23,9 +23,11 @@ Two Talos Linux clusters run the lab's [workloads](workloads.md): `folly` at hom
 
 ## Sandbox runtimes
 
-Pods default to `runc`. [Crew](../apps/mate.md) can select `kata-clh` (a Cloud Hypervisor microVM). `packages/charts/app/` defaults to `gvisor` (a user-space kernel).
+Pods default to `runc`. `kata-clh` (a Cloud Hypervisor microVM) is available as a RuntimeClass. `packages/charts/app/` defaults to `gvisor` (a user-space kernel).
 
-On Old School, sandbox workloads select [hotrod](../hosts/hotrod.md) by `lolwtf.ca/sandbox` and tolerate its `NoSchedule` taint. Cluster-wide DaemonSets need that toleration too. Folly's classes use `general` without taints.
+On Old School, the sandbox canary selects [hotrod](../hosts/hotrod.md) by `lolwtf.ca/sandbox` and tolerates its `NoSchedule` taint. Cluster-wide DaemonSets need that toleration too. Folly's classes use `general` without taints.
+
+Both clusters run independent Agent Substrate installs with gVisor workers on `hotrod` and `oldschool` at Old School and `swell` at Folly. Each site uses its own trust roots, database, Garage bucket, and alert rules. [Crew](../apps/mate.md) runs its sandboxes as Agent Substrate gVisor actors on Old School (`WorkerPool/crew` in `ate-workers`). Both clusters also run standalone `agentgateway` (`clusters/offsite/agentgateway/`, `clusters/folly/agentgateway/`) for MCP tool routing.
 
 The kubelet sets taints at registration. NodeRestriction blocks later kubelet changes, so an existing node needs a separate owner-approved `kubectl taint`.
 
@@ -51,6 +53,8 @@ Sign in through Google or [tsidp](identity.md#people-on-the-tailnet). Google req
 ## Where it lives
 
 - `clusters/base/cluster-runtimeclass.yaml`: runtimes
+- `clusters/base/platform/agent-substrate/`: shared Agent Substrate release
+- `clusters/<site>/agent-substrate/`: per-site Agent Substrate state, workers, and patches
 - `clusters/<site>/talos/talos.tf`: handlers, labels and taints
 - `terraform/modules/flux-bootstrap/`: bootstrap module
 
@@ -61,5 +65,7 @@ Sign in through Google or [tsidp](identity.md#people-on-the-tailnet). Google req
 - [Apply a Kubernetes change](../runbooks/apply-a-kubernetes-change.md)
 - [Get kubectl access](../runbooks/get-cluster-admin-access.md)
 - [Operate Postgres](../runbooks/operate-postgres.md)
+- [Place an Agent Substrate actor](../runbooks/place-a-substrate-actor.md)
+- [Operate Agent Substrate](../runbooks/operate-agent-substrate.md)
 - [Install Talos on a node](../runbooks/install-talos-on-a-node.md)
 - [Build the signed Talos images](../runbooks/build-the-signed-talos-images.md)

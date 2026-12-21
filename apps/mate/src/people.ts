@@ -3,6 +3,10 @@ import { z } from 'zod';
 import type { ChannelName, Person } from './channel.ts';
 import { ConfigError } from './config.ts';
 import {
+  personalGithubEligible,
+  withPersonalGithub,
+} from './personal-github.ts';
+import {
   CHAT_ONLY,
   composePersonalChat,
   type Profile,
@@ -324,9 +328,12 @@ export function personalChatForSlot(
     (ceiling?.mode !== 'interactive' || !person.agentAccess.all)
   )
     return composePersonalChat(slot, CHAT_ONLY);
-  return slot && ceiling?.mode === 'interactive'
-    ? composePersonalChat(slot, ceiling)
-    : undefined;
+  if (!slot || ceiling?.mode !== 'interactive') return;
+  const profile = composePersonalChat(slot, ceiling);
+  const github = person?.agentAccess?.personalGithub;
+  return github && slot === ceiling && personalGithubEligible(profile)
+    ? withPersonalGithub(profile, github)
+    : profile;
 }
 
 export function isAdmin(person: PersonEntry): boolean {

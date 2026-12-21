@@ -329,7 +329,7 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     },
     {
       id: 's-live',
-      title: 'Quick site widget',
+      title: 'Site widget',
       profile: 'builder',
       state: 'idle',
       turns: 2,
@@ -418,7 +418,7 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
       markup.indexOf('Deploy triage'),
     );
     expect(markup.indexOf('Old archive')).toBeLessThan(
-      markup.indexOf('Quick site widget'),
+      markup.indexOf('Site widget'),
     );
   });
 
@@ -564,7 +564,7 @@ describe('the palette searches what the installation has', () => {
   });
 
   test.each(['janitor', 'janitor.kthx.dev', 'https://janitor.kthx.dev'])(
-    'finds a quick site ahead of a session for %s',
+    'finds a site ahead of a session for %s',
     (query) => {
       const items = paletteItems({
         ...catalogue,

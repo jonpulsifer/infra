@@ -250,13 +250,10 @@ export function HomeOpsSection({
             variant="outline"
             onClick={() =>
               onNavigate(
-                askMateHref(
-                  'Build a quick-site widget and pin it to Home Ops.',
-                  {
-                    space: 'household',
-                    profile: 'builder',
-                  },
-                ),
+                askMateHref('Build a site widget and pin it to Home Ops.', {
+                  space: 'household',
+                  profile: 'builder',
+                }),
               )
             }
           >

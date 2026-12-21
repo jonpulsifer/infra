@@ -67,7 +67,7 @@ Use the Raspbian card on radiopi0, not the NixOS image. The runtime is Python
 -m unittest` in this directory. Tests use loopback and decode synthetic silence with `mpg123` without GPIO or speakers.
 
 For an authorized install, stage this directory from git under `/opt/radio-folly`.
-Export the `radio-folly` household quick site's current files into `air/` next to
+Export the `radio-folly` household site's current files into `air/` next to
 `radio.py` (decode binary files from base64). Keep that export out of git. The
 player reads `index.html`, three numbered tracks `0.mp3` through `2.mp3`, and
 `pip`, `morning`, `afternoon`, `evening`, `rain`, `cold` and `wind` MP3s.
@@ -157,7 +157,7 @@ speaker, run a command or replace anything in `air/`.
    resolve and validate that host's TLS certificate. Never disable verification.
 2. Jonathan bootstraps the reader and enables the verifier as below.
    No agent needs vault access or an SSH key for this.
-3. Create a **private**, owner-controlled quick site `radio-folly-inbox` for
+3. Create a **private**, owner-controlled site `radio-folly-inbox` for
    approved MP3s only. Grant `disco-studio-agent@kthx.dev` **viewer** on that
    site only. Keep all files at most 2 MiB each, including files outside the
    rotation: the site reader loads the whole site. Use lowercase root-level

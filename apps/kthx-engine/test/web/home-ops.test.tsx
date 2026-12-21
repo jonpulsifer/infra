@@ -91,7 +91,7 @@ test('an Ask Crew link seeds a new member thread with the resource context', asy
     return Response.json({ threads: [] });
   }) as typeof fetch;
   try {
-    const path = askMateHref('Inspect quick site', {
+    const path = askMateHref('Inspect site', {
       context: 'Example & family',
       profile: 'operator',
       space: 'ops',
@@ -124,7 +124,7 @@ test('an Ask Crew link seeds a new member thread with the resource context', asy
     await act(async () => handler.onSubmit({ preventDefault() {} }));
     expect(posts).toMatchObject([
       {
-        text: 'Inspect quick site\n\nExample & family',
+        text: 'Inspect site\n\nExample & family',
         profile: 'builder',
         spaceId: 'ops',
       },

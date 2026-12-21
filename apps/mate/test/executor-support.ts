@@ -342,14 +342,18 @@ export interface Turn {
 export function begin(
   thread: ThreadExecutor,
   turnContext?: TurnIdentityContext,
+  profile?: Profile,
 ): Turn {
   const events: LeaseEvent[] = [];
   const controller = new AbortController();
-  const lease = thread.beginTurn({
-    onEvent: (event) => events.push(event),
-    signal: controller.signal,
-    ...(turnContext ? { turnContext } : {}),
-  }) as TurnLeaseImpl;
+  const lease = thread.beginTurn(
+    {
+      onEvent: (event) => events.push(event),
+      signal: controller.signal,
+      ...(turnContext ? { turnContext } : {}),
+    },
+    profile,
+  ) as TurnLeaseImpl;
   return {
     lease,
     env: thread.env,

@@ -60,7 +60,7 @@ spec:
             severity: warning
           annotations:
             message: "mate turns have waited a quarter of an hour for a sandbox"
-            description: "An interactive turn has waited fifteen minutes for a sandbox slot, and its thread's sandbox card still says it is waiting. Slots exist only while the owner sets a sandbox cap in Settings → Sandboxes; with no cap a turn never waits here. It takes the slot of any thread idle for five minutes, never a busy one. An automation or job turn, such as the daily custodian, also takes a free slot and keeps it for its whole turn, of up to MATE_TURN_MINUTES, so this alert is expected while one runs and the cap is small. Check that first: `mate_turns_running{lane=\"automation\"}` is 1 while one runs, and `kubectl --context offsite get sandboxes -n mate -L lolwtf.ca/profile` names the holders and their profiles. Otherwise this is mate's slot bookkeeping: a holder still busy after its turn ended, a missed wake-up, or a gauge that never came back down. Read mate's log (`kubectl --context offsite logs -n mate deploy/mate`), then restart mate, which rebuilds its slots from the Sandboxes that exist and resumes the running turns: `kubectl --context offsite -n mate rollout restart deploy/mate`. If the custodian's turns keep starving the owner's threads, raise or clear the sandbox cap in Settings → Sandboxes."
+            description: "An interactive turn has waited fifteen minutes for a sandbox slot, and its thread's sandbox card still says it is waiting. Slots exist only while the owner sets a sandbox cap in Settings → Sandboxes; with no cap a turn never waits here. It takes the slot of any thread idle for five minutes, never a busy one. An automation or job turn, such as the daily custodian, also takes a free slot and keeps it for its whole turn, of up to MATE_TURN_MINUTES, so this alert is expected while one runs and the cap is small. Check that first: `mate_turns_running{lane=\"automation\"}` is 1 while one runs, and `kubectl --context offsite -n ate-workers get pods` shows worker health. Otherwise this is mate's slot bookkeeping: a holder still busy after its turn ended, a missed wake-up, or a gauge that never came back down. Read mate's log (`kubectl --context offsite logs -n mate deploy/mate`), then restart mate, which rebuilds its slots from the Sandboxes that exist and resumes the running turns: `kubectl --context offsite -n mate rollout restart deploy/mate`. If the custodian's turns keep starving the owner's threads, raise or clear the sandbox cap in Settings → Sandboxes."
 
         - alert: MateThreadsQueued
           expr: |
@@ -103,7 +103,7 @@ spec:
             severity: warning
           annotations:
             message: "Crew cannot connect a thread to a worker"
-            description: "Crew failed to acquire or connect to a worker more than twice in thirty minutes. Check `kubectl --context offsite -n mate get sandboxclaims` for binding failures, then inspect the bound Sandbox and Pod for image, runtime or scheduling failures. For ready workers, check pods/exec permissions and the executor protocol version. The result label on mate_hands_connects_total records connection outcomes."
+            description: "Crew failed to acquire or connect to a worker more than twice in thirty minutes. Check `kubectl --context offsite -n ate-workers get workerpool crew` and `ate-system` pods (`ate-api-server`, `atenet-router`, `atelet`) for scheduling, auth, or tunnel failures. The result label on mate_hands_connects_total records connection outcomes."
 
         - alert: MateStoreFailing
           expr: |
@@ -145,7 +145,7 @@ spec:
             severity: warning
           annotations:
             message: "mate is failing to mint GitHub tokens"
-            description: "More than one installation token mint failed in the last thirty minutes against a credential that is otherwise working, so some threads got a sandbox that cannot push and others did not. Read the reason mate recorded: `kubectl --context offsite logs -n mate deploy/mate | grep -i github`. Compare `mate_github_token_stamps_total`, which counts the step after this one — a token minted and written into the sandbox pod — because a mint that works and a stamp that does not leaves the same thread unable to push. The runbook at https://docs.kthx.dev/runbooks/repair-the-rowbutt-github-credential/ has the checks."
+            description: "More than one installation token mint failed in the last thirty minutes against a credential that is otherwise working, so some threads got a sandbox that cannot push and others did not. Read the reason mate recorded: `kubectl --context offsite logs -n mate deploy/mate | grep -i github`. Compare `mate_github_token_stamps_total`, which counts the step after this one — a token minted and written into the sandbox — because a mint that works and a stamp that does not leaves the same thread unable to push. The runbook at https://docs.kthx.dev/runbooks/repair-the-rowbutt-github-credential/ has the checks."
 
         - alert: MateChatGPTSignedOut
           expr: |
@@ -191,19 +191,6 @@ spec:
           annotations:
             message: "ChatGPT is failing mate's requests"
             description: "ChatGPT failed mate's model requests in the last thirty minutes for a reason other than its usage limit or the sign-in: more than five `transient` or `store` failures, or a `rejected` one. MATE_FALLBACK_MODEL answers each of those requests, and the breaker then keeps ChatGPT off for a minute after a `transient` or `store` failure and fifteen minutes or more after a `rejected` one, so turns run on the fallback. `reason` on `mate_model_primary_failures_total` says which: `transient` is chatgpt.com out of reach, a 5xx or a timeout, which is mate's CiliumNetworkPolicy, DNS or OpenAI; `rejected` is ChatGPT refusing the request, such as a model the plan lacks or instructions it will not take; `store` is mate-db, which MateStoreFailing also watches. Mention mate with `chatgpt status` for the last failure, and read mate's log: `kubectl --context offsite logs -n mate deploy/mate | grep 'ChatGPT failed'`. `chatgpt pause` keeps every turn on the fallback while you look. The runbook at https://docs.kthx.dev/runbooks/operate-the-rowbutt-model-fallback/ has the checks."
-
-        - alert: MateWarmPoolShort
-          expr: |
-            max_over_time(mate_spares_ready[20m])
-            < min_over_time(mate_spares_wanted[20m])
-            and ignoring(pod, instance)
-            mate_spares_ready offset 20m < mate_spares_wanted offset 20m
-          for: 0m
-          labels:
-            severity: warning
-          annotations:
-            message: "Crew has too few ready workers"
-            description: "For twenty minutes the operator pool has had fewer ready workers than MATE_SPARES requests. New threads may wait for a cold start. Check the desired and ready replica counts with `kubectl --context offsite -n mate get sandboxwarmpools`, then inspect the pool events and its SandboxTemplate."
 
         - alert: MateTurnBudgetNearlySpent
           expr: sum without (profile, mode) (increase(mate_turns_total{mode!~"automation|job"}[24h])) > 96
