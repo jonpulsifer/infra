@@ -1,22 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { readdirSync } from 'node:fs';
-import { EXECUTOR_LABEL } from '../src/lease.ts';
-import { NETWORKS } from '../src/profiles.ts';
-import { DEFAULT_SHAPE, workerTemplate } from '../src/sandbox-shape.ts';
-import { workerLabels } from '../src/sandboxes.ts';
-import {
-  GUILD,
-  INVESTIGATOR,
-  OPERATOR,
-  SANDBOX_CONFIG,
-  SANDBOX_IMAGE,
-} from './executor-support.ts';
+import { buildEgressRules } from '../src/substrate-sandboxes.ts';
+import { INVESTIGATOR, OPERATOR, SANDBOX_CONFIG } from './executor-support.ts';
 
 type Json = Record<string, any>;
 
 const ROOT = new URL('../../../', import.meta.url);
 const MATE_DIR = 'clusters/offsite/apps/mate/';
-const NAME = 'app.kubernetes.io/name';
 const READ_VERBS = ['get', 'list', 'watch'];
 
 async function documents(path: string): Promise<Json[]> {
@@ -51,7 +41,7 @@ function policyNamed(all: { policy: Json }[], name: string): Json {
   return found;
 }
 
-describe('the read-only sandbox network', () => {
+describe('substrate egress and network policies', () => {
   test("every policy file is in the kustomization's resources", async () => {
     const [kustomization] = await documents(`${MATE_DIR}kustomization.yaml`);
     const files = new Set((await policies()).map((p) => p.file));
@@ -59,125 +49,90 @@ describe('the read-only sandbox network', () => {
     for (const file of files) expect(kustomization?.resources).toContain(file);
   });
 
-  test('every network a profile names is selected by a listed policy', async () => {
-    const selected = (await policies()).map(
-      (p) => p.policy.spec.endpointSelector.matchLabels?.[NAME],
-    );
-    for (const network of NETWORKS) expect(selected).toContain(network);
-  });
-
-  test("the reader policies select what an investigator's sandbox is stamped with", async () => {
+  test('the mate pod reaches ate-api-server and atenet-router, and no mate policy reaches Garage S3', async () => {
     const all = await policies();
-    const stamped = workerLabels(GUILD, INVESTIGATOR);
-    expect(
-      policyNamed(all, 'mate-sandbox-reader').spec.endpointSelector,
-    ).toEqual({ matchLabels: { [NAME]: stamped[NAME] } });
-  });
-
-  test('the reader reaches DNS and the two API servers, and nothing else', async () => {
-    const reader = policyNamed(await policies(), 'mate-sandbox-reader');
-    const [topology] = await documents(
-      'clusters/folly/config/cluster-topology.json',
-    );
-    const host = topology?.data.API_SERVER_HOSTNAME as string;
-    const folly = `${host.split('.')[0]}.\${SECRET_DOMAIN}`;
-    expect(reader.spec.ingress).toBeUndefined();
-
-    const rules = reader.spec.egress as Json[];
-    const ports = (rule: Json) =>
-      (rule.toPorts ?? []).flatMap((to: Json) =>
-        to.ports.map((p: Json) => `${p.port}/${p.protocol}`),
-      );
-    for (const rule of rules) {
-      expect(rule.toCIDR).toBeUndefined();
-      expect(rule.toCIDRSet).toBeUndefined();
-      expect(ports(rule)).not.toContain('22/TCP');
-      for (const entity of rule.toEntities ?? []) {
-        expect(['world', 'all', 'host', 'remote-node']).not.toContain(entity);
-      }
-    }
-    const fqdns = rules.filter((rule) => rule.toFQDNs);
-    expect(fqdns.map((rule) => rule.toFQDNs)).toEqual([[{ matchName: folly }]]);
-    expect(fqdns.map(ports)).toEqual([['6443/TCP']]);
-    expect(
-      rules.filter((rule) => rule.toEntities).map((rule) => rule.toEntities),
-    ).toEqual([['kube-apiserver']]);
-
-    const dns = rules.filter((rule) => rule.toEndpoints);
-    expect(dns.map((rule) => rule.toEndpoints)).toEqual([
-      [
+    const matePolicy = policyNamed(all, 'mate');
+    const mateRules = matePolicy.spec.egress as Json[];
+    expect(mateRules).toContainEqual({
+      toEndpoints: [
         {
           matchLabels: {
-            'io.kubernetes.pod.namespace': 'kube-system',
-            'k8s-app': 'kube-dns',
+            'io.kubernetes.pod.namespace': 'ate-system',
+            app: 'ate-api-server',
           },
         },
       ],
-    ]);
-    const patterns = dns.flatMap((rule) =>
-      rule.toPorts.flatMap((to: Json) => to.rules?.dns ?? []),
-    );
-    expect(patterns.filter((p: Json) => p.matchPattern)).toEqual([
-      { matchPattern: '**.cluster.local' },
-    ]);
-    expect(rules).toHaveLength(dns.length + fqdns.length + 1);
+      toPorts: [{ ports: [{ port: '443', protocol: 'TCP' }] }],
+    });
+    expect(mateRules).toContainEqual({
+      toEndpoints: [
+        {
+          matchLabels: {
+            'io.kubernetes.pod.namespace': 'ate-system',
+            app: 'atenet-router',
+          },
+        },
+      ],
+      toPorts: [{ ports: [{ port: '8444', protocol: 'TCP' }] }],
+    });
+
+    for (const { policy } of all) {
+      for (const rule of (policy.spec.egress ?? []) as Json[]) {
+        for (const to of (rule.toPorts ?? []) as Json[]) {
+          for (const port of (to.ports ?? []) as Json[]) {
+            expect(port.port).not.toBe('3900');
+          }
+        }
+      }
+    }
   });
 
-  test('a new reader uses the mirror and never matches the legacy checkout egress rule', async () => {
-    const all = await policies();
-    const { spec } = workerTemplate({
-      name: 'reader',
-      namespace: 'mate',
-      labels: workerLabels(GUILD, INVESTIGATOR),
-      config: SANDBOX_CONFIG,
-      image: SANDBOX_IMAGE,
-      profile: INVESTIGATOR,
-      shape: DEFAULT_SHAPE,
-    });
-    const labels = spec!.podTemplate.metadata.labels;
-    const selected = all.filter(({ policy }) => {
-      const { matchLabels = {}, matchExpressions = [] } =
-        policy.spec.endpointSelector;
-      return (
-        Object.entries(matchLabels).every(
-          ([key, value]) => labels[key] === value,
-        ) &&
-        matchExpressions.every(({ key, operator }: Json) => {
-          expect(operator).toBe('Exists');
-          return key in labels;
-        })
-      );
-    });
-    expect(selected.map(({ policy }) => policy.metadata.name).sort()).toEqual([
-      'mate-sandbox-baseline',
-      'mate-sandbox-reader',
-    ]);
-    const baseline = policyNamed(selected, 'mate-sandbox-baseline');
-    expect(baseline.spec.egress).toContainEqual({
-      toEndpoints: [{ matchLabels: { [NAME]: 'mate-git-mirror' } }],
-      toPorts: [{ ports: [{ port: '9418', protocol: 'TCP' }] }],
-    });
-    const checkout = policyNamed(all, 'mate-sandbox-reader-checkout');
-    expect(checkout.spec.endpointSelector.matchLabels).toEqual({
-      [NAME]: labels[NAME],
-      'lolwtf.ca/checkout': 'open',
-    });
-    expect(checkout.spec.egress).toEqual([
+  test('reader actor egress rules omit wildcards and RW turbo cache', () => {
+    const rules = buildEgressRules(
       {
-        toFQDNs: [{ matchName: 'github.com' }],
-        toPorts: [{ ports: [{ port: '443', protocol: 'TCP' }] }],
+        ...SANDBOX_CONFIG,
+        checkoutMirror:
+          'http://mate-git-mirror.mate.svc.cluster.local:8080/infra.git',
+        cache: {
+          npmRegistry: 'http://mate-npm-cache.mate.svc.cluster.local:4873',
+          turboApi: 'http://mate-turbo-cache.mate.svc.cluster.local:3000',
+          turboReadOnlyApi:
+            'http://mate-turbo-cache-ro.mate.svc.cluster.local:3001',
+          turboTeam: 'infra',
+          turboToken: 'crew-local',
+          testDatabaseUrl: null,
+        },
       },
-    ]);
-  });
-
-  test('the baseline lives with the live sandbox policy and selects every sandbox mate mints', async () => {
-    const all = await policies();
-    const baseline = all.find(
-      (p) => p.policy.metadata.name === 'mate-sandbox-baseline',
+      INVESTIGATOR,
     );
-    expect(baseline?.file).toBe('sandbox-network-policy.yaml');
-    expect(baseline?.policy.spec.endpointSelector).toEqual({
-      matchExpressions: [{ key: EXECUTOR_LABEL, operator: 'Exists' }],
+    expect(rules.flatMap((r) => r.hostnames)).not.toContain('*');
+    expect(rules.flatMap((r) => r.hostnames)).not.toContain(
+      'mate-turbo-cache.mate.svc.cluster.local',
+    );
+    expect(rules).toContainEqual({
+      kind: 'http',
+      hostnames: ['mate-git-mirror.mate.svc.cluster.local'],
+      ports: { numbers: [8080] },
+    });
+    expect(rules).toContainEqual({
+      kind: 'http',
+      hostnames: ['mate-npm-cache.mate.svc.cluster.local'],
+      ports: { numbers: [4873] },
+    });
+    expect(rules).toContainEqual({
+      kind: 'http',
+      hostnames: ['mate-turbo-cache-ro.mate.svc.cluster.local'],
+      ports: { numbers: [3001] },
+    });
+    expect(rules).toContainEqual({
+      kind: 'tls_passthrough',
+      hostnames: ['github.com', 'kubernetes.default.svc'],
+      ports: { numbers: [443] },
+    });
+    expect(rules).toContainEqual({
+      kind: 'tls_passthrough',
+      hostnames: ['folly.lolwtf.ca'],
+      ports: { numbers: [6443] },
     });
   });
 });
@@ -262,30 +217,6 @@ describe('the read-only sandbox account', () => {
     );
     expect(minting?.resourceNames).toContain(reader);
   });
-
-  test('only the mate pod may reach Garage S3 on port 3900; sandboxes never can', async () => {
-    const all = await policies();
-    const matePolicy = policyNamed(all, 'mate');
-    const mateRules = matePolicy.spec.egress as Json[];
-    const garageRule = mateRules.find((rule) =>
-      (rule.toPorts ?? []).some((to: Json) =>
-        (to.ports ?? []).some((p: Json) => p.port === '3900'),
-      ),
-    );
-    expect(garageRule).toBeDefined();
-    expect(garageRule?.toEntities).toEqual(['host', 'remote-node']);
-
-    for (const { policy } of all) {
-      if (policy.metadata.name === 'mate') continue;
-      for (const rule of (policy.spec.egress ?? []) as Json[]) {
-        for (const to of (rule.toPorts ?? []) as Json[]) {
-          for (const port of (to.ports ?? []) as Json[]) {
-            expect(port.port).not.toBe('3900');
-          }
-        }
-      }
-    }
-  });
 });
 
 describe("the operator's overrides", () => {
@@ -311,35 +242,54 @@ describe("the operator's overrides", () => {
   });
 });
 
-describe('sandbox cache and test database isolation', () => {
-  test('baseline reaches npm cache, RO turbo cache, and test DB; only mate-sandbox reaches RW turbo cache', async () => {
+describe('sandbox cache and mirror ingress isolation', () => {
+  test('git mirror, npm cache, and turbo cache admit atenet-egress and preserve egress boundaries', async () => {
     const all = await policies();
-    const baseline = policyNamed(all, 'mate-sandbox-baseline');
-    const sandbox = policyNamed(all, 'mate-sandbox');
+    const gitMirror = policyNamed(all, 'mate-git-mirror');
     const npmCache = policyNamed(all, 'mate-npm-cache');
     const turboCache = policyNamed(all, 'mate-turbo-cache');
-    const testDb = policyNamed(all, 'mate-test-db');
+    const egress = {
+      matchLabels: {
+        'io.kubernetes.pod.namespace': 'ate-system',
+        app: 'atenet-egress',
+      },
+    };
 
-    expect(baseline.spec.egress).toContainEqual({
-      toEndpoints: [{ matchLabels: { [NAME]: 'mate-npm-cache' } }],
+    expect(gitMirror.spec.ingress).toEqual([
+      {
+        fromEndpoints: [egress],
+        toPorts: [{ ports: [{ port: '8080', protocol: 'TCP' }] }],
+      },
+    ]);
+    expect(npmCache.spec.ingress).toContainEqual({
+      fromEndpoints: [egress],
       toPorts: [{ ports: [{ port: '4873', protocol: 'TCP' }] }],
     });
-    expect(baseline.spec.egress).toContainEqual({
-      toEndpoints: [{ matchLabels: { [NAME]: 'mate-turbo-cache' } }],
-      toPorts: [{ ports: [{ port: '3001', protocol: 'TCP' }] }],
+    expect(npmCache.spec.ingress).toContainEqual({
+      fromEndpoints: [
+        { matchLabels: { 'io.kubernetes.pod.namespace': 'arc' } },
+      ],
+      toPorts: [{ ports: [{ port: '4873', protocol: 'TCP' }] }],
     });
-    expect(baseline.spec.egress).toContainEqual({
-      toEndpoints: [{ matchLabels: { [NAME]: 'mate-test-db' } }],
-      toPorts: [{ ports: [{ port: '5432', protocol: 'TCP' }] }],
-    });
-    expect(baseline.spec.egress).not.toContainEqual({
-      toEndpoints: [{ matchLabels: { [NAME]: 'mate-turbo-cache' } }],
-      toPorts: [{ ports: [{ port: '3000', protocol: 'TCP' }] }],
-    });
-    expect(sandbox.spec.egress).toContainEqual({
-      toEndpoints: [{ matchLabels: { [NAME]: 'mate-turbo-cache' } }],
-      toPorts: [{ ports: [{ port: '3000', protocol: 'TCP' }] }],
-    });
+    expect(turboCache.spec.ingress).toEqual([
+      {
+        fromEndpoints: [egress],
+        toPorts: [
+          {
+            ports: [
+              { port: '3000', protocol: 'TCP' },
+              { port: '3001', protocol: 'TCP' },
+            ],
+          },
+        ],
+      },
+      {
+        fromEndpoints: [
+          { matchLabels: { 'io.kubernetes.pod.namespace': 'arc' } },
+        ],
+        toPorts: [{ ports: [{ port: '3000', protocol: 'TCP' }] }],
+      },
+    ]);
 
     expect(npmCache.spec.egress).toEqual([
       {
@@ -372,6 +322,5 @@ describe('sandbox cache and test database isolation', () => {
       },
     ]);
     expect(turboCache.spec.egressDeny).toEqual([{ toEntities: ['all'] }]);
-    expect(testDb.spec.egressDeny).toEqual([{ toEntities: ['all'] }]);
   });
 });
