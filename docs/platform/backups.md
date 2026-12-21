@@ -31,6 +31,8 @@ Backups write to a Garage S3 store at each site. A CronJob copies each store to 
 
 Folly’s `mate-db-pull` job downloads only the current day’s Crew dump. If the transfer fails or the gzip check fails, the previous local file stays in place. The snapshot is a recovery file, not a running replica.
 
+On Old School, `clusters/offsite/config/cluster-settings.yaml` starts the GCS copy after the Crew dump starts. `clusters/offsite/flux-system/kustomization.yaml` limits rclone bandwidth and concurrency because Garage shares a disk with databases and sandbox workers. The job verifies the full copy on every run.
+
 ## Retention
 
 - Velero keeps a backup 720 hours.

@@ -37,3 +37,30 @@ patches:
               - op: replace
                 path: /spec/values/initContainers/0/image
                 value: docker.io/velero/velero-plugin-for-aws:v1.15.0@sha256:cb8fdbefc54e2d99b124f6611bc8cad31a1e546689dfb2a32c9307339c492750
+  - patch: |-
+      apiVersion: kustomize.toolkit.fluxcd.io/v1
+      kind: Kustomization
+      metadata:
+        name: backups
+        namespace: flux-system
+      spec:
+        patches:
+          - target:
+              kind: CronJob
+              name: backup-push
+            patch: |-
+              - op: add
+                path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+                value:
+                  name: RCLONE_BWLIMIT
+                  value: "16M"
+              - op: add
+                path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+                value:
+                  name: RCLONE_CHECKERS
+                  value: "2"
+              - op: add
+                path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+                value:
+                  name: RCLONE_TRANSFERS
+                  value: "2"
