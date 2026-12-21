@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { connect, type TLSSocket } from 'node:tls';
 import type { ExecClose, ExecStream } from './kube.ts';
 
@@ -85,13 +86,14 @@ function connectHandshake(
     let settled = false;
     let buffer = Buffer.alloc(0);
 
+    const servername = opts.servername ?? host;
     const socket = connect({
       host,
       port,
       ca,
       cert,
       key,
-      servername: opts.servername ?? host,
+      ...(isIP(servername) === 0 ? { servername } : {}),
       ALPNProtocols: ['http/1.1'],
       rejectUnauthorized: opts.rejectUnauthorized ?? true,
     });

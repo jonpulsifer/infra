@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import http2 from 'node:http2';
+import { isIP } from 'node:net';
 
 export const GRPC_STATUS = {
   OK: 0,
@@ -693,7 +694,9 @@ export class SubstrateApi implements SubstrateClient {
     const ca = readFileSync(this.opts.caFile);
     const session = http2.connect(this.url.origin, {
       ca,
-      servername: this.url.hostname,
+      ...(isIP(this.url.hostname) === 0
+        ? { servername: this.url.hostname }
+        : {}),
     });
     session.on('error', () => {
       if (this.session === session) this.session = null;
