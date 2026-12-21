@@ -62,6 +62,7 @@ import {
 import { githubRepoSourceReader } from './repo-source-github.ts';
 import { fileImage } from './sandbox-image.ts';
 import {
+  type PoolExecutor,
   PooledExecutor,
   PoolMetricsAggregator,
   scopedPoolMetrics,
@@ -105,6 +106,8 @@ import {
   PostgresTurnTraceStore,
 } from './store.ts';
 import { opencodeRetired as isOpencodeRetired } from './stored-model.ts';
+import { SubstrateApi } from './substrate-api.ts';
+import { SubstrateExecutor } from './substrate-sandboxes.ts';
 import { readerTalosconfig } from './talosconfig.ts';
 import { ChatTargets } from './team-chat.ts';
 import { TeamRegistry } from './teams.ts';
@@ -188,7 +191,7 @@ interface Chatgpt {
 interface Running {
   threadStore: ThreadStore;
   threads: Threads;
-  executor: KubeExecutor | PooledExecutor;
+  executor: PoolExecutor | PooledExecutor;
   executorReady: Promise<boolean>;
   brain: PiBrain;
   mcp: McpBridge | null;
@@ -659,24 +662,53 @@ export class Crew {
       talosconfig: await this.readTalosconfig(config.talosconfigFile),
       ...executorTuning,
     };
-    const primaryExecutor = new KubeExecutor(
-      {
-        ...sharedExecutorDeps,
-        kube,
-        config: sandbox,
-        clusterName: sandbox.kubeContext,
-        reconcileThreads: !hasPeers,
-        shape: () =>
-          usableShape(settings.get().sandboxShape, runtimesFor(sandbox)),
-        metrics: poolMetrics
-          ? scopedPoolMetrics(metrics, sandbox.kubeContext, true, poolMetrics)
-          : metrics,
-        ...(objects ? { objects } : {}),
-        clusterCa: this.edges.kube.ca ?? null,
-      },
-      layout,
-    );
-    const peerExecutors = new Map<string, KubeExecutor>();
+    const primaryExecutor: PoolExecutor =
+      sandbox.backend === 'substrate' && sandbox.substrate
+        ? new SubstrateExecutor({
+            ...sharedExecutorDeps,
+            substrate: new SubstrateApi({
+              apiUrl: sandbox.substrate.apiUrl,
+              caFile: sandbox.substrate.caFile,
+              tokenFile: sandbox.substrate.tokenFile,
+            }),
+            substrateConfig: sandbox.substrate,
+            kube,
+            config: sandbox,
+            clusterName: sandbox.kubeContext,
+            shape: () => usableShape(settings.get().sandboxShape, ['gvisor']),
+            metrics: poolMetrics
+              ? scopedPoolMetrics(
+                  metrics,
+                  sandbox.kubeContext,
+                  true,
+                  poolMetrics,
+                )
+              : metrics,
+            clusterCa: this.edges.kube.ca ?? null,
+          })
+        : new KubeExecutor(
+            {
+              ...sharedExecutorDeps,
+              kube,
+              config: sandbox,
+              clusterName: sandbox.kubeContext,
+              reconcileThreads: !hasPeers,
+              shape: () =>
+                usableShape(settings.get().sandboxShape, runtimesFor(sandbox)),
+              metrics: poolMetrics
+                ? scopedPoolMetrics(
+                    metrics,
+                    sandbox.kubeContext,
+                    true,
+                    poolMetrics,
+                  )
+                : metrics,
+              ...(objects ? { objects } : {}),
+              clusterCa: this.edges.kube.ca ?? null,
+            },
+            layout,
+          );
+    const peerExecutors = new Map<string, PoolExecutor>();
     for (const { peer, ca } of peerEntries) {
       const peerKube = new Kube({
         server: peer.apiUrl,

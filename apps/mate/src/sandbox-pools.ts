@@ -10,12 +10,37 @@ import type {
 } from './lease.ts';
 import { type Log, plain } from './log.ts';
 import { LANES, type Lane, type Profile } from './profiles.ts';
-import type { KubeExecutor, SandboxInventoryItem } from './sandboxes.ts';
+import type { SandboxInventoryItem } from './sandboxes.ts';
 import type {
   SnapshotKind,
   SnapshotRecord,
   SnapshotTrigger,
 } from './snapshot-store.ts';
+
+export interface PoolExecutor extends Executor {
+  hasStanding(key: string): boolean;
+  claimKeys(): ReadonlySet<string>;
+  reconcile(extraLiveKeys?: ReadonlySet<string>): Promise<void>;
+  ephemeralSandbox(
+    options: EphemeralSandboxOptions,
+  ): Promise<EphemeralSandboxHandle>;
+  suspend(ref: ThreadRef): Promise<'suspended' | 'snapshotted' | 'none'>;
+  captureSnapshot(
+    ref: ThreadRef,
+    opts?: {
+      readonly label?: string | null;
+      readonly trigger?: SnapshotTrigger;
+      readonly kind?: SnapshotKind;
+    },
+  ): Promise<SnapshotRecord>;
+  restoreSnapshot(ref: ThreadRef, snapshotId: string): Promise<SnapshotRecord>;
+  deleteSnapshot(ref: ThreadRef, snapshotId: string): Promise<boolean>;
+  deleteThreadSnapshots(key: string): Promise<void>;
+  archiveIdleSuspended(): Promise<void>;
+  sweepSnapshots(): Promise<void>;
+  capacityChanged(): void;
+  inventory(): Promise<SandboxInventoryItem[]>;
+}
 
 export class PoolMetricsAggregator {
   private readonly live = new Map<string, number>();
@@ -79,16 +104,16 @@ export function scopedPoolMetrics(
 
 export interface PooledExecutorOptions {
   readonly primaryName: string;
-  readonly primary: KubeExecutor;
-  readonly peers: ReadonlyMap<string, KubeExecutor>;
+  readonly primary: PoolExecutor;
+  readonly peers: ReadonlyMap<string, PoolExecutor>;
   readonly defaultPool: () => string | null;
   readonly log: Log;
 }
 
-export class PooledExecutor implements Executor {
+export class PooledExecutor implements PoolExecutor {
   private readonly primaryName: string;
-  private readonly primary: KubeExecutor;
-  private readonly peers: ReadonlyMap<string, KubeExecutor>;
+  private readonly primary: PoolExecutor;
+  private readonly peers: ReadonlyMap<string, PoolExecutor>;
   private readonly defaultPool: () => string | null;
   private readonly log: Log;
   private readonly threadPool = new Map<string, string>();
@@ -111,7 +136,7 @@ export class PooledExecutor implements Executor {
     return this.peers.has(wanted) ? wanted : this.primaryName;
   }
 
-  private byName(name: string): KubeExecutor {
+  private byName(name: string): PoolExecutor {
     return this.peers.get(name) ?? this.primary;
   }
 
@@ -131,9 +156,25 @@ export class PooledExecutor implements Executor {
     return null;
   }
 
-  private executorForThreadKey(key: string): KubeExecutor {
+  private executorForThreadKey(key: string): PoolExecutor {
     const name = this.findExistingPool(key) ?? this.primaryName;
     return this.byName(name);
+  }
+
+  claimKeys(): ReadonlySet<string> {
+    const keys = new Set<string>(this.primary.claimKeys());
+    for (const peer of this.peers.values()) {
+      for (const key of peer.claimKeys()) keys.add(key);
+    }
+    return keys;
+  }
+
+  hasStanding(key: string): boolean {
+    return this.findExistingPool(key) !== null;
+  }
+
+  async reconcile(extraLiveKeys?: ReadonlySet<string>): Promise<void> {
+    await this.primary.reconcile(extraLiveKeys);
   }
 
   thread(

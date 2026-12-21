@@ -187,7 +187,22 @@ export interface SandboxCacheConfig {
   readonly testDatabaseUrl: string | null;
 }
 
+export interface SubstrateConfig {
+  readonly apiUrl: string;
+  readonly routerAddr: string;
+  readonly atespace: string;
+  readonly workerPool: string;
+  readonly caFile: string;
+  readonly tokenFile: string;
+  readonly clientBundleFile: string;
+  readonly actorPort: number;
+  readonly healthPort: number;
+  readonly extraEgressHosts: readonly string[];
+}
+
 export interface SandboxConfig {
+  readonly backend?: 'kube' | 'substrate';
+  readonly substrate?: SubstrateConfig | null;
   readonly imageFile: string;
   readonly runtimeClasses: readonly string[];
   readonly nodeLabel: NodeLabel | null;
@@ -705,7 +720,52 @@ export function readSnapshotConfig(env: Env): SnapshotConfig {
   };
 }
 
+function readSubstrateConfig(env: Env): SubstrateConfig {
+  const apiUrl =
+    httpUrl(env, 'MATE_SUBSTRATE_API_URL') ?? 'https://api.ate-system.svc:443';
+  const extraEgressHosts = (env.MATE_SUBSTRATE_EXTRA_EGRESS_HOSTS ?? '')
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  return {
+    apiUrl: apiUrl.replace(/\/+$/, ''),
+    routerAddr: text(
+      env,
+      'MATE_SUBSTRATE_ROUTER_ADDR',
+      'atenet-router.ate-system.svc:8444',
+    ),
+    atespace: text(env, 'MATE_SUBSTRATE_ATESPACE', 'crew'),
+    workerPool: text(env, 'MATE_SUBSTRATE_WORKER_POOL', 'crew'),
+    caFile: text(
+      env,
+      'MATE_SUBSTRATE_CA_FILE',
+      '/var/run/mate/substrate-ca/trust-bundle.pem',
+    ),
+    tokenFile: text(
+      env,
+      'MATE_SUBSTRATE_TOKEN_FILE',
+      '/var/run/mate/substrate-token/token',
+    ),
+    clientBundleFile: text(
+      env,
+      'MATE_SUBSTRATE_CLIENT_BUNDLE_FILE',
+      '/var/run/mate/substrate-id/credential-bundle.pem',
+    ),
+    actorPort: integer(env, 'MATE_SUBSTRATE_ACTOR_PORT', 9000),
+    healthPort: integer(env, 'MATE_SUBSTRATE_HEALTH_PORT', 8080),
+    extraEgressHosts,
+  };
+}
+
 export function readSandboxConfig(env: Env): SandboxConfig {
+  const rawBackend = (env.MATE_SANDBOXES ?? 'kube').trim().toLowerCase();
+  if (rawBackend !== 'kube' && rawBackend !== 'substrate') {
+    throw new ConfigError(
+      `MATE_SANDBOXES must be kube or substrate, got ${rawBackend}`,
+    );
+  }
+  const backend = rawBackend;
+  const substrate = backend === 'substrate' ? readSubstrateConfig(env) : null;
   const turnTimeoutMs = integer(env, 'MATE_TURN_MINUTES', 45) * 60_000;
   if (turnTimeoutMs >= TTL_MS) {
     throw new ConfigError(
@@ -730,6 +790,8 @@ export function readSandboxConfig(env: Env): SandboxConfig {
   }
   const bandwidth = egressBandwidth(env, 'MATE_SANDBOX_EGRESS_BANDWIDTH');
   return {
+    backend,
+    substrate,
     imageFile: required(env, 'MATE_SANDBOX_IMAGE_FILE'),
     runtimeClasses: runtimeClasses(env, 'MATE_SANDBOX_RUNTIME_CLASSES'),
     nodeLabel: nodeLabel(env, 'MATE_SANDBOX_NODE_LABEL'),

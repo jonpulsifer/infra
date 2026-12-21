@@ -175,6 +175,7 @@ export interface CredentialDeps {
   readonly tokenKube?: Kube;
   readonly namespace: string;
   readonly tokenNamespace?: string;
+  readonly blank?: (target: ExecutorTarget, scoped: boolean) => Promise<void>;
   readonly config: SandboxConfig;
   readonly log: Log;
   readonly clock?: Clock;
@@ -974,6 +975,10 @@ export class TurnCredentials {
             },
             { signal },
           );
+          return;
+        }
+        if (creds.deps.blank) {
+          await creds.deps.blank(target, Boolean(this.workspace));
           return;
         }
         await creds.blank(target.pod, Boolean(this.workspace));

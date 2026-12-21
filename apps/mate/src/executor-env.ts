@@ -87,8 +87,13 @@ export interface ExecutorTarget {
 }
 
 export interface ExecutorLinkOptions {
-  readonly kube: Kube;
-  readonly namespace: string;
+  readonly kube?: Kube;
+  readonly namespace?: string;
+  readonly openExec?: (
+    target: ExecutorTarget,
+    command: ExecutorCommand,
+    onStderr: (text: string) => void,
+  ) => Promise<ExecStream>;
   readonly log: Log;
   readonly clock?: Clock;
   readonly metrics?: ExecutorInstruments;
@@ -209,13 +214,16 @@ export class ExecutorLink {
     const started = this.clock.now();
     let stream: ExecStream;
     try {
-      stream = await kube.exec({
-        namespace,
-        pod: target.pod,
-        container: HARNESS_CONTAINER,
-        command: executorCommand(command),
-        onStderr: stderrLines(log, fields),
-      });
+      const onStderr = stderrLines(log, fields);
+      stream = this.opts.openExec
+        ? await this.opts.openExec(target, command, onStderr)
+        : await kube!.exec({
+            namespace: namespace!,
+            pod: target.pod,
+            container: HARNESS_CONTAINER,
+            command: executorCommand(command),
+            onStderr,
+          });
     } catch (error) {
       metrics?.executorConnected('failed', { reconnect });
       throw error;
