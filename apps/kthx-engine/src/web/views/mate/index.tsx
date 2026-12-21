@@ -30,7 +30,11 @@ import {
   useState,
 } from 'react';
 import type { Principal } from '../../../commands/types.ts';
-import { SessionDot, UsageDot } from '../../components/status.tsx';
+import {
+  SessionDot,
+  sessionStatusWord,
+  UsageDot,
+} from '../../components/status.tsx';
 import { usePoll } from '../../poll.ts';
 import { Checkpoint } from '../../ui/ai-elements/checkpoint.tsx';
 import {
@@ -527,18 +531,20 @@ function MateWorkspace({
   const pose =
     current?.state === 'queued'
       ? 'wait'
-      : view.turn
-        ? /^thinking/i.test(view.turn.status ?? '') &&
-          !view.turn.tools.some((tool) => tool.state === 'in_progress')
-          ? 'think'
-          : 'work'
-        : running || sending
-          ? 'think'
-          : listening || call
-            ? 'listen'
-            : resting && asleep
-              ? 'sleep'
-              : reaction;
+      : resting && (current?.wait === 'reply' || current?.wait === 'timer')
+        ? 'wait'
+        : view.turn
+          ? /^thinking/i.test(view.turn.status ?? '') &&
+            !view.turn.tools.some((tool) => tool.state === 'in_progress')
+            ? 'think'
+            : 'work'
+          : running || sending
+            ? 'think'
+            : listening || call
+              ? 'listen'
+              : resting && asleep
+                ? 'sleep'
+                : reaction;
   const turnModel = runningModel(view);
   const worker =
     view.sandbox === undefined
@@ -1044,9 +1050,16 @@ function MateWorkspace({
             className="sticky top-0 z-20 flex shrink-0 md:flex-wrap items-center justify-between gap-1 border-b border-border bg-card px-1 py-1 lg:gap-2 lg:px-4 lg:py-2"
           >
             {sidebarTrigger}
-            <div className="flex min-w-0 items-center gap-2 max-lg:flex-1 max-md:flex-wrap max-md:gap-x-1 max-md:gap-y-0.5 max-md:[&>[data-slot=badge]]:max-w-full">
-              <div className="flex min-w-0 items-center gap-2 max-md:w-full">
-                <SessionDot thread={current} />
+            <div className="flex min-w-0 items-center gap-2 max-lg:flex-1 max-md:gap-1 max-md:[&>[data-slot=badge]]:max-w-[35%] max-md:[&>[data-slot=badge]]:overflow-hidden">
+              <div className="flex min-w-0 items-center gap-2">
+                <button
+                  type="button"
+                  className="-mx-2 grid size-11 shrink-0 place-items-center rounded-md hover:bg-muted"
+                  aria-label={`Session status: ${sessionStatusWord(current)}. Inspect turn`}
+                  onClick={() => openContext({ section: 'turn' })}
+                >
+                  <SessionDot thread={current} />
+                </button>
                 <h1 className="truncate text-sm font-semibold">
                   {currentTeam && (
                     <span className="mr-2 text-muted-foreground">
@@ -1114,7 +1127,7 @@ function MateWorkspace({
                   size="icon"
                   variant="ghost"
                   aria-label="New chat"
-                  className="size-11 md:hidden"
+                  className="hidden sm:inline-flex size-11 md:hidden"
                   onClick={() => onNavigate('/mate')}
                 >
                   <SquarePen aria-hidden="true" />
@@ -1526,6 +1539,7 @@ function MateWorkspace({
               <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-2 max-sm:max-h-[60%] max-sm:overflow-y-auto max-sm:overscroll-contain pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
                 <div className="mb-1 flex min-w-0 items-center gap-0.5">
                   <ComposerByline
+                    onInspect={() => inspectSubagent()}
                     key={threadId}
                     agentLabel={
                       current.profile === personalProfile

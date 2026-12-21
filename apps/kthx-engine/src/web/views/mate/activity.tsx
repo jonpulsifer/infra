@@ -12,7 +12,13 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   TestResults,
   TestResultsHeader,
@@ -556,6 +562,8 @@ const activityRow =
   'inline-flex h-11 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] font-medium sm:h-8';
 
 export function AgentActivity({
+  mobileAction,
+  model,
   report,
   live,
   models,
@@ -563,6 +571,8 @@ export function AgentActivity({
 }: {
   report: ActivityReport;
   live: boolean;
+  mobileAction?: ReactNode;
+  model?: string;
   models?: string[];
 } & Inspector) {
   const [open, setOpen] = useState(false);
@@ -603,6 +613,12 @@ export function AgentActivity({
         >
           {text}
         </span>
+        {model && (
+          <span data-slot="turn-model" className="truncate text-xs font-normal">
+            <span className="hidden sm:inline">{model}</span>
+            <span className="sm:hidden">{model.split('/').at(-1)}</span>
+          </span>
+        )}
       </Popover.Trigger>
       {open && (
         <Popover.Portal>
@@ -615,6 +631,11 @@ export function AgentActivity({
             onOpenAutoFocus={(e) => e.preventDefault()}
             className="z-50 flex max-h-[min(250px,var(--radix-popover-content-available-height))] w-[min(355px,calc(100vw-30px))] flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-xl outline-none"
           >
+            {mobileAction && (
+              <div className="flex justify-end border-b px-2 sm:hidden">
+                {mobileAction}
+              </div>
+            )}
             <ActivityDetails
               report={report}
               models={models}
