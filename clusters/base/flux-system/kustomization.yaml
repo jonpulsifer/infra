@@ -11,7 +11,6 @@ resources:
   - kyverno.yaml
   - monitoring-crds.yaml
   - onepassword-connect.yaml
-  - sandbox.yaml
   - storage.yaml
   - kthx-engine-datastore-store.yaml
   - kthx-engine-policy.yaml

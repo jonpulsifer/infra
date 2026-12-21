@@ -179,9 +179,9 @@ spec:
       app.kubernetes.io/name: mate-npm-cache
   ingress:
     - fromEndpoints:
-        - matchExpressions:
-            - key: lolwtf.ca/hands
-              operator: Exists
+        - matchLabels:
+            io.kubernetes.pod.namespace: ate-system
+            app: atenet-egress
       toPorts:
         - ports:
             - port: "4873"
