@@ -109,7 +109,6 @@ describe('mate edge role', () => {
         deviceTools: () =>
           ['weather_forecast', 'start_task'].map((name) => ({
             name,
-            speaker: name === 'weather_forecast',
             description: name,
             parameters: Type.Object({}),
             replay: 'unsafe' as const,
@@ -179,7 +178,6 @@ describe('mate edge role', () => {
       expect(update.type).toBe('session.update');
       expect(update.session.tools.map((t) => t.name)).toEqual([
         'weather_forecast',
-        'start_task',
       ]);
     } finally {
       await edge.stop();

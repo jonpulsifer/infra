@@ -788,9 +788,9 @@ export function voiceTools(
 }
 
 export function speakerTools(tools: readonly BridgedTool[]): VoiceTool[] {
-  return tools.map((tool) =>
-    fromRegistration(tool, 'room', VOICE_TOOL_OUTPUT_MAX),
-  );
+  return tools
+    .filter((tool) => tool.name.startsWith('weather_'))
+    .map((tool) => fromRegistration(tool, 'room', VOICE_TOOL_OUTPUT_MAX));
 }
 
 export function realtimeToolDefs(

@@ -462,7 +462,7 @@ describe('a restart mid-turn', () => {
       const deploy = new FakeMcp({
         tools: [
           {
-            name: 'deploy',
+            name: 'kthx_deploy',
             description: 'Deploys an app',
             inputSchema: {
               type: 'object',
@@ -473,7 +473,7 @@ describe('a restart mid-turn', () => {
         ],
       }).start();
       servers.push(deploy);
-      deploy.handlers.set('deploy', async () => {
+      deploy.handlers.set('kthx_deploy', async () => {
         await held.wait;
         return { content: [{ type: 'text', text: 'too late' }] };
       });
