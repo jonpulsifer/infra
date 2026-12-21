@@ -1285,15 +1285,6 @@ export class AgentRegistry {
         };
       });
   }
-  personalGithub() {
-    const entry = this.roster!.entries[this.defaultAgent()]!;
-    const { githubPolicy, ...definition } = entry.definition;
-    return {
-      inherited: this.resolveGithubPolicy(entry.capabilities, definition),
-      policy: githubPolicy ?? null,
-    };
-  }
-
   catalogue(): AgentCatalogue {
     const custom = this.mcpAccess(CUSTOM, false);
     return {

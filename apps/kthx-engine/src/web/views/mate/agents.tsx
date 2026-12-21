@@ -133,11 +133,6 @@ export function AgentsTab({
   initialAgent?: string | null;
 }) {
   const [saved, setSaved] = useState(false);
-  const [personalDraft, setPersonalDraft] = useState<
-    AgentDefinition['githubPolicy'] | null
-  >();
-  const [savingGithub, setSavingGithub] = useState(false);
-  const [githubMessage, setGithubMessage] = useState('');
   const [rawCatalogue, setCatalogue] = useState<AgentCatalogue | null>(null);
   const [selected, setSelected] = useState<string | null | undefined>(
     initialAgent ?? undefined,
@@ -204,26 +199,8 @@ export function AgentsTab({
       </>
     );
   function onSelect(id: string | null) {
-    setPersonalDraft(undefined);
-    setGithubMessage('');
     setSelected(id);
     setSaved(false);
-  }
-  const personal = catalogue.personalGithub;
-  const policy = personalDraft === undefined ? personal?.policy : personalDraft;
-  async function savePersonal() {
-    if (personalDraft === undefined || savingGithub) return;
-    setSavingGithub(true);
-    try {
-      const personalGithub = await api.savePersonalGithub(personalDraft);
-      setCatalogue((current) => current && { ...current, personalGithub });
-      setPersonalDraft(undefined);
-      setGithubMessage('GitHub access saved.');
-    } catch (error) {
-      setGithubMessage((error as Error).message);
-    } finally {
-      setSavingGithub(false);
-    }
   }
   if (
     showDefault &&
@@ -238,8 +215,8 @@ export function AgentsTab({
             showDefault
             showVoice={showVoice}
             activeId={DEFAULT}
-            busy={busy || savingGithub}
-            dirty={dirty || personalDraft !== undefined}
+            busy={busy}
+            dirty={dirty}
             onDirtyChange={onDirtyChange}
             onSelect={onSelect}
           >
@@ -247,68 +224,7 @@ export function AgentsTab({
               <CardHeader>
                 <CardTitle>Default</CardTitle>
               </CardHeader>
-              <CardContent>
-                {content}
-                {personal && (
-                  <form
-                    className="mt-6 space-y-3 border-t pt-4"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void savePersonal();
-                    }}
-                  >
-                    <h3 className="font-medium">
-                      Personal Chat · GitHub access
-                    </h3>
-                    <p className="text-sm text-muted-foreground">
-                      Applies to accounts using the default permission profile,
-                      not just new chats. Maintain allows workflow and check
-                      writes. The checkout stays the same.
-                    </p>
-                    {policy ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={savingGithub}
-                        onClick={() => {
-                          setPersonalDraft(null);
-                          setGithubMessage('');
-                        }}
-                      >
-                        Restore inherited access
-                      </Button>
-                    ) : (
-                      <p className="text-sm">
-                        Access is inherited. Editing a grant replaces the full
-                        selection.
-                      </p>
-                    )}
-                    <RepositoryGrants
-                      fallback={catalogue.repositories}
-                      value={
-                        policy?.mode === 'none'
-                          ? []
-                          : (policy ?? personal.inherited).repos
-                      }
-                      busy={savingGithub}
-                      onChange={(repos) => {
-                        setPersonalDraft({
-                          mode: repos.length ? 'selected' : 'none',
-                          repos,
-                        });
-                        setGithubMessage('');
-                      }}
-                    />
-                    <Button
-                      type="submit"
-                      disabled={savingGithub || personalDraft === undefined}
-                    >
-                      Save GitHub access
-                    </Button>
-                    <p role="status">{githubMessage}</p>
-                  </form>
-                )}
-              </CardContent>
+              <CardContent>{content}</CardContent>
             </Card>
           </Roster>
         )}
@@ -366,7 +282,6 @@ export function AgentsTab({
         setSaved(false);
         setCatalogue((current) => ({
           ...next,
-          personalGithub: current?.personalGithub,
           playground: current?.playground,
         }));
         setSelected(undefined);
@@ -375,7 +290,6 @@ export function AgentsTab({
         setSaved(true);
         setCatalogue((current) => ({
           ...next,
-          personalGithub: current?.personalGithub,
           playground: current?.playground,
         }));
         setSelected(id);

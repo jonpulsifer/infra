@@ -26,7 +26,7 @@ import type { Clock } from './clock.ts';
 import { systemClock } from './clock.ts';
 import type { Config } from './config.ts';
 import type { DiscoveredRepo } from './github-app.ts';
-import { type GithubPolicy, normalizeRepoName } from './github-policy.ts';
+import { normalizeRepoName } from './github-policy.ts';
 import { agentEmail } from './identity.ts';
 import type { TokenSource } from './lease.ts';
 import {
@@ -302,11 +302,6 @@ export interface AdminControl {
   ): Promise<GuardrailsView>;
   canManageAgents?(person: PersonEntry): boolean;
   agents?(): AgentCatalogue;
-  personalGithub?(): ReturnType<AgentRegistry['personalGithub']>;
-  savePersonalGithub?(
-    person: PersonEntry,
-    policy: GithubPolicy | null,
-  ): Promise<ReturnType<AgentRegistry['personalGithub']>>;
   personalChatSiteIdentity?(): string | undefined;
   previewAgent?(
     id: string,
@@ -461,14 +456,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     person.logins.length > 0 &&
     person.logins.every((login) => deps.people.signedIn(login) === person);
   const registry = deps.agents;
-  async function discoverRepositories() {
-    if (deps.githubApp?.listRepositories) {
-      try {
-        const discovered = await deps.githubApp.listRepositories();
-        registry?.setDiscoveredRepositories(discovered.map((r) => r.fullName));
-      } catch {}
-    }
-  }
   const agentProfiles = registry?.profiles ?? new Map();
   const targets = () =>
     [...(deps.chatProfiles ?? agentProfiles).values()].filter(
@@ -905,40 +892,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     ...(registry
       ? {
           agents: () => registry.catalogue(),
-          personalGithub: () => registry.personalGithub(),
-          savePersonalGithub(person: PersonEntry, policy: GithubPolicy | null) {
-            const write = agentWrites.then(async () => {
-              const roster = rosterForWrite();
-              await discoverRepositories();
-              if (!person.ownerLogin || !access(person).superAdmin)
-                throw new AdminError(403, 'Installation owner required.');
-              if (roster !== rosterForWrite()) throw conflict();
-              const id = roster.defaultAgent;
-              const entry = roster.entries[id]!;
-              const definition = { ...entry.definition };
-              if (policy) definition.githubPolicy = policy;
-              else delete definition.githubPolicy;
-              const error = registry.validate(id, definition, true);
-              if (error) throw new AdminError(400, error);
-              const saved = {
-                ...roster,
-                entries: { ...roster.entries, [id]: { ...entry, definition } },
-              };
-              if (
-                !(await deps.settings.commitAgentVersion(
-                  id,
-                  undefined,
-                  { actor: person.id, label: 'Personal chat GitHub access' },
-                  saved,
-                ))
-              )
-                throw conflict();
-              registry.loadRoster(saved);
-              return registry.personalGithub();
-            });
-            agentWrites = write.catch(() => {});
-            return write;
-          },
           personalChatSiteIdentity: () =>
             registry.profiles.get(registry.defaultAgent())?.personalChat
               ? agentEmail(registry.defaultAgent(), deps.config.identityDomain)
@@ -1284,7 +1237,14 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           ) {
             const write = agentWrites.then(async () => {
               const roster = rosterForWrite();
-              await discoverRepositories();
+              if (deps.githubApp?.listRepositories) {
+                try {
+                  const discovered = await deps.githubApp.listRepositories();
+                  registry.setDiscoveredRepositories(
+                    discovered.map((r) => r.fullName),
+                  );
+                } catch {}
+              }
               if (change && !canManageAgents(change.person))
                 throw new AdminError(403, 'Qualified administrator required.');
               if (id === roster.defaultAgent)
