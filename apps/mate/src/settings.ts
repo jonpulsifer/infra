@@ -15,6 +15,7 @@ import { AperturePolicy } from './aperture-budget.ts';
 import { type Clock, systemClock } from './clock.ts';
 import type { PrincipalLimitOverride, ProfileLimitOverride } from './limits.ts';
 import { type Log, plain } from './log.ts';
+import { PersonalGithub } from './personal-github.ts';
 import { RexHosts, type RexRows } from './rex-hosts.ts';
 import { type SandboxShape, SandboxShapeSchema } from './sandbox-shape.ts';
 import { inheritedDefinition, storedModel } from './stored-model.ts';
@@ -39,6 +40,7 @@ export interface CrewSettings extends VoicePolicy {
   readonly rexHosts: RexRows | null;
 
   readonly agentRoster: AgentRoster | null;
+  readonly personalGithub: PersonalGithub | null;
   readonly agentGuardrails: string | null;
   readonly titleModel: string | null;
   readonly fallbackModel: string | null;
@@ -68,7 +70,7 @@ export interface CrewSettings extends VoicePolicy {
 }
 
 type ReadSettingKey = Exclude<keyof CrewSettings, 'agentGuardrails'>;
-export type SettingKey = ReadSettingKey;
+export type SettingKey = Exclude<ReadSettingKey, 'personalGithub'>;
 
 const DreamMemorySchema = z.string().trim().max(16_000);
 const DiscordVoiceName = z
@@ -159,6 +161,7 @@ const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   rexHosts: RexHosts.nullable(),
 
   agentRoster: AgentRosterSchema.nullable(),
+  personalGithub: PersonalGithub,
   titleModel: ModelOverrideSchema,
   fallbackModel: ModelOverrideSchema,
   voiceAssistantModel: ModelOverrideSchema,
@@ -348,6 +351,7 @@ export interface SettingsStore {
   readAll(): Promise<Partial<CrewSettings>>;
   readGuardrails(): Promise<GuardrailsState>;
   saveGuardrails(next: GuardrailsState): Promise<boolean>;
+  savePersonalGithub(next: PersonalGithub): Promise<boolean>;
   readAgentVersions?(id: string): Promise<AgentVersions>;
   commitAgentVersion?(change: AgentVersionCommit): Promise<boolean>;
   write<K extends SettingKey>(key: K, value: CrewSettings[K]): Promise<void>;
@@ -405,6 +409,8 @@ export class PostgresSettingsStore implements SettingsStore {
       if (key === 'agentRoster' && (!parsed.ok || parsed.value === null)) {
         throw new Error('the saved agent roster is invalid');
       }
+      if (key === 'personalGithub' && !parsed.ok)
+        throw new Error('Invalid saved Personal chat GitHub access');
       if (key === 'agentGrants' && (!parsed.ok || parsed.value === null))
         throw new Error('Invalid saved agent access');
       if (parsed.ok) result[key] = parsed.value;
@@ -412,6 +418,21 @@ export class PostgresSettingsStore implements SettingsStore {
       else if (key === 'rexHosts') result.rexHosts = [];
     }
     return result as Partial<CrewSettings>;
+  }
+
+  async savePersonalGithub(next: PersonalGithub) {
+    const value = JSON.stringify(next);
+    const now = this.clock.now();
+    const changed =
+      next.revision === 1
+        ? await this.sql`INSERT INTO mate_settings (key, value, updated_at)
+          VALUES ('personalGithub', ${value}, ${now}) ON CONFLICT (key) DO NOTHING RETURNING key`
+        : await this
+            .sql`UPDATE mate_settings SET value = ${value}, updated_at = ${now}
+          WHERE key = 'personalGithub' AND (value::jsonb->>'revision')::bigint = ${next.revision - 1}
+          AND value::jsonb->>'owner' = ${next.owner} AND value::jsonb->>'agent' = ${next.agent}
+          AND value::jsonb->>'checkout' = ${next.checkout} RETURNING key`;
+    return changed.length > 0;
   }
 
   async readGuardrails(): Promise<GuardrailsState> {
@@ -524,7 +545,7 @@ export class PostgresSettingsStore implements SettingsStore {
 
 export class MemorySettingsStore implements SettingsStore {
   private guardrails = structuredClone(EMPTY_GUARDRAILS);
-  private readonly values = new Map<SettingKey, unknown>();
+  private readonly values = new Map<ReadSettingKey, unknown>();
   private readonly versions = new Map<string, AgentVersions>();
 
   constructor(private readonly clock: Clock = systemClock) {}
@@ -561,6 +582,22 @@ export class MemorySettingsStore implements SettingsStore {
     } as Partial<CrewSettings>;
   }
 
+  async savePersonalGithub(next: PersonalGithub) {
+    const saved = this.values.get('personalGithub') as
+      | PersonalGithub
+      | undefined;
+    if (
+      (saved?.revision ?? 0) + 1 !== next.revision ||
+      (saved &&
+        (saved.owner !== next.owner ||
+          saved.agent !== next.agent ||
+          saved.checkout !== next.checkout))
+    )
+      return false;
+    this.values.set('personalGithub', structuredClone(next));
+    return true;
+  }
+
   async readGuardrails(): Promise<GuardrailsState> {
     return structuredClone(this.guardrails);
   }
@@ -595,6 +632,7 @@ export class RuntimeSettings {
       | 'spaces'
       | 'sandboxPool'
       | 'agentRoster'
+      | 'personalGithub'
       | 'agentGuardrails'
       | 'agentGrants'
       | 'personProfiles'
@@ -611,6 +649,7 @@ export class RuntimeSettings {
     this.current = {
       rexHosts: null,
       agentRoster: null,
+      personalGithub: null,
       agentGuardrails: null,
       spaces: [...DEFAULT_SPACES],
       sandboxPool: null,
@@ -679,6 +718,24 @@ export class RuntimeSettings {
       });
     }
     return this.current;
+  }
+
+  async savePersonalGithub(next: PersonalGithub) {
+    const saved = PersonalGithub.parse(next);
+    if (!(await this.store.savePersonalGithub(saved))) {
+      const current = (await this.store.readAll()).personalGithub;
+      if (
+        current &&
+        current.revision > (this.current.personalGithub?.revision ?? 0)
+      ) {
+        this.current = { ...this.current, personalGithub: current };
+        this.emit();
+      }
+      return false;
+    }
+    this.current = { ...this.current, personalGithub: saved };
+    this.emit();
+    return true;
   }
 
   async initializeGrants(grants: Record<string, string[]>) {

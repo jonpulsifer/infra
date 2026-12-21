@@ -117,6 +117,13 @@ function effectiveAuthorization(
             })`,
         )
         .join('; ')}.`,
+    grants.github &&
+      profile.personalCheckout &&
+      githubPolicy?.mode === 'none' &&
+      'No GitHub repository credentials are granted.',
+    grants.github &&
+      profile.personalCheckout?.actionsWrite &&
+      `GitHub Actions write is enabled only on ${profile.personalCheckout.repo}.`,
     grants.kube &&
       `Kubernetes credential: ${grants.kube}. Use only for authorized operations.`,
     grants.vault &&
@@ -179,6 +186,14 @@ export async function loadPromptSource(options: ProfileOptions) {
           : available.has('bash');
       const workspace = subagent?.workspace ?? options.workspace;
       const grants = effectiveGrants(profile.grants, options.configured);
+      const projectGithub =
+        !subagent &&
+        shell &&
+        grants.github &&
+        profile.githubPolicy?.mode !== 'none' &&
+        (profile.personalCheckout
+          ? profile.personalChat === true && profile.personalCheckout.contribute
+          : profile.githubPolicyIsDefault !== false);
       const siteTools = names.filter((name) => SITE_TOOL_SET.has(name));
       const canBuildSite =
         available.has('site_create') || available.has('site_write_files');
@@ -242,17 +257,12 @@ export async function loadPromptSource(options: ProfileOptions) {
               effectiveAuthorization(profile, grants, available),
               !custom &&
                 profile.overrides(
-                  {
-                    ...grants,
-                    github:
-                      !subagent &&
-                      shell &&
-                      grants.github &&
-                      profile.githubPolicyIsDefault !== false &&
-                      profile.githubPolicy?.mode !== 'none',
-                  },
+                  { ...grants, github: projectGithub },
                   options.githubLogin?.() ?? null,
                 ),
+              projectGithub &&
+                profile.personalCheckout &&
+                `Project authorization for merge and Atlantis applies only to ${profile.personalCheckout.repo}.`,
             ]
               .filter(Boolean)
               .join('\n\n'),

@@ -19,6 +19,7 @@ import { GithubAppError } from './github-app.ts';
 import {
   emptyGithubPolicy,
   type GithubPolicy,
+  narrowGithubPolicy,
   resolveRepoTokenRequest,
 } from './github-policy.ts';
 import type { ExecClose, ExecStream, Kube } from './kube.ts';
@@ -479,7 +480,15 @@ export class TurnCredentials {
   }
 
   private effectiveGithubPolicy(): GithubPolicy {
-    if (this.turnContext?.githubPolicy) return this.turnContext.githubPolicy;
+    if (this.turnContext?.githubPolicy) {
+      const turn = this.turnContext.githubPolicy;
+      if (this.profile?.personalCheckout && turn !== this.profile.githubPolicy)
+        return narrowGithubPolicy(
+          this.profile.githubPolicy ?? emptyGithubPolicy(),
+          turn,
+        );
+      return turn;
+    }
     if (this.profile?.githubPolicy) return this.profile.githubPolicy;
     if (this.workspace) {
       if (!this.workspace.repositories.length) return emptyGithubPolicy();
@@ -506,6 +515,12 @@ export class TurnCredentials {
     return slug ? `${slug.owner}/${slug.repo}`.toLowerCase() : null;
   }
 
+  private githubPermissions(repo: string, permissions: Record<string, string>) {
+    return permissions.actions === 'read' && this.checkoutActionsWrite(repo)
+      ? { ...permissions, actions: 'write' }
+      : permissions;
+  }
+
   private checkoutActionsWrite(repo: string): boolean {
     const { profile, turnContext } = this;
     return (
@@ -513,7 +528,12 @@ export class TurnCredentials {
       profile !== undefined &&
       profile.installationAuthority === true &&
       profile.mode === 'interactive' &&
-      (!profile.githubPolicy || profile.githubPolicyIsDefault === true) &&
+      (profile.personalCheckout
+        ? profile.personalChat === true &&
+          profile.personalCheckout.repo === repo &&
+          profile.personalCheckout.contribute &&
+          profile.personalCheckout.actionsWrite
+        : !profile.githubPolicy || profile.githubPolicyIsDefault === true) &&
       (!turnContext?.githubPolicy ||
         turnContext.githubPolicy === profile.githubPolicy) &&
       repo === this.githubCheckoutRepo()
@@ -579,6 +599,8 @@ export class TurnCredentials {
     const app = this.creds.deps.githubApp;
     if (!app) return { ok: false, error: 'GitHub App is not configured' };
 
+    if (this.profile?.personalCheckout && !app.scopedToken)
+      return { ok: false, error: 'Scoped GitHub credentials unavailable' };
     const policy = this.effectiveGithubPolicy();
     const resolved = resolveRepoTokenRequest(
       policy,
@@ -602,10 +624,7 @@ export class TurnCredentials {
       if (app.scopedToken) {
         const minted = await app.scopedToken(
           resolved.repo,
-          permissions.actions === 'read' &&
-            this.checkoutActionsWrite(resolved.repo)
-            ? { ...permissions, actions: 'write' }
-            : permissions,
+          this.githubPermissions(resolved.repo, permissions),
         );
         token = minted.token;
         expiresAtMs = minted.expiresAt;
@@ -1055,7 +1074,30 @@ export class TurnCredentials {
     const { githubApp, log, metrics } = this.creds.deps;
     if (!githubApp || !this.grants.github) return null;
     try {
-      const { token } = await githubApp.token();
+      let token: string;
+      if (this.profile?.personalCheckout) {
+        const checkout = this.githubCheckoutRepo();
+        if (
+          !githubApp.scopedToken ||
+          !checkout ||
+          checkout !== this.profile.personalCheckout.repo
+        )
+          return null;
+        const resolved = resolveRepoTokenRequest(
+          this.effectiveGithubPolicy(),
+          checkout,
+          this.creds.deps.githubAllowedRepos,
+        );
+        if ('error' in resolved) return null;
+        token = (
+          await githubApp.scopedToken(
+            checkout,
+            this.githubPermissions(checkout, resolved.permissions),
+          )
+        ).token;
+      } else {
+        token = (await githubApp.token()).token;
+      }
       metrics?.githubTokenMinted('ok');
       return token;
     } catch (error) {

@@ -97,7 +97,7 @@ Do this procedure to apply a 1Password change now. Reloader, a controller that r
 If the `jonpulsifer` App is deleted or unusable, do this procedure. `<slug>` is the name of the new App in its URL.
 
 1. In Settings > Developer settings > GitHub Apps, create an App with no webhook.
-2. Give it these repository permissions: Contents read and write, Pull requests read and write, Actions read-only. If `MATE_GITHUB_OPERATOR_ACTIONS_WRITE` is true, give the App Actions read and write. This setting adds write access only to interactive tokens for the legacy privileged agent ID on the checkout repository.
+2. Give it these repository permissions: Contents read and write, Pull requests read and write, Actions read-only. If `MATE_GITHUB_OPERATOR_ACTIONS_WRITE` is true, give the App Actions read and write. This setting permits Actions writes only on the checkout for interactive turns with installation authority. For the owner's Personal chat, check the Actions switch and Contribute grant under Settings → Connections & channels.
 3. Record the App ID.
 4. Install the App on the `jonpulsifer` account, for the `infra` repository only.
 5. Open a pull request that sets these values (Crew resolves the App's `<slug>[bot]` login and noreply address from GitHub automatically):

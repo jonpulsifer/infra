@@ -327,6 +327,7 @@ export function peerToolBoundaryFingerprint(
     grants: profile.grants,
     githubPolicy: githubPolicy(profile),
     githubPolicyIsDefault: profile.githubPolicyIsDefault,
+    personalCheckout: profile.personalCheckout,
     enginePolicy: profile.enginePolicy,
     siteAccess: profile.siteAccess,
     siteTools: profile.siteTools,
@@ -362,7 +363,7 @@ export function peerToolBoundaryFingerprint(
 
 function githubPolicyWithin(child: Profile, parent: Profile): boolean {
   const requested = githubPolicy(child);
-  const limit = githubPolicy(parent);
+  const limit = parent.personalCheckout?.workerPolicy ?? githubPolicy(parent);
   if (!requested) return !limit;
   return isGithubPolicyWithin(requested, limit ?? emptyGithubPolicy());
 }
@@ -398,6 +399,12 @@ export function validateSubagentDelegation(options: {
   if (!access) {
     return `Profile ${parentProfile.id} cannot launch subagents`;
   }
+  if (
+    !agentProfile &&
+    parentProfile.personalCheckout?.workerPolicy &&
+    (requestedIsolation === 'shared' || requestedIsolation === 'worktree')
+  )
+    return 'Personal GitHub grants require ephemeral-sandbox isolation.';
   if (agentProfile?.personalChat) return 'Personal chat is not a teammate.';
   if (agentProfile?.team) return 'A Team cannot act as a teammate.';
   if (agentProfile) {

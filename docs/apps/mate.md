@@ -56,6 +56,8 @@ Choose a chat model separately from the [call voice](mate/how-it-works.md#voice)
 
 Personal chat uses your authorization, instructions and private memory. Choose a named agent for shared editing. The Agents inspector shows whether you can chat with it. Editing an agent does not assign it to you.
 
+The installation owner manages Personal chat repositories under Settings → Connections & channels. Sign in with the owner login, refresh the GitHub App list, choose Read, Triage or Contribute, then save. Discovery grants nothing. Choose No access to revoke a grant. Changes apply on the next turn, including in open chats, without changing the checkout. Actions write requires Contribute on the checkout and [deployment approval](mate/how-it-works.md#agents).
+
 In Agents → Agent Builder, managers choose a persona, model, tools and [skills](mate/how-it-works.md#scoped-skills-and-repository-trust).
 
 - A new agent goes live immediately. For existing agents, Save draft and restoring a version leave live behavior unchanged until Publish. Library links copy settings, not permissions.

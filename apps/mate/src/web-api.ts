@@ -60,6 +60,7 @@ import {
   personalChatFor,
   profilesFor,
 } from './people.ts';
+import { PersonalGithubChange } from './personal-github.ts';
 import { PlaygroundSchema } from './playground.ts';
 import { liveTool } from './private-inspector.ts';
 import {
@@ -1725,6 +1726,22 @@ export class WebApi {
         return Response.json(result.snapshot, { headers });
       }
     }
+    if (
+      pathname === '/api/admin/github/personal' &&
+      (method === 'GET' || method === 'PUT')
+    ) {
+      const current = this.ownerGithub(person, request);
+      if (!current || !admin.savePersonalGithub)
+        return failed(403, 'Owner access required.');
+      const view =
+        method === 'GET'
+          ? current
+          : await admin.savePersonalGithub(
+              person,
+              await this.body(request, PersonalGithubChange),
+            );
+      return Response.json(view, { headers: { 'cache-control': 'no-store' } });
+    }
     if (pathname === '/api/admin/github/repositories' && method === 'GET') {
       if (!admin.canManageAgents?.(person)) {
         return failed(403, 'this action requires a qualified administrator');
@@ -1917,6 +1934,22 @@ export class WebApi {
     );
   }
 
+  private directOwner(person: PersonEntry, request: Request) {
+    const header = request.headers.has(PROXY_AUTH_HEADER)
+      ? PROXY_LOGIN_HEADER
+      : LOGIN_HEADER;
+    return (
+      !!person.ownerLogin &&
+      !request.headers.has('x-mate-member-view') &&
+      request.headers.get(header)?.trim().toLowerCase() === person.ownerLogin
+    );
+  }
+
+  private ownerGithub(person: PersonEntry, request: Request) {
+    if (!this.directOwner(person, request)) return;
+    return this.deps.admin?.personalGithub?.(person);
+  }
+
   private async me(person: PersonEntry, request: Request): Promise<Response> {
     const { rows, clock } = this.deps;
     const defaultVoice = this.deps.defaultVoice?.() === true;
@@ -2002,6 +2035,9 @@ export class WebApi {
           return [id, areas.join(' · ') || 'General assistance'];
         }),
       ),
+      ...(this.ownerGithub(person, request)
+        ? { canManagePersonalGithub: true }
+        : {}),
       ...(this.deps.admin?.canManageAgents?.(person)
         ? { canManageAgents: true }
         : {}),
@@ -2721,19 +2757,9 @@ export class WebApi {
     rex?: RexGrant,
   ): Promise<void> {
     const threadId = row.ref.thread;
-    const login = request?.headers
-      .get(
-        request.headers.has(PROXY_AUTH_HEADER)
-          ? PROXY_LOGIN_HEADER
-          : LOGIN_HEADER,
-      )
-      ?.trim()
-      .toLowerCase();
     const crewOwner =
       !!request &&
-      !!person.ownerLogin &&
-      login === person.ownerLogin &&
-      !request.headers.has('x-mate-member-view') &&
+      this.directOwner(person, request) &&
       row.person === person.id &&
       (row.visibility ?? 'private') === 'private' &&
       !row.automationId;

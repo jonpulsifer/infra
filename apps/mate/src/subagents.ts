@@ -1092,7 +1092,7 @@ async function resolveLaunchPlan(
 
   const crossBoundary = agentBrainProfile
     ? needsIsolatedSandbox(parent.profile, agentBrainProfile.profile)
-    : false;
+    : !!parent.profile.personalCheckout?.workerPolicy;
   let isolation: SubagentIsolation;
   if (crossBoundary) {
     isolation = 'ephemeral-sandbox';
@@ -1198,7 +1198,7 @@ async function resolveLaunchPlan(
       })
     )
       return { ok: false, error: 'Named agent unavailable.' };
-  } else if (parent.profile.team) {
+  } else if (parent.profile.team || parent.profile.personalCheckout) {
     peer = {
       profile: null,
       fingerprint: peerToolBoundaryFingerprint(

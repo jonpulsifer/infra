@@ -26,7 +26,11 @@ import type { Clock } from './clock.ts';
 import { systemClock } from './clock.ts';
 import type { Config } from './config.ts';
 import type { DiscoveredRepo } from './github-app.ts';
-import { normalizeRepoName } from './github-policy.ts';
+import {
+  isPermissionsWithin,
+  normalizeRepoName,
+  permissionsForEntry,
+} from './github-policy.ts';
 import { agentEmail } from './identity.ts';
 import type { TokenSource } from './lease.ts';
 import {
@@ -38,6 +42,14 @@ import {
 } from './limits.ts';
 import { CHATGPT_PROVIDER } from './model.ts';
 import { grantKey, isAdmin, type People, type PersonEntry } from './people.ts';
+import {
+  checkoutName,
+  contributes,
+  type PersonalGithubChange,
+  type PersonalGithubView,
+  personalGithubEligible,
+  personalGithubView,
+} from './personal-github.ts';
 import type { createPlayground, PlaygroundInput } from './playground.ts';
 import type { PromptSection } from './profile.ts';
 import { lists, type Mode, type Profile } from './profiles.ts';
@@ -344,6 +356,11 @@ export interface AdminControl {
     recipient: string,
   ): Promise<AgentRemoval>;
   deleteAgent?(id: string, person: PersonEntry): Promise<AgentCatalogue>;
+  personalGithub?(person: PersonEntry): PersonalGithubView | undefined;
+  savePersonalGithub?(
+    person: PersonEntry,
+    change: PersonalGithubChange,
+  ): Promise<PersonalGithubView>;
   githubRepositories?(options?: { readonly refresh?: boolean }): Promise<{
     readonly repositories: readonly DiscoveredRepo[];
     readonly fallback?: boolean;
@@ -478,6 +495,23 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
   };
   const canManageAgents = (person: PersonEntry) =>
     access(person).canManageAgents;
+
+  const personalGithub = (person: PersonEntry) => {
+    const saved = deps.settings.get().personalGithub;
+    if (
+      !saved ||
+      !person.ownerLogin ||
+      !access(person).superAdmin ||
+      !deps.githubConfigured ||
+      !deps.storeUp() ||
+      person.id !== saved.owner ||
+      person.profile !== saved.agent ||
+      !personalGithubEligible(agentProfiles.get(person.profile)) ||
+      saved.checkout !== checkoutName(deps.config)
+    )
+      return;
+    return personalGithubView(saved, deps.config);
+  };
 
   const activePlayground = new Set<string>();
   const recentPlayground = new Map<string, number[]>();
@@ -1330,6 +1364,81 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             });
             agentWrites = write.catch(() => {});
             return write;
+          },
+          personalGithub,
+          async savePersonalGithub(
+            person: PersonEntry,
+            change: PersonalGithubChange,
+          ) {
+            const current = personalGithub(person);
+            if (!current) throw new AdminError(403, 'Owner access required.');
+            const stale = () =>
+              new AdminError(
+                409,
+                'GitHub grants changed. Reload before saving.',
+              );
+            if (change.expectedRevision !== current.revision) throw stale();
+            if (
+              change.checkoutActionsWrite &&
+              (!current.actionsWriteAllowed ||
+                !contributes(change.repos, current.checkout))
+            )
+              throw new AdminError(
+                400,
+                'Actions write requires Contribute on the checkout and installation approval.',
+              );
+            const added = change.repos.filter((entry) => {
+              const prior = current.repos.find(
+                ({ repo }) => repo === entry.repo,
+              );
+              return (
+                !prior ||
+                !isPermissionsWithin(
+                  permissionsForEntry(entry),
+                  permissionsForEntry(prior),
+                ) ||
+                (entry.repo === current.checkout &&
+                  change.checkoutActionsWrite &&
+                  !current.checkoutActionsWrite)
+              );
+            });
+            if (added.length) {
+              const installed = await deps.githubApp
+                ?.listRepositories?.({ refresh: true })
+                .catch(() => undefined);
+              if (!installed)
+                throw new AdminError(
+                  503,
+                  'Cannot verify GitHub installations. Retry or remove access only.',
+                );
+              const available = new Set(
+                installed.map(({ fullName }) => fullName.toLowerCase()),
+              );
+              const allowed = deps.config.githubAllowedRepos;
+              if (
+                added.some(
+                  ({ repo }) =>
+                    !available.has(repo) ||
+                    (allowed?.length && !allowed.includes(repo)),
+                )
+              )
+                throw new AdminError(
+                  400,
+                  'Choose an installed repository within the deployment allowlist.',
+                );
+            }
+            if (personalGithub(person)?.revision !== current.revision)
+              throw stale();
+            const next = {
+              owner: person.id,
+              agent: person.profile,
+              revision: current.revision + 1,
+              checkout: current.checkout,
+              repos: change.repos,
+              checkoutActionsWrite: change.checkoutActionsWrite,
+            };
+            if (!(await deps.settings.savePersonalGithub(next))) throw stale();
+            return personalGithubView(next, deps.config);
           },
           async githubRepositories(options) {
             const ceiling = deps.config.githubAllowedRepos ?? [];

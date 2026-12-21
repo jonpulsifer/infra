@@ -43,6 +43,12 @@ import {
   webModelCatalog,
 } from './model.ts';
 import { grantKey, legacyGrants, personalChatFor, WEB_ME } from './people.ts';
+import {
+  checkoutName,
+  personalGithubEligible,
+  personalGithubView,
+  seedPersonalGithub,
+} from './personal-github.ts';
 import { createPlayground } from './playground.ts';
 import {
   brainProfiles,
@@ -493,12 +499,19 @@ export class Crew {
         current.personProfiles,
       );
       const people = this.edges.channels.web?.people;
+      const saved = current.personalGithub;
       people?.applyAccess(
         new Map(
           people.list().map((p) => [
             p.id,
             {
               all: resolvePrincipalLimits(p, current).superAdmin,
+              ...(saved &&
+              p.ownerLogin &&
+              saved.owner === p.id &&
+              saved.agent === p.profile
+                ? { personalGithub: personalGithubView(saved, config) }
+                : {}),
               ids:
                 current.agentGrants?.[p.id]
                   ?.filter((key) => live.has(key))
@@ -580,6 +593,33 @@ export class Crew {
         await teams.load();
         syncAgents();
         const people = this.edges.channels.web?.people;
+        const owner = people?.list().find((p) => p.ownerLogin);
+        const checkout = checkoutName(config);
+        const operator = agents.profiles.get(agents.defaultAgent());
+        if (
+          !loaded.personalGithub &&
+          owner &&
+          owner.profile === operator?.id &&
+          operator &&
+          githubApp &&
+          checkout &&
+          personalGithubEligible(operator)
+        ) {
+          const initial = seedPersonalGithub(
+            owner.id,
+            operator,
+            checkout,
+            sandbox.githubCheckoutActionsWrite === true,
+            config.githubAllowedRepos,
+          );
+          if (await settings.savePersonalGithub(initial)) {
+            log.info('Personal chat GitHub grants imported', {
+              count: initial.repos.length,
+            });
+          } else if (!settings.get().personalGithub) {
+            throw new Error('Personal chat GitHub access is unavailable');
+          }
+        }
         if (people && loaded.agentGrants === null) {
           await settings.initializeGrants(legacyGrants(people, chat.profiles));
         }

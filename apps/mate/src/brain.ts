@@ -94,6 +94,7 @@ import {
   BASE_TOOLS,
   type BaseTool,
   HANDOFF_TOOL,
+  jobProfile,
   lists,
   type Profile,
   runProfile,
@@ -2153,7 +2154,10 @@ export class PiBrain implements Brain {
               }
               const child = meta.agent
                 ? this.deps.profiles.get(meta.agent)
-                : profile;
+                : meta.isolation === 'ephemeral-sandbox' &&
+                    profile.profile.personalCheckout
+                  ? { ...profile, profile: jobProfile(profile.profile) }
+                  : profile;
               if (!child)
                 return 'Agent unavailable. Stop and report the blocker.';
               const toolNames = input.agent.tools.map((tool) => tool.name);
@@ -2800,7 +2804,13 @@ export class PiBrain implements Brain {
       (!meta.agent || meta.agent === installed.profile) &&
       (!meta.ephemeralProfileId ||
         meta.ephemeralProfileId === installed.profile);
-    if (local && !installed.profile.startsWith('team_')) return null;
+    if (
+      local &&
+      !installed.profile.startsWith('team_') &&
+      !meta.peerToolBoundaryFingerprint &&
+      !this.threads.get(installed.key)?.profile.profile.personalCheckout
+    )
+      return null;
     const row = this.threads.get(installed.key)?.row;
     if (
       !row ||
@@ -2848,7 +2858,16 @@ export class PiBrain implements Brain {
       throw new ChildDelegationDenied(
         'Child tool permissions changed; launch a new worker',
       );
-    if (local) return null;
+    if (local) {
+      if (
+        parentProfile.personalCheckout?.workerPolicy &&
+        meta.isolation !== 'ephemeral-sandbox'
+      )
+        throw new ChildDelegationDenied(
+          'Personal GitHub grants require an isolated worker',
+        );
+      return null;
+    }
     const denial = validateSubagentDelegation({
       parentProfile,
       roleSpec: role,
@@ -2902,7 +2921,9 @@ export class PiBrain implements Brain {
           peer ??
           (meta.ephemeralProfileId
             ? this.deps.profiles.get(meta.ephemeralProfileId)?.profile
-            : rootProfile);
+            : rootProfile.personalCheckout
+              ? jobProfile(rootProfile)
+              : rootProfile);
         if (!targetProfile) throw Error('Child profile unavailable');
         const scoped =
           meta.readOnly && targetProfile.workspace
