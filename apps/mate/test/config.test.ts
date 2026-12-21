@@ -271,6 +271,8 @@ describe('config from the environment', () => {
       readConfig(minimal);
     expect({ sandbox, brain, githubApp, sshKeyFile, talosconfigFile }).toEqual({
       sandbox: {
+        backend: 'kube',
+        substrate: null,
         imageFile: '/var/run/mate/sandbox-image/image',
         runtimeClasses: [],
         nodeLabel: null,
@@ -751,6 +753,29 @@ describe('config from the environment', () => {
   test('reads the MCP gateway URL and optional token file', () => {
     const url = 'http://agentgateway.agentgateway.svc.cluster.local:3000/mcp';
     expect(readBrainConfig({}).mcp).toBeNull();
+    expect(
+      readSandboxConfig({
+        MATE_SANDBOX_IMAGE_FILE: '/var/run/mate/sandbox-image/image',
+        MATE_SANDBOXES: 'substrate',
+      }).substrate,
+    ).toEqual({
+      apiUrl: 'https://api.ate-system.svc:443',
+      routerAddr: 'atenet-router.ate-system.svc:8444',
+      atespace: 'crew',
+      workerPool: 'crew',
+      caFile: '/var/run/mate/substrate-ca/trust-bundle.pem',
+      tokenFile: '/var/run/mate/substrate-token/token',
+      clientBundleFile: '/var/run/mate/substrate-id/credential-bundle.pem',
+      actorPort: 9000,
+      healthPort: 8080,
+      extraEgressHosts: [],
+    });
+    expect(() =>
+      readSandboxConfig({
+        MATE_SANDBOX_IMAGE_FILE: '/var/run/mate/sandbox-image/image',
+        MATE_SANDBOXES: 'docker',
+      }),
+    ).toThrow('MATE_SANDBOXES must be kube or substrate');
     expect(readBrainConfig({ MATE_MCP_URL: url }).mcp).toEqual({
       url,
       tokenFile: null,
