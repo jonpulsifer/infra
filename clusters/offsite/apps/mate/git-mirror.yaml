@@ -138,6 +138,46 @@ spec:
               memory: 64Mi
             limits:
               memory: 1Gi
+        - name: http
+          image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:e465cf50f4a6645e9dc566d6af390465adcc46bdf419026a2930269748c10cec
+          imagePullPolicy: IfNotPresent
+          command:
+            - /usr/bin/tini
+            - --
+            - bun
+            - /usr/local/lib/mate-git-http-mirror.ts
+          env:
+            - name: HOME
+              value: /srv/git
+            - name: PORT
+              value: "8080"
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          volumeMounts:
+            - name: git
+              mountPath: /srv/git
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 512Mi
       volumes:
         - name: git
           persistentVolumeClaim:
@@ -174,6 +214,10 @@ spec:
       port: 9418
       targetPort: git
       protocol: TCP
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -195,6 +239,16 @@ spec:
       toPorts:
         - ports:
             - port: "9418"
+              protocol: TCP
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: ate-system
+            app: atenet-egress
+      toPorts:
+        - ports:
+            - port: "8080"
               protocol: TCP
   egress:
     - toEndpoints:
