@@ -104,7 +104,7 @@ spec:
           value: ghcr.io/agent-substrate/substrate/ateapi:v1.1.0@sha256:e080410ac721e9d6afd6ce4cc4eb2faef583c46182b2452d5e2724fa3160eb81
         - op: add
           path: /spec/template/spec/containers/0/args/-
-          value: --authz-bootstrap-owners=system:serviceaccount:ate-system:substrate-operator
+          value: --authz-bootstrap-owners=system:serviceaccount:ate-system:substrate-operator,system:serviceaccount:mate:mate
         - op: add
           path: /spec/template/spec/containers/0/resources
           value:
@@ -168,7 +168,7 @@ spec:
           value: ghcr.io/agent-substrate/substrate/atenet:v1.1.0@sha256:1e52990f535f54ade5c7a67206471eaf0eb6d3f3789bb64996576e7782c7ab96
         - op: add
           path: /spec/template/spec/containers/0/args/-
-          value: --ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client
+          value: --ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client,spiffe://cluster.local/ns/mate/sa/mate
         - op: add
           path: /spec/template/spec/containers/0/resources
           value:

@@ -5,6 +5,7 @@ metadata:
   name: mate
   labels:
     kustomize.toolkit.fluxcd.io/prune: enabled
+    ate.dev/api-access: "true"
     app.kubernetes.io/name: mate
     app.kubernetes.io/part-of: mate
     pod-security.kubernetes.io/enforce: restricted
