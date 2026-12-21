@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import {
   ACTOR_STATE,
   decodeActor,
+  decodeEgressPolicyMetadata,
   decodeListActorsResponse,
   decodeMetadata,
   encodeActorTemplate,
@@ -147,11 +148,22 @@ describe('substrate-api protobuf and gRPC client', () => {
     });
     expect(templateBytes.length).toBeGreaterThan(50);
 
-    const policyBytes = encodeEgressPolicy([
-      { kind: 'http', hostnames: ['*'], ports: { numbers: [80] } },
-      { kind: 'tls_passthrough', hostnames: ['*'], ports: { numbers: [443] } },
-    ]);
+    const policyBytes = encodeEgressPolicy(
+      [
+        { kind: 'http', hostnames: ['*'], ports: { numbers: [80] } },
+        {
+          kind: 'tls_passthrough',
+          hostnames: ['*'],
+          ports: { numbers: [443] },
+        },
+      ],
+      'crew',
+    );
     expect(policyBytes.length).toBeGreaterThan(10);
+    expect(decodeEgressPolicyMetadata(policyBytes)).toEqual({
+      atespace: 'crew',
+      name: 'default',
+    });
 
     const actorBytes = new ProtoWriter()
       .message(1, encodeMetadata({ atespace: 'crew', name: 'a1', uid: 'u1' }))

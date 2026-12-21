@@ -170,6 +170,9 @@ spec:
           path: /spec/template/spec/containers/0/args/-
           value: --ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client,spiffe://cluster.local/ns/mate/sa/mate
         - op: add
+          path: /spec/template/spec/containers/0/args/-
+          value: --route-timeout=1h
+        - op: add
           path: /spec/template/spec/containers/0/resources
           value:
             requests:

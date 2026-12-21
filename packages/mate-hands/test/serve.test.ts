@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { connect, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PROTOCOL_VERSION } from '../src/protocol.ts';
@@ -44,63 +43,96 @@ async function startServer(
   return { handle, cwd };
 }
 
-function openTcp(port: number): Promise<Socket> {
+function openWs(port: number): Promise<WebSocket> {
   return new Promise((resolve, reject) => {
-    const socket = connect({ host: '127.0.0.1', port });
-    socket.once('connect', () => resolve(socket));
-    socket.once('error', reject);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/`);
+    ws.binaryType = 'arraybuffer';
+    ws.addEventListener('open', () => resolve(ws), { once: true });
+    ws.addEventListener('error', () => reject(new Error('ws open failed')), {
+      once: true,
+    });
   });
 }
 
-function readJsonLine(socket: Socket, timeoutMs = 5_000): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    let buffer = '';
-    const timer = setTimeout(
-      () => reject(new Error('timed out waiting for line')),
-      timeoutMs,
-    );
-    const cleanup = () => {
-      clearTimeout(timer);
-      socket.removeListener('data', onData);
-      socket.removeListener('close', onClose);
-      socket.removeListener('error', onError);
-    };
-    const onData = (chunk: Buffer) => {
-      buffer += chunk.toString('utf8');
+function lineReader(ws: WebSocket) {
+  let buffer = '';
+  const queue: string[] = [];
+  const waiters: ((line: string) => void)[] = [];
+  let closed = false;
+  let closeWaiters: ((err: Error) => void)[] = [];
+
+  const push = (text: string) => {
+    buffer += text;
+    while (true) {
       const nl = buffer.indexOf('\n');
-      if (nl !== -1) {
-        cleanup();
-        resolve(JSON.parse(buffer.slice(0, nl)));
-      }
-    };
-    const onClose = () => {
-      cleanup();
-      reject(new Error('socket closed'));
-    };
-    const onError = (err: Error) => {
-      cleanup();
-      reject(err);
-    };
-    socket.on('data', onData);
-    socket.on('close', onClose);
-    socket.on('error', onError);
+      if (nl === -1) break;
+      const line = buffer.slice(0, nl);
+      buffer = buffer.slice(nl + 1);
+      const waiter = waiters.shift();
+      if (waiter) waiter(line);
+      else queue.push(line);
+    }
+  };
+
+  ws.addEventListener('message', (event) => {
+    const data = event.data;
+    if (typeof data === 'string') {
+      push(data);
+    } else if (data instanceof ArrayBuffer) {
+      push(Buffer.from(data).toString('utf8'));
+    }
   });
+  ws.addEventListener('close', () => {
+    closed = true;
+    const err = new Error('ws closed');
+    for (const reject of closeWaiters) reject(err);
+    closeWaiters = [];
+  });
+
+  return {
+    next(timeoutMs = 5_000): Promise<unknown> {
+      const ready = queue.shift();
+      if (ready !== undefined) return Promise.resolve(JSON.parse(ready));
+      if (closed) return Promise.reject(new Error('ws closed'));
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(new Error('timed out waiting for line')),
+          timeoutMs,
+        );
+        const onLine = (line: string) => {
+          clearTimeout(timer);
+          resolve(JSON.parse(line));
+        };
+        waiters.push(onLine);
+        closeWaiters.push((err) => {
+          clearTimeout(timer);
+          const idx = waiters.indexOf(onLine);
+          if (idx !== -1) waiters.splice(idx, 1);
+          reject(err);
+        });
+      });
+    },
+  };
 }
 
-function waitClose(socket: Socket, timeoutMs = 3_000): Promise<void> {
+function waitClose(ws: WebSocket, timeoutMs = 3_000): Promise<void> {
   return new Promise((resolve, reject) => {
-    if (socket.destroyed || socket.closed) {
+    if (ws.readyState === WebSocket.CLOSED) {
       resolve();
       return;
     }
     const timer = setTimeout(
-      () => reject(new Error('socket did not close')),
+      () => reject(new Error('ws did not close')),
       timeoutMs,
     );
-    socket.once('close', () => {
-      clearTimeout(timer);
-      resolve();
-    });
+    ws.addEventListener(
+      'close',
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
   });
 }
 
@@ -125,7 +157,7 @@ describe('mate-hands serve mode', () => {
     expect(parseInit('{"init":true,"epoch":1,"cwd":""}')).toBeNull();
   });
 
-  test('serves /healthz and handles pipelined init + JSON-RPC session', async () => {
+  test('serves /healthz, rejects non-upgrade HTTP, and handles pipelined init + JSON-RPC over WebSocket', async () => {
     const { handle, cwd } = await startServer();
     const okResp = await fetch(`http://127.0.0.1:${handle.healthPort}/healthz`);
     expect(okResp.status).toBe(200);
@@ -133,12 +165,14 @@ describe('mate-hands serve mode', () => {
     expect(
       (await fetch(`http://127.0.0.1:${handle.healthPort}/other`)).status,
     ).toBe(404);
+    expect((await fetch(`http://127.0.0.1:${handle.port}/`)).status).toBe(426);
 
-    const socket = await openTcp(handle.port);
-    socket.write(
+    const ws = await openWs(handle.port);
+    const reader = lineReader(ws);
+    ws.send(
       `${JSON.stringify({ init: true, epoch: 42, cwd })}\n${JSON.stringify({ id: 1, method: 'hello', params: {} })}\n`,
     );
-    const hello = (await readJsonLine(socket)) as {
+    const hello = (await reader.next()) as {
       id: number;
       result: { protocol: number; epoch: number; cwd: string };
     };
@@ -147,40 +181,40 @@ describe('mate-hands serve mode', () => {
     expect(hello.result.epoch).toBe(42);
     expect(hello.result.cwd).toBe(cwd);
 
-    socket.write(`${JSON.stringify({ id: 2, method: 'ping', params: {} })}\n`);
-    const ping = (await readJsonLine(socket)) as {
+    ws.send(`${JSON.stringify({ id: 2, method: 'ping', params: {} })}\n`);
+    const ping = (await reader.next()) as {
       id: number;
       result: null;
     };
     expect(ping.id).toBe(2);
     expect(ping.result).toBeNull();
 
-    socket.write(
+    ws.send(
       `${JSON.stringify({ id: 3, method: 'exec', params: { command: 'echo hello-serve' } })}\n`,
     );
-    const execRes = (await readJsonLine(socket)) as {
+    const execRes = (await reader.next()) as {
       id: number;
-      result: { exitCode: number; stdout?: { text?: string } };
+      result: { exitCode: number };
     };
     expect(execRes.id).toBe(3);
     expect(execRes.result.exitCode).toBe(0);
 
-    socket.write(`${JSON.stringify({ method: 'shutdown', params: {} })}\n`);
-    await waitClose(socket);
+    ws.send(`${JSON.stringify({ method: 'shutdown', params: {} })}\n`);
+    await waitClose(ws);
   });
 
   test('closes sockets with invalid, oversized, or missing init lines', async () => {
     const { handle } = await startServer(200);
 
-    const bad = await openTcp(handle.port);
-    bad.write('{"init":false,"epoch":1}\n');
+    const bad = await openWs(handle.port);
+    bad.send('{"init":false,"epoch":1}\n');
     await waitClose(bad);
 
-    const big = await openTcp(handle.port);
-    big.write(`${'a'.repeat(4200)}\n`);
+    const big = await openWs(handle.port);
+    big.send(`${'a'.repeat(4200)}\n`);
     await waitClose(big);
 
-    const idle = await openTcp(handle.port);
+    const idle = await openWs(handle.port);
     await waitClose(idle, 1_000);
   });
 });

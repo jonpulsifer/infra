@@ -1,7 +1,7 @@
 import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { createServer, type Socket } from 'node:net';
 import { resolve } from 'node:path';
+import type { ServerWebSocket } from 'bun';
 import type { Log } from './daemon.ts';
 
 const INIT_MAX_BYTES = 4096;
@@ -33,6 +33,13 @@ export interface ServeHandle {
   readonly port: number;
   readonly healthPort: number;
   close(): Promise<void>;
+}
+
+interface WsSession {
+  child: ChildProcessWithoutNullStreams | null;
+  initDone: boolean;
+  pending: Buffer;
+  timer: ReturnType<typeof setTimeout> | null;
 }
 
 function isPositiveInt(value: unknown): value is number {
@@ -95,11 +102,16 @@ function childArgs(init: ServeInit, options: ServeOptions): string[] {
   ];
 }
 
+function toBuffer(message: string | Buffer | Uint8Array): Buffer {
+  if (typeof message === 'string') return Buffer.from(message, 'utf8');
+  return Buffer.from(message.buffer, message.byteOffset, message.byteLength);
+}
+
 export async function runServe(options: ServeOptions): Promise<ServeHandle> {
   const host = options.host ?? '0.0.0.0';
   const initTimeoutMs = options.initTimeoutMs ?? INIT_TIMEOUT_MS;
   const children = new Set<ChildProcessWithoutNullStreams>();
-  const sockets = new Set<Socket>();
+  const sockets = new Set<ServerWebSocket<WsSession>>();
   let closing = false;
 
   const health = Bun.serve({
@@ -117,154 +129,190 @@ export async function runServe(options: ServeOptions): Promise<ServeHandle> {
     },
   });
 
-  const handleConnection = (socket: Socket) => {
-    if (closing) {
-      socket.destroy();
-      return;
-    }
-    sockets.add(socket);
-    let child: ChildProcessWithoutNullStreams | null = null;
-    let initDone = false;
-    let pending = Buffer.alloc(0);
-
-    const timer = setTimeout(() => {
-      if (!initDone) {
-        options.log.warn('mate-hands serve: init timed out');
-        socket.destroy();
-      }
-    }, initTimeoutMs);
-    timer.unref?.();
-
-    const cleanup = () => {
-      clearTimeout(timer);
-      sockets.delete(socket);
-      if (child && child.exitCode === null && child.signalCode === null) {
-        child.kill('SIGTERM');
-      }
-    };
-
-    socket.on('error', cleanup);
-    socket.on('close', cleanup);
-
-    const startChild = (init: ServeInit, rest: Buffer) => {
-      const args = childArgs(init, options);
-      const command = (options.spawnCommand ?? defaultSpawnCommand)(init, args);
-      const bin = command[0];
-      if (!bin) {
-        socket.destroy();
-        return;
-      }
-      const proc = spawn(bin, command.slice(1), {
-        stdio: ['pipe', 'pipe', 'pipe'],
-      });
-      child = proc;
-      children.add(proc);
-
-      proc.stderr.on('data', (chunk: Buffer) => {
-        process.stderr.write(chunk);
-      });
-
-      proc.stdout.on('data', (chunk: Buffer) => {
-        if (!socket.destroyed) socket.write(chunk);
-      });
-
-      proc.stdout.on('end', () => {
-        if (!socket.destroyed) socket.end();
-      });
-
-      proc.on('error', (error) => {
-        options.log.warn('mate-hands serve: child spawn failed', {
-          error: String(error),
-        });
-        if (!socket.destroyed) socket.destroy();
-      });
-
-      proc.on('exit', () => {
-        children.delete(proc);
-        if (!socket.destroyed) socket.end();
-      });
-
-      proc.stdin.on('error', () => {
-        if (!socket.destroyed) socket.destroy();
-      });
-
-      if (rest.length > 0) proc.stdin.write(rest);
-      socket.pipe(proc.stdin);
-    };
-
-    const onData = (chunk: Buffer) => {
-      if (initDone) return;
-      pending = Buffer.concat([pending, chunk]);
-      const newline = pending.indexOf(0x0a);
-      if (newline === -1) {
-        if (pending.length > INIT_MAX_BYTES) {
-          options.log.warn('mate-hands serve: init line exceeded limit');
-          socket.destroy();
-        }
-        return;
-      }
-      if (newline > INIT_MAX_BYTES) {
-        options.log.warn('mate-hands serve: init line exceeded limit');
-        socket.destroy();
-        return;
-      }
-      const line = pending.subarray(0, newline).toString('utf8').trim();
-      const rest = pending.subarray(newline + 1);
-      pending = Buffer.alloc(0);
-      clearTimeout(timer);
-      const init = parseInit(line);
-      if (!init) {
-        options.log.warn('mate-hands serve: invalid init line');
-        socket.destroy();
-        return;
-      }
-      initDone = true;
-      socket.removeListener('data', onData);
-      startChild(init, rest);
-    };
-
-    socket.on('data', onData);
+  const safeClose = (ws: ServerWebSocket<WsSession>, code = 1000) => {
+    try {
+      ws.close(code);
+    } catch {}
   };
 
-  const server = createServer(handleConnection);
-  await new Promise<void>((resolveListen, rejectListen) => {
-    server.once('error', rejectListen);
-    server.listen(options.port, host, () => {
-      server.removeListener('error', rejectListen);
-      resolveListen();
+  const startChild = (
+    ws: ServerWebSocket<WsSession>,
+    init: ServeInit,
+    rest: Buffer,
+  ) => {
+    const args = childArgs(init, options);
+    const command = (options.spawnCommand ?? defaultSpawnCommand)(init, args);
+    const bin = command[0];
+    if (!bin) {
+      safeClose(ws, 1011);
+      return;
+    }
+    const proc = spawn(bin, command.slice(1), {
+      stdio: ['pipe', 'pipe', 'pipe'],
     });
+    ws.data.child = proc;
+    children.add(proc);
+
+    proc.stderr.on('data', (chunk: Buffer) => {
+      process.stderr.write(chunk);
+    });
+
+    proc.stdout.on('data', (chunk: Buffer) => {
+      if (sockets.has(ws)) {
+        try {
+          ws.sendBinary(chunk);
+        } catch {
+          safeClose(ws, 1011);
+        }
+      }
+    });
+
+    proc.stdout.on('end', () => {
+      safeClose(ws, 1000);
+    });
+
+    proc.on('error', (error) => {
+      options.log.warn('mate-hands serve: child spawn failed', {
+        error: String(error),
+      });
+      safeClose(ws, 1011);
+    });
+
+    proc.on('exit', () => {
+      children.delete(proc);
+      safeClose(ws, 1000);
+    });
+
+    proc.stdin.on('error', () => {
+      safeClose(ws, 1011);
+    });
+
+    if (rest.length > 0 && !proc.stdin.destroyed) {
+      proc.stdin.write(rest);
+    }
+  };
+
+  const wsServer = Bun.serve<WsSession>({
+    hostname: host,
+    port: options.port,
+    fetch(request, server) {
+      if (new URL(request.url).pathname === '/healthz') {
+        return new Response('ok', {
+          status: 200,
+          headers: { 'content-type': 'text/plain; charset=utf-8' },
+        });
+      }
+      if (
+        server.upgrade(request, {
+          data: {
+            child: null,
+            initDone: false,
+            pending: Buffer.alloc(0),
+            timer: null,
+          },
+        })
+      ) {
+        return undefined;
+      }
+      return new Response('upgrade required', { status: 426 });
+    },
+    websocket: {
+      open(ws) {
+        if (closing) {
+          safeClose(ws, 1001);
+          return;
+        }
+        sockets.add(ws);
+        const timer = setTimeout(() => {
+          if (!ws.data.initDone) {
+            options.log.warn('mate-hands serve: init timed out');
+            safeClose(ws, 1008);
+          }
+        }, initTimeoutMs);
+        timer.unref?.();
+        ws.data.timer = timer;
+      },
+      message(ws, raw) {
+        const chunk = toBuffer(raw);
+        if (ws.data.initDone) {
+          const proc = ws.data.child;
+          if (proc && !proc.stdin.destroyed) {
+            proc.stdin.write(chunk);
+          }
+          return;
+        }
+        ws.data.pending = Buffer.concat([ws.data.pending, chunk]);
+        const newline = ws.data.pending.indexOf(0x0a);
+        if (newline === -1) {
+          if (ws.data.pending.length > INIT_MAX_BYTES) {
+            options.log.warn('mate-hands serve: init line exceeded limit');
+            safeClose(ws, 1009);
+          }
+          return;
+        }
+        if (newline > INIT_MAX_BYTES) {
+          options.log.warn('mate-hands serve: init line exceeded limit');
+          safeClose(ws, 1009);
+          return;
+        }
+        const line = ws.data.pending
+          .subarray(0, newline)
+          .toString('utf8')
+          .trim();
+        const rest = Buffer.from(ws.data.pending.subarray(newline + 1));
+        ws.data.pending = Buffer.alloc(0);
+        if (ws.data.timer) {
+          clearTimeout(ws.data.timer);
+          ws.data.timer = null;
+        }
+        const init = parseInit(line);
+        if (!init) {
+          options.log.warn('mate-hands serve: invalid init line');
+          safeClose(ws, 1008);
+          return;
+        }
+        ws.data.initDone = true;
+        startChild(ws, init, rest);
+      },
+      close(ws) {
+        if (ws.data.timer) {
+          clearTimeout(ws.data.timer);
+          ws.data.timer = null;
+        }
+        sockets.delete(ws);
+        const proc = ws.data.child;
+        if (proc && proc.exitCode === null && proc.signalCode === null) {
+          proc.kill('SIGTERM');
+        }
+      },
+    },
   });
 
-  const address = server.address();
-  const tcpPort =
-    address && typeof address === 'object' ? address.port : options.port;
+  const wsPort = wsServer.port ?? options.port;
   const healthPort = health.port ?? options.healthPort;
 
   options.log.info('mate-hands serve listening', {
-    port: tcpPort,
+    port: wsPort,
     healthPort,
   });
 
   return {
-    port: tcpPort,
+    port: wsPort,
     healthPort,
     async close(): Promise<void> {
       if (closing) return;
       closing = true;
       health.stop(true);
-      const closed = new Promise<void>((resolveClose) => {
-        server.close(() => resolveClose());
-      });
-      for (const socket of sockets) socket.destroy();
+      for (const ws of sockets) safeClose(ws, 1001);
+      wsServer.stop(true);
       for (const proc of children) {
         if (proc.exitCode === null && proc.signalCode === null) {
           proc.kill('SIGTERM');
         }
       }
       await Promise.race([
-        Promise.all([
-          closed,
-          ...[...children].map(
+        Promise.all(
+          [...children].map(
             (proc) =>
               new Promise<void>((resolveExit) => {
                 if (proc.exitCode !== null || proc.signalCode !== null) {
@@ -274,7 +322,7 @@ export async function runServe(options: ServeOptions): Promise<ServeHandle> {
                 proc.once('exit', () => resolveExit());
               }),
           ),
-        ]),
+        ),
         Bun.sleep(CLOSE_GRACE_MS),
       ]);
       for (const proc of children) {

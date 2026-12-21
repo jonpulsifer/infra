@@ -429,10 +429,17 @@ export function encodeActorTemplate(spec: ActorTemplateSpec): Uint8Array {
 
 export function encodeEgressPolicy(
   rules: readonly EgressRuleSpec[],
+  atespace: string,
+  meta?: { readonly uid?: string; readonly version?: string },
 ): Uint8Array {
   const writer = new ProtoWriter().message(
     1,
-    encodeMetadata({ name: 'default' }),
+    encodeMetadata({
+      atespace,
+      name: 'default',
+      uid: meta?.uid,
+      version: meta?.version,
+    }),
   );
   for (const rule of rules) {
     const inner = new ProtoWriter();
@@ -465,6 +472,16 @@ function decodeMapEntry(buf: Uint8Array): [string, string] {
     else reader.skip(wire);
   }
   return [key, value];
+}
+
+export function decodeEgressPolicyMetadata(buf: Uint8Array): ResourceMetadata {
+  const reader = new ProtoReader(buf);
+  while (!reader.done) {
+    const { field, wire } = reader.readTag();
+    if (field === 1 && wire === 2) return decodeMetadata(reader.readBytes());
+    reader.skip(wire);
+  }
+  return { name: 'default' };
 }
 
 export function decodeMetadata(buf: Uint8Array): ResourceMetadata {
@@ -978,18 +995,35 @@ export class SubstrateApi implements SubstrateClient {
     actorName: string,
     rules: readonly EgressRuleSpec[],
   ): Promise<void> {
-    const req = new ProtoWriter()
-      .message(1, encodeObjectRef({ atespace, name: actorName }))
-      .message(2, encodeEgressPolicy(rules))
+    const actorRef = encodeObjectRef({ atespace, name: actorName });
+    const createReq = new ProtoWriter()
+      .message(1, actorRef)
+      .message(2, encodeEgressPolicy(rules, atespace))
       .finish();
     try {
-      await this.rpc('CreateActorEgressPolicy', req);
+      await this.rpc('CreateActorEgressPolicy', createReq);
     } catch (error) {
       if (
         error instanceof SubstrateApiError &&
         error.code === GRPC_STATUS.ALREADY_EXISTS
       ) {
-        await this.rpc('UpdateActorEgressPolicy', req);
+        const getReq = new ProtoWriter()
+          .message(1, actorRef)
+          .string(2, 'default')
+          .finish();
+        const existing = await this.rpc('GetActorEgressPolicy', getReq);
+        const meta = decodeEgressPolicyMetadata(existing);
+        const updateReq = new ProtoWriter()
+          .message(1, actorRef)
+          .message(
+            2,
+            encodeEgressPolicy(rules, atespace, {
+              uid: meta.uid,
+              version: meta.version,
+            }),
+          )
+          .finish();
+        await this.rpc('UpdateActorEgressPolicy', updateReq);
         return;
       }
       throw error;
