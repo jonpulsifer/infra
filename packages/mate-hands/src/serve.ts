@@ -1,4 +1,5 @@
 import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { resolve } from 'node:path';
 import type { Log } from './daemon.ts';
@@ -66,7 +67,12 @@ export function parseInit(line: string): ServeInit | null {
 
 function defaultSpawnCommand(_init: ServeInit, args: string[]): string[] {
   const entry = process.argv[1] ?? '';
-  if (/\.(ts|js|mjs|cjs)$/.test(entry)) {
+  if (
+    entry &&
+    !entry.startsWith('/$bunfs/') &&
+    /\.(ts|js|mjs|cjs)$/.test(entry) &&
+    existsSync(entry)
+  ) {
     return [process.execPath, entry, ...args];
   }
   return [process.execPath, ...args];
