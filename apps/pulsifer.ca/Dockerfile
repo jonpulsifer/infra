@@ -10,12 +10,10 @@ WORKDIR /repo
 COPY flake.nix flake.lock ./
 COPY apps/pulsifer.ca apps/pulsifer.ca
 WORKDIR /repo/apps/pulsifer.ca
-# The engine stages a source archive without Git history.
 ENV HUGO_ENABLEGITINFO=false
 RUN mise install && mise run build \
     && test -s public/index.html && test -s public/cv.pdf && rm -f public/CNAME
 
 FROM scratch
 COPY --from=build /repo/apps/pulsifer.ca/public /public
-# The lift step calls docker create (not run), which requires a command.
 CMD ["/bin/false"]

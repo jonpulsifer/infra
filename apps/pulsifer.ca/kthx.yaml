@@ -2,8 +2,6 @@ version: 1
 component:
   kind: website
 build:
-  # The Actions files route reads outputDirectory only for railpack,
-  # then prefers the scope's Dockerfile for the actual build.
   frontend: railpack
   command: null
   outputDirectory: public
