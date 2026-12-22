@@ -393,14 +393,12 @@ function SandboxStack({ ready, live }: { ready: boolean; live: boolean }) {
   );
 }
 
-export function SandboxCheckpoint({
-  compact = false,
+export function SandboxIndicator({
   tool,
   live = false,
   worker,
   onOpen,
 }: {
-  compact?: boolean;
   tool?: ToolCall;
   live?: boolean;
   worker?: string;
@@ -444,78 +442,42 @@ export function SandboxCheckpoint({
         </Checkpoint>
       </section>
     );
-  const details = worker && (ready || running);
   const content = (
     <>
-      {running || ready ? (
-        <SandboxStack ready={ready} live={live} />
-      ) : (
-        <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
-      )}
-      <span
-        key={label}
-        className={cn(
-          compact &&
-            (ready ? 'sr-only' : 'max-w-32 truncate @max-xl/activity:sr-only'),
-          live && 'motion-safe:animate-rise',
-        )}
-      >
-        {label}
-      </span>
+      <SandboxStack ready={ready} live={live} />
+      <span className="sr-only">{label}</span>
     </>
   );
   const style = cn(
-    'inline-flex min-w-0 max-w-full items-center gap-2 rounded-md px-2 py-0.5 font-medium [overflow-wrap:anywhere]',
-    compact && 'min-h-7 px-1.5 sm:min-h-6',
-    running
-      ? 'bg-status-building/10 text-status-building'
-      : !ready && 'text-destructive',
+    'inline-flex shrink-0 items-center rounded-md p-1',
+    running && 'sandbox-spooling',
     live && ready && 'motion-safe:animate-sandbox-ready',
   );
   return (
-    <section
-      aria-label="Infrastructure"
-      className={compact ? 'shrink-0' : 'min-w-0'}
+    <span
+      data-slot="sandbox-glyph"
+      className="shrink-0"
+      aria-live={live ? 'polite' : undefined}
     >
-      <Checkpoint
-        className={cn(
-          running
-            ? 'sandbox-spooling text-status-building'
-            : ready
-              ? 'text-status-live'
-              : 'text-destructive',
-          compact && 'gap-0 py-0 before:hidden after:hidden',
-        )}
-        aria-live={live ? 'polite' : undefined}
-      >
-        {details && onOpen ? (
-          <button
-            type="button"
-            className={cn(
-              style,
-              'hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring',
-            )}
-            title={
-              compact
-                ? `${label} · Open runtime in Workbench`
-                : 'Open runtime in Workbench'
-            }
-            aria-description={worker}
-            onClick={() => onOpen({ section: 'sandbox' })}
-          >
-            {content}
-          </button>
-        ) : (
-          <span
-            aria-description={details ? worker : undefined}
-            className={style}
-            title={compact ? label : undefined}
-          >
-            {content}
-          </span>
-        )}
-      </Checkpoint>
-    </section>
+      {worker && onOpen ? (
+        <button
+          type="button"
+          className={cn(
+            style,
+            'hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring',
+          )}
+          title="Open runtime in Workbench"
+          aria-description={worker}
+          onClick={() => onOpen({ section: 'sandbox' })}
+        >
+          {content}
+        </button>
+      ) : (
+        <span className={style} title={label} aria-description={worker}>
+          {content}
+        </span>
+      )}
+    </span>
   );
 }
 

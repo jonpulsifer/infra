@@ -1577,7 +1577,7 @@ function MateWorkspace({
                       setMobilePane('workbench');
                     }}
                     closed={webThread && current.state === 'closed'}
-                    view={{ ...view, sandboxState }}
+                    view={{ ...view, ...worker, sandboxState }}
                     queued={current.state === 'queued'}
                     onOpenContext={openContext}
                     onInspectSubagent={controls.inspect}
