@@ -207,7 +207,7 @@ describe('the Activity aside', () => {
           deletion={idleDeletion}
           onNavigate={() => undefined}
           grid={grid}
-          lane="live"
+          lane="site"
           filter="acme"
         />,
       );
@@ -228,7 +228,7 @@ describe('the Activity aside', () => {
       expect(idle).toContain('No loaded App matches');
     }
   });
-  test('the list makes room for it only when it is given one', () => {
+  test('activity does not reserve a sidebar', () => {
     const column = '2xl:grid-cols-[minmax(0,1fr)_20rem]';
     const without = renderToStaticMarkup(
       <AppList
@@ -247,7 +247,7 @@ describe('the Activity aside', () => {
     );
     expect(without).not.toContain(column);
     expect(without).not.toContain('aria-label="Activity"');
-    expect(beside).toContain(column);
+    expect(beside).not.toContain(column);
     expect(beside).toContain('aria-label="Activity"');
   });
 });
@@ -311,7 +311,7 @@ describe('the Apps screen reads its aside apart from its list', () => {
       input: { limit: ACTIVITY_ROWS },
     });
     expect(screen.text).toContain('Activity');
-    expect(screen.text).toContain(`Deploy ${900 + ACTIVITY_ROWS - 1}`);
+    expect(screen.text).not.toContain(`Deploy ${900 + ACTIVITY_ROWS - 1}`);
     screen.unmount();
   });
 

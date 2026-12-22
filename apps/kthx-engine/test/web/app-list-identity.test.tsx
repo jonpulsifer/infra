@@ -411,19 +411,22 @@ describe('the list renders two same-named rows as two Apps', () => {
     expect(visited).toEqual(IDS.map((id) => `/apps/${id}`));
   });
 
-  test('each row hands its own id to the trash affordance', () => {
-    const targets = rowsOf().map((row) => {
-      for (const inner of elements(
-        AppRow(row.props as Parameters<typeof AppRow>[0]),
-      )) {
-        if (inner.type === DeleteAppButton) {
-          return inner.props as { appId: string; name: string };
-        }
+  test('each overflow menu reviews its own id', () => {
+    const reviewed: string[] = [];
+    for (const row of rowsOf()) {
+      const tree = AppRow({
+        ...(row.props as Parameters<typeof AppRow>[0]),
+        deletion: { ...idleDeletion, review: (app) => reviewed.push(app.id) },
+      });
+      for (const element of elements(tree)) {
+        const item = element.props as {
+          variant?: string;
+          onSelect?: () => void;
+        };
+        if (item.variant === 'destructive') item.onSelect?.();
       }
-      throw new Error('a row offered no delete');
-    });
-    expect(targets.map((target) => target.appId)).toEqual([...IDS]);
-    expect(targets.map((target) => target.name)).toEqual(['twins', 'twins']);
+    }
+    expect(reviewed).toEqual([...IDS]);
   });
 
   test('a filter that matches one twin leaves one row', () => {

@@ -1,4 +1,4 @@
-import { ChevronRight, Plus, Search } from 'lucide-react';
+import { Activity, Ellipsis, LoaderCircle, Plus, Search } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -14,12 +14,10 @@ import {
 import { command } from '../../client.ts';
 import {
   type AppDeletionControls,
-  DeleteAppButton,
   DeleteAppDialog,
   useAppDeletion,
 } from '../../components/delete-app.tsx';
 import { AppIcon } from '../../components/identity.tsx';
-import { ExplorerPageHeader } from '../../components/object-explorer.tsx';
 import {
   AppDot,
   type AppDotTone,
@@ -30,9 +28,22 @@ import { ViewMode } from '../../components/view-mode.tsx';
 import { useRead } from '../../poll.ts';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../ui/dropdown-menu.tsx';
 import { Kbd } from '../../ui/kbd.tsx';
 import { TargetIcon } from '../../ui/logo.tsx';
 import { Page } from '../../ui/page.tsx';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+  SheetTrigger,
+} from '../../ui/sheet.tsx';
 import { SkeletonRows } from '../../ui/skeleton.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { notify } from '../../ui/toast.tsx';
@@ -67,10 +78,10 @@ function siteDeployment(site: SiteListItem): string {
 function haystack(row: AppRowView): string {
   if (row.kind === 'site') {
     const { site } = row;
-    return `site ${site.name} ${site.url} ${site.owner ?? ''} ${siteDeployment(site)}`.toLowerCase();
+    return `site ${site.name} ${site.url} ${site.owner === undefined ? '' : (site.owner ?? 'anonymous')} ${siteDeployment(site)}`.toLowerCase();
   }
   const { app } = row;
-  return `app ${app.name} ${app.kind} ${app.target} ${app.vessel} ${app.source} ${app.url} ${app.artifact} ${app.commit ?? ''} ${app.commitMessage ?? ''}`.toLowerCase();
+  return `app ${app.name} ${app.kind} ${app.target} ${app.vessel} ${app.source} ${app.url} ${app.artifact} ${app.commit ?? ''} ${app.commitMessage ?? ''} ${appDeployment(app)}`.toLowerCase();
 }
 
 export function appsEyebrow(view: AppRowsView): string {
@@ -114,33 +125,16 @@ export function appendAppRows(
   };
 }
 
-const COLUMNS =
-  'grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1.2fr)_120px_minmax(0,1.4fr)_minmax(0,1fr)_84px]';
-const lanes = [
-  'all',
-  'app',
-  'site',
-  'live',
-  'building',
-  'failed',
-  'idle',
-] as const;
+const lanes = ['all', 'app', 'site', 'failed', 'building', 'idle'] as const;
 type Lane = (typeof lanes)[number];
 const labels = {
   all: 'All',
   app: 'Apps',
   site: 'Sites',
-  live: 'Live',
   building: 'In progress',
-  failed: 'Failed',
+  failed: 'Needs attention',
   idle: 'Idle',
 };
-const tones = {
-  live: 'success',
-  building: 'warning',
-  failed: 'destructive',
-  idle: 'idle',
-} as const;
 function rowTone(row: AppRowView): AppDotTone {
   return row.kind === 'app'
     ? appDotTone(row.app)
@@ -153,26 +147,40 @@ function matchesLane(row: AppRowView, lane: Lane): boolean {
   if (lane === 'app' || lane === 'site') return row.kind === lane;
   return rowTone(row) === lane;
 }
-function RowEnd({ children }: { readonly children?: ReactNode }) {
+function RowEnd({
+  name,
+  open,
+  children,
+}: {
+  name: string;
+  open: () => void;
+  children?: ReactNode;
+}) {
   return (
-    <span className="flex items-center gap-1 pr-3">
-      {children ?? <span aria-hidden="true" className="size-9" />}
-      <ChevronRight
-        aria-hidden="true"
-        className="size-4 shrink-0 text-muted-foreground"
-      />
-    </span>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={`Actions for ${name}`}
+          className="mr-1 shrink-0 text-muted-foreground"
+        >
+          <Ellipsis aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={open}>Open details</DropdownMenuItem>
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
-
 function RowCells({
   kind,
   name,
-  subtitle,
   grid,
   tone,
   deploymentIcon,
-  revision,
   dot,
   status,
   deployment,
@@ -180,67 +188,59 @@ function RowCells({
   at,
   when,
 }: {
-  readonly kind: AppRowView['kind'];
-  readonly name: string;
-  readonly grid: boolean;
-  readonly tone: AppDotTone;
-  readonly deploymentIcon?: ReactNode;
-  readonly revision?: string | undefined;
-  readonly subtitle: string | null;
-  readonly dot: ReactNode;
-  readonly status: string;
-  readonly deployment: string;
-  readonly domain: string;
-  readonly at?: string;
-  readonly when?: string;
+  kind: AppRowView['kind'];
+  name: string;
+  grid: boolean;
+  tone: AppDotTone;
+  deploymentIcon: ReactNode;
+  dot: ReactNode;
+  status: string;
+  deployment: string;
+  domain: string;
+  at?: string;
+  when?: string;
 }) {
   return (
     <>
-      <span className="flex min-w-0 items-center gap-2.5">
-        <AppIcon name={name} site={kind === 'site'} />
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-semibold" title={name}>
-            {name}
-          </span>
-          <span
-            className="block truncate text-xs text-muted-foreground"
-            title={subtitle ?? kind}
-          >
-            {kind}
-            {subtitle === null ? '' : ` · ${subtitle}`}
-          </span>
-        </span>
+      <span className="flex min-w-0 items-center gap-2">
+        <AppIcon
+          name={name}
+          site={kind === 'site'}
+          className="size-6 rounded-md"
+        />
+        <strong className="truncate text-sm" title={name}>
+          {name}
+        </strong>
       </span>
-      <Badge
-        className="max-w-full gap-1.5 justify-self-end lg:justify-self-start"
-        tone={tones[tone]}
+      <span
+        title={status}
+        className="flex items-center gap-1 text-xs font-semibold text-destructive"
       >
-        {dot}
-        {status}
-      </Badge>
+        {tone === 'building' ? (
+          <LoaderCircle
+            aria-hidden="true"
+            className="size-4 animate-spin text-status-warning motion-reduce:animate-none"
+          />
+        ) : (
+          dot
+        )}
+        {tone === 'failed' && status}
+      </span>
       <span
         className={cn(
-          'flex min-w-0 items-center gap-2 text-xs',
-          grid ? 'col-span-2' : 'col-span-2 lg:col-span-1',
+          'truncate text-xs text-muted-foreground',
+          grid ? 'col-span-2' : 'col-span-2 sm:col-span-1',
         )}
+        title={domain}
+      >
+        {domain}
+      </span>
+      <span
+        className="flex min-w-0 items-center gap-1.5 text-xs"
+        title={deployment}
       >
         {deploymentIcon}
-        <span className="min-w-0">
-          <span className="block truncate" title={deployment}>
-            {deployment}
-          </span>
-          {revision && (
-            <span
-              className="block truncate text-muted-foreground"
-              title={revision}
-            >
-              {revision}
-            </span>
-          )}
-        </span>
-      </span>
-      <span className="truncate text-xs text-muted-foreground" title={domain}>
-        {domain}
+        <span className="truncate">{deployment}</span>
       </span>
       <span className="truncate text-right text-xs text-muted-foreground">
         {at ? <Timestamp at={at} when={when} /> : '—'}
@@ -248,14 +248,14 @@ function RowCells({
     </>
   );
 }
-
+const COLUMNS =
+  'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_5rem_minmax(0,1.3fr)_minmax(0,0.7fr)_5rem]';
 const TILE =
-  'flex min-w-0 items-start rounded-xl border bg-card transition-colors hover:bg-secondary/60 [&>span]:pt-2';
+  'flex min-w-0 items-center rounded-xl border bg-card hover:bg-secondary/60';
 const ROW =
-  'flex items-stretch border-b border-border last:border-b-0 hover:bg-secondary/60';
+  'flex items-center border-b border-border last:border-b-0 hover:bg-secondary/60';
 const ROW_BUTTON =
-  'grid min-w-0 flex-1 items-center gap-x-3 gap-y-1.5 px-3 py-2.5 text-left';
-
+  'grid min-w-0 flex-1 items-center gap-x-3 gap-y-1 px-3 py-2 text-left';
 export function AppRow({
   grid = false,
   app,
@@ -284,22 +284,24 @@ export function AppRow({
           grid={grid}
           tone={appDotTone(app)}
           deploymentIcon={<TargetIcon adapter={app.target} />}
-          revision={[app.commit?.slice(0, 7), app.commitMessage]
-            .filter(Boolean)
-            .join(' · ')}
           name={app.name}
-          subtitle={app.source}
           dot={<AppDot app={app} />}
           status={status}
-          deployment={appDeployment(app)}
+          deployment={app.target === 'none' ? '—' : app.vessel || app.target}
           domain={domainOf(app.url)}
           at={app.at}
           when={app.when}
         />
       </button>
-      <RowEnd>
+      <RowEnd name={app.name} open={() => onNavigate(`/apps/${app.id}`)}>
         {deletion && (
-          <DeleteAppButton appId={app.id} name={app.name} deletion={deletion} />
+          <DropdownMenuItem
+            variant="destructive"
+            disabled={deletion.state.kind !== 'idle'}
+            onSelect={() => deletion.review({ id: app.id, name: app.name })}
+          >
+            Delete {app.name}…
+          </DropdownMenuItem>
         )}
       </RowEnd>
     </li>
@@ -332,9 +334,6 @@ export function SiteRow({
           grid={grid}
           tone={site.release === null ? 'idle' : 'live'}
           name={site.name}
-          subtitle={
-            site.owner === undefined ? null : (site.owner ?? 'anonymous')
-          }
           dot={<SiteDot release={site.release} />}
           status={status}
           deploymentIcon={
@@ -347,13 +346,15 @@ export function SiteRow({
               </span>
             )
           }
-          deployment={siteDeployment(site)}
+          deployment={
+            site.release === null ? '—' : site.held ? 'kthx · held' : 'kthx'
+          }
           domain={domainOf(site.url)}
           at={site.at}
           when={site.when}
         />
       </button>
-      <RowEnd />
+      <RowEnd name={site.name} open={() => onNavigate(`/sites/${site.name}`)} />
     </li>
   );
 }
@@ -482,27 +483,60 @@ function AppsActivity({
     ],
     15_000,
   );
-  if (read.type === 'error') {
-    return (
-      <ActivityAside
-        entries={null}
-        failure={read.failure.message}
-        onNavigate={onNavigate}
-      />
-    );
-  }
+  const entries =
+    read.type === 'success'
+      ? activityEntries(read.value[0].builds, read.value[1].deploys).slice(
+          0,
+          ACTIVITY_ROWS,
+        )
+      : null;
+  const failed = entries?.some(
+    (entry) =>
+      entry.tone === 'destructive' &&
+      Date.now() - Date.parse(entry.at) < 86400000,
+  );
+  const active = entries?.some((entry) => entry.active);
   return (
-    <ActivityAside
-      entries={
-        read.type === 'success'
-          ? activityEntries(read.value[0].builds, read.value[1].deploys)
-          : null
-      }
-      onNavigate={onNavigate}
-    />
+    <Sheet>
+      <SheetTrigger asChild>
+        <Button variant="outline">
+          <Activity aria-hidden="true" />
+          Activity
+          {(failed || active) && (
+            <span
+              className={cn(
+                'size-2 rounded-full',
+                failed ? 'bg-destructive' : 'bg-brand',
+              )}
+            >
+              <span className="sr-only">
+                {failed ? 'Failure in the last day' : 'Work in progress'}
+              </span>
+            </span>
+          )}
+          {read.type === 'error' && (
+            <span className="sr-only">Activity could not be read</span>
+          )}
+        </Button>
+      </SheetTrigger>
+      <SheetContent className="overflow-y-auto px-4 pt-12">
+        <SheetTitle className="sr-only">Activity</SheetTitle>
+        <SheetDescription className="sr-only">
+          Latest builds and deploys
+        </SheetDescription>
+        <ActivityAside
+          entries={entries}
+          failure={read.type === 'error' ? read.failure.message : null}
+          onNavigate={onNavigate}
+        />
+      </SheetContent>
+    </Sheet>
   );
 }
 
+function ownerOf(site: SiteListItem) {
+  return site.owner === undefined ? '' : (site.owner ?? 'anonymous');
+}
 export function AppList({
   grid = false,
   onGrid,
@@ -518,6 +552,8 @@ export function AppList({
   loadError = null,
   onLoadMore,
   aside,
+  owner = '',
+  onOwner,
   isAdmin = true,
 }: {
   grid?: boolean;
@@ -534,162 +570,154 @@ export function AppList({
   loadError?: string | null;
   onLoadMore?: () => void;
   aside?: ReactNode;
+  owner?: string;
+  onOwner?: (owner: string) => void;
   isAdmin?: boolean;
 }) {
   const { rows } = view;
   const needle = filter.trim().toLowerCase();
-  const matches =
-    needle === '' ? rows : rows.filter((row) => haystack(row).includes(needle));
-
-  const shown = matches.filter((row) => matchesLane(row, lane));
+  const owners = [
+    ...new Set(
+      rows.flatMap((row) =>
+        row.kind === 'site' && ownerOf(row.site) ? [ownerOf(row.site)] : [],
+      ),
+    ),
+  ].sort();
+  const matches = rows.filter(
+    (row) =>
+      (!needle || haystack(row).includes(needle)) &&
+      (row.kind === 'app' || !owner || ownerOf(row.site) === owner),
+  );
+  const shown = matches
+    .filter((row) => matchesLane(row, lane))
+    .sort(
+      (a, b) =>
+        Number(rowTone(b) === 'failed') - Number(rowTone(a) === 'failed'),
+    );
   return (
     <Page width="wide">
-      <ExplorerPageHeader
-        eyebrow={appsEyebrow(view)}
-        title="Apps"
-        description="Apps show their least healthy component."
-        actions={
-          isAdmin ? (
-            <Button onClick={() => onNavigate('/apps/new')}>
-              <Plus aria-hidden="true" className="size-4" /> New App
-            </Button>
-          ) : undefined
-        }
-      />
-
-      <div
-        className={cn(
-          'grid items-start gap-4',
-          aside !== undefined && '2xl:grid-cols-[minmax(0,1fr)_20rem]',
+      <header className="flex flex-wrap items-center gap-2">
+        <h1 className="mr-auto text-2xl font-semibold tracking-display">
+          Apps
+        </h1>
+        {aside}
+        {isAdmin && (
+          <Button onClick={() => onNavigate('/apps/new')}>
+            <Plus aria-hidden="true" className="size-4" />
+            New App
+          </Button>
         )}
-      >
-        <div className="flex min-w-0 flex-col gap-3">
-          {view.sites.state === 'unreadable' ? (
-            <p
-              role="status"
-              className="rounded-sm border border-border bg-card px-4 py-3 text-sm text-muted-foreground"
-            >
-              kthx sites are missing from this list: {view.sites.reason}
+      </header>
+      <div className="flex min-w-0 flex-col gap-3">
+        {view.sites.state === 'unreadable' ? (
+          <p
+            role="status"
+            className="rounded-sm border border-border bg-card px-4 py-3 text-sm text-muted-foreground"
+          >
+            kthx sites are missing from this list: {view.sites.reason}
+          </p>
+        ) : null}
+
+        {rows.length === 0 ? (
+          <div className="rounded-sm border border-border bg-card px-6 py-12 text-center">
+            <p className="text-sm text-muted-foreground">
+              No Apps yet. Create one to establish its first deployment
+              contract.
             </p>
-          ) : null}
-
-          {rows.length === 0 ? (
-            <div className="rounded-sm border border-border bg-card px-6 py-12 text-center">
-              <p className="text-sm text-muted-foreground">
-                No Apps yet. Create one to establish its first deployment
-                contract.
-              </p>
-              {isAdmin ? (
-                <Button
-                  className="mt-4"
-                  onClick={() => onNavigate('/apps/new')}
-                >
-                  <Plus aria-hidden="true" className="size-4" /> Create App
-                </Button>
-              ) : null}
-            </div>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex max-w-full items-center gap-0.5 overflow-x-auto">
-                  {onLane &&
-                    lanes.map((key) => {
-                      const count = matches.filter((row) =>
-                        matchesLane(row, key),
-                      ).length;
-                      if (
-                        key !== 'all' &&
-                        key !== 'app' &&
-                        key !== 'site' &&
-                        !count &&
-                        lane !== key
-                      )
-                        return null;
-                      return (
-                        <Button
-                          key={key}
-                          size="sm"
-                          variant={lane === key ? 'secondary' : 'ghost'}
-                          aria-pressed={lane === key}
-                          onClick={() => onLane(key)}
-                        >
-                          {labels[key]}{' '}
-                          <span className="text-xs tabular-nums text-muted-foreground">
-                            {count}
-                          </span>
-                        </Button>
-                      );
-                    })}
-                </div>
-                <label className="flex min-w-40 flex-1 sm:ml-auto sm:max-w-64 focus-within:ring-2 focus-within:ring-ring items-center gap-2 rounded-lg border border-border bg-card px-3">
-                  <Search
-                    aria-hidden="true"
-                    className="size-4 shrink-0 text-muted-foreground"
-                  />
-                  <input
-                    ref={filterRef}
-                    value={filter}
-                    onChange={(event) => onFilter?.(event.target.value)}
-                    placeholder={`Filter the ${rows.length} loaded Apps`}
-                    aria-label="Filter the loaded Apps"
-                    className="min-w-0 w-full bg-transparent py-2 text-sm outline-none placeholder:text-muted-foreground"
-                  />
-                  {filter === '' ? <Kbd>/</Kbd> : null}
-                </label>
-                {onGrid && (
-                  <ViewMode
-                    alternative="Grid"
-                    active={grid}
-                    onChange={onGrid}
-                  />
-                )}
+            {isAdmin ? (
+              <Button className="mt-4" onClick={() => onNavigate('/apps/new')}>
+                <Plus aria-hidden="true" className="size-4" /> Create App
+              </Button>
+            ) : null}
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex max-w-full items-center gap-0.5 overflow-x-auto">
+                {onLane &&
+                  lanes.map((key) => {
+                    const count = matches.filter((row) =>
+                      matchesLane(row, key),
+                    ).length;
+                    if (
+                      key !== 'all' &&
+                      key !== 'app' &&
+                      key !== 'site' &&
+                      !count &&
+                      lane !== key
+                    )
+                      return null;
+                    return (
+                      <Button
+                        key={key}
+                        size="sm"
+                        variant={lane === key ? 'secondary' : 'ghost'}
+                        aria-pressed={lane === key}
+                        onClick={() => onLane(key)}
+                      >
+                        {labels[key]}{' '}
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          {count}
+                        </span>
+                      </Button>
+                    );
+                  })}
               </div>
-              <div
-                className={
-                  grid
-                    ? undefined
-                    : 'overflow-hidden rounded-xl border border-border bg-card'
-                }
-              >
-                <div
-                  aria-hidden="true"
-                  className={cn(
-                    'hidden border-b border-border bg-secondary/60',
-                    !grid && 'lg:flex',
-                  )}
-                >
-                  <div
-                    className={cn(
-                      'grid flex-1 gap-x-3 px-3 py-2',
-                      'text-xs font-medium text-muted-foreground',
-                      COLUMNS,
-                    )}
+              {onOwner &&
+                (lane === 'all' || lane === 'site') &&
+                (owners.length > 0 || owner) && (
+                  <select
+                    className="max-w-44 rounded-lg border bg-card p-2 text-sm"
+                    aria-label="Site owner"
+                    value={owner}
+                    onChange={(event) => onOwner(event.target.value)}
                   >
-                    <span>App</span>
-                    <span>Status</span>
-                    <span>Deployment</span>
-                    <span>Domain</span>
-                    <span className="text-right">Deployed</span>
-                  </div>
-                  <span className="invisible flex">
-                    <RowEnd />
-                  </span>
-                </div>
-
-                {shown.length === 0 ? (
-                  <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-                    No loaded App matches{' '}
-                    {filter ? `“${filter}”` : 'this filter'}.
-                  </p>
-                ) : (
+                    <option value="">All owners</option>
+                    {owners.map((value) => (
+                      <option key={value}>{value}</option>
+                    ))}
+                  </select>
+                )}
+              <label className="flex min-w-40 flex-1 sm:ml-auto sm:max-w-64 focus-within:ring-2 focus-within:ring-ring items-center gap-2 rounded-lg border border-border bg-card px-3">
+                <Search
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
+                <input
+                  ref={filterRef}
+                  value={filter}
+                  onChange={(event) => onFilter?.(event.target.value)}
+                  placeholder="Search…"
+                  aria-label="Filter the loaded Apps"
+                  className="min-w-0 w-full bg-transparent py-2 text-sm outline-none placeholder:text-muted-foreground"
+                />
+                {filter === '' ? <Kbd>/</Kbd> : null}
+              </label>
+              {onGrid && (
+                <ViewMode alternative="Grid" active={grid} onChange={onGrid} />
+              )}
+            </div>
+            {shown.length === 0 ? (
+              <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+                No loaded App matches {filter ? `“${filter}”` : 'this filter'}.
+              </p>
+            ) : (
+              (lane === 'all' ? ['app', 'site'] : [lane]).map((group) => {
+                const subset =
+                  lane === 'all'
+                    ? shown.filter((row) => row.kind === group)
+                    : shown;
+                if (!subset.length) return null;
+                const list = (
                   <ul
+                    key={group}
                     className={
                       grid
                         ? 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3'
-                        : undefined
+                        : 'overflow-hidden rounded-xl border border-border bg-card'
                     }
                   >
-                    {shown.map((row) =>
+                    {subset.map((row) =>
                       row.kind === 'app' ? (
                         <AppRow
                           key={row.key}
@@ -708,19 +736,31 @@ export function AppList({
                       ),
                     )}
                   </ul>
-                )}
-              </div>
-            </>
-          )}
+                );
+                return lane === 'all' ? (
+                  <details key={group} open>
+                    <summary className="cursor-pointer py-2 text-sm font-semibold">
+                      {group === 'app' ? 'Apps' : 'Sites'}{' '}
+                      <span className="text-muted-foreground">
+                        {subset.length}
+                      </span>
+                    </summary>
+                    {list}
+                  </details>
+                ) : (
+                  list
+                );
+              })
+            )}
+          </>
+        )}
 
-          <SitesFooter
-            view={view}
-            loadingMore={loadingMore}
-            loadError={loadError}
-            onLoadMore={onLoadMore}
-          />
-        </div>
-        {aside}
+        <SitesFooter
+          view={view}
+          loadingMore={loadingMore}
+          loadError={loadError}
+          onLoadMore={onLoadMore}
+        />
       </div>
     </Page>
   );
@@ -771,6 +811,7 @@ export function AppsScreen({
   const [grid, setGrid] = useState(false);
   const [lane, setLane] = useState<Lane>('all');
   const [filter, setFilter] = useState('');
+  const [owner, setOwner] = useState('');
   const box = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -780,6 +821,8 @@ export function AppsScreen({
       }
       const active = document.activeElement;
       if (
+        document.querySelector('[role=dialog], [role=menu]') ||
+        active instanceof HTMLSelectElement ||
         active instanceof HTMLInputElement ||
         active instanceof HTMLTextAreaElement ||
         (active instanceof HTMLElement && active.isContentEditable)
@@ -832,6 +875,8 @@ export function AppsScreen({
     <>
       <AppList
         grid={grid}
+        owner={owner}
+        onOwner={setOwner}
         onGrid={setGrid}
         lane={lane}
         onLane={setLane}
