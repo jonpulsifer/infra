@@ -517,3 +517,32 @@ test('person-scoped recall filters search and direct transcript lookup', async (
   expect(await reader.messages(other)).toBeNull();
   expect(await reader.messages(unowned)).toBeNull();
 });
+
+test('recall hides owner delivery requests, results, titles and surrounding discussion', async () => {
+  const now = Date.now() + 1;
+  for (const name of ['kthx_crewGetDelivery', 'kthx_crewRecordDelivery']) {
+    for (const privateMessage of [
+      assistant([
+        {
+          type: 'toolCall',
+          id: 'delivery',
+          name,
+          arguments: { repository: 'private/tasks' },
+        },
+      ]),
+      result(name, 'private evidence'),
+    ]) {
+      const messages = [
+        user('private issue'),
+        privateMessage,
+        assistant([{ type: 'text', text: 'private result' }]),
+      ];
+      const key = await seed(messages, now);
+      expect(renderTranscript(messages)).toBe('');
+      expect(await source().messages(key)).toBeNull();
+      expect(
+        (await source().threads(now, now + 1, 10)).some((t) => t.key === key),
+      ).toBe(false);
+    }
+  }
+});

@@ -24,12 +24,20 @@ const plan = {
   checks: ['test.yml'],
   criteria: [{ target: 'test', check: 'faults', expected: '14-passed' }],
 } as const;
-const ci = { kind: 'ci', check: 'test.yml', run: 50, result: 'pass' } as const;
+const ci = {
+  kind: 'ci',
+  check: 'test.yml',
+  run: 50,
+  runNumber: 10,
+  attempt: 1,
+  result: 'pass',
+} as const;
 const merge = { kind: 'merge', commit } as const;
 const release = { target: 'test', deployed: newer, digest };
 const rollout = { kind: 'rollout', ...release } as const;
 const verify = {
   kind: 'verify',
+  rolloutVersion: 5,
   ...release,
   check: 'faults',
   observed: '14-passed',
@@ -73,13 +81,18 @@ function fixture(issue: number) {
               merged: true,
               merge_commit_sha: commit,
             };
-          if (path.startsWith('/actions/runs/'))
+          if (path.startsWith('/actions/runs/')) {
+            const id = Number(path.split('/').at(-1));
             return {
-              head_sha: path.endsWith('/50') ? revision : older,
+              id,
+              run_number: id - 40,
+              run_attempt: 1,
+              head_sha: id === 99 ? older : revision,
               path: '.github/workflows/test.yml',
               status: 'completed',
-              conclusion: 'success',
+              conclusion: id === 51 ? 'failure' : 'success',
             };
+          }
           if (path === `/compare/${commit}...${newer}?per_page=1`)
             return { status: 'ahead', merge_base_commit: { sha: commit } };
           if (path === `/compare/${commit}...${older}?per_page=1`)
@@ -112,13 +125,18 @@ test('independent delivery resumes across connections; retry, rollback and recov
     [{ ...rollout, deployed: older }, 'verification-pending'],
     [rollout, 'verification-pending'],
     [
-      { ...verify, observed: 'worker-unavailable', result: 'unknown' },
+      {
+        ...verify,
+        rolloutVersion: 6,
+        observed: 'worker-unavailable',
+        result: 'unknown',
+      },
       'verification-pending',
     ],
-    [verify, 'verified'],
+    [{ ...verify, rolloutVersion: 6 }, 'verified'],
     [rollback, 'rolled-back'],
     [rollout, 'verification-pending'],
-    [verify, 'verified'],
+    [{ ...verify, rolloutVersion: 10 }, 'verified'],
   ];
   const updates = steps.map(([event], i) => update(1, i, event));
   for (const [i, input] of updates.entries()) {
@@ -131,7 +149,7 @@ test('independent delivery resumes across connections; retry, rollback and recov
       expect(result?.state).toBe(steps[i]![1]);
       expect(result?.version).toBe(i + 1);
       const replay = await service.record(scope, actor, input, allowed);
-      expect(replay?.version).toBe(i + 1);
+      expect(replay).toEqual(result);
       expect(await service.lookup(scope)).toEqual(replay);
       if (i === 4)
         expect(result?.pending).toEqual([
@@ -155,7 +173,10 @@ test('independent delivery resumes across connections; retry, rollback and recov
           allowed,
         );
         expect(after?.state).toBe('rolled-back');
-        expect(after?.history[1]?.event).toEqual(verify);
+        expect(after?.history[1]?.event).toEqual({
+          ...verify,
+          rolloutVersion: 6,
+        });
         await expect(
           service.record(
             scope,
@@ -170,7 +191,10 @@ test('independent delivery resumes across connections; retry, rollback and recov
           service.record(
             scope,
             'separate-review',
-            { ...update(1, 10, verify), at: input.at },
+            {
+              ...update(1, 10, { ...verify, rolloutVersion: 10 }),
+              at: input.at,
+            },
             allowed,
           ),
         ).rejects.toThrow();
@@ -203,7 +227,7 @@ test('every target needs independent evidence for the active build, and negative
     ...plan,
     criteria: [...plan.criteria, { ...plan.criteria[0], target: 'other' }],
   });
-  await expect(record(1, { ...ci, run: 99 })).rejects.toThrow();
+  await expect(record(1, { ...ci, run: 99, runNumber: 59 })).rejects.toThrow();
   await record(1, ci);
   await expect(record(2, { ...merge, commit: newer })).rejects.toThrow();
   await record(2, merge);
@@ -229,7 +253,7 @@ test('every target needs independent evidence for the active build, and negative
   await record(6, { ...rollout, target: 'other', deployed: commit });
   const passed = await record(
     7,
-    { ...verify, target: 'other', deployed: commit },
+    { ...verify, rolloutVersion: 7, target: 'other', deployed: commit },
     'review',
   );
   expect(passed?.state).toBe('verified');
@@ -242,10 +266,22 @@ test('every target needs independent evidence for the active build, and negative
       )
     )?.state,
   ).toBe('verification-pending');
+  await expect(
+    store.record(
+      scope,
+      'review',
+      { ...update(2, 9, verify), at: update(2, 8, verify).at },
+      allowed,
+    ),
+  ).rejects.toThrow();
   expect((await record(9, verify, 'review'))?.state).toBe('verified');
-  expect((await record(10, { ...ci, result: 'unknown' }))?.state).toBe(
-    'checks-pending',
-  );
+  expect(
+    (await record(10, { ...ci, run: 51, runNumber: 11, result: 'unknown' }))
+      ?.state,
+  ).toBe('checks-pending');
+  await expect(record(11, ci)).rejects.toThrow();
+  await expect(record(11, { ...ci, run: 51, runNumber: 11 })).rejects.toThrow();
+  expect((await store.lookup(scope))?.state).toBe('checks-pending');
   const changed = await store.record(
     scope,
     'builder',
@@ -365,8 +401,10 @@ test('only the private root with both current repository grants can use the tool
     },
     deliveries: store,
     thread: 'thread',
+    turnKey: new AbortController().signal,
   } as unknown as CrewAccess;
-  const tools = crewTools(() => access);
+  let remaining = Number.POSITIVE_INFINITY;
+  const tools = crewTools(() => (remaining-- > 0 ? access : undefined));
   const execute = (
     action: 'Get' | 'Record',
     input: unknown,
@@ -399,6 +437,13 @@ test('only the private root with both current repository grants can use the tool
     expect(JSON.stringify(result)).not.toContain(repository);
     expect((await execute('Record', update(5, 1, ci))).isError).toBe(true);
   };
+  remaining = 1;
+  const lost = await execute('Get', lookup);
+  expect(lost.isError).toBe(true);
+  expect(JSON.stringify(lost)).not.toContain('faults');
+  remaining = 2;
+  expect((await execute('Record', update(5, 1, ci))).isError).toBe(true);
+  remaining = Number.POSITIVE_INFINITY;
   authorized = false;
   await denied();
   authorized = true;
@@ -407,4 +452,24 @@ test('only the private root with both current repository grants can use the tool
   repos = [{ repo: repository, preset: 'triage' }];
   await denied();
   expect((await store.lookup(scope))?.version).toBe(1);
+});
+
+test('rejects self-certification and invalidates a pass even when comparison is unavailable', async () => {
+  const { record, store, scope } = fixture(6);
+  await record(0, plan);
+  await record(1, ci, 'checks');
+  await record(2, merge, 'merger');
+  await record(3, rollout, 'deploy');
+  const observation = { ...verify, rolloutVersion: 4 };
+  for (const role of ['builder', 'checks', 'merger', 'deploy'])
+    await expect(record(4, observation, role)).rejects.toThrow();
+  await expect(record(4, verify, 'review')).rejects.toThrow();
+  expect((await record(4, observation, 'review'))?.state).toBe('verified');
+  const deployed = 'f'.repeat(40);
+  const unproven = await record(5, { ...rollout, deployed });
+  expect(unproven?.pending[0]?.reason).toBe('ancestry unavailable');
+  await expect(
+    record(6, { ...verify, deployed, rolloutVersion: 6 }, 'review'),
+  ).rejects.toThrow();
+  expect((await store.lookup(scope))?.state).toBe('verification-pending');
 });

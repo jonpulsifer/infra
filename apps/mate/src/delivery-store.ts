@@ -12,11 +12,14 @@ import type { GithubApp } from './github-app.ts';
 import { workflowDigest } from './workflow.ts';
 
 export type DeliverySource = Pick<GithubApp, 'withRepositorySession'>;
-const passedRun = z.object({
+const workflowRun = z.object({
+  id: z.number(),
+  run_number: z.number(),
+  run_attempt: z.number(),
   head_sha: z.string(),
   path: z.string(),
-  conclusion: z.literal('success'),
-  status: z.literal('completed'),
+  conclusion: z.string().nullable(),
+  status: z.string(),
 });
 const mergedPull = z.object({
   merged: z.literal(true),
@@ -34,14 +37,19 @@ async function verifyRelease(
   change: Delivery,
   { event, revision }: DeliveryUpdate,
 ) {
-  if (event.kind === 'ci' && event.result === 'pass') {
+  if (event.kind === 'ci') {
     const run = await source.withRepositorySession(
       checkout,
       { actions: 'read' },
       async (api) =>
-        passedRun.parse(await api.request(`/actions/runs/${event.run}`)),
+        workflowRun.parse(await api.request(`/actions/runs/${event.run}`)),
     );
     if (
+      run.id !== event.run ||
+      run.run_number !== event.runNumber ||
+      run.run_attempt !== event.attempt ||
+      (event.result === 'pass' &&
+        (run.status !== 'completed' || run.conclusion !== 'success')) ||
       run.head_sha !== revision ||
       run.path !== `.github/workflows/${event.check}`
     )
@@ -63,19 +71,23 @@ async function verifyRelease(
     change.merged === event.deployed
   )
     return false;
-  const diff = await source.withRepositorySession(
-    checkout,
-    { contents: 'read' },
-    async (api) =>
-      comparison.parse(
-        await api.request(
-          `/compare/${change.merged}...${event.deployed}?per_page=1`,
+  try {
+    const diff = await source.withRepositorySession(
+      checkout,
+      { contents: 'read' },
+      async (api) =>
+        comparison.parse(
+          await api.request(
+            `/compare/${change.merged}...${event.deployed}?per_page=1`,
+          ),
         ),
-      ),
-  );
-  return (
-    diff.status === 'ahead' && diff.merge_base_commit.sha === change.merged
-  );
+    );
+    return (
+      diff.status === 'ahead' && diff.merge_base_commit.sha === change.merged
+    );
+  } catch {
+    return null;
+  }
 }
 
 export class DeliveryRecords {
@@ -107,7 +119,7 @@ export class DeliveryRecords {
     scope: DeliveryScope,
     thread: string,
     input: DeliveryUpdate,
-    authorized: () => boolean,
+    authorized: () => boolean | Promise<boolean>,
   ): Promise<ReturnType<Delivery['view']>> {
     const update = deliveryUpdate.parse(input);
     const { issue, repository, checkout, owner } = scope;
@@ -118,7 +130,7 @@ export class DeliveryRecords {
       issue !== update.issue ||
       repository !== update.repository ||
       Date.parse(at) > Date.now() ||
-      !authorized()
+      !(await authorized())
     )
       throw Error('Invalid delivery evidence');
     const writer = workflowDigest({ thread, owner });
@@ -151,7 +163,7 @@ export class DeliveryRecords {
       update,
     );
     change.apply({ version, at, event, revision, workflow, writer, successor });
-    if (!authorized()) throw Error('Access revoked');
+    if (!(await authorized())) throw Error('Access revoked');
     const inserted = await this.sql`INSERT INTO mate_delivery_events
     (owner,checkout,repository,issue,version,request_key,writer,observed,revision,event,workflow,successor)
     VALUES (${owner},${checkout},${repository},${issue},${version},${requestKey},${writer},${at},${revision},

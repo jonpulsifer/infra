@@ -541,7 +541,7 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       revision TEXT NOT NULL,
       event JSONB NOT NULL,
       workflow JSONB,
-      successor BOOLEAN NOT NULL,
+      successor BOOLEAN,
       PRIMARY KEY (owner, checkout, repository, issue, version),
       UNIQUE (owner, checkout, repository, issue, request_key)
     )`,

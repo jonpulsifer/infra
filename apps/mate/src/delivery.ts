@@ -32,6 +32,8 @@ const event = z.discriminatedUnion('kind', [
     kind: z.literal('ci'),
     check: label,
     run: githubId,
+    runNumber: githubId,
+    attempt: githubId,
     result,
   }),
   z.strictObject({
@@ -44,6 +46,9 @@ const event = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('rollout'), ...release }),
   z.strictObject({
     kind: z.literal('verify'),
+    rolloutVersion: githubId.describe(
+      'Version of the current rollout event for this target.',
+    ),
     ...release,
     check: label,
     verifier: label,
@@ -99,12 +104,14 @@ type Verification = Extract<Event, { kind: 'verify' }>;
 export type Receipt = Pick<
   DeliveryUpdate,
   'at' | 'event' | 'revision' | 'workflow'
-> & { version: number; writer: string; successor: boolean };
+> & { version: number; writer: string; successor: boolean | null };
 type Deployment = {
   release: Extract<Event, { kind: 'rollout' | 'rollback' }>;
   at: string;
+  version: number;
   matches: boolean;
-  observations: Map<string, Verification>;
+  unproven: boolean;
+  observations: Map<string, Verification & { at: string }>;
 };
 const key = ({ target, check }: { target: string; check: string }) =>
   `${target}/${check}`;
@@ -112,7 +119,7 @@ const key = ({ target, check }: { target: string; check: string }) =>
 export class Delivery {
   private plan?: Plan;
   private readonly implementers = new Set<string>();
-  private readonly checks = new Map<string, string>();
+  private readonly checks = new Map<string, Extract<Event, { kind: 'ci' }>>();
   private readonly targets = new Map<string, Deployment>();
   private readonly timeline: (Receipt & { summary: string })[] = [];
   revision = '';
@@ -138,8 +145,10 @@ export class Delivery {
     revision,
     writer,
     successor,
+    version,
     at,
   }: Receipt): string {
+    if (e.kind !== 'verify') this.implementers.add(writer);
     if (e.kind === 'revision') {
       if (
         revision === this.revision ||
@@ -150,7 +159,6 @@ export class Delivery {
         throw Error('Invalid plan');
       this.plan = e;
       this.revision = revision;
-      this.implementers.add(writer);
       this.merged = null;
       this.checks.clear();
       this.targets.clear();
@@ -159,10 +167,22 @@ export class Delivery {
     const plan = this.plan;
     if (!plan || revision !== this.revision) throw Error('Inactive revision');
     switch (e.kind) {
-      case 'ci':
+      case 'ci': {
         if (!plan.checks.includes(e.check)) throw Error('Unexpected check');
-        this.checks.set(e.check, e.result);
+        const previous = this.checks.get(e.check);
+        if (
+          previous &&
+          (e.runNumber < previous.runNumber ||
+            (e.runNumber === previous.runNumber &&
+              (e.run !== previous.run ||
+                e.attempt < previous.attempt ||
+                (e.attempt === previous.attempt &&
+                  previous.result !== 'unknown'))))
+        )
+          throw Error('Stale workflow result');
+        this.checks.set(e.check, e);
         return `${e.check} · ${e.result} · run ${e.run}`;
+      }
       case 'approval':
         return `${e.approver} · ${e.scope} · ${e.target}`;
       case 'merge':
@@ -175,11 +195,14 @@ export class Delivery {
     const build = `${e.target} · ${e.deployed.slice(0, 12)}${e.digest ? ` · sha256:${e.digest.slice(0, 12)}` : ''}`;
     if (e.kind !== 'verify') {
       const matches =
-        e.kind === 'rollout' && (e.deployed === this.merged || successor);
+        e.kind === 'rollout' &&
+        (e.deployed === this.merged || successor === true);
       this.targets.set(e.target, {
         release: e,
         at,
+        version,
         matches,
+        unproven: successor === null,
         observations: new Map(),
       });
       return build + (successor ? ' · proven successor' : '');
@@ -188,7 +211,8 @@ export class Delivery {
     const expected = plan.criteria.find((c) => key(c) === key(e))?.expected;
     if (
       !current?.matches ||
-      at <= current.at ||
+      e.rolloutVersion !== current.version ||
+      at <= (current.observations.get(e.check)?.at ?? current.at) ||
       !expected ||
       current.release.deployed !== e.deployed ||
       current.release.digest !== e.digest ||
@@ -197,7 +221,7 @@ export class Delivery {
       (e.result === 'pass' && e.observed !== expected)
     )
       throw Error('Verification does not match the review plan');
-    current.observations.set(e.check, e);
+    current.observations.set(e.check, { ...e, at });
     return `${build} · ${e.verifier} · ${e.check}: expected ${expected}, observed ${e.observed} · ${e.result}`;
   }
   view(checkout: string, before = this.version + 1) {
@@ -210,7 +234,7 @@ export class Delivery {
       owner: string;
     }[] = [];
     for (const check of plan.checks) {
-      const result = this.checks.get(check);
+      const result = this.checks.get(check)?.result;
       if (result !== 'pass')
         pending.push({
           target: 'ci',
@@ -238,11 +262,13 @@ export class Delivery {
         ? 'awaiting rollout'
         : rolledBack
           ? 'rolled back'
-          : !deployment.matches
-            ? 'revision mismatch'
-            : observed
-              ? `${observed.result}: ${observed.observed}`
-              : 'independent check missing';
+          : deployment.unproven
+            ? 'ancestry unavailable'
+            : !deployment.matches
+              ? 'revision mismatch'
+              : observed
+                ? `${observed.result}: ${observed.observed}`
+                : 'independent check missing';
       pending.push({
         target,
         check,
@@ -280,7 +306,7 @@ export class Delivery {
           summary,
           revision,
           event,
-          workflow,
+          workflow: workflow ?? null,
         })),
       ...(start ? { before: start + 1 } : {}),
     };

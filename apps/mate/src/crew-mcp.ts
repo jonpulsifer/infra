@@ -19,6 +19,7 @@ export interface CrewAccess {
   profiles?: ReadonlyMap<string, Profile>;
   deliveries?: DeliveryRecords;
   thread?: string;
+  turnKey?: AbortSignal;
   admin: AdminControl;
   person: PersonEntry;
   automations: Automations | null;
@@ -29,7 +30,7 @@ const schemas = {
     'Read one supervised delivery by source repository and issue. Newest events first; use before for older pages. Keep results private; do not publish or delegate.',
   ),
   kthx_crewRecordDelivery: deliveryUpdate.describe(
-    'Append one observed fact in private Personal chat. Start with a revision at version 0 or use the current version. Reuse requestKey and inputs on retry. Checks are exact Actions workflow filenames. Use short lowercase labels, not prose, secrets or logs. Verify in a separate private review thread after rollout. Records do not authorize or execute actions.',
+    'Append one observed fact in private Personal chat. Start with a revision at version 0 or use the current version. Reuse requestKey and inputs on retry. Use exact Actions workflow filenames, run ID, run number and attempt. Use short lowercase labels, not prose, secrets or logs. Verify in a separate private review thread after rollout. Records do not authorize or execute actions.',
   ),
   kthx_crewVerifyAgent: z
     .strictObject({ id: agentId })
@@ -76,6 +77,7 @@ export async function command(
   access: CrewAccess | undefined,
   name: Name,
   args: unknown,
+  refresh?: () => Promise<CrewAccess | undefined>,
 ) {
   if (
     !access?.admin.isAdmin(access.person) ||
@@ -87,24 +89,36 @@ export async function command(
     );
   const { admin, person, automations, profiles } = access;
   if (name === 'kthx_crewGetDelivery' || name === 'kthx_crewRecordDelivery') {
-    const { deliveries, thread } = access;
-    if (!deliveries || !thread) throw Error('Unavailable');
+    const { deliveries, thread, turnKey } = access;
+    if (!deliveries || !thread || !turnKey || !refresh)
+      throw Error('Unavailable');
     const input = schemas[name].parse(args);
     const github = admin.personalGithub?.(person);
     const scope = deliveryScope(person.id, github, input);
     if (!github || !scope) throw Error('Repository unavailable');
-    const current = () =>
-      admin.personalGithub?.(person)?.revision === github.revision;
+    const current = async () => {
+      const live = await refresh();
+      return (
+        !!live &&
+        live.turnKey === turnKey &&
+        !turnKey.aborted &&
+        live.thread === thread &&
+        live.person.id === person.id &&
+        managesConnectors(live.admin, live.person) &&
+        live.person.profile === live.admin.crewOperator?.() &&
+        live.admin.personalGithub?.(live.person)?.revision === github.revision
+      );
+    };
     const record =
       'event' in input
         ? await deliveries.record(
             scope,
             thread,
             input,
-            () => current() && contributes(github.repos, scope.checkout),
+            () => contributes(github.repos, scope.checkout) && current(),
           )
         : await deliveries.lookup(scope, input.before);
-    if (!current()) throw Error('Access changed');
+    if (!(await current())) throw Error('Access changed');
     return record;
   }
   if (name === 'kthx_crewInspectGithub' && profiles) {
@@ -246,7 +260,12 @@ export function crewTools(
         if (api.conversationId !== ROOT_CONVERSATION_ID)
           throw Error('Root conversation required');
         try {
-          const result = await command(await access(name), name, args);
+          const result = await command(
+            await access(name),
+            name,
+            args,
+            async () => access(name),
+          );
           return { output: [{ type: 'text', text: JSON.stringify(result) }] };
         } catch {
           return {

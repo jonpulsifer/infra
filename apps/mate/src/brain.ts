@@ -2306,7 +2306,13 @@ export class PiBrain implements Brain {
         this.deps.crewAccess
           ? crewTools(async (name) => {
               const turn = this.threads.get(key)?.turn;
-              if (!turn?.crewOwner) return;
+              if (
+                !turn?.crewOwner ||
+                turn.abandoned ||
+                turn.stopped ||
+                turn.cancelRequested
+              )
+                return;
               const [current, members] = await Promise.all([
                 this.deps.store.get(key),
                 this.deps.members?.listForThread(key),
@@ -2325,6 +2331,7 @@ export class PiBrain implements Brain {
                 current.automationOrigin ||
                 current.archived ||
                 current.turn?.team ||
+                current.spaceId ||
                 (current.visibility ?? 'private') !== 'private' ||
                 !members ||
                 members.some((m) => m.personId !== asker)
@@ -2342,7 +2349,11 @@ export class PiBrain implements Brain {
                 access?.person.id !== asker
               )
                 return;
-              return { ...access, thread: current.key };
+              return {
+                ...access,
+                thread: current.key,
+                turnKey: turn.leaseStop.signal,
+              };
             }).filter((tool) => lists(profile.profile, tool.name))
           : []),
         ...(ref.channel === 'web' &&
