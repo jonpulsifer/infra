@@ -192,12 +192,8 @@ run = "nix shell nixpkgs#tpm2-tools -c tpm2_eventlog --eventlog-version=2 apps/f
 description = "Lint every rendered PrometheusRule and run the alert unit tests"
 run = "bash .github/scripts/check-prometheus-rules.sh"
 
-[tasks."mate:profile"]
-description = "Copy the owner's skills from the dotfiles repo's main"
-run = "bash scripts/mate-profile.sh sync"
-
 [tasks."mate:profile:check"]
-description = "Fail when apps/mate/profile/skills differs from the dotfiles repo's main"
+description = "Validate the local skill catalog and print its JSON inventory"
 run = "bash scripts/mate-profile.sh check"
 
 [tasks."radio:bootstrap-reader"]

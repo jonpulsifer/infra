@@ -131,7 +131,7 @@ If a resource is different on each cluster, such as a BGP peer or a Gateway list
 
    Result: `READY` is `True` on each line.
 
-5. If a HelmRelease did not upgrade, reconcile it.
+5. If a HelmRelease does not upgrade, inspect its Ready condition and `valuesFrom` sources. Correct the cause before you reconcile it.
 
    ```bash
    flux --context <site> reconcile helmrelease <name> -n <namespace>
@@ -158,6 +158,8 @@ If a resource is different on each cluster, such as a BGP peer or a Gateway list
 | A Flux Kustomization shows `var substitution failed`. | A file has a `${...}` that Flux cannot parse. | Escape it as `$${...}`, or disable substitution for the ConfigMap. |
 | A Flux Kustomization shows `no matches for kind`. | The CRD of that kind is not installed. | Do steps 7 and 8 of [Change a manifest](#change-a-manifest). |
 | A Flux Kustomization shows `kustomization path not found`. | Its directory is deleted, but its Flux Kustomization is not. | Delete the Flux Kustomization from git. |
+| Several chart sources report DNS errors. | A BGP session does not prove pod DNS works. | Check source conditions and CoreDNS logs. Compare the forward target with the topology router and check gateway DNS and the return route before changing charts. Check dependent Kustomizations again after recovery. |
+| Kyverno blocks `kthx-engine-policy`. | The policy depends on the Kyverno health check. | Inspect HelmRelease conditions and `clusters/base/platform/kthx-engine-policy/`. Fix incompatible policies without bypassing the legacy check or disabling image verification. |
 | A HelmRelease stays `False` after its retries. | The install or upgrade failed on each retry. | Correct the cause. Then reconcile it with `--reset`. |
 | A value you changed with `kubectl` changes back. | Flux applies git again at each interval. | Make the change in git. |
 

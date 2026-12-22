@@ -52,6 +52,11 @@ Crew uses its short-lived Kubernetes token to reach a query-only Grafana endpoin
 
    Result: Grafana returns data frames under `results.A.frames`. Check `results.A.error` as well as the HTTP status.
 
+For a missing pod, query `ALERTS` over the alert window. Use
+its labels and firing interval to find the logs. For a Job, check the final
+conditions against the alert rule: a successful retry can leave an earlier
+pod in `Failed`. For `backup-push`, see [Operate Postgres](operate-postgres.md).
+
 ## Search retained logs
 
 Use the same command with this payload in `query.json`. Replace the expression with a LogsQL filter for the investigation.

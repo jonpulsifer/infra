@@ -79,10 +79,7 @@
   },
   "overrides": [
     {
-      "includes": [
-        "**/apps/mate/profile/skills/**/*.md",
-        "**/apps/mate/profile/persona.md"
-      ],
+      "includes": ["**/apps/mate/profile/persona.md"],
       "markdown": { "formatter": { "enabled": false } }
     },
     {
