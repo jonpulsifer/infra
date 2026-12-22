@@ -64,7 +64,7 @@ import {
   type OpenContext,
   PendingWake,
   pendingWake,
-  SandboxCheckpoint,
+  SandboxIndicator,
   WakeCheckpoint,
 } from './turn-header.tsx';
 
@@ -469,9 +469,7 @@ export function ComposerByline({
     active &&
     !queued &&
     !turn?.text &&
-    !turn?.tools.some(
-      (tool) => tool.id === 'sandbox' && tool.state !== 'in_progress',
-    );
+    !turn?.tools.some((tool) => tool.id === 'sandbox');
   const phase = queued
     ? 'Queued…'
     : turn
@@ -518,7 +516,12 @@ export function ComposerByline({
         )
       )}
       {turn ? (
-        <TurnByline turn={turn} composer {...actions}>
+        <TurnByline
+          turn={turn}
+          composer
+          worker={sleeping ? undefined : (view.sandbox ?? undefined)}
+          {...actions}
+        >
           {children}
         </TurnByline>
       ) : (
@@ -529,6 +532,7 @@ export function ComposerByline({
 }
 
 function TurnByline({
+  worker,
   children,
   composer = false,
   turn,
@@ -542,6 +546,7 @@ function TurnByline({
   copy?: boolean;
   children?: ReactNode;
   composer?: boolean;
+  worker?: string;
 }) {
   const live = 'status' in turn;
   const { entries, models } = turnActivity(
@@ -550,6 +555,7 @@ function TurnByline({
     text,
   );
 
+  const sandbox = turn.tools.find((tool) => tool.id === 'sandbox');
   const hasActivity =
     !live ||
     entries.some(({ kind }) => kind !== 'update') ||
@@ -570,6 +576,17 @@ function TurnByline({
         />
       )}
 
+      {(sandbox
+        ? sandbox.state === 'complete' ||
+          (live && sandbox.state === 'in_progress')
+        : worker) && (
+        <SandboxIndicator
+          tool={sandbox}
+          live={live}
+          worker={worker}
+          onOpen={onOpenContext}
+        />
+      )}
       {composer && <div className="flex-1" />}
       {children}
       <ContextByline
@@ -617,7 +634,6 @@ function sandboxStart(messages: readonly Message[], end: number) {
 }
 
 function AssistantTurn({
-  startNotice,
   worker,
   onOpenContext,
   inspect,
@@ -628,7 +644,6 @@ function AssistantTurn({
   onInspectSubagent,
 }: {
   onOpenContext?: OpenContext;
-  startNotice?: Message;
   worker?: string;
   inspect: boolean;
   onRetry?: () => void;
@@ -655,22 +670,15 @@ function AssistantTurn({
         <TurnByline
           turn={turn}
           text={text}
+          worker={worker}
           copy={!!text && !live}
           onOpenContext={onOpenContext}
           onInspectSubagent={onInspectSubagent}
         />
       )}
-      {sandbox &&
-        (toolStatus(sandbox, live) === 'Failed' ||
-          (live && sandbox.state === 'in_progress') ||
-          (sandbox.state === 'complete' && !startNotice)) && (
-          <SandboxCheckpoint
-            tool={sandbox}
-            live={live}
-            worker={worker}
-            onOpen={onOpenContext}
-          />
-        )}
+      {sandbox && toolStatus(sandbox, live) === 'Failed' && (
+        <SandboxIndicator tool={sandbox} live={live} />
+      )}
       {update && (
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {update}
@@ -954,7 +962,6 @@ export function MessageList({
               onOpenContext={onOpenContext}
               inspect={inspect}
               worker={!turn && message === latest ? worker : undefined}
-              startNotice={sandboxStart(messages, index)}
               turn={message}
               text={
                 failureNotice(message, next)
@@ -991,8 +998,6 @@ export function MessageList({
           <AssistantTurn
             onOpenContext={onOpenContext}
             inspect={inspect}
-            worker={worker}
-            startNotice={currentStart}
             turn={turn}
             artifacts={artifacts}
             onInspectSubagent={onInspectSubagent}

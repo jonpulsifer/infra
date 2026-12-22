@@ -1384,7 +1384,7 @@ test('keeps mixed live issues in the byline and diagnostics behind inspection', 
     );
   const normal = render(false);
   expect(normal).toMatch(
-    /data-slot="turn-header".*data-slot="activity-trigger".*Checking CI next..*aria-label="Infrastructure".*Waiting for the sandbox/s,
+    /data-slot="turn-header".*data-slot="activity-trigger".*Checking CI next..*data-slot="sandbox-glyph".*Waiting for the sandbox/s,
   );
   expect(normal).toContain('1 interrupted');
   expect(normal).toContain('1 unknown');
@@ -1756,7 +1756,7 @@ test('a retained sandbox ID only shows an attachment when active', () => {
   expect(render('active')).not.toContain('Sandbox released');
 });
 
-test('sandbox startup notices replace only the matching ready checkpoint', () => {
+test('sandbox glyph survives startup, resume and saved turns without a checkpoint', () => {
   const notice = asMessage({
     id: 'n',
     role: 'notice',
@@ -1780,31 +1780,35 @@ test('sandbox startup notices replace only the matching ready checkpoint', () =>
     );
   const paired = render([notice, saved]);
   expect(paired).not.toContain('Sandbox resumed');
-  expect(paired).not.toContain('Sandbox ready');
+  expect(paired).toContain('Sandbox ready');
+  expect(paired).toContain('data-slot="sandbox-glyph"');
+  expect(paired).not.toContain('data-slot="checkpoint"');
   expect(paired).toContain('Done');
-  const live = (state: 'in_progress' | 'complete') =>
-    renderToStaticMarkup(
-      <MessageList
-        threadId="one"
-        emptyLabel=""
-        view={{
-          ...emptyView(),
-          messages: [{ ...notice, text: '💾 Snapshot restored' }],
-          turn: {
-            text: '',
-            steps: [],
-            status: null,
-            tools: [
-              { id: 'sandbox', title: '⏳ connecting to the worker', state },
-            ],
-          },
-        }}
-      />,
+  for (const state of ['in_progress', 'complete'] as const) {
+    const view = {
+      ...emptyView(),
+      messages: [notice],
+      turn: {
+        text: '',
+        steps: [],
+        status: null,
+        tools: [{ id: 'sandbox', title: '⏳ connecting to the worker', state }],
+      },
+    };
+    const html = renderToStaticMarkup(
+      <>
+        <ComposerByline view={view} queued={false} />
+        <MessageList view={view} threadId="one" emptyLabel="" />
+      </>,
     );
-  expect(live('in_progress')).toContain('Connecting to sandbox');
-  expect(live('complete')).not.toContain('Sandbox ready');
+    expect(html).toContain(
+      state === 'in_progress' ? 'Connecting to sandbox' : 'Sandbox ready',
+    );
+    expect(html.match(/data-slot="sandbox-glyph"/g)).toHaveLength(1);
+    expect(html).not.toContain('data-slot="checkpoint"');
+  }
   const later = render([notice, saved, { ...saved, id: 'b' }]);
-  expect(later.match(/Sandbox ready/g)).toHaveLength(1);
+  expect(later.match(/data-slot="sandbox-glyph"/g)).toHaveLength(2);
   expect(later).not.toContain('basis-64');
 });
 
@@ -1920,7 +1924,7 @@ test('sandbox details expose copy actions and only link to HTTPS metrics', () =>
   expect(render('http://insecure.example')).not.toContain('Grafana');
 });
 
-test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, and preserves traces on merge', async () => {
+test('streams Discord sessions over SSE with sandbox glyph, allows stop, and preserves traces on merge', async () => {
   const dom = installDomShim();
   const origFetch = globalThis.fetch;
   const origEventSource = globalThis.EventSource;
