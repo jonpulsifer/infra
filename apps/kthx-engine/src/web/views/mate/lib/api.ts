@@ -173,7 +173,7 @@ export const api = {
       canManageRepoSources?: boolean;
       endpoints?: { title: string; access: string; url: string }[];
     }>('/api/mate/admin/connectors'),
-  me: () => call<Me>('/api/mate/me'),
+  me: (signal?: AbortSignal) => call<Me>('/api/mate/me', { signal }),
   setDefaultSprite: (sprite: SpriteRecipe | null) =>
     call<{ defaultSprite: SpriteRecipe | null }>('/api/mate/me/sprite', {
       method: 'PUT',

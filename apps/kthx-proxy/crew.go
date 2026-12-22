@@ -48,6 +48,9 @@ func crewHandler(app http.Handler) http.Handler {
 			if app == nil || r.URL.Path == "/healthz" {
 				http.NotFound(w, r)
 			} else {
+				if crewDocument(r) {
+					w = &crewPageWriter{ResponseWriter: w}
+				}
 				app.ServeHTTP(w, r)
 			}
 			return

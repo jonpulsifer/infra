@@ -60,6 +60,7 @@ import {
 import { GhostFleet } from './ghost-fleet.tsx';
 import { ApiError, api } from './lib/api.ts';
 import { chatAccess, useChatControls } from './lib/chat-controls.ts';
+import { reconnectDelay } from './lib/connect.ts';
 import { Drafts } from './lib/drafts.ts';
 import { isRunning, runningModel } from './lib/events.ts';
 import { setSessionArchived } from './lib/session-actions.ts';
@@ -102,7 +103,7 @@ import { WhatsActive } from './whats-active.tsx';
 import { ArtifactWorkbench, type WorkbenchTab } from './workbench.tsx';
 
 type LoadState =
-  | { readonly kind: 'loading' }
+  | { readonly kind: 'loading'; readonly attempt: number }
   | { readonly kind: 'ready'; readonly me: Me }
   | { readonly kind: 'refused' }
   | { readonly kind: 'failed' };
@@ -156,30 +157,45 @@ export function MateScreen({
   readonly sidebarTrigger?: ReactNode;
   readonly initialSite?: string | null;
 }) {
-  const [load, setLoad] = useState<LoadState>({ kind: 'loading' });
-
-  const fetchMe = useCallback(async () => {
-    try {
-      const me = await api.me();
-      publishMateMe(me);
-      setLoad({ kind: 'ready', me });
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 403) {
-        setLoad({ kind: 'refused' });
-      } else {
-        setLoad({ kind: 'failed' });
-      }
-    }
-  }, []);
-
+  const [load, setLoad] = useState<LoadState>({ kind: 'loading', attempt: 0 });
   useEffect(() => {
-    void fetchMe();
-  }, [fetchMe]);
+    if (load.kind !== 'loading') return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void api.me(AbortSignal.any([signal, AbortSignal.timeout(8000)])).then(
+      (me) => {
+        if (signal.aborted) return;
+        publishMateMe(me);
+        setLoad({ kind: 'ready', me });
+      },
+      (error) => {
+        if (signal.aborted) return;
+        const delay = reconnectDelay(error, load.attempt);
+        if (delay !== null) {
+          timer = setTimeout(
+            () => setLoad({ kind: 'loading', attempt: load.attempt + 1 }),
+            delay,
+          );
+        } else if (error instanceof ApiError && error.status === 403) {
+          setLoad({ kind: 'refused' });
+        } else {
+          setLoad({ kind: 'failed' });
+        }
+      },
+    );
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [load]);
 
   if (load.kind === 'loading') {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
-        Loading chat…
+        <span role="status">
+          {load.attempt ? 'Reconnecting to Crew…' : 'Loading chat…'}
+        </span>
       </div>
     );
   }
@@ -202,10 +218,10 @@ export function MateScreen({
       <div className="mx-auto w-full px-4 py-10 sm:px-6 sm:py-16">
         <ErrorState
           layout="screen"
-          code="CHAT UNAVAILABLE"
-          title="Can’t connect to chat"
-          message="Chat isn’t responding right now. Try again in a moment."
-          onRetry={() => void fetchMe()}
+          code="CREW"
+          title="Connection interrupted"
+          message="Crew isn’t responding. Give it a few seconds, then try again."
+          onRetry={() => setLoad({ kind: 'loading', attempt: 0 })}
         />
       </div>
     );

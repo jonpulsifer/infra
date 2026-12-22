@@ -7,6 +7,12 @@ metadata:
     secret.reloader.stakater.com/reload: crew-private-tls
 spec:
   replicas: 2
+  minReadySeconds: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: crew-proxy-native
@@ -15,6 +21,13 @@ spec:
       labels:
         app.kubernetes.io/name: crew-proxy-native
     spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: crew-proxy-native
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -34,6 +47,10 @@ spec:
           env:
             - name: CREW_OIDC_ENABLED
               value: "false"
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           readinessProbe:
             tcpSocket:
               port: tls
@@ -82,3 +99,13 @@ spec:
       ports:
         - port: 8443
           protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: crew-proxy-native
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: crew-proxy-native
