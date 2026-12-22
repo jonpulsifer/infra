@@ -3,7 +3,9 @@ import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable';
 import type { TSchema } from 'typebox';
 import { z } from 'zod';
 import { AutomationInput, type Automations } from './automations.ts';
-import type { PersonEntry } from './people.ts';
+import { permissionsForEntry } from './github-policy.ts';
+import { mayRun, type PersonEntry } from './people.ts';
+import type { Profile } from './profiles.ts';
 import {
   type AdminControl,
   managesConnectors,
@@ -11,6 +13,7 @@ import {
 } from './web-admin.ts';
 
 export interface CrewAccess {
+  profiles?: ReadonlyMap<string, Profile>;
   admin: AdminControl;
   person: PersonEntry;
   automations: Automations | null;
@@ -21,6 +24,11 @@ const schemas = {
     .strictObject({ id: agentId })
     .describe(
       'Inspect scoped settings and unavailable tools without reading any files.',
+    ),
+  kthx_crewInspectGithub: z
+    .strictObject({ id: agentId })
+    .describe(
+      'Inspect a runnable agent’s resolved GitHub profile permissions before turn restrictions or checkout exceptions. Does not verify token issuance.',
     ),
   kthx_crewList: z
     .strictObject({})
@@ -66,7 +74,32 @@ export async function command(
     throw Error(
       'Crew administrator with connector and default agent access required',
     );
-  const { admin, person, automations } = access;
+  const { admin, person, automations, profiles } = access;
+  if (name === 'kthx_crewInspectGithub' && profiles) {
+    const { id } = schemas[name].parse(args);
+    const profile = profiles.get(id);
+    const ceiling = profiles.get(person.profile);
+    if (
+      !profile ||
+      (!mayRun(person, profile, ceiling) &&
+        !mayRun(person, profile, ceiling, true))
+    )
+      throw Error('Unavailable');
+    const policy = profile.githubPolicy;
+    return {
+      id,
+      githubGrant: profile.grants.github,
+      mode: policy?.mode ?? null,
+      repos:
+        policy?.mode === 'selected'
+          ? policy.repos.map((entry) => ({
+              repo: entry.repo,
+              preset: entry.preset,
+              permissions: permissionsForEntry(entry),
+            }))
+          : [],
+    };
+  }
   if (
     name === 'kthx_crewVerifyAgent' &&
     admin.scopedSettings &&

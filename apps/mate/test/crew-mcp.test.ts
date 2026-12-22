@@ -9,6 +9,7 @@ test('admin field parity: every field is scoped or explicitly human-only', () =>
   const tools = crewTools(() => undefined);
   expect(tools.map((t) => t.name)).toEqual([
     'kthx_crewVerifyAgent',
+    'kthx_crewInspectGithub',
     'kthx_crewList',
     'kthx_crewListAutomations',
     'kthx_crewSaveAgent',
@@ -164,4 +165,65 @@ test('automation listing includes non-scoped jobs without exposing prompts or ac
   });
   await expect(command(access, name, { owner: 'other' })).rejects.toThrow();
   await expect(command(undefined, name, {})).rejects.toThrow();
+});
+
+test('GitHub inspection projects only live policy for runnable profiles', async () => {
+  const profile = {
+    id: 'janitor',
+    mode: 'interactive',
+    prompt: 'private',
+    grants: { github: true },
+    githubPolicy: {
+      mode: 'selected',
+      repos: [{ repo: 'org/repo', preset: 'read' }],
+    },
+  };
+  const access = {
+    person: {
+      id: 'jo',
+      ownerLogin: 'jo@example.test',
+      profile: 'operator',
+      agentAccess: { all: false, ids: ['janitor'] },
+    },
+    admin: {
+      crewOperator: () => 'operator',
+      isAdmin: () => true,
+      isSuperAdmin: () => true,
+      canManageAgents: () => true,
+    },
+    profiles: new Map([
+      ['janitor', profile],
+      ['hidden', { ...profile, id: 'hidden' }],
+    ]),
+  } as unknown as CrewAccess;
+  const name = 'kthx_crewInspectGithub';
+  expect<unknown>(await command(access, name, { id: 'janitor' })).toEqual({
+    id: 'janitor',
+    githubGrant: true,
+    mode: 'selected',
+    repos: [
+      {
+        repo: 'org/repo',
+        preset: 'read',
+        permissions: {
+          contents: 'read',
+          metadata: 'read',
+          issues: 'read',
+          pull_requests: 'read',
+        },
+      },
+    ],
+  });
+  profile.githubPolicy = { mode: 'none', repos: [] };
+  expect(await command(access, name, { id: 'janitor' })).toMatchObject({
+    mode: 'none',
+    repos: [],
+  });
+  for (const args of [
+    { id: 'hidden' },
+    { id: 'missing' },
+    { id: 'janitor', owner: 'other' },
+  ])
+    await expect(command(access, name, args)).rejects.toThrow();
+  await expect(command(undefined, name, { id: 'janitor' })).rejects.toThrow();
 });
