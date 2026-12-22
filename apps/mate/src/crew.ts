@@ -897,7 +897,9 @@ export class Crew {
       recall,
       crewAccess: (id) => {
         const person = channels.web?.people.get(id);
-        return person && admin ? { admin, person, automations } : undefined;
+        return person && admin
+          ? { admin, person, automations, profiles: agents.profiles }
+          : undefined;
       },
       personLogin: (person) => channels.web?.people.get(person)?.logins[0],
       kthxSites,
