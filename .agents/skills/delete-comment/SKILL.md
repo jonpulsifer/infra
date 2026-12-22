@@ -31,11 +31,9 @@ file holds more comment lines than `packages/comments/baseline.json` allows.
      `TODO`, `FIXME` or `XXX` marker is always an excuse.
    - Constraint: a non-obvious rule whose omission could cause a specific
      mistake, such as sending a credential to an untrusted host.
-3. For each excuse, write a ticket at
-   `.agent/plans/comment-excuses/issues/<NN>-<slug>.md`, numbered after the
-   highest that exists, with `**Status:** needs-triage`, the source `path:line`,
-   the shortcut and the proper fix. `docs/agents/issue-tracker.md` has the
-   format. Never open a GitHub issue.
+3. For each excuse, record the source `path:line`, shortcut and proper fix in
+   a factory ticket. Follow `docs/agents/issue-tracker.md`. If you cannot file
+   the ticket, stop before stripping the comment.
 4. Check constraints against the code, tests and existing docs. Skip anything
    already clear. If a reader still needs a warning, state the rule and what
    breaks beside the affected action. Never create a decision page or section.

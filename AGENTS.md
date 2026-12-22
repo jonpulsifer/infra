@@ -1,7 +1,8 @@
 # Homelab
 
-Use `folly` and `offsite` (Old School) in paths and cluster contexts.
-`oldschool` is also a worker hostname. Always pass the context explicitly.
+The sites are `folly` and `oldschool`. The latter shares its name with a worker.
+Its repository path is `clusters/offsite/` and its Kubernetes context is `offsite`.
+Always pass the context explicitly.
 
 ## Hard rules
 
@@ -23,7 +24,8 @@ Use `folly` and `offsite` (Old School) in paths and cluster contexts.
   upgrade policy before deploying outside `main`.
 - Never expose decrypted secrets in output, logs, commits, docs or PRs. Use
   only the task identity, never the owner's key. See [SOPS](docs/runbooks/manage-sops-secrets.md).
-- Keep tickets private under `.agent/plans/`; never commit them.
+- Keep tickets in `jonpulsifer/factory`, not in this public repo or local files.
+  Keep ticket references out of public commits and PRs.
 
 ## Single sources of truth
 

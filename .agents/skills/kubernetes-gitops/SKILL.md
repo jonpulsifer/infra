@@ -13,7 +13,7 @@ metadata:
 # Kubernetes GitOps
 
 Follow `docs/runbooks/apply-a-kubernetes-change.md`. Pass `--context folly`
-or `--context offsite` to kubectl and Flux. For plugins put it after the plugin
+or `--context offsite` (for `oldschool`) to kubectl and Flux. For plugins put it after the plugin
 name. Use `mise run flux:diagnose <site> <namespace> <name> --json` to check sync.
 
 - Share a directory with its own `kustomization.yaml` under `clusters/base/`.
