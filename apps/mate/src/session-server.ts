@@ -33,15 +33,13 @@ export function sessionRoutes(
       );
     if (command) return handleCrewSession(request, sessions, people);
     return Response.json({
-      people: people
-        .list()
-        .map((person) => ({
-          id: person.id,
-          name: person.name,
-          logins: person.logins,
-          profile: person.profile,
-          crewAdmin: hasCrewAdminGrant(person),
-        })),
+      people: people.list().map((person) => ({
+        id: person.id,
+        name: person.name,
+        logins: person.logins,
+        profile: person.profile,
+        crewAdmin: hasCrewAdminGrant(person),
+      })),
     });
   };
 }
