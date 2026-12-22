@@ -1676,40 +1676,60 @@ describe('the Apps list holds both kinds', () => {
     next: null,
   };
 
-  test('the columns say what each row carries', () => {
+  test('failures precede compact rows and hidden metadata remains searchable', () => {
     const text = list();
-    for (const header of [
-      'App',
-      'Status',
-      'Deployment',
-      'Domain',
-      'Deployed',
-    ]) {
-      expect(text).toContain(` ${header} `);
+    expect(text.indexOf('wiki.apps.example')).toBeLessThan(
+      text.indexOf('hub.apps.example'),
+    );
+    expect(text).toContain('vessel-a');
+    expect(text).not.toContain('Deploy #40');
+    expect(text).not.toContain('example-org/infra');
+    for (const filter of ['example-org/api', 'Deploy #40']) {
+      const html = renderToStaticMarkup(
+        <AppList
+          view={APP_ROWS}
+          deletion={deletion}
+          onNavigate={() => undefined}
+          filter={filter}
+          onLane={() => undefined}
+        />,
+      );
+      expect(html).toContain(filter === 'Deploy #40' ? 'hub, app' : 'api, app');
+      expect(html).not.toContain('wiki, app');
+      expect(html).not.toContain('Needs attention');
     }
   });
-
-  test('a built row names its Target and the Deploy behind its status', () => {
-    const text = list();
-    expect(text).toContain('vessel-a/kubernetes · Deploy #40');
-    expect(text).toContain('hub.apps.example');
-    expect(text).toContain('example-org/infra');
+  test('site owners filter without a row subtitle', () => {
+    const html = renderToStaticMarkup(
+      <AppList
+        view={APP_ROWS}
+        deletion={deletion}
+        onNavigate={() => undefined}
+        owner="ada@example.org"
+        onOwner={() => undefined}
+        onLane={() => undefined}
+      />,
+    );
+    expect(html).toContain('Site owner');
+    expect(html).toContain('acme, site');
+    expect(html).not.toContain('blank, site');
+    expect(html).toContain('Needs attention');
+    expect(html.match(/<details/g)).toHaveLength(2);
   });
-
-  test('a site row shows its last deploy, owner and domain without a release number', () => {
+  test('a site row shows time and domain without owner or release number', () => {
     const text = list();
-    expect(text).toContain('kthx · Site');
+    expect(text).toContain('kthx');
     expect(text).toContain('3h ago');
     expect(text).not.toContain('Release #');
-    expect(text).toContain('ada@example.org');
+    expect(text).not.toContain('ada@example.org');
     expect(text).toContain('acme.sites.example');
-    expect(text).toContain('anonymous');
+    expect(text).not.toContain('anonymous');
     expect(text).not.toContain('https://acme.sites.example');
   });
 
   test('held is a gloss on the deployment, and the site is still Live', () => {
     const text = list();
-    expect(text).toContain('kthx · Site · held');
+    expect(text).toContain('kthx · held');
     expect(
       renderToStaticMarkup(
         <AppList

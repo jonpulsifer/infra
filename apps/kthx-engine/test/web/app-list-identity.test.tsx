@@ -347,6 +347,7 @@ const TWIN_ROWS: readonly AppListItem[] = [
 ];
 
 const IDS = TWIN_ROWS.map((row) => row.id);
+const failuresFirst = [IDS[1]!, IDS[0]!];
 
 const TWIN_VIEW: AppRowsView = {
   rows: TWIN_ROWS.map((app) => ({ kind: 'app', key: app.id, app })),
@@ -392,7 +393,7 @@ function rowsOf(onNavigate: (path: string) => void = () => undefined) {
 
 describe('the list renders two same-named rows as two Apps', () => {
   test('there are two rows, keyed by id rather than by name', () => {
-    expect(rowsOf().map((row) => row.key)).toEqual([...IDS]);
+    expect(rowsOf().map((row) => row.key)).toEqual(failuresFirst);
   });
 
   test('each row navigates to its own App', () => {
@@ -408,22 +409,25 @@ describe('the list renders two same-named rows as two Apps', () => {
         }
       }
     }
-    expect(visited).toEqual(IDS.map((id) => `/apps/${id}`));
+    expect(visited).toEqual(failuresFirst.map((id) => `/apps/${id}`));
   });
 
-  test('each row hands its own id to the trash affordance', () => {
-    const targets = rowsOf().map((row) => {
-      for (const inner of elements(
-        AppRow(row.props as Parameters<typeof AppRow>[0]),
-      )) {
-        if (inner.type === DeleteAppButton) {
-          return inner.props as { appId: string; name: string };
-        }
+  test('each overflow menu reviews its own id', () => {
+    const reviewed: string[] = [];
+    for (const row of rowsOf()) {
+      const tree = AppRow({
+        ...(row.props as Parameters<typeof AppRow>[0]),
+        deletion: { ...idleDeletion, review: (app) => reviewed.push(app.id) },
+      });
+      for (const element of elements(tree)) {
+        const item = element.props as {
+          variant?: string;
+          onSelect?: () => void;
+        };
+        if (item.variant === 'destructive') item.onSelect?.();
       }
-      throw new Error('a row offered no delete');
-    });
-    expect(targets.map((target) => target.appId)).toEqual([...IDS]);
-    expect(targets.map((target) => target.name)).toEqual(['twins', 'twins']);
+    }
+    expect(reviewed).toEqual(failuresFirst);
   });
 
   test('a filter that matches one twin leaves one row', () => {
@@ -480,7 +484,10 @@ describe('a site is an App row of its own kind', () => {
   }
 
   test('built Apps key by id and the site by its name, so none collide', () => {
-    expect(mixedRows().map((row) => row.key)).toEqual([...IDS, 'site:twins']);
+    expect(mixedRows().map((row) => row.key)).toEqual([
+      ...failuresFirst,
+      'site:twins',
+    ]);
   });
 
   test('the site row opens its own workspace, not an App named like it', () => {
