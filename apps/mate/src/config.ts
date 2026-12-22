@@ -187,11 +187,20 @@ export interface SandboxCacheConfig {
   readonly testDatabaseUrl: string | null;
 }
 
+export interface SubstratePoolShape {
+  readonly cpuLimit?: string;
+  readonly memoryLimit?: string;
+}
+
 export interface SubstrateConfig {
   readonly apiUrl: string;
   readonly routerAddr: string;
   readonly atespace: string;
   readonly workerPool: string;
+  readonly adminWorkerPool?: string | null;
+  readonly heavyWorkerPool?: string | null;
+  readonly sandboxClass?: 'gvisor' | 'microvm';
+  readonly poolShapes?: Readonly<Record<string, SubstratePoolShape>>;
   readonly caFile: string;
   readonly tokenFile: string;
   readonly clientBundleFile: string;
@@ -703,6 +712,54 @@ export function readSnapshotConfig(env: Env): SnapshotConfig {
   };
 }
 
+const SUBSTRATE_POOL_SHAPE_SCHEMA = z.record(
+  z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
+  z.strictObject({
+    cpuLimit: z
+      .string()
+      .trim()
+      .regex(/^(\d+(\.\d+)?|\d+m)$/)
+      .optional(),
+    memoryLimit: z
+      .string()
+      .trim()
+      .regex(/^\d+(Ki|Mi|Gi|Ti)?$/)
+      .optional(),
+  }),
+);
+
+function readSubstratePoolShapes(
+  env: Env,
+): Readonly<Record<string, SubstratePoolShape>> | undefined {
+  const raw = env.MATE_SUBSTRATE_POOL_SHAPES?.trim();
+  if (!raw) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new ConfigError('MATE_SUBSTRATE_POOL_SHAPES must be valid JSON');
+  }
+  const result = SUBSTRATE_POOL_SHAPE_SCHEMA.safeParse(parsed);
+  if (!result.success) {
+    throw new ConfigError(
+      `MATE_SUBSTRATE_POOL_SHAPES is invalid: ${result.error.message}`,
+    );
+  }
+  return result.data;
+}
+
+function readSubstrateSandboxClass(env: Env): 'gvisor' | 'microvm' {
+  const raw = (env.MATE_SUBSTRATE_SANDBOX_CLASS ?? 'gvisor')
+    .trim()
+    .toLowerCase();
+  if (raw !== 'gvisor' && raw !== 'microvm') {
+    throw new ConfigError(
+      `MATE_SUBSTRATE_SANDBOX_CLASS must be gvisor or microvm, got ${raw}`,
+    );
+  }
+  return raw;
+}
+
 function readSubstrateConfig(env: Env): SubstrateConfig {
   const apiUrl =
     httpUrl(env, 'MATE_SUBSTRATE_API_URL') ?? 'https://api.ate-system.svc:443';
@@ -710,6 +767,9 @@ function readSubstrateConfig(env: Env): SubstrateConfig {
     .split(',')
     .map((entry) => entry.trim().toLowerCase())
     .filter(Boolean);
+  const adminWorkerPool = env.MATE_SUBSTRATE_ADMIN_WORKER_POOL?.trim() || null;
+  const heavyWorkerPool = env.MATE_SUBSTRATE_HEAVY_WORKER_POOL?.trim() || null;
+  const poolShapes = readSubstratePoolShapes(env);
   return {
     apiUrl: apiUrl.replace(/\/+$/, ''),
     routerAddr: text(
@@ -719,6 +779,10 @@ function readSubstrateConfig(env: Env): SubstrateConfig {
     ),
     atespace: text(env, 'MATE_SUBSTRATE_ATESPACE', 'crew'),
     workerPool: text(env, 'MATE_SUBSTRATE_WORKER_POOL', 'crew'),
+    adminWorkerPool,
+    heavyWorkerPool,
+    sandboxClass: readSubstrateSandboxClass(env),
+    ...(poolShapes ? { poolShapes } : {}),
     caFile: text(
       env,
       'MATE_SUBSTRATE_CA_FILE',

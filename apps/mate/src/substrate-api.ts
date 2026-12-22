@@ -11,6 +11,7 @@ export const GRPC_STATUS = {
   NOT_FOUND: 5,
   ALREADY_EXISTS: 6,
   PERMISSION_DENIED: 7,
+  RESOURCE_EXHAUSTED: 8,
   FAILED_PRECONDITION: 9,
   UNAUTHENTICATED: 16,
 } as const;
@@ -31,6 +32,7 @@ export type ActorStateCode = (typeof ACTOR_STATE)[keyof typeof ACTOR_STATE];
 export const SNAPSHOT_FIDELITY_MEMORY = 3;
 export const GOLDEN_SNAPSHOT_MODE_DISABLED = 2;
 export const DURABILITY_MODE_SYNCHRONOUS = 1;
+export const DURABILITY_MODE_ASYNCHRONOUS = 2;
 
 export class SubstrateApiError extends Error {
   override readonly name = 'SubstrateApiError';
@@ -692,7 +694,7 @@ export interface SubstrateApiOptions {
 }
 
 const DEFAULT_RPC_TIMEOUT_MS = 60_000;
-const SUSPEND_TIMEOUT_MS = 180_000;
+const SUSPEND_TIMEOUT_MS = 300_000;
 
 export class SubstrateApi implements SubstrateClient {
   private session: http2.ClientHttp2Session | null = null;
@@ -938,7 +940,7 @@ export class SubstrateApi implements SubstrateClient {
     },
   ): Promise<ActorRecord> {
     const options = new ProtoWriter()
-      .varint(1, opts?.mode ?? DURABILITY_MODE_SYNCHRONOUS)
+      .varint(1, opts?.mode ?? DURABILITY_MODE_ASYNCHRONOUS)
       .string(3, opts?.uid);
     if (opts?.version) options.varint(2, BigInt(opts.version));
     const req = new ProtoWriter()

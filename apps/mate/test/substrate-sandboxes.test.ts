@@ -10,7 +10,9 @@ import {
   ACTOR_STATE,
   type ActorRecord,
   type ActorTemplateSpec,
+  DURABILITY_MODE_ASYNCHRONOUS,
   type EgressRuleSpec,
+  GRPC_STATUS,
   SubstrateApiError,
   type SubstrateClient,
 } from '../src/substrate-api.ts';
@@ -27,6 +29,8 @@ class FakeSubstrateClient implements SubstrateClient {
   actors = new Map<string, ActorRecord>();
   policies = new Map<string, readonly EgressRuleSpec[]>();
   deleted: string[] = [];
+  suspendCalls: { name: string; mode?: number }[] = [];
+  closeCount = 0;
   seq = 1;
 
   async ensureAtespace(name: string) {
@@ -61,7 +65,12 @@ class FakeSubstrateClient implements SubstrateClient {
   async listActors() {
     return [...this.actors.values()];
   }
-  async suspendActor(_atespace: string, name: string) {
+  async suspendActor(
+    _atespace: string,
+    name: string,
+    opts?: { readonly mode?: number },
+  ) {
+    this.suspendCalls.push({ name, mode: opts?.mode });
     const actor = this.actors.get(name)!;
     const next: ActorRecord = { ...actor, state: ACTOR_STATE.SUSPENDED };
     this.actors.set(name, next);
@@ -88,7 +97,9 @@ class FakeSubstrateClient implements SubstrateClient {
   ) {
     this.policies.set(actorName, rules);
   }
-  close() {}
+  close() {
+    this.closeCount += 1;
+  }
 }
 
 function fakeStream(epoch: number): ExecStream {
@@ -312,7 +323,360 @@ describe('SubstrateExecutor', () => {
     expect(envNames).not.toContain('MATE_TEST_DATABASE_URL');
     expect(envNames).not.toContain('DATABASE_URL');
     expect(envNames).toContain('NPM_CONFIG_REGISTRY');
+    expect(
+      spec.containers[0]?.env?.find((e) => e.name === 'BUN_INSTALL_CACHE_DIR')
+        ?.value,
+    ).toBe('/tmp/bun-cache');
     expect(spec.volumes?.map((v) => v.name)).toEqual(['home', 'workspace']);
+  });
+
+  test('routes templates to admin and heavy pools with poolShape overrides', async () => {
+    const substrate = new FakeSubstrateClient();
+    const cfg: SubstrateConfig = {
+      ...SUBSTRATE,
+      adminWorkerPool: 'crew-admin',
+      heavyWorkerPool: 'crew-heavy',
+      sandboxClass: 'microvm',
+      poolShapes: {
+        'crew-admin': { cpuLimit: '2', memoryLimit: '4Gi' },
+        'crew-heavy': { cpuLimit: '2', memoryLimit: '4Gi' },
+      },
+    };
+    const executor = new SubstrateExecutor({
+      substrate,
+      substrateConfig: cfg,
+      kube: { namespace: 'mate' } as Kube,
+      config: { ...SANDBOX_CONFIG, substrate: cfg },
+      image: async () => 'ghcr.io/jonpulsifer/mate-sandbox:latest',
+      shape: () => ({
+        ...DEFAULT_SHAPE,
+        cpuLimit: '1',
+        memoryLimit: '2Gi',
+      }),
+      log: new RecordingLog(),
+      clock: new FakeClock(1_000),
+      openTunnel: async (opts) => fakeStream(opts.init.epoch),
+    });
+    await executor.start();
+
+    const adminProfile: Profile = {
+      ...makeProfile('mate-sandbox'),
+      sandbox: { network: 'mate-sandbox', spares: false, pool: 'admin' },
+    };
+    const heavyProfile: Profile = {
+      ...makeProfile('mate-sandbox'),
+      sandbox: { network: 'mate-sandbox', spares: false, pool: 'heavy' },
+    };
+    const refAdmin = {
+      channel: 'web' as const,
+      chat: 'web',
+      thread: '00000000-0000-0000-0000-000000000010',
+    };
+    const refHeavy = {
+      channel: 'web' as const,
+      chat: 'web',
+      thread: '00000000-0000-0000-0000-000000000011',
+    };
+    const tAdmin = executor.thread(
+      refAdmin,
+      { onSandbox() {}, onSandboxGone() {} },
+      adminProfile,
+    );
+    const lAdmin = tAdmin.beginTurn({
+      onEvent() {},
+      signal: new AbortController().signal,
+    });
+    await tAdmin.env.exec('echo admin', {}, BACKGROUND_CONTEXT);
+    const sAdmin = await lAdmin.finish();
+    const adminActor = substrate.actors.get(sAdmin.sandbox!)!;
+    const adminTpl = substrate.templates.get(adminActor.template!.name)!;
+    expect(adminActor.workerSelector?.['ate.dev/worker-pool']).toBe(
+      'crew-admin',
+    );
+    expect(adminTpl.limits).toEqual({
+      cpuMillicores: 2000,
+      memoryBytes: 4 * 1024 ** 3,
+    });
+
+    const tHeavy = executor.thread(
+      refHeavy,
+      { onSandbox() {}, onSandboxGone() {} },
+      heavyProfile,
+    );
+    const lHeavy = tHeavy.beginTurn({
+      onEvent() {},
+      signal: new AbortController().signal,
+    });
+    await tHeavy.env.exec('echo heavy', {}, BACKGROUND_CONTEXT);
+    const sHeavy = await lHeavy.finish();
+    const heavyActor = substrate.actors.get(sHeavy.sandbox!)!;
+    const heavyTpl = substrate.templates.get(heavyActor.template!.name)!;
+    expect(heavyActor.workerSelector?.['ate.dev/worker-pool']).toBe(
+      'crew-heavy',
+    );
+    expect(heavyTpl.limits).toEqual({
+      cpuMillicores: 2000,
+      memoryBytes: 4 * 1024 ** 3,
+    });
+
+    const inv = await executor.inventory();
+    expect(inv.every((item) => item.runtime === 'microvm')).toBe(true);
+    await executor.shutdown();
+  });
+
+  test('uses async suspend mode and awaits quiet release during shutdown', async () => {
+    const substrate = new FakeSubstrateClient();
+    const executor = new SubstrateExecutor({
+      substrate,
+      substrateConfig: SUBSTRATE,
+      kube: { namespace: 'mate' } as Kube,
+      config: SANDBOX_CONFIG,
+      image: async () => 'ghcr.io/jonpulsifer/mate-sandbox:latest',
+      log: new RecordingLog(),
+      clock: new FakeClock(1_000),
+      openTunnel: async (opts) => fakeStream(opts.init.epoch),
+    });
+    await executor.start();
+    const ref = {
+      channel: 'web' as const,
+      chat: 'web',
+      thread: '00000000-0000-0000-0000-000000000020',
+    };
+    const thread = executor.thread(
+      ref,
+      { onSandbox() {}, onSandboxGone() {} },
+      makeProfile('mate-sandbox'),
+    );
+    const lease = thread.beginTurn({
+      onEvent() {},
+      signal: new AbortController().signal,
+    });
+    await thread.env.exec('echo ok', {}, BACKGROUND_CONTEXT);
+    const name = (await lease.finish()).sandbox!;
+
+    const gate = Promise.withResolvers<void>();
+    const origSuspend = substrate.suspendActor.bind(substrate);
+    let closeBeforeSuspendFinished = false;
+    substrate.suspendActor = async (space, actorName, opts) => {
+      await gate.promise;
+      return origSuspend(space, actorName, opts);
+    };
+    const origClose = substrate.close.bind(substrate);
+    substrate.close = () => {
+      if (substrate.actors.get(name)?.state !== ACTOR_STATE.SUSPENDED) {
+        closeBeforeSuspendFinished = true;
+      }
+      origClose();
+    };
+
+    const releasePromise = executor.release(ref, 'quiet');
+    await Promise.resolve();
+    await Promise.resolve();
+    const shutdownPromise = executor.shutdown();
+    await Promise.resolve();
+    expect(substrate.closeCount).toBe(0);
+    gate.resolve();
+    await Promise.all([releasePromise, shutdownPromise]);
+    expect(closeBeforeSuspendFinished).toBe(false);
+    expect(substrate.suspendCalls).toEqual([
+      { name, mode: DURABILITY_MODE_ASYNCHRONOUS },
+    ]);
+    expect(substrate.actors.get(name)?.state).toBe(ACTOR_STATE.SUSPENDED);
+  });
+
+  test('recovers referenced SUSPENDING actors on start and reaps unreferenced zombies', async () => {
+    const substrate = new FakeSubstrateClient();
+    const store = new MemoryThreadStore();
+    const ref = {
+      channel: 'web' as const,
+      chat: 'web',
+      thread: '00000000-0000-0000-0000-000000000030',
+    };
+    await store.create(ref, 'operator', 'jon');
+    await store.patch(`web:${ref.thread}`, {
+      sandbox: 'crew-ref-suspending',
+      sandboxState: 'active',
+    });
+    substrate.actors.set('crew-ref-suspending', {
+      metadata: { atespace: 'crew', name: 'crew-ref-suspending', uid: 'u1' },
+      workerSelector: { 'ate.dev/worker-pool': 'crew' },
+      state: ACTOR_STATE.SUSPENDING,
+    });
+    substrate.actors.set('crew-orphan-suspending', {
+      metadata: { atespace: 'crew', name: 'crew-orphan-suspending', uid: 'u2' },
+      workerSelector: { 'ate.dev/worker-pool': 'crew' },
+      state: ACTOR_STATE.SUSPENDING,
+    });
+    const executor = new SubstrateExecutor({
+      substrate,
+      substrateConfig: SUBSTRATE,
+      kube: { namespace: 'mate' } as Kube,
+      config: SANDBOX_CONFIG,
+      image: async () => 'ghcr.io/jonpulsifer/mate-sandbox:latest',
+      log: new RecordingLog(),
+      clock: new FakeClock(1_000),
+      threadStore: store,
+      openTunnel: async (opts) => fakeStream(opts.init.epoch),
+    });
+    await executor.start();
+    await Promise.resolve();
+    await Promise.resolve();
+    const row = await store.get(`web:${ref.thread}`);
+    expect(row?.sandbox).toBe('crew-ref-suspending');
+    expect(row?.sandboxState).toBe('suspended');
+    expect(substrate.actors.get('crew-ref-suspending')?.state).toBe(
+      ACTOR_STATE.SUSPENDED,
+    );
+    expect(substrate.deleted).toContain('crew-orphan-suspending');
+    expect(
+      substrate.suspendCalls.every(
+        (c) => c.mode === DURABILITY_MODE_ASYNCHRONOUS,
+      ),
+    ).toBe(true);
+    await executor.shutdown();
+  });
+
+  test('acquire finishes SUSPENDING and reuses RESUMING instead of minting duplicates', async () => {
+    const substrate = new FakeSubstrateClient();
+    const store = new MemoryThreadStore();
+    const refSuspending = {
+      channel: 'web' as const,
+      chat: 'web',
+      thread: '00000000-0000-0000-0000-000000000040',
+    };
+    const refResuming = {
+      channel: 'web' as const,
+      chat: 'web',
+      thread: '00000000-0000-0000-0000-000000000041',
+    };
+    await store.create(refSuspending, 'operator', 'jon');
+    await store.patch(`web:${refSuspending.thread}`, {
+      sandbox: 'actor-suspending',
+      sandboxState: 'suspended',
+    });
+    await store.create(refResuming, 'operator', 'jon');
+    await store.patch(`web:${refResuming.thread}`, {
+      sandbox: 'actor-resuming',
+      sandboxState: 'active',
+    });
+    substrate.actors.set('actor-suspending', {
+      metadata: { atespace: 'crew', name: 'actor-suspending', uid: 'u1' },
+      workerSelector: { 'ate.dev/worker-pool': 'crew' },
+      state: ACTOR_STATE.SUSPENDING,
+    });
+    substrate.actors.set('actor-resuming', {
+      metadata: { atespace: 'crew', name: 'actor-resuming', uid: 'u2' },
+      workerSelector: { 'ate.dev/worker-pool': 'crew' },
+      state: ACTOR_STATE.RESUMING,
+    });
+
+    const executor = new SubstrateExecutor({
+      substrate,
+      substrateConfig: SUBSTRATE,
+      kube: { namespace: 'mate' } as Kube,
+      config: SANDBOX_CONFIG,
+      image: async () => 'ghcr.io/jonpulsifer/mate-sandbox:latest',
+      log: new RecordingLog(),
+      clock: new FakeClock(1_000),
+      threadStore: store,
+      openTunnel: async (opts) => fakeStream(opts.init.epoch),
+    });
+    await executor.start();
+    substrate.actors.set('actor-suspending', {
+      ...substrate.actors.get('actor-suspending')!,
+      state: ACTOR_STATE.SUSPENDING,
+    });
+    substrate.actors.set('actor-resuming', {
+      ...substrate.actors.get('actor-resuming')!,
+      state: ACTOR_STATE.RESUMING,
+    });
+
+    const t1 = executor.thread(
+      refSuspending,
+      { onSandbox() {}, onSandboxGone() {} },
+      makeProfile('mate-sandbox'),
+    );
+    const l1 = t1.beginTurn({
+      onEvent() {},
+      signal: new AbortController().signal,
+    });
+    await t1.env.exec('echo one', {}, BACKGROUND_CONTEXT);
+    expect((await l1.finish()).sandbox).toBe('actor-suspending');
+
+    const t2 = executor.thread(
+      refResuming,
+      { onSandbox() {}, onSandboxGone() {} },
+      makeProfile('mate-sandbox'),
+    );
+    const l2 = t2.beginTurn({
+      onEvent() {},
+      signal: new AbortController().signal,
+    });
+    await t2.env.exec('echo two', {}, BACKGROUND_CONTEXT);
+    expect((await l2.finish()).sandbox).toBe('actor-resuming');
+    expect(substrate.actors.size).toBe(2);
+    await executor.shutdown();
+  });
+
+  test('serializes concurrent pressure evictions across multiple idle actors', async () => {
+    const substrate = new FakeSubstrateClient();
+    const clock = new FakeClock(1000);
+    const executor = new SubstrateExecutor({
+      substrate,
+      clock,
+      substrateConfig: SUBSTRATE,
+      kube: { namespace: 'mate' } as Kube,
+      config: SANDBOX_CONFIG,
+      image: async () => 'ghcr.io/jonpulsifer/mate-sandbox:latest',
+      log: new RecordingLog(),
+      openTunnel: async (opts) => fakeStream(opts.init.epoch),
+    });
+    await executor.start();
+    const ref = (n: number) => ({
+      channel: 'web' as const,
+      chat: 'web',
+      thread: `00000000-0000-0000-0000-00000000005${n}`,
+    });
+    const run = async (n: number) => {
+      const thread = executor.thread(
+        ref(n),
+        { onSandbox() {}, onSandboxGone() {} },
+        makeProfile('mate-sandbox'),
+      );
+      const lease = thread.beginTurn({
+        onEvent() {},
+        signal: new AbortController().signal,
+      });
+      await thread.env.exec('echo ok', {}, BACKGROUND_CONTEXT);
+      return lease.finish();
+    };
+    const idle1 = (await run(1)).sandbox!;
+    const idle2 = (await run(2)).sandbox!;
+    const origResume = substrate.resumeActor.bind(substrate);
+    substrate.resumeActor = async (space, name) => {
+      const running = [...substrate.actors.values()].filter(
+        (a) => a.state === ACTOR_STATE.RUNNING,
+      ).length;
+      if (running >= 2) {
+        throw new SubstrateApiError(
+          GRPC_STATUS.RESOURCE_EXHAUSTED,
+          'no worker has room for the actor',
+        );
+      }
+      return origResume(space, name);
+    };
+    const [r3, r4] = await Promise.all([run(3), run(4)]);
+    expect(r3.sandbox).toBeDefined();
+    expect(r4.sandbox).toBeDefined();
+    expect(substrate.actors.get(idle1)?.state).toBe(ACTOR_STATE.SUSPENDED);
+    expect(substrate.actors.get(idle2)?.state).toBe(ACTOR_STATE.SUSPENDED);
+    expect(substrate.suspendCalls.filter((c) => c.name === idle1)).toHaveLength(
+      1,
+    );
+    expect(substrate.suspendCalls.filter((c) => c.name === idle2)).toHaveLength(
+      1,
+    );
+    await executor.shutdown();
   });
 
   test('reclaims the oldest idle actor under pressure and preserves quiet snapshots', async () => {
