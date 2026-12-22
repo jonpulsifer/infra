@@ -267,6 +267,23 @@ run = [
   "bun run lint",
 ]
 
+[tasks."ts:ci"]
+description = "Run the TypeScript CI checks with a disposable local PostgreSQL instance"
+env = { NEXT_TELEMETRY_DISABLED = "1", TURBO_TELEMETRY_DISABLED = "1" }
+run = """
+bash scripts/with-test-postgres.sh bash -ec '
+  bun install --frozen-lockfile
+  bun run lint
+  bun run typecheck
+  bun run build
+  bun run test --concurrency=1
+'
+"""
+
+[tasks."ts:test"]
+description = "Run focused Bun tests with a disposable local PostgreSQL instance (args: test paths)"
+run = "bash scripts/with-test-postgres.sh bun test"
+
 [tasks."docs:build"]
 description = "Build the wiki from docs/ with the first-party Bun renderer"
 run = "bun run --cwd apps/wiki build"

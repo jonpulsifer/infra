@@ -1,6 +1,16 @@
 # syntax=docker/dockerfile:1
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS base
 
+FROM base AS postgres
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      bison bzip2 flex gcc libc6-dev make perl
+ADD --checksum=sha256:441dfae4280cae3e0425e5f876f80559fb0731c140f1aae22b3e5a54d0411bfd \
+    https://ftp.postgresql.org/pub/source/v18.7/postgresql-18.7.tar.bz2 /tmp/postgres.tar.bz2
+WORKDIR /src
+RUN tar -xjf /tmp/postgres.tar.bz2 --strip-components=1 \
+    && ./configure --prefix=/opt/postgres --without-icu --without-readline --without-zlib \
+    && make -s -j4 && make -s install
+
 FROM base AS toolset
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
@@ -13,8 +23,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ARG AGE_VERSION=1.4.0
 # renovate: datasource=github-releases depName=sharkdp/bat
 ARG BAT_VERSION=0.27.0
-# renovate: datasource=npm depName=bun
-ARG BUN_VERSION=1.4.5
 # renovate: datasource=github-releases depName=cilium/cilium-cli
 ARG CILIUM_CLI_VERSION=0.20.3
 # renovate: datasource=custom.cnpg-operator depName=cloudnative-pg/cloudnative-pg
@@ -83,8 +91,6 @@ RUN set -eux; \
     tar -xzf archive --no-same-owner -C /out/bin --strip-components=1 age/age age/age-keygen; \
     arc "https://github.com/sharkdp/bat/releases/download/v${BAT_VERSION}/bat-v${BAT_VERSION}-x86_64-unknown-linux-musl.tar.gz"; \
     tar -xzf archive --no-same-owner -C /out/bin --strip-components=1 "bat-v${BAT_VERSION}-x86_64-unknown-linux-musl/bat"; \
-    arc "https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-linux-x64.zip"; \
-    unzip -q -j archive bun-linux-x64/bun -d /out/bin; \
     arc "https://github.com/cilium/cilium-cli/releases/download/v${CILIUM_CLI_VERSION}/cilium-linux-amd64.tar.gz"; \
     tar -xzf archive --no-same-owner -C /out/bin cilium; \
     arc "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"; \
@@ -128,6 +134,19 @@ RUN set -eux; \
     tar -xzf archive --no-same-owner -C /out/bin tofu; \
     chmod 0755 /out/bin/* /out/libexec/*
 
+ADD --checksum=sha256:d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2 \
+    https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz /tmp/node.tar.xz
+RUN tar -xJf /tmp/node.tar.xz --strip-components=2 -C /out/bin node-v22.24.0-linux-x64/bin/node
+
+RUN --mount=type=bind,source=package.json,target=/tmp/package.json \
+    set -eu; \
+    version=$(/out/bin/jq -er '.packageManager | capture("^bun@(?<v>[0-9]+[.][0-9]+[.][0-9]+)$").v' /tmp/package.json); \
+    curl -fsSL --retry 3 --retry-all-errors -o /tmp/bun.zip \
+      "https://github.com/oven-sh/bun/releases/download/bun-v${version}/bun-linux-x64.zip"; \
+    unzip -q -j /tmp/bun.zip bun-linux-x64/bun -d /out/bin; \
+    chmod 0755 /out/bin/bun; \
+    test "$(/out/bin/bun --version)" = "$version"
+
 FROM toolset AS hands
 COPY packages/mate-hands/src /src/mate-hands
 RUN /out/bin/bun build --compile --minify \
@@ -155,6 +174,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       patch \
       procps \
       psmisc \
+      python3 \
       ripgrep \
       rsync \
       tini \
@@ -165,6 +185,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       zip \
       zstd \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=postgres /opt/postgres /opt/postgres
+ENV PATH="/opt/postgres/bin:${PATH}"
 
 COPY --from=toolset /out/bin/ /usr/local/bin/
 COPY --from=toolset /out/libexec/ /usr/local/libexec/
@@ -203,9 +226,13 @@ ENV HOME=/home/agent \
     NO_COLOR=1 \
     KTHX_NO_UPDATE_CHECK=1
 
+RUN --mount=type=bind,source=package.json,target=/home/agent/package.json \
+    --mount=type=bind,source=scripts,target=/home/agent/scripts \
+    bash scripts/with-test-postgres_test.sh
+
 RUN set -eux; \
     for tool in age age-keygen bat bun conftest d2 delta eza flux fzf gh hubble \
-                jq kthx mate-hands mise op promtool shellcheck shfmt \
+                jq kthx mate-hands mise node op promtool python3 shellcheck shfmt \
                 sops terraform-docs tofu yq; do \
       "$tool" --version >/dev/null; \
     done; \

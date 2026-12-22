@@ -10,7 +10,7 @@ Use this runbook before you open a pull request. It gives the local command for 
 
 ## Before you start
 
-- Run `mise install` and `bun install` from the repository root.
+- On a workstation, run `mise install` and `bun install --frozen-lockfile` from the repository root. A Crew worker already has the tools for `mise run ts:ci`.
 - For a Nix change, run `mise run devshell`.
 - `mise tasks ls` lists every task. If a task exists for a check, use the task.
 
@@ -26,7 +26,7 @@ Use this runbook before you open a pull request. It gives the local command for 
 | `clusters/<site>/config/cluster-topology.json` | `conftest verify -p .github/policy`, then the `conftest test` command in `topology-contract.yml` | `topology-contract.yml` |
 | A `.tf` or `.terraform.lock.hcl` file | The local checks in [Apply an OpenTofu change](apply-an-opentofu-change.md) | `terraform.yml` |
 | A `.tftest.hcl` file | `mise run tf:init`, then `tofu -chdir=<root> test` | `terraform.yml` |
-| TypeScript in `apps/` or `packages/` | `mise run ts:check`, then `bun run test` | `typescript.yml`, if its `changed-files` list names the path |
+| TypeScript in `apps/` or `packages/` | `mise run ts:ci` for the full suite or `mise run ts:check` for typecheck and lint | `typescript.yml`, if its `changed-files` list names the path |
 | A Go module in `apps/` | `go -C apps/<app> vet ./...`, then `go -C apps/<app> test ./...` | `go.yml`, `rackstat.yml` or `view-counter.yml`, if one of them lists the module |
 | `apps/fml-pki/` or `terraform/pki/certs/` | `mise run pki:verify` | `go.yml` |
 | `apps/fml-derive-rs/` or `apps/fml-ceremony/` | `mise run rust:test`, then `mise run pki:crosscheck` | `rust.yml` |
@@ -64,6 +64,14 @@ Use this runbook before you open a pull request. It gives the local command for 
 
 5. Make sure that no line from step 4 holds a secret value.
 
+## Test TypeScript on a worker
+
+Run `mise run ts:ci` from the repository root. It checks Bun against `package.json`, installs from `bun.lock`, then runs lint, typecheck, build and tests. Turbo runs one test package at a time to limit CPU contention. Package test commands and timeouts match CI.
+
+For a focused check after dependency installation, run `mise run ts:test -- ./packages/pi-store-postgres/test/faults.test.ts`.
+
+Both tasks use `scripts/with-test-postgres.sh`. It starts a disposable PostgreSQL 18 server on loopback, overrides all three test database URLs and removes the database on exit. No Docker socket or shared database is necessary. On a workstation, put the PostgreSQL 18 server tools on `PATH` and run as a non-root user.
+
 ## If something goes wrong
 
 | Symptom | Cause | Action |
@@ -71,7 +79,7 @@ Use this runbook before you open a pull request. It gives the local command for 
 | `docs:check` prints `MISSING` and a path. | A page names a repository path that does not exist. | Correct the path in the page. |
 | `docs:check` prints `BROKEN`, a file and a wiki reference. | The file points at a page path that the wiki does not serve. The wiki has no redirects. | Point the reference at the current path of the page. |
 | `docs:check` prints `past tense in docs`. | A page describes history. | Describe the current state. |
-| `bun run test` cannot connect to Postgres. | The [kthx](../apps/kthx.md) tests in `apps/kthx-engine/` need a database. | Set `DATABASE_URL`, as `apps/kthx-engine/README.md` describes. |
+| `mise run ts:ci` reports a Bun version mismatch. | The worker image and checkout disagree. | Check `packageManager` in `package.json`. Use a fresh worker with the matching image. |
 | `mise tasks ls` exits with an error. | mise does not trust the configuration of the checkout. | Run `mise trust`. |
 
 ## Related

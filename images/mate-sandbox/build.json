@@ -4,6 +4,13 @@
     "image": "mate-sandbox",
     "context": ".",
     "file": "images/mate-sandbox/Dockerfile",
-    "watch": ["images/mate-sandbox", "packages/mate-hands", ".dockerignore"]
+    "watch": [
+      "images/mate-sandbox",
+      "packages/mate-hands",
+      "package.json",
+      "scripts/with-test-postgres.sh",
+      "scripts/with-test-postgres_test.sh",
+      ".dockerignore"
+    ]
   }
 ]
