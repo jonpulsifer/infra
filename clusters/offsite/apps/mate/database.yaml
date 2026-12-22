@@ -11,6 +11,10 @@ metadata:
     kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   instances: 2
+  postgresql:
+    pg_hba:
+      - hostssl mate mate_sessions all cert
+      - host all mate_sessions all reject
   enableSuperuserAccess: false
   plugins:
     - name: barman-cloud.cloudnative-pg.io
@@ -37,3 +41,18 @@ spec:
       localeCollate: C
       localeCType: C
       dataChecksums: true
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: mate-sessions
+  namespace: mate
+spec:
+  cluster:
+    name: mate-db
+  name: mate_sessions
+  login: true
+  disablePassword: true
+  connectionLimit: 16
+  clientCertificate:
+    enabled: true

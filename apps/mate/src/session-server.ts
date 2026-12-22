@@ -58,7 +58,13 @@ export async function startSessions(
   );
   const sql = new SQL(composeUrl(config.databaseUrl), {
     ...POOL_OPTIONS,
-    tls: { ca: await Bun.file(config.databaseCaFile).text() },
+    max: 4,
+    tls: {
+      ca: await Bun.file(config.databaseCaFile).text(),
+      cert: await Bun.file('/var/run/mate/db-client/tls.crt').text(),
+      key: await Bun.file('/var/run/mate/db-client/tls.key').text(),
+      rejectUnauthorized: true,
+    },
   });
   const routes = sessionRoutes(auth, people, new CrewSessions(sql));
   const server = Bun.serve({
@@ -70,7 +76,15 @@ export async function startSessions(
         new URL(request.url).pathname === '/readyz'
       ) {
         try {
-          await sql`SELECT 1 FROM mate_crew_sessions JOIN mate_crew_bindings USING (issuer,subject) LIMIT 0`;
+          const [row] = await sql`SELECT 1 FROM pg_stat_ssl
+            WHERE pid = pg_backend_pid() AND ssl AND client_dn IS NOT NULL
+              AND current_user = 'mate_sessions'
+              AND has_table_privilege('mate_crew_sessions', 'SELECT')
+              AND has_table_privilege('mate_crew_sessions', 'INSERT')
+              AND has_table_privilege('mate_crew_sessions', 'DELETE')
+              AND has_table_privilege('mate_crew_bindings', 'SELECT')
+              AND has_table_privilege('mate_crew_bindings', 'INSERT')`;
+          if (!row) return new Response(null, { status: 503 });
           return new Response('ok');
         } catch {
           return new Response(null, { status: 503 });

@@ -546,6 +546,12 @@ export async function migrateThreads(sql: SQL): Promise<void> {
       await tx`INSERT INTO mate_migrations (version, applied_at)
         VALUES (${version}, ${Date.now()})`;
     }
+    if (
+      (await tx`SELECT 1 FROM pg_roles WHERE rolname = 'mate_sessions'`).length
+    ) {
+      await tx`GRANT SELECT, INSERT ON public.mate_crew_bindings TO mate_sessions`;
+      await tx`GRANT SELECT, INSERT, DELETE ON public.mate_crew_sessions TO mate_sessions`;
+    }
   });
 }
 
