@@ -25,7 +25,12 @@ const schemas = {
   kthx_crewList: z
     .strictObject({})
     .describe(
-      'List Crew agents, editable scoped defaults and your scheduled automation summaries.',
+      'List Crew agents, editable scoped defaults and restricted schedule summaries.',
+    ),
+  kthx_crewListAutomations: z
+    .strictObject({})
+    .describe(
+      'List all your scheduled automations, including disabled jobs, profiles and GitHub policy overrides (null means inherit).',
     ),
   kthx_crewSaveAgent: z
     .strictObject({
@@ -76,6 +81,23 @@ export async function command(
       available,
       unavailableTools: settings.tools?.filter(
         (n) => !available.tools.includes(n),
+      ),
+    };
+  }
+  if (name === 'kthx_crewListAutomations' && automations) {
+    schemas[name].parse(args);
+    const jobs = await automations.list(person);
+    return {
+      automations: jobs.automations.map(
+        ({ id, title, enabled, schedule, profile, model, githubPolicy }) => ({
+          id,
+          title,
+          enabled,
+          schedule,
+          profile,
+          model,
+          githubPolicy: githubPolicy ?? null,
+        }),
       ),
     };
   }
