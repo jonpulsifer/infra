@@ -34,6 +34,8 @@ import {
   hasCrewAdminGrant,
 } from './crew-sessions.ts';
 import { deckhandPairing } from './deckhand.ts';
+import { deliveryLookup, deliveryScope } from './delivery.ts';
+import type { DeliveryRecords } from './delivery-store.ts';
 import { DEVICE_TALK_PATH, deviceCall } from './device-call.ts';
 import { DISCORD_WEB_REPLY_MAX } from './discord.ts';
 import { isDiscordCall } from './discord-call.ts';
@@ -250,6 +252,7 @@ export interface WebCore {
   readonly admin?: AdminControl;
   readonly automations?: Automations;
   readonly workflowConsole?: AutomationConsole;
+  readonly deliveries?: DeliveryRecords;
   readonly sandboxInventory?: () => Promise<readonly SandboxInventoryItem[]>;
   fallback(): boolean;
   readonly opencodeRetired?: boolean;
@@ -1688,6 +1691,25 @@ export class WebApi {
           ),
         );
       }
+    }
+    if (pathname === '/api/admin/delivery/lookup' && method === 'POST') {
+      const github = this.ownerGithub(person, request);
+      if (!github) return failed(403, 'Owner access required.');
+      const input = deliveryLookup.safeParse(
+        await request.json().catch(() => null),
+      );
+      if (!input.success) return failed(400, 'Invalid delivery lookup.');
+      const records = this.deps.deliveries;
+      if (!records) return failed(503, 'Delivery history unavailable.');
+      const scope = deliveryScope(person.id, github, input.data);
+      if (!scope) return failed(403, 'Repository unavailable.');
+      const result = await records.lookup(scope, input.data.before);
+      if (this.ownerGithub(person, request)?.revision !== github.revision)
+        return failed(403, 'Access changed.');
+      if (!result) return failed(404, 'No delivery record.');
+      return Response.json(result, {
+        headers: { 'cache-control': 'no-store' },
+      });
     }
     if (pathname === '/api/admin/connectors/github/repository-sources') {
       if (admin.isSuperAdmin?.(person) !== true)

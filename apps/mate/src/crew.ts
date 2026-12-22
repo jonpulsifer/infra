@@ -22,6 +22,7 @@ import { ConfigError } from './config.ts';
 import { PostgresCredentialStore } from './credential-store.ts';
 import { crewToolNames } from './crew-mcp.ts';
 import { CrewSessions } from './crew-sessions.ts';
+import { DeliveryRecords } from './delivery-store.ts';
 import { discordCallRef } from './discord-call.ts';
 import { GithubApp } from './github-app.ts';
 import type { Routes } from './http.ts';
@@ -275,6 +276,8 @@ export class Crew {
     const githubApp = config.githubApp
       ? await this.openGithubApp(config.githubApp)
       : null;
+    const deliveries =
+      githubApp && db.sql ? new DeliveryRecords(db.sql, githubApp) : undefined;
     const repoSources =
       githubApp && db.sql
         ? new RepoSources(
@@ -898,7 +901,13 @@ export class Crew {
       crewAccess: (id) => {
         const person = channels.web?.people.get(id);
         return person && admin
-          ? { admin, person, automations, profiles: agents.profiles }
+          ? {
+              admin,
+              person,
+              automations,
+              profiles: agents.profiles,
+              deliveries,
+            }
           : undefined;
       },
       personLogin: (person) => channels.web?.people.get(person)?.logins[0],
@@ -1180,6 +1189,7 @@ export class Crew {
         ...(scopedMemory ? { scopedMemory } : {}),
         ...(admin ? { admin } : {}),
         ...(repoSources ? { repoSources } : {}),
+        deliveries,
         ...(automations ? { automations } : {}),
         ...(workflowConsole ? { workflowConsole } : {}),
         sandboxInventory: () => executor.inventory(),

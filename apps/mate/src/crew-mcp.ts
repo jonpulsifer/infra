@@ -3,8 +3,11 @@ import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable';
 import type { TSchema } from 'typebox';
 import { z } from 'zod';
 import { AutomationInput, type Automations } from './automations.ts';
+import { deliveryLookup, deliveryScope, deliveryUpdate } from './delivery.ts';
+import type { DeliveryRecords } from './delivery-store.ts';
 import { permissionsForEntry } from './github-policy.ts';
 import { mayRun, type PersonEntry } from './people.ts';
+import { contributes } from './personal-github.ts';
 import type { Profile } from './profiles.ts';
 import {
   type AdminControl,
@@ -14,12 +17,20 @@ import {
 
 export interface CrewAccess {
   profiles?: ReadonlyMap<string, Profile>;
+  deliveries?: DeliveryRecords;
+  thread?: string;
   admin: AdminControl;
   person: PersonEntry;
   automations: Automations | null;
 }
 const agentId = z.string().regex(/^[a-z][a-z0-9-]{0,30}$/);
 const schemas = {
+  kthx_crewGetDelivery: deliveryLookup.describe(
+    'Read one supervised delivery by source repository and issue. Newest events first; use before for older pages. Keep results private; do not publish or delegate.',
+  ),
+  kthx_crewRecordDelivery: deliveryUpdate.describe(
+    'Append one observed fact in private Personal chat. Start with a revision at version 0 or use the current version. Reuse requestKey and inputs on retry. Checks are exact Actions workflow filenames. Use short lowercase labels, not prose, secrets or logs. Verify in a separate private review thread after rollout. Records do not authorize or execute actions.',
+  ),
   kthx_crewVerifyAgent: z
     .strictObject({ id: agentId })
     .describe(
@@ -75,6 +86,27 @@ export async function command(
       'Crew administrator with connector and default agent access required',
     );
   const { admin, person, automations, profiles } = access;
+  if (name === 'kthx_crewGetDelivery' || name === 'kthx_crewRecordDelivery') {
+    const { deliveries, thread } = access;
+    if (!deliveries || !thread) throw Error('Unavailable');
+    const input = schemas[name].parse(args);
+    const github = admin.personalGithub?.(person);
+    const scope = deliveryScope(person.id, github, input);
+    if (!github || !scope) throw Error('Repository unavailable');
+    const current = () =>
+      admin.personalGithub?.(person)?.revision === github.revision;
+    const record =
+      'event' in input
+        ? await deliveries.record(
+            scope,
+            thread,
+            input,
+            () => current() && contributes(github.repos, scope.checkout),
+          )
+        : await deliveries.lookup(scope, input.before);
+    if (!current()) throw Error('Access changed');
+    return record;
+  }
   if (name === 'kthx_crewInspectGithub' && profiles) {
     const { id } = schemas[name].parse(args);
     const profile = profiles.get(id);

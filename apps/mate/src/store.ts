@@ -526,6 +526,26 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     PRIMARY KEY (revision, digest)
   )`,
   ],
+  [
+    41,
+    `CREATE TABLE mate_delivery_events (
+      owner TEXT NOT NULL,
+      checkout TEXT NOT NULL,
+      repository TEXT NOT NULL,
+      issue BIGINT NOT NULL,
+      version INTEGER NOT NULL,
+      request_key UUID NOT NULL,
+      writer TEXT NOT NULL,
+      observed TEXT NOT NULL,
+      recorded_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+      revision TEXT NOT NULL,
+      event JSONB NOT NULL,
+      workflow JSONB,
+      successor BOOLEAN NOT NULL,
+      PRIMARY KEY (owner, checkout, repository, issue, version),
+      UNIQUE (owner, checkout, repository, issue, request_key)
+    )`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {

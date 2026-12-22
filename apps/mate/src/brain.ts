@@ -2342,7 +2342,7 @@ export class PiBrain implements Brain {
                 access?.person.id !== asker
               )
                 return;
-              return access;
+              return { ...access, thread: current.key };
             }).filter((tool) => lists(profile.profile, tool.name))
           : []),
         ...(ref.channel === 'web' &&
