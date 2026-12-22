@@ -60,6 +60,11 @@ interface WakeRow {
 export class PostgresWakeStore implements WakeStore {
   constructor(private readonly sql: SQL) {}
 
+  async has(key: string): Promise<boolean> {
+    const rows = await this.sql`SELECT 1 FROM mate_wakes WHERE key = ${key}`;
+    return rows.length > 0;
+  }
+
   async put(wake: Wake): Promise<void> {
     const { key, ref, asker, note, dueAt, pr, createdAt } = wake;
     await this.sql`INSERT INTO mate_wakes

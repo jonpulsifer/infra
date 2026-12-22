@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { prepareAgentWorkspace } from './agent-workspace.ts';
 import { type ThreadRef, threadKey } from './channel.ts';
-import { type Clock, systemClock } from './clock.ts';
+import { type Clock, type Handle, systemClock } from './clock.ts';
 import type { SandboxConfig, SubstrateConfig } from './config.ts';
 import { Credentials, KUBECONFIG_PATH, kubeAccount } from './credentials.ts';
 import { ExecutorClient } from './executor.ts';
@@ -65,6 +65,7 @@ import {
   type EgressRuleSpec,
   GOLDEN_SNAPSHOT_MODE_DISABLED,
   SNAPSHOT_FIDELITY_MEMORY,
+  SubstrateApiError,
   type SubstrateClient,
 } from './substrate-api.ts';
 import {
@@ -336,6 +337,7 @@ export interface SubstrateExecutorDeps {
   readonly config: SandboxConfig;
   readonly image: SandboxImage;
   readonly clusterName?: string;
+  readonly pendingWake?: (key: string) => Promise<boolean>;
   readonly capacity?: () => number | null;
   readonly shape?: () => SandboxShape;
   readonly skills?: (profile: Profile) => readonly Skill[];
@@ -370,6 +372,11 @@ export class SubstrateExecutor implements PoolExecutor {
   }>();
   private readonly slots: SandboxSlots;
   private readonly credentials: Credentials;
+  private readonly idle = new Map<string, Handle>();
+  private readonly suspending = new Map<
+    string,
+    Promise<'suspended' | 'snapshotted' | 'none'>
+  >();
   private readonly clock: Clock;
   private readonly epochs: Epochs;
   private readonly leaseDeps: LeaseDeps;
@@ -407,6 +414,14 @@ export class SubstrateExecutor implements PoolExecutor {
       home: AGENT_HOME,
     });
     this.leaseDeps = {
+      idle: (thread) => {
+        if (
+          thread.profile.mode === 'interactive' &&
+          this.slots.holds(thread.key)
+        )
+          this.armIdle(thread.ref);
+      },
+      pendingSuspend: (key) => this.suspending.get(key),
       skills: deps.skills,
       log: deps.log,
       clock: this.clock,
@@ -578,6 +593,7 @@ export class SubstrateExecutor implements PoolExecutor {
     onStep: OnMintStep,
   ): Promise<SandboxHandle> {
     const key = threadKey(ref);
+    this.disarmIdle(key);
     const known = await this.existingActorName(key);
     if (known) {
       const existing = await this.deps.substrate.getActor(this.atespace, known);
@@ -588,10 +604,10 @@ export class SubstrateExecutor implements PoolExecutor {
       }
       if (existing && existing.state === ACTOR_STATE.SUSPENDED) {
         onStep('resuming');
-        const resumed = await this.deps.substrate.resumeActor(
-          this.atespace,
-          known,
-        );
+        const resumed = await this.place(known).catch((error) => {
+          this.slots.release(key);
+          throw error;
+        });
         this.liveKeys.add(key);
         await this.deps.threadStore?.patch(key, {
           sandbox: known,
@@ -624,10 +640,10 @@ export class SubstrateExecutor implements PoolExecutor {
     const rules = buildEgressRules(this.deps.config, profile);
     await this.deps.substrate.setActorEgressPolicy(this.atespace, name, rules);
     onStep('booting');
-    const { actor } = await this.deps.substrate.resumeActor(
-      this.atespace,
-      name,
-    );
+    const { actor } = await this.place(name).catch(async (error) => {
+      await this.deleteActorQuietly(name);
+      throw error;
+    });
     this.actorByThread.set(key, name);
     this.threadByActor.set(name, ref);
     this.liveKeys.add(key);
@@ -648,6 +664,7 @@ export class SubstrateExecutor implements PoolExecutor {
     _profile: Profile,
   ): Promise<SandboxHandle | null> {
     const key = threadKey(ref);
+    await this.suspending.get(key)?.catch(() => {});
     const name = await this.existingActorName(key);
     if (!name) return null;
     const actor = await this.deps.substrate.getActor(this.atespace, name);
@@ -675,13 +692,72 @@ export class SubstrateExecutor implements PoolExecutor {
     }
   }
 
+  private disarmIdle(key: string) {
+    const timer = this.idle.get(key);
+    if (timer) this.clock.cancel(timer);
+    this.idle.delete(key);
+  }
+
+  private armIdle(ref: ThreadRef, checkWake = true) {
+    const key = threadKey(ref);
+    this.disarmIdle(key);
+    const expire = () => {
+      if (this.idle.get(key) !== timer) return;
+      void this.evict(key, () => true).catch((error) =>
+        this.deps.log.warn('idle suspension failed', {
+          key,
+          error: plain(error),
+        }),
+      );
+    };
+    const timer = this.clock.after(7 * 60_000, expire);
+    this.idle.set(key, timer);
+    if (checkWake)
+      void this.deps
+        .pendingWake?.(key)
+        .then((pending) => {
+          if (pending) expire();
+        })
+        .catch((error) =>
+          this.deps.log.warn('wake lookup failed', {
+            key,
+            error: plain(error),
+          }),
+        );
+  }
+
+  private async place(name: string) {
+    const resume = () => this.deps.substrate.resumeActor(this.atespace, name);
+    try {
+      return await resume();
+    } catch (error) {
+      if (
+        !(error instanceof SubstrateApiError) ||
+        error.code !== 8 ||
+        !/no worker has room for the actor/i.test(error.message)
+      )
+        throw error;
+      for (const key of [...this.idle.keys()]) {
+        if (await this.evict(key, () => true)) return resume();
+      }
+      throw error;
+    }
+  }
+
   private async evict(key: string, wanted: () => boolean): Promise<boolean> {
-    if (!wanted() || this.isThreadBusy(key)) return false;
+    if (
+      !wanted() ||
+      this.isThreadBusy(key) ||
+      this.suspending.has(key) ||
+      !this.slots.holds(key)
+    )
+      return false;
     const thread = this.threads.get(key);
-    const ref = thread?.ref;
-    if (!ref) return false;
-    await this.release(ref, 'preempted');
-    return true;
+    if (thread && (thread.released || thread.profile.mode !== 'interactive'))
+      return false;
+    const ref =
+      thread?.ref ?? this.threadByActor.get(this.actorByThread.get(key) ?? '');
+    return !!ref && (await this.suspend(ref)) === 'suspended';
   }
 
   private async checkpoint(
@@ -776,10 +852,7 @@ export class SubstrateExecutor implements PoolExecutor {
         buildEgressRules(this.deps.config, ephemeralProfile),
       );
       options.onEvent?.({ kind: 'step', step: 'booting' });
-      const { actor } = await this.deps.substrate.resumeActor(
-        this.atespace,
-        name,
-      );
+      const { actor } = await this.place(name);
       if (!ephemeralProfile.workspace) {
         await this.checkoutFreshActor(actor, options.signal);
       }
@@ -843,6 +916,24 @@ export class SubstrateExecutor implements PoolExecutor {
     if (this.isThreadBusy(key)) {
       throw new SnapshotError(409, 'cannot suspend while a turn is running');
     }
+    const pending = this.suspending.get(key);
+    if (pending) return pending;
+    this.disarmIdle(key);
+    const task = this.suspendActorForThread(key);
+    this.suspending.set(key, task);
+    try {
+      return await task;
+    } catch (error) {
+      if (this.slots.holds(key)) this.armIdle(ref, false);
+      throw error;
+    } finally {
+      this.suspending.delete(key);
+    }
+  }
+
+  private async suspendActorForThread(
+    key: string,
+  ): Promise<'suspended' | 'none'> {
     const name = await this.existingActorName(key);
     if (!name) {
       this.slots.release(key);
@@ -882,15 +973,23 @@ export class SubstrateExecutor implements PoolExecutor {
     const thread = this.threads.get(key);
     if (thread) thread.released = true;
     try {
+      this.disarmIdle(key);
+      await this.suspending.get(key)?.catch(() => {});
+      this.disarmIdle(key);
       await thread?.openLease?.abandon();
       const name = await this.existingActorName(key);
       const canPreserve =
         (reason === 'quiet' ||
           reason === 'suspended' ||
           reason === 'preempted') &&
-        thread?.profile.mode === 'interactive';
+        (thread == null || thread.profile.mode === 'interactive');
       if (name && canPreserve) {
         const actor = await this.deps.substrate.getActor(this.atespace, name);
+        if (actor?.state === ACTOR_STATE.SUSPENDED) {
+          this.slots.release(key);
+          this.threads.delete(key);
+          return;
+        }
         if (actor && actor.state === ACTOR_STATE.RUNNING) {
           await this.deps.substrate.suspendActor(this.atespace, name, {
             mode: DURABILITY_MODE_SYNCHRONOUS,
@@ -1028,6 +1127,7 @@ export class SubstrateExecutor implements PoolExecutor {
         matched.add(actor.metadata.name);
         if (actor.state === ACTOR_STATE.RUNNING) {
           this.slots.register(row.key, 'interactive');
+          this.armIdle(row.ref);
         }
       }
     }
@@ -1058,6 +1158,8 @@ export class SubstrateExecutor implements PoolExecutor {
       ...leases.map((lease) => lease.abandon()),
       ...[...this.ephemerals].map((item) => item.close()),
     ]);
+    await Promise.allSettled(this.suspending.values());
+    for (const key of this.idle.keys()) this.disarmIdle(key);
     this.deps.substrate.close();
   }
 

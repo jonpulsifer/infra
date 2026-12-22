@@ -11,6 +11,7 @@ import {
   type ActorRecord,
   type ActorTemplateSpec,
   type EgressRuleSpec,
+  SubstrateApiError,
   type SubstrateClient,
 } from '../src/substrate-api.ts';
 import {
@@ -314,6 +315,87 @@ describe('SubstrateExecutor', () => {
     expect(spec.volumes?.map((v) => v.name)).toEqual(['home', 'workspace']);
   });
 
+  test('reclaims the oldest idle actor under pressure and preserves quiet snapshots', async () => {
+    const substrate = new FakeSubstrateClient();
+    const clock = new FakeClock(1000);
+    let wake = false;
+    const executor = new SubstrateExecutor({
+      substrate,
+      clock,
+      pendingWake: async () => wake,
+      substrateConfig: SUBSTRATE,
+      kube: { namespace: 'mate' } as Kube,
+      config: SANDBOX_CONFIG,
+      image: async () => 'ghcr.io/jonpulsifer/mate-sandbox:latest',
+      clusterName: 'offsite',
+      log: new RecordingLog(),
+      openTunnel: async (opts) => fakeStream(opts.init.epoch),
+    });
+    await executor.start();
+    const ref = (n: number) => ({
+      channel: 'web' as const,
+      chat: 'web',
+      thread: `00000000-0000-0000-0000-00000000000${n}`,
+    });
+    const run = async (n: number) => {
+      const thread = executor.thread(
+        ref(n),
+        { onSandbox() {}, onSandboxGone() {} },
+        makeProfile('mate-sandbox'),
+      );
+      const lease = thread.beginTurn({
+        onEvent() {},
+        signal: new AbortController().signal,
+      });
+      expect(
+        (await thread.env.exec('echo ok', {}, BACKGROUND_CONTEXT)).ok,
+      ).toBe(true);
+      return lease;
+    };
+    const first = (await (await run(1)).finish()).sandbox!;
+    const second = (await (await run(2)).finish()).sandbox!;
+    const resume = substrate.resumeActor.bind(substrate);
+    substrate.resumeActor = async (space, name) => {
+      if (substrate.actors.get(first)?.state === ACTOR_STATE.RUNNING)
+        throw new SubstrateApiError(8, 'no worker has room for the actor');
+      return resume(space, name);
+    };
+    const third = await run(3);
+    expect(substrate.actors.get(first)?.state).toBe(ACTOR_STATE.SUSPENDED);
+    await executor.release(ref(1), 'quiet');
+    expect(substrate.actors.has(first)).toBe(true);
+    await clock.advance(419999);
+    expect(substrate.actors.get(second)?.state).toBe(ACTOR_STATE.RUNNING);
+    await clock.advance(1);
+    expect(substrate.actors.get(second)?.state).toBe(ACTOR_STATE.SUSPENDED);
+    expect(
+      [...substrate.actors.values()].filter(
+        (a) => a.state === ACTOR_STATE.RUNNING,
+      ),
+    ).toHaveLength(1);
+    wake = true;
+    const last = (await third.finish()).sandbox!;
+    await clock.advance(0);
+    expect(substrate.actors.get(last)?.state).toBe(ACTOR_STATE.SUSPENDED);
+    expect((await (await run(1)).finish()).sandbox).toBe(first);
+    await clock.advance(0);
+    wake = false;
+    const active = await run(2);
+    await active.finish();
+    const gate = Promise.withResolvers<void>();
+    const suspend = substrate.suspendActor.bind(substrate);
+    substrate.suspendActor = async (space, name) => {
+      await gate.promise;
+      return suspend(space, name);
+    };
+    await clock.advance(420000);
+    const next = run(2);
+    await clock.advance(0);
+    gate.resolve();
+    expect((await (await next).finish()).sandbox).toBe(second);
+    expect(substrate.actors.get(second)?.state).toBe(ACTOR_STATE.RUNNING);
+    await executor.shutdown();
+  });
   test('manages full actor lifecycle: create, suspend, resume, delete with unique names', async () => {
     const substrate = new FakeSubstrateClient();
     const store = new MemoryThreadStore();

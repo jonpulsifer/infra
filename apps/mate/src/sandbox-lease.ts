@@ -304,6 +304,8 @@ export class SandboxSlots {
 }
 
 export interface LeaseDeps {
+  idle?(thread: ThreadExecutorImpl): void;
+  pendingSuspend?(key: string): Promise<unknown> | undefined;
   readonly skills?: (profile: Profile) => readonly Skill[];
   readonly log: Log;
   readonly clock: Clock;
@@ -384,7 +386,9 @@ export class ThreadExecutorImpl implements ThreadExecutor {
   }
 
   ended(lease: TurnLeaseImpl): void {
-    if (this.lease === lease) this.lease = null;
+    if (this.lease !== lease) return;
+    this.lease = null;
+    if (!this.released && this.holding) this.deps.idle?.(this);
   }
 
   acquire(onStep: OnMintStep): Promise<SandboxHandle> {
@@ -631,6 +635,8 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     this.acquisitions += 1;
     this.state = 'acquiring';
     try {
+      const pending = deps.pendingSuspend?.(thread.key);
+      if (pending) await pending.catch(() => {});
       await deps.slots.take(thread.key, {
         lane: laneOf(thread.profile),
         signal: AbortSignal.any([this.options.signal, this.over.signal]),
