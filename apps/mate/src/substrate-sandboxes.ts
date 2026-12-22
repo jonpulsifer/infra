@@ -239,7 +239,7 @@ function actorCacheEnv(
       ? (cache?.turboApi ?? null)
       : (cache?.turboReadOnlyApi ?? null);
   return [
-    { name: 'BUN_INSTALL_CACHE_DIR', value: '/tmp/bun-cache' },
+    { name: 'BUN_INSTALL_CACHE_DIR', value: `${WORKSPACE}/.cache/bun` },
     { name: 'TURBO_TELEMETRY_DISABLED', value: '1' },
     ...(cache?.npmRegistry
       ? [{ name: 'NPM_CONFIG_REGISTRY', value: cache.npmRegistry }]
@@ -688,23 +688,32 @@ export class SubstrateExecutor implements PoolExecutor {
           (existing.state === ACTOR_STATE.SUSPENDED ||
             existing.state === ACTOR_STATE.RESUMING)
         ) {
-          onStep('resuming');
-          const resumed = await this.place(known, existingPool).catch(
-            (error) => {
-              this.slots.release(key);
-              throw error;
-            },
-          );
-          this.liveKeys.add(key);
-          await this.deps.threadStore?.patch(key, {
-            sandbox: known,
-            sandboxState: 'active',
-            activeSnapshotId: null,
-            workspaceReset: null,
-          });
-          this.deps.metrics?.snapshotOp?.('resume', 'ok');
-          await this.checkpoint(key, '💤 Sandbox resumed');
-          return this.toHandle(resumed.actor, 'reused');
+          if (
+            existing.state === ACTOR_STATE.SUSPENDED &&
+            existing.snapshotSandboxClass &&
+            existing.snapshotSandboxClass !== this.runtimeLabel()
+          ) {
+            await this.deleteActorQuietly(known);
+            await this.checkpoint(key, '🔄 Sandbox rebuilt for runtime update');
+          } else {
+            onStep('resuming');
+            const resumed = await this.place(known, existingPool).catch(
+              (error) => {
+                this.slots.release(key);
+                throw error;
+              },
+            );
+            this.liveKeys.add(key);
+            await this.deps.threadStore?.patch(key, {
+              sandbox: known,
+              sandboxState: 'active',
+              activeSnapshotId: null,
+              workspaceReset: null,
+            });
+            this.deps.metrics?.snapshotOp?.('resume', 'ok');
+            await this.checkpoint(key, '💤 Sandbox resumed');
+            return this.toHandle(resumed.actor, 'reused');
+          }
         }
         if (
           existing &&

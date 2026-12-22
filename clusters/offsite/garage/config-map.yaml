@@ -96,6 +96,8 @@ data:
         import_key substrate "$SUBSTRATE_ACCESS_KEY_ID" "$SUBSTRATE_SECRET_ACCESS_KEY"
         substrate=$(ensure_bucket substrate-snapshots)
         grant Allow "$substrate" "$SUBSTRATE_ACCESS_KEY_ID" "$owner"
+        substrate_assets=$(ensure_bucket substrate-assets)
+        grant Allow "$substrate_assets" "$SUBSTRATE_ACCESS_KEY_ID" "$owner"
       fi
       echo "garage bootstrap complete"
     }

@@ -326,7 +326,7 @@ describe('SubstrateExecutor', () => {
     expect(
       spec.containers[0]?.env?.find((e) => e.name === 'BUN_INSTALL_CACHE_DIR')
         ?.value,
-    ).toBe('/tmp/bun-cache');
+    ).toBe('/workspace/.cache/bun');
     expect(spec.volumes?.map((v) => v.name)).toEqual(['home', 'workspace']);
   });
 
@@ -847,6 +847,66 @@ describe('SubstrateExecutor', () => {
     const sum3 = await lease3.finish();
     expect(sum3.sandbox).not.toBe(firstActor);
 
+    await executor.shutdown();
+  });
+
+  test('rebuilds a suspended actor when snapshotSandboxClass differs from runtime', async () => {
+    const substrate = new FakeSubstrateClient();
+    const store = new MemoryThreadStore();
+    const ref = {
+      channel: 'web' as const,
+      chat: 'web',
+      thread: '00000000-0000-0000-0000-000000000060',
+    };
+    await store.create(ref, 'operator', 'jon');
+    await store.patch(`web:${ref.thread}`, {
+      sandbox: 'old-gvisor-actor',
+      sandboxState: 'suspended',
+    });
+    substrate.actors.set('old-gvisor-actor', {
+      metadata: { atespace: 'crew', name: 'old-gvisor-actor', uid: 'u-old' },
+      workerSelector: { 'ate.dev/worker-pool': 'crew' },
+      state: ACTOR_STATE.SUSPENDED,
+      snapshotSandboxClass: 'gvisor',
+    });
+    const microvmCfg: SubstrateConfig = {
+      ...SUBSTRATE,
+      sandboxClass: 'microvm',
+    };
+    const executor = new SubstrateExecutor({
+      substrate,
+      substrateConfig: microvmCfg,
+      kube: { namespace: 'mate' } as Kube,
+      config: { ...SANDBOX_CONFIG, substrate: microvmCfg },
+      image: async () => 'ghcr.io/jonpulsifer/mate-sandbox:latest',
+      log: new RecordingLog(),
+      clock: new FakeClock(1_000),
+      threadStore: store,
+      openTunnel: async (opts) => fakeStream(opts.init.epoch),
+    });
+    await executor.start();
+
+    const resumedNames: string[] = [];
+    const origResume = substrate.resumeActor.bind(substrate);
+    substrate.resumeActor = async (space, name) => {
+      resumedNames.push(name);
+      return origResume(space, name);
+    };
+
+    const thread = executor.thread(
+      ref,
+      { onSandbox() {}, onSandboxGone() {} },
+      makeProfile('mate-sandbox'),
+    );
+    const lease = thread.beginTurn({
+      onEvent() {},
+      signal: new AbortController().signal,
+    });
+    await thread.env.exec('echo rebuilt', {}, BACKGROUND_CONTEXT);
+    const summary = await lease.finish();
+    expect(summary.sandbox).not.toBe('old-gvisor-actor');
+    expect(resumedNames).not.toContain('old-gvisor-actor');
+    expect(substrate.deleted).toContain('old-gvisor-actor');
     await executor.shutdown();
   });
 });
