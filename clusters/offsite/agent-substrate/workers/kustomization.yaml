@@ -4,3 +4,4 @@ kind: Kustomization
 resources:
   - workerpool.yaml
   - workerpool-crew.yaml
+  - workerpool-crew-admin.yaml

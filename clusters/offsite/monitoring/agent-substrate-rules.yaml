@@ -12,7 +12,7 @@ spec:
       rules:
         - alert: AgentSubstrateDeploymentUnavailable
           expr: >
-            kube_deployment_status_replicas_available{namespace=~"ate-system|ate-workers|podcertificate-controller-system",deployment=~"ate-api-server|ate-controller|ate-idp-server|atenet-egress|atenet-router|crew|gvisor-canary|podcertificate-controller"} == 0
+            kube_deployment_status_replicas_available{namespace=~"ate-system|ate-workers|podcertificate-controller-system",deployment=~"ate-api-server|ate-controller|ate-idp-server|atenet-egress|atenet-router|crew|crew-admin|gvisor-canary|podcertificate-controller"} == 0
           for: 5m
           labels:
             severity: warning
@@ -73,6 +73,8 @@ spec:
             or absent(ate_workerpool_desired_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="gvisor-canary"})
             or absent(ate_workerpool_ready_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew"})
             or absent(ate_workerpool_desired_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew"})
+            or absent(ate_workerpool_ready_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew-admin"})
+            or absent(ate_workerpool_desired_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew-admin"})
           for: 5m
           labels:
             severity: warning
@@ -88,6 +90,19 @@ spec:
           annotations:
             message: "Agent Substrate repeatedly lacks capacity"
             description: "Compare scheduler rejections with CPU, memory and actor allocations on offsite. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
+        - alert: AgentSubstratePoolFullyAllocated
+          expr: >
+            (
+              max by (ate_workerpool_name) (ate_worker_cpu_capacity{ate_workerpool_namespace="ate-workers"} - ate_worker_cpu_allocated{ate_workerpool_namespace="ate-workers"}) < 1
+              or max by (ate_workerpool_name) (ate_worker_memory_capacity_bytes{ate_workerpool_namespace="ate-workers"} - ate_worker_memory_allocated_bytes{ate_workerpool_namespace="ate-workers"}) < 2147483648
+            )
+            and on (ate_workerpool_name) (max by (ate_workerpool_name) (ate_workerpool_ready_workers{ate_workerpool_namespace="ate-workers"}) > 0)
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            message: "Agent Substrate worker pool has no room for a standard actor"
+            description: "All ready workers in ate-workers/{{ $labels.ate_workerpool_name }} have less than 1 CPU or 2 GiB free for 10 minutes on offsite. Check for stuck SUSPENDING actors or pool saturation. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
         - alert: AgentSubstrateSnapshotFailing
           expr: >
             sum by (rpc_method) (increase(rpc_server_call_duration_seconds_count{exported_job="atelet",rpc_method=~"atelet[.]Atelet/(Checkpoint|Restore)",rpc_response_status_code=~".+",rpc_response_status_code!="OK"}[15m])) > 1

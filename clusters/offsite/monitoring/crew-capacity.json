@@ -86,7 +86,7 @@
                 "color": "orange"
               },
               {
-                "value": 6,
+                "value": 4,
                 "color": "green"
               }
             ]
@@ -122,8 +122,8 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Workers with room",
-      "description": "Estimate based on a 2 CPU, 5 GiB actor and one available actor slot on the same worker. Not an admission guarantee.",
+      "title": "Free actor slots · crew",
+      "description": "Estimated allocatable slots based on 1 CPU, 2.5 GiB per actor across reporting crew workers.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -137,7 +137,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(((ate_worker_cpu_capacity{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_cpu_allocated{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) >= bool 2) * ((ate_worker_memory_capacity_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_memory_allocated_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) >= bool 5368709120) * ((ate_worker_actor_capacity{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_actor_allocated{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) >= bool 1))",
+          "expr": "sum((floor((ate_worker_cpu_capacity{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_cpu_allocated{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) / 1) <= floor((ate_worker_memory_capacity_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_memory_allocated_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) / 2684354560)) or (floor((ate_worker_memory_capacity_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_memory_allocated_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) / 2684354560) < floor((ate_worker_cpu_capacity{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_cpu_allocated{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) / 1)))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -167,7 +167,7 @@
                 "color": "orange"
               },
               {
-                "value": 2,
+                "value": 4,
                 "color": "green"
               }
             ]
@@ -203,8 +203,8 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Reporting workers",
-      "description": "",
+      "title": "Admin ready",
+      "description": "Reserved crew-admin pool readiness on oldschool.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -218,7 +218,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count(((ate_worker_cpu_capacity{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_cpu_allocated{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) >= bool 2) * ((ate_worker_memory_capacity_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_memory_allocated_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) >= bool 5368709120) * ((ate_worker_actor_capacity{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_actor_allocated{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) >= bool 1))",
+          "expr": "max(ate_workerpool_ready_workers{ate_workerpool_name=\"crew-admin\",ate_workerpool_namespace=\"ate-workers\"})",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -245,10 +245,6 @@
               },
               {
                 "value": 1,
-                "color": "orange"
-              },
-              {
-                "value": 6,
                 "color": "green"
               }
             ]
@@ -530,7 +526,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "((ate_worker_cpu_capacity{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_cpu_allocated{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) >= bool 2) * ((ate_worker_memory_capacity_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_memory_allocated_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) >= bool 5368709120) * ((ate_worker_actor_capacity{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_actor_allocated{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) >= bool 1)",
+          "expr": "((ate_worker_cpu_capacity{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_cpu_allocated{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) >= bool 1) * ((ate_worker_memory_capacity_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_memory_allocated_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) >= bool 2684354560) * ((ate_worker_actor_capacity{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_actor_allocated{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) >= bool 1)",
           "legendFormat": "{{k8s_node_name}} · {{k8s_pod_name}}",
           "datasource": {
             "type": "prometheus",
@@ -599,7 +595,7 @@
     {
       "id": 8,
       "type": "timeseries",
-      "title": "Workers with room · history",
+      "title": "Free slots · history",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -614,8 +610,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(((ate_worker_cpu_capacity{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_cpu_allocated{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) >= bool 2) * ((ate_worker_memory_capacity_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_memory_allocated_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) >= bool 5368709120) * ((ate_worker_actor_capacity{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_actor_allocated{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) >= bool 1))",
-          "legendFormat": "Fits 2 CPU / 5 GiB",
+          "expr": "sum((floor((ate_worker_cpu_capacity{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_cpu_allocated{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) / 1) <= floor((ate_worker_memory_capacity_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_memory_allocated_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) / 2684354560)) or (floor((ate_worker_memory_capacity_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_memory_allocated_bytes{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) / 2684354560) < floor((ate_worker_cpu_capacity{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"} - ate_worker_cpu_allocated{ate_workerpool_name=\"crew\",ate_workerpool_namespace=\"ate-workers\"}) / 1)))",
+          "legendFormat": "Free 1 CPU / 2.5 GiB slots",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
