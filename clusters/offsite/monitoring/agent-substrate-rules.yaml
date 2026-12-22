@@ -95,10 +95,10 @@ spec:
         - alert: AgentSubstratePoolFullyAllocated
           expr: >
             (
-              max by (ate_workerpool_name) (ate_worker_cpu_capacity{ate_workerpool_namespace="ate-workers"} - ate_worker_cpu_allocated{ate_workerpool_namespace="ate-workers"}) < 1
-              or max by (ate_workerpool_name) (ate_worker_memory_capacity_bytes{ate_workerpool_namespace="ate-workers"} - ate_worker_memory_allocated_bytes{ate_workerpool_namespace="ate-workers"}) < 2147483648
+              max by (ate_workerpool_name) (ate_worker_cpu_capacity{ate_workerpool_namespace="ate-workers",ate_workerpool_name=~"crew.*"} - ate_worker_cpu_allocated{ate_workerpool_namespace="ate-workers",ate_workerpool_name=~"crew.*"}) < 1
+              or max by (ate_workerpool_name) (ate_worker_memory_capacity_bytes{ate_workerpool_namespace="ate-workers",ate_workerpool_name=~"crew.*"} - ate_worker_memory_allocated_bytes{ate_workerpool_namespace="ate-workers",ate_workerpool_name=~"crew.*"}) < 2147483648
             )
-            and on (ate_workerpool_name) (max by (ate_workerpool_name) (ate_workerpool_ready_workers{ate_workerpool_namespace="ate-workers"}) > 0)
+            and on (ate_workerpool_name) (max by (ate_workerpool_name) (ate_workerpool_ready_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name=~"crew.*"}) > 0)
           for: 10m
           labels:
             severity: warning
