@@ -37,7 +37,6 @@ COPY --from=pruner --chmod=755 /app/out/full/packages/rex-client/src ./packages/
 COPY --from=pruner --chmod=755 /app/apps/mate/profile/persona.md /app/apps/mate/profile/persona.md
 COPY --from=pruner --chmod=755 /app/apps/mate/profile/repository-persona.md /app/apps/mate/profile/repository-persona.md
 COPY --from=pruner --chmod=755 /app/apps/mate/profile/memory.md /app/apps/mate/profile/memory.md
-COPY --from=pruner --chmod=755 /app/apps/mate/profile/skills /app/apps/mate/profile/skills
 COPY --from=pruner --chmod=755 /app/AGENTS.md /app/AGENTS.md
 COPY --from=pruner --chmod=755 /app/.agents/skills /app/.agents/skills
 COPY --from=base /usr/local/bin/bun /usr/local/bin/bun
@@ -54,7 +53,6 @@ RUN test -f /app/apps/mate/src/main.ts \
   && test -s /app/apps/mate/profile/persona.md \
   && test -s /app/apps/mate/profile/repository-persona.md \
   && test -s /app/apps/mate/profile/memory.md \
-  && ls /app/apps/mate/profile/skills/*/SKILL.md >/dev/null \
   && ls /app/.agents/skills/*/SKILL.md >/dev/null
 WORKDIR /app/apps/mate
 USER 65532:65532

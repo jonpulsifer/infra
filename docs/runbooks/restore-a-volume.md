@@ -16,6 +16,18 @@ Use this runbook to restore a PersistentVolumeClaim from a Velero backup. Velero
 
 `<site>` is `folly` or `offsite`.
 
+## Check the backup
+
+Use `kubectl --context <site> -n velero get backups.velero.io` because `backups`
+can select CloudNativePG. For volume failures check `podvolumebackups.velero.io`
+and server and node-agent logs on both sites. If access limits prevent a list,
+start with the logs. Compare `clusters/base/platform/velero/node-agent-rbac.yaml`
+with CSI driver and DaemonSet reads and hosting pod creation and cleanup in
+`velero`. After a fix, verify the next backup and volume results on both sites.
+
+For a gap in `mise run backup:coverage <site>`, use the exact `namespace/claim`.
+Check ownership and data before excluding a claim even if no pod mounts it.
+
 ## Restore the volume
 
 1. Find the newest completed backup of the schedule `daily`.

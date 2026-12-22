@@ -32,16 +32,6 @@ export interface TrustedPinnedSkill {
   readonly digest: `sha256:${string}`;
 }
 
-const MIRRORED_BUNDLED_REQUIREMENTS: ReadonlyMap<string, readonly string[]> =
-  new Map([
-    ['context-builder', ['read', 'write']],
-    ['lint-format', ['bash']],
-    ['planner', ['read', 'write']],
-    ['reviewer', ['read']],
-    ['submit-pr', ['bash', 'grant:github']],
-    ['triage-pr', ['bash', 'grant:github']],
-  ]);
-
 export interface SkillRegistryOptions {
   readonly thirdParty?: readonly TrustedPinnedSkill[];
   readonly bundledRequirements?: ReadonlyMap<string, readonly string[]>;
@@ -211,14 +201,11 @@ async function loadSkill(
       ...stringList(metadata.requires, 'requires', validCapability),
       ...(pin
         ? []
-        : [
-            ...(MIRRORED_BUNDLED_REQUIREMENTS.get(name) ?? []),
-            ...stringList(
-              options.bundledRequirements?.get(name),
-              'bundled requirements',
-              validCapability,
-            ),
-          ]),
+        : stringList(
+            options.bundledRequirements?.get(name),
+            'bundled requirements',
+            validCapability,
+          )),
     ]),
   ].sort(compare);
   const declared = metadata.resources !== undefined;

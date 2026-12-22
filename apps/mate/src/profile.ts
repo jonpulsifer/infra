@@ -52,10 +52,7 @@ import {
   visibleSkills,
 } from './skills.ts';
 
-export const SKILL_DIRS = [
-  'apps/mate/profile/skills',
-  '.agents/skills',
-] as const;
+export const SKILL_DIRS = ['.agents/skills'] as const;
 export const AGENTS_FILE = 'AGENTS.md';
 export const PERSONA_FILE = 'apps/mate/profile/persona.md';
 export const MEMORY_FILE = 'apps/mate/profile/memory.md';
@@ -153,7 +150,7 @@ export async function loadPromptSource(options: ProfileOptions) {
       readProfileFile(root, REPOSITORY_PERSONA_FILE, options.log),
       readProfileFile(root, AGENTS_FILE, options.log),
       options.memory ? null : loadMemorySeed(root, options.log),
-      skillCatalogue(root, options.log),
+      skillCatalogue(root, options.log, SKILL_DIRS),
     ]);
   const defaultPersonas = {
     deployment: persona ?? '',
@@ -533,11 +530,12 @@ async function readProfileFile(
   return null;
 }
 
-async function skillCatalogue(
+export async function skillCatalogue(
   root: string,
   log: Log,
+  directories: readonly string[],
 ): Promise<ReadonlyMap<string, Skill>> {
-  const dirs = SKILL_DIRS.map((dir) => `${root}/${dir}`);
+  const dirs = directories.map((dir) => `${root}/${dir}`);
   let loaded: Skill[] = [];
   try {
     const result = await loadSkills(dirs);

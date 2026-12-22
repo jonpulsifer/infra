@@ -19,6 +19,7 @@ import {
   promptForTurn,
   REPOSITORY_PERSONA_FILE,
   SKILL_DIRS,
+  skillCatalogue,
 } from '../src/profile.ts';
 import type { Profile } from '../src/profiles.ts';
 import {
@@ -91,7 +92,7 @@ function profileRoot(): string {
   dirs.push(root);
   writeProfileFiles(root);
   writeSkill(root, SKILL_DIRS[0], 'deploy');
-  writeSkill(root, SKILL_DIRS[1], 'review');
+  writeSkill(root, SKILL_DIRS[0], 'review');
   return root;
 }
 
@@ -190,7 +191,7 @@ describe('the profile mate bakes into its image', () => {
 });
 
 describe('loadSystemPrompts', () => {
-  test('indexes visible skills from both directories only with skill_load', async () => {
+  test('indexes visible skills from the repository only with skill_load', async () => {
     const root = profileRoot();
     writeSkill(
       root,
@@ -268,11 +269,12 @@ describe('loadSystemPrompts', () => {
 
   test('a skills directory with no skills is logged, and the other still indexes', async () => {
     const root = profileRoot();
-    rmSync(join(root, SKILL_DIRS[0], 'deploy'), { recursive: true });
-    const { prompts, log } = await load(root);
-    expect(
-      skillNames(prompts.compile!('slack', { toolNames: ['skill_load'] })),
-    ).toEqual(['review']);
+    rmSync(join(root, SKILL_DIRS[0]), { recursive: true });
+    mkdirSync(join(root, SKILL_DIRS[0]));
+    writeSkill(root, 'other', 'review');
+    const log = new RecordingLog();
+    const catalog = await skillCatalogue(root, log, [...SKILL_DIRS, 'other']);
+    expect([...catalog.keys()]).toEqual(['review']);
     expect(log.of('profile file missing').map((e) => e.fields?.path)).toEqual([
       join(root, SKILL_DIRS[0]),
     ]);
@@ -280,10 +282,11 @@ describe('loadSystemPrompts', () => {
 
   test('denies both copies of a duplicate skill and diagnoses both paths', async () => {
     const root = profileRoot();
-    writeSkill(root, SKILL_DIRS[1], 'deploy');
-    const { prompts, log } = await load(root);
-    const prompt = prompts.compile!('discord', { toolNames: ['skill_load'] });
-    expect(skillNames(prompt)).toEqual(['review']);
+    const directories = [...SKILL_DIRS, 'other'];
+    writeSkill(root, 'other', 'deploy');
+    const log = new RecordingLog();
+    const catalog = await skillCatalogue(root, log, directories);
+    expect([...catalog.keys()]).toEqual(['review']);
     expect(
       log
         .of('skill diagnostic')
@@ -291,7 +294,7 @@ describe('loadSystemPrompts', () => {
         .map((entry) => entry.fields?.path)
         .sort(),
     ).toEqual(
-      SKILL_DIRS.map((dir) => join(root, dir, 'deploy', 'SKILL.md')).sort(),
+      directories.map((dir) => join(root, dir, 'deploy', 'SKILL.md')).sort(),
     );
   });
 });

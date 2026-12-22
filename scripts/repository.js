@@ -124,7 +124,10 @@ function preflight() {
   if (files.some((p) => p.startsWith('.agent/')))
     issues.push('private workspace files in diff');
   const checks = ['format:check', 'lint'];
-  if (files.some((p) => p.startsWith('docs/'))) checks.push('docs:check');
+  const skills = files.some((p) => p.startsWith('.agents/skills/'));
+  if (skills || files.some((p) => p.startsWith('docs/')))
+    checks.push('docs:check');
+  if (skills) checks.push('mate:profile:check');
   if (
     files.some(
       (p) => p.startsWith('clusters/') || p.startsWith('packages/charts/'),

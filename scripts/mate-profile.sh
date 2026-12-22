@@ -1,33 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export LC_ALL=C
 
-readonly REPO=jonpulsifer/dotfiles
-readonly DEST=apps/mate/profile
-mode=${1:-sync}
+if [[ ${1:-check} != check ]]; then
+  echo 'usage: mate-profile.sh check' >&2
+  exit 2
+fi
 
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/heads/main" | tar -xz -C "$tmp" --strip-components=1
-
-sync_pairs() {
-  printf '%s\n' \
-    "skills $DEST/skills"
-}
-
-status=0
-while read -r from to; do
-  case $mode in
-    sync)
-      rm -rf "${to:?}"
-      cp -R "$tmp/$from" "$to"
-      ;;
-    check)
-      diff -ru "$to" "$tmp/$from" || status=1
-      ;;
-    *)
-      echo "usage: $0 [sync|check]" >&2
-      exit 2
-      ;;
-  esac
-done < <(sync_pairs)
-exit "$status"
+for dir in .agents/skills/*/; do
+  name=${dir%/}
+  name=${name##*/}
+  file=${dir}SKILL.md
+  if [[ ! $name =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || ! awk -v name="$name" '
+    NR == 1 { if ($0 != "---") exit; next }
+    /^---$/ { closed = 1; exit }
+    /^name: / { valid = ($0 == "name: " name); names++ }
+    /^description: [^ ]/ { descriptions++ }
+    END { exit !(closed && valid && names == 1 && descriptions == 1) }
+  ' "$file"; then
+    echo "invalid skill metadata: $file" >&2
+    exit 1
+  fi
+  printf '%s\n' "$name"
+done | jq -Rn '{skills: [inputs]}'

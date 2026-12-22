@@ -1783,7 +1783,7 @@ test('resolves named agent skills and memory without adding either speaker’s p
         return fauxAssistantMessage(
           fauxToolCall(
             'skill_load',
-            { name: 'reviewer' },
+            { name: 'validate-build' },
             { id: 'native-read' },
           ),
           { stopReason: 'toolUse' },
@@ -1802,7 +1802,7 @@ test('resolves named agent skills and memory without adding either speaker’s p
     expect(calls[0]?.systemPrompt).toContain('agent memory for operator');
     expect(calls[0]?.toolNames).toContain('skill_load');
     expect(toolResultText(calls[1]!, 'skill_load')).toContain(
-      '"name":"reviewer"',
+      '"name":"validate-build"',
     );
     await brain.prompt(session, 'second', new Recorder(), {
       ...ASKER,

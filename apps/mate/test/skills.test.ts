@@ -292,7 +292,6 @@ test('index is bounded and list cursor pages through all eligible entries in nam
 test('profile selection uses exact runtime tools and configured grants for shipped skills', async () => {
   const { skills, diagnostics } = await loadSkills([
     new URL('../../../.agents/skills', import.meta.url).pathname,
-    new URL('../profile/skills', import.meta.url).pathname,
   ]);
   expect(diagnostics).toEqual([]);
   const grants = {
@@ -305,7 +304,7 @@ test('profile selection uses exact runtime tools and configured grants for shipp
     kube: 'reader',
   } as const;
   const profile = {
-    skills: ['fleet-reliability', 'submit-pr', 'weather'],
+    skills: ['fleet-reliability', 'onboard-repo', 'weather'],
     grants,
   };
   const names = (tools: string[]) =>
@@ -321,10 +320,10 @@ test('profile selection uses exact runtime tools and configured grants for shipp
   expect(
     selectSkillsForProfile(
       skills,
-      { skills: ['submit-pr'], grants: { ...grants, github: true } },
+      { skills: ['onboard-repo'], grants: { ...grants, github: true } },
       ['bash'],
     ).map(({ name }) => name),
-  ).toEqual(['submit-pr']);
+  ).toEqual(['onboard-repo']);
   expect(
     selectSkillsForProfile(
       skills,
