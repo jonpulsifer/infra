@@ -156,6 +156,10 @@ tests:
         values: '1x5 stale _x9'
       - series: 'ate_workerpool_desired_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew"}'
         values: '1x15'
+      - series: 'ate_workerpool_ready_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew-admin"}'
+        values: '1x15'
+      - series: 'ate_workerpool_desired_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew-admin"}'
+        values: '1x15'
     alert_rule_test:
       - eval_time: 4m
         alertname: AgentSubstratePoolTelemetryMissing
@@ -217,3 +221,29 @@ tests:
             exp_annotations:
               message: "Agent Substrate snapshot RPCs repeatedly fail"
               description: "Check atelet logs and snapshot storage on offsite. https://docs.kthx.dev/runbooks/operate-agent-substrate/"
+
+  - interval: 1m
+    input_series:
+      - series: 'ate_worker_cpu_capacity{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew",k8s_pod_name="crew-0"}'
+        values: '4x20'
+      - series: 'ate_worker_cpu_allocated{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew",k8s_pod_name="crew-0"}'
+        values: '2x5 4x15'
+      - series: 'ate_worker_memory_capacity_bytes{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew",k8s_pod_name="crew-0"}'
+        values: '10737418240x20'
+      - series: 'ate_worker_memory_allocated_bytes{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew",k8s_pod_name="crew-0"}'
+        values: '5368709120x5 10737418240x15'
+      - series: 'ate_workerpool_ready_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AgentSubstratePoolFullyAllocated
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: AgentSubstratePoolFullyAllocated
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              ate_workerpool_name: crew
+            exp_annotations:
+              message: "Agent Substrate worker pool has no room for a standard actor"
+              description: "All ready workers in ate-workers/crew have less than 1 CPU or 2 GiB free for 10 minutes on offsite. Check for stuck SUSPENDING actors or pool saturation. https://docs.kthx.dev/runbooks/operate-agent-substrate/"

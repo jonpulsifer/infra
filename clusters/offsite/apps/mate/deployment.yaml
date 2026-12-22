@@ -148,6 +148,10 @@ spec:
               value: crew
             - name: MATE_SUBSTRATE_WORKER_POOL
               value: crew
+            - name: MATE_SUBSTRATE_ADMIN_WORKER_POOL
+              value: crew-admin
+            - name: MATE_SUBSTRATE_POOL_SHAPES
+              value: '{"crew-admin":{"cpuLimit":"2","memoryLimit":"4Gi"}}'
             - name: MATE_SUBSTRATE_CA_FILE
               value: /var/run/mate/substrate-ca/trust-bundle.pem
             - name: MATE_SUBSTRATE_TOKEN_FILE
