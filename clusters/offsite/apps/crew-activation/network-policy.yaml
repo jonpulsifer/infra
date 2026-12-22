@@ -23,12 +23,17 @@ spec:
           rules:
             dns:
               - matchName: mate.mate.svc.cluster.local
+              - matchName: mate-sessions.mate.svc.cluster.local
               - matchName: kthx-engine.kthx-engine.svc.cluster.local
               - matchName: idp.${TAILNET_DOMAIN}
     - toEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: mate
             app.kubernetes.io/name: mate
+        - matchLabels:
+            io.kubernetes.pod.namespace: mate
+            app.kubernetes.io/name: mate-sessions
+            io.cilium.k8s.policy.serviceaccount: mate-sessions
       toPorts:
         - ports:
             - port: "8081"
