@@ -300,6 +300,16 @@ export function idleCheckpoint(text: string) {
   };
 }
 
+export function timelineOnly(text: string) {
+  const idle = idleCheckpoint(text);
+  return (
+    !!idle &&
+    ['Sandbox suspended', 'Sandbox resumed', 'Session paused'].includes(
+      idle.label,
+    )
+  );
+}
+
 export function lifecycleSection(text: string) {
   const idle = idleCheckpoint(text);
   if (idle) return idle.label === 'Session paused' ? 'Session' : 'Sandbox';
@@ -379,9 +389,10 @@ export function wakeCopy(text: string, now?: number) {
     const passed = /^(\d+) success$/.exec(result ?? '');
     return {
       summary: passed
-        ? `Follow-up started: ${pr} · ${passed[1]} ${passed[1] === '1' ? 'run' : 'runs'} passed`
+        ? `Checks passed · ${pr}`
         : `Follow-up started: ${pr} · ${counts}`,
       detail: [
+        passed && `${passed[1]} ${passed[1] === '1' ? 'run' : 'runs'} passed`,
         `Commit: ${commit}`,
         workflows && `Workflows to check: ${workflows}`,
         ...note,

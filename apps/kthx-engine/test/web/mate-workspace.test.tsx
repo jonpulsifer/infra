@@ -1682,6 +1682,10 @@ test('shows sandbox and session timeouts with a timestamp and no invented histor
   for (const text of [
     '💤 Sandbox resumed',
     '💤 Sandbox suspended after 17 min idle',
+    '💤 Session paused after 15 min idle',
+  ])
+    expect(render(text)).toBe('');
+  for (const text of [
     '💾 Sandbox archived\nSuspended for 60 min',
     '💾 Snapshot deleted\nSnapshot abc · 42 bytes',
   ]) {
@@ -1718,7 +1722,7 @@ test('shows sandbox and session timeouts with a timestamp and no invented histor
   expect(released).toContain(at);
   expect(released).not.toContain('Infrastructure');
   const legacy = render('💤 closed for now — reply to pick this back up');
-  expect(legacy).toContain('Session paused');
+  expect(legacy).toBe('');
   expect(legacy).not.toContain('min idle');
   expect(legacy).not.toContain('Sandbox released');
   expect(legacy).not.toContain('closed for now');
@@ -1775,9 +1779,9 @@ test('sandbox startup notices replace only the matching ready checkpoint', () =>
       />,
     );
   const paired = render([notice, saved]);
-  expect(paired).toContain('Sandbox resumed');
+  expect(paired).not.toContain('Sandbox resumed');
   expect(paired).not.toContain('Sandbox ready');
-  expect(paired).toContain('Open runtime in Workbench');
+  expect(paired).toContain('Done');
   const live = (state: 'in_progress' | 'complete') =>
     renderToStaticMarkup(
       <MessageList
@@ -2504,14 +2508,15 @@ test('a watch moves between the idle byline and transcript checkpoint', () => {
     expect(byline.includes('Watching PR')).toBe(pinned);
     if (messages.includes(done)) {
       expect(byline + history).not.toContain('Watching PR');
-      expect(history).toContain('Follow-up started: #42');
+      expect(history).toContain('Checks passed · #42');
+      expect(history).toContain('1 run passed');
       expect(history).toContain('Still waiting?');
-      expect(history).toContain(`data-slot="checkpoint"`);
+      expect(history).not.toContain(`data-slot="checkpoint"`);
       continue;
     }
     expect((byline + history).match(/Watching PR #42/g)).toHaveLength(1);
     expect(byline + history).toContain('Until checks finish or 11:00');
-    if (!pinned) expect(history).toContain('data-slot="checkpoint"');
+    if (!pinned) expect(history).not.toContain('data-slot="checkpoint"');
   }
 });
 
@@ -2540,4 +2545,22 @@ test('mobile groups nearby messages only for the same speaker', () => {
   expect(render('Ada', 1)).toContain('max-sm:-mt-2');
   expect(render('Bob', 1)).not.toContain('max-sm:-mt-2');
   expect(render('Ada', 6)).not.toContain('max-sm:-mt-2');
+});
+
+test('one workspace status prioritizes a pending check over sleep', () => {
+  const view = { ...emptyView(false), sandboxState: 'suspended' as const };
+  const render = () =>
+    renderToStaticMarkup(<ComposerByline view={view} queued={false} />);
+  expect(render()).toContain('Sleeping · Reply to wake');
+  view.messages.push(
+    asMessage({
+      id: 'watch',
+      role: 'notice',
+      text: '⏰ watching PR #42; checking back when its checks finish, or at 11:00',
+    })!,
+  );
+  expect(render()).toContain('Watching PR #42');
+  expect(render()).not.toContain('Reply to wake');
+  view.awaiting = true;
+  expect(render()).toContain('Waking up…');
 });

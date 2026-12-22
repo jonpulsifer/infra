@@ -156,18 +156,16 @@ export function WakeCheckpoint({ text, at }: { text: string; at: string }) {
       )}
     </span>
   );
-  if (!detail) return <Checkpoint className={tone}>{label}</Checkpoint>;
+  if (!detail) return label;
   return (
-    <Checkpoint className={tone}>
-      <details className="group/wake min-w-0">
-        <summary className="cursor-pointer list-none rounded-sm hover:underline [&::-webkit-details-marker]:hidden">
-          {label}
-        </summary>
-        <p className="max-w-prose whitespace-pre-wrap py-1 pl-5 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
-          {detail}
-        </p>
-      </details>
-    </Checkpoint>
+    <details className="group/wake min-w-0 w-fit max-w-full">
+      <summary className="cursor-pointer list-none rounded-sm hover:underline [&::-webkit-details-marker]:hidden">
+        {label}
+      </summary>
+      <p className="max-w-prose whitespace-pre-wrap py-1 pl-5 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+        {detail}
+      </p>
+    </details>
   );
 }
 

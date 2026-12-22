@@ -1556,7 +1556,12 @@ function MateWorkspace({
                         className="size-10"
                       />
                     }
-                    view={view}
+                    onTimeline={() => {
+                      setWorkbench('timeline');
+                      setMobilePane('workbench');
+                    }}
+                    closed={webThread && current.state === 'closed'}
+                    view={{ ...view, sandboxState }}
                     queued={current.state === 'queued'}
                     onOpenContext={openContext}
                     onInspectSubagent={controls.inspect}
@@ -1670,10 +1675,7 @@ function MateWorkspace({
                         ? 'Reply in Discord…'
                         : current.source === 'slack'
                           ? 'Reply in Slack…'
-                          : sandboxState === 'suspended' ||
-                              sandboxState === 'snapshotted'
-                            ? 'Reply to resume your workspace…'
-                            : 'Reply…'
+                          : 'Reply…'
                     }
                     onSend={handleSend}
                     controls={controls}
