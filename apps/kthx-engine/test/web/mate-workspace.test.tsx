@@ -1161,10 +1161,8 @@ test('shows each phase from queue through tools and stops on final', () => {
     return renderToStaticMarkup(<ComposerByline view={view} queued={queued} />);
   };
   expect(
-    renderToStaticMarkup(
-      <ComposerByline view={view} queued={false} onInspect={() => {}} />,
-    ),
-  ).toContain('Open activity inspector');
+    renderToStaticMarkup(<ComposerByline view={view} queued={false} />),
+  ).toContain('aria-haspopup="dialog"');
   expect(render(true)).toContain('Queued…');
   expect(render()).toContain('Starting…');
   view = reduce(view, { type: 'working' });
@@ -1384,7 +1382,7 @@ test('keeps mixed live issues in the byline and diagnostics behind inspection', 
     );
   const normal = render(false);
   expect(normal).toMatch(
-    /data-slot="turn-header".*data-slot="activity-trigger".*Checking CI next..*data-slot="sandbox-glyph".*Waiting for the sandbox/s,
+    /data-slot="sandbox-glyph".*Waiting for the sandbox.*aria-label="Agent".*data-slot="turn-header".*data-slot="activity-trigger".*Checking CI next./s,
   );
   expect(normal).toContain('1 interrupted');
   expect(normal).toContain('1 unknown');
@@ -2016,7 +2014,8 @@ test('streams Discord sessions over SSE with sandbox glyph, allows stop, and pre
     expect(host.textContent).not.toContain('Sandbox controls');
     const checkpoint = (node: typeof host): typeof host | null => {
       if (
-        node.getAttribute?.('title') === 'Open runtime in Workbench' &&
+        node.getAttribute?.('title') === 'Sandbox details' &&
+        node.getAttribute?.('aria-description') &&
         node.textContent.includes('Sandbox')
       )
         return node;
@@ -2564,7 +2563,7 @@ test('one workspace status prioritizes a pending check over sleep', () => {
     })!,
   );
   expect(render()).toContain('Watching PR #42');
-  expect(render()).not.toContain('Reply to wake');
+  expect(render()).toContain('data-slot="sandbox-glyph"');
   view.awaiting = true;
   expect(render()).toContain('Waking up…');
 });

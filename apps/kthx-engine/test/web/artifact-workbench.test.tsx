@@ -861,16 +861,36 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     expect(context()).not.toContain('Tools offered');
     await click(
       host,
-      (n) => n.getAttribute('title') === 'Open runtime in Workbench',
+      (n) =>
+        n.getAttribute('title') === 'Sandbox details' &&
+        n.getAttribute('aria-description') === 'current-worker' &&
+        n.parentNode?.getAttribute('data-slot') !== 'turn-header',
     );
-    expect(context()).toBeUndefined();
+    expect(context()).toContain('42 / 100 tokens');
     const sandbox = findNodes(
-      host,
+      dom.document.body,
       (n) => n.getAttribute('aria-label') === 'Sandbox and runtime',
     )[0];
     expect(sandbox?.textContent).toContain('Checkpoints');
     expect(sandbox?.textContent).toContain('current-worker');
     expect(sandbox?.textContent).toContain('pod-name');
+    const avatar = (n: FakeNode) =>
+      n.getAttribute('data-slot') === 'agent-avatar';
+    await click(host, avatar);
+    expect(
+      findNodes(
+        dom.document.body,
+        (n) => n.getAttribute('aria-label') === 'Agent activity',
+      ),
+    ).toHaveLength(1);
+    expect(context()).toContain('42 / 100 tokens');
+    await click(host, avatar);
+    expect(
+      findNodes(
+        dom.document.body,
+        (n) => n.getAttribute('aria-label') === 'Agent activity',
+      ),
+    ).toHaveLength(0);
     expect(findNodes(host, (n) => n.tagName === 'IFRAME')[0]).toBe(preview);
     await act(async () => root.unmount());
   });

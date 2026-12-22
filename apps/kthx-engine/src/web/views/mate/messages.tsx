@@ -1,14 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import * as Tooltip from '@radix-ui/react-tooltip';
-import {
-  AppWindow,
-  Check,
-  Copy,
-  LoaderCircle,
-  MoonStar,
-  Radio,
-  Sparkles,
-} from 'lucide-react';
+import { AppWindow, Check, Copy, Radio, Sparkles } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { consolePath } from '../../impersonation.ts';
 import {
@@ -59,6 +51,7 @@ import type { LiveTurn, ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
 import type { Artifact, Message, Outcome } from './lib/types.ts';
 import {
+  BylinePopover,
   ContextByline,
   IdleCheckpoint,
   noticeStyle,
@@ -378,56 +371,67 @@ function AgentBubble({
   label,
   children,
   phase,
-  onInspect,
   active,
 }: {
   label: string;
   children: ReactNode;
   phase: string;
-  onInspect?: () => void;
   active: boolean;
 }) {
   const id = useId();
-  const [replay, setReplay] = useState(0);
+  const [open, setOpen] = useState(false);
   const [visible, setVisible] = useState(active);
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const previous = useRef(active);
   useEffect(() => {
-    const show = active || previous.current || replay > 0;
+    const show = active || previous.current;
     previous.current = active;
     setVisible(show);
     if (active || !show) return;
     const timer = setTimeout(() => setVisible(false), 2400);
     return () => clearTimeout(timer);
-  }, [phase, active, replay]);
+  }, [phase, active]);
 
   return (
     <Tooltip.Provider>
-      <Tooltip.Root open={visible || hover || focus} disableHoverableContent>
-        <Tooltip.Trigger asChild>
-          <button
-            type="button"
-            aria-label={label}
-            aria-describedby={id}
-            aria-description={onInspect ? 'Open activity inspector' : undefined}
-            className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-ring"
-            onPointerEnter={(e) => setHover(e.pointerType === 'mouse')}
-            onPointerLeave={() => setHover(false)}
-            onFocus={(e) => setFocus(e.currentTarget.matches(':focus-visible'))}
-            onBlur={() => setFocus(false)}
-            onClick={() => (onInspect ? onInspect() : setReplay((n) => n + 1))}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                setVisible(false);
-                setHover(false);
-                setFocus(false);
-              }
-            }}
-          >
-            {children}
-          </button>
-        </Tooltip.Trigger>
+      <Tooltip.Root
+        open={!open && (visible || hover || focus)}
+        disableHoverableContent
+      >
+        <BylinePopover
+          label="Agent activity"
+          onChange={setOpen}
+          trigger={
+            <Tooltip.Trigger asChild>
+              <button
+                type="button"
+                aria-label={label}
+                data-slot="agent-avatar"
+                aria-describedby={id}
+                className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+                onPointerEnter={(e) => setHover(e.pointerType === 'mouse')}
+                onPointerLeave={() => setHover(false)}
+                onFocus={(e) =>
+                  setFocus(e.currentTarget.matches(':focus-visible'))
+                }
+                onBlur={() => setFocus(false)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setVisible(false);
+                    setHover(false);
+                    setFocus(false);
+                  }
+                }}
+              >
+                {children}
+              </button>
+            </Tooltip.Trigger>
+          }
+        >
+          <strong>{label}</strong>
+          <p aria-live="polite">{phase}</p>
+        </BylinePopover>
         <span id={id} role="tooltip" aria-live="polite" className="sr-only">
           {phase}
         </span>
@@ -439,7 +443,7 @@ function AgentBubble({
             sideOffset={3}
             collisionPadding={8}
             hideWhenDetached
-            className="pointer-events-none z-50 w-max max-w-[min(20rem,80vw)] rounded-xl border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-lg [overflow-wrap:anywhere] motion-safe:animate-in motion-safe:zoom-in-95"
+            className="pointer-events-none z-40 w-max max-w-[min(20rem,80vw)] rounded-xl border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-lg [overflow-wrap:anywhere] motion-safe:animate-in motion-safe:zoom-in-95"
           >
             {phase === 'Connecting…' && (
               <Radio
@@ -457,8 +461,7 @@ function AgentBubble({
 }
 export function ComposerByline({
   closed = false,
-  onTimeline,
-  onInspect,
+  checkpoints,
   view,
   queued,
   children,
@@ -467,13 +470,12 @@ export function ComposerByline({
   ...actions
 }: BylineActions & {
   closed?: boolean;
-  onTimeline?: () => void;
+  checkpoints?: ReactNode;
   view: ThreadView;
   queued: boolean;
   children?: ReactNode;
   avatar?: ReactNode;
   agentLabel?: string;
-  onInspect?: () => void;
 }) {
   const { turn, awaiting } = view;
   const latest = view.messages.at(-1);
@@ -502,45 +504,32 @@ export function ComposerByline({
             : latest.outcome === 'stopped'
               ? 'Stopped.'
               : 'All done!';
+  const sandbox = turn?.tools.find((tool) => tool.id === 'sandbox');
+  const rest = waking ? 'waking' : sleeping && !active ? 'sleeping' : undefined;
+  const worker =
+    view.sandboxState === 'none' ? undefined : (view.sandbox ?? undefined);
   return (
     <>
+      {(rest || worker || sandbox) && sandbox?.state !== 'error' && (
+        <SandboxIndicator
+          tool={sandbox}
+          live={!!turn}
+          rest={rest}
+          worker={worker}
+          workerMetricsUrl={view.workerMetricsUrl}
+          checkpoints={checkpoints}
+        />
+      )}
       <AgentBubble
-        onInspect={onInspect}
         label={agentLabel}
         phase={sleeping && !active && !watching ? 'Sleeping' : phase}
         active={active}
       >
         {avatar}
       </AgentBubble>
-      {watching ? (
-        <PendingWake messages={view.messages} />
-      ) : (
-        (waking || (sleeping && !active)) && (
-          <button
-            type="button"
-            onClick={onTimeline}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
-            title="Open workspace timeline"
-          >
-            {waking ? (
-              <LoaderCircle
-                aria-hidden="true"
-                className="size-4 motion-safe:animate-spin text-status-building"
-              />
-            ) : (
-              <MoonStar aria-hidden="true" className="size-4" />
-            )}
-            {waking ? 'Waking up…' : 'Sleeping · Reply to wake'}
-          </button>
-        )
-      )}
+      {watching && <PendingWake messages={view.messages} />}
       {turn ? (
-        <TurnByline
-          turn={turn}
-          composer
-          worker={sleeping ? undefined : (view.sandbox ?? undefined)}
-          {...actions}
-        >
+        <TurnByline turn={turn} composer {...actions}>
           {children}
         </TurnByline>
       ) : (
@@ -595,16 +584,8 @@ function TurnByline({
         />
       )}
 
-      {(sandbox
-        ? sandbox.state === 'complete' ||
-          (live && sandbox.state === 'in_progress')
-        : worker) && (
-        <SandboxIndicator
-          tool={sandbox}
-          live={live}
-          worker={worker}
-          onOpen={onOpenContext}
-        />
+      {!composer && (sandbox ? sandbox.state === 'complete' : worker) && (
+        <SandboxIndicator tool={sandbox} worker={worker} />
       )}
       {composer && <div className="flex-1" />}
       {children}

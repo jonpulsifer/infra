@@ -11,12 +11,13 @@ import {
   ChevronDown,
   CircleAlert,
   Hourglass,
+  LoaderCircle,
   MoonStar,
   Play,
   Server,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Checkpoint } from '../../ui/ai-elements/checkpoint.tsx';
 import { ContextRing } from '../../ui/ai-elements/context.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -393,16 +394,60 @@ function SandboxStack({ ready, live }: { ready: boolean; live: boolean }) {
   );
 }
 
+export function BylinePopover({
+  label,
+  trigger,
+  children,
+  onChange,
+}: {
+  label: string;
+  trigger: ReactNode;
+  children: ReactNode;
+  onChange?: (open: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover.Root
+      open={open}
+      onOpenChange={(value) => {
+        setOpen(value);
+        onChange?.(value);
+      }}
+    >
+      <Popover.Trigger asChild>{trigger}</Popover.Trigger>
+      {open && (
+        <Popover.Portal forceMount container={document.body}>
+          <Popover.Content
+            forceMount
+            side="top"
+            align="start"
+            sideOffset={5}
+            collisionPadding={10}
+            aria-label={label}
+            className="z-50 max-h-[min(70dvh,var(--radix-popover-content-available-height))] w-[min(21rem,90vw)] space-y-3 overflow-y-auto rounded-xl border bg-popover p-3 text-xs text-popover-foreground shadow-xl"
+          >
+            {children}
+          </Popover.Content>
+        </Popover.Portal>
+      )}
+    </Popover.Root>
+  );
+}
+
 export function SandboxIndicator({
   tool,
   live = false,
   worker,
-  onOpen,
+  checkpoints,
+  workerMetricsUrl,
+  rest,
 }: {
   tool?: ToolCall;
   live?: boolean;
   worker?: string;
-  onOpen?: OpenContext;
+  checkpoints?: ReactNode;
+  workerMetricsUrl?: string | null;
+  rest?: 'sleeping' | 'waking';
 }) {
   const status = tool ? toolStatus(tool, live) : 'Done';
   const running = status === 'Running';
@@ -413,16 +458,24 @@ export function SandboxIndicator({
     /^couldn't start a worker: (?:could not start a sandbox: )?/,
     '',
   );
-  const label = failed
-    ? 'Sandbox failed'
-    : ready
-      ? tool
-        ? 'Sandbox ready'
-        : 'Sandbox attached'
-      : running
-        ? (phases.get(title) ??
-          title.replace('waiting for a free worker', 'Waiting for a sandbox'))
-        : `${title} · ${status}`;
+  const label =
+    rest === 'sleeping'
+      ? 'Sleeping · Reply to wake'
+      : rest === 'waking'
+        ? 'Waking up…'
+        : failed
+          ? 'Sandbox failed'
+          : ready
+            ? tool
+              ? 'Sandbox ready'
+              : 'Sandbox attached'
+            : running
+              ? (phases.get(title) ??
+                title.replace(
+                  'waiting for a free worker',
+                  'Waiting for a sandbox',
+                ))
+              : `${title} · ${status}`;
 
   if (failed)
     return (
@@ -442,42 +495,43 @@ export function SandboxIndicator({
         </Checkpoint>
       </section>
     );
-  const content = (
-    <>
-      <SandboxStack ready={ready} live={live} />
-      <span className="sr-only">{label}</span>
-    </>
-  );
-  const style = cn(
-    'inline-flex shrink-0 items-center rounded-md p-1',
-    running && 'sandbox-spooling',
-    live && ready && 'motion-safe:animate-sandbox-ready',
-  );
   return (
-    <span
-      data-slot="sandbox-glyph"
-      className="shrink-0"
-      aria-live={live ? 'polite' : undefined}
-    >
-      {worker && onOpen ? (
+    <BylinePopover
+      label="Sandbox and runtime"
+      trigger={
         <button
           type="button"
-          className={cn(
-            style,
-            'hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring',
-          )}
-          title="Open runtime in Workbench"
+          title="Sandbox details"
+          data-slot="sandbox-glyph"
           aria-description={worker}
-          onClick={() => onOpen({ section: 'sandbox' })}
+          className={cn(
+            'grid size-10 shrink-0 place-items-center rounded-md hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring',
+            running && 'sandbox-spooling',
+            live && ready && !rest && 'motion-safe:animate-sandbox-ready',
+          )}
         >
-          {content}
+          {rest === 'sleeping' ? (
+            <MoonStar aria-hidden="true" className="size-5 text-primary" />
+          ) : rest === 'waking' ? (
+            <LoaderCircle
+              aria-hidden="true"
+              className="size-5 text-status-building motion-safe:animate-spin"
+            />
+          ) : (
+            <SandboxStack ready={ready} live={live} />
+          )}
+          <span className="sr-only">{label}</span>
         </button>
-      ) : (
-        <span className={style} title={label} aria-description={worker}>
-          {content}
-        </span>
+      }
+    >
+      <strong>{label}</strong>
+      {checkpoints}
+      {worker && (
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
+          <WorkerDetails sandbox={worker} workerMetricsUrl={workerMetricsUrl} />
+        </div>
       )}
-    </span>
+    </BylinePopover>
   );
 }
 
