@@ -1,0 +1,13 @@
+{
+  "provider": "shell",
+  "buildAptPackages": ["curl", "unzip"],
+  "steps": {
+    "build": {
+      "commands": [
+        { "src": ".", "dest": "." },
+        "HUGO_ENABLEGITINFO=false mise run build && rm -f public/CNAME"
+      ]
+    }
+  },
+  "deploy": { "startCommand": "/bin/false" }
+}

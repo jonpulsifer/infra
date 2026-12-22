@@ -1,0 +1,9 @@
+version: 1
+component:
+  kind: website
+build:
+  frontend: railpack
+  command: null
+  outputDirectory: public
+watchPaths:
+  - apps/pulsifer.ca

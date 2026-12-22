@@ -39,6 +39,18 @@ sed -E \
   -e 's/^\| *(.*[^ ]) *\|$/- \1/' \
   content/cv.md > dist/cv.md
 pandoc dist/cv.md -t typst --lua-filter cv/cv.lua -o dist/body.typ
-fonts=$(nix build --inputs-from ../.. nixpkgs#source-serif-pro nixpkgs#source-sans-pro nixpkgs#jetbrains-mono --no-link --print-out-paths)
-typst compile --root . --ignore-system-fonts $(printf -- '--font-path %s ' $fonts) cv/cv.typ static/cv.pdf
+fonts=$(mktemp -d)
+trap 'rm -rf "$fonts"' EXIT
+fetch_fonts() {
+  curl -fsSL --retry 3 "$1" -o "$fonts/archive.zip"
+  printf '%s  %s\n' "$2" "$fonts/archive.zip" | sha256sum -c -
+  unzip -qj "$fonts/archive.zip" "$3" -d "$fonts"
+}
+fetch_fonts https://github.com/adobe-fonts/source-serif/releases/download/3.001R/source-serif-pro-3.001R.zip \
+  e061cf3184c60fb8811ffb429d82083f6dd16810250b71e676e5fa1abb1e5934 '*/OTF/*.otf'
+fetch_fonts https://github.com/adobe-fonts/source-sans/releases/download/2.045R-ro/1.095R-it/source-sans-pro-2.045R-ro-1.095R-it.zip \
+  5f090b821e117f452ef399c3c1b8b244c1647728a1e901c4d167cbf7fc298ab6 '*/OTF/*.otf'
+fetch_fonts https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip \
+  6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf 'fonts/ttf/JetBrainsMono-*.ttf'
+typst compile --root . --ignore-system-fonts --font-path "$fonts" cv/cv.typ static/cv.pdf
 '''

@@ -1,0 +1,15 @@
+version: 1
+component:
+  kind: website
+build:
+  frontend: railpack
+  command: null
+  outputDirectory: apps/wiki/dist
+watchPaths:
+  - kthx.yaml
+  - railpack.json
+  - apps/wiki
+  - docs
+  - apps/kthx-engine/src/web/client/diagrams
+  - package.json
+  - bun.lock
