@@ -10,6 +10,7 @@ test('admin field parity: every field is scoped or explicitly human-only', () =>
   expect(tools.map((t) => t.name)).toEqual([
     'kthx_crewVerifyAgent',
     'kthx_crewList',
+    'kthx_crewListAutomations',
     'kthx_crewSaveAgent',
     'kthx_crewSaveAutomation',
   ]);
@@ -108,4 +109,59 @@ test('MCP binds live operator authorization and delegates only restricted schedu
     ).rejects.toThrow();
   authorized = false;
   expect((await call()).isError).toBe(true);
+});
+
+test('automation listing includes non-scoped jobs without exposing prompts or accepting another owner', async () => {
+  const person = {
+    id: 'jo',
+    profile: 'operator',
+    ownerLogin: 'jo@example.test',
+  };
+  const job = {
+    id: 'job',
+    title: 'Janitor',
+    enabled: false,
+    schedule: schedule.schedule,
+    profile: 'operator',
+    model: null,
+  };
+  const githubPolicy = {
+    mode: 'selected',
+    repos: [{ repo: 'org/repo', preset: 'read' }],
+  };
+  const access = {
+    person,
+    admin: {
+      crewOperator: () => 'operator',
+      isAdmin: () => true,
+      isSuperAdmin: () => true,
+      canManageAgents: () => true,
+    },
+    automations: {
+      list: async (owner: unknown) => {
+        expect(owner).toBe(person);
+        return {
+          automations: [
+            {
+              ...job,
+              slug: 'janitor',
+              prompt: 'private',
+              githubPolicy,
+              enginePolicy: { role: 'admin' },
+            },
+            { ...job, id: 'other' },
+          ],
+        };
+      },
+    },
+  } as unknown as CrewAccess;
+  const name = 'kthx_crewListAutomations';
+  expect<unknown>(await command(access, name, {})).toEqual({
+    automations: [
+      { ...job, githubPolicy },
+      { ...job, id: 'other', githubPolicy: null },
+    ],
+  });
+  await expect(command(access, name, { owner: 'other' })).rejects.toThrow();
+  await expect(command(undefined, name, {})).rejects.toThrow();
 });
