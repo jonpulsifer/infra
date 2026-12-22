@@ -239,7 +239,7 @@ function actorCacheEnv(
       ? (cache?.turboApi ?? null)
       : (cache?.turboReadOnlyApi ?? null);
   return [
-    { name: 'BUN_INSTALL_CACHE_DIR', value: '/tmp/bun-cache' },
+    { name: 'BUN_INSTALL_CACHE_DIR', value: `${WORKSPACE}/.cache/bun` },
     { name: 'TURBO_TELEMETRY_DISABLED', value: '1' },
     ...(cache?.npmRegistry
       ? [{ name: 'NPM_CONFIG_REGISTRY', value: cache.npmRegistry }]

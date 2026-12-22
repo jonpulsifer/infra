@@ -326,7 +326,7 @@ describe('SubstrateExecutor', () => {
     expect(
       spec.containers[0]?.env?.find((e) => e.name === 'BUN_INSTALL_CACHE_DIR')
         ?.value,
-    ).toBe('/tmp/bun-cache');
+    ).toBe('/workspace/.cache/bun');
     expect(spec.volumes?.map((v) => v.name)).toEqual(['home', 'workspace']);
   });
 
