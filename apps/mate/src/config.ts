@@ -23,7 +23,7 @@ export class ConfigError extends Error {
   override readonly name = 'ConfigError';
 }
 
-export type MateRole = 'primary' | 'edge';
+export type MateRole = 'primary' | 'edge' | 'sessions';
 
 export interface McpGatewayConfig {
   readonly url: string;
@@ -1210,8 +1210,10 @@ function readGithubAllowedRepos(env: Env): readonly string[] {
 
 export function readMateRole(env: Env): MateRole {
   const raw = (env.MATE_ROLE ?? 'primary').trim().toLowerCase();
-  if (raw === 'primary' || raw === 'edge') return raw;
-  throw new ConfigError(`MATE_ROLE must be primary or edge, got ${raw}`);
+  if (raw === 'primary' || raw === 'edge' || raw === 'sessions') return raw;
+  throw new ConfigError(
+    `MATE_ROLE must be primary, sessions or edge, got ${raw}`,
+  );
 }
 
 export function readEdgeConfig(env: Env): EdgeConfig {
@@ -1274,5 +1276,16 @@ export function readConfig(env: Env): Config {
     identityDomain: readIdentityDomain(env),
     credentialTtlMs: readCredentialTtlMs(env),
     githubAllowedRepos: readGithubAllowedRepos(env),
+  };
+}
+
+export function readSessionConfig(env: Env) {
+  return {
+    port: integer(env, 'MATE_WEB_PORT', 8081),
+    issuer: required(env, 'MATE_CREW_PROXY_ISSUER'),
+    peopleFile: required(env, 'MATE_PEOPLE_FILE'),
+    ownerLogin: required(env, 'MATE_OWNER_LOGIN').toLowerCase(),
+    databaseUrl: required(env, 'DATABASE_URL'),
+    databaseCaFile: text(env, 'MATE_DB_CA_FILE', '/var/run/mate/db-ca/ca.crt'),
   };
 }

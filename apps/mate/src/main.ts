@@ -7,6 +7,7 @@ import {
   readConfig,
   readEdgeConfig,
   readMateRole,
+  readSessionConfig,
   type SlackConfig,
   type WebConfig,
 } from './config.ts';
@@ -108,7 +109,7 @@ function exitAfterFlush(code: number): void {
   );
 }
 
-let role: 'primary' | 'edge';
+let role: ReturnType<typeof readMateRole>;
 try {
   role = readMateRole(process.env);
 } catch (error) {
@@ -116,7 +117,12 @@ try {
   throw error;
 }
 
-if (role === 'edge') {
+if (role === 'sessions') {
+  const { startSessions } = await import('./session-server.ts');
+  const stop = await startSessions(readSessionConfig(process.env));
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
+} else if (role === 'edge') {
   let edgeConfig: EdgeConfig;
   try {
     edgeConfig = readEdgeConfig(process.env);
