@@ -23,5 +23,6 @@ resources:
   - service.yaml
   - peer-service.yaml
   - deployment.yaml
+  - sessions.yaml
   - voice-deployment.yaml
   - tailnet-ingress.yaml
