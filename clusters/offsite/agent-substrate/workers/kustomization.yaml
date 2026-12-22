@@ -4,6 +4,6 @@ kind: Kustomization
 resources:
   - workerpool.yaml
   - sandboxconfig-microvm.yaml
-  - workerpool-microvm-canary.yaml
   - workerpool-crew.yaml
+  - workerpool-crew-heavy.yaml
   - workerpool-crew-admin.yaml

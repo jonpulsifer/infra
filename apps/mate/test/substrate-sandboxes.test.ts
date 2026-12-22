@@ -909,4 +909,74 @@ describe('SubstrateExecutor', () => {
     expect(substrate.deleted).toContain('old-gvisor-actor');
     await executor.shutdown();
   });
+
+  test('preserves a microvm snapshot in crew-heavy when default class is gvisor', async () => {
+    const substrate = new FakeSubstrateClient();
+    const store = new MemoryThreadStore();
+    const ref = {
+      channel: 'web' as const,
+      chat: 'web',
+      thread: '00000000-0000-0000-0000-000000000061',
+    };
+    await store.create(ref, 'operator', 'jon');
+    await store.patch(`web:${ref.thread}`, {
+      sandbox: 'heavy-microvm-actor',
+      sandboxState: 'suspended',
+    });
+    substrate.actors.set('heavy-microvm-actor', {
+      metadata: {
+        atespace: 'crew',
+        name: 'heavy-microvm-actor',
+        uid: 'u-heavy',
+      },
+      workerSelector: { 'ate.dev/worker-pool': 'crew-heavy' },
+      state: ACTOR_STATE.SUSPENDED,
+      snapshotSandboxClass: 'microvm',
+    });
+    const hybridCfg: SubstrateConfig = {
+      ...SUBSTRATE,
+      sandboxClass: 'gvisor',
+      heavyWorkerPool: 'crew-heavy',
+      poolShapes: {
+        'crew-heavy': {
+          cpuLimit: '2',
+          memoryLimit: '4Gi',
+          sandboxClass: 'microvm',
+        },
+      },
+    };
+    const executor = new SubstrateExecutor({
+      substrate,
+      substrateConfig: hybridCfg,
+      kube: { namespace: 'mate' } as Kube,
+      config: { ...SANDBOX_CONFIG, substrate: hybridCfg },
+      image: async () => 'ghcr.io/jonpulsifer/mate-sandbox:latest',
+      log: new RecordingLog(),
+      clock: new FakeClock(1_000),
+      threadStore: store,
+      openTunnel: async (opts) => fakeStream(opts.init.epoch),
+    });
+    await executor.start();
+
+    const heavyProfile: Profile = {
+      ...makeProfile('mate-sandbox'),
+      sandbox: { network: 'mate-sandbox', spares: false, pool: 'heavy' },
+    };
+    const thread = executor.thread(
+      ref,
+      { onSandbox() {}, onSandboxGone() {} },
+      heavyProfile,
+    );
+    const lease = thread.beginTurn({
+      onEvent() {},
+      signal: new AbortController().signal,
+    });
+    await thread.env.exec('echo heavy-ok', {}, BACKGROUND_CONTEXT);
+    const summary = await lease.finish();
+    expect(summary.sandbox).toBe('heavy-microvm-actor');
+    expect(substrate.deleted).not.toContain('heavy-microvm-actor');
+    const inv = await executor.inventory();
+    expect(inv[0]?.runtime).toBe('microvm');
+    await executor.shutdown();
+  });
 });

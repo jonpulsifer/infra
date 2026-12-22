@@ -494,7 +494,12 @@ export class SubstrateExecutor implements PoolExecutor {
     return { ...base, cpuRequest, cpuLimit, memoryRequest, memoryLimit };
   }
 
-  private runtimeLabel(): string {
+  private runtimeLabel(pool?: string): string {
+    if (pool) {
+      const override =
+        this.deps.substrateConfig.poolShapes?.[pool]?.sandboxClass;
+      if (override) return override;
+    }
     return this.deps.substrateConfig.sandboxClass ?? 'gvisor';
   }
 
@@ -538,13 +543,17 @@ export class SubstrateExecutor implements PoolExecutor {
     const uid = actor.metadata.uid ?? name;
     const pod = actor.assignment?.workerPod ?? name;
     const podUid = actor.assignment?.workerPodUid ?? uid;
+    const actorPool =
+      actor.workerSelector?.['ate.dev/worker-pool'] ??
+      this.poolByActor.get(name) ??
+      this.deps.substrateConfig.workerPool;
     return {
       sandbox: name,
       pod,
       podUid,
       claim: { name, uid },
       source,
-      shape: `${this.runtimeLabel()}/${this.shapeFor(actor.workerSelector?.['ate.dev/worker-pool'] ?? this.poolByActor.get(name) ?? this.deps.substrateConfig.workerPool).cpuLimit ?? '2'}`,
+      shape: `${this.runtimeLabel(actorPool)}/${this.shapeFor(actorPool).cpuLimit ?? '2'}`,
     };
   }
 
@@ -691,7 +700,7 @@ export class SubstrateExecutor implements PoolExecutor {
           if (
             existing.state === ACTOR_STATE.SUSPENDED &&
             existing.snapshotSandboxClass &&
-            existing.snapshotSandboxClass !== this.runtimeLabel()
+            existing.snapshotSandboxClass !== this.runtimeLabel(existingPool)
           ) {
             await this.deleteActorQuietly(known);
             await this.checkpoint(key, '🔄 Sandbox rebuilt for runtime update');
@@ -1483,7 +1492,10 @@ export class SubstrateExecutor implements PoolExecutor {
         name: actor.metadata.name,
         threadId,
         profile: '',
-        runtime: this.runtimeLabel(),
+        runtime: this.runtimeLabel(
+          actor.workerSelector?.['ate.dev/worker-pool'] ??
+            this.poolByActor.get(actor.metadata.name),
+        ),
         ready: actor.state === ACTOR_STATE.RUNNING,
         ...(this.deps.clusterName ? { cluster: this.deps.clusterName } : {}),
         operatingMode:

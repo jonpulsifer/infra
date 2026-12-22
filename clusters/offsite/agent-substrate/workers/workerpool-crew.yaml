@@ -21,13 +21,6 @@ spec:
           - matchExpressions:
               - key: kubernetes.io/hostname
                 operator: In
-                values: [hotrod, oldschool]
-      preferredDuringSchedulingIgnoredDuringExecution:
-        - weight: 100
-          preference:
-            matchExpressions:
-              - key: kubernetes.io/hostname
-                operator: In
                 values: [hotrod]
     tolerations:
       - key: lolwtf.ca/sandbox
@@ -36,8 +29,8 @@ spec:
         effect: NoSchedule
     resources:
       requests:
-        cpu: 800m
-        memory: 2560Mi
+        cpu: 750m
+        memory: 2Gi
       limits:
-        cpu: "4"
-        memory: 10304Mi
+        cpu: "5"
+        memory: 12864Mi

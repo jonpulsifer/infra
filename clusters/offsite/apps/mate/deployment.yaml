@@ -148,10 +148,14 @@ spec:
               value: crew
             - name: MATE_SUBSTRATE_WORKER_POOL
               value: crew
+            - name: MATE_SUBSTRATE_HEAVY_WORKER_POOL
+              value: crew-heavy
             - name: MATE_SUBSTRATE_ADMIN_WORKER_POOL
               value: crew-admin
             - name: MATE_SUBSTRATE_POOL_SHAPES
-              value: '{"crew-admin":{"cpuLimit":"2","memoryLimit":"4Gi"}}'
+              value: '{"crew-heavy":{"cpuLimit":"2","memoryLimit":"4Gi","sandboxClass":"microvm"},"crew-admin":{"cpuLimit":"2","memoryLimit":"4Gi","sandboxClass":"gvisor"}}'
+            - name: MATE_MAX_SANDBOXES
+              value: "17"
             - name: MATE_SUBSTRATE_CA_FILE
               value: /var/run/mate/substrate-ca/trust-bundle.pem
             - name: MATE_SUBSTRATE_TOKEN_FILE

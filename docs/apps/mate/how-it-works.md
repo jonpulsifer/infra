@@ -101,11 +101,17 @@ If the worker dies, the tool fails. The next call can start a new worker.
 
 ## Workspace snapshots
 
-Interactive workers run on Agent Substrate with durable `home` (`/home/agent`) and `workspace` (`/workspace`) directories. Suspending an actor captures a synchronous memory and filesystem snapshot (`DURABILITY_MODE_SYNCHRONOUS`) in Agent Substrate object storage; resuming restores that snapshot. Subagent work runs in isolated ephemeral actors.
+Interactive workers run on Agent Substrate with durable `home` (`/home/agent`) and `workspace` (`/workspace`) directories. Suspending an actor captures an asynchronous memory and filesystem snapshot (`DURABILITY_MODE_ASYNCHRONOUS`) in Agent Substrate object storage; resuming restores that snapshot. Subagent work runs in isolated ephemeral actors.
 
 ## Worker shape
 
-`clusters/offsite/agent-substrate/workers/workerpool-crew.yaml` defines `WorkerPool/crew` in `ate-workers`, running gVisor workers on `hotrod` (preferred) and `oldschool`. Admins tune per-turn resource limits under Settings → Workers & Rex hosts; changes apply to new actor templates.
+Three worker pools serve Crew in `ate-workers` on Old School:
+
+- `clusters/offsite/agent-substrate/workers/workerpool-crew.yaml` defines `WorkerPool/crew`, running gVisor workers on `hotrod` for standard workspaces (`1 CPU / 2.5 GiB`, 20 slots). `MATE_MAX_SANDBOXES` reserves three standard slots for ephemeral subagent bursts.
+- `clusters/offsite/agent-substrate/workers/workerpool-crew-heavy.yaml` defines `WorkerPool/crew-heavy`, running microVM workers (`SandboxConfig/microvm`, assets in Garage bucket `substrate-assets`) on `oldschool` for heavy builds (`2 CPU / 4 GiB`, 2 slots with host-disk `virtiofs` workspaces).
+- `clusters/offsite/agent-substrate/workers/workerpool-crew-admin.yaml` defines `WorkerPool/crew-admin`, running a reserved gVisor worker on `oldschool` independent of normal `crew` contention (1 slot).
+
+Admins tune default per-turn resource limits under Settings → Workers & Rex hosts; changes apply to new actor templates.
 
 ## Turn meter
 

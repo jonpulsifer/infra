@@ -12,7 +12,7 @@ spec:
       rules:
         - alert: AgentSubstrateDeploymentUnavailable
           expr: >
-            kube_deployment_status_replicas_available{namespace=~"ate-system|ate-workers|podcertificate-controller-system",deployment=~"ate-api-server|ate-controller|ate-idp-server|atenet-egress|atenet-router|crew|crew-admin|gvisor-canary|podcertificate-controller"} == 0
+            kube_deployment_status_replicas_available{namespace=~"ate-system|ate-workers|podcertificate-controller-system",deployment=~"ate-api-server|ate-controller|ate-idp-server|atenet-egress|atenet-router|crew|crew-admin|crew-heavy|gvisor-canary|podcertificate-controller"} == 0
           for: 5m
           labels:
             severity: warning
@@ -75,6 +75,8 @@ spec:
             or absent(ate_workerpool_desired_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew"})
             or absent(ate_workerpool_ready_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew-admin"})
             or absent(ate_workerpool_desired_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew-admin"})
+            or absent(ate_workerpool_ready_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew-heavy"})
+            or absent(ate_workerpool_desired_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew-heavy"})
           for: 5m
           labels:
             severity: warning
