@@ -122,6 +122,7 @@ export interface ActorRecord {
   readonly workerSelector?: Readonly<Record<string, string>>;
   readonly state: ActorStateCode;
   readonly assignment?: WorkerAssignment;
+  readonly snapshotSandboxClass?: string;
 }
 
 export interface EgressRulePorts {
@@ -566,22 +567,63 @@ function decodeWorkerAssignment(buf: Uint8Array): WorkerAssignment {
   };
 }
 
+function decodeActorSandboxClass(buf: Uint8Array): string | undefined {
+  const reader = new ProtoReader(buf);
+  let sandboxClass: string | undefined;
+  while (!reader.done) {
+    const { field, wire } = reader.readTag();
+    if (field === 1 && wire === 2) sandboxClass = reader.readString();
+    else reader.skip(wire);
+  }
+  return sandboxClass || undefined;
+}
+
+function decodeSnapshotMeta(buf: Uint8Array): {
+  generation: number;
+  sandboxClass?: string;
+} {
+  const reader = new ProtoReader(buf);
+  let generation = 0;
+  let sandboxClass: string | undefined;
+  while (!reader.done) {
+    const { field, wire } = reader.readTag();
+    if (field === 2 && wire === 0) generation = Number(reader.readVarint());
+    else if (field === 8 && wire === 2)
+      sandboxClass = decodeActorSandboxClass(reader.readBytes());
+    else reader.skip(wire);
+  }
+  return { generation, ...(sandboxClass ? { sandboxClass } : {}) };
+}
+
 function decodeActorStatus(buf: Uint8Array): {
   state: ActorStateCode;
   assignment?: WorkerAssignment;
+  snapshotSandboxClass?: string;
 } {
   const reader = new ProtoReader(buf);
   let state: ActorStateCode = ACTOR_STATE.UNSPECIFIED;
   let assignment: WorkerAssignment | undefined;
+  let bestGen = -1;
+  let snapshotSandboxClass: string | undefined;
   while (!reader.done) {
     const { field, wire } = reader.readTag();
     if (field === 1 && wire === 0)
       state = Number(reader.readVarint()) as ActorStateCode;
     else if (field === 2 && wire === 2) {
       assignment = decodeWorkerAssignment(reader.readBytes());
+    } else if (field === 6 && wire === 2) {
+      const snap = decodeSnapshotMeta(reader.readBytes());
+      if (snap.generation >= bestGen) {
+        bestGen = snap.generation;
+        snapshotSandboxClass = snap.sandboxClass;
+      }
     } else reader.skip(wire);
   }
-  return { state, ...(assignment ? { assignment } : {}) };
+  return {
+    state,
+    ...(assignment ? { assignment } : {}),
+    ...(snapshotSandboxClass ? { snapshotSandboxClass } : {}),
+  };
 }
 
 export function decodeActor(buf: Uint8Array): ActorRecord {
@@ -591,6 +633,7 @@ export function decodeActor(buf: Uint8Array): ActorRecord {
   let workerSelector: Record<string, string> | undefined;
   let state: ActorStateCode = ACTOR_STATE.UNSPECIFIED;
   let assignment: WorkerAssignment | undefined;
+  let snapshotSandboxClass: string | undefined;
   while (!reader.done) {
     const { field, wire } = reader.readTag();
     if (field === 1 && wire === 2)
@@ -603,6 +646,7 @@ export function decodeActor(buf: Uint8Array): ActorRecord {
       const status = decodeActorStatus(reader.readBytes());
       state = status.state;
       assignment = status.assignment;
+      snapshotSandboxClass = status.snapshotSandboxClass;
     } else {
       reader.skip(wire);
     }
@@ -613,6 +657,7 @@ export function decodeActor(buf: Uint8Array): ActorRecord {
     ...(workerSelector ? { workerSelector } : {}),
     state,
     ...(assignment ? { assignment } : {}),
+    ...(snapshotSandboxClass ? { snapshotSandboxClass } : {}),
   };
 }
 

@@ -1,0 +1,27 @@
+---
+apiVersion: ate.dev/v1
+kind: SandboxConfig
+metadata:
+  name: microvm
+  annotations:
+    sandboxconfig.ate.dev/is-class-default: "true"
+spec:
+  sandboxClass: microvm
+  defaultVersion: v3
+  versions:
+    - name: v3
+      state: Enabled
+      assets:
+        amd64:
+          cloud-hypervisor:
+            url: s3://substrate-assets/microvm-assets/amd64/417d50ed34c1b7b7ec064c16f0dacb5e14124237ee235dee4d6e08e95fbd6e22
+            sha256: 417d50ed34c1b7b7ec064c16f0dacb5e14124237ee235dee4d6e08e95fbd6e22
+          virtiofsd:
+            url: s3://substrate-assets/microvm-assets/amd64/15b2e72a78cc08a9bd8a6943e89fb69c88cb3cbeb63069efceade835342ac7d4
+            sha256: 15b2e72a78cc08a9bd8a6943e89fb69c88cb3cbeb63069efceade835342ac7d4
+          kata-kernel:
+            url: s3://substrate-assets/microvm-assets/amd64/011100a36d401b7eff9c4ab132bd570c9a4f9bd7a70550d32b0aaa6cb1455027
+            sha256: 011100a36d401b7eff9c4ab132bd570c9a4f9bd7a70550d32b0aaa6cb1455027
+          kata-image:
+            url: s3://substrate-assets/microvm-assets/amd64/aa68ad3e59041b00ccaf02a67ad5a40b142eb3c3dec2e1856f73a391b3c8c220
+            sha256: aa68ad3e59041b00ccaf02a67ad5a40b142eb3c3dec2e1856f73a391b3c8c220

@@ -1,0 +1,35 @@
+---
+apiVersion: ate.dev/v1
+kind: WorkerPool
+metadata:
+  name: microvm-canary
+  namespace: ate-workers
+  labels:
+    ate.dev/worker-pool: microvm-canary
+spec:
+  replicas: 1
+  workerImage: ghcr.io/agent-substrate/substrate/ateworker-microvm:v1.1.0@sha256:1b8424b56729560a33195862341bced4fb0c65b0579d87f9e25c2c63ec1e5364
+  sandboxClasses:
+    - name: microvm
+      configRef:
+        name: microvm
+  template:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values: [hotrod]
+    tolerations:
+      - key: lolwtf.ca/sandbox
+        operator: Equal
+        value: "true"
+        effect: NoSchedule
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: "4"
+        memory: 8704Mi
