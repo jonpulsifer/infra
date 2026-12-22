@@ -6,6 +6,7 @@ import {
   Copy,
   LoaderCircle,
   MoonStar,
+  Radio,
   Sparkles,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
@@ -324,6 +325,18 @@ type BylineActions = {
 };
 
 function bubbleProgress(turn: LiveTurn) {
+  const connection =
+    /^🔌\uFE0F? connecting to the (?:worker|agent)(?:…|\.\.\.)?$/u;
+  if (
+    connection.test(turn.status ?? '') ||
+    turn.tools.some(
+      (tool) =>
+        tool.id === 'sandbox' &&
+        tool.state === 'in_progress' &&
+        connection.test(tool.title),
+    )
+  )
+    return 'Connecting…';
   const phase =
     turn.status?.startsWith('↪️ ') &&
     turn.steps.some(
@@ -428,6 +441,12 @@ function AgentBubble({
             hideWhenDetached
             className="pointer-events-none z-50 w-max max-w-[min(20rem,80vw)] rounded-xl border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-lg [overflow-wrap:anywhere] motion-safe:animate-in motion-safe:zoom-in-95"
           >
+            {phase === 'Connecting…' && (
+              <Radio
+                aria-hidden="true"
+                className="mr-1.5 inline-block size-4 text-status-live motion-safe:animate-pulse"
+              />
+            )}
             {phase}
             <Tooltip.Arrow className="fill-popover" width={12} height={6} />
           </Tooltip.Content>
