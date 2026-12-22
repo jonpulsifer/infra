@@ -57,6 +57,7 @@ import {
   defaultAgent,
   profileSprite,
 } from './default-agent.tsx';
+import { DeliveryInspector } from './delivery.tsx';
 import { GhostFleet } from './ghost-fleet.tsx';
 import { ApiError, api } from './lib/api.ts';
 import { chatAccess, useChatControls } from './lib/chat-controls.ts';
@@ -1773,6 +1774,7 @@ function MateWorkspace({
                         me={me}
                         view={view}
                       />
+                      {listed && <DeliveryInspector me={me} thread={listed} />}
                       <SubagentPanel
                         key={JSON.stringify([me.person.id, current.id])}
                         threadId={current.id}

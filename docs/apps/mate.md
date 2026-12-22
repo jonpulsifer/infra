@@ -34,7 +34,7 @@ In a private owner chat, `/rex <command>` or `/rex @<host> <command>` submits on
 
 Admins open Agents → Automations → New Automation. Choose a named agent, prompt, schedule and time zone. A model override applies to scheduled and manual runs. Run now opens a separate private session.
 
-Superadmins can [run workflows](../runbooks/run-crew-workflows.md). Publishing a version does not start it.
+Superadmins can [run workflows](../runbooks/run-crew-workflows.md). Publishing a version does not start it. The owner can [verify a delivery](../runbooks/verify-a-crew-delivery.md) across runs.
 
 ## Settings and administration
 

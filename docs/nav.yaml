@@ -154,6 +154,7 @@ sections:
           - runbooks/connect-an-agent-to-kthx.md
           - runbooks/add-a-person-to-mate.md
           - runbooks/run-crew-workflows.md
+          - runbooks/verify-a-crew-delivery.md
           - runbooks/connect-deckhand.md
           - runbooks/repair-the-rowbutt-github-credential.md
           - runbooks/rotate-the-rowbutt-slack-token.md
