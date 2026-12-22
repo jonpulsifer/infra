@@ -28,6 +28,8 @@ spec:
               value: /etc/crew-oidc/client-secret
             - name: MATE_UPSTREAM
               value: http://mate.mate.svc.cluster.local:8081
+            - name: CREW_SESSION_UPSTREAM
+              value: http://mate-sessions.mate.svc.cluster.local:8081
             - name: ENGINE_UPSTREAM
               value: http://kthx-engine.kthx-engine.svc.cluster.local:3000
             - name: MATE_TOKEN_FILE
