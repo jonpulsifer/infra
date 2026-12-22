@@ -1,0 +1,195 @@
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mate-sessions
+  namespace: mate
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mate-sessions
+  namespace: mate
+  annotations:
+    secret.reloader.stakater.com/reload: mate-sessions-client-cert,mate-db-ca,mate-people
+spec:
+  replicas: 2
+  minReadySeconds: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mate-sessions
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mate-sessions
+        app.kubernetes.io/part-of: mate
+    spec:
+      serviceAccountName: mate-sessions
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: mate-sessions
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mate
+          image: ghcr.io/jonpulsifer/mate:latest@sha256:8b20004595708a6205ed98f9a789ce4819242490c2c5b6ad43de9d245a9668bc
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: web
+              containerPort: 8081
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          readinessProbe:
+            httpGet:
+              port: web
+              path: /readyz
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 25m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          env:
+            - name: MATE_ROLE
+              value: sessions
+            - name: MATE_CREW_PROXY_ISSUER
+              value: https://oidc.lolwtf.ca/offsite
+            - name: MATE_OWNER_LOGIN
+              value: ${KTHX_OWNER_LOGIN}
+            - name: MATE_PEOPLE_FILE
+              value: /var/run/mate/people/people.json
+            - name: DATABASE_URL
+              value: postgres://mate_sessions@mate-db-rw.mate.svc.cluster.local:5432/mate
+          volumeMounts:
+            - name: identity
+              mountPath: /var/run/mate
+              readOnly: true
+      volumes:
+        - name: identity
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: mate-people
+                  items:
+                    - key: people.json
+                      path: people/people.json
+              - secret:
+                  name: mate-db-ca
+                  items:
+                    - key: ca.crt
+                      path: db-ca/ca.crt
+              - secret:
+                  name: mate-sessions-client-cert
+                  items:
+                    - key: tls.crt
+                      path: db-client/tls.crt
+                    - key: tls.key
+                      path: db-client/tls.key
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mate-sessions
+  namespace: mate
+spec:
+  selector:
+    app.kubernetes.io/name: mate-sessions
+  ports:
+    - name: web
+      port: 8081
+      targetPort: web
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mate-sessions
+  namespace: mate
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mate-sessions
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: mate-sessions
+  namespace: mate
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: mate-sessions
+  ingress:
+    - fromEntities: [host]
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kthx
+            app.kubernetes.io/name: crew-proxy-native
+            io.cilium.k8s.policy.serviceaccount: crew-proxy-native
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchName: mate-db-rw.mate.svc.cluster.local
+              - matchName: oidc.lolwtf.ca
+    - toEndpoints:
+        - matchLabels:
+            cnpg.io/cluster: mate-db
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    - toFQDNs:
+        - matchName: oidc.lolwtf.ca
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
