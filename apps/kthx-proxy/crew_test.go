@@ -154,6 +154,11 @@ func TestNativeCrewApp(t *testing.T) {
 		t.Fatal("missing OIDC credential accepted")
 	}
 	t.Setenv("CREW_OIDC_CLIENT_SECRET_FILE", filepath.Join(dir, "CREW_OIDC_CLIENT_SECRET_FILE"))
+	t.Setenv("CREW_SESSION_UPSTREAM", upstream.URL+"/bad")
+	if _, err := nativeCrewApp(ctx, slog.Default()); err == nil {
+		t.Fatal("invalid session upstream accepted")
+	}
+	t.Setenv("CREW_SESSION_UPSTREAM", upstream.URL)
 	app, err := nativeCrewApp(ctx, slog.Default())
 	if err != nil || app == nil {
 		t.Fatalf("enabled mode: handler=%v error=%v", app, err)

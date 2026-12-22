@@ -71,3 +71,25 @@ export class CrewSessions {
     };
   }
 }
+
+export async function handleCrewSession(
+  request: Request,
+  sessions: Pick<CrewSessions, 'handle'> | undefined,
+  people: People,
+) {
+  const failure = (status: number, error: string) =>
+    Response.json({ error }, { status });
+  if (!sessions) return failure(503, 'session store unavailable');
+  const input = CrewSessionRequest.safeParse(
+    await request.json().catch(() => null),
+  );
+  if (!input.success) return failure(400, 'invalid session request');
+  try {
+    const result = await sessions.handle(input.data, people);
+    return result
+      ? Response.json(result)
+      : failure(403, 'Crew session refused');
+  } catch {
+    return failure(503, 'session store unavailable');
+  }
+}

@@ -29,8 +29,8 @@ import type { Clock, Handle } from './clock.ts';
 import type { WebConfig, WebVoiceConfig } from './config.ts';
 import { crewToolNames } from './crew-mcp.ts';
 import {
-  CrewSessionRequest,
   type CrewSessions,
+  handleCrewSession,
   hasCrewAdminGrant,
 } from './crew-sessions.ts';
 import { deckhandPairing } from './deckhand.ts';
@@ -643,21 +643,11 @@ export class WebApi {
     if (pathname === '/api/internal/crew-session' && method === 'POST') {
       if (!(await this.verifyProxy(request, search === '')))
         return failed(403, 'proxy credential required');
-      if (!this.deps.crewSessions)
-        return failed(503, 'session store unavailable');
-      const input = CrewSessionRequest.safeParse(
-        await request.json().catch(() => null),
+      return handleCrewSession(
+        request,
+        this.deps.crewSessions,
+        this.deps.people,
       );
-      if (!input.success) return failed(400, 'invalid session request');
-      try {
-        const result = await this.deps.crewSessions.handle(
-          input.data,
-          this.deps.people,
-        );
-        return result ? json(result) : failed(403, 'Crew session refused');
-      } catch {
-        return failed(503, 'session store unavailable');
-      }
     }
     if (pathname === '/api/internal/people' && method === 'GET') {
       const ok = await this.verifyProxy(request, search === '');

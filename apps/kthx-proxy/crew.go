@@ -88,12 +88,19 @@ func nativeCrewApp(ctx context.Context, logger *slog.Logger) (http.Handler, erro
 	if mateTok == nil || engineTok == nil {
 		return nil, errors.New("Crew requires Mate and engine token files")
 	}
-	registry := mateURL.JoinPath("/api/internal/people")
+	sessionURL := mateURL
+	if _, set := os.LookupEnv("CREW_SESSION_UPSTREAM"); set {
+		sessionURL, err = crewUpstream("CREW_SESSION_UPSTREAM")
+		if err != nil {
+			return nil, err
+		}
+	}
+	registry := sessionURL.JoinPath("/api/internal/people")
 	store := people.NewStore("", registry.String(), mateTok, people.WithHTTPClient(&http.Client{
 		Timeout:       5 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}))
-	auth, err := loadCrewAuth(crewTLSHost, store, mateURL, mateTok)
+	auth, err := loadCrewAuth(crewTLSHost, store, sessionURL, mateTok)
 	if err != nil {
 		return nil, err
 	}
