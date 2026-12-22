@@ -22,7 +22,7 @@ Supply a [workflow run](run-crew-workflows.md) reference when available. Crew ca
 
 ## Verify independently
 
-1. Start a separate private Personal chat. Ask for the record by source repository and issue number. Check each target directly after rollout. Record the reviewer, release, check, observation, result and time. Match the rollout event version, commit and digest. Crew rejects verification from threads that record implementation, approval, CI or deployment events. Thread separation does not authenticate a second human.
+1. Start a separate private Personal chat. Ask for the record by source repository and issue number. Check each target directly after rollout. Record the reviewer, release, check, observation, result and time. Match the rollout event version, commit and digest. Keep each thread in one role for the life of the record. Review threads can only record verification. Thread separation does not authenticate a second human.
 2. Open Inspector → Delivery. Enter the source repository, a `#` and the issue number. Choose Look up. Review outstanding checks and the person responsible. Look up again for the latest results.
 3. Record `unknown` for an unavailable check or `fail` for a regression. Either blocks verification. If a rollback occurs, record it for that target. Record a fresh rollout and repeat the target checks after recovery.
 

@@ -473,3 +473,42 @@ test('rejects self-certification and invalidates a pass even when comparison is 
   ).rejects.toThrow();
   expect((await store.lookup(scope))?.state).toBe('verification-pending');
 });
+
+test('returning to a prior head neither restores passes nor forgets newer failures', async () => {
+  const { record, store, scope } = fixture(7);
+  await record(0, plan);
+  await record(1, ci);
+  await record(2, { ...ci, run: 51, runNumber: 11, result: 'fail' });
+  await store.record(
+    scope,
+    'builder',
+    { ...update(7, 3, plan), revision: newer },
+    allowed,
+  );
+  const reset = await record(4, plan);
+  expect(reset?.pending[0]?.reason).toBe('missing');
+  await expect(record(5, ci)).rejects.toThrow('Stale workflow result');
+  expect((await record(5, { ...ci, run: 52, runNumber: 12 }))?.state).toBe(
+    'merge-pending',
+  );
+});
+
+test('reviewers cannot turn into implementers to satisfy their own remaining checks', async () => {
+  const { record } = fixture(8);
+  await record(0, plan);
+  await record(1, merge);
+  await record(2, rollout);
+  const observation = { ...verify, rolloutVersion: 3 };
+  expect((await record(3, observation, 'review'))?.state).toBe(
+    'checks-pending',
+  );
+  await expect(record(4, ci, 'review')).rejects.toThrow(
+    'Separate implementation',
+  );
+  await record(
+    4,
+    { ...observation, result: 'fail', observed: 'failed' },
+    'review',
+  );
+  expect((await record(5, ci))?.state).toBe('verification-pending');
+});

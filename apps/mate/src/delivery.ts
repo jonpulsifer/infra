@@ -118,7 +118,8 @@ const key = ({ target, check }: { target: string; check: string }) =>
 
 export class Delivery {
   private plan?: Plan;
-  private readonly implementers = new Set<string>();
+  private readonly roles = new Map<string, 'review' | 'implementation'>();
+  private readonly activeChecks = new Set<string>();
   private readonly checks = new Map<string, Extract<Event, { kind: 'ci' }>>();
   private readonly targets = new Map<string, Deployment>();
   private readonly timeline: (Receipt & { summary: string })[] = [];
@@ -137,18 +138,21 @@ export class Delivery {
     const last = this.timeline.at(-1);
     if (row.version !== this.version + 1 || (last && row.at < last.at))
       throw Error('Out of order evidence');
+    const role = row.event.kind === 'verify' ? 'review' : 'implementation';
+    const previous = this.roles.get(row.writer);
+    if (previous && previous !== role)
+      throw Error('Separate implementation and review threads required');
     const summary = this.record(row);
+    this.roles.set(row.writer, role);
     this.timeline.push({ ...row, summary });
   }
   private record({
     event: e,
     revision,
-    writer,
     successor,
     version,
     at,
   }: Receipt): string {
-    if (e.kind !== 'verify') this.implementers.add(writer);
     if (e.kind === 'revision') {
       if (
         revision === this.revision ||
@@ -160,7 +164,7 @@ export class Delivery {
       this.plan = e;
       this.revision = revision;
       this.merged = null;
-      this.checks.clear();
+      this.activeChecks.clear();
       this.targets.clear();
       return `PR ${e.pull} · ${revision.slice(0, 12)} · ${e.implementer} → ${e.reviewer}`;
     }
@@ -169,7 +173,8 @@ export class Delivery {
     switch (e.kind) {
       case 'ci': {
         if (!plan.checks.includes(e.check)) throw Error('Unexpected check');
-        const previous = this.checks.get(e.check);
+        const runKey = `${revision}/${e.check}`;
+        const previous = this.checks.get(runKey);
         if (
           previous &&
           (e.runNumber < previous.runNumber ||
@@ -180,7 +185,8 @@ export class Delivery {
                   previous.result !== 'unknown'))))
         )
           throw Error('Stale workflow result');
-        this.checks.set(e.check, e);
+        this.checks.set(runKey, e);
+        this.activeChecks.add(e.check);
         return `${e.check} · ${e.result} · run ${e.run}`;
       }
       case 'approval':
@@ -217,7 +223,6 @@ export class Delivery {
       current.release.deployed !== e.deployed ||
       current.release.digest !== e.digest ||
       e.verifier !== plan.reviewer ||
-      this.implementers.has(writer) ||
       (e.result === 'pass' && e.observed !== expected)
     )
       throw Error('Verification does not match the review plan');
@@ -234,7 +239,9 @@ export class Delivery {
       owner: string;
     }[] = [];
     for (const check of plan.checks) {
-      const result = this.checks.get(check)?.result;
+      const result = this.activeChecks.has(check)
+        ? this.checks.get(`${this.revision}/${check}`)?.result
+        : undefined;
       if (result !== 'pass')
         pending.push({
           target: 'ci',
