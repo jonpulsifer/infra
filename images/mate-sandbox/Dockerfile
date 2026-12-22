@@ -144,6 +144,7 @@ RUN --mount=type=bind,source=package.json,target=/tmp/package.json \
     curl -fsSL --retry 3 --retry-all-errors -o /tmp/bun.zip \
       "https://github.com/oven-sh/bun/releases/download/bun-v${version}/bun-linux-x64.zip"; \
     unzip -q -j /tmp/bun.zip bun-linux-x64/bun -d /out/bin; \
+    chmod 0755 /out/bin/bun; \
     test "$(/out/bin/bun --version)" = "$version"
 
 FROM toolset AS hands

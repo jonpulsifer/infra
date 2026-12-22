@@ -36,10 +36,17 @@ assert.deepEqual(row, {
 await db`CREATE DATABASE smoke`;
 await db`DROP DATABASE smoke`;
 await db.close();
+await Bun.write(`${process.env.TMPDIR}/connected`, 'ok');
 JS
+[[ -s $work/connected ]]
 check_cleanup
 
 rc=0
 bash scripts/with-test-postgres.sh bash -c 'exit 42' || rc=$?
 [[ $rc == 42 ]]
+check_cleanup
+
+rc=0
+bash scripts/with-test-postgres.sh bash -c 'kill -TERM "$PPID"; sleep 5; touch "$TMPDIR/survived"' || rc=$?
+[[ $rc == 143 && ! -e $work/survived ]]
 check_cleanup
