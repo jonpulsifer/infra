@@ -2,10 +2,11 @@
 apiVersion: ate.dev/v1
 kind: WorkerPool
 metadata:
-  name: microvm-canary
+  name: crew-heavy
   namespace: ate-workers
   labels:
-    ate.dev/worker-pool: microvm-canary
+    ate.dev/worker-pool: crew-heavy
+    app.kubernetes.io/part-of: mate
 spec:
   replicas: 1
   workerImage: ghcr.io/agent-substrate/substrate/ateworker-microvm:v1.1.0@sha256:1b8424b56729560a33195862341bced4fb0c65b0579d87f9e25c2c63ec1e5364
@@ -20,7 +21,7 @@ spec:
           - matchExpressions:
               - key: kubernetes.io/hostname
                 operator: In
-                values: [hotrod]
+                values: [oldschool]
     tolerations:
       - key: lolwtf.ca/sandbox
         operator: Equal
@@ -29,7 +30,7 @@ spec:
     resources:
       requests:
         cpu: 500m
-        memory: 1Gi
+        memory: 2Gi
       limits:
         cpu: "4"
         memory: 8704Mi

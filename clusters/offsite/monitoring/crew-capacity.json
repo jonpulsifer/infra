@@ -82,11 +82,11 @@
                 "color": "red"
               },
               {
-                "value": 1,
+                "value": 4,
                 "color": "orange"
               },
               {
-                "value": 4,
+                "value": 6,
                 "color": "green"
               }
             ]
@@ -163,11 +163,11 @@
                 "color": "red"
               },
               {
-                "value": 1,
+                "value": 4,
                 "color": "orange"
               },
               {
-                "value": 4,
+                "value": 6,
                 "color": "green"
               }
             ]
@@ -203,8 +203,8 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Admin ready",
-      "description": "Reserved crew-admin pool readiness on oldschool.",
+      "title": "Admin · heavy ready",
+      "description": "Sum of ready workers in reserved crew-admin (gVisor) and crew-heavy (microVM) pools on oldschool (target: 2).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -218,7 +218,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max(ate_workerpool_ready_workers{ate_workerpool_name=\"crew-admin\",ate_workerpool_namespace=\"ate-workers\"})",
+          "expr": "sum(max by (ate_workerpool_name) (ate_workerpool_ready_workers{ate_workerpool_name=~\"crew-admin|crew-heavy\",ate_workerpool_namespace=\"ate-workers\"}))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -245,6 +245,10 @@
               },
               {
                 "value": 1,
+                "color": "orange"
+              },
+              {
+                "value": 2,
                 "color": "green"
               }
             ]

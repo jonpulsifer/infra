@@ -190,6 +190,7 @@ export interface SandboxCacheConfig {
 export interface SubstratePoolShape {
   readonly cpuLimit?: string;
   readonly memoryLimit?: string;
+  readonly sandboxClass?: 'gvisor' | 'microvm';
 }
 
 export interface SubstrateConfig {
@@ -725,6 +726,7 @@ const SUBSTRATE_POOL_SHAPE_SCHEMA = z.record(
       .trim()
       .regex(/^\d+(Ki|Mi|Gi|Ti)?$/)
       .optional(),
+    sandboxClass: z.enum(['gvisor', 'microvm']).optional(),
   }),
 );
 

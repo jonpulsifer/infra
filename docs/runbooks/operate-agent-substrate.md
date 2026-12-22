@@ -48,7 +48,7 @@ Each site owns its database, certificate authorities, SOPS secrets, Garage bucke
 
 1. Add the new pinned upstream revision and image digests under `clusters/base/platform/agent-substrate/`.
 2. Point only the target site's `clusters/<site>/agent-substrate/flux/kustomization.yaml` at the new directory.
-3. Update `workerImage` in `clusters/<site>/agent-substrate/workers/workerpool.yaml` (and `clusters/offsite/agent-substrate/workers/workerpool-crew.yaml` on Old School) in the same pull request.
+3. Update `workerImage` in `clusters/<site>/agent-substrate/workers/workerpool.yaml` (and `clusters/offsite/agent-substrate/workers/workerpool-crew.yaml`, `workerpool-crew-heavy.yaml` and `workerpool-crew-admin.yaml` on Old School) in the same pull request. For microVM pools on Old School, keep verified `amd64` assets staged in Garage bucket `substrate-assets` as referenced by `clusters/offsite/agent-substrate/workers/sandboxconfig-microvm.yaml`.
 4. Run validation before you push.
 
    ```bash
@@ -72,7 +72,7 @@ Each site owns its database, certificate authorities, SOPS secrets, Garage bucke
 
    Result: the site returns to the pinned release without touching the other site.
 
-4. To drain workers without removing the control plane, set `replicas: 0` in `clusters/<site>/agent-substrate/workers/workerpool.yaml` (and `clusters/offsite/agent-substrate/workers/workerpool-crew.yaml` on Old School).
+4. To drain workers without removing the control plane, set `replicas: 0` in `clusters/<site>/agent-substrate/workers/workerpool.yaml` (and `workerpool-crew.yaml`, `workerpool-crew-heavy.yaml` and `workerpool-crew-admin.yaml` on Old School).
 
 ## Rotate trust roots and secrets
 

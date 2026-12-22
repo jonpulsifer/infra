@@ -160,6 +160,10 @@ tests:
         values: '1x15'
       - series: 'ate_workerpool_desired_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew-admin"}'
         values: '1x15'
+      - series: 'ate_workerpool_ready_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew-heavy"}'
+        values: '1x15'
+      - series: 'ate_workerpool_desired_workers{ate_workerpool_namespace="ate-workers",ate_workerpool_name="crew-heavy"}'
+        values: '1x15'
     alert_rule_test:
       - eval_time: 4m
         alertname: AgentSubstratePoolTelemetryMissing
