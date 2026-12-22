@@ -54,8 +54,8 @@ test('only lifecycle notices get a dedicated heading', () => {
 
 test('puts the check result first and keeps the follow-up in details', () => {
   expect(wakeCopy('⏰ PR #6785 at 657d452: 4 success\nCheck CI')).toEqual({
-    summary: 'Follow-up started: #6785 · 4 runs passed',
-    detail: 'Commit: 657d452\nCheck CI',
+    summary: 'Checks passed · #6785',
+    detail: '4 runs passed\nCommit: 657d452\nCheck CI',
   });
 });
 

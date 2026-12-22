@@ -1,6 +1,13 @@
 import * as Popover from '@radix-ui/react-popover';
 import * as Tooltip from '@radix-ui/react-tooltip';
-import { AppWindow, Check, Copy, Sparkles } from 'lucide-react';
+import {
+  AppWindow,
+  Check,
+  Copy,
+  LoaderCircle,
+  MoonStar,
+  Sparkles,
+} from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { consolePath } from '../../impersonation.ts';
 import {
@@ -43,6 +50,7 @@ import {
   checkpointText,
   idleCheckpoint,
   lifecycleSection,
+  timelineOnly,
   toolStatus,
   turnActivity,
 } from './lib/activity.ts';
@@ -429,6 +437,8 @@ function AgentBubble({
   );
 }
 export function ComposerByline({
+  closed = false,
+  onTimeline,
   onInspect,
   view,
   queued,
@@ -437,6 +447,8 @@ export function ComposerByline({
   agentLabel = 'Agent',
   ...actions
 }: BylineActions & {
+  closed?: boolean;
+  onTimeline?: () => void;
   view: ThreadView;
   queued: boolean;
   children?: ReactNode;
@@ -447,6 +459,19 @@ export function ComposerByline({
   const { turn, awaiting } = view;
   const latest = view.messages.at(-1);
   const active = !!turn || awaiting || queued;
+  const sleeping =
+    closed ||
+    view.sandboxState === 'suspended' ||
+    view.sandboxState === 'snapshotted';
+  const watching = !turn && !awaiting && pendingWake(view.messages);
+  const waking =
+    sleeping &&
+    active &&
+    !queued &&
+    !turn?.text &&
+    !turn?.tools.some(
+      (tool) => tool.id === 'sandbox' && tool.state !== 'in_progress',
+    );
   const phase = queued
     ? 'Queued…'
     : turn
@@ -465,12 +490,33 @@ export function ComposerByline({
       <AgentBubble
         onInspect={onInspect}
         label={agentLabel}
-        phase={phase}
+        phase={sleeping && !active && !watching ? 'Sleeping' : phase}
         active={active}
       >
         {avatar}
       </AgentBubble>
-      {!turn && !awaiting && <PendingWake messages={view.messages} />}
+      {watching ? (
+        <PendingWake messages={view.messages} />
+      ) : (
+        (waking || (sleeping && !active)) && (
+          <button
+            type="button"
+            onClick={onTimeline}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+            title="Open workspace timeline"
+          >
+            {waking ? (
+              <LoaderCircle
+                aria-hidden="true"
+                className="size-4 motion-safe:animate-spin text-status-building"
+              />
+            ) : (
+              <MoonStar aria-hidden="true" className="size-4" />
+            )}
+            {waking ? 'Waking up…' : 'Sleeping · Reply to wake'}
+          </button>
+        )
+      )}
       {turn ? (
         <TurnByline turn={turn} composer {...actions}>
           {children}
@@ -882,6 +928,7 @@ export function MessageList({
           );
         }
         if (message.role === 'notice') {
+          if (timelineOnly(message.text)) return null;
           return (
             <ConversationItem key={message.id} messageId={message.id}>
               <NoticeRow

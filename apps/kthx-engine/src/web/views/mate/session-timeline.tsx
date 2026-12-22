@@ -8,6 +8,7 @@ import { AgentMark } from './agent-mark.tsx';
 import {
   checkpointText,
   lifecycleSection,
+  timelineOnly,
   toolStatus,
 } from './lib/activity.ts';
 import type { Message, Thread } from './lib/types.ts';
@@ -102,7 +103,8 @@ export function SessionTimeline({
         <button
           key={message.id}
           type="button"
-          className="group flex w-full items-start gap-2.5 px-2 py-2.5 text-left hover:bg-muted"
+          className="group flex w-full items-start gap-2.5 px-2 py-2.5 text-left enabled:hover:bg-muted [&:disabled>svg]:hidden"
+          disabled={message.role === 'notice' && timelineOnly(message.text)}
           onClick={() => onJump(message.id)}
         >
           <span className="mt-0.5 text-muted-foreground">
