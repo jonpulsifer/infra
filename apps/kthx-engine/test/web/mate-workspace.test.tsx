@@ -2568,3 +2568,34 @@ test('one workspace status prioritizes a pending check over sleep', () => {
   view.awaiting = true;
   expect(render()).toContain('Waking up…');
 });
+
+test('connection statuses and sandbox events use the same clean activity label', () => {
+  for (const status of [
+    '🔌 connecting to the worker…',
+    '🔌 connecting to the agent',
+    null,
+  ]) {
+    const view = {
+      ...emptyView(),
+      turn: {
+        status,
+        text: '',
+        steps: [],
+        tools: status
+          ? []
+          : [
+              {
+                id: 'sandbox',
+                state: 'in_progress' as const,
+                title: '🔌 connecting to the worker',
+              },
+            ],
+      },
+    };
+    const html = renderToStaticMarkup(
+      <ComposerByline view={view} queued={false} />,
+    );
+    expect(html).toContain('Connecting…');
+    expect(html).not.toContain('🔌');
+  }
+});
