@@ -662,7 +662,10 @@ export class Crew {
     const { layout, ...executorTuning } = tuning?.executor ?? {};
     const hasPeers = peerEntries.length > 0;
     const poolMetrics = hasPeers ? new PoolMetricsAggregator(metrics) : null;
+    const wakeStore = db.sql ? new PostgresWakeStore(db.sql) : null;
     const sharedExecutorDeps = {
+      pendingWake: (key: string) =>
+        wakeStore?.has(key) ?? Promise.resolve(false),
       image: fileImage(sandbox.imageFile, log),
       guildId: config.guildId,
       skills: (profile: Profile) =>
@@ -812,7 +815,7 @@ export class Crew {
           delete: async () => {},
         };
     const wakes = new Wakes({
-      store: db.sql ? new PostgresWakeStore(db.sql) : null,
+      store: wakeStore,
       pulls: githubApp ? new GithubPullRequests(githubApp, clock) : null,
       log,
       clock,
