@@ -24,7 +24,7 @@ spec:
       annotations:
         secret.reloader.stakater.com/reload: mate-discord,mate-slack,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-db-app,mate-db-ca,mate-people
     spec:
-      terminationGracePeriodSeconds: 45
+      terminationGracePeriodSeconds: 120
       serviceAccountName: mate
       automountServiceAccountToken: true
       securityContext:

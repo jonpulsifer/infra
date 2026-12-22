@@ -61,9 +61,10 @@ import {
   ACTOR_STATE,
   type ActorRecord,
   type ActorTemplateSpec,
-  DURABILITY_MODE_SYNCHRONOUS,
+  DURABILITY_MODE_ASYNCHRONOUS,
   type EgressRuleSpec,
   GOLDEN_SNAPSHOT_MODE_DISABLED,
+  GRPC_STATUS,
   SNAPSHOT_FIDELITY_MEMORY,
   SubstrateApiError,
   type SubstrateClient,
@@ -76,6 +77,7 @@ import type { ThreadStore } from './thread-store.ts';
 
 const CHECKOUT_DEPTH = 50;
 const CHECKOUT_TIMEOUT_MS = 120_000;
+const SWEEP_INTERVAL_MS = 5 * 60_000;
 const READER_NETWORK = 'mate-sandbox-reader';
 const KUBECONFIG_FILE = `${AGENT_HOME}/${KUBECONFIG_PATH}`;
 
@@ -237,7 +239,7 @@ function actorCacheEnv(
       ? (cache?.turboApi ?? null)
       : (cache?.turboReadOnlyApi ?? null);
   return [
-    { name: 'BUN_INSTALL_CACHE_DIR', value: `${WORKSPACE}/.cache/bun` },
+    { name: 'BUN_INSTALL_CACHE_DIR', value: '/tmp/bun-cache' },
     { name: 'TURBO_TELEMETRY_DISABLED', value: '1' },
     ...(cache?.npmRegistry
       ? [{ name: 'NPM_CONFIG_REGISTRY', value: cache.npmRegistry }]
@@ -258,8 +260,10 @@ export function buildActorTemplate(opts: {
   readonly image: string;
   readonly profile: Profile;
   readonly shape: SandboxShape;
+  readonly workerPool?: string;
 }): ActorTemplateSpec {
   const { substrate, config, image, profile, shape } = opts;
+  const workerPool = opts.workerPool ?? substrate.workerPool;
   const { grants } = profile;
   const env = [
     ...(config.kthx.origin
@@ -279,7 +283,7 @@ export function buildActorTemplate(opts: {
     memoryBytes: bytesOf(shape.memoryLimit),
   };
   const body = {
-    workerSelector: { 'ate.dev/worker-pool': substrate.workerPool },
+    workerSelector: { 'ate.dev/worker-pool': workerPool },
     containers: [
       {
         name: 'harness',
@@ -364,8 +368,11 @@ export class SubstrateExecutor implements PoolExecutor {
   private readonly threads = new Map<string, ThreadExecutorImpl>();
   private readonly actorByThread = new Map<string, string>();
   private readonly threadByActor = new Map<string, ThreadRef>();
+  private readonly poolByActor = new Map<string, string>();
   private readonly liveKeys = new Set<string>();
   private readonly ensuredTemplates = new Set<string>();
+  private readonly activeEphemeralNames = new Set<string>();
+  private readonly pressureEvictions = new Map<string, Promise<boolean>>();
   private readonly ephemerals = new Set<{
     parentKey: string;
     close(): Promise<void>;
@@ -373,10 +380,13 @@ export class SubstrateExecutor implements PoolExecutor {
   private readonly slots: SandboxSlots;
   private readonly credentials: Credentials;
   private readonly idle = new Map<string, Handle>();
+  private readonly releasing = new Set<Promise<void>>();
   private readonly suspending = new Map<
     string,
     Promise<'suspended' | 'snapshotted' | 'none'>
   >();
+  private sweepTimer: Handle | null = null;
+  private stopped = false;
   private readonly clock: Clock;
   private readonly epochs: Epochs;
   private readonly leaseDeps: LeaseDeps;
@@ -447,6 +457,47 @@ export class SubstrateExecutor implements PoolExecutor {
     return this.deps.shape?.() ?? DEFAULT_SHAPE;
   }
 
+  private workerPoolFor(profile: Profile): string {
+    const cfg = this.deps.substrateConfig;
+    const requested = profile.sandbox.pool?.trim();
+    if (
+      requested &&
+      cfg.adminWorkerPool &&
+      (requested === 'admin' || requested === cfg.adminWorkerPool)
+    ) {
+      return cfg.adminWorkerPool;
+    }
+    if (
+      requested &&
+      cfg.heavyWorkerPool &&
+      (requested === 'heavy' || requested === cfg.heavyWorkerPool)
+    ) {
+      return cfg.heavyWorkerPool;
+    }
+    return cfg.workerPool;
+  }
+
+  private shapeFor(pool: string): SandboxShape {
+    const base = this.shape();
+    const override = this.deps.substrateConfig.poolShapes?.[pool];
+    if (!override) return base;
+    const cpuLimit = override.cpuLimit ?? base.cpuLimit;
+    const memoryLimit = override.memoryLimit ?? base.memoryLimit;
+    const cpuRequest =
+      cpuLimit !== null && cpuMillis(base.cpuRequest) > cpuMillis(cpuLimit)
+        ? cpuLimit
+        : base.cpuRequest;
+    const memoryRequest =
+      bytesOf(base.memoryRequest) > bytesOf(memoryLimit)
+        ? memoryLimit
+        : base.memoryRequest;
+    return { ...base, cpuRequest, cpuLimit, memoryRequest, memoryLimit };
+  }
+
+  private runtimeLabel(): string {
+    return this.deps.substrateConfig.sandboxClass ?? 'gvisor';
+  }
+
   private isThreadBusy(key: string): boolean {
     const thread = this.threads.get(key);
     return Boolean(thread?.openLease || thread?.busy);
@@ -493,18 +544,23 @@ export class SubstrateExecutor implements PoolExecutor {
       podUid,
       claim: { name, uid },
       source,
-      shape: `gvisor/${this.shape().cpuLimit ?? '2'}`,
+      shape: `${this.runtimeLabel()}/${this.shapeFor(actor.workerSelector?.['ate.dev/worker-pool'] ?? this.poolByActor.get(name) ?? this.deps.substrateConfig.workerPool).cpuLimit ?? '2'}`,
     };
   }
 
-  private async ensureTemplate(profile: Profile): Promise<ActorTemplateSpec> {
+  private async ensureTemplate(
+    profile: Profile,
+    workerPool = this.workerPoolFor(profile),
+    shape = this.shapeFor(workerPool),
+  ): Promise<ActorTemplateSpec> {
     const image = await this.deps.image();
     const spec = buildActorTemplate({
       substrate: this.deps.substrateConfig,
       config: this.deps.config,
       image,
       profile,
-      shape: this.shape(),
+      shape,
+      workerPool,
     });
     if (!this.ensuredTemplates.has(spec.name)) {
       await this.deps.substrate.ensureActorTemplate(spec);
@@ -594,53 +650,95 @@ export class SubstrateExecutor implements PoolExecutor {
   ): Promise<SandboxHandle> {
     const key = threadKey(ref);
     this.disarmIdle(key);
+    await this.suspending.get(key)?.catch(() => {});
+    const pool = this.workerPoolFor(profile);
     const known = await this.existingActorName(key);
     if (known) {
-      const existing = await this.deps.substrate.getActor(this.atespace, known);
-      if (existing && existing.state === ACTOR_STATE.RUNNING) {
-        onStep('reusing');
-        this.liveKeys.add(key);
-        return this.toHandle(existing, 'reused');
-      }
-      if (existing && existing.state === ACTOR_STATE.SUSPENDED) {
-        onStep('resuming');
-        const resumed = await this.place(known).catch((error) => {
-          this.slots.release(key);
-          throw error;
-        });
-        this.liveKeys.add(key);
-        await this.deps.threadStore?.patch(key, {
-          sandbox: known,
-          sandboxState: 'active',
-          activeSnapshotId: null,
-          workspaceReset: null,
-        });
-        this.deps.metrics?.snapshotOp?.('resume', 'ok');
-        await this.checkpoint(key, '💤 Sandbox resumed');
-        return this.toHandle(resumed.actor, 'reused');
-      }
-      if (existing && existing.state === ACTOR_STATE.CRASHED) {
-        await this.deleteActorQuietly(known);
+      let existing = await this.deps.substrate.getActor(this.atespace, known);
+      if (existing) {
+        const existingPool =
+          existing.workerSelector?.['ate.dev/worker-pool'] ??
+          this.poolByActor.get(known) ??
+          pool;
+        this.poolByActor.set(known, existingPool);
+        if (existing.state === ACTOR_STATE.SUSPENDING) {
+          const settled = await this.finishSuspending(key, known).catch(
+            async (error) => {
+              this.deps.log.warn('could not finish suspending actor', {
+                actor: known,
+                error: plain(error),
+              });
+              await this.deleteActorQuietly(known);
+              return null;
+            },
+          );
+          if (settled === 'suspended') {
+            existing = await this.deps.substrate.getActor(this.atespace, known);
+          } else {
+            existing = null;
+          }
+        }
+        if (existing && existing.state === ACTOR_STATE.RUNNING) {
+          onStep('reusing');
+          this.liveKeys.add(key);
+          return this.toHandle(existing, 'reused');
+        }
+        if (
+          existing &&
+          (existing.state === ACTOR_STATE.SUSPENDED ||
+            existing.state === ACTOR_STATE.RESUMING)
+        ) {
+          onStep('resuming');
+          const resumed = await this.place(known, existingPool).catch(
+            (error) => {
+              this.slots.release(key);
+              throw error;
+            },
+          );
+          this.liveKeys.add(key);
+          await this.deps.threadStore?.patch(key, {
+            sandbox: known,
+            sandboxState: 'active',
+            activeSnapshotId: null,
+            workspaceReset: null,
+          });
+          this.deps.metrics?.snapshotOp?.('resume', 'ok');
+          await this.checkpoint(key, '💤 Sandbox resumed');
+          return this.toHandle(resumed.actor, 'reused');
+        }
+        if (
+          existing &&
+          (existing.state === ACTOR_STATE.CRASHED ||
+            existing.state === ACTOR_STATE.DELETING)
+        ) {
+          await this.deleteActorQuietly(known);
+        }
       }
       this.actorByThread.delete(key);
       this.threadByActor.delete(known);
+      this.poolByActor.delete(known);
     }
 
     onStep('creating');
-    const template = await this.ensureTemplate(profile);
+    const template = await this.ensureTemplate(
+      profile,
+      pool,
+      this.shapeFor(pool),
+    );
     const name = `${sandboxNameFor(ref, profile)}-${shortRand()}`;
     await this.deps.substrate.createActor({
       atespace: this.atespace,
       name,
       template: template.name,
       workerSelector: {
-        'ate.dev/worker-pool': this.deps.substrateConfig.workerPool,
+        'ate.dev/worker-pool': pool,
       },
     });
+    this.poolByActor.set(name, pool);
     const rules = buildEgressRules(this.deps.config, profile);
     await this.deps.substrate.setActorEgressPolicy(this.atespace, name, rules);
     onStep('booting');
-    const { actor } = await this.place(name).catch(async (error) => {
+    const { actor } = await this.place(name, pool).catch(async (error) => {
       await this.deleteActorQuietly(name);
       throw error;
     });
@@ -681,6 +779,7 @@ export class SubstrateExecutor implements PoolExecutor {
           error: plain(error),
         });
       });
+    this.poolByActor.delete(name);
     const ref = this.threadByActor.get(name);
     if (ref) {
       const key = threadKey(ref);
@@ -726,21 +825,58 @@ export class SubstrateExecutor implements PoolExecutor {
         );
   }
 
-  private async place(name: string) {
+  private isNoRoomError(error: unknown): boolean {
+    return (
+      error instanceof SubstrateApiError &&
+      error.code === GRPC_STATUS.RESOURCE_EXHAUSTED &&
+      /no worker has room for the actor/i.test(error.message)
+    );
+  }
+
+  private pickIdleVictim(
+    pool: string,
+    tried: ReadonlySet<string>,
+  ): string | null {
+    let fallback: string | null = null;
+    for (const key of this.idle.keys()) {
+      if (tried.has(key)) continue;
+      const actorName = this.actorByThread.get(key);
+      const actorPool = actorName ? this.poolByActor.get(actorName) : undefined;
+      if (actorPool === pool) return key;
+      if (actorPool === undefined && fallback === null) fallback = key;
+    }
+    return fallback;
+  }
+
+  private async place(
+    name: string,
+    pool = this.deps.substrateConfig.workerPool,
+  ) {
     const resume = () => this.deps.substrate.resumeActor(this.atespace, name);
-    try {
-      return await resume();
-    } catch (error) {
-      if (
-        !(error instanceof SubstrateApiError) ||
-        error.code !== 8 ||
-        !/no worker has room for the actor/i.test(error.message)
-      )
-        throw error;
-      for (const key of [...this.idle.keys()]) {
-        if (await this.evict(key, () => true)) return resume();
+    const tried = new Set<string>();
+    while (true) {
+      try {
+        return await resume();
+      } catch (error) {
+        if (!this.isNoRoomError(error)) throw error;
+        const inflight = this.pressureEvictions.get(pool);
+        if (inflight) {
+          await inflight.catch(() => false);
+          continue;
+        }
+        const victim = this.pickIdleVictim(pool, tried);
+        if (!victim) throw error;
+        tried.add(victim);
+        const task = this.evict(victim, () => true);
+        this.pressureEvictions.set(pool, task);
+        try {
+          await task;
+        } finally {
+          if (this.pressureEvictions.get(pool) === task) {
+            this.pressureEvictions.delete(pool);
+          }
+        }
       }
-      throw error;
     }
   }
 
@@ -815,6 +951,7 @@ export class SubstrateExecutor implements PoolExecutor {
       sandbox: { ...options.profile.sandbox, spares: false },
     };
     const name = `${subagentSandboxName(parentKey, options.subagentId)}-${shortRand()}`;
+    const pool = this.workerPoolFor(ephemeralProfile);
     const creds = this.credentials.turn(ephemeralProfile, options.turnContext);
     let created = false;
     let closed = false;
@@ -823,6 +960,7 @@ export class SubstrateExecutor implements PoolExecutor {
       if (closed) return;
       closed = true;
       this.ephemerals.delete(entry);
+      this.activeEphemeralNames.delete(name);
       creds.seal();
       link?.seal();
       await creds.revoke().catch(() => {});
@@ -831,20 +969,26 @@ export class SubstrateExecutor implements PoolExecutor {
     };
     const entry = { parentKey, close: cleanup };
     this.ephemerals.add(entry);
+    this.activeEphemeralNames.add(name);
     try {
       if (options.signal?.aborted) {
         throw options.signal.reason ?? new Error('aborted');
       }
       options.onEvent?.({ kind: 'step', step: 'creating' });
-      const template = await this.ensureTemplate(ephemeralProfile);
+      const template = await this.ensureTemplate(
+        ephemeralProfile,
+        pool,
+        this.shapeFor(pool),
+      );
       await this.deps.substrate.createActor({
         atespace: this.atespace,
         name,
         template: template.name,
         workerSelector: {
-          'ate.dev/worker-pool': this.deps.substrateConfig.workerPool,
+          'ate.dev/worker-pool': pool,
         },
       });
+      this.poolByActor.set(name, pool);
       created = true;
       await this.deps.substrate.setActorEgressPolicy(
         this.atespace,
@@ -852,7 +996,7 @@ export class SubstrateExecutor implements PoolExecutor {
         buildEgressRules(this.deps.config, ephemeralProfile),
       );
       options.onEvent?.({ kind: 'step', step: 'booting' });
-      const { actor } = await this.place(name);
+      const { actor } = await this.place(name, pool);
       if (!ephemeralProfile.workspace) {
         await this.checkoutFreshActor(actor, options.signal);
       }
@@ -931,28 +1075,33 @@ export class SubstrateExecutor implements PoolExecutor {
     }
   }
 
-  private async suspendActorForThread(
+  private finishSuspending(
     key: string,
+    name: string,
+    opts?: {
+      readonly emitCheckpoint?: boolean;
+      readonly teardownReason?: TeardownReason;
+    },
+  ): Promise<'suspended' | 'snapshotted' | 'none'> {
+    const existing = this.suspending.get(key);
+    if (existing) return existing;
+    const task = this.completeSuspending(key, name, opts);
+    this.suspending.set(key, task);
+    return task.finally(() => {
+      if (this.suspending.get(key) === task) this.suspending.delete(key);
+    });
+  }
+
+  private async completeSuspending(
+    key: string,
+    name: string,
+    opts?: {
+      readonly emitCheckpoint?: boolean;
+      readonly teardownReason?: TeardownReason;
+    },
   ): Promise<'suspended' | 'none'> {
-    const name = await this.existingActorName(key);
-    if (!name) {
-      this.slots.release(key);
-      return 'none';
-    }
-    const actor = await this.deps.substrate.getActor(this.atespace, name);
-    if (!actor) {
-      this.actorByThread.delete(key);
-      this.threadByActor.delete(name);
-      this.liveKeys.delete(key);
-      this.slots.release(key);
-      return 'none';
-    }
-    if (actor.state === ACTOR_STATE.SUSPENDED) {
-      this.slots.release(key);
-      return 'suspended';
-    }
     await this.deps.substrate.suspendActor(this.atespace, name, {
-      mode: DURABILITY_MODE_SYNCHRONOUS,
+      mode: DURABILITY_MODE_ASYNCHRONOUS,
     });
     await this.deps.threadStore?.patch(key, {
       sandbox: name,
@@ -963,12 +1112,66 @@ export class SubstrateExecutor implements PoolExecutor {
     thread?.tell((hooks) => hooks.onSandboxSuspended?.(name, null));
     this.slots.release(key);
     this.deps.metrics?.snapshotOp?.('suspend', 'ok');
-    this.deps.metrics?.teardown('suspended');
-    await this.checkpoint(key, '💤 Sandbox suspended');
+    this.deps.metrics?.teardown(opts?.teardownReason ?? 'suspended');
+    if (opts?.emitCheckpoint ?? true) {
+      await this.checkpoint(key, '💤 Sandbox suspended');
+    }
     return 'suspended';
   }
 
-  async release(ref: ThreadRef, reason: TeardownReason): Promise<void> {
+  private async suspendActorForThread(
+    key: string,
+    opts?: {
+      readonly emitCheckpoint?: boolean;
+      readonly teardownReason?: TeardownReason;
+    },
+  ): Promise<'suspended' | 'none'> {
+    const name = await this.existingActorName(key);
+    if (!name) {
+      this.slots.release(key);
+      return 'none';
+    }
+    const actor = await this.deps.substrate.getActor(this.atespace, name);
+    if (!actor) {
+      this.actorByThread.delete(key);
+      this.threadByActor.delete(name);
+      this.poolByActor.delete(name);
+      this.liveKeys.delete(key);
+      this.slots.release(key);
+      return 'none';
+    }
+    if (actor.state === ACTOR_STATE.SUSPENDED) {
+      this.slots.release(key);
+      return 'suspended';
+    }
+    if (
+      actor.state === ACTOR_STATE.CRASHED ||
+      actor.state === ACTOR_STATE.DELETING
+    ) {
+      await this.deleteActorQuietly(name);
+      await this.deps.threadStore?.patch(key, {
+        sandbox: null,
+        sandboxState: 'none',
+        activeSnapshotId: null,
+      });
+      this.slots.release(key);
+      return 'none';
+    }
+    return this.completeSuspending(key, name, opts);
+  }
+
+  release(ref: ThreadRef, reason: TeardownReason): Promise<void> {
+    const task = this.releaseInternal(ref, reason);
+    this.releasing.add(task);
+    return task.finally(() => {
+      this.releasing.delete(task);
+    });
+  }
+
+  private async releaseInternal(
+    ref: ThreadRef,
+    reason: TeardownReason,
+  ): Promise<void> {
     const key = threadKey(ref);
     const thread = this.threads.get(key);
     if (thread) thread.released = true;
@@ -990,20 +1193,16 @@ export class SubstrateExecutor implements PoolExecutor {
           this.threads.delete(key);
           return;
         }
-        if (actor && actor.state === ACTOR_STATE.RUNNING) {
-          await this.deps.substrate.suspendActor(this.atespace, name, {
-            mode: DURABILITY_MODE_SYNCHRONOUS,
+        if (
+          actor &&
+          (actor.state === ACTOR_STATE.RUNNING ||
+            actor.state === ACTOR_STATE.SUSPENDING)
+        ) {
+          await this.finishSuspending(key, name, {
+            emitCheckpoint: false,
+            teardownReason: reason,
           });
-          await this.deps.threadStore?.patch(key, {
-            sandbox: name,
-            sandboxState: 'suspended',
-            workspaceReset: null,
-          });
-          thread?.tell((hooks) => hooks.onSandboxSuspended?.(name, null));
-          this.deps.metrics?.snapshotOp?.('suspend', 'ok');
-          this.slots.release(key);
           this.threads.delete(key);
-          this.deps.metrics?.teardown(reason);
           return;
         }
       }
@@ -1103,45 +1302,134 @@ export class SubstrateExecutor implements PoolExecutor {
     }
   }
 
+  private scheduleSweep(): void {
+    if (this.sweepTimer) this.clock.cancel(this.sweepTimer);
+    if (this.stopped) return;
+    this.sweepTimer = this.clock.after(SWEEP_INTERVAL_MS, () => {
+      void this.sweepOrphans()
+        .catch((error) => {
+          this.deps.log.warn('substrate orphan sweep failed', {
+            error: plain(error),
+          });
+        })
+        .finally(() => this.scheduleSweep());
+    });
+  }
+
+  private async reapOrphanActor(actor: ActorRecord): Promise<void> {
+    const name = actor.metadata.name;
+    if (actor.state === ACTOR_STATE.SUSPENDING) {
+      await this.deps.substrate
+        .suspendActor(this.atespace, name, {
+          mode: DURABILITY_MODE_ASYNCHRONOUS,
+        })
+        .catch((error: unknown) => {
+          this.deps.log.warn('could not finish suspending orphan actor', {
+            actor: name,
+            error: plain(error),
+          });
+        });
+    }
+    await this.deleteActorQuietly(name);
+  }
+
+  private async sweepOrphans(): Promise<void> {
+    const actors = await this.deps.substrate.listActors(this.atespace);
+    for (const actor of actors) {
+      const name = actor.metadata.name;
+      if (this.threadByActor.has(name) || this.activeEphemeralNames.has(name)) {
+        continue;
+      }
+      if (
+        name.startsWith('crew-sub-') ||
+        actor.state === ACTOR_STATE.SUSPENDING ||
+        actor.state === ACTOR_STATE.CRASHED
+      ) {
+        await this.reapOrphanActor(actor);
+      }
+    }
+  }
+
   async start(): Promise<readonly ThreadRef[]> {
+    this.stopped = false;
     await this.deps.substrate.ensureAtespace(this.atespace);
     const actors = await this.deps.substrate.listActors(this.atespace);
     const byName = new Map<string, ActorRecord>();
     for (const actor of actors) byName.set(actor.metadata.name, actor);
     this.actorByThread.clear();
     this.threadByActor.clear();
+    this.poolByActor.clear();
     this.liveKeys.clear();
     const rows = await this.deps.threadStore?.list({}).catch(() => []);
     const matched = new Set<string>();
+    const pendingRecoveries: Promise<unknown>[] = [];
     for (const row of rows ?? []) {
       if (!row.sandbox) continue;
       const actor = byName.get(row.sandbox);
       if (!actor) continue;
+      this.poolByActor.set(
+        actor.metadata.name,
+        actor.workerSelector?.['ate.dev/worker-pool'] ??
+          this.deps.substrateConfig.workerPool,
+      );
       if (
         actor.state === ACTOR_STATE.RUNNING ||
-        actor.state === ACTOR_STATE.SUSPENDED
+        actor.state === ACTOR_STATE.SUSPENDED ||
+        actor.state === ACTOR_STATE.SUSPENDING ||
+        actor.state === ACTOR_STATE.RESUMING
       ) {
         this.actorByThread.set(row.key, actor.metadata.name);
         this.threadByActor.set(actor.metadata.name, row.ref);
         this.liveKeys.add(row.key);
         matched.add(actor.metadata.name);
-        if (actor.state === ACTOR_STATE.RUNNING) {
+        if (
+          actor.state === ACTOR_STATE.RUNNING ||
+          actor.state === ACTOR_STATE.RESUMING
+        ) {
           this.slots.register(row.key, 'interactive');
           this.armIdle(row.ref);
+        } else if (actor.state === ACTOR_STATE.SUSPENDING) {
+          pendingRecoveries.push(
+            this.finishSuspending(row.key, actor.metadata.name, {
+              emitCheckpoint: false,
+            }).catch(async (error) => {
+              this.deps.log.warn(
+                'could not recover suspending actor on start',
+                {
+                  actor: actor.metadata.name,
+                  error: plain(error),
+                },
+              );
+              await this.deleteActorQuietly(actor.metadata.name);
+              await this.deps.threadStore
+                ?.patch(row.key, {
+                  sandbox: null,
+                  sandboxState: 'none',
+                  activeSnapshotId: null,
+                })
+                .catch(() => {});
+            }),
+          );
         }
       }
     }
     for (const actor of actors) {
+      if (matched.has(actor.metadata.name)) continue;
       if (
-        actor.metadata.name.startsWith('crew-sub-') &&
-        !matched.has(actor.metadata.name)
+        actor.metadata.name.startsWith('crew-sub-') ||
+        actor.state === ACTOR_STATE.SUSPENDING ||
+        actor.state === ACTOR_STATE.CRASHED
       ) {
-        void this.deleteActorQuietly(actor.metadata.name);
+        void this.reapOrphanActor(actor);
       }
     }
     if (this.deps.threadStore) {
       await this.reconcile();
     }
+    if (pendingRecoveries.length > 0) {
+      await Promise.allSettled(pendingRecoveries);
+    }
+    this.scheduleSweep();
     this.deps.log.info('substrate executor ready', {
       atespace: this.atespace,
       workerPool: this.deps.substrateConfig.workerPool,
@@ -1151,6 +1439,11 @@ export class SubstrateExecutor implements PoolExecutor {
   }
 
   async shutdown(): Promise<void> {
+    this.stopped = true;
+    if (this.sweepTimer) {
+      this.clock.cancel(this.sweepTimer);
+      this.sweepTimer = null;
+    }
     const leases = [...this.threads.values()].flatMap((thread) =>
       thread.openLease ? [thread.openLease] : [],
     );
@@ -1158,6 +1451,7 @@ export class SubstrateExecutor implements PoolExecutor {
       ...leases.map((lease) => lease.abandon()),
       ...[...this.ephemerals].map((item) => item.close()),
     ]);
+    await Promise.allSettled(this.releasing);
     await Promise.allSettled(this.suspending.values());
     for (const key of this.idle.keys()) this.disarmIdle(key);
     this.deps.substrate.close();
@@ -1180,7 +1474,7 @@ export class SubstrateExecutor implements PoolExecutor {
         name: actor.metadata.name,
         threadId,
         profile: '',
-        runtime: 'gvisor',
+        runtime: this.runtimeLabel(),
         ready: actor.state === ACTOR_STATE.RUNNING,
         ...(this.deps.clusterName ? { cluster: this.deps.clusterName } : {}),
         operatingMode:

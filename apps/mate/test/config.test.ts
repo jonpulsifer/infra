@@ -756,12 +756,31 @@ describe('config from the environment', () => {
       routerAddr: 'atenet-router.ate-system.svc:8444',
       atespace: 'crew',
       workerPool: 'crew',
+      adminWorkerPool: null,
+      heavyWorkerPool: null,
+      sandboxClass: 'gvisor',
       caFile: '/var/run/mate/substrate-ca/trust-bundle.pem',
       tokenFile: '/var/run/mate/substrate-token/token',
       clientBundleFile: '/var/run/mate/substrate-id/credential-bundle.pem',
       actorPort: 9000,
       healthPort: 8080,
       extraEgressHosts: [],
+    });
+    expect(
+      readSandboxConfig({
+        MATE_SANDBOX_IMAGE_FILE: '/var/run/mate/sandbox-image/image',
+        MATE_SANDBOXES: 'substrate',
+        MATE_SUBSTRATE_ADMIN_WORKER_POOL: 'crew-admin',
+        MATE_SUBSTRATE_HEAVY_WORKER_POOL: 'crew-heavy',
+        MATE_SUBSTRATE_SANDBOX_CLASS: 'microvm',
+        MATE_SUBSTRATE_POOL_SHAPES:
+          '{"crew-admin":{"cpuLimit":"2","memoryLimit":"4Gi"}}',
+      }).substrate,
+    ).toMatchObject({
+      adminWorkerPool: 'crew-admin',
+      heavyWorkerPool: 'crew-heavy',
+      sandboxClass: 'microvm',
+      poolShapes: { 'crew-admin': { cpuLimit: '2', memoryLimit: '4Gi' } },
     });
     expect(() =>
       readSandboxConfig({
