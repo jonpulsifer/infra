@@ -1555,7 +1555,7 @@ function MateWorkspace({
               <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-2 max-sm:max-h-[60%] max-sm:overflow-y-auto max-sm:overscroll-contain pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
                 <div className="mb-1 flex min-w-0 items-center gap-0.5">
                   <ComposerByline
-                    onInspect={() => inspectSubagent()}
+                    checkpoints={checkpoints}
                     key={threadId}
                     agentLabel={
                       current.profile === personalProfile
@@ -1572,10 +1572,6 @@ function MateWorkspace({
                         className="size-10"
                       />
                     }
-                    onTimeline={() => {
-                      setWorkbench('timeline');
-                      setMobilePane('workbench');
-                    }}
                     closed={webThread && current.state === 'closed'}
                     view={{ ...view, ...worker, sandboxState }}
                     queued={current.state === 'queued'}
