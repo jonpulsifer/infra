@@ -18,7 +18,11 @@ import {
   RuntimeSettings,
   type VoicePolicy,
 } from '../src/settings.ts';
-import { MemoryThreadStore, migrateThreads } from '../src/store.ts';
+import {
+  MemoryThreadStore,
+  migrateThreads,
+  PostgresThreadStore,
+} from '../src/store.ts';
 import { Threads } from '../src/threads.ts';
 import { DEFAULT_VOICE_PERSONA } from '../src/voice-lane.ts';
 import { WebChannel, webRef } from '../src/web.ts';
@@ -733,6 +737,64 @@ describe('web admin API', () => {
         ).status,
       ).toBe(200);
       expect((await call(endpoint, lookup)).status).toBe(403);
+    });
+    test('only the direct owner stream gets a delivery banner, never shared history', async () => {
+      const { call, rows } = await mount({
+        owner: true,
+        personal: { actions: true },
+      });
+      expect((await call(path, { login, method: 'PUT', body })).status).toBe(
+        200,
+      );
+      const { sql } = database();
+      const ref = webRef('delivery-private');
+      await rows.create(ref, 'operator', 'jo');
+      const thread = await new PostgresThreadStore(sql).open(
+        ref,
+        'operator',
+        'jo',
+      );
+      await sql`INSERT INTO mate_delivery_follows(owner,checkout,repository,issue,thread,profile,grant_revision,control,version,step,responsible)
+        VALUES ('jo',${repo},${repo},8,${thread.key},'operator',2,${crypto.randomUUID()},1,'failed','engineer')`;
+      const url = `/api/threads/${ref.thread}`;
+      const page = { method: 'POST', login, body: {} };
+      try {
+        const result = await call('/api/admin/delivery/outstanding', page);
+        expect(await result.json()).toMatchObject({
+          items: [{ repository: repo, issue: 8, step: 'failed' }],
+        });
+        for (const user of [login, ADMIN]) {
+          const res = await call(`${url}/events`, { login: user });
+          expect(res.status).toBe(200);
+          const reader = res.body!.getReader();
+          let text = '';
+          const until = async (event: string) => {
+            while (!text.includes(`event: ${event}\n`)) {
+              const { value, done } = await reader.read();
+              if (done) throw Error('Stream closed');
+              text += new TextDecoder().decode(value);
+            }
+          };
+          try {
+            await until('state');
+            if (user === login) {
+              await until('delivery');
+              expect(text).toContain('Investigate failed checks');
+              expect(text).not.toContain(repo);
+            } else {
+              await clock.advance(15_000);
+              await until('ping');
+              expect(text).not.toContain('event: delivery');
+            }
+          } finally {
+            await reader.cancel();
+          }
+          const messages = await call(`${url}/messages`, { login: user });
+          expect(await messages.json()).toMatchObject({ messages: [] });
+        }
+      } finally {
+        await sql`DELETE FROM mate_threads WHERE key=${thread.key}`;
+      }
     });
     test('rejects uninstalled repositories, unsupported grants and illegal Actions writes', async () => {
       const { call } = await mount({
