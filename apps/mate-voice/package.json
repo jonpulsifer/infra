@@ -15,7 +15,7 @@
     "@noble/ciphers": "2.4.0",
     "@repo/mate-voice-protocol": "workspace:*",
     "@repo/mate-voice-speech": "workspace:*",
-    "@snazzah/davey": "0.2.0",
+    "@snazzah/davey": "0.2.1",
     "discord-api-types": "0.38.62",
     "@evan/opus": "1.0.3",
     "zod": "4.6.7"
