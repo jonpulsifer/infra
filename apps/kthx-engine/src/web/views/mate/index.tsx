@@ -1564,14 +1564,12 @@ function MateWorkspace({
                           ? `Team: ${profileLabel(current.profile)}, Coordinator: ${currentTeam.coordinator}`
                           : `Agent: ${profileLabel(current.profile) || 'Agent'}`
                     }
-                    avatar={
-                      <AgentMark
-                        name={current.profile}
-                        sprite={sprite}
-                        pose={pose}
-                        className="size-10"
-                      />
-                    }
+                    avatar={{
+                      name: current.profile,
+                      sprite,
+                      pose,
+                      className: 'size-10',
+                    }}
                     closed={webThread && current.state === 'closed'}
                     view={{ ...view, ...worker, sandboxState }}
                     queued={current.state === 'queued'}
