@@ -83,7 +83,13 @@ export class TurnRecovery {
   disconnect = () => {
     this.close();
     this.waitingForState ??= 'resume';
+    if (this.view.delivery) this.view = { ...this.view, delivery: null };
     if (this.display.reconnecting) return;
+    if (this.display.view.delivery)
+      this.display = {
+        ...this.display,
+        view: { ...this.display.view, delivery: null },
+      };
     this.display = { ...this.display, reconnecting: true };
     for (const listener of this.listeners) listener();
   };

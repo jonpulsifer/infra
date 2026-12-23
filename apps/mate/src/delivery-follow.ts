@@ -239,6 +239,7 @@ export class DeliveryFollows {
       }
     }
     await this.sql.begin(async (tx) => {
+      await lockDelivery(tx, scope);
       if (!(await privateThread(tx, thread, owner, profile)) || !granted())
         decision = { step: 'suspended', responsible: 'owner' };
       const { step, responsible, due } = nextStep(

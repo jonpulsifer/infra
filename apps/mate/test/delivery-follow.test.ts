@@ -577,3 +577,51 @@ test('the final polling slot reports a new failure instead of masking it as a st
   expect(await f.poll()).toMatchObject({ step: 'failed', nextAt: null });
   expect(f.notices).toHaveLength(1);
 });
+
+test('finalizing a poll serializes with the planning thread recording fresh evidence', async () => {
+  const f = await setup(55);
+  await f.control();
+  f.remote.state = 'closed';
+  const started = Promise.withResolvers<void>();
+  const proceed = Promise.withResolvers<void>();
+  f.gate.read = async () => {
+    started.resolve();
+    await proceed.promise;
+  };
+  const pending = f.poll();
+  await started.promise;
+  const saved = await f.store.record(
+    f.scope,
+    f.thread,
+    {
+      repository,
+      issue: 55,
+      revision,
+      expectedVersion: 1,
+      requestKey: crypto.randomUUID(),
+      at: new Date().toISOString(),
+      event: {
+        kind: 'approval',
+        scope: 'merge',
+        target: 'main',
+        approver: 'owner',
+      },
+    },
+    async (tx) => {
+      if (!tx) return true;
+      proceed.resolve();
+      for (let n = 0; n < 100; n++) {
+        const [blocked] =
+          await tx`SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)) LIMIT 1`;
+        if (blocked) {
+          await tx`SELECT 1 FROM mate_threads WHERE key=${f.thread} FOR UPDATE`;
+          return true;
+        }
+        await Bun.sleep(5);
+      }
+      throw Error('Expected the poll to wait for new evidence');
+    },
+  );
+  expect(saved?.version).toBe(2);
+  expect((await pending)?.version).toBe(2);
+});
