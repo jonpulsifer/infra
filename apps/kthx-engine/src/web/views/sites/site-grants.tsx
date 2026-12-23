@@ -160,7 +160,7 @@ export function SiteGrantsView({
                 {' '}
                 (owner <span className="font-mono">{owner}</span>
                 {visibility
-                  ? `, ${visibility === 'household' ? 'Internal' : visibility === 'private' ? 'Private · owner and platform admins' : visibility}`
+                  ? `, ${visibility === 'household' ? 'Internal · LAN or tailnet' : visibility === 'private' ? 'Private · owner and platform admins' : visibility}`
                   : ''}
                 )
               </>

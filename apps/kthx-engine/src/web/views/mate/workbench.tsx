@@ -32,7 +32,11 @@ import {
 import { SitePreview } from '../sites/preview.tsx';
 import { SiteGrants } from '../sites/site-grants.tsx';
 import { api } from './lib/api.ts';
-import { openSiteWithHandoff, siteLink } from './lib/links-handoff.ts';
+import {
+  internalSiteUrl,
+  openSiteWithHandoff,
+  siteLink,
+} from './lib/links-handoff.ts';
 import type { Artifact, ArtifactVisibility, Me } from './lib/types.ts';
 
 export {
@@ -78,7 +82,7 @@ const VISIBILITY_META: Record<
   },
   household: {
     label: 'Internal',
-    reachability: 'Internal · signed-in console',
+    reachability: 'Internal · LAN or tailnet',
     tone: 'idle',
   },
   unlisted: {
@@ -128,11 +132,15 @@ export function ArtifactWorkbench({
   readonly onSendPrompt?: (text: string) => void;
   readonly onClose: () => void;
 }) {
-  const active =
+  const selected =
     artifacts.find((item) => item.site === selectedSite) ??
     artifacts[0] ??
     null;
 
+  const active =
+    selected?.visibility === 'household'
+      ? { ...selected, url: internalSiteUrl(selected.site, selected.url) }
+      : selected;
   const [viewport, setViewport] = useState<ViewportMode>('desktop');
   const [reloadNonce, setReloadNonce] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -363,7 +371,9 @@ export function ArtifactWorkbench({
             site={active.site}
             version={active.version}
             url={active.url}
-            authenticated={Boolean(me.person.id)}
+            authenticated={
+              active.visibility !== 'household' && Boolean(me.person.id)
+            }
             mobile={viewport === 'mobile'}
             nonce={reloadNonce}
           />

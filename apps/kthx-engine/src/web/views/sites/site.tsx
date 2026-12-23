@@ -30,7 +30,11 @@ import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { appHref } from '../apps/list.tsx';
 import { askMateHref } from '../mate/lib/links.ts';
-import { openSiteWithHandoff, siteLink } from '../mate/lib/links-handoff.ts';
+import {
+  internalSiteUrl,
+  openSiteWithHandoff,
+  siteLink,
+} from '../mate/lib/links-handoff.ts';
 import { DetailSkeleton, ScreenFailure, ScreenNotFound } from '../screen.tsx';
 import {
   formatBytes,
@@ -337,7 +341,7 @@ export function SiteDetail({
   readonly onNavigate?: (path: string) => void;
   readonly isAdmin?: boolean;
 }) {
-  const href = appHref(site.url);
+  const original = appHref(site.url);
   const status = siteStatusWord(site);
 
   const [current, setCurrent] = useState('overview');
@@ -346,6 +350,10 @@ export function SiteDetail({
   const [refresh, setRefresh] = useState(0);
   const [nonce, setNonce] = useState(0);
   const [visibility, setVisibility] = useState<string | null>(null);
+  const href =
+    original && visibility === 'household'
+      ? internalSiteUrl(site.name, original)
+      : original;
   const link = href && siteLink(site.name, visibility, href);
   const canPreview = site.release !== null && href !== null;
   const tabs = [
@@ -385,8 +393,8 @@ export function SiteDetail({
           <div className="flex items-center gap-1 text-xs text-muted-foreground">
             <span className="shrink-0">Site ·</span>
             <span className="sr-only">Address</span>
-            <span className="truncate" title={site.url}>
-              {site.url}
+            <span className="truncate" title={href ?? site.url}>
+              {href ?? site.url}
             </span>
             {link && (
               <CopyButton value={link} label="site link" className="size-6" />
@@ -508,7 +516,12 @@ export function SiteDetail({
                   site={site.name}
                   url={href}
                   version={site.release}
-                  authenticated
+                  authenticated={
+                    visibility !== 'household' &&
+                    !URL.parse(href)?.hostname.startsWith(
+                      `${site.name}.internal.`,
+                    )
+                  }
                   mobile={viewport === 'Mobile'}
                   nonce={nonce}
                 />

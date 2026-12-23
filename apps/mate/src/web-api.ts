@@ -3249,7 +3249,7 @@ export class WebApi {
       site: artifact.siteName,
       threadId,
       threadKey: artifact.threadKey,
-      url: `https://${artifact.siteName}.${zone}`,
+      url: `https://${artifact.siteName}.${artifact.visibility === 'household' ? 'internal.' : ''}${zone}`,
       title: artifact.title,
       visibility: artifact.visibility,
       version: artifact.version,
