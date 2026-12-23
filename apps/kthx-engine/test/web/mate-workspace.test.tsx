@@ -1382,7 +1382,7 @@ test('keeps mixed live issues in the byline and diagnostics behind inspection', 
     );
   const normal = render(false);
   expect(normal).toMatch(
-    /data-slot="sandbox-glyph".*Waiting for the sandbox.*aria-label="Agent".*data-slot="turn-header".*data-slot="activity-trigger".*Checking CI next./s,
+    /aria-label="Agent".*data-slot="sandbox-glyph".*Waiting for the sandbox.*data-slot="turn-header".*data-slot="activity-trigger".*Checking CI next./s,
   );
   expect(normal).toContain('1 interrupted');
   expect(normal).toContain('1 unknown');
@@ -2550,11 +2550,14 @@ test('mobile groups nearby messages only for the same speaker', () => {
   expect(render('Ada', 6)).not.toContain('max-sm:-mt-2');
 });
 
-test('one workspace status prioritizes a pending check over sleep', () => {
+test('avatar sleeps with the sandbox even during a pending watch and wakes on reply', () => {
   const view = { ...emptyView(false), sandboxState: 'suspended' as const };
   const render = () =>
-    renderToStaticMarkup(<ComposerByline view={view} queued={false} />);
+    renderToStaticMarkup(
+      <ComposerByline avatar={{ pose: 'wait' }} view={view} queued={false} />,
+    );
   expect(render()).toContain('Sleeping · Reply to wake');
+  expect(render()).toContain('data-pose="sleep"');
   view.messages.push(
     asMessage({
       id: 'watch',
@@ -2564,7 +2567,9 @@ test('one workspace status prioritizes a pending check over sleep', () => {
   );
   expect(render()).toContain('Watching PR #42');
   expect(render()).toContain('data-slot="sandbox-glyph"');
+  expect(render()).toContain('data-pose="sleep"');
   view.awaiting = true;
+  expect(render()).toContain('data-pose="wait"');
   expect(render()).toContain('Waking up…');
 });
 

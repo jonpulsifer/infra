@@ -1,7 +1,14 @@
 import * as Popover from '@radix-ui/react-popover';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { AppWindow, Check, Copy, Radio, Sparkles } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { consolePath } from '../../impersonation.ts';
 import {
   Checkpoint,
@@ -36,6 +43,7 @@ import { Button } from '../../ui/button.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { AgentActivity } from './activity.tsx';
+import { AgentMark } from './agent-mark.tsx';
 import { Decision, parseDecision } from './decision.tsx';
 import {
   actionTools,
@@ -474,7 +482,7 @@ export function ComposerByline({
   view: ThreadView;
   queued: boolean;
   children?: ReactNode;
-  avatar?: ReactNode;
+  avatar?: ComponentProps<typeof AgentMark>;
   agentLabel?: string;
 }) {
   const { turn, awaiting } = view;
@@ -510,6 +518,18 @@ export function ComposerByline({
     view.sandboxState === 'none' ? undefined : (view.sandbox ?? undefined);
   return (
     <>
+      <AgentBubble
+        label={agentLabel}
+        phase={rest === 'sleeping' ? 'Sleeping' : phase}
+        active={active}
+      >
+        {avatar && (
+          <AgentMark
+            {...avatar}
+            pose={rest === 'sleeping' ? 'sleep' : avatar.pose}
+          />
+        )}
+      </AgentBubble>
       {(rest || worker || sandbox) && sandbox?.state !== 'error' && (
         <SandboxIndicator
           tool={sandbox}
@@ -520,13 +540,6 @@ export function ComposerByline({
           checkpoints={checkpoints}
         />
       )}
-      <AgentBubble
-        label={agentLabel}
-        phase={sleeping && !active && !watching ? 'Sleeping' : phase}
-        active={active}
-      >
-        {avatar}
-      </AgentBubble>
       {watching && <PendingWake messages={view.messages} />}
       {turn ? (
         <TurnByline turn={turn} composer {...actions}>
