@@ -1,6 +1,7 @@
 import type { SpriteRecipe } from '@repo/agent-sprites/recipe';
 import { command } from '../../../client.ts';
 import { consolePath } from '../../../impersonation.ts';
+import type { DeliveryView } from '../delivery.tsx';
 import type { AnalyticsReport } from './analytics.ts';
 import { asMessage, asSubagent } from './events.ts';
 import type {
@@ -153,6 +154,17 @@ const repoSourcePath = '/api/mate/admin/connectors/github/repository-sources';
 const personalGithubPath = '/api/mate/admin/github/personal';
 export const personalGithubPresets = ['read', 'triage', 'contribute'] as const;
 export const api = {
+  delivery: (
+    repository: string,
+    issue: number,
+    signal: AbortSignal,
+    before?: number,
+  ) =>
+    call<DeliveryView>('/api/mate/admin/delivery/lookup', {
+      method: 'POST',
+      signal,
+      body: { repository, issue, before },
+    }),
   chatIdentity: (template: boolean, value?: { name: string; soul: string }) =>
     call<{ name: string; soul: string }>(
       template

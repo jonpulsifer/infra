@@ -9,6 +9,7 @@ import {
 import { ChatgptAccount, ChatgptKeeper } from '../src/chatgpt.ts';
 import { readConfig } from '../src/config.ts';
 import { PostgresCredentialStore } from '../src/credential-store.ts';
+import { DeliveryRecords } from '../src/delivery-store.ts';
 import { chatgptModel, createModelSetup } from '../src/model.ts';
 import { type People, parsePeople } from '../src/people.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
@@ -451,6 +452,7 @@ describe('web admin API', () => {
       rows,
       messages,
       admin,
+      deliveries: new DeliveryRecords(database().sql, githubApp),
       automations: new Automations({
         profiles: PROFILES,
         store: new PostgresAutomationStore(database().sql),
@@ -642,6 +644,83 @@ describe('web admin API', () => {
         checkoutActionsWrite: true,
       });
       expect((await save()).status).toBe(409);
+    });
+    test('the delivery inspector only reads within current direct owner grants', async () => {
+      const { call, settings } = await mount({
+        owner: true,
+        personal: { actions: true },
+      });
+      const endpoint = '/api/admin/delivery/lookup';
+      const input = { repository: 'jonpulsifer/notes', issue: 42 };
+      const lookup = { method: 'POST', login, body: input };
+      expect((await call(endpoint, lookup)).status).toBe(403);
+      const repos = [
+        ...body.repos,
+        { repo: input.repository, preset: 'triage' },
+      ];
+      expect(
+        (await call(path, { login, method: 'PUT', body: { ...body, repos } }))
+          .status,
+      ).toBe(200);
+      await settings.set('principalLimits', { alex: { superAdmin: true } });
+      for (const denied of [
+        { login: ADMIN },
+        { login: OTHER_OP },
+        { login: KID },
+        { memberView: true },
+        { proxyLogin: ADMIN },
+        { origin: null },
+      ])
+        expect((await call(endpoint, { ...lookup, ...denied })).status).toBe(
+          403,
+        );
+      expect((await call(endpoint, lookup)).status).toBe(404);
+      expect(
+        (await call(endpoint, { ...lookup, body: { ...input, owner: 'jo' } }))
+          .status,
+      ).toBe(400);
+      const store = new DeliveryRecords(database().sql, {
+        async withRepositorySession() {
+          throw Error('Unexpected request');
+        },
+      });
+      await store.record(
+        { owner: 'jo', checkout: repo, ...input },
+        'writer',
+        {
+          ...input,
+          requestKey: crypto.randomUUID(),
+          revision: 'a'.repeat(40),
+          at: new Date().toISOString(),
+          expectedVersion: 0,
+          event: {
+            kind: 'revision',
+            pull: 20,
+            checks: ['ci.yml'],
+            implementer: 'one',
+            reviewer: 'two',
+            criteria: [{ target: 'test', check: 'api', expected: 'ready' }],
+          },
+        },
+        () => true,
+      );
+      const view = await call(endpoint, lookup);
+      expect(view.headers.get('cache-control')).toBe('no-store');
+      expect(await view.json()).toMatchObject({
+        version: 1,
+        state: 'checks-pending',
+        checkout: repo,
+      });
+      expect(
+        (
+          await call(path, {
+            login,
+            method: 'PUT',
+            body: { ...body, expectedRevision: 2 },
+          })
+        ).status,
+      ).toBe(200);
+      expect((await call(endpoint, lookup)).status).toBe(403);
     });
     test('rejects uninstalled repositories, unsupported grants and illegal Actions writes', async () => {
       const { call } = await mount({

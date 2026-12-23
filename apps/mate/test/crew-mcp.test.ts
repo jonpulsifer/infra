@@ -8,6 +8,8 @@ import { ScopedAgentSettingsSchema } from '../src/web-admin.ts';
 test('admin field parity: every field is scoped or explicitly human-only', () => {
   const tools = crewTools(() => undefined);
   expect(tools.map((t) => t.name)).toEqual([
+    'kthx_crewGetDelivery',
+    'kthx_crewRecordDelivery',
     'kthx_crewVerifyAgent',
     'kthx_crewInspectGithub',
     'kthx_crewList',

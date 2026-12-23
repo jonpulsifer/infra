@@ -54,6 +54,18 @@ interface ThreadRow {
 }
 
 const TITLE_ENTRIES = 8;
+const privateDelivery = /\b(kthx_crewGetDelivery|kthx_crewRecordDelivery)\b/;
+function containsDelivery(messages: readonly Message[]) {
+  return messages.some((message) =>
+    message.role === 'toolResult'
+      ? privateDelivery.test(message.toolName)
+      : message.role === 'assistant' &&
+        message.content.some(
+          (block) =>
+            block.type === 'toolCall' && privateDelivery.test(block.name),
+        ),
+  );
+}
 
 export function privateRecall(
   source: RecallSource,
@@ -135,6 +147,10 @@ export class PostgresRecallSource implements RecallSource {
         SELECT record FROM pi_entries
         WHERE session_id = t.session_id AND conversation_id = 1 ORDER BY id LIMIT ${TITLE_ENTRIES}
       ) e ON true
+      WHERE NOT EXISTS (
+        SELECT 1 FROM pi_entries p WHERE p.session_id=t.session_id AND p.conversation_id=1
+        AND (strpos(p.record, '"kthx_crewGetDelivery"') > 0 OR strpos(p.record, '"kthx_crewRecordDelivery"') > 0)
+      )
       ORDER BY t.updated_at DESC, t.key
     `;
     const threads = new Map<string, RecalledThread>();
@@ -164,7 +180,8 @@ export class PostgresRecallSource implements RecallSource {
       SELECT record FROM pi_entries
       WHERE session_id = ${thread.session_id} AND conversation_id = 1 ORDER BY id
     `;
-    return rows.flatMap((row) => entryMessages(row.record));
+    const messages = rows.flatMap((row) => entryMessages(row.record));
+    return containsDelivery(messages) ? null : messages;
   }
 }
 
@@ -206,6 +223,7 @@ function titleOf(messages: readonly Message[]): string {
 }
 
 export function renderTranscript(messages: readonly Message[]): string {
+  if (containsDelivery(messages)) return '';
   const lines: string[] = [];
   for (const message of messages) {
     switch (message.role) {
