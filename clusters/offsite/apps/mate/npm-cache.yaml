@@ -99,7 +99,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: verdaccio
-          image: docker.io/verdaccio/verdaccio:6.11.5@sha256:f403915a0c8b3e943cb81ca590c265baf6b5ca016d8e83233b7f53a66a99423b
+          image: docker.io/verdaccio/verdaccio:7.2.0@sha256:246ec50392b5c89f78fd1b8670d047d264ee1ea392963b1b970309e57ece8b5a
           imagePullPolicy: IfNotPresent
           command:
             - verdaccio
