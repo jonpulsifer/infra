@@ -6,25 +6,48 @@ import { githubId, githubSha } from './github-action-policy.ts';
 export type DeliveryView = NonNullable<ReturnType<Delivery['view']>>;
 const pull = z.object({
   head: z.object({ sha: githubSha }),
+  base: z.object({ ref: z.string() }),
   state: z.enum(['open', 'closed']),
   merged: z.boolean(),
+  merge_commit_sha: githubSha.nullable(),
+});
+export const workflowRun = z.object({
+  id: githubId,
+  event: z.string(),
+  pull_requests: z.array(z.object({ number: githubId })),
+  head_sha: githubSha,
+  path: z.string(),
+  run_number: githubId,
+  run_attempt: githubId,
+  status: z.string(),
+  conclusion: z.string().nullable(),
 });
 const runs = z.object({
   total_count: z.int().nonnegative(),
-  workflow_runs: z
-    .array(
-      z.object({
-        id: githubId,
-        head_sha: githubSha,
-        path: z.string(),
-        run_number: githubId,
-        run_attempt: githubId,
-        status: z.string(),
-        conclusion: z.string().nullable(),
-      }),
-    )
-    .max(100),
+  workflow_runs: z.array(workflowRun).max(100),
 });
+const linked = z.array(
+  z.object({ number: githubId, head: z.object({ sha: githubSha }) }),
+);
+export async function matchesPull(
+  run: z.infer<typeof workflowRun>,
+  number: number,
+  lookup: (path: string) => Promise<unknown>,
+) {
+  if (run.event !== 'pull_request') return false;
+  if (run.pull_requests.length)
+    return (
+      run.pull_requests.length === 1 && run.pull_requests[0]?.number === number
+    );
+  const matches = linked.parse(
+    await lookup(`/commits/${run.head_sha}/pulls?per_page=2`),
+  );
+  return (
+    matches.length === 1 &&
+    matches[0]?.number === number &&
+    matches[0].head.sha === run.head_sha
+  );
+}
 
 export const followSteps = {
   queued: 'Check the latest delivery evidence',
@@ -53,12 +76,17 @@ export const followSteps = {
 export type Step = keyof typeof followSteps;
 export type Decision = { step: Step; responsible: string };
 
-function latest(data: unknown, sha: string, checks: string[]) {
+function latest(
+  data: unknown,
+  sha: string,
+  checks: string[],
+  event: 'pull_request' | 'push',
+) {
   const page = runs.parse(data);
   if (page.total_count !== page.workflow_runs.length)
     throw Error('Incomplete run list');
   const ordered = page.workflow_runs
-    .filter((run) => run.head_sha === sha)
+    .filter((run) => run.head_sha === sha && run.event === event)
     .sort(
       (a, b) => b.run_number - a.run_number || b.run_attempt - a.run_attempt,
     );
@@ -76,57 +104,54 @@ export async function checkDelivery(
   const { plan, state, pending, merged, revision, checkout } = view;
   const owner = (step: Step) => ({ step, responsible: 'owner' });
   const implement = (step: Step) => ({ step, responsible: plan.implementer });
-  if (state === 'verified') return owner('verified');
   if (state === 'rolled-back') return implement('rollback');
-  if (merged) {
-    if (state === 'checks-pending')
-      return implement(
-        pending.some((p) => p.reason === 'fail') ? 'failed' : 'receipts',
-      );
-    const problem = pending.find(
-      (p) =>
-        p.reason.startsWith('fail:') ||
-        p.reason.startsWith('unknown:') ||
-        p.reason === 'ancestry unavailable',
-    );
-    if (problem) return { step: 'investigate', responsible: problem.owner };
-    if (pending.some((p) => p.reason === 'independent check missing'))
-      return { step: 'review', responsible: plan.reviewer };
-    if (!build) return implement('rollout');
-    return source.withRepositorySession(
-      checkout,
-      { actions: 'read' },
-      async (api) => {
-        if (!(await current())) throw Error('Follow-up changed');
-        const [run] = latest(
-          await api.request(
-            `/actions/runs?head_sha=${merged}&event=push&per_page=100`,
-          ),
-          merged,
-          [build],
-        );
-        if (run?.status !== 'completed') return implement('build');
-        return implement(
-          run.conclusion === 'success' ? 'rollout' : 'buildFailed',
-        );
-      },
-    );
-  }
+  const problem = pending.find(
+    (p) =>
+      p.reason.startsWith('fail:') ||
+      p.reason.startsWith('unknown:') ||
+      p.reason === 'ancestry unavailable',
+  );
+  if (merged && problem)
+    return { step: 'investigate', responsible: problem.owner };
   return source.withRepositorySession(
     checkout,
     { pull_requests: 'read', actions: 'read' },
     async (api) => {
-      if (!(await current())) throw Error('Follow-up changed');
-      const pr = pull.parse(await api.request(`/pulls/${plan.pull}`));
-      if (pr.head.sha !== revision) return implement('changed');
-      if (pr.merged) return implement('merged');
-      if (pr.state === 'closed') return implement('closed');
-      if (!(await current())) throw Error('Follow-up changed');
+      const read = async (path: string) => {
+        if (!(await current())) throw Error('Follow-up changed');
+        return api.request(path);
+      };
+      const pr = async () => pull.parse(await read(`/pulls/${plan.pull}`));
+      const attention = (info: z.infer<typeof pull>) => {
+        if (info.head.sha !== revision) return implement('changed');
+        if (!merged && info.merged) return implement('merged');
+        if (!info.merged && info.state === 'closed') return implement('closed');
+        if (merged && (!info.merged || info.merge_commit_sha !== merged))
+          return implement('changed');
+      };
+      const initial = await pr();
+      const stop = attention(initial);
+      if (stop) return stop;
       const results = latest(
-        await api.request(`/actions/runs?head_sha=${revision}&per_page=100`),
+        await read(
+          `/actions/runs?head_sha=${revision}&event=pull_request&per_page=100`,
+        ),
         revision,
         plan.checks,
+        'pull_request',
       );
+      let linkedPull: Promise<unknown> | undefined;
+      for (const run of results) {
+        if (
+          run &&
+          !(await matchesPull(
+            run,
+            plan.pull,
+            (path) => (linkedPull ??= read(path)),
+          ))
+        )
+          throw Error('Ambiguous workflow run');
+      }
       if (
         results.some(
           (run) => run?.status === 'completed' && run.conclusion !== 'success',
@@ -140,11 +165,33 @@ export async function checkDelivery(
         results.some(
           (run, i) =>
             run?.id !== view.checks[i]?.run ||
+            run?.run_number !== view.checks[i]?.runNumber ||
             run?.run_attempt !== view.checks[i]?.attempt,
         )
       )
         return implement('receipts');
-      return owner(view.mergeApprovalRecorded ? 'merge' : 'approval');
+      const final = await pr();
+      const changed = attention(final);
+      if (changed) return changed;
+      if (final.base.ref !== initial.base.ref) return implement('changed');
+      if (!merged)
+        return owner(
+          view.mergeApprovals.includes(final.base.ref) ? 'merge' : 'approval',
+        );
+      if (state === 'verified') return owner('verified');
+      if (pending.some((p) => p.reason === 'independent check missing'))
+        return { step: 'review', responsible: plan.reviewer };
+      if (!build) return implement('rollout');
+      const [run] = latest(
+        await read(`/actions/runs?head_sha=${merged}&event=push&per_page=100`),
+        merged,
+        [build],
+        'push',
+      );
+      if (run?.status !== 'completed') return implement('build');
+      return implement(
+        run.conclusion === 'success' ? 'rollout' : 'buildFailed',
+      );
     },
   );
 }
@@ -173,8 +220,11 @@ export function nextStep(
     ].includes(step)
   ) {
     const delay = waits[attempt];
-    if (delay === undefined)
+    if (delay === undefined) {
+      if (!['checks', 'build', 'rollout', 'retry'].includes(step))
+        return { step, responsible, due: null };
       return { step: 'stalled' as const, responsible, due: null };
+    }
     return { step, responsible, due: now + delay * 60_000 };
   }
   return { step, responsible, due: null };

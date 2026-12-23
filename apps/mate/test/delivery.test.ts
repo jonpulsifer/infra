@@ -87,6 +87,8 @@ function fixture(issue: number) {
               id,
               run_number: id - 40,
               run_attempt: 1,
+              event: 'pull_request',
+              pull_requests: [{ number: 21 }],
               head_sha: id === 99 ? older : revision,
               path: '.github/workflows/test.yml',
               status: 'completed',

@@ -9,20 +9,12 @@ import {
   deliveryUpdate,
   type Receipt,
 } from './delivery.ts';
+import { matchesPull, workflowRun } from './delivery-check.ts';
 import { DeliveryFollows, lockDelivery } from './delivery-follow.ts';
 import type { GithubApp } from './github-app.ts';
 import { workflowDigest } from './workflow.ts';
 
 export type DeliverySource = Pick<GithubApp, 'withRepositorySession'>;
-const workflowRun = z.object({
-  id: z.number(),
-  run_number: z.number(),
-  run_attempt: z.number(),
-  head_sha: z.string(),
-  path: z.string(),
-  conclusion: z.string().nullable(),
-  status: z.string(),
-});
 const mergedPull = z.object({
   merged: z.literal(true),
   head: z.object({ sha: z.string() }),
@@ -48,12 +40,20 @@ async function verifyRelease(
     );
     if (
       run.id !== event.run ||
+      !change.pull ||
       run.run_number !== event.runNumber ||
       run.run_attempt !== event.attempt ||
       (event.result === 'pass' &&
         (run.status !== 'completed' || run.conclusion !== 'success')) ||
       run.head_sha !== revision ||
-      run.path !== `.github/workflows/${event.check}`
+      run.path !== `.github/workflows/${event.check}` ||
+      !(await matchesPull(run, change.pull, (path) =>
+        source.withRepositorySession(
+          checkout,
+          { pull_requests: 'read' },
+          (api) => api.request(path),
+        ),
+      ))
     )
       throw Error('Run does not match check and revision');
   }

@@ -68,18 +68,27 @@ async function setup(issue: number) {
     state: 'open',
     merged: false,
     head: { sha: revision },
+    base: { ref: 'main' },
     merge_commit_sha: commit,
   };
   const run = {
     id: 75,
     run_number: 4,
     run_attempt: 2,
+    event: 'pull_request',
+    pull_requests: [{ number: 21 }],
     head_sha: revision,
     path: '.github/workflows/ci.yml',
     status: 'completed',
     conclusion: 'success',
   };
-  const gate = { read: async () => {}, total: 3 };
+  const gate = {
+    read: async () => {},
+    total: 3,
+    buildStatus: 'queued',
+    buildResult: 'success',
+    links: [{ number: 21, head: { sha: revision } }],
+  };
   const source: DeliverySource = {
     async withRepositorySession(repo, permissions, use) {
       expect(repo).toBe(checkout);
@@ -92,9 +101,14 @@ async function setup(issue: number) {
           expect(method).toBe('GET');
           calls.push(path);
           await gate.read();
+          if (path === `/commits/${revision}/pulls?per_page=2`)
+            return gate.links;
           if (path === '/pulls/21') return remote;
           if (path === '/actions/runs/75') return run;
-          if (path === `/actions/runs?head_sha=${revision}&per_page=100`)
+          if (
+            path ===
+            `/actions/runs?head_sha=${revision}&event=pull_request&per_page=100`
+          )
             return {
               total_count: gate.total,
               workflow_runs: [
@@ -118,6 +132,9 @@ async function setup(issue: number) {
                 {
                   ...run,
                   path: '.github/workflows/build.yml',
+                  event: 'push',
+                  status: gate.buildStatus,
+                  conclusion: gate.buildResult,
                   head_sha: commit,
                 },
               ],
@@ -273,7 +290,11 @@ test('a supervised change survives restart, waits quietly and asks for independe
   expect((await poll())?.step).toBe('review');
   await record(10, { ...verify, rolloutVersion: 10 });
   expect((await poll())?.step).toBe('verified');
-  expect(f.calls).toHaveLength(requests + 1);
+  expect(
+    f.calls
+      .slice(requests)
+      .filter((path) => path.includes('event=pull_request')),
+  ).toHaveLength(5);
   expect(notices.filter((n) => n.includes('Delivery verified'))).toHaveLength(
     2,
   );
@@ -347,9 +368,11 @@ test('read errors, stale heads and slow checks are bounded and no evidence is ap
         ? mode
         : mode === 'missing' || mode === 'truncated'
           ? 'unavailable'
-          : 'stalled',
+          : mode === 'fail'
+            ? 'failed'
+            : 'stalled',
     );
-    expect(f.notices).toHaveLength(mode === 'fail' ? 2 : 1);
+    expect(f.notices).toHaveLength(1);
     expect(f.calls.length).toBeLessThanOrEqual(14);
     expect((await f.store.lookup(f.scope))?.version).toBe(1);
   }
@@ -434,13 +457,13 @@ test('a newer attempt needs its own receipt; a post-merge build cannot establish
   await f.record(2, { ...ci, attempt: 3 });
   f.remote.merged = true;
   await f.record(3, merge);
-  f.run.status = 'queued';
+  f.gate.buildStatus = 'queued';
   expect((await f.poll())?.step).toBe('build');
-  f.run.status = 'completed';
-  f.run.conclusion = 'failure';
+  f.gate.buildStatus = 'completed';
+  f.gate.buildResult = 'failure';
   await f.clock.advance(120_000);
   expect((await f.poll())?.step).toBe('buildFailed');
-  f.run.conclusion = 'success';
+  f.gate.buildResult = 'success';
   await f.clock.advance(300_000);
   expect((await f.poll())?.step).toBe('rollout');
   expect((await f.store.lookup(f.scope))?.state).toBe('verification-pending');
@@ -489,4 +512,68 @@ test('only a current private owner stream can see action notices, even after a l
   expect(
     await f.sql`SELECT 1 FROM mate_web_messages WHERE thread=${f.thread}`,
   ).toHaveLength(0);
+});
+
+test('manual dispatch, unrelated pulls and ambiguous associations cannot satisfy PR checks', async () => {
+  const f = await setup(51);
+  await f.control();
+  f.run.event = 'workflow_dispatch';
+  await expect(f.record(1, ci)).rejects.toThrow('Run does not match');
+  expect((await f.poll())?.step).toBe('checks');
+  f.run.event = 'pull_request';
+  f.run.pull_requests = [{ number: 99 }];
+  await expect(f.record(1, ci)).rejects.toThrow('Run does not match');
+  f.run.pull_requests = [];
+  f.gate.links.push({ number: 22, head: { sha: revision } });
+  await expect(f.record(1, ci)).rejects.toThrow('Run does not match');
+  f.gate.links.pop();
+  await f.record(1, ci);
+  expect((await f.poll())?.step).toBe('approval');
+  await f.record(2, {
+    kind: 'approval',
+    scope: 'merge',
+    target: 'other',
+    approver: 'owner',
+  });
+  expect((await f.poll())?.step).toBe('approval');
+  await f.record(3, {
+    kind: 'approval',
+    scope: 'merge',
+    target: 'main',
+    approver: 'owner',
+  });
+  f.gate.read = async () => {
+    if (f.calls.at(-1)?.startsWith('/actions/runs?'))
+      f.remote.head.sha = commit;
+  };
+  expect((await f.poll())?.step).toBe('changed');
+});
+
+test('an unexpected failed rerun blocks a completion banner after merge without rewriting history', async () => {
+  const f = await setup(52);
+  await f.control();
+  await f.record(1, ci);
+  f.remote.merged = true;
+  await f.record(2, merge);
+  await f.record(3, rollout);
+  await f.record(4, { ...verify, rolloutVersion: 4 });
+  f.run.run_attempt++;
+  f.run.conclusion = 'failure';
+  expect((await f.poll())?.step).toBe('failed');
+  expect(await f.notice()).toContain('failed checks');
+  expect((await f.store.lookup(f.scope))?.version).toBe(5);
+});
+
+test('the final polling slot reports a new failure instead of masking it as a stall', async () => {
+  const f = await setup(53);
+  await f.control();
+  f.run.status = 'in_progress';
+  for (let i = 0; i < 6; i++) {
+    expect((await f.poll())?.step).toBe('checks');
+    await f.clock.advance(30 * 60_000);
+  }
+  f.run.status = 'completed';
+  f.run.conclusion = 'failure';
+  expect(await f.poll()).toMatchObject({ step: 'failed', nextAt: null });
+  expect(f.notices).toHaveLength(1);
 });
