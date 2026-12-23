@@ -64,6 +64,19 @@ const issueKey = z.strictObject({
 export const deliveryLookup = issueKey.extend({
   before: z.int().positive().optional(),
 });
+export const deliveryFollow = issueKey.extend({
+  action: z.enum(['follow', 'cancel']),
+  build: label
+    .optional()
+    .describe(
+      'Optional post-merge push workflow filename, e.g. containers.yml.',
+    ),
+  expectedVersion: githubId,
+  expectedControl: z
+    .uuid()
+    .nullable()
+    .describe('Current follow.control from lookup, or null if never followed.'),
+});
 export const deliveryUpdate = issueKey.extend({
   expectedVersion: z.int().nonnegative(),
   requestKey: z.uuid().toLowerCase(),
@@ -125,6 +138,7 @@ export class Delivery {
   private readonly timeline: (Receipt & { summary: string })[] = [];
   revision = '';
   merged: string | null = null;
+  private mergeApprovalRecorded = false;
   constructor(rows: Receipt[]) {
     for (const row of rows) this.apply(row);
   }
@@ -164,6 +178,7 @@ export class Delivery {
       this.plan = e;
       this.revision = revision;
       this.merged = null;
+      this.mergeApprovalRecorded = false;
       this.activeChecks.clear();
       this.targets.clear();
       return `PR ${e.pull} · ${revision.slice(0, 12)} · ${e.implementer} → ${e.reviewer}`;
@@ -190,6 +205,7 @@ export class Delivery {
         return `${e.check} · ${e.result} · run ${e.run}`;
       }
       case 'approval':
+        if (e.scope === 'merge') this.mergeApprovalRecorded = true;
         return `${e.approver} · ${e.scope} · ${e.target}`;
       case 'merge':
         if (this.merged) throw Error('Merge already recorded');
@@ -300,6 +316,12 @@ export class Delivery {
       pull: plan.pull,
       revision: this.revision,
       merged: this.merged,
+      mergeApprovalRecorded: this.mergeApprovalRecorded,
+      checks: plan.checks.map((check) =>
+        this.activeChecks.has(check)
+          ? this.checks.get(`${this.revision}/${check}`)
+          : null,
+      ),
       plan,
       state,
       pending,
