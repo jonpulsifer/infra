@@ -8,7 +8,7 @@ spec:
   interval: 24h
   url: https://github.com/agent-substrate/substrate
   ref:
-    commit: "16a64bfcacc70d0c151d3a4be810fe87632f34a5"
+    commit: "f05ebe6b8e76ec367c92e584e4dd261d896fa020"
   ignore: |
     /*
     !/manifests/ate-install/generated/*.yaml
