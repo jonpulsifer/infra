@@ -33,7 +33,7 @@ spec:
           value: "true"
       initContainers:
         - name: quiet-nic
-          image: docker.io/jasonish/suricata:8.0.8@sha256:d5a3a1785299ab40918d465e54fedf8e3afeeedba76bb64b0cc74dbc20bda2c3
+          image: docker.io/jasonish/suricata:8.0.9@sha256:95cdabc09d8b52c0c783e421793e9434568b7bafba3b8cf9e192e00593f39cdf
           command: ["/bin/bash", "/scripts/quiet-nic.sh"]
           securityContext:
             privileged: true
@@ -42,7 +42,7 @@ spec:
               mountPath: /scripts
       containers:
         - name: suricata
-          image: docker.io/jasonish/suricata:8.0.8@sha256:d5a3a1785299ab40918d465e54fedf8e3afeeedba76bb64b0cc74dbc20bda2c3
+          image: docker.io/jasonish/suricata:8.0.9@sha256:95cdabc09d8b52c0c783e421793e9434568b7bafba3b8cf9e192e00593f39cdf
           args: ["/bin/bash", "/scripts/suricata-run.sh"]
           env:
             - name: FUNNEL_FETCHERS
@@ -67,7 +67,7 @@ spec:
             - name: logs
               mountPath: /var/log/suricata
         - name: rules-update
-          image: docker.io/jasonish/suricata:8.0.8@sha256:d5a3a1785299ab40918d465e54fedf8e3afeeedba76bb64b0cc74dbc20bda2c3
+          image: docker.io/jasonish/suricata:8.0.9@sha256:95cdabc09d8b52c0c783e421793e9434568b7bafba3b8cf9e192e00593f39cdf
           args: ["/bin/bash", "/scripts/suricata-update-loop.sh"]
           securityContext:
             capabilities:
