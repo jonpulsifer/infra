@@ -68,9 +68,11 @@ spec:
         - op: replace
           path: /spec/template/spec/initContainers/0/image
           value: ghcr.io/agent-substrate/substrate/objectstore-plugin:v1.1.0@sha256:de4d9899e9db92e00c54d20df5af0e0dddff19ffc617ce5ba7355346b395cc23
-        - op: replace
-          path: /spec/template/spec/initContainers/0/env/0/value
-          value: s3
+        - op: add
+          path: /spec/template/spec/initContainers/0/env/-
+          value:
+            name: ATE_STORAGE_BACKEND
+            value: s3
         - op: add
           path: /spec/template/spec/initContainers/0/env/-
           value:
@@ -86,11 +88,13 @@ spec:
           value:
             name: AWS_S3_USE_PATH_STYLE
             value: "true"
-        - op: add
-          path: /spec/template/spec/initContainers/0/envFrom/-
+        - op: replace
+          path: /spec/template/spec/initContainers/0/envFrom
           value:
-            secretRef:
-              name: substrate-s3-credentials
+            - configMapRef:
+                name: ate-otel-config
+            - secretRef:
+                name: substrate-s3-credentials
         - op: add
           path: /spec/template/spec/initContainers/0/resources
           value:
@@ -246,9 +250,11 @@ spec:
         - op: add
           path: /spec/template/spec/initContainers/0/args/-
           value: --upload-memory-budget=224Mi
-        - op: replace
-          path: /spec/template/spec/initContainers/0/env/0/value
-          value: s3
+        - op: add
+          path: /spec/template/spec/initContainers/0/env/-
+          value:
+            name: ATE_STORAGE_BACKEND
+            value: s3
         - op: add
           path: /spec/template/spec/initContainers/0/env/-
           value:
@@ -264,11 +270,13 @@ spec:
           value:
             name: AWS_S3_USE_PATH_STYLE
             value: "true"
-        - op: add
-          path: /spec/template/spec/initContainers/0/envFrom/-
+        - op: replace
+          path: /spec/template/spec/initContainers/0/envFrom
           value:
-            secretRef:
-              name: substrate-s3-credentials
+            - configMapRef:
+                name: ate-otel-config
+            - secretRef:
+                name: substrate-s3-credentials
         - op: replace
           path: /spec/template/spec/initContainers/0/resources
           value:
