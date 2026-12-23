@@ -54,7 +54,7 @@ spec:
                     operator: DoesNotExist
       containers:
         - name: rw
-          image: docker.io/ducktors/turborepo-remote-cache:3.0.5@sha256:12210e0f2dbe62324fa43d39f7d36f2bb548a9445435feafff0964f5df690b83
+          image: docker.io/ducktors/turborepo-remote-cache:3.0.7@sha256:2d0217cfdc48852edbae626f3cd48850d0d631f6432cdb75f68271246ba8a2ec
           imagePullPolicy: IfNotPresent
           env:
             - name: AUTH_MODE
@@ -102,7 +102,7 @@ spec:
             limits:
               memory: 1Gi
         - name: ro
-          image: docker.io/ducktors/turborepo-remote-cache:3.0.5@sha256:12210e0f2dbe62324fa43d39f7d36f2bb548a9445435feafff0964f5df690b83
+          image: docker.io/ducktors/turborepo-remote-cache:3.0.7@sha256:2d0217cfdc48852edbae626f3cd48850d0d631f6432cdb75f68271246ba8a2ec
           imagePullPolicy: IfNotPresent
           env:
             - name: AUTH_MODE
@@ -151,7 +151,7 @@ spec:
             limits:
               memory: 256Mi
         - name: prune
-          image: docker.io/ducktors/turborepo-remote-cache:3.0.5@sha256:12210e0f2dbe62324fa43d39f7d36f2bb548a9445435feafff0964f5df690b83
+          image: docker.io/ducktors/turborepo-remote-cache:3.0.7@sha256:2d0217cfdc48852edbae626f3cd48850d0d631f6432cdb75f68271246ba8a2ec
           imagePullPolicy: IfNotPresent
           command:
             - /sbin/tini
