@@ -23,6 +23,7 @@ spec:
             - embarrassing.ca
             - wishin.app
             - clankerbanker.ca
+            - internal.kthx.dev
       - dns01:
           cloudflare:
             apiTokenSecretRef:

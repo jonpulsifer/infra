@@ -19,3 +19,7 @@ spec:
       port: 8080
       targetPort: http
       protocol: TCP
+    - name: internal-http
+      port: 8081
+      targetPort: internal-http
+      protocol: TCP

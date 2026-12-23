@@ -23,6 +23,7 @@ const (
 )
 
 var strippedEdgeHeaders = []string{
+	"X-Kthx-Internal-Site",
 	"X-Kthx-Proxy-Auth",
 	"X-Kthx-Owner-Login",
 	"X-Kthx-Person-Id",
@@ -40,6 +41,7 @@ func stripEdgeHeaders(header http.Header) {
 }
 
 type Config struct {
+	InternalOnly  bool
 	Zone          string
 	ConsoleHosts  []string
 	SitesBucket   string
@@ -95,6 +97,9 @@ func NewHandler(cfg Config) *Handler {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(cfg.KthxUpstream)
 			stripEdgeHeaders(pr.Out.Header)
+			if cfg.InternalOnly {
+				pr.Out.Header.Set("X-Kthx-Internal-Site", "1")
+			}
 			pr.Out.Host = pr.In.Host
 			pr.SetXForwarded()
 			if cf := pr.In.Header.Get("CF-Connecting-IP"); cf != "" {
@@ -109,7 +114,13 @@ func NewHandler(cfg Config) *Handler {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(cfg.KthxUpstream)
 			stripEdgeHeaders(pr.Out.Header)
+			if cfg.InternalOnly {
+				pr.Out.Header.Set("X-Kthx-Internal-Site", "1")
+			}
 			pr.Out.Host = cfg.KthxUpstream.Host
+			if cfg.InternalOnly {
+				pr.Out.Host = pr.In.Host
+			}
 			pr.Out.Header.Del("CF-Connecting-IP")
 			pr.Out.Header.Del("X-Forwarded-For")
 		},
@@ -132,18 +143,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	site, ok := siteFromHost(r.Host, h.cfg.Zone)
+	zone := h.cfg.Zone
+	if h.cfg.InternalOnly {
+		zone = "internal." + zone
+	}
+	site, ok := siteFromHost(r.Host, zone)
 	if !ok {
 		writeBuiltin404(w, h.cfg.Zone, "no-store")
 		return
 	}
 
 	reqPath := r.URL.Path
-	if reqPath == "/api" || strings.HasPrefix(reqPath, "/api/") || reqPath == "/files" || strings.HasPrefix(reqPath, "/files/") {
-		h.apiProxy.ServeHTTP(w, r)
-		return
-	}
-
+	api := reqPath == "/api" || strings.HasPrefix(reqPath, "/api/") || reqPath == "/files" || strings.HasPrefix(reqPath, "/files/")
 	if hasDotSegment(reqPath) {
 		writeBuiltin404(w, h.cfg.Zone, cacheControlFor(r))
 		return
@@ -156,6 +167,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "upstream storage error", http.StatusBadGateway)
 		return
 	}
+	if (marker.visibility == "household") != h.cfg.InternalOnly {
+		writeBuiltin404(w, h.cfg.Zone, "no-store")
+		return
+	}
+	if api {
+		h.apiProxy.ServeHTTP(w, r)
+		return
+	}
 	if !marker.exists {
 		if reqPath == "/favicon.ico" {
 			h.apiProxy.ServeHTTP(w, r)
@@ -165,13 +184,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if marker.visibility == "household" || marker.visibility == "private" {
+	if marker.visibility == "private" {
 		person, authed := VerifyHouseholdCookie(r, site, h.cfg.MeKey, h.cfg.MePreviousKey, h.cfg.Now())
 		stale := marker.epoch != "" && marker.epoch != person.Epoch
-		if !authed || stale || (marker.visibility == "private" && person.Login == "") {
-			h.writeSignIn(w, r, site, marker.visibility)
+		if !authed || stale || person.Login == "" {
+			h.writeSignIn(w, r, site)
 			return
 		}
+	}
+	if h.cfg.InternalOnly || marker.visibility == "private" {
 		clean := cleanSitePath(reqPath)
 		targetPath := "/_internal/private-site/" + site + "/"
 		if clean != "" {
@@ -397,16 +418,13 @@ func writeBuiltin404(w http.ResponseWriter, zone, cacheControl string) {
 	_, _ = fmt.Fprintf(w, "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>404 | kthx</title><body style='font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 1rem'><h1>404</h1><p>Nothing is published at this address.</p><p><a href='https://%s'>%s</a></p>", zone, zone)
 }
 
-func (h *Handler) writeSignIn(w http.ResponseWriter, r *http.Request, site, visibility string) {
+func (h *Handler) writeSignIn(w http.ResponseWriter, r *http.Request, site string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(http.StatusUnauthorized)
-	title, prompt := "Internal site", "Open this site from a signed-in kthx console."
-	if visibility == "private" {
-		title, prompt = "Private site", "Sign in as the site owner or a platform admin."
-	}
+	title, prompt := "Private site", "Sign in as the site owner or a platform admin."
 	_, _ = fmt.Fprintf(w, `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>%s | kthx</title><body style="background:#150b22;color:#f7f0fc;font:16px/1.5 system-ui,sans-serif;text-align:center;margin:20vh auto;padding:1rem"><h1>%s</h1><p>%s</p>`, title, title, prompt)
 	next := r.URL.RequestURI()
 	if r.URL.Query().Has("_preview") {

@@ -182,7 +182,7 @@ func runEdge(logger *slog.Logger) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
-	handler := edge.NewHandler(edge.Config{
+	cfg := edge.Config{
 		Zone:          zone,
 		ConsoleHosts:  strings.Split(os.Getenv("KTHX_CONSOLE_HOSTS"), ","),
 		SitesBucket:   bucket,
@@ -192,11 +192,20 @@ func runEdge(logger *slog.Logger) {
 		MePreviousKey: mePrevKey,
 		CacheBytes:    cacheBytes,
 		Logger:        logger,
-	})
+	}
+	if addr := strings.TrimSpace(os.Getenv("INTERNAL_SITE_ADDR")); addr != "" {
+		internal := cfg
+		internal.InternalOnly = true
+		go serveWithShutdown(ctx, &http.Server{
+			Addr:              addr,
+			Handler:           edge.NewHandler(internal),
+			ReadHeaderTimeout: 10 * time.Second,
+		}, logger)
+	}
 
 	srv := &http.Server{
 		Addr:              listenAddr,
-		Handler:           handler,
+		Handler:           edge.NewHandler(cfg),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

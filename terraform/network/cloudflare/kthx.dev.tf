@@ -145,3 +145,13 @@ resource "cloudflare_dns_record" "crew_kthx_dev" {
   proxied = false
   ttl     = 60
 }
+
+resource "cloudflare_dns_record" "internal_sites_kthx_dev" {
+  zone_id = cloudflare_zone.kthx_dev.id
+  comment = "terraform managed"
+  name    = "*.internal.kthx.dev"
+  type    = "A"
+  content = local.topology.offsite.KTHX_APPS_IPV4
+  proxied = false
+  ttl     = 60
+}

@@ -173,16 +173,19 @@ func TestEdgeStaticCacheAndPreview(t *testing.T) {
 	}
 }
 
-func TestEdgeAPIProxyAndHouseholdGate(t *testing.T) {
+func TestEdgeAPIProxyAndInternalListener(t *testing.T) {
 	store := newFakeStore()
 	store.put("bkt", "priv/.kthx", "{}", "application/json", "5", map[string]string{
 		"kthx-visibility": "household",
 	})
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != "priv.internal.kthx.dev" || r.Header.Get("X-Kthx-Internal-Site") != "1" {
+			t.Errorf("missing internal site binding: %q", r.Host)
+		}
 		switch {
 		case r.URL.Path == "/api/ai":
-			if r.Host != "priv.kthx.dev" || r.Header.Get("CF-Connecting-IP") != "198.51.100.1" {
+			if r.Header.Get("CF-Connecting-IP") != "198.51.100.1" {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
@@ -197,11 +200,6 @@ func TestEdgeAPIProxyAndHouseholdGate(t *testing.T) {
 				w.WriteHeader(http.StatusForbidden)
 				return
 			}
-			c, err := r.Cookie(HouseholdCookieName)
-			if err != nil || c.Value == "" {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
 			w.Header().Set("X-Frame-Options", "DENY")
 			w.Header().Set("Cache-Control", "private, no-store")
 			_, _ = io.WriteString(w, "private:"+r.URL.Path)
@@ -213,7 +211,7 @@ func TestEdgeAPIProxyAndHouseholdGate(t *testing.T) {
 	upURL, _ := url.Parse(upstream.URL)
 
 	now := time.Unix(1_700_000_000, 0)
-	h := NewHandler(Config{
+	cfg := Config{
 		Zone:          "kthx.dev",
 		SitesBucket:   "bkt",
 		KthxUpstream:  upURL,
@@ -221,10 +219,26 @@ func TestEdgeAPIProxyAndHouseholdGate(t *testing.T) {
 		MeKey:         "new-key",
 		MePreviousKey: "old-key",
 		Now:           func() time.Time { return now },
-	})
+	}
+
+	public := NewHandler(cfg)
+	cfg.InternalOnly = true
+	h := NewHandler(cfg)
+	for _, host := range []string{"priv.kthx.dev", "priv.internal.kthx.dev"} {
+		for _, path := range []string{"/app/", "/api/ai", "/files/doc", "/api/ws"} {
+			req := httptest.NewRequest(http.MethodGet, "http://"+host+path, nil)
+			req.Header.Set("X-Kthx-Internal-Site", "1")
+			req.AddCookie(&http.Cookie{Name: HouseholdCookieName, Value: mintCookieValue("old-key", "priv", "u1", "Jon", now.Unix()+60)})
+			rec := httptest.NewRecorder()
+			public.ServeHTTP(rec, req)
+			if rec.Code != http.StatusNotFound || rec.Header().Get("Cache-Control") != "no-store" || strings.Contains(rec.Body.String(), "open-site") {
+				t.Fatalf("public request for %s%s: %d %q", host, path, rec.Code, rec.Body.String())
+			}
+		}
+	}
 
 	apiReq := httptest.NewRequest(http.MethodPost, "http://edge/api/ai", strings.NewReader(`{}`))
-	apiReq.Host = "priv.kthx.dev"
+	apiReq.Host = "priv.internal.kthx.dev"
 	apiReq.Header.Set("CF-Connecting-IP", "198.51.100.1")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, apiReq)
@@ -232,23 +246,8 @@ func TestEdgeAPIProxyAndHouseholdGate(t *testing.T) {
 		t.Fatalf("unexpected api proxy response: %d %q", rec.Code, rec.Body.String())
 	}
 
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://priv.kthx.dev/app/", nil))
-	if rec.Code != http.StatusUnauthorized || rec.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("expected 401 no-store for household site without cookie, got %d cc=%q", rec.Code, rec.Header().Get("Cache-Control"))
-	}
-
-	wrongSiteReq := httptest.NewRequest(http.MethodGet, "http://priv.kthx.dev/", nil)
-	wrongSiteReq.AddCookie(&http.Cookie{Name: HouseholdCookieName, Value: mintCookieValue("new-key", "other", "u1", "Jon", now.Unix()+60)})
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, wrongSiteReq)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 for wrong site cookie, got %d", rec.Code)
-	}
-
-	validReq := httptest.NewRequest(http.MethodGet, "http://priv.kthx.dev/sub/index.html", nil)
+	validReq := httptest.NewRequest(http.MethodGet, "http://priv.internal.kthx.dev/sub/index.html", nil)
 	validReq.Header.Set("CF-Connecting-IP", "198.51.100.1")
-	validReq.AddCookie(&http.Cookie{Name: HouseholdCookieName, Value: mintCookieValue("old-key", "priv", "u1", "Jon", now.Unix()+60)})
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, validReq)
 	if rec.Code != http.StatusOK || rec.Body.String() != "private:/_internal/private-site/priv/sub/index.html" {
@@ -384,7 +383,11 @@ func TestEdgeVisibilityTighteningWithWarmObjectCache(t *testing.T) {
 				}
 
 				setVisibility(to)
-				if rec := request(); rec.Code != http.StatusUnauthorized || rec.Header().Get("Cache-Control") != "no-store" || strings.Contains(rec.Body.String(), body) {
+				want := http.StatusUnauthorized
+				if to == "household" {
+					want = http.StatusNotFound
+				}
+				if rec := request(); rec.Code != want || rec.Header().Get("Cache-Control") != "no-store" || strings.Contains(rec.Body.String(), body) {
 					t.Fatalf("expected immediate denial without cached content, got %d %q cache-control=%q", rec.Code, rec.Body.String(), rec.Header().Get("Cache-Control"))
 				}
 				if stat, get := store.statHits["bkt/demo/.kthx"], store.getHits["bkt/demo/index.html"]; stat != 3 || get != 1 {
@@ -403,6 +406,12 @@ func TestDirectRestrictedLinkOffersConsoleHandoff(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "https://vault.kthx.dev/sub/?one=1&two=2", nil)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
+		if visibility == "household" {
+			if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "open-site") {
+				t.Fatal("internal site must not offer a console handoff")
+			}
+			continue
+		}
 		if rec.Code != http.StatusUnauthorized || rec.Header().Get("Cache-Control") != "no-store" {
 			t.Fatal("missing session must not serve site content")
 		}
