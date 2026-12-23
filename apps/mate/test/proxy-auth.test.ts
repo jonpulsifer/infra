@@ -209,6 +209,25 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
       exp: now / 1000 + 300,
     };
     const crewToken = await sign(crewClaims);
+    const crewCall = (path: string, origin = 'https://crew.kthx.dev') =>
+      api.call(
+        new Request(`https://crew.kthx.dev${path}`, {
+          headers: {
+            ...memberHeaders,
+            [PROXY_AUTH_HEADER]: `Bearer ${crewToken}`,
+            Origin: origin,
+            Upgrade: 'websocket',
+          },
+        }),
+        server,
+        (person) => new Response(person.id),
+      );
+    expect((await crewCall('/talk/device'))?.status).toBe(403);
+    expect((await crewCall('/talk', 'https://other.test'))?.status).toBe(403);
+    const call = await crewCall('/talk');
+    expect(call?.status).toBe(200);
+    expect(await call?.text()).toBe('kid');
+
     const crewRequest = (
       path: string,
       options: {
