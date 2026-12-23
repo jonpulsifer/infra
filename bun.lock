@@ -18,7 +18,7 @@
         "@x402/hono": "2.33.0",
         "@x402/mcp": "2.33.0",
         "@x402/svm": "2.33.0",
-        "hono": "4.13.23",
+        "hono": "4.13.26",
         "uqr": "0.1.3",
       },
       "devDependencies": {
@@ -273,7 +273,7 @@
     "apps/switchboard": {
       "name": "switchboard",
       "dependencies": {
-        "hono": "4.13.23",
+        "hono": "4.13.26",
       },
       "devDependencies": {
         "@repo/typescript-config": "workspace:*",
@@ -307,7 +307,7 @@
       "name": "weather",
       "dependencies": {
         "@modelcontextprotocol/sdk": "1.32.2",
-        "hono": "4.13.23",
+        "hono": "4.13.26",
         "zod": "4.6.7",
       },
       "devDependencies": {
@@ -2119,7 +2119,7 @@
 
     "highlightjs-vue": ["highlightjs-vue@1.0.0", "", {}, "sha512-PDEfEF102G23vHmPhLyPboFCD+BkMGu+GuJe2d9/eH4FsCwvgBpnc9n0pGE+ffKdph38s6foEZiEjdgHdzp+IA=="],
 
-    "hono": ["hono@4.13.23", "", {}, "sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg=="],
+    "hono": ["hono@4.13.26", "", {}, "sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ=="],
 
     "html-url-attributes": ["html-url-attributes@3.0.1", "", {}, "sha512-ol6UPyBWqsrO6EJySPz2O7ZSr856WDrEzM5zMqp+FJJLGMW35cLYmmZnl0vztAZxRUoNZJFTCohfjuIJ8I4QBQ=="],
 
