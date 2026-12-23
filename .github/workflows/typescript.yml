@@ -154,7 +154,7 @@ jobs:
             -p 5432:5432 \
             postgres:18-alpine
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
         with:
           workload_identity_provider: projects/629296473058/locations/global/workloadIdentityPools/homelab/providers/github
           project_id: homelab-ng
@@ -171,7 +171,7 @@ jobs:
           restore-keys: |
             bun-store-${{ runner.os }}-
       - name: Set up Helm and yq
-        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: helm yq
       - name: Install dependencies
