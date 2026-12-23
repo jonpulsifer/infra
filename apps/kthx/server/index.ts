@@ -21,6 +21,7 @@ import { filesApi, serveFile } from './files.ts';
 import { roleSatisfies } from './grants.ts';
 import {
   hostOf,
+  internalSiteRequest,
   logCause,
   ok,
   portOf,
@@ -286,6 +287,11 @@ async function site(
     return refuse('BUSY', ctx.id);
   }
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
+  if (
+    (marker.visibility === 'household') !==
+    internalSiteRequest(request, name, ctx.config.zone)
+  )
+    return refuse('NOT_FOUND', ctx.id);
   return siteApi(request, ctx, name, path, marker);
 }
 
@@ -305,6 +311,7 @@ async function siteApi(
     );
   }
   if (path === '/api/auth/handoff') {
+    if (marker.visibility === 'household') return refuse('NOT_FOUND', ctx.id);
     if (!read) return refuse('METHOD_NOT_ALLOWED', ctx.id);
     const url = new URL(request.url);
     const token = url.searchParams.get('token')?.trim() ?? '';
@@ -357,15 +364,14 @@ async function siteApi(
     ctx.config.meKey,
     ctx.config.mePreviousKey,
   );
-  const canReadPrivate =
-    marker.visibility === 'private'
-      ? canBrowsePrivateSite(ctx, marker, householdPerson?.login)
-      : householdPerson !== null || roleSatisfies(role, 'viewer');
+  if (
+    marker.visibility === 'private' &&
+    !canBrowsePrivateSite(ctx, marker, householdPerson?.login)
+  ) {
+    return refuse('UNAUTHENTICATED', ctx.id);
+  }
 
   if (path === '/files' || path.startsWith('/files/')) {
-    if (isPrivateStorage(marker.visibility) && !canReadPrivate) {
-      return refuse('UNAUTHENTICATED', ctx.id);
-    }
     return serveFile(
       request,
       ctx,
@@ -375,13 +381,6 @@ async function siteApi(
     );
   }
 
-  if (
-    isPrivateStorage(marker.visibility) &&
-    (marker.visibility === 'private' || path !== '/api/me') &&
-    !canReadPrivate
-  ) {
-    return refuse('UNAUTHENTICATED', ctx.id);
-  }
   const guarded = request.method !== 'GET' || path === '/api/ws';
   if (guarded && !owner && !sameOrigin(request, ctx.host, ctx.port)) {
     return refuse('FORBIDDEN', ctx.id);
@@ -409,14 +408,17 @@ async function siteApi(
       request.method === 'PUT' || request.method === 'DELETE',
     );
     if (refusal !== null) return refusal;
-    return cookied(await filesApi(request, ctx, name, path, me, owner), me);
+    return cookied(
+      await filesApi(request, ctx, name, path, me, owner, marker.visibility),
+      me,
+    );
   }
 
   if (path === '/api' && read) {
     return ok(
       {
         name,
-        url: siteUrl(ctx.config.zone, name, ctx.port),
+        url: siteUrl(ctx.config.zone, name, ctx.port, marker.visibility),
         docs: `${siteUrl(ctx.config.zone, undefined, ctx.port)}/skill.md`,
       },
       ctx.id,
@@ -429,7 +431,10 @@ async function siteApi(
       ok(
         {
           id: me.id,
-          site: { name, url: siteUrl(ctx.config.zone, name, ctx.port) },
+          site: {
+            name,
+            url: siteUrl(ctx.config.zone, name, ctx.port, marker.visibility),
+          },
           ...(householdPerson === null
             ? {}
             : {
@@ -573,7 +578,12 @@ export function handler(
       isInternalSites || isCliSites || isPrivateSite
         ? ''
         : caller.door === 'public'
-          ? siteOf(host, config.zone)
+          ? siteOf(
+              host,
+              request.headers.get('x-kthx-internal-site') === '1'
+                ? `internal.${config.zone}`
+                : config.zone,
+            )
           : '';
     if (name === null) return refuse('NOT_FOUND', id);
     if (

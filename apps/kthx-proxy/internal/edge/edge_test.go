@@ -185,7 +185,7 @@ func TestEdgeAPIProxyAndInternalListener(t *testing.T) {
 		}
 		switch {
 		case r.URL.Path == "/api/ai":
-			if r.Header.Get("CF-Connecting-IP") != "198.51.100.1" {
+			if r.Header.Get("CF-Connecting-IP") != "" {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}

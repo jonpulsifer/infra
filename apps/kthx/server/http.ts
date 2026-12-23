@@ -207,7 +207,24 @@ export function siteOf(host: string, zone: string): string | null {
   return host.slice(0, -zone.length - 1);
 }
 
-export function siteUrl(zone: string, label?: string, port?: string): string {
+export function internalSiteRequest(
+  request: Request,
+  name: string,
+  zone: string,
+): boolean {
+  return (
+    hostOf(request) === `${name}.internal.${zone}` &&
+    request.headers.get('x-kthx-internal-site') === '1'
+  );
+}
+
+export function siteUrl(
+  zone: string,
+  label?: string,
+  port?: string,
+  visibility?: string,
+): string {
+  if (visibility === 'household') zone = `internal.${zone}`;
   const host = label === undefined ? zone : `${label}.${zone}`;
   if (!zone.endsWith('.localhost')) return `https://${host}`;
   return `http://${host}${port ? `:${port}` : ''}`;

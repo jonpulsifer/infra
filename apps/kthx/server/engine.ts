@@ -397,7 +397,7 @@ function listed(ctx: Ctx, row: EngineSite): Record<string, unknown> {
   const at = row.deployed ?? new Date(0).toISOString();
   return {
     name: row.name,
-    url: siteUrl(ctx.config.zone, row.name, ctx.port),
+    url: siteUrl(ctx.config.zone, row.name, ctx.port, row.visibility),
     owner: row.owner === '' ? null : row.owner,
     serving: 1,
     held: false,

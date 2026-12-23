@@ -102,7 +102,9 @@ func NewHandler(cfg Config) *Handler {
 			}
 			pr.Out.Host = pr.In.Host
 			pr.SetXForwarded()
-			if cf := pr.In.Header.Get("CF-Connecting-IP"); cf != "" {
+			if cfg.InternalOnly {
+				pr.Out.Header.Del("CF-Connecting-IP")
+			} else if cf := pr.In.Header.Get("CF-Connecting-IP"); cf != "" {
 				pr.Out.Header.Set("CF-Connecting-IP", cf)
 			}
 		},
@@ -114,11 +116,9 @@ func NewHandler(cfg Config) *Handler {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(cfg.KthxUpstream)
 			stripEdgeHeaders(pr.Out.Header)
-			if cfg.InternalOnly {
-				pr.Out.Header.Set("X-Kthx-Internal-Site", "1")
-			}
 			pr.Out.Host = cfg.KthxUpstream.Host
 			if cfg.InternalOnly {
+				pr.Out.Header.Set("X-Kthx-Internal-Site", "1")
 				pr.Out.Host = pr.In.Host
 			}
 			pr.Out.Header.Del("CF-Connecting-IP")
