@@ -3,7 +3,12 @@ import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable';
 import type { TSchema } from 'typebox';
 import { z } from 'zod';
 import { AutomationInput, type Automations } from './automations.ts';
-import { deliveryLookup, deliveryScope, deliveryUpdate } from './delivery.ts';
+import {
+  deliveryFollow,
+  deliveryLookup,
+  deliveryScope,
+  deliveryUpdate,
+} from './delivery.ts';
 import type { DeliveryRecords } from './delivery-store.ts';
 import { permissionsForEntry } from './github-policy.ts';
 import { mayRun, type PersonEntry } from './people.ts';
@@ -31,6 +36,9 @@ const schemas = {
   ),
   kthx_crewRecordDelivery: deliveryUpdate.describe(
     'Append one observed fact in private Personal chat. Start with a revision at version 0 or use the current version. Reuse requestKey and inputs on retry. Use exact Actions workflow filenames, run ID, run number and attempt. Use short lowercase labels, not prose, secrets or logs. Verify in a separate private review thread after rollout. Records do not authorize or execute actions.',
+  ),
+  kthx_crewFollowDelivery: deliveryFollow.describe(
+    'Only on explicit request, follow a recorded revision from its private planning thread or cancel an existing follow-up. First look up version and follow.control. Provide build for a post-merge push workflow. Read-only checkout checks and private reminders only; no authorization, verification or dispatch. Do not publish or delegate.',
   ),
   kthx_crewVerifyAgent: z
     .strictObject({ id: agentId })
@@ -88,7 +96,11 @@ export async function command(
       'Crew administrator with connector and default agent access required',
     );
   const { admin, person, automations, profiles } = access;
-  if (name === 'kthx_crewGetDelivery' || name === 'kthx_crewRecordDelivery') {
+  if (
+    name === 'kthx_crewGetDelivery' ||
+    name === 'kthx_crewRecordDelivery' ||
+    name === 'kthx_crewFollowDelivery'
+  ) {
     const { deliveries, thread, turnKey } = access;
     if (!deliveries || !thread || !turnKey || !refresh)
       throw Error('Unavailable');
@@ -109,15 +121,21 @@ export async function command(
         live.admin.personalGithub?.(live.person)?.revision === github.revision
       );
     };
+    const write = async () =>
+      contributes(github.repos, scope.checkout) && current();
     const record =
-      'event' in input
-        ? await deliveries.record(
+      'action' in input
+        ? await deliveries.follows.set(
             scope,
-            thread,
             input,
-            () => contributes(github.repos, scope.checkout) && current(),
+            thread,
+            person.profile,
+            github.revision,
+            write,
           )
-        : await deliveries.lookup(scope, input.before);
+        : 'event' in input
+          ? await deliveries.record(scope, thread, input, write)
+          : await deliveries.inspect(scope, input.before);
     if (!(await current())) throw Error('Access changed');
     return record;
   }

@@ -126,7 +126,11 @@ import type { VoiceWorkDeps } from './voice.ts';
 import { DEFAULT_VOICE_PERSONA, modelVoiceLane } from './voice-lane.ts';
 import { GithubPullRequests, PostgresWakeStore, Wakes } from './wakes.ts';
 import { webRef } from './web.ts';
-import { createAdminControl, type SandboxPoolOverview } from './web-admin.ts';
+import {
+  createAdminControl,
+  managesConnectors,
+  type SandboxPoolOverview,
+} from './web-admin.ts';
 import { type WebListener, type WebSide, busy as webBusy } from './web-api.ts';
 import { MemoryWebStore, PostgresWebStore } from './web-store.ts';
 import { scopedWorkflowAgent } from './workflow-dispatch.ts';
@@ -277,7 +281,9 @@ export class Crew {
       ? await this.openGithubApp(config.githubApp)
       : null;
     const deliveries =
-      githubApp && db.sql ? new DeliveryRecords(db.sql, githubApp) : undefined;
+      githubApp && db.sql
+        ? new DeliveryRecords(db.sql, githubApp, clock)
+        : undefined;
     const repoSources =
       githubApp && db.sql
         ? new RepoSources(
@@ -1406,6 +1412,43 @@ export class Crew {
           },
         )
       : null;
+    const timers: (() => void)[] = [];
+    if (deliveries && admin && webUp) {
+      const check = () => {
+        if (this.stopping) return;
+        void deliveries.follows
+          .poll(
+            (owner, profile) => {
+              this.startup.signal.throwIfAborted();
+              if (!db.up()) throw Error('Store unavailable');
+              const person = channels.web?.people.get(owner);
+              const live = person && personalChatFor(person, agents.profiles);
+              if (
+                !person ||
+                person.profile !== profile ||
+                profile !== admin.crewOperator?.() ||
+                !live ||
+                live.id !== profile ||
+                live.team ||
+                !lists(live, 'kthx_crewFollowDelivery') ||
+                !admin.isAdmin(person) ||
+                !managesConnectors(admin, person)
+              )
+                return;
+              return admin.personalGithub?.(person);
+            },
+            (thread, message) => streams.message(thread, message),
+          )
+          .catch(() =>
+            log.warn('Delivery follow-ups could not be checked; retrying'),
+          );
+      };
+      void executorReady.then((ready) => {
+        if (!ready || this.stopping) return;
+        timers.push(every(clock, 60_000, check));
+        check();
+      });
+    }
     if (workflowConsole && webUp)
       void db.ready.then(() => {
         if (!this.stopping) workflowConsole.start();
@@ -1441,7 +1484,7 @@ export class Crew {
       workflowConsole,
       wakes,
       settings,
-      timers: [],
+      timers,
     };
   }
 

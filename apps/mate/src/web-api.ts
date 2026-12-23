@@ -1692,18 +1692,39 @@ export class WebApi {
         );
       }
     }
-    if (pathname === '/api/admin/delivery/lookup' && method === 'POST') {
+    if (
+      (pathname === '/api/admin/delivery/lookup' ||
+        pathname === '/api/admin/delivery/outstanding') &&
+      method === 'POST'
+    ) {
       const github = this.ownerGithub(person, request);
       if (!github) return failed(403, 'Owner access required.');
-      const input = deliveryLookup.safeParse(
-        await request.json().catch(() => null),
-      );
-      if (!input.success) return failed(400, 'Invalid delivery lookup.');
       const records = this.deps.deliveries;
       if (!records) return failed(503, 'Delivery history unavailable.');
+      const body = await request.json().catch(() => null);
+      if (pathname === '/api/admin/delivery/outstanding') {
+        const page = z
+          .strictObject({ after: z.int().positive().optional() })
+          .safeParse(body);
+        if (!page.success) return failed(400, 'Invalid delivery page.');
+        if (!github.repos.some((entry) => entry.repo === github.checkout))
+          return failed(403, 'Repository unavailable.');
+        const result = await records.follows.list(
+          person.id,
+          github,
+          page.data.after,
+        );
+        if (this.ownerGithub(person, request)?.revision !== github.revision)
+          return failed(403, 'Access changed.');
+        return Response.json(result, {
+          headers: { 'cache-control': 'no-store' },
+        });
+      }
+      const input = deliveryLookup.safeParse(body);
+      if (!input.success) return failed(400, 'Invalid delivery lookup.');
       const scope = deliveryScope(person.id, github, input.data);
       if (!scope) return failed(403, 'Repository unavailable.');
-      const result = await records.lookup(scope, input.data.before);
+      const result = await records.inspect(scope, input.data.before);
       if (this.ownerGithub(person, request)?.revision !== github.revision)
         return failed(403, 'Access changed.');
       if (!result) return failed(404, 'No delivery record.');

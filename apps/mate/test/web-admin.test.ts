@@ -651,6 +651,7 @@ describe('web admin API', () => {
         personal: { actions: true },
       });
       const endpoint = '/api/admin/delivery/lookup';
+      const outstanding = '/api/admin/delivery/outstanding';
       const input = { repository: 'jonpulsifer/notes', issue: 42 };
       const lookup = { method: 'POST', login, body: input };
       expect((await call(endpoint, lookup)).status).toBe(403);
@@ -670,10 +671,21 @@ describe('web admin API', () => {
         { memberView: true },
         { proxyLogin: ADMIN },
         { origin: null },
-      ])
+      ]) {
         expect((await call(endpoint, { ...lookup, ...denied })).status).toBe(
           403,
         );
+        expect(
+          (await call(outstanding, { ...lookup, body: {}, ...denied })).status,
+        ).toBe(403);
+      }
+      const empty = await call(outstanding, { ...lookup, body: {} });
+      expect(empty.headers.get('cache-control')).toBe('no-store');
+      expect(await empty.json()).toEqual({ items: [] });
+      expect(
+        (await call(outstanding, { ...lookup, body: { owner: 'other' } }))
+          .status,
+      ).toBe(400);
       expect((await call(endpoint, lookup)).status).toBe(404);
       expect(
         (await call(endpoint, { ...lookup, body: { ...input, owner: 'jo' } }))

@@ -520,7 +520,11 @@ test('person-scoped recall filters search and direct transcript lookup', async (
 
 test('recall hides owner delivery requests, results, titles and surrounding discussion', async () => {
   const now = Date.now() + 1;
-  for (const name of ['kthx_crewGetDelivery', 'kthx_crewRecordDelivery']) {
+  for (const name of [
+    'kthx_crewGetDelivery',
+    'kthx_crewRecordDelivery',
+    'kthx_crewFollowDelivery',
+  ]) {
     for (const privateMessage of [
       assistant([
         {
