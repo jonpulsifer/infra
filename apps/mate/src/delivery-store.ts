@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { SQL } from 'bun';
 import { z } from 'zod';
+import { type Clock, systemClock } from './clock.ts';
 import {
   Delivery,
   type DeliveryScope,
@@ -8,6 +9,7 @@ import {
   deliveryUpdate,
   type Receipt,
 } from './delivery.ts';
+import { DeliveryFollows, lockDelivery } from './delivery-follow.ts';
 import type { GithubApp } from './github-app.ts';
 import { workflowDigest } from './workflow.ts';
 
@@ -91,10 +93,19 @@ async function verifyRelease(
 }
 
 export class DeliveryRecords {
+  readonly follows: DeliveryFollows;
   constructor(
     private readonly sql: SQL,
     private readonly source: DeliverySource,
-  ) {}
+    private readonly clock: Clock = systemClock,
+  ) {
+    this.follows = new DeliveryFollows(
+      sql,
+      source,
+      (scope) => this.lookup(scope),
+      clock,
+    );
+  }
   private async rows({ owner, checkout, repository, issue }: DeliveryScope) {
     return this.sql<(Receipt & { requestKey: string })[]>`
    SELECT version, writer, request_key::text AS "requestKey", observed AS at, revision, event, workflow, successor
@@ -103,6 +114,10 @@ export class DeliveryRecords {
   }
   async lookup(scope: DeliveryScope, before?: number) {
     return new Delivery(await this.rows(scope)).view(scope.checkout, before);
+  }
+  async inspect(scope: DeliveryScope, before?: number) {
+    const record = await this.lookup(scope, before);
+    return record && { ...record, follow: await this.follows.get(scope) };
   }
   private async checkWorkflow(owner: string, link: DeliveryUpdate['workflow']) {
     if (!link) return;
@@ -164,11 +179,22 @@ export class DeliveryRecords {
     );
     change.apply({ version, at, event, revision, workflow, writer, successor });
     if (!(await authorized())) throw Error('Access revoked');
-    const inserted = await this.sql`INSERT INTO mate_delivery_events
+    const inserted = await this.sql.begin(async (tx) => {
+      await lockDelivery(tx, scope);
+      const rows = await tx`INSERT INTO mate_delivery_events
     (owner,checkout,repository,issue,version,request_key,writer,observed,revision,event,workflow,successor)
     VALUES (${owner},${checkout},${repository},${issue},${version},${requestKey},${writer},${at},${revision},
       ${JSON.stringify(event)}::text::jsonb,${JSON.stringify(workflow) ?? null}::text::jsonb,${successor})
     ON CONFLICT DO NOTHING RETURNING version`;
+      if (rows.length) {
+        const replaced = event.kind === 'revision';
+        await tx`UPDATE mate_delivery_follows SET version=${version}, step=${replaced ? 'replaced' : 'queued'},due_at=${replaced ? null : this.clock.now()},lease=NULL,attempts=0,failures=0,
+          notified=CASE WHEN ${event.kind === 'rollout'} THEN NULL ELSE notified END
+          WHERE owner=${owner} AND checkout=${checkout} AND repository=${repository} AND issue=${issue} AND step NOT IN ('cancelled','replaced','suspended')`;
+      }
+      if (!(await authorized())) throw Error('Access revoked');
+      return rows;
+    });
     if (!inserted.length) return this.record(scope, thread, update, authorized);
     return change.view(checkout);
   }
