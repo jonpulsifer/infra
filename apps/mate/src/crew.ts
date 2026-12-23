@@ -1417,28 +1417,25 @@ export class Crew {
       const check = () => {
         if (this.stopping) return;
         void deliveries.follows
-          .poll(
-            (owner, profile) => {
-              this.startup.signal.throwIfAborted();
-              if (!db.up()) throw Error('Store unavailable');
-              const person = channels.web?.people.get(owner);
-              const live = person && personalChatFor(person, agents.profiles);
-              if (
-                !person ||
-                person.profile !== profile ||
-                profile !== admin.crewOperator?.() ||
-                !live ||
-                live.id !== profile ||
-                live.team ||
-                !lists(live, 'kthx_crewFollowDelivery') ||
-                !admin.isAdmin(person) ||
-                !managesConnectors(admin, person)
-              )
-                return;
-              return admin.personalGithub?.(person);
-            },
-            (thread, message) => streams.message(thread, message),
-          )
+          .poll((owner, profile) => {
+            this.startup.signal.throwIfAborted();
+            if (!db.up()) throw Error('Store unavailable');
+            const person = channels.web?.people.get(owner);
+            const live = person && personalChatFor(person, agents.profiles);
+            if (
+              !person ||
+              person.profile !== profile ||
+              profile !== admin.crewOperator?.() ||
+              !live ||
+              live.id !== profile ||
+              live.team ||
+              !lists(live, 'kthx_crewFollowDelivery') ||
+              !admin.isAdmin(person) ||
+              !managesConnectors(admin, person)
+            )
+              return;
+            return admin.personalGithub?.(person);
+          })
           .catch(() =>
             log.warn('Delivery follow-ups could not be checked; retrying'),
           );

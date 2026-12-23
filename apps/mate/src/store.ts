@@ -566,8 +566,7 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       due_at BIGINT,
       lease UUID,
       attempts INTEGER NOT NULL DEFAULT 0,
-      failures INTEGER NOT NULL DEFAULT 0,
-      notified TEXT
+      failures INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX mate_delivery_due ON mate_delivery_follows(due_at) WHERE due_at IS NOT NULL;
     CREATE INDEX mate_delivery_owner ON mate_delivery_follows(owner, checkout, id)`,

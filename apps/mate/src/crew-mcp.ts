@@ -1,5 +1,6 @@
 import type { ToolRegistration } from '@earendil-works/pi-durable';
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable';
+import type { SQL } from 'bun';
 import type { TSchema } from 'typebox';
 import { z } from 'zod';
 import { AutomationInput, type Automations } from './automations.ts';
@@ -85,7 +86,7 @@ export async function command(
   access: CrewAccess | undefined,
   name: Name,
   args: unknown,
-  refresh?: () => Promise<CrewAccess | undefined>,
+  refresh?: (tx?: SQL) => Promise<CrewAccess | undefined>,
 ) {
   if (
     !access?.admin.isAdmin(access.person) ||
@@ -108,8 +109,8 @@ export async function command(
     const github = admin.personalGithub?.(person);
     const scope = deliveryScope(person.id, github, input);
     if (!github || !scope) throw Error('Repository unavailable');
-    const current = async () => {
-      const live = await refresh();
+    const current = async (tx?: SQL) => {
+      const live = await refresh(tx);
       return (
         !!live &&
         live.turnKey === turnKey &&
@@ -121,8 +122,8 @@ export async function command(
         live.admin.personalGithub?.(live.person)?.revision === github.revision
       );
     };
-    const write = async () =>
-      contributes(github.repos, scope.checkout) && current();
+    const write = async (tx?: SQL) =>
+      contributes(github.repos, scope.checkout) && current(tx);
     const record =
       'action' in input
         ? await deliveries.follows.set(
@@ -262,6 +263,7 @@ export async function command(
 export function crewTools(
   access: (
     name: Name,
+    tx?: SQL,
   ) => CrewAccess | undefined | Promise<CrewAccess | undefined>,
 ): ToolRegistration[] {
   return (Object.keys(schemas) as Name[]).map((name) => {
@@ -282,7 +284,7 @@ export function crewTools(
             await access(name),
             name,
             args,
-            async () => access(name),
+            async (tx) => access(name, tx),
           );
           return { output: [{ type: 'text', text: JSON.stringify(result) }] };
         } catch {

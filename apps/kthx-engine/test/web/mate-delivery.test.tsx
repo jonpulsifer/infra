@@ -193,3 +193,20 @@ test('outstanding work loads only on demand, opens a record and clears private r
     dom.restore();
   }
 });
+
+test('delivery banners are independent of turn notices and never enter chat history', async () => {
+  const { emptyView, parseEvent, reduce } = await import(
+    '../../src/web/views/mate/lib/events.ts'
+  );
+  const view = reduce(emptyView(), { type: 'notice', text: 'turn status' });
+  const banner = reduce(
+    view,
+    parseEvent('delivery', JSON.stringify({ text: 'Review rollout' }))!,
+  );
+  expect(banner.delivery).toBe('Review rollout');
+  expect(banner.messages).toEqual([]);
+  expect(banner.notice).toBe('turn status');
+  expect(
+    reduce(banner, parseEvent('delivery', '{"text":null}')!).delivery,
+  ).toBeNull();
+});

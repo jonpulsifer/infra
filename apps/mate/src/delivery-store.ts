@@ -134,7 +134,7 @@ export class DeliveryRecords {
     scope: DeliveryScope,
     thread: string,
     input: DeliveryUpdate,
-    authorized: () => boolean | Promise<boolean>,
+    authorized: (tx?: SQL) => boolean | Promise<boolean>,
   ): Promise<ReturnType<Delivery['view']>> {
     const update = deliveryUpdate.parse(input);
     const { issue, repository, checkout, owner } = scope;
@@ -188,11 +188,10 @@ export class DeliveryRecords {
     ON CONFLICT DO NOTHING RETURNING version`;
       if (rows.length) {
         const replaced = event.kind === 'revision';
-        await tx`UPDATE mate_delivery_follows SET version=${version}, step=${replaced ? 'replaced' : 'queued'},due_at=${replaced ? null : this.clock.now()},lease=NULL,attempts=0,failures=0,
-          notified=CASE WHEN ${event.kind === 'rollout'} THEN NULL ELSE notified END
+        await tx`UPDATE mate_delivery_follows SET version=${version}, step=${replaced ? 'replaced' : 'queued'},due_at=${replaced ? null : this.clock.now()},lease=NULL,attempts=0,failures=0
           WHERE owner=${owner} AND checkout=${checkout} AND repository=${repository} AND issue=${issue} AND step NOT IN ('cancelled','replaced','suspended')`;
       }
-      if (!(await authorized())) throw Error('Access revoked');
+      if (!(await authorized(tx))) throw Error('Access revoked');
       return rows;
     });
     if (!inserted.length) return this.record(scope, thread, update, authorized);

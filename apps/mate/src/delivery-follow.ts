@@ -15,9 +15,7 @@ import {
   type Step,
 } from './delivery-check.ts';
 import type { DeliverySource } from './delivery-store.ts';
-import { WEB_ME } from './people.ts';
 import { contributes, type PersonalGithubView } from './personal-github.ts';
-import { PostgresWebStore, type WebMessage } from './web-store.ts';
 import { workflowDigest } from './workflow.ts';
 
 type Summary = {
@@ -37,7 +35,6 @@ type Claim = Summary &
     lease: string;
     attempts: number;
     failures: number;
-    notified: string | null;
     grant_revision: string;
   };
 type Access = (
@@ -73,8 +70,11 @@ async function privateThread(
     await sql`SELECT 1 FROM mate_threads t WHERE t.key=${thread} AND t.surface='web'
     AND t.person=${owner} AND t.profile=${profile} AND t.visibility='private' AND NOT t.archived
     AND t.space_id IS NULL AND t.automation_id IS NULL AND t.automation_origin IS NULL AND t.turn_coordinator_id IS NULL
-    AND NOT EXISTS (SELECT 1 FROM mate_thread_members WHERE thread_key=t.key AND person_id<>${owner}) FOR UPDATE`;
-  return !!row;
+    FOR UPDATE`;
+  if (!row) return false;
+  const [member] =
+    await sql`SELECT 1 FROM mate_thread_members WHERE thread_key=${thread} AND person_id<>${owner} LIMIT 1`;
+  return !member;
 }
 
 export class DeliveryFollows {
@@ -105,13 +105,11 @@ export class DeliveryFollows {
       WHERE owner=${owner} AND checkout=${github.checkout} AND repository IN ${this.sql(repos)} AND id>${after}
       AND step NOT IN ('verified','cancelled','replaced') ORDER BY id LIMIT 21`;
     return {
-      items: rows
-        .slice(0, 20)
-        .map((row) => ({
-          repository: row.repository,
-          issue: Number(row.issue),
-          ...summary(row),
-        })),
+      items: rows.slice(0, 20).map((row) => ({
+        repository: row.repository,
+        issue: Number(row.issue),
+        ...summary(row),
+      })),
       ...(rows.length > 20 ? { after: Number(rows[19]!.id) } : {}),
     };
   }
@@ -122,7 +120,7 @@ export class DeliveryFollows {
     thread: string,
     profile: string,
     grant: number,
-    authorized: () => Promise<boolean>,
+    authorized: (tx?: SQL) => Promise<boolean>,
   ) {
     const { owner, checkout, repository, issue } = scope;
     const { action, expectedVersion, expectedControl, build } =
@@ -158,16 +156,38 @@ export class DeliveryFollows {
         Summary[]
       >`INSERT INTO mate_delivery_follows(owner,checkout,repository,issue,thread,profile,grant_revision,control,version,step,responsible,due_at,build)
         VALUES (${owner},${checkout},${repository},${issue},${thread},${profile},${grant},${crypto.randomUUID()},${expectedVersion},${step},'owner',${action === 'follow' ? this.clock.now() : null},${build ?? null})
-        ON CONFLICT(owner,checkout,repository,issue) DO UPDATE SET thread=excluded.thread,profile=excluded.profile,grant_revision=excluded.grant_revision,control=excluded.control,version=excluded.version,step=excluded.step,responsible=excluded.responsible,due_at=excluded.due_at,build=excluded.build,attempts=0,failures=0,lease=NULL,notified=NULL RETURNING *`;
-      if (!(await authorized())) throw Error('Access revoked');
+        ON CONFLICT(owner,checkout,repository,issue) DO UPDATE SET thread=excluded.thread,profile=excluded.profile,grant_revision=excluded.grant_revision,control=excluded.control,version=excluded.version,step=excluded.step,responsible=excluded.responsible,due_at=excluded.due_at,build=excluded.build,attempts=0,failures=0,lease=NULL RETURNING *`;
+      if (!(await authorized(tx))) throw Error('Access revoked');
       return summary(row!);
     });
   }
 
-  async poll(
-    access: Access,
-    publish: (thread: string, message: WebMessage) => void,
+  async notice(
+    thread: string,
+    owner: string,
+    profile: string,
+    github: PersonalGithubView,
   ) {
+    if (!contributes(github.repos, github.checkout)) return null;
+    const rows = await this.sql<
+      { step: Step }[]
+    >`SELECT f.step FROM mate_delivery_follows f
+      JOIN mate_threads t ON t.key=f.thread
+      WHERE f.thread=${thread} AND f.owner=${owner} AND f.profile=${profile}
+      AND f.checkout=${github.checkout} AND f.grant_revision=${github.revision}
+      AND f.repository IN ${this.sql(github.repos.map((r) => r.repo))}
+      AND t.person=f.owner AND t.profile=f.profile AND t.surface='web' AND NOT t.archived
+      AND t.visibility='private' AND t.space_id IS NULL AND t.automation_id IS NULL AND t.automation_origin IS NULL
+      AND t.turn_coordinator_id IS NULL AND NOT EXISTS (SELECT 1 FROM mate_thread_members WHERE thread_key=t.key AND person_id<>t.person)
+      AND f.step NOT IN ('queued','checks','build','rollout','retry','cancelled','replaced','suspended')
+      ORDER BY f.id DESC LIMIT 2`;
+    if (!rows.length) return null;
+    const reason =
+      rows.length > 1 ? 'Review delivery updates' : followSteps[rows[0]!.step];
+    return `${reason}. See Inspector → Delivery.`;
+  }
+
+  async poll(access: Access) {
     if (this.busy) return;
     this.busy = true;
     try {
@@ -178,18 +198,14 @@ export class DeliveryFollows {
         >`UPDATE mate_delivery_follows SET lease=${crypto.randomUUID()},due_at=${now + 120_000}
           WHERE id=(SELECT id FROM mate_delivery_follows WHERE due_at<=${now} ORDER BY due_at,id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`;
         if (!job) break;
-        await this.process(job, access, publish);
+        await this.process(job, access);
       }
     } finally {
       this.busy = false;
     }
   }
 
-  private async process(
-    job: Claim,
-    access: Access,
-    publish: (thread: string, message: WebMessage) => void,
-  ) {
+  private async process(job: Claim, access: Access) {
     const { owner, thread, profile, id, lease, checkout, repository } = job;
     const scope = { owner, checkout, repository, issue: Number(job.issue) };
     const granted = () => {
@@ -203,7 +219,9 @@ export class DeliveryFollows {
     };
     const current = async () =>
       granted() &&
-      (await privateThread(this.sql, thread, owner, profile)) &&
+      (await this.sql.begin((tx) =>
+        privateThread(tx, thread, owner, profile),
+      )) &&
       (
         await this
           .sql`SELECT 1 FROM mate_delivery_follows WHERE id=${id} AND lease=${lease}`
@@ -220,7 +238,7 @@ export class DeliveryFollows {
         }
       }
     }
-    const message = await this.sql.begin(async (tx) => {
+    await this.sql.begin(async (tx) => {
       if (!(await privateThread(tx, thread, owner, profile)) || !granted())
         decision = { step: 'suspended', responsible: 'owner' };
       const { step, responsible, due } = nextStep(
@@ -229,25 +247,9 @@ export class DeliveryFollows {
         job.failures,
         this.clock.now(),
       );
-      const notify =
-        !['checks', 'build', 'rollout', 'retry', 'suspended'].includes(step) &&
-        job.notified !== step;
-      const changed =
-        await tx`UPDATE mate_delivery_follows SET step=${step}, responsible=${responsible}, due_at=${due},lease=NULL,attempts=attempts+1,
-        failures=${step === 'retry' ? job.failures + 1 : 0}, notified=${notify ? step : job.notified} WHERE id=${id} AND lease=${lease} RETURNING id`;
-      if (!changed.length || !notify) return;
-      const notice = await new PostgresWebStore(
-        tx,
-        this.clock,
-        () => thread,
-      ).add(thread, {
-        role: 'notice',
-        author: WEB_ME,
-        text: `${followSteps[step]}. See Inspector → Delivery.`,
-      });
-      if (!granted()) throw Error('Access changed');
-      return notice;
+      await tx`UPDATE mate_delivery_follows SET step=${step}, responsible=${responsible}, due_at=${due},lease=NULL,attempts=attempts+1,
+        failures=${step === 'retry' ? job.failures + 1 : 0} WHERE id=${id} AND lease=${lease}`;
+      if (step !== 'suspended' && !granted()) throw Error('Access changed');
     });
-    if (message && granted()) publish(thread, message);
   }
 }

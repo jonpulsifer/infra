@@ -157,15 +157,15 @@ async function setup(issue: number) {
   } as const;
   const control = (request: Parameters<typeof store.follows.set>[1] = start) =>
     store.follows.set(scope, request, thread, profile, github.revision, ok);
+  const notice = () => store.follows.notice(thread, owner, profile, github);
+  let previous: string | null = null;
   const poll = async (service = store) => {
-    await service.follows.poll(
-      (person, agent) =>
-        person === owner && agent === profile ? github : undefined,
-      (key, m) => {
-        expect(key).toBe(thread);
-        notices.push(m.text);
-      },
+    await service.follows.poll((person, agent) =>
+      person === owner && agent === profile ? github : undefined,
     );
+    const text = await notice();
+    if (text && text !== previous) notices.push(text);
+    previous = text;
     return service.follows.get(scope);
   };
   return {
@@ -181,6 +181,7 @@ async function setup(issue: number) {
     poll,
     record,
     notices,
+    notice,
     calls,
     remote,
     run,
@@ -281,7 +282,7 @@ test('a supervised change survives restart, waits quietly and asks for independe
       expect(text).not.toContain(value);
   const rows =
     await f.sql`SELECT text FROM mate_web_messages WHERE thread=${f.thread} AND role='notice' ORDER BY id`;
-  expect(rows.map((r: { text: string }) => r.text)).toEqual(notices);
+  expect(rows).toHaveLength(0);
 });
 
 test('cancel and new evidence invalidate in-flight checks, including a return to the old SHA', async () => {
@@ -445,4 +446,47 @@ test('a newer attempt needs its own receipt; a post-merge build cannot establish
   expect((await f.store.lookup(f.scope))?.state).toBe('verification-pending');
   await f.record(4, rollout);
   expect((await f.poll())?.step).toBe('review');
+});
+
+test('an invite committing while the thread lock waits blocks follow-up registration', async () => {
+  const f = await setup(45);
+  let attempt: Promise<unknown> | undefined;
+  await f.sql.begin(async (tx) => {
+    await tx`INSERT INTO mate_thread_members VALUES(${f.thread},'other','viewer','alice',1)`;
+    attempt = f.control();
+    for (let n = 0; n < 100; n++) {
+      const [blocked] =
+        await tx`SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)) LIMIT 1`;
+      if (blocked) return;
+      await Bun.sleep(5);
+    }
+    throw Error('Expected the follow-up to wait for the invite');
+  });
+  await expect(attempt!).rejects.toThrow('Follow-up denied');
+  expect(await f.store.follows.get(f.scope)).toBeNull();
+});
+
+test('only a current private owner stream can see action notices, even after a later invite', async () => {
+  const f = await setup(46);
+  await f.control();
+  f.remote.state = 'closed';
+  await f.poll();
+  expect(await f.notice()).toContain('closed without merge');
+  expect(
+    await f.store.follows.notice(f.thread, 'other', profile, f.github),
+  ).toBeNull();
+  expect(
+    await f.store.follows.notice(f.thread, owner, 'other', f.github),
+  ).toBeNull();
+  expect(
+    await f.store.follows.notice(f.thread, owner, profile, {
+      ...f.github,
+      revision: 2,
+    }),
+  ).toBeNull();
+  await f.sql`INSERT INTO mate_thread_members VALUES(${f.thread},'other','viewer','alice',1)`;
+  expect(await f.notice()).toBeNull();
+  expect(
+    await f.sql`SELECT 1 FROM mate_web_messages WHERE thread=${f.thread}`,
+  ).toHaveLength(0);
 });

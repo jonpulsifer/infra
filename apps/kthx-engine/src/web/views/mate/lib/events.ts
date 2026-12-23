@@ -24,6 +24,7 @@ export const EVENT_TYPES = [
   'subagent',
   'final',
   'notice',
+  'delivery',
   'reset',
   'state',
   'artifact',
@@ -47,6 +48,7 @@ export type ThreadEvent =
   | { type: 'step'; text: string }
   | { type: 'subagent'; subagent: SubagentSummary }
   | { type: 'final'; message: Message }
+  | { type: 'delivery'; text: string | null }
   | { type: 'notice'; text: string | null }
   | { type: 'reset' }
   | { type: 'artifact'; artifact: ArtifactEvent }
@@ -64,6 +66,7 @@ export type ThreadView = {
   messages: Message[];
   turn: LiveTurn | null;
   awaiting: boolean;
+  delivery?: string | null;
   notice: string | null;
   stale: boolean;
   sandbox?: string | null;
@@ -218,6 +221,8 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
         turn: null,
         awaiting: false,
       };
+    case 'delivery':
+      return { ...view, delivery: event.text };
     case 'notice':
       return { ...view, notice: event.text };
     case 'reset':
@@ -685,6 +690,7 @@ export function parseEvent(type: string, data: string): ThreadEvent | null {
       const subagent = asSubagent(body);
       return subagent ? { type: 'subagent', subagent } : null;
     }
+    case 'delivery':
     case 'notice':
       return { type, text: typeof v.text === 'string' ? v.text : null };
     case 'artifact': {

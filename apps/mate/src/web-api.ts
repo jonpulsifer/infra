@@ -3550,7 +3550,48 @@ export class WebApi {
           return;
         }
         accessSignal.addEventListener('abort', revoke, { once: true });
+        let delivery: string | null = null;
+        let checking = false;
+        const checkDelivery = async () => {
+          if (
+            !privateViewer ||
+            !this.deps.deliveries ||
+            checking ||
+            !open ||
+            !row.profile
+          )
+            return;
+          checking = true;
+          let next: string | null = null;
+          try {
+            const github = this.ownerGithub(person, request);
+            if (github && revision === this.sharingRevision.get(bus)) {
+              const notice = await this.deps.deliveries.follows.notice(
+                row.key,
+                person.id,
+                row.profile,
+                github,
+              );
+              if (
+                revision === this.sharingRevision.get(bus) &&
+                this.ownerGithub(person, request)?.revision === github.revision
+              )
+                next = notice;
+            }
+          } catch {
+            next = null;
+          } finally {
+            checking = false;
+          }
+          if (next !== delivery) {
+            delivery = next;
+            write(
+              `event: delivery\ndata: ${JSON.stringify({ text: delivery })}\n\n`,
+            );
+          }
+        };
         const tick = () => {
+          void checkDelivery();
           write('event: ping\ndata: {}\n\n');
           if (!busy(this.deps.threads, row.key)) {
             write('event: state\ndata: {"busy":false}\n\n');
@@ -3618,6 +3659,7 @@ export class WebApi {
             write(`event: subagent\ndata: ${JSON.stringify(sub)}\n\n`);
           }
         }
+        void checkDelivery();
         unlisten = bus.listen((event) => write(frame(event, true)));
         unwatch =
           row.ref.channel === 'web'
