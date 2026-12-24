@@ -5,7 +5,7 @@ metadata:
   name: mate
   namespace: mate
   annotations:
-    secret.reloader.stakater.com/reload: mate-discord,mate-slack,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-db-app,mate-db-ca,mate-people,mate-radio-reader
+    secret.reloader.stakater.com/reload: mate-discord,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-db-app,mate-db-ca,mate-people,mate-radio-reader
   labels:
     app.kubernetes.io/name: mate
     app.kubernetes.io/part-of: mate
@@ -22,7 +22,7 @@ spec:
         app.kubernetes.io/name: mate
         app.kubernetes.io/part-of: mate
       annotations:
-        secret.reloader.stakater.com/reload: mate-discord,mate-slack,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-db-app,mate-db-ca,mate-people
+        secret.reloader.stakater.com/reload: mate-discord,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-db-app,mate-db-ca,mate-people
     spec:
       terminationGracePeriodSeconds: 120
       serviceAccountName: mate
@@ -81,24 +81,6 @@ spec:
                   optional: true
             - name: MATE_ALLOWED_CHANNEL_IDS
               value: "1509024937422356532,1509024937422356533"
-            - name: MATE_SLACK_BOT_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: mate-slack
-                  key: MATE_SLACK_BOT_TOKEN
-                  optional: true
-            - name: MATE_SLACK_APP_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: mate-slack
-                  key: MATE_SLACK_APP_TOKEN
-                  optional: true
-            - name: MATE_SLACK_TEAM_ID
-              value: TAR78LS82
-            - name: MATE_SLACK_ALLOWED_USER_IDS
-              value: UAR78LSKC
-            - name: MATE_SLACK_ALLOWED_CHANNEL_IDS
-              value: CARBAMA05,C062BS4GADR,C0CKRP9DPRB
             - name: MATE_TURN_MINUTES
               value: "45"
             - name: MATE_QUIET_MINUTES

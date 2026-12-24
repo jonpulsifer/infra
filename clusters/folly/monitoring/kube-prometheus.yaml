@@ -226,12 +226,6 @@ spec:
             target_matchers: [severity = "info"]
             equal: [namespace]
           - target_matchers: [alertname = "InfoInhibitor"]
-      alertmanagerSpec:
-        alertmanagerConfigSelector:
-          matchLabels:
-            alertmanagerConfig: slack
-        alertmanagerConfigMatcherStrategy:
-          type: None
       ingress:
         enabled: true
         annotations:

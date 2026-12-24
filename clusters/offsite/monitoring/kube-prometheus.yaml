@@ -95,7 +95,7 @@ spec:
           matchExpressions:
             - key: alertmanagerConfig
               operator: In
-              values: [slack, switchboard]
+              values: [switchboard]
         alertmanagerConfigMatcherStrategy:
           type: None
       ingress:

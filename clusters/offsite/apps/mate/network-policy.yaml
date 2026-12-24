@@ -128,13 +128,6 @@ spec:
             - port: "443"
               protocol: TCP
     - toFQDNs:
-        - matchName: slack.com
-        - matchPattern: "wss-*.slack.com"
-      toPorts:
-        - ports:
-            - port: "443"
-              protocol: TCP
-    - toFQDNs:
         - matchName: api.github.com
         - matchName: oidc.lolwtf.ca
       toPorts:
