@@ -16,9 +16,9 @@
     "port": 4445
   },
   "vector": {
-    "version": "0.58.0",
-    "url": "https://github.com/vectordotdev/vector/releases/download/v0.58.0/vector-0.58.0-x64.msi",
-    "sha256": "53b783bf5f39ed317cd9d19da0d654de8a963c5971852b0e87bed1b931af9b29",
+    "version": "0.64.0",
+    "url": "https://github.com/vectordotdev/vector/releases/download/v0.64.0/vector-0.64.0-x64.msi",
+    "sha256": "a7cfe4dddfa91bb652d4414a67ec4cb34f285579de21bbc72bf494ee16f318a1",
     "configUrl": "https://raw.githubusercontent.com/jonpulsifer/infra/main/apps/lookout/windows/monitoring/vector.yaml",
     "productCode": "{7FAD6F97-D84E-42CC-A600-5F4EC3460FF5}"
   },
