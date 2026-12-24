@@ -1844,7 +1844,7 @@ export class WebApi {
       const allowCrew =
         host === 'crew.kthx.dev' &&
         (crewRole === 'member' || crewRole === 'admin') &&
-        pathname.startsWith('/api/') &&
+        (pathname === TALK_PATH || pathname.startsWith('/api/')) &&
         !/^\/api\/(?:internal|impersonations|rex(?:-local)?)(?:\/|$)/.test(
           pathname,
         ) &&
