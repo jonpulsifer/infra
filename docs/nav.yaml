@@ -157,7 +157,6 @@ sections:
           - runbooks/verify-a-crew-delivery.md
           - runbooks/connect-deckhand.md
           - runbooks/repair-the-rowbutt-github-credential.md
-          - runbooks/rotate-the-rowbutt-slack-token.md
           - runbooks/sign-rowbutt-in-to-chatgpt.md
           - runbooks/query-grafana-as-mate.md
           - runbooks/operate-the-rowbutt-model-fallback.md

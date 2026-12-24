@@ -28,7 +28,7 @@ Clients that route to a cluster's load-balancer range reach its addresses.
 
 ## Alerts and logs
 
-Alertmanager routes alerts to Slack `#alerts`, and on Old School a firing `critical` alert to the owner's phone as well. [Alerting](observability/alerting.md) has the routes, the selector rules and who can post an alert.
+Neither cluster sends general notifications. On Old School, Switchboard calls the owner for firing `critical` alerts. [Alerting](observability/alerting.md) has the routes, the selector rules and who can post an alert.
 
 Filter logs by `cluster` and `job` (`kubernetes`, `talos`, `talos-kernel` or `windows-eventlog`). Vector receives Talos logs on each node’s loopback. It redacts credentials from `pbx` and `elevenlabs` pod logs.
 
@@ -51,7 +51,7 @@ At 09:17 local time each day, `k6-scenarios` recreates the `scenarios` TestRun o
 
 ## Where it lives
 
-- `clusters/base/monitoring/`: the shared parts, Slack route, rules and dashboards
+- `clusters/base/monitoring/`: the shared parts, rules and dashboards
 - `clusters/<site>/monitoring/`: `kube-prometheus.yaml` and the rules of one cluster. folly's also holds its scrape targets and `grafana-dashboards/`.
 - `clusters/base/monitoring-crds/`: install the Prometheus Operator CRDs before `monitoring` or its ServiceMonitor dry-run fails. Upgrade the CRDs and `kube-prometheus-stack` together.
 - `clusters/folly/apps/k6/`: the k6 operator, CronJob and test script

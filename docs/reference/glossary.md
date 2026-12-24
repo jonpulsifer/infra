@@ -32,7 +32,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Component | A `service`, `website` or `job` in a kthx App | [Built apps](../apps/kthx/built-apps.md#concepts) |
 | Connector | The Tailscale Connector that routes tailnet traffic into a site | [Remote access](../platform/network/remote-access.md) |
 | Coordinator | The Crew agent that answers the user and delegates work to subagents | [Subagents](../apps/mate.md#subagents) |
-| Crew | The coding and operations assistant in the kthx console, Discord and Slack | [Crew](../apps/mate.md) |
+| Crew | The coding and operations assistant in the kthx console and Discord | [Crew](../apps/mate.md) |
 | Datastore | A Postgres or Valkey instance that kthx gives to Apps | [Built apps](../apps/kthx/built-apps.md#concepts) |
 | Deploy | A kthx Artifact and config applied to a Target | [Built apps](../apps/kthx/built-apps.md#concepts) |
 | Fleet baseline | The NixOS modules of each deployable host | [NixOS](../platform/nixos.md) |

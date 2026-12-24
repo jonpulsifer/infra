@@ -1,6 +1,6 @@
 ---
 title: Flame Boss exporter
-description: A Go exporter on folly that reads barbecue cooks from Flame Boss's cloud into Prometheus, for a Grafana dashboard and cook alerts in Slack.
+description: A Go exporter on folly that reads barbecue cooks from Flame Boss's cloud into Prometheus, for a Grafana dashboard and cook alerts.
 status: live
 ---
 
@@ -11,7 +11,7 @@ The Flame Boss barbecue controller regulates the pit temperature and monitors th
 | Surface | Address | Who can reach it |
 | --- | --- | --- |
 | Dashboard | Flame Boss, at `https://grafana.lolwtf.ca/d/flameboss-cook` | Clients that route to folly's load-balancer range, with a Grafana sign-in |
-| Alerts | Slack `#alerts`, through Alertmanager on folly | The owner's Slack channel |
+| Alerts | `mise run alerts folly` | Operators with Kubernetes access |
 | Metrics | `/metrics` on port `8080` of the `flameboss` Service in `monitoring` | Prometheus, or `kubectl port-forward` |
 | Cook snapshot | `/api/cook` on the same port, as JSON | Pods in folly, such as Tronbyt |
 | Tidbyt app | `flameboss`, described in [Tidbyt apps](tidbyt.md) | The displays that Tronbyt shows it on |
@@ -22,7 +22,7 @@ The Flame Boss barbecue controller regulates the pit temperature and monitors th
 - The exporter cannot change the set temperature or silence an alarm. Never cache `/api/cook` between the exporter and the display.
 - Restarts erase the graph, elapsed time, reached-set flag and lid and alarm events. Probe names and settings return with the next controller update.
 - After five minutes without readings, `flameboss_cook_active` drops to zero. After 30 minutes the cook disappears from metrics and the snapshot.
-- Slack receives cook start and wrap point notices. Vent advice reaches Slack only alongside a warning or critical alert in `monitoring`.
+- Folly sends no notifications. Check the dashboard during the cook.
 
 ## How it works
 

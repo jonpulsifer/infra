@@ -23,7 +23,7 @@ OpenTofu (`tofu`) declares the network, [cloud accounts](cloud.md), [PKI](pki.md
 
 `atlantis apply` applies the plans and merges the PR. `apply-hook.sh` checks apply and import requests against `appliers.rego`. It admits the owner and [Crew](../apps/mate.md) (`jonpulsifer[bot]`). Both hooks run conftest from the policy mount, outside PR control.
 
-The daily drift check authenticates with `ATLANTIS_API_SECRET` and plans outside a PR without applying. It bypasses the user check. Slack keeps the report when the pod restarts.
+The daily drift check authenticates with `ATLANTIS_API_SECRET` and plans outside a PR without applying. It bypasses the user check.
 
 Keep the 600-second termination grace period. Killing Atlantis mid-command can leave the GCS state lock in place.
 

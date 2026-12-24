@@ -31,7 +31,7 @@ This runbook connects [Crew](../apps/mate.md) to the owner's ChatGPT subscriptio
 
 5. If the test request fails, find its reason in [If something goes wrong](#if-something-goes-wrong).
 
-As a fallback when the web app is unreachable, mentioning Crew with `chatgpt login` in an allowed Discord or Slack channel runs the same device-code flow via a private message.
+As a fallback when the web app is unreachable, mentioning Crew with `chatgpt login` in an allowed Discord channel runs the same device-code flow via a private message.
 
 ## Check the sign-in
 
