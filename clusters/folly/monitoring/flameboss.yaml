@@ -41,7 +41,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: flameboss
-          image: ghcr.io/jonpulsifer/flameboss:latest@sha256:53112c615a93ed2065604c1f952ba8267860b404deeba0afa2ce0e24732e236c
+          image: ghcr.io/jonpulsifer/flameboss:latest@sha256:d026f97986a23c25dd2c0454d35a86046f859497bbb22d0b5272f6db928a6c51
           imagePullPolicy: IfNotPresent
           ports:
             - name: http-metrics
