@@ -1,4 +1,4 @@
-import { afterAll, beforeAll } from 'bun:test';
+import { afterAll, beforeAll, expect } from 'bun:test';
 import { migrate } from '@repo/pi-store-postgres';
 import { SQL } from 'bun';
 import { migrateThreads } from '../src/store.ts';
@@ -17,6 +17,10 @@ export function serverUrl(): string {
 export interface TestDatabase {
   readonly url: string;
   readonly sql: SQL;
+}
+
+export function expectRows<Row>(rows: readonly Row[] | undefined) {
+  return expect(rows);
 }
 
 export function withDatabase(): () => TestDatabase {

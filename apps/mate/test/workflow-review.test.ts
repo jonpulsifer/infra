@@ -16,7 +16,7 @@ import {
 } from '../src/workflow-dependency.ts';
 import { PostgresWorkflowEngine } from '../src/workflow-ledger.ts';
 import { WorkflowReview } from '../src/workflow-review.ts';
-import { withDatabase } from './db.ts';
+import { expectRows, withDatabase } from './db.ts';
 
 const database = withDatabase();
 const owner = 'review-owner';
@@ -210,7 +210,7 @@ test('hard-blocked candidates cannot be cleared and trust requires explicit atte
   };
   expect((await post(attribution)).status).toBe(400);
   expect((await post({ ...attribution, attested: true })).status).toBe(503);
-  expect(
+  expectRows(
     (await service.detail(owner, id))?.dependencyReview?.decisions,
   ).toEqual([]);
 });
@@ -398,5 +398,5 @@ test('a Janitor claim racing the decision transaction fences new attribution', a
   });
   expect(await race).toBe(false);
   expect(await ledger.janitorStarted(owner, id)).toBe(true);
-  expect(await ledger.decisions(owner, id, candidateDigest)).toEqual([]);
+  expectRows(await ledger.decisions(owner, id, candidateDigest)).toEqual([]);
 });
