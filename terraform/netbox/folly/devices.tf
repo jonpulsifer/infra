@@ -18,64 +18,65 @@ resource "netbox_device" "node" {
 }
 
 data "netbox_devices" "nodes" {
-  filter {
-    name  = "site_id"
-    value = data.netbox_site.folly.id
-  }
-  filter {
-    name  = "role_id"
-    value = data.netbox_device_role.node.id
-  }
+  filters = [
+    { name = "site_id", value = data.netbox_site.folly.id },
+    { name = "role_id", value = data.netbox_device_role.node.id },
+  ]
 }
 
 locals {
-  device_ids = { for d in data.netbox_devices.nodes.devices : d.name => d.device_id }
+  device_ids = { for d in data.netbox_devices.nodes.devices : d.name => d.id }
 }
 
 data "netbox_device_interfaces" "existing" {
   for_each = { for name, n in local.nodes : name => n if contains(keys(local.device_ids), name) }
 
-  filter {
-    name  = "device_id"
-    value = local.device_ids[each.key]
-  }
-  filter {
-    name  = "name"
-    value = local.models[each.value.model].interface
-  }
+  filters = [
+    { name = "device_id", value = local.device_ids[each.key] },
+    { name = "name", value = local.models[each.value.model].interface },
+  ]
 }
 
 data "netbox_device_interfaces" "created" {
   for_each = { for name, n in local.nodes : name => n if !contains(keys(local.device_ids), name) }
 
-  filter {
-    name  = "device_id"
-    value = netbox_device.node[each.key].id
-  }
-  filter {
-    name  = "name"
-    value = local.models[each.value.model].interface
-  }
+  filters = [
+    { name = "device_id", value = netbox_device.node[each.key].id },
+    { name = "name", value = local.models[each.value.model].interface },
+  ]
 }
 
 locals {
   node_interface = merge(
-    { for name, d in data.netbox_device_interfaces.existing : name => one(d.interfaces).id },
-    { for name, d in data.netbox_device_interfaces.created : name => one(d.interfaces).id },
+    { for name, d in data.netbox_device_interfaces.existing : name => one(d.device_interfaces).id },
+    { for name, d in data.netbox_device_interfaces.created : name => one(d.device_interfaces).id },
   )
 }
 
 resource "netbox_ip_address" "node" {
   for_each = local.nodes
 
-  ip_address   = "${each.value.address}/${local.node_prefix_length}"
-  status       = "active"
-  object_type  = "dcim.interface"
-  interface_id = local.node_interface[each.key]
-  tags         = [local.managed_tag]
+  ip_address          = "${each.value.address}/${local.node_prefix_length}"
+  status              = "active"
+  device_interface_id = local.node_interface[each.key]
+  tags                = [local.managed_tag]
 
   lifecycle {
     ignore_changes = [dns_name, description]
+  }
+}
+
+resource "netbox_cable" "node" {
+  for_each = local.nodes
+
+  status = "connected"
+  tags   = [local.managed_tag]
+
+  a_side = { device_interface_ids = [local.node_interface[each.key]] }
+  b_side = { device_interface_ids = [local.switch_ports["Port ${each.value.switch_port}"]] }
+
+  lifecycle {
+    ignore_changes = [tags]
   }
 }
 
@@ -111,4 +112,14 @@ resource "restapi_object" "declared" {
     }
   })
 
+  lifecycle {
+    postcondition {
+      condition = try(alltrue([for k in ["class", "bmc_type"] :
+        try(jsondecode(self.api_response).custom_fields[k].value, jsondecode(self.api_response).custom_fields[k]) == jsondecode(self.data).custom_fields[k]
+      ]), false)
+      error_message = "The NetBox class or BMC type differs from the declared node inventory."
+    }
+  }
+
+  depends_on = [netbox_custom_field.device]
 }
