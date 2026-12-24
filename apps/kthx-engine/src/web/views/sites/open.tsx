@@ -14,7 +14,7 @@ export function OpenSite({ site, next }: { site: string; next: string }) {
         if (!cancelled)
           setError(
             cause instanceof ApiError && cause.status === 403
-              ? 'Sign in as the site owner or a platform admin.'
+              ? 'Sign in as the site owner or an invited viewer.'
               : 'Could not open this site. Check the name and your sign-in, then reload.',
           );
       });

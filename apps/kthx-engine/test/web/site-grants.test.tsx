@@ -38,7 +38,7 @@ describe('site grants UI', () => {
     expect(html).toContain('Access grants');
     expect(html).toContain('chores');
     expect(html).toContain('alice@example.com');
-    expect(html).toContain('Private · owner and platform admins');
+    expect(html).toContain('Private · owner and invited viewers');
     expect(html).toContain('builder-agent@kthx.dev');
     expect(html).toContain('Grant access');
     expect(html).toContain('Revoke');

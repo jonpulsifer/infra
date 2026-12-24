@@ -326,7 +326,7 @@ async function siteApi(
     if (person === null) return refuse('UNAUTHENTICATED', ctx.id);
     if (
       marker.visibility === 'private' &&
-      !canBrowsePrivateSite(ctx, marker, person.login)
+      !(await canBrowsePrivateSite(ctx, marker, person.login))
     ) {
       return refuse('FORBIDDEN', ctx.id);
     }
@@ -366,7 +366,7 @@ async function siteApi(
   );
   if (
     marker.visibility === 'private' &&
-    !canBrowsePrivateSite(ctx, marker, householdPerson?.login)
+    !(await canBrowsePrivateSite(ctx, marker, householdPerson?.login))
   ) {
     return refuse('UNAUTHENTICATED', ctx.id);
   }

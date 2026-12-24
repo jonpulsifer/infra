@@ -87,15 +87,16 @@ export function accessOf(ctx: Ctx): Promise<PrincipalAccess> {
   return pending;
 }
 
-export function canBrowsePrivateSite(
+export async function canBrowsePrivateSite(
   ctx: Ctx,
   marker: Marker,
   login: string | undefined,
-): boolean {
-  return (
-    !!login &&
-    (marker.owner === login || ctx.config.adminLogins.includes(login))
-  );
+): Promise<boolean> {
+  if (!login) return false;
+  if (marker.owner === login) return true;
+  const rows =
+    await ctx.sql`select 1 from site_viewers where site = ${marker.name} and access_epoch = ${marker.accessEpoch} and subject = ${login}`;
+  return rows.length > 0;
 }
 
 export async function siteRoleOf(
@@ -461,6 +462,7 @@ export async function erase(
   name: string,
 ): Promise<void> {
   await dropFiles(ctx, name);
+  await ctx.sql`delete from site_viewers where site = ${name}`;
   await deleteGrantsForSite(ctx.sql, name);
   await ctx.sql`delete from sites where name = ${name}`;
   ctx.sites.dropped(name);

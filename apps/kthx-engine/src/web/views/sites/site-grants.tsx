@@ -17,7 +17,7 @@ import { api } from '../mate/lib/api.ts';
 import type { SiteGrant, SiteGrantRole } from '../mate/lib/types.ts';
 
 const roles = [
-  { value: 'viewer', title: 'Viewer', note: 'Read the site' },
+  { value: 'viewer', title: 'Viewer', note: 'Read source files' },
   { value: 'editor', title: 'Editor', note: 'Read and deploy changes' },
   { value: 'admin', title: 'Admin', note: 'Manage access and delete the site' },
 ] as const;
@@ -160,7 +160,7 @@ export function SiteGrantsView({
                 {' '}
                 (owner <span className="font-mono">{owner}</span>
                 {visibility
-                  ? `, ${visibility === 'household' ? 'Internal · LAN or tailnet' : visibility === 'private' ? 'Private · owner and platform admins' : visibility}`
+                  ? `, ${visibility === 'household' ? 'Internal · LAN or tailnet' : visibility === 'private' ? 'Private · owner and invited viewers' : visibility}`
                   : ''}
                 )
               </>
@@ -172,7 +172,7 @@ export function SiteGrantsView({
       <CardContent className="space-y-3">
         {visibility === 'private' && (
           <p className="text-sm text-muted-foreground">
-            Only the signed-in owner and platform admins can open this site.
+            Only the signed-in owner and invited viewers can open this site.
             Grants still control access to source files and management tools.
           </p>
         )}
@@ -344,6 +344,10 @@ export function SiteGrants({
   readonly onVisibility?: (value: string | null) => void;
   readonly refresh?: number;
 }) {
+  const [sharing, setSharing] = useState<{
+    site: string;
+    viewers: string[];
+  } | null>(null);
   const [grants, setGrants] = useState<SiteGrant[] | null>(null);
   const [owner, setOwner] = useState<string | null>(null);
   const [visibility, setVisibility] = useState<string | null>(null);
@@ -362,6 +366,7 @@ export function SiteGrants({
       if (read !== latestRead.current) return;
       if (!Array.isArray(res.items))
         throw new Error('Could not read site grants.');
+      setSharing(res.viewers ? { site: siteName, viewers: res.viewers } : null);
       setGrants(res.items);
       onVisibility?.(res.visibility);
       setOwner(res.owner);
@@ -369,6 +374,7 @@ export function SiteGrants({
       setError(null);
     } catch (err) {
       if (read !== latestRead.current) return;
+      setSharing(null);
       setGrants(null);
       setVisibility(null);
       onVisibility?.(null);
@@ -450,25 +456,98 @@ export function SiteGrants({
     }
   };
 
+  const changeViewer = async (
+    subject: string,
+    invited: boolean,
+    form?: HTMLFormElement,
+  ) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.setSiteViewer(siteName, subject, invited);
+      form?.reset();
+      await reload();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not change viewing access.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <SiteGrantsView
-      key={siteName}
-      siteName={siteName}
-      owner={owner}
-      visibility={visibility}
-      grants={grants}
-      loading={loading}
-      busy={busy || loading}
-      error={error}
-      canEdit={isAdmin && grants !== null}
-      subjectInput={subjectInput}
-      roleInput={roleInput}
-      onSubjectInputChange={setSubjectInput}
-      onRoleInputChange={setRoleInput}
-      onTransferOwner={isAdmin ? transferOwner : undefined}
-      onAddGrant={(subject, role) => void addGrant(subject, role)}
-      onChangeRole={(subject, role) => void changeRole(subject, role)}
-      onRemoveGrant={(subject) => void removeGrant(subject)}
-    />
+    <>
+      {sharing?.site === siteName && (
+        <Card key={siteName}>
+          <CardHeader>
+            <CardTitle>Share private site</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Invite a household member by login, then send them the site link.
+              This does not grant access to source files.
+            </p>
+            <form
+              className="flex gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const form = event.currentTarget;
+                const subject = String(
+                  new FormData(form).get('viewer') ?? '',
+                ).trim();
+                if (subject) void changeViewer(subject, true, form);
+              }}
+            >
+              <Input
+                required
+                name="viewer"
+                type="email"
+                aria-label="Viewer login"
+                placeholder="Email address"
+                disabled={busy || loading}
+              />
+              <Button type="submit" disabled={busy || loading}>
+                Invite viewer
+              </Button>
+            </form>
+            {sharing.viewers.map((subject) => (
+              <div
+                key={subject}
+                className="flex items-center justify-between gap-2"
+              >
+                <span className="break-all text-sm">{subject}</span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || loading}
+                  onClick={() => void changeViewer(subject, false)}
+                >
+                  Revoke viewing
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+      <SiteGrantsView
+        key={siteName}
+        siteName={siteName}
+        owner={owner}
+        visibility={visibility}
+        grants={grants}
+        loading={loading}
+        busy={busy || loading}
+        error={error}
+        canEdit={isAdmin && grants !== null}
+        subjectInput={subjectInput}
+        roleInput={roleInput}
+        onSubjectInputChange={setSubjectInput}
+        onRoleInputChange={setRoleInput}
+        onTransferOwner={isAdmin ? transferOwner : undefined}
+        onAddGrant={(subject, role) => void addGrant(subject, role)}
+        onChangeRole={(subject, role) => void changeRole(subject, role)}
+        onRemoveGrant={(subject) => void removeGrant(subject)}
+      />
+    </>
   );
 }

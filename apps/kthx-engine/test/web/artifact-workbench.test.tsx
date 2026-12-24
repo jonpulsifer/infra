@@ -990,7 +990,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       (n) => n.getAttribute('role') === 'menuitem',
     );
     expect(menuItems.map((item) => item.textContent.trim())).toEqual([
-      'Private (owner and platform admins)',
+      'Private (owner and invited viewers)',
       'Internal',
       'Public link (Unlisted)',
       'Public (Listed on kthx.dev)',
@@ -1154,7 +1154,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       />,
     );
     expect(markup).toContain('Owner and platform admins');
-    expect(markup).toContain('Private (owner and platform admins)');
+    expect(markup).toContain('Private (owner and invited viewers)');
     expect(markup).toContain('Access grants');
   });
 });
