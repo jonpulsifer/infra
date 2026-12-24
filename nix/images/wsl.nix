@@ -59,6 +59,7 @@
           fleet = import ../lib/fleet.nix;
         in
         [
+          "https://crew.kthx.dev"
           "https://kthx.${fleet.dnsZone}"
           "https://kthx.${fleet.tailnet}"
           "https://kthx-folly.${fleet.tailnet}"
