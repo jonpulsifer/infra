@@ -1,4 +1,4 @@
-FROM docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS rootfs
+FROM docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS rootfs
 COPY rootfs/ /overlay/
 RUN set -eux; \
   mkdir -p /rootfs/etc/apk /rootfs/etc/mkinitfs; \
@@ -15,7 +15,7 @@ RUN set -eux; \
   mkdir -p /rootfs/boot/efi; \
   tar -C /rootfs -cpf /alpine-rootfs.tar .
 
-FROM docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS uki
+FROM docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS uki
 RUN apk add --no-cache ukify systemd-efistub
 COPY --from=rootfs /rootfs/boot/ /boot/
 COPY --from=rootfs /rootfs/etc/os-release /os-release
@@ -29,7 +29,7 @@ RUN ukify build \
     --cmdline="root=LABEL=alpine-root rootfstype=ext4 modules=ext4 console=tty0 console=ttyS0,115200" \
     --output=/alpine-unsigned.efi
 
-FROM docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS sign
+FROM docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS sign
 RUN apk add --no-cache sbsigntool
 COPY --from=uki /alpine-unsigned.efi /alpine-unsigned.efi
 COPY keys/uki-signing-key.pem keys/uki-signing-cert.pem /keys/
@@ -37,7 +37,7 @@ RUN sbsign --key /keys/uki-signing-key.pem --cert /keys/uki-signing-cert.pem \
     --output /alpine.efi /alpine-unsigned.efi \
   && sbverify --cert /keys/uki-signing-cert.pem /alpine.efi
 
-FROM docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 RUN apk add --no-cache sgdisk dosfstools e2fsprogs efibootmgr util-linux tar
 COPY --from=rootfs /alpine-rootfs.tar /alpine-rootfs.tar
 COPY --from=sign /alpine.efi /alpine.efi
