@@ -6,9 +6,9 @@ OpenTofu root for the lab at folly and oldschool (the `offsite` cluster). It app
 
 The bridge suspends management of the bindings in `bridge.tf`. Freeze inventory changes until v6 imports them. The inventory description below describes normal operation, not this intermediate root.
 
-1. Confirm a clean v5 plan on the base revision and retain a protected state backup. In an authorized environment, pipe that root’s `tofu state pull` directly into `jq -ef v6-imports.jq > v6-imports.json`. Never commit or log raw state. Check the generated addresses and IDs against the backup before staging only the sanitized JSON. Without it the full bridge plan fails by design.
+1. Check the saved `terraform_data.netbox_v6` snapshot against the pre-migration plan. The bridge reads the IDs from state and rejects an incomplete set. Keep the snapshot until every import is verified.
 2. Review the untargeted Atlantis plan. Accept only forget operations matching the manifest and two local `terraform_data` creates. Stop on any remote write or missing binding. Do not target individual resources: targeting can bypass the manifest check.
-3. After the bridge, restore the v6 declarations, dependencies and tests, remove the bridge blocks and rename the manifest to `v6-imports.tf.json`. Check every import, including `device/<id>/4` for lab primary addresses. Reject remote creates, replacements or deletes. Reverting the bridge alone cannot restore forgotten bindings.
+3. After the bridge, restore the v6 declarations, dependencies and tests, remove the bridge blocks and use the saved IDs in declarative import blocks. Check every import, including `device/<id>/4` for lab primary addresses. Reject remote creates, replacements or deletes. Reverting the bridge alone cannot restore forgotten bindings.
 
 ## Normal inventory
 
