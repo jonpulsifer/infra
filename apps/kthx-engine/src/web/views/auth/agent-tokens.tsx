@@ -21,8 +21,7 @@ async function tokenApps() {
   return { apps: result.value.apps.map((a) => a.name) };
 }
 type Running =
-  | { readonly kind: 'mint' }
-  | { readonly kind: 'revoke'; readonly id: string };
+  { readonly kind: 'mint' } | { readonly kind: 'revoke'; readonly id: string };
 
 export function AgentTokens() {
   const [commands, setCommands] = useState<readonly string[]>([]);

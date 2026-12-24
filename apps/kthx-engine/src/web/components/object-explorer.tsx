@@ -8,11 +8,7 @@ import { EmptyState } from '../ui/empty-state.tsx';
 import { cn } from '../ui/utils.ts';
 
 export type ExplorerTone =
-  | 'success'
-  | 'warning'
-  | 'destructive'
-  | 'idle'
-  | 'accent';
+  'success' | 'warning' | 'destructive' | 'idle' | 'accent';
 
 export interface ExplorerItem {
   readonly id: string;

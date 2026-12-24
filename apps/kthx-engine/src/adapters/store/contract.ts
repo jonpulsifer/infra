@@ -8,9 +8,7 @@ export interface ConfigScope {
 }
 
 export type PinningStrategy =
-  | 'NATIVE'
-  | 'IMMUTABLE_ITEM_PER_VERSION'
-  | 'CURRENT_ONLY';
+  'NATIVE' | 'IMMUTABLE_ITEM_PER_VERSION' | 'CURRENT_ONLY';
 
 export interface SecretVersion {
   reference: SecretReference;

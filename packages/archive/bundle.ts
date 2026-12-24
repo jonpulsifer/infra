@@ -6,10 +6,7 @@ export interface BundleFile {
 }
 
 export type BundleErrorCode =
-  | 'NOT_GZIP'
-  | 'MALFORMED_TAR'
-  | 'PATH_ESCAPES_BUNDLE'
-  | 'TOO_LARGE';
+  'NOT_GZIP' | 'MALFORMED_TAR' | 'PATH_ESCAPES_BUNDLE' | 'TOO_LARGE';
 
 export class BundleError extends Error {
   constructor(

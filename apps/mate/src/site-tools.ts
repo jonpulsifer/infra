@@ -7,10 +7,7 @@ import { Type } from 'typebox';
 import { type Clock, systemClock } from './clock.ts';
 
 export type ArtifactVisibility =
-  | 'private'
-  | 'household'
-  | 'unlisted'
-  | 'public';
+  'private' | 'household' | 'unlisted' | 'public';
 
 export const SITE_TOOLS = [
   'site_create',

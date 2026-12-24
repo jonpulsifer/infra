@@ -36,11 +36,7 @@ export const SUBAGENT_THINKING_LEVELS = [
 export const SUBAGENT_TURN_LIMITS = { minimum: 1, maximum: 80 } as const;
 
 export type SubagentRoleId =
-  | 'researcher'
-  | 'planner'
-  | 'implementer'
-  | 'reviewer'
-  | 'verifier';
+  'researcher' | 'planner' | 'implementer' | 'reviewer' | 'verifier';
 
 export type SubagentIsolation = 'shared' | 'worktree' | 'ephemeral-sandbox';
 

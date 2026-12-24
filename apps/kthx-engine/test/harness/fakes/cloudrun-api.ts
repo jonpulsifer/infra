@@ -25,9 +25,7 @@ export interface FakeCloudRunOptions {
 }
 
 type ServiceSchema =
-  | true
-  | { [member: string]: ServiceSchema }
-  | [ServiceSchema];
+  true | { [member: string]: ServiceSchema } | [ServiceSchema];
 
 const CONTAINER: ServiceSchema = {
   name: true,

@@ -27,8 +27,7 @@ export interface OutgoingRequest {
 }
 
 export type DraftResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; error: string };
+  { ok: true; value: T } | { ok: false; error: string };
 
 export const METHODS = [
   'GET',

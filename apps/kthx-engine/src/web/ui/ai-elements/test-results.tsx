@@ -33,11 +33,7 @@ export interface TestSummary {
 }
 
 export type TestItemStatus =
-  | 'passed'
-  | 'failed'
-  | 'running'
-  | 'skipped'
-  | 'waiting';
+  'passed' | 'failed' | 'running' | 'skipped' | 'waiting';
 
 const TestResultsContext = createContext<{ summary?: TestSummary }>({});
 

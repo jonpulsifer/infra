@@ -375,10 +375,7 @@ interface Failure {
 type Outcome<T> = { ok: true; value: T } | { ok: false; failure: Failure };
 
 type Settled<T> =
-  | { value: T }
-  | { error: unknown }
-  | { deadline: true }
-  | { graced: true };
+  { value: T } | { error: unknown } | { deadline: true } | { graced: true };
 
 type Call<T> = (client: ExecutorClient, signal?: AbortSignal) => Promise<T>;
 

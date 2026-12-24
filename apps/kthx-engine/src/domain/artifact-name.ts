@@ -44,10 +44,7 @@ function isRegistryHost(host: string): boolean {
 }
 
 export type RegistryFlavour =
-  | 'artifactRegistry'
-  | 'dockerHub'
-  | 'ghcr'
-  | 'other';
+  'artifactRegistry' | 'dockerHub' | 'ghcr' | 'other';
 
 const DOCKER_HUB_HOSTS: ReadonlySet<string> = new Set([
   'docker.io',

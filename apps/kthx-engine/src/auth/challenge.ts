@@ -8,10 +8,7 @@ export const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const CHALLENGE_BYTES = 32;
 
 export type ChallengePurpose =
-  | 'enrol'
-  | 'sign_in'
-  | 'credential_admin'
-  | 'add_passkey';
+  'enrol' | 'sign_in' | 'credential_admin' | 'add_passkey';
 
 export async function issueChallenge(
   deps: AuthDeps,

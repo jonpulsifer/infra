@@ -38,6 +38,4 @@ export interface FunctionLogPage {
 export type FunctionLogStreamMessage = FunctionLogPage | StreamErrorMessage;
 
 export type StreamMessage =
-  | AttemptStreamMessage
-  | RuntimeStreamMessage
-  | FunctionLogStreamMessage;
+  AttemptStreamMessage | RuntimeStreamMessage | FunctionLogStreamMessage;

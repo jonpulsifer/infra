@@ -1,11 +1,7 @@
 import { z } from 'zod';
 
 export type GithubPreset =
-  | 'read'
-  | 'triage'
-  | 'contribute'
-  | 'maintain'
-  | 'custom';
+  'read' | 'triage' | 'contribute' | 'maintain' | 'custom';
 
 export type PermissionLevel = 'read' | 'write' | 'admin';
 

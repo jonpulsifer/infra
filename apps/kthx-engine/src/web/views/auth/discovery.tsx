@@ -18,8 +18,7 @@ import { Field } from '../../ui/field.tsx';
 import { cn } from '../../ui/utils.ts';
 
 export type DiscoveryAnswer =
-  | { readonly facts: readonly DiscoveredFact[] }
-  | { readonly refusal: string };
+  { readonly facts: readonly DiscoveredFact[] } | { readonly refusal: string };
 
 export async function askInstallationCloud(narrowing: {
   readonly project: string;

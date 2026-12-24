@@ -51,8 +51,7 @@ export type StopRow = APIActionRowComponent<
 >;
 
 export type OutMessage =
-  | { content: string }
-  | { components: APIMessageTopLevelComponent[] };
+  { content: string } | { components: APIMessageTopLevelComponent[] };
 
 export interface Discord {
   createThread(

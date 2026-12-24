@@ -20,11 +20,7 @@ export function statusRoutes(deps: StatusRouteDeps) {
 }
 
 type Standing =
-  | 'unclaimed'
-  | 'unreleased'
-  | 'deploying'
-  | 'failed'
-  | 'unrouted';
+  'unclaimed' | 'unreleased' | 'deploying' | 'failed' | 'unrouted';
 
 const SAID: Record<Standing, { title: string; detail: string }> = {
   unclaimed: {

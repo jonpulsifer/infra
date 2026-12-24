@@ -70,12 +70,7 @@ export type SignIn =
     };
 
 export type CheckResult =
-  | 'none'
-  | 'fresh'
-  | 'refreshed'
-  | 'refused'
-  | 'transient'
-  | 'store';
+  'none' | 'fresh' | 'refreshed' | 'refused' | 'transient' | 'store';
 
 export interface WatchedCredentials {
   read(
