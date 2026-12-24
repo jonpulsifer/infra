@@ -1,4 +1,3 @@
-# Preserve only the IDs required for declarative re-import after the v5 bindings are retired.
 resource "terraform_data" "netbox_v6" {
   input = {
     node                     = { for k, v in netbox_cable.node : k => v.id }
