@@ -5,6 +5,7 @@ import { consolePath } from '../../../impersonation.ts';
 import { reportSessionExpired } from '../../../session-events.ts';
 import type { DeliveryView, OutstandingDeliveries } from '../delivery.tsx';
 import type { AnalyticsReport } from './analytics.ts';
+import type { AudioListing } from './audio.ts';
 import { asMessage, asSubagent } from './events.ts';
 import type {
   AdminOverview,
@@ -69,6 +70,7 @@ async function call<T>(
   init?: {
     method?: string;
     body?: unknown;
+    mp3?: File;
     timeoutMs?: number;
     signal?: AbortSignal;
   },
@@ -88,11 +90,14 @@ async function call<T>(
     response = await fetch(consolePath(path), {
       signal,
       method: init?.method ?? 'GET',
-      headers:
-        init?.body === undefined
+      headers: init?.mp3
+        ? { accept: 'application/json', 'content-type': 'audio/mpeg' }
+        : init?.body === undefined
           ? { accept: 'application/json' }
           : { accept: 'application/json', 'content-type': 'application/json' },
-      body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+      body:
+        init?.mp3 ??
+        (init?.body === undefined ? undefined : JSON.stringify(init.body)),
       credentials: 'same-origin',
     });
     body = await response.json().catch((error) => {
@@ -151,6 +156,10 @@ export type RepoSourceSnapshot = {
   version: string | null;
   pins: (RepoSourceInput & { repositoryId: number })[];
 };
+const audioPath = (thread: string) =>
+  `/api/mate/threads/${encodeURIComponent(thread)}/audio`;
+const takePath = (thread: string, id: string) =>
+  `${audioPath(thread)}/${encodeURIComponent(id)}`;
 const teamsPath = '/api/mate/admin/teams';
 const teamPath = (id: string) => `${teamsPath}/${encodeURIComponent(id)}`;
 const repoSourcePath = '/api/mate/admin/connectors/github/repository-sources';
@@ -607,6 +616,48 @@ export const api = {
 
   eventsUrl: (thread: string) =>
     consolePath(`/api/mate/threads/${encodeURIComponent(thread)}/events`),
+
+  audio: async (thread: string, signal: AbortSignal) => {
+    const listing = await call<AudioListing>(audioPath(thread), { signal });
+    if (!Array.isArray(listing?.takes) || !Array.isArray(listing?.library))
+      throw new Error('Invalid audio listing.');
+    return listing;
+  },
+
+  audioUrl: (thread: string, id: string) => consolePath(takePath(thread, id)),
+
+  uploadAudio: async (thread: string, file: File) => {
+    if (!/\.mp3$/i.test(file.name) || !file.size || file.size > 4 * 1024 * 1024)
+      throw new Error('Choose a non-empty MP3 up to 4 MiB.');
+    return call<{ ok: true }>(
+      `${audioPath(thread)}?name=${encodeURIComponent(file.name)}`,
+      {
+        method: 'POST',
+        mp3: file,
+        signal: AbortSignal.timeout(90_000),
+      },
+    );
+  },
+
+  saveAudio: (thread: string, id: string, saved: boolean) =>
+    call<{ ok: true }>(takePath(thread, id), {
+      method: 'PUT',
+      body: { saved },
+      signal: AbortSignal.timeout(30_000),
+    }),
+
+  deleteAudio: (thread: string, id: string) =>
+    call<{ ok: true }>(takePath(thread, id), {
+      method: 'DELETE',
+      signal: AbortSignal.timeout(30_000),
+    }),
+
+  approveAudio: (thread: string, id: string) =>
+    call<{ ok: true }>(`${audioPath(thread)}/approve`, {
+      method: 'POST',
+      body: { id },
+      signal: AbortSignal.timeout(90_000),
+    }),
 
   artifacts: async (thread: string): Promise<Artifact[]> =>
     (
