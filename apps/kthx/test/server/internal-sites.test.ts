@@ -302,6 +302,7 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     );
     expect(adminList.status).toBe(200);
     expect(await adminList.json()).toMatchObject({
+      signedInAs: ADMIN,
       items: expect.arrayContaining([
         expect.objectContaining({ name: 'handover-site', owner: BOB }),
       ]),

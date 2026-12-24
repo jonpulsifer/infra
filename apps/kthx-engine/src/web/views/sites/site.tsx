@@ -36,6 +36,7 @@ import {
   siteLink,
 } from '../mate/lib/links-handoff.ts';
 import { DetailSkeleton, ScreenFailure, ScreenNotFound } from '../screen.tsx';
+import { BulkOwner } from './bulk-owner.tsx';
 import {
   formatBytes,
   INSPECTOR_TABS,
@@ -539,6 +540,9 @@ export function SiteDetail({
               />
             </div>
             <WorkbenchPanel value="access" tab={tab} keepMounted>
+              {isAdmin && site.owner && (
+                <BulkOwner key={site.owner} owner={site.owner} />
+              )}
               <SiteGrants
                 refresh={refresh}
                 siteName={site.name}

@@ -616,6 +616,7 @@ async function everySite(
   );
   return ok(
     {
+      signedInAs: login,
       items: sorted.map((marker) => ({
         name: marker.name,
         url: siteUrl(ctx.config.zone, marker.name, ctx.port, marker.visibility),
