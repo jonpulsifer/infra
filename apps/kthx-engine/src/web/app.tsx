@@ -83,7 +83,7 @@ function retryCrewSession() {
     sessionStorage.setItem(key, String(now));
     location.reload();
   } catch {
-    // Keep the manual gate when storage is unavailable.
+    return;
   }
 }
 
