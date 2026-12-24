@@ -119,9 +119,6 @@ spec:
               value: "8080"
             - name: MATE_WEB_PORT
               value: "8081"
-            - name: MATE_DEPENDENCY_TRIAL
-              value: >-
-                {"id":"infra-shadow-2026-12","repository":"jonpulsifer/infra","candidates":[{"package":"isbot","to":"5.2.6"},{"package":"@biomejs/biome","to":"2.6.11"}]}
             - name: MATE_OWNER_LOGIN
               value: ${KTHX_OWNER_LOGIN}
             - name: MATE_PEOPLE_FILE
