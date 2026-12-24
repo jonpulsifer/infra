@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM cgr.dev/chainguard/node:latest-dev@sha256:77947233a13e6f52c146ffb1d37fe02823def061ad83eb4ec9131d64e70775a3 AS base
+FROM cgr.dev/chainguard/node:latest-dev@sha256:dac7583fb16c685e4ab38946fcf69efbc9f0ff1042c69a661f319a0a502fa631 AS base
 # renovate: datasource=npm depName=bun
 ARG BUN_VERSION=1.4.3
 ENV BUN_INSTALL=/usr/local \
@@ -31,7 +31,7 @@ RUN bun install --frozen-lockfile --production
 
 FROM ghcr.io/jonpulsifer/kthx-engine-verifier:latest@sha256:92e9b26709baaefa2aa140f3e531bb655a5d27b6ea13f57e2857de236877ca70 AS supply-chain-tools
 
-FROM cgr.dev/chainguard/node:latest@sha256:cea8f53ea13b69521f845cf988e06b21c7b29ec7873e4d130706b6541c18b094 AS runner
+FROM cgr.dev/chainguard/node:latest@sha256:002595199e4edacc1e5d4a8d5cdd926308e54194714b2675bd5ca542de6441fe AS runner
 ENV NODE_ENV=production \
   PORT=3000
 WORKDIR /app
