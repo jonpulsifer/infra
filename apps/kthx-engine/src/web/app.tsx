@@ -44,10 +44,10 @@ import { SessionsScreen } from './views/mate/inventory.tsx';
 import { resetSessionsStore } from './views/mate/lib/sessions-store.ts';
 import { TerminalScreen } from './views/mate/terminal.tsx';
 import { WorkflowConsole } from './views/mate/workflow-console.tsx';
+import { Capacity } from './views/operations/capacity.tsx';
 import { DatastoreScreen } from './views/operations/datastore-detail.tsx';
 import { DatastoresScreen } from './views/operations/datastores.tsx';
 import { DeploysScreen } from './views/operations/deploys.tsx';
-import { OverviewScreen } from './views/operations/overview.tsx';
 import { SettingsScreen } from './views/settings/layout.tsx';
 import { OpenSite } from './views/sites/open.tsx';
 import { SiteScreen } from './views/sites/site.tsx';
@@ -573,12 +573,10 @@ export function Screen({
       />
     );
   if (path === '/' || path === '/overview' || path === '')
-    return (
-      <OverviewScreen
-        settingsOwner={isSettingsOwner(principal)}
-        onNavigate={onNavigate}
-        isAdmin={isAdminPrincipal(principal)}
-      />
+    return isAdminPrincipal(principal) && !memberView ? (
+      <Capacity />
+    ) : (
+      <AppsScreen isAdmin={false} onNavigate={onNavigate} />
     );
   if (path === '/apps')
     return (
