@@ -197,13 +197,7 @@ export interface AnalyticsViewer {
 }
 
 type ChildFields =
-  | 'role'
-  | 'mode'
-  | 'model'
-  | 'isolation'
-  | 'status'
-  | 'turns'
-  | 'toolCount';
+  'role' | 'mode' | 'model' | 'isolation' | 'status' | 'turns' | 'toolCount';
 type ChildUsage = Pick<SubagentRecord, ChildFields> & {
   profile: string;
   totalTokens: number | null;

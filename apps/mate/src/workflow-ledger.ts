@@ -71,12 +71,7 @@ export async function migrateWorkflowLedger(sql: SQL): Promise<void> {
 }
 
 export type WorkflowStatus =
-  | 'ready'
-  | 'running'
-  | 'timer'
-  | 'human'
-  | 'completed'
-  | 'failed';
+  'ready' | 'running' | 'timer' | 'human' | 'completed' | 'failed';
 export interface WorkflowRun {
   id: string;
   owner: string;

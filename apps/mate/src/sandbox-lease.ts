@@ -441,12 +441,7 @@ export class ThreadExecutorImpl implements ThreadExecutor {
 }
 
 type State =
-  | 'idle'
-  | 'acquiring'
-  | 'connecting'
-  | 'stamping'
-  | 'ready'
-  | 'failed';
+  'idle' | 'acquiring' | 'connecting' | 'stamping' | 'ready' | 'failed';
 
 const TURN_OVER = 'the turn is over';
 

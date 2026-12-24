@@ -94,11 +94,7 @@ export interface HistoryQuery {
 }
 
 export type InboundDropReason =
-  | 'no-mention'
-  | 'channel'
-  | 'thread-create'
-  | 'stale'
-  | 'subtype';
+  'no-mention' | 'channel' | 'thread-create' | 'stale' | 'subtype';
 
 export type Outcome = 'done' | 'stopped' | 'failed';
 

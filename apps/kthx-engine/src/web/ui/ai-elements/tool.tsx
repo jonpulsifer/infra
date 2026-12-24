@@ -21,10 +21,7 @@ import { cn } from '../utils.ts';
 import { CodeBlock } from './code-block.tsx';
 
 export type ToolState =
-  | 'input-streaming'
-  | 'input-available'
-  | 'output-available'
-  | 'output-error';
+  'input-streaming' | 'input-available' | 'output-available' | 'output-error';
 
 const STATUS_LABEL: Record<ToolState, string> = {
   'input-streaming': 'Pending',

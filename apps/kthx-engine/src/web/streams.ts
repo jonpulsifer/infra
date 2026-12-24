@@ -85,9 +85,7 @@ interface FunctionSocketData {
 }
 
 export type StreamSocketData =
-  | AttemptSocketData
-  | RuntimeSocketData
-  | FunctionSocketData;
+  AttemptSocketData | RuntimeSocketData | FunctionSocketData;
 
 type StreamHandler = (
   request: Request,

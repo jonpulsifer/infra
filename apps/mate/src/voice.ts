@@ -87,15 +87,11 @@ export interface Call {
 }
 
 export type JoinRefusal =
-  | 'not_allowed'
-  | 'bridge_not_ready'
-  | 'not_in_voice'
-  | 'already_there';
+  'not_allowed' | 'bridge_not_ready' | 'not_in_voice' | 'already_there';
 
 export type JoinResult = { ok: true } | { ok: false; reason: JoinRefusal };
 export type LeaveResult =
-  | { ok: true }
-  | { ok: false; reason: 'not_allowed' | 'no_call' };
+  { ok: true } | { ok: false; reason: 'not_allowed' | 'no_call' };
 
 export interface VoiceOptions {
   guildId: string;

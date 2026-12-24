@@ -167,8 +167,7 @@ export class Groups {
 }
 
 export type Claim =
-  | { superseded: DaemonRecord }
-  | { superseded: null; killed: DaemonRecord[] };
+  { superseded: DaemonRecord } | { superseded: null; killed: DaemonRecord[] };
 
 export async function claim(ledger: Ledger): Promise<Claim> {
   const { dir, record } = ledger;

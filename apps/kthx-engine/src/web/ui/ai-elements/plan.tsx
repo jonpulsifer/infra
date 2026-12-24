@@ -25,11 +25,7 @@ import { cn } from '../utils.ts';
 import { Shimmer } from './shimmer.tsx';
 
 export type PlanStepStatus =
-  | 'done'
-  | 'active'
-  | 'failed'
-  | 'pending'
-  | 'skipped';
+  'done' | 'active' | 'failed' | 'pending' | 'skipped';
 
 const PlanContext = createContext<{ isStreaming: boolean }>({
   isStreaming: false,

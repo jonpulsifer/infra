@@ -35,8 +35,7 @@ import {
 import type { Message, Thread, ToolCall } from './lib/types.ts';
 
 export type ContextTarget =
-  | { section: 'turn'; messageId?: string }
-  | { section: 'sandbox' };
+  { section: 'turn'; messageId?: string } | { section: 'sandbox' };
 export type OpenContext = (target: ContextTarget) => void;
 
 export function WorkerDetails({

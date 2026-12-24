@@ -3,11 +3,7 @@ import type { SnapshotS3Config } from './config.ts';
 
 export type SnapshotKind = 'cold' | 'checkpoint';
 export type SnapshotTrigger =
-  | 'quiet'
-  | 'preempted'
-  | 'suspend-expired'
-  | 'manual'
-  | 'no-pvc';
+  'quiet' | 'preempted' | 'suspend-expired' | 'manual' | 'no-pvc';
 export type SnapshotCodec = 'tar.zst' | 'tar.gz';
 
 export interface SnapshotRecord {

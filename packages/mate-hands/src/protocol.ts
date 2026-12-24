@@ -304,8 +304,7 @@ export interface Request {
 }
 
 export type Response =
-  | { id: number; result: unknown }
-  | { id: number; error: WireError };
+  { id: number; result: unknown } | { id: number; error: WireError };
 
 export interface Notification {
   method: keyof Notifications;

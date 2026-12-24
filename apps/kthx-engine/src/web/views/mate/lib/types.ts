@@ -2,11 +2,7 @@ import type { AgentSprite, SpriteRecipe } from '@repo/agent-sprites/recipe';
 import type { AgentBlock, AgentBlockKind } from './agent-blocks.ts';
 
 export type GithubPreset =
-  | 'read'
-  | 'triage'
-  | 'contribute'
-  | 'maintain'
-  | 'custom';
+  'read' | 'triage' | 'contribute' | 'maintain' | 'custom';
 
 export type PermissionLevel = 'read' | 'write' | 'admin';
 
@@ -91,11 +87,7 @@ export type ThreadState = 'idle' | 'queued' | 'running' | 'closed';
 export type SandboxState = 'active' | 'suspended' | 'snapshotted' | 'none';
 export type SnapshotKind = 'cold' | 'checkpoint';
 export type SnapshotTrigger =
-  | 'quiet'
-  | 'preempted'
-  | 'suspend-expired'
-  | 'manual'
-  | 'no-pvc';
+  'quiet' | 'preempted' | 'suspend-expired' | 'manual' | 'no-pvc';
 export type SnapshotCodec = 'tar.zst' | 'tar.gz';
 
 export type ThreadSnapshot = {
@@ -121,10 +113,7 @@ export type SnapshotEvent =
   | { action: 'deleted'; snapshotId: string };
 
 export type ArtifactVisibility =
-  | 'private'
-  | 'household'
-  | 'unlisted'
-  | 'public';
+  'private' | 'household' | 'unlisted' | 'public';
 
 export type Artifact = {
   site: string;
@@ -386,11 +375,7 @@ export type UploadImage = { name: string; mimeType: string; data: string };
 export type Attachment = { name: string; type: string; text: string };
 
 export type SubagentRole =
-  | 'researcher'
-  | 'planner'
-  | 'implementer'
-  | 'reviewer'
-  | 'verifier';
+  'researcher' | 'planner' | 'implementer' | 'reviewer' | 'verifier';
 export type SubagentSettings = {
   instructions?: string;
   routing?: 'parent' | 'fast' | 'cross-family';

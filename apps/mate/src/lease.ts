@@ -216,17 +216,10 @@ export interface ExecutorConnectSample {
 }
 
 export type ExecutorCallResult =
-  | 'ok'
-  | 'error'
-  | 'aborted'
-  | 'deadline'
-  | 'lost';
+  'ok' | 'error' | 'aborted' | 'deadline' | 'lost';
 
 export type ExecutorDropReason =
-  | 'closed'
-  | 'unresponsive'
-  | 'deadline'
-  | 'abort-grace';
+  'closed' | 'unresponsive' | 'deadline' | 'abort-grace';
 
 export interface ExecutorInstruments {
   sandboxesLive(count: number): void;

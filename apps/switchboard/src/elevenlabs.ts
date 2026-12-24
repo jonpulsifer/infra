@@ -4,10 +4,7 @@ const CALL_TIMEOUT_MS = 75_000;
 const TIMEOUT_MS = 10_000;
 
 export type OutboundCallFailure =
-  | 'timeout'
-  | 'network'
-  | 'http-error'
-  | 'bad-response';
+  'timeout' | 'network' | 'http-error' | 'bad-response';
 
 export class OutboundCallError extends Error {
   readonly reason: OutboundCallFailure;
