@@ -45,7 +45,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mate
-          image: ghcr.io/jonpulsifer/mate:latest@sha256:cc13e5cdc7ca08b06c4bb28a56afe051212907e83bfa576f672b0704da312722
+          image: ghcr.io/jonpulsifer/mate:latest@sha256:0d4757dad5c07d537bb57f0b34d427ad7adb553a98a9eb31348f44553fabe707
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
