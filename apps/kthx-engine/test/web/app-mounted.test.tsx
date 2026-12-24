@@ -24,17 +24,26 @@ let answer:
   | { readonly kind: 'never' } = { kind: 'ok', configured: true };
 
 let dom: DomShim;
-let sessionFailure: 'network' | 'invalid' | 'refused' | 'http' | null = null;
+const browserLocation = { hash: '', origin: 'https://console.example.test' };
+let sessionFailure:
+  | 'expired'
+  | 'network'
+  | 'invalid'
+  | 'refused'
+  | 'http'
+  | null = null;
 
 beforeAll(() => {
   dom = installDomShim({
-    location: { hash: '' },
+    location: browserLocation,
     localStorage: {
       getItem: () => null,
       setItem: () => undefined,
     },
     fetch: async (url: string) => {
       if (url.endsWith('/session')) {
+        if (sessionFailure === 'expired')
+          return Response.json({ error: 'sign in to Crew' }, { status: 401 });
         if (sessionFailure === 'network') throw new Error('offline');
         if (sessionFailure === 'invalid')
           return Response.json({ ok: true, value: { principal: null } });
@@ -83,6 +92,7 @@ beforeAll(() => {
 afterAll(() => dom.restore());
 
 beforeEach(() => {
+  browserLocation.origin = 'https://console.example.test';
   sessionFailure = null;
   answer = { kind: 'ok', configured: true };
 });
@@ -104,7 +114,17 @@ async function mount(): Promise<{ text: () => string; unmount: () => void }> {
 }
 
 describe('the installation decides which application is rendered', () => {
-  test.each(['network', 'invalid', 'refused', 'http'] as const)(
+  test('expired Crew sessions offer household sign-in rather than passkey setup', async () => {
+    browserLocation.origin = 'https://crew.kthx.dev';
+    sessionFailure = 'expired';
+    const screen = await mount();
+    expect(screen.text()).toContain('Sign in to Crew');
+    expect(screen.text()).toContain('Continue on Tailscale');
+    expect(screen.text()).not.toContain('passkey');
+    screen.unmount();
+  });
+
+  test.each(['network', 'invalid', 'refused', 'http', 'expired'] as const)(
     'a %s session failure never shows owner setup',
     async (failure) => {
       sessionFailure = failure;

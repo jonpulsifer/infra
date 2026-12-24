@@ -1,6 +1,7 @@
 import type { commandRegistry } from '../commands/registry.ts';
 import type { CommandResult } from '../commands/types.ts';
 import { pathFor, type TransportFailureCode } from './command-path.ts';
+import { isCrewHost } from './crew.ts';
 import { consolePath } from './impersonation.ts';
 import { reportSessionExpired } from './session-events.ts';
 
@@ -52,6 +53,13 @@ export async function command<Name extends keyof Registry & string>(
     body: JSON.stringify(input),
   });
 
+  if (response.status === 401 && isCrewHost()) {
+    reportSessionExpired();
+    return {
+      ok: false,
+      failure: { code: 'UNAUTHENTICATED', message: 'Sign in to Crew' },
+    };
+  }
   const body: unknown = await response.json().catch(() => null);
   if (body === null || typeof body !== 'object' || !('ok' in body)) {
     throw new Error(

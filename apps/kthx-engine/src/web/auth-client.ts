@@ -10,6 +10,7 @@ import type { SessionState } from '../auth/gateway.ts';
 import type { AuthFailure } from '../auth/types.ts';
 import type { Principal } from '../commands/types.ts';
 import { AUTH_PATH_PREFIX, type AuthAct } from './auth-path.ts';
+import { isCrewHost } from './crew.ts';
 import { consolePath } from './impersonation.ts';
 
 export type AuthClientResult<Value> =
@@ -24,6 +25,8 @@ function decode(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+export class CrewSignInRequired extends Error {}
+
 async function callAuth<Value>(
   act: AuthAct,
   init: RequestInit,
@@ -34,6 +37,7 @@ async function callAuth<Value>(
   });
 
   if (act === 'session' && response.ok === false) {
+    if (response.status === 401 && isCrewHost()) throw new CrewSignInRequired();
     throw new Error('Session lookup failed');
   }
   const body: unknown = await response.json().catch(() => null);

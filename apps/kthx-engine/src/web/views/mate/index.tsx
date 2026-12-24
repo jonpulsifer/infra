@@ -35,6 +35,7 @@ import {
   sessionStatusWord,
   UsageDot,
 } from '../../components/status.tsx';
+import { onCrewResume } from '../../crew.ts';
 import { usePoll } from '../../poll.ts';
 import { Checkpoint } from '../../ui/ai-elements/checkpoint.tsx';
 import {
@@ -159,6 +160,16 @@ export function MateScreen({
   readonly initialSite?: string | null;
 }) {
   const [load, setLoad] = useState<LoadState>({ kind: 'loading', attempt: 0 });
+  useEffect(() => {
+    if (load.kind !== 'loading' && load.kind !== 'failed') return;
+    return onCrewResume(() => {
+      setLoad((current) =>
+        current.kind === 'loading' || current.kind === 'failed'
+          ? { kind: 'loading', attempt: 0 }
+          : current,
+      );
+    });
+  }, [load.kind]);
   useEffect(() => {
     if (load.kind !== 'loading') return;
     const controller = new AbortController();

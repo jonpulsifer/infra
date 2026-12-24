@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { onCrewResume } from '../../../crew.ts';
 import { api } from './api.ts';
 import { EVENT_TYPES, parseEvent } from './events.ts';
 import { TurnRecovery } from './turn-recovery.ts';
@@ -114,7 +115,15 @@ export function watchThread(
     }
   };
   connect();
+  const unsubscribe = onCrewResume(() => {
+    clearTimeout(timer);
+    source?.close();
+    source = null;
+    onDisconnect(true);
+    connect();
+  });
   return () => {
+    unsubscribe?.();
     clearTimeout(timer);
     source?.close();
     source = null;

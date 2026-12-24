@@ -1,5 +1,6 @@
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { setCrewTheme } from './crew.ts';
 
 export type Theme = 'system' | 'light' | 'dark';
 
@@ -57,6 +58,7 @@ export function applyTheme(theme: Theme): void {
   root.classList.remove('light', 'dark');
   root.classList.add(isDark ? 'dark' : 'light');
   root.removeAttribute('data-theme');
+  setCrewTheme(isDark);
 }
 
 export function restoreTheme(): void {

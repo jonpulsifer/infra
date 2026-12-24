@@ -2,8 +2,10 @@ import { ChevronRight, KeyRound, ShieldCheck } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import type { Principal } from '../../../commands/types.ts';
 import { CeremonyAbandonedError, enrol, signIn } from '../../auth-client.ts';
+import { Octopus } from '../../components/identity.tsx';
 import { Roflcopter } from '../../components/roflcopter.tsx';
 import { Wordmark } from '../../components/wordmark.tsx';
+import { isCrewHost } from '../../crew.ts';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
 import {
@@ -30,6 +32,20 @@ export function Gate({
   crewSignIn = false,
   onSignedIn,
 }: GateProps) {
+  if (crewSignIn && isCrewHost()) {
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-sm flex-col items-center justify-center gap-5 p-6 text-center">
+        <Octopus className="size-16 text-pink-400" />
+        <h1 className="text-2xl font-semibold tracking-tight">
+          Sign in to Crew
+        </h1>
+        <p className="text-muted-foreground text-sm">
+          Connect to Tailscale with your household account to continue.
+        </p>
+        <Button onClick={() => location.reload()}>Continue on Tailscale</Button>
+      </main>
+    );
+  }
   const passkey = claimed ? (
     <SignIn gatewayUnlinked={gatewayUnlinked} onSignedIn={onSignedIn} />
   ) : (

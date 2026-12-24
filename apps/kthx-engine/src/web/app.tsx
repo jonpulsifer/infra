@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Principal } from '../commands/types.ts';
-import { readSession, signOut } from './auth-client.ts';
+import { CrewSignInRequired, readSession, signOut } from './auth-client.ts';
 import { pageTitle } from './brand.ts';
 import { command } from './client.ts';
 import { AppShell } from './components/shell.tsx';
+import { isCrewHost } from './crew.ts';
 import {
   matchesMember,
   memberView,
@@ -91,7 +92,7 @@ export function App() {
     gate.state === 'signed-in' ? gate.principal : null,
   );
   useEffect(() => {
-    document.title = titleOf(screenPath);
+    document.title = isCrewHost() ? 'Crew' : titleOf(screenPath);
   }, [screenPath]);
 
   useEffect(() => {
@@ -121,8 +122,16 @@ export function App() {
           );
         },
       )
-      .catch(() => {
-        if (live) {
+      .catch((error) => {
+        if (!live) return;
+        if (error instanceof CrewSignInRequired) {
+          setCrewSignIn(true);
+          setGate({
+            state: 'anonymous',
+            claimed: true,
+            gatewayUnlinked: false,
+          });
+        } else {
           setGate({ state: 'unavailable' });
         }
       });
