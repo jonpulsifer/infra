@@ -445,7 +445,7 @@ func (h *Handler) writeSignIn(w http.ResponseWriter, r *http.Request, site strin
 		return
 	}
 	w.WriteHeader(http.StatusUnauthorized)
-	title, prompt := "Private site", "Sign in as the site owner or a platform admin."
+	title, prompt := "Private site", "Sign in as the site owner or an invited viewer."
 	_, _ = fmt.Fprintf(w, `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>%s | kthx</title><body style="background:#150b22;color:#f7f0fc;font:16px/1.5 system-ui,sans-serif;text-align:center;margin:20vh auto;padding:1rem"><h1>%s</h1><p>%s</p>`, title, title, prompt)
 	next := r.URL.RequestURI()
 	if r.URL.Query().Has("_preview") {

@@ -776,11 +776,17 @@ export const api = {
       { method: 'POST', body },
     ),
 
+  setSiteViewer: (site: string, subject: string, invited: boolean) =>
+    call<{ subject: string; invited: boolean }>(
+      `/api/kthx-sites/${encodeURIComponent(site)}/viewers`,
+      { method: 'PUT', body: { subject, invited } },
+    ),
   siteGrants: (site: string) =>
     call<{
       site: string;
       owner: string;
       visibility: ArtifactVisibility;
+      viewers?: string[];
       items: SiteGrant[];
     }>(`/api/kthx-sites/${encodeURIComponent(site)}/grants`),
 
