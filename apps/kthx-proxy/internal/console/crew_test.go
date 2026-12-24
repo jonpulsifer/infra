@@ -215,6 +215,24 @@ func TestCrewOIDCFlow(t *testing.T) {
 		})
 	}
 	variant.Store("")
+	const thread = "/mate/93b23e71-1301-4491-81a2-26b035af7115"
+	for _, target := range []string{thread, "/mate/sessions", "/mate/automations", "/mate"} {
+		r := httptest.NewRequest("GET", "https://"+host+target+"?ask=private&next=https://untrusted.example.test", nil)
+		r.Header.Set("Accept", "text/html")
+		r.Header.Set("Sec-Fetch-Mode", "navigate")
+		start := httptest.NewRecorder()
+		one.ServeHTTP(start, r)
+		location := start.Header().Get("Location")
+		if start.Code != 303 || !strings.HasPrefix(location, issuer+"/authorize?") || strings.Contains(location, "private") || strings.Contains(location, "93b23e71") || len(start.Result().Cookies()) != 1 {
+			t.Fatal("unexpected deep link sign-in")
+		}
+		auth := mustURL(t, location).Query()
+		authorize.Store(auth)
+		finish := request(two, "GET", host, crewCallback+"?code=server-code&state="+auth.Get("state"), start.Result().Cookies()[0])
+		if finish.Code != 303 || finish.Header().Get("Location") != target {
+			t.Errorf("did not return to %s", target)
+		}
+	}
 	q, flow = begin()
 	w := request(two, "GET", host, crewCallback+"?state="+q.Get("state")+"&code=server-code", flow)
 	if w.Code != 303 || w.Header().Get("Location") != "/" || len(w.Result().Cookies()) != 2 {
@@ -274,5 +292,13 @@ func TestCrewOIDCFlow(t *testing.T) {
 	disabled := NewHandler(Config{CrewHost: host})
 	if w := request(disabled, "GET", host, crewLogin); w.Code != 404 {
 		t.Fatalf("disabled route returned %d", w.Code)
+	}
+}
+
+func TestCrewReturnPath(t *testing.T) {
+	for _, p := range []string{"", "https://untrusted.example.test", "//untrusted.example.test", `/mate/\evil`, "/mate/../api", "/mate/%2F", "/mate/id?ask=hello", "/api/mate/me", "/internal/auth/signout", "/mate/" + strings.Repeat("a", 129)} {
+		if crewReturnPath(p) != "/" {
+			t.Errorf("accepted %q", p)
+		}
 	}
 }

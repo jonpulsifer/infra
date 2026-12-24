@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -56,7 +57,16 @@ type CrewAuth struct {
 	provider *oidc.Provider
 }
 
-type crewTransaction struct{ State, Nonce, Verifier string }
+type crewTransaction struct{ State, Nonce, Verifier, ReturnPath string }
+
+var crewChatPath = regexp.MustCompile(`^/mate(/[a-zA-Z0-9_-]{1,128})?$`)
+
+func crewReturnPath(p string) string {
+	if crewChatPath.MatchString(p) {
+		return p
+	}
+	return "/"
+}
 
 type crewRequestKey struct{}
 
@@ -132,13 +142,16 @@ func crewCookie(w http.ResponseWriter, name, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
 }
 
-func (c *CrewAuth) start(w http.ResponseWriter, r *http.Request) {
+func (c *CrewAuth) start(w http.ResponseWriter, r *http.Request, returnPath string) {
 	_, cfg, err := c.discover(r.Context())
 	if err != nil {
 		writeJSONError(w, http.StatusServiceUnavailable, "Crew sign-in unavailable")
 		return
 	}
-	flow := crewTransaction{oauth2.GenerateVerifier(), oauth2.GenerateVerifier(), oauth2.GenerateVerifier()}
+	flow := crewTransaction{
+		State: oauth2.GenerateVerifier(), Nonce: oauth2.GenerateVerifier(),
+		Verifier: oauth2.GenerateVerifier(), ReturnPath: returnPath,
+	}
 	value, err := c.flow.Encode(c.name(crewFlow), flow)
 	if err != nil {
 		writeJSONError(w, http.StatusServiceUnavailable, "Crew sign-in unavailable")
@@ -198,7 +211,7 @@ func (c *CrewAuth) complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	crewCookie(w, crewSession, value, int(crewSessionAge.Seconds()))
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, crewReturnPath(flow.ReturnPath), http.StatusSeeOther)
 }
 
 func (c *CrewAuth) authenticate(w http.ResponseWriter, r *http.Request) *caller {
@@ -221,7 +234,7 @@ func (c *CrewAuth) authenticate(w http.ResponseWriter, r *http.Request) *caller 
 			return nil
 		}
 		if p == crewLogin {
-			c.start(w, r)
+			c.start(w, r, "/")
 		} else {
 			c.complete(w, r)
 		}
@@ -270,7 +283,16 @@ func (c *CrewAuth) authenticate(w http.ResponseWriter, r *http.Request) *caller 
 		}
 	}
 	if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") && strings.EqualFold(r.Header.Get("Sec-Fetch-Mode"), "navigate") {
-		http.Redirect(w, r, crewLogin, http.StatusSeeOther)
+		if p == "/mate" {
+			if thread := r.URL.Query().Get("t"); thread != "" {
+				p = "/mate/" + thread
+			}
+		}
+		if target := crewReturnPath(p); target != "/" {
+			c.start(w, r, target)
+		} else {
+			http.Redirect(w, r, crewLogin, http.StatusSeeOther)
+		}
 	} else {
 		writeJSONError(w, http.StatusUnauthorized, "sign in to Crew")
 	}
