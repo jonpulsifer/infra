@@ -1408,7 +1408,12 @@ export class WebApi {
         chunks.push(chunk);
       }
       if (!(await this.audioAccess(who, request, thread))) return missing();
-      const result = await audio.add(scope, name, Buffer.concat(chunks, size));
+      const result = await audio.add(
+        scope,
+        name,
+        Buffer.concat(chunks, size),
+        'upload',
+      );
       if (result === 'invalid')
         return failed(400, 'Choose a valid MP3 up to 10 minutes long.');
       if (result === 'full')

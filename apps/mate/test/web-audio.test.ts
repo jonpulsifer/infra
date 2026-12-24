@@ -130,6 +130,7 @@ test('private MP3s support full and single-range reads only', async () => {
         name: 'Take 1.mp3',
         bytes: silent.length,
         saved: false,
+        agent: false,
       },
     ],
     library: [],
@@ -178,6 +179,25 @@ test('private MP3s support full and single-range reads only', async () => {
   }
 });
 
+test('the server distinguishes agent attachments from uploads with the same name', async () => {
+  const { call, url, audio, key } = await setup();
+  const name = 'take.mp3';
+  expect((await call(`${url}?agent=true&name=${name}`, upload)).status).toBe(
+    200,
+  );
+  const {
+    takes: [uploadTake],
+  } = await (await call(url)).json();
+  expect(uploadTake).toMatchObject({ name, agent: false });
+  expect(
+    await audio.add({ owner: 'jo', thread: key }, name, silent, 'agent'),
+  ).toBe('ok');
+  const { takes } = await (await call(url)).json();
+  expect(takes).toHaveLength(2);
+  expect(takes).toContainEqual(uploadTake);
+  expect(takes).toContainEqual(expect.objectContaining({ name, agent: true }));
+});
+
 test('only the owner can save, unsave across private chats and delete locally', async () => {
   const { call, url, chat, rows, key } = await setup();
   const other = await chat();
@@ -224,7 +244,12 @@ test('member, shared, archived and automation threads refuse web and tool upload
     expect((await call(url)).status).toBe(404);
     expect((await call(`${url}?name=test.mp3`, upload)).status).toBe(404);
     expect(
-      await audio.add({ owner: 'jo', thread: key }, 'test.mp3', silent),
+      await audio.add(
+        { owner: 'jo', thread: key },
+        'test.mp3',
+        silent,
+        'agent',
+      ),
     ).toBe('inactive');
   }
   await members.upsert({
@@ -291,7 +316,7 @@ test('concurrent writes in different chats share the last owner quota slot', asy
     SELECT gen_random_uuid(),'jo',${key},'test.mp3',${silent} FROM generate_series(1,127)`;
   const results = await Promise.all(
     [key, other.key].map((thread) =>
-      audio.add({ owner: 'jo', thread }, 'test.mp3', silent),
+      audio.add({ owner: 'jo', thread }, 'test.mp3', silent, 'agent'),
     ),
   );
   expect(results.sort()).toEqual(['full', 'ok']);

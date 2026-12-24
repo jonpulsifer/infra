@@ -1,12 +1,12 @@
+import { AudioLines, Lock, Radio, RefreshCw, Upload, X } from 'lucide-react';
 import {
-  AudioLines,
-  ChevronDown,
-  Lock,
-  Radio,
-  RefreshCw,
-  Upload,
-} from 'lucide-react';
-import { memo, useEffect, useRef, useState } from 'react';
+  memo,
+  type Ref,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
 import { Button } from '../../ui/button.tsx';
 import { AudioPlayer } from './audio-player.tsx';
 import { ApiError, api } from './lib/api.ts';
@@ -83,9 +83,11 @@ function RadioReview({
 }
 
 export const AudioPanel = memo(function AudioPanel({
+  ref,
   thread,
   turn,
 }: {
+  ref?: Ref<{ open(): void }>;
   thread: string;
   turn?: string;
 }) {
@@ -104,6 +106,17 @@ export const AudioPanel = memo(function AudioPanel({
   const count = listing?.takes.length ?? 0;
   const busy = loading || saving;
 
+  useImperativeHandle(
+    ref,
+    () => ({
+      open() {
+        setExpanded(true);
+        if (loadError) setRefresh((n) => n + 1);
+      },
+    }),
+    [loadError],
+  );
+
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -120,12 +133,6 @@ export const AudioPanel = memo(function AudioPanel({
           const match =
             added.length === 1 ? added[0] : added.find((t) => t.name === name);
           setUploaded(name ? match?.id : undefined);
-          if (
-            added.length ||
-            name ||
-            (next.proposal && next.proposal.id !== listing?.proposal?.id)
-          )
-            setExpanded(true);
           setListing(next);
           setLoadError('');
         },
@@ -135,6 +142,7 @@ export const AudioPanel = memo(function AudioPanel({
             reason instanceof ApiError &&
             [401, 403, 404].includes(reason.status)
           ) {
+            setExpanded(false);
             setListing(undefined);
           }
           setLoadError(`Could not refresh audio: ${reason.message}`);
@@ -161,122 +169,130 @@ export const AudioPanel = memo(function AudioPanel({
     }
   }
 
+  const showGlyph = listing?.takes.some((take) => take.agent) || !!proposal;
+  if (!expanded && !showGlyph) return null;
+  const label = proposal ? 'Review radio programming' : 'Audio';
+  const Icon = proposal ? Radio : AudioLines;
   return (
-    <section
-      aria-label="Private audio"
-      aria-busy={busy}
-      className="mb-1 rounded-xl border border-border bg-secondary/30 px-2 py-1 text-xs"
-    >
-      <div className="flex items-center gap-1">
-        <Button
+    <>
+      {showGlyph && (
+        <button
           type="button"
-          variant="ghost"
-          size="sm"
-          className="min-w-0 gap-1.5 px-1"
           aria-expanded={expanded}
+          aria-label={label}
+          title={label}
+          className="col-start-2 row-start-2 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-primary hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => setExpanded(!expanded)}
         >
-          <AudioLines className="text-primary" /> Audio{' '}
-          {count > 0 && (
-            <span className="font-mono text-muted-foreground">{count}</span>
-          )}
-          <ChevronDown className={expanded ? 'rotate-180' : ''} />
-        </Button>
-        {!proposal && !expanded && !!listing?.library.length && (
-          <span className="truncate text-muted-foreground">
-            {listing.library.length} saved
-          </span>
-        )}
-        {proposal && !expanded && (
-          <span className="truncate text-primary">Radio review</span>
-        )}
-        <input
-          ref={input}
-          type="file"
-          hidden
-          accept=".mp3,audio/mpeg"
-          aria-label="Choose MP3"
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = '';
-            if (file)
-              void change(async () => {
-                await api.uploadAudio(thread, file);
-                pendingUpload.current = file.name;
-              });
-          }}
-        />
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost"
-          className="ml-auto"
-          disabled={busy}
-          title="Private MP3 · up to 4 MiB"
-          onClick={() => input.current?.click()}
-        >
-          <Upload />
-          Upload MP3
-        </Button>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          disabled={busy}
-          aria-label="Refresh audio"
-          onClick={() => {
-            setRefresh((n) => n + 1);
-            setError('');
-          }}
-        >
-          <RefreshCw className={busy ? 'motion-safe:animate-spin' : ''} />
-        </Button>
-      </div>
-      {applied && !proposal && (
-        <p role="status" className="p-1 text-primary">
-          {applied}
-        </p>
+          <Icon aria-hidden="true" className="size-5" />
+        </button>
       )}
-      {(loadError || error) && (
-        <p role="alert" className="p-1 text-destructive">
-          {loadError || error}
-        </p>
-      )}
-      {expanded && listing && (
-        <div className="max-h-[min(36dvh,20rem)] space-y-2 overflow-y-auto overscroll-contain px-1 py-2">
-          <AudioPlayer
-            thread={thread}
-            listing={listing}
-            uploaded={uploaded}
-            disabled={busy || !!loadError}
-            change={change}
-          />
-          {!count && !listing.library.length && (
-            <p>Upload an MP3 (up to 4 MiB) to preview it here.</p>
-          )}
-          <p className="flex items-center gap-1 text-muted-foreground">
-            <Lock className="size-3" />
-            Private library · {listing.library.length} saved
-          </p>
-          {proposal && (
-            <RadioReview
-              key={proposal.id}
-              proposal={proposal}
-              disabled={busy || !!loadError}
-              approve={() =>
-                void change(async () => {
-                  await api.approveAudio(thread, proposal.id);
-                  setApplied(
-                    proposal.action === 'publish'
-                      ? 'Radio programming published.'
-                      : 'Radio programming rolled back.',
-                  );
-                })
-              }
+      {expanded && (
+        <section
+          aria-label="Private audio"
+          aria-busy={busy}
+          className="col-span-2 row-start-1 mb-1 rounded-xl border border-border bg-secondary/30 px-2 py-1 text-xs"
+        >
+          <div className="flex items-center gap-1">
+            <h3 className="px-1 font-medium">Audio</h3>
+            <input
+              ref={input}
+              type="file"
+              hidden
+              accept=".mp3,audio/mpeg"
+              aria-label="Choose MP3"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file)
+                  void change(async () => {
+                    await api.uploadAudio(thread, file);
+                    pendingUpload.current = file.name;
+                  });
+              }}
             />
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              className="ml-auto"
+              disabled={busy}
+              title="Private MP3 · up to 4 MiB"
+              onClick={() => input.current?.click()}
+            >
+              <Upload />
+              Upload MP3
+            </Button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              disabled={busy}
+              aria-label="Refresh audio"
+              onClick={() => {
+                setRefresh((n) => n + 1);
+                setError('');
+              }}
+            >
+              <RefreshCw className={busy ? 'motion-safe:animate-spin' : ''} />
+            </Button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Close audio"
+              onClick={() => setExpanded(false)}
+            >
+              <X />
+            </Button>
+          </div>
+          {applied && !proposal && (
+            <p role="status" className="p-1 text-primary">
+              {applied}
+            </p>
           )}
-        </div>
+          {(loadError || error) && (
+            <p role="alert" className="p-1 text-destructive">
+              {loadError || error}
+            </p>
+          )}
+          {listing && (
+            <div className="max-h-[min(36dvh,20rem)] space-y-2 overflow-y-auto overscroll-contain px-1 py-2">
+              <AudioPlayer
+                thread={thread}
+                listing={listing}
+                uploaded={uploaded}
+                disabled={busy || !!loadError}
+                change={change}
+              />
+              {!count && !listing.library.length && (
+                <p>Upload an MP3 (up to 4 MiB) to preview it here.</p>
+              )}
+              <p className="flex items-center gap-1 text-muted-foreground">
+                <Lock className="size-3" />
+                Private library · {listing.library.length} saved
+              </p>
+              {proposal && (
+                <RadioReview
+                  key={proposal.id}
+                  proposal={proposal}
+                  disabled={busy || !!loadError}
+                  approve={() =>
+                    void change(async () => {
+                      await api.approveAudio(thread, proposal.id);
+                      setApplied(
+                        proposal.action === 'publish'
+                          ? 'Radio programming published.'
+                          : 'Radio programming rolled back.',
+                      );
+                    })
+                  }
+                />
+              )}
+            </div>
+          )}
+        </section>
       )}
-    </section>
+    </>
   );
 });

@@ -23,9 +23,11 @@ Choose Personal chat, a named [agent](#agents) or a [Team](#teams). In Discord, 
 
 ## Preview audio
 
-In a private web chat, upload an MP3 up to 4 MiB and 10 minutes long. Seek, compare two takes with A/B or download a take. Saved takes appear in your library across private chats. Deleting the original thread deletes its takes. Shared chats have no audio panel. Crew does not send preview audio to the model.
+In a private web chat, the Audio icon appears beside Sites when the agent attaches an MP3. Select it to preview the takes in this chat. Type `/audio` to open your private library, find older MP3s in this chat or upload an MP3 up to 4 MiB and 10 minutes long.
 
-Crew accepts up to four embedded MP3 blocks per ElevenLabs result and never fetches audio URLs. In an authorized studio chat, ask to listen by radio inbox ID. Publishing or rolling back requires explicit owner confirmation in the panel. Each proposal expires after 30 minutes.
+Seek, compare two takes with A/B or download a take. Saved takes appear in your library across private chats. Deleting the original thread deletes its takes. Shared chats have no audio panel. Crew does not send preview audio to the model.
+
+Crew accepts up to four embedded MP3 blocks per ElevenLabs result and never fetches audio URLs. In an authorized studio chat, ask to listen by radio inbox ID. A pending proposal replaces the Audio icon with a radio icon. Select Review radio programming to inspect the proposal. Publishing or rolling back requires explicit owner confirmation. Each proposal expires after 30 minutes.
 
 ## Open a Rex terminal
 

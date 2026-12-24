@@ -593,6 +593,10 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       expires TIMESTAMPTZ NOT NULL
     )`,
   ],
+  [
+    44,
+    'ALTER TABLE mate_audio_takes ADD COLUMN agent BOOLEAN NOT NULL DEFAULT FALSE',
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
