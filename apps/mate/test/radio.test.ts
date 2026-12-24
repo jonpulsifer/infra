@@ -187,9 +187,8 @@ async function studioRig() {
   return { sql, studio, inbox, radio, run };
 }
 
-test('radio tool stages pinned programs for one approval by the same owner and session', async () => {
+test('radio staging preserves link order for the preview hash and binds one approval to the same owner and session', async () => {
   const { sql, studio, inbox, radio, run } = await studioRig();
-  // JSONB would reorder the links and invalidate the preview hash on approval.
   const program = {
     ...plan,
     assets: [...plan.assets, { id: 'a', kind: 'music', title: 'Second' }],

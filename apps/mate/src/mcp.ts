@@ -592,9 +592,7 @@ async function attachAudio(
       continue;
     try {
       if (await attach(data, takes)) attached++;
-    } catch {
-      // Storage failure must not turn a completed provider call into a retry.
-    }
+    } catch {}
   }
   return takes
     ? `Private chat audio: ${attached} of ${takes} takes attached. Do not repeat a generation to retry attachment.\n`
