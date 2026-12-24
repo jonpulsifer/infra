@@ -40,6 +40,15 @@ function refused(raw: unknown, message: string): void {
 }
 
 describe('the people registry', () => {
+  test('accepts and discards valid legacy Slack IDs', () => {
+    const people = parseTestPeople({ people: [{ ...jo, slackId: 'U123ABC' }] });
+    expect(people.get('jo')?.id).toBe('jo');
+    expect(people.get('jo')).not.toHaveProperty('slackId');
+    expect(() =>
+      parseTestPeople({ people: [{ ...jo, slackId: 'invalid' }] }),
+    ).toThrow(ConfigError);
+  });
+
   test('finds a person by any of their logins, trimmed and in any case', () => {
     const people = parseTestPeople({ people: [jo, kid] });
     expect(people.signedIn('  jo@example.COM ')?.id).toBe('jo');

@@ -185,7 +185,6 @@ function makeOverview(
         voiceBridgeConnected: true,
         inCall: false,
       },
-      slack: { configured: true, connected: true, allowedChannels: 3 },
     },
     system: {
       storeUp: true,

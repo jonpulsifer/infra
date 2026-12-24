@@ -811,11 +811,6 @@ export type AdminOverview = {
       voiceBridgeConnected: boolean;
       inCall: boolean;
     };
-    slack: {
-      configured: boolean;
-      connected: boolean;
-      allowedChannels: number;
-    };
   };
   system: {
     storeUp: boolean;

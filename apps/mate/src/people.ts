@@ -34,6 +34,10 @@ const PersonSchema = z.strictObject({
     .min(1),
   profile: z.string(),
   voiceId: z.string().trim().min(1).nullable(),
+  slackId: z
+    .string()
+    .regex(/^U[A-Z0-9]+$/)
+    .optional(),
   discordId: z
     .string()
     .regex(/^\d{15,22}$/)
@@ -164,6 +168,7 @@ export function parsePeople(
   const logins = new Set<string>();
   const discordIds = new Set<string>();
   for (const person of parsed.data.people) {
+    delete person.slackId;
     const fail = (why: string): never => {
       throw new ConfigError(`MATE_PEOPLE_FILE: person ${person.id} ${why}`);
     };

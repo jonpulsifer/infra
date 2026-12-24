@@ -1283,7 +1283,7 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
         });
       };
       expect(aside()?.textContent).not.toContain('Voice history');
-      await toggleFilter('Slack and Discord');
+      await toggleFilter('Discord');
       expect(aside()?.textContent).toContain('Voice history');
       await press('Reset session filters');
       expect(aside()?.textContent).not.toContain('Voice history');

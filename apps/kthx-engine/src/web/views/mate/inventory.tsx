@@ -63,7 +63,7 @@ export function SessionsScreen({ onNavigate }: Navigate) {
   const loading = web === 'loading' || external === 'loading';
   const failed = [
     web === 'failed' && 'web',
-    external === 'failed' && 'Slack and Discord',
+    external === 'failed' && 'Discord',
   ].filter(Boolean);
 
   return (

@@ -2183,7 +2183,6 @@ function PromptPreview({
           >
             <option value="web">Web chat</option>
             <option value="discord">Discord</option>
-            <option value="slack">Slack</option>
           </select>
         </label>
         {interactive && (

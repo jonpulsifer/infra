@@ -1695,9 +1695,7 @@ function MateWorkspace({
                     placeholder={
                       current.source === 'discord'
                         ? 'Reply in Discord…'
-                        : current.source === 'slack'
-                          ? 'Reply in Slack…'
-                          : 'Reply…'
+                        : 'Reply…'
                     }
                     onSend={handleSend}
                     controls={controls}

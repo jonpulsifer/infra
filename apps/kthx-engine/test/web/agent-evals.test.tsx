@@ -14,8 +14,8 @@ import type { AgentDefinition } from '../../src/web/views/mate/lib/types.ts';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
 
 const entry = {
-  name: 'slack-chat',
-  channel: 'slack',
+  name: 'discord-chat',
+  channel: 'discord',
   requester: 'mock',
   expect: 'same',
 } as const;
@@ -92,8 +92,8 @@ test('sends both definitions with identical fixed inputs and compares actual pre
     },
   );
   expect(calls).toEqual([
-    ['crew', live, 'slack', 'Eval requester'],
-    ['crew', draft, 'slack', 'Eval requester'],
+    ['crew', live, 'discord', 'Eval requester'],
+    ['crew', draft, 'discord', 'Eval requester'],
   ]);
   expect(result).toEqual({
     kind: 'fail',
@@ -201,18 +201,18 @@ test('a draft edit drops completed results and stops an obsolete run after its i
     }) as typeof fetch;
     await render(draft);
     await start();
-    expect(host.textContent).toContain('4 passed');
-    expect(calls).toBe(8);
+    expect(host.textContent).toContain('3 passed');
+    expect(calls).toBe(6);
 
     await render(live);
-    expect(host.textContent).not.toContain('4 passed');
+    expect(host.textContent).not.toContain('3 passed');
     pause = true;
     await start();
-    expect(host.textContent).toContain('Running: 0 of 4 complete');
+    expect(host.textContent).toContain('Running: 0 of 3 complete');
     await render(draft);
     await act(async () => unblock());
-    expect(calls).toBe(10);
-    expect(host.textContent).toContain('4 cases ready');
+    expect(calls).toBe(8);
+    expect(host.textContent).toContain('3 cases ready');
     expect(host.textContent).not.toContain('Sections match exactly');
   } finally {
     unblock();
@@ -266,14 +266,14 @@ test('visual editor adds, validates, edits and removes bounded cases', async () 
     await change(name, 'web-regression');
     await change(expectField, 'different');
     await click('Add case');
-    expect(host.textContent).toContain('5 cases ready');
+    expect(host.textContent).toContain('4 cases ready');
     expect(host.textContent).toContain('Expect a difference');
     await change(name, 'renamed');
     await click('Save case');
     expect(host.textContent).toContain('renamed');
     expect(host.textContent).not.toContain('web-regression');
     await click('Remove case');
-    expect(host.textContent).toContain('4 cases ready');
+    expect(host.textContent).toContain('3 cases ready');
   } finally {
     await act(async () => root.unmount());
     dom.restore();
