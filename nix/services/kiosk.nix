@@ -62,8 +62,11 @@ in
 
     hardware = {
       graphics.enable = true;
-      raspberry-pi."4".touch-ft5406.enable = true;
-      raspberry-pi."4".fkms-3d.enable = true;
+      raspberry-pi = {
+        fkms-3d.enable = true;
+        firmware.uboot.enable = true;
+        configtxt.deviceTreeOverlays.pi4 = [ { rpi-ft5406 = { }; } ];
+      };
     };
 
     users.users.${cfg.user} = {
