@@ -52,8 +52,10 @@ say "renewal started → attestation passed → attest.check pass is one hourly 
 
 act "6. The pins that gate the next intake, in NetBox"
 tok=$(sudo cat /run/credentials/fleetd.service/netbox-token)
-curl -s -H "Authorization: Token $tok" "$(envv FLEET_NETBOX_URL)/api/dcim/devices/?name=$NODE" \
-  | jq '.results[0] | {status: .status.value} + (.custom_fields | {class, tpm_version, secure_boot_expected, approved_ek_hash, ek_hash, approved_ek_hash_ecc, ek_hash_ecc, ek_issuer, attest_verdict, last_attested, ldevid_serial, ldevid_not_after, lak_serial, bios_version, pcr0_by_bios})'
+scheme=Token
+if [[ $tok == nbt_* ]]; then scheme=Bearer; fi
+curl -fsS -K <(printf 'header = "Authorization: %s %s"\n' "$scheme" "$tok") "$(envv FLEET_NETBOX_URL)/api/dcim/devices/?name=$NODE" \
+  | jq '.results[0] | {status: .status.value} + (.custom_fields | {class: (.class | if type == "object" then .value else . end), tpm_version, secure_boot_expected, approved_ek_hash, ek_hash, approved_ek_hash_ecc, ek_hash_ecc, ek_issuer, attest_verdict, last_attested, ldevid_serial, ldevid_not_after, lak_serial, bios_version, pcr0_by_bios})'
 say "approved_* come from git (clusters/folly/inventory/nodes.yaml) through Terraform; ek_hash* are what the pass proved." \
     "Terraform's user must be the last to touch the approved fields, or fleetd ignores them."
 REMOTE
