@@ -15,8 +15,8 @@ require (
 	github.com/GoogleCloudPlatform/confidential-space/server v0.0.0-20260915221818-a6c0685fb9fc // indirect
 	github.com/VictorLowther/simplexml v0.0.0-20180716164440-0bff93621230 // indirect
 	github.com/VictorLowther/soap v0.0.0-20150314151524-8e36fca84b22 // indirect
-	github.com/eclipse-keypont/crypto11/v2 v2.0.2 // indirect
-	github.com/eclipse-keypont/pkcs11-go v1.4.2 // indirect
+	github.com/eclipse-keypont/crypto11/v2 v2.0.4 // indirect
+	github.com/eclipse-keypont/pkcs11-go v1.6.2 // indirect
 	github.com/go-logr/logr v1.4.3 // indirect
 	github.com/google/go-configfs-tsm v0.3.3 // indirect
 	github.com/google/go-sev-guest v0.14.0 // indirect
