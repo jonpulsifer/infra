@@ -464,12 +464,12 @@ export function Composer({
           <PromptInputSubmit
             size="sm"
             status={sending ? 'submitted' : 'ready'}
-            aria-label={running ? 'Queue message' : 'Send'}
+            aria-label={running ? 'Steer message' : 'Send'}
             disabled={!canSubmit}
             className="max-sm:size-11 max-sm:p-0 enabled:shadow-md enabled:shadow-primary/30 disabled:opacity-30"
           >
             <Send aria-hidden="true" className="size-3.5" />
-            <span className="max-sm:sr-only">{running ? 'Queue' : 'Send'}</span>
+            <span className="max-sm:sr-only">{running ? 'Steer' : 'Send'}</span>
           </PromptInputSubmit>
         </div>
       </PromptInputFooter>

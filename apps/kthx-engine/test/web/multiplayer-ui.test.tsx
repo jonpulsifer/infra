@@ -234,7 +234,7 @@ describe('multiplayer workspace & ShareModal integration', () => {
     expect(
       findNodes(screen.host, (n) => n.tagName === 'TEXTAREA'),
     ).toHaveLength(0);
-    for (const label of ['Queue message', 'Voice call', 'Follow-up message'])
+    for (const label of ['Steer message', 'Voice call', 'Follow-up message'])
       expect(screen.label(label)).toBeUndefined();
     expect(screen.host.textContent).not.toContain('Steer');
     expect(screen.host.textContent).not.toContain('Hold tools');
@@ -264,7 +264,7 @@ describe('multiplayer workspace & ShareModal integration', () => {
     };
     await using screen = workspace([normal]);
     await screen.open(normal.id);
-    expect(screen.label('Queue message')).toBeDefined();
+    expect(screen.label('Steer message')).toBeDefined();
     expect(screen.label('Stop')).toBeUndefined();
     const input = () => reactProps(screen.label('Message')!);
     const change = { currentTarget: { value: 'A reply' } };
@@ -279,7 +279,7 @@ describe('multiplayer workspace & ShareModal integration', () => {
     ]);
     await screen.refresh({ ...normal, canReply: false });
     expect(screen.label('Message')).toBeUndefined();
-    expect(screen.label('Queue message')).toBeUndefined();
+    expect(screen.label('Steer message')).toBeUndefined();
     expect(screen.label('Stop')).toBeUndefined();
     await act(async () => enter(event));
     await screen.refresh(discord, slack);
