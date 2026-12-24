@@ -127,3 +127,14 @@ moved {
   to   = onepassword_item.kthx_engine_cloudflared
 }
 
+
+resource "cloudflare_dns_record" "kthx_engine_callbacks" {
+  for_each = toset(["hooks", "builds"])
+  zone_id  = cloudflare_zone.kthx_dev.id
+  comment  = "terraform managed"
+  name     = "${each.key}.${cloudflare_zone.kthx_dev.name}"
+  content  = module.tunnel_kthx_engine.cloudflare_tunnel_url
+  type     = "CNAME"
+  proxied  = true
+  ttl      = 1
+}
