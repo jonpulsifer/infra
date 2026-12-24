@@ -43,7 +43,6 @@ Only spore's port carries `bootstrap`, tagged. The VLAN has no DHCP server for l
 - Update both FRR files after a [topology](../../reference/topology.md) change.
 - Intel AMT shares the node's address. Keep default deny off in `deny-pod-egress-to-amt` so it blocks only management ports. Host-network pods bypass this policy.
 - Pair Cilium `toFQDNs` with a kube-dns rule matching those names. Cilium must observe the answers. Use the `kube-apiserver` entity for API access.
-- Keep Tally's OCR worker isolated. It processes untrusted documents and can resolve only names in its namespace.
 
 ## Where it lives
 
