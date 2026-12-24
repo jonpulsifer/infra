@@ -15,7 +15,7 @@ spec:
   values:
     image:
       repository: ghcr.io/jonpulsifer/atlantis
-      tag: latest@sha256:cc1a483e8c6eb27214ad0f706d9f46b054345dc01baddc732e861fed1de42ef0
+      tag: latest@sha256:ca1acc72e2d8fd74e6299ea3980e642f43d30fd208d0ca676aae526458744719
     orgAllowlist: github.com/jonpulsifer/infra
     environment:
       ATLANTIS_AUTOMERGE: "true"

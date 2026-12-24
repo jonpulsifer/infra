@@ -119,5 +119,5 @@ spec:
             name: spiffe-adc
         - name: spiffe-adc-bin
           image:
-            reference: ghcr.io/jonpulsifer/spiffe-adc:latest@sha256:a7138864ab4bdc9c253a54f853835a8b89bde61beacd64063ea631bb7997393a
+            reference: ghcr.io/jonpulsifer/spiffe-adc:latest@sha256:af1cf46a55cb6c73bbffb847b2dd68319735fe97f5bc1ec596c66c1d4b9f3c88
             pullPolicy: IfNotPresent

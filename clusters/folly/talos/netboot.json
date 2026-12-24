@@ -4,10 +4,10 @@
     "version": "v0.11.1",
     "sha512": "24bc6ccf225b5ce1033cdfa155d14c01da175a2e1c5268e5e64bda76fd94af7f72d841e0e0045fbf232486bc89f35251ba551aa810e30d4bebce0d5083bce61d"
   },
-  "tink_agent_image": "ghcr.io/jonpulsifer/tink-agent-autoid@sha256:5c67f4ceb98e10efce1c42f21e92202f2c7b9cb3ebfc34cbd79c64b803413057",
+  "tink_agent_image": "ghcr.io/jonpulsifer/tink-agent-autoid@sha256:ab461e8640cb922a3658bb2ebcd05ab3b90843b7541cf2e330df43d0f6998e80",
   "fleet_boot": {
     "kernel": "linuxPackages_6_18"
   },
-  "fleet_boot_alpine_image": "ghcr.io/jonpulsifer/fleet-boot-alpine@sha256:204bf428d8447d2d2bb96b5f58dc01529575fa6b0e815842491ddceb5930d614",
+  "fleet_boot_alpine_image": "ghcr.io/jonpulsifer/fleet-boot-alpine@sha256:fd134cc74b2e3cfa88f2d4d01cc15743d4d46225b403b73c45bd04a668f2ad18",
   "menu_default": "fleetboot"
 }
