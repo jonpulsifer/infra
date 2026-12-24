@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "Crew",
+  "short_name": "Crew",
+  "description": "Chat with your crew and follow work in progress.",
+  "start_url": "/mate",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#150b22",
+  "theme_color": "#150b22",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "New chat", "url": "/mate" },
+    { "name": "Sessions", "url": "/mate/sessions" },
+    { "name": "Automations", "url": "/mate/automations" }
+  ]
+}

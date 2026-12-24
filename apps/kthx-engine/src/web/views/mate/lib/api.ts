@@ -1,6 +1,8 @@
 import type { SpriteRecipe } from '@repo/agent-sprites/recipe';
 import { command } from '../../../client.ts';
+import { isCrewHost } from '../../../crew.ts';
 import { consolePath } from '../../../impersonation.ts';
+import { reportSessionExpired } from '../../../session-events.ts';
 import type { DeliveryView, OutstandingDeliveries } from '../delivery.tsx';
 import type { AnalyticsReport } from './analytics.ts';
 import { asMessage, asSubagent } from './events.ts';
@@ -105,6 +107,7 @@ async function call<T>(
     );
   }
   if (!response.ok) {
+    if (response.status === 401 && isCrewHost()) reportSessionExpired();
     if (sending && response.status >= 502)
       throw new ApiError(response.status, unconfirmed);
     const error =
