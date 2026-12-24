@@ -3,6 +3,7 @@ import {
   type BrainSession,
   BrainUnavailable,
   TurnAbandoned,
+  type TurnContext,
 } from './brain-port.ts';
 import {
   type AddOptions,
@@ -1165,6 +1166,44 @@ export class Threads {
     return next;
   }
 
+  private steering(thread: Thread, active: Prompt): TurnContext['steer'] {
+    if (thread.ref.channel !== 'web' || !active.human || active.rex)
+      return undefined;
+    const cancellation = thread.cancellation;
+    return (admit) =>
+      this.serialize(thread, async () => {
+        const next = thread.pending[0];
+        const row = thread.row;
+        if (
+          !row ||
+          !next?.durable ||
+          next.recovered ||
+          next.rex ||
+          next.image ||
+          next.images?.length ||
+          !next.text.trim() ||
+          next.authorId !== active.authorId ||
+          next.crewOwner !== active.crewOwner ||
+          (next.model && next.model !== active.model) ||
+          (next.effort && next.effort !== active.effort) ||
+          (next.asked && next.asked !== thread.profile.id) ||
+          row.turn?.message.id !== active.message.id ||
+          row.queued?.[0]?.message.id !== next.message.id ||
+          (next.authorize && !(await next.authorize(row))) ||
+          !this.canRunMarkedTurn(thread, row.turn) ||
+          this.draining ||
+          this.quiesced ||
+          thread.stopRequested ||
+          thread.removed ||
+          cancellation !== thread.cancellation
+        )
+          return;
+        if (!(await admit(next.message.id, next.text))) return;
+        if (thread.pending[0] === next) thread.pending.shift();
+        await this.patch(thread, { queued: row.queued.slice(1) });
+      });
+  }
+
   private queueWeb(thread: Thread, prompt: Prompt): Promise<void> {
     const cancellation = thread.cancellation;
     return this.serialize(thread, async () => {
@@ -1493,6 +1532,18 @@ export class Threads {
 
   private opened(thread: Thread, session: BrainSession): void {
     thread.session = session;
+    if (session.steered?.length) {
+      const accepted = new Set(session.steered);
+      thread.pending = thread.pending.filter(
+        (p) => !accepted.has(p.message.id),
+      );
+      void this.serialize(thread, async () => {
+        const queued = (thread.row?.queued ?? []).filter(
+          (p) => !accepted.has(p.message.id),
+        );
+        await this.patch(thread, { queued });
+      });
+    }
     thread.replay = !session.resumed;
     if (this.draining) {
       this.to(thread, 'idle');
@@ -1756,6 +1807,7 @@ export class Threads {
       if (!authorized || !this.canRunMarkedTurn(thread, turn))
         throw new Error('Chat permissions changed. Retry this turn.');
       result = await brain.prompt(session, text, reply, {
+        steer: this.steering(thread, prompt),
         ...(prompt.human && profile.mode === 'interactive' && person?.name
           ? { requester: person.name }
           : {}),

@@ -113,12 +113,15 @@ export class StubBrain implements Brain {
     };
   }
 
+  steer: TurnContext['steer'];
+
   prompt(
     session: BrainSession,
     text: string,
     sink: PromptSink,
     _turn: TurnContext,
   ): Promise<PromptResult> {
+    this.steer = _turn.steer;
     this.prompts.push(text);
     this.requesters.push(_turn.requester);
     this.efforts.push(_turn.effort);

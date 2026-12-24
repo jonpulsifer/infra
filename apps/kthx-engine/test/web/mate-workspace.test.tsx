@@ -2118,7 +2118,7 @@ test('streams Discord sessions over SSE with sandbox glyph, allows stop, and pre
       '/api/mate/threads/discord%3A1509024937422356777/stop',
     ]);
 
-    expect(findByAria(host, 'Queue message')).not.toBeNull();
+    expect(findByAria(host, 'Steer message')).not.toBeNull();
     await act(async () => {
       sourceInstance?.emit('state', { busy: false });
     });
