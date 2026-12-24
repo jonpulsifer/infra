@@ -131,7 +131,7 @@ Threads share the wait before retry. One request tests recovery while others sta
 
 Both clusters run standalone `agentgateway` on port `3000` at `/mcp` with strict JWT validation (`audience: agentgateway`). The gateway strips the caller's `Authorization` header, enforces CEL `mcpAuthorization` rules, and prefixes tool names with `<target>_`.
 
-Old School connects directly to the fixed ElevenLabs MCP endpoint with owner OAuth. The grant stays in Crew, separate from gateway traffic. In Settings → Connections & channels on `kthx.lolwtf.ca`, choose **Connect ElevenLabs**, then save the tools. Only the tools in `scopedVoice` in `apps/mate/src/agents.ts` are available. Grant the selected tools to the agent for private owner chats. Reconnect if the grant expires.
+Old School connects directly to the fixed ElevenLabs MCP endpoint with owner OAuth. The grant stays in Crew, separate from gateway traffic. In Settings → Connections & channels on `kthx.lolwtf.ca`, choose **Connect ElevenLabs**, then save the tools. Search the live catalogue by name or description. Discovery does not grant access or expand OAuth permissions. Restricted agents can use only the tools marked **Scoped** (`scopedVoice` in `apps/mate/src/agents.ts`). Use **Add Flow helpers** and save in both the connection and the agent’s MCP tools to add the available helpers without replacing existing picks. Grants apply only in private owner chats. Reconnect if the grant expires.
 
 Add new MCP backends and authorization rules in `clusters/offsite/agentgateway/configmap.yaml` and `clusters/folly/agentgateway/configmap.yaml`. Allow egress in the matching `network-policy.yaml` file and allow ingress from `agentgateway` on in-cluster targets.
 

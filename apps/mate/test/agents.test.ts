@@ -866,6 +866,10 @@ test('restricted integrations are exact, owner-only and never general grants', (
     'elevenlabs_creative_generate_speech',
     'elevenlabs_creative_generate_in_flow',
     'elevenlabs_creative_get_flow_run_status',
+    'elevenlabs_creative_get_flow_node_types',
+    'elevenlabs_creative_get_model_guide',
+    'elevenlabs_creative_get_flow',
+    'elevenlabs_creative_show_flow_results',
   ];
   const denied = [
     'elevenlabs_*',

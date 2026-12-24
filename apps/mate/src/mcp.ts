@@ -87,13 +87,23 @@ class ServerBridge implements McpBridge {
     this.clock = options.clock ?? systemClock;
   }
 
-  status() {
+  status(includeDescriptions = false) {
     if (this.options.prefix !== '' || this.listed.size === 0) {
       return [
         {
           name: this.options.name,
           online: !!this.current,
           tools: [...this.listed.keys()].sort(),
+          ...(includeDescriptions && this.options.oauth
+            ? {
+                descriptions: Object.fromEntries(
+                  [...this.listed].map(([name, entry]) => [
+                    name,
+                    entry.tool.description.slice(0, 1024),
+                  ]),
+                ),
+              }
+            : {}),
         },
       ];
     }
@@ -256,8 +266,11 @@ class ServerBridge implements McpBridge {
         tools: tools.length,
         ...(oauth
           ? {
-              available: [...this.listed.keys()],
-              approved: this.ownerTools().map((tool) => tool.name),
+              listed: this.listed.size,
+              available: scopedVoice.filter((name) => this.listed.has(name)),
+              approved: scopedVoice.filter(
+                (name) => this.listed.has(name) && oauth.enabled.includes(name),
+              ),
             }
           : {}),
       });
@@ -342,14 +355,9 @@ class ServerBridge implements McpBridge {
   private merge(tools: readonly McpTool[]): void {
     let changed = false;
     if (this.options.oauth) {
-      tools = tools.filter((tool) =>
-        scopedVoice.includes(this.options.prefix + tool.name),
-      );
-      const live = new Set(
-        tools.map((tool) => this.options.prefix + tool.name),
-      );
+      const live = new Set(tools.map((tool) => tool.name));
       for (const name of this.listed.keys()) {
-        if (!live.has(name)) {
+        if (!live.has(this.owners.get(name) ?? '')) {
           this.listed.delete(name);
           changed = true;
         }
@@ -362,6 +370,7 @@ class ServerBridge implements McpBridge {
       const bridged = this.bridge(tool, name);
       const problem = compileProblem(bridged);
       if (problem) {
+        if (this.options.oauth && this.listed.delete(name)) changed = true;
         this.options.log.warn(`${this.options.name} MCP tool dropped`, {
           tool: tool.name,
           error: problem,
@@ -585,7 +594,8 @@ function bounded(server: string, text: string): string {
 export function combineMcp(bridges: readonly McpBridge[]): McpBridge {
   return {
     ownerTools: () => bridges.flatMap((b) => b.ownerTools?.() ?? []),
-    status: () => bridges.flatMap((b) => b.status?.() ?? []),
+    status: (includeDescriptions) =>
+      bridges.flatMap((b) => b.status?.(includeDescriptions) ?? []),
     async reload(name) {
       await Promise.all(bridges.map((b) => b.reload?.(name)));
     },

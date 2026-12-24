@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { SQL } from 'bun';
 import { z } from 'zod';
+import { originalElevenLabsTools } from './agents.ts';
 
 export const elevenLabs = {
   name: 'elevenlabs',
@@ -26,6 +27,7 @@ const Grant = z.object({
   refresh: z.string(),
   expires: z.number(),
   tools: z.array(z.string()),
+  catalogueVersion: z.literal(1).optional(),
 });
 type Grant = z.infer<typeof Grant>;
 export interface GrantStore {
@@ -37,7 +39,14 @@ export function postgresGrant(sql: SQL, name: string): GrantStore {
     async load() {
       const [row] =
         await sql`SELECT credential FROM mate_mcp_grants WHERE server=${name}`;
-      return row ? Grant.parse(JSON.parse(row.credential)) : null;
+      if (!row) return null;
+      const grant = Grant.parse(JSON.parse(row.credential));
+      if (!grant.catalogueVersion) {
+        grant.tools = grant.tools.filter((name) =>
+          originalElevenLabsTools.includes(name),
+        );
+      }
+      return grant;
     },
     async save(grant) {
       if (!grant) {
@@ -171,6 +180,7 @@ export class McpOAuth {
       refresh,
       expires: Date.now() + result.data.expires_in * 1000,
       tools: previous?.tools ?? [],
+      catalogueVersion: 1,
     });
   }
 
@@ -189,7 +199,7 @@ export class McpOAuth {
   enable(tools: string[]) {
     return this.serial(async () => {
       if (!this.grant) throw Error('Not connected');
-      await this.save({ ...this.grant, tools });
+      await this.save({ ...this.grant, tools, catalogueVersion: 1 });
     });
   }
 
