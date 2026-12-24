@@ -74,6 +74,19 @@ export type Configuration =
 
 const ASK_TIMEOUT_MS = 10_000;
 
+function retryCrewSession() {
+  if (!isCrewHost()) return;
+  try {
+    const key = 'crew:last-session-retry';
+    const now = Date.now();
+    if (now - Number(sessionStorage.getItem(key)) < 60_000) return;
+    sessionStorage.setItem(key, String(now));
+    location.reload();
+  } catch {
+    // Keep the manual gate when storage is unavailable.
+  }
+}
+
 export function App() {
   const route = useRoute();
   const [gate, setGate] = useState<Gatekeeping>({ state: 'asking' });
@@ -125,6 +138,7 @@ export function App() {
       .catch((error) => {
         if (!live) return;
         if (error instanceof CrewSignInRequired) {
+          if (!memberView) retryCrewSession();
           setCrewSignIn(true);
           setGate({
             state: 'anonymous',
@@ -141,8 +155,13 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const onExpired = () =>
+    const onExpired = () => {
+      if (!memberView && isCrewHost()) {
+        setCrewSignIn(true);
+        retryCrewSession();
+      }
       setGate({ state: 'anonymous', claimed: true, gatewayUnlinked: false });
+    };
     addEventListener(SESSION_EXPIRED_EVENT, onExpired);
     const timer = memberView
       ? setTimeout(onExpired, Math.max(0, memberView.expiresAt - Date.now()))
