@@ -4,8 +4,8 @@ import { type ArchiveSource, OwnerArchive } from '../src/web-archive.ts';
 import { FakeClock } from './support.ts';
 
 const row = {
-  ref: { channel: 'slack', chat: 'C1', thread: '1760000000.000001' },
-  key: 'slack:C1:1760000000.000001',
+  ref: { channel: 'discord', chat: 'C1', thread: '1760000000000000001' },
+  key: 'discord:C1:1760000000000000001',
 } as ThreadRow;
 
 const source: ArchiveSource = {
@@ -13,21 +13,21 @@ const source: ArchiveSource = {
   rootAuthor: async () => 'OWNER',
   messages: async () => [
     {
-      id: '1760000002.000001',
+      id: '1760000002000000001',
       authorId: 'BOT',
       authorName: 'mate',
       authorIsBot: true,
       content: 'Hello',
     },
     {
-      id: '1760000001.000001',
+      id: '1760000001000000001',
       authorId: 'OTHER',
       authorName: 'Other',
       authorIsBot: false,
       content: 'Private reply',
     },
     {
-      id: '1760000000.000001',
+      id: '1760000000000000001',
       authorId: 'OWNER',
       authorName: 'Owner',
       authorIsBot: false,
@@ -40,8 +40,8 @@ describe('the owner archive', () => {
   test('only trusts a platform root authored by the mapped owner', async () => {
     const archive = new OwnerArchive(
       'owner',
-      new Map([['slack', 'OWNER']]),
-      new Map([['slack', source]]),
+      new Map([['discord', 'OWNER']]),
+      new Map([['discord', source]]),
     );
     expect(await archive.owns(row, 'owner')).toBe(true);
     expect(await archive.owns(row, 'owner', 'ANOTHER')).toBe(false);
@@ -49,17 +49,17 @@ describe('the owner archive', () => {
     expect(
       await new OwnerArchive(
         'owner',
-        new Map([['slack', 'ANOTHER']]),
-        new Map([['slack', source]]),
+        new Map([['discord', 'ANOTHER']]),
+        new Map([['discord', source]]),
       ).owns(row, 'owner'),
     ).toBe(false);
     expect(
       await new OwnerArchive(
         'owner',
-        new Map([['slack', 'OWNER']]),
+        new Map([['discord', 'OWNER']]),
         new Map([
           [
-            'slack',
+            'discord',
             {
               ...source,
               rootAuthor: async () => {
@@ -74,7 +74,7 @@ describe('the owner archive', () => {
 
   test('pages through other participants without exposing their lines', async () => {
     const all = Array.from({ length: 201 }, (_, i) => ({
-      id: `${1760000200 - i}.000001`,
+      id: `${1760000200 - i}000000001`,
       authorId: i % 50 === 0 ? 'OWNER' : 'OTHER',
       authorName: i % 50 === 0 ? 'Owner' : 'Other',
       authorIsBot: false,
@@ -91,8 +91,8 @@ describe('the owner archive', () => {
     };
     const archive = new OwnerArchive(
       'owner',
-      new Map([['slack', 'OWNER']]),
-      new Map([['slack', paged]]),
+      new Map([['discord', 'OWNER']]),
+      new Map([['discord', paged]]),
     );
     const newest = await archive.page(row, undefined, 2);
     expect(newest.messages.map((message) => message.text)).toEqual([
@@ -112,8 +112,8 @@ describe('the owner archive', () => {
   test('does not include anyone else’s reply in the owner’s archive', async () => {
     const archive = new OwnerArchive(
       'owner',
-      new Map([['slack', 'OWNER']]),
-      new Map([['slack', source]]),
+      new Map([['discord', 'OWNER']]),
+      new Map([['discord', source]]),
     );
     const { messages, hasEarlier } = await archive.page(row, undefined, 50);
     expect(messages.map((message) => message.text)).toEqual(['Hi', 'Hello']);

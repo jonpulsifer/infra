@@ -405,7 +405,7 @@ export function recallTools(
   const threads: ToolRegistration<typeof THREADS_PARAMETERS> = {
     name: RECALL_THREADS_TOOL,
     description:
-      "List Crew's threads whose last message falls in a window: every Slack and Discord thread, newest first, each with the key recall_thread reads it by, its profile, its turns and its opening ask.",
+      "List Crew's threads whose last message falls in a window: every matching thread, newest first, each with the key recall_thread reads it by, its profile, its turns and its opening ask.",
     parameters: THREADS_PARAMETERS,
     replay: 'safe',
     execute: async (args) => {

@@ -126,7 +126,6 @@ export function crewConfig(overrides: ConfigOverrides = {}): Config {
     githubApp: null,
     sshKeyFile: null,
     talosconfigFile: null,
-    slack: null,
     web: { port: 0, peopleFile: null, trustedProxies: [] },
     ...rest,
   };
@@ -274,9 +273,7 @@ export async function eventually(
   }
 }
 
-export function testPeopleSide(
-  slackId?: string,
-): import('../src/web-api.ts').WebSide {
+export function testPeopleSide(): import('../src/web-api.ts').WebSide {
   return {
     people: new People([
       {
@@ -288,7 +285,6 @@ export function testPeopleSide(
         profile: 'primary',
         dailyTurns: 1000,
         discordId: OWNER,
-        ...(slackId ? { slackId } : {}),
       },
     ]),
     setLane() {},

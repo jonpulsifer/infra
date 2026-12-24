@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import type { Inbound, ThreadRef } from '../src/channel.ts';
+import type { Inbound } from '../src/channel.ts';
 import { DiscordNotice } from '../src/discord.ts';
 import {
   GAVE_UP_WAITING,
@@ -9,10 +9,9 @@ import {
   STORE_DOWN,
   TURN_WAITING,
 } from '../src/notices.ts';
-import { escapeSlack, SlackNotice } from '../src/slack.ts';
 import { MemoryThreadStore } from '../src/store.ts';
 import { Threads, type ThreadsConfig } from '../src/threads.ts';
-import { FakeChannel, FakeSlack } from './fake-channel.ts';
+import { FakeChannel } from './fake-channel.ts';
 import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
@@ -219,28 +218,5 @@ describe('the line as each surface draws it', () => {
     await notice.say(MINT_STEPS.booting);
     await notice.done(MINT_FAILED);
     expect(discord.contentsIn('thread-1')).toEqual([MINT_FAILED]);
-  });
-
-  test('Slack posts into the thread, updates it, and deletes it', async () => {
-    const api = new FakeSlack();
-    const thread: ThreadRef = {
-      channel: 'slack',
-      chat: CHANNEL,
-      thread: '1758300000.000100',
-    };
-    const notice = new SlackNotice(api, thread);
-
-    await notice.say(MINT_STEPS.creating);
-    await notice.say('<@U0NOPE> booting');
-    await notice.done(null);
-
-    expect(api.only('post').map((call) => call.text)).toEqual([
-      MINT_STEPS.creating,
-    ]);
-    expect(api.only('edit').map((call) => call.text)).toEqual([
-      escapeSlack('<@U0NOPE> booting'),
-    ]);
-    expect(api.only('remove')).toHaveLength(1);
-    expect(api.only('start')).toEqual([]);
   });
 });

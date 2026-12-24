@@ -50,7 +50,6 @@ function createPeople(): People {
           profile: 'operator',
           voiceId: 'voice-jon',
           discordId: '308072071949320204',
-          slackId: 'UAR78LSKC',
           admin: true,
           dailyTurns: 100,
         },
@@ -61,7 +60,6 @@ function createPeople(): People {
           profile: 'operator',
           voiceId: null,
           discordId: '999072071949320204',
-          slackId: 'UOTHER',
           dailyTurns: 2,
         },
       ],
@@ -131,7 +129,7 @@ describe('limits and super-admin resolution', () => {
     ).toBe(10);
   });
 
-  test('bypasses thread, profile, and daily limits for super-admin across web, Discord, and Slack', async () => {
+  test('bypasses thread, profile, and daily limits for super-admin across web and Discord', async () => {
     const clock = new FakeClock(NOON_UTC);
     const log = new RecordingLog();
     const metrics = new RecordingInstruments();
@@ -167,12 +165,6 @@ describe('limits and super-admin resolution', () => {
       new Set(['308072071949320204']),
       new Set(['C1']),
     );
-    const slack = new NamedChannel(
-      'slack',
-      'U-BOT',
-      new Set(['UAR78LSKC']),
-      new Set(['C2']),
-    );
     const web = new WebChannel({
       people,
       store: webMessages,
@@ -182,7 +174,7 @@ describe('limits and super-admin resolution', () => {
     const threads = new Threads({
       defaultProfile: () => 'operator',
       profiles: PROFILES,
-      channels: [discord, slack],
+      channels: [discord],
       brain,
       store: rows,
       clock,
@@ -213,20 +205,6 @@ describe('limits and super-admin resolution', () => {
       await settle();
     }
 
-    for (let i = 1; i <= 4; i += 1) {
-      await threads.onMessage({
-        channel: 'slack',
-        id: `s-${i}`,
-        chat: 'C2',
-        threadId: i === 1 ? null : 's-1',
-        authorId: 'UAR78LSKC',
-        authorIsBot: false,
-        content: `slack turn ${i}`,
-        mentionsMe: true,
-      });
-      await settle();
-    }
-
     const webRef = await web.openThread({
       channel: 'web',
       id: 'w-0',
@@ -251,16 +229,13 @@ describe('limits and super-admin resolution', () => {
       await settle();
     }
 
-    expect(brain.prompts).toHaveLength(21);
+    expect(brain.prompts).toHaveLength(17);
     expect(discord.posted.every((p) => !p.content.includes(THREAD_SPENT))).toBe(
-      true,
-    );
-    expect(slack.posted.every((p) => !p.content.includes(THREAD_SPENT))).toBe(
       true,
     );
 
     const day = new Date(NOON_UTC).toISOString().slice(0, 10);
-    expect(await rows.personTurns('jonathan', day)).toBe(21);
+    expect(await rows.personTurns('jonathan', day)).toBe(17);
   });
 
   test('enforces live runtime session, principal, and profile limits without restarting', async () => {
@@ -493,7 +468,6 @@ describe('web admin limits API (in-memory store)', () => {
       clock,
       chatgpt: null,
       storeUp: () => true,
-      slackConnected: () => false,
       githubConfigured: true,
       voiceStatus: () => ({
         bridgeConnected: false,

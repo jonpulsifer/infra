@@ -121,7 +121,6 @@ function smokeConfig(env: Record<string, string | undefined>): Config {
     githubApp: null,
     sshKeyFile: null,
     talosconfigFile: null,
-    slack: null,
     web: { port: 0, peopleFile: null, trustedProxies: [] },
   };
 }
@@ -316,7 +315,7 @@ const crew = new Crew({
   metrics,
   kube: kubeConfig,
   database,
-  channels: { discord: terminal.listener, slack: null },
+  channels: { discord: terminal.listener },
 });
 
 async function forget(): Promise<void> {

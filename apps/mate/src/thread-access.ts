@@ -139,14 +139,10 @@ export class ThreadAccessPolicy {
     person: PersonEntry,
     row: ThreadRow,
   ): Promise<ThreadAccess | null> {
-    if (row.ref.channel === 'web') return null;
+    if (row.ref.channel !== 'discord') return null;
     const owned = isDiscordCall(row.ref)
       ? this.deps.discordCalls && row.person === person.id
-      : await this.deps.archive?.owns(
-          row,
-          person.id,
-          row.ref.channel === 'discord' ? person.discordId : person.slackId,
-        );
+      : await this.deps.archive?.owns(row, person.id, person.discordId);
     return owned ? this.decide(person, row, 'owner') : null;
   }
 
@@ -162,7 +158,7 @@ export class ThreadAccessPolicy {
       ? person.id
       : channel === 'discord'
         ? person.discordId
-        : person.slackId;
+        : undefined;
     const eligible = () =>
       !isCall &&
       !!channelUserId &&
@@ -179,7 +175,8 @@ export class ThreadAccessPolicy {
       const archive = this.deps.archive;
       return (
         !!channelUserId &&
-        !!(channel === 'slack' ? archive?.sendSlack : archive?.sendDiscord) &&
+        channel === 'discord' &&
+        !!archive?.sendDiscord &&
         (archive?.canSend?.(row, person.id, channelUserId) ?? true)
       );
     };

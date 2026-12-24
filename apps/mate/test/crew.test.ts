@@ -10,7 +10,7 @@ import type { SQL } from 'bun';
 import { threadKey } from '../src/channel.ts';
 import type { BrainConfig } from '../src/config.ts';
 import { PostgresCredentialStore } from '../src/credential-store.ts';
-import { Crew, RETENTION_SWEEP_MS, type SlackSide } from '../src/crew.ts';
+import { Crew, RETENTION_SWEEP_MS } from '../src/crew.ts';
 import type { KubeConfig } from '../src/kube.ts';
 import { MCP_RETRY_MS } from '../src/mcp.ts';
 import { CHATGPT_PROVIDER } from '../src/model.ts';
@@ -31,7 +31,6 @@ import {
 } from './crew-support.ts';
 import { withDatabase } from './db.ts';
 import { cleanUp, tempDir } from './executor-support.ts';
-import { FakeChannel, FakeSlack } from './fake-channel.ts';
 import { FakeMcp } from './fake-mcp.ts';
 import { FakeKube } from './fakeapi.ts';
 import {
@@ -44,8 +43,6 @@ import {
 import { ADMIN_CRT, talosconfig } from './talos-certs.ts';
 
 const database = withDatabase();
-const SLACK_USER = 'U0OWNER';
-const SLACK_CHANNEL = 'C0OPS';
 const ACCOUNT = 'acct-test';
 const DAY_MS = 86_400_000;
 const CHATGPT_PRIMARY: Partial<BrainConfig> = {
@@ -69,7 +66,6 @@ interface Booted {
   readonly crew: Crew;
   readonly discord: DiscordDriver;
   readonly api: FakeDiscord;
-  readonly slack: FakeSlack;
   readonly db: TestDatabase;
   readonly log: RecordingLog;
   readonly metrics: RecordingInstruments;
@@ -80,7 +76,6 @@ interface BootOptions {
   config?: ConfigOverrides;
   sql?: SQL | null;
   databaseReady?: Promise<void>;
-  slack?: 'open' | 'failing';
   models?: FauxResponseStep[] | 'production';
   clock?: RealClock;
   kube?: KubeConfig;
@@ -112,25 +107,6 @@ function cluster(): KubeConfig {
   return fake.config();
 }
 
-function slackSide(events: string[], api: FakeSlack): SlackSide {
-  const channel = new FakeChannel(
-    'U0MATE',
-    new Set([SLACK_USER]),
-    new Set([SLACK_CHANNEL]),
-  );
-  return {
-    api,
-    listener: {
-      async start(threads) {
-        events.push('slack.start');
-        await threads.add(channel);
-      },
-      stop: () => void events.push('slack.stop'),
-      close: async () => void events.push('slack.close'),
-    },
-  };
-}
-
 async function boot(options: BootOptions = {}): Promise<Booted> {
   const clock = options.clock ?? new RealClock();
   const log = new RecordingLog();
@@ -138,7 +114,6 @@ async function boot(options: BootOptions = {}): Promise<Booted> {
   const events: string[] = [];
   const api = new FakeDiscord(ME);
   const discord = new DiscordDriver(api, clock, log);
-  const slack = new FakeSlack();
   const db = testDatabase(
     options.sql === undefined ? database().sql : options.sql,
   );
@@ -149,17 +124,8 @@ async function boot(options: BootOptions = {}): Promise<Booted> {
     model.respond(...(options.models ?? []));
     providers = [model.provider, model.budgetProvider];
   }
-  const slackConfig = options.slack
-    ? {
-        botToken: 'xoxb',
-        appToken: 'xapp',
-        teamId: 'T0TEAM',
-        allowedUserIds: new Set([SLACK_USER]),
-        allowedChannelIds: new Set([SLACK_CHANNEL]),
-      }
-    : null;
   const crew = new Crew({
-    config: crewConfig({ slack: slackConfig, ...options.config }),
+    config: crewConfig({ ...options.config }),
     clock,
     log,
     metrics,
@@ -168,7 +134,7 @@ async function boot(options: BootOptions = {}): Promise<Booted> {
       ? { ...db, ready: options.databaseReady }
       : db,
     channels: {
-      web: testPeopleSide(SLACK_USER),
+      web: testPeopleSide(),
       discord: {
         start: (threads) => discord.listener.start(threads),
         stop: () => {
@@ -180,13 +146,6 @@ async function boot(options: BootOptions = {}): Promise<Booted> {
           await discord.listener.close();
         },
       },
-      slack: !options.slack
-        ? null
-        : options.slack === 'open'
-          ? async () => slackSide(events, slack)
-          : async () => {
-              throw new Error('invalid_auth');
-            },
     },
     ...(providers ? { providers } : {}),
     tuning: {
@@ -204,7 +163,7 @@ async function boot(options: BootOptions = {}): Promise<Booted> {
       'the agent roster and executor',
     );
   }
-  return { crew, discord, api, slack, db, log, metrics, events };
+  return { crew, discord, api, db, log, metrics, events };
 }
 
 function starting(log: RecordingLog): Record<string, unknown> {
@@ -312,11 +271,10 @@ test('serves Discord before database readiness, then recovers claims and warms t
 });
 
 describe('stopping', () => {
-  test('stops Slack, Discord, and the spare sweep first, then closes Discord, Slack and the database in turn after the drain', async () => {
+  test('stops Discord and the spare sweep first, then closes Discord and the database after the drain', async () => {
     const clock = new ShiftedClock(MORNING);
     let asked = false;
     const one = await boot({
-      slack: 'open',
       drainMs: 300,
       clock,
       config: {
@@ -343,7 +301,7 @@ describe('stopping', () => {
 
     const stopping = one.crew.stop();
     await settle();
-    expect(one.events).toEqual(['slack.start', 'slack.stop', 'discord.stop']);
+    expect(one.events).toEqual(['discord.stop']);
     expect(clock.armed()).not.toContain(SPARE_SWEEP_MS);
 
     one.discord.stop(key);
@@ -352,11 +310,8 @@ describe('stopping', () => {
     expect(one.metrics.turns).toEqual([]);
     await one.db.sql?.unsafe('TRUNCATE mate_threads, pi_sessions CASCADE');
     expect(one.events).toEqual([
-      'slack.start',
-      'slack.stop',
       'discord.stop',
       'discord.close',
-      'slack.close',
       'database.close',
     ]);
     expect(one.discord.gateway.destroys).toBe(1);
@@ -369,7 +324,6 @@ describe('stopping', () => {
     try {
       const clock = new ShiftedClock(MORNING);
       const one = await boot({
-        slack: 'open',
         clock,
         config: {
           brain: {
@@ -489,28 +443,6 @@ describe('stopping', () => {
 });
 
 describe('a degraded start', () => {
-  test('answers on Discord alone when Slack cannot be opened', async () => {
-    const one = await boot({
-      slack: 'failing',
-      models: [fauxAssistantMessage('still here')],
-    });
-    expect(
-      one.log.of('slack could not be opened; answering on Discord alone'),
-    ).toEqual([
-      expect.objectContaining({
-        level: 'error',
-        fields: { error: 'invalid_auth' },
-      }),
-    ]);
-    expect(await asks(one, 'hello')).toEqual(['still here']);
-    await one.crew.stop();
-    expect(one.events).toEqual([
-      'discord.stop',
-      'discord.close',
-      'database.close',
-    ]);
-  });
-
   test.each([
     ['an unreadable key', '5027196', 'no such file'],
     ['an App id that is not a number', 'jonpulsifer', 'not a numeric app id'],
