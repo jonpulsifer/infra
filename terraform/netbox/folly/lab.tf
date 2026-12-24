@@ -18,7 +18,7 @@ locals {
   }, { for k, v in netbox_device_role.lab : k => v.id })
   lab_platforms     = merge({ "Talos Linux" = data.netbox_platform.talos.id }, { for k, v in data.netbox_platform.lab : k => v.id }, { for k, v in netbox_platform.lab : k => v.id })
   lab_model_ids     = merge({ for k, v in netbox_device_type.lab : k => v.id }, { for k, v in data.netbox_device_type.lab : k => v.id })
-  lab_manufacturers = merge({ for k, v in data.netbox_manufacturers.lab : k => one(v.manufacturers).id }, { for k, v in netbox_manufacturer.lab : k => v.id })
+  lab_manufacturers = merge({ for k, v in data.netbox_manufacturer.lab : k => v.id }, { for k, v in netbox_manufacturer.lab : k => v.id })
   lab_macs = { for k, v in local.lab_devices : k => try(v.mac, local.lab_clients[v.site][v.client_group][v.client].mac)
     if contains(keys(v), "mac") || can(local.lab_clients[v.site][v.client_group][v.client].mac)
   }
@@ -28,12 +28,9 @@ locals {
   } if contains(keys(v), "network") }
 }
 
-data "netbox_manufacturers" "lab" {
+data "netbox_manufacturer" "lab" {
   for_each = toset(["hp", "raspberry-pi", "ubiquiti"])
-  filter {
-    name  = "slug"
-    value = each.key
-  }
+  slug     = each.key
 }
 
 resource "netbox_manufacturer" "lab" {
@@ -128,12 +125,12 @@ resource "netbox_device_interface" "lab" {
   device_id = netbox_device.lab[each.key].id
   name      = each.value.interface
   type      = each.value.interface == "management" ? "other" : each.value.interface == "wlan0" ? "ieee802.11n" : "1000base-t"
-  mgmtonly  = each.value.interface == "management"
+  mgmt_only = each.value.interface == "management"
   tags      = [local.managed_tag]
 }
 
 resource "restapi_object" "lab_rack" {
-  depends_on              = [restapi_object.lab_declared, netbox_device_primary_ip.lab]
+  depends_on              = [restapi_object.lab_declared, netbox_primary_ip.lab]
   for_each                = { for k, v in local.lab_devices : k => v if contains(keys(v), "rack") }
   path                    = "/dcim/devices"
   object_id               = tostring(netbox_device.lab[each.key].id)
@@ -156,15 +153,14 @@ resource "netbox_mac_address" "lab" {
 }
 
 resource "netbox_ip_address" "lab" {
-  for_each     = local.lab_addresses
-  ip_address   = "${each.value.address}/${each.value.prefix}"
-  status       = "active"
-  object_type  = "dcim.interface"
-  interface_id = netbox_device_interface.lab[each.key].id
-  tags         = [local.managed_tag]
+  for_each            = local.lab_addresses
+  ip_address          = "${each.value.address}/${each.value.prefix}"
+  status              = "active"
+  device_interface_id = netbox_device_interface.lab[each.key].id
+  tags                = [local.managed_tag]
 }
 
-resource "netbox_device_primary_ip" "lab" {
+resource "netbox_primary_ip" "lab" {
   depends_on    = [restapi_object.lab_declared]
   for_each      = local.lab_addresses
   device_id     = netbox_device.lab[each.key].id
@@ -187,10 +183,9 @@ resource "netbox_mac_address" "lab_wifi" {
 }
 
 resource "netbox_ip_address" "lab_wifi" {
-  for_each     = netbox_device_interface.lab_wifi
-  ip_address   = "${cidrhost(local.lab_networks["folly-anchor"].prefix, local.lab_clients.folly.rpis["${each.key}-wifi"].ip)}/${split("/", local.lab_networks["folly-anchor"].prefix)[1]}"
-  status       = "active"
-  object_type  = "dcim.interface"
-  interface_id = each.value.id
-  tags         = [local.managed_tag]
+  for_each            = netbox_device_interface.lab_wifi
+  ip_address          = "${cidrhost(local.lab_networks["folly-anchor"].prefix, local.lab_clients.folly.rpis["${each.key}-wifi"].ip)}/${split("/", local.lab_networks["folly-anchor"].prefix)[1]}"
+  status              = "active"
+  device_interface_id = each.value.id
+  tags                = [local.managed_tag]
 }

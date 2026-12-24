@@ -30,7 +30,7 @@ Atlantis plans this root on a pull request that changes a `.tf` file in it. A ch
 | Name | Version |
 | ---- | ------- |
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.11 |
-| <a name="requirement_netbox"></a> [netbox](#requirement\_netbox) | ~> 5.8 |
+| <a name="requirement_netbox"></a> [netbox](#requirement\_netbox) | ~> 6.0 |
 | <a name="requirement_onepassword"></a> [onepassword](#requirement\_onepassword) | ~> 3.0 |
 | <a name="requirement_random"></a> [random](#requirement\_random) | ~> 3.7 |
 | <a name="requirement_restapi"></a> [restapi](#requirement\_restapi) | ~> 3.0 |
@@ -39,7 +39,7 @@ Atlantis plans this root on a pull request that changes a `.tf` file in it. A ch
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_netbox"></a> [netbox](#provider\_netbox) | 5.8.0 |
+| <a name="provider_netbox"></a> [netbox](#provider\_netbox) | 6.0.1 |
 | <a name="provider_random"></a> [random](#provider\_random) | 3.9.1 |
 | <a name="provider_restapi"></a> [restapi](#provider\_restapi) | 3.0.0 |
 
@@ -71,7 +71,6 @@ Atlantis plans this root on a pull request that changes a `.tf` file in it. A ch
 | [netbox_device_interface.oldschool_gateway_lan](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/device_interface) | resource |
 | [netbox_device_interface.oldschool_node_port](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/device_interface) | resource |
 | [netbox_device_interface.oldschool_switch_uplink](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/device_interface) | resource |
-| [netbox_device_primary_ip.lab](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/device_primary_ip) | resource |
 | [netbox_device_rear_port.oldschool](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/device_rear_port) | resource |
 | [netbox_device_role.lab](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/device_role) | resource |
 | [netbox_device_role.rack_component](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/device_role) | resource |
@@ -93,6 +92,7 @@ Atlantis plans this root on a pull request that changes a `.tf` file in it. A ch
 | [netbox_permission.terraform_read](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/permission) | resource |
 | [netbox_platform.lab](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/platform) | resource |
 | [netbox_prefix.lab](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/prefix) | resource |
+| [netbox_primary_ip.lab](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/primary_ip) | resource |
 | [netbox_rack.lab](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/rack) | resource |
 | [netbox_site.oldschool](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/site) | resource |
 | [netbox_user.fleetd](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/user) | resource |
@@ -121,11 +121,12 @@ Atlantis plans this root on a pull request that changes a `.tf` file in it. A ch
 | [netbox_devices.anchors](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/data-sources/devices) | data source |
 | [netbox_devices.nodes](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/data-sources/devices) | data source |
 | [netbox_devices.switch](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/data-sources/devices) | data source |
-| [netbox_manufacturers.lab](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/data-sources/manufacturers) | data source |
-| [netbox_manufacturers.node](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/data-sources/manufacturers) | data source |
+| [netbox_manufacturer.lab](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/data-sources/manufacturer) | data source |
+| [netbox_manufacturer.node](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/data-sources/manufacturer) | data source |
 | [netbox_platform.lab](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/data-sources/platform) | data source |
 | [netbox_platform.talos](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/data-sources/platform) | data source |
 | [netbox_site.folly](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/data-sources/site) | data source |
+| [netbox_tag.managed](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/data-sources/tag) | data source |
 
 ## Inputs
 
