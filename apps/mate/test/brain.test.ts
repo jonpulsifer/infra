@@ -1894,6 +1894,69 @@ describe('profiles', () => {
     await run('two');
     expect(seenSites).toEqual(['radio']);
   });
+  test('scoped Flow tools require a private direct owner turn and a live approval', async () => {
+    const model = faux();
+    const name = 'elevenlabs_creative_generate_in_flow';
+    const id = 'disco-studio';
+    const profiles = new Map(profilesFor(model.setup));
+    const { CHAT_ONLY } = await import('../src/profiles.ts');
+    profiles.set(id, {
+      ...profiles.get('short')!,
+      profile: { ...CHAT_ONLY, id, privateSiteTools: [], privateMcp: [name] },
+    });
+    let calls = 0;
+    let enabled = true;
+    const flow = kthxTool(name, async () => {
+      calls++;
+      return 'ok';
+    });
+    const mcp = Object.assign(new FakeBridge(), {
+      ownerTools: () => [flow, kthxTool('elevenlabs_account_get_usage')],
+    });
+    const access = {
+      person: {
+        id: 'u1',
+        ownerLogin: 'owner@example.test',
+        profile: 'operator',
+      },
+      admin: {
+        canManageAgents: () => true,
+        isSuperAdmin: () => true,
+        scopedOptions: () => ({ tools: enabled ? [name] : [] }),
+      },
+    } as unknown as CrewAccess;
+    const built = build(model, {
+      profiles,
+      mcp,
+      members: new MemoryMemberStore(),
+      crewAccess: () => access,
+    });
+    const ref: ThreadRef = { ...thread(), channel: 'web' };
+    await built.store.create(ref, id, 'u1');
+    const { session } = await opened(built, ref, id);
+    const asked = seen(model);
+    await built.brain.prompt(session, 'check', new Recorder(), {
+      ...ASKER,
+      crewOwner: true,
+    });
+    expect(asked[0]?.tools).toContain(name);
+    expect(asked[0]?.tools).not.toContain('elevenlabs_account_get_usage');
+    const run = async (key: string) => {
+      model.script(tool(name, {}, key), fauxAssistantMessage('done'));
+      await built.brain.prompt(session, 'run', new Recorder(), {
+        ...ASKER,
+        ...(key === 'alias' ? {} : { crewOwner: true }),
+      });
+    };
+    await run('alias');
+    expect(calls).toBe(0);
+    await run('direct');
+    expect(calls).toBe(1);
+    enabled = false;
+    await run('revoked');
+    expect(calls).toBe(1);
+  });
+
   test('private kthx grants are restricted to the operator and rechecked when a member joins', async () => {
     const model = faux();
     let calls = 0;

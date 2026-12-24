@@ -8,6 +8,13 @@ import { api, type Connector } from './lib/api.ts';
 import { RepositorySources } from './repository-sources.tsx';
 
 const identities = {
+  elevenlabs: {
+    label: 'ElevenLabs',
+    description:
+      'Private owner chats only. Generations spend workspace credits.',
+    icon: Wrench,
+    color: 'bg-brand/10 text-primary',
+  },
   kthx: {
     label: 'kthx',
     description: 'Apps, builds, deployments and Crew management',
@@ -78,7 +85,7 @@ export function Connectors() {
       )}
       <div className="divide-y">
         {servers.map((server) => (
-          <ConnectorRow key={server.name} server={server} />
+          <ConnectorRow key={server.name} server={server} reload={load} />
         ))}
         {!!data?.endpoints?.length && (
           <details className="group/other px-4 py-3">
@@ -110,7 +117,13 @@ export function Connectors() {
   );
 }
 
-function ConnectorRow({ server }: { server: Connector }) {
+function ConnectorRow({
+  server,
+  reload,
+}: {
+  server: Connector;
+  reload: () => Promise<void>;
+}) {
   const { name, online, tools } = server;
   const {
     label,
@@ -148,7 +161,14 @@ function ConnectorRow({ server }: { server: Connector }) {
           </p>
         </div>
       </div>
-      {!!tools.length && (
+      {name === 'elevenlabs' && server.enabled && (
+        <ElevenLabsControls
+          key={JSON.stringify([server.connected, server.enabled, tools])}
+          server={server}
+          reload={reload}
+        />
+      )}
+      {name !== 'elevenlabs' && !!tools.length && (
         <details className="group/tools mt-2 sm:ml-12">
           <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-xs font-medium text-primary [&::-webkit-details-marker]:hidden">
             <ChevronRight className="size-3 group-open/tools:rotate-90" />
@@ -178,6 +198,111 @@ function ConnectorRow({ server }: { server: Connector }) {
             </ul>
           </div>
         </details>
+      )}
+    </div>
+  );
+}
+
+function ElevenLabsControls({
+  server,
+  reload,
+}: {
+  server: Connector;
+  reload: () => Promise<void>;
+}) {
+  const [picks, setPicks] = useState(server.enabled ?? []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  async function run(action: 'login' | 'save' | 'disconnect') {
+    setBusy(true);
+    setError('');
+    try {
+      if (action === 'login') {
+        if (
+          server.signInHost &&
+          location.origin !== `https://${server.signInHost}`
+        ) {
+          location.assign(
+            `https://${server.signInHost}/settings/channels/elevenlabs`,
+          );
+          return;
+        }
+        location.assign((await api.startElevenLabs()).url);
+        return;
+      }
+      if (action === 'save') await api.enableElevenLabs(picks);
+      else if (!(await api.disconnectElevenLabs()).revoked) {
+        window.alert('Disconnected locally. Revoke access in ElevenLabs too.');
+      }
+      await reload();
+    } catch {
+      setError(
+        'Could not update ElevenLabs. Refresh connections and try again.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="mt-3 space-y-3 text-sm sm:ml-12">
+      {window.location?.pathname.endsWith('/failed') && (
+        <p role="alert">ElevenLabs sign-in failed. Try connecting again.</p>
+      )}
+      {server.connected && server.online && (
+        <fieldset className="space-y-2" disabled={busy}>
+          <legend>Enable tools here, then grant them to the agent.</legend>
+          {server.tools.map((name) => (
+            <label
+              key={name}
+              className="flex items-center gap-2 font-mono text-xs"
+            >
+              <input
+                type="checkbox"
+                checked={picks.includes(name)}
+                onChange={(e) =>
+                  setPicks(
+                    e.target.checked
+                      ? [...picks, name]
+                      : picks.filter((t) => t !== name),
+                  )
+                }
+              />
+              <span className="break-all">{name}</span>
+            </label>
+          ))}
+          <Button
+            size="sm"
+            disabled={
+              busy ||
+              (picks.length === server.enabled?.length &&
+                picks.every((t) => server.enabled?.includes(t)))
+            }
+            onClick={() => void run('save')}
+          >
+            Save tools
+          </Button>
+        </fieldset>
+      )}
+      {!server.online && (
+        <Button size="sm" disabled={busy} onClick={() => void run('login')}>
+          {server.connected ? 'Reconnect' : 'Connect'} ElevenLabs
+        </Button>
+      )}
+      {server.connected && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => (confirm ? void run('disconnect') : setConfirm(true))}
+        >
+          {confirm ? 'Confirm disconnect' : 'Disconnect'}
+        </Button>
+      )}
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
       )}
     </div>
   );

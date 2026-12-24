@@ -650,6 +650,40 @@ func TestControlHostRejectsMissingNullOrAgentSessions(t *testing.T) {
 	}
 }
 
+func TestUnsignedConnectorReturnDropsQueryBeforeSignIn(t *testing.T) {
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/internal/auth/session" || r.URL.RawQuery != "" {
+			t.Error("unexpected upstream request")
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"value":{"principal":null}}`))
+	}))
+	defer engine.Close()
+	h := newTestHandler(t, engine, engine, engine)
+	const callback = "https://kthx.lolwtf.ca/api/mate/admin/connectors/elevenlabs/callback?code=dummy&state=nonce"
+	for _, tc := range []struct {
+		method, accept, cookie string
+		status                 int
+	}{
+		{"GET", "text/html,application/xhtml+xml", "", http.StatusSeeOther},
+		{"GET", "text/html", "__Host-kthx_session=expired", http.StatusSeeOther},
+		{"GET", "application/json", "", http.StatusForbidden},
+		{"POST", "text/html", "", http.StatusForbidden},
+	} {
+		r := httptest.NewRequest(tc.method, callback, nil)
+		r.Header.Set("Accept", tc.accept)
+		r.Header.Set("Cookie", tc.cookie)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.status {
+			t.Fatalf("%s %s: status %d, want %d", tc.method, tc.accept, w.Code, tc.status)
+		}
+		if tc.status == http.StatusSeeOther && (w.Header().Get("Location") != "/settings/mate/connections/elevenlabs" ||
+			w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Referrer-Policy") != "no-referrer" || w.Body.Len() != 0) {
+			t.Fatal("expected a clean, non-cacheable sign-in redirect")
+		}
+	}
+}
+
 func TestKthxPassthroughPathsRouteToKthxAndStripTailnetLogin(t *testing.T) {
 	var kthxCalls []struct {
 		path  string

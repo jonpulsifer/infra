@@ -271,6 +271,57 @@ test('bulk agent grants snapshot only eligible tools, including those hidden by 
   });
 });
 
+test('the owner saves only the selected ElevenLabs tools', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const original = globalThis.fetch;
+  const tools = [
+    'elevenlabs_creative_generate_in_flow',
+    'elevenlabs_creative_get_flow_run_status',
+  ];
+  let saved: string[] = [];
+  try {
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (
+        init?.method === 'PUT' &&
+        String(url).endsWith('/admin/connectors/elevenlabs/tools')
+      ) {
+        saved = JSON.parse(String(init.body)).tools;
+        return Response.json({ ok: true });
+      }
+      return Response.json({
+        servers: [
+          {
+            name: 'elevenlabs',
+            connected: true,
+            online: true,
+            tools,
+            enabled: saved,
+          },
+        ],
+      });
+    }) as unknown as typeof fetch;
+    await act(async () => root.render(<Connectors />));
+    const save = () =>
+      props(
+        nodes(host).find(
+          (n) => n.tagName === 'BUTTON' && n.textContent === 'Save tools',
+        )!,
+      );
+    expect(save().disabled).toBe(true);
+    const first = nodes(host).find((n) => n.tagName === 'INPUT')!;
+    act(() => props(first).onChange({ target: { checked: true } }));
+    await act(async () => save().onClick());
+    expect(saved).toEqual([tools[0]!]);
+    expect(save().disabled).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = original;
+    dom.restore();
+  }
+});
+
 test('Connections displays read-only server status and filters tools', async () => {
   const dom = installDomShim();
   const host = dom.document.createElement('div');

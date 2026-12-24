@@ -225,6 +225,8 @@ describe('web admin API', () => {
       storeUp?: boolean;
       personal?: { actions: boolean; allowed?: string; offline?: boolean };
       mcpInventory?: string[];
+      oauth?: WebCore['oauth'];
+      mcp?: WebCore['mcp'];
       radio?: boolean;
       owner?: boolean;
       playground?: AdminControlDeps['playground'];
@@ -455,6 +457,8 @@ describe('web admin API', () => {
       threads,
       rows,
       messages,
+      oauth: options.oauth,
+      mcp: options.mcp,
       admin,
       deliveries: new DeliveryRecords(database().sql, githubApp),
       automations: new Automations({
@@ -593,6 +597,58 @@ describe('web admin API', () => {
       ).toBe(404);
     },
   );
+
+  test('only direct owner consent unlocks the private connector and saved tools must be live', async () => {
+    const { elevenLabs, McpOAuth } = await import('../src/mcp-oauth.ts');
+    const oauth = new McpOAuth(
+      elevenLabs,
+      { load: async () => null, save: async () => {} },
+      async () =>
+        Response.json({
+          access_token: 'test',
+          refresh_token: 'rotate',
+          token_type: 'Bearer',
+          expires_in: 3600,
+        }),
+    );
+    const name = 'elevenlabs_creative_generate_in_flow';
+    const { call } = await mount({
+      owner: true,
+      oauth,
+      mcp: {
+        tools: () => [],
+        status: () => [{ name: 'elevenlabs', online: true, tools: [name] }],
+        onChange: () => () => {},
+        start: () => {},
+        ready: async () => true,
+        close: async () => {},
+      },
+    });
+    const path = '/api/admin/connectors/elevenlabs/';
+    const login = 'owner@example.test';
+    expect((await call(`${path}login`, { method: 'POST' })).status).toBe(403);
+    expect(await (await call('/api/admin/connectors')).text()).not.toContain(
+      'elevenlabs',
+    );
+    const res = await call(`${path}login`, { method: 'POST', login });
+    const { url } = (await res.json()) as { url: string };
+    const state = new URL(url).searchParams.get('state');
+    const callback = await call(`${path}callback?code=test&state=${state}`, {
+      login,
+    });
+    expect(callback.headers.get('location')).toBe(
+      '/settings/channels/connected',
+    );
+    const enable = (tool: string) =>
+      call(`${path}tools`, { method: 'PUT', login, body: { tools: [tool] } });
+    expect((await enable('elevenlabs_other')).status).toBe(409);
+    expect((await enable(name)).status).toBe(200);
+    expect(oauth.enabled).toEqual([name]);
+    expect(
+      (await call(`${path}login`, { method: 'DELETE', login })).status,
+    ).toBe(200);
+    expect(oauth.connected).toBe(false);
+  });
 
   describe('Personal chat GitHub access', () => {
     const login = 'owner@example.test';
