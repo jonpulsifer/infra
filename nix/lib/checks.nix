@@ -25,6 +25,26 @@ in
     );
   } "touch $out";
 
+  kiosk-display =
+    let
+      hasDisplay =
+        c:
+        let
+          pi = c.hardware.raspberry-pi;
+          overlays = pi.configtxt.deviceTreeOverlays.pi4;
+        in
+        pi.firmware.uboot.enable
+        && !c.boot.loader.generic-extlinux-compatible.useGenerationDeviceTree
+        && lib.any (overlay: overlay ? vc4-fkms-v3d) overlays
+        && lib.any (overlay: overlay ? rpi-ft5406) overlays;
+    in
+    require "kiosk-display" (
+      lib.all hasDisplay [
+        configs.homepi4
+        configs.weatherpi4
+      ]
+    ) "Pi 4 kiosks must retain both firmware display and touchscreen overlays through U-Boot";
+
   spore-reliability =
     let
       publisher = spore.systemd.services."spore-native-boot-rackpi5";
