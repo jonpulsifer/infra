@@ -40,7 +40,6 @@ Tailscale SSH intercepts port 22 on tailnet addresses even when OpenSSH runs. `n
 - Limit the CI identity to `nixos-deploy.yaml` on `main`.
 - A new device waits for Atlantis to apply `devices.tf`. Make tagged resources depend on the access policy so `tagOwners` exists first.
 - Grant access to a dedicated Ingress tag owned by `tag:k8s-operator`. Granting the operator tag covers unrelated proxies. Use only the MagicDNS label for the TLS host. Tailscale appends the domain.
-- Only Tally's Tailscale Ingress may reach its HTTP port. Tally trusts `Tailscale-User-Login`, which a direct client can forge.
 - After subnet changes, update `sites_auto_approver_routes`, `sites_ipsets`, `core_tests` and `sites_tests` in `terraform/network/tailscale/policy/`. Otherwise routes lack approval or grants.
 
 ## Where it lives

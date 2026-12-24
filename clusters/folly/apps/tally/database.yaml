@@ -9,6 +9,7 @@ metadata:
     app.kubernetes.io/part-of: tally
   annotations:
     kustomize.toolkit.fluxcd.io/prune: disabled
+    cnpg.io/hibernation: "on"
 spec:
   instances: 2
   affinity:
@@ -77,18 +78,3 @@ spec:
       compression: gzip
     data:
       compression: gzip
----
-apiVersion: postgresql.cnpg.io/v1
-kind: ScheduledBackup
-metadata:
-  name: tally-pg
-  namespace: tally
-spec:
-  schedule: "0 50 5 * * *"
-  immediate: true
-  backupOwnerReference: self
-  method: plugin
-  cluster:
-    name: tally-pg
-  pluginConfiguration:
-    name: barman-cloud.cloudnative-pg.io

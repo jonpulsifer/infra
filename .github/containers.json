@@ -24,8 +24,6 @@
     "keylime-agent",
     "keylime-server",
     "switchboard",
-    "tally",
-    "tally-ocr",
     "tink-agent-autoid",
     "tink-attest",
     "tink-reprovision-tools",
@@ -94,12 +92,6 @@
     ],
     "switchboard": [
       "clusters/offsite/apps/elevenlabs/switchboard.yaml"
-    ],
-    "tally": [
-      "clusters/folly/apps/tally/deployment.yaml"
-    ],
-    "tally-ocr": [
-      "clusters/folly/apps/tally/ocr-worker.yaml"
     ],
     "tink-agent-autoid": [
       "clusters/folly/talos/netboot.json"

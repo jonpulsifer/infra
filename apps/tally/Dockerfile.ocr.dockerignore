@@ -1,8 +1,0 @@
-*
-!apps/tally/pyproject.toml
-!apps/tally/uv.lock
-!apps/tally/.python-version
-!apps/tally/README.md
-!apps/tally/src
-
-**/__pycache__

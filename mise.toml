@@ -48,46 +48,6 @@ run = "claude --permission-mode auto"
 description = "Enter the Nix dev shell"
 run = "nix develop"
 
-[tasks."tally:install"]
-description = "Sync tally's Python env from uv.lock (apps/tally)"
-dir = "apps/tally"
-run = "uv sync --all-groups"
-
-[tasks."tally:lint"]
-description = "Lint and format-check tally with ruff (apps/tally)"
-dir = "apps/tally"
-run = ["uv run ruff check .", "uv run ruff format --check ."]
-
-[tasks."tally:fmt"]
-description = "Format tally with ruff (apps/tally)"
-dir = "apps/tally"
-run = ["uv run ruff check --fix .", "uv run ruff format ."]
-
-[tasks."tally:typecheck"]
-description = "Typecheck tally with mypy (apps/tally)"
-dir = "apps/tally"
-run = "uv run mypy"
-
-[tasks."tally:test"]
-description = "Lint, typecheck and test tally (apps/tally)"
-dir = "apps/tally"
-run = ["uv run ruff check .", "uv run ruff format --check .", "uv run mypy", "uv run pytest -q"]
-
-[tasks."tally:dev"]
-description = "Run the tally API with the synthetic ledger on :8081 (apps/tally)"
-dir = "apps/tally"
-run = "uv run tally serve --synthetic --port 8081"
-
-[tasks."tally:load"]
-description = "Load ~/finance into the live tally ledger, once, and show what disagrees (apps/tally)"
-dir = "apps/tally"
-run = "scripts/load.sh"
-
-[tasks."tally:ocr"]
-description = "Install tally's OCR extra and Docling's models locally, so tally:load reads scans (apps/tally)"
-dir = "apps/tally"
-run = "scripts/ocr-models.sh"
-
 [tasks.kthx]
 description = "Run the kthx CLI from this checkout"
 dir = "{{cwd}}"

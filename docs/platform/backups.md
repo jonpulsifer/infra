@@ -76,7 +76,7 @@ Velero copies only volumes that a running pod names in `backup.velero.io/backup-
 - Keep `backup-crypt` in 1Password. Losing its passwords makes the GCS copy and Velero file backups unreadable.
 - Label backup CronJobs `lolwtf.ca/backup: "true"` for `BackupJobStale`, `BackupJobMissed` and `BackupJobFailed`. Omit the monthly restore drill, which exceeds the eight-day limit.
 - Give a new database an `ObjectStore` and a `ScheduledBackup`. It has no backup without them.
-- Keep Flux pruning disabled on `tally-pg` and `mate-db`. Deleting a CloudNativePG `Cluster` also deletes its volumes.
+- Keep Flux pruning disabled on `mate-db`. Deleting a CloudNativePG `Cluster` also deletes its volumes.
 - Give a re-created `Cluster` a new `backup.serverName`. The kthx engine does this for a Datastore: each generation archives under its own prefix, `<name>-<8 hex characters of the row id>`. The plugin refuses a prefix that holds WAL; [Recover a re-created database](../runbooks/recover-a-re-created-database.md) has the steps.
 
 ## Where it lives
