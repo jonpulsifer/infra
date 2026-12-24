@@ -7,7 +7,6 @@ resources:
   - helm-release.yaml
   - secret.sops.yaml
   - secret-drift.sops.yaml
-  - slack-secret.yaml
   - drift-detection-cronjob.yaml
 namespace: atlantis
 configMapGenerator:

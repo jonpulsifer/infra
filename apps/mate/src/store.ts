@@ -1185,34 +1185,6 @@ export class MemoryThreadStore implements ThreadStore {
   }
 }
 
-export const EVENT_CLAIM_KEEP_MS = 86_400_000;
-export const EVENT_PRUNE_MS = 3_600_000;
-
-export class PostgresEventClaims {
-  private prunedAt: number | null = null;
-
-  constructor(
-    private readonly sql: SQL,
-    private readonly clock: Clock = systemClock,
-  ) {}
-
-  async claim(eventId: string, eventTime: number): Promise<boolean> {
-    const now = this.clock.now();
-    if (this.prunedAt === null || now - this.prunedAt >= EVENT_PRUNE_MS) {
-      this.prunedAt = now;
-      await this.sql`DELETE FROM mate_slack_events
-        WHERE claimed_at < ${now - EVENT_CLAIM_KEEP_MS}`;
-    }
-    const rows = await this.sql`
-      INSERT INTO mate_slack_events (event_id, event_time, claimed_at)
-      VALUES (${eventId}, ${eventTime}, ${now})
-      ON CONFLICT (event_id) DO NOTHING
-      RETURNING event_id
-    `;
-    return rows.length > 0;
-  }
-}
-
 const UNAVAILABLE_SQLSTATE = /^(08|57P0[123]$|53300$)/;
 const CONNECTION_CODES = new Set([
   'ECONNREFUSED',

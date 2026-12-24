@@ -73,7 +73,6 @@ function registry(joProfile = 'operator'): People {
         admin: true,
         voiceId: 'voice-jo',
         discordId: '123456789012345678',
-        slackId: 'UJO',
         dailyTurns: 50,
       },
       {
@@ -234,8 +233,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     streams,
     traces,
     authorName: (_channel, authorId) =>
-      people.onChannel('discord', authorId)?.name ??
-      people.onChannel('slack', authorId)?.name,
+      people.onChannel('discord', authorId)?.name,
   });
   streams.setBusy((key) => busy(threads, key));
   const channel = new WebChannel({
@@ -267,7 +265,6 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
         ],
         chatgpt: null,
         storeUp: () => true,
-        slackConnected: () => false,
         githubConfigured: false,
         voiceStatus: () => ({
           bridgeConnected: false,
@@ -721,7 +718,11 @@ describe('personal instructions', () => {
         .status,
     ).toBe(400);
     expect(
-      await r.instructions.command('slack', 'UJO', 'Mate, instructions clear.'),
+      await r.instructions.command(
+        'discord',
+        '123456789012345678',
+        'Mate, instructions clear.',
+      ),
     ).toBe('Instructions cleared.');
     expect(await (await r.call(path)).json()).toEqual({ text: '' });
   });
@@ -1941,17 +1942,17 @@ describe('Team reply attribution', () => {
     const profile = teamProfile('operator', 'Skipper');
     const profiles = new Map(PROFILES).set(profile.id, profile);
     const ref = {
-      channel: 'slack' as const,
+      channel: 'discord' as const,
       chat: 'C1',
-      thread: '1760000000.000001',
+      thread: '1509024937422356780',
     };
     const key = threadKey(ref);
-    const id = '1760000002.000001';
+    const id = '1509024937422356782';
     const r = await rig({
       profiles,
       archive: {
         owns: async (_row, person) => person === 'jo',
-        title: async () => 'Slack',
+        title: async () => 'Discord',
         page: async () => ({
           messages: [
             {
@@ -1969,22 +1970,27 @@ describe('Team reply attribution', () => {
         }),
       },
     });
-    const slack = new FakeChannel('BOT', new Set(['UJO']), new Set(['C1']));
-    const canvas = slack.canvas.bind(slack);
-    slack.canvas = (thread, asker) =>
+    const discord = new FakeChannel(
+      'BOT',
+      new Set(['123456789012345678']),
+      new Set(['C1']),
+    );
+    (discord as { name: string }).name = 'discord';
+    const canvas = discord.canvas.bind(discord);
+    discord.canvas = (thread, asker) =>
       Object.assign(canvas(thread, asker), { lastMessageId: () => id });
     await r.rows.create(ref, profile.id, 'jo');
-    await r.threads.add(slack);
+    await r.threads.add(discord);
     const finals: unknown[] = [];
     const stop = r.streams.bus(key).listen((e) => {
       if (e.event === 'final') finals.push(e.data);
     });
     await r.threads.onMessage({
-      channel: 'slack',
+      channel: 'discord',
       chat: ref.chat,
       threadId: ref.thread,
-      id: '1760000001.000001',
-      authorId: 'UJO',
+      id: '1509024937422356781',
+      authorId: '123456789012345678',
       authorIsBot: false,
       content: 'check',
       mentionsMe: false,
@@ -2524,30 +2530,58 @@ test('attaches worker screenshots to the current web thread without exposing ima
 });
 
 describe('platform threads', () => {
-  test('an owned Slack reply posts once and runs in the existing Slack thread', async () => {
+  test('historical Slack rows stay stored without a live archive route', async () => {
+    const r = await rig({
+      archive: {
+        owns: async () => true,
+        title: async () => 'Legacy',
+        page: async () => ({ messages: [], hasEarlier: false }),
+      },
+    });
+    const { key } = await r.rows.open(
+      { channel: 'slack', chat: 'C1', thread: '1760000000.000001' },
+      'operator',
+      'jo',
+    );
+    expect(key).toBe('slack:C1:1760000000.000001');
+    expect(await (await r.call('/api/threads?scope=external')).json()).toEqual({
+      threads: [],
+    });
+    const path = `/api/threads/${encodeURIComponent(key)}/messages`;
+    expect((await r.call(path)).status).toBe(404);
+    expect((await r.call(path, { body: { text: 'no' } })).status).toBe(404);
+    expect(await r.rows.get(key)).not.toBeNull();
+  });
+
+  test('an owned Discord reply posts once and runs in the existing Discord thread', async () => {
     const posted: { person: string; text: string }[] = [];
-    const id = '1760000001.000001';
+    const id = '1509024937422356781';
     let owner = 'jo';
     const r = await rig({
       script: (prompt) => [{ text: `answer: ${prompt}` }],
       archive: {
         owns: async (_row, person) => person === owner,
-        title: async () => 'Slack',
+        title: async () => 'Discord',
         page: async () => ({ messages: [], hasEarlier: false }),
-        sendSlack: async (_row, person, text) => {
+        sendDiscord: async (_row, person, text) => {
           posted.push({ person, text });
-          return { id, authorId: 'UJO' };
+          return { id, authorId: '123456789012345678' };
         },
       },
     });
     const ref = {
-      channel: 'slack' as const,
+      channel: 'discord' as const,
       chat: 'C1',
-      thread: '1760000000.000001',
+      thread: '1509024937422356780',
     };
     await r.rows.create(ref, 'operator', 'jo');
-    const slack = new FakeChannel('UBOT', new Set(['UJO']), new Set(['C1']));
-    await r.threads.add(slack);
+    const discord = new FakeChannel(
+      'UBOT',
+      new Set(['123456789012345678']),
+      new Set(['C1']),
+    );
+    (discord as { name: string }).name = 'discord';
+    await r.threads.add(discord);
     const path = `/api/threads/${encodeURIComponent(threadKey(ref))}/messages`;
     expect(
       (await r.call(path, { login: KID, body: { text: 'no' } })).status,
@@ -2560,17 +2594,17 @@ describe('platform threads', () => {
         })
       ).status,
     ).toBe(403);
-    const response = await r.call(path, { body: { text: 'hello Slack' } });
+    const response = await r.call(path, { body: { text: 'hello Discord' } });
     expect(response.status).toBe(202);
     expect(await response.json()).toMatchObject({
-      message: { id, role: 'user', text: 'hello Slack' },
+      message: { id, role: 'user', text: 'hello Discord' },
     });
     await settle();
-    expect(slack.canvases.get(ref.thread)?.outcome).toBe('done');
-    expect(slack.askers).toEqual(['UJO']);
-    expect(r.brain.prompts).toEqual(['hello Slack']);
+    expect(discord.canvases.get(ref.thread)?.outcome).toBe('done');
+    expect(discord.askers).toEqual(['123456789012345678']);
+    expect(r.brain.prompts).toEqual(['hello Discord']);
     expect(await r.messages.page(ref.thread, { limit: 10 })).toEqual([]);
-    const job = { ...ref, thread: '1760000002.000001' };
+    const job = { ...ref, thread: '1509024937422356782' };
     await r.rows.create(job, 'dreamer', 'jo');
     expect(
       (
@@ -2586,27 +2620,34 @@ describe('platform threads', () => {
     expect(
       (await r.call(path, { body: { text: 'no longer mine' } })).status,
     ).toBe(404);
-    expect(posted).toEqual([{ person: 'jo', text: 'hello Slack' }]);
+    expect(posted).toEqual([{ person: 'jo', text: 'hello Discord' }]);
   });
   test('a missing or mismatched platform account cannot dispatch as another person', async () => {
     const r = await rig({
       archive: {
         owns: async () => true,
         page: async () => ({ messages: [], hasEarlier: false }),
-        title: async () => 'Slack',
-        sendSlack: async () => ({
-          id: '1760000001.000001',
+        title: async () => 'Discord',
+        sendDiscord: async () => ({
+          id: '1509024937422356781',
           authorId: 'UOTHER',
         }),
       },
     });
     const ref = {
-      channel: 'slack' as const,
+      channel: 'discord' as const,
       chat: 'C1',
-      thread: '1760000000.000001',
+      thread: '1509024937422356780',
     };
     await r.threads.add(
-      new FakeChannel('BOT', new Set(['UJO', 'UOTHER']), new Set([ref.chat])),
+      Object.assign(
+        new FakeChannel(
+          'BOT',
+          new Set(['123456789012345678', 'UOTHER']),
+          new Set([ref.chat]),
+        ),
+        { name: 'discord' as const },
+      ),
     );
     const { key } = await r.rows.open(ref, 'investigator', 'jo');
     const path = `/api/threads/${encodeURIComponent(key)}`;
@@ -2681,11 +2722,11 @@ describe('platform threads', () => {
     let owner = 'jo';
     const archive: WebArchive = {
       owns: async (_row, person) => person === owner,
-      title: async () => 'My Slack conversation',
+      title: async () => 'My Discord conversation',
       page: async () => ({
         messages: [
           {
-            id: '1760000000.000001',
+            id: '1509024937422356780',
             role: 'user',
             author: 'jo',
             text: 'hello',
@@ -2700,16 +2741,16 @@ describe('platform threads', () => {
     };
     const r = await rig({ archive });
     const ref = {
-      channel: 'slack' as const,
+      channel: 'discord' as const,
       chat: 'C1',
-      thread: '1760000000.000001',
+      thread: '1509024937422356780',
     };
     await r.rows.open(ref, 'operator');
     const key = encodeURIComponent(threadKey(ref));
     const listed = await (await r.call('/api/threads')).json();
     expect(listed.threads).toContainEqual(
       expect.objectContaining({
-        source: 'slack',
+        source: 'discord',
         id: threadKey(ref),
         canDrive: false,
         canReply: false,
@@ -2989,7 +3030,7 @@ test('archive listing bounds platform lookups to the newest interactive rows', a
   });
   for (let i = 0; i < 30; i++)
     await r.rows.open(
-      { channel: 'slack', chat: 'C1', thread: `${1760000000 + i}.000001` },
+      { channel: 'discord', chat: 'C1', thread: `${1760000000 + i}000000001` },
       'operator',
     );
   const web = await opened(r, 'hello');
@@ -3324,10 +3365,10 @@ test('an operator admin can save an agent and select it after a restart', async 
   expect((await (await preview(JO, 'web', 'Example')).json())[0].text).toBe(
     'Example',
   );
-  const previewResponse = await preview(JO, 'slack', null);
+  const previewResponse = await preview(JO, 'discord', null);
   expect(previewResponse.headers.get('cache-control')).toBe('no-store');
   expect(await previewResponse.json()).toEqual([
-    { title: 'slack', source: 'Configured', text: body.prompt },
+    { title: 'discord', source: 'Configured', text: body.prompt },
   ]);
   expect((await (await first.call('/api/me')).json()).profiles).not.toContain(
     'docs',
@@ -3542,129 +3583,122 @@ describe('thread subagent routes and SSE replay', () => {
     handoff: null,
     error: null,
   };
-  test.each(['slack', 'discord'] as const)(
-    'an owned %s chat without a sender permits Stop, not worker edits or private review',
-    async (channel) => {
-      const people = registry();
-      const authorId = (
-        channel === 'discord'
-          ? people.get('jo')!.discordId
-          : people.get('jo')!.slackId
-      )!;
-      const ref = {
-        channel,
-        chat: 'C1',
-        thread:
-          channel === 'discord' ? '1509024937422356780' : '1760000000.000001',
-      };
-      const archive = new OwnerArchive(
-        'jo',
-        new Map([[channel, authorId]]),
-        new Map([
-          [
-            channel,
-            {
-              rootAuthor: async () => authorId,
-              messages: async () => [],
-              botId: 'BOT',
-            },
-          ],
-        ]),
-        clock,
-      );
-      const held = Promise.withResolvers<void>();
-      const review = (include: boolean) =>
-        include ? { ...subView, pendingReview: ['private draft'] } : subView;
-      let revoke = false;
-      const r = await rig({
-        people,
-        archive,
-        script: () => [{ until: held.promise }],
-        subagents: {
-          list: async (_row, include) => [review(include)],
-          transcript: async (_row, _id, include) => ({
-            subagent: review(include),
-            transcript: [],
-          }),
-          message: async () => true,
-          setGate: async () => true,
-          stop: async (_row, _id, authorize) => {
-            if (revoke) people.applyProfileOverrides({ jo: 'investigator' });
-            return authorize();
-          },
-        },
-      });
-      const native = Object.assign(
-        new FakeChannel('BOT', new Set([authorId]), new Set([ref.chat])),
-        { name: channel },
-      );
-      await r.threads.add(native);
-      const { key } = await r.rows.open(ref, 'operator', 'jo');
-      await r.threads.onMessage({
-        channel,
-        id: ref.thread,
-        chat: ref.chat,
-        threadId: ref.thread,
-        authorId,
-        authorIsBot: false,
-        content: 'check',
-        mentionsMe: false,
-      });
-      await settle();
-      expect(r.brain.prompts).toEqual(['check']);
-      const path = `/api/threads/${encodeURIComponent(key)}`;
-      const worker = `${path}/subagents/${subView.id}`;
-      const list = async () =>
-        (await r.call('/api/threads?scope=external')).json();
-      expect(await list()).toMatchObject({
-        threads: [{ id: key, canDrive: false, canReply: false, canStop: true }],
-      });
-      expect((await r.call(`${path}/messages`)).status).toBe(200);
-      expect(
-        (await r.call(`${path}/messages`, { body: { text: 'not posted' } }))
-          .status,
-      ).toBe(404);
-      for (const url of [`${path}/subagents`, worker]) {
-        const response = await r.call(url);
-        expect(response.status).toBe(200);
-        expect(await response.text()).not.toContain('private draft');
-      }
-      for (const [url, body] of [
-        [`${worker}/message`, { text: 'new instructions' }],
+  test('an owned Discord chat without a sender permits Stop, not worker edits or private review', async () => {
+    const channel = 'discord' as const;
+    const people = registry();
+    const authorId = people.get('jo')!.discordId!;
+    const ref = {
+      channel,
+      chat: 'C1',
+      thread: '1509024937422356780',
+    };
+    const archive = new OwnerArchive(
+      'jo',
+      new Map([[channel, authorId]]),
+      new Map([
         [
-          `${worker}/message`,
+          channel,
           {
-            text: 'steer',
-            steer: true,
-            steerRun: 1,
-            steerCreatedAt: subView.createdAt,
+            rootAuthor: async () => authorId,
+            messages: async () => [],
+            botId: 'BOT',
           },
         ],
-        [
-          `${worker}/message`,
-          { text: 'retry', retryRun: 1, retryCreatedAt: subView.createdAt },
-        ],
-        [
-          `${worker}/tool-gate`,
-          { createdAt: subView.createdAt, run: 1, revision: 0, held: true },
-        ],
-        [`${path}/sandbox/suspend`, {}],
-      ] as const)
-        expect((await r.call(url, { body })).status).toBe(403);
-      expect((await r.call(`${worker}/stop`, { body: {} })).status).toBe(200);
-      expect((await r.call(`${path}/stop`, { body: {} })).status).toBe(202);
-      held.resolve();
-      await settle();
-      expect(native.canvases.get(ref.thread)?.outcome).toBe('stopped');
-      revoke = true;
-      expect((await r.call(`${worker}/stop`, { body: {} })).status).toBe(404);
-      expect(await list()).toMatchObject({
-        threads: [{ id: key, canReply: false, canStop: false }],
-      });
-      for (const base of [path, worker])
-        expect((await r.call(`${base}/stop`, { body: {} })).status).toBe(403);
-    },
-  );
+      ]),
+      clock,
+    );
+    const held = Promise.withResolvers<void>();
+    const review = (include: boolean) =>
+      include ? { ...subView, pendingReview: ['private draft'] } : subView;
+    let revoke = false;
+    const r = await rig({
+      people,
+      archive,
+      script: () => [{ until: held.promise }],
+      subagents: {
+        list: async (_row, include) => [review(include)],
+        transcript: async (_row, _id, include) => ({
+          subagent: review(include),
+          transcript: [],
+        }),
+        message: async () => true,
+        setGate: async () => true,
+        stop: async (_row, _id, authorize) => {
+          if (revoke) people.applyProfileOverrides({ jo: 'investigator' });
+          return authorize();
+        },
+      },
+    });
+    const native = Object.assign(
+      new FakeChannel('BOT', new Set([authorId]), new Set([ref.chat])),
+      { name: channel },
+    );
+    await r.threads.add(native);
+    const { key } = await r.rows.open(ref, 'operator', 'jo');
+    await r.threads.onMessage({
+      channel,
+      id: ref.thread,
+      chat: ref.chat,
+      threadId: ref.thread,
+      authorId,
+      authorIsBot: false,
+      content: 'check',
+      mentionsMe: false,
+    });
+    await settle();
+    expect(r.brain.prompts).toEqual(['check']);
+    const path = `/api/threads/${encodeURIComponent(key)}`;
+    const worker = `${path}/subagents/${subView.id}`;
+    const list = async () =>
+      (await r.call('/api/threads?scope=external')).json();
+    expect(await list()).toMatchObject({
+      threads: [{ id: key, canDrive: false, canReply: false, canStop: true }],
+    });
+    expect((await r.call(`${path}/messages`)).status).toBe(200);
+    expect(
+      (await r.call(`${path}/messages`, { body: { text: 'not posted' } }))
+        .status,
+    ).toBe(404);
+    for (const url of [`${path}/subagents`, worker]) {
+      const response = await r.call(url);
+      expect(response.status).toBe(200);
+      expect(await response.text()).not.toContain('private draft');
+    }
+    for (const [url, body] of [
+      [`${worker}/message`, { text: 'new instructions' }],
+      [
+        `${worker}/message`,
+        {
+          text: 'steer',
+          steer: true,
+          steerRun: 1,
+          steerCreatedAt: subView.createdAt,
+        },
+      ],
+      [
+        `${worker}/message`,
+        { text: 'retry', retryRun: 1, retryCreatedAt: subView.createdAt },
+      ],
+      [
+        `${worker}/tool-gate`,
+        { createdAt: subView.createdAt, run: 1, revision: 0, held: true },
+      ],
+      [`${path}/sandbox/suspend`, {}],
+    ] as const)
+      expect((await r.call(url, { body })).status).toBe(403);
+    expect((await r.call(`${worker}/stop`, { body: {} })).status).toBe(200);
+    expect((await r.call(`${path}/stop`, { body: {} })).status).toBe(202);
+    held.resolve();
+    await settle();
+    expect(native.canvases.get(ref.thread)?.outcome).toBe('stopped');
+    revoke = true;
+    expect((await r.call(`${worker}/stop`, { body: {} })).status).toBe(404);
+    expect(await list()).toMatchObject({
+      threads: [{ id: key, canReply: false, canStop: false }],
+    });
+    for (const base of [path, worker])
+      expect((await r.call(`${base}/stop`, { body: {} })).status).toBe(403);
+  });
 
   test('lists, inspects, stops, messages, enforces viewer 403, and replays SSE subagent events', async () => {
     const stopped: string[] = [];
@@ -3937,7 +3971,9 @@ test('only the signed-in person can write their own identity; template requires 
       .status,
   ).toBe(400);
   expect((await r.call(path, { method: 'PUT', body })).status).toBe(200);
-  expect(await r.instructions.persona('slack', 'UJO')).toContain(body.name);
+  expect(
+    await r.instructions.persona('discord', '123456789012345678'),
+  ).toContain(body.name);
   expect(await (await r.call(path)).json()).toEqual(body);
   expect(await (await r.call('/api/me')).json()).toMatchObject({
     personalProfile: { name: 'Skipper' },

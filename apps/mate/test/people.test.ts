@@ -40,6 +40,15 @@ function refused(raw: unknown, message: string): void {
 }
 
 describe('the people registry', () => {
+  test('accepts and discards valid legacy Slack IDs', () => {
+    const people = parseTestPeople({ people: [{ ...jo, slackId: 'U123ABC' }] });
+    expect(people.get('jo')?.id).toBe('jo');
+    expect(people.get('jo')).not.toHaveProperty('slackId');
+    expect(() =>
+      parseTestPeople({ people: [{ ...jo, slackId: 'invalid' }] }),
+    ).toThrow(ConfigError);
+  });
+
   test('finds a person by any of their logins, trimmed and in any case', () => {
     const people = parseTestPeople({ people: [jo, kid] });
     expect(people.signedIn('  jo@example.COM ')?.id).toBe('jo');
@@ -98,25 +107,12 @@ describe('the people registry', () => {
 
   test('requires distinct, well-formed platform identities for archive ownership', () => {
     const people = parseTestPeople({
-      people: [
-        { ...jo, discordId: '308072071949320204', slackId: 'UAR78LSKC' },
-      ],
+      people: [{ ...jo, discordId: '308072071949320204' }],
     });
     expect(people.get('jo')).toMatchObject({
       discordId: '308072071949320204',
-      slackId: 'UAR78LSKC',
     });
     refused({ people: [{ ...jo, discordId: 'not-a-snowflake' }] }, 'discordId');
-    refused({ people: [{ ...jo, slackId: 'not-a-user' }] }, 'slackId');
-    refused(
-      {
-        people: [
-          { ...jo, slackId: 'UAR78LSKC' },
-          { ...kid, slackId: 'UAR78LSKC' },
-        ],
-      },
-      'shares a Slack id',
-    );
     refused(
       {
         people: [

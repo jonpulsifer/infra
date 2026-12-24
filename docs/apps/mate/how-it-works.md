@@ -61,9 +61,9 @@ The console proxy authenticates the caller. Keep registry logins and linked plat
 
 ## Inbound messages
 
-Crew checks thread access again when a queued turn starts. Web access to Slack and Discord threads requires a matching root author. Web replies go to the original channel.
+Crew checks thread access again when a queued turn starts. Web access to Discord threads requires a matching root author. Web replies go to the original channel.
 
-Slack retries for about six minutes. Discord replays missed events only if its gateway session resumes. After an outage, check for a reply before repeating a request.
+Discord replays missed events only if its gateway session resumes. After an outage, check for a reply before repeating a request.
 
 ## Voice
 
@@ -180,7 +180,7 @@ A background handoff updates the assignment without starting a Coordinator turn.
 
 ## Rules
 
-- Keep one replica with `strategy: Recreate`. Two instances split Slack events and can spend the same ChatGPT refresh token. Do not point a local instance at `mate-db`.
+- Keep one replica with `strategy: Recreate`. Two instances can spend the same ChatGPT refresh token. Do not point a local instance at `mate-db`.
 - Keep `/healthz` readiness-only. A liveness restart during Discord's session limit consumes another attempt.
 - Keep `MATE_TURN_MINUTES` below 55 with the GitHub App enabled. Preserve at least 45 seconds of shutdown grace for outstanding turns and credential writes.
 - Upgrade pi-durable, pi-ai and chord together while no turn runs. The next version reads stored sessions.

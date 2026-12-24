@@ -34,13 +34,13 @@ const PersonSchema = z.strictObject({
     .min(1),
   profile: z.string(),
   voiceId: z.string().trim().min(1).nullable(),
-  discordId: z
-    .string()
-    .regex(/^\d{15,22}$/)
-    .optional(),
   slackId: z
     .string()
     .regex(/^U[A-Z0-9]+$/)
+    .optional(),
+  discordId: z
+    .string()
+    .regex(/^\d{15,22}$/)
     .optional(),
   admin: z.boolean().optional(),
   superAdmin: z.boolean().optional(),
@@ -56,7 +56,6 @@ export interface PersonEntry extends Person {
   readonly logins: readonly string[];
   readonly voiceId: string | null;
   readonly discordId?: string;
-  readonly slackId?: string;
   readonly superAdmin?: boolean;
 }
 
@@ -143,7 +142,6 @@ export class People {
     if (channel === 'web') return this.get(author);
     for (const person of this.byId.values()) {
       if (channel === 'discord' && person.discordId === author) return person;
-      if (channel === 'slack' && person.slackId === author) return person;
     }
     return undefined;
   }
@@ -169,8 +167,8 @@ export function parsePeople(
   const ids = new Set<string>();
   const logins = new Set<string>();
   const discordIds = new Set<string>();
-  const slackIds = new Set<string>();
   for (const person of parsed.data.people) {
+    delete person.slackId;
     const fail = (why: string): never => {
       throw new ConfigError(`MATE_PEOPLE_FILE: person ${person.id} ${why}`);
     };
@@ -180,10 +178,6 @@ export function parsePeople(
     if (person.discordId) {
       if (discordIds.has(person.discordId)) fail('shares a Discord id');
       discordIds.add(person.discordId);
-    }
-    if (person.slackId) {
-      if (slackIds.has(person.slackId)) fail('shares a Slack id');
-      slackIds.add(person.slackId);
     }
     for (const login of person.logins) {
       if (logins.has(login)) fail('shares a login with another person');

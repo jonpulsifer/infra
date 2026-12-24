@@ -381,7 +381,7 @@ const SESSION_FILTERS = [
       { key: 'active', label: 'Unarchived' },
       { key: 'archived', label: 'Archived' },
       { key: 'conversation', label: 'Conversations' },
-      { key: 'external', label: 'Slack and Discord' },
+      { key: 'external', label: 'Discord' },
       { key: 'automation', label: 'Automations' },
     ],
   },

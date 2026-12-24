@@ -1,5 +1,4 @@
 import { GatewayOpcodes } from 'discord-api-types/v10';
-import type { ChannelListener } from './channel.ts';
 import { systemClock } from './clock.ts';
 import {
   ConfigError,
@@ -8,10 +7,9 @@ import {
   readEdgeConfig,
   readMateRole,
   readSessionConfig,
-  type SlackConfig,
   type WebConfig,
 } from './config.ts';
-import { Crew, type SlackSide } from './crew.ts';
+import { Crew } from './crew.ts';
 import {
   DISCORD_WEB_REPLY_LABEL,
   discordListener,
@@ -29,23 +27,13 @@ import { getInstruments, lazyInstruments } from './metrics.ts';
 import { type People, readPeople } from './people.ts';
 import { memorySessionStore, postgresSessionStore } from './session.ts';
 import {
-  decodeSlack,
-  openSocket,
-  slackChannel,
-  slackEvents,
-  slackWeb,
-  slackWebReply,
-  spokenSlack,
-} from './slack.ts';
-import { SocketMode } from './socket.ts';
-import {
   refuseSpeechEngine,
   SPEECH_ENGINE_PATH,
   SpeechEngine,
   type SpeechEngineSocketData,
   speechEngineHandlers,
 } from './speech-engine.ts';
-import { openDatabase, PostgresEventClaims } from './store.ts';
+import { openDatabase } from './store.ts';
 import {
   EXPORT_TIMEOUT_MS,
   startTelemetry,
@@ -169,120 +157,6 @@ async function runPrimary(): Promise<void> {
 
   const archiveSources = new Map<string, ArchiveSource>();
 
-  async function openSlack(slack: SlackConfig): Promise<SlackSide> {
-    const api = slackWeb(slack.botToken, { clock: systemClock, log });
-    const identity = await api.identity();
-    if (identity.teamId !== slack.teamId) {
-      throw new Error(
-        `MATE_SLACK_TEAM_ID is ${slack.teamId} but the token belongs to ${identity.teamId}`,
-      );
-    }
-    log.info('slack ready', {
-      teamId: identity.teamId,
-      userId: identity.userId,
-      allowedUsers: slack.allowedUserIds.size,
-      allowedChannels: [...slack.allowedChannelIds],
-    });
-    const archiveTitles = new Map<string, string>();
-    archiveSources.set('slack', {
-      botId: identity.userId,
-      postFromWeb: (row, author, text) =>
-        api.post(row.ref.chat, row.ref.thread, text, author),
-      rootAuthor: async (row) => {
-        if (!slack.allowedChannelIds.has(row.ref.chat)) return null;
-        const root = await api.rootMessage(row.ref.chat, row.ref.thread);
-        if (!root) return null;
-        archiveTitles.set(row.key, decodeSlack(root.text ?? '').slice(0, 60));
-        return root.user ?? null;
-      },
-      title: (row) => archiveTitles.get(row.key) || 'Slack conversation',
-      messages: async (row, before, limit) => {
-        const all = await api.replies(row.ref.chat, row.ref.thread);
-        const end = before
-          ? all.findIndex((message) => message.ts === before)
-          : all.length;
-        return all
-          .slice(0, Math.max(end, 0))
-          .reverse()
-          .slice(0, limit)
-          .map((message) => {
-            const web = slackWebReply(message, identity.appBotId);
-            if (web)
-              return {
-                id: message.ts,
-                ...web,
-                authorName: web.authorId,
-                authorIsBot: false,
-              };
-            return {
-              id: message.ts,
-              authorId:
-                message.bot_id === identity.appBotId
-                  ? identity.userId
-                  : (message.user ?? ''),
-              authorName:
-                message.bot_id === identity.appBotId
-                  ? 'Crew'
-                  : (message.user ?? ''),
-              authorIsBot: message.bot_id === identity.appBotId,
-              content:
-                message.bot_id === identity.appBotId
-                  ? spokenSlack(message)
-                  : decodeSlack(message.text ?? ''),
-            };
-          });
-      },
-    });
-    const channel = slackChannel({
-      api,
-      me: identity.userId,
-      appBotId: identity.appBotId,
-      teamId: slack.teamId,
-      allowedUserIds: slack.allowedUserIds,
-      allowedChannelIds: slack.allowedChannelIds,
-      log,
-      clock: systemClock,
-    });
-    let socket: SocketMode | null = null;
-    const listener: ChannelListener = {
-      async start(threads) {
-        await threads.add(channel);
-        const events = slackEvents({
-          me: identity.userId,
-          allowedUserIds: slack.allowedUserIds,
-          threads,
-          metrics: lazyInstruments(),
-          log,
-        });
-        const claims = database.sql
-          ? new PostgresEventClaims(database.sql)
-          : null;
-        socket = new SocketMode({
-          open: () => openSocket(slack.appToken),
-          connect: (url) => new WebSocket(url) as Bun.WebSocket,
-          clock: systemClock,
-          log,
-          since: Date.now(),
-          claim: claims
-            ? async (id, at) => {
-                if (!database.up()) throw new Error('the store is not up');
-                return claims.claim(id, at);
-              }
-            : undefined,
-          answers: events.answers,
-          onEvent: events.onEvent,
-          onStale: events.onStale,
-        });
-        void socket.run();
-      },
-      stop() {
-        socket?.stop();
-      },
-      async close() {},
-    };
-    return { api, listener };
-  }
-
   async function shutdown(signal: string): Promise<void> {
     log.info('shutting down', { signal });
     await crew.stop();
@@ -295,16 +169,13 @@ async function runPrimary(): Promise<void> {
   }
 
   const kube = await discoverKube();
-  const { slack } = config;
   const discordApi = discordOver(client.api);
   const discordIdentity = await discordApi.whoAmI().catch(() => null);
   const archivePeople = [...(people?.ids ?? [])]
     .map((id) => people?.get(id))
     .filter(
       (person) =>
-        person &&
-        ((person.discordId && config.allowedUserIds.has(person.discordId)) ||
-          (person.slackId && slack?.allowedUserIds.has(person.slackId))),
+        person?.discordId && config.allowedUserIds.has(person.discordId),
     );
   const archivePerson = archivePeople.length === 1 ? archivePeople[0] : null;
   if (discordIdentity)
@@ -347,10 +218,6 @@ async function runPrimary(): Promise<void> {
           ...(archivePerson.discordId &&
           config.allowedUserIds.has(archivePerson.discordId)
             ? [['discord', archivePerson.discordId] as const]
-            : []),
-          ...(archivePerson.slackId &&
-          slack?.allowedUserIds.has(archivePerson.slackId)
-            ? [['slack', archivePerson.slackId] as const]
             : []),
         ]),
         archiveSources,
@@ -513,7 +380,6 @@ async function runPrimary(): Promise<void> {
           return discord.start(threads);
         },
       },
-      slack: slack ? () => openSlack(slack) : null,
       web: people
         ? webSide({
             config: config.web,

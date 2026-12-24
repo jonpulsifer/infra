@@ -14,7 +14,7 @@ const evalCase = z.strictObject({
     .string()
     .max(48)
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
-  channel: z.enum(['web', 'discord', 'slack']),
+  channel: z.enum(['web', 'discord']),
   requester: z.enum(['mock', 'none']),
   expect: z.enum(['same', 'different']),
 });
@@ -35,7 +35,6 @@ const starter: Suite = {
       requester: 'mock',
       expect: 'same',
     },
-    { name: 'slack-chat', channel: 'slack', requester: 'mock', expect: 'same' },
     { name: 'background', channel: 'web', requester: 'none', expect: 'same' },
   ],
 };
@@ -57,7 +56,7 @@ export function parseEvalSuite(json: string): Suite {
   if (!parsed.success) {
     const path = parsed.error.issues[0]?.path.join('.');
     throw new Error(
-      `Check ${path || 'the suite'}: use version 1 and 1–12 cases with only name, channel, requester and expect. Names must be lowercase slugs (max 48 characters); use web/discord/slack, mock/none and same/different.`,
+      `Check ${path || 'the suite'}: use version 1 and 1–12 cases with only name, channel, requester and expect. Names must be lowercase slugs (max 48 characters); use web/discord, mock/none and same/different.`,
     );
   }
   if (
@@ -544,7 +543,6 @@ function CaseFields({
           >
             <option value="web">Web</option>
             <option value="discord">Discord</option>
-            <option value="slack">Slack</option>
           </select>
         </label>
         <label htmlFor={`${id}-requester`} className={caseLabel}>

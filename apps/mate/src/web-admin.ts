@@ -213,11 +213,6 @@ export interface AdminOverview {
       readonly voiceBridgeConnected: boolean;
       readonly inCall: boolean;
     };
-    readonly slack: {
-      readonly configured: boolean;
-      readonly connected: boolean;
-      readonly allowedChannels: number;
-    };
   };
   readonly system: {
     readonly storeUp: boolean;
@@ -430,7 +425,6 @@ export interface AdminControlDeps {
     readonly voiceChoices: readonly string[];
   };
   readonly storeUp: () => boolean;
-  readonly slackConnected: () => boolean;
   readonly githubConfigured: boolean;
   readonly githubApp?: TokenSource | null;
   readonly voiceStatus: () => {
@@ -868,11 +862,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           allowedChannels: deps.config.allowedChannelIds.size,
           voiceBridgeConnected: voice.bridgeConnected,
           inCall: voice.inCall,
-        },
-        slack: {
-          configured: deps.config.slack !== null,
-          connected: deps.slackConnected(),
-          allowedChannels: deps.config.slack?.allowedChannelIds.size ?? 0,
         },
       },
       system: {

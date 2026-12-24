@@ -1,19 +1,17 @@
 ---
 title: Alerting
-description: How Alertmanager routes alerts to Slack, rings the owner for critical Old School alerts, and who can post an alert.
+description: How to check alerts, which alerts ring the owner and who can post an alert.
 ---
 
-Alertmanager in each cluster's [monitoring stack](../observability.md) routes alerts to Slack `#alerts`. On Old School it also routes a firing `critical` alert to [Switchboard](../../apps/switchboard.md), which rings the owner.
+Neither cluster’s [monitoring stack](../observability.md) sends general notifications. Old School routes firing `critical` alerts to [Switchboard](../../apps/switchboard.md), which rings the owner.
 
 ## Routes
 
-The `slack` AlertmanagerConfig sends all alerts except `Watchdog` and `InfoInhibitor` to `#alerts` with Crew’s bot token from 1Password. Each alert names its cluster. Repeats and resolutions update the original message. Mention Crew in the thread to request an action. Crew ignores unowned threads without a mention.
+Run `mise run alerts` to check active alerts across both clusters.
 
 The `inhibit_rules` in `kube-prometheus.yaml` allow an info alert only while a warning or critical alert fires in its namespace.
 
 On Old School, `switchboard` repeats firing critical alerts every 15 minutes to retry calls that quiet hours or the cap prevent. Switchboard remembers calls until resolution or restart. A pod roll can ring the owner again.
-
-Both clusters send to Slack independently. Crew’s read-only webhook responder is disabled.
 
 ## Who can post an alert
 
@@ -23,11 +21,9 @@ Alertmanager has no authentication. Old School admits Prometheus, Grafana, the A
 
 - Set `alertmanagerConfigMatcherStrategy.type` to `None` in both clusters. The default limits each route to alerts from its own namespace.
 - Add `switchboard` to Old School’s `alertmanagerConfigSelector` in a separate merge after a pod is Ready. Remove it before parking the Deployment. Otherwise `AlertmanagerClusterFailedToSendAlerts` can ring the owner when the pod returns.
-- In each `alertmanagerConfigSelector`, select `slack` only once Secret `alertmanager-slack` exists. A missing token makes the operator reject the receiver. The Slack app must remain a member of `#alerts`.
 
 ## Where it lives
 
-- `clusters/base/monitoring/alertmanager-slack.yaml`: the Slack route
 - `clusters/<site>/monitoring/kube-prometheus.yaml`: the selector and the inhibit rules
 - `clusters/offsite/monitoring/alertmanager-switchboard.yaml`: the switchboard receiver
 - `clusters/offsite/monitoring/alertmanager-network-policy.yaml`: who reaches Alertmanager on Old School

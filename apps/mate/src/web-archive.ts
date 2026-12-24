@@ -15,11 +15,6 @@ export interface WebArchive {
   ): Promise<{ messages: WebMessage[]; hasEarlier: boolean }>;
   title(row: ThreadRow): Promise<string>;
   canSend?(row: ThreadRow, personId: string, authorId: string): boolean;
-  sendSlack?(
-    row: ThreadRow,
-    personId: string,
-    text: string,
-  ): Promise<{ id: string; authorId: string } | null>;
   sendDiscord?(
     row: ThreadRow,
     personId: string,
@@ -54,7 +49,7 @@ export class OwnerArchive implements WebArchive {
     personId: string,
     authorId?: string,
   ): Promise<boolean> {
-    if (personId !== this.owner || row.ref.channel === 'web') return false;
+    if (personId !== this.owner || row.ref.channel !== 'discord') return false;
     const identity = this.identities.get(row.ref.channel);
     if (!identity || (authorId !== undefined && authorId !== identity))
       return false;
@@ -81,18 +76,11 @@ export class OwnerArchive implements WebArchive {
   canSend(row: ThreadRow, personId: string, authorId: string): boolean {
     const { channel } = row.ref;
     return (
+      channel === 'discord' &&
       personId === this.owner &&
       this.identities.get(channel) === authorId &&
       !!this.sources.get(channel)?.postFromWeb
     );
-  }
-
-  async sendSlack(
-    row: ThreadRow,
-    personId: string,
-    text: string,
-  ): Promise<{ id: string; authorId: string } | null> {
-    return this.sendPlatform('slack', row, personId, text);
   }
 
   async sendDiscord(
@@ -100,15 +88,7 @@ export class OwnerArchive implements WebArchive {
     personId: string,
     text: string,
   ): Promise<{ id: string; authorId: string } | null> {
-    return this.sendPlatform('discord', row, personId, text);
-  }
-
-  private async sendPlatform(
-    channel: 'slack' | 'discord',
-    row: ThreadRow,
-    personId: string,
-    text: string,
-  ): Promise<{ id: string; authorId: string } | null> {
+    const channel = 'discord';
     const source = this.sources.get(channel);
     const authorId = this.identities.get(channel);
     if (
@@ -127,6 +107,8 @@ export class OwnerArchive implements WebArchive {
     before: string | undefined,
     limit: number,
   ): Promise<{ messages: WebMessage[]; hasEarlier: boolean }> {
+    if (row.ref.channel !== 'discord')
+      return { messages: [], hasEarlier: false };
     const source = this.sources.get(row.ref.channel);
     const identity = this.identities.get(row.ref.channel);
     if (!source || !identity) return { messages: [], hasEarlier: false };
@@ -161,12 +143,9 @@ export class OwnerArchive implements WebArchive {
         tools: [],
         steps: [],
         outcome: null,
-        createdAt:
-          row.ref.channel === 'discord'
-            ? new Date(
-                Number(BigInt(message.id) >> 22n) + 1_420_070_400_000,
-              ).toISOString()
-            : new Date(Number(message.id) * 1_000).toISOString(),
+        createdAt: new Date(
+          Number(BigInt(message.id) >> 22n) + 1_420_070_400_000,
+        ).toISOString(),
       }))
       .reverse();
     return { messages, hasEarlier: hasEarlier && messages.length > 0 };

@@ -201,7 +201,7 @@ async function boot(
     metrics,
     kube: cluster.fake.config(),
     database: testDatabase(database().sql),
-    channels: { discord: discord.listener, slack: null, web },
+    channels: { discord: discord.listener, web },
     providers: [model.provider, model.budgetProvider],
     tuning: {
       threads: { editCadenceMs: 20, runGraceMs: 20 },

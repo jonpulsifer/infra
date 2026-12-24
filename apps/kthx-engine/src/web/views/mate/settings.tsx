@@ -1183,8 +1183,7 @@ function LimitsTab({
         <CardHeader className="flex-col gap-1">
           <CardTitle>People & Access</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Per-person allowances across web, Discord, Slack, and passkey
-            sessions.
+            Per-person allowances across web, Discord, and passkey sessions.
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -2694,7 +2693,7 @@ function ChannelsTab({
   readonly overview: AdminOverview;
   onRefresh(): Promise<void>;
 }) {
-  const { web, discord, slack } = overview.channels;
+  const { web, discord } = overview.channels;
   const { system } = overview;
 
   return (
@@ -2704,7 +2703,7 @@ function ChannelsTab({
           <div>
             <CardTitle>Interfaces and channels</CardTitle>
             <p className="text-sm text-muted-foreground">
-              Web UI, Discord, and Slack bridges.
+              Web UI and Discord bridges.
             </p>
           </div>
           <Button
@@ -2746,25 +2745,6 @@ function ChannelsTab({
                 discord.configured
                   ? { label: 'Channel', tone: 'ok' }
                   : { label: 'Off', tone: 'muted' }
-              }
-            />
-          </div>
-          <div className="flex items-center justify-between py-2.5 last:pb-0">
-            <div>
-              <p className="text-sm font-medium">Slack</p>
-              <p className="text-xs text-muted-foreground">
-                {slack.configured
-                  ? `${slack.allowedChannels} allowed ${slack.allowedChannels === 1 ? 'channel' : 'channels'}`
-                  : 'Not configured'}
-              </p>
-            </div>
-            <StatusPill
-              badge={
-                slack.connected
-                  ? { label: 'Channel', tone: 'ok' }
-                  : slack.configured
-                    ? { label: 'Disconnected', tone: 'warn' }
-                    : { label: 'Off', tone: 'muted' }
               }
             />
           </div>

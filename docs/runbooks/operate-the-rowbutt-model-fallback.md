@@ -31,7 +31,7 @@ A pause sends every turn to the fallback without a deploy. Crew persists the pau
 1. In **Settings → Connections & channels**, click **Pause 15m**, **Pause 1h**, **Pause 4h**, or **Pause 24h** on the **Model routing** card.
 2. To end the pause early, click **Resume ChatGPT**.
 
-On Discord or Slack, `chatgpt pause [minutes]` and `chatgpt resume` adjust the same persisted pause state.
+On Discord, `chatgpt pause [minutes]` and `chatgpt resume` adjust the same persisted pause state.
 
 ## Switch to the fallback in git
 

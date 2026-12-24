@@ -43,8 +43,8 @@ The registry is the key `people.json` of Secret `mate-people`, in `clusters/offs
    | `logins` | The tailnet logins from [Invite the person to the tailnet](#invite-the-person-to-the-tailnet). |
    | `profile` | An interactive profile, from [Before you start](#before-you-start). |
    | `voiceId` | An ElevenLabs voice id for their calls, or `null` for Crew's default voice. |
-   | `discordId`, `slackId` | Optional. With one, the web app also lists Discord or Slack threads that the person started. |
-   | `admin` | Optional boolean. Grants access to the Connections, Controls, and Channels tabs in Settings and `/api/admin/*`. When no person sets `admin: true`, Crew grants admin access to the person assigned to the legacy privileged ID (`operator`) matching `MATE_ALLOWED_USER_IDS` or `MATE_SLACK_ALLOWED_USER_IDS` (or anyone assigned that ID when none match). |
+   | `discordId` | Optional. With this ID, the web app also lists Discord threads that the person started. |
+   | `admin` | Optional boolean. Grants access to the Connections, Controls, and Channels tabs in Settings and `/api/admin/*`. When no person sets `admin: true`, Crew grants admin access to the person assigned to the legacy privileged ID (`operator`) matching `MATE_ALLOWED_USER_IDS` (or anyone assigned that ID when none match). |
    | `dailyTurns` | The turns the person may start in a UTC day. |
 
 3. Close the editor. `sops` encrypts the file again.

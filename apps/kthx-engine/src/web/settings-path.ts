@@ -54,7 +54,7 @@ export const SETTINGS = [
     description: 'Manage tools, providers and messaging channels for Crew.',
     label: 'Connections & channels',
     group: 'Chat administration',
-    keywords: 'integrations slack discord mcp elevenlabs',
+    keywords: 'integrations discord mcp elevenlabs',
   },
   {
     id: 'controls',
