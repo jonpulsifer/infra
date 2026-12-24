@@ -499,6 +499,31 @@ export async function internalSitesApi(
   }
 
   const sub = segments[5];
+  if (segments.length === 6 && sub === 'viewers') {
+    const marker = await ctx.sites.marker(name);
+    if (marker?.visibility !== 'private') return refuse('NOT_FOUND', ctx.id);
+    if (!ownsInvitations(request, marker, login))
+      return refuse('FORBIDDEN', ctx.id);
+    if (request.method !== 'PUT') return refuse('METHOD_NOT_ALLOWED', ctx.id);
+    const read = await bodyOf(request, 16 * 1024);
+    if ('code' in read) return refuse(read.code, ctx.id);
+    if (
+      !isPlainObject(read.json) ||
+      typeof read.json.subject !== 'string' ||
+      typeof read.json.invited !== 'boolean'
+    )
+      return refuse('MALFORMED_REQUEST', ctx.id);
+    const subject = normalizeSubject(read.json.subject);
+    if (!subject || subject === login)
+      return refuse('MALFORMED_REQUEST', ctx.id);
+    if (read.json.invited) {
+      await ctx.sql`insert into site_viewers (site, access_epoch, subject) values (${name}, ${marker.accessEpoch}, ${subject}) on conflict do nothing`;
+    } else {
+      await ctx.sql`delete from site_viewers where site = ${name} and access_epoch = ${marker.accessEpoch} and subject = ${subject}`;
+    }
+    return ok({ subject, invited: read.json.invited }, ctx.id);
+  }
+
   if (
     segments.length === 6 &&
     sub === 'preview-files' &&
@@ -1262,6 +1287,14 @@ async function listGrantsEndpoint(
   return ok({ items }, ctx.id);
 }
 
+function ownsInvitations(request: Request, marker: Marker, login: string) {
+  return (
+    marker.owner === login &&
+    request.headers.get('x-kthx-principal-kind') === 'human' &&
+    normalizeSubject(request.headers.get('x-kthx-person-login') ?? '') === login
+  );
+}
+
 async function listSiteGrantsEndpoint(
   request: Request,
   ctx: Ctx,
@@ -1273,8 +1306,15 @@ async function listSiteGrantsEndpoint(
   const role = await internalSiteRole(request, ctx, marker, login);
   if (!roleSatisfies(role, 'viewer')) return refuse('FORBIDDEN', ctx.id);
   const items = await listSiteGrants(ctx.sql, name);
+  const viewers =
+    marker.visibility === 'private' && ownsInvitations(request, marker, login)
+      ? (
+          await ctx.sql`select subject from site_viewers where site = ${name} and access_epoch = ${marker.accessEpoch} order by subject`
+        ).map((row: { subject: string }) => row.subject)
+      : undefined;
   return ok(
     {
+      viewers,
       site: name,
       owner: marker.owner,
       visibility: marker.visibility,
@@ -1463,7 +1503,7 @@ async function createHandoff(
     principalKind(request) !== 'human' ||
     personLogin !== login ||
     (marker.visibility === 'private' &&
-      !canBrowsePrivateSite(ctx, marker, personLogin))
+      !(await canBrowsePrivateSite(ctx, marker, personLogin)))
   ) {
     return refuse('FORBIDDEN', ctx.id);
   }
@@ -1543,10 +1583,10 @@ export async function servePrivateSite(
       !(await verifyInternalCaller(request, ctx))
     )
       return refuse('NOT_FOUND', ctx.id);
-  } else if (!canBrowsePrivateSite(ctx, marker, person?.login)) {
+  } else if (!(await canBrowsePrivateSite(ctx, marker, person?.login))) {
     return privateAccessDeniedPage(
       'Private site',
-      'Sign in as the site owner or a platform admin.',
+      'Sign in as the site owner or an invited viewer.',
     );
   }
 

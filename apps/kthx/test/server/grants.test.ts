@@ -280,7 +280,7 @@ describe('site grants, principal isolation, private sites, and cli tokens', () =
     expect(cannotRemoveOwner.status).toBe(403);
   });
 
-  test('only the current signed-in owner and platform admins can browse a private site', async () => {
+  test('only the current signed-in owner and invited viewers can browse a private site', async () => {
     await kthx().fetch(
       internalAsk('/api/internal/sites', ALICE, {
         method: 'POST',
@@ -381,6 +381,34 @@ describe('site grants, principal isolation, private sites, and cli tokens', () =
           headers,
         }),
       );
+    const invite = (
+      login: string,
+      invited: boolean,
+      kind: 'human' | 'agent' = 'human',
+    ) =>
+      kthx().fetch(
+        internalAsk('/api/internal/sites/secret-site/viewers', login, {
+          method: 'PUT',
+          kind,
+          person: { id: 'id', name: 'Person', login },
+          body: { subject: ADMIN, invited },
+        }),
+      );
+    expect((await handoff(ADMIN)).status).toBe(403);
+    expect((await invite(ADMIN, true)).status).toBe(403);
+    expect((await invite(ALICE, true, 'agent')).status).toBe(403);
+    expect((await invite(ALICE, true)).status).toBe(200);
+    const list = async (login: string) =>
+      (
+        await kthx().fetch(
+          internalAsk('/api/internal/sites/secret-site/grants', login, {
+            kind: 'human',
+            person: { id: 'id', name: 'Person', login },
+          }),
+        )
+      ).json();
+    expect(await list(ALICE)).toMatchObject({ viewers: [ADMIN] });
+    expect(await list(ADMIN)).not.toHaveProperty('viewers');
     const admin = await handoff(ADMIN);
     expect(admin.status).toBe(200);
     const adminUrl = new URL(((await admin.json()) as { url: string }).url);
@@ -389,6 +417,12 @@ describe('site grants, principal isolation, private sites, and cli tokens', () =
     const adminCookie = adminRedeem.headers.get('set-cookie')!.split(';')[0]!;
     expect((await page({ cookie: adminCookie })).status).toBe(200);
     expect((await site('/api/db', adminCookie)).status).toBe(200);
+    expect((await invite(ALICE, false)).status).toBe(200);
+    expect((await handoff(ADMIN)).status).toBe(403);
+    expect((await page({ cookie: adminCookie })).status).toBe(401);
+    expect((await site('/api/db', adminCookie)).status).toBe(401);
+    expect((await site(adminUrl.pathname + adminUrl.search)).status).toBe(403);
+    expect((await invite(ALICE, true)).status).toBe(200);
     const allowed = await page({ cookie });
     expect(allowed.status).toBe(200);
     expect(await allowed.text()).toBe('<h1>secret</h1>');
@@ -419,6 +453,7 @@ describe('site grants, principal isolation, private sites, and cli tokens', () =
       }),
     );
     expect(move.status).toBe(200);
+    expect((await handoff(ADMIN)).status).toBe(403);
     expect((await handoff(BOB)).status).toBe(200);
     expect((await handoff(ALICE)).status).toBe(403);
     expect((await page({ cookie })).status).toBe(401);
