@@ -11,7 +11,7 @@ COPY src ./src
 RUN bun build src/client.ts --target browser --minify --outdir dist
 RUN bun src/build-profile.ts
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:5545bf4f5f5188257bfb050ddc66001bb2307f92d198d637108ffd9e397ec644 AS tray
+FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60 AS tray
 WORKDIR /tray
 COPY windows ./
 COPY --from=base /app/dist/default.json /app/dist/expected.txt ./
