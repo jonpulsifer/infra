@@ -2615,23 +2615,31 @@ export class PiBrain implements Brain {
           const current = await this.deps.store.get(row.key);
           const members = await this.deps.members?.listForThread(row.key);
           const scoped = profile.privateSiteTools !== undefined;
-          if (scoped || tool.name.startsWith('elevenlabs_')) {
-            const owner = row.person
-              ? this.deps.crewAccess?.(row.person)
-              : undefined;
+          const elevenLabs = tool.name.startsWith('elevenlabs_');
+          const ownerGranted = (live: ThreadRow | undefined) => {
             if (
               !turn?.crewOwner ||
               this.threads.get(row.key)?.turn !== turn ||
-              current?.sessionId !== row.sessionId ||
-              current?.automationOrigin ||
-              current?.archived ||
-              (scoped &&
-                !owner?.admin
-                  .scopedOptions?.(owner.person)
-                  .tools.includes(tool.name))
+              live?.sessionId !== row.sessionId ||
+              live.automationOrigin ||
+              live.archived ||
+              (elevenLabs && !this.deps.mcp?.ownerTools?.().includes(tool))
             )
-              throw Error('Private owner grant required');
-          }
+              return false;
+            if (!scoped) return true;
+            const owner = row.person
+              ? this.deps.crewAccess?.(row.person)
+              : undefined;
+            return !!(
+              owner &&
+              owner.person.id === row.person &&
+              owner.admin
+                .scopedOptions?.(owner.person)
+                .tools.includes(tool.name)
+            );
+          };
+          if ((scoped || elevenLabs) && !ownerGranted(current))
+            throw Error('Private owner grant required');
           if (
             api.conversationId !== ROOT_CONVERSATION_ID ||
             !allowed(current, this.declaredProfile(row)?.profile, tool) ||
@@ -2641,12 +2649,7 @@ export class PiBrain implements Brain {
           )
             throw Error('An authorized private thread is required');
           const audio = this.deps.audio;
-          if (
-            audio &&
-            turn &&
-            current?.person &&
-            tool.name.startsWith('elevenlabs_')
-          ) {
+          if (audio && turn && current?.person && elevenLabs) {
             const owner = current.person;
             const batch = crypto.randomUUID().slice(0, 8);
             return mcpAudio.run(
@@ -2656,10 +2659,7 @@ export class PiBrain implements Brain {
                   turn.stopped ||
                   turn.abandoned ||
                   context.abortSignal?.aborted ||
-                  this.threads.get(row.key)?.turn !== turn ||
-                  latest?.sessionId !== row.sessionId ||
-                  latest.archived ||
-                  latest.automationOrigin ||
+                  !ownerGranted(latest) ||
                   !allowed(latest, this.declaredProfile(row)?.profile, tool)
                 )
                   return false;

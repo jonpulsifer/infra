@@ -44,6 +44,7 @@ import { type ThreadRef, threadKey } from '../src/channel.ts';
 import { systemClock } from '../src/clock.ts';
 import type { CrewAccess } from '../src/crew-mcp.ts';
 import { silentLog } from '../src/log.ts';
+import { mcpAudio } from '../src/mcp.ts';
 import { LIMIT_FALLBACK } from '../src/notices.ts';
 import { loadPromptSource } from '../src/profile.ts';
 import {
@@ -1956,6 +1957,74 @@ describe('profiles', () => {
     await run('revoked');
     expect(calls).toBe(1);
   });
+
+  for (const scoped of [true, false]) {
+    test(`in-flight audio attachments recheck the ${scoped ? 'scoped operator grant' : 'enabled owner tool'}`, async () => {
+      const model = faux();
+      const name = 'elevenlabs_creative_generate_in_flow';
+      const id = scoped ? 'disco-studio' : 'operator';
+      const { CHAT_ONLY } = await import('../src/profiles.ts');
+      const profiles = new Map(profilesFor(model.setup));
+      profiles.set(id, {
+        ...profiles.get('operator')!,
+        profile: {
+          ...CHAT_ONLY,
+          id,
+          ...(scoped
+            ? { privateSiteTools: [], privateMcp: [name] }
+            : { tools: { ...CHAT_ONLY.tools, mcp: [name] } }),
+        },
+      });
+      let enabled = true;
+      const attached: boolean[] = [];
+      const saved: string[] = [];
+      const flow = kthxTool(name, async () => {
+        const attach = mcpAudio.getStore()!;
+        attached.push(await attach(Buffer.from('first'), 1));
+        enabled = false;
+        attached.push(await attach(Buffer.from('revoked'), 2));
+        return 'ok';
+      });
+      const built = build(model, {
+        profiles,
+        members: new MemoryMemberStore(),
+        mcp: Object.assign(new FakeBridge(), {
+          ownerTools: () => (scoped || enabled ? [flow] : []),
+        }),
+        crewAccess: () => {
+          const tools = scoped && enabled ? [name] : [];
+          return {
+            person: {
+              id: 'u1',
+              ownerLogin: 'owner@example.test',
+              profile: 'operator',
+            },
+            admin: {
+              canManageAgents: () => true,
+              isSuperAdmin: () => true,
+              scopedOptions: () => ({ tools }),
+            },
+          } as unknown as CrewAccess;
+        },
+        audio: {
+          add: async (_scope, _name, data) => {
+            saved.push(data.toString());
+            return 'ok' as const;
+          },
+        },
+      });
+      const ref: ThreadRef = { ...thread(), channel: 'web' };
+      await built.store.create(ref, id, 'u1');
+      const { session } = await opened(built, ref, id);
+      model.script(tool(name, {}), fauxAssistantMessage('done'));
+      await built.brain.prompt(session, 'run', new Recorder(), {
+        ...ASKER,
+        crewOwner: true,
+      });
+      expect(attached).toEqual([true, false]);
+      expect(saved).toEqual(['first']);
+    });
+  }
 
   test('private kthx grants are restricted to the operator and rechecked when a member joins', async () => {
     const model = faux();
