@@ -7,6 +7,7 @@
   },
   "data": {
     "CLUSTER_NAME": "offsite",
+    "KTHX_APPS_IPV4": "10.89.0.69",
     "CREW_TAILNET_IPV4": "100.113.88.32",
     "API_SERVER_IP": "10.89.0.10",
     "API_SERVER_HOSTNAME": "offsite.lolwtf.ca",

@@ -4,7 +4,6 @@ import { diskDepot } from '../../server/depot.ts';
 import type { EngineConfig } from '../../server/env.ts';
 import { handler } from '../../server/index.ts';
 import { Sites } from '../../server/markers.ts';
-import { HOUSEHOLD_COOKIE } from '../../server/me.ts';
 import { mintSiteToken } from '../../server/site-tokens.ts';
 import { ask, withServer, ZONE } from '../harness/server.ts';
 
@@ -391,7 +390,7 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     expect(removedPrivate.status).toBe(404);
   });
 
-  test('enforces household handoff cookie for site APIs and private files', async () => {
+  test('binds Internal site APIs and content to the private listener without cookies', async () => {
     await kthx().fetch(
       internalAsk('/api/internal/sites', ALICE, {
         method: 'POST',
@@ -407,14 +406,24 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     );
 
     const siteHost = `vault-app.${ZONE}`;
-    const unauthDb = await kthx().fetch(ask('/api/db', { host: siteHost }));
-    expect(unauthDb.status).toBe(401);
-
-    const unauthPrivate = await kthx().fetch(
-      ask('/_internal/private-site/vault-app/sub/', { host: CONTROL }),
-    );
-    expect(unauthPrivate.status).toBe(401);
-
+    const internalHost = `vault-app.internal.${ZONE}`;
+    const headers = { 'x-kthx-internal-site': '1' };
+    for (const path of [
+      '/api/db',
+      '/api/me',
+      '/api/ws',
+      '/files/notes.txt',
+      '/_internal/private-site/vault-app/sub/',
+    ]) {
+      for (const init of [
+        { host: siteHost },
+        { host: siteHost, headers },
+        { host: internalHost },
+        { host: ZONE, headers },
+      ]) {
+        expect((await kthx().fetch(ask(path, init))).status).toBe(404);
+      }
+    }
     const handoffResp = await kthx().fetch(
       internalAsk('/api/internal/sites/vault-app/handoff', BOB, {
         method: 'POST',
@@ -423,37 +432,17 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
       }),
     );
     expect(handoffResp.status).toBe(200);
-    const { url } = (await handoffResp.json()) as { url: string };
-    const handoffPath = `${new URL(url).pathname}${new URL(url).search}`;
-
-    const redeem = await kthx().fetch(ask(handoffPath, { host: siteHost }));
-    expect(redeem.status).toBe(302);
-    expect(redeem.headers.get('location')).toBe('/sub/');
-    const cookieHeader = redeem.headers.get('set-cookie') ?? '';
-    expect(cookieHeader).toContain(`${HOUSEHOLD_COOKIE}=`);
-    const cookiePair = cookieHeader.split(';')[0] ?? '';
-
-    const meResp = await kthx().fetch(
-      ask('/api/me', { host: siteHost, headers: { cookie: cookiePair } }),
-    );
+    const url = `https://${internalHost}`;
+    expect(await handoffResp.json()).toEqual({ url: `${url}/sub/` });
+    const internal = (path: string) =>
+      kthx().fetch(ask(path, { host: internalHost, headers }));
+    const meResp = await internal('/api/me');
     expect(meResp.status).toBe(200);
-    const meJson = (await meResp.json()) as {
-      id: string;
-      person?: { id: string; name: string };
-    };
-    expect(meJson.person).toEqual({ id: BOB, name: 'Bob Büller' });
-
-    const dbResp = await kthx().fetch(
-      ask('/api/db', { host: siteHost, headers: { cookie: cookiePair } }),
-    );
-    expect(dbResp.status).toBe(200);
-
-    const subResp = await kthx().fetch(
-      ask('/_internal/private-site/vault-app/sub/', {
-        host: CONTROL,
-        headers: { cookie: cookiePair },
-      }),
-    );
+    expect(await meResp.json()).toMatchObject({
+      site: { name: 'vault-app', url },
+    });
+    expect((await internal('/api/db')).status).toBe(200);
+    const subResp = await internal('/_internal/private-site/vault-app/sub/');
     expect(subResp.status).toBe(200);
     expect(await subResp.text()).toBe('<h1>sub</h1>');
 
@@ -539,11 +528,11 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     );
     const siteRequest = (path: string, init: RequestInit = {}) =>
       replica(ask(path, { host: siteHost, ...init }));
-    const mintHandoff = async () => {
+    const mintHandoff = async (login = ALICE) => {
       const response = await kthx().fetch(
-        internalAsk(`${path}/handoff`, ALICE, {
+        internalAsk(`${path}/handoff`, login, {
           method: 'POST',
-          person: { id: ALICE, name: 'Alice' },
+          person: { id: login, name: 'Owner' },
           body: {},
         }),
       );
@@ -595,29 +584,34 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
       }),
     );
     expect(flip.status).toBe(200);
-    expect((await siteRequest(publicHandoff))?.status).toBe(401);
+    expect((await siteRequest(publicHandoff))?.status).toBe(404);
     expect(
       (await siteRequest('/api', { headers: { cookie: publicCookie } }))
         ?.status,
-    ).toBe(401);
+    ).toBe(404);
     expect(
       (
         await siteRequest('/files/notes.txt', {
           headers: { cookie: publicCookie, 'if-none-match': etag },
         })
       )?.status,
-    ).toBe(401);
-    expect((await readContent(publicCookie))?.status).toBe(401);
+    ).toBe(404);
+    expect((await readContent(publicCookie))?.status).toBe(404);
     expect(
       (
         await siteRequest('/api/ws', {
           headers: { cookie: publicCookie, upgrade: 'websocket' },
         })
       )?.status,
-    ).toBe(401);
+    ).toBe(404);
 
-    const householdHandoff = await mintHandoff();
-    const householdCookie = await redeem(householdHandoff);
+    const internalRequest = (path: string) =>
+      replica(
+        ask(path, {
+          host: `revoke-site.internal.${ZONE}`,
+          headers: { 'x-kthx-internal-site': '1' },
+        }),
+      );
     const publish = await kthx().fetch(
       internalAsk(`${path}/files`, ALICE, {
         method: 'PUT',
@@ -633,11 +627,8 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
       }),
     );
     expect(transfer.status).toBe(200);
-    expect((await readContent(householdCookie))?.status).toBe(200);
-    await redeem(householdHandoff);
-    const restrictedFile = await siteRequest('/files/notes.txt', {
-      headers: { cookie: householdCookie },
-    });
+    expect((await internalRequest(contentPath))?.status).toBe(200);
+    const restrictedFile = await internalRequest('/files/notes.txt');
     expect(restrictedFile?.headers.get('cache-control')).toBe(
       'private, no-store',
     );
@@ -659,11 +650,17 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
         }),
       );
     expect((await cliFlip('private')).status).toBe(200);
-    expect((await siteRequest(householdHandoff))?.status).toBe(401);
-    expect((await readContent(householdCookie))?.status).toBe(401);
+    expect((await internalRequest(contentPath))?.status).toBe(401);
+    expect((await internalRequest('/api/me'))?.status).toBe(404);
+    const privateHandoff = await mintHandoff(BOB);
+    const privateCookie = await redeem(privateHandoff);
+    expect((await readContent(privateCookie))?.status).toBe(200);
     expect((await cliFlip('household')).status).toBe(200);
-    expect((await readContent(householdCookie))?.status).toBe(401);
-    const currentHandoff = await mintHandoff();
+    expect((await readContent(privateCookie))?.status).toBe(404);
+    expect((await cliFlip('private')).status).toBe(200);
+    expect((await siteRequest(privateHandoff))?.status).toBe(401);
+    expect((await readContent(privateCookie))?.status).toBe(401);
+    const currentHandoff = await mintHandoff(BOB);
     const currentCookie = await redeem(currentHandoff);
     expect((await readContent(currentCookie))?.status).toBe(200);
 
@@ -671,7 +668,7 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
       (await kthx().fetch(internalAsk(path, BOB, { method: 'DELETE' }))).status,
     ).toBe(200);
     expect((await siteRequest(currentHandoff))?.status).toBe(404);
-    expect((await create('household')).status).toBe(201);
+    expect((await create('private')).status).toBe(201);
     expect((await siteRequest(currentHandoff))?.status).toBe(401);
     expect((await readContent(currentCookie))?.status).toBe(401);
   });

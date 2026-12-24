@@ -281,7 +281,7 @@ export async function siteDirectory(
             : null;
         return {
           name: one.name,
-          url: siteUrl(ctx.config.zone, one.name, ctx.port),
+          url: siteUrl(ctx.config.zone, one.name, ctx.port, one.visibility),
           owner:
             me !== null && (one.owner === me || owner === 'accessible')
               ? one.owner
@@ -309,6 +309,7 @@ export async function siteDirectory(
 }
 
 export interface EngineSite {
+  readonly visibility: Marker['visibility'];
   readonly name: string;
   readonly owner: string;
   readonly deployed: string | null;
@@ -346,6 +347,7 @@ export async function listSitesForEngine(
       name: one.name,
       owner: one.owner,
       deployed: one.deployed,
+      visibility: one.visibility,
       provisioned: ready.has(one.name),
     })),
     next: page.next,
@@ -365,6 +367,7 @@ export async function siteForEngine(
       name,
       owner: marker.owner,
       deployed: marker.deployed,
+      visibility: marker.visibility,
       provisioned: ready.has(name),
     },
   };
@@ -511,7 +514,7 @@ export async function report(
   const spent = await aiUsage(ctx, marker.name);
   return {
     name: marker.name,
-    url: siteUrl(ctx.config.zone, marker.name, ctx.port),
+    url: siteUrl(ctx.config.zone, marker.name, ctx.port, marker.visibility),
     owner: marker.owner,
     visibility: marker.visibility,
     deployed: marker.deployed,

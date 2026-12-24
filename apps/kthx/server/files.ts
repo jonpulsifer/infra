@@ -153,19 +153,25 @@ export async function filesApi(
   path: string,
   me: Me,
   owner: boolean,
+  visibility: string,
 ): Promise<Response> {
   const method = request.method;
   if (path === '/api/files' || path === '/api/files/') {
     if (method !== 'GET') return refuse('METHOD_NOT_ALLOWED', ctx.id);
-    return list(ctx, site);
+    return list(ctx, site, visibility);
   }
   const file = path.slice('/api/files/'.length);
-  if (method === 'PUT') return put(request, ctx, site, file, me, owner);
+  if (method === 'PUT')
+    return put(request, ctx, site, file, me, owner, visibility);
   if (method === 'DELETE') return remove(ctx, site, file, me, owner);
   return refuse('METHOD_NOT_ALLOWED', ctx.id);
 }
 
-async function list(ctx: Ctx, site: string): Promise<Response> {
+async function list(
+  ctx: Ctx,
+  site: string,
+  visibility: string,
+): Promise<Response> {
   const rows = (await ctx.sql`
     select path, size, type, updated_at from files
     where site = ${site} order by path
@@ -174,7 +180,7 @@ async function list(ctx: Ctx, site: string): Promise<Response> {
     {
       items: rows.map((row) => ({
         path: row.path,
-        url: fileUrl(ctx, site, row.path),
+        url: fileUrl(ctx, site, row.path, visibility),
         size: Number(row.size),
         type: row.type,
         updated_at: row.updated_at.toISOString(),
@@ -184,8 +190,13 @@ async function list(ctx: Ctx, site: string): Promise<Response> {
   );
 }
 
-function fileUrl(ctx: Ctx, site: string, path: string): string {
-  return `${siteUrl(ctx.config.zone, site, ctx.port)}/files/${path}`;
+function fileUrl(
+  ctx: Ctx,
+  site: string,
+  path: string,
+  visibility: string,
+): string {
+  return `${siteUrl(ctx.config.zone, site, ctx.port, visibility)}/files/${path}`;
 }
 
 async function put(
@@ -195,6 +206,7 @@ async function put(
   path: string,
   me: Me,
   owner: boolean,
+  visibility: string,
 ): Promise<Response> {
   if (!legalPath(path)) return refuse('INVALID_PATH', ctx.id);
   const type = allowedType(request.headers.get('content-type'));
@@ -217,7 +229,7 @@ async function put(
     if (bytes === null) return refuse('TOO_LARGE', ctx.id);
     const body = bytes;
     return await underLock(`${site}/${path}`, () =>
-      store(ctx, site, path, me, owner, body, type),
+      store(ctx, site, path, me, owner, body, type, visibility),
     );
   } finally {
     slot();
@@ -232,6 +244,7 @@ async function store(
   owner: boolean,
   bytes: Uint8Array,
   type: string,
+  visibility: string,
 ): Promise<Response> {
   const [existing] = (await ctx.sql`
     select owner, size, type, sha256, updated_at from files
@@ -274,7 +287,7 @@ async function store(
   return ok(
     {
       path,
-      url: fileUrl(ctx, site, path),
+      url: fileUrl(ctx, site, path, visibility),
       size: bytes.byteLength,
       type,
     },

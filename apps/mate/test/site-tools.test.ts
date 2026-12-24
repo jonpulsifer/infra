@@ -427,7 +427,11 @@ describe('siteToolsForThread', () => {
       visibility: 'household',
     });
     expect(vis.isError).toBeUndefined();
+    expect(JSON.parse(textOf(vis)).url).toBe(
+      'https://chores.internal.kthx.dev',
+    );
     expect(events[2]).toMatchObject({
+      url: 'https://chores.internal.kthx.dev',
       site: 'chores',
       visibility: 'household',
     });

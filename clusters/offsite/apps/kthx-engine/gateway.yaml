@@ -13,7 +13,7 @@ spec:
   gatewayClassName: cilium
   addresses:
     - type: IPAddress
-      value: 10.89.0.69
+      value: ${KTHX_APPS_IPV4}
   listeners:
     - name: http-gateway
       protocol: HTTP
@@ -88,5 +88,21 @@ spec:
           selector:
             matchLabels:
               app.kubernetes.io/part-of: kthx
+        kinds:
+          - kind: HTTPRoute
+    - name: internal-sites-tls
+      protocol: HTTPS
+      port: 443
+      hostname: "*.internal.kthx.dev"
+      tls:
+        certificateRefs:
+          - kind: Secret
+            name: wildcard-internal.kthx.dev
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: kthx-sites
         kinds:
           - kind: HTTPRoute

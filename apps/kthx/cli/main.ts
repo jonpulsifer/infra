@@ -75,10 +75,13 @@ function bucket(): Bucket {
 
 let apex: Promise<{ url: string }> | null = null;
 
-export async function siteUrl(name: string): Promise<string> {
+export async function siteUrl(
+  name: string,
+  visibility?: Marker['visibility'],
+): Promise<string> {
   apex ??= api<{ url: string }>('/api');
   const { protocol, host } = new URL((await apex).url);
-  return `${protocol}//${name}.${host}`;
+  return `${protocol}//${name}.${visibility === 'household' ? 'internal.' : ''}${host}`;
 }
 
 function readJson<T>(path: string, fallback: T): T {
@@ -654,7 +657,7 @@ export async function ls(
     }>(auth, `/api/cli/sites/${encodeURIComponent(name)}`);
     console.log(`  ${rainbow(site.name)}  ${link(site.url)}`);
     console.log(
-      `  owned by ${site.owner || 'nobody'} · visibility ${site.visibility} · role ${site.role} · last deploy ${when(site.deployed)}`,
+      `  owned by ${site.owner || 'nobody'} · visibility ${site.visibility === 'household' ? 'Internal' : site.visibility} · role ${site.role} · last deploy ${when(site.deployed)}`,
     );
     if (site.usage && site.quotas) {
       printUsage(site.usage, site.quotas);
@@ -677,7 +680,9 @@ export async function ls(
   if (marker === null) {
     throw new KthxError('NOT_FOUND', `${name} has no site; run kthx deploy`);
   }
-  console.log(`  ${rainbow(name)}  ${link(await siteUrl(name))}`);
+  console.log(
+    `  ${rainbow(name)}  ${link(await siteUrl(name, marker.visibility))}`,
+  );
   console.log(
     `  owned by ${marker.owner || 'nobody'} · last deploy ${when(marker.deployed)}`,
   );
@@ -709,7 +714,7 @@ async function listMySites(): Promise<void> {
   }
   for (const marker of mine) {
     console.log(
-      `  ${marker.name.padEnd(24)} ${link(await siteUrl(marker.name))}  ${when(marker.deployed)}`,
+      `  ${marker.name.padEnd(24)} ${link(await siteUrl(marker.name, marker.visibility))}  ${when(marker.deployed)}`,
     );
   }
 }
@@ -828,7 +833,8 @@ export async function openSite(dir = '.'): Promise<string> {
       url = site?.url || (await siteUrl(name));
     }
   } else {
-    url = await siteUrl(name);
+    const marker = await readMarker(bucket(), name).catch(() => null);
+    url = await siteUrl(name, marker?.visibility);
   }
   console.log(`  ${link(url)}`);
   const opener = process.platform === 'darwin' ? 'open' : 'xdg-open';

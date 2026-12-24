@@ -27,7 +27,14 @@ import {
   type SiteRole,
   upsertSiteGrant,
 } from './grants.ts';
-import { logCause, ok, refuse, siteUrl, timingSafeEquals } from './http.ts';
+import {
+  internalSiteRequest,
+  logCause,
+  ok,
+  refuse,
+  siteUrl,
+  timingSafeEquals,
+} from './http.ts';
 import { householdPersonOf, mintHandoffToken } from './me.ts';
 import { contentType } from './mime.ts';
 import { nameProblem } from './names.ts';
@@ -565,7 +572,7 @@ async function everySite(
     {
       items: sorted.map((marker) => ({
         name: marker.name,
-        url: siteUrl(ctx.config.zone, marker.name, ctx.port),
+        url: siteUrl(ctx.config.zone, marker.name, ctx.port, marker.visibility),
         owner: marker.owner,
         deployed: marker.deployed,
         visibility: marker.visibility,
@@ -735,7 +742,7 @@ async function createSite(
         ? { previewProof: previewProof(ctx, marker, login, previewSource) }
         : {}),
       name: chosenName,
-      url: siteUrl(ctx.config.zone, chosenName, ctx.port),
+      url: siteUrl(ctx.config.zone, chosenName, ctx.port, marker.visibility),
       owner,
       visibility: marker.visibility,
       generation: marker.generation,
@@ -922,7 +929,7 @@ async function writeFiles(
       return ok(
         {
           name,
-          url: siteUrl(ctx.config.zone, name, ctx.port),
+          url: siteUrl(ctx.config.zone, name, ctx.port, nextMarker.visibility),
           visibility: nextMarker.visibility,
           generation: nextMarker.generation,
           uploaded: written.uploaded,
@@ -942,7 +949,12 @@ async function writeFiles(
     return ok(
       {
         name,
-        url: siteUrl(ctx.config.zone, name, ctx.port),
+        url: siteUrl(
+          ctx.config.zone,
+          name,
+          ctx.port,
+          written.marker.visibility,
+        ),
         visibility: written.marker.visibility,
         generation: written.marker.generation,
         uploaded: written.uploaded,
@@ -999,7 +1011,7 @@ async function updateSite(
     return ok(
       {
         name,
-        url: siteUrl(ctx.config.zone, name, ctx.port),
+        url: siteUrl(ctx.config.zone, name, ctx.port, marker.visibility),
         owner: marker.owner,
         visibility: marker.visibility,
         generation: marker.generation,
@@ -1073,7 +1085,7 @@ async function updateSite(
   return ok(
     {
       name,
-      url: siteUrl(ctx.config.zone, name, ctx.port),
+      url: siteUrl(ctx.config.zone, name, ctx.port, updatedMarker.visibility),
       owner: updatedMarker.owner,
       visibility: updatedMarker.visibility,
       generation: updatedMarker.generation,
@@ -1226,6 +1238,7 @@ async function listSiteUploads(
     '/api/files',
     { id: 'internal', setCookie: null },
     true,
+    marker.visibility,
   );
 }
 
@@ -1462,7 +1475,9 @@ async function createHandoff(
       ? read.json.next
       : '/';
 
-  const base = siteUrl(ctx.config.zone, name, ctx.port);
+  const base = siteUrl(ctx.config.zone, name, ctx.port, marker.visibility);
+  if (marker.visibility === 'household')
+    return ok({ url: base + next }, ctx.id);
   if (read.json.restricted === true && !isPrivateStorage(marker.visibility)) {
     return ok({ url: base }, ctx.id);
   }
@@ -1523,12 +1538,11 @@ export async function servePrivateSite(
     ctx.config.mePreviousKey,
   );
   if (marker.visibility === 'household') {
-    if (person === null && !(await verifyInternalCaller(request, ctx))) {
-      return privateAccessDeniedPage(
-        'Internal site',
-        'Open this site from the kthx console.',
-      );
-    }
+    if (
+      !internalSiteRequest(request, name, ctx.config.zone) &&
+      !(await verifyInternalCaller(request, ctx))
+    )
+      return refuse('NOT_FOUND', ctx.id);
   } else if (!canBrowsePrivateSite(ctx, marker, person?.login)) {
     return privateAccessDeniedPage(
       'Private site',
@@ -1642,7 +1656,7 @@ export async function cliSitesApi(
               : (grantsBySite.get(one.name) ?? 'viewer');
           return {
             name: one.name,
-            url: siteUrl(ctx.config.zone, one.name, ctx.port),
+            url: siteUrl(ctx.config.zone, one.name, ctx.port, one.visibility),
             owner: one.owner,
             visibility: one.visibility,
             deployed: one.deployed,
@@ -1752,7 +1766,7 @@ export async function cliSitesApi(
     return ok(
       {
         name: chosenName,
-        url: siteUrl(ctx.config.zone, chosenName, ctx.port),
+        url: siteUrl(ctx.config.zone, chosenName, ctx.port, marker.visibility),
         owner: subject,
         visibility: marker.visibility,
         generation: marker.generation,
@@ -1806,7 +1820,7 @@ export async function cliSitesApi(
         return ok(
           {
             name,
-            url: siteUrl(ctx.config.zone, name, ctx.port),
+            url: siteUrl(ctx.config.zone, name, ctx.port, marker.visibility),
             owner: marker.owner,
             visibility: marker.visibility,
             generation: marker.generation,
@@ -1860,7 +1874,12 @@ export async function cliSitesApi(
       return ok(
         {
           name,
-          url: siteUrl(ctx.config.zone, name, ctx.port),
+          url: siteUrl(
+            ctx.config.zone,
+            name,
+            ctx.port,
+            updatedMarker.visibility,
+          ),
           owner: updatedMarker.owner,
           visibility: updatedMarker.visibility,
           generation: updatedMarker.generation,
@@ -1904,7 +1923,12 @@ export async function cliSitesApi(
           return ok(
             {
               name,
-              url: siteUrl(ctx.config.zone, name, ctx.port),
+              url: siteUrl(
+                ctx.config.zone,
+                name,
+                ctx.port,
+                nextMarker.visibility,
+              ),
               visibility: nextMarker.visibility,
               generation: nextMarker.generation,
               uploaded: written.uploaded,
@@ -1923,7 +1947,12 @@ export async function cliSitesApi(
         return ok(
           {
             name,
-            url: siteUrl(ctx.config.zone, name, ctx.port),
+            url: siteUrl(
+              ctx.config.zone,
+              name,
+              ctx.port,
+              written.marker.visibility,
+            ),
             visibility: written.marker.visibility,
             generation: written.marker.generation,
             uploaded: written.uploaded,

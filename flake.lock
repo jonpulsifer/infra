@@ -107,7 +107,7 @@
     "keys": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-FamohOMRl350ZtIuOFaSqDhPPqLFz9g8ZjlPuNpyUv4=",
+        "narHash": "sha256-7sr4tmAV9zKUgrW6peYAHuQaeQgsYyLCBmUpIhuOxl4=",
         "type": "file",
         "url": "https://github.com/jonpulsifer.keys"
       },

@@ -41,7 +41,12 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
+            - name: internal-http
+              containerPort: 8081
+              protocol: TCP
           env:
+            - name: INTERNAL_SITE_ADDR
+              value: ":8081"
             - name: LISTEN_ADDR
               value: ":8080"
             - name: KTHX_CONSOLE_HOSTS

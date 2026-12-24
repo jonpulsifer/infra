@@ -10,9 +10,29 @@ spec:
   parentRefs:
     - name: kthx-apps
       namespace: kthx-apps
+      sectionName: http-gateway
   hostnames:
     - "*.kthx.dev"
   rules:
     - backendRefs:
         - name: kthx-sites
           port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: internal-sites
+  annotations:
+    external-dns.alpha.kubernetes.io/controller: lolwtf.ca/kthx-dnsendpoint
+    external-dns.kubernetes.io/controller: lolwtf.ca/kthx-dnsendpoint
+spec:
+  parentRefs:
+    - name: kthx-apps
+      namespace: kthx-apps
+      sectionName: internal-sites-tls
+  hostnames:
+    - "*.internal.kthx.dev"
+  rules:
+    - backendRefs:
+        - name: kthx-sites
+          port: 8081

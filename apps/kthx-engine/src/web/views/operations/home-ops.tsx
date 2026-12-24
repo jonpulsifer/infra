@@ -7,7 +7,11 @@ import { Button } from '../../ui/button.tsx';
 import { isAutomationThread } from '../mate/lib/admin.ts';
 import { api } from '../mate/lib/api.ts';
 import { askMateHref } from '../mate/lib/links.ts';
-import { openSiteWithHandoff, siteLink } from '../mate/lib/links-handoff.ts';
+import {
+  internalSiteUrl,
+  openSiteWithHandoff,
+  siteLink,
+} from '../mate/lib/links-handoff.ts';
 import { ago } from '../mate/lib/time.ts';
 import type { Artifact, Thread } from '../mate/lib/types.ts';
 import {
@@ -16,7 +20,7 @@ import {
 } from '../mate/workbench.tsx';
 
 function PinnedWidgetCard({
-  artifact,
+  artifact: original,
   thread,
   onNavigate,
   onUnpin,
@@ -26,17 +30,20 @@ function PinnedWidgetCard({
   readonly onNavigate: (path: string) => void;
   readonly onUnpin: (artifact: Artifact) => void;
 }) {
-  const restricted =
-    artifact.visibility === 'household' || artifact.visibility === 'private';
+  const internal = original.visibility === 'household';
+  const artifact = internal
+    ? { ...original, url: internalSiteUrl(original.site, original.url) }
+    : original;
+  const restricted = artifact.visibility === 'private';
   const [handoff, setHandoff] = useState<string>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
   const frame = useRef<HTMLIFrameElement>(null);
-  const src = handoff;
+  const src = internal && !memberView ? artifact.url : handoff;
 
   useEffect(() => {
-    if (memberView) return;
+    if (memberView || internal) return;
     let cancelled = false;
     void api
       .siteHandoff(artifact.site, { next: '/' })
@@ -51,7 +58,7 @@ function PinnedWidgetCard({
     return () => {
       cancelled = true;
     };
-  }, [artifact.site, artifact.url, restricted, retry]);
+  }, [artifact.site, artifact.url, internal, restricted, retry]);
 
   useEffect(() => {
     function renew(event: MessageEvent) {
@@ -103,7 +110,9 @@ function PinnedWidgetCard({
           <h3 className="truncate text-sm font-semibold text-foreground">
             {artifact.pinnedTitle || artifact.title || artifact.site}
           </h3>
-          <Badge tone="idle">{artifact.visibility}</Badge>
+          <Badge tone="idle">
+            {internal ? 'Internal' : artifact.visibility}
+          </Badge>
           {artifact.createdBy && (
             <span className="text-xs text-muted-foreground">
               {artifact.createdBy}

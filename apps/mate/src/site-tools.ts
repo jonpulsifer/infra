@@ -675,7 +675,7 @@ export function createHttpKthxSitesClient(
 
 export const KTHX_SITE_GUIDANCE = `# Site Artifacts (kthx)
 You can build and update live interactive web apps directly with \`site_create\` and \`site_write_files\` (no build step or container cold start).
-- Default visibility is \`unlisted\` (shareable at \`https://<name>.kthx.dev\`, hidden from public directory). Use \`household\` for private family/ops dashboards.
+- Default visibility is \`unlisted\` (shareable at \`https://<name>.kthx.dev\`, hidden from public directory). Use \`household\` for Internal sites (LAN or tailnet only, no sign-in). Use the returned URL.
 - Include \`<script src="/api/sdk.js"></script>\` for same-origin backends via \`window.kthx\`:
   - \`await kthx.ready\`, \`kthx.site\` (\`{name, url}\`), \`kthx.me\` (\`{id, person?}\`)
   - \`kthx.db.collection('items')\`: \`.create()\`, \`.list()\`, \`.where()\`, \`.update(id, patch)\`, \`.delete(id)\`, \`.subscribe({ onCreate, onUpdate, onDelete })\`
@@ -727,7 +727,14 @@ export function siteToolsForThread(
     ...(deps.createdByHuman ? { createdBy: deps.createdByHuman } : {}),
   };
 
-  const siteUrlFor = (site: string) => `https://${site}.${deps.publicZone}`;
+  const siteUrlFor = (
+    site: string,
+    visibility?: ArtifactVisibility,
+    url?: string,
+  ) =>
+    visibility === 'household'
+      ? `https://${site}.internal.${deps.publicZone}`
+      : url || `https://${site}.${deps.publicZone}`;
 
   const allowedSites = deps.access?.allowedSites;
   const allowsSite = (site: string) =>
@@ -792,7 +799,7 @@ export function siteToolsForThread(
         });
         deps.onArtifact?.({
           site: created.name,
-          url: created.url || siteUrlFor(created.name),
+          url: siteUrlFor(created.name, created.visibility, created.url),
           title: artifact.title,
           visibility: artifact.visibility,
           version: artifact.version,
@@ -802,7 +809,7 @@ export function siteToolsForThread(
         return said(
           JSON.stringify({
             name: created.name,
-            url: created.url || siteUrlFor(created.name),
+            url: siteUrlFor(created.name, created.visibility, created.url),
             visibility: artifact.visibility,
             version: artifact.version,
           }),
@@ -852,7 +859,7 @@ export function siteToolsForThread(
         });
         deps.onArtifact?.({
           site: input.site,
-          url: res.url || siteUrlFor(input.site),
+          url: siteUrlFor(input.site, res.visibility, res.url),
           title: artifact.title,
           visibility: artifact.visibility,
           version: artifact.version,
@@ -862,7 +869,7 @@ export function siteToolsForThread(
         return said(
           JSON.stringify({
             name: input.site,
-            url: res.url || siteUrlFor(input.site),
+            url: siteUrlFor(input.site, res.visibility, res.url),
             visibility: artifact.visibility,
             version: artifact.version,
             uploaded: res.uploaded,
@@ -937,7 +944,12 @@ export function siteToolsForThread(
         return said(
           JSON.stringify({
             ...res,
-            items: res.items.filter((item) => allowsSite(item.name)),
+            items: res.items
+              .filter((item) => allowsSite(item.name))
+              .map((item) => ({
+                ...item,
+                url: siteUrlFor(item.name, item.visibility, item.url),
+              })),
           }),
         );
       } catch (error) {
@@ -952,7 +964,7 @@ export function siteToolsForThread(
   const visibilityTool: ToolRegistration = {
     name: 'site_set_visibility',
     description:
-      'Change visibility of a kthx site (private | household | unlisted | public).',
+      'Change site visibility (private | household for Internal, LAN or tailnet only | unlisted | public).',
     parameters: Type.Object({
       site: Type.String({ minLength: 1 }),
       visibility: VisibilitySchema,
@@ -984,13 +996,18 @@ export function siteToolsForThread(
           }));
         deps.onArtifact?.({
           site: input.site,
-          url: res.url || siteUrlFor(input.site),
+          url: siteUrlFor(input.site, res.visibility, res.url),
           title: artifact.title,
           visibility: artifact.visibility,
           version: artifact.version,
           pinnedToOps: artifact.pinnedToOps,
         });
-        return said(JSON.stringify(res));
+        return said(
+          JSON.stringify({
+            ...res,
+            url: siteUrlFor(input.site, res.visibility, res.url),
+          }),
+        );
       } catch (error) {
         return said(
           error instanceof Error ? error.message : String(error),
@@ -1025,7 +1042,12 @@ export function siteToolsForThread(
           input.site,
           input.owner ?? caller.ownerLogin,
         );
-        return said(JSON.stringify(res));
+        return said(
+          JSON.stringify({
+            ...res,
+            url: siteUrlFor(input.site, res.visibility, res.url),
+          }),
+        );
       } catch (error) {
         return said(
           error instanceof Error ? error.message : String(error),
@@ -1052,7 +1074,7 @@ export function siteToolsForThread(
         await deps.artifacts.delete(deps.threadKey, input.site);
         deps.onArtifact?.({
           site: input.site,
-          url: siteUrlFor(input.site),
+          url: siteUrlFor(input.site, prev?.visibility),
           title: prev?.title ?? null,
           visibility: prev?.visibility ?? 'unlisted',
           version: prev?.version ?? 1,

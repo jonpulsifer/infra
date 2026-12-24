@@ -26,11 +26,13 @@ Visibility, not grants, controls browsing:
 | Visibility | Who can browse |
 | --- | --- |
 | Private | The signed-in site owner and admins in `KTHX_ADMIN_LOGINS` |
-| Internal (`household` in the API) | Anyone who signs in through a [kthx console](../kthx.md#use-it) |
+| Internal (`household` in the API) | Anyone with LAN or tailnet access to the private Apps Gateway |
 | Unlisted | Anyone with the URL |
 | Public | Anyone. The directory lists the site. |
 
-For private and internal sites, share the credential-free console link or choose a console on arrival.
+Share `https://<name>.internal.kthx.dev` for Internal sites. The browser opens the site directly without signing in. The old `<name>.kthx.dev` URL returns 404. Update bookmarks and absolute links when switching visibility. The new origin has separate browser storage and visitor cookies.
+
+For Private sites, share the credential-free console link or choose a console on arrival.
 
 Load `/api/sdk.js` for `window.kthx`. See `https://kthx.dev/skill.md` for quotas.
 
@@ -53,7 +55,7 @@ Load `/api/sdk.js` for `window.kthx`. See `https://kthx.dev/skill.md` for quotas
 
 ## How it works
 
-Behind the [kthx Apps tunnel](../kthx.md#how-it-works), `kthx-proxy --mode=edge` checks the marker. For private and internal sites, the server verifies sessions and reads a separate bucket.
+The [kthx Apps tunnel](../kthx.md#how-it-works) reaches only the HTTP listener. Internal DNS names point to the private Apps Gateway address. Only its `internal-sites-tls` listener routes to the separate Internal port on `kthx-proxy --mode=edge`. The proxy checks the site marker before serving a page or forwarding API and file requests. Private and Internal sites use a separate bucket. Only Private sites require a console session.
 
 Owner requests use Google ID tokens (`KTHX_ID_AUDIENCES`) or tailnet login on [`kthx.<tailnet>`](../../hosts/index.md#reach-a-host).
 

@@ -54,6 +54,7 @@ type caller struct {
 var radioFeed = regexp.MustCompile(`^/api/mate/radio-folly/(manifest\.json|blobs/[0-9a-f]{64})$`)
 
 var strippedInboundHeaders = []string{
+	"X-Kthx-Internal-Site",
 	"X-Mate-Proxy-Auth",
 	"X-Mate-Crew-Role",
 	"X-Mate-Member-View",

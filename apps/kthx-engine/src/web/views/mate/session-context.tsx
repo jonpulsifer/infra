@@ -172,7 +172,8 @@ function Resources({
             <span className="min-w-0 flex-1">
               <strong className="block truncate">{a.title || a.site}</strong>
               <span className="block truncate text-muted-foreground">
-                {a.site} · {a.visibility}
+                {a.site} ·{' '}
+                {a.visibility === 'household' ? 'Internal' : a.visibility}
               </span>
             </span>
             <Badge tone="idle">v{a.version}</Badge>

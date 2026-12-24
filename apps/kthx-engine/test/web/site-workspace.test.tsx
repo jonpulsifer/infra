@@ -29,7 +29,9 @@ describe('the site workspace', () => {
     ]) {
       for (const visibility of ['household', 'private']) {
         expect(siteLink('acme', visibility, url, origin)).toBe(
-          origin + '/open-site/acme?next=%2Fnotes%3Fq%3D1%23today',
+          visibility === 'household'
+            ? 'https://acme.internal.sites.example/notes?q=1#today'
+            : origin + '/open-site/acme?next=%2Fnotes%3Fq%3D1%23today',
         );
         expect(
           parseEvent(
@@ -183,7 +185,7 @@ function nodes(node: FakeNode): FakeNode[] {
   return [node, ...node.childNodes.flatMap(nodes)];
 }
 
-test('member tabs read real grants, defer the handoff and preserve the preview while inspecting code', async () => {
+test('member tabs read real grants, skip Internal handoff and preserve the preview while inspecting code', async () => {
   const dom = installDomShim();
   const host = dom.document.createElement('div');
   const root = createRoot(host as unknown as Element);
@@ -273,8 +275,8 @@ test('member tabs read real grants, defer the handoff and preserve the preview w
     expect(calls).toEqual(['/api/kthx-sites/acme/grants']);
     await select('Preview');
     const live = frame();
-    expect(live?.getAttribute('src')).toBe(
-      'https://acme.sites.example/_kthx/handoff',
+    expect(live?.getAttribute('src')).toContain(
+      'https://acme.internal.sites.example/?_preview=',
     );
     expect(live?.getAttribute('sandbox')).toBe(ARTIFACT_IFRAME_SANDBOX);
     await select('Code');
@@ -284,7 +286,6 @@ test('member tabs read real grants, defer the handoff and preserve the preview w
     expect(frame()).toBe(live);
     expect(calls).toEqual([
       '/api/kthx-sites/acme/grants',
-      '/api/kthx-sites/acme/handoff',
       '/api/kthx-sites/acme/files',
     ]);
 
