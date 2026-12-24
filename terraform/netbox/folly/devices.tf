@@ -79,26 +79,6 @@ resource "netbox_ip_address" "node" {
   }
 }
 
-resource "netbox_cable" "node" {
-  for_each = local.nodes
-
-  status = "connected"
-  tags   = [local.managed_tag]
-
-  a_termination {
-    object_type = "dcim.interface"
-    object_id   = local.node_interface[each.key]
-  }
-  b_termination {
-    object_type = "dcim.interface"
-    object_id   = local.switch_ports["Port ${each.value.switch_port}"]
-  }
-
-  lifecycle {
-    ignore_changes = [tags]
-  }
-}
-
 resource "restapi_object" "declared" {
   for_each = local.nodes
 
@@ -131,5 +111,4 @@ resource "restapi_object" "declared" {
     }
   })
 
-  depends_on = [netbox_custom_field.device]
 }

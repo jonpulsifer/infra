@@ -1,14 +1,3 @@
-resource "netbox_custom_field_choice_set" "fleet" {
-  for_each = {
-    class          = local.classes
-    bmc-type       = ["none", "amt", "redfish"]
-    desired-action = ["none", "provision", "attest", "wipe"]
-  }
-
-  name          = each.key
-  extra_choices = [for c in each.value : [c, c]]
-}
-
 locals {
   custom_fields = {
     bios_version         = { type = "text", label = "BIOS version", group = "Hardware", weight = 100, description = "SMBIOS BIOS version the node reports" }
@@ -43,23 +32,6 @@ locals {
     last_workflow        = { type = "text", label = "Last workflow", group = "Fleet", weight = 330, description = "The newest Workflow the fleet controller made" }
     expected_port        = { type = "integer", label = "Expected port", group = "Fleet", weight = 340, minimum = 1, description = "The switch port a stub expects its machine on; fleet-controller binds a machine off the intake port only on this port" }
   }
-}
-
-resource "netbox_custom_field" "device" {
-  for_each = { for name, f in local.custom_fields : name => f if f.type != "datetime" }
-
-  name               = each.key
-  type               = each.value.type
-  content_types      = ["dcim.device"]
-  label              = each.value.label
-  group_name         = each.value.group
-  weight             = each.value.weight
-  description        = each.value.description
-  required           = false
-  validation_regex   = lookup(each.value, "regex", null)
-  validation_minimum = lookup(each.value, "minimum", null)
-  default            = lookup(each.value, "default", null)
-  choice_set_id      = can(each.value.choice_set) ? netbox_custom_field_choice_set.fleet[each.value.choice_set].id : null
 }
 
 resource "restapi_object" "datetime_field" {

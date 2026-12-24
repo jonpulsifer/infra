@@ -28,13 +28,12 @@ locals {
 }
 
 resource "netbox_vlan" "lab" {
-  for_each   = { for k, v in local.lab_networks : k => v if v.vlan != null }
-  name       = each.value.name
-  vid        = each.value.vlan
-  site_id    = local.lab_sites[each.value.site]
-  status     = "active"
-  tags       = [local.managed_tag]
-  depends_on = [netbox_permission.terraform_manage]
+  for_each = { for k, v in local.lab_networks : k => v if v.vlan != null }
+  name     = each.value.name
+  vid      = each.value.vlan
+  site_id  = local.lab_sites[each.value.site]
+  status   = "active"
+  tags     = [local.managed_tag]
 }
 
 resource "netbox_prefix" "lab" {
@@ -45,5 +44,4 @@ resource "netbox_prefix" "lab" {
   vlan_id     = try(netbox_vlan.lab[each.key].id, null)
   status      = "active"
   tags        = [local.managed_tag]
-  depends_on  = [netbox_permission.terraform_manage]
 }

@@ -90,7 +90,7 @@ run "grants_fleetd_no_delete" {
   command = plan
 
   plan_options {
-    target = [netbox_permission.fleetd_read, netbox_permission.fleetd_change, netbox_permission.fleetd_add, netbox_permission.terraform_read]
+    target = [terraform_data.bridge]
   }
 
   variables {
@@ -98,11 +98,11 @@ run "grants_fleetd_no_delete" {
   }
 
   assert {
-    condition     = alltrue([for p in [netbox_permission.fleetd_read, netbox_permission.fleetd_change, netbox_permission.fleetd_add] : !contains(p.actions, "delete")])
+    condition     = alltrue([for p in [local.fleetd_read, local.fleetd_change, local.fleetd_add] : !contains(p.actions, "delete")])
     error_message = "fleetd deletes nothing in NetBox, so it must hold no delete permission."
   }
   assert {
-    condition     = contains(netbox_permission.terraform_read.object_types, "extras.tag") && netbox_permission.terraform_read.actions == toset(["view"])
+    condition     = contains(local.terraform_read.object_types, "extras.tag") && local.terraform_read.actions == toset(["view"])
     error_message = "Terraform must be able to look up existing tags without managing them."
   }
 }
@@ -255,19 +255,26 @@ run "rack_elevations_fit_and_record_the_current_stack" {
 }
 
 run "oldschool_cables_trace_through_the_panel" {
+  plan_options { target = [terraform_data.bridge, restapi_object.oldschool_panel_mapping, netbox_device_interface.oldschool_switch_uplink, netbox_device_interface.oldschool_gateway_lan] }
   command = plan
   assert {
     condition     = alltrue([for m in restapi_object.oldschool_panel_mapping : keys(jsondecode(m.data)) == ["rear_ports"] && one(jsondecode(m.data).rear_ports).position == 1 && one(jsondecode(m.data).rear_ports).rear_port_position == 1])
     error_message = "Panel pass-through mappings must use NetBox's rear_ports array and one-to-one positions."
   }
-  plan_options { target = [netbox_cable.oldschool_node, netbox_cable.oldschool_patch_switch, netbox_cable.oldschool_uplink_switch, netbox_cable.oldschool_uplink_gateway] }
   variables { nodes_file = "testdata/valid.yaml" }
   assert {
     condition     = netbox_device_front_port.oldschool["retrofit"].name == "8" && netbox_device_front_port.oldschool["oldschool"].name == "9" && netbox_device_front_port.oldschool["hotrod"].name == "10" && netbox_device_front_port.oldschool["uplink"].name == "12"
     error_message = "Node and uplink paths must use the owner's confirmed panel ports."
   }
   assert {
-    condition     = alltrue([for c in netbox_cable.oldschool_node : one(c.b_termination).object_type == "dcim.rearport"]) && alltrue([for c in netbox_cable.oldschool_patch_switch : one(c.a_termination).object_type == "dcim.frontport"])
+    condition     = alltrue([for c in local.oldschool_node : one(c.b_termination).object_type == "dcim.rearport"]) && alltrue([for c in local.oldschool_patch_switch : one(c.a_termination).object_type == "dcim.frontport"])
     error_message = "Nodes and switches must connect to opposite sides of the panel."
   }
+}
+
+run "requires_complete_import_manifest" {
+  command = plan
+  plan_options { target = [terraform_data.imports] }
+  variables { nodes_file = "testdata/valid.yaml" }
+  expect_failures = [terraform_data.imports]
 }
