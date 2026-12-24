@@ -218,6 +218,18 @@ describe('tokenRequestCredentials and peer Credentials', () => {
   });
 });
 
+test('capacity separates pools and counts both worker queues', () => {
+  const metrics = new PoolMetricsAggregator(new RecordingExecutorInstruments());
+  metrics.setLive('a', 3);
+  metrics.setLive('b', 1);
+  metrics.setWaiters('a', 1, 'interactive');
+  metrics.setWaiters('a', 2, 'automation');
+  expect(metrics.capacity(null)).toEqual([
+    { pool: 'a', used: 3, queued: 3, cap: null },
+    { pool: 'b', used: 1, queued: 0, cap: null },
+  ]);
+});
+
 describe('PooledExecutor and PoolMetricsAggregator', () => {
   test('routes default and agent pools, pins active threads, and isolates peer errors and spares', async () => {
     const raw = new RecordingExecutorInstruments();
