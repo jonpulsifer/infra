@@ -32,7 +32,7 @@
     "@repo/mate-voice-speech": "workspace:*",
     "@repo/pi-store-postgres": "workspace:*",
     "@repo/rex-client": "workspace:*",
-    "discord-api-types": "0.38.62",
+    "discord-api-types": "0.38.64",
     "rex-ws": "npm:ws@8.23.1",
     "typebox": "1.4.8",
     "zod": "4.6.7"
