@@ -24,7 +24,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: rackstat
-          image: ghcr.io/jonpulsifer/rackstat:latest@sha256:c123e7e9b2dc80f1f9373eaa6d5dafa68b5731918fd78ae654bb9012c1bc9720
+          image: ghcr.io/jonpulsifer/rackstat:latest@sha256:7312d0187e39378874cb75161d18b3f490ebffe6fb3264d16019d30c24722881
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
