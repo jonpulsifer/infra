@@ -1,0 +1,19 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sites-private
+  annotations:
+    tailscale.com/expose: "true"
+    tailscale.com/tags: tag:kthx-ingress
+    external-dns.alpha.kubernetes.io/exclude: "true"
+spec:
+  type: ClusterIP
+  # Keep the existing HTTP edge out of the tailnet service during migration.
+  selector:
+    app.kubernetes.io/name: sites-private
+  ports:
+    - name: tls
+      port: 443
+      targetPort: tls
+      protocol: TCP

@@ -10,3 +10,4 @@ resources:
   - deployment.yaml
   - httproute.yaml
   - networkpolicy.yaml
+  - tailnet.yaml
