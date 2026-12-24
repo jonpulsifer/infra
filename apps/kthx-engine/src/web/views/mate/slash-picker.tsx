@@ -9,7 +9,7 @@ import { assignmentKey, type ChatControls } from './lib/chat-controls.ts';
 
 type Page = 'commands' | 'steer' | 'stop';
 type Choice = { id: string; label: string; run?: () => void; detail?: string };
-const commands = ['/steer', '/stop', '/inspect', '/context'] as const;
+const commands = ['/steer', '/stop', '/inspect', '/context', '/audio'] as const;
 
 export function useSlashPicker(
   controls: ChatControls | undefined,
@@ -68,6 +68,13 @@ export function useSlashPicker(
           run: controls.context,
         },
       ];
+      if (controls.audio)
+        menu.push({
+          id: '/audio',
+          label: '/audio',
+          detail: 'Upload an MP3 or open your private library',
+          run: controls.audio,
+        });
       return menu.filter((choice) => choice.id.startsWith(text));
     }
     const rows: Choice[] = (page === 'steer' ? steer : stop).map((item) => ({

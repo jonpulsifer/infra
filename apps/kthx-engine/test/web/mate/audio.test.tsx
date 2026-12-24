@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { act } from 'react';
+import { act, createRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { AudioPanel } from '../../../src/web/views/mate/audio-panel.tsx';
 import { api } from '../../../src/web/views/mate/lib/api.ts';
@@ -15,8 +15,16 @@ import {
 } from '../../harness/dom.ts';
 
 const path = '/api/mate/threads/chat/audio';
-const take = { id: 'one', name: 'First.mp3', saved: false, bytes: 1500 };
+const take = {
+  id: 'one',
+  name: 'First.mp3',
+  saved: false,
+  agent: true,
+  bytes: 1500,
+};
 const saved = { ...take, id: 'two', name: 'Second.mp3', saved: true };
+const panel = createRef<{ open(): void }>();
+let status: number;
 let listing: AudioListing;
 let dom: DomShim;
 let root: Root;
@@ -27,6 +35,7 @@ let starts = 0;
 
 beforeEach(() => {
   listing = { takes: [], library: [], proposal: null };
+  status = 200;
   confirmed = false;
   calls.length = starts = 0;
   dom = installDomShim({
@@ -34,6 +43,8 @@ beforeEach(() => {
     OfflineAudioContext: undefined,
     fetch: async (url: string, init: RequestInit) => {
       calls.push({ url, init });
+      if (status !== 200)
+        return Response.json({ error: 'Unavailable' }, { status });
       if (init.method === 'GET') return Response.json(listing);
       return Response.json({ ok: true });
     },
@@ -63,7 +74,9 @@ afterEach(async () => {
 });
 
 function render(turn?: string) {
-  return act(async () => root.render(<AudioPanel thread="chat" turn={turn} />));
+  return act(async () =>
+    root.render(<AudioPanel ref={panel} thread="chat" turn={turn} />),
+  );
 }
 function nodes(node = host): FakeNode[] {
   return [node, ...node.children.flatMap((child) => nodes(child))];
@@ -118,8 +131,61 @@ test('only a known private, unshared web thread owned by the viewer is eligible'
     expect(privateAudioThread({ ...thread, ...patch }, 'a')).toBe(false);
 });
 
-test('MP3 upload is raw, same-origin and size limited; a new take opens the panel', async () => {
+test('empty chats, saved library entries and manual uploads have no audio glyph', async () => {
   await render();
+  expect(host.children).toHaveLength(0);
+  listing.library = [saved];
+  await render('library');
+  expect(host.children).toHaveLength(0);
+  listing.takes = [{ ...take, agent: false }];
+  await render('upload');
+  expect(host.children).toHaveLength(0);
+  await act(async () => panel.current!.open());
+  expect(find('Audio take').textContent).toContain(take.name);
+  expect(find('Audio take').textContent).toContain(saved.name);
+  await trigger('Close audio');
+  expect(host.children).toHaveLength(0);
+});
+
+test('an agent attachment reveals only a glyph until opened and disappears with the last attachment', async () => {
+  await render();
+  listing.takes = [take];
+  await render('attached');
+  expect(host.children).toHaveLength(1);
+  expect(find('Audio').getAttribute('aria-expanded')).toBe('false');
+  expect(find('Audio').getAttribute('title')).toBe('Audio');
+  expect(host.textContent).not.toContain('Upload MP3');
+  expect(nodes().some((n) => n.tagName === 'AUDIO')).toBe(false);
+  await trigger('Audio');
+  expect(find('Audio').getAttribute('aria-expanded')).toBe('true');
+  expect(find('Preview take').getAttribute('src')).toBe(`${path}/one`);
+  expect(starts).toBe(0);
+  await trigger('Close audio');
+  expect(find('Audio').getAttribute('aria-expanded')).toBe('false');
+  expect(nodes().some((n) => n.tagName === 'AUDIO')).toBe(false);
+  listing.takes = [{ ...take, agent: false, id: 'upload' }];
+  await render('removed');
+  expect(host.children).toHaveLength(0);
+});
+
+test('a failed listing stays hidden until opened, retries on demand and closes on lost access', async () => {
+  status = 500;
+  await render();
+  expect(host.children).toHaveLength(0);
+  for (const denied of [401, 403, 404]) {
+    status = 200;
+    listing.takes = [take];
+    await act(async () => panel.current!.open());
+    expect(find('Preview take').getAttribute('src')).toBe(`${path}/one`);
+    status = denied;
+    await trigger('Refresh audio');
+    expect(host.children).toHaveLength(0);
+  }
+});
+
+test('on-demand MP3 upload is raw, same-origin and size limited', async () => {
+  await render();
+  await act(async () => panel.current!.open());
   expect(host.textContent).toContain('Upload MP3');
   expect(nodes().some((n) => n.tagName === 'AUDIO')).toBe(false);
   for (const file of [
@@ -131,7 +197,7 @@ test('MP3 upload is raw, same-origin and size limited; a new take opens the pane
   }
   expect(calls).toHaveLength(1);
   const file = new File(['mock'], 'a & b.MP3');
-  listing.takes = [take];
+  listing.takes = [{ ...take, agent: false }];
   await trigger('Choose MP3', 'onChange', { files: [file] });
   expect(calls[1]?.url).toBe(`${path}?name=a%20%26%20b.MP3`);
   expect(calls[1]?.init).toMatchObject({
@@ -149,9 +215,10 @@ test('MP3 upload is raw, same-origin and size limited; a new take opens the pane
 test('upload selects a fresh take when idle, but never replaces a playing take', async () => {
   listing.takes = [take];
   await render();
+  await trigger('Audio');
   async function upload(id: string) {
     const file = new File(['mock'], take.name);
-    listing.takes.push({ ...take, id });
+    listing.takes.push({ ...take, id, agent: false });
     await trigger('Choose MP3', 'onChange', { files: [file] });
   }
   await upload('two');
@@ -171,6 +238,7 @@ test('new turns reveal takes, de-duplicate library entries and keep the same pla
   listing.takes = [take, saved];
   listing.library = [saved];
   await render('turn-1');
+  await trigger('Audio');
   expect(nodes().filter((n) => n.tagName === 'OPTION')).toHaveLength(2);
   expect(calls.map((c) => c.url)).toEqual([path, path]);
   Object.assign(find('Preview take'), { currentTime: 14.25, paused: false });
@@ -213,6 +281,7 @@ test('on-demand waveform uses both channels and seeks the native player', async 
   try {
     listing.takes = [take];
     await render();
+    await trigger('Audio');
     expect(calls).toHaveLength(1);
     await trigger('Waveform');
     expect(calls[1]?.url).toBe(`${path}/one`);
@@ -235,7 +304,7 @@ test('on-demand waveform uses both channels and seeks the native player', async 
 test('decode failure leaves native controls available; server errors are visible', async () => {
   listing.library = [saved];
   await render();
-  await trigger('Audio');
+  await act(async () => panel.current!.open());
   await trigger('Waveform');
   expect(host.textContent).toContain('Waveform unavailable');
   expect(find('Preview take').hasAttribute('controls')).toBe(true);
@@ -248,22 +317,48 @@ test('decode failure leaves native controls available; server errors are visible
   expect(host.textContent).toContain('Unsaving refused');
 });
 
+const proposal: AudioListing['proposal'] = {
+  id: 'pending',
+  action: 'rollback',
+  expected: '42',
+  program: {
+    assets: [{ id: 'song', title: 'Example', kind: 'music' }],
+    stations: [['song']],
+    ads: ['spot'],
+    links: { song: 'dj' },
+    dayOnly: ['song'],
+    songsPerBreak: 3,
+  },
+};
+
+test('a proposal without takes has a radio glyph for owner approval', async () => {
+  listing.proposal = proposal;
+  await render();
+  expect(host.children).toHaveLength(1);
+  expect(find('Review radio programming').getAttribute('aria-expanded')).toBe(
+    'false',
+  );
+  expect(host.textContent).not.toContain('Upload MP3');
+  await trigger('Review radio programming');
+  expect(host.textContent).toContain('Review radio rollback');
+  expect(calls).toHaveLength(1);
+  confirmed = true;
+  listing.proposal = null;
+  await trigger('Roll back live radio…');
+  expect(calls[1]).toMatchObject({
+    url: `${path}/approve`,
+    init: { method: 'POST', body: '{"id":"pending"}' },
+  });
+  expect(host.textContent).toContain('Radio programming rolled back.');
+  await trigger('Close audio');
+  expect(host.children).toHaveLength(0);
+});
+
 test('saving never publishes; review shows programming, confirmation approves only the pending ID', async () => {
   listing.takes = [take];
-  listing.proposal = {
-    id: 'pending',
-    action: 'rollback',
-    expected: '42',
-    program: {
-      assets: [{ id: 'song', title: 'Example', kind: 'music' }],
-      stations: [['song']],
-      ads: ['spot'],
-      links: { song: 'dj' },
-      dayOnly: ['song'],
-      songsPerBreak: 3,
-    },
-  };
+  listing.proposal = proposal;
   await render();
+  await trigger('Review radio programming');
   for (const text of [
     'Review radio rollback',
     'revision 42',

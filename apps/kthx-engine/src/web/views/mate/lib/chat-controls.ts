@@ -30,6 +30,7 @@ export type ChatControls = AssignmentActions & {
   steering: Steering | null;
   inspect(id?: string): void;
   context(): void;
+  audio?(): void;
   canStopTurn: boolean;
   turnStop?: StopState;
   stopTurn(): void;
@@ -79,6 +80,7 @@ export function useChatControls({
   canStop: allowStop,
   inspect,
   context,
+  audio,
   showChat,
   refreshSubagents,
 }: {
@@ -89,6 +91,7 @@ export function useChatControls({
   canStop: boolean;
   inspect(id?: string): void;
   context(): void;
+  audio?(): void;
   showChat(): void;
   refreshSubagents(): void;
 }): ChatControls {
@@ -273,6 +276,7 @@ export function useChatControls({
     assignments,
     canDrive,
     context,
+    audio,
     inspect,
     canSteer,
     steer,

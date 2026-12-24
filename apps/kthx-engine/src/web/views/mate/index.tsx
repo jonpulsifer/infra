@@ -966,6 +966,13 @@ function MateWorkspace({
     setWorkbench('subagents');
     setMobilePane('workbench');
   };
+  const audioPanel = useRef<{ open(): void }>(null);
+  const audioEligible =
+    !call &&
+    !memberView &&
+    canDriveChat &&
+    current &&
+    privateAudioThread(current, me.person.id);
   const controls = useChatControls({
     thread: current?.id ?? null,
     assignments: subagents,
@@ -974,6 +981,7 @@ function MateWorkspace({
     canStop: access.canStop,
     inspect: inspectSubagent,
     context: () => openContext({ section: 'turn' }),
+    audio: audioEligible ? () => audioPanel.current?.open() : undefined,
     showChat: () => setMobilePane('chat'),
     refreshSubagents,
   });
@@ -1568,11 +1576,10 @@ function MateWorkspace({
               )}
 
               <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-2 max-sm:max-h-[60%] max-sm:overflow-y-auto max-sm:overscroll-contain pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
-                {!call &&
-                  !memberView &&
-                  canDriveChat &&
-                  privateAudioThread(current, me.person.id) && (
+                <div className="mb-1 grid grid-cols-[minmax(0,1fr)_auto] items-center">
+                  {audioEligible && (
                     <AudioPanel
+                      ref={audioPanel}
                       key={current.id}
                       thread={current.id}
                       turn={
@@ -1580,41 +1587,42 @@ function MateWorkspace({
                       }
                     />
                   )}
-                <div className="mb-1 flex min-w-0 items-center gap-0.5">
-                  <ComposerByline
-                    checkpoints={checkpoints}
-                    key={threadId}
-                    agentLabel={
-                      current.profile === personalProfile
-                        ? (me.personalProfile?.name ?? 'Personal chat')
-                        : currentTeam
-                          ? `Team: ${profileLabel(current.profile)}, Coordinator: ${currentTeam.coordinator}`
-                          : `Agent: ${profileLabel(current.profile) || 'Agent'}`
-                    }
-                    avatar={{
-                      name: current.profile,
-                      sprite,
-                      pose,
-                      className: 'size-10',
-                    }}
-                    closed={webThread && current.state === 'closed'}
-                    view={{ ...view, ...worker, sandboxState }}
-                    queued={current.state === 'queued'}
-                    onOpenContext={openContext}
-                    onInspectSubagent={controls.inspect}
-                  >
-                    <ArtifactGlyph
-                      artifacts={artifacts}
-                      onOpen={openArtifact}
-                      writing={
-                        !!view.turn?.tools.some(
-                          (tool) =>
-                            tool.state === 'in_progress' &&
-                            /^site: (create|write files)\b/.test(tool.title),
-                        )
+                  <div className="col-start-1 row-start-2 flex min-w-0 items-center gap-0.5">
+                    <ComposerByline
+                      checkpoints={checkpoints}
+                      key={threadId}
+                      agentLabel={
+                        current.profile === personalProfile
+                          ? (me.personalProfile?.name ?? 'Personal chat')
+                          : currentTeam
+                            ? `Team: ${profileLabel(current.profile)}, Coordinator: ${currentTeam.coordinator}`
+                            : `Agent: ${profileLabel(current.profile) || 'Agent'}`
                       }
-                    />
-                  </ComposerByline>
+                      avatar={{
+                        name: current.profile,
+                        sprite,
+                        pose,
+                        className: 'size-10',
+                      }}
+                      closed={webThread && current.state === 'closed'}
+                      view={{ ...view, ...worker, sandboxState }}
+                      queued={current.state === 'queued'}
+                      onOpenContext={openContext}
+                      onInspectSubagent={controls.inspect}
+                    >
+                      <ArtifactGlyph
+                        artifacts={artifacts}
+                        onOpen={openArtifact}
+                        writing={
+                          !!view.turn?.tools.some(
+                            (tool) =>
+                              tool.state === 'in_progress' &&
+                              /^site: (create|write files)\b/.test(tool.title),
+                          )
+                        }
+                      />
+                    </ComposerByline>
+                  </div>
                 </div>
                 {current.archived && (
                   <div

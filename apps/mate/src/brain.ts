@@ -2668,6 +2668,7 @@ export class PiBrain implements Brain {
                     { thread: row.key, owner },
                     `Take ${index} - ${batch}.mp3`,
                     data,
+                    'agent',
                   )) === 'ok'
                 );
               },

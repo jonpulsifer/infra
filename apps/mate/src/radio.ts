@@ -214,6 +214,7 @@ export class Radio {
           { owner: propose.person, thread: propose.key },
           `${track}.mp3`,
           data,
+          'agent',
         )) === 'ok',
       );
       return { revision, track, attached: true };

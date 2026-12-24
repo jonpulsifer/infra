@@ -1,6 +1,12 @@
 import type { Thread } from './types.ts';
 
-export type Take = { id: string; name: string; saved: boolean; bytes: number };
+export type Take = {
+  id: string;
+  name: string;
+  saved: boolean;
+  agent: boolean;
+  bytes: number;
+};
 export type RadioProposal = {
   id: string;
   action: 'publish' | 'rollback';

@@ -5,7 +5,13 @@ export const TAKE_LIMIT = 4 * 1024 * 1024;
 const OWNER_LIMIT = 128 * 1024 * 1024;
 const filename = /^[\p{L}\p{N}_][\p{L}\p{N} _.()-]{0,119}\.mp3$/iu;
 type Scope = { owner: string; thread: string };
-type Take = { id: string; name: string; saved: boolean; bytes: number };
+type Take = {
+  id: string;
+  name: string;
+  saved: boolean;
+  agent: boolean;
+  bytes: number;
+};
 
 export class AudioTakes {
   constructor(private readonly sql: SQL) {}
@@ -24,6 +30,7 @@ export class AudioTakes {
     scope: Scope,
     name: string,
     data: Buffer,
+    source: 'agent' | 'upload',
   ): Promise<'ok' | 'full' | 'invalid' | 'inactive'> {
     if (!filename.test(name) || !data.length || data.length > TAKE_LIMIT)
       return 'invalid';
@@ -43,8 +50,8 @@ export class AudioTakes {
         FROM mate_audio_takes WHERE owner = ${owner}`;
       if (usage.full) return 'full';
       const [added] =
-        await tx`INSERT INTO mate_audio_takes (id, owner, thread, name, audio)
-        SELECT ${crypto.randomUUID()}, ${owner}, ${thread}, ${name}, ${data}
+        await tx`INSERT INTO mate_audio_takes (id, owner, thread, name, audio, agent)
+        SELECT ${crypto.randomUUID()}, ${owner}, ${thread}, ${name}, ${data}, ${source === 'agent'}
         WHERE ${this.active(scope)} RETURNING id`;
       return added ? 'ok' : 'inactive';
     });
@@ -52,7 +59,7 @@ export class AudioTakes {
 
   async list(scope: Scope) {
     const rows: (Take & { local: boolean })[] = await this.sql`
-      SELECT id, name, saved, octet_length(audio) AS bytes, thread = ${scope.thread} AS local
+      SELECT id, name, saved, agent, octet_length(audio) AS bytes, thread = ${scope.thread} AS local
       FROM mate_audio_takes WHERE owner = ${scope.owner} AND (thread = ${scope.thread} OR saved)
         AND ${this.active(scope)} ORDER BY created_at DESC, id`;
     const takes: Take[] = [];

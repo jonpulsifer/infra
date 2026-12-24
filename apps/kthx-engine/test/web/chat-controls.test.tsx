@@ -56,6 +56,7 @@ function Chat({
     running: false,
     inspect: (id) => inspected.push(id),
     context: () => inspected.push('context'),
+    audio: drive ? () => inspected.push('audio') : undefined,
     showChat() {},
     refreshSubagents: onRefresh,
   });
@@ -428,6 +429,19 @@ test('only typed commands execute: Escape, pasted text, paths, /rex and IME are 
   await chat.command('/context');
   await chat.command('/inspect');
   expect(chat.inspected).toEqual(['context', undefined]);
+});
+
+test('/audio opens the private panel locally only when available', async () => {
+  await using chat = mount();
+  await chat.render();
+  await chat.command('/audio');
+  expect(chat.inspected).toEqual(['audio']);
+  expect(chat.messages).toEqual([]);
+  expect(chat.input().value).toBe('');
+  await chat.render([], false);
+  await chat.type('/');
+  expect(chat.host.textContent).toContain('/context');
+  expect(chat.host.textContent).not.toContain('/audio');
 });
 
 test('assignment updates carry run identity, pending review, stop and intervention information', () => {
