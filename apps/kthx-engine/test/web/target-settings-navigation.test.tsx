@@ -5,8 +5,8 @@ import type {
   TargetListItem,
   WorkspaceView,
 } from '../../src/commands/views.ts';
+import { Screen } from '../../src/web/app.tsx';
 import { WorkspaceScreen } from '../../src/web/views/apps/workspace.tsx';
-import { OverviewScreen } from '../../src/web/views/operations/overview.tsx';
 import { TargetsScreen } from '../../src/web/views/targets/list.tsx';
 import { TARGET_LIST, WORKSPACE_SCENARIOS } from '../fixtures/scenarios.ts';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
@@ -121,38 +121,25 @@ function mount() {
   };
 }
 
-test('Overview routes owners to the target list or the specific surface', async () => {
+test('Overview opens capacity directly without the operations switcher', async () => {
   const screen = mount();
-  const overview = (settingsOwner: boolean) => (
-    <OverviewScreen
-      isAdmin
-      settingsOwner={settingsOwner}
-      onNavigate={screen.onNavigate}
-    />
-  );
   try {
-    await screen.render(overview(true));
-    expect(screen.button('Crew capacity')?.getAttribute('aria-pressed')).toBe(
-      'true',
+    await screen.render(
+      <Screen path="/overview" onNavigate={screen.onNavigate} />,
     );
     expect(screen.host.textContent).toContain('Approaching capacity');
-    await screen.click('Operations');
-    await screen.click('Target Settings');
-    await screen.click('eastcloudrun');
-    await screen.click('eaststatic');
-    expect(screen.paths).toEqual([
-      '/settings/targets',
-      '/settings/targets/east%2Frun%20%231%25',
-      '/settings/targets/east%2Fstatic',
-    ]);
-
-    await screen.render(overview(false));
-    expect(screen.host.textContent).toContain('1/3 healthy');
-    expect(screen.host.textContent).toContain('Static hosting needs setup');
+    expect(screen.button('Crew capacity')).toBeUndefined();
+    expect(screen.button('Operations')).toBeUndefined();
     expect(screen.button('Target Settings')).toBeUndefined();
-    expect(screen.button('eastcloudrun')).toBeUndefined();
-    expect(screen.button('eaststatic')).toBeUndefined();
-    expect(screen.button('Create App')).toBeDefined();
+    await screen.render(
+      <Screen
+        path="/overview"
+        principal={{ id: 'resident', displayName: 'Resident', role: 'member' }}
+        onNavigate={screen.onNavigate}
+      />,
+    );
+    expect(screen.host.textContent).not.toContain('Approaching capacity');
+    expect(screen.host.textContent).toContain('Apps');
   } finally {
     screen.unmount();
   }

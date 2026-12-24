@@ -1,11 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type {
-  AppListItem,
-  BuildListItem,
-  DeployLedgerItem,
-} from '../../src/commands/views.ts';
+import type { AppListItem, BuildListItem } from '../../src/commands/views.ts';
 import { WORDMARK } from '../../src/web/brand.ts';
 import type {
   AppDeletion,
@@ -14,7 +10,7 @@ import type {
 import { ObjectExplorer } from '../../src/web/components/object-explorer.tsx';
 import { AppShell } from '../../src/web/components/shell.tsx';
 import { AppList } from '../../src/web/views/apps/list.tsx';
-import { Overview } from '../../src/web/views/operations/overview.tsx';
+
 import { SettingsScreen } from '../../src/web/views/settings/layout.tsx';
 import { ArtifactLedger } from '../../src/web/views/supply-chain/artifacts.tsx';
 import {
@@ -105,41 +101,6 @@ describe('the object-first shell', () => {
 });
 
 describe('the global operations views', () => {
-  const build: BuildListItem = {
-    id: 1837,
-    appId: 'app-morrow',
-    app: 'morrow',
-    componentId: 'component-web',
-    component: 'web',
-    commit: '5bc1000000000000000000000000000000000000',
-    targetShape: 'image',
-    artifactType: 'image',
-    artifactDigest: 'sha256:abc',
-    status: 'SUCCEEDED',
-    runner: 'Cloud Build',
-    when: '13m ago',
-    at: '2026-08-03T12:31:00.000Z',
-    deployId: 993,
-    dispatchWaitingOn: null,
-  };
-  const deploy: DeployLedgerItem = {
-    id: 993,
-    appId: 'app-morrow',
-    app: 'morrow',
-    buildId: build.id,
-    componentId: build.componentId,
-    component: build.component,
-    targetId: 'target-folly',
-    target: 'Folly',
-    phase: 'APPLYING',
-    commit: build.commit,
-    configVersion: '9e2bc1',
-    when: 'active',
-    at: '2026-08-03T12:44:00.000Z',
-    current: true,
-    rollbackable: false,
-  };
-
   test('a Source reads as staged bytes, not as the Build that used them', () => {
     const markup = renderToStaticMarkup(
       <SourceLedger
@@ -204,40 +165,6 @@ describe('the global operations views', () => {
     expect(markup).toContain('never placed');
     expect(markup).toContain('SLSA L3');
     expect(markup).toContain('ghcr.io/an-owner/morrow');
-  });
-
-  test('the landing screen scopes a page count instead of presenting it as a total', () => {
-    const markup = renderToStaticMarkup(
-      <Overview
-        apps={[]}
-        builds={[build]}
-        deploys={[deploy]}
-        targets={[]}
-        buildsHasMore
-        deploysHasMore
-        onNavigate={() => undefined}
-      />,
-    );
-    expect(markup).not.toContain('Object explorer');
-    expect(markup).toContain('aria-label="Serving"');
-    expect(markup).toContain('aria-label="Standing state"');
-    expect(markup).toContain('aria-label="Activity"');
-    expect(markup).toContain('1+');
-    expect(markup).toContain('not a fleet total');
-  });
-
-  test('a landing screen with a whole ledger loaded claims the whole ledger', () => {
-    const markup = renderToStaticMarkup(
-      <Overview
-        apps={[]}
-        builds={[build]}
-        deploys={[deploy]}
-        targets={[]}
-        onNavigate={() => undefined}
-      />,
-    );
-    expect(markup).not.toContain('1+');
-    expect(markup).not.toContain('not a fleet total');
   });
 });
 
