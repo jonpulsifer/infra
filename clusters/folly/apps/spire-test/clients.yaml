@@ -29,7 +29,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: go
-          image: ghcr.io/jonpulsifer/spiffe-adc-test:latest@sha256:d76825412131e145b1899e6c97560402930975dc32ca3740e89185c2a1336168
+          image: ghcr.io/jonpulsifer/spiffe-adc-test:latest@sha256:0df5efc701e2c32af8bcd271662409f0356f9c9bfe211dca58770625388cb1ad
           imagePullPolicy: IfNotPresent
           command: ["/test/go-upload"]
           env: &env
@@ -72,7 +72,7 @@ spec:
               mountPath: /opt/spiffe-adc
               readOnly: true
         - name: python
-          image: ghcr.io/jonpulsifer/spiffe-adc-test:latest@sha256:d76825412131e145b1899e6c97560402930975dc32ca3740e89185c2a1336168
+          image: ghcr.io/jonpulsifer/spiffe-adc-test:latest@sha256:0df5efc701e2c32af8bcd271662409f0356f9c9bfe211dca58770625388cb1ad
           imagePullPolicy: IfNotPresent
           command: ["/opt/venv/bin/python", "/test/python/upload.py"]
           env: *env
@@ -80,7 +80,7 @@ spec:
           resources: *resources
           volumeMounts: *volumeMounts
         - name: bun
-          image: ghcr.io/jonpulsifer/spiffe-adc-test:latest@sha256:d76825412131e145b1899e6c97560402930975dc32ca3740e89185c2a1336168
+          image: ghcr.io/jonpulsifer/spiffe-adc-test:latest@sha256:0df5efc701e2c32af8bcd271662409f0356f9c9bfe211dca58770625388cb1ad
           imagePullPolicy: IfNotPresent
           workingDir: /test/bun
           command: ["bun", "run", "upload.ts"]
