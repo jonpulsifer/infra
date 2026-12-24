@@ -46,7 +46,7 @@ public class WindowsExporterTests
         var system = new FakeSystem();
         var bundle = Fixtures.Bundle();
         system.InstallEverything(bundle);
-        system.Versions[Paths.ExporterExe(system)] = "v0.31.8";
+        system.Versions[Paths.ExporterExe(system)] = $"v{bundle.Policy.WindowsExporter.Version}";
 
         var state = await new WindowsExporterReconciler(system).ObserveAsync(bundle, CancellationToken.None);
 
@@ -73,7 +73,7 @@ public class WindowsExporterTests
         Assert.Equal(2, msi.Count);
         Assert.StartsWith("msiexec.exe /x \"C:\\Temp\\lookout-1.msi\" /qn /norestart", msi[0]);
         Assert.StartsWith("msiexec.exe /i \"C:\\Temp\\lookout-1.msi\"", msi[1]);
-        Assert.Equal(["removed 0.31.8", "installed 0.31.8 with collectors [defaults],gpu,cpu_info,diskdrive,textfile"], result.Actions);
+        Assert.Equal([$"removed {bundle.Policy.WindowsExporter.Version}", $"installed {bundle.Policy.WindowsExporter.Version} with collectors [defaults],gpu,cpu_info,diskdrive,textfile"], result.Actions);
     }
 
     [Fact]
