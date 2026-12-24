@@ -860,7 +860,13 @@ export class PiBrain implements Brain {
         return errorResult('Chat permissions changed. Retry this turn.');
       const open = tb.interrupted ? tb.open : null;
       if (!open) return { stopReason: 'end_turn' };
-      for (const call of open.calls) {
+      const reset = tb.workspaceReset;
+      if (reset) {
+        if (!(await this.discardOpen(tb))) return errorResult(RECOVERING);
+        if (turn.abandoned) throw new ClosedUnderTurn();
+        await this.configureProfile(tb);
+      }
+      for (const call of reset ? [] : open.calls) {
         turn.translator.seed(call.id, call.name, call.args);
       }
       if (turn.abandoned) throw new ClosedUnderTurn();
@@ -874,6 +880,16 @@ export class PiBrain implements Brain {
         tb.profile.profile,
       );
       await turn.lease.warm();
+      if (reset) {
+        const input = `${resetNote(reset)}
+
+Continue only the interrupted request from the saved conversation. Check the actual state and results of any interrupted actions before making changes. Never repeat an action with uncertain effects. If the request or outcome cannot be verified, pause and ask for clarification.`;
+        const admitted = await this.admit(tb, turn, input, tb.profile);
+        if (typeof admitted !== 'number') return admitted;
+        tb.workspaceReset = null;
+        this.write(tb.key, { workspaceReset: null });
+        return this.drive(tb, turn, admitted);
+      }
       tb.interrupted = null;
       turn.live = true;
       turn.resuming = true;

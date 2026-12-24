@@ -59,6 +59,7 @@ import {
   PROFILE_PLACE,
   PROFILE_UNKNOWN,
   RECORD_GONE,
+  RECOVERING_WORKSPACE,
   RESTARTED,
   RESUMING,
   RUNS_AS,
@@ -1577,7 +1578,11 @@ export class Threads {
     if (
       session.interrupted &&
       mark &&
-      !thread.row?.workspaceReset &&
+      (!thread.row?.workspaceReset ||
+        (thread.ref.channel === 'web' &&
+          !thread.row.archived &&
+          !thread.row.automationId &&
+          thread.profile.mode === 'interactive')) &&
       this.canRunMarkedTurn(thread, mark) &&
       mark.resumes < MAX_RESUMES
     ) {
@@ -1636,15 +1641,21 @@ export class Threads {
     this.to(thread, 'turn');
     this.disarmQuiet(thread);
     thread.stopRequested = false;
-    await this.patch(thread, { turn: { ...mark, resumes: mark.resumes + 1 } });
-    await this.tell(thread, RESUMING);
+    const saved = await this.patch(thread, {
+      turn: { ...mark, resumes: mark.resumes + 1 },
+    });
+    if (!saved) return this.settleLost(thread, session, mark);
+    await this.tell(
+      thread,
+      thread.row?.workspaceReset ? RECOVERING_WORKSPACE : RESUMING,
+    );
     await thread.channel.settle?.(thread.ref).catch((error) =>
       log.warn('settle failed', {
         threadId: thread.ref.thread,
         error: plain(error),
       }),
     );
-    if (!this.canRunMarkedTurn(thread, mark))
+    if (thread.stopRequested || !this.canRunMarkedTurn(thread, mark))
       return this.settleLost(thread, session, mark);
     const reply = this.reply(thread, mark.asker, mark.team?.coordinator);
     reply.startWorking();

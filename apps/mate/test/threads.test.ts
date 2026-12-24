@@ -3121,6 +3121,16 @@ describe('durable web replies', () => {
     expect(before.threads.stateOf(key)).toBe('turn');
     return { before, key, send, web };
   }
+  test('resumes a marked web turn even after losing its worker', async () => {
+    const { before, key, web } = await running();
+    await before.threads.drain(0);
+    await before.store.patch(key, { workspaceReset: 'lost', sandbox: null });
+    const after = rebuild(before, { channels: [web] });
+    await after.threads.rehydrate();
+    await clock.advance(5000);
+    expect(after.brain.resumes).toEqual([{ key, asker: OWNER }]);
+    expect((await before.store.get(key))?.turn).toBeNull();
+  });
   test('only consumes a web reply when the active run accepts it', async () => {
     const { before, key, send } = await running();
     await send('change course');

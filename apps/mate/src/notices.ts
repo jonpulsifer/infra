@@ -2,11 +2,12 @@ import type { MintStep } from './lease.ts';
 import { NO_REPLY, STOPPED } from './reply.ts';
 
 export const RESTARTED =
-  '🔄 Crew restarted mid-turn, so that answer is lost — ask again';
-export const RESUMING =
-  '🔄 Crew restarted mid-turn — picking up where it left off';
+  '🔄 Crew restarted and paused here. Reply “continue” to check progress and pick up the task.';
+export const RESUMING = '🔄 Crew restarted · Resuming…';
+export const RECOVERING_WORKSPACE =
+  '🔄 Crew restarted · Checking progress in a fresh workspace…';
 export const NEVER_STARTED =
-  '🔄 Crew restarted before this could start — ask again';
+  '🔄 Crew restarted before starting this request. Please resend it.';
 export const TURN_WAITING = '⏳ waiting for a free turn';
 export const GAVE_UP_WAITING =
   '💤 gave up waiting for a free turn — reply to try again';
@@ -85,9 +86,7 @@ export const ATTACH_FAILED = "⚠️ the worker started but the agent didn't ans
 export const SANDBOX_DIED = '⚠️ the worker died mid-turn';
 
 const PREFIXES: readonly string[] = [
-  RESTARTED,
-  RESUMING,
-  NEVER_STARTED,
+  '🔄 Crew restarted',
   TURN_WAITING,
   GAVE_UP_WAITING,
   STORE_DOWN,

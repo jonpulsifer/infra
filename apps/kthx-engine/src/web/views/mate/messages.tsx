@@ -1,6 +1,13 @@
 import * as Popover from '@radix-ui/react-popover';
 import * as Tooltip from '@radix-ui/react-tooltip';
-import { AppWindow, Check, Copy, Radio, Sparkles } from 'lucide-react';
+import {
+  AppWindow,
+  Check,
+  Copy,
+  Radio,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react';
 import {
   type ComponentProps,
   type ReactNode,
@@ -770,6 +777,16 @@ function NoticeRow({
         {...idle}
         at={message.createdAt}
       />
+    );
+  if (message.text.startsWith('🔄 Crew restarted · '))
+    return (
+      <div
+        role="status"
+        className="flex items-center justify-center gap-2 text-xs text-muted-foreground"
+      >
+        <RefreshCw aria-hidden="true" className="size-3.5 shrink-0" />
+        <span>{checkpointText(message.text)}</span>
+      </div>
     );
   const section = lifecycleSection(message.text);
   if (section === 'Wake timer')

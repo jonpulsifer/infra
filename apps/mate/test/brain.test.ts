@@ -2622,3 +2622,35 @@ test('a retired checkpoint resumes on the profile model after restart', async ()
   expect(sink.text).toBe('resumed');
   expect(current.options.map((option) => option.model)).toEqual(['faux-new']);
 });
+
+test('a fresh workspace resumes from conversation without repeating the request', async () => {
+  const asked = gate();
+  const legacy = faux();
+  legacy.script(() => {
+    asked.open();
+    return new Promise(() => {});
+  });
+  const first = build(legacy, { timeouts: { abandonClose: 100 } });
+  const { session, row } = await opened(first, { ...thread(), channel: 'web' });
+  const running = first.brain
+    .prompt(session, 'inspect the blue branch', new Recorder(), ASKER)
+    .catch((error: unknown) => error);
+  await asked.wait;
+  await first.brain.abandon();
+  expect(await running).toBeInstanceOf(TurnAbandoned);
+  const current = faux();
+  let history = '';
+  current.script((context) => {
+    history = JSON.stringify(context.messages);
+    return fauxAssistantMessage('resumed');
+  });
+  const second = build(current);
+  const reopened = await second.brain.open({ ...row, workspaceReset: 'lost' });
+  expect(reopened.interrupted).not.toBeNull();
+  const sink = new Recorder();
+  const resumed = await second.brain.resume(reopened, sink, ASKER);
+  expect(resumed.stopReason).toBe('end_turn');
+  expect(sink.text).toBe('resumed');
+  expect(history).toContain('Never repeat an action');
+  expect(history.match(/inspect the blue branch/g)).toHaveLength(1);
+});
