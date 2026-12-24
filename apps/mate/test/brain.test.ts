@@ -301,6 +301,48 @@ describe('a turn', () => {
     expect(result.firstTokenMs).toBeGreaterThanOrEqual(0);
   });
 
+  test('steers the same run after tools before the next generation', async () => {
+    const model = faux();
+    model.script(
+      tool('bash', { command: 'true' }),
+      fauxAssistantMessage('updated'),
+    );
+    const built = build(model, { executor: { root } });
+    const { session, row } = await opened(built);
+    const sink = new Recorder();
+    let accepted = false;
+    const result = await built.brain.prompt(session, 'start', sink, {
+      ...ASKER,
+      steer: async (admit) => {
+        accepted = await admit('second', 'change direction');
+      },
+    });
+    expect(result.stopReason).toBe('end_turn');
+    expect(accepted).toBe(true);
+    expect(sink.text).toBe('updated');
+    const history = JSON.stringify(
+      await transcript(database().sql, row.sessionId),
+    );
+    expect(history.match(/change direction/g)).toHaveLength(1);
+    const reopened = await built.brain.open({
+      ...row,
+      queued: [
+        {
+          sessionId: row.sessionId,
+          authorId: ASKER.asker,
+          message: { chat: 'c1', id: 'second' },
+          text: 'change direction',
+          raw: 'change direction',
+          asked: null,
+        },
+      ],
+    });
+    expect(reopened.steered).toEqual(['second']);
+    expect(history.indexOf('change direction')).toBeLessThan(
+      history.indexOf('updated'),
+    );
+  });
+
   test('a tool turn shows its card and the sandbox card, and gives the answer', async () => {
     const model = faux();
     model.script(

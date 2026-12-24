@@ -15,8 +15,10 @@ import {
   defineExtension,
   type EntryRecord,
   type Extension,
+  GenerationTask,
   Harness,
   hook,
+  LiveDoc,
   type LiveState,
   ProviderDoc,
   type Registry,
@@ -275,6 +277,7 @@ export interface PiBrainDeps {
 }
 
 interface Turn {
+  steer?: TurnContext['steer'];
   resuming?: boolean;
   readonly crewOwner?: true;
   delegationProfile?: BrainProfile;
@@ -733,7 +736,23 @@ export class PiBrain implements Brain {
         `opening the session took over ${this.timeouts.open / 1000}s`,
       );
     }
-    return late.value;
+    const session = late.value;
+    const queued = row.queued;
+    if (!queued?.length) return session;
+    const steered = await this.opened(session).harness.commit(async (tx) => {
+      const ids: string[] = [];
+      for (const { message } of queued) {
+        if (
+          await tx.submissionByRequest(
+            ROOT_CONVERSATION_ID,
+            `web-steer:${message.id}`,
+          )
+        )
+          ids.push(message.id);
+      }
+      return ids;
+    }, CTX);
+    return { ...session, steered };
   }
 
   async prompt(
@@ -1067,6 +1086,7 @@ export class PiBrain implements Brain {
     const active = tb.declaredProfile;
     const turn = this.startTurn(tb, sink, context);
     turn.rex = context.rex;
+    if (!context.rex) turn.steer = context.steer;
     const actor = this.deps.activePerson?.(tb.ref.channel, context.asker);
     const access = actor ? this.deps.accessSignal?.(actor) : undefined;
     const revoke = () => {
@@ -2058,6 +2078,41 @@ export class PiBrain implements Brain {
     const core = defineExtension({
       name: EXTENSION,
       hooks: [
+        hook(GenerationTask, {
+          afterTools: async (_assistant, _results, api, context) => {
+            if (api.conversationId !== ROOT_CONVERSATION_ID) return undefined;
+            const tb = this.threads.get(key);
+            const turn = tb?.turn;
+            if (!tb || !turn?.steer) return undefined;
+            await turn.steer((id, text) =>
+              tb.harness.commit(async (tx) => {
+                const { run, tools } = await tx.doc(
+                  LiveDoc,
+                  ROOT_CONVERSATION_ID,
+                );
+                if (
+                  !tools ||
+                  !run ||
+                  run.inputs[0] !== turn.submission ||
+                  tb.turn !== turn ||
+                  turn.cancelRequested ||
+                  turn.timedOut ||
+                  turn.abandoned
+                )
+                  return false;
+                await tb.root.admit(tx, {
+                  type: 'input',
+                  content: text,
+                  requestId: `web-steer:${id}`,
+                  whenBusy: 'steer',
+                  whenIdle: 'reject',
+                });
+                return true;
+              }, context),
+            );
+            return undefined;
+          },
+        }),
         hook(ToolTask, {
           beforeTool: async (_call, api, context) => {
             if (api.conversationId === ROOT_CONVERSATION_ID) return;

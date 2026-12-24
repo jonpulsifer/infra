@@ -26,6 +26,7 @@ export interface InterruptedRun {
 }
 
 export interface BrainSession {
+  readonly steered?: readonly string[];
   readonly key: string;
   readonly ref: ThreadRef;
   readonly resumed: boolean;
@@ -33,6 +34,9 @@ export interface BrainSession {
 }
 
 export interface TurnContext {
+  readonly steer?: (
+    admit: (id: string, text: string) => Promise<boolean>,
+  ) => Promise<void>;
   readonly crewOwner?: true;
   readonly requester?: string;
   readonly rex?: import('./rex-tool.ts').RexGrant;

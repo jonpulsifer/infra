@@ -3112,6 +3112,18 @@ describe('durable web replies', () => {
     expect(before.threads.stateOf(key)).toBe('turn');
     return { before, key, send, web };
   }
+  test('only consumes a web reply when the active run accepts it', async () => {
+    const { before, key, send } = await running();
+    await send('change course');
+    await send('later');
+    await before.brain.steer?.(async () => false);
+    expect((await before.store.get(key))?.queued).toHaveLength(2);
+    await before.brain.steer?.(async (_id, text) => text === 'change course');
+    expect((await before.store.get(key))?.queued?.map((p) => p.text)).toEqual([
+      'later',
+    ]);
+    await before.threads.drain(0);
+  });
   test('resumes the interrupted turn before draining persisted replies once in FIFO order', async () => {
     const { before, key, send, web } = await running();
     await Promise.all([send('next'), send('last'), send('next')]);
