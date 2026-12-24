@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"log/slog"
@@ -193,6 +194,17 @@ func runEdge(logger *slog.Logger) {
 		CacheBytes:    cacheBytes,
 		Logger:        logger,
 	}
+	if os.Getenv("SITES_PRIVATE_TLS") == "true" {
+		cfg.PrivateTLS = true
+		srv := &http.Server{
+			Addr:              listenAddr,
+			Handler:           edge.NewHandler(cfg),
+			ReadHeaderTimeout: 10 * time.Second,
+			TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12},
+		}
+		serveWithShutdown(ctx, srv, logger)
+		return
+	}
 	if addr := strings.TrimSpace(os.Getenv("INTERNAL_SITE_ADDR")); addr != "" {
 		internal := cfg
 		internal.InternalOnly = true
@@ -221,7 +233,11 @@ func serveWithShutdown(ctx context.Context, srv *http.Server, logger *slog.Logge
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	listen := srv.ListenAndServe
+	if srv.TLSConfig != nil {
+		listen = func() error { return srv.ListenAndServeTLS("/etc/sites/tls.crt", "/etc/sites/tls.key") }
+	}
+	if err := listen(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		logger.Error("server exited", "error", err)
 		os.Exit(1)
 	}
