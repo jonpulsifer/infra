@@ -4,6 +4,9 @@ import type { SQL } from 'bun';
 import type { TSchema } from 'typebox';
 import { z } from 'zod';
 import type { KthxSitesClient } from './site-tools.ts';
+import type { AudioTakes } from './web-audio.ts';
+
+type Studio = { key: string; sessionId: string; person: string | null };
 
 export const RADIO_PROFILE = 'disco-studio';
 export const RADIO_PRINCIPAL = 'disco-studio-agent@kthx.dev';
@@ -33,7 +36,8 @@ const program = z.strictObject({
   songsPerBreak: z.number().int().min(2).max(12),
 });
 const request = z.strictObject({
-  action: z.enum(['status', 'preview', 'publish', 'rollback']),
+  action: z.enum(['status', 'listen', 'preview', 'publish', 'rollback']),
+  track: id.optional(),
   program: program.optional(),
   expected: z
     .string()
@@ -73,7 +77,7 @@ function validate(plan: z.infer<typeof program>) {
   );
 }
 
-function mp3(data: Buffer, maxSeconds: number) {
+export function checkMp3(data: Buffer, maxSeconds: number) {
   let offset = 0;
   if (data.toString('ascii', 0, 3) === 'ID3') {
     const sizes = data.subarray(6, 10);
@@ -116,9 +120,8 @@ export class Radio {
     private reader: () => Promise<string>,
   ) {}
 
-  private async prepare(plan: z.infer<typeof program>) {
-    validate(plan);
-    const paths = plan.assets.map((a) => `${a.id}.mp3`);
+  private async load(requested: z.infer<typeof program>['assets']) {
+    const paths = requested.map((a) => `${a.id}.mp3`);
     const files = paths.length
       ? await this.sites.readFiles(
           {
@@ -138,7 +141,7 @@ export class Radio {
     );
     const blobs = new Map<string, Buffer>();
     let total = 0;
-    const assets = plan.assets.map((asset, i) => {
+    const assets = requested.map((asset, i) => {
       const file = files?.files.find((f) => f.path === paths[i]);
       check(
         file?.encoding === 'base64' &&
@@ -153,22 +156,68 @@ export class Radio {
       check(
         data.length === file.size && data.toString('base64') === file.content,
       );
-      mp3(data, asset.kind === 'music' ? 600 : 120);
+      checkMp3(data, asset.kind === 'music' ? 600 : 120);
       const sha256 = sha(data);
       blobs.set(sha256, data);
       return { ...asset, bytes: data.length, sha256 };
     });
+    return { assets, blobs };
+  }
+
+  private async prepare(plan: z.infer<typeof program>) {
+    validate(plan);
+    const { assets, blobs } = await this.load(plan.assets);
     const manifest = JSON.stringify({ version: 1, ...plan, assets });
     check(Buffer.byteLength(manifest) <= 65536);
     return { manifest, blobs, preview: sha(manifest) };
   }
 
-  async command(args: unknown, authorize: () => Promise<boolean>) {
+  async pending(studio: Studio) {
+    if (!studio.person) return null;
+    const [row] = await this.sql`
+      SELECT id, request::json->>'action' AS action, request::json->>'expected' AS expected, program
+      FROM mate_radio_proposals WHERE thread=${studio.key} AND owner=${studio.person}
+        AND session=${studio.sessionId} AND expires>now()`;
+    return row ?? null;
+  }
+
+  async approve(studio: Studio, id: string, authorize: () => Promise<boolean>) {
+    check(studio.person && (await authorize()));
+    const [row] = await this.sql`
+      DELETE FROM mate_radio_proposals WHERE thread=${studio.key} AND owner=${studio.person}
+        AND session=${studio.sessionId} AND expires>now() AND id=${id} RETURNING request`;
+    check(row);
+    return this.command(JSON.parse(row.request), authorize);
+  }
+
+  async command(
+    args: unknown,
+    authorize: () => Promise<boolean>,
+    propose?: Studio,
+    audio?: Pick<AudioTakes, 'add'>,
+  ) {
     check(await authorize());
     const input = request.parse(args);
     const [current, previous] = await this
       .sql`SELECT revision::text AS id, manifest FROM mate_radio ORDER BY revision DESC LIMIT 2`;
     const revision = current?.id ?? '0';
+    if (input.action === 'listen') {
+      check(propose?.person && audio);
+      const track = id.parse(input.track);
+      const { blobs } = await this.load([
+        { id: track, title: track, kind: 'music' },
+      ]);
+      const [data] = blobs.values();
+      check(data && (await authorize()));
+      check(
+        (await audio.add(
+          { owner: propose.person, thread: propose.key },
+          `${track}.mp3`,
+          data,
+        )) === 'ok',
+      );
+      return { revision, track, attached: true };
+    }
     if (input.action === 'status')
       return {
         revision,
@@ -194,6 +243,21 @@ export class Radio {
       const [live] =
         await tx`SELECT revision::text AS id FROM mate_radio ORDER BY revision DESC LIMIT 1`;
       check((live?.id ?? '0') === revision && (await authorize()));
+      if (propose) {
+        check(propose.person);
+        const manifest = candidate ? candidate.manifest : previous.manifest;
+        await tx`INSERT INTO mate_radio_proposals (thread,owner,session,id,request,program,expires)
+          VALUES (${propose.key},${propose.person},${propose.sessionId},${crypto.randomUUID()},
+            ${JSON.stringify(input)},${manifest}::text::jsonb,now()+interval '30 minutes')
+          ON CONFLICT (thread) DO UPDATE SET owner=excluded.owner, session=excluded.session,
+            id=excluded.id, request=excluded.request, program=excluded.program, expires=excluded.expires`;
+        return {
+          revision,
+          pendingApproval: true,
+          message:
+            'No change made. Owner must review and approve in private chat audio panel within 30 minutes.',
+        };
+      }
       if (candidate) {
         await tx`DELETE FROM mate_radio WHERE revision < ${revision}`;
         const [next] =
@@ -208,11 +272,15 @@ export class Radio {
     });
   }
 
-  tool(authorize: () => Promise<boolean>): ToolRegistration {
+  tool(
+    authorize: () => Promise<boolean>,
+    studio: Studio,
+    audio?: Pick<AudioTakes, 'add'>,
+  ): ToolRegistration {
     return {
       name: RADIO_TOOL,
       description:
-        'Program Radio Folly. IDs name private radio-folly-inbox MP3s without extensions (2 MiB each, 32 MiB total). Three ordered station lists of music IDs prepend local songs; links map music IDs to DJ IDs. Preview the entire program; publish the same program with expected=revision and preview hash. Rollback with expected=revision. Status reads the feed, not the speaker.',
+        'Program Radio Folly. IDs name private radio-folly-inbox MP3s without extensions (2 MiB each, 32 MiB total). Listen with track=ID to attach one inbox MP3 in private chat without publishing. Three ordered station lists of music IDs prepend local songs; links map music IDs to DJ IDs. Preview the entire program; publish the same program with expected=revision and preview hash. Rollback with expected=revision. Publish and rollback require explicit owner approval in the private chat audio panel within 30 minutes. Status reads the feed, not the speaker.',
       parameters: z.toJSONSchema(request, {
         target: 'draft-7',
         io: 'input',
@@ -220,7 +288,8 @@ export class Radio {
       replay: 'unsafe',
       execute: async (args) => {
         try {
-          const result = await this.command(args, authorize);
+          check(studio.person);
+          const result = await this.command(args, authorize, studio, audio);
           return { output: [{ type: 'text', text: JSON.stringify(result) }] };
         } catch {
           return {

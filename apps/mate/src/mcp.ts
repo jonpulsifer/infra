@@ -24,6 +24,7 @@ import type {
 import { type Clock, type Handle, systemClock } from './clock.ts';
 import { plain } from './log.ts';
 import { redact } from './redact.ts';
+import { TAKE_LIMIT } from './web-audio.ts';
 
 export const MCP_CONNECT_TIMEOUT_MS = 10_000;
 export const MCP_CALL_TIMEOUT_MS = 120_000;
@@ -54,6 +55,9 @@ interface Connection {
 
 type Failure = 'answered' | 'unclear' | 'down';
 
+export const mcpAudio = new AsyncLocalStorage<
+  (data: Buffer, index: number) => Promise<boolean>
+>();
 const mcpTurnHeaders = new AsyncLocalStorage<Record<string, string>>();
 
 export function withMcpHeaders<T>(
@@ -464,7 +468,12 @@ class ServerBridge implements McpBridge {
       if (failure === 'unclear') void this.check(connection);
       return failed(oauth ? 'Hosted MCP request failed' : redact(plain(error)));
     }
-    const text = bounded(server, resultText(result));
+    const attach = mcpAudio.getStore();
+    const receipt =
+      attach && !result.isError && !signal?.aborted
+        ? await attachAudio(result, attach, signal)
+        : '';
+    const text = bounded(server, receipt + resultText(result, !!attach));
     if (result.isError) {
       metrics?.mcpCall(server, 'error');
       return failed(text || `${server} ${name} failed`);
@@ -549,7 +558,50 @@ function classify(error: unknown): Failure {
   return 'unclear';
 }
 
-function resultText(result: CallResult): string {
+async function attachAudio(
+  result: CallResult,
+  attach: (data: Buffer, index: number) => Promise<boolean>,
+  signal?: AbortSignal | null,
+): Promise<string> {
+  if (!('content' in result) || !Array.isArray(result.content)) return '';
+  let takes = 0;
+  let attached = 0;
+  for (const block of result.content) {
+    if (takes === 4 || signal?.aborted) break;
+    if (block.type !== 'audio' && block.type !== 'resource') continue;
+    const resource = block.type === 'resource' ? block.resource : block;
+    if (resource.mimeType !== 'audio/mpeg' && resource.mimeType !== 'audio/mp3')
+      continue;
+    const encoded =
+      block.type === 'audio'
+        ? block.data
+        : 'blob' in block.resource
+          ? block.resource.blob
+          : undefined;
+    if (typeof encoded !== 'string') continue;
+    takes++;
+    if (
+      !encoded ||
+      encoded.length > 4 * Math.ceil(TAKE_LIMIT / 3) ||
+      encoded.length % 4 ||
+      Buffer.byteLength(encoded, 'base64') > TAKE_LIMIT
+    )
+      continue;
+    const data = Buffer.from(encoded, 'base64');
+    if (data.length > TAKE_LIMIT || data.toString('base64') !== encoded)
+      continue;
+    try {
+      if (await attach(data, takes)) attached++;
+    } catch {
+      // Storage failure must not turn a completed provider call into a retry.
+    }
+  }
+  return takes
+    ? `Private chat audio: ${attached} of ${takes} takes attached. Do not repeat a generation to retry attachment.\n`
+    : '';
+}
+
+function resultText(result: CallResult, privateAudio: boolean): string {
   if (!('content' in result) || !Array.isArray(result.content)) {
     return JSON.stringify(
       'toolResult' in result ? result.toolResult : result,
@@ -562,11 +614,12 @@ function resultText(result: CallResult): string {
       case 'text':
         return block.text;
       case 'resource':
+        if (block.resource.mimeType?.startsWith('audio/')) return '[resource]';
         return 'text' in block.resource
           ? block.resource.text
-          : `[resource ${block.resource.uri}]`;
+          : resourceLabel(block.resource, privateAudio);
       case 'resource_link':
-        return `[resource ${block.uri}]`;
+        return resourceLabel(block, privateAudio);
       default:
         return `[${block.type} ${block.mimeType}]`;
     }
@@ -575,6 +628,17 @@ function resultText(result: CallResult): string {
     return JSON.stringify(result.structuredContent, null, 2);
   }
   return parts.join('\n');
+}
+
+function resourceLabel(
+  resource: { uri: string; mimeType?: string },
+  privateAudio: boolean,
+) {
+  return privateAudio ||
+    resource.mimeType?.startsWith('audio/') ||
+    /^data:/i.test(resource.uri)
+    ? '[resource]'
+    : `[resource ${resource.uri}]`;
 }
 
 function bounded(server: string, text: string): string {

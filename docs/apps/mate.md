@@ -22,6 +22,12 @@ Choose Personal chat, a named [agent](#agents) or a [Team](#teams). In Discord o
 - Send a follow-up during a turn to queue it. Changing views leaves it queued.
 - Choose Stop or reply `stop` to cancel the turn and pending [wake](#wakes). Crew checks Stop and Reply permissions separately.
 
+## Preview audio
+
+In a private web chat, upload an MP3 up to 4 MiB and 10 minutes long. Seek, compare two takes with A/B or download a take. Saved takes appear in your library across private chats. Deleting the original thread deletes its takes. Shared chats have no audio panel. Crew does not send preview audio to the model.
+
+Crew accepts up to four embedded MP3 blocks per ElevenLabs result and never fetches audio URLs. In an authorized studio chat, ask to listen by radio inbox ID. Publishing or rolling back requires explicit owner confirmation in the panel. Each proposal expires after 30 minutes.
+
 ## Open a Rex terminal
 
 The owner needs agent management access. Open Terminal, choose a host and start or resume a session. Auto tries a direct Tailscale connection for Rex and Tallboy and uses the server for fleet hosts. Detach leaves the shell running.

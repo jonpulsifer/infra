@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { Radio } from '../src/radio.ts';
+import { PostgresThreadStore } from '../src/store.ts';
+import { webRef } from '../src/web.ts';
 import { withDatabase } from './db.ts';
+import { silent } from './mp3-fixture.ts';
 
 const database = withDatabase();
 const plan = {
@@ -16,11 +19,6 @@ const plan = {
   dayOnly: [],
   songsPerBreak: 4,
 };
-const frame = Buffer.concat([
-  Buffer.from([255, 251, 144, 100]),
-  Buffer.alloc(413),
-]);
-const silent = Buffer.concat(Array(40).fill(frame));
 const allow = async () => true;
 const token: string = crypto.randomUUID();
 
@@ -146,4 +144,195 @@ test('radio rejects out-of-contract data before reading any source', async () =>
     radio.command({ action: 'preview', program: plan }, async () => false),
   ).rejects.toThrow();
   expect(reads).toBe(0);
+});
+
+async function studioRig() {
+  const { sql } = database();
+  const studio = await new PostgresThreadStore(sql).open(
+    webRef(crypto.randomUUID()),
+    'disco-studio',
+    'jo',
+  );
+  const inbox = { data: silent, reads: [] as string[][] };
+  const radio = new Radio(
+    sql,
+    {
+      readFiles: async (_, name, paths = []) => {
+        inbox.reads.push([...paths]);
+        return {
+          name,
+          visibility: 'private',
+          generation: 'one',
+          files: paths.map((path) => ({
+            path,
+            encoding: 'base64',
+            content: inbox.data.toString('base64'),
+            contentType: 'audio/mpeg',
+            size: inbox.data.length,
+          })),
+        };
+      },
+    },
+    async () => '',
+  );
+  const tool = radio.tool(allow, studio);
+  const run = async (args: Record<string, unknown>) => {
+    const result = await tool.execute(args, {} as never, {} as never);
+    if (result.kind !== undefined || result.isError)
+      throw Error('radio tool failed');
+    const part = result.output?.[0];
+    if (part?.type !== 'text') throw Error('missing radio tool result');
+    return JSON.parse(part.text);
+  };
+  return { sql, studio, inbox, radio, run };
+}
+
+test('radio tool stages pinned programs for one approval by the same owner and session', async () => {
+  const { sql, studio, inbox, radio, run } = await studioRig();
+  // JSONB would reorder the links and invalidate the preview hash on approval.
+  const program = {
+    ...plan,
+    assets: [...plan.assets, { id: 'a', kind: 'music', title: 'Second' }],
+    stations: [['song', 'a'], [], []],
+    links: { song: 'intro', a: 'intro' },
+  };
+  const preview = await run({ action: 'preview', program });
+  const publish = {
+    action: 'publish',
+    program,
+    expected: preview.revision,
+    preview: preview.preview,
+  };
+  const stage = async () => {
+    expect(await run(publish)).toMatchObject({
+      revision: preview.revision,
+      pendingApproval: true,
+    });
+    const proposal = await radio.pending(studio);
+    expect(proposal).toMatchObject({
+      action: 'publish',
+      expected: preview.revision,
+      program: preview.program,
+    });
+    return proposal.id;
+  };
+  const replaced = await stage();
+  const id = await stage();
+  expect(id).not.toBe(replaced);
+  await expect(radio.approve(studio, replaced, allow)).rejects.toThrow();
+  for (const other of [
+    { ...studio, person: 'other' },
+    { ...studio, sessionId: crypto.randomUUID() },
+    { ...studio, key: 'other' },
+  ]) {
+    expect(await radio.pending(other)).toBeNull();
+    await expect(radio.approve(other, id, allow)).rejects.toThrow();
+  }
+  await expect(radio.approve(studio, id, async () => false)).rejects.toThrow();
+  expect((await radio.pending(studio)).id).toBe(id);
+  await sql`UPDATE mate_radio_proposals SET expires=now() WHERE thread=${studio.key}`;
+  expect(await radio.pending(studio)).toBeNull();
+  await expect(radio.approve(studio, id, allow)).rejects.toThrow();
+
+  const changed = await stage();
+  inbox.data = Buffer.concat([silent, silent]);
+  await expect(radio.approve(studio, changed, allow)).rejects.toThrow();
+  inbox.data = silent;
+  await expect(radio.approve(studio, changed, allow)).rejects.toThrow();
+  const revoked = await stage();
+  let checks = 0;
+  await expect(
+    radio.approve(studio, revoked, async () => ++checks < 3),
+  ).rejects.toThrow();
+  expect((await run({ action: 'status' })).revision).toBe(preview.revision);
+
+  const valid = await stage();
+  const published = await radio.approve(studio, valid, allow);
+  expect(published.revision).not.toBe(preview.revision);
+  expect(await radio.pending(studio)).toBeNull();
+  await expect(radio.approve(studio, valid, allow)).rejects.toThrow();
+  expect((await run({ action: 'status' })).program).toEqual(preview.program);
+
+  const second = { ...plan, songsPerBreak: 5 };
+  const next = await run({ action: 'preview', program: second });
+  await run({
+    action: 'publish',
+    program: second,
+    preview: next.preview,
+    expected: next.revision,
+  });
+  const live = await radio.approve(
+    studio,
+    (await radio.pending(studio)).id,
+    allow,
+  );
+  expect(
+    await run({ action: 'rollback', expected: live.revision }),
+  ).toMatchObject({ pendingApproval: true });
+  const rollback = await radio.pending(studio);
+  expect(rollback).toMatchObject({
+    action: 'rollback',
+    expected: live.revision,
+    program: preview.program,
+  });
+  expect((await run({ action: 'status' })).program).toEqual(next.program);
+  await radio.approve(studio, rollback.id, allow);
+  expect((await run({ action: 'status' })).program).toEqual(preview.program);
+});
+
+test('listen validates one inbox MP3 and rechecks access before attaching privately without publishing', async () => {
+  const { studio, inbox, radio, run } = await studioRig();
+  const before = await run({ action: 'status' });
+  const saved: unknown[] = [];
+  const audio = {
+    add: async (target: unknown, name: string, data: Buffer) => {
+      saved.push({ target, name, data });
+      return 'ok';
+    },
+  };
+  const listen = { action: 'listen', track: 'song' };
+  const invoke = (tool: ReturnType<Radio['tool']>, args = listen) =>
+    tool.execute(args, {} as never, {} as never);
+  const tool = radio.tool(allow, studio, audio);
+  expect(
+    await invoke(radio.tool(allow, { ...studio, person: null }, audio)),
+  ).toMatchObject({ isError: true });
+  expect(await invoke(radio.tool(allow, studio))).toMatchObject({
+    isError: true,
+  });
+  expect(await invoke(tool, { ...listen, track: '../song' })).toMatchObject({
+    isError: true,
+  });
+  expect(inbox.reads).toHaveLength(0);
+  inbox.data = Buffer.from('invalid');
+  expect(await invoke(tool)).toMatchObject({ isError: true });
+  inbox.data = silent;
+  let checks = 0;
+  expect(
+    await invoke(radio.tool(async () => ++checks === 1, studio, audio)),
+  ).toMatchObject({ isError: true });
+  expect(saved).toHaveLength(0);
+  const result = await invoke(tool);
+  expect(result).toEqual({
+    output: [
+      {
+        type: 'text',
+        text: JSON.stringify({
+          revision: before.revision,
+          track: 'song',
+          attached: true,
+        }),
+      },
+    ],
+  });
+  expect(inbox.reads).toEqual([['song.mp3'], ['song.mp3'], ['song.mp3']]);
+  expect(saved).toEqual([
+    {
+      target: { owner: 'jo', thread: studio.key },
+      name: 'song.mp3',
+      data: silent,
+    },
+  ]);
+  expect(await radio.pending(studio)).toBeNull();
+  expect(await run({ action: 'status' })).toEqual(before);
 });
