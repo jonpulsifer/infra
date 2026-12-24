@@ -1,7 +1,7 @@
 [tools]
 hugo = "0.172.4"
 "aqua:tailwindlabs/tailwindcss" = "4.3.5"
-pandoc = "3.14"
+pandoc = "3.15"
 "aqua:typst/typst" = "0.15.1"
 
 [tasks.css]
