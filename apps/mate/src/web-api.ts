@@ -76,7 +76,7 @@ import {
   profileIdentities,
   profileTag,
 } from './profiles.ts';
-import type { Radio } from './radio.ts';
+import { RADIO_PROFILE, RADIO_TOOL, type Radio } from './radio.ts';
 import { privateRecall, type RecallSource } from './recall.ts';
 import { type RepoSources, RepoSourcesUpdate } from './repo-source.ts';
 import { RexHosts, registry } from './rex-hosts.ts';
@@ -141,6 +141,7 @@ import {
   managesConnectors,
 } from './web-admin.ts';
 import type { WebArchive } from './web-archive.ts';
+import { type AudioTakes, audioResponse, TAKE_LIMIT } from './web-audio.ts';
 import {
   type CallMode,
   type CallPeer,
@@ -233,6 +234,7 @@ export interface WebThreads {
 
 export interface WebCore {
   readonly radio?: Radio;
+  readonly audio?: AudioTakes;
   readonly teams?: TeamRegistry;
   readonly crewSessions?: CrewSessions;
   readonly repoSources?: RepoSources;
@@ -576,6 +578,7 @@ export function fromCrew(request: Request): boolean {
   return request.headers.get('origin') === expected;
 }
 
+const AUDIO_PATH = /^\/api\/threads\/([^/]+)\/audio(?:\/([^/]+))?$/;
 const IMAGE_PATH = /^\/api\/threads\/([0-9a-f-]{36})\/images\/(\d{1,15})$/i;
 const THREAD_PATH =
   /^\/api\/threads\/([^/]+)\/(messages|stop|events|fork|typing|favourite)$/;
@@ -883,6 +886,9 @@ export class WebApi {
           artifacts: artifacts.map((item) => this.artifactView(item)),
         });
       }
+      const audio = AUDIO_PATH.exec(pathname);
+      if (audio)
+        return await this.audioRoute(who, request, audio[1]!, audio[2]);
       const threadArtifacts = THREAD_ARTIFACTS_PATH.exec(pathname);
       if (threadArtifacts && method === 'GET') {
         const [, encoded = ''] = threadArtifacts;
@@ -1295,6 +1301,138 @@ export class WebApi {
       });
       return failed(503, STORE_DOWN);
     }
+  }
+
+  private async audioAccess(who: PersonEntry, request: Request, id: string) {
+    const row = await this.deps.rows.get(threadKey(webRef(id)));
+    if (
+      !row ||
+      row.person !== who.id ||
+      row.ref.channel !== 'web' ||
+      row.ref.chat !== webRef(id).chat ||
+      row.ref.thread !== id ||
+      row.archived ||
+      row.automationId ||
+      row.automationOrigin ||
+      row.visibility !== 'private' ||
+      row.spaceId != null ||
+      (await this.members.listForThread(row.key)).some(
+        (m) => m.personId !== who.id,
+      )
+    )
+      return;
+    const actor = this.deps.people.get(who.id);
+    if (
+      !actor ||
+      this.stopped ||
+      request.headers.has('x-mate-member-view') ||
+      this.deps.webCalls?.peersFor(id).length ||
+      (actor.ownerLogin &&
+        (!this.directOwner(who, request) || !this.directOwner(actor, request)))
+    )
+      return;
+    const current = this.access.web(who, row);
+    if (current?.role === 'owner') return { actor, current };
+  }
+
+  private async audioRoute(
+    who: PersonEntry,
+    request: Request,
+    thread: string,
+    take?: string,
+  ): Promise<Response> {
+    const { audio, radio } = this.deps;
+    const { method } = request;
+    const missing = () => failed(404, 'No such audio preview.');
+    if (!audio || !z.uuid().safeParse(thread).success) return missing();
+    const access = await this.audioAccess(who, request, thread);
+    if (!access) return missing();
+    const { row } = access.current;
+    const scope = { owner: who.id, thread: row.key };
+    const studio = async (): Promise<boolean> => {
+      if (!radio || row.profile !== RADIO_PROFILE) return false;
+      const live = await this.audioAccess(who, request, thread);
+      if (!live) return false;
+      const { actor, current } = live;
+      const { admin } = this.deps;
+      return !!(
+        this.directOwner(actor, request) &&
+        this.profiles.get(RADIO_PROFILE)?.radio &&
+        sameThreadSession(row, current.row) &&
+        current.authorize('reply') &&
+        admin &&
+        managesConnectors(admin, actor) &&
+        admin.isScopedAgent?.(RADIO_PROFILE) &&
+        admin.scopedOptions?.(actor).tools.includes(RADIO_TOOL)
+      );
+    };
+    if (!take && method === 'GET') {
+      const listing = await audio.list(scope);
+      const proposal =
+        radio && (await studio()) ? await radio.pending(row) : null;
+      return Response.json(
+        { ...listing, proposal: proposal ?? null },
+        {
+          headers: { 'Cache-Control': 'private, no-store' },
+        },
+      );
+    }
+    if (take === 'approve' && method === 'POST') {
+      const { id } = await this.body(request, z.strictObject({ id: z.uuid() }));
+      if (!radio || !(await studio()))
+        return failed(403, 'Studio access required.');
+      try {
+        await radio.approve(row, id, studio);
+        return json({ ok: true });
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message === 'Invalid or stale radio programming'
+        )
+          return failed(409, 'This proposal is stale. Request a new preview.');
+        throw error;
+      }
+    }
+    if (!take && method === 'POST') {
+      if (request.headers.get('content-type')?.toLowerCase() !== 'audio/mpeg')
+        return failed(415, 'Upload an MP3 as audio/mpeg.');
+      const name = new URL(request.url).searchParams.get('name') ?? '';
+      if (!request.body) return failed(400, 'Missing audio.');
+      if (Number(request.headers.get('content-length')) > TAKE_LIMIT)
+        return failed(413, 'Upload up to 4 MiB.');
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for await (const chunk of request.body) {
+        size += chunk.byteLength;
+        if (size > TAKE_LIMIT) return failed(413, 'Upload up to 4 MiB.');
+        chunks.push(chunk);
+      }
+      if (!(await this.audioAccess(who, request, thread))) return missing();
+      const result = await audio.add(scope, name, Buffer.concat(chunks, size));
+      if (result === 'invalid')
+        return failed(400, 'Choose a valid MP3 up to 10 minutes long.');
+      if (result === 'full')
+        return failed(409, 'Audio storage is full. Delete unused takes.');
+      if (result === 'inactive') return missing();
+      return json({ ok: true });
+    }
+    if (!take || !z.uuid().safeParse(take).success) return missing();
+    if (method === 'GET') {
+      const data = await audio.read(scope, take);
+      return data
+        ? audioResponse(data, request.headers.get('range'))
+        : missing();
+    }
+    if (method === 'PUT') {
+      const { saved } = await this.body(
+        request,
+        z.strictObject({ saved: z.boolean() }),
+      );
+      if (await audio.save(scope, take, saved)) return json({ ok: true });
+    }
+    if (method === 'DELETE' && (await audio.delete(scope, take)))
+      return json({ ok: true });
+    return missing();
   }
 
   private async adminRoute(
