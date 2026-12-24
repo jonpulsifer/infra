@@ -253,6 +253,12 @@ export interface WebCore {
   readonly automations?: Automations;
   readonly workflowConsole?: AutomationConsole;
   readonly deliveries?: DeliveryRecords;
+  readonly capacity?: () => {
+    turns: ReturnType<import('./threads.ts').Threads['capacity']>;
+    workers: ReturnType<
+      import('./sandbox-pools.ts').PoolMetricsAggregator['capacity']
+    >;
+  };
   readonly sandboxInventory?: () => Promise<readonly SandboxInventoryItem[]>;
   fallback(): boolean;
   readonly opencodeRetired?: boolean;
@@ -1422,6 +1428,14 @@ export class WebApi {
       )
         return failed(403, 'Access changed.');
       return Response.json(report, {
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
+    if (pathname === '/api/admin/capacity' && method === 'GET') {
+      if (request.headers.has('x-mate-member-view'))
+        return failed(403, 'Admin view required');
+      if (!this.deps.capacity) return failed(503, 'Capacity unavailable');
+      return Response.json(this.deps.capacity(), {
         headers: { 'Cache-Control': 'no-store' },
       });
     }

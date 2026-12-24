@@ -32,6 +32,7 @@ import { appHref } from '../apps/list.tsx';
 import type { Artifact, Thread } from '../mate/lib/types.ts';
 import { ScreenFailure } from '../screen.tsx';
 import { activityEntries } from './activity.ts';
+import { Capacity } from './capacity.tsx';
 import { ClusterUsage } from './cluster-usage.tsx';
 import { deployTone, deployWord } from './deploys.tsx';
 import { HomeOpsSection } from './home-ops.tsx';
@@ -627,7 +628,30 @@ function OverviewSkeleton() {
   );
 }
 
-export function OverviewScreen({
+export function OverviewScreen(props: Parameters<typeof OperationsScreen>[0]) {
+  const [operations, setOperations] = useState(false);
+  if (props.isAdmin === false) return <OperationsScreen {...props} />;
+  return (
+    <div className="flex w-full min-w-0 flex-col">
+      <div className="flex justify-center gap-2 p-2">
+        {[false, true].map((op) => (
+          <Button
+            key={String(op)}
+            size="sm"
+            variant={operations === op ? 'default' : 'outline'}
+            aria-pressed={operations === op}
+            onClick={() => setOperations(op)}
+          >
+            {op ? 'Operations' : 'Crew capacity'}
+          </Button>
+        ))}
+      </div>
+      {operations ? <OperationsScreen {...props} /> : <Capacity />}
+    </div>
+  );
+}
+
+function OperationsScreen({
   onNavigate,
   isAdmin = true,
   settingsOwner = isAdmin,

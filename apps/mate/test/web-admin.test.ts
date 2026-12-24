@@ -469,6 +469,7 @@ describe('web admin API', () => {
           return person && admin.isAdmin(person) ? person : undefined;
         },
       }),
+      capacity: () => ({ turns: [], workers: [] }),
       sandboxInventory: options.sandboxInventory,
       analytics: options.analytics,
       channel,
@@ -1986,6 +1987,12 @@ describe('web admin API', () => {
     const kidMe = (await (await call('/api/me', { login: KID })).json()) as {
       person: { admin: boolean };
     };
+    const capacity = await call('/api/admin/capacity');
+    expect(capacity.headers.get('cache-control')).toBe('no-store');
+    expect(await capacity.json()).toEqual({ turns: [], workers: [] });
+    expect((await call('/api/admin/capacity', { login: KID })).status).toBe(
+      403,
+    );
     expect(kidMe.person.admin).toBe(false);
 
     expect(

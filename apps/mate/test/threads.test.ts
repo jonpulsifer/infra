@@ -1037,6 +1037,15 @@ describe('lanes', () => {
     expect(threads.stateOf(key(second))).toBe('waiting');
     expect(metrics.queuedBy).toEqual({ interactive: 1, automation: 1 });
     expect(metrics.runningBy).toEqual({ interactive: 1, automation: 1 });
+    expect(threads.capacity()).toEqual(
+      (['interactive', 'automation'] as const).map((lane) => ({
+        lane,
+        running: 1,
+        used: 1,
+        cap: 1,
+        queued: 1,
+      })),
+    );
     expect(threads.waitingIds).toEqual([key(second), threadKey(other)]);
 
     await clock.advance(5_000);

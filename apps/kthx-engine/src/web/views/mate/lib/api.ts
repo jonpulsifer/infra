@@ -342,6 +342,22 @@ export const api = {
       method: 'PATCH',
       body,
     }),
+  capacity: () =>
+    call<{
+      turns: {
+        lane: string;
+        running: number;
+        used: number;
+        cap: number | null;
+        queued: number;
+      }[];
+      workers: {
+        pool: string;
+        used: number;
+        cap: number | null;
+        queued: number;
+      }[];
+    }>('/api/mate/admin/capacity', { timeoutMs: 8000 }),
   adminOverview: () => call<AdminOverview>('/api/mate/admin/overview'),
   startCodexLogin: async (): Promise<CodexSnapshot> =>
     (
