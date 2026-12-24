@@ -473,19 +473,20 @@ test('a newer attempt needs its own receipt; a post-merge build cannot establish
 
 test('an invite committing while the thread lock waits blocks follow-up registration', async () => {
   const f = await setup(45);
-  let attempt: Promise<unknown> | undefined;
-  await f.sql.begin(async (tx) => {
+  const { attempt } = await f.sql.begin(async (tx) => {
     await tx`INSERT INTO mate_thread_members VALUES(${f.thread},'other','viewer','alice',1)`;
-    attempt = f.control();
+    const attempt = Promise.allSettled([f.control()]);
     for (let n = 0; n < 100; n++) {
       const [blocked] =
         await tx`SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)) LIMIT 1`;
-      if (blocked) return;
+      if (blocked) return { attempt };
       await Bun.sleep(5);
     }
     throw Error('Expected the follow-up to wait for the invite');
   });
-  await expect(attempt!).rejects.toThrow('Follow-up denied');
+  expect(await attempt).toEqual([
+    { status: 'rejected', reason: Error('Follow-up denied') },
+  ]);
   expect(await f.store.follows.get(f.scope)).toBeNull();
 });
 
