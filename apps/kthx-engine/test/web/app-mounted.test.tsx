@@ -24,7 +24,13 @@ let answer:
   | { readonly kind: 'never' } = { kind: 'ok', configured: true };
 
 let dom: DomShim;
-const browserLocation = { hash: '', origin: 'https://console.example.test' };
+let lastRetry = null as string | null;
+const reload = jest.fn();
+const browserLocation = {
+  reload,
+  hash: '',
+  origin: 'https://console.example.test',
+};
 let sessionFailure:
   | 'expired'
   | 'network'
@@ -36,6 +42,12 @@ let sessionFailure:
 beforeAll(() => {
   dom = installDomShim({
     location: browserLocation,
+    sessionStorage: {
+      getItem: () => lastRetry,
+      setItem: (_key: string, value: string) => {
+        lastRetry = value;
+      },
+    },
     localStorage: {
       getItem: () => null,
       setItem: () => undefined,
@@ -118,10 +130,14 @@ describe('the installation decides which application is rendered', () => {
     browserLocation.origin = 'https://crew.kthx.dev';
     sessionFailure = 'expired';
     const screen = await mount();
-    expect(screen.text()).toContain('Sign in to Crew');
-    expect(screen.text()).toContain('Continue on Tailscale');
-    expect(screen.text()).not.toContain('passkey');
+    expect(reload).toHaveBeenCalledTimes(1);
     screen.unmount();
+    const fallback = await mount();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(fallback.text()).toContain('Sign in to Crew');
+    expect(fallback.text()).toContain('Continue on Tailscale');
+    expect(fallback.text()).not.toContain('passkey');
+    fallback.unmount();
   });
 
   test.each(['network', 'invalid', 'refused', 'http', 'expired'] as const)(
