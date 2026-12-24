@@ -422,3 +422,32 @@ func TestDirectRestrictedLinkOffersConsoleHandoff(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivateTLS(t *testing.T) {
+	store := newFakeStore()
+	h := NewHandler(Config{Store: store, SitesBucket: "bkt", PrivateTLS: true, ConsoleHosts: []string{"one.test", "two.test"}})
+	for _, tc := range []struct {
+		host, sni, visibility, method string
+		status                        int
+	}{
+		{"vault", "vault", "private", "GET", 302},
+		{"vault", "vault", "private", "POST", 401},
+		{"vault", "other", "private", "GET", 421},
+		{"crew", "crew", "private", "GET", 421},
+		{"vault", "vault", "public", "GET", 404},
+		{"vault", "vault", "unlisted", "GET", 404},
+		{"vault", "vault", "household", "GET", 404},
+	}{
+		store.put("bkt", tc.host+"/.kthx", "{}", "application/json", "1", map[string]string{visibilityKey: tc.visibility})
+		req := httptest.NewRequest(tc.method, "https://"+tc.host+".kthx.dev/sub/?a=1&b=2", nil)
+		req.TLS.ServerName = tc.sni + ".kthx.dev"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != tc.status {
+			t.Fatalf("%+v: got %d", tc, rec.Code)
+		}
+		if tc.status == 302 && (rec.Header().Get("Location") != "https://one.test/open-site/vault?next=%2Fsub%2F%3Fa%3D1%26b%3D2" || rec.Header().Get("Cache-Control") != "no-store" || rec.Body.Len() != 0) {
+			t.Fatal("unexpected handoff")
+		}
+	}
+}

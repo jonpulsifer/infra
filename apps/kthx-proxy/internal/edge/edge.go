@@ -42,6 +42,7 @@ func stripEdgeHeaders(header http.Header) {
 
 type Config struct {
 	InternalOnly  bool
+	PrivateTLS    bool
 	Zone          string
 	ConsoleHosts  []string
 	SitesBucket   string
@@ -102,7 +103,7 @@ func NewHandler(cfg Config) *Handler {
 			}
 			pr.Out.Host = pr.In.Host
 			pr.SetXForwarded()
-			if cfg.InternalOnly {
+			if cfg.InternalOnly || cfg.PrivateTLS {
 				pr.Out.Header.Del("CF-Connecting-IP")
 			} else if cf := pr.In.Header.Get("CF-Connecting-IP"); cf != "" {
 				pr.Out.Header.Set("CF-Connecting-IP", cf)
@@ -153,6 +154,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.cfg.PrivateTLS {
+		host := site + "." + zone
+		if r.TLS == nil || !strings.EqualFold(r.TLS.ServerName, host) || !strings.EqualFold(strings.TrimSuffix(r.Host, ":443"), host) || site == "hooks" || site == "builds" || site == "crew" || site == "www" {
+			http.Error(w, "Misdirected Request", http.StatusMisdirectedRequest)
+			return
+		}
+	}
 	reqPath := r.URL.Path
 	api := reqPath == "/api" || strings.HasPrefix(reqPath, "/api/") || reqPath == "/files" || strings.HasPrefix(reqPath, "/files/")
 	if hasDotSegment(reqPath) {
@@ -167,7 +175,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "upstream storage error", http.StatusBadGateway)
 		return
 	}
-	if (marker.visibility == "household") != h.cfg.InternalOnly {
+	if (marker.visibility == "household") != h.cfg.InternalOnly || (h.cfg.PrivateTLS && (!marker.exists || marker.visibility != "private")) {
 		writeBuiltin404(w, h.cfg.Zone, "no-store")
 		return
 	}
@@ -423,6 +431,19 @@ func (h *Handler) writeSignIn(w http.ResponseWriter, r *http.Request, site strin
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	if h.cfg.PrivateTLS {
+		if r.Method == http.MethodGet && len(h.cfg.ConsoleHosts) > 0 && strings.TrimSpace(h.cfg.ConsoleHosts[0]) != "" {
+			next := r.URL.RequestURI()
+			if r.URL.Query().Has("_preview") || strings.HasPrefix(next, "//") {
+				next = "/"
+			}
+			w.Header().Set("Location", "https://"+strings.TrimSpace(h.cfg.ConsoleHosts[0])+"/open-site/"+site+"?next="+url.QueryEscape(next))
+			w.WriteHeader(http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
 	w.WriteHeader(http.StatusUnauthorized)
 	title, prompt := "Private site", "Sign in as the site owner or a platform admin."
 	_, _ = fmt.Fprintf(w, `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>%s | kthx</title><body style="background:#150b22;color:#f7f0fc;font:16px/1.5 system-ui,sans-serif;text-align:center;margin:20vh auto;padding:1rem"><h1>%s</h1><p>%s</p>`, title, title, prompt)
