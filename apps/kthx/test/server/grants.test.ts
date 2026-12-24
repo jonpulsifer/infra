@@ -280,6 +280,74 @@ describe('site grants, principal isolation, private sites, and cli tokens', () =
     expect(cannotRemoveOwner.status).toBe(403);
   });
 
+  test.each(['public', 'unlisted', 'household'])(
+    'moves %s content to private viewing without granting source access',
+    async (visibility) => {
+      const name = `view-${visibility}`;
+      const path = `/api/internal/sites/${name}`;
+      const content = 'x'.repeat(2 * 1024 * 1024 + 1);
+      const create = await kthx().fetch(
+        internalAsk('/api/internal/sites', ALICE, {
+          method: 'POST',
+          body: {
+            name,
+            visibility,
+            files: [{ path: 'notes/index.html', content }],
+          },
+        }),
+      );
+      expect(create.status).toBe(201);
+      const change = await kthx().fetch(
+        internalAsk(path, ALICE, {
+          method: 'PATCH',
+          body: { visibility: 'private' },
+        }),
+      );
+      expect(change.status).toBe(200);
+      expect(
+        kthx().gcs.get(kthx().bucket, `${name}/notes/index.html`),
+      ).toBeUndefined();
+      const invite = await kthx().fetch(
+        internalAsk(`${path}/viewers`, ALICE, {
+          method: 'PUT',
+          kind: 'human',
+          person: { id: 'a', name: 'Alice', login: ALICE },
+          body: { subject: BOB, invited: true },
+        }),
+      );
+      expect(invite.status).toBe(200);
+      const next = '/notes/?one=1&two=2';
+      const handoff = await kthx().fetch(
+        internalAsk(`${path}/handoff`, BOB, {
+          kind: 'human',
+          method: 'POST',
+          person: { id: 'b', name: 'Bob', login: BOB },
+          body: { next, restricted: true },
+        }),
+      );
+      expect(handoff.status).toBe(200);
+      const url = new URL(((await handoff.json()) as { url: string }).url);
+      expect(url.hostname).toBe(`${name}.${ZONE}`);
+      const redeem = await kthx().fetch(
+        ask(url.pathname + url.search, { host: url.host }),
+      );
+      expect(redeem.status).toBe(302);
+      expect(redeem.headers.get('location')).toBe(next);
+      const cookie = redeem.headers.get('set-cookie')?.split(';')[0] ?? '';
+      const page = await kthx().fetch(
+        ask(`/_internal/private-site/${name}/notes/`, {
+          host: CONTROL,
+          headers: { cookie },
+        }),
+      );
+      expect(page.status).toBe(200);
+      expect((await page.text()) === content).toBe(true);
+      expect(
+        (await kthx().fetch(internalAsk(`${path}/files`, BOB))).status,
+      ).toBe(403);
+    },
+  );
+
   test('only the current signed-in owner and invited viewers can browse a private site', async () => {
     await kthx().fetch(
       internalAsk('/api/internal/sites', ALICE, {

@@ -909,3 +909,39 @@ test('Mate private source delegation and preview edits leave no agent grants', a
   ).toBe(true);
   expect((await scoped(path, 'GET', undefined, ADMIN)).status).toBe(200);
 });
+
+test('a corrupt private copy leaves the original marker and objects intact', async () => {
+  const name = 'copy-check';
+  const { config, sql, pg, sites, depotDir, gcs, bucket } = kthx();
+  const created = await kthx().fetch(
+    internalAsk('/api/internal/sites', ALICE, {
+      method: 'POST',
+      body: {
+        name,
+        visibility: 'unlisted',
+        files: [{ path: 'index.html', content: 'before' }],
+      },
+    }),
+  );
+  expect(created.status).toBe(201);
+  const original = gcs.get(bucket, `${name}/index.html`);
+  expect(original).toBeDefined();
+  const replica = handler(
+    config,
+    sql,
+    { ...diskDepot(depotDir), open: async () => new Response('broken').body },
+    new Sites(sites.bucket),
+    pg,
+  );
+  const result = await replica(
+    internalAsk(`/api/internal/sites/${name}`, ALICE, {
+      method: 'PATCH',
+      body: { visibility: 'private' },
+    }),
+  );
+  expect(result?.status).toBeGreaterThanOrEqual(500);
+  expect((await new Sites(sites.bucket).marker(name))?.visibility).toBe(
+    'unlisted',
+  );
+  expect(gcs.get(bucket, `${name}/index.html`)).toEqual(original);
+});
