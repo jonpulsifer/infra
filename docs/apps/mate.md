@@ -1,6 +1,6 @@
 ---
 title: Crew
-description: A coding and operations assistant for the household in the kthx console, Discord and Slack.
+description: A coding and operations assistant for the household in the kthx console and Discord.
 status: live
 ---
 
@@ -13,9 +13,8 @@ Crew is the household's coding and operations assistant. A thread keeps the conv
 | Web | `https://kthx.<tailnet>/mate` or `https://kthx-folly.<tailnet>/mate` | [Registered people](../runbooks/add-a-person-to-mate.md) on the [tailnet](../hosts/index.md#reach-a-host) |
 | Web | `https://kthx.lolwtf.ca/mate` | The enrolled owner |
 | Discord | `#general` in `homelab` | `MATE_ALLOWED_USER_IDS` |
-| Slack | `#general` and `#chatops` | `MATE_SLACK_ALLOWED_USER_IDS` |
 
-Choose Personal chat, a named [agent](#agents) or a [Team](#teams). In Discord or Slack, mention Crew to start a thread. Put `+agent-id` or `+team:team-id` immediately after the mention to choose a target. Reply without a mention. A thread keeps its target.
+Choose Personal chat, a named [agent](#agents) or a [Team](#teams). In Discord, mention Crew to start a thread. Put `+agent-id` or `+team:team-id` immediately after the mention to choose a target. Reply without a mention. A thread keeps its target.
 
 - Search All sessions by repository or PR number. If a shared chat is read-only, choose Fork chat to continue privately.
 - Paste or attach PNG, JPEG or WebP images on the web, up to 4 MiB combined. The model receives them and the thread retains them.
@@ -52,7 +51,7 @@ For [ElevenLabs](elevenlabs.md), the owner connects on `kthx.lolwtf.ca` and save
 
 ## Personal SOUL.md
 
-Edit your preferences under Settings → Chat → My personal agent. Personal chat and private calls share this copy across linked accounts. In Slack or Discord, `instructions set` followed by text replaces the preferences section. `instructions clear` removes it.
+Edit your preferences under Settings → Chat → My personal agent. Personal chat and private calls share this copy across linked accounts. In Discord, `instructions set` followed by text replaces the preferences section. `instructions clear` removes it.
 
 Choose a chat model separately from the [call voice](mate/how-it-works.md#voice). Start a browser call from a web thread to continue its conversation.
 
@@ -72,7 +71,7 @@ In Agents → Agent Builder, managers choose a persona, model, tools and [skills
 
 ## Alerts
 
-Mention Crew in a Slack `#alerts` reply to investigate an [Alertmanager notification](../platform/observability/alerting.md). Both clusters post directly to Slack.
+Ask Crew to check [active alerts](../platform/observability/alerting.md). Include the cluster and alert name.
 
 ## Context Inspector
 
@@ -155,7 +154,7 @@ Crew keeps conversations in [Postgres](mate/how-it-works.md#session-store). The 
 | `MateModelPrimaryFailing` | [Operate the fallback](../runbooks/operate-the-rowbutt-model-fallback.md) |
 | `MateStoreFailing`, `MateDatabaseDown`, `MateDatabaseVolumeFilling`, `MateDatabaseBackupFailing` | [Operate Postgres](../runbooks/operate-postgres.md) |
 
-Set `replicas` to `0` in `clusters/offsite/apps/mate/deployment.yaml` to stop chat. [Rotate the Slack app token](../runbooks/rotate-the-rowbutt-slack-token.md) if Slack splits events. The bot token also feeds `alertmanager-slack` on both clusters.
+Set `replicas` to `0` in `clusters/offsite/apps/mate/deployment.yaml` to stop chat.
 
 > [!WARNING]
 > Do not roll back to an image that ignores stored agent IDs. It can run a restricted thread under the deployment identity.

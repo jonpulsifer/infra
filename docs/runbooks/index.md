@@ -63,7 +63,6 @@ Runbooks are the step-by-step procedures that the owner and agents follow to cha
 - [Add a person to Crew](add-a-person-to-mate.md): give someone Crew's web app with their own profile, voice and daily turns
 - [Connect Deckhand](connect-deckhand.md): set up a Keybow 2040 as a Windows macro pad
 - [Repair the Crew GitHub credential](repair-the-rowbutt-github-credential.md): check, rotate and replace the GitHub App credential of Crew
-- [Rotate the Crew Slack token](rotate-the-rowbutt-slack-token.md): replace Crew's Slack App-Level Token, and revoke tokens that other clients hold
 - [Sign Crew in to ChatGPT](sign-rowbutt-in-to-chatgpt.md): sign Crew in to the owner's ChatGPT subscription from chat, and sign it out
 - [Operate the Crew model fallback](operate-the-rowbutt-model-fallback.md): check which model answers Crew, keep turns off ChatGPT, and drill the fallback
 - [Evaluate the Crew models](evaluate-the-rowbutt-models.md): read what the recorded turns say about each model, and replay the recorded tool decisions against a candidate
