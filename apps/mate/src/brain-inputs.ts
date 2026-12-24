@@ -10,6 +10,7 @@ import type { ToolRegistration } from '@earendil-works/pi-durable';
 import type { ChannelName } from './channel.ts';
 import type { Clock } from './clock.ts';
 import type { Log } from './log.ts';
+import type { McpOAuth } from './mcp-oauth.ts';
 import type { Instruments } from './metrics.ts';
 import type { Configured, Profile } from './profiles.ts';
 import type { PromptTurn } from './prompt-compiler.ts';
@@ -89,6 +90,7 @@ export interface McpBridgeOptions {
   readonly url: string;
   readonly token?: string;
   readonly tokenFile?: string | null;
+  readonly oauth?: McpOAuth;
   readonly discoveryHeaders?: Record<string, string>;
   readonly log: Log;
   readonly clock?: Clock;
@@ -105,6 +107,7 @@ export interface McpStatus {
   tools: string[];
 }
 export interface McpBridge {
+  ownerTools?(): readonly BridgedTool[];
   status?(): McpStatus[];
   reload?(name: string): Promise<void>;
   tools(): readonly BridgedTool[];

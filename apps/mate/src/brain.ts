@@ -2593,6 +2593,7 @@ export class PiBrain implements Brain {
     const tools = [
       ...previews,
       ...(radio ? [radio] : []),
+      ...(this.deps.mcp?.ownerTools?.() ?? []),
       ...(this.deps.mcp?.tools() ?? []).filter(
         (tool) =>
           tool.name.startsWith(KTHX_TOOL_PREFIX) &&
@@ -2607,7 +2608,8 @@ export class PiBrain implements Brain {
           const turn = this.threads.get(row.key)?.turn;
           const current = await this.deps.store.get(row.key);
           const members = await this.deps.members?.listForThread(row.key);
-          if (profile.privateSiteTools !== undefined) {
+          const scoped = profile.privateSiteTools !== undefined;
+          if (scoped || tool.name.startsWith('elevenlabs_')) {
             const owner = row.person
               ? this.deps.crewAccess?.(row.person)
               : undefined;
@@ -2617,9 +2619,10 @@ export class PiBrain implements Brain {
               current?.sessionId !== row.sessionId ||
               current?.automationOrigin ||
               current?.archived ||
-              !owner?.admin
-                .scopedOptions?.(owner.person)
-                .tools.includes(tool.name)
+              (scoped &&
+                !owner?.admin
+                  .scopedOptions?.(owner.person)
+                  .tools.includes(tool.name))
             )
               throw Error('Private owner grant required');
           }

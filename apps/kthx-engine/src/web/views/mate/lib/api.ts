@@ -194,6 +194,19 @@ export const api = {
       canManageRepoSources?: boolean;
       endpoints?: { title: string; access: string; url: string }[];
     }>('/api/mate/admin/connectors'),
+  startElevenLabs: () =>
+    call<{ url: string }>('/api/mate/admin/connectors/elevenlabs/login', {
+      method: 'POST',
+    }),
+  disconnectElevenLabs: () =>
+    call<{ revoked: boolean }>('/api/mate/admin/connectors/elevenlabs/login', {
+      method: 'DELETE',
+    }),
+  enableElevenLabs: (tools: string[]) =>
+    call('/api/mate/admin/connectors/elevenlabs/tools', {
+      method: 'PUT',
+      body: { tools },
+    }),
   me: (signal?: AbortSignal) => call<Me>('/api/mate/me', { signal }),
   setDefaultSprite: (sprite: SpriteRecipe | null) =>
     call<{ defaultSprite: SpriteRecipe | null }>('/api/mate/me/sprite', {

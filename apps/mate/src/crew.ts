@@ -32,7 +32,8 @@ import { type KubeExecutorDeps, WORKSPACE } from './lease.ts';
 import { createFileLeetifyClient } from './leetify.ts';
 import { resolvePrincipalLimits } from './limits.ts';
 import { type Log, plain } from './log.ts';
-import { createMcpBridge } from './mcp.ts';
+import { combineMcp, createMcpBridge } from './mcp.ts';
+import { elevenLabs, McpOAuth, postgresGrant } from './mcp-oauth.ts';
 import type { Instruments } from './metrics.ts';
 import {
   CHATGPT_PROVIDER,
@@ -465,12 +466,16 @@ export class Crew {
       })),
     ];
     const poolNames = poolOverviews.map((pool) => pool.name);
+    const oauth =
+      brainConfig.mcp && brainConfig.elevenLabsMcp && db.sql
+        ? new McpOAuth(elevenLabs, postgresGrant(db.sql, elevenLabs.name))
+        : null;
     const readOnlyPrefixes = () => [
       ...new Set([
         'weather_',
         ...(mcp?.status?.() ?? [])
           .map((server) => `${server.name}_`)
-          .filter((prefix) => prefix !== 'kthx_'),
+          .filter((prefix) => prefix !== 'kthx_' && prefix !== 'elevenlabs_'),
       ]),
     ];
     const agents = new AgentRegistry(
@@ -479,19 +484,25 @@ export class Crew {
       pickerWebModels,
       config.identityDomain,
       config.githubAllowedRepos,
-      [],
+      oauth ? ['elevenlabs_*'] : [],
       {
         available: () => [
           ...crewToolNames,
           ...(mcp?.status?.() ?? []).flatMap((server) =>
-            server.online ? server.tools : [],
+            server.online && server.name !== elevenLabs.name
+              ? server.tools
+              : [],
           ),
+          ...(mcp?.ownerTools?.() ?? []).map((tool) => tool.name),
         ],
         get readOnlyPrefixes() {
           return readOnlyPrefixes();
         },
         ownerPrefixes: [],
-        privatePrefixes: brainConfig.mcp ? ['kthx_'] : [],
+        privatePrefixes: [
+          ...(brainConfig.mcp ? ['kthx_'] : []),
+          ...(oauth ? ['elevenlabs_'] : []),
+        ],
         sandboxPools: poolNames,
         defaultPersonas: promptSource.defaultPersonas,
       },
@@ -658,7 +669,7 @@ export class Crew {
       }
       return settings.get();
     });
-    const mcp = this.openMcp();
+    const mcp = this.openMcp(oauth);
     const kthxSites = config.kthxSites
       ? createHttpKthxSitesClient(config.kthxSites)
       : null;
@@ -1211,6 +1222,7 @@ export class Crew {
         messages: webMessages,
         discordCalls,
         topics,
+        oauth,
         mcp,
         recall,
         github: githubApp,
@@ -1668,7 +1680,7 @@ export class Crew {
     }
   }
 
-  private openMcp(): McpBridge | null {
+  private openMcp(oauth: McpOAuth | null): McpBridge | null {
     const { config, clock, log, metrics } = this.edges;
     const gateway = config.brain.mcp;
     if (!gateway) return null;
@@ -1689,8 +1701,22 @@ export class Crew {
       clock,
       metrics,
     });
-    bridge.start();
-    return bridge;
+    const combined = oauth
+      ? combineMcp([
+          bridge,
+          createMcpBridge({
+            name: elevenLabs.name,
+            prefix: 'elevenlabs_',
+            url: elevenLabs.resource,
+            oauth,
+            log,
+            clock,
+            metrics,
+          }),
+        ])
+      : bridge;
+    combined.start();
+    return combined;
   }
 
   private openChatgpt(

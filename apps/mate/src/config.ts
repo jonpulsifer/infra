@@ -148,6 +148,7 @@ export interface BrainConfig {
   readonly fallbackThinking: ThinkingLevel | null;
   readonly databaseUrl: string | null;
   readonly databaseCaFile: string;
+  readonly elevenLabsMcp?: boolean;
   readonly mcp: McpGatewayConfig | null;
   readonly profileRoot: string | null;
   readonly sessionRetentionDays: number;
@@ -545,6 +546,7 @@ export function readBrainConfig(env: Env): BrainConfig {
       : null,
     databaseUrl: env.DATABASE_URL?.trim() || null,
     databaseCaFile: text(env, 'MATE_DB_CA_FILE', '/var/run/mate/db-ca/ca.crt'),
+    ...(env.MATE_ELEVENLABS_MCP === 'true' ? { elevenLabsMcp: true } : {}),
     mcp: mcpGateway(env),
     profileRoot: env.MATE_PROFILE_DIR?.trim() || null,
     sessionRetentionDays: integer(env, 'MATE_SESSION_RETENTION_DAYS', 0, 0),

@@ -207,6 +207,8 @@ spec:
               value: mate-sandbox-kthx
             - name: MATE_KTHX_GCP_CONFIGMAP
               value: mate-kthx-gcp
+            - name: MATE_ELEVENLABS_MCP
+              value: "true"
             - name: MATE_MCP_URL
               value: http://agentgateway.agentgateway.svc.cluster.local:3000/mcp
             - name: MATE_MCP_TOKEN_FILE
