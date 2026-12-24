@@ -2,14 +2,33 @@
   config,
   lib,
   inputs,
+  name,
   ...
 }:
+let
+  crewDirect = lib.elem name [
+    "spore"
+    "capsule"
+    "forge"
+    "homepi4"
+    "weatherpi4"
+  ];
+in
 {
   imports = [ inputs.rex.nixosModules.default ];
 
   config = lib.mkIf (config.homelab.fleet.rex && config.services.tailscale.enable) {
     users.users.jawn.linger = true;
     users.users.rowbutt.linger = true;
+
+    home-manager.users.jawn = lib.mkIf crewDirect {
+      imports = [ inputs.rex.homeManagerModules.default ];
+      programs.rex.package = null;
+      services.rex = {
+        enable = true;
+        webSocketOriginPatterns = [ "https://crew.kthx.dev" ];
+      };
+    };
 
     services.rex = {
       installClient = true;

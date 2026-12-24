@@ -26,6 +26,10 @@ Choose Personal chat, a named [agent](#agents) or a [Team](#teams). In Discord o
 
 The owner needs agent management access. Open Terminal, choose a host and start or resume a session. Auto tries a direct Tailscale connection for Rex and Tallboy and uses the server for fleet hosts. Detach leaves the shell running.
 
+Open `https://crew.kthx.dev` on a device signed in to Tailscale as the owner. Select Direct to test without fallback. On fleet hosts, [Tailscale Serve](../platform/network/remote-access.md#grants) passes the connection to the login server. The owner's Rex user service checks the browser origin.
+
+WSL keeps the running Rex service across upgrades. After an origin change in `nix/images/wsl.nix`, save your work before `systemctl --user restart rex`. A restart ends active sessions. [Windows](../hosts/tallboy.md#quirks) has separate service flags.
+
 Set the default under Settings → Workers & Rex hosts. Disabling a host here leaves network permissions intact.
 
 In a private owner chat, `/rex <command>` or `/rex @<host> <command>` submits one line to a fresh shell. Check Terminal for output. Crew receives none. Keep secrets out of the command because it stays in chat history.

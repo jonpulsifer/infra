@@ -25,6 +25,7 @@ Reach it at [`tallboy.<tailnet>`](index.md#reach-a-host). `terraform/network/uni
 
 ## Quirks
 
-- [Terminal](../apps/mate.md#open-a-rex-terminal) in Server mode uses a tagged Tailscale device. Windows Rex rejects it under the owner-only default. Keep `--tailscale-allow-tailnet-members` in the Rex service flags only while `terraform/network/tailscale/policy/rex.tf` restricts access to the owner and the dedicated proxy.
+- For [Direct](../apps/mate.md#open-a-rex-terminal), include `--websocket-origin-pattern https://crew.kthx.dev` in the Windows Rex service flags. Preserve the other flags. `rex server install --` replaces the flag list.
+- Server mode uses a tagged Tailscale device. Keep `--tailscale-allow-tailnet-members` only while `terraform/network/tailscale/policy/rex.tf` restricts access to the owner and dedicated proxy.
 - Windows Memory Integrity blocks the sensor driver, so there are no CPU temperature or fan readings.
 - Mullvad blocks inbound scrapes while Local network sharing is off.

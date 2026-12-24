@@ -507,12 +507,14 @@ in
 
   rex-fleet =
     let
-      rexHosts = [
+      directHosts = [
         "spore"
         "capsule"
         "forge"
         "homepi4"
         "weatherpi4"
+      ];
+      rexHosts = directHosts ++ [
         "cloudpi4"
         "oldboy"
       ];
@@ -528,11 +530,23 @@ in
         let
           c = configs.${name};
           login = c.services.rex.loginServer;
+          owner = c.home-manager.users.jawn.services.rex or { };
+          direct = lib.elem name directHosts;
           rexSvc = c.systemd.services.rex-login-server;
           tsIfPorts = c.networking.firewall.interfaces.tailscale0.allowedTCPPorts or [ ];
           allPorts = c.networking.firewall.allowedTCPPorts or [ ];
         in
         !login.enable
+        || (owner.enable or false) != direct
+        || (
+          direct
+          && (
+            owner.webSocketOriginPatterns != [ "https://crew.kthx.dev" ]
+            || owner.extraListen != [ ]
+            || owner.allowAnonymous
+            || owner.tailscale.enable
+          )
+        )
         || !login.tailscaleServe.enable
         || login.tailscaleServe.httpsPort != 7297
         || !(lib.elem "tailnet://:7298" login.extraListen)
