@@ -211,6 +211,16 @@ function ElevenLabsControls({
   reload: () => Promise<void>;
 }) {
   const [picks, setPicks] = useState(server.enabled ?? []);
+  const [query, setQuery] = useState('');
+  const [selectedOnly, setSelectedOnly] = useState(false);
+  const search = query.trim().toLowerCase();
+  const helpers = server.flowHelpers ?? [];
+  const visible = server.tools.filter(
+    (name) =>
+      (!selectedOnly || picks.includes(name)) &&
+      (name.toLowerCase().includes(search) ||
+        server.descriptions?.[name]?.toLowerCase().includes(search)),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState(false);
@@ -252,25 +262,76 @@ function ElevenLabsControls({
       {server.connected && server.online && (
         <fieldset className="space-y-2" disabled={busy}>
           <legend>Enable tools here, then grant them to the agent.</legend>
-          {server.tools.map((name) => (
-            <label
-              key={name}
-              className="flex items-center gap-2 font-mono text-xs"
+          <p className="text-xs text-muted-foreground">
+            Workspace permissions still apply. Tools marked “Scoped” can also be
+            granted to restricted agents.
+          </p>
+          <Input
+            type="search"
+            placeholder="Search names and descriptions…"
+            aria-label="Search ElevenLabs tools"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span aria-live="polite">
+              {visible.length} of {server.tools.length} shown · {picks.length}{' '}
+              selected
+            </span>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              aria-pressed={selectedOnly}
+              onClick={() => setSelectedOnly(!selectedOnly)}
             >
-              <input
-                type="checkbox"
-                checked={picks.includes(name)}
-                onChange={(e) =>
-                  setPicks(
-                    e.target.checked
-                      ? [...picks, name]
-                      : picks.filter((t) => t !== name),
-                  )
-                }
-              />
-              <span className="break-all">{name}</span>
-            </label>
-          ))}
+              Selected only
+            </Button>
+            {!!helpers.length && (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={helpers.every((name) => picks.includes(name))}
+                onClick={() => setPicks([...new Set([...picks, ...helpers])])}
+              >
+                Add Flow helpers ({helpers.length})
+              </Button>
+            )}
+          </div>
+          <div className="max-h-80 overflow-y-auto divide-y">
+            {!visible.length && (
+              <p className="py-2 text-xs text-muted-foreground">
+                No matching tools.
+              </p>
+            )}
+            {visible.map((name) => (
+              <label key={name} className="flex items-start gap-2 py-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={picks.includes(name)}
+                  onChange={(e) =>
+                    setPicks(
+                      e.target.checked
+                        ? [...picks, name]
+                        : picks.filter((t) => t !== name),
+                    )
+                  }
+                />
+                <span className="min-w-0">
+                  <span className="break-all font-mono">{name}</span>
+                  {server.scopedTools?.includes(name) && (
+                    <span className="ml-2 text-primary">Scoped</span>
+                  )}
+                  {server.descriptions?.[name] && (
+                    <span className="mt-1 block break-words text-muted-foreground">
+                      {server.descriptions[name]}
+                    </span>
+                  )}
+                </span>
+              </label>
+            ))}
+          </div>
           <Button
             size="sm"
             disabled={

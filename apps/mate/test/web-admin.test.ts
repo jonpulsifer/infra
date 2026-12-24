@@ -598,6 +598,30 @@ describe('web admin API', () => {
     },
   );
 
+  test('a wider catalogue cannot reactivate dormant approvals from the old grant store', async () => {
+    const { elevenLabs, McpOAuth, postgresGrant } = await import(
+      '../src/mcp-oauth.ts'
+    );
+    const store = postgresGrant(database().sql, elevenLabs.name);
+    const flow = 'elevenlabs_creative_generate_in_flow';
+    const hidden = 'elevenlabs_transcripts';
+    await store.save({
+      access: 'test',
+      refresh: 'rotation',
+      expires: Date.now() + 300000,
+      tools: [flow, hidden],
+    });
+    try {
+      const auth = new McpOAuth(elevenLabs, store);
+      await auth.access();
+      expect(auth.enabled).toEqual([flow]);
+      await auth.enable([flow, hidden]);
+      expect((await store.load())?.tools).toEqual([flow, hidden]);
+    } finally {
+      await store.save(null);
+    }
+  });
+
   test('only direct owner consent unlocks the private connector and saved tools must be live', async () => {
     const { elevenLabs, McpOAuth } = await import('../src/mcp-oauth.ts');
     const oauth = new McpOAuth(
@@ -617,7 +641,17 @@ describe('web admin API', () => {
       oauth,
       mcp: {
         tools: () => [],
-        status: () => [{ name: 'elevenlabs', online: true, tools: [name] }],
+        status: () => [
+          {
+            name: 'elevenlabs',
+            online: true,
+            tools: [
+              name,
+              'elevenlabs_creative_get_flow',
+              'elevenlabs_transcripts',
+            ],
+          },
+        ],
         onChange: () => () => {},
         start: () => {},
         ready: async () => true,
@@ -644,6 +678,24 @@ describe('web admin API', () => {
     expect((await enable('elevenlabs_other')).status).toBe(409);
     expect((await enable(name)).status).toBe(200);
     expect(oauth.enabled).toEqual([name]);
+    const catalogue = await (
+      await call('/api/admin/connectors', { login })
+    ).json();
+    expect(catalogue).toMatchObject({
+      servers: expect.arrayContaining([
+        expect.objectContaining({
+          name: 'elevenlabs',
+          enabled: [name],
+          flowHelpers: ['elevenlabs_creative_get_flow'],
+          scopedTools: [name, 'elevenlabs_creative_get_flow'],
+          tools: [
+            name,
+            'elevenlabs_creative_get_flow',
+            'elevenlabs_transcripts',
+          ],
+        }),
+      ]),
+    });
     expect(
       (await call(`${path}login`, { method: 'DELETE', login })).status,
     ).toBe(200);
@@ -1134,6 +1186,10 @@ describe('web admin API', () => {
       'elevenlabs_creative_generate_speech',
       'elevenlabs_creative_generate_in_flow',
       'elevenlabs_creative_get_flow_run_status',
+      'elevenlabs_creative_get_flow_node_types',
+      'elevenlabs_creative_get_model_guide',
+      'elevenlabs_creative_get_flow',
+      'elevenlabs_creative_show_flow_results',
       'elevenlabs_account_get_usage',
     ];
     const inventory = [...voice];

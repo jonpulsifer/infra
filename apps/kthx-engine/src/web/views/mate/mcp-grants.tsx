@@ -123,6 +123,9 @@ function Group({
           : patterns.includes(wildcard) || patterns.includes(name)),
     );
   });
+  const helpers = sources
+    .flatMap((s) => s.flowHelpers ?? [])
+    .filter((name) => names.includes(name));
   const chosen = all ? names : selected.filter(owns);
   const visible = [...new Set([...names, ...chosen])].filter((name) =>
     name.toLowerCase().includes(query.trim().toLowerCase()),
@@ -160,6 +163,17 @@ function Group({
           >
             Select all tools
           </Button>
+          {!!helpers.length && (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={helpers.every((name) => chosen.includes(name))}
+              onClick={() => set([...new Set([...chosen, ...helpers])])}
+            >
+              Add Flow helpers ({helpers.length})
+            </Button>
+          )}
           {patterns.includes(wildcard) && (
             <Button
               type="button"

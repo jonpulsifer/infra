@@ -109,6 +109,7 @@ async function edit(
               online: true,
               connected: true,
               enabled: ['elevenlabs_voices', 'elevenlabs_flows'],
+              flowHelpers: ['elevenlabs_flows', 'elevenlabs_generate'],
               tools: [
                 'elevenlabs_voices',
                 'elevenlabs_generate',
@@ -242,6 +243,18 @@ test('MCP permissions snapshot the full filtered group and keep private picks se
   });
 });
 
+test('agent Flow shortcut adds only connector-approved tools without clearing other groups', async () => {
+  const result = await edit(<AgentsTab />, async (root) => {
+    const button = nodes(root).find(
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Add Flow helpers (1)',
+    )!;
+    act(() => props(button).onClick());
+  });
+  expect(result).toMatchObject({
+    tools: ['subagent_*', 'weather_*', 'elevenlabs_flows'],
+  });
+});
+
 test('bulk agent grants snapshot only eligible tools, including those hidden by search', async () => {
   const result = await edit(<AgentsTab />, async (root) => {
     for (const name of ['elevenlabs', 'kthx']) {
@@ -279,6 +292,8 @@ test('the owner saves only the selected ElevenLabs tools', async () => {
   const tools = [
     'elevenlabs_creative_generate_in_flow',
     'elevenlabs_creative_get_flow_run_status',
+    'elevenlabs_creative_get_flow',
+    'elevenlabs_transcripts',
   ];
   let saved: string[] = [];
   try {
@@ -298,6 +313,10 @@ test('the owner saves only the selected ElevenLabs tools', async () => {
             online: true,
             tools,
             enabled: saved,
+            descriptions: {
+              elevenlabs_creative_generate_in_flow: 'Produce audio',
+            },
+            flowHelpers: ['elevenlabs_creative_get_flow'],
           },
         ],
       });
@@ -310,11 +329,25 @@ test('the owner saves only the selected ElevenLabs tools', async () => {
         )!,
       );
     expect(save().disabled).toBe(true);
-    const first = nodes(host).find((n) => n.tagName === 'INPUT')!;
+    const search = nodes(host).find(
+      (n) => n.getAttribute('aria-label') === 'Search ElevenLabs tools',
+    )!;
+    act(() => props(search).onChange({ target: { value: 'produce' } }));
+    expect(host.textContent).not.toContain('elevenlabs_transcripts');
+    expect(host.textContent).toContain('Produce audio');
+    const first = nodes(host).find(
+      (n) => n.tagName === 'INPUT' && n !== search,
+    )!;
     act(() => props(first).onChange({ target: { checked: true } }));
     await act(async () => save().onClick());
     expect(saved).toEqual([tools[0]!]);
     expect(save().disabled).toBe(true);
+    const add = nodes(host).find(
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Add Flow helpers (1)',
+    )!;
+    act(() => props(add).onClick());
+    await act(async () => save().onClick());
+    expect(saved).toEqual([tools[0]!, tools[2]!]);
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = original;

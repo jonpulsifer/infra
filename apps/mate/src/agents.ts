@@ -422,13 +422,21 @@ export const scopedSites = [
   'site_create',
   'site_write_files',
 ];
-export const scopedVoice = [
+export const originalElevenLabsTools = [
   'elevenlabs_account_get_usage',
   'elevenlabs_creative_list_voices',
   'elevenlabs_creative_generate_speech',
   'elevenlabs_creative_generate_in_flow',
   'elevenlabs_creative_get_flow_run_status',
 ];
+export const flowHelpers = [
+  'elevenlabs_creative_get_flow_node_types',
+  'elevenlabs_creative_get_model_guide',
+  'elevenlabs_creative_get_flow',
+  'elevenlabs_creative_show_flow_results',
+];
+export const scopedVoice = [...originalElevenLabsTools, ...flowHelpers];
+
 function toolsFor(profile: Pick<Profile, 'tools' | 'grants'>): string[] {
   return [
     ...profile.tools.base,

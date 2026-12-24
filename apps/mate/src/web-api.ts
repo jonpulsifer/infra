@@ -6,7 +6,9 @@ import { z } from 'zod';
 import {
   type AgentCatalogue,
   AgentDefinitionSchema,
+  flowHelpers,
   SpriteRecipeSchema,
+  scopedVoice,
 } from './agents.ts';
 import type { AnalyticsReport, AnalyticsViewer } from './analytics.ts';
 import {
@@ -1329,10 +1331,9 @@ export class WebApi {
     if (pathname === '/api/admin/connectors' && method === 'GET') {
       const { mcp, oauth } = this.deps;
       const manage = managesConnectors(admin, person);
-      const inventory = (mcp?.status?.() ?? []).filter(
-        (server) =>
-          server.name !== 'elevenlabs' ||
-          (oauth && manage && this.directOwner(person, request)),
+      const directOwner = manage && this.directOwner(person, request);
+      const inventory = (mcp?.status?.(directOwner) ?? []).filter(
+        (server) => server.name !== 'elevenlabs' || (oauth && directOwner),
       );
       if (!inventory.some((s) => s.name === 'kthx'))
         inventory.push({ name: 'kthx', online: true, tools: [] });
@@ -1341,6 +1342,12 @@ export class WebApi {
           ? {
               ...server,
               connected: oauth.connected,
+              flowHelpers: flowHelpers.filter((name) =>
+                server.tools.includes(name),
+              ),
+              scopedTools: scopedVoice.filter((name) =>
+                server.tools.includes(name),
+              ),
               enabled: oauth.enabled.filter((name) =>
                 server.tools.includes(name),
               ),

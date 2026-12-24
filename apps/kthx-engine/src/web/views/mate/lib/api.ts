@@ -139,6 +139,9 @@ export type Connector = {
   connected?: boolean;
   signInHost?: string;
   enabled?: string[];
+  flowHelpers?: string[];
+  scopedTools?: string[];
+  descriptions?: Record<string, string>;
 };
 export type RepoSourceInput = {
   repo: string;

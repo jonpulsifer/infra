@@ -98,6 +98,7 @@ export interface McpBridgeOptions {
 }
 
 export interface McpStatus {
+  descriptions?: Record<string, string>;
   localTools?: string[];
   label?: string;
   prefix?: string;
@@ -108,7 +109,7 @@ export interface McpStatus {
 }
 export interface McpBridge {
   ownerTools?(): readonly BridgedTool[];
-  status?(): McpStatus[];
+  status?(includeDescriptions?: boolean): McpStatus[];
   reload?(name: string): Promise<void>;
   tools(): readonly BridgedTool[];
   onChange(listener: () => void): () => void;

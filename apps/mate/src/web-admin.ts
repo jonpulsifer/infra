@@ -248,7 +248,7 @@ export const ScopedAgentSettingsSchema = AgentDefinitionSchema.pick({
   .extend({
     tools: z
       .array(z.enum(['read', ...scopedVoice, ...scopedSites, RADIO_TOOL]))
-      .max(9)
+      .max(1 + scopedVoice.length + scopedSites.length)
       .refine((names) => new Set(names).size === names.length)
       .optional()
       .describe(

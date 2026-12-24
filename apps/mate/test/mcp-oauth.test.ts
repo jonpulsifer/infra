@@ -105,12 +105,18 @@ test('restart rotates a refresh token once, retains approvals and forgets a revo
 
 test('only approved tools reach the owner bridge and disconnect blocks stale tools', async () => {
   const remote = new FakeMcp({
+    pageSize: 2,
     tools: [
       'creative_generate_in_flow',
       'creative_get_flow_run_status',
       'transcripts',
+      'creative_get_flow_node_types',
+      'creative_get_model_guide',
+      'creative_get_flow',
+      'creative_show_flow_results',
     ].map((name) => ({
       name,
+      description: `About ${name}`,
       inputSchema: { type: 'object' },
     })),
   }).start();
@@ -141,8 +147,17 @@ test('only approved tools reach the owner bridge and disconnect blocks stale too
     expect(bridge.ownerTools?.()).toEqual([]);
     expect(bridge.status?.()[0]?.tools).toEqual([
       'elevenlabs_creative_generate_in_flow',
+      'elevenlabs_creative_get_flow',
+      'elevenlabs_creative_get_flow_node_types',
       'elevenlabs_creative_get_flow_run_status',
+      'elevenlabs_creative_get_model_guide',
+      'elevenlabs_creative_show_flow_results',
+      'elevenlabs_transcripts',
     ]);
+    expect(bridge.status?.()[0]?.descriptions).toBeUndefined();
+    expect(
+      bridge.status?.(true)[0]?.descriptions?.elevenlabs_creative_get_flow,
+    ).toBe('About creative_get_flow');
     await auth.enable(['elevenlabs_creative_generate_in_flow']);
     const tools = bridge.ownerTools!();
     expect(tools.map((t) => t.name)).toEqual([
